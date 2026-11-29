@@ -1,5 +1,8 @@
 //! The Ctrl-K command palette: fuzzy search over commands, sessions, files and settings.
 
+use crate::render::look::Look;
+use crate::render::sheet::{self, SheetRow};
+
 /// What an entry opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
@@ -16,6 +19,16 @@ impl Kind {
             Self::Session => "session",
             Self::File => "file",
             Self::Setting => "setting",
+        }
+    }
+
+    /// The group heading its entries sit under.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Command => "commands",
+            Self::Session => "sessions",
+            Self::File => "files",
+            Self::Setting => "settings",
         }
     }
 }
@@ -58,9 +71,15 @@ pub fn rank(query: &str, entries: &[Entry], limit: usize) -> Vec<Entry> {
     scored.into_iter().take(limit).map(|(_, _, e)| e.clone()).collect()
 }
 
-/// A palette row: `cmd      /model`.
-pub fn row(e: &Entry) -> String {
-    format!("{:<8} {}", e.kind.tag(), e.label)
+/// A palette row in the sheet's shape: `▸ /model                cmd`, the label on the left and
+/// its kind flush right; ink when selected, secondary otherwise.
+pub fn row(e: &Entry, selected: bool, width: usize, lk: &Look) -> String {
+    sheet::row(selected, &e.label, e.kind.tag(), width, lk)
+}
+
+/// The ranked entries as sheet rows under their kind's heading, `selected` marked.
+pub fn sheet_rows(entries: &[Entry], selected: usize) -> Vec<SheetRow> {
+    entries.iter().enumerate().map(|(i, e)| SheetRow { group: Some(e.kind.title()), text: e.label.clone(), right: e.kind.tag().to_string(), selected: i == selected }).collect()
 }
 
 #[cfg(test)]
@@ -95,9 +114,20 @@ mod tests {
         assert!(rank("zz", &entries, 5).is_empty());
     }
 
+    fn plain() -> Look {
+        Look::with(crate::render::Style::off(), crate::render::ColorDepth::TrueColor, false)
+    }
+
     #[test]
-    fn rows_align_the_kind() {
-        assert_eq!(row(&e(Kind::Command, "/model")), "cmd      /model");
-        assert_eq!(row(&e(Kind::Session, "x")), "session  x");
+    fn rows_mark_the_selection_and_put_the_kind_flush_right() {
+        assert_eq!(row(&e(Kind::Command, "/model"), true, 24, &plain()), format!("▸ /model{}cmd", " ".repeat(13)));
+        assert_eq!(row(&e(Kind::Session, "x"), false, 24, &plain()), format!("  x{}session", " ".repeat(14)));
+    }
+
+    #[test]
+    fn sheet_rows_group_by_kind() {
+        let rows = sheet_rows(&[e(Kind::Command, "/a"), e(Kind::File, "b.rs")], 1);
+        assert_eq!((rows[0].group, rows[0].selected, rows[1].group, rows[1].selected), (Some("commands"), false, Some("files"), true));
+        assert_eq!(rows[1].right, "file");
     }
 }

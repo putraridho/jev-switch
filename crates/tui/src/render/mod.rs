@@ -46,6 +46,7 @@ pub mod savings;
 pub mod screens;
 pub mod session;
 pub mod session_title;
+pub mod sheet;
 pub mod status;
 pub mod style;
 pub mod summary;

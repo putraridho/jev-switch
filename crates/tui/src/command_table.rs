@@ -10,6 +10,19 @@ pub enum Group {
     Info,
 }
 
+impl Group {
+    /// The group's heading (`/help`, the `/` menu).
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Model => "Model & routing",
+            Self::Session => "Session",
+            Self::Context => "Context & output",
+            Self::Project => "Project",
+            Self::Info => "Info",
+        }
+    }
+}
+
 /// One slash command: the single table that help, completion and hints all read.
 pub struct Cmd {
     pub name: &'static str,
