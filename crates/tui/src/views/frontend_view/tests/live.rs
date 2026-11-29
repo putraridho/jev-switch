@@ -79,6 +79,27 @@ fn an_approval_replaces_the_box_with_an_amber_card_of_keycap_choices() {
 }
 
 #[test]
+fn approval_note_rows_carry_no_escapes_or_foreign_colours() {
+    let mut a = app();
+    let (reply, _rx) = tokio::sync::oneshot::channel();
+    a.on_front(FrontMsg::Approval(Box::new(ApprovalAsk {
+        tool: "Bash".into(),
+        notes: vec!["why \x1b[8mhidden\x1b[0m \x1b]52;c;cm0=\x07\u{9c}\x07end".into()],
+        lines: vec!["ls".into()],
+        always: None,
+        note: Some("note \x1b[8mx\x1b[0m".into()),
+        reply,
+    })));
+    for style in [ON, OFF] {
+        let s = render(&a, 80, Instant::now(), style).rows.join("\n");
+        assert!(strip_ansi(&s).contains("why hidden end"), "{s:?}");
+        for bad in ["[8m", "]52", "\u{9c}", "\x07"] {
+            assert!(!s.contains(bad), "{bad:?} in {s:?}");
+        }
+    }
+}
+
+#[test]
 fn every_row_fits_one_column_short_of_the_terminal_at_every_width_and_style() {
     let mut a = app();
     typed(&mut a, "/");

@@ -120,7 +120,7 @@ impl Repl {
     fn check_card(&self, check: Check, command: &str, fix: bool) -> Vec<String> {
         let (lk, width) = self.card_look();
         let about = if fix { format!("a failure goes to the model to fix, then it runs again, up to {FIX_ROUNDS} times") } else { "a failure's output goes with your next message".to_string() };
-        let card = Sheet { title: "check", right: check.to_string(), about: Some(about), body: vec![command.to_string()], ..Sheet::default() };
+        let card = Sheet { title: "check", right: check.to_string(), about: Some(about), body: vec![crate::render::clean(command).into_owned()], ..Sheet::default() };
         sheet::sheet(&card, width, &lk)
     }
 
@@ -128,9 +128,9 @@ impl Repl {
         let (lk, _) = self.card_look();
         self.check_card(check, command, fix).iter().for_each(|r| self.console.out(r));
         for round in 1..=FIX_ROUNDS {
-            self.console.out(&format!("  {}  {}", lk.faint("→ run"), lk.secondary(&format!("{command}{}", if round > 1 { format!("   attempt {round} of {FIX_ROUNDS}") } else { String::new() }))));
+            self.console.out(&format!("  {}  {}", lk.faint("→ run"), lk.secondary(&format!("{}{}", crate::render::clean(command), if round > 1 { format!("   attempt {round} of {FIX_ROUNDS}") } else { String::new() }))));
             let console = self.console.clone();
-            let run = host::shell::run_shell_with(command, self.engine.dir(), host::shell::keep_dir(self.engine.dir()), &mut |line| console.out(&format!("    {}", lk.faint(line))));
+            let run = host::shell::run_shell_with(command, self.engine.dir(), host::shell::keep_dir(self.engine.dir()), &mut |line| console.out(&format!("    {}", lk.faint(&crate::render::clean(line)))));
             if run.failed.is_none() && run.code == Some(0) {
                 self.console.out(&format!("{} {}", lk.added("✓"), lk.ink(&format!("{check} passed"))));
                 return Flow::Continue;

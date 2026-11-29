@@ -292,8 +292,14 @@ pub fn panic_texts(message: &str, location: &str, log_path: Option<&Path>) -> (S
     (user, format!("panic at {location}: {message}"))
 }
 
-/// Install the panic hook: restore the terminal, tell the user briefly, log the details.
-/// Replaces the default hook, which prints a Rust message and a backtrace hint.
+/// The exit code after a panic, the one Rust's own runtime uses for a panicking main thread.
+pub const PANIC_EXIT_CODE: i32 = 101;
+
+/// Install the panic hook: restore the terminal, tell the user briefly, log the details, and
+/// end the process. Replaces the default hook, which prints a Rust message and a backtrace
+/// hint. Exiting matters for a panic in a task or thread: unwinding would end only that
+/// thread, and the session would go on drawing on a terminal handed back to the shell, after
+/// telling the user it had stopped.
 pub fn install_panic_hook(log_path: Option<std::path::PathBuf>) {
     std::panic::set_hook(Box::new(move |info| {
         use std::io::Write;
@@ -312,6 +318,7 @@ pub fn install_panic_hook(log_path: Option<std::path::PathBuf>) {
             }
         }
         let _ = std::io::stderr().write_all(user.as_bytes());
+        std::process::exit(PANIC_EXIT_CODE);
     }));
 }
 
@@ -319,6 +326,29 @@ pub fn install_panic_hook(log_path: Option<std::path::PathBuf>) {
 mod tests {
     use super::*;
     use crate::render::DEFAULT_WIDTH;
+
+    /// Set in the child run of [`a_panic_in_a_thread_ends_the_whole_process`].
+    const PANIC_CHILD: &str = "JEV_TEST_PANIC_IN_THREAD";
+
+    #[test]
+    fn a_panic_in_a_thread_ends_the_whole_process() {
+        if std::env::var_os(PANIC_CHILD).is_some() {
+            install_panic_hook(None);
+            let _ = std::thread::spawn(|| panic!("worker thread")).join();
+            println!("STILL RUNNING");
+            std::process::exit(0);
+        }
+        let exe = std::env::current_exe().unwrap();
+        let out = std::process::Command::new(exe)
+            .args(["--exact", "tty::terminal_guard::tests::a_panic_in_a_thread_ends_the_whole_process", "--nocapture", "--test-threads=1"])
+            .env(PANIC_CHILD, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code(), Some(PANIC_EXIT_CODE), "{said}\n{}", String::from_utf8_lossy(&out.stderr));
+        assert!(!said.contains("STILL RUNNING"), "{said}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("had to stop"));
+    }
 
     #[test]
     fn a_reported_window_size_beats_the_environment() {

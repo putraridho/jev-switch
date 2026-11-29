@@ -16,12 +16,15 @@ use jev_shared::application::host::Host;
 use crate::domain::settings_document::{local_settings_path, user_settings_path, List, SettingsError};
 use crate::infrastructure::settings_json::Settings;
 
-/// Whether the project's local settings must be treated as not the user's own: committed to
-/// the repository, or git failed in a way that could be the repository's doing (a folder owned
-/// by someone else, "dubious ownership", or a damaged index). Only the failures below, which
-/// say nothing about the repository, leave the file as the user's own: not under git at all, a
-/// locked index (another git running), a missing folder, or no git program.
-pub fn local_settings_tracked(host: &dyn Host, project: &Path) -> bool {
+/// Whether the project's local settings may be read as the person's own (passed to Claude
+/// Code as a settings source, and read for remembered rules). Not when the file is committed
+/// to the repository, or git failed in a way that could be the repository's doing (a folder
+/// owned by someone else, "dubious ownership", a damaged index). Outside a git repository
+/// (or with no git program) only when jev-code wrote the file as it is now, since a file
+/// shipped in a zip or tarball looks just like the person's own there
+/// (`domain::rule_policy::local_settings_trusted`).
+pub fn local_settings_trusted(host: &dyn Host, project: &Path) -> bool {
+    use crate::domain::rule_policy::{local_settings_origin, LocalSettingsOrigin};
     let output = std::process::Command::new("git")
         .arg("-C")
         .arg(project)
@@ -30,9 +33,56 @@ pub fn local_settings_tracked(host: &dyn Host, project: &Path) -> bool {
         .env("LC_ALL", "C")
         .stdout(std::process::Stdio::null())
         .output();
-    match output {
-        Ok(out) => crate::domain::rule_policy::tracked_from_git(out.status.code(), &String::from_utf8_lossy(&out.stderr)),
-        Err(_) => false,
+    let origin = match output {
+        Ok(out) => local_settings_origin(out.status.code(), &String::from_utf8_lossy(&out.stderr)),
+        Err(_) => LocalSettingsOrigin::NoRepository,
+    };
+    crate::domain::rule_policy::local_settings_trusted(origin, || host.state_dir().is_some_and(|state| written_by_jev(&state, project)))
+}
+
+/// The folder in the state folder that remembers, one small file per project, the hash of
+/// the local settings jev-code last wrote there: `path<TAB>sha256`. One file per project, so
+/// two sessions in different projects never overwrite each other's entry.
+const WRITTEN_DIR: &str = "local-settings-written";
+
+/// The project as it is remembered: its real path when it has one.
+fn project_key(project: &Path) -> PathBuf {
+    project.canonicalize().unwrap_or_else(|_| project.to_path_buf())
+}
+
+/// The entry for `project`: its file, and the line it holds when the settings are `bytes`.
+fn written_entry(state: &Path, project: &Path, bytes: &[u8]) -> (PathBuf, String) {
+    let key = project_key(project).display().to_string();
+    let file = state.join(WRITTEN_DIR).join(&jev_shared::domain::sha256::hex(key.as_bytes())[..32]);
+    (file, format!("{key}\t{}", jev_shared::domain::sha256::hex(bytes)))
+}
+
+/// Whether the project's local settings are, byte for byte, what jev-code last wrote there
+/// (or there are none, so nothing is trusted by saying yes).
+fn written_by_jev(state: &Path, project: &Path) -> bool {
+    let bytes = match std::fs::read(local_settings_path(project)) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return true,
+        Err(_) => return false,
+    };
+    let (file, line) = written_entry(state, project, &bytes);
+    std::fs::read_to_string(file).is_ok_and(|saved| saved.trim_end() == line)
+}
+
+/// Remember that jev-code wrote `text` as the project's local settings, and forget projects
+/// that no longer exist. A failure only means the file is asked about again.
+fn record_written(state: &Path, project: &Path, text: &str) {
+    let (file, line) = written_entry(state, project, text.as_bytes());
+    if line.contains(['\n', '\r']) {
+        return;
+    }
+    let _ = jev_shared::infrastructure::private_file::write_atomic(&file, &format!("{line}\n"));
+    let Ok(entries) = std::fs::read_dir(state.join(WRITTEN_DIR)) else { return };
+    for entry in entries.flatten() {
+        let gone = std::fs::read_to_string(entry.path()).is_ok_and(|saved| saved.split_once('\t').is_some_and(|(path, _)| !Path::new(path).exists()));
+        if gone {
+            let _ = std::fs::remove_file(entry.path());
+        }
     }
 }
 
@@ -42,7 +92,7 @@ pub fn local_settings_tracked(host: &dyn Host, project: &Path) -> bool {
 /// in front, a chain), so a call it still asks about is checked here. A call asked about
 /// because of a path outside the allowed folders is never answered from rules alone.
 pub fn remembered(host: &dyn Host, tool: &str, input: &crate::domain::tool_input::ToolInput, blocked_path: Option<&str>, places: &Places) -> Option<Vec<String>> {
-    remembered_with_local_trust(tool, input, blocked_path, places, !local_settings_tracked(host, &places.project))
+    remembered_with_local_trust(tool, input, blocked_path, places, local_settings_trusted(host, &places.project))
 }
 
 fn remembered_with_local_trust(tool: &str, input: &crate::domain::tool_input::ToolInput, blocked_path: Option<&str>, places: &Places, local_trusted: bool) -> Option<Vec<String>> {
@@ -66,7 +116,7 @@ fn remembered_with_local_trust(tool: &str, input: &crate::domain::tool_input::To
 /// be asked about again; a folder without its rule is more than was approved). False when
 /// everything was already there.
 pub fn save_always(project: &Path, always: &Always) -> Result<bool, SettingsError> {
-    update(&local_settings_path(project), |settings| {
+    update(project, |settings| {
         // Every rule is tried (no short-circuit), so all of them end up in the file.
         #[allow(clippy::unnecessary_fold)] // `any` would stop at the first rule already there.
         let rule_added = always.rules.iter().fold(false, |added, rule| settings.add(List::Allow, rule) || added);
@@ -110,32 +160,37 @@ fn write_private_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     result
 }
 
-/// Load `path`, apply `edit`, and write the file back only when `edit` changed something.
+/// Load the project's local settings, apply `edit`, and write the file back only when `edit`
+/// changed something, remembering what was written (see [`local_settings_trusted`]).
 /// Returns whether it did.
-fn update(path: &Path, edit: impl FnOnce(&mut Settings) -> bool) -> Result<bool, SettingsError> {
-    let mut settings = load(path)?;
+fn update(project: &Path, edit: impl FnOnce(&mut Settings) -> bool) -> Result<bool, SettingsError> {
+    let path = local_settings_path(project);
+    let mut settings = load(&path)?;
     if !edit(&mut settings) {
         return Ok(false);
     }
-    write_private_atomic(path, &settings.to_text())
-        .map_err(|e| SettingsError(format!("{}: cannot write it ({e})", path.display())))?;
+    let text = settings.to_text();
+    write_private_atomic(&path, &text).map_err(|e| SettingsError(format!("{}: cannot write it ({e})", path.display())))?;
+    if let Some(state) = jev_shared::infrastructure::jsonl_log::state_dir() {
+        record_written(&state, project, &text);
+    }
     Ok(true)
 }
 
 /// Add an allow rule to the project's local settings. False when it was already there.
 pub fn add_allow_rule(project: &Path, rule: &str) -> Result<bool, SettingsError> {
-    update(&local_settings_path(project), |s| s.add(List::Allow, rule))
+    update(project, |s| s.add(List::Allow, rule))
 }
 
 /// Remove an allow rule from the project's local settings. False when it was not there.
 pub fn remove_allow_rule(project: &Path, rule: &str) -> Result<bool, SettingsError> {
-    update(&local_settings_path(project), |s| s.remove(List::Allow, rule))
+    update(project, |s| s.remove(List::Allow, rule))
 }
 
 /// Add an additional directory (Claude Code may then read and edit inside it). False when
 /// it was already there.
 pub fn add_directory(project: &Path, dir: &Path) -> Result<bool, SettingsError> {
-    update(&local_settings_path(project), |s| s.add(List::Directories, &dir.to_string_lossy()))
+    update(project, |s| s.add(List::Directories, &dir.to_string_lossy()))
 }
 
 /// The folder a `/permissions dir` argument names: `~` and a relative path resolved, and it

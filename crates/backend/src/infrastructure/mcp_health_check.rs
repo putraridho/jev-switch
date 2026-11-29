@@ -6,6 +6,7 @@
 //! claimed for Codex: an enabled server it cannot vouch for stays [`McpHealth::Unknown`].
 
 use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -105,10 +106,15 @@ pub fn parse_codex_json(stdout: &str) -> Vec<(String, McpHealth)> {
         .collect()
 }
 
-/// Run `program args`, killing it after `timeout`: its stdout, or why it failed.
-fn run(program: &str, args: &[&str], timeout: Duration) -> Result<String, String> {
+/// Run `program args` (in `dir` when given), killing it after `timeout`: its stdout, or why
+/// it failed.
+fn run(program: &str, args: &[&str], dir: Option<&Path>, timeout: Duration) -> Result<String, String> {
     let shown = format!("{program} {}", args.join(" "));
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    if let Some(dir) = dir {
+        command.current_dir(dir);
+    }
+    let mut child = command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -155,17 +161,18 @@ fn run(program: &str, args: &[&str], timeout: Duration) -> Result<String, String
     }
 }
 
-/// What the provider's CLI says about each of its servers. Only Claude and Codex have a
-/// list command; other scopes answer with nothing. Blocking: call it off the UI thread.
-pub fn check(scope: McpScope) -> Result<Vec<(String, McpHealth)>, String> {
+/// What the provider's CLI says about each of its servers, asked in `dir` (the current
+/// folder when `None`). Only Claude and Codex have a list command; other scopes answer with
+/// nothing. Blocking: call it off the UI thread.
+pub fn check(scope: McpScope, dir: Option<&Path>) -> Result<Vec<(String, McpHealth)>, String> {
     match scope {
         McpScope::Claude => {
             let bin = env_file::lookup("CLAUDE_BIN").unwrap_or_else(|| "claude".into());
-            run(&bin, &["mcp", "list"], CHECK_TIMEOUT).map(|out| parse_claude_list(&out))
+            run(&bin, &["mcp", "list"], dir, CHECK_TIMEOUT).map(|out| parse_claude_list(&out))
         }
         McpScope::Codex => {
             let bin = env_file::lookup("CODEX_BIN").unwrap_or_else(|| "codex".into());
-            run(&bin, &["mcp", "list", "--json"], CHECK_TIMEOUT).map(|out| parse_codex_json(&out))
+            run(&bin, &["mcp", "list", "--json"], dir, CHECK_TIMEOUT).map(|out| parse_codex_json(&out))
         }
         McpScope::Orchestrate | McpScope::Project | McpScope::Gemini => Ok(Vec::new()),
     }
@@ -177,6 +184,7 @@ const REUSE_FOR: Duration = Duration::from_secs(60);
 /// A provider's last successful check.
 struct Kept {
     scope: McpScope,
+    dir: Option<PathBuf>,
     at: Instant,
     said: Vec<(String, McpHealth)>,
 }
@@ -185,16 +193,30 @@ struct Kept {
 static RECENT: std::sync::Mutex<Vec<Kept>> = std::sync::Mutex::new(Vec::new());
 
 /// [`check`], reusing an answer younger than [`REUSE_FOR`]. Failures are not kept.
-fn check_reusing(scope: McpScope) -> Result<Vec<(String, McpHealth)>, String> {
+fn check_reusing(scope: McpScope, dir: Option<PathBuf>) -> Result<Vec<(String, McpHealth)>, String> {
     let recent = || RECENT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(k) = recent().iter().find(|k| k.scope == scope && k.at.elapsed() < REUSE_FOR) {
+    if let Some(k) = recent().iter().find(|k| k.scope == scope && k.dir == dir && k.at.elapsed() < REUSE_FOR) {
         return Ok(k.said.clone());
     }
-    let said = check(scope)?;
+    let said = check(scope, dir.as_deref())?;
     let mut kept = recent();
     kept.retain(|k| k.scope != scope);
-    kept.push(Kept { scope, at: Instant::now(), said: said.clone() });
+    kept.push(Kept { scope, dir, at: Instant::now(), said: said.clone() });
     Ok(said)
+}
+
+/// Where Claude's list is asked. In the project it also connects to the project's `.mcp.json`
+/// servers, which starts their commands; that is only done once the person trusted the
+/// project (`/hooks trust`). Otherwise it is asked in `neutral`, where only their own servers
+/// are seen and the project's stay unchecked.
+fn claude_list_dir(has_project_servers: bool, project_trusted: bool, neutral: &Path) -> Option<PathBuf> {
+    (has_project_servers && !project_trusted).then(|| neutral.to_path_buf())
+}
+
+/// Whether the person trusted the project in the current folder with `/hooks trust`.
+fn current_project_trusted() -> bool {
+    use jev_approval::application::{extension_hooks::trust, extensions::Places};
+    std::env::current_dir().is_ok_and(|dir| Places::from_env(&dir).user.is_some_and(|user| trust::is_trusted(&user, &dir)))
 }
 
 /// Drop the kept answers, so the next check asks again (after a login, say).
@@ -212,9 +234,13 @@ pub type Answer = (String, McpScope, McpHealth);
 /// reason; a server the CLI did not mention becomes [`McpHealth::Unknown`].
 pub fn check_in_background(servers: &[McpServer]) -> std::sync::mpsc::Receiver<Answer> {
     let (tx, rx) = std::sync::mpsc::channel::<Answer>();
-    // Claude runs the project's `.mcp.json` servers too, and its list reports on them.
-    let checks: [(McpScope, &[McpScope]); 2] = [(McpScope::Claude, &[McpScope::Claude, McpScope::Project]), (McpScope::Codex, &[McpScope::Codex])];
-    for (cli, covers) in checks {
+    // Claude runs the project's `.mcp.json` servers too, and its list reports on them, but
+    // only where starting them is safe (see `claude_list_dir`).
+    let has_project = servers.iter().any(|s| s.presences.iter().any(|p| p.scope == McpScope::Project));
+    let claude_dir = claude_list_dir(has_project, has_project && current_project_trusted(), &std::env::temp_dir());
+    let checks: [(McpScope, &[McpScope], Option<PathBuf>); 2] =
+        [(McpScope::Claude, &[McpScope::Claude, McpScope::Project], claude_dir), (McpScope::Codex, &[McpScope::Codex], None)];
+    for (cli, covers, dir) in checks {
         let wanted: Vec<(String, McpScope)> =
             servers.iter().flat_map(|s| s.presences.iter().filter(|p| covers.contains(&p.scope)).map(|p| (s.name.clone(), p.scope))).collect();
         if wanted.is_empty() {
@@ -222,7 +248,7 @@ pub fn check_in_background(servers: &[McpServer]) -> std::sync::mpsc::Receiver<A
         }
         let tx = tx.clone();
         std::thread::spawn(move || {
-            let said = check_reusing(cli);
+            let said = check_reusing(cli, dir);
             for (name, scope) in wanted {
                 let health = match &said {
                     Ok(said) => said.iter().find(|(n, _)| *n == name).map_or(McpHealth::Unknown, |(_, h)| h.clone()),
@@ -248,6 +274,14 @@ posthog: https://mcp.posthog.com/mcp (HTTP) - \x1b[32m✔ Connected\x1b[0m\n\
 broken: https://x.example/mcp (HTTP) - ✗ Failed to connect\n\
 locked: https://y.example/mcp (HTTP) - ⚠ Needs authentication\n\
 fresh: node s.js - ⏸ Pending approval\n";
+
+    #[test]
+    fn claude_is_asked_outside_an_untrusted_project_with_its_own_servers() {
+        let neutral = Path::new("/tmp");
+        assert_eq!(claude_list_dir(true, false, neutral).as_deref(), Some(neutral), "untrusted .mcp.json servers are never started");
+        assert_eq!(claude_list_dir(true, true, neutral), None);
+        assert_eq!(claude_list_dir(false, false, neutral), None, "no project servers: the project folder is safe");
+    }
 
     #[test]
     fn claude_lines_become_states() {
@@ -292,26 +326,26 @@ fresh: node s.js - ⏸ Pending approval\n";
 
     #[test]
     fn providers_without_a_list_command_answer_nothing() {
-        assert_eq!(check(McpScope::Gemini), Ok(Vec::new()));
-        assert_eq!(check(McpScope::Project), Ok(Vec::new()));
+        assert_eq!(check(McpScope::Gemini, None), Ok(Vec::new()));
+        assert_eq!(check(McpScope::Project, None), Ok(Vec::new()));
     }
 
     #[test]
     fn a_check_is_kept_for_a_minute_and_forgotten_on_demand() {
         let kept = || RECENT.lock().unwrap().iter().any(|k| k.scope == McpScope::Gemini);
-        assert_eq!(check_reusing(McpScope::Gemini), Ok(Vec::new()));
+        assert_eq!(check_reusing(McpScope::Gemini, None), Ok(Vec::new()));
         assert!(kept(), "a successful check is kept");
-        assert_eq!(check_reusing(McpScope::Gemini), Ok(Vec::new()));
+        assert_eq!(check_reusing(McpScope::Gemini, None), Ok(Vec::new()));
         forget_checks();
         assert!(!kept(), "forgotten");
     }
 
     #[test]
     fn a_slow_or_failing_command_is_an_error() {
-        let slow = run("sleep", &["5"], Duration::from_millis(200));
+        let slow = run("sleep", &["5"], None, Duration::from_millis(200));
         assert!(slow.as_ref().is_err_and(|e| e.contains("longer than")), "{slow:?}");
-        let failing = run("sh", &["-c", "echo nope >&2; exit 3"], CHECK_TIMEOUT);
+        let failing = run("sh", &["-c", "echo nope >&2; exit 3"], None, CHECK_TIMEOUT);
         assert!(failing.as_ref().is_err_and(|e| e.contains("nope")), "{failing:?}");
-        assert!(run("jev-no-such-program", &[], CHECK_TIMEOUT).is_err());
+        assert!(run("jev-no-such-program", &[], None, CHECK_TIMEOUT).is_err());
     }
 }

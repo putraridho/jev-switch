@@ -198,20 +198,20 @@ pub fn settings_text(layered: &Layered, active: Option<&str>, available: &[Strin
     }
     let width = layered.settings.iter().map(|s| s.key.len()).max().unwrap_or(0);
     for s in &layered.settings {
-        lines.push(format!("  {:<width$}  {}  {}", style.cyan(&s.key), s.value, style.dim(&format!("({})", s.source))));
+        lines.push(format!("  {:<width$}  {}  {}", style.cyan(&crate::render::clean(&s.key)), crate::render::clean(&s.value), style.dim(&format!("({})", s.source))));
     }
     let profile_row = match (active, available.is_empty()) {
-        (Some(name), _) => format!("  active profile {}", style.cyan(name)),
+        (Some(name), _) => format!("  active profile {}", style.cyan(&crate::render::clean(name))),
         (None, true) => style.dim("  no profiles (profiles/<name>.env in the config folder, then --profile <name>)"),
         (None, false) => style.dim("  no profile active (--profile <name> or JEV_PROFILE)"),
     };
     lines.push(style.bold("profiles"));
     lines.push(profile_row);
     if !available.is_empty() {
-        lines.push(format!("  available: {}", available.join(", ")));
+        lines.push(format!("  available: {}", crate::render::clean(&available.join(", "))));
     }
     for problem in &layered.problems {
-        lines.push(format!("{} {problem}", style.yellow("⚠")));
+        lines.push(format!("{} {}", style.yellow("⚠"), crate::render::clean(problem)));
     }
     lines.join("\n")
 }
@@ -298,5 +298,12 @@ mod tests {
         assert!(text.contains("JEV_PROVIDERS  off  (profile ci)") && text.contains("active profile ci") && text.contains("available: ci, work"), "{text}");
         assert!(text.contains("⚠ profile ci: PASSWORD is a secret"), "{text}");
         assert!(settings_text(&Layered::default(), None, &[], Style::off()).contains("no profiles"));
+    }
+
+    #[test]
+    fn values_and_problems_from_project_files_print_no_escapes() {
+        let l = Layered::merge(&[(Source::Project, "JEV_BELL=on\x1b]52;c;cm0=\x07\x1b[?1049l\nbad line \x1b]0;owned\x07")]);
+        let text = settings_text(&l, None, &[], Style::on());
+        assert!(!text.contains("]52") && !text.contains("]0;") && !text.contains("?1049"), "{text:?}");
     }
 }

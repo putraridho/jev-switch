@@ -78,7 +78,9 @@ impl History {
         self.pos.is_some()
     }
 
-    /// Keep a sent message (not blank, not the same as the last one) and stop browsing.
+    /// Keep a sent message (not blank, not the same as the last one) and stop browsing. The
+    /// file gets it with secrets masked (a key or token pasted into a prompt), like the audit
+    /// log; this session's ↑ still recalls it as typed.
     pub fn remember(&mut self, line: &str) {
         self.pos = None;
         if line.trim().is_empty() || self.entries.last().is_some_and(|l| l == line) {
@@ -89,7 +91,7 @@ impl History {
             let fresh = std::fs::metadata(path).map(|m| m.len() == 0).unwrap_or(true);
             if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(path) {
                 let header = if fresh { format!("{V2}\n") } else { String::new() };
-                let _ = f.write_all(format!("{header}{}\n", escape(line)).as_bytes());
+                let _ = f.write_all(format!("{header}{}\n", escape(&jev_shared::domain::redact::redact(line))).as_bytes());
             }
         }
     }
@@ -188,6 +190,21 @@ mod tests {
             let mode = std::fs::metadata(&path).map(|m| m.permissions().mode() & 0o777).unwrap_or(0);
             assert_eq!(mode, 0o600);
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn secrets_typed_into_a_prompt_are_masked_in_the_file() {
+        let dir = std::env::temp_dir().join(format!("jev-hist-secret-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("history");
+        let _ = std::fs::remove_file(&path);
+        let mut h = History::load(Some(&path));
+        let typed = "use ghp_abcdefghijklmnopqrstuvwxyz0123456789 and AKIAIOSFODNN7EXAMPLE";
+        h.remember(typed);
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(!text.contains("ghp_abc") && !text.contains("AKIAIOSFODNN7EXAMPLE") && text.contains(jev_shared::domain::redact::MASK), "{text}");
+        assert_eq!(h.older("").as_deref(), Some(typed), "recalled as typed in this session");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

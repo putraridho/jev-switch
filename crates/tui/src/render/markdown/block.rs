@@ -1,18 +1,13 @@
 //! Line-level block syntax: headings, list items, fences and code lines.
 
-use crate::render::ansi::strip_ansi;
+use crate::render::clean;
 use crate::render::highlight::{highlight_line, Lang, LineState};
 use crate::render::look::Look;
 
-/// Remove escape sequences and control characters (except tab) from model text, so
-/// nothing the model prints can drive the terminal.
+/// One line of an answer as it may reach a terminal: [`clean`]ed, so escapes and controls are
+/// gone and every tab (in a table cell too, not only leading ones) is spaces to its stop.
 pub(super) fn sanitize_answer_line(line: &str) -> String {
-    strip_ansi(line.trim_end_matches('\r')).chars().filter(|c| !c.is_control() || *c == '\t').collect()
-}
-
-pub(super) fn expand_leading_tabs(line: &str) -> String {
-    let rest = line.trim_start_matches('\t');
-    format!("{}{rest}", "    ".repeat(line.len() - rest.len()))
+    clean(line).into_owned()
 }
 
 /// `(indent, marker, rest)` of a list item or quote line.

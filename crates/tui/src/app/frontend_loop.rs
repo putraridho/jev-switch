@@ -267,7 +267,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
         drop(events);
         keys_off();
         for text in late {
-            println!("{text}");
+            println!("{}", crate::render::printable(&text));
         }
     } else {
         for text in late {

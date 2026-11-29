@@ -81,7 +81,7 @@ fn approval_rows(a: &crate::app::screen_state::Approval, w: usize, lk: &Look) ->
         rows.push(truncate_to_width(&format!("{INDENT}  {}", lk.faint(&format!("… {} more lines · pgup/pgdn to scroll", first + below))), w));
     }
     for note in &a.notes {
-        for line in wrap_to_width(note, inner) {
+        for line in wrap_to_width(&crate::render::clean(note), inner) {
             rows.push(truncate_to_width(&format!("{INDENT}  {}", lk.secondary(&line)), w));
         }
     }

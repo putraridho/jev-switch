@@ -191,8 +191,8 @@ fn privacy_text(g: &Guards, lk: &Look) -> String {
         setting_row(lk, "privacy rules", &p.rule_count().to_string(), ""),
         setting_row(lk, "routing rules", &g.rules.lines().count().to_string(), ""),
     ];
-    rows.extend(g.rules.lines().map(|line| format!("    {}", lk.secondary(line))));
-    rows.extend(g.problems.iter().map(|problem| format!("  {} {}", lk.alert("✗"), lk.ink(&format!("could not read: {problem}")))));
+    rows.extend(g.rules.lines().map(|line| format!("    {}", lk.secondary(&crate::render::clean(line)))));
+    rows.extend(g.problems.iter().map(|problem| format!("  {} {}", lk.alert("✗"), lk.ink(&format!("could not read: {}", crate::render::clean(problem))))));
     rows.push(lk.faint("/privacy audit shows what was sent"));
     rows.join("\n")
 }

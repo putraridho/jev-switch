@@ -44,7 +44,7 @@ pub(super) fn update_command(yes: bool) -> i32 {
             return 2;
         }
     }
-    match action.run(&mut |line| println!("  {line}")) {
+    match action.run(&mut |line| println!("  {}", crate::render::clean(line))) {
         Ok(version) => {
             println!("jev-code {version} is installed");
             0

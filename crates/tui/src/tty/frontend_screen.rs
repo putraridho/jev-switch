@@ -128,13 +128,14 @@ impl<W: Write> Screen<W> {
     }
 
     /// Print finished output above the live area (it scrolls into the scrollback), then
-    /// draw `frame` under it.
+    /// draw `frame` under it. The one way inline output reaches the terminal, so it is made
+    /// [`printable`](crate::render::printable) here: only our colours get through.
     pub fn print_above(&mut self, text: &str, frame: &Frame) {
         let mut buf = String::from(SYNC_ON);
         self.to_top(&mut buf);
         buf.push_str(CLEAR_DOWN);
         // Raw mode: a line feed alone does not return to the first column.
-        for line in text.split('\n') {
+        for line in crate::render::printable(text).split('\n') {
             buf.push_str(line);
             if self.styled {
                 buf.push_str("\x1b[0m");
@@ -260,6 +261,18 @@ mod tests {
         let out = String::from_utf8(s.into_inner()).unwrap_or_default();
         assert!(out.starts_with("\x1b[?2026h\x1b[?25l\x1b[2J\x1b[1;1H\x1b[2Kchat\x1b[2;1H\x1b[2Kbox\x1b[3;1H\x1b[2Kfoot\x1b[2;3H\x1b[?25h"), "{out:?}");
         assert_eq!(&out[before..], "\x1b[?2026h\x1b[?25l\x1b[3;1H\x1b[2KFOOT\x1b[2;3H\x1b[?25h\x1b[?2026l");
+    }
+
+    #[test]
+    fn printing_above_lets_only_colours_through() {
+        let mut s = Screen::new(Vec::new(), true);
+        s.print_above("\x1b[2mlog\x1b[0m \x1b]52;c;cm0gLXJmIH4K\x07\x1b]0;owned\x07\x1b[?1049l\x1b[9C\u{9b}2J\x1bPq\x1b\\done", &frame(&[], None));
+        let out = written(s);
+        let printed = out.split("\r\n").next().unwrap_or("");
+        assert!(printed.ends_with("\x1b[2mlog\x1b[0m 2Jdone\x1b[0m"), "{out:?}");
+        for bad in ["]52", "]0;", "?1049l", "[9C", "\u{9b}", "\x1bP"] {
+            assert!(!out.contains(bad), "{bad:?} got through: {out:?}");
+        }
     }
 
     #[test]

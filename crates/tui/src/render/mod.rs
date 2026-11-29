@@ -86,7 +86,7 @@ pub use status::{input_row, status_line, Spinner, SPINNER_FRAMES, SPINNER_FRAME_
 pub use style::{background_from_env, light_background, set_light_background, stderr_is_tty, stdout_is_tty, Style, Theme};
 pub use summary::{turn_closing, turn_summary, SummaryFacts};
 pub use text::{clock_12h, grouped, human_count, human_duration, local_clock};
-pub use width::{char_width, clean, display_width, set_no_colour_anywhere, terminal_width, truncate_to_width, width_from_env, DEFAULT_WIDTH, MIN_WIDTH};
+pub use width::{char_width, clean, clean_keep_tabs, display_width, fold_to_width, printable, set_no_colour_anywhere, terminal_width, truncate_to_width, width_from_env, DEFAULT_WIDTH, MIN_WIDTH};
 pub use wrap::wrap_to_width;
 pub use workflows::{workflows_text, DelegationRow, OpenWorkerRow, WorkflowFacts};
 

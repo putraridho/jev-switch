@@ -21,17 +21,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         assert_eq!(load_saved(&dir), None);
-        for m in Mode::ALL {
+        for m in Mode::ALL.into_iter().filter(|m| *m != Mode::Auto) {
             save(&SystemHost, &dir, m).unwrap();
             assert_eq!(load_saved(&dir), Some(m));
         }
+        // Auto lasts one session: the last mode that carries over stays kept.
+        save(&SystemHost, &dir, Mode::Auto).unwrap();
+        assert_eq!(load_saved(&dir), Some(Mode::Plan));
         std::fs::write(saved_path(&dir), "bypassPermissions").unwrap();
         assert_eq!(load_saved(&dir), None);
         std::fs::write(saved_path(&dir), "").unwrap();
         assert_eq!(load_saved(&dir), None);
         let nested = dir.join("a/b");
-        save(&SystemHost, &nested, Mode::Auto).unwrap();
-        assert_eq!(load_saved(&nested), Some(Mode::Auto));
+        save(&SystemHost, &nested, Mode::Ask).unwrap();
+        assert_eq!(load_saved(&nested), Some(Mode::Ask));
         assert_eq!(std::fs::read_dir(&nested).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }

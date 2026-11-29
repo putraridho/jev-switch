@@ -12,7 +12,7 @@ mod table;
 #[cfg(test)]
 mod tests;
 
-use block::{code_line, expand_leading_tabs, fence_of, heading_text, list_marker, sanitize_answer_line, Fence};
+use block::{code_line, fence_of, heading_text, list_marker, sanitize_answer_line, Fence};
 use inline::{draw_wrapped, parse_inline, to_words};
 use table::render_table;
 
@@ -22,7 +22,8 @@ use table::render_table;
 /// `width`. Code blocks, table rows and URLs are never wrapped or broken; any other
 /// word wider than the line is split by column. An unclosed fence treats the rest as
 /// code. Escape sequences and control characters in the text are removed. With a
-/// disabled style the text is returned UNCHANGED, so pipes and logs stay raw.
+/// disabled style the markdown is left as written: on a terminal each line is cleaned (tabs
+/// become spaces), and pipes and logs get the text UNCHANGED.
 pub fn answer_text(text: &str, style: Style, width: usize) -> String {
     if !style.enabled {
         // Colour off: keep the text as written, but never pass control sequences to a
@@ -35,7 +36,7 @@ pub fn answer_text(text: &str, style: Style, width: usize) -> String {
     let mut fence: Option<Fence> = None;
     let mut table: Vec<String> = Vec::new();
     for raw in text.split('\n') {
-        let line = expand_leading_tabs(&sanitize_answer_line(raw));
+        let line = sanitize_answer_line(raw);
         if let Some(open) = fence.as_mut() {
             match fence_of(&line) {
                 Some((c, n, info)) if c == open.ch && n >= open.len && info.is_empty() => fence = None,

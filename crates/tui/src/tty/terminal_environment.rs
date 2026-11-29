@@ -101,8 +101,6 @@ impl TermEnv {
 /// redraw crawl; the rest is dropped and the person is told.
 pub const MAX_PASTE_BYTES: usize = 256 * 1024;
 
-const PASTE_START: &str = "\x1b[200~";
-const PASTE_END: &str = "\x1b[201~";
 
 /// What was made of a paste.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,11 +110,13 @@ pub struct Pasted {
     pub truncated: bool,
 }
 
-/// Clean a pasted text: the bracketed-paste markers are removed (pasted text that contains
-/// the end marker could otherwise end the paste early and run the rest as typed keys), and a
-/// huge paste is cut at a character boundary.
+/// Clean a pasted text: line ends become `\n`, and every escape sequence and control
+/// character other than a newline or a tab is removed, the bracketed-paste markers with them
+/// (pasted text that contains the end marker could otherwise end the paste early and run the
+/// rest as typed keys, and a removal can never rebuild one, since no ESC is left). A huge
+/// paste is cut at a character boundary.
 pub fn sanitize_paste(raw: &str) -> Pasted {
-    let text = raw.replace(PASTE_END, "").replace(PASTE_START, "");
+    let text = crate::render::clean_keep_tabs(&raw.replace("\r\n", "\n").replace('\r', "\n")).into_owned();
     if text.len() <= MAX_PASTE_BYTES {
         return Pasted { text, truncated: false };
     }
@@ -175,6 +175,15 @@ mod tests {
     fn paste_markers_inside_a_paste_are_removed() {
         let p = sanitize_paste("ls\x1b[201~\nrm -rf x\x1b[200~y");
         assert_eq!(p, Pasted { text: "ls\nrm -rf xy".into(), truncated: false });
+    }
+
+    #[test]
+    fn a_paste_cannot_rebuild_an_end_marker_or_carry_escapes() {
+        let p = sanitize_paste("ls\x1b[20\x1b[201~1~\nrm -rf ~\n");
+        assert!(!p.text.contains('\x1b'), "{:?}", p.text);
+        assert_eq!(sanitize_paste(&p.text).text, p.text, "cleaning twice changes nothing");
+        let p = sanitize_paste("x\x1b]52;c;cm0=\x07y\u{9b}\tz\r\nw\rv");
+        assert_eq!(p.text, "xy\tz\nw\nv");
     }
 
     #[test]

@@ -98,10 +98,10 @@ mod tests {
     fn everything_the_last_session_left_is_read_together() {
         let d = dir("saved");
         assert_eq!(Saved::load(&d), Saved::default());
-        jev_approval::application::mode_store::save(&jev_shared::infrastructure::system_host::SystemHost, &d, Mode::Auto).unwrap();
+        jev_approval::application::mode_store::save(&jev_shared::infrastructure::system_host::SystemHost, &d, Mode::Plan).unwrap();
         save_flag(&d, Flag::Orchestrate, false).unwrap();
         save_flag(&d, Flag::Thinking, true).unwrap();
-        assert_eq!(Saved::load(&d), Saved { mode: Some(Mode::Auto), orchestrate: Some(false), routing: None, thinking: Some(true) });
+        assert_eq!(Saved::load(&d), Saved { mode: Some(Mode::Plan), orchestrate: Some(false), routing: None, thinking: Some(true) });
         let _ = std::fs::remove_dir_all(&d);
     }
 }

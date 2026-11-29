@@ -36,7 +36,7 @@ pub fn key_bytes(event: &KeyEvent) -> Vec<u8> {
         KeyCode::Insert => b"\x1b[2~".to_vec(),
         KeyCode::PageUp => b"\x1b[5~".to_vec(),
         KeyCode::PageDown => b"\x1b[6~".to_vec(),
-        KeyCode::F(_) => b"\x1bOP".to_vec(),
+        KeyCode::F(n) => return function_key(n),
         _ => return Vec::new(),
     };
     // Alt and a letter is Esc, then the letter.
@@ -44,6 +44,19 @@ pub fn key_bytes(event: &KeyEvent) -> Vec<u8> {
         bytes.insert(0, 0x1b);
     }
     bytes
+}
+
+/// What an xterm sends for function key `n`: `ESC O P`..`ESC O S` for F1 to F4, `ESC [ 15 ~`
+/// and on for F5 to F12 (the numbers skip 16 and 22). Nothing for keys past F12.
+fn function_key(n: u8) -> Vec<u8> {
+    match n {
+        1..=4 => vec![0x1b, b'O', b'P' + (n - 1)],
+        5..=12 => {
+            let code = [15, 17, 18, 19, 20, 21, 23, 24][usize::from(n - 5)];
+            format!("\x1b[{code}~").into_bytes()
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// Reading keys from the Windows console as bytes.
@@ -177,6 +190,19 @@ mod tests {
         assert_eq!(press(KeyCode::Enter, KeyModifiers::SHIFT), b"\x1b\r");
         assert_eq!(press(KeyCode::Enter, KeyModifiers::ALT), b"\x1b\r");
         assert_eq!(press(KeyCode::Char('x'), KeyModifiers::ALT), b"\x1bx");
+    }
+
+    #[test]
+    fn each_function_key_sends_its_own_sequence() {
+        assert_eq!(press(KeyCode::F(1), KeyModifiers::NONE), b"\x1bOP");
+        assert_eq!(press(KeyCode::F(4), KeyModifiers::NONE), b"\x1bOS");
+        assert_eq!(press(KeyCode::F(5), KeyModifiers::NONE), b"\x1b[15~");
+        assert_eq!(press(KeyCode::F(6), KeyModifiers::NONE), b"\x1b[17~");
+        assert_eq!(press(KeyCode::F(12), KeyModifiers::NONE), b"\x1b[24~");
+        assert!(press(KeyCode::F(13), KeyModifiers::NONE).is_empty());
+        assert!(press(KeyCode::F(0), KeyModifiers::NONE).is_empty());
+        let all: std::collections::HashSet<Vec<u8>> = (1..=12).map(|n| press(KeyCode::F(n), KeyModifiers::NONE)).collect();
+        assert_eq!(all.len(), 12, "no two function keys alike");
     }
 
     #[test]

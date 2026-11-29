@@ -14,6 +14,15 @@ use super::*;
     }
 
     #[test]
+    fn colour_off_on_a_terminal_expands_every_tab() {
+        let tty_off = Style { enabled: false, terminal: true };
+        let out = answer_text("| a\tb | c |\n|---|---|\n| 1\t2 | 3 |\n\tcode", tty_off, 40);
+        assert!(!out.contains('\t') && !out.contains('\x1b'), "{out:?}");
+        let on = answer_text("| a\tb | c |\n|---|---|\n| 1\t2 | 3 |", Style::on(), 40);
+        assert!(!on.contains('\t'), "a tab inside a table cell: {on:?}");
+    }
+
+    #[test]
     fn answer_text_survives_weird_input() {
         let weird = [
             "",

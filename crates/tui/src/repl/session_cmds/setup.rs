@@ -123,7 +123,7 @@ impl Repl {
             return;
         }
         let console = &self.console;
-        match action.run(&mut |line| console.out(&format!("  {}", style.dim(line)))) {
+        match action.run(&mut |line| console.out(&format!("  {}", style.dim(&crate::render::clean(line))))) {
             Ok(version) => self.console.out(&format!("{} jev-code {version} is installed. Restart jev-code to use it (this session keeps running the old one).", style.green("✓"))),
             Err(why) => self.console.out(&format!("{} {why}", style.yellow("⚠"))),
         }

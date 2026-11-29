@@ -9,15 +9,43 @@ use crate::domain::tool_input::ToolInput;
 use crate::domain::visible_text::is_invisible;
 
 
-/// What git says when it fails for a reason that is not the repository's doing.
-const HARMLESS_GIT_FAILURES: [&str; 3] = ["not a git repository", "index.lock", "cannot change to"];
+/// What git says when it fails for a passing reason that is not the repository's doing.
+const PASSING_GIT_FAILURES: [&str; 2] = ["index.lock", "cannot change to"];
 
-/// The decision of `claude_settings_file::local_settings_tracked` from git's exit code and what it said.
-pub fn tracked_from_git(code: Option<i32>, stderr: &str) -> bool {
+/// Where the project's `.claude/settings.local.json` stands, from git's answer to
+/// `ls-files --error-unmatch`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocalSettingsOrigin {
+    /// Committed to the repository, or git failed in a way the repository could cause (a
+    /// folder owned by someone else, "dubious ownership", a damaged index): not the person's.
+    Tracked,
+    /// In a repository and not committed (or git failed for a passing reason: a locked index,
+    /// a missing folder): the person's own, since git would show a file that came with a clone.
+    Untracked,
+    /// Not in a git repository (a zip or tarball, a template) or no git at all: nothing says
+    /// who put the file there.
+    NoRepository,
+}
+
+/// The [`LocalSettingsOrigin`] from git's exit code and what it said.
+pub fn local_settings_origin(code: Option<i32>, stderr: &str) -> LocalSettingsOrigin {
     match code {
-        Some(0) => true,
-        Some(1) => false,
-        _ => !HARMLESS_GIT_FAILURES.iter().any(|text| stderr.contains(text)),
+        Some(0) => LocalSettingsOrigin::Tracked,
+        Some(1) => LocalSettingsOrigin::Untracked,
+        _ if stderr.contains("not a git repository") => LocalSettingsOrigin::NoRepository,
+        _ if PASSING_GIT_FAILURES.iter().any(|text| stderr.contains(text)) => LocalSettingsOrigin::Untracked,
+        _ => LocalSettingsOrigin::Tracked,
+    }
+}
+
+/// Whether the local settings may be passed to Claude Code and read for remembered rules.
+/// Outside a repository a shipped file would look just like the person's own, so there the
+/// file counts only when jev-code wrote it as it is now (`written_by_jev`, asked only then).
+pub fn local_settings_trusted(origin: LocalSettingsOrigin, written_by_jev: impl FnOnce() -> bool) -> bool {
+    match origin {
+        LocalSettingsOrigin::Tracked => false,
+        LocalSettingsOrigin::Untracked => true,
+        LocalSettingsOrigin::NoRepository => written_by_jev(),
     }
 }
 

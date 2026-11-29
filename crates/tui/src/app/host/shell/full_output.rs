@@ -130,18 +130,26 @@ impl Keeper {
         }
     }
 
-    /// Make `<project>/.jev/outputs/<time>-<command>.log`, with a `.gitignore` that keeps the
-    /// folder out of git, and remove week-old outputs.
+    /// Make `<project>/.jev/outputs/<time>-<command>.log` (owner-only), with a `.gitignore`
+    /// that keeps the folder out of git, and remove week-old outputs. Nothing is written
+    /// through a symlink: a repository could commit `.jev` or `.jev/outputs` as one to make
+    /// this write, or delete, somewhere else.
     fn open(&self, command: &str) -> Option<(std::fs::File, PathBuf)> {
-        std::fs::create_dir_all(&self.dir).ok()?;
-        let ignore = self.dir.join(".gitignore");
-        if !ignore.exists() {
-            let _ = std::fs::write(&ignore, "*\n");
+        let jev = self.project.join(".jev");
+        for dir in [&jev, &self.dir] {
+            match std::fs::symlink_metadata(dir) {
+                Ok(m) if m.is_dir() => {}
+                Ok(_) => return None,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => std::fs::create_dir(dir).ok()?,
+                Err(_) => return None,
+            }
         }
+        // `create_new` never follows a symlink, dangling or not, at the final name.
+        let _ = new_private_file(&self.dir.join(".gitignore")).and_then(|mut f| f.write_all(b"*\n"));
         prune(&self.dir);
         let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
         let path = self.dir.join(format!("{ms}-{}.log", slug(command)));
-        let f = std::fs::OpenOptions::new().create_new(true).write(true).open(&path).ok()?;
+        let f = new_private_file(&path).ok()?;
         Some((f, path))
     }
 
@@ -178,13 +186,35 @@ fn slug(command: &str) -> String {
     if s.is_empty() { "output".to_string() } else { s.join("-").chars().take(40).collect() }
 }
 
+/// A new file at `path`, readable by the owner only. Fails when anything is there already,
+/// a symlink included.
+fn new_private_file(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    options.open(path)
+}
+
+/// Whether `name` is one jev-code gives an output: `<millis>-<slug>.log`.
+fn our_output(name: &str) -> bool {
+    let Some((ms, rest)) = name.strip_suffix(".log").and_then(|n| n.split_once('-')) else { return false };
+    !ms.is_empty() && ms.bytes().all(|b| b.is_ascii_digit()) && !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// Remove week-old outputs jev-code wrote: plain files named as it names them, nothing else.
 fn prune(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     let now = std::time::SystemTime::now();
     for e in entries.flatten() {
-        let p = e.path();
-        if p.extension().is_some_and(|x| x == "log") && e.metadata().and_then(|m| m.modified()).ok().and_then(|t| now.duration_since(t).ok()).is_some_and(|age| age > KEEP_FOR) {
-            let _ = std::fs::remove_file(p);
+        let ours = e.file_name().to_str().is_some_and(our_output);
+        // `DirEntry::metadata` does not follow a symlink.
+        let old = e.metadata().ok().filter(std::fs::Metadata::is_file).and_then(|m| m.modified().ok()).and_then(|t| now.duration_since(t).ok()).is_some_and(|age| age > KEEP_FOR);
+        if ours && old {
+            let _ = std::fs::remove_file(e.path());
         }
     }
 }
@@ -246,5 +276,51 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join(".jev/outputs/.gitignore")).unwrap(), "*\n");
         let text = digest(&full);
         assert!(text.contains("It printed 1000 lines") && text.contains(&full.path) && text.contains("mismatched types") && text.contains("line 0"), "{text}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(dir.join(&full.path)).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+    }
+
+    fn long_output(k: &mut Keeper) {
+        for i in 0..(SHELL_KEEP_LINES + 10) {
+            k.push(&format!("line {i}\n"), "grep -r x");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_outputs_folder_is_never_written_or_pruned() {
+        let dir = scratch("symlinked");
+        let victim = scratch("symlinked-victim");
+        let old = victim.join("app.log");
+        std::fs::write(&old, "keep me").unwrap();
+        let week_ago = std::time::SystemTime::now() - KEEP_FOR - std::time::Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(&old).unwrap().set_modified(week_ago).unwrap();
+        std::os::unix::fs::symlink(victim.join("dangling"), victim.join(".gitignore")).unwrap();
+        std::fs::create_dir_all(dir.join(".jev")).unwrap();
+        std::os::unix::fs::symlink(&victim, dir.join(".jev/outputs")).unwrap();
+        let mut k = Keeper::new(&dir);
+        long_output(&mut k);
+        assert!(k.finish().is_none(), "no file kept through the symlink");
+        assert!(old.exists(), "nothing deleted in the folder it points to");
+        assert!(!victim.join("dangling").exists(), "nothing created through a dangling symlink");
+        assert_eq!(std::fs::read_dir(&victim).unwrap().count(), 2);
+        // A symlinked `.jev` is refused the same way.
+        let dir2 = scratch("symlinked-jev");
+        std::os::unix::fs::symlink(&victim, dir2.join(".jev")).unwrap();
+        let mut k = Keeper::new(&dir2);
+        long_output(&mut k);
+        assert!(k.finish().is_none());
+        assert!(!victim.join("outputs").exists());
+    }
+
+    #[test]
+    fn only_old_outputs_jev_named_are_pruned() {
+        assert!(our_output("1795963939077-cargo-test.log"));
+        for other in ["app.log", "1795-.log", "-x.log", "12-A.log", "12-x.txt", "audit.log"] {
+            assert!(!our_output(other), "{other}");
+        }
     }
 }

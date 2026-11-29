@@ -169,7 +169,7 @@ impl Repl {
         let mut flow = Flow::Continue;
         for (i, (title, prompt)) in inv.prompts.iter().enumerate() {
             let label = if total > 1 {
-                self.console.out(&format!("  {} {}", lk.faint(&format!("step {}/{total}:", i + 1)), lk.secondary(title)));
+                self.console.out(&format!("  {} {}", lk.faint(&format!("step {}/{total}:", i + 1)), lk.secondary(&crate::render::clean(title))));
                 format!("{} [{}/{total}]", inv.label, i + 1)
             } else {
                 inv.label.clone()

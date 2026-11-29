@@ -81,6 +81,8 @@ impl Inner {
         }
         self.disturb_question();
         self.erase();
+        // Last line of defence: only our colours reach the terminal (see `printable`).
+        let text = &*uifmt::printable(text);
         let _ = self.err.write_all(text.as_bytes());
         if !text.ends_with('\n') {
             let _ = self.err.write_all(b"\n");
@@ -102,6 +104,8 @@ impl Inner {
         self.erase();
         // The two streams share one screen: finish what is pending on stderr first.
         let _ = self.err.flush();
+        // Last line of defence: only our colours reach the terminal (see `printable`).
+        let text = &*uifmt::printable(text);
         let _ = self.out.write_all(text.as_bytes());
         if !text.ends_with('\n') {
             let _ = self.out.write_all(b"\n");
