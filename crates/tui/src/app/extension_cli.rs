@@ -135,7 +135,7 @@ mod tests {
         let installed = run(&ExtAction::Install(src.clone()), &user, off);
         assert!(installed.text.contains("kit 1.0.0 installed, 1 file(s) verified"), "{}", installed.text);
         assert_eq!(run(&ExtAction::Update(None), &user, off).text, "· kit is up to date");
-        assert!(run(&ExtAction::List, &user, off).text.contains("kit 1.0.0  verified"));
+        assert!(run(&ExtAction::List, &user, off).text.contains("kit   1.0.0   ✓ verified"));
         let removed = run(&ExtAction::Remove("kit".into()), &user, off);
         assert_eq!((removed.code, removed.text.as_str()), (0, "✓ kit removed"));
         let again = run(&ExtAction::Remove("kit".into()), &user, off);

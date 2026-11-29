@@ -183,14 +183,14 @@ def workflows_shows_orchestration_and_is_in_the_menu(w):
         p.send("\x15")
         p.settle(0.2)
         p.send("/workflows\r")
-        p.expect("Recent delegations", 10, "the workflows screen")
+        p.expect("RECENT DELEGATIONS", 10, "the workflows screen")
         shown = p.printed()
-        for part in ("Orchestration on", "Open workers", "none: nothing is running or waiting for review", "none in this project yet"):
+        for part in ("ORCHESTRATION", "/orchestrate off", "OPEN WORKERS", "none: nothing is running or waiting for review", "none in this project yet"):
             if part not in shown:
                 raise Fail(f"/workflows should show {part!r}:\n{p.screen_tail()}")
         wait_prompt(p, 5)
         p.send("/workers\r")
-        p.expect("Open workers", 10, "/workers is the same screen")
+        p.expect("OPEN WORKERS", 10, "/workers is the same screen")
         quit_with_ctrl_d(p)
     finally:
         p.close()
@@ -210,7 +210,7 @@ def skill_starts_lists_shows_and_completes_a_skill(w):
         if not os.path.exists(os.path.join(w.repo, ".jev", "skills", "db", "SKILL.md")):
             raise Fail("the skill file should be written in the project")
         p.send("/skill\r")
-        p.expect("skills (1)", 10, "the list")
+        p.expect("1 found", 10, "the list")
         shown = p.printed()
         if "query the database" not in shown or "/skill show <name>" not in shown:
             raise Fail(f"the list should show the description and how to use it:\n{p.screen_tail()}")
