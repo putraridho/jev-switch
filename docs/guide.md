@@ -283,7 +283,7 @@ To skip the build, install a release: `curl -fsSL https://raw.githubusercontent.
 downloads the newest release for your platform (Linux or macOS, x86_64 or arm64; on Windows, `scripts/install-release.ps1`,
 experimental), checks its SHA-256 and installs the same programs and the orchestrate mod.
 
-To get a new version, run `/update` in a session (or `jev-code update [--yes]` in a shell). What it
+To get a new version, run `/update` in a session (or `jev-code update [--yes]` in a shell; `jev-code -u`, `--update` and `--upgrade` do the same). What it
 updates depends on how jev-code was installed:
 
 - **A downloaded release** (the install script above, or a release binary) looks at the newest GitHub

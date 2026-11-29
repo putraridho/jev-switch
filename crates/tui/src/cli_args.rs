@@ -98,7 +98,8 @@ where
     let mut every: Option<Schedule> = None;
     let mut times: Option<u32> = None;
     while let Some(arg) = it.next() {
-        if first && arg == "update" {
+        // `update`, or one of its flag spellings (`-u`, `--update`, `--upgrade`), first.
+        if first && matches!(arg.as_str(), "update" | "-u" | "--update" | "--upgrade") {
             let rest: Vec<String> = it.collect();
             out.action = match rest.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
                 [] => Action::Update { yes: false },
@@ -205,6 +206,7 @@ USAGE:
   jev-code doctor [project-dir]      check the setup and say how to fix what is missing
   jev-code ext <list|install|update|remove|pack>   manage extensions (checksummed folders)
   jev-code update [--yes]            pull the newest jev-code (its checkout's upstream) and reinstall it
+                                     (also `jev-code -u`, `--update` or `--upgrade`)
 
 OPTIONS:
   -p, --print <prompt>   run one turn, print only the answer on stdout (progress goes to
@@ -424,6 +426,11 @@ mod tests {
         assert_eq!(ok(&["update"]).action, Action::Update { yes: false });
         assert_eq!(ok(&["update", "--yes"]).action, Action::Update { yes: true });
         assert!(bad(&["update", "now"]).contains("jev-code update [--yes]"));
+        for spelling in ["-u", "--update", "--upgrade"] {
+            assert_eq!(ok(&[spelling]).action, Action::Update { yes: false }, "{spelling}");
+            assert_eq!(ok(&[spelling, "-y"]).action, Action::Update { yes: true }, "{spelling}");
+        }
+        assert!(bad(&["proj", "-u"]).contains("-u"), "only first, like `update`");
         assert_eq!(ok(&["./update"]).dir, Some(PathBuf::from("./update")), "a folder called update is reachable");
         assert_eq!(ok(&["ext", "list"]).action, Action::Ext(ExtAction::List));
         assert_eq!(ok(&["ext", "remove", "kit"]).action, Action::Ext(ExtAction::Remove("kit".into())));

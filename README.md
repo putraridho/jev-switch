@@ -64,7 +64,7 @@ To run a single prompt from a script:
 jev-code -p "explain this codebase"
 ```
 
-To update to the latest version, run `/update` inside jev-code (or `jev-code update` from the shell).
+To update to the latest version, run `/update` inside jev-code (or `jev-code update`, or `jev-code -u`, from the shell).
 A downloaded release installs the newest GitHub release without rebuilding; a build from a checkout
 updates the checkout.
 
