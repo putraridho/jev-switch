@@ -75,12 +75,14 @@ pub fn end(run: &ShellRun, width: usize, lk: &Look) -> Vec<String> {
 }
 
 /// The closing rule: `┄┄┄┄┄ exit 0 · 0.1s` (dashed, the exit secondary) on success; a solid
-/// rule and `■ exit 101 · 48s` in alert when it failed or was stopped, `✗ could not start`
+/// rule and `■ exit 101 · 48s` in alert when it failed, `■ stopped · 3.0s` when the person
+/// stopped it, `✗ could not start`
 /// when it never ran.
 pub fn close(run: &ShellRun, width: usize, lk: &Look) -> String {
     let took = took_label(run.took);
     let (status, ok) = match (&run.failed, run.code) {
         (Some(why), _) => (format!("✗ could not start: {why}"), false),
+        (None, _) if run.stopped => (format!("■ stopped · {took}"), false),
         (None, Some(0)) => (format!("exit 0 · {took}"), true),
         (None, Some(code)) => (format!("■ exit {code} · {took}"), false),
         (None, None) => (format!("■ stopped by a signal · {took}"), false),
@@ -144,7 +146,7 @@ mod tests {
     }
 
     fn run(code: Option<i32>, took_ms: u64) -> ShellRun {
-        ShellRun { command: "git status --short".into(), output: " M src/importer.rs".into(), truncated: false, code, failed: None, full: None, took: Duration::from_millis(took_ms) }
+        ShellRun { command: "git status --short".into(), output: " M src/importer.rs".into(), truncated: false, code, failed: None, stopped: false, full: None, took: Duration::from_millis(took_ms) }
     }
 
     #[test]
@@ -160,6 +162,8 @@ mod tests {
         let lk = plain();
         assert_eq!(close(&run(Some(101), 48_000), 30, &lk), "───────────── ■ exit 101 · 48s");
         assert_eq!(close(&run(None, 3_000), 36, &lk), "─────── ■ stopped by a signal · 3.0s");
+        let stopped = ShellRun { stopped: true, ..run(None, 3_000) };
+        assert_eq!(close(&stopped, 24, &lk), "─────── ■ stopped · 3.0s");
         let never = ShellRun { failed: Some("no such shell".into()), ..run(None, 0) };
         assert_eq!(end(&never, 36, &lk), ["─── ✗ could not start: no such shell"]);
 

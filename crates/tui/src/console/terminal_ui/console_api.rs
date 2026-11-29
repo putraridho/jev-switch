@@ -289,6 +289,19 @@ impl Console {
         g.refresh();
     }
 
+    /// Name what the working row shows as running (`running cargo test`), in place of a model.
+    pub fn set_label(&self, label: &str) {
+        let mut g = self.lock();
+        if let Some(front) = &g.front {
+            front.send(FrontMsg::Label(label.to_string()));
+        }
+        if let Some(l) = g.live.as_mut() {
+            l.label = label.to_string();
+            l.activity = None;
+        }
+        g.refresh();
+    }
+
     /// A line that is not part of any turn (a background check finished): printed at once
     /// while a turn is running, through the same lock as everything else, so it lands
     /// between lines and the status line is redrawn under it. At the prompt it is held until

@@ -30,10 +30,10 @@ impl Repl {
     }
 
 
-    /// `/resume [number | words]`: continue one of this folder's saved sessions. With
-    /// several to choose from, a terminal gets the list to pick from; any other output gets
-    /// it numbered, and `/resume 2` takes one.
-    pub(super) fn resume(&mut self, query: Option<&str>) {
+    /// `/resume [number | words]`: continue one of this folder's saved sessions. A terminal
+    /// gets the list to pick from (even of one); any other output gets it numbered, and
+    /// `/resume 2` takes one. A number, or words matching a single session, take it at once.
+    pub(in crate::repl) fn resume(&mut self, query: Option<&str>) {
         let style = self.out_style();
         let all = match self.engine.resumable() {
             Ok(all) => all,
@@ -60,7 +60,9 @@ impl Repl {
             }
             None => all,
         };
-        let chosen = if candidates.len() == 1 {
+        // Only a number, or words that match one session, choose by themselves: a bare
+        // `/resume` always shows what it would switch to, so Esc can still keep this session.
+        let chosen = if candidates.len() == 1 && query.is_some() {
             Some(0)
         } else if self.paging && std::io::IsTerminal::is_terminal(&std::io::stdin()) {
             self.console.with_terminal(|| picker::run(candidates.clone(), now, style, terminal::rows(), terminal::width()))
@@ -76,7 +78,8 @@ impl Repl {
         match self.engine.resume_from(&entry.path) {
             Ok(info) => {
                 self.last_summary = None;
-                self.log.clear();
+                // The resumed turns are this session's history now: `/export` and `/copy` see them.
+                self.log = jev_session::domain::session_log::SessionLog::resumed(self.engine.sessions.records());
                 self.carry.clear();
                 let history = crate::views::resumed_history::history_block(self.engine.sessions.records(), style, terminal::width());
                 if !history.is_empty() {

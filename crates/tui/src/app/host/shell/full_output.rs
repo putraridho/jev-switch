@@ -44,7 +44,9 @@ pub struct Keeper {
     /// Everything so far, while it is short enough to need no file.
     early: Vec<String>,
     early_bytes: usize,
-    file: Option<(std::fs::File, PathBuf)>,
+    file: Option<(std::io::BufWriter<std::fs::File>, PathBuf)>,
+    /// Bytes written to the file so far.
+    written: u64,
     failed: bool,
     lines: usize,
     bytes: u64,
@@ -64,6 +66,7 @@ impl Keeper {
             early: Vec::new(),
             early_bytes: 0,
             file: None,
+            written: 0,
             failed: false,
             lines: 0,
             bytes: 0,
@@ -121,20 +124,21 @@ impl Keeper {
 
     fn write(&mut self, piece: &str) {
         let Some((f, _)) = self.file.as_mut() else { return };
-        if f.metadata().is_ok_and(|m| m.len() >= FILE_MAX_BYTES) {
+        if self.written >= FILE_MAX_BYTES {
             self.capped = true;
             return;
         }
         if f.write_all(piece.as_bytes()).is_err() {
             self.failed = true;
         }
+        self.written += piece.len() as u64;
     }
 
     /// Make `<project>/.jev/outputs/<time>-<command>.log` (owner-only), with a `.gitignore`
     /// that keeps the folder out of git, and remove week-old outputs. Nothing is written
     /// through a symlink: a repository could commit `.jev` or `.jev/outputs` as one to make
     /// this write, or delete, somewhere else.
-    fn open(&self, command: &str) -> Option<(std::fs::File, PathBuf)> {
+    fn open(&self, command: &str) -> Option<(std::io::BufWriter<std::fs::File>, PathBuf)> {
         let jev = self.project.join(".jev");
         for dir in [&jev, &self.dir] {
             match std::fs::symlink_metadata(dir) {
@@ -150,14 +154,13 @@ impl Keeper {
         let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
         let path = self.dir.join(format!("{ms}-{}.log", slug(command)));
         let f = new_private_file(&path).ok()?;
-        Some((f, path))
+        Some((std::io::BufWriter::new(f), path))
     }
 
     /// The file and digest, or `None` when the output was short (or no file could be written).
     pub fn finish(self) -> Option<FullOutput> {
         let (mut f, path) = self.file?;
-        let _ = f.flush();
-        if self.failed {
+        if f.flush().is_err() || self.failed {
             return None;
         }
         let shown = path.strip_prefix(&self.project).map_or_else(|_| path.display().to_string(), |p| p.display().to_string());

@@ -201,6 +201,91 @@ pub fn truncate_to_width(s: &str, width: usize) -> String {
     out
 }
 
+/// A finished line, styled or not, as rows of at most `width` columns, broken between words
+/// (the spaces at a break are dropped): only a word wider than a row is cut. Rows after the
+/// first keep the line's indent when it leaves room. A style running across a break is closed
+/// at the end of the row and opened again on the next, so each row stands on its own. Text is
+/// cleaned as [`truncate_to_width`] cleans it (only SGR escapes kept); a line that fits is
+/// returned as it is.
+pub fn wrap_styled(line: &str, width: usize) -> Vec<String> {
+    let width = width.max(1);
+    if display_width(line) <= width {
+        return vec![line.to_string()];
+    }
+    let (text, sgrs) = scan(line, !NO_COLOUR_ANYWHERE.load(Ordering::Relaxed), false);
+    let indent_len = text.len() - text.trim_start_matches(' ').len();
+    let indent = if text[..indent_len].width() * 2 < width { &text[..indent_len] } else { "" };
+    // Byte ranges of `text`, one per row.
+    let mut rows: Vec<(usize, usize)> = Vec::new();
+    let mut start = 0;
+    while start < text.len() {
+        let budget = if rows.is_empty() { width } else { width - indent.width() };
+        let rest = &text[start..];
+        if rest.width() <= budget {
+            rows.push((start, text.len()));
+            break;
+        }
+        let (mut used, mut fit, mut space) = (0, 0, None);
+        for (i, g) in rest.grapheme_indices(true) {
+            if g == " " && i > 0 {
+                space = Some(i);
+            }
+            used += g.width();
+            if used > budget {
+                break;
+            }
+            fit = i + g.len();
+        }
+        // A break at the last space that fits, unless the row would hold nothing but indent.
+        let end = match space.filter(|&s| s <= fit && !rest[..s].trim().is_empty()) {
+            Some(s) => s,
+            None => fit.max(rest.grapheme_indices(true).next().map_or(rest.len(), |(_, g)| g.len())),
+        };
+        rows.push((start, start + end));
+        start += end;
+        start += text[start..].len() - text[start..].trim_start_matches(' ').len();
+    }
+    let mut out = Vec::with_capacity(rows.len());
+    let mut active: Vec<&str> = Vec::new();
+    let mut next_sgr = 0;
+    for (n, (from, to)) in rows.into_iter().enumerate() {
+        let mut row = String::new();
+        if n > 0 {
+            row.push_str(indent);
+        }
+        // Styles opened on an earlier row, and any SGR that sat in the dropped spaces.
+        while next_sgr < sgrs.len() && sgrs[next_sgr].0 < from {
+            track(&mut active, sgrs[next_sgr].1);
+            next_sgr += 1;
+        }
+        row.extend(active.iter().copied());
+        let mut at = from;
+        while next_sgr < sgrs.len() && sgrs[next_sgr].0 <= to {
+            let (pos, esc) = sgrs[next_sgr];
+            row.push_str(&text[at..pos]);
+            row.push_str(esc);
+            track(&mut active, esc);
+            at = pos;
+            next_sgr += 1;
+        }
+        row.push_str(&text[at..to]);
+        if !active.is_empty() {
+            row.push_str(RESET);
+        }
+        out.push(row);
+    }
+    out
+}
+
+/// Keep the SGRs in force: a reset clears them, any other adds to them.
+fn track<'a>(active: &mut Vec<&'a str>, esc: &'a str) {
+    if esc == RESET || esc == "\x1b[m" {
+        active.clear();
+    } else {
+        active.push(esc);
+    }
+}
+
 /// The byte offset in `text` after the longest run of whole grapheme clusters that fits in
 /// `budget` columns.
 fn cut_at(text: &str, budget: usize) -> usize {
@@ -269,6 +354,31 @@ pub(crate) fn spread(left: &str, right: &str, width: usize) -> String {
 mod tests {
     use super::*;
     use crate::render::strip_ansi;
+
+    #[test]
+    fn a_long_line_wraps_between_words_and_cuts_only_a_word_wider_than_a_row() {
+        let notice = "⚠ unknown permissions subcommand `frob`; usage: /permissions [allow <rule> | remove <rule> | dir <path>]";
+        let rows = wrap_styled(notice, 40);
+        assert_eq!(rows, ["⚠ unknown permissions subcommand `frob`;", "usage: /permissions [allow <rule> |", "remove <rule> | dir <path>]"]);
+        assert_eq!(rows.join(" "), notice, "nothing lost but the spaces at the breaks");
+        assert_eq!(wrap_styled("fits", 10), ["fits"]);
+        assert_eq!(wrap_styled("a abcdefghijklmnop b", 6), ["a", "abcdef", "ghijkl", "mnop b"]);
+        // A hanging indent keeps a block's shape.
+        assert_eq!(wrap_styled("  Paid money (hard: a paid attempt is refused)", 20), ["  Paid money (hard:", "  a paid attempt is", "  refused)"]);
+        for row in wrap_styled(&"word ".repeat(50), 17) {
+            assert!(display_width(&row) <= 17, "{row:?}");
+        }
+    }
+
+    #[test]
+    fn a_style_running_across_a_break_is_closed_and_reopened() {
+        let line = format!("plain \x1b[33m{}\x1b[0m end", "amber words here");
+        let rows = wrap_styled(&line, 12);
+        assert_eq!(rows.iter().map(|r| strip_ansi(r)).collect::<Vec<_>>(), ["plain amber", "words here", "end"]);
+        assert_eq!(rows[0], "plain \x1b[33mamber\x1b[0m");
+        assert_eq!(rows[1], "\x1b[33mwords here\x1b[0m");
+        assert_eq!(rows[2], "end");
+    }
 
     #[test]
     fn truncating_keeps_colours_but_drops_other_escapes_and_controls() {

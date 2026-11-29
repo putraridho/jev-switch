@@ -131,3 +131,22 @@ fn undo_refuses_when_the_branch_changed_after_the_turn() {
     run_git(s.path(), &["checkout", "-q", "-"]);
     undo(&GitWorkingTree, s.path(), &sum).unwrap();
 }
+
+#[test]
+fn a_permission_rule_jev_saved_during_the_turn_is_not_the_turns_and_undo_keeps_it() {
+    let s = repo();
+    let before = snapshot(s.path()).unwrap();
+    s.write("new.txt", "the model's\n");
+    // An "always" answer during the turn: jev-code writes the rule itself.
+    s.write(".claude/settings.local.json", "{\"permissions\":{\"allow\":[\"Bash(cargo test:*)\"]}}\n");
+    let after = snapshot(s.path()).unwrap();
+    let mut activity = tools(&["Bash cargo test"]);
+    activity.own.push(".claude/settings.local.json".to_string());
+    let sum = summarize_turn(s.path(), &before, &after, &activity).unwrap();
+    let paths: Vec<&str> = sum.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, ["new.txt"]);
+    assert!(!sum.added_stamps.contains_key(".claude/settings.local.json"));
+    undo(&GitWorkingTree, s.path(), &sum).unwrap();
+    assert!(!s.exists("new.txt"));
+    assert!(s.exists(".claude/settings.local.json"), "undoing the turn must not remove the person's rule");
+}

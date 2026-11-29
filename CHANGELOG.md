@@ -32,6 +32,15 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **True colour on Windows Terminal, iTerm2, WezTerm, VS Code and Ghostty** even when they do not set `COLORTERM` (outside tmux and screen), instead of dropping to 16 colours.
 - **Words where colour alone used to speak.** A plan window in `/cost` says `◆ low` from 80% and `■ near the limit` from 95%, and a worker that moved after a limit reads `codex → agy`, not just a struck-out name.
 - **`--help` lists `JEV_THEME`, `JEV_REDUCED_MOTION` and `JEV_INLINE`**, and the guide describes the new screen, the light theme, colour-off output and the screen-reader-friendly inline layout.
+- **A `!command` can be stopped.** While it runs, the working row shows `running <command>` with `[esc] stop`; Esc or Ctrl-C ends it together with everything it started, and the block closes with `■ stopped`. Ctrl-C no longer arms "press again to exit" while a command runs. `/project check` commands stop the same way.
+- **No more lost `!command` output.** A command that prints a burst and exits at once (`cargo test`, `seq`) now has every line read, shown and kept, however busy the machine is; before, the last lines could be dropped after 200 ms.
+- **An "Always" answer is not a change of the turn.** The rule it saves in `.claude/settings.local.json` is no longer listed with the turn's files, and `/undo` no longer deletes it.
+- **↑ and ↓ no longer move the choice on an approval card.** They could land on "Always" unseen, so ↓ then Enter saved a permanent rule; ←→ and Tab still move it.
+- **`/resume` always asks first.** A bare `/resume` shows the picker even when there is a single other session, so Esc keeps the current one; `/resume <number>` or words that match one session still switch at once.
+- **A resumed session can be exported.** `/export` and `/copy` now include the turns of a session continued with `/resume`; `/cost` still counts only what this run spent.
+- **Narrowing the window no longer erases the conversation** in the inline layout: the redraw never climbs above the live area.
+- **`/budget daily 3` works** as `/help` shows it (a bare amount is dollars), and a mistyped `/budget` lists every subcommand.
+- **Long lines break between words.** Notices, usage lines and other output wider than the window are wrapped at spaces, with their indent kept; only a word longer than the row is cut.
 
 ## 1.17.0
 

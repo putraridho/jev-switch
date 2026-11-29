@@ -208,6 +208,24 @@ async fn always_runs_the_call_and_saves_the_rule_in_the_project() {
 }
 
 #[tokio::test]
+async fn the_rule_always_saves_is_not_a_change_of_the_turn_so_undo_keeps_it() {
+    let script = r#"read p; echo "ASK:Bash:cargo test --quiet"; read ans; echo made > made.txt; echo "FIN:ran""#;
+    let (engine, dir) = ask_engine_running("always-undo", Box::new(move |_| Box::new(AskFake(script))));
+    jev_testkit::git_repo::init_with_commit(&dir, &[("a.txt", "a\n")]);
+    let mut engine = engine.with_track_changes(true).with_working_tree(std::sync::Arc::new(jev_changes::infrastructure::git_tree::GitWorkingTree));
+    let mut ui = Asked { answers: [Some(Decision::AllowAlways)].into(), ..Asked::default() };
+    let report = ask_turn(&mut engine, &mut ui).await;
+    assert_eq!(report.text, "ran");
+    let changes = report.changes.expect("the turn made a file");
+    let paths: Vec<&str> = changes.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, ["made.txt"], "the saved rule is the person's choice, not the model's edit");
+    engine.undo_last().unwrap();
+    assert!(!dir.join("made.txt").exists());
+    assert!(settings_document::local_settings_path(&dir).exists(), "/undo must not delete the saved rule");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
 async fn always_that_cannot_be_saved_still_allows_once_and_says_so() {
     let (mut engine, dir) = ask_engine("always-blocked");
     // `.claude` is a file, so the settings file cannot be created.

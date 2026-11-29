@@ -26,7 +26,7 @@ pub struct Screen<W: Write> {
     out: W,
     /// Colour is on: a reset closes every printed line, so a style cannot leak into the next.
     styled: bool,
-    /// Display width of each row drawn last, to count them again after a resize.
+    /// Display width of each row of the live area drawn last (empty when none is drawn).
     rows: Vec<usize>,
     /// The row of the live area the cursor was left on.
     cursor_row: usize,
@@ -117,13 +117,12 @@ impl<W: Write> Screen<W> {
         self.last = None;
     }
 
-    /// The terminal is now `width` columns wide: rows drawn for a wider one have wrapped onto
-    /// more screen rows, so count again how far up the live area starts.
-    pub fn resized(&mut self, width: usize) {
-        let width = width.max(1);
-        let rows_on_screen = |w: usize| w.div_ceil(width).max(1);
-        self.cursor_row = self.rows.iter().take(self.cursor_row).map(|w| rows_on_screen(*w)).sum();
-        // The rows may have wrapped: the next draw must be a full one.
+    /// The terminal got narrower: the next draw is a full one, cleared from the live area's
+    /// first row down. How far up that row is stays as drawn: many terminals (xterm and the
+    /// like) crop rows instead of wrapping them, and counting wrapped rows there would climb
+    /// past the live area and erase the conversation above it. On a terminal that rewraps, a
+    /// fragment of the old frame may stay above the new one; nothing printed is ever lost.
+    pub fn resized(&mut self) {
         self.last = None;
     }
 
@@ -311,12 +310,14 @@ mod tests {
     }
 
     #[test]
-    fn after_a_resize_wrapped_rows_are_counted() {
+    fn a_resize_never_climbs_above_the_live_area() {
         let mut s = Screen::new(Vec::new(), true);
         s.draw(&frame(&["x".repeat(30).as_str(), "y".repeat(30).as_str(), "z"], Some((2, 0))));
-        s.resized(10);
+        // Narrowed twice before a redraw: still two rows up, to the live area's first row.
+        s.resized();
+        s.resized();
         s.erase();
         let out = written(s);
-        assert!(out.ends_with("\x1b[6A\r\x1b[J\x1b[?25h"), "two 30-column rows take 3 rows each at 10 columns: {out:?}");
+        assert!(out.ends_with("\x1b[2A\r\x1b[J\x1b[?25h"), "only the live area is cleared, never the rows printed above it: {out:?}");
     }
 }

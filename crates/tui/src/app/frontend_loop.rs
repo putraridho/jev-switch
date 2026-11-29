@@ -186,7 +186,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                     if app.fullscreen {
                         screen.forget();
                     } else if w < last_width {
-                        screen.resized(w);
+                        screen.resized();
                     }
                     last_width = w;
                     Vec::new()

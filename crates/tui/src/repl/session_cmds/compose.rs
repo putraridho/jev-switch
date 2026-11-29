@@ -34,17 +34,30 @@ impl Repl {
     }
 
     /// `!command`: run it, show its output as it comes, keep it for the next message.
-    pub(in crate::repl) fn shell(&mut self, command: &str) {
+    pub(in crate::repl) async fn shell(&mut self, command: &str, io: &mut Io<'_>) {
         let lk = crate::render::look::Look::new(self.out_style());
         let width = self.console.width();
-        let console = self.console.clone();
-        console.out(&host::shell::view::head(command, width, &lk));
-        let run = host::shell::run_shell_with(command, self.engine.dir(), host::shell::keep_dir(self.engine.dir()), &mut |line| console.out(&host::shell::view::output_line(line, &lk)));
+        self.console.out(&host::shell::view::head(command, width, &lk));
+        let run = self.run_stoppable(command, move |line| host::shell::view::output_line(line, &lk), io).await;
         self.carry.push(host::shell::shell_note(&run));
         for row in host::shell::view::end(&run, width, &lk) {
             self.console.out(&row);
         }
         self.console.out("");
+    }
+
+    /// Run `command` in the project as [`host::shell::run_shell_with`] does, each line shown as
+    /// `row` paints it, with the working row up: Esc or Ctrl-C stops it and all it started.
+    pub(in crate::repl) async fn run_stoppable(&self, command: &str, row: impl Fn(&str) -> String + Send + 'static, io: &mut Io<'_>) -> host::shell::ShellRun {
+        let console = self.console.clone();
+        let dir = self.engine.dir().to_path_buf();
+        let keep = host::shell::keep_dir(&dir).map(std::path::Path::to_path_buf);
+        let owned = command.to_string();
+        let label = format!("running {command}");
+        crate::repl::session::turn_race::run_job(&self.console, &label, io.interrupt, move |stop| {
+            host::shell::run_shell_with(&owned, &dir, keep.as_deref(), stop, &mut |line| console.out(&row(line)))
+        })
+        .await
     }
 
     /// `#note`: append it to the project's AGENTS.md.

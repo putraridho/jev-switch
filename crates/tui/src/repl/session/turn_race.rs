@@ -4,6 +4,8 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::console::terminal_ui::Console;
@@ -72,6 +74,48 @@ impl Interrupt for SigInt {
     fn drain(&mut self) {}
 }
 
+
+/// A Ctrl-C stop drops the messages queued meanwhile (Esc keeps them), and says so.
+fn drop_queue(console: &Console) {
+    let dropped = console.clear_queue();
+    if dropped > 0 {
+        let noun = if dropped == 1 { "message" } else { "messages" };
+        console.err(&format!("  {}", console.err_style().dim(&format!("dropped {dropped} queued {noun} (Ctrl-C); Esc stops and keeps them"))));
+    }
+}
+
+/// Run `job` (a `!command`) on a thread of its own with the working row up, labelled `label`,
+/// as a turn runs: Esc or Ctrl-C sets the flag the job watches, and the job ends early and
+/// still reports. Keys typed meanwhile queue messages, as during a turn.
+pub async fn run_job<T: Send + 'static>(console: &Console, label: &str, interrupt: &mut dyn Interrupt, job: impl FnOnce(&AtomicBool) -> T + Send + 'static) -> T {
+    interrupt.drain();
+    let stop = Arc::new(AtomicBool::new(false));
+    console.begin_turn();
+    console.set_label(label);
+    let _ticker = console.ticker();
+    let ahead = console.type_ahead().then(|| TypeAhead::start(console.clone()));
+    let flag = stop.clone();
+    let mut job = tokio::task::spawn_blocking(move || job(&flag));
+    let done = tokio::select! {
+        done = &mut job => done,
+        key = stop_pressed(interrupt, console, ahead.as_ref()) => {
+            stop.store(true, Ordering::SeqCst);
+            console.set_activity("stopping...");
+            if key == StopKey::CtrlC {
+                drop_queue(console);
+            }
+            job.await
+        }
+    };
+    if let Some(a) = ahead {
+        a.finish();
+    }
+    console.end_turn();
+    match done {
+        Ok(result) => result,
+        Err(e) => std::panic::resume_unwind(e.into_panic()),
+    }
+}
 
 /// How a turn ended, as far as the loop cares.
 #[derive(Debug)]
@@ -153,11 +197,7 @@ pub async fn run_turn(engine: &mut Engine, console: &Console, prompt: &str, inte
     // raw): either way it is not Esc, and the queue goes.
     let cancelled = report.as_ref().is_some_and(|r| r.status == TurnStatus::Cancelled);
     if stopped_by == Some(StopKey::CtrlC) || (cancelled && stopped_by != Some(StopKey::Esc)) {
-        let dropped = console.clear_queue();
-        if dropped > 0 {
-            let noun = if dropped == 1 { "message" } else { "messages" };
-            console.err(&format!("  {}", console.err_style().dim(&format!("dropped {dropped} queued {noun} (Ctrl-C); Esc stops and keeps them"))));
-        }
+        drop_queue(console);
     }
     console.end_turn();
     match report {

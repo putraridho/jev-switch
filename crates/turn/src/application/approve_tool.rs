@@ -39,6 +39,9 @@ pub(super) struct EngineApprover<'a> {
     pub(super) rules: &'a dyn jev_approval::application::ports::RememberedRules,
     /// The project, home and temp folders and the disk they are on, for judging grants.
     pub(super) places: Places,
+    /// Set once an "always" answer saved its rule: the settings file is then jev-code's own
+    /// write, not the turn's change.
+    pub(super) saved_rule: std::sync::atomic::AtomicBool,
 }
 
 impl EngineApprover<'_> {
@@ -82,6 +85,9 @@ impl EngineApprover<'_> {
             }
         }
         let settled = settle(self.rules, asked, &offer, self.dir);
+        if matches!(settled, jev_approval::domain::always_plan::Settled::Remembered(_)) {
+            self.saved_rule.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
         lock_ui(self.ui).permission_settled(req, &settled);
         settled_decision(&settled).unwrap_or_else(|| {
             self.cancel.cancel();

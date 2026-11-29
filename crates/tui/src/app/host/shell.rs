@@ -6,6 +6,8 @@ pub mod view;
 use std::collections::VecDeque;
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 
 /// Lines of `!command` output kept for the next message.
 pub const SHELL_KEEP_LINES: usize = 200;
@@ -25,6 +27,8 @@ pub struct ShellRun {
     pub code: Option<i32>,
     /// It could not be started at all; the reason.
     pub failed: Option<String>,
+    /// The person stopped it (Esc or Ctrl-C) before it finished.
+    pub stopped: bool,
     /// A long output, kept whole in a file, with its digest ([`full_output`]).
     pub full: Option<full_output::FullOutput>,
     /// How long it ran.
@@ -34,7 +38,7 @@ pub struct ShellRun {
 /// Run `command` with the platform's shell (`sh -c`, `cmd /C` on Windows) in `dir`, stdin closed, stderr joined to stdout; each line
 /// goes to `on_line` as it is printed, and a bounded tail comes back in the result.
 pub fn run_shell(command: &str, dir: &Path, on_line: &mut dyn FnMut(&str)) -> ShellRun {
-    run_shell_with(command, dir, None, on_line)
+    run_shell_with(command, dir, None, &AtomicBool::new(false), on_line)
 }
 
 /// Where a long output is kept whole: the project folder, unless `JEV_DIGEST=off`.
@@ -44,19 +48,27 @@ pub fn keep_dir(project: &Path) -> Option<&Path> {
 }
 
 /// [`run_shell`] that also keeps a long output whole under `<keep>/.jev/outputs` when `keep`
-/// is given (the project folder), for the next message to point at.
-pub fn run_shell_with(command: &str, dir: &Path, keep: Option<&Path>, on_line: &mut dyn FnMut(&str)) -> ShellRun {
+/// is given (the project folder), for the next message to point at, and that stops the
+/// command, with everything it started, once `stop` is set (Esc or Ctrl-C).
+pub fn run_shell_with(command: &str, dir: &Path, keep: Option<&Path>, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> ShellRun {
     let started = std::time::Instant::now();
-    let child = jev_shared::infrastructure::platform::shell_merged(command).current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).spawn();
+    let mut shell = jev_shared::infrastructure::platform::shell_merged(command);
+    // Its own process group, so a stop reaches what it started too (`npm run dev` and its server).
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut shell, 0);
+    let child = shell.current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).spawn();
     let mut child = match child {
         Ok(c) => c,
-        Err(e) => return ShellRun { command: command.to_string(), output: String::new(), truncated: false, code: None, failed: Some(e.to_string()), full: None, took: started.elapsed() },
+        Err(e) => return ShellRun { command: command.to_string(), output: String::new(), truncated: false, code: None, failed: Some(e.to_string()), stopped: false, full: None, took: started.elapsed() },
     };
     // The pipe is read on its own thread: a job the command left in the background (`npm run
     // dev &`) keeps it open after `sh` exits, and the session must not wait for that job.
-    let (lines, received) = std::sync::mpsc::sync_channel::<String>(1);
-    if let Some(mut stdout) = child.stdout.take() {
+    let (lines, received) = std::sync::mpsc::sync_channel::<String>(SHELL_IN_FLIGHT);
+    let reader = std::sync::Arc::new(ReaderState::default());
+    if let Some(stdout) = child.stdout.take() {
+        let state = reader.clone();
         std::thread::spawn(move || {
+            let mut stdout = Watched { inner: stdout, state };
             let mut pending = Vec::new();
             while let Some(piece) = next_piece(&mut stdout, &mut pending, SHELL_KEEP_BYTES) {
                 if lines.send(String::from_utf8_lossy(&piece).into_owned()).is_err() {
@@ -82,22 +94,40 @@ pub fn run_shell_with(command: &str, dir: &Path, keep: Option<&Path>, on_line: &
         }
         output.push(&line);
     };
+    let mut open = true;
+    let mut stopped = false;
+    let mut checked = std::time::Instant::now();
     let status = loop {
-        match received.recv_timeout(SHELL_POLL) {
-            Ok(line) => take(line, &mut output),
-            // The pipe closed: everything was read.
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break child.wait(),
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+        if stop.load(Ordering::SeqCst) {
+            jev_shared::infrastructure::platform::kill_tree(child.id());
+            stopped = true;
+            let status = child.wait();
+            if open {
+                // What the command printed before it was stopped still shows.
+                drain(&received, &reader, &AtomicBool::new(false), &mut |line| take(line, &mut output));
+            }
+            break status;
         }
+        if open {
+            match received.recv_timeout(SHELL_POLL) {
+                Ok(line) => take(line, &mut output),
+                // The pipe closed (the command may still run, its output shut).
+                Err(RecvTimeoutError::Disconnected) => open = false,
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        } else {
+            std::thread::sleep(SHELL_POLL);
+        }
+        // While output pours in, look at the command only now and then.
+        if open && checked.elapsed() < SHELL_POLL {
+            continue;
+        }
+        checked = std::time::Instant::now();
         match child.try_wait() {
             Ok(Some(status)) => {
-                // `sh` is done; take what is still on its way, then stop waiting for the pipe.
-                let until = std::time::Instant::now() + SHELL_DRAIN;
-                while let Some(left) = until.checked_duration_since(std::time::Instant::now()) {
-                    match received.recv_timeout(left) {
-                        Ok(line) => take(line, &mut output),
-                        Err(_) => break,
-                    }
+                // `sh` is done; take everything still on its way.
+                if open {
+                    drain(&received, &reader, stop, &mut |line| take(line, &mut output));
                 }
                 break Ok(status);
             }
@@ -110,8 +140,65 @@ pub fn run_shell_with(command: &str, dir: &Path, keep: Option<&Path>, on_line: &
     let full = if truncated { keeper.and_then(full_output::Keeper::finish) } else { None };
     let took = started.elapsed();
     match status {
-        Ok(status) => ShellRun { command: command.to_string(), output, truncated, code: status.code(), failed: None, full, took },
-        Err(e) => ShellRun { command: command.to_string(), output, truncated, code: None, failed: Some(e.to_string()), full, took },
+        Ok(status) => ShellRun { command: command.to_string(), output, truncated, code: if stopped { None } else { status.code() }, failed: None, stopped, full, took },
+        Err(e) => ShellRun { command: command.to_string(), output, truncated, code: None, failed: Some(e.to_string()), stopped, full, took },
+    }
+}
+
+/// After `sh` exited: take what is left in the pipe, to its end. A job the command left in
+/// the background may hold the pipe open for good, so the reading ends too once the reader has
+/// sat waiting on an empty pipe for [`SHELL_DRAIN`] (time it spends handing lines over never
+/// counts, however slow the machine), or when `stop` is set.
+fn drain(received: &Receiver<String>, reader: &ReaderState, stop: &AtomicBool, take: &mut dyn FnMut(String)) {
+    let mut idle: Option<(u64, std::time::Instant)> = None;
+    loop {
+        match received.recv_timeout(SHELL_POLL) {
+            Ok(line) => {
+                take(line);
+                idle = None;
+            }
+            Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        if stop.load(Ordering::SeqCst) {
+            return;
+        }
+        let ticks = reader.ticks.load(Ordering::SeqCst);
+        if ticks & 1 == 0 {
+            // The reader is busy with what it read: more is coming.
+            idle = None;
+            continue;
+        }
+        match idle {
+            Some((seen, since)) if seen == ticks => {
+                if since.elapsed() >= SHELL_DRAIN {
+                    return;
+                }
+            }
+            _ => idle = Some((ticks, std::time::Instant::now())),
+        }
+    }
+}
+
+/// What the pipe's reader is doing: `ticks` is odd while it waits inside `read`, even while it
+/// works on what it read, and grows with every read.
+#[derive(Default)]
+struct ReaderState {
+    ticks: AtomicU64,
+}
+
+/// The pipe, telling [`ReaderState`] when its reader waits.
+struct Watched<R> {
+    inner: R,
+    state: std::sync::Arc<ReaderState>,
+}
+
+impl<R: std::io::Read> std::io::Read for Watched<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.state.ticks.fetch_add(1, Ordering::SeqCst);
+        let read = self.inner.read(buf);
+        self.state.ticks.fetch_add(1, Ordering::SeqCst);
+        read
     }
 }
 
@@ -148,8 +235,13 @@ fn next_piece(reader: &mut impl std::io::Read, pending: &mut Vec<u8>, cap: usize
 /// How often a running `!command` is checked for having exited.
 const SHELL_POLL: std::time::Duration = std::time::Duration::from_millis(50);
 
-/// How long output is still taken after the command exited (its last lines in flight).
+/// After the command exited, how long its reader may wait on an empty pipe before a job left in
+/// the background is taken to hold it open.
 const SHELL_DRAIN: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// Pieces read but not yet taken: each is at most [`SHELL_KEEP_BYTES`], so memory stays bounded
+/// while the reader stays ahead of a slow screen.
+const SHELL_IN_FLIGHT: usize = 64;
 
 #[derive(Default)]
 struct ShellTail {
@@ -241,6 +333,7 @@ pub fn shell_note(run: &ShellRun) -> String {
         return format!("I tried to run `{}` in the shell, but it could not start: {why}", run.command);
     }
     let status = match run.code {
+        _ if run.stopped => "I stopped it before it finished".to_string(),
         Some(0) => "it exited 0".to_string(),
         Some(code) => format!("it exited {code}"),
         None => "it was stopped by a signal".to_string(),
