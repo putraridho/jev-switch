@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use jev_backend::ProviderId;
 use jev_catalog::domain::model_table::ModelSpec;
 
+use super::worker_part::Part;
+
 /// A worker started by this server and not yet merged or discarded.
 #[derive(Debug, Clone)]
 pub struct Worker {
@@ -24,11 +26,13 @@ pub struct Worker {
     pub covered: BTreeMap<String, usize>,
     /// Files already merged by an earlier `merge` with `files`.
     pub merged: BTreeSet<String>,
+    /// The part of the plan it carries and which try this is.
+    pub part: Part,
 }
 
 impl Worker {
     /// A slot claimed before the worktree exists, so parallel picks see it as load.
-    pub fn reserved(spec: &ModelSpec, repo: PathBuf, now_ms: u64) -> Self {
+    pub fn reserved(spec: &ModelSpec, repo: PathBuf, now_ms: u64, part: Part) -> Self {
         Self {
             provider: spec.provider,
             model: spec.id.to_string(),
@@ -39,6 +43,7 @@ impl Worker {
             shown: BTreeSet::new(),
             covered: BTreeMap::new(),
             merged: BTreeSet::new(),
+            part,
         }
     }
 
@@ -86,6 +91,7 @@ pub struct Saved {
     /// The server that owns the worker. A record without one (written before owners were
     /// stamped) counts as owned by a dead server.
     pub owner: Option<Owner>,
+    pub part: Part,
 }
 
 impl Saved {
@@ -103,6 +109,7 @@ impl Saved {
             shown: w.shown.clone(),
             covered: w.covered.clone(),
             merged: w.merged.clone(),
+            part: w.part.clone(),
         })
     }
 
@@ -118,6 +125,7 @@ impl Saved {
             shown: self.shown,
             covered: self.covered,
             merged: self.merged,
+            part: self.part,
         };
         Some((self.worker_id, w))
     }

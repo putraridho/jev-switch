@@ -149,6 +149,11 @@ impl Inner {
             let row = if self.fresh_turn { row } else { format!("\n{row}") };
             self.fresh_turn = true;
             self.emit_err(&row);
+            // A turn given a team says so under the route: the score against the line, and
+            // the planner (O1/O2).
+            if let Some(card) = crate::views::agent_orch::decision::team_route_card(f, self.cfg.err_style, self.width()) {
+                self.emit_err(&card);
+            }
             return;
         }
         if let Some(l) = self.live.as_mut() {

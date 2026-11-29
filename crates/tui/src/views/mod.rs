@@ -20,4 +20,5 @@ pub mod screen_selection;
 pub mod session_picker;
 pub mod skill_library;
 pub mod status_facts;
+pub mod team;
 pub mod transcript;

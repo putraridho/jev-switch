@@ -76,6 +76,7 @@ use jev_catalog::domain::model_table::ModelSpec;
 use crate::domain::brief_signals::BriefSignals;
 use crate::domain::delegation::DelegateRequest;
 use crate::domain::worker::{Owner, Saved, Worker};
+use crate::domain::worker_part::Part;
 use crate::domain::worker_pick::{pick_worker, NoWorker, WorkerView};
 use jev_providers::application::provider_registry::Runtime;
 
@@ -290,7 +291,7 @@ impl Delegator {
 
     /// Pick a worker for a brief AND claim its slot under one lock, so parallel delegations
     /// see each other and fan out. Lock order is runtime, then the registry.
-    fn reserve(&self, signals: &BriefSignals, excluded: &HashSet<(ProviderId, String)>, brief_len: usize, id: &str, attempts: u32) -> Result<&'static ModelSpec, NoWorker> {
+    fn reserve(&self, signals: &BriefSignals, excluded: &HashSet<(ProviderId, String)>, brief_len: usize, id: &str, attempts: u32, part: &Part) -> Result<&'static ModelSpec, NoWorker> {
         let mut runtime = lock(&self.runtime);
         let mut live = lock(&self.live);
         let spec = {
@@ -310,7 +311,7 @@ impl Delegator {
             )?
         };
         runtime.begin_attempt(spec.provider, (self.now)());
-        live.insert(id.to_string(), Worker::reserved(spec, self.worktrees.repo(), (self.now)()));
+        live.insert(id.to_string(), Worker::reserved(spec, self.worktrees.repo(), (self.now)(), part.clone()));
         Ok(spec)
     }
 

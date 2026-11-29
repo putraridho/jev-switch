@@ -22,6 +22,7 @@ use jev_backend::{TurnError, TurnOutcome};
 use jev_catalog::domain::model_table::models;
 use crate::application::delegator::background::task_number;
 use crate::domain::recovery::{Fate, Found};
+use crate::domain::worker_part::{Part, TakeOver};
 use crate::application::ports::AttemptLog;
 use crate::infrastructure::adapters;
 use crate::infrastructure::delegation_log::{handoff_key, recent_delegations};

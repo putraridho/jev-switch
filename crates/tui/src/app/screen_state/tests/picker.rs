@@ -96,7 +96,7 @@ fn ctrl_t_watches_the_newest_worker_and_goes_back() {
     a.on_key(with(KeyCode::Char('t'), KeyModifiers::CONTROL), Instant::now());
     assert!(a.worker_view.is_none());
     assert!(a.notice.as_ref().is_some_and(|(n, _)| n.contains("no worker")), "says why");
-    let wk = WorkerChip { id: "w1".into(), provider: "codex".into(), model: String::new(), running: true, age_ms: 0, tools: 0, activity: None };
+    let wk = WorkerChip { id: "w1".into(), provider: "codex".into(), model: String::new(), running: true, age_ms: 0, tools: 0, activity: None, ..Default::default() };
     a.set_workers(vec![wk], Instant::now());
     a.on_key(with(KeyCode::Char('t'), KeyModifiers::CONTROL), Instant::now());
     assert_eq!(a.worker_view.as_ref().map(|v| v.id.as_str()), Some("w1"));

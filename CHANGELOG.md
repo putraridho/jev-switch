@@ -60,6 +60,12 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **`/mcp add`** adds an MCP server to the project's `.mcp.json`: a form on the full screen (paste a URL or a command; the name fills itself in; Tab between fields, Enter saves, Esc cancels), or `/mcp add <name> <url | command…>` in one line. `/mcp list` now lists each server once under the sheet rule, like the `/mcp` list.
 - **`/skill` opens the skill library** on the full screen: a filter, tabs by where each skill comes from, and the selected skill's description, mode, file and first lines beside the list; Enter runs it.
 - **`/resume` previews each session** on the full screen (turns per provider and the last exchanges), and Ctrl-P pins, Ctrl-T tags and Delete archives the selected session right there.
+- **Each worker shows its part and its state.** The side panel, the team strip and the worker view name the part of the plan a worker carries (`tests`, `docs`) and whether it is starting, running, done, failed (struck through, with the worker that took its part over under it) or stopped. The planner can name a part with the delegate tool's new `part` argument; otherwise it is taken from the brief.
+- **←/→ move between workers** in the worker view (on an empty box), and `/worker w2` or a click on a short id opens that worker.
+- **Two finished workers on one file are flagged** in the side panel before the planner merges them.
+- **A turn given a team says why.** The route row is followed by the team score against the orchestration line and the planner it chose, and `/why` now shows the team score for every turn (`0.42 < 0.60 · solo: …`).
+- **`✓ TEAM DONE` after a team's turn**: each part, which worker did it (a retry marked) and how long it took, then the turn's time and the files it changed.
+- **Esc while a team works asks first.** A STOP menu offers to stop everything or keep going; Esc again stops everything.
 
 ## 1.17.0
 

@@ -9,13 +9,14 @@ use super::json_rpc::Server;
 use crate::domain::delegation::DelegateRequest;
 
 /// The request the planner's `delegate` arguments mean. Reads `brief`, `files`,
-/// `read_only` and `review` and NOTHING else: a `model` (or any other) key is dropped here,
+/// `read_only`, `review` and `part` and NOTHING else: a `model` (or any other) key is dropped here,
 /// so no model choice can pass through the tool.
 pub(super) fn parse_delegate(args: &Value) -> Result<DelegateRequest, String> {
     let brief = args["brief"].as_str().map(str::trim).filter(|b| !b.is_empty()).ok_or("`brief` is required: a non-empty string")?;
     let files = string_list(args, "files")?.unwrap_or_default();
     let flag = |key: &str| args.get(key).and_then(Value::as_bool).unwrap_or(false);
-    Ok(DelegateRequest { brief: brief.to_string(), files, read_only: flag("read_only"), review: flag("review") })
+    let part = args.get("part").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty()).map(String::from);
+    Ok(DelegateRequest { brief: brief.to_string(), files, read_only: flag("read_only"), review: flag("review"), part })
 }
 
 /// A `files` argument: absent (or null) is `None`, otherwise a list of strings.

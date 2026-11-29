@@ -9,7 +9,7 @@ fn mouse(kind: MouseEventKind, row: u16, column: u16) -> MouseEvent {
 fn screen(a: &mut App) {
     a.fullscreen = true;
     a.screen_rows = vec!["  first line of text".into(), "  see https://example.com/x now".into(), "  ▶ w7-1  codex · gpt   running".into()];
-    a.workers = vec![WorkerChip { id: "w7-1".into(), provider: "codex".into(), model: "gpt".into(), running: true, age_ms: 0, tools: 0, activity: None }];
+    a.workers = vec![WorkerChip { id: "w7-1".into(), provider: "codex".into(), model: "gpt".into(), running: true, age_ms: 0, tools: 0, activity: None, ..Default::default() }];
 }
 
 #[test]
@@ -79,4 +79,30 @@ fn the_wheel_scrolls_the_worker_view_when_it_is_open() {
     a.on_mouse(mouse(MouseEventKind::ScrollUp, 0, 0), Instant::now());
     assert_eq!(a.worker_view.as_ref().map(|v| v.scroll), Some(WHEEL_LINES as usize));
     assert_eq!(a.scroll_pending, 0);
+}
+
+#[test]
+fn left_and_right_go_to_the_other_workers_when_the_box_is_empty() {
+    let mut a = app();
+    a.fullscreen = true;
+    let wk = |id: &str| WorkerChip { id: id.into(), provider: "codex".into(), running: true, ..Default::default() };
+    a.workers = vec![wk("w7-1"), wk("w7-2"), wk("w7-3")];
+    let now = Instant::now();
+    typed(&mut a, "/worker w2");
+    a.on_key(key(KeyCode::Enter), now);
+    assert_eq!(a.worker_view.as_ref().map(|v| v.id.as_str()), Some("w7-2"), "the short id the panel shows opens the worker");
+    a.on_key(key(KeyCode::Right), now);
+    assert_eq!(a.worker_view.as_ref().map(|v| v.id.as_str()), Some("w7-3"));
+    a.on_key(key(KeyCode::Right), now);
+    assert_eq!(a.worker_view.as_ref().map(|v| v.id.as_str()), Some("w7-3"), "the last worker has nobody after it");
+    a.on_key(key(KeyCode::Left), now);
+    a.on_key(key(KeyCode::Left), now);
+    assert_eq!(a.worker_view.as_ref().map(|v| v.id.as_str()), Some("w7-1"));
+    // With text in the box the arrows move the cursor instead.
+    a.on_key(key(KeyCode::Char('x')), now);
+    a.on_key(key(KeyCode::Left), now);
+    assert_eq!(a.worker_view.as_ref().map(|v| v.id.as_str()), Some("w7-1"));
+    a.editor.take();
+    a.on_key(key(KeyCode::Left), now);
+    assert!(a.worker_view.is_none(), "← from the first worker goes back to the chat");
 }

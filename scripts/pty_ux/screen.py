@@ -520,3 +520,45 @@ def commit_proposes_a_message_in_a_card_and_esc_commits_nothing(w):
         inline.close()
 
 
+
+
+@scenario
+def the_side_panel_names_each_workers_part_and_the_worker_view_switches_with_arrows(w):
+    """Workers on record carry their part of the plan: the side panel shows it in the role
+    column with the worker's state (running, done), and the worker view says it too. In the
+    worker view, with an empty box, → goes to the next worker and ← back, offered as a key only
+    when there is another worker."""
+    workers = os.path.join(w.state, "jev-router", "workers")
+    os.makedirs(workers, exist_ok=True)
+    owner = {"pid": os.getpid(), "start": None}
+    now_ms = int(time.time() * 1000)
+    for wid, part, running, age in (("w9-1", "tests", True, 30_000), ("w9-2", "docs", False, 20_000)):
+        record = {"worker_id": wid, "path": w.repo, "repo": w.repo, "provider": "codex", "model": "gpt-x", "created_ms": now_ms - age,
+                  "running": running, "owner": owner, "part": {"title": part, "attempt": 1, "took_over": None}}
+        with open(os.path.join(workers, f"{wid}.json"), "w") as f:
+            json.dump(record, f)
+    with open(os.path.join(workers, "w9-1.activity"), "w") as f:
+        f.write("2\nBash cargo test importer")
+    p = Pty(w, [w.repo], "team-parts", env=w.env(JEV_INLINE=None), cols=140, rows=34)
+    try:
+        p.expect("ask anything", 15, "the input")
+        p.expect("tests", 10, "the running worker's part in the panel")
+        p.expect("done", 10, "the finished worker's state in the panel")
+        p.settle(0.5)
+        if "w1 codex" not in p.printed() or "w2 codex" not in p.printed():
+            raise Fail(f"the panel should name the workers by their short ids:\n{p.screen_tail()}")
+        p.send("/worker w1\r")
+        p.expect("running 0:", 10, "the worker view's status")
+        p.expect("other worker", 10, "the ←→ key, since there is another worker")
+        p.send("\x1b[C")
+        p.expect("done, waiting for the planner", 10, "→ goes to w2")
+        p.send("\x1b[D")
+        p.expect("tests · ", 10, "← goes back to w1, its part in the status")
+        p.send("\x1b")
+        p.settle(0.4)
+        p.send("\x04")
+        code = p.wait_exit(10)
+        if code != 0:
+            raise Fail(f"Ctrl-D should exit with 0, got {code}")
+    finally:
+        p.close()

@@ -1,7 +1,7 @@
 //! What the router decided for one attempt, as plain strings.
 
 /// What the router decided for one attempt, as plain strings.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct RouteFacts {
     pub provider: String,
     pub model: String,
@@ -11,4 +11,6 @@ pub struct RouteFacts {
     pub reason: String,
     pub switched_provider: bool,
     pub dropped_tier: bool,
+    /// How the orchestration gate scored the turn; `None` when Jev gave no judgment.
+    pub team: Option<jev_orchestration::domain::orchestration_gate::TeamScore>,
 }

@@ -110,13 +110,13 @@ fn golden_delegate_log_row() {
     let files = ["src/net.rs".to_string()];
     let tools = ["Edit src/net.rs".to_string()];
     let typical = AttemptLog {
-        spec: spec(Claude, "claude-sonnet-5-5"), id: "w1", task: TaskType::Feature, attempt: 1, read_only: false, jev: &jev, result: &ok,
+        spec: spec(Claude, "claude-sonnet-5-5"), id: "w1", part: "retry loop", task: TaskType::Feature, attempt: 1, read_only: false, jev: &jev, result: &ok,
         wall_ms: 1500, started_ms: 1_760_000_000_000, files: &files, tools: &tools, landing: Some("review_no_tests"), in_place: false,
     };
     let odd_files = ["dir with space/é.rs".to_string(), "q\"uote.rs".to_string()];
     let odd_tools = ["Bash echo \"hi\"\tthere".to_string()];
     let odd = AttemptLog {
-        spec: spec(Claude, "claude-opus-5-5"), id: "w-2_x", task: TaskType::HardDebug, attempt: 3, read_only: true, jev: &Value::Null, result: &quota,
+        spec: spec(Claude, "claude-opus-5-5"), id: "w-2_x", part: "", task: TaskType::HardDebug, attempt: 3, read_only: true, jev: &Value::Null, result: &quota,
         wall_ms: 0, started_ms: u64::MAX, files: &odd_files, tools: &odd_tools, landing: None, in_place: true,
     };
     d.log_attempt(&typical);
@@ -151,6 +151,7 @@ fn golden_worker_record() {
         covered: Default::default(),
         merged: Default::default(),
         owner: Some(Owner { pid: 4242, start: Some(1_759_999_000_000) }),
+        part: Part { title: "tests for the empty case".into(), attempt: 1, took_over: None },
     };
     let odd = Saved {
         worker_id: "w-2_x".into(),
@@ -164,6 +165,7 @@ fn golden_worker_record() {
         covered: [("src/b.rs".to_string(), 2), ("src/a.rs".to_string(), 0)].into_iter().collect(),
         merged: ["src/a.rs".to_string()].into_iter().collect(),
         owner: None,
+        part: Part { title: String::new(), attempt: 2, took_over: Some(TakeOver { worker_id: "w-1".into(), provider: "gemini".into(), limit: true }) },
     };
     let mut actual = String::new();
     for (case, saved) in [("typical: a running worker with an owner", &typical), ("unusual: finished, partly merged, no owner, odd path", &odd)] {

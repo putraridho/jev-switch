@@ -138,6 +138,7 @@ fn team_app() -> App {
         age_ms,
         tools: 0,
         activity: activity.map(String::from),
+        ..Default::default()
     };
     a.workers = vec![wk("w1", "codex", true, 42_000, Some("cargo test importer")), wk("w2", "agy", true, 38_000, None), wk("w0", "codex", false, 90_000, None)];
     a.on_front(FrontMsg::TurnStarted);
@@ -213,7 +214,7 @@ fn the_side_panel_shows_the_team_while_workers_are_open() {
         "▶ w1 codex              0:42",
         "  └ cargo test importer",
         "▶ w2 agy                0:38",
-        "◆ w0 codex    review",
+        "◆ w0 codex              done",
         "",
         "PLANS ────────────────────────────",
         "claude    ●●●●○○○○○○  42%",
@@ -238,7 +239,7 @@ fn under_110_columns_the_panel_folds_into_a_team_strip_and_a_plans_strip() {
     let (f, pane) = render_full(&a, 80, 36, Instant::now(), OFF);
     assert_eq!(f.rows.len(), 36);
     assert!(!f.rows.join("\n").contains('┊'));
-    assert_eq!(f.rows[1], "● opus 0:00   ▶ w1 0:42   ▶ w2 0:38   ◆ w0");
+    assert_eq!(f.rows[1], format!("● opus 0:00   ▶ w1 0:42   ▶ w2 0:38   ◆ w0{}[ctrl t] watch", " ".repeat(23)));
     assert_eq!(f.rows[2], "┄".repeat(79));
     let at = f.rows.iter().position(|r| r == "claude 42%   codex 18%   agy 7%").expect("plans strip");
     assert_eq!(f.rows[at - 1], "┄".repeat(79));
@@ -360,7 +361,7 @@ fn crowded_team_app() -> App {
     a.context = Some(85);
     a.context_tokens = None;
     a.workers = (0..8)
-        .map(|i| crate::app::screen_state::WorkerChip { id: format!("w{i}"), provider: "codex".into(), model: String::new(), running: i < 6, age_ms: 10_000, tools: 0, activity: Some("cargo test".into()) })
+        .map(|i| crate::app::screen_state::WorkerChip { id: format!("w{i}"), provider: "codex".into(), model: String::new(), running: i < 6, age_ms: 10_000, tools: 0, activity: Some("cargo test".into()) , ..Default::default() })
         .collect();
     a
 }
@@ -394,6 +395,94 @@ fn the_team_strip_counts_the_workers_it_leaves_out_and_cuts_a_first_piece_too_wi
     let mut wide = team_app();
     wide.on_front(FrontMsg::Label(format!("claude · {}", "x".repeat(500))));
     let (f, _) = render_full(&wide, 60, 30, Instant::now(), OFF);
-    assert!(f.rows[1].starts_with("● xxx") && f.rows[1].contains('…') && f.rows[1].ends_with("+3"), "{:?}", f.rows[1]);
+    assert!(f.rows[1].starts_with("● xxx") && f.rows[1].contains('…') && f.rows[1].contains("   +3"), "{:?}", f.rows[1]);
     assert!(display_width(&f.rows[1]) < 60);
+}
+
+/// A team with a part per worker and every state a worker can be drawn in.
+fn team_with_parts() -> App {
+    use crate::app::screen_state::WorkerChip;
+    use jev_orchestration::domain::worker_part::{Part, TakeOver, WorkerState};
+    let mut a = full_app();
+    a.session_name = Some("Importer retries".into());
+    let wk = |id: &str, provider: &str, part: &str, state: WorkerState, age_ms: u64| WorkerChip {
+        id: id.into(),
+        provider: provider.into(),
+        running: state.live(),
+        age_ms,
+        part: Part { title: part.into(), attempt: 1, took_over: None },
+        state,
+        ..Default::default()
+    };
+    let mut tests = wk("w7-1", "codex", "tests", WorkerState::Running, 90_000);
+    tests.activity = Some("cargo test importer".into());
+    tests.tools = 3;
+    let mut failed = wk("w7-2", "agy", "docs", WorkerState::Failed, 41_000);
+    failed.failure = Some("no docs folder found".into());
+    let mut retry = wk("w7-3", "claude", "docs", WorkerState::Running, 5_000);
+    retry.part = Part { title: "docs".into(), attempt: 2, took_over: Some(TakeOver { worker_id: "w7-2".into(), provider: "agy".into(), limit: false }) };
+    retry.tools = 1;
+    a.workers = vec![tests, failed, retry, wk("w7-4", "codex", "examples", WorkerState::Starting, 1_000)];
+    a.on_front(FrontMsg::TurnStarted);
+    a.on_front(FrontMsg::Label("claude · opus".into()));
+    a
+}
+
+#[test]
+fn the_team_names_each_workers_part_and_state() {
+    let a = team_with_parts();
+    let (f, _) = render_full(&a, 140, 30, Instant::now(), OFF);
+    let panel = panel_of(&f);
+    let expected = [
+        "",
+        "Importer retries",
+        "opus · 3 parts",
+        "",
+        "TEAM ────────────────────── 3 LIVE",
+        "● opus        planner   0:00",
+        "▶ w1 codex    tests     1:30",
+        "  └ cargo test importer",
+        "✗ w2 agy      failed    0:41",
+        "▶ w3 claude   docs      0:05",
+        "  └ try 2 · took over from w2 agy",
+        "◌ w4 codex    starting",
+        "  └ opening codex session",
+    ];
+    assert_eq!(&panel[..expected.len()], &expected, "{panel:#?}");
+    // Colour on: the failed worker is struck through in alert.
+    let (on, _) = render_full(&a, 140, 30, Instant::now(), ON);
+    assert!(on.rows.iter().any(|r| strip_ansi(r).contains("✗ w2 agy") && r.contains("\x1b[9m")));
+    // At 80 columns the strip carries the same marks.
+    let (narrow, _) = render_full(&a, 80, 36, Instant::now(), OFF);
+    let strip = narrow.rows.iter().find(|r| r.contains("● opus")).expect("team strip");
+    assert!(strip.contains("▶ w1 1:30") && strip.contains("✗ w2") && strip.contains("◌ w4"), "{strip}");
+    assert!(strip.ends_with("[ctrl t] watch"), "Ctrl-T opens the worker view: {strip}");
+}
+
+#[test]
+fn two_finished_workers_on_one_file_are_flagged_in_the_panel() {
+    use jev_orchestration::domain::worker_part::WorkerState;
+    let mut a = team_with_parts();
+    for (i, w) in a.workers.iter_mut().enumerate() {
+        if i != 1 {
+            w.state = WorkerState::Done;
+            w.running = false;
+            w.files = vec!["docs/importer.md".into()];
+        }
+    }
+    let panel = panel_of(&render_full(&a, 140, 30, Instant::now(), OFF).0);
+    let at = panel.iter().position(|r| r.starts_with("◆ w1 and w3")).expect("conflict row");
+    assert!(panel[at].contains("both changed") && panel[at + 1] == "  └ docs/importer.md", "{panel:#?}");
+    assert!(panel.contains(&"◆ w1 codex    tests     done".to_string()), "{panel:#?}");
+}
+
+#[test]
+fn the_stop_menu_sits_over_the_screen_with_its_own_keys() {
+    let mut a = team_with_parts();
+    a.on_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), Instant::now());
+    let (f, _) = render_full(&a, 140, 30, Instant::now(), OFF);
+    let text = f.rows.join("\n");
+    assert!(text.contains("STOP") && text.contains("▸ stop everything") && text.contains("3 workers lose unsaved work"), "{text}");
+    assert!(text.contains("[esc] esc again stops everything") && !text.contains("[esc] close"), "{text}");
+    assert!(f.cursor.is_none());
 }

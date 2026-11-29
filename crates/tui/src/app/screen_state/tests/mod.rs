@@ -45,7 +45,7 @@ fn only_running_workers_tick_slowly_and_a_turn_or_a_blink_at_the_frame_rate() {
     let mut a = app();
     let now = Instant::now();
     assert!(!a.needs_ticks() && !a.animating(now));
-    let wk = |id: &str, running: bool| WorkerChip { id: id.into(), provider: "codex".into(), model: String::new(), running, age_ms: 0, tools: 0, activity: None };
+    let wk = |id: &str, running: bool| WorkerChip { id: id.into(), provider: "codex".into(), model: String::new(), running, age_ms: 0, tools: 0, activity: None, ..Default::default() };
     a.set_workers(vec![wk("w1", true)], now);
     assert!(a.needs_ticks() && !a.animating(now), "a worker's clock changes once a second");
     a.set_workers(vec![wk("w1", true), wk("w2", false)], now);

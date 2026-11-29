@@ -16,6 +16,9 @@ pub struct DelegateRequest {
     pub read_only: bool,
     /// The planner wants to review the diff itself even if the tests pass.
     pub review: bool,
+    /// A short name for the piece (`tests for the empty case`), shown to the person; made
+    /// from the brief when the planner gives none.
+    pub part: Option<String>,
 }
 
 /// Why a worker's changes were not merged on their own and wait for the planner's review.

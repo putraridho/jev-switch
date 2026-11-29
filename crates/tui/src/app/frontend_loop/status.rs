@@ -53,15 +53,100 @@ pub(super) fn refresh(app: &mut App, repl: &Repl) {
     app.context_tokens = repl.log.turns().iter().rev().find(|t| t.usage.is_some()).and_then(|t| t.usage?.context_tokens);
 }
 
-/// The project's open workers, for the rows above the box.
-pub(super) fn worker_chips(state_dir: Option<&std::path::Path>, project: &std::path::Path) -> Vec<crate::app::screen_state::WorkerChip> {
+/// The team's workers, for the rows above the box and the side panel: the project's open
+/// workers from the registry, then the attempts that failed since `since_ms` (the team's
+/// start) from the orchestration log, each before the worker that took its part over.
+pub(super) fn worker_chips(state_dir: Option<&std::path::Path>, project: &std::path::Path, since_ms: Option<u64>) -> Vec<crate::app::screen_state::WorkerChip> {
     let now = log::now_ms();
-    state_dir
+    let mut open: Vec<_> = state_dir
         .map(|s| jev_orchestration::infrastructure::worker_file::open_workers(s, project))
         .unwrap_or_default()
         .into_iter()
-        .map(|w| crate::app::screen_state::WorkerChip { id: w.worker_id, provider: w.provider, model: w.model, running: w.running, age_ms: now.saturating_sub(w.created_ms), tools: w.tools, activity: w.activity })
+        .map(|w| crate::app::screen_state::WorkerChip {
+            id: w.worker_id,
+            provider: w.provider,
+            model: w.model,
+            running: w.state.live(),
+            age_ms: now.saturating_sub(w.created_ms),
+            tools: w.tools,
+            activity: w.activity,
+            part: w.part,
+            state: w.state,
+            failure: None,
+            files: Vec::new(),
+        })
+        .collect();
+    // Without a team start there is no team to have failed in.
+    let since = since_ms.or_else(|| open.iter().map(|w| now.saturating_sub(w.age_ms)).min());
+    let rows = since.map(|since| delegations_since(project, since)).unwrap_or_default();
+    // What each finished worker changed, for the files two of them share.
+    for w in open.iter_mut().filter(|w| !w.running) {
+        if let Some(d) = rows.iter().rev().find(|d| d.ok && d.worker_id.as_deref() == Some(w.id.as_str())) {
+            w.files.clone_from(&d.files_changed);
+        }
+    }
+    crate::views::team::with_failures(open, failed_chips(rows))
+}
+
+/// The project's worker attempts in the orchestration log that started at `since_ms` or
+/// later, in the order they started.
+fn delegations_since(project: &std::path::Path, since_ms: u64) -> Vec<jev_orchestration::infrastructure::delegation_log::Delegation> {
+    let Some(path) = log::path_from_env("JEV_DELEGATE_LOG", "orchestration.jsonl") else { return Vec::new() };
+    let mut rows: Vec<_> = jev_orchestration::infrastructure::delegation_log::recent_delegations(std::path::Path::new(&path), project, 200)
+        .into_iter()
+        .filter(|d| d.started_at.unwrap_or(d.ts_ms) >= since_ms)
+        .collect();
+    rows.sort_by_key(|d| d.started_at.unwrap_or(d.ts_ms));
+    rows
+}
+
+/// The failed attempts among `rows`, as chips.
+fn failed_chips(rows: Vec<jev_orchestration::infrastructure::delegation_log::Delegation>) -> Vec<crate::app::screen_state::WorkerChip> {
+    use jev_orchestration::domain::worker_part::{Part, WorkerState};
+    rows.into_iter()
+        .filter(|d| !d.ok)
+        .filter_map(|d| {
+            let id = d.worker_id.filter(|id| !id.is_empty())?;
+            Some(crate::app::screen_state::WorkerChip {
+                id,
+                provider: d.provider,
+                model: d.model,
+                running: false,
+                age_ms: d.wall_ms,
+                tools: d.tool_calls.len(),
+                activity: None,
+                part: Part { title: d.part.unwrap_or_default(), attempt: d.attempt.unwrap_or(1), took_over: None },
+                state: WorkerState::Failed,
+                failure: d.error.or(d.error_kind).map(|e| e.lines().next().unwrap_or_default().to_string()),
+                files: Vec::new(),
+            })
+        })
         .collect()
+}
+
+/// `✓ TEAM DONE` for the turn that just ended, when workers ran in it: every attempt the
+/// orchestration log has since the turn started, under the planner's own row.
+pub(super) fn team_done_text(app: &App, since: Option<u64>, project: &std::path::Path, width: usize, style: crate::render::Style) -> Option<String> {
+    team_done(app, delegations_since(project, since?), width, style)
+}
+
+/// [`team_done_text`] from the turn's `attempts`, oldest first; `None` when there were none.
+fn team_done(app: &App, attempts: Vec<jev_orchestration::infrastructure::delegation_log::Delegation>, width: usize, style: crate::render::Style) -> Option<String> {
+    use crate::views::agent_orch::team_done::{team_done_view, DoneRow, TeamDone};
+    if attempts.is_empty() {
+        return None;
+    }
+    let turn = app.last_turn.as_ref()?;
+    let planner = if turn.model.is_empty() { turn.provider.clone() } else { turn.model.clone() };
+    let mut rows = vec![DoneRow { part: "plan".into(), who: planner, ms: turn.elapsed_ms, retry: false, failed: false }];
+    rows.extend(attempts.into_iter().map(|d| DoneRow {
+        part: d.part.filter(|p| !p.is_empty()).unwrap_or_else(|| "a part".into()),
+        who: format!("{} {}", d.worker_id.as_deref().map(crate::app::screen_state::short_worker_id).unwrap_or_default(), d.provider).trim().to_string(),
+        ms: d.wall_ms,
+        retry: d.attempt.unwrap_or(1) > 1,
+        failed: !d.ok,
+    }));
+    Some(team_done_view(&TeamDone { rows, elapsed_ms: turn.elapsed_ms, files: turn.files_changed }, width, style))
 }
 
 /// The footer's routing word: the pin, `claude only`, or `auto`.

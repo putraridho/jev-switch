@@ -66,11 +66,17 @@ fn dim(plain: &str, lk: &Look) -> String {
 
 /// Draw `sheet` over `rows` (the whole screen, each row at most `width` columns).
 pub fn draw(rows: &mut [String], sheet: &OpenSheet, width: usize, lk: &Look) {
+    draw_keyed(rows, sheet, &[("esc", "close")], width, lk);
+}
+
+/// [`draw`] with the sheet's own keys on its last row instead of `esc close` (a menu whose
+/// keys do something else).
+pub fn draw_keyed(rows: &mut [String], sheet: &OpenSheet, own: &[(&str, &str)], width: usize, lk: &Look) {
     let height = rows.len();
     let shown = page(sheet, height);
     let scroll = sheet.scroll.min(sheet.rows.len().saturating_sub(shown));
     let taller = sheet.rows.len() > shown;
-    let mut keys = vec![("esc", "close")];
+    let mut keys = own.to_vec();
     if taller {
         keys.push(("↑↓", "scroll"));
     }

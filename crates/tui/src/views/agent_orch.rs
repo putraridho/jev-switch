@@ -6,5 +6,7 @@ pub mod flow;
 pub mod plan;
 pub mod review;
 pub mod ribbon;
+pub mod stop;
+pub mod team_done;
 #[cfg(test)]
 mod tests;

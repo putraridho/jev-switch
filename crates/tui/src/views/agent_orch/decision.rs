@@ -1,6 +1,6 @@
 //! The decision card: why a prompt was or was not orchestrated.
 
-use jev_orchestration::domain::orchestration_gate::Gate;
+use jev_orchestration::domain::orchestration_gate::{Gate, TeamVerdict};
 use crate::render::gauge::score_meter;
 use crate::render::look::Look;
 use crate::render::Style;
@@ -30,8 +30,22 @@ impl From<&Gate> for Decision {
     }
 }
 
+impl From<TeamVerdict> for Decision {
+    fn from(v: TeamVerdict) -> Self {
+        match v {
+            TeamVerdict::Team => Self::Orchestrated,
+            TeamVerdict::BelowCutoff => Self::BelowCutoff,
+            TeamVerdict::Vetoed => Self::Vetoed,
+            TeamVerdict::SingleModelRoute => Self::SingleModelRoute,
+            TeamVerdict::Off => Self::Off,
+            TeamVerdict::NoPlanner => Self::NoPlanner,
+        }
+    }
+}
+
 impl Decision {
-    fn reason(self) -> &'static str {
+    /// Why, in one clause: `it does not look like separate pieces, so one model does it`.
+    pub fn reason(self) -> &'static str {
         match self {
             Self::Orchestrated => "it splits into independent pieces, so a planner hands them to cheaper workers",
             Self::BelowCutoff => "it does not look like separate pieces, so one model does it",
@@ -82,4 +96,12 @@ pub fn decision_card(d: &DecisionFacts, width: usize, style: Style) -> String {
         format!("{}{}", lk.faint(&format!("{:<11}", "  why")), lk.faint(&fit(d.decision.reason(), room.saturating_sub(11)))),
     ];
     under_gutter(&rows, width, &lk)
+}
+
+/// The decision card for a routed turn that was given a team, as the chat shows it under the
+/// route row; `None` for a solo turn (its route row says enough, and `/why` has the rest).
+pub fn team_route_card(f: &jev_turn::domain::route_facts::RouteFacts, style: Style, width: usize) -> Option<String> {
+    let t = f.team.filter(|t| t.verdict == TeamVerdict::Team)?;
+    let planner = if f.model.is_empty() { f.provider.clone() } else { format!("{} {}", f.provider, f.model) };
+    Some(decision_card(&DecisionFacts { decision: Decision::Orchestrated, multi_part: t.multi_part, cutoff: t.cutoff, would_use_opus: !t.planner_moved, planner: Some(planner) }, width, style))
 }

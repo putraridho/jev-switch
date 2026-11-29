@@ -84,14 +84,23 @@ enum WorkerMark {
     Running,
     /// `◆` amber: ready for you to review.
     Review,
+    /// `◌` faint: its CLI is starting.
+    Starting,
+    /// `✗` alert: its attempt failed.
+    Failed,
+    /// `■` alert: its server is gone while it ran.
+    Stopped,
 }
 
 impl WorkerMark {
     fn of(chip: &WorkerChip) -> Self {
-        if chip.running {
-            WorkerMark::Running
-        } else {
-            WorkerMark::Review
+        use jev_orchestration::domain::worker_part::WorkerState;
+        match chip.status() {
+            WorkerState::Running => WorkerMark::Running,
+            WorkerState::Done => WorkerMark::Review,
+            WorkerState::Starting => WorkerMark::Starting,
+            WorkerState::Failed => WorkerMark::Failed,
+            WorkerState::Stopped => WorkerMark::Stopped,
         }
     }
 
@@ -99,6 +108,9 @@ impl WorkerMark {
         match self {
             WorkerMark::Running => "▶",
             WorkerMark::Review => "◆",
+            WorkerMark::Starting => "◌",
+            WorkerMark::Failed => "✗",
+            WorkerMark::Stopped => "■",
         }
     }
 
@@ -107,6 +119,8 @@ impl WorkerMark {
         match self {
             WorkerMark::Running => Role::Ink,
             WorkerMark::Review => Role::Decide,
+            WorkerMark::Starting => Role::Faint,
+            WorkerMark::Failed | WorkerMark::Stopped => Role::Alert,
         }
     }
 
@@ -115,6 +129,17 @@ impl WorkerMark {
         match self {
             WorkerMark::Running => Role::Secondary,
             other => other.role(),
+        }
+    }
+
+    /// The word in the state column; a running worker shows its clock instead.
+    fn word(self) -> &'static str {
+        match self {
+            WorkerMark::Running => "",
+            WorkerMark::Review => "review",
+            WorkerMark::Starting => "starting",
+            WorkerMark::Failed => "failed",
+            WorkerMark::Stopped => "stopped",
         }
     }
 }
@@ -138,17 +163,18 @@ fn step_words(activity: &str) -> String {
 fn worker_rows(wk: &WorkerChip, mark: WorkerMark, cols: (usize, usize), ready: Option<Duration>, w: usize, motion: Motion, lk: &Look) -> Vec<String> {
     let (who_w, what_w) = cols;
     let who = format!("{} {}", wk.id, wk.provider);
+    let what = wk.role();
     let pad = |s: &str, n: usize| format!("{s}{}", " ".repeat(n.saturating_sub(display_width(s))));
     let body = mark.body_role();
     let who_role = if mark == WorkerMark::Running { Role::Ink } else { body };
     let state = match mark {
         WorkerMark::Running => lk.secondary(&clock(wk.age_ms)),
-        WorkerMark::Review => lk.decide("review"),
+        other => lk.paint(other.role(), other.word()),
     };
     let calls = if mark == WorkerMark::Running && wk.tools > 0 { format!("  {}", lk.faint(&format!("{} tool calls", wk.tools))) } else { String::new() };
     let shown = ready.is_none_or(|since| motion.blink(since, REVIEW_BLINKS));
     let glyph = if shown { lk.paint(mark.role(), mark.glyph()) } else { " ".to_string() };
-    let mut rows = vec![format!("  {glyph} {}  {}  {state}{calls}", lk.paint(who_role, &pad(&who, who_w)), lk.paint(body, &pad(&wk.model, what_w)))];
+    let mut rows = vec![format!("  {glyph} {}  {}  {state}{calls}", lk.paint(who_role, &pad(&who, who_w)), lk.paint(body, &pad(what, what_w)))];
     if let Some(doing) = wk.activity.as_deref().filter(|_| mark == WorkerMark::Running) {
         rows.push(format!("    {}", lk.faint(&format!("└ {}", step_words(doing)))));
     }
@@ -171,7 +197,7 @@ pub(super) fn workers_rows(app: &App, w: usize, now: Instant, style: Style) -> V
     let lk = Look::new(style);
     let motion = Motion::for_style(style);
     let running = app.workers.iter().filter(|x| x.running).count();
-    let waiting = app.workers.len() - running;
+    let waiting = app.workers.iter().filter(|x| WorkerMark::of(x) == WorkerMark::Review).count();
     let mut counts = Vec::new();
     if running > 0 {
         counts.push(format!("{running} live"));
@@ -186,7 +212,7 @@ pub(super) fn workers_rows(app: &App, w: usize, now: Instant, style: Style) -> V
     let mut rows = vec![truncate_to_width(&format!("  {title}{watch}"), w)];
     let shown = &app.workers[..app.workers.len().min(WORKER_ROWS)];
     let who_w = shown.iter().map(|c| display_width(&c.id) + 1 + display_width(&c.provider)).max().unwrap_or(0);
-    let what_w = shown.iter().map(|c| display_width(&c.model)).max().unwrap_or(0);
+    let what_w = shown.iter().map(|c| display_width(c.role())).max().unwrap_or(0);
     for wk in shown {
         rows.extend(worker_rows(wk, WorkerMark::of(wk), (who_w, what_w), app.ready_since.get(&wk.id).filter(|_| !motion.is_still()).map(|t| now.saturating_duration_since(*t)), w, motion, &lk));
     }
@@ -204,7 +230,7 @@ mod tests {
     use crate::render::ColorDepth;
 
     fn chip(id: &str, running: bool, age_ms: u64) -> WorkerChip {
-        WorkerChip { id: id.into(), provider: "codex".into(), model: "tests".into(), running, age_ms, tools: 0, activity: None }
+        WorkerChip { id: id.into(), provider: "codex".into(), model: "tests".into(), running, age_ms, tools: 0, activity: None, ..Default::default() }
     }
 
     fn plain() -> Look {

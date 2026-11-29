@@ -100,6 +100,10 @@ impl Style {
     pub fn italic(&self, s: &str) -> String {
         self.paint("3", s)
     }
+    /// Struck through: a worker that failed and was replaced.
+    pub fn strike(&self, s: &str) -> String {
+        self.paint("9", s)
+    }
 }
 
 /// The 256-colour shades yellow and green take on a light background: #875f00 (5.7:1 on

@@ -53,6 +53,12 @@ impl Engine {
         )
     }
 
+    /// How the gate scored this turn, for `/why`.
+    pub(super) fn team_score(&self, signals: Option<&Signals>, normal: &RouteDecision, outcome: &Outcome) -> Option<orchestrate::TeamScore> {
+        let enabled = self.orchestrate && self.mode != Mode::Plan;
+        orchestrate::team_score(enabled, signals.map(|s| &s.orchestration), self.gate(), normal.spec, outcome)
+    }
+
     /// The model, the `[route]` line and the tool to attach once orchestration has had its say.
     pub(super) fn apply_orchestration(&self, outcome: Outcome, normal: &RouteDecision) -> (&'static ModelSpec, String, Option<McpAttachment>) {
         match outcome {

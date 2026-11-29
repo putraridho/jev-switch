@@ -8,7 +8,8 @@
 
 use std::time::Instant;
 
-use crate::app::screen_state::{App, WorkerChip};
+use crate::app::screen_state::App;
+use crate::views::team;
 use crate::render::look::{meter, section, Look};
 use crate::render::width::pad_to_width;
 use crate::render::status::working_time;
@@ -99,7 +100,7 @@ fn who(label: &str) -> String {
 }
 
 /// The planner's name: who the running turn went to, else where the last one went.
-fn planner(app: &App) -> String {
+pub(super) fn planner(app: &App) -> String {
     let running = app.working.as_ref().map(|w| w.label.as_str()).filter(|l| *l != "thinking");
     let routed = app.last_route.as_ref().map(|r| if r.model.is_empty() { r.provider.clone() } else { r.model.clone() });
     running.map(|l| l.rsplit(" · ").next().unwrap_or(l).to_string()).or(routed).unwrap_or_else(|| "planner".to_string())
@@ -188,15 +189,6 @@ fn costs(t: &SummaryFacts, lk: &Look) -> Vec<String> {
     rows
 }
 
-/// A worker's mark and the word for its state: `▶` running, `◆ review` waiting for you.
-fn worker_mark(wk: &WorkerChip, lk: &Look) -> String {
-    if wk.running {
-        lk.ink("▶")
-    } else {
-        lk.decide("◆")
-    }
-}
-
 /// The session's title and TEAM: the planner and each worker, with what a running one is doing
 /// under it, in at most `budget` rows when it can: without the activity rows, then with fewer
 /// workers listed.
@@ -209,12 +201,15 @@ fn team(app: &App, now: Instant, budget: usize, lk: &Look) -> Vec<String> {
 
 /// [`team`] with `listed` workers, and with their activity rows when `doing`.
 fn team_rows(app: &App, now: Instant, listed: usize, doing: bool, lk: &Look) -> Vec<String> {
+    use jev_orchestration::domain::worker_part::WorkerState;
     let mut rows = Vec::new();
     let boss = planner(app);
     if let Some(name) = &app.session_name {
         rows.push(lk.strong(name));
-        let n = app.workers.len();
-        rows.push(lk.faint(&format!("{boss} · {n} worker{}", if n == 1 { "" } else { "s" })));
+        // A failed attempt's part is carried on by another worker (or by nobody): not a part.
+        let n = app.workers.iter().filter(|w| w.status() != WorkerState::Failed).count();
+        let noun = if app.workers.iter().any(|w| !w.part.title.is_empty()) { "part" } else { "worker" };
+        rows.push(lk.faint(&format!("{boss} · {n} {noun}{}", if n == 1 { "" } else { "s" })));
         rows.push(String::new());
     }
     let live = app.workers.iter().filter(|w| w.running).count();
@@ -229,19 +224,42 @@ fn team_rows(app: &App, now: Instant, listed: usize, doing: bool, lk: &Look) -> 
         None => (lk.ink("✓"), String::new()),
     };
     rows.push(line(mark, &boss, "planner", &time, &|s| lk.ink(s)));
+    let under = |text: &str| format!("  {}", lk.faint(&format!("└ {text}")));
     for wk in app.workers.iter().take(listed) {
-        let name = format!("{} {}", wk.id, wk.provider);
-        if wk.running {
-            rows.push(line(worker_mark(wk, lk), &name, &wk.model, &clock(wk.age_ms), &|s| lk.ink(s)));
-            if let Some(what) = wk.activity.as_deref().filter(|_| doing) {
-                rows.push(format!("  {}", lk.faint(&format!("└ {what}"))));
+        let name = team::who(wk);
+        let state = wk.status();
+        let mark = team::mark(state, lk);
+        match state {
+            WorkerState::Running => {
+                rows.push(line(mark, &name, wk.role(), &clock(wk.age_ms), &|s| lk.ink(s)));
+                if doing {
+                    if let Some(what) = wk.activity.as_deref() {
+                        rows.push(under(what));
+                    } else if let Some(t) = team::took_over_line(wk) {
+                        rows.push(under(&t));
+                    }
+                }
             }
-        } else {
-            rows.push(line(worker_mark(wk, lk), &name, "review", "", &|s| lk.decide(s)));
+            WorkerState::Starting => {
+                rows.push(line(mark, &name, "starting", "", &|s| lk.faint(s)));
+                if doing {
+                    rows.push(under(&format!("opening {} session", wk.provider)));
+                }
+            }
+            WorkerState::Done => rows.push(line(mark, &name, wk.role(), "done", &|s| lk.decide(s))),
+            // Struck through: another worker carries its part on, or nobody does.
+            WorkerState::Failed => rows.push(line(mark, &name, "failed", &clock(wk.age_ms), &|s| lk.alert(&lk.style.strike(s)))),
+            WorkerState::Stopped => rows.push(line(mark, &name, wk.role(), "stopped", &|s| lk.alert(s))),
         }
     }
     if app.workers.len() > listed {
         rows.push(lk.faint(&format!("  … and {} more", app.workers.len() - listed)));
+    }
+    // Two finished workers changed one file: the planner can merge only one of them cleanly.
+    for c in team::shared_files(&app.workers) {
+        rows.push(String::new());
+        rows.push(lk.decide(&format!("◆ {} both changed", c.workers.join(" and "))));
+        rows.push(under(&c.path));
     }
     rows
 }
@@ -298,13 +316,23 @@ pub(super) fn team_strip(app: &App, now: Instant, w: usize, lk: &Look) -> Vec<St
         parts.push(format!("{} {}", lk.ink("●"), lk.strong(&format!("{} {}", planner(app), clock(now.duration_since(work.started).as_millis() as u64)))));
     }
     for wk in &app.workers {
-        parts.push(if wk.running {
-            format!("{} {}", worker_mark(wk, lk), lk.secondary(&format!("{} {}", wk.id, clock(wk.age_ms))))
-        } else {
-            format!("{} {}", worker_mark(wk, lk), lk.decide(&wk.id))
+        use jev_orchestration::domain::worker_part::WorkerState;
+        let state = wk.status();
+        let id = wk.short_id();
+        let mark = team::mark(state, lk);
+        parts.push(match state {
+            WorkerState::Running => format!("{mark} {}", lk.secondary(&format!("{id} {}", clock(wk.age_ms)))),
+            WorkerState::Starting => format!("{mark} {}", lk.faint(&id)),
+            WorkerState::Done => format!("{mark} {}", lk.decide(&id)),
+            WorkerState::Failed => format!("{mark} {}", lk.alert(&lk.style.strike(&id))),
+            WorkerState::Stopped => format!("{mark} {}", lk.alert(&id)),
         });
     }
-    vec![strip(&parts, w), dashed_rule(w, lk)]
+    // Ctrl-T opens the worker view (full screen, where the strip is drawn).
+    let key = crate::render::look::keys(&[("ctrl t", "watch")], w, lk);
+    let room = w.saturating_sub(display_width(&key) + 3);
+    let row = if room >= 20 { super::layout::spread(&strip(&parts, room), &key, w) } else { strip(&parts, w) };
+    vec![row, dashed_rule(w, lk)]
 }
 
 /// The plans strip above the input on a narrow terminal, `claude 42%   codex 18%   agy 7%`,

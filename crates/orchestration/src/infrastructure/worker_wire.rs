@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::domain::worker::{Owner, Saved};
+use crate::domain::worker_part::{Part, TakeOver};
 
 #[derive(Serialize, Deserialize)]
 struct OwnerWire {
@@ -27,6 +28,42 @@ impl From<OwnerWire> for Owner {
 }
 
 #[derive(Serialize, Deserialize)]
+struct TakeOverWire {
+    worker_id: String,
+    provider: String,
+    #[serde(default)]
+    limit: bool,
+}
+
+/// The part a worker carries. Records written before parts were stamped read as an
+/// untitled first try.
+#[derive(Serialize, Deserialize, Default)]
+struct PartWire {
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    attempt: u32,
+    #[serde(default)]
+    took_over: Option<TakeOverWire>,
+}
+
+impl From<&Part> for PartWire {
+    fn from(p: &Part) -> Self {
+        Self {
+            title: p.title.clone(),
+            attempt: p.attempt,
+            took_over: p.took_over.as_ref().map(|t| TakeOverWire { worker_id: t.worker_id.clone(), provider: t.provider.clone(), limit: t.limit }),
+        }
+    }
+}
+
+impl From<PartWire> for Part {
+    fn from(p: PartWire) -> Self {
+        Self { title: p.title, attempt: p.attempt.max(1), took_over: p.took_over.map(|t| TakeOver { worker_id: t.worker_id, provider: t.provider, limit: t.limit }) }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
 pub struct SavedWire {
     worker_id: String,
     path: PathBuf,
@@ -44,6 +81,8 @@ pub struct SavedWire {
     merged: BTreeSet<String>,
     #[serde(default)]
     owner: Option<OwnerWire>,
+    #[serde(default)]
+    part: PartWire,
 }
 
 impl From<&Saved> for SavedWire {
@@ -60,6 +99,7 @@ impl From<&Saved> for SavedWire {
             covered: value.covered.clone(),
             merged: value.merged.clone(),
             owner: value.owner.clone().map(Into::into),
+            part: PartWire::from(&value.part),
         }
     }
 }
@@ -78,6 +118,7 @@ impl From<SavedWire> for Saved {
             covered: value.covered,
             merged: value.merged,
             owner: value.owner.map(Into::into),
+            part: value.part.into(),
         }
     }
 }

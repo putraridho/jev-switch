@@ -153,6 +153,7 @@ impl Engine {
             None => (routing::decide(&mut state, &input)?, input, None),
         };
         let outcome = self.plan_orchestration(signals, &decision, &input, base);
+        let team = self.team_score(signals, &decision, &outcome);
         let (spec, reason, mcp) = self.apply_orchestration(outcome, &decision);
         let mcp_note = (!required.is_empty()).then(|| format!("MCP: {}", required.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ")));
         let notes: Vec<String> = team_note.into_iter().chain(rule_notes).chain(mcp_note).collect();
@@ -164,6 +165,7 @@ impl Engine {
             reason: reason.clone(),
             switched_provider: decision.switched_provider,
             dropped_tier: decision.dropped_tier,
+            team,
         };
         Ok(Chosen { spec, reason, facts, state, legacy_tier: None, mcp })
     }
