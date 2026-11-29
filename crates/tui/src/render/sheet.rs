@@ -237,6 +237,14 @@ pub fn page(s: &Sheet, width: usize, lk: &Look) -> String {
     sheet(s, sheet_width(width), lk).join("\n")
 }
 
+/// Whether printed `text` is a sheet: its first row is the bright rule a sheet opens under
+/// (`━━ COST THIS SESSION ━━━`). The full screen shows such text over the chat, as a box Esc
+/// closes, rather than in the conversation.
+pub fn opens_sheet(text: &str) -> bool {
+    let first = text.lines().next().unwrap_or_default();
+    crate::render::strip_ansi(first).starts_with(look::Line::MENU.glyph)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,6 +256,16 @@ mod tests {
 
     fn r(group: Option<&'static str>, text: &str, right: &str, selected: bool) -> (Option<&'static str>, SheetRow) {
         (group, SheetRow::new(text, "", selected).right(right))
+    }
+
+    #[test]
+    fn a_sheet_is_told_by_its_bright_top_rule() {
+        let lk = Look::new(Style::on());
+        assert!(opens_sheet(&format!("{}\nbody", look::menu_top("cost", "", 40, &lk))));
+        assert!(opens_sheet(&page(&Sheet { title: "model", ..Sheet::default() }, 40, &plain())));
+        assert!(!opens_sheet(&look::section("doctor", "", 40, &plain())));
+        assert!(!opens_sheet("✓ new session"));
+        assert!(!opens_sheet(""));
     }
 
     #[test]

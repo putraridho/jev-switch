@@ -100,13 +100,17 @@ fn frame(app: &mut App, style: Style) -> view::Frame {
         crate::tty::terminal_guard::set_width_cap(Some(text_width(app)));
         let (mut frame, pane) = view::render_full(app, cols, rows, Instant::now(), style);
         app.pane_rows = pane;
+        if let Some(sheet) = app.sheet.as_mut() {
+            sheet.page = view::sheet_page(sheet, rows);
+            sheet.scroll = sheet.scroll.min(sheet.max_scroll());
+        }
         app.screen_rows.clone_from(&frame.rows);
         if let Some(sel) = &app.selection {
             crate::views::screen_selection::highlight(&mut frame.rows, sel);
         }
         frame
     } else {
-        view::render(app, cols, Instant::now(), style)
+        view::render_within(app, cols, rows, Instant::now(), style)
     }
 }
 

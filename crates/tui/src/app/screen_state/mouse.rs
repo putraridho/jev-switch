@@ -21,7 +21,9 @@ impl App {
                 let by = if m.kind == MouseEventKind::ScrollUp { WHEEL_LINES } else { -WHEEL_LINES };
                 // What is selected moves away with the text: the highlight goes.
                 self.selection = None;
-                if let Some(view) = self.worker_view.as_mut() {
+                if let Some(sheet) = self.sheet.as_mut() {
+                    sheet.scroll_by(-by);
+                } else if let Some(view) = self.worker_view.as_mut() {
                     view.scroll = if by > 0 { view.scroll.saturating_add(by as usize) } else { view.scroll.saturating_sub(by.unsigned_abs()) };
                 } else {
                     self.scroll_chat(by);

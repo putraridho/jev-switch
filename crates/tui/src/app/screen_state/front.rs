@@ -7,6 +7,7 @@ impl App {
     pub fn on_front(&mut self, msg: FrontMsg) -> Vec<Action> {
         match msg {
             FrontMsg::Print(text) => return vec![Action::Print(text)],
+            FrontMsg::Sheet(text) => return self.open_sheet(text),
             FrontMsg::TurnStarted => {
                 self.live_answer = None;
                 self.working = Some(Working { label: "thinking".into(), activity: None, started: Instant::now() });
@@ -28,11 +29,21 @@ impl App {
                     w.activity = Some(text);
                 }
             }
-            FrontMsg::Approval(ask) => self.approval = Some(Approval::new(*ask, Instant::now())),
+            FrontMsg::Approval(ask) => {
+                // A question to answer goes before a sheet to read.
+                self.sheet = None;
+                self.approval = Some(Approval::new(*ask, Instant::now()));
+            }
             FrontMsg::ApprovalGone => self.approval = None,
-            FrontMsg::Elicitation { request, reply } => self.elicitation = Some(Elicitation::new(request, reply, Instant::now())),
+            FrontMsg::Elicitation { request, reply } => {
+                self.sheet = None;
+                self.elicitation = Some(Elicitation::new(request, reply, Instant::now()));
+            }
             FrontMsg::ElicitationGone => self.elicitation = None,
-            FrontMsg::Confirm { question, reply } => self.confirm = Some(Confirm { question, reply: Some(reply), selected: 1 }),
+            FrontMsg::Confirm { question, reply } => {
+                self.sheet = None;
+                self.confirm = Some(Confirm { question, reply: Some(reply), selected: 1 });
+            }
             FrontMsg::Suspend { ack } => {
                 self.suspended = true;
                 return vec![Action::Suspend(ack)];
@@ -43,6 +54,7 @@ impl App {
             }
             FrontMsg::ClearScreen => {
                 self.live_answer = None;
+                self.sheet = None;
                 return vec![Action::ClearScreen];
             }
             FrontMsg::Bell => return vec![Action::Bell],

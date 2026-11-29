@@ -35,6 +35,9 @@ pub enum FrontMsg {
     /// Finished output, styled, possibly several lines: it goes above the live area, into
     /// the scrollback, and never changes again.
     Print(String),
+    /// A report or setting sheet (`/cost`, `/model`, …): full screen, a box over the screen
+    /// until Esc closes it; inline, printed like [`FrontMsg::Print`].
+    Sheet(String),
     /// More assistant text while the answer is being written. Transient: it is drawn in
     /// place and never enters the conversation; the finished answer arrives as a `Print`.
     AnswerDelta(String),

@@ -3,6 +3,7 @@
 //! the list keeps the table's order), the selected command's arguments and description under
 //! a dashed rule, and the keys.
 
+use super::squeeze::{tightest, Tight};
 use super::theme::Theme;
 use crate::input::menu::{Item, Menu, MENU_ROWS};
 use crate::render::look::Look;
@@ -31,19 +32,30 @@ fn detail(item: &Item, w: usize, lk: &Look) -> Vec<String> {
     rows
 }
 
-pub(super) fn menu_rows(m: &Menu, w: usize, th: &Theme) -> Vec<String> {
+/// The menu within `budget` rows: a taller one shows fewer items around the selected one, then
+/// less detail, then no keys, but always its title and the selected row.
+pub(super) fn menu_rows(m: &Menu, w: usize, budget: usize, th: &Theme) -> Vec<String> {
     let lk = Look::new(th.0);
-    let first = m.first_shown();
-    let position = if m.items.len() > MENU_ROWS { format!("{}/{}", m.selected + 1, m.items.len()) } else { String::new() };
-    let rows = m.items.iter().enumerate().skip(first).take(MENU_ROWS).map(|(i, item)| sheet_row(item, i == m.selected)).collect();
+    tightest(budget, MENU_ROWS, |t| menu_rows_in(m, w, t, &lk), Vec::len)
+}
+
+fn menu_rows_in(m: &Menu, w: usize, t: Tight, lk: &Look) -> Vec<String> {
+    let shown = MENU_ROWS.min(t.body).max(1);
+    let first = m.selected.saturating_sub(shown - 1);
+    let position = if m.items.len() > shown { format!("{}/{}", m.selected + 1, m.items.len()) } else { String::new() };
+    let rows = m.items.iter().enumerate().skip(first).take(shown).map(|(i, item)| sheet_row(item, i == m.selected)).collect();
+    let mut about = m.current().map(|i| detail(i, w, lk)).unwrap_or_default();
+    if let Some(cap) = t.aside {
+        about.truncate(cap);
+    }
     let s = Sheet {
         title: &m.title,
         right: position,
         // The input line under the menu already shows what was typed: no second filter row.
         groups: grouped_rows(rows),
-        detail: m.current().map(|i| detail(i, w, &lk)).unwrap_or_default(),
-        keys: KEYS.to_vec(),
+        detail: about,
+        keys: if t.keys { KEYS.to_vec() } else { Vec::new() },
         ..Sheet::default()
     };
-    sheet(&s, w, &lk)
+    sheet(&s, w, lk)
 }

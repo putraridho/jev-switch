@@ -102,7 +102,7 @@ fn on_off(on: bool, lk: &Look) -> String {
     }
 }
 
-/// `/status`: under a `SESSION ──── 4 TURNS` title, project, routing, pin, orchestration,
+/// `/status`: a sheet under a `━━ STATUS ━━━━ 4 turns` top rule, project, routing, pin, orchestration,
 /// ready providers with plan use, cooldowns (`■`, the limit mark) and the last turn. Labels
 /// are faint, values secondary, what is on in ink. Providers are named, never coloured.
 /// `/status` for `width` columns: the rule is as wide as the longest row (never wider than
@@ -144,7 +144,7 @@ fn status_text_in(f: &StatusFacts, lk: &Look, width: usize) -> String {
     rows.push(status_row("Last turn", &last, lk));
     let turns = if f.turns == 0 { "no turns yet".to_string() } else { plural(f.turns, "turn", "turns") };
     let width = rows.iter().map(|r| display_width(&crate::render::strip_ansi(r))).max().unwrap_or(0).max(STATUS_MIN_WIDTH).min(limit);
-    let mut out = vec![section("session", &turns, width, lk), String::new()];
+    let mut out = vec![crate::render::look::menu_top("status", &turns, width, lk), String::new()];
     out.extend(rows.iter().map(|r| truncate_to_width(r, limit)));
     out.join("\n")
 }
@@ -353,15 +353,15 @@ mod tests {
         };
         assert_eq!(
             status_text(&f, OFF, 200),
-            "SESSION ────────────────────────────── 4 TURNS\n\n  Project      /home/me/proj\n  Routing      on\n  Model        auto\n  Orchestrate  off\n  Providers    ● claude  max_5x  plan 32% used\n               ● codex\n               ● deepseek  $4.20 left\n  Cooling down ■ gemini for 1h 5m\n  Last turn    ✓ codex · g · 2s"
+            "━━ STATUS ━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4 turns\n\n  Project      /home/me/proj\n  Routing      on\n  Model        auto\n  Orchestrate  off\n  Providers    ● claude  max_5x  plan 32% used\n               ● codex\n               ● deepseek  $4.20 left\n  Cooling down ■ gemini for 1h 5m\n  Last turn    ✓ codex · g · 2s"
         );
         let bare = StatusFacts { project: "/p".into(), pin: "codex".into(), turns: 1, ..Default::default() };
         assert_eq!(
             status_text(&bare, OFF, 200),
-            "SESSION ─────────────────────────────────────────────── 1 TURN\n\n  Project      /p\n  Routing      off (Claude only)\n  Model        codex\n  Orchestrate  off\n  Providers    none ready: see /providers or `jev-code doctor`\n  Last turn    none yet"
+            "━━ STATUS ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1 turn\n\n  Project      /p\n  Routing      off (Claude only)\n  Model        codex\n  Orchestrate  off\n  Providers    none ready: see /providers or `jev-code doctor`\n  Last turn    none yet"
         );
         let fresh = StatusFacts { ..Default::default() };
-        assert!(status_text(&fresh, OFF, 200).starts_with("SESSION ─") && status_text(&fresh, OFF, 200).lines().next().unwrap().ends_with(" NO TURNS YET"));
+        assert!(status_text(&fresh, OFF, 200).starts_with("━━ STATUS ━") && status_text(&fresh, OFF, 200).lines().next().unwrap().ends_with(" no turns yet"));
         assert_eq!(strip_ansi(&status_text(&f, ON, 200)), status_text(&f, OFF, 200));
         let long = StatusFacts { project: format!("/home/{}", "deep/".repeat(60)), ..f.clone() };
         for w in [20, 40, 80] {

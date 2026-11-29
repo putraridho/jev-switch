@@ -390,8 +390,10 @@ Typing `/` opens a menu of every command with what it does, under a bright rule
 `/resume`, `/review`), ↑/↓ choose (the chosen row gets `▸`), Tab completes, Enter runs, Esc closes. After a command, its
 choices are listed (`/mode ` → ask, edit, plan, auto). `@` opens the same menu over the
 project's files. Reports such as `/cost`, `/context`, `/why`, `/config` and the setting
-sheets (`/model`, `/effort`, `/orchestrate`) print into the chat the same way: a bright rule with
-the title, the rows, and details below a dashed rule `┄┄┄`. `JEV_CLASSIC_UI=1` starts the previous
+sheets (`/model`, `/effort`, `/orchestrate`) share that shape: a bright rule with the title, the
+rows, and details below a dashed rule `┄┄┄`. On the full screen they open as a box over the dimmed
+screen: ↑/↓ and PageUp/PageDown scroll a long one, Esc or `q` closes it (any other key closes it
+and goes on to the input box). Inline and in pipes they are printed into the conversation. `JEV_CLASSIC_UI=1` starts the previous
 line-editor interface instead.
 
 The theme follows the terminal's background: `JEV_THEME=light` or `dark` sets it (else

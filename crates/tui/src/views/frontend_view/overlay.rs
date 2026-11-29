@@ -1,0 +1,170 @@
+//! An open sheet drawn over the full screen: a centred box on the panel colour, opened by a
+//! bright top rule, over the screen dimmed to the empty ink (blanked with colour off, so the
+//! box still reads apart). The box ends with the keys it answers to: `[esc] close`, and
+//! `[↑↓] scroll` with where you are when the sheet is taller than the room.
+//!
+//! ```text
+//!   …dimmed chat…  ━━ COST THIS SESSION ━━━━━━━━━━━━━  …dimmed…
+//!   …dimmed chat…  model        turns   tokens         …dimmed…
+//!   …dimmed chat…  [esc] close                         …dimmed…
+//! ```
+
+use crate::app::screen_state::OpenSheet;
+use crate::render::look::{self, Look};
+use crate::render::width::{pad_to_width, spread};
+use crate::render::{char_width, display_width, strip_ansi, truncate_to_width};
+
+/// Rows of the screen left dimmed above and below the box, when the screen has them to spare.
+const MARGIN: usize = 1;
+/// The narrowest the box is drawn (inside its padding), however narrow the sheet.
+const MIN_INNER: usize = 20;
+
+/// Whether the sheet opens under its own bright rule; if not, the box draws one.
+fn has_top_rule(sheet: &OpenSheet) -> bool {
+    sheet.rows.first().is_some_and(|r| strip_ansi(r).starts_with(look::Line::MENU.glyph))
+}
+
+/// The rows the box has besides the sheet's own: the drawn top rule (if any) and the keys.
+fn chrome(sheet: &OpenSheet) -> usize {
+    usize::from(!has_top_rule(sheet)) + 1
+}
+
+/// The rows of the sheet a screen `height` rows tall shows at once.
+pub fn page(sheet: &OpenSheet, height: usize) -> usize {
+    let room = if height > 2 * MARGIN + chrome(sheet) + 2 { height - 2 * MARGIN } else { height };
+    room.saturating_sub(chrome(sheet)).max(1).min(sheet.rows.len().max(1))
+}
+
+/// The columns `from..to` of a plain row; a wide character cut by either edge becomes spaces.
+fn columns(plain: &str, from: usize, to: usize) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    for c in plain.chars() {
+        let cw = char_width(c);
+        let end = at + cw;
+        if at >= to {
+            break;
+        }
+        if at >= from && end <= to {
+            out.push(c);
+        } else if end > from {
+            out.push_str(&" ".repeat(end.min(to) - at.max(from)));
+        }
+        at = end;
+    }
+    out
+}
+
+/// A screen row out of sight behind the box.
+fn dim(plain: &str, lk: &Look) -> String {
+    if lk.style.enabled {
+        lk.empty(plain)
+    } else {
+        " ".repeat(display_width(plain))
+    }
+}
+
+/// Draw `sheet` over `rows` (the whole screen, each row at most `width` columns).
+pub fn draw(rows: &mut [String], sheet: &OpenSheet, width: usize, lk: &Look) {
+    let height = rows.len();
+    let shown = page(sheet, height);
+    let scroll = sheet.scroll.min(sheet.rows.len().saturating_sub(shown));
+    let taller = sheet.rows.len() > shown;
+    let mut keys = vec![("esc", "close")];
+    if taller {
+        keys.push(("↑↓", "scroll"));
+    }
+    let at = if taller { lk.faint(&format!("{}-{} of {}", scroll + 1, scroll + shown, sheet.rows.len())) } else { String::new() };
+    let keys_w = display_width(&look::keys(&keys, usize::MAX, lk)) + if at.is_empty() { 0 } else { display_width(&at) + 2 };
+    let widest = sheet.rows.iter().map(|r| display_width(r)).max().unwrap_or(0);
+    let inner = widest.max(keys_w).max(MIN_INNER).min(width.saturating_sub(2)).max(1);
+    let boxw = (inner + 2).min(width);
+
+    let mut body: Vec<String> = Vec::with_capacity(shown + 2);
+    if !has_top_rule(sheet) {
+        body.push(lk.ink(&look::Line::MENU.glyph.to_string().repeat(inner)));
+    }
+    body.extend(sheet.rows.iter().skip(scroll).take(shown).cloned());
+    body.push(spread(&look::keys(&keys, inner, lk), &at, inner));
+    body.truncate(height);
+
+    let top = (height - body.len()) / 2;
+    let left = (width - boxw) / 2;
+    for (i, row) in rows.iter_mut().enumerate() {
+        let plain = strip_ansi(row);
+        let Some(line) = i.checked_sub(top).and_then(|j| body.get(j)) else {
+            *row = dim(&columns(&plain, 0, width), lk);
+            continue;
+        };
+        let inside = pad_to_width(&truncate_to_width(line, inner), inner);
+        let boxed = lk.on_panel(&truncate_to_width(&format!(" {inside} "), boxw));
+        let right = columns(&plain, left + boxw, width);
+        *row = format!("{}{boxed}{}", dim(&pad_to_width(&columns(&plain, 0, left), left), lk), dim(right.trim_end(), lk));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render::Style;
+
+    fn sheet(rows: &[&str]) -> OpenSheet {
+        OpenSheet::new(&rows.join("\n"))
+    }
+
+    #[test]
+    fn columns_cut_wide_characters_into_spaces() {
+        assert_eq!(columns("abcdef", 2, 4), "cd");
+        assert_eq!(columns("a日本", 2, 5), " 本");
+        assert_eq!(columns("ab", 1, 9), "b");
+    }
+
+    #[test]
+    fn the_box_is_centred_with_its_keys_and_the_screen_blanked_with_colour_off() {
+        let lk = Look::new(Style::off());
+        let mut rows: Vec<String> = (0..10).map(|i| format!("chat row {i} {}", "x".repeat(50))).collect();
+        draw(&mut rows, &sheet(&["━━ COST ━━━━━━━━━━━━━━━━━━━", "model   turns", "┄┄┄┄"]), 60, &lk);
+        let at = rows.iter().position(|r| r.contains("━━ COST")).expect("the sheet is drawn");
+        assert_eq!(at, 3, "centred: {rows:#?}");
+        assert!(rows[at + 3].trim().starts_with("[esc] close"), "{rows:#?}");
+        assert!(rows.iter().all(|r| !r.contains("chat row")), "the screen behind is blanked: {rows:#?}");
+        assert!(rows.iter().all(|r| display_width(r) <= 60));
+        let lead = rows[at].find('━').unwrap();
+        assert!(lead > 10, "the box sits in the middle: {}", rows[at]);
+    }
+
+    #[test]
+    fn with_colour_the_screen_behind_is_dimmed_not_lost() {
+        let lk = Look::with(Style::on(), crate::render::ColorDepth::TrueColor, look::DARK);
+        let mut rows: Vec<String> = (0..12).map(|i| format!("chat row {i}")).collect();
+        draw(&mut rows, &sheet(&["━━ WHY ━━━━", "routed to codex"]), 80, &lk);
+        assert_eq!(rows[0], lk.empty("chat row 0"));
+        assert!(rows.iter().any(|r| strip_ansi(r).contains("routed to codex")));
+        assert!(rows.iter().any(|r| r.contains("\x1b[48;")), "the box is on the panel colour");
+    }
+
+    #[test]
+    fn a_sheet_without_its_own_rule_gets_one_and_a_tall_sheet_scrolls() {
+        let lk = Look::new(Style::off());
+        let long: Vec<String> = (0..40).map(|i| format!("line {i}")).collect();
+        let mut s = OpenSheet::new(&long.join("\n"));
+        s.page = page(&s, 12);
+        assert_eq!(s.page, 8, "12 rows less a margin above and below, the rule and the keys");
+        s.scroll_by(100);
+        let mut rows = vec![String::new(); 12];
+        draw(&mut rows, &s, 60, &lk);
+        assert!(rows[1].trim().starts_with("━━━━"), "{rows:#?}");
+        assert!(rows.iter().any(|r| r.contains("line 39")), "scrolled to the end: {rows:#?}");
+        assert!(!rows.iter().any(|r| r.contains("line 31 ")));
+        assert!(rows[10].contains("[esc] close   [↑↓] scroll") && rows[10].trim_end().ends_with("33-40 of 40"), "{rows:#?}");
+    }
+
+    #[test]
+    fn a_tiny_screen_still_shows_the_top_of_the_sheet() {
+        let lk = Look::new(Style::off());
+        let mut rows = vec![String::new(); 3];
+        draw(&mut rows, &sheet(&["━━ CONFIG ━━", "a", "b", "c", "d"]), 30, &lk);
+        assert!(rows[0].contains("CONFIG"), "{rows:#?}");
+        assert!(rows[2].contains("[esc] close"), "{rows:#?}");
+    }
+}

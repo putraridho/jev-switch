@@ -43,7 +43,7 @@ pub(super) fn worker_rows(app: &App, view: &WorkerView, width: usize, height: us
     let end = body.len() - scrolled;
     let start = end.saturating_sub(room);
     if body.is_empty() {
-        out.push(lk.faint("No steps logged yet. A worker started before this version logs none."));
+        out.extend(crate::render::wrap_to_width("No steps logged yet. A worker started before this version logs none.", width.max(1)).iter().map(|l| lk.faint(l)));
     }
     out.extend(body[start..end].iter().cloned());
     out.truncate(height);

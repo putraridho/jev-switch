@@ -272,3 +272,84 @@ fn the_worker_view_keeps_working_beside_the_panel() {
     let (f, _) = render_full(&a, 80, 30, Instant::now(), OFF);
     assert!(f.rows.iter().any(|r| r.starts_with("w1 · codex ─")));
 }
+
+#[test]
+fn an_open_sheet_is_a_centred_box_over_the_screen_and_closing_it_puts_the_screen_back() {
+    let mut a = full_app();
+    let before = render_full(&a, 100, 30, Instant::now(), OFF).0;
+    a.sheet = Some(crate::app::screen_state::OpenSheet::new("━━ COST THIS SESSION ━━━━━━━━━━━━━\n\nmodel    turns\nclaude   2\n┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄"));
+    let (f, _) = render_full(&a, 100, 30, Instant::now(), OFF);
+    assert_eq!(f.rows.len(), 30);
+    assert_eq!(f.cursor, None, "no cursor while the sheet is up");
+    let top = f.rows.iter().position(|r| r.contains("━━ COST THIS SESSION")).expect("drawn");
+    assert!(top > 5 && top < 20, "centred: {top}");
+    assert!(f.rows[top + 5].contains("[esc] close"), "{:#?}", f.rows);
+    assert!(f.rows.iter().all(|r| display_width(r) < 100));
+    assert!(!f.rows.join("\n").contains("ask anything"), "the screen behind is out of sight");
+    a.sheet = None;
+    assert_eq!(render_full(&a, 100, 30, Instant::now(), OFF).0, before);
+}
+
+fn huge_approval(a: &mut App) {
+    let (reply, _answer) = tokio::sync::oneshot::channel();
+    a.on_front(FrontMsg::Approval(Box::new(ApprovalAsk {
+        tool: "Bash".into(),
+        notes: vec!["n".repeat(300), "second note".into()],
+        lines: (0..40).map(|i| format!("{i}: rm -rf target/{i}")).collect(),
+        always: Some("Bash(rm:*)".into()),
+        note: Some("x".repeat(300)),
+        reply,
+    })));
+}
+
+#[test]
+fn a_card_taller_than_the_screen_keeps_its_title_the_start_of_the_command_and_its_choices() {
+    let mut a = full_app();
+    huge_approval(&mut a);
+    for height in [24, 12, 8] {
+        let (f, _) = render_full(&a, 80, height, Instant::now(), OFF);
+        assert_eq!(f.rows.len(), height);
+        let text = f.rows.join("\n");
+        assert!(text.contains("ALLOW THIS COMMAND?"), "{height}: {text}");
+        assert!(text.contains("$ 0: rm -rf target/0"), "{height}: {text}");
+        assert!(text.contains("[y] Allow once"), "{height}: {text}");
+    }
+    let (f, _) = render_full(&a, 80, 24, Instant::now(), OFF);
+    assert!(f.rows.join("\n").contains("more lines · pgup/pgdn to scroll"), "the rest scrolls");
+}
+
+#[test]
+fn a_long_confirm_and_the_menu_keep_their_tops_on_a_short_screen() {
+    let mut a = full_app();
+    let (reply, _answer) = std::sync::mpsc::channel();
+    a.on_front(FrontMsg::Confirm { question: "Revert these files? ".repeat(30), reply });
+    let (f, _) = render_full(&a, 80, 8, Instant::now(), OFF);
+    assert!(f.rows.iter().any(|r| r.starts_with("── CONFIRM")), "{:#?}", f.rows);
+    assert!(f.rows.iter().any(|r| r.contains("[y] Yes")), "{:#?}", f.rows);
+    a.confirm = None;
+    typed(&mut a, "/");
+    let (f, _) = render_full(&a, 140, 10, Instant::now(), OFF);
+    assert!(f.rows.iter().any(|r| r.starts_with("━━ COMMANDS")), "{:#?}", f.rows);
+    assert!(f.rows.iter().any(|r| r.starts_with("▸ ")), "the selected row stays: {:#?}", f.rows);
+    let (row, _) = f.cursor.expect("the cursor is in the box");
+    assert!(row < 10);
+}
+
+#[test]
+fn inline_the_live_area_is_never_taller_than_the_terminal() {
+    let mut a = app();
+    huge_approval(&mut a);
+    for height in [10, 16, 30] {
+        let f = render_within(&a, 80, height, Instant::now(), OFF);
+        assert!(f.rows.len() <= height - INLINE_MARGIN, "{height}: {}", f.rows.len());
+        assert!(f.rows.iter().any(|r| r.contains("ALLOW THIS COMMAND?")), "{height}: {:#?}", f.rows);
+        assert!(f.rows.iter().any(|r| r.contains("[y] Allow once")));
+    }
+    let mut b = app();
+    typed(&mut b, "/");
+    let f = render_within(&b, 80, 12, Instant::now(), OFF);
+    assert!(f.rows.len() <= 10, "{:#?}", f.rows);
+    let (row, _) = f.cursor.expect("cursor");
+    assert!(row < f.rows.len());
+    assert_eq!(render_within(&b, 80, 200, Instant::now(), OFF), render(&b, 80, Instant::now(), OFF), "a tall terminal changes nothing");
+}

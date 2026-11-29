@@ -4,7 +4,9 @@
 //! The report sheets (`/context`, `/cost`, `/why`, `/config`) share one shape: a bright
 //! rule with the title set in it ([`look::menu_top`]), sections set into faint rules, plain
 //! aligned tables with a faint header row, dot meters, and a footer under a dashed rule
-//! naming the other sheets. They are printed into the chat, so they show no key hints.
+//! naming the other sheets. They show no key hints themselves: on the full screen they open
+//! as a box over the chat that adds its own `[esc] close`, and anywhere else (inline, pipes,
+//! `-p`) they are printed, where no key closes them.
 
 use crate::render::gauge::{fuel_gauge, line_column, score_meter, shaded_bar};
 use crate::render::look::{self, Look, Role};
@@ -32,7 +34,7 @@ fn row(label: &str, value: &str, width: usize, lk: &Look) -> String {
 }
 
 /// A sheet's footer: a dashed rule, then `left` (already painted) cut to the width. No key
-/// hint: the sheet is printed into the chat, so no key closes it.
+/// hint here: the full screen's sheet box adds `[esc] close`, and printed text has no key.
 pub fn sheet_footer(left: &str, width: usize, lk: &Look) -> Vec<String> {
     let mut rows = vec![look::dashed(width, lk)];
     if !crate::render::strip_ansi(left).trim().is_empty() {

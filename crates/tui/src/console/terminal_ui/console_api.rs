@@ -252,6 +252,19 @@ impl Console {
         self.lock().emit_out(text);
     }
 
+    /// Show a report or setting sheet: full screen, the front draws it over the screen until
+    /// Esc closes it; anywhere else it is printed like [`Console::out`], with a blank line
+    /// after it.
+    pub fn sheet(&self, text: &str) {
+        let mut g = self.lock();
+        if let Some(front) = &g.front {
+            front.send(FrontMsg::Sheet(text.strip_suffix('\n').unwrap_or(text).to_string()));
+            return;
+        }
+        g.emit_out(text);
+        g.emit_out("");
+    }
+
     /// Print text on stderr (messages), with a newline.
     pub fn err(&self, text: &str) {
         self.lock().emit_err(text);

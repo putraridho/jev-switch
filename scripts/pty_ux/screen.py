@@ -339,3 +339,51 @@ def mouse_wheel_scrolls_the_chat_and_an_arrow_still_recalls_history(w):
             raise Fail(f"Ctrl-D should exit with 0, got {code}")
     finally:
         p.close()
+
+
+ESC_CLOSE = re.compile(r"esc\]? +close")
+
+
+@scenario
+def a_sheet_opens_over_the_full_screen_and_esc_or_q_closes_it(w):
+    """Full screen, a report sheet (`/cost`, `/why`) is a box over the dimmed screen that ends
+    with `[esc] close`; Esc (or q) takes it away and the input box is drawn again. Inline and in
+    a pipe the same sheet is printed, with no key hint (nothing closes printed text)."""
+    p = Pty(w, [w.repo], "sheet-overlay", env=w.env(JEV_INLINE=None), cols=120, rows=30)
+    try:
+        p.expect("ask anything", 15, "the input")
+        for command, title, close in (("/cost", "COST THIS SESSION", "\x1b"), ("/why", "WHY", "q")):
+            p.send(command + "\r")
+            p.expect(title, 10, f"the {command} sheet over the screen")
+            p.settle(0.6)
+            if not ESC_CLOSE.search(p.printed().split(title)[-1]):
+                raise Fail(f"the {command} sheet over the screen should offer [esc] close:\n{p.tail()}")
+            mark = len(p.raw)
+            p.send(close)
+            p.settle(0.8)
+            after = strip_known_escapes(p.raw[mark:].decode("utf-8", "replace"))
+            if "ask anything" not in after:
+                raise Fail(f"{close!r} should close the {command} sheet and draw the box again:\n{after[-1500:]}")
+            if title in after or ESC_CLOSE.search(after):
+                raise Fail(f"the {command} sheet is still drawn after {close!r}:\n{after[-1500:]}")
+        p.send("\x04")
+        code = p.wait_exit(10)
+        if code != 0:
+            raise Fail(f"Ctrl-D should exit with 0, got {code}")
+    finally:
+        p.close()
+    inline = Pty(w, [w.repo], "sheet-inline")
+    try:
+        prompt_ready(inline)
+        inline.send("/cost\r")
+        inline.expect("COST THIS SESSION", 10, "the /cost sheet printed inline")
+        inline.settle(0.5)
+        if ESC_CLOSE.search(inline.visible()):
+            raise Fail(f"a sheet printed inline offers no [esc] close:\n{inline.tail()}")
+        quit_with_ctrl_d(inline)
+    finally:
+        inline.close()
+    r = run_cli(w, [w.repo], env=w.env(NO_COLOR="1"), stdin="/cost\n/status\n/quit\n")
+    expect_no_escapes("piped sheets", r.stdout)
+    if "COST THIS SESSION" not in r.stdout or "STATUS" not in r.stdout or ESC_CLOSE.search(r.stdout):
+        raise Fail(f"piped sheets are printed whole, with no key hint:\n{r.stdout}")

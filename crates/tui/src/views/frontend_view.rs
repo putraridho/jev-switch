@@ -17,7 +17,9 @@ mod header;
 mod input_box;
 mod layout;
 mod menu;
+mod overlay;
 mod side_panel;
+mod squeeze;
 mod theme;
 mod worker_view;
 #[cfg(test)]
@@ -37,6 +39,7 @@ use theme::Theme;
 pub use activity::{doing, working_line};
 pub use worker_view::worker_log_text;
 pub use side_panel::chat_width;
+pub use overlay::page as sheet_page;
 use activity::{working_row, workers_rows};
 
 /// The most rows of typed text the box shows; longer text scrolls with the cursor.
@@ -61,12 +64,40 @@ enum Place {
     Full,
 }
 
-/// Draw the live area for `width` terminal columns at time `now`.
+/// Draw the live area for `width` terminal columns at time `now`, as tall as it needs.
 pub fn render(app: &App, width: usize, now: Instant, style: Style) -> Frame {
-    live(app, width, now, style, Place::Inline)
+    live(app, width, usize::MAX, now, style, Place::Inline)
 }
 
-fn live(app: &App, width: usize, now: Instant, style: Style, place: Place) -> Frame {
+/// Rows of a terminal the inline live area leaves to the scrollback above it, so the whole
+/// area stays on screen and the next draw can erase it by counting rows.
+pub const INLINE_MARGIN: usize = 2;
+
+/// The inline live area on a terminal `width` by `height`: never taller than the terminal
+/// less [`INLINE_MARGIN`] (cards and the menu squeeze, the header goes first), so it never
+/// scrolls off the top.
+pub fn render_within(app: &App, width: usize, height: usize, now: Instant, style: Style) -> Frame {
+    let budget = height.saturating_sub(INLINE_MARGIN).max(1);
+    let mut frame = live(app, width, budget, now, style, Place::Inline);
+    keep_bottom(&mut frame, budget);
+    frame
+}
+
+/// The fewest rows a card or menu is given before the rows above it give way.
+const CARD_FLOOR: usize = 6;
+
+/// Cut a frame taller than `height` from the top: only the rows above the card or the box
+/// are left there once the card has squeezed.
+fn keep_bottom(frame: &mut Frame, height: usize) {
+    if frame.rows.len() > height {
+        let cut = frame.rows.len() - height;
+        frame.rows.drain(..cut);
+        frame.cursor = frame.cursor.and_then(|(r, c)| r.checked_sub(cut).map(|r| (r, c)));
+    }
+}
+
+/// The live area for `width` columns in at most `budget` rows (as far as squeezing goes).
+fn live(app: &App, width: usize, budget: usize, now: Instant, style: Style, place: Place) -> Frame {
     let th = Theme::new(style);
     // One column short of the terminal, so a full row never wraps.
     let w = width.saturating_sub(1).max(20);
@@ -93,19 +124,22 @@ fn live(app: &App, width: usize, now: Instant, style: Style, place: Place) -> Fr
         rows.push(th.muted(&format!("  … and {} more queued", app.queue.len() - 3)));
     }
 
+    // The card or menu gets the rows left under what is above it, and at least a few: what
+    // is above it gives way before the card does.
+    let room = budget.saturating_sub(rows.len()).max(budget.min(CARD_FLOOR));
     if let Some(e) = &app.elicitation {
-        let (card, at) = elicitation::card(e, w, &th);
+        let (card, at) = elicitation::card(e, w, room, &th);
         cursor = at.map(|(r, c)| (rows.len() + r, c));
         rows.extend(card);
     } else if let Some(c) = &app.confirm {
-        rows.extend(confirm_rows(&c.question, c.selected, w, &th));
+        rows.extend(confirm_rows(&c.question, c.selected, w, room, &th));
     } else if let Some(a) = &app.approval {
-        rows.extend(approval_card(a, w, &th));
+        rows.extend(approval_card(a, w, room, &th));
     } else {
-        if let Some(m) = &app.menu {
-            rows.extend(menu_rows(m, w, &th));
-        }
         let (box_rows, at) = input_box(app, w, &th);
+        if let Some(m) = &app.menu {
+            rows.extend(menu_rows(m, w, room.saturating_sub(box_rows.len() + 1), &th));
+        }
         cursor = Some((rows.len() + at.0, at.1));
         rows.extend(box_rows);
         rows.push(footer(app, w, now, &th));
@@ -121,13 +155,10 @@ fn live(app: &App, width: usize, now: Instant, style: Style, place: Place) -> Fr
 pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: Style) -> (Frame, usize) {
     let w = cols.saturating_sub(1).max(20);
     let lk = Look::new(style);
-    let mut live = live(app, cols, now, style, Place::Full);
-    // A terminal too short for the live area keeps its bottom rows (the box and the keys).
-    if live.rows.len() > height {
-        let cut = live.rows.len() - height;
-        live.rows.drain(..cut);
-        live.cursor = live.cursor.and_then(|(r, c)| r.checked_sub(cut).map(|r| (r, c)));
-    }
+    let mut live = live(app, cols, height, now, style, Place::Full);
+    // A card or menu taller than the terminal has squeezed to fit; on a terminal shorter
+    // still, the bottom rows (the choices, the box and the keys) are kept.
+    keep_bottom(&mut live, height);
     // The header takes the top row once there is a row to spare for it.
     let header = usize::from(height > live.rows.len());
     let room = height - live.rows.len() - header;
@@ -159,7 +190,12 @@ pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: S
     rows.extend(plans);
     let top = rows.len();
     rows.extend(live.rows);
-    let cursor = live.cursor.map(|(r, c)| (r + top, c));
+    let mut cursor = live.cursor.map(|(r, c)| (r + top, c));
+    // An open sheet sits over all of it until Esc closes it.
+    if let Some(sheet) = &app.sheet {
+        overlay::draw(&mut rows, sheet, w, &lk);
+        cursor = None;
+    }
     (Frame { rows, cursor }, chat_h)
 }
 

@@ -7,6 +7,7 @@ mod ghost;
 mod keys;
 mod menu;
 mod mouse;
+mod sheet;
 
 pub(super) fn app() -> App {
     let mut a = App::new(Path::new("/nonexistent").into(), History::from_entries(&["older message"]), Mode::Edit, "auto".into(), Vec::new());

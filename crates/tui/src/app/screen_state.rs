@@ -30,6 +30,8 @@ mod front;
 mod keys;
 mod mouse;
 mod completion;
+mod sheet;
+pub use sheet::OpenSheet;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -241,6 +243,8 @@ pub struct App {
     pub last_turn: Option<crate::render::SummaryFacts>,
     pub last_route: Option<crate::render::RouteFacts>,
     pub context_tokens: Option<u64>,
+    /// A report or setting sheet open over the full screen; Esc closes it.
+    pub sheet: Option<OpenSheet>,
 }
 
 /// One subscription on the router row: its name, how much of its plan window is used, or how
@@ -323,6 +327,7 @@ impl App {
             last_turn: None,
             last_route: None,
             context_tokens: None,
+            sheet: None,
         }
     }
 

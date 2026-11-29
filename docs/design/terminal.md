@@ -25,6 +25,10 @@ are in `/home/claude/terminal-design/v2/*.png` (main screens) and `/home/claude/
   and keycaps on the right: `[⇧⇥] mode   [/] commands   [?] keys` (`[esc] stop` while a turn runs).
   Keycaps are only for keys the screen handles right now; a slash command is written in ink, not on a
   keycap (`/model auto  router picks`), and a sheet printed into the chat shows no keys at all.
+- **Sheets on the full screen** (`/cost`, `/context`, `/why`, `/config`, `/status`, `/model`, … any output
+  that opens under the bright `━━` rule) are a centred box on the panel colour over the screen dimmed to the
+  empty ink (blanked with colour off), ending with `[esc] close` (and `[↑↓] scroll` when taller than the
+  room). Esc or `q` closes it and the screen is as it was. Inline, in pipes and with `-p` they are printed.
 - **Meters are dots**: `●●●●●●○○○○` style (filled in ink, the rest in the empty colour).
 - **Side panel** (full screen, ≥110 columns): 34 columns behind a dashed rule, sections THIS TURN / TEAM /
   PLANS / CONTEXT. Under 110 columns it folds into one-line strips above and below the chat.

@@ -25,7 +25,7 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **A side panel on wide terminals.** At 110 columns or more the full screen shows THIS TURN, TEAM, PLANS and CONTEXT beside the chat; narrower, they fold into one-line strips above and below it.
 - **Approvals choose with ←/→.** The approval card reads `ALLOW THIS COMMAND?` with `[y] Allow once  [a] Always for …  [n] No, and say why`; ←/→ (or ↑/↓) and Enter choose, and `y`, `a`, `n` and the number keys still answer at once.
 - **`jev-code doctor` ends with its verdict again**: `✓ All good`, or `✗ 1 problem · 2 warnings`, as the last line, so `jev-code doctor | tail -1` answers.
-- **No more key hints that do nothing.** Report sheets (`/cost`, `/context`, `/why`, `/config`) are printed into the chat, so they no longer end with an `[esc] close` that Esc never did; slash commands in a sheet's hints are written as text, not drawn as keys.
+- **No more key hints that do nothing.** A printed sheet no longer ends with an `[esc] close` that Esc never did (on the full screen sheets now open over the screen, where Esc does close them); slash commands in a sheet's hints are written as text, not drawn as keys.
 - **`/status` and `/mcp` fit the terminal.** Their rows are cut to the width, `/mcp` caps its name column and shows names from config files as one plain line, and empty sheets (`/cost`, `/context`, `/why` before the first turn) wrap instead of running off the edge.
 - **Coloured blocks keep their colour on every row.** A multi-line message in colour (an error, say) no longer bleeds its colour into the rows after it, or loses it once its first row scrolls away.
 - **Reduced motion also stops the eased scroll**: with `JEV_REDUCED_MOTION=1`, PageUp, PageDown and the wheel jump at once.
@@ -41,6 +41,11 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **Narrowing the window no longer erases the conversation** in the inline layout: the redraw never climbs above the live area.
 - **`/budget daily 3` works** as `/help` shows it (a bare amount is dollars), and a mistyped `/budget` lists every subcommand.
 - **Long lines break between words.** Notices, usage lines and other output wider than the window are wrapped at spaces, with their indent kept; only a word longer than the row is cut.
+- **Sheets open over the full screen.** `/cost`, `/context`, `/why`, `/config`, `/status`, `/model` and the other sheets are now a centred box over the dimmed screen, ending with `[esc] close`; Esc or `q` closes it and the screen is as it was, and ↑/↓, PageUp/PageDown scroll a sheet taller than the screen. Inline, in pipes and with `-p` they are printed as before, with no key hint. `/status` opens under the same `━━ STATUS ━━` rule as the other sheets.
+- **Tall cards keep their top.** An approval, a confirm, a server's form or the `/` menu taller than the screen no longer loses its title and the start of what it asks: it drops blank rows, shortens notes, scrolls its body in fewer rows and then drops its key hints instead, so the title, the first line of the command and the choices stay on screen.
+- **The inline screen fits the terminal.** Inline (`JEV_INLINE=1`) the input area, cards and menu are never taller than the terminal, so a redraw on a short window no longer leaves old copies in the scrollback.
+- **A card says what waits.** The approval and confirm cards end with an amber `ASK  waiting for your answer` beside their keys.
+- **An empty worker view wraps its note** instead of running past the edge of a narrow screen.
 
 ## 1.17.0
 

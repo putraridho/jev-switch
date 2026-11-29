@@ -130,8 +130,16 @@ impl Repl {
         self.console.out_style()
     }
 
-    /// Print command output, followed by a blank line.
+    /// Print command output, followed by a blank line. A sheet (it opens under the bright
+    /// `━━ TITLE ━━` rule) goes to [`Console::sheet`], so the full screen shows it over the
+    /// chat until Esc closes it.
+    ///
+    /// [`Console::sheet`]: crate::console::terminal_ui::Console::sheet
     pub fn page_out(&self, text: &str) {
+        if crate::render::sheet::opens_sheet(text) {
+            self.console.sheet(text);
+            return;
+        }
         self.console.out(text);
         self.console.out("");
     }
