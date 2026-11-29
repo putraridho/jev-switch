@@ -1,4 +1,5 @@
 use super::*;
+use crate::render::look_tests::sgr::*;
 
 #[test]
 fn the_idle_screen_is_the_header_the_prompt_on_its_underline_and_the_status_line() {
@@ -14,9 +15,8 @@ fn the_idle_screen_is_the_header_the_prompt_on_its_underline_and_the_status_line
     assert_eq!(f.cursor, Some((1, 2)));
     // With colour the placeholder is faint and the underline in the empty colour.
     let on = render(&a, 70, Instant::now(), ON);
-    let lk = crate::render::look::Look::new(ON);
-    assert!(on.rows[1].ends_with(&lk.faint("ask anything · / commands · @ files · ! shell")), "{:?}", on.rows[1]);
-    assert_eq!(on.rows[2], lk.empty(&"─".repeat(69)));
+    assert!(on.rows[1].ends_with(&format!("{FAINT}ask anything · / commands · @ files · ! shell{RESET}")), "{:?}", on.rows[1]);
+    assert_eq!(on.rows[2], format!("{EMPTY}{}{RESET}", "─".repeat(69)));
 }
 
 #[test]
@@ -28,8 +28,7 @@ fn a_shell_command_shows_after_an_amber_dollar_and_the_status_line_says_shell() 
     assert!(f.rows[3].starts_with("SHELL   runs in /nonexistent") && f.rows[3].ends_with("[⏎] run   [⌫] on empty: back to chat"), "{}", f.rows[3]);
     assert_eq!(f.cursor, Some((1, 14)), "the cursor stays after the command, the `!` left off");
     let on = render(&a, 70, Instant::now(), ON);
-    let lk = crate::render::look::Look::new(ON);
-    assert!(on.rows[1].starts_with(&lk.decide("$")) && on.rows[3].starts_with(&lk.decide("SHELL")), "{:?}", on.rows);
+    assert!(on.rows[1].starts_with(&format!("{DECIDE}${RESET}")) && on.rows[3].starts_with(&format!("{DECIDE}SHELL{RESET}")), "{:?}", on.rows);
 }
 
 #[test]
@@ -46,7 +45,7 @@ fn a_suggestion_takes_the_placeholders_place_and_ghost_text_follows_the_typed_te
     assert_eq!(f.rows[1], "› fix the parser");
     assert_eq!(f.cursor, Some((1, 7)), "the cursor stays after what was typed");
     let on = render(&typing, 70, Instant::now(), ON);
-    assert!(on.rows[1].contains(&crate::render::look::Look::new(ON).faint("he parser")), "the ghost text is faint: {:?}", on.rows[1]);
+    assert!(on.rows[1].contains(&format!("{FAINT}he parser{RESET}")), "the ghost text is faint: {:?}", on.rows[1]);
 }
 
 #[test]

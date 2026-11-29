@@ -35,6 +35,8 @@ pub mod gauge;
 pub mod highlight;
 pub mod color;
 pub mod look;
+#[cfg(test)]
+pub(crate) mod look_tests;
 pub mod markdown;
 pub mod notice;
 pub mod motion;

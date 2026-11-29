@@ -159,9 +159,10 @@ def mcp_picker_shows_health_opens_a_card_and_logs_in(w):
         p.expect("needs login", 10, "the health check fills in the rows")
         p.settle(0.5)
         screen = p.visible()
-        for needle in ["● docs", "◌ tracker", "✗ files", "stdio", "failed"]:
-            if needle not in screen:
-                raise Fail(f"the list should show {needle!r}:\n{p.screen_tail()}")
+        # Each server's own row: its mark, name, where it is set up, transport and health.
+        for row in [r"● docs +claude +http +connected", r"◌ tracker +claude +http +needs login", r"✗ files +claude +stdio +failed"]:
+            if not re.search(row, screen):
+                raise Fail(f"the list should have a row matching {row!r}:\n{p.screen_tail()}")
         # Esc leaves without doing anything.
         p.send("\x1b")
         wait_prompt(p, 5, "the prompt after Esc")

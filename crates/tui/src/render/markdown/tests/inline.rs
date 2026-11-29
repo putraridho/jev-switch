@@ -9,6 +9,9 @@ use super::*;
         assert_eq!(answer_text("####### seven", ON, 80), "####### seven");
         assert_eq!(answer_text("use **this** now", ON, 80), "use \x1b[1mthis\x1b[0m now");
         assert_eq!(answer_text("run `cargo test` now", ON, 80), format!("run {} {} now", code("cargo"), code("test")));
+        // Written out: ink on the raised background, so code never reads as prose.
+        use crate::render::look_tests::sgr::{INK, ON_RAISED, RESET};
+        assert_eq!(code("x"), format!("{ON_RAISED}{INK}x{RESET}{ON_RAISED}{ON_RAISED}{RESET}"));
         assert_eq!(answer_text("**bold**, then `x`.", ON, 80), format!("\x1b[1mbold\x1b[0m, then {}.", code("x")));
         assert_eq!(answer_text("**bold with `code`**", ON, 80), format!("\x1b[1mbold\x1b[0m \x1b[1mwith\x1b[0m {}", code("code")));
         // unmatched markers are literal

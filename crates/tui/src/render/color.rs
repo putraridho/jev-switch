@@ -36,7 +36,17 @@ impl ColorDepth {
     }
 
     /// The depth this process draws at: read from the environment on the first call only,
+    /// so painting never asks the environment again. Unit tests draw at true colour (unless
+    /// one asks for another depth, see `look_tests::test_look`), so a colour check means the same on
+    /// a laptop and in CI (which sets no `COLORTERM`).
+    #[cfg(test)]
+    pub fn detect() -> Self {
+        crate::render::look_tests::test_look::depth()
+    }
+
+    /// The depth this process draws at: read from the environment on the first call only,
     /// so painting never asks the environment again.
+    #[cfg(not(test))]
     pub fn detect() -> Self {
         static DEPTH: std::sync::OnceLock<ColorDepth> = std::sync::OnceLock::new();
         *DEPTH.get_or_init(|| {
@@ -46,6 +56,9 @@ impl ColorDepth {
     }
 }
 
+
+/// How far apart a colour's channels may be for it to count as a grey at 256 colours.
+const NEAR_GREY_SPREAD: u8 = 32;
 
 /// A colour as red, green, blue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,7 +127,10 @@ impl Rgb {
         let step = (mean.saturating_sub(8) + 5) / 10;
         let step = step.min(23) as u8;
         let grey = Self(8 + 10 * step, 8 + 10 * step, 8 + 10 * step);
-        if self.distance(grey) < self.distance(cube) {
+        // Only a near-grey may take the ramp: a colour keeps a hue even where a grey is nearer
+        // (the light theme's green would otherwise turn grey).
+        let spread = self.0.max(self.1).max(self.2) - self.0.min(self.1).min(self.2);
+        if spread <= NEAR_GREY_SPREAD && self.distance(grey) < self.distance(cube) {
             232 + step
         } else {
             (16 + 36 * r + 6 * g + b) as u8
@@ -159,6 +175,8 @@ mod tests {
         assert_eq!(n(Rgb(0, 0, 0)), 16);
         assert_eq!(n(Rgb(255, 255, 255)), 231);
         assert_eq!(n(Rgb(0xEF, 0x7D, 0x61)), 209, "a colour keeps its hue");
+        assert_eq!(n(Rgb(0x2F, 0x6B, 0x27)), 22, "a dark green keeps its hue though a grey is nearer");
+        assert_eq!(n(Rgb(0xDD, 0xD7, 0xCB)), 188, "a warm light grey stays grey");
     }
 
     #[test]

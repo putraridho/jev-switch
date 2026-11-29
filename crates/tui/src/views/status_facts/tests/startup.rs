@@ -33,6 +33,9 @@ fn the_banner_is_one_line_naming_the_ready_providers_in_words() {
     for hue in ["\x1b[32m", "\x1b[35m", "\x1b[34m", "\x1b[36m"] {
         assert!(!on.contains(hue), "providers are named, never coloured: {on:?}");
     }
+    assert!(on.contains("38;2;"), "painted at all: {on:?}");
+    let foreign = crate::render::look_tests::colours_outside(&on, crate::render::look::DARK);
+    assert!(foreign.is_empty(), "only the palette's roles, never a provider's own colour: {foreign:?}");
     let off = banner(Path::new("/x"), None, false, &rows, Style::off(), 100);
     assert!(off.ends_with("· Claude only · /x"), "{off}");
     let none = banner(Path::new("/x"), None, true, &[], Style::off(), 100);

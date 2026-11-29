@@ -1,4 +1,5 @@
 use super::*;
+use crate::render::look_tests::sgr::*;
 
 pub(super) fn full_app() -> App {
     let mut a = app();
@@ -245,7 +246,9 @@ fn under_110_columns_the_panel_folds_into_a_team_strip_and_a_plans_strip() {
     assert_eq!(f.rows[at - 1], "┄".repeat(79));
     // The plans sit right above the input; the chat keeps the rows in between.
     assert_eq!(at, 2 + pane + 2);
-    assert!(f.rows[at + 1..].join("\n").contains("Ask anything") || f.cursor.is_some_and(|(r, _)| r > at));
+    assert!(f.rows[at + 1].starts_with("  ● thinking  ●●●○○"), "the working row sits right under the plans: {:?}", f.rows[at + 1]);
+    assert!(f.rows[at + 2].starts_with("› type to queue"), "then the input: {:?}", f.rows[at + 2]);
+    assert_eq!(f.cursor.map(|c| c.0), Some(at + 2));
     // A short terminal keeps its rows for the chat: no strips.
     let (short, _) = render_full(&a, 80, 12, Instant::now(), OFF);
     assert!(!short.rows.join("\n").contains("claude 42%   codex"));
@@ -261,6 +264,58 @@ fn the_panel_and_strips_are_plain_without_colour_and_coloured_with_it() {
         assert!(!off.rows.join("").contains('\x1b'), "{cols}");
         let (on, _) = render_full(&a, cols, 30, Instant::now(), ON);
         assert!(on.rows.iter().all(|r| display_width(r) < cols), "{cols}");
+        let on = on.rows.join("\n");
+        assert!(on.contains(&format!("{DECIDE}◆")), "a worker ready to review is amber at {cols}: {on:?}");
+        assert!(on.contains(&format!("{INK}▶")), "a running worker is ink at {cols}: {on:?}");
+        assert!(on.contains(RULE), "rules are in the rule colour at {cols}");
+    }
+}
+
+#[test]
+fn the_team_strips_and_the_panel_fit_every_width_with_and_without_colour() {
+    let a = team_app();
+    for w in [20, 21, 30, 40, 41, 60, 79, 109, 110, 111, 140] {
+        for style in [OFF, ON] {
+            let (f, _) = render_full(&a, w, 30, Instant::now(), style);
+            assert_eq!(f.rows.len(), 30, "{w}");
+            for r in &f.rows {
+                assert!(display_width(r) < w.max(21), "a row reaches the last column at {w}: {:?}", strip_ansi(r));
+                if !style.enabled {
+                    assert!(!r.contains('\x1b'), "{r:?}");
+                }
+            }
+        }
+    }
+    // From 110 columns the team is in the side panel; below, in the strip over the chat.
+    let (wide, _) = render_full(&a, 110, 30, Instant::now(), OFF);
+    assert!(wide.rows.iter().any(|r| r.contains(" ┊ ") && r.contains("▶ w1 codex")), "{:#?}", wide.rows);
+    let (narrow, _) = render_full(&a, 109, 30, Instant::now(), OFF);
+    assert!(!narrow.rows.join("\n").contains('┊') && narrow.rows[1].starts_with("● opus 0:00   ▶ w1 0:42"), "{:#?}", narrow.rows);
+    // At 40 columns the strip keeps whole pieces and still offers the way in.
+    let (tight, _) = render_full(&a, 40, 30, Instant::now(), OFF);
+    assert!(tight.rows[1].starts_with("● opus 0:00") && tight.rows[1].ends_with("[ctrl t] watch"), "{:?}", tight.rows[1]);
+}
+
+#[test]
+fn the_full_screen_draws_in_the_light_palette_and_at_256_colours() {
+    use crate::render::look::{DARK, LIGHT};
+    use crate::render::look_tests::test_look::under;
+    use crate::render::ColorDepth;
+    let a = team_app();
+    let draw = |depth, palette| under(depth, palette, || render_full(&a, 140, 30, Instant::now(), ON).0.rows.join("\n"));
+    let dark = draw(ColorDepth::TrueColor, DARK);
+    assert!(dark.contains(INK) && !dark.contains(LIGHT_INK));
+    let plain = strip_ansi(&dark);
+    let light = draw(ColorDepth::TrueColor, LIGHT);
+    assert_eq!(strip_ansi(&light), plain, "the light palette changes colours, never the text");
+    assert!(light.contains(LIGHT_INK) && !light.contains(INK), "light ink, never the dark one");
+    assert!(light.contains("\x1b[38;2;138;90;0m◆"), "a worker ready to review is the light amber");
+    let foreign = crate::render::look_tests::colours_outside(&light, LIGHT);
+    assert!(foreign.is_empty(), "every colour on the light screen is a light role: {foreign:?}");
+    for palette in [DARK, LIGHT] {
+        let deep = draw(ColorDepth::Ansi256, palette);
+        assert_eq!(strip_ansi(&deep), plain);
+        assert!(deep.contains("\x1b[38;5;") && !deep.contains("38;2;") && !deep.contains("48;2;"), "256 colours only: {deep:?}");
     }
 }
 

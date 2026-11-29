@@ -1,16 +1,23 @@
 //! Accessibility switches read from the environment: reduced motion and the colourless theme.
 
-use std::sync::OnceLock;
-
 /// Whether to keep the screen still: `JEV_REDUCED_MOTION` (or the common `REDUCE_MOTION`)
 /// set to anything but empty, `0`, `false` or `no`.
 pub fn reduced_motion_from(jev: Option<&str>, common: Option<&str>) -> bool {
     [jev, common].into_iter().flatten().any(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "" | "0" | "false" | "no"))
 }
 
-/// [`reduced_motion_from`] for this process's environment, read once.
+/// [`reduced_motion_from`] for this process's environment, read once. Unit tests always
+/// move (motion's still state is tested through [`crate::render::motion::Motion::STILL`]), so
+/// a `JEV_REDUCED_MOTION` in the environment cannot skip or change them.
+#[cfg(test)]
 pub fn reduced_motion() -> bool {
-    static REDUCED: OnceLock<bool> = OnceLock::new();
+    false
+}
+
+/// [`reduced_motion_from`] for this process's environment, read once.
+#[cfg(not(test))]
+pub fn reduced_motion() -> bool {
+    static REDUCED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *REDUCED.get_or_init(|| {
         let var = |k: &str| std::env::var(k).ok();
         reduced_motion_from(var("JEV_REDUCED_MOTION").as_deref(), var("REDUCE_MOTION").as_deref())

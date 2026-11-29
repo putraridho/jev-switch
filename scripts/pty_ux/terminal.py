@@ -341,15 +341,31 @@ class Pty:
 
 MODES = ("ask mode", "edit mode", "plan mode", "auto mode")
 # The status line's mode word, followed by the gap before what's happening.
-MODE_WORDS = tuple(f"{m}   " for m in ("EDIT", "ASK", "PLAN", "AUTO"))
+MODE_WORDS = tuple(f"{m}   " for m in ("EDIT", "ASK", "PLAN", "AUTO", "SHELL"))
+# The status line's keys while a turn runs: `[⏎] queue` (` ⏎  queue` with colour).
+QUEUE_KEY = re.compile(r"⏎\]? +queue")
 # The working row's stop keycap: `[esc] stop` with colour off, ` esc  stop` with it.
 STOP_KEY = re.compile(r"esc\]? +stop")
-# The working row's dot meter and clock: `●●●○○  12s` (colour off draws every dot as ●).
+# The working row's dot meter and clock: `●●●○○  12s` (with colour on, every dot is ● and the
+# empty ones are told apart by colour).
 WORKING_METER = re.compile(r"[●○]{5}  \d+(?:m \d+)?s")
 
 
+def wait_until(p, pred, timeout=5.0):
+    """Pump the terminal until `pred(p)` holds or `timeout` passes; returns whether it held.
+    For a check that something shows: it passes as soon as the redraw lands, never on a guess
+    of how long the redraw takes."""
+    deadline = time.time() + timeout
+    while not pred(p):
+        if time.time() > deadline:
+            return False
+        p.pump(0.05)
+    return True
+
+
 def footer(p):
-    """The last row of the live area: the key hints under the box, a notice, or a card's keys."""
+    """The last non-blank row on screen: the status line under the input (mode word, what is
+    happening, key hints), or a card's keys while a card is up."""
     rows = [r for r in p.vt.screen() if r.strip()]
     return rows[-1] if rows else ""
 
@@ -360,7 +376,7 @@ def idle_now(p):
     rows = [r for r in p.vt.screen() if r.strip()][-12:]
     # The status line opens with the mode word in capitals: `EDIT   auto ...`.
     boxed = any(r.startswith(MODE_WORDS) for r in rows)
-    busy = any("esc to stop" in r or STOP_KEY.search(r) for r in rows) or "queue" in footer(p)
+    busy = any("esc to stop" in r or STOP_KEY.search(r) for r in rows) or QUEUE_KEY.search(footer(p))
     return boxed and not busy
 
 

@@ -52,12 +52,11 @@ fn the_list_opens_under_a_bright_rule_with_a_filter_and_the_selected_server_belo
 
 #[test]
 fn colour_follows_the_state() {
-    use crate::render::look::Look;
+    use crate::render::look_tests::sgr::{DECIDE, RESET};
     let mut p = McpPicker::new(servers(), 10);
     p.set_health("posthog", McpScope::Claude, McpHealth::NeedsLogin);
-    let lk = Look::new(Style::on());
     let row = p.render(70, Style::on()).into_iter().find(|l| l.contains("posthog") && l.contains("needs login")).unwrap();
-    assert!(row.contains(&lk.decide("needs login")), "{row:?}");
+    assert!(row.contains(&format!("{DECIDE}needs login{RESET}")), "a login to make is amber: {row:?}");
 }
 
 #[test]

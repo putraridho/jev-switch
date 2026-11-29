@@ -104,11 +104,15 @@ def backslash_enter_adds_a_line_and_bang_runs_a_shell_command(w):
         prompt_ready(p)
         start = len(p.raw)
         p.send("first line\\\r")
-        p.settle(0.6)
-        rows = p.vt.screen()
-        first = [i for i, r in enumerate(rows) if r.startswith("› first line")]
-        # The new, empty line sits under the first one (indented, so blank), above the underline.
-        added = first and first[-1] + 1 < len(rows) and not rows[first[-1] + 1].strip()
+
+        def added(p):
+            rows = p.vt.screen()
+            first = [i for i, r in enumerate(rows) if r.startswith("› first line")]
+            # The new, empty line sits under the first one (indented, so blank), above the underline.
+            return bool(first) and first[-1] + 1 < len(rows) and not rows[first[-1] + 1].strip()
+
+        added = wait_until(p, added, 3)
+        p.settle(0.3)  # and nothing was sent meanwhile
         if "✓ claude" in p.raw[start:].decode("utf-8", "replace") or not added:
             raise Fail(f"backslash then Enter must add a line, not send the message:\n{p.screen_tail()}")
         ask(p, "second line")
