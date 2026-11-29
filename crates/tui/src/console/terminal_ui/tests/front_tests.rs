@@ -24,7 +24,7 @@ fn a_run_of_calls_prints_as_one_row_and_a_failed_call_keeps_its_own() {
     c.event(&Event::Text("done".into()));
     c.end_turn();
     let e = printed(&mut heard);
-    assert!(e.contains("  ◇ Ran 9 commands · 1 failed\n    ✗ Bash cmd7\n      out7\n"), "{e}");
+    assert!(e.contains("       → ran    9 commands   · 1 failed\n       ✗ bash   cmd7\n                out7\n"), "{e}");
     assert!(!e.contains("cmd0") && !e.contains("cmd8"), "calls that went well are counted, not listed: {e}");
 }
 
@@ -44,8 +44,8 @@ fn edits_join_the_run_with_their_lines_and_a_worker_call_stands_alone() {
     c.event(&Event::Text("done".into()));
     c.end_turn();
     let e = printed(&mut heard);
-    assert!(e.contains("  ◇ Edited a.rs, explored 3 files +2 −1\n  ⇉ Delegate write the tests\n"), "the run ends where the worker call starts: {e}");
-    assert!(!e.contains("Read f0"), "{e}");
+    assert!(e.contains("       → edited a.rs, explored 3 files   +2 −1\n       ⇉ write the tests\n"), "the run ends where the worker call starts: {e}");
+    assert!(!e.contains("read   f0"), "{e}");
 }
 
 #[test]

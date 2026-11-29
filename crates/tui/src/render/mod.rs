@@ -62,7 +62,7 @@ pub use crate::command_table::{command_names, command_usage, Cmd, Group, COMMAND
 pub use completion::{complete, completion_start, hint, Candidate, CompleteCtx, SkillChoice};
 pub use diffview::word_diff::{word_diff, Piece};
 pub use diffview::{render_diff, render_hunk, DiffOpts, Fold, Layout, FOLD_AFTER, SPLIT_MIN_WIDTH};
-pub use failure::{error_block, failover_note, next_steps_for, no_route_message, problem_block};
+pub use failure::{error_block, failover_block, failover_note, next_steps_for, no_route_message, problem_block};
 pub use identity::color::{ColorDepth, Rgb};
 pub use identity::events::{ChipFacts, Health, NativeEvent};
 pub use identity::overrides::{OverrideError, ThemeOverrides};

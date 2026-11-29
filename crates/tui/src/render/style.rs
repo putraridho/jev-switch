@@ -250,6 +250,7 @@ impl Theme {
 
 /// `text` with each `` `backtick span` `` in cyan. Unchanged when the backticks do not
 /// pair up (so a stray one never swallows the rest of a message).
+#[allow(dead_code)] // no caller since the failure look paints code in ink; drop with its test once nothing needs it
 pub(super) fn mark_code(text: &str, style: Style) -> String {
     if !style.enabled || !text.matches('`').count().is_multiple_of(2) {
         return text.to_string();
