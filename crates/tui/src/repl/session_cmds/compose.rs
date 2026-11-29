@@ -35,21 +35,15 @@ impl Repl {
 
     /// `!command`: run it, show its output as it comes, keep it for the next message.
     pub(in crate::repl) fn shell(&mut self, command: &str) {
-        let style = self.out_style();
+        let lk = crate::render::look::Look::new(self.out_style());
+        let width = self.console.width();
         let console = self.console.clone();
-        let run = host::shell::run_shell_with(command, self.engine.dir(), host::shell::keep_dir(self.engine.dir()), &mut |line| console.out(&format!("  {}", style.dim(line))));
-        let status = match (&run.failed, run.code) {
-            (Some(why), _) => format!("{} could not start: {why}", style.red("✗")),
-            (None, Some(0)) => format!("{} exit 0", style.green("✓")),
-            (None, Some(code)) => format!("{} exit {code}", style.yellow("⚠")),
-            (None, None) => format!("{} stopped by a signal", style.yellow("■")),
-        };
+        console.out(&host::shell::view::head(command, width, &lk));
+        let run = host::shell::run_shell_with(command, self.engine.dir(), host::shell::keep_dir(self.engine.dir()), &mut |line| console.out(&host::shell::view::output_line(line, &lk)));
         self.carry.push(host::shell::shell_note(&run));
-        let goes = match &run.full {
-            Some(full) => format!("· its end and a digest go with your next message; all {} lines are in {}", full.lines, full.path),
-            None => "· the output goes with your next message".to_string(),
-        };
-        self.console.out(&format!("  {status} {}", style.dim(&goes)));
+        for row in host::shell::view::end(&run, width, &lk) {
+            self.console.out(&row);
+        }
         self.console.out("");
     }
 

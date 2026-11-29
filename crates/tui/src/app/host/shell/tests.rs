@@ -29,7 +29,7 @@ fn long_output_keeps_its_end() {
     assert!(cut && kept.len() <= SHELL_KEEP_BYTES);
     assert_eq!(keep_tail("short"), ("short".to_string(), false));
     let (output, truncated) = keep_tail(&many);
-    let note = shell_note(&ShellRun { command: "x".into(), output, truncated, code: Some(0), failed: None, full: None });
+    let note = shell_note(&ShellRun { command: "x".into(), output, truncated, code: Some(0), failed: None, full: None, took: std::time::Duration::ZERO });
     assert!(note.contains("(only the end is shown)"));
 }
 
@@ -62,7 +62,7 @@ fn bounded_tail_matches_full_output_policy() {
         let cut = tail.cut;
         let output = tail.into_text();
         assert_eq!((&output, cut), (&expected.0, expected.1));
-        let actual = shell_note(&ShellRun { command: "x".into(), output, truncated: cut, code: Some(0), failed: None, full: None });
+        let actual = shell_note(&ShellRun { command: "x".into(), output, truncated: cut, code: Some(0), failed: None, full: None, took: std::time::Duration::ZERO });
         let marker = if expected.1 { " (only the end is shown)" } else { "" };
         assert_eq!(actual, format!("I ran `x` in the shell; it exited 0. Its output{marker}:\n```\n{}\n```", expected.0.trim_end()));
     }

@@ -69,7 +69,8 @@ pub(super) fn footer(app: &App, w: usize, now: Instant, th: &Theme) -> String {
     let shell = shell(app);
     let word = if shell { look::mode_word("shell", &lk) } else { th.mode(app.mode) };
     if let Some((text, _)) = app.notice.as_ref().filter(|(_, at)| now.duration_since(*at) < crate::app::screen_state::NOTICE_FOR) {
-        return truncate_to_width(&format!("{word}   {}", th.warning(text)), w);
+        let painted = crate::views::screen_selection::paint_copy_notice(text, &lk).unwrap_or_else(|| th.warning(text));
+        return truncate_to_width(&format!("{word}   {painted}"), w);
     }
     let keys: &[(&str, &str)] = if app.menu.is_some() {
         &[("↑↓", "select"), ("Tab", "complete"), ("Enter", "run"), ("Esc", "close")]
