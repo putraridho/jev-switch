@@ -28,6 +28,11 @@ fn the_banner_is_one_line_naming_the_ready_providers_in_words() {
         assert!(b.contains(&format!("{} ready", ready.join(", "))), "{b}");
     }
     assert!(!b.contains('●') && !b.contains('✕'), "no symbols to decode: {b}");
+    let on = banner(Path::new("/home/me/proj"), Some("/home/me"), true, &rows, Style::on(), 100);
+    assert_eq!(uifmt::strip_ansi(&on), b, "colour only adds escapes");
+    for hue in ["\x1b[32m", "\x1b[35m", "\x1b[34m", "\x1b[36m"] {
+        assert!(!on.contains(hue), "providers are named, never coloured: {on:?}");
+    }
     let off = banner(Path::new("/x"), None, false, &rows, Style::off(), 100);
     assert!(off.ends_with("· Claude only · /x"), "{off}");
     let none = banner(Path::new("/x"), None, true, &[], Style::off(), 100);
@@ -64,6 +69,8 @@ fn the_previous_session_line_offers_resume() {
     let one = SessionInfo { turns: 1, ..info.clone() };
     assert!(previous_session_line(&one, NOW, Style::off()).contains("1 turn,"));
     assert_eq!(resumed_line(&info, NOW, Style::off()), "✓ resumed 12 turns, last on claude · sonnet, 2h ago");
+    assert_eq!(uifmt::strip_ansi(&resumed_line(&info, NOW, Style::on())), resumed_line(&info, NOW, Style::off()));
+    assert_eq!(uifmt::strip_ansi(&previous_session_line(&info, NOW, Style::on())), previous_session_line(&info, NOW, Style::off()));
 }
 
 fn temp_dir(name: &str) -> PathBuf {

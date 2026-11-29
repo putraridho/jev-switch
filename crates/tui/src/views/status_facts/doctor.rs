@@ -23,11 +23,15 @@ pub fn has_problem(report: &doctor::Report) -> bool {
     report.checks.iter().any(|c| c.severity == doctor::Severity::Problem)
 }
 
-/// The doctor's screen: findings with the worst first, what routing can do now, and a
-/// closing count.
+/// The doctor's screen: a `DOCTOR ──── 7 CHECKS · 1 TO FIX` title, the findings with the
+/// worst first, then what routing can do now, faint.
 pub fn doctor_text(report: &doctor::Report, style: Style, width: usize) -> String {
     let items: Vec<DoctorItem> = report.checks.iter().map(doctor_item).collect();
-    let mut out = uifmt::doctor_report(&items, style, width);
-    out.push_str(&format!("\n\n{}\n{}", report.routing_note, uifmt::doctor_summary(&items, style)));
-    out
+    let lk = uifmt::look::Look::new(style);
+    let note = report.routing_note.lines().map(|l| lk.faint(l)).collect::<Vec<_>>().join("\n");
+    let mut out = vec![uifmt::screens::doctor_title(&items, style, width), String::new(), uifmt::doctor_report(&items, style, width)];
+    if !note.is_empty() {
+        out.extend([String::new(), note]);
+    }
+    out.join("\n")
 }

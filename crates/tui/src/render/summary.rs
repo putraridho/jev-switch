@@ -1,6 +1,7 @@
-//! The one dim line after a turn.
+//! The quiet faint row after a turn.
 
-use crate::render::style::{Style, Theme};
+use crate::render::look::Look;
+use crate::render::style::Style;
 use crate::render::text::{human_count, human_duration, plural};
 
 /// What a finished turn looked like, for the one-line summary.
@@ -20,73 +21,94 @@ pub struct SummaryFacts {
     pub files_changed: Option<(usize, u32, u32)>,
 }
 
-/// The one dim line after a turn: `✓ codex · gpt-6-luna · 14s · in 45K (cached 40K) ·
-/// out 189 · claude plan 32% · 3 files +12 −4`; `■ stopped · 3s` when cancelled; `✗`
-/// when it failed. A plan window at 80% or more is yellow.
-pub fn turn_summary(f: &SummaryFacts, style: Style) -> String {
-    let th = Theme::new(style);
-    let time = human_duration(f.elapsed_ms);
+/// The turn's mark: `✓` answered stays faint like the rest of the row; `✗` failed and `■`
+/// stopped are in alert, the only colour a summary carries.
+fn outcome_mark(f: &SummaryFacts, lk: &Look) -> String {
     if f.cancelled {
-        return format!("{} {}", style.yellow("■"), style.dim(&format!("stopped · {time}")));
-    }
-    let mark = if f.ok { style.green("✓") } else { style.red("✗") };
-    let mut parts: Vec<String> = Vec::new();
-    if f.provider.is_empty() {
-        if !f.ok {
-            parts.push("failed".into());
-        }
-    } else if f.model.is_empty() {
-        parts.push(th.name(&f.provider));
+        lk.alert("■")
+    } else if f.ok {
+        lk.faint("✓")
     } else {
-        parts.push(format!("{} · {}", th.name(&f.provider), f.model));
-    }
-    parts.push(time);
-    if f.in_tokens > 0 || f.out_tokens > 0 {
-        let cached = if f.cached_tokens > 0 { format!(" (cached {})", human_count(f.cached_tokens)) } else { String::new() };
-        parts.push(format!("in {}{cached}", human_count(f.in_tokens)));
-        parts.push(format!("out {}", human_count(f.out_tokens)));
-    }
-    if let Some((p, pct)) = plan_pct(f) {
-        let text = plan_text(p, pct);
-        parts.push(if pct >= 80 { style.yellow(&text) } else { text });
-    }
-    if let Some(files) = files_text(f) {
-        parts.push(files);
-    }
-    // Keep the outcome and model legible; usage is supporting information.
-    let mut parts = parts.into_iter();
-    let first = parts.next().unwrap_or_default();
-    let rest = parts.collect::<Vec<_>>();
-    if rest.is_empty() {
-        format!("{mark} {first}")
-    } else {
-        format!("{mark} {first} {} {}", style.dim("·"), style.dim(&rest.join(" · ")))
+        lk.alert("✗")
     }
 }
 
-/// The turn's closing row on the interactive screen, with only what a person looks for and
-/// quiet so the next prompt's band stands out: `  Worked for 14s · ✓ codex · 3 files +12 −4`;
-/// `  ■ Stopped after 3s` when cancelled. The model is on the route row that led the turn;
-/// token counts live in `/cost`; the plan window shows only once it is 80% used or more.
-pub fn turn_closing(f: &SummaryFacts, style: Style) -> String {
+/// The plan window's text, brought up to secondary once it is 80% used or more.
+fn plan_part(provider: &str, pct: u32, lk: &Look) -> String {
+    let text = plan_text(provider, pct);
+    if pct >= 80 {
+        lk.secondary(&text)
+    } else {
+        lk.faint(&text)
+    }
+}
+
+/// The quiet faint row after a turn: `✓ codex · gpt-6-luna · 14s · in 45K (cached 40K) ·
+/// out 189 · claude plan 32% · 3 files +12 −4`; `■ stopped · 3s` when cancelled; `✗`
+/// when it failed. A plan window at 80% or more steps up to secondary. Providers are named,
+/// never coloured.
+pub fn turn_summary(f: &SummaryFacts, style: Style) -> String {
+    turn_summary_in(f, &Look::new(style))
+}
+
+fn turn_summary_in(f: &SummaryFacts, lk: &Look) -> String {
     let time = human_duration(f.elapsed_ms);
+    let mark = outcome_mark(f, lk);
     if f.cancelled {
-        return format!("  {} {}", style.yellow("■"), style.dim(&format!("Stopped after {time}")));
+        return format!("{mark} {}", lk.faint(&format!("stopped · {time}")));
     }
-    let mark = if f.ok { style.green("✓") } else { style.red("✗") };
-    let mut parts = vec![style.dim(&format!("Worked for {time}"))];
-    if !f.provider.is_empty() {
-        parts.push(format!("{mark} {}", Theme::new(style).name(&f.provider)));
-    } else if !f.ok {
-        parts.push(format!("{mark} {}", style.dim("failed")));
+    let mut parts: Vec<String> = Vec::new();
+    if f.provider.is_empty() {
+        if !f.ok {
+            parts.push(lk.faint("failed"));
+        }
+    } else if f.model.is_empty() {
+        parts.push(lk.faint(&f.provider));
+    } else {
+        parts.push(lk.faint(&format!("{} · {}", f.provider, f.model)));
     }
-    if let Some((p, pct)) = plan_pct(f).filter(|(_, pct)| *pct >= 80) {
-        parts.push(style.yellow(&plan_text(p, pct)));
+    parts.push(lk.faint(&time));
+    if f.in_tokens > 0 || f.out_tokens > 0 {
+        let cached = if f.cached_tokens > 0 { format!(" (cached {})", human_count(f.cached_tokens)) } else { String::new() };
+        parts.push(lk.faint(&format!("in {}{cached}", human_count(f.in_tokens))));
+        parts.push(lk.faint(&format!("out {}", human_count(f.out_tokens))));
+    }
+    if let Some((p, pct)) = plan_pct(f) {
+        parts.push(plan_part(p, pct, lk));
     }
     if let Some(files) = files_text(f) {
-        parts.push(style.dim(&files));
+        parts.push(lk.faint(&files));
     }
-    format!("  {}", parts.join(&style.dim(" · ")))
+    format!("{mark} {}", parts.join(&lk.faint(" · ")))
+}
+
+/// The turn's closing row on the interactive screen: one quiet faint row with only what a
+/// person looks for, so the next prompt stands out: `  Worked for 14s · ✓ codex · 3 files
+/// +12 −4`; `  ■ Stopped after 3s` when cancelled. The model is on the route row that led the
+/// turn; token counts live in `/cost`; the plan window shows only once it is 80% used or more.
+pub fn turn_closing(f: &SummaryFacts, style: Style) -> String {
+    turn_closing_in(f, &Look::new(style))
+}
+
+fn turn_closing_in(f: &SummaryFacts, lk: &Look) -> String {
+    let time = human_duration(f.elapsed_ms);
+    let mark = outcome_mark(f, lk);
+    if f.cancelled {
+        return format!("  {mark} {}", lk.faint(&format!("Stopped after {time}")));
+    }
+    let mut parts = vec![lk.faint(&format!("Worked for {time}"))];
+    if !f.provider.is_empty() {
+        parts.push(format!("{mark} {}", lk.faint(&f.provider)));
+    } else if !f.ok {
+        parts.push(format!("{mark} {}", lk.faint("failed")));
+    }
+    if let Some((p, pct)) = plan_pct(f).filter(|(_, pct)| *pct >= 80) {
+        parts.push(plan_part(p, pct, lk));
+    }
+    if let Some(files) = files_text(f) {
+        parts.push(lk.faint(&files));
+    }
+    format!("  {}", parts.join(&lk.faint(" · ")))
 }
 
 /// The plan window's provider and how full it is, in whole percent (at most 100).
@@ -150,25 +172,36 @@ mod tests {
         assert_eq!(turn_closing(&failed, OFF), "  Worked for 850ms · ✗ codex");
         assert_eq!(turn_closing(&SummaryFacts { ok: false, elapsed_ms: 2_000, ..Default::default() }, OFF), "  Worked for 2s · ✗ failed");
         assert_eq!(turn_closing(&SummaryFacts { cancelled: true, elapsed_ms: 3_000, ..facts() }, OFF), "  ■ Stopped after 3s");
-        let on = turn_closing(&facts(), ON);
-        assert!(on.contains("\x1b[2mWorked for 14s") && on.contains("\x1b[32m✓"), "{on:?}");
+        let lk = truecolor();
+        let on = turn_closing_in(&facts(), &lk);
+        assert!(on.contains(&lk.faint("Worked for 14s")) && on.contains(&lk.faint("✓")), "{on:?}");
+        assert_eq!(strip_ansi(&turn_closing(&busy, ON)), turn_closing(&busy, OFF));
+        let hot = turn_closing_in(&busy, &lk);
+        assert!(hot.contains(&lk.secondary("claude plan 91%")), "{hot:?}");
+        assert!(turn_closing_in(&failed, &lk).contains(&lk.alert("✗")));
+    }
+
+    fn truecolor() -> Look {
+        Look::with(ON, crate::render::ColorDepth::TrueColor, false)
     }
 
     #[test]
     fn turn_summary_colours() {
-        let s = turn_summary(&facts(), ON);
-        assert!(s.starts_with("\x1b[32m✓\x1b[0m "));
-        assert!(s.contains("\x1b[2m"));
+        let lk = truecolor();
+        let s = turn_summary_in(&facts(), &lk);
+        assert!(s.starts_with(&format!("{} ", lk.faint("✓"))), "a quiet row: {s:?}");
+        assert!(s.contains(&lk.faint("codex · gpt-6-luna")), "providers are named, never coloured: {s:?}");
+        assert!(!s.contains("\x1b[32m") && !s.contains("38;5;"), "{s:?}");
         assert_eq!(strip_ansi(&s), turn_summary(&facts(), OFF));
-        assert!(s.contains("\x1b[32mcodex\x1b[0m"));
+        assert_eq!(strip_ansi(&turn_summary(&facts(), ON)), turn_summary(&facts(), OFF));
         let hot = SummaryFacts { plan: Some(("claude".into(), 0.93)), ..facts() };
-        assert!(turn_summary(&hot, ON).contains("\x1b[33mclaude plan 93%\x1b[0m"));
+        assert!(turn_summary_in(&hot, &lk).contains(&lk.secondary("claude plan 93%")));
         assert!(turn_summary(&hot, OFF).ends_with("claude plan 93%"));
         let over = SummaryFacts { plan: Some(("claude".into(), 7.0)), ..facts() };
         assert!(turn_summary(&over, OFF).ends_with("claude plan 100%"));
         let stopped = SummaryFacts { cancelled: true, ..facts() };
-        assert!(turn_summary(&stopped, ON).starts_with("\x1b[33m■\x1b[0m"));
+        assert!(turn_summary_in(&stopped, &lk).starts_with(&lk.alert("■")));
         let bad = SummaryFacts { ok: false, ..facts() };
-        assert!(turn_summary(&bad, ON).starts_with("\x1b[31m✗\x1b[0m"));
+        assert!(turn_summary_in(&bad, &lk).starts_with(&lk.alert("✗")));
     }
 }

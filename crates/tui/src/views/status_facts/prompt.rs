@@ -3,7 +3,7 @@
 
 use jev_routing::domain::decide::Pin;
 use jev_backend::ProviderId;
-use crate::render as uifmt;
+use crate::render::look::Look;
 use crate::render::Style;
 
 /// What the prompt says about routing: the pin (`codex`, `claude:claude-opus-5-5`), or
@@ -28,17 +28,16 @@ pub fn plain_prompt(label: Option<&str>) -> String {
     }
 }
 
-/// The same prompt coloured: the label in the provider's colour, the arrow bold.
+/// The same prompt in the jev look: the arrow in ink, the label faint. A pinned provider is
+/// named in secondary, never in a colour of its own.
 pub fn styled_prompt(label: Option<&str>, style: Style) -> String {
-    let arrow = style.cyan(&style.bold("›"));
+    let lk = Look::new(style);
+    let arrow = lk.strong("›");
     match label {
         Some(l) => {
             let provider = l.split(':').next().unwrap_or(l);
-            let tag = if provider.parse::<ProviderId>().is_ok() {
-                uifmt::Theme::new(style).provider(provider, &format!("[{l}]"))
-            } else {
-                style.dim(&format!("[{l}]"))
-            };
+            let tag = format!("[{l}]");
+            let tag = if provider.parse::<ProviderId>().is_ok() { lk.secondary(&tag) } else { lk.faint(&tag) };
             format!("{tag} {arrow} ")
         }
         None => format!("{arrow} "),

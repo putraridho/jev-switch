@@ -21,5 +21,6 @@ fn the_styled_prompt_is_the_plain_one_with_colour() {
         assert_eq!(uifmt::strip_ansi(&styled_prompt(label, Style::on())), plain_prompt(label));
         assert_eq!(styled_prompt(label, Style::off()), plain_prompt(label));
     }
-    assert!(styled_prompt(Some("codex"), Style::on()).contains("\x1b[32m"), "codex is green");
+    let codex = styled_prompt(Some("codex"), Style::on());
+    assert!(codex.contains("\x1b[") && !codex.contains("\x1b[32m"), "named, never coloured: {codex:?}");
 }
