@@ -337,7 +337,7 @@ mod tests {
         assert_eq!(
             commit_card(&files, Some("retry fetches"), 40, &plain()),
             [
-                "━━ COMMIT ━━━━━━━━━━━━━━━━━━━━━━ 2 files",
+                "━━ COMMIT ────────────────────── 2 files",
                 "written in this repo's message style",
                 "┊ retry fetches",
                 "src/importer.rs  tests/importer.rs",
@@ -349,7 +349,7 @@ mod tests {
     #[test]
     fn the_pr_card_names_the_branch_made_first() {
         let rows = pr_card(None, Some("main"), Some("Fix the parser"), 60, &plain());
-        assert!(rows[0].starts_with("━━ PR ━") && rows[0].ends_with(" main → default branch"), "{rows:?}");
+        assert!(rows[0].starts_with("━━ PR ─") && rows[0].ends_with(" main → default branch"), "{rows:?}");
         assert_eq!(rows[2], "┊ main cannot open a pull request: jev/fix-the-parser comes");
         let feature = pr_card(Some("develop"), Some("feat/x"), None, 60, &plain());
         assert!(feature[0].ends_with(" feat/x → develop") && feature.len() == 2, "{feature:?}");

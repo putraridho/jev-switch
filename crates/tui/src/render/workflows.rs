@@ -48,7 +48,7 @@ pub struct WorkflowFacts {
 
 use crate::render::text::plural;
 
-/// The `/workflows` sheet: `━━ ORCHESTRATION ━━━━ on`, then OPEN WORKERS and RECENT
+/// The `/workflows` sheet: `━━ ORCHESTRATION ──── on`, then OPEN WORKERS and RECENT
 /// DELEGATIONS as sections, and the last day's totals below a dashed rule. Providers are
 /// named, never coloured; a running worker is `▶`, one waiting for review `◆` in amber, a
 /// delegation that passed `✓` in green and one that failed `✗` in rust.
@@ -128,7 +128,7 @@ mod tests {
     fn workflows_show_the_state_open_workers_recent_delegations_and_the_day() {
         let s = workflows_text(&facts(), OFF, 120);
         let first: Vec<&str> = s.lines().take(4).collect();
-        assert!(first[0].starts_with("━━ ORCHESTRATION ━") && first[0].ends_with(" on"), "{s}");
+        assert!(first[0].starts_with("━━ ORCHESTRATION ─") && first[0].ends_with(" on"), "{s}");
         assert!(first[1].starts_with("a planner may hand independent pieces"), "{s}");
         assert!(first[3].starts_with("OPEN WORKERS ─") && first[3].ends_with(" 2"), "{s}");
         assert!(s.contains("\n  ▶ w1  codex · gpt-6.1-sol   running 2m10s\n"), "{s}");
@@ -149,7 +149,7 @@ mod tests {
     #[test]
     fn an_empty_project_says_what_orchestration_would_do() {
         let s = workflows_text(&WorkflowFacts::default(), OFF, 100);
-        assert!(s.starts_with("━━ ORCHESTRATION ━") && s.lines().next().unwrap().ends_with(" off"), "{s}");
+        assert!(s.starts_with("━━ ORCHESTRATION ─") && s.lines().next().unwrap().ends_with(" off"), "{s}");
         assert!(s.contains("\nevery turn runs on one model · /orchestrate on\n"), "{s}");
         assert!(!s.contains('┄'), "no day totals without delegations: {s}");
         assert!(s.contains("none: nothing is running or waiting for review"));

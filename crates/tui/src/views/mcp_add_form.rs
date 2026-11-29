@@ -2,7 +2,7 @@
 //! `.mcp.json`.
 //!
 //! ```text
-//! ━━ ADD AN MCP SERVER ━━━━━━━━━━━━━━━━━━━━━━━━ /mcp add
+//! ━━ ADD AN MCP SERVER ──────────────────────── /mcp add
 //! › npx -y @linear/mcp-server
 //! ──────────────────────────────────────────────────────
 //! Paste a URL, or a command with its arguments.
@@ -220,7 +220,7 @@ mod tests {
         assert_eq!(
             d.rows,
             [
-                "━━ ADD AN MCP SERVER ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ /mcp add",
+                "━━ ADD AN MCP SERVER ────────────────────────────── /mcp add",
                 "› npx -y @linear/mcp-server",
                 "────────────────────────────────────────────────────────────",
                 "Paste a URL, or a command with its arguments.",

@@ -27,7 +27,7 @@ fn done(text: &str, lk: &Look) -> String {
     format!("{} {text}", lk.ink("✓"))
 }
 
-/// The sheet `/skill new` prints: `━━ ADD A SKILL ━━━━ /skill new`, the skill started, where
+/// The sheet `/skill new` prints: `━━ ADD A SKILL ──── /skill new`, the skill started, where
 /// it is kept and what to do next.
 fn skill_started(name: &str, path: &std::path::Path, width: usize, lk: &Look) -> Vec<String> {
     vec![

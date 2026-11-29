@@ -126,7 +126,7 @@ Usage { input_tokens: input, cached_input_tokens: cached, output_tokens: 1, cont
         let lk = Look::with(crate::render::Style::off(), crate::render::ColorDepth::TrueColor, crate::render::look::DARK);
         let text = dashboard(&log, Some(&w), 5_000 + 250_000, &lk, 80);
         let rows: Vec<&str> = text.lines().collect();
-        assert!(rows[0].starts_with("━━ CACHE BY PROVIDER ━") && rows[0].ends_with(" 1 provider"), "{text}");
+        assert!(rows[0].starts_with("━━ CACHE BY PROVIDER ─") && rows[0].ends_with(" 1 provider"), "{text}");
         assert!(rows[1].starts_with("claude      hit  47%") && rows[1].contains("saved ~"), "{text}");
         assert!(text.contains("WARM NOW ─") && text.contains("expires in 50s"), "{text}");
         assert!(text.contains("CACHE MISSES ─") && text.contains("turn 1") && text.contains("first turn"), "{text}");

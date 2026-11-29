@@ -328,7 +328,7 @@ mod tests {
         let pin = Pin::Model(ProviderId::Claude, "claude-opus-5-5".into());
         let text = model_sheet(&pin, &providers, 90, &plain());
         let expected = "\
-━━ MODEL ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ now claude:claude-opus-5-5
+━━ MODEL ──────────────────────────────────────────── now claude:claude-opus-5-5
 
   auto               the router picks per turn
 
@@ -371,7 +371,7 @@ Every turn goes to claude-opus-5-5 (claude), context up to 1M.
     fn effort_sheet_shows_levels_as_dots_and_keeps_the_screen_below() {
         let text = effort_sheet(EffortSetting::Auto, "  effort: auto\n    claude    light 2K", 60, &plain());
         let expected = "\
-━━ EFFORT ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ /effort
+━━ EFFORT ────────────────────────────────────────── /effort
 
   default  each CLI's own setting
 ▸ auto     follows the model's tier: light low, top high
@@ -391,7 +391,7 @@ effort: auto
         let facts = OrchestrateFacts { on: true, gate: GateSettings::default(), planners: vec!["claude-opus-5-5", "gpt-6.1-sol"] };
         let text = orchestrate_sheet(&facts, 72, &plain());
         let expected = "\
-━━ ORCHESTRATE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ /orchestrate
+━━ ORCHESTRATE ──────────────────────────────────────────── /orchestrate
 
 ▸ on   team when a request scores over ●●●●●●○○○○ 0.60
   off  one model per turn, never a team
@@ -423,6 +423,6 @@ Kept for the next session.
         let text = thinking_sheet(false, 24, &plain());
         assert!(text.lines().all(|l| display_width(l) <= 24), "{text}");
         assert!(text.contains("▸ off"), "{text}");
-        assert!(text.starts_with("━━ THINKING ━"), "{text}");
+        assert!(text.starts_with("━━ THINKING ─"), "{text}");
     }
 }

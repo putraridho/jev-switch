@@ -278,7 +278,7 @@ fn the_worker_view_keeps_working_beside_the_panel() {
 fn an_open_sheet_is_a_centred_box_over_the_screen_and_closing_it_puts_the_screen_back() {
     let mut a = full_app();
     let before = render_full(&a, 100, 30, Instant::now(), OFF).0;
-    a.sheet = Some(crate::app::screen_state::OpenSheet::new("━━ COST THIS SESSION ━━━━━━━━━━━━━\n\nmodel    turns\nclaude   2\n┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄"));
+    a.sheet = Some(crate::app::screen_state::OpenSheet::new("━━ COST THIS SESSION ─────────────\n\nmodel    turns\nclaude   2\n┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄"));
     let (f, _) = render_full(&a, 100, 30, Instant::now(), OFF);
     assert_eq!(f.rows.len(), 30);
     assert_eq!(f.cursor, None, "no cursor while the sheet is up");

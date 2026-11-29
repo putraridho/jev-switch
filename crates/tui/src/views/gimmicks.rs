@@ -2,7 +2,6 @@
 //! a value or a string out), so each is a unit test; the REPL decides where to call them.
 //!
 //! - [`gauge`]: the quota fuel gauge and the "switch provider" suggestion;
-//! - [`savings`]: the savings ticker and the `/wrapped` recap;
 //! - [`shortcuts`]: `!` shell passthrough and `#` notes to project memory;
 //! - [`ghost`]: inline completion from history and project files;
 //! - [`suggest`]: the next-prompt suggestion an answer's closing offer gives;

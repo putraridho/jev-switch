@@ -4,7 +4,7 @@
 //! `[↑↓] scroll` with where you are when the sheet is taller than the room.
 //!
 //! ```text
-//!   …dimmed chat…  ━━ COST THIS SESSION ━━━━━━━━━━━━━  …dimmed…
+//!   …dimmed chat…  ━━ COST THIS SESSION ─────────────  …dimmed…
 //!   …dimmed chat…  model        turns   tokens         …dimmed…
 //!   …dimmed chat…  [esc] close                         …dimmed…
 //! ```
@@ -21,7 +21,7 @@ const MIN_INNER: usize = 20;
 
 /// Whether the sheet opens under its own bright rule; if not, the box draws one.
 fn has_top_rule(sheet: &OpenSheet) -> bool {
-    sheet.rows.first().is_some_and(|r| strip_ansi(r).starts_with(look::Line::MENU.glyph))
+    sheet.rows.first().is_some_and(|r| strip_ansi(r).starts_with(look::MENU_EDGE))
 }
 
 /// The rows the box has besides the sheet's own: the drawn top rule (if any) and the keys.
@@ -87,7 +87,7 @@ pub fn draw_keyed(rows: &mut [String], sheet: &OpenSheet, own: &[(&str, &str)], 
 
     let mut body: Vec<String> = Vec::with_capacity(shown + 2);
     if !has_top_rule(sheet) {
-        body.push(lk.ink(&look::Line::MENU.glyph.to_string().repeat(inner)));
+        body.push(lk.ink(&look::MENU_EDGE.to_string().repeat(inner)));
     }
     body.extend(sheet.rows.iter().skip(scroll).take(shown).cloned());
     body.push(spread(&look::keys(&keys, inner, lk), &at, inner));
@@ -170,7 +170,7 @@ mod tests {
     fn the_box_is_centred_with_its_keys_and_the_screen_blanked_with_colour_off() {
         let lk = Look::new(Style::off());
         let mut rows: Vec<String> = (0..10).map(|i| format!("chat row {i} {}", "x".repeat(50))).collect();
-        draw(&mut rows, &sheet(&["━━ COST ━━━━━━━━━━━━━━━━━━━", "model   turns", "┄┄┄┄"]), 60, &lk);
+        draw(&mut rows, &sheet(&["━━ COST ───────────────────", "model   turns", "┄┄┄┄"]), 60, &lk);
         let at = rows.iter().position(|r| r.contains("━━ COST")).expect("the sheet is drawn");
         assert_eq!(at, 3, "centred: {rows:#?}");
         assert!(rows[at + 3].trim().starts_with("[esc] close"), "{rows:#?}");
@@ -184,7 +184,7 @@ mod tests {
     fn with_colour_the_screen_behind_is_dimmed_not_lost() {
         let lk = Look::with(Style::on(), crate::render::ColorDepth::TrueColor, look::DARK);
         let mut rows: Vec<String> = (0..12).map(|i| format!("chat row {i}")).collect();
-        draw(&mut rows, &sheet(&["━━ WHY ━━━━", "routed to codex"]), 80, &lk);
+        draw(&mut rows, &sheet(&["━━ WHY ────", "routed to codex"]), 80, &lk);
         assert_eq!(rows[0], lk.empty("chat row 0"));
         assert!(rows.iter().any(|r| strip_ansi(r).contains("routed to codex")));
         assert!(rows.iter().any(|r| r.contains("\x1b[48;")), "the box is on the panel colour");
@@ -210,7 +210,7 @@ mod tests {
     fn a_tiny_screen_still_shows_the_top_of_the_sheet() {
         let lk = Look::new(Style::off());
         let mut rows = vec![String::new(); 3];
-        draw(&mut rows, &sheet(&["━━ CONFIG ━━", "a", "b", "c", "d"]), 30, &lk);
+        draw(&mut rows, &sheet(&["━━ CONFIG ──", "a", "b", "c", "d"]), 30, &lk);
         assert!(rows[0].contains("CONFIG"), "{rows:#?}");
         assert!(rows[2].contains("[esc] close"), "{rows:#?}");
     }

@@ -326,7 +326,7 @@ mod tests {
         let mut r = rig("profile", ANSWER);
         run(&mut r, "/profile").await;
         let o = r.out.text();
-        assert!(o.contains("━━ PROFILE ━") && o.contains("MOST TO LEAST RESTRICTIVE") && o.contains("▸ standard"), "{o}");
+        assert!(o.contains("━━ PROFILE ─") && o.contains("MOST TO LEAST RESTRICTIVE") && o.contains("▸ standard"), "{o}");
         std::fs::create_dir_all(r.dir.join(".jev")).unwrap();
         std::fs::write(r.dir.join(".jev/team.json"), r#"{"max_profile":"careful"}"#).unwrap();
         run(&mut r, "/profile trusted").await;
@@ -421,7 +421,7 @@ mod tests {
         use jev_approval::domain::profile::Profile;
         let text = super::mode_sheet(Mode::Edit, Some(Profile::Standard), 72, &plain());
         let expected = "\
-━━ MODE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ /mode · shift-tab cycles
+━━ MODE ─────────────────────────────────────── /mode · shift-tab cycles
 
   ask   asks before every edit and command
 ▸ edit  accepts edits, asks before commands
@@ -440,7 +440,7 @@ mod tests {
         use jev_approval::domain::profile::Profile;
         let text = super::profile_sheet(Profile::Careful, None, 60, &plain());
         let expected = "\
-━━ PROFILE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ now careful
+━━ PROFILE ───────────────────────────────────── now careful
 
 MOST TO LEAST RESTRICTIVE
   locked    reads and plans, changes nothing
@@ -455,7 +455,7 @@ A profile sets the mode; .jev/team.json can cap it.
         let team = jev_turn::application::team_rules::Team::parse(r#"{"routing":[{"contains":"docs","pin":"codex"}],"max_profile":"standard"}"#).unwrap();
         let text = super::team_sheet(&team, 60, &plain());
         let expected = "\
-━━ TEAM ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ .jev/team.json
+━━ TEAM ───────────────────────────────────── .jev/team.json
 
 MAX PROFILE ────────────────────────────────────────────────
 standard · accepts edits, asks before commands

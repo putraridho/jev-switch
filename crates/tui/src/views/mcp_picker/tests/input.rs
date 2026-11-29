@@ -65,7 +65,7 @@ fn enter_opens_the_card_and_its_logins() {
     let mut p = McpPicker::new(servers(), 10);
     p.press(Key::Enter);
     let t = text(&p);
-    assert!(t.starts_with("━━ LUNA ━"), "{t}");
+    assert!(t.starts_with("━━ LUNA ─"), "{t}");
     assert!(t.contains("https://luna.example/mcp"), "{t}");
     assert!(
         t.contains("▸ Log in with claude") && t.contains("Log in with codex") && t.contains("Back"),
@@ -94,7 +94,7 @@ fn back_left_and_esc_return_to_the_list_where_it_was() {
     p.press(Key::Down);
     p.press(Key::Down);
     p.press(Key::Right);
-    assert!(text(&p).starts_with("━━ POSTHOG ━"), "{}", text(&p));
+    assert!(text(&p).starts_with("━━ POSTHOG ─"), "{}", text(&p));
     p.press(Key::Left);
     assert!(text(&p).contains("▸ · posthog"), "{}", text(&p));
     for c in "ost".chars() {

@@ -37,11 +37,6 @@ pub(crate) const VERB_COLUMN: usize = 7;
 /// column. What a step said back (`212 lines`, an error) sits under it at this column.
 pub(crate) const DETAIL_COLUMN: usize = GUTTER + 2 + VERB_COLUMN;
 
-/// The look for a [`Style`]: the palette for the terminal's background and colour depth.
-pub(crate) fn look(style: Style) -> Look {
-    Look::new(style)
-}
-
 /// `verb` padded to the verb column, with at least one space after it.
 pub(crate) fn verb_cell(verb: &str) -> String {
     let pad = VERB_COLUMN.saturating_sub(display_width(verb)).max(1);
@@ -68,7 +63,7 @@ pub(crate) fn step_verb(tool: &str) -> String {
 /// gutter, paths inside the project relative. A piece handed to a worker is
 /// `       ⇉ write the parser tests` in ink: orchestration has its own mark.
 pub fn tool_row(summary: &str, project: &Path, style: Style, width: usize) -> String {
-    tool_row_in(summary, project, &look(style), width)
+    tool_row_in(summary, project, &Look::new(style), width)
 }
 
 pub(crate) fn tool_row_in(summary: &str, project: &Path, lk: &Look, width: usize) -> String {

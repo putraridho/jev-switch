@@ -16,6 +16,9 @@ use crate::application::ports::Ui;
 use super::attempt::{Attempt, Chosen};
 use super::{Engine, CATCH_UP_TOKENS};
 
+/// Where the missed turns in full go, under the project.
+const HANDOFF_DIRS: [&str; 2] = [".jev", "handoff"];
+
 impl Engine {
     /// The prompt for `provider`: with the catch-up in front when its own session
     /// missed turns that ran elsewhere. This does not mark anything as delivered: the
@@ -55,13 +58,10 @@ impl Engine {
             return None;
         }
         let full = self.guards.blank_secrets(&full);
-        let folder = self.dir.join(".jev").join("handoff");
-        let ignore = folder.join(".gitignore");
-        if !ignore.exists() {
-            self.host.write_private(&ignore, "*\n").ok()?;
-        }
+        // Never through a symlinked `.jev` or `.jev/handoff` a repository could commit.
+        self.host.write_private_under(&self.dir, &HANDOFF_DIRS, ".gitignore", "*\n").ok()?;
         let name = format!("{provider}.md");
-        self.host.write_private(&folder.join(&name), &full).ok()?;
+        self.host.write_private_under(&self.dir, &HANDOFF_DIRS, &name, &full).ok()?;
         Some(format!(".jev/handoff/{name}"))
     }
 

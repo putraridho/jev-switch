@@ -5,6 +5,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use crate::input::list_cursor::FilteredCursor;
 use crate::render::look::Look;
 use crate::render::picker::{self, Choice, PickAction, PickKey, PickView, Picker};
 
@@ -21,48 +22,55 @@ pub enum Picked {
     Pass,
 }
 
+/// Rows PgUp/PgDn move.
+const PAGE: usize = 8;
+
 #[derive(Debug, Clone)]
 pub struct PickerState {
     pub picker: Picker,
-    pub filter: String,
     pub tab: usize,
-    /// The selected row, an index into [`PickerState::visible`].
-    pub cursor: usize,
+    /// The filter and the selected row, an index into [`PickerState::visible`].
+    pub list: FilteredCursor,
 }
 
 impl PickerState {
     /// Open on the current choice (and its tab).
     pub fn new(picker: Picker) -> Self {
         let tab = picker.choices.iter().find(|c| c.current).map_or(0, |c| c.tab);
-        let mut s = Self { picker, filter: String::new(), tab, cursor: 0 };
-        s.cursor = s.visible().iter().position(|&i| s.picker.choices[i].current).unwrap_or(0);
+        let mut s = Self { picker, tab, list: FilteredCursor::default() };
+        s.list.cursor.selected = s.visible().iter().position(|&i| s.picker.choices[i].current).unwrap_or(0);
         s
     }
 
     /// The choices listed now: on the open tab and matching the filter.
     pub fn visible(&self) -> Vec<usize> {
-        let filter = self.filter.to_lowercase();
+        let filter = self.list.filter.to_lowercase();
         self.picker.choices.iter().enumerate().filter(|(_, c)| c.tab == self.tab && c.matches(&filter)).map(|(i, _)| i).collect()
     }
 
     pub fn selected(&self) -> Option<&Choice> {
-        self.visible().get(self.cursor).map(|&i| &self.picker.choices[i])
+        self.visible().get(self.cursor()).map(|&i| &self.picker.choices[i])
     }
 
     fn filters(&self) -> bool {
         self.picker.placeholder.is_some()
     }
 
+    /// The selected row, an index into [`PickerState::visible`].
+    pub fn cursor(&self) -> usize {
+        self.list.selected()
+    }
+
     fn move_by(&mut self, by: isize) {
-        let last = self.visible().len().saturating_sub(1);
-        self.cursor = self.cursor.saturating_add_signed(by).min(last);
+        let len = self.visible().len();
+        self.list.cursor.step(by, len);
     }
 
     fn switch_tab(&mut self, by: isize) {
         let n = self.picker.tabs.len();
         if n > 1 {
             self.tab = (self.tab as isize + by).rem_euclid(n as isize) as usize;
-            self.cursor = 0;
+            self.list.cursor.reset();
         }
     }
 
@@ -81,26 +89,18 @@ impl PickerState {
 
     pub fn on_key(&mut self, k: &KeyEvent) -> Picked {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
-        let page = 8;
+        let len = self.visible().len();
+        if self.list.cursor.key(k, len, PAGE) {
+            return Picked::Stay;
+        }
         match k.code {
             KeyCode::Esc => return Picked::Close,
             KeyCode::Char('c') if ctrl => return Picked::Close,
-            KeyCode::Up => self.move_by(-1),
-            KeyCode::Down => self.move_by(1),
-            KeyCode::Char('p') if ctrl => self.move_by(-1),
-            KeyCode::Char('n') if ctrl => self.move_by(1),
-            KeyCode::PageUp => self.move_by(-page),
-            KeyCode::PageDown => self.move_by(page),
-            KeyCode::Home => self.cursor = 0,
-            KeyCode::End => self.move_by(isize::MAX),
             KeyCode::Left => self.switch_tab(-1),
             KeyCode::Right | KeyCode::Tab => self.switch_tab(1),
             KeyCode::BackTab => self.switch_tab(-1),
             KeyCode::Enter => return self.act(PickKey::Enter),
-            KeyCode::Backspace if self.filters() && !self.filter.is_empty() => {
-                self.filter.pop();
-                self.cursor = 0;
-            }
+            KeyCode::Backspace if self.filters() && self.list.pop() => {}
             KeyCode::Backspace => return self.act(PickKey::Backspace),
             KeyCode::Char('/') if !ctrl => return Picked::Pass,
             KeyCode::Char(c) if !ctrl => return self.typed(c),
@@ -112,14 +112,13 @@ impl PickerState {
     /// A printable key: a number, the picker's own key, a filter letter, or j/k/q.
     fn typed(&mut self, c: char) -> Picked {
         if self.filters() {
-            self.filter.push(c);
-            self.cursor = 0;
+            self.list.push(c);
             return Picked::Stay;
         }
         if self.picker.numbers {
             if let Some(n) = c.to_digit(10).filter(|n| (1..=9).contains(n)) {
                 if (n as usize) <= self.visible().len() {
-                    self.cursor = n as usize - 1;
+                    self.list.cursor.selected = n as usize - 1;
                     return self.act(PickKey::Enter);
                 }
                 return Picked::Stay;
@@ -140,7 +139,7 @@ impl PickerState {
     /// The rows to draw, `width` wide and at most `max_rows` tall.
     pub fn rows(&self, width: usize, max_rows: usize, lk: &Look) -> Vec<String> {
         let visible = self.visible();
-        let view = PickView { filter: &self.filter, tab: self.tab, visible: &visible, cursor: self.cursor };
+        let view = PickView { filter: &self.list.filter, tab: self.tab, visible: &visible, cursor: self.cursor() };
         picker::interactive(&self.picker, &view, width, max_rows, lk)
     }
 }
@@ -177,7 +176,7 @@ mod tests {
         assert_eq!(s.selected().unwrap().name, "gpt-6.1-sol", "stops at the last");
         s.on_key(&key(KeyCode::Home));
         s.on_key(&key(KeyCode::Up));
-        assert_eq!(s.cursor, 0);
+        assert_eq!(s.cursor(), 0);
         assert_eq!(s.on_key(&key(KeyCode::Enter)), Picked::Act(PickAction::Run("/model auto".into())));
         assert_eq!(s.on_key(&key(KeyCode::Esc)), Picked::Close);
         assert_eq!(s.on_key(&key(KeyCode::Char('/'))), Picked::Pass, "a command starts in the box");
@@ -205,9 +204,9 @@ mod tests {
         let p = Picker { placeholder: None, numbers: true, ..models() };
         let mut s = PickerState::new(p);
         s.on_key(&key(KeyCode::Char('k')));
-        assert_eq!(s.cursor, 0);
+        assert_eq!(s.cursor(), 0);
         s.on_key(&key(KeyCode::Char('j')));
-        assert_eq!(s.cursor, 1);
+        assert_eq!(s.cursor(), 1);
         assert_eq!(s.on_key(&key(KeyCode::Char('3'))), Picked::Act(PickAction::Run("/model codex:gpt-6.1-sol".into())));
         assert_eq!(s.on_key(&key(KeyCode::Char('7'))), Picked::Stay);
         assert_eq!(s.on_key(&key(KeyCode::Char('q'))), Picked::Close);

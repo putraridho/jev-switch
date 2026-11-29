@@ -45,7 +45,6 @@ pub mod provider_picker;
 pub mod race;
 pub mod roles;
 pub mod route;
-pub mod savings;
 pub mod screens;
 pub mod session;
 pub mod session_title;

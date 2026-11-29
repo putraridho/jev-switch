@@ -2,6 +2,7 @@
 //! or Ctrl-C, stops everything.
 
 use super::*;
+use crate::input::list_cursor::ListCursor;
 use crate::views::agent_orch::stop::{CHOICES, STOP};
 
 impl App {
@@ -20,11 +21,14 @@ impl App {
     /// A key while the STOP menu is open: `None` when it is closed.
     pub(super) fn stop_menu_key(&mut self, k: &KeyEvent) -> Option<Vec<Action>> {
         let selected = self.stop_menu?;
+        let mut cursor = ListCursor::at(selected);
+        if cursor.key(k, CHOICES.len(), CHOICES.len()) {
+            self.stop_menu = Some(cursor.selected);
+            return Some(Vec::new());
+        }
         match k.code {
             KeyCode::Esc => return Some(self.stop_now()),
             KeyCode::Char('c') if ctrl(k) => return Some(self.stop_now()),
-            KeyCode::Up => self.stop_menu = Some(selected.saturating_sub(1)),
-            KeyCode::Down => self.stop_menu = Some((selected + 1).min(CHOICES.len() - 1)),
             KeyCode::Enter if selected == STOP => return Some(self.stop_now()),
             KeyCode::Enter => self.stop_menu = None,
             _ => {}

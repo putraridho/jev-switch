@@ -6,6 +6,7 @@
 //! are tested; only [`run`] touches the terminal.
 
 use jev_session::domain::saved_session::SessionEntry;
+use crate::input::list_cursor::FilteredCursor;
 use crate::render::look::{caps, input_line, keys, marker, menu_top, Look, Role};
 use crate::render::{display_width, truncate_to_width, Style};
 use crate::views::session_hits::mark_hits;
@@ -68,22 +69,19 @@ fn key_for_char(c: char) -> Option<Key> {
 /// The list and where the cursor is.
 pub struct Picker {
     entries: Vec<SessionEntry>,
-    filter: String,
-    /// The cursor, as a position among the entries the filter lets through.
-    selected: usize,
-    /// The first row of the page shown.
-    offset: usize,
+    /// The search and the cursor, as a position among the entries the filter lets through.
+    list: FilteredCursor,
     page: usize,
 }
 
 impl Picker {
     /// `page`: how many sessions are shown at once.
     pub fn new(entries: Vec<SessionEntry>, page: usize) -> Self {
-        Self { entries, filter: String::new(), selected: 0, offset: 0, page: page.max(1) }
+        Self { entries, list: FilteredCursor::default(), page: page.max(1) }
     }
 
     pub fn filter(&self) -> &str {
-        &self.filter
+        &self.list.filter
     }
 
     pub fn entries(&self) -> &[SessionEntry] {
@@ -97,55 +95,44 @@ impl Picker {
 
     /// The index into the entries of the session under the cursor.
     pub fn selected(&self) -> Option<usize> {
-        self.visible().get(self.selected).copied()
+        self.visible().get(self.list.selected()).copied()
     }
 
     /// Take a session out of the list (archived); the cursor stays where it was.
     pub fn remove(&mut self, index: usize) {
         if index < self.entries.len() {
             self.entries.remove(index);
-            self.selected = self.selected.min(self.visible().len().saturating_sub(1));
-            self.offset = self.offset.min(self.selected);
+            let len = self.visible().len();
+            self.list.cursor.keep(len, self.page);
         }
     }
 
     /// Indexes into the entries of those that match what was typed, in list order.
     pub fn visible(&self) -> Vec<usize> {
-        (0..self.entries.len()).filter(|&i| matches(&self.entries[i], &self.filter)).collect()
+        (0..self.entries.len()).filter(|&i| matches(&self.entries[i], &self.list.filter)).collect()
     }
 
     pub fn press(&mut self, key: Key) -> Outcome {
         let shown = self.visible();
-        let last = shown.len().saturating_sub(1);
+        let (len, page) = (shown.len(), self.page as isize);
         match key {
-            Key::Up => self.selected = self.selected.saturating_sub(1),
-            Key::Down => self.selected = (self.selected + 1).min(last),
-            Key::PageUp => self.selected = self.selected.saturating_sub(self.page),
-            Key::PageDown => self.selected = (self.selected + self.page).min(last),
+            Key::Up => self.list.cursor.step(-1, len),
+            Key::Down => self.list.cursor.step(1, len),
+            Key::PageUp => self.list.cursor.step(-page, len),
+            Key::PageDown => self.list.cursor.step(page, len),
             Key::Enter => {
-                if let Some(&i) = shown.get(self.selected) {
+                if let Some(&i) = shown.get(self.list.selected()) {
                     return Outcome::Chosen(i);
                 }
             }
             Key::Cancel | Key::Interrupt => return Outcome::Cancelled,
             Key::Backspace => {
-                self.filter.pop();
-                self.selected = 0;
+                self.list.pop();
             }
-            Key::Char(c) => {
-                self.filter.push(c);
-                self.selected = 0;
-            }
+            Key::Char(c) => self.list.push(c),
         }
-        // Keep the cursor on the page.
-        if self.selected < self.offset {
-            self.offset = self.selected;
-        } else if self.selected >= self.offset + self.page {
-            self.offset = self.selected + 1 - self.page;
-        }
-        if self.offset > self.selected || self.visible().len() <= self.page {
-            self.offset = if self.visible().len() <= self.page { 0 } else { self.offset.min(self.selected) };
-        }
+        let len = self.visible().len();
+        self.list.cursor.keep(len, self.page);
         Outcome::Continue
     }
 
@@ -164,16 +151,17 @@ impl Picker {
         let lk = *lk;
         let width = width.max(20);
         let shown = self.visible();
-        let words: Vec<String> = self.filter.split_whitespace().map(str::to_string).collect();
+        let words: Vec<String> = self.list.filter.split_whitespace().map(str::to_string).collect();
         let count = format!("{} of {} · this folder", shown.len(), self.entries.len());
         let mut out = vec![menu_top("sessions", &count, width, &lk), String::new()];
-        out.extend(input_line("›", &clean(&self.filter), "type to search", width, true, &lk));
+        out.extend(input_line("›", &clean(&self.list.filter), "type to search", width, true, &lk));
         out.push(String::new());
         if shown.is_empty() {
             out.push(lk.faint("No session matches."));
         }
         let mut group = None;
-        for (pos, &i) in shown.iter().enumerate().skip(self.offset).take(self.page) {
+        let page = self.list.cursor.window(shown.len(), self.page);
+        for (pos, &i) in shown.iter().enumerate().skip(page.start).take(page.len()) {
             let e = &self.entries[i];
             let ago = now_ms.saturating_sub(e.info.last_used_ms);
             let g = date_group(ago);
@@ -189,11 +177,10 @@ impl Picker {
             let pin = mark(e);
             let pin = if pin.is_empty() { pin } else { format!("{pin} · ") };
             let facts = format!("{pin}{turns}{last} · {}", human_ago(ago));
-            out.push(session_row(pos == self.selected, &clean(&e.title), &facts, &words, width, &lk));
+            out.push(session_row(pos == self.list.selected(), &clean(&e.title), &facts, &words, width, &lk));
         }
         if shown.len() > self.page {
-            let end = (self.offset + self.page).min(shown.len());
-            out.push(lk.faint(&format!("  {}-{} of {}", self.offset + 1, end, shown.len())));
+            out.push(lk.faint(&format!("  {}-{} of {}", page.start + 1, page.end, shown.len())));
         }
         out
     }
@@ -401,7 +388,7 @@ mod tests {
     fn the_list_shows_what_was_asked_and_when() {
         let lines = Picker::new(three(), 5).render(NOW, 70, Style::off());
         let text = lines.join("\n");
-        assert!(lines[0].starts_with("━━ SESSIONS ━") && lines[0].ends_with(" 3 of 3 · this folder"), "{text}");
+        assert!(lines[0].starts_with("━━ SESSIONS ─") && lines[0].ends_with(" 3 of 3 · this folder"), "{text}");
         assert_eq!(lines[2], "› type to search");
         assert_eq!(lines[3], "─".repeat(70));
         assert_eq!(lines[5], "TODAY");

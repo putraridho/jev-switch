@@ -527,7 +527,7 @@ mod tests {
         let rows = [cost_row("claude · sonnet", 2), cost_row("codex · luna", 1)];
         let text = cost_text(&rows, &cost_row("total", 3), &[("claude".into(), 0.42), ("codex".into(), 0.85)], &[], 72, OFF);
         let l = lines(&text);
-        assert!(l[0].starts_with("━━ COST THIS SESSION ━") && l[0].ends_with(" 3 turns · 14s"), "{text}");
+        assert!(l[0].starts_with("━━ COST THIS SESSION ─") && l[0].ends_with(" 3 turns · 14s"), "{text}");
         assert_eq!(l[2], "model             turns   tokens in / out   cache   time");
         assert_eq!(l[3], "claude · sonnet       2         45K / 189     88%    14s");
         assert!(l[5].starts_with("total             ") && l[5].contains("3"), "{text}");
@@ -571,7 +571,7 @@ mod tests {
         let f = ContextFacts { model: "claude · s".into(), used: Some(150_000), window: Some(200_000), turns: 9, carried: 1 };
         let text = context_text(Some(&f), &fills(), &["note".into()], 80, OFF);
         let l = lines(&text);
-        assert!(l[0].starts_with("━━ CONTEXT ━") && l[0].ends_with(" claude · s · 200K window · 75% used"), "{text}");
+        assert!(l[0].starts_with("━━ CONTEXT ─") && l[0].ends_with(" claude · s · 200K window · 75% used"), "{text}");
         assert_eq!(l[2], format!("{}{}", "●".repeat(48), "○".repeat(16)));
         assert_eq!(l[3], "● your messages 30K   ● answers 10K   50K free");
         assert_eq!(l[4], "● memory 2K");
@@ -614,7 +614,7 @@ mod tests {
         };
         let text = why_text(Some(&r), "auto", true, 72, OFF);
         let l = lines(&text);
-        assert!(l[0].starts_with("━━ WHY ━") && l[0].ends_with(" last turn · /why"), "{text}");
+        assert!(l[0].starts_with("━━ WHY ─") && l[0].ends_with(" last turn · /why"), "{text}");
         assert_eq!(l[2], "feature     ●●●●●│●●●●○  0.90 > 0.50");
         assert_eq!(l[3], "                 └ the unsure line, 0.50");
         assert!(text.contains("WHAT COUNTED ─") && text.contains("\n+ warm session\n+ switched provider"), "{text}");
@@ -655,7 +655,7 @@ mod tests {
         let session = [ConfigRow { name: "mode".into(), value: "edit".into(), change: "/mode, Shift-Tab".into() }];
         let env = [ConfigRow { name: "JEV_API_KEY".into(), value: "set".into(), change: String::new() }];
         let text = config_text(&session, &env, &[("history".into(), "/s/history".into())], 72, OFF);
-        assert!(text.starts_with("━━ CONFIG ━") && text.contains("THIS SESSION ─") && text.contains("ENVIRONMENT ─") && text.contains("FILES ─"), "{text}");
+        assert!(text.starts_with("━━ CONFIG ─") && text.contains("THIS SESSION ─") && text.contains("ENVIRONMENT ─") && text.contains("FILES ─"), "{text}");
         assert!(text.contains("\nmode         edit  /mode, Shift-Tab\n"), "{text}");
         assert!(text.contains("\nJEV_API_KEY  set\n"), "{text}");
         assert!(text.contains("\nhistory  /s/history\n"), "{text}");

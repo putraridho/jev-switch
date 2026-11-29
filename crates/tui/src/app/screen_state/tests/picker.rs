@@ -12,7 +12,7 @@ fn modes() -> Picker {
 }
 
 fn pick(a: &mut App, picker: Picker) -> Vec<Action> {
-    a.on_front(FrontMsg::Pick { picker: Box::new(picker), text: "━━ MODE ━━\n▸ edit".into() })
+    a.on_front(FrontMsg::Pick { picker: Box::new(picker), text: "━━ MODE ──\n▸ edit".into() })
 }
 
 #[test]

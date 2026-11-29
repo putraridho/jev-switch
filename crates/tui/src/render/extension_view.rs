@@ -1,5 +1,5 @@
 //! The wording of `/extensions`, `/skill`, `/recipe`, `/hooks` and `jev-code ext list`, in the
-//! jev look: a sheet opens under one bright rule (`━━ SKILLS ━━━━ 2 found`), kinds sit under
+//! jev look: a sheet opens under one bright rule (`━━ SKILLS ──── 2 found`), kinds sit under
 //! spaced-capital sections, columns are named in faint above the rows, and what to type next
 //! sits below a dashed rule.
 
@@ -282,7 +282,7 @@ mod tests {
             problems: vec!["x.md: no body".into()],
         };
         let text = library_text(&lib, Style::off(), W);
-        assert!(text.starts_with("━━ EXTENSIONS ━"), "{text}");
+        assert!(text.starts_with("━━ EXTENSIONS ─"), "{text}");
         assert!(text.lines().next().unwrap().ends_with(" 0 commands · 0 skills · 1 recipe"), "{text}");
         assert!(text.contains("\nRECIPES ─") && text.contains("  none · .jev/skills/"), "{text}");
         assert!(text.contains("  name          from             about\n  /ship [tag]   user · 0 steps   Ship"), "{text}");
@@ -290,7 +290,7 @@ mod tests {
         fits(&text, W);
         assert!(recipes_text(&Library::default(), Style::off(), W).contains("no recipes yet"));
         let recipes = recipes_text(&lib, Style::off(), W);
-        assert!(recipes.starts_with("━━ RECIPES ━") && recipes.ends_with("┄\nrun one /recipe <name> [arguments]"), "{recipes}");
+        assert!(recipes.starts_with("━━ RECIPES ─") && recipes.ends_with("┄\nrun one /recipe <name> [arguments]"), "{recipes}");
         fits(&recipes, W);
     }
 
@@ -310,7 +310,7 @@ mod tests {
         let lib = Library { entries: vec![skill("db", "Query the db", "[table]"), skill("review-pr", "", "")], problems: vec!["a/SKILL.md: no body".into(), "b.md: other".into()] };
         let text = skills_text(&lib, Style::off(), 100);
         let lines: Vec<&str> = text.lines().collect();
-        assert!(lines[0].starts_with("━━ SKILLS ━") && lines[0].ends_with(" 2 found"), "{text}");
+        assert!(lines[0].starts_with("━━ SKILLS ─") && lines[0].ends_with(" 2 found"), "{text}");
         assert_eq!(lines[1], "  name          from      about");
         assert_eq!(lines[2], "  /db [table]   project   Query the db");
         assert_eq!(lines[3], "  /review-pr    project   no description");
@@ -325,7 +325,7 @@ mod tests {
     #[test]
     fn no_skills_says_how_to_start_one() {
         let text = skills_text(&Library::default(), Style::off(), W);
-        assert!(text.starts_with("━━ SKILLS ━") && text.contains(" 0 found"), "{text}");
+        assert!(text.starts_with("━━ SKILLS ─") && text.contains(" 0 found"), "{text}");
         assert!(text.contains("no skills yet") && text.contains("start one /skill new <name>"), "{text}");
         fits(&text, W);
     }
@@ -334,7 +334,7 @@ mod tests {
     fn a_skill_shows_its_header_safety_file_body_and_how_to_run_it() {
         let text = skill_text(&skill("db", "Query the db", "[table]"), Style::off(), W);
         let lines: Vec<&str> = text.lines().collect();
-        assert!(lines[0].starts_with("━━ DB ━") && lines[0].ends_with(" project"), "{text}");
+        assert!(lines[0].starts_with("━━ DB ─") && lines[0].ends_with(" project"), "{text}");
         assert_eq!(&lines[1..3], ["/db [table]", "Query the db"]);
         assert!(lines[4].starts_with("SAFETY ─") && lines[5] == "runs in your current mode", "{text}");
         assert!(lines[7].starts_with("FILE ─") && lines[8] == "/p/.jev/skills/x/SKILL.md", "{text}");
@@ -359,7 +359,7 @@ mod tests {
     #[test]
     fn hooks_text_lists_and_warns() {
         let text = hooks_text(&Hooks::none(std::path::Path::new("/p")), Style::off(), W);
-        assert!(text.starts_with("━━ HOOKS ━") && text.contains("no hooks"), "{text}");
+        assert!(text.starts_with("━━ HOOKS ─") && text.contains("no hooks"), "{text}");
         fits(&text, W);
     }
 

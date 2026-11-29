@@ -70,7 +70,7 @@ mod tests {
     fn orchestration_text_shows_state_and_diagram() {
         let t = orchestration_text(true, &[rec("a", false)], 5_000, 100, Style::off());
         let top = t.lines().next().unwrap_or_default();
-        assert!(top.starts_with("━━ ORCHESTRATION ━") && top.ends_with(" on"), "{t}");
+        assert!(top.starts_with("━━ ORCHESTRATION ─") && top.ends_with(" on"), "{t}");
         assert!(t.contains("● planner chosen per turn") && t.contains("merge → review → report"), "{t}");
         assert!(orchestration_text(false, &[], 0, 80, Style::off()).lines().next().unwrap_or_default().ends_with(" off"));
     }

@@ -3,34 +3,28 @@ use super::{Action, Key, McpPicker, Outcome, Screen};
 impl McpPicker {
     pub(super) fn press_list(&mut self, key: Key) -> Outcome {
         let shown = self.visible();
-        let last = shown.len().saturating_sub(1);
+        let (len, page) = (shown.len(), self.page as isize);
         match key {
-            Key::Up => self.selected = self.selected.saturating_sub(1),
-            Key::Down => self.selected = (self.selected + 1).min(last),
-            Key::PageUp => self.selected = self.selected.saturating_sub(self.page),
-            Key::PageDown => self.selected = (self.selected + self.page).min(last),
+            Key::Up => self.list.cursor.step(-1, len),
+            Key::Down => self.list.cursor.step(1, len),
+            Key::PageUp => self.list.cursor.step(-page, len),
+            Key::PageDown => self.list.cursor.step(page, len),
             Key::Enter | Key::Right => {
-                if let Some(&server) = shown.get(self.selected) {
+                if let Some(&server) = shown.get(self.list.selected()) {
                     self.screen = Screen::Detail { server, action: 0 };
                 }
             }
             // Esc first clears a search, then leaves.
-            Key::Cancel if !self.filter.is_empty() => {
-                self.filter.clear();
-                self.selected = 0;
-            }
+            Key::Cancel if self.list.clear() => {}
             Key::Cancel | Key::Interrupt => return Outcome::Cancelled,
             Key::Left => {}
             Key::Backspace => {
-                self.filter.pop();
-                self.selected = 0;
+                self.list.pop();
             }
-            Key::Char(c) => {
-                self.filter.push(c);
-                self.selected = 0;
-            }
+            Key::Char(c) => self.list.push(c),
         }
-        self.keep_cursor_on_page();
+        let len = self.visible().len();
+        self.list.cursor.keep(len, self.page);
         Outcome::Continue
     }
 
@@ -64,16 +58,5 @@ impl McpPicker {
             Key::Right | Key::PageUp | Key::PageDown | Key::Char(_) => {}
         }
         Outcome::Continue
-    }
-
-    fn keep_cursor_on_page(&mut self) {
-        let count = self.visible().len();
-        if count <= self.page {
-            self.offset = 0;
-        } else if self.selected < self.offset {
-            self.offset = self.selected;
-        } else if self.selected >= self.offset + self.page {
-            self.offset = self.selected + 1 - self.page;
-        }
     }
 }

@@ -13,7 +13,7 @@ fn full_screen_a_view_takes_the_keys_until_it_is_done_then_answers() {
     let mut a = app();
     a.fullscreen = true;
     let (view, answer) = diff_view();
-    a.on_front(FrontMsg::Sheet("━━ COST ━━\nx".into()));
+    a.on_front(FrontMsg::Sheet("━━ COST ──\nx".into()));
     a.on_front(FrontMsg::View(view));
     assert!(a.view.is_some() && a.sheet.is_none(), "the view goes over the sheet");
     let opened = a.view.as_ref().unwrap().1;

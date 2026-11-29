@@ -250,7 +250,7 @@ mod tests {
         save(&r, "fix the lexer", "done");
         save(&r, "write the docs", "written");
         let all = run(&mut r, "/sessions");
-        assert!(all.contains("━━ SESSIONS ━") && all.contains(" 2 found") && all.contains("fix the lexer") && all.contains("write the docs"), "{all}");
+        assert!(all.contains("━━ SESSIONS ─") && all.contains(" 2 found") && all.contains("fix the lexer") && all.contains("write the docs"), "{all}");
         let found = run(&mut r, "/sessions docs");
         assert!(found.contains(" 1 found") && found.contains("write the docs") && !found.contains("lexer"), "{found}");
         assert!(run(&mut r, "/sessions pin 1").contains("pinned session 1"));

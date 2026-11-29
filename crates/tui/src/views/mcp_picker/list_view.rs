@@ -21,19 +21,19 @@ impl McpPicker {
         let shown = self.visible();
         let mut out = vec![menu_top("mcp servers", &self.summary(), width, &lk)];
         out.push(String::new());
-        out.extend(input_line("›", &truncate_to_width(&clean(&self.filter), width.saturating_sub(2)), "filter servers", width, false, &lk));
+        out.extend(input_line("›", &truncate_to_width(&clean(&self.list.filter), width.saturating_sub(2)), "filter servers", width, false, &lk));
         if shown.is_empty() {
             out.push(lk.faint(&truncate_to_width("  No server matches.", width)));
         }
         let cols = self.columns(&shown, width);
-        for (pos, &i) in shown.iter().enumerate().skip(self.offset).take(self.page) {
-            out.push(Self::list_row(&self.servers[i], pos == self.selected, &cols, width, &lk));
+        let page = self.list.cursor.window(shown.len(), self.page);
+        for (pos, &i) in shown.iter().enumerate().skip(page.start).take(page.len()) {
+            out.push(Self::list_row(&self.servers[i], pos == self.list.selected(), &cols, width, &lk));
         }
         if shown.len() > self.page {
-            let end = (self.offset + self.page).min(shown.len());
-            out.push(lk.faint(&format!("  {}-{} of {}", self.offset + 1, end, shown.len())));
+            out.push(lk.faint(&format!("  {}-{} of {}", page.start + 1, page.end, shown.len())));
         }
-        if let Some(&i) = shown.get(self.selected) {
+        if let Some(&i) = shown.get(self.list.selected()) {
             out.push(dashed(width, &lk));
             out.extend(Self::glance(&self.servers[i], width, &lk));
         }

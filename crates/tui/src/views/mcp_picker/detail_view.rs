@@ -4,7 +4,7 @@ use crate::render::{truncate_to_width, Style};
 use jev_backend::infrastructure::mcp_server::McpHealth;
 
 impl McpPicker {
-    /// A server's card: `━━ LUNA ━━━ http`, where it points, each provider's view of it, and
+    /// A server's card: `━━ LUNA ─── http`, where it points, each provider's view of it, and
     /// the logins it offers as `▸` rows.
     pub(super) fn render_detail(&self, server: usize, action: usize, width: usize, style: Style) -> Vec<String> {
         let lk = Look::new(style);

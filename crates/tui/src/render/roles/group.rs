@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::tool::{display_tool, look, plural, step_line, verb_cell};
+use super::tool::{display_tool, plural, step_line, verb_cell};
 use crate::render::look::Look;
 use crate::render::style::Style;
 
@@ -114,7 +114,7 @@ impl ToolGroup {
 /// secondary under an empty gutter with the leading verb in the verb column, lines added in
 /// green and taken out in rust, failures counted in rust.
 pub fn tool_group_row(group: &ToolGroup, style: Style, width: usize) -> String {
-    tool_group_row_in(group, &look(style), width)
+    tool_group_row_in(group, &Look::new(style), width)
 }
 
 pub(crate) fn tool_group_row_in(group: &ToolGroup, lk: &Look, width: usize) -> String {

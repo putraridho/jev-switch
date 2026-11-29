@@ -17,7 +17,7 @@ pub const STOP: usize = 0;
 /// The keys the menu answers.
 pub const KEYS: [(&str, &str); 3] = [("↑↓", "choose"), ("⏎", "pick"), ("esc", "esc again stops everything")];
 
-/// The menu's rows: `STOP ━━━ opus planning · 2 workers running`, the choices with the selected
+/// The menu's rows: `━━ STOP ─── opus planning · 2 workers running`, the choices with the selected
 /// one marked (`stop everything` in alert, since it loses work), then what stops.
 pub fn stop_menu_text(selected: usize, planner: &str, running: usize, width: usize, style: Style) -> String {
     let lk = Look::new(style);
@@ -48,7 +48,7 @@ mod tests {
     fn the_stop_menu_offers_what_the_engine_can_stop() {
         let text = stop_menu_text(0, "opus", 2, 60, Style::off());
         let rows: Vec<&str> = text.lines().collect();
-        assert!(rows[0].starts_with("━━ STOP ━") && rows[0].ends_with("opus planning · 2 workers running"), "{text}");
+        assert!(rows[0].starts_with("━━ STOP ─") && rows[0].ends_with("opus planning · 2 workers running"), "{text}");
         assert_eq!(rows[2], "▸ stop everything    2 workers lose unsaved work");
         assert_eq!(rows[3], "  keep going         close this");
         assert!(text.contains("not possible yet"), "{text}");

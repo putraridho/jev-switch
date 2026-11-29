@@ -3,7 +3,7 @@
 //! exchanges), and the marks the session library keeps: pin, tag, archive.
 //!
 //! ```text
-//! ━━ SESSIONS ━━━━━━━━━━━━━ 3 of 3 · this folder ┊ Fix flaky watch test
+//! ━━ SESSIONS ───────────── 3 of 3 · this folder ┊ Fix flaky watch test
 //! › type to search                               ┊ 12 turns · codex 9 · claude 3
 //!                                                ┊
 //! TODAY                                          ┊ you    why does the watch test
@@ -299,7 +299,7 @@ mod tests {
     fn the_list_has_a_preview_of_the_selected_session() {
         let rows = view().draw(110, 24, &lk()).rows;
         assert_eq!(rows.len(), 24);
-        assert!(rows[0].starts_with("━━ SESSIONS ━") && rows[0].ends_with("┊ watch test"), "{rows:#?}");
+        assert!(rows[0].starts_with("━━ SESSIONS ─") && rows[0].ends_with("┊ watch test"), "{rows:#?}");
         assert!(rows[1].ends_with("┊ 2 turns · codex 2"), "{rows:#?}");
         assert!(rows.iter().any(|r| r.ends_with("┊ you    why does the watch test flake?")), "{rows:#?}");
         assert!(rows.iter().any(|r| r.ends_with("┊ codex  waits with a timeout now")), "{rows:#?}");

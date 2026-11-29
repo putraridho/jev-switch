@@ -148,61 +148,7 @@ pub fn field_key(editor: &mut Editor, k: &KeyEvent) -> bool {
     true
 }
 
-/// The cursor over a list and the first row of the page shown: the navigation every list in
-/// a view shares.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ListCursor {
-    pub selected: usize,
-    pub offset: usize,
-}
-
-impl ListCursor {
-    /// Move for a navigation key (↑↓, Ctrl-P/N, PgUp/PgDn, Home/End) over `len` rows of which
-    /// `page` are shown. `true` when the key was a navigation key.
-    pub fn key(&mut self, k: &KeyEvent, len: usize, page: usize) -> bool {
-        let last = len.saturating_sub(1);
-        let page = page.max(1);
-        match k.code {
-            KeyCode::Up => self.selected = self.selected.saturating_sub(1),
-            KeyCode::Char('p') if ctrl(k) => self.selected = self.selected.saturating_sub(1),
-            KeyCode::Down => self.selected = (self.selected + 1).min(last),
-            KeyCode::Char('n') if ctrl(k) => self.selected = (self.selected + 1).min(last),
-            KeyCode::PageUp => self.selected = self.selected.saturating_sub(page),
-            KeyCode::PageDown => self.selected = (self.selected + page).min(last),
-            KeyCode::Home => self.selected = 0,
-            KeyCode::End => self.selected = last,
-            _ => return false,
-        }
-        self.keep(len, page);
-        true
-    }
-
-    /// Back to the top (the list changed under the cursor).
-    pub fn reset(&mut self) {
-        *self = Self::default();
-    }
-
-    /// Keep the cursor inside `len` rows and on the page of `page` rows.
-    pub fn keep(&mut self, len: usize, page: usize) {
-        let page = page.max(1);
-        self.selected = self.selected.min(len.saturating_sub(1));
-        if len <= page {
-            self.offset = 0;
-        } else if self.selected < self.offset {
-            self.offset = self.selected;
-        } else if self.selected >= self.offset + page {
-            self.offset = self.selected + 1 - page;
-        }
-        self.offset = self.offset.min(len.saturating_sub(page));
-    }
-
-    /// The rows of the page, once the cursor is kept on it.
-    pub fn window(&self, len: usize, page: usize) -> std::ops::Range<usize> {
-        let mut c = *self;
-        c.keep(len, page);
-        c.offset..(c.offset + page.max(1)).min(len)
-    }
-}
+pub use crate::input::list_cursor::ListCursor;
 
 /// `n of m` for a list's corner, or nothing when everything shows.
 pub fn position(selected: usize, len: usize) -> String {
@@ -216,25 +162,6 @@ pub fn position(selected: usize, len: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_list_cursor_moves_pages_and_stays_on_the_page() {
-        let mut c = ListCursor::default();
-        assert!(c.key(&plain(KeyCode::Down), 10, 3));
-        assert!(c.key(&plain(KeyCode::Down), 10, 3));
-        assert!(c.key(&plain(KeyCode::Down), 10, 3));
-        assert_eq!((c.selected, c.offset), (3, 1));
-        c.key(&plain(KeyCode::End), 10, 3);
-        assert_eq!((c.selected, c.offset), (9, 7));
-        assert_eq!(c.window(10, 3), 7..10);
-        c.key(&plain(KeyCode::PageUp), 10, 3);
-        assert_eq!((c.selected, c.offset), (6, 6));
-        c.key(&plain(KeyCode::Home), 10, 3);
-        assert_eq!((c.selected, c.offset), (0, 0));
-        assert!(!c.key(&plain(KeyCode::Char('x')), 10, 3), "not a navigation key");
-        c.key(&plain(KeyCode::Up), 0, 3);
-        assert_eq!(c.window(0, 3), 0..0, "an empty list has no page");
-    }
 
     #[test]
     fn a_field_takes_typing_and_editing_keys_only() {

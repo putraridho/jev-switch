@@ -31,7 +31,7 @@ fn answers_fill_in_the_dots() {
     assert!(t.contains("✗ pw") && t.contains("failed"), "{t}");
     assert!(t.contains("◌ posthog") && t.contains("needs login"), "{t}");
     assert!(!t.contains("checking servers…"), "{t}");
-    assert!(t.starts_with("━━ MCP SERVERS ━") && t.lines().next().unwrap().ends_with(" 1 connected · 1 needs login · 1 failed"), "{t}");
+    assert!(t.starts_with("━━ MCP SERVERS ─") && t.lines().next().unwrap().ends_with(" 1 connected · 1 needs login · 1 failed"), "{t}");
 }
 
 #[test]
@@ -40,7 +40,7 @@ fn the_list_opens_under_a_bright_rule_with_a_filter_and_the_selected_server_belo
     p.set_health("luna", McpScope::Claude, McpHealth::Connected);
     p.set_health("luna", McpScope::Codex, McpHealth::Connected);
     let lines = p.render(70, Style::off());
-    assert!(lines[0].starts_with("━━ MCP SERVERS ━") && lines[0].ends_with("1 connected · checking servers…"), "{lines:?}");
+    assert!(lines[0].starts_with("━━ MCP SERVERS ─") && lines[0].ends_with("1 connected · checking servers…"), "{lines:?}");
     assert_eq!(lines[2], "› filter servers");
     assert_eq!(lines[3], "─".repeat(70));
     assert!(lines[4].starts_with("▸ ● luna") && lines[4].ends_with("connected"), "{lines:?}");

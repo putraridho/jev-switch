@@ -332,7 +332,7 @@ pub(super) fn team_strip(app: &App, now: Instant, w: usize, lk: &Look) -> Vec<St
     let key = crate::render::look::keys(&[("ctrl t", "watch")], w, lk);
     let room = w.saturating_sub(display_width(&key) + 3);
     let row = if room >= 20 { super::layout::spread(&strip(&parts, room), &key, w) } else { strip(&parts, w) };
-    vec![row, dashed_rule(w, lk)]
+    vec![row, crate::render::look::dashed(w, lk)]
 }
 
 /// The plans strip above the input on a narrow terminal, `claude 42%   codex 18%   agy 7%`,
@@ -354,7 +354,7 @@ pub(super) fn plans_strip(app: &App, w: usize, lk: &Look) -> Vec<String> {
     if parts.is_empty() {
         return Vec::new();
     }
-    vec![dashed_rule(w, lk), strip(&parts, w)]
+    vec![crate::render::look::dashed(w, lk), strip(&parts, w)]
 }
 
 /// Pieces on one row, three spaces apart. Those that do not fit are left off whole and counted
@@ -388,11 +388,6 @@ fn strip(parts: &[String], w: usize) -> String {
         row.push_str(&tail);
     }
     row
-}
-
-/// The dashed rule that sets a strip apart from the chat.
-fn dashed_rule(w: usize, lk: &Look) -> String {
-    crate::render::look::dashed(w, lk)
 }
 
 #[cfg(test)]

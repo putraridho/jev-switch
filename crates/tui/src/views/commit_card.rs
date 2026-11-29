@@ -1,7 +1,7 @@
 //! `/commit` on the full screen: the message the model proposed, in a card to confirm.
 //!
 //! ```text
-//! ━━ COMMIT ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3 files
+//! ━━ COMMIT ─────────────────────────────────────── 3 files
 //! written in this repo's message style
 //! ┊ importer: retry fetches with backoff
 //! ┊
@@ -181,7 +181,7 @@ mod tests {
         assert_eq!(
             card().draw(60, 30, &lk()).rows,
             [
-                "━━ COMMIT ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2 files",
+                "━━ COMMIT ────────────────────────────────────────── 2 files",
                 "written in this repo's message style",
                 "┊ importer: retry fetches",
                 "┊ ",

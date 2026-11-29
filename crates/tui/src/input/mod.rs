@@ -4,6 +4,7 @@ pub mod ghost;
 pub mod history;
 pub mod keymap;
 pub mod line_editor;
+pub mod list_cursor;
 pub mod menu;
 pub mod picker;
 pub mod shortcuts;

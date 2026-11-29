@@ -401,7 +401,7 @@ who did it and how long it took. Esc while workers run opens a STOP menu (stop e
 keep going; Esc again stops everything).
 
 Typing `/` opens a menu of every command with what it does, under a bright rule
-(`━━ COMMANDS ━━━ 1/61`) above the prompt; typing narrows it (`/re` →
+(`━━ COMMANDS ─── 1/61`) above the prompt; typing narrows it (`/re` →
 `/resume`, `/review`), ↑/↓ choose (the chosen row gets `▸`), Tab completes, Enter runs, Esc closes. After a command, its
 choices are listed (`/mode ` → ask, edit, plan, auto). `@` opens the same menu over the
 project's files. Reports such as `/cost`, `/context`, `/why`, `/config` and the setting

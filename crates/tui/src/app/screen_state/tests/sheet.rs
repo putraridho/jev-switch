@@ -1,6 +1,6 @@
 use super::*;
 
-const COST: &str = "━━ COST THIS SESSION ━━━━\n\nmodel   turns\nclaude  2\n";
+const COST: &str = "━━ COST THIS SESSION ────\n\nmodel   turns\nclaude  2\n";
 
 #[test]
 fn full_screen_a_sheet_opens_over_the_screen_and_esc_closes_it() {
@@ -33,7 +33,7 @@ fn the_arrows_and_page_keys_scroll_a_tall_sheet_within_it() {
     let mut a = app();
     a.fullscreen = true;
     let tall: Vec<String> = (0..30).map(|i| format!("row {i}")).collect();
-    a.on_front(FrontMsg::Sheet(format!("━━ CONFIG ━━\n{}", tall.join("\n"))));
+    a.on_front(FrontMsg::Sheet(format!("━━ CONFIG ──\n{}", tall.join("\n"))));
     a.sheet.as_mut().unwrap().page = 10;
     a.on_key(key(KeyCode::Down), Instant::now());
     assert_eq!(a.sheet.as_ref().unwrap().scroll, 1);

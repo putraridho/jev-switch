@@ -102,3 +102,25 @@ async fn a_shrunk_catch_up_points_at_the_missed_turns_in_full() {
     assert_eq!(std::fs::read_to_string(dir.join(".jev/handoff/.gitignore")).unwrap(), "*\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_symlinked_handoff_folder_is_never_written_through() {
+    let dir = std::env::temp_dir().join(format!("jev-handoff-link-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let victim = dir.join("victim");
+    std::fs::create_dir_all(dir.join(".jev")).unwrap();
+    std::fs::create_dir_all(&victim).unwrap();
+    std::os::unix::fs::symlink(&victim, dir.join(".jev/handoff")).unwrap();
+    let ready = [Claude, Codex];
+    let mut r = rig_in(dir.clone(), &states_for(&ready), OK);
+    let a = first_choice(TaskType::Feature, &ready);
+    let long = format!("first request {} the end of it", "word ".repeat(12_000));
+    r.turn(&long, want(TaskType::Feature)).await;
+    r.script(a, QUOTA);
+    r.turn("second request", want(TaskType::Feature)).await;
+    let on_b = r.started().last().unwrap().clone();
+    assert!(!on_b.prompt.contains(".jev/handoff/"), "no file named when none was written");
+    assert_eq!(std::fs::read_dir(&victim).unwrap().count(), 0, "nothing lands where the symlink points");
+    let _ = std::fs::remove_dir_all(&dir);
+}

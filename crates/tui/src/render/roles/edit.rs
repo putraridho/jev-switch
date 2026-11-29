@@ -1,6 +1,6 @@
 //! An edit as a small diff under its row.
 
-use super::tool::{look, plural};
+use super::tool::plural;
 use crate::render::width::clean;
 use crate::render::look::{dashed, Look, GUTTER};
 use crate::render::style::Style;
@@ -21,7 +21,7 @@ pub fn edit_preview(removed: &[String], added: &[String], style: Style, width: u
 /// so it reads without colour too. Under the empty speaker gutter, after a head row with the
 /// counts set into a dashed rule: `       +2 −1 ┄┄┄┄┄┄`.
 pub fn edit_preview_at(removed: &[String], added: &[String], start: Option<usize>, style: Style, width: usize) -> String {
-    edit_preview_in(removed, added, start, &look(style), width)
+    edit_preview_in(removed, added, start, &Look::new(style), width)
 }
 
 pub(crate) fn edit_preview_in(removed: &[String], added: &[String], start: Option<usize>, lk: &Look, width: usize) -> String {

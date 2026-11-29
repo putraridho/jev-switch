@@ -222,13 +222,13 @@ mod tests {
         let mut g = Guards::default();
         let shown = run(GuardCmd::FailoverShow, &mut g, None, &[], &plain(), 40);
         let rows: Vec<&str> = shown.lines().collect();
-        assert_eq!(rows[0], "━━ FAILOVER ━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+        assert_eq!(rows[0], "━━ FAILOVER ────────────────────────────");
         assert!(rows[1].starts_with("  max-attempts   ") && rows[1].contains("   how many models one turn may try"), "{shown}");
         assert!(rows[2].starts_with("  paid-fallback  "), "{shown}");
         let privacy = run(GuardCmd::PrivacyShow, &mut g, None, &[], &plain(), 40);
-        assert!(privacy.starts_with("━━ PRIVACY ━") && privacy.contains("  local-only     off") && privacy.ends_with("/privacy audit shows what was sent"), "{privacy}");
+        assert!(privacy.starts_with("━━ PRIVACY ─") && privacy.contains("  local-only     off") && privacy.ends_with("/privacy audit shows what was sent"), "{privacy}");
         assert_eq!(run(GuardCmd::BudgetClear, &mut g, None, &[], &plain(), 40), "✓ No cap on paid use.");
-        assert!(run(GuardCmd::Health, &mut g, None, &[], &plain(), 40).starts_with("━━ SCOREBOARD ━"));
+        assert!(run(GuardCmd::Health, &mut g, None, &[], &plain(), 40).starts_with("━━ SCOREBOARD ─"));
     }
 
     #[test]

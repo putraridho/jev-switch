@@ -140,7 +140,7 @@ async fn undo_and_rewind_still_work_after_a_hunk_was_reverted_in_review() {
 async fn rewind_lists_turns_and_undoes_from_the_chosen_one() {
     let mut r = two_edit_turns("rewind").await;
     run(&mut r, "/rewind").await;
-    assert!(r.out.text().contains("━━ REWIND ━") && r.out.text().contains("● turn 1  a.txt") && r.out.text().contains("/rewind <number>"), "{}", r.out.text());
+    assert!(r.out.text().contains("━━ REWIND ─") && r.out.text().contains("● turn 1  a.txt") && r.out.text().contains("/rewind <number>"), "{}", r.out.text());
     r.out.clear();
     run(&mut r, "/rewind 5").await;
     assert!(r.out.text().contains("There is no turn 5"), "{}", r.out.text());

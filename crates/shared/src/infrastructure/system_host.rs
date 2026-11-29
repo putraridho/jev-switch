@@ -42,6 +42,12 @@ impl Host for SystemHost {
         private_file::write_atomic(path, text)
     }
 
+    fn write_private_under(&self, root: &Path, dirs: &[&str], name: &str, text: &str) -> std::io::Result<PathBuf> {
+        let path = private_file::real_dir(root, dirs)?.join(name);
+        private_file::write_atomic(&path, text)?;
+        Ok(path)
+    }
+
     fn append_line(&self, path: &str, text: &str) {
         jsonl_log::append_line(path, text);
     }

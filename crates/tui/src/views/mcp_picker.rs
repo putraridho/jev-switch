@@ -1,5 +1,5 @@
 //! The `/mcp` list: every configured MCP server once, with a status mark that fills in as
-//! the providers answer. It opens under `━━ MCP SERVERS ━━━ 2 connected`, with a `›` filter
+//! the providers answer. It opens under `━━ MCP SERVERS ─── 2 connected`, with a `›` filter
 //! on an underline, `▸`-marked rows and the selected server's detail under a dashed rule. Arrow keys move, typing narrows the list, Enter or → opens a
 //! server's card (where it points, how each provider sees it, and how to log in), and
 //! ← or Esc goes back.
@@ -17,6 +17,7 @@ mod tests;
 
 use jev_backend::infrastructure::mcp_discovery::McpScope;
 use jev_backend::infrastructure::mcp_server::{McpHealth, McpServer};
+use crate::input::list_cursor::FilteredCursor;
 use crate::render::look::Role;
 use crate::render::{display_width, truncate_to_width, Style};
 use keys::decode;
@@ -72,11 +73,8 @@ enum Screen {
 /// The servers, the search, the cursor and the screen.
 pub struct McpPicker {
     servers: Vec<McpServer>,
-    filter: String,
-    /// The cursor, as a position among the servers the filter lets through.
-    selected: usize,
-    /// The first row of the page shown.
-    offset: usize,
+    /// The search and the cursor, as a position among the servers the filter lets through.
+    list: FilteredCursor,
     page: usize,
     screen: Screen,
 }
@@ -86,9 +84,7 @@ impl McpPicker {
     pub fn new(servers: Vec<McpServer>, page: usize) -> Self {
         Self {
             servers,
-            filter: String::new(),
-            selected: 0,
-            offset: 0,
+            list: FilteredCursor::default(),
             page: page.max(1),
             screen: Screen::List,
         }
@@ -97,7 +93,7 @@ impl McpPicker {
     /// Indexes into the servers of those that match what was typed, in list order.
     fn visible(&self) -> Vec<usize> {
         (0..self.servers.len())
-            .filter(|&i| matches(&self.servers[i], &self.filter))
+            .filter(|&i| matches(&self.servers[i], &self.list.filter))
             .collect()
     }
 

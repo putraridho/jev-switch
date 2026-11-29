@@ -1,8 +1,40 @@
-//! Owns writing a file privately and atomically: a temporary file with mode 0600,
-//! then a rename. This module must not depend on any other crate module.
+//! Owns writing a file privately: atomically (a temporary file with mode 0600, then a
+//! rename), or as a new owner-only file that is never opened through a symlink, inside
+//! folders that are checked not to be symlinks. This module must not depend on any other
+//! crate module.
 
 use std::io::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// `<root>/<dirs…>`, each folder under `root` made if missing. Refused when any of them is a
+/// symlink or not a folder: a repository could commit `.jev` (or a folder in it) as a symlink
+/// so that a write, or a clean-up, lands somewhere else.
+pub fn real_dir(root: &Path, dirs: &[&str]) -> std::io::Result<PathBuf> {
+    let mut dir = root.to_path_buf();
+    for part in dirs {
+        dir.push(part);
+        match std::fs::symlink_metadata(&dir) {
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("{} is not a plain folder", dir.display()))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => std::fs::create_dir(&dir)?,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(dir)
+}
+
+/// A new file at `path`, readable by the owner only. Fails when anything is there already,
+/// a symlink included.
+pub fn new_private_file(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    options.open(path)
+}
 
 /// Write `text` to `path` through a temp file and a rename, so a crash never leaves half a
 /// file; owner-only, because prompts can be private.
@@ -25,5 +57,33 @@ pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
             let _ = std::fs::remove_file(&tmp);
             Err(e)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_dir_makes_missing_folders_and_refuses_symlinks() {
+        let root = std::env::temp_dir().join(format!("jev-real-dir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let made = real_dir(&root, &[".jev", "handoff"]).unwrap();
+        assert!(made.is_dir());
+        #[cfg(unix)]
+        {
+            let elsewhere = root.join("elsewhere");
+            std::fs::create_dir(&elsewhere).unwrap();
+            std::os::unix::fs::symlink(&elsewhere, root.join(".jev").join("outputs")).unwrap();
+            assert!(real_dir(&root, &[".jev", "outputs"]).is_err(), "a symlinked folder is refused");
+            std::os::unix::fs::symlink(elsewhere.join("gone"), made.join("x")).unwrap();
+            assert!(new_private_file(&made.join("x")).is_err(), "never through a symlink, dangling or not");
+            assert!(!elsewhere.join("gone").exists());
+            use std::os::unix::fs::PermissionsExt;
+            let f = new_private_file(&made.join("y")).unwrap();
+            assert_eq!(f.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

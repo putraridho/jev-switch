@@ -275,26 +275,32 @@ pub fn rule(n: usize) -> String {
     "─".repeat(n)
 }
 
-/// How a titled rule is drawn: its glyph and colour, and whether a short stretch of it
-/// opens the row before the title (`── TITLE`) and closes it after `right` (`right ──`).
+/// The bright edge a menu or sheet opens with (`━━ MODEL`): what tells a printed sheet apart
+/// from other output.
+pub const MENU_EDGE: char = '━';
+
+/// How a titled rule is drawn: its glyph and colour, and whether a short stretch opens the
+/// row before the title (`── TITLE`, in `lead`'s glyph and colour) and closes it after
+/// `right` (`right ──`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Line {
     pub glyph: char,
     pub role: Role,
-    pub lead: bool,
+    pub lead: Option<(char, Role)>,
     pub tail: bool,
 }
 
 impl Line {
     /// A section: `TEAM ────────── 2 LIVE`.
-    pub const SECTION: Line = Line { glyph: '─', role: Role::Rule, lead: false, tail: false };
-    /// A menu or sheet's top: `━━ MODEL ━━━━━━ now opus`.
-    pub const MENU: Line = Line { glyph: '━', role: Role::Ink, lead: true, tail: false };
+    pub const SECTION: Line = Line { glyph: '─', role: Role::Rule, lead: None, tail: false };
+    /// A menu or sheet's top: a bright edge, then the title set into a faint rule,
+    /// `━━ MODEL ────── now opus`.
+    pub const MENU: Line = Line { glyph: '─', role: Role::Rule, lead: Some((MENU_EDGE, Role::Ink)), tail: false };
     /// A card where the person decides: `── ALLOW THIS COMMAND? ───── for: tests ──`.
-    pub const DECIDE: Line = Line { glyph: '─', role: Role::Decide, lead: true, tail: true };
+    pub const DECIDE: Line = Line { glyph: '─', role: Role::Decide, lead: Some(('─', Role::Decide)), tail: true };
     /// A section-weight rule in another colour, opened by a short stretch: `── TITLE ────`.
     pub const fn led(role: Role) -> Line {
-        Line { glyph: '─', role, lead: true, tail: false }
+        Line { glyph: '─', role, lead: Some(('─', role)), tail: false }
     }
 }
 
@@ -303,12 +309,12 @@ impl Line {
 /// The rule fills the row to `width` (at least one cell of it) and the row is cut to fit.
 pub fn titled(title: &str, right: &str, line: Line, width: usize, lk: &Look) -> String {
     let edge = |n: usize| lk.paint(line.role, &line.glyph.to_string().repeat(n));
-    let lead = if line.lead { 3 } else { 0 };
+    let lead = if line.lead.is_some() { 3 } else { 0 };
     let (rw, tail) = if right.is_empty() { (0, 0) } else { (display_width(right) + 1, if line.tail { 3 } else { 0 }) };
     let fill = width.saturating_sub(lead + display_width(title) + 1 + rw + tail).max(1);
     let mut row = String::new();
-    if line.lead {
-        row.push_str(&edge(2));
+    if let Some((glyph, role)) = line.lead {
+        row.push_str(&lk.paint(role, &glyph.to_string().repeat(2)));
         row.push(' ');
     }
     row.push_str(title);
@@ -385,7 +391,8 @@ pub fn gutter_row(speaker: &str, line: &str, width: usize, lk: &Look) -> String 
     format!("{}{}{}", lk.faint(&who), " ".repeat(pad), truncate_to_width(line, width.saturating_sub(GUTTER)))
 }
 
-/// A menu or sheet's top: one bright rule with the title set into it, `━━ MODEL ━━━━━━ now opus`.
+/// A menu or sheet's top: a short bright edge, then the title (strong) set into a faint rule
+/// with faint meta, `━━ MODEL ────── now opus`.
 pub fn menu_top(title: &str, right: &str, width: usize, lk: &Look) -> String {
     titled(&lk.strong(&caps(title)), &lk.faint(right), Line::MENU, width, lk)
 }
@@ -547,7 +554,7 @@ mod tests {
     #[test]
     fn menu_top_fits() {
         let t = menu_top("model", "now opus", 40, &plain());
-        assert!(t.starts_with("━━ MODEL ━"));
+        assert!(t.starts_with("━━ MODEL ─"));
         assert!(t.ends_with(" now opus"));
         assert_eq!(display_width(&t), 40);
     }

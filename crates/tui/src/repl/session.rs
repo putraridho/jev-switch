@@ -131,7 +131,7 @@ impl Repl {
     }
 
     /// Print command output, followed by a blank line. A sheet (it opens under the bright
-    /// `━━ TITLE ━━` rule) goes to [`Console::sheet`], so the full screen shows it over the
+    /// `━━ TITLE ──` rule) goes to [`Console::sheet`], so the full screen shows it over the
     /// chat until Esc closes it.
     ///
     /// [`Console::sheet`]: crate::console::terminal_ui::Console::sheet

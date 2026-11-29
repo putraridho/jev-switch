@@ -1,7 +1,7 @@
 //! Providers as the user sees them: the shared row type, the startup glyph line and
 //! the `/providers` table.
 
-use crate::render::look::{marker, section, Look, Role};
+use crate::render::look::{marker, menu_top, Look, Role};
 use crate::render::style::Style;
 use crate::render::text::one_line;
 use crate::render::width::{clamp_width, display_width, pad_to_width, truncate_to_width};
@@ -119,7 +119,7 @@ pub(crate) fn readiness(r: &AvailRow) -> String {
     }
 }
 
-/// `/providers`: a section title (`PROVIDERS ──── 1 OF 5 READY`), a faint header row, then one
+/// `/providers`: a sheet's top (`━━ PROVIDERS ──── 1 of 5 ready`), a faint header row, then one
 /// aligned row per provider: mark (see [`status_mark`]), name, cli, login, plan, and whether
 /// it is ready (or why not) cut to fit `width`, `(unverified)` when the probe was never
 /// checked against the real CLI and `· cooling 2h 10m` while a usage limit holds it.
@@ -137,7 +137,7 @@ fn providers_table_in(rows: &[AvailRow], lk: &Look, width: usize) -> String {
     let name_w = rows.iter().map(|r| display_width(&r.provider)).max().unwrap_or(0);
     let col_w: Vec<usize> = (0..3).map(|i| cols.iter().map(|c| display_width(&c[i])).chain([display_width(heads[i])]).max().unwrap_or(0)).collect();
     let ready = rows.iter().filter(|r| r.status == ProviderStatus::Ready && r.cooldown.is_none()).count();
-    let mut lines = vec![section("providers", &format!("{ready} of {} ready", rows.len()), width, lk)];
+    let mut lines = vec![menu_top("providers", &format!("{ready} of {} ready", rows.len()), width, lk), String::new()];
     let mut head = format!("{}  ", " ".repeat(4 + name_w));
     for (h, w) in heads.iter().zip(&col_w) {
         head.push_str(&pad_to_width(h, *w));
@@ -194,7 +194,7 @@ mod tests {
         let s = providers_table(&rows(), OFF, 80);
         assert_eq!(
             s,
-            "PROVIDERS ───────────────────────────────────────────────────────── 0 OF 5 READY\n              cli      login  plan    ready\n  ■ claude    claude   yes    max_5x  ready · cooling 2h 10m\n  ◌ codex     codex    no     —       not logged in — run codex login\n  ○ gemini    gemini   —      —       not installed\n  ◌ deepseek  api key  —      —       no key\n  ? grok      grok     ?      —       unknown (unverified)"
+            "━━ PROVIDERS ────────────────────────────────────────────────────── 0 of 5 ready\n\n              cli      login  plan    ready\n  ■ claude    claude   yes    max_5x  ready · cooling 2h 10m\n  ◌ codex     codex    no     —       not logged in — run codex login\n  ○ gemini    gemini   —      —       not installed\n  ◌ deepseek  api key  —      —       no key\n  ? grok      grok     ?      —       unknown (unverified)"
         );
         assert_eq!(providers_table(&[], OFF, 80), "");
     }
@@ -205,7 +205,7 @@ mod tests {
         ready.plan = Some("plus".into());
         ready.models = Some(vec!["gpt-6.1-sol".into(), "gpt-6-luna".into()]);
         let s = providers_table(&[ready.clone()], OFF, 80);
-        assert_eq!(lines(&s)[2], "  ● codex  codex  yes    plus  ready · gpt-6.1-sol, gpt-6-luna");
+        assert_eq!(lines(&s)[3], "  ● codex  codex  yes    plus  ready · gpt-6.1-sol, gpt-6-luna");
         let mut unverified = ready;
         unverified.verified = false;
         assert!(providers_table(&[unverified], OFF, 80).ends_with("gpt-6-luna (unverified)"));

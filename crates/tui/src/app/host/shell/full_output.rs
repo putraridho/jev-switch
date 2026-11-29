@@ -6,6 +6,8 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use jev_shared::infrastructure::private_file::{new_private_file, real_dir};
+
 use super::{SHELL_KEEP_BYTES, SHELL_KEEP_LINES};
 
 /// Lines that look like trouble, kept from anywhere in the output.
@@ -139,15 +141,7 @@ impl Keeper {
     /// through a symlink: a repository could commit `.jev` or `.jev/outputs` as one to make
     /// this write, or delete, somewhere else.
     fn open(&self, command: &str) -> Option<(std::io::BufWriter<std::fs::File>, PathBuf)> {
-        let jev = self.project.join(".jev");
-        for dir in [&jev, &self.dir] {
-            match std::fs::symlink_metadata(dir) {
-                Ok(m) if m.is_dir() => {}
-                Ok(_) => return None,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => std::fs::create_dir(dir).ok()?,
-                Err(_) => return None,
-            }
-        }
+        real_dir(&self.project, &[".jev", "outputs"]).ok()?;
         // `create_new` never follows a symlink, dangling or not, at the final name.
         let _ = new_private_file(&self.dir.join(".gitignore")).and_then(|mut f| f.write_all(b"*\n"));
         prune(&self.dir);
@@ -187,19 +181,6 @@ fn slug(command: &str) -> String {
     let s: String = command.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
     let s: Vec<&str> = s.split('-').filter(|w| !w.is_empty()).take(4).collect();
     if s.is_empty() { "output".to_string() } else { s.join("-").chars().take(40).collect() }
-}
-
-/// A new file at `path`, readable by the owner only. Fails when anything is there already,
-/// a symlink included.
-fn new_private_file(path: &Path) -> std::io::Result<std::fs::File> {
-    let mut options = std::fs::OpenOptions::new();
-    options.create_new(true).write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
-    }
-    options.open(path)
 }
 
 /// Whether `name` is one jev-code gives an output: `<millis>-<slug>.log`.

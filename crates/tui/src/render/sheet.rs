@@ -3,7 +3,7 @@
 //! `/project check`) are all a [`Sheet`].
 //!
 //! ```text
-//! ━━ COMMANDS ━━━━━━━━━━━━━━━━━━━━━━━━━ 1/61
+//! ━━ COMMANDS ───────────────────────── 1/61
 //! › /mo
 //! ────────────────────────────────────────────
 //! MODEL
@@ -238,11 +238,11 @@ pub fn page(s: &Sheet, width: usize, lk: &Look) -> String {
 }
 
 /// Whether printed `text` is a sheet: its first row is the bright rule a sheet opens under
-/// (`━━ COST THIS SESSION ━━━`). The full screen shows such text over the chat, as a box Esc
+/// (`━━ COST THIS SESSION ───`). The full screen shows such text over the chat, as a box Esc
 /// closes, rather than in the conversation.
 pub fn opens_sheet(text: &str) -> bool {
     let first = text.lines().next().unwrap_or_default();
-    crate::render::strip_ansi(first).starts_with(look::Line::MENU.glyph)
+    crate::render::strip_ansi(first).starts_with(look::MENU_EDGE)
 }
 
 #[cfg(test)]
@@ -290,7 +290,7 @@ mod tests {
             ..Sheet::default()
         };
         let rows = sheet(&s, 40, &plain());
-        assert_eq!(rows[0], format!("━━ COMMANDS {} 1/3", "━".repeat(24)));
+        assert_eq!(rows[0], format!("━━ COMMANDS {} 1/3", "─".repeat(24)));
         assert_eq!(rows[1], "› type to filter");
         assert_eq!(rows[2], "─".repeat(40));
         assert_eq!(rows[3], "SESSION");
@@ -341,7 +341,7 @@ mod card_tests {
         assert_eq!(
             rows,
             [
-                "━━ COMMIT ━━━━━━━━━━━━━━━━━━━━━━━━━━ 3 files",
+                "━━ COMMIT ────────────────────────── 3 files",
                 "written in this repo's message style",
                 "┊ importer: retry fetches with backoff",
                 "┊ ",

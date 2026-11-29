@@ -5,7 +5,7 @@
 //! setting sheet it always was ([`Picker::printed`]).
 //!
 //! ```text
-//! ━━ MODEL ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ now auto
+//! ━━ MODEL ────────────────────────────────────── now auto
 //!
 //! › type to filter
 //! ────────────────────────────────────────────────────────
@@ -377,7 +377,7 @@ mod tests {
         let text = modes().printed(40, &plain());
         assert_eq!(
             text,
-            "━━ MODE ━━━━━━━━━━━━━━━━━━━━━━━━━━ /mode\n\n  ask   asks before edits\n▸ edit  edits apply\n  auto  runs everything\n\n/mode <name> switch"
+            "━━ MODE ────────────────────────── /mode\n\n  ask   asks before edits\n▸ edit  edits apply\n  auto  runs everything\n\n/mode <name> switch"
         );
     }
 
@@ -389,7 +389,7 @@ mod tests {
         assert_eq!(
             rows,
             [
-                "━━ MODE ━━━━━━━━━━━━━━━━━━━━━━━━━━ /mode",
+                "━━ MODE ────────────────────────── /mode",
                 "",
                 "▸ ask   asks before edits",
                 "  edit  edits apply                  now",

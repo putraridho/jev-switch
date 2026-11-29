@@ -469,7 +469,7 @@ mod tests {
     fn the_permissions_screen_lists_rules_folders_user_rules_and_problems() {
         let text = permissions_text(&listing(), "edit", OFF, 60, Path::new("/proj"));
         let want = [
-            "━━ PERMISSIONS ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ mode edit",
+            "━━ PERMISSIONS ─────────────────────────────────── mode edit",
             "",
             "Allowed 2   Folders 1",
             "─────────",

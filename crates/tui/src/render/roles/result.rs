@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use super::group::{tool_kind, ToolKind};
-use super::tool::{is_delegate, look, plural, step_line, step_verb, tool_name, under_detail, verb_cell};
+use super::tool::{is_delegate, plural, step_line, step_verb, tool_name, under_detail, verb_cell};
 use crate::render::width::clean;
 use crate::render::changes::relativize_paths;
 use crate::render::look::Look;
@@ -51,7 +51,7 @@ pub(super) fn worker_result(ok: bool, text: &str, lk: &Look) -> String {
 /// faint; a failure as `✗` and its first line in rust. `None` when the step says it all (an
 /// edit shows its own diff).
 pub fn tool_result_row(tool: &str, ok: bool, text: &str, style: Style, width: usize) -> Option<String> {
-    tool_result_row_in(tool, ok, text, &look(style), width)
+    tool_result_row_in(tool, ok, text, &Look::new(style), width)
 }
 
 pub(crate) fn tool_result_row_in(tool: &str, ok: bool, text: &str, lk: &Look, width: usize) -> Option<String> {
@@ -64,7 +64,7 @@ pub(crate) fn tool_result_row_in(tool: &str, ok: bool, text: &str, lk: &Look, wi
 /// rust and the step in secondary, the line that says what happened under its detail in rust,
 /// then the output folded to its first lines in faint.
 pub fn tool_failure_rows(summary: &str, ok: bool, text: &str, project: &Path, style: Style, width: usize) -> Vec<String> {
-    tool_failure_rows_in(summary, ok, text, project, &look(style), width)
+    tool_failure_rows_in(summary, ok, text, project, &Look::new(style), width)
 }
 
 pub(crate) fn tool_failure_rows_in(summary: &str, ok: bool, text: &str, project: &Path, lk: &Look, width: usize) -> Vec<String> {
@@ -120,7 +120,7 @@ pub const FOLD_KEEP: usize = 4;
 /// first [`FOLD_KEEP`] lines under the step's detail, in faint, with a note counting the rest.
 /// `None` for output that went well or is one line (the result row already says it).
 pub fn tool_output_fold(tool: &str, ok: bool, text: &str, style: Style, width: usize) -> Option<String> {
-    tool_output_fold_in(tool, ok, text, &look(style), width)
+    tool_output_fold_in(tool, ok, text, &Look::new(style), width)
 }
 
 pub(crate) fn tool_output_fold_in(tool: &str, ok: bool, text: &str, lk: &Look, width: usize) -> Option<String> {

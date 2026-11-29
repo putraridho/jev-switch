@@ -3,7 +3,7 @@
 //! narrow screen).
 //!
 //! ```text
-//! ━━ SKILL LIBRARY ━━━━━━━━━━━━━━━━━━━━ 3 skills ┊ release
+//! ━━ SKILL LIBRARY ──────────────────── 3 skills ┊ release
 //! All 3   Project 2   Yours 1                     ┊ project · /release [version]
 //! › filter skills                                 ┊ Bump, changelog and release.
 //! ──────────────────────────────────────────────  ┊
@@ -262,7 +262,7 @@ mod tests {
     fn the_library_lists_skills_beside_the_selected_ones_detail() {
         let rows = library().draw(100, 20, &lk()).rows;
         assert_eq!(rows.len(), 20);
-        assert!(rows[0].starts_with("━━ SKILL LIBRARY ━") && rows[0].contains("3 skills ┊ release"), "{rows:#?}");
+        assert!(rows[0].starts_with("━━ SKILL LIBRARY ─") && rows[0].contains("3 skills ┊ release"), "{rows:#?}");
         assert!(rows[1].starts_with("All 3   Project 2   Yours 1") && rows[1].ends_with("project · /release"), "{rows:#?}");
         assert!(rows[4].starts_with("  name     from     runs in"), "{rows:#?}");
         assert!(rows[5].starts_with("▸ release  project  your mode"), "{rows:#?}");

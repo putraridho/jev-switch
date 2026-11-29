@@ -58,7 +58,7 @@ fn typing_a_slash_opens_the_menu_above_the_box_with_names_and_descriptions() {
     let box_top = f.rows.iter().rposition(|r| r.starts_with("› /")).unwrap_or(0);
     let selected = f.rows.iter().position(|r| r.starts_with("▸ Pin a model or provider") && r.ends_with(" /model")).unwrap_or(usize::MAX);
     assert!(selected < box_top, "the menu sits above the box, the first command selected: {s}");
-    assert!(f.rows[1].starts_with("━━ COMMANDS ━") && f.rows[1].ends_with(&format!(" 1/{}", crate::render::COMMANDS.len())), "the title set into a bright rule: {}", f.rows[1]);
+    assert!(f.rows[1].starts_with("━━ COMMANDS ─") && f.rows[1].ends_with(&format!(" 1/{}", crate::render::COMMANDS.len())), "the title set into a bright rule: {}", f.rows[1]);
     assert_eq!(f.rows[2], "MODEL & ROUTING", "rows sit under their group, no second filter row (the input shows what was typed): {s}");
     assert_eq!(f.rows.iter().filter(|r| r.starts_with("› ")).count(), 1, "one prompt only: {s}");
     assert!(!s.contains("/effort ["), "arguments stay out of the list: {s}");

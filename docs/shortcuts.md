@@ -1,6 +1,6 @@
 # Shortcut reference
 
-`/help` shows the same table; it is generated from one list in `src/uifmt/commands.rs`.
+`/help` shows the same table; it is generated from one list in `crates/tui/src/command_table.rs`.
 
 | Key                            | What it does                                                                                                                                  |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -10,8 +10,10 @@
 | Ctrl-P                         | Command menu, as `/` on an empty box                                                                                                          |
 | Ctrl-N                         | New session, as `/new`                                                                                                                        |
 | Ctrl-T                         | Full screen: watch the newest worker; again to go back                                                                                        |
+| In a picker or list            | Up/Down or Ctrl-P/Ctrl-N move, PageUp/PageDown, Home/End, Enter choose, Esc close (Ctrl-P and Ctrl-N move here; `/resume` differs, below)      |
+| `/resume` list (full screen)   | Type to search; Ctrl-P pins or unpins, Ctrl-T tags, Delete archives the selected session                                                      |
 | `@`                            | Pick a file or folder to point the agent at                                                                                                   |
-| Esc                            | Stop the running turn; what you typed is sent right after                                                                                     |
+| Esc                            | Stop the running turn; what you typed is sent right after. While workers run (full screen) it opens a STOP menu; Esc again stops all          |
 | Ctrl-C                         | Stop the running turn and drop the queue; clears the box; twice on an empty box exits                                                         |
 | Ctrl-D                         | Exit (empty box)                                                                                                                              |
 | Up / Down                      | Earlier and later messages                                                                                                                    |

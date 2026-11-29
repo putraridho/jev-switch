@@ -78,7 +78,7 @@ mod tests {
         assert_eq!(p.choices[1].action(PickKey::Enter), Some(&PickAction::Run("/doctor".into())));
         assert_eq!(p.choices[1].tone, Tone::Decide);
         let rows = PickerState::new(p).rows(70, 30, &lk);
-        assert_eq!(rows[0], format!("━━ PROVIDERS {} 1 of 2 ready", "━".repeat(44)));
+        assert_eq!(rows[0], format!("━━ PROVIDERS {} 1 of 2 ready", "─".repeat(44)));
         assert_eq!(rows[2], "            cli     login  plan  ready", "the heads sit over their columns: {rows:#?}");
         assert_eq!(rows[3], "▸ ● claude  claude  yes    —     ready");
         assert!(rows[4].starts_with("  ◌ codex   codex   no     —     not logged in"), "{rows:#?}");

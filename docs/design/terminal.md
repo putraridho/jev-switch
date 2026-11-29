@@ -15,7 +15,8 @@ are in `/home/claude/terminal-design/v2/*.png` (main screens) and `/home/claude/
 - **Rules carry structure.**
   - Header: `JEV ── ~/folder ── branch ───────────── 14:02`.
   - Section titles are spaced capitals set into a faint rule: `TEAM ──────────── 2 LIVE`.
-  - A menu or sheet opens under one bright rule with its title in it: `━━ MODEL ━━━━━━━━ now opus`, details
+  - A menu or sheet opens with a short bright edge, then its title (strong) set into a faint rule with faint
+    meta: `━━ MODEL ──────── now opus` (not a heavy rule across the width), details
     below a dashed rule `┄┄┄`.
 - **Speakers sit in a left column** (7 columns): `you`, `opus`, `codex`, `w1`. No bar, no shaded band behind
   your message. Tool steps and hand-offs sit under an empty gutter: `→ read   src/importer.rs`,
@@ -26,7 +27,7 @@ are in `/home/claude/terminal-design/v2/*.png` (main screens) and `/home/claude/
   Keycaps are only for keys the screen handles right now; a slash command is written in ink, not on a
   keycap (`/model auto  router picks`), and a sheet printed into the chat shows no keys at all.
 - **Sheets on the full screen** (`/cost`, `/context`, `/why`, `/config`, `/status`, `/model`, … any output
-  that opens under the bright `━━` rule) are a centred box on the panel colour over the screen dimmed to the
+  that opens under the bright `━━` edge) are a centred box on the panel colour over the screen dimmed to the
   empty ink (blanked with colour off), ending with `[esc] close` (and `[↑↓] scroll` when taller than the
   room). Esc or `q` closes it and the screen is as it was. Inline, in pipes and with `-p` they are printed.
 - **Meters are dots**: `●●●●●●○○○○` style (filled in ink, the rest in the empty colour).

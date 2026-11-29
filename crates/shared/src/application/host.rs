@@ -26,6 +26,9 @@ pub trait Host: Send + Sync {
     fn read_text(&self, path: &Path) -> std::io::Result<String>;
     /// Replace `path` with `text`, readable by the owner only, never leaving half a file.
     fn write_private(&self, path: &Path, text: &str) -> std::io::Result<()>;
+    /// [`Host::write_private`] to `<root>/<dirs…>/<name>`, making the folders; refused when any
+    /// folder under `root` is a symlink (a repository could plant one). Returns the path.
+    fn write_private_under(&self, root: &Path, dirs: &[&str], name: &str, text: &str) -> std::io::Result<PathBuf>;
     /// Append one line to the log at `path`; never fails the caller.
     fn append_line(&self, path: &str, text: &str);
     /// The `git -c` options that stop a repository from running its own programs for `dir`.
