@@ -7,10 +7,10 @@ use crate::render::display_width;
 #[test]
 fn one_row_per_server_with_its_providers() {
     let t = text(&McpPicker::new(servers(), 10));
-    assert!(t.contains("❯ ◌ luna"), "{t}");
-    assert!(t.contains("http · claude · codex"), "{t}");
-    assert!(t.contains("stdio · claude"), "{t}");
-    assert_eq!(t.matches("luna").count(), 1, "{t}");
+    assert!(t.contains("▸ · luna"), "{t}");
+    assert!(t.contains("claude · codex   http"), "{t}");
+    assert!(t.contains("claude           stdio"), "{t}");
+    assert_eq!(t.lines().filter(|l| l.contains("· luna")).count(), 1, "{t}");
     assert!(t.contains("checking servers…"), "{t}");
 }
 
@@ -27,10 +27,37 @@ fn answers_fill_in_the_dots() {
     p.set_health("posthog", McpScope::Claude, McpHealth::NeedsLogin);
     p.set_health("nobody", McpScope::Claude, McpHealth::Connected);
     let t = text(&p);
-    assert!(t.contains("● luna"), "{t}");
+    assert!(t.contains("▸ ● luna"), "{t}");
     assert!(t.contains("✗ pw") && t.contains("failed"), "{t}");
-    assert!(t.contains("◐ posthog") && t.contains("needs login"), "{t}");
+    assert!(t.contains("◌ posthog") && t.contains("needs login"), "{t}");
     assert!(!t.contains("checking servers…"), "{t}");
+    assert!(t.starts_with("━━ MCP SERVERS ━") && t.lines().next().unwrap().ends_with(" 1 connected · 1 needs login · 1 failed"), "{t}");
+}
+
+#[test]
+fn the_list_opens_under_a_bright_rule_with_a_filter_and_the_selected_server_below() {
+    let mut p = McpPicker::new(servers(), 10);
+    p.set_health("luna", McpScope::Claude, McpHealth::Connected);
+    p.set_health("luna", McpScope::Codex, McpHealth::Connected);
+    let lines = p.render(70, Style::off());
+    assert!(lines[0].starts_with("━━ MCP SERVERS ━") && lines[0].ends_with("1 connected · checking servers…"), "{lines:?}");
+    assert_eq!(lines[2], "› filter servers");
+    assert_eq!(lines[3], "─".repeat(70));
+    assert!(lines[4].starts_with("▸ ● luna") && lines[4].ends_with("connected"), "{lines:?}");
+    let rule = lines.iter().position(|l| l.starts_with('┄')).expect("dashed rule");
+    assert!(lines[rule + 1].starts_with("luna  https://luna.example/mcp · http"), "{lines:?}");
+    assert_eq!(lines[rule + 2], "via claude connected · codex connected");
+    assert_eq!(lines.last().unwrap(), "[↑↓] move   [⏎] open   [esc] close");
+}
+
+#[test]
+fn colour_follows_the_state() {
+    use crate::render::look::Look;
+    let mut p = McpPicker::new(servers(), 10);
+    p.set_health("posthog", McpScope::Claude, McpHealth::NeedsLogin);
+    let lk = Look::new(Style::on());
+    let row = p.render(70, Style::on()).into_iter().find(|l| l.contains("posthog") && l.contains("needs login")).unwrap();
+    assert!(row.contains(&lk.decide("needs login")), "{row:?}");
 }
 
 #[test]
@@ -40,7 +67,7 @@ fn a_stdio_server_has_no_login() {
     p.press(Key::Enter);
     let t = text(&p);
     assert!(
-        t.contains("No login needed") && t.contains("❯ Back") && !t.contains("Log in"),
+        t.contains("No login needed") && t.contains("▸ Back") && !t.contains("Log in"),
         "{t}"
     );
 }
@@ -55,7 +82,7 @@ fn the_card_says_why_a_provider_failed() {
     );
     p.press(Key::Enter);
     let t = text(&p);
-    assert!(t.contains("◌ claude  checking"), "{t}");
+    assert!(t.contains("· claude  checking"), "{t}");
     assert!(t.contains("✗ codex   failed — connection refused"), "{t}");
 }
 

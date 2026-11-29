@@ -10,6 +10,7 @@ use jev_backend::infrastructure::{mcp_health_check, mcp_server};
 use jev_shared::infrastructure::env_file as envfile;
 use crate::command::McpCmd;
 use crate::render as uifmt;
+use crate::render::look::Look;
 use crate::repl::session::Repl;
 use crate::tty::terminal_guard as terminal;
 
@@ -48,18 +49,18 @@ impl Repl {
 
     /// `/mcp login <server>`: with the first provider that can sign in to it.
     fn mcp_login(&mut self, server: &str) {
-        let style = self.out_style();
+        let lk = Look::new(self.out_style());
         let servers = mcp_server::group(&self.mcp_rows());
         let Some(found) = servers.iter().find(|s| s.name == server) else {
             let names: Vec<&str> = servers.iter().map(|s| s.name.as_str()).collect();
             let known = if names.is_empty() { String::new() } else { format!(" Configured: {}.", names.join(", ")) };
-            self.console.out(&format!("{} Server `{server}` is not configured in any provider.{known}", style.yellow("⚠")));
+            self.console.out(&format!("{} {}", lk.alert("✗"), lk.secondary(&format!("Server `{server}` is not configured in any provider.{known}"))));
             return;
         };
         let Some(&scope) = found.login_scopes().first() else {
             let scopes: Vec<String> = found.presences.iter().map(|p| p.scope.to_string()).collect();
             let why = format!("`{server}` ({}, under {}) has no login: only HTTP servers configured for claude or codex do.", found.transport, scopes.join(", "));
-            self.console.out(&format!("  {}", style.dim(&why)));
+            self.console.out(&format!("  {}", lk.faint(&why)));
             return;
         };
         self.mcp_login_with(server, scope);
@@ -67,23 +68,23 @@ impl Repl {
 
     /// Run `<provider> mcp login <server>` in the terminal.
     fn mcp_login_with(&mut self, server: &str, scope: McpScope) {
-        let style = self.out_style();
+        let lk = Look::new(self.out_style());
         let bin = match scope {
             McpScope::Claude => envfile::lookup("CLAUDE_BIN").unwrap_or_else(|| "claude".into()),
             McpScope::Codex => envfile::lookup("CODEX_BIN").unwrap_or_else(|| "codex".into()),
             other => {
-                self.console.out(&format!("  {}", style.dim(&format!("{other} has no MCP login command."))));
+                self.console.out(&format!("  {}", lk.faint(&format!("{other} has no MCP login command."))));
                 return;
             }
         };
-        self.console.out(&format!("  {}", style.dim(&format!("Logging in to `{server}` via `{bin} mcp login`..."))));
+        self.console.out(&format!("{} {}", lk.faint("→ log in"), lk.secondary(&format!("`{server}` via `{bin} mcp login`…"))));
         let status = self.console.with_terminal(|| std::process::Command::new(&bin).args(["mcp", "login", server]).status());
         // Whatever happened, the kept health answers may be wrong now.
         mcp_health_check::forget_checks();
         match status {
-            Ok(s) if s.success() => self.console.out(&format!("{} Signed in to `{server}`.", style.green("✓"))),
-            Ok(s) => self.console.out(&format!("{} Login failed with exit code: {:?}", style.yellow("⚠"), s.code())),
-            Err(e) => self.console.out(&format!("{} Failed to run `{bin}`: {e}", style.red("✗"))),
+            Ok(s) if s.success() => self.console.out(&format!("{} {}", lk.added("✓"), lk.ink(&format!("Signed in to `{server}`.")))),
+            Ok(s) => self.console.out(&format!("{} {}", lk.alert("✗"), lk.secondary(&format!("Login failed with exit code: {:?}", s.code())))),
+            Err(e) => self.console.out(&format!("{} {}", lk.alert("✗"), lk.secondary(&format!("Failed to run `{bin}`: {e}")))),
         }
     }
 }

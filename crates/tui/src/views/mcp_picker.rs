@@ -1,5 +1,6 @@
-//! The `/mcp` list: every configured MCP server once, with a status dot that fills in as
-//! the providers answer. Arrow keys move, typing narrows the list, Enter or → opens a
+//! The `/mcp` list: every configured MCP server once, with a status mark that fills in as
+//! the providers answer. It opens under `━━ MCP SERVERS ━━━ 2 connected`, with a `›` filter
+//! on an underline, `▸`-marked rows and the selected server's detail under a dashed rule. Arrow keys move, typing narrows the list, Enter or → opens a
 //! server's card (where it points, how each provider sees it, and how to log in), and
 //! ← or Esc goes back.
 //!
@@ -16,7 +17,8 @@ mod tests;
 
 use jev_backend::infrastructure::mcp_discovery::McpScope;
 use jev_backend::infrastructure::mcp_server::{McpHealth, McpServer};
-use crate::render::Style;
+use crate::render::look::Role;
+use crate::render::{display_width, truncate_to_width, Style};
 use keys::decode;
 
 /// A key the picker understands.
@@ -138,16 +140,44 @@ impl McpPicker {
     }
 }
 
-/// The status dot of a state.
-fn dot(health: &McpHealth, style: Style) -> String {
+/// A state's mark: `●` connected, `◌` needs login, `✗` failed, `○` off, `·` checking,
+/// `–` not checked. Never colour alone: the state word sits beside it in lists and cards.
+fn mark(health: &McpHealth) -> &'static str {
     match health {
-        McpHealth::Connected => style.green("●"),
-        McpHealth::NeedsLogin => style.yellow("◐"),
-        McpHealth::Failed(_) => style.red("✗"),
-        McpHealth::Checking => style.dim("◌"),
-        McpHealth::Disabled => style.dim("○"),
-        McpHealth::Unknown => style.dim("·"),
+        McpHealth::Connected => "●",
+        McpHealth::NeedsLogin => "◌",
+        McpHealth::Failed(_) => "✗",
+        McpHealth::Checking => "·",
+        McpHealth::Disabled => "○",
+        McpHealth::Unknown => "–",
     }
+}
+
+/// A state's word as the list and card show it.
+fn word(health: &McpHealth) -> &'static str {
+    match health {
+        McpHealth::Disabled => "off",
+        h => h.label(),
+    }
+}
+
+/// The colour a state paints its row in: amber when the person must log in, rust when it
+/// failed, faint while off or unknown, and ink (selected) or secondary for the rest.
+fn tone(health: &McpHealth, selected: bool) -> Role {
+    match health {
+        McpHealth::NeedsLogin => Role::Decide,
+        McpHealth::Failed(_) => Role::Alert,
+        McpHealth::Checking | McpHealth::Disabled | McpHealth::Unknown => Role::Faint,
+        McpHealth::Connected if selected => Role::Ink,
+        McpHealth::Connected => Role::Secondary,
+    }
+}
+
+/// `text` cut to `width` columns and padded out to it.
+fn cell(text: &str, width: usize) -> String {
+    let t = truncate_to_width(text, width);
+    let pad = width.saturating_sub(display_width(&t));
+    format!("{t}{}", " ".repeat(pad))
 }
 
 /// A line of text with nothing in it that could move the cursor.
@@ -168,7 +198,8 @@ fn matches(s: &McpServer, filter: &str) -> bool {
         .all(|w| hay.contains(&w.to_lowercase()))
 }
 
-/// How many servers fit on a screen of `rows` rows (about nine for the chrome), at most 15.
+/// How many servers fit on a screen of `rows` rows (ten for the chrome: the menu rule, the
+/// filter and its underline, the dashed rule and the selected server, the keycaps), at most 15.
 pub fn page_for(rows: Option<usize>) -> usize {
-    rows.map_or(10, |r| r.saturating_sub(9).clamp(1, 15))
+    rows.map_or(10, |r| r.saturating_sub(10).clamp(1, 15))
 }

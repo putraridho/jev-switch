@@ -14,14 +14,14 @@ fn the_cursor_moves_pages_and_stops_at_the_ends() {
     }
     let t = text(&p);
     assert!(
-        t.contains("❯ ◌ s3") && !t.contains("s0") && t.contains("3-4 of 6"),
+        t.contains("▸ · s3") && !t.contains("s0") && t.contains("3-4 of 6"),
         "{t}"
     );
     p.press(Key::PageDown);
     p.press(Key::PageDown);
-    assert!(text(&p).contains("❯ ◌ s5"));
+    assert!(text(&p).contains("▸ · s5"));
     p.press(Key::PageUp);
-    assert!(text(&p).contains("❯ ◌ s3"));
+    assert!(text(&p).contains("▸ · s3"));
 }
 
 #[test]
@@ -31,7 +31,7 @@ fn typing_narrows_and_esc_clears_before_closing() {
         p.press(Key::Char(c));
     }
     let t = text(&p);
-    assert!(t.contains("❯ ◌ posthog") && !t.contains("luna"), "{t}");
+    assert!(t.contains("▸ · posthog") && !t.contains("luna"), "{t}");
     assert_eq!(p.press(Key::Cancel), Outcome::Continue);
     assert!(text(&p).contains("luna"), "Esc cleared the search");
     assert_eq!(p.press(Key::Cancel), Outcome::Cancelled);
@@ -65,10 +65,10 @@ fn enter_opens_the_card_and_its_logins() {
     let mut p = McpPicker::new(servers(), 10);
     p.press(Key::Enter);
     let t = text(&p);
-    assert!(t.starts_with("luna"), "{t}");
+    assert!(t.starts_with("━━ LUNA ━"), "{t}");
     assert!(t.contains("https://luna.example/mcp"), "{t}");
     assert!(
-        t.contains("❯ Log in with claude") && t.contains("Log in with codex") && t.contains("Back"),
+        t.contains("▸ Log in with claude") && t.contains("Log in with codex") && t.contains("Back"),
         "{t}"
     );
     assert_eq!(
@@ -94,9 +94,9 @@ fn back_left_and_esc_return_to_the_list_where_it_was() {
     p.press(Key::Down);
     p.press(Key::Down);
     p.press(Key::Right);
-    assert!(text(&p).starts_with("posthog"), "{}", text(&p));
+    assert!(text(&p).starts_with("━━ POSTHOG ━"), "{}", text(&p));
     p.press(Key::Left);
-    assert!(text(&p).contains("❯ ◌ posthog"), "{}", text(&p));
+    assert!(text(&p).contains("▸ · posthog"), "{}", text(&p));
     for c in "ost".chars() {
         p.press(Key::Char(c));
     }
@@ -104,16 +104,16 @@ fn back_left_and_esc_return_to_the_list_where_it_was() {
     p.press(Key::Left);
     let t = text(&p);
     assert!(
-        t.contains("❯ ◌ posthog") && t.contains("Search: ost"),
+        t.contains("▸ · posthog") && t.contains("› ost"),
         "{t}"
     );
     p.press(Key::Enter);
     p.press(Key::Cancel);
-    assert!(text(&p).contains("❯ ◌ posthog"));
+    assert!(text(&p).contains("▸ · posthog"));
     p.press(Key::Enter);
     p.press(Key::Down);
     assert_eq!(p.press(Key::Enter), Outcome::Continue, "Back");
-    assert!(text(&p).contains("❯ ◌ posthog"));
+    assert!(text(&p).contains("▸ · posthog"));
     p.press(Key::Enter);
     assert_eq!(p.press(Key::Interrupt), Outcome::Cancelled);
 }
