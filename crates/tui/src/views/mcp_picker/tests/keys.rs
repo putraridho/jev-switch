@@ -16,8 +16,8 @@ fn arrows_and_text_decode_to_keys() {
 
 #[test]
 fn the_page_fits_the_screen() {
-    assert_eq!(page_for(Some(24)), 15);
-    assert_eq!(page_for(Some(12)), 3);
+    assert_eq!(page_for(Some(24)), 14);
+    assert_eq!(page_for(Some(12)), 2);
     assert_eq!(page_for(Some(5)), 1);
     assert_eq!(page_for(None), 10);
 }

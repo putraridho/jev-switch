@@ -143,12 +143,12 @@ def mcp_picker_shows_health_opens_a_card_and_logs_in(w):
     try:
         prompt_ready(p)
         p.send("/mcp\r")
-        p.expect("MCP servers", 10, "the picker opens")
+        p.expect("MCP SERVERS", 10, "the picker opens")
         p.expect("checking servers", 5, "it says the check is running")
         p.expect("needs login", 10, "the health check fills in the rows")
         p.settle(0.5)
         screen = p.visible()
-        for needle in ["● docs", "◐ tracker", "✗ files", "http · claude", "stdio · claude"]:
+        for needle in ["● docs", "◌ tracker", "✗ files", "stdio", "failed"]:
             if needle not in screen:
                 raise Fail(f"the list should show {needle!r}:\n{p.screen_tail()}")
         # Esc leaves without doing anything.
@@ -156,7 +156,7 @@ def mcp_picker_shows_health_opens_a_card_and_logs_in(w):
         wait_prompt(p, 5, "the prompt after Esc")
         # Type to find it, open its card, log in.
         p.send("/mcp\r")
-        p.expect("MCP servers", 10, "the picker opens again")
+        p.expect("MCP SERVERS", 10, "the picker opens again")
         p.settle(0.3)
         p.send("track")
         p.settle(0.5)

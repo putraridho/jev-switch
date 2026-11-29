@@ -1,72 +1,48 @@
-use super::{clean, dot, Action, McpPicker};
-use jev_backend::infrastructure::mcp_server::McpHealth;
+use super::{cell, clean, mark, tone, word, Action, McpPicker};
+use crate::render::look::{dashed, keys, list_row, menu_top, section, Look};
 use crate::render::{truncate_to_width, Style};
+use jev_backend::infrastructure::mcp_server::McpHealth;
 
 impl McpPicker {
-    pub(super) fn render_detail(
-        &self,
-        server: usize,
-        action: usize,
-        width: usize,
-        style: Style,
-    ) -> Vec<String> {
+    /// A server's card: `━━ LUNA ━━━ http`, where it points, each provider's view of it, and
+    /// the logins it offers as `▸` rows.
+    pub(super) fn render_detail(&self, server: usize, action: usize, width: usize, style: Style) -> Vec<String> {
+        let lk = Look::new(style);
         let s = &self.servers[server];
-        let fit = |text: &str, indent: usize| {
-            truncate_to_width(&clean(text), width.saturating_sub(indent))
-        };
-        let mut out = vec![style.bold(&fit(&s.name, 0)), String::new()];
-        out.push(format!(
-            "  {} {}",
-            style.dim("Target:   "),
-            fit(&s.target, 13)
-        ));
-        out.push(format!("  {} {}", style.dim("Transport:"), s.transport));
+        let fit = |text: &str| truncate_to_width(text, width);
+        let mut out = vec![menu_top(&clean(&s.name), &s.transport.to_string(), width, &lk), String::new()];
+        out.push(fit(&lk.secondary(&clean(&s.target))));
         out.push(String::new());
-        out.push(format!("  {}", style.dim("Providers")));
-        let scope_col = s
-            .presences
-            .iter()
-            .map(|p| p.scope.to_string().len())
-            .max()
-            .unwrap_or(0);
+        out.push(section("providers", "", width, &lk));
+        let scope_col = s.presences.iter().map(|p| p.scope.to_string().len()).max().unwrap_or(0);
         for p in &s.presences {
-            let scope = format!("{:<scope_col$}", p.scope.to_string());
-            let label = p.health.label();
-            let mut line = format!("    {} {scope}  {label}", dot(&p.health, style));
+            let role = tone(&p.health, true);
+            let mut line = format!(
+                "  {} {}  {}",
+                lk.paint(role, mark(&p.health)),
+                lk.secondary(&cell(&p.scope.to_string(), scope_col)),
+                lk.paint(role, word(&p.health))
+            );
             if let McpHealth::Failed(why) = &p.health {
-                let used = 4 + 2 + scope_col + 2 + label.len() + 3;
-                line.push_str(&style.dim(&format!(" — {}", fit(why, used))));
+                line.push_str(&lk.faint(&format!(" — {}", clean(why))));
             }
-            out.push(line);
+            out.push(fit(&line));
         }
         out.push(String::new());
-        out.push(format!("  {}", style.dim("Actions")));
+        out.push(section("actions", "", width, &lk));
         let actions = Self::actions(s);
         if actions.len() == 1 {
-            out.push(format!(
-                "    {}",
-                style.dim(&fit(
-                    "No login needed (stdio, or no claude/codex config).",
-                    4
-                ))
-            ));
+            out.push(fit(&lk.faint("  No login needed (stdio, or no claude/codex config).")));
         }
         for (i, a) in actions.iter().enumerate() {
             let text = match a {
                 Action::Login(scope) => format!("Log in with {scope}"),
                 Action::Back => "Back".to_string(),
             };
-            out.push(if i == action {
-                format!("  {} {}", style.cyan("❯"), style.bold(&text))
-            } else {
-                format!("    {text}")
-            });
+            out.push(list_row(i == action, &text, width, &lk));
         }
-        out.push(String::new());
-        out.push(style.dim(&truncate_to_width(
-            "  ↑↓ choose · Enter run · ←/Esc back",
-            width,
-        )));
+        out.push(dashed(width, &lk));
+        out.push(keys(&[("↑↓", "choose"), ("⏎", "run"), ("esc", "back")], width, &lk));
         out
     }
 }
