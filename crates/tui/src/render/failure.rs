@@ -3,10 +3,11 @@
 
 use jev_backend::{ErrorKind, ProviderId};
 
+use crate::render::look::{rule, Look, GUTTER};
 use crate::render::provider_view::{AvailRow, ProviderStatus};
-use crate::render::style::{mark_code, Style, Theme};
+use crate::render::style::Style;
 use crate::render::text::{capitalised, one_line};
-use crate::render::width::truncate_to_width;
+use crate::render::width::{clamp_width, display_width, truncate_to_width};
 
 /// What one failure kind says, in each place it is shown. One function per kind below
 /// fills it in, so the wording of a kind lives in one place.
@@ -50,11 +51,11 @@ fn unsupported_hint(provider: &str) -> String {
     }
 }
 
-fn quota_text(resets_at: Option<&str>, provider: &str, th: &Theme) -> KindText {
+fn quota_text(resets_at: Option<&str>, provider: &str) -> KindText {
     let when = reset_label(resets_at);
     let inline = match &when {
-        Some(w) => format!("{} hit its limit (resets {w})", th.name(provider)),
-        None => format!("{} hit its limit", th.name(provider)),
+        Some(w) => format!("{provider} hit its limit · resets {w}"),
+        None => format!("{provider} hit its limit"),
     };
     let wait = match &when {
         Some(w) => format!("Wait for the limit to reset ({w}) and send the turn again"),
@@ -68,9 +69,9 @@ fn quota_text(resets_at: Option<&str>, provider: &str, th: &Theme) -> KindText {
     }
 }
 
-fn entitlement_text(provider: &str, model: &str, th: &Theme) -> KindText {
+fn entitlement_text(provider: &str, model: &str) -> KindText {
     KindText {
-        inline: format!("{}:{model} is not on your plan", th.name(provider)),
+        inline: format!("{provider}:{model} is not on your plan"),
         hint: None,
         block_title: "Model not on your plan",
         steps: vec![
@@ -80,29 +81,29 @@ fn entitlement_text(provider: &str, model: &str, th: &Theme) -> KindText {
     }
 }
 
-fn auth_text(provider: &str, th: &Theme) -> KindText {
+fn auth_text(provider: &str) -> KindText {
     let hint = login_hint(provider);
     let need = if provider == "deepseek" { "needs a valid API key" } else { "needs a login" };
     KindText {
-        inline: format!("{} {need}", th.name(provider)),
+        inline: format!("{provider} {need}"),
         steps: vec![capitalised(&hint), "Then check it with `/providers refresh`".into()],
         hint: Some(hint),
         block_title: "Login needed",
     }
 }
 
-fn empty_text(provider: &str, model: &str, th: &Theme) -> KindText {
+fn empty_text(provider: &str, model: &str) -> KindText {
     KindText {
-        inline: format!("{}:{model} gave an empty answer", th.name(provider)),
+        inline: format!("{provider}:{model} gave an empty answer"),
         hint: None,
         block_title: "Empty answer",
         steps: vec!["Send it again".into(), "Or pick another model: `/model <provider>`".into()],
     }
 }
 
-fn stalled_text(provider: &str, model: &str, th: &Theme) -> KindText {
+fn stalled_text(provider: &str, model: &str) -> KindText {
     KindText {
-        inline: format!("{}:{model} stopped answering", th.name(provider)),
+        inline: format!("{provider}:{model} stopped answering"),
         hint: None,
         block_title: "Stopped answering",
         steps: vec![
@@ -112,58 +113,90 @@ fn stalled_text(provider: &str, model: &str, th: &Theme) -> KindText {
     }
 }
 
-fn unusable_here_text(provider: &str, th: &Theme) -> KindText {
+fn unusable_here_text(provider: &str) -> KindText {
     let hint = unusable_here_hint(provider);
     KindText {
-        inline: format!("{} can't run in this directory", th.name(provider)),
+        inline: format!("{provider} can't run in this directory"),
         steps: vec![capitalised(&hint), "Or use another provider: `/model auto`".into()],
         hint: Some(hint),
         block_title: "Can't run in this directory",
     }
 }
 
-fn unsupported_text(provider: &str, th: &Theme) -> KindText {
+fn unsupported_text(provider: &str) -> KindText {
     let hint = unsupported_hint(provider);
     KindText {
-        inline: format!("{} is no longer supported by its service", th.name(provider)),
+        inline: format!("{provider} is no longer supported by its service"),
         steps: vec![capitalised(&hint), "Or use another provider: `/model auto`".into()],
         hint: Some(hint),
         block_title: "This CLI is no longer supported",
     }
 }
 
-fn other_text(provider: &str, model: &str, th: &Theme) -> KindText {
+fn other_text(provider: &str, model: &str) -> KindText {
     KindText {
-        inline: format!("{}:{model} failed", th.name(provider)),
+        inline: format!("{provider}:{model} failed"),
         hint: None,
         block_title: "The turn failed",
         steps: vec!["Send it again".into(), "If it keeps failing, check the setup: `jev-code doctor`".into()],
     }
 }
 
-fn kind_text(kind: &ErrorKind, provider: &str, model: &str, th: &Theme) -> KindText {
+fn kind_text(kind: &ErrorKind, provider: &str, model: &str) -> KindText {
     match kind {
-        ErrorKind::Quota { resets_at } => quota_text(resets_at.as_deref(), provider, th),
-        ErrorKind::NotEntitled => entitlement_text(provider, model, th),
-        ErrorKind::Auth => auth_text(provider, th),
-        ErrorKind::Empty => empty_text(provider, model, th),
-        ErrorKind::Stalled => stalled_text(provider, model, th),
-        ErrorKind::UnusableHere => unusable_here_text(provider, th),
-        ErrorKind::Unsupported => unsupported_text(provider, th),
-        ErrorKind::Other => other_text(provider, model, th),
+        ErrorKind::Quota { resets_at } => quota_text(resets_at.as_deref(), provider),
+        ErrorKind::NotEntitled => entitlement_text(provider, model),
+        ErrorKind::Auth => auth_text(provider),
+        ErrorKind::Empty => empty_text(provider, model),
+        ErrorKind::Stalled => stalled_text(provider, model),
+        ErrorKind::UnusableHere => unusable_here_text(provider),
+        ErrorKind::Unsupported => unsupported_text(provider),
+        ErrorKind::Other => other_text(provider, model),
     }
 }
 
 /// The "Try:" steps that fit `kind` for `provider`, for [`error_block`].
 pub fn next_steps_for(kind: &ErrorKind, provider: &str) -> Vec<String> {
-    kind_text(kind, provider, "", &Theme::new(Style::off())).steps
+    kind_text(kind, provider, "").steps
 }
 
-/// The note printed when a model failed and the turn moves on:
-/// `⚠ claude hit its limit (resets 5pm) → trying codex · gpt-6.1-sol`, or, with nothing
-/// to move to (`to` is `None`), just the problem and what to do:
-/// `⚠ codex needs a login: run `codex login``. `discarded` adds
-/// `(partial output discarded)` for an attempt that had already shown output.
+/// The mark for a failure kind (never colour alone): `■` a limit, `◌` a login, `✗` the rest.
+fn kind_mark(kind: &ErrorKind) -> &'static str {
+    match kind {
+        ErrorKind::Quota { .. } => "■",
+        ErrorKind::Auth => "◌",
+        _ => "✗",
+    }
+}
+
+/// A failure kind's mark and words in their colour: amber for a login (the person acts),
+/// rust for the rest (stopped or failed).
+fn kind_paint(kind: &ErrorKind, s: &str, lk: &Look) -> String {
+    if matches!(kind, ErrorKind::Auth) {
+        lk.decide(s)
+    } else {
+        lk.alert(s)
+    }
+}
+
+/// `text` with each `` `backtick span` `` in ink, the rest painted by `rest`. Unchanged spans
+/// when the backticks do not pair up (so a stray one never swallows the rest of a message).
+fn with_code(text: &str, lk: &Look, rest: impl Fn(&str) -> String) -> String {
+    if !text.matches('`').count().is_multiple_of(2) {
+        return rest(text);
+    }
+    text.split('`')
+        .enumerate()
+        .map(|(i, part)| if i % 2 == 1 { lk.ink(&format!("`{part}`")) } else { rest(part) })
+        .collect()
+}
+
+/// The note for a model that failed while the turn moves on, in one line:
+/// `■ claude hit its limit · resets 5pm → trying codex · gpt-6.1-sol`, or, with nothing to
+/// move to (`to` is `None`), just the problem and what to do:
+/// `◌ codex needs a login: run `codex login``. `discarded` adds
+/// `(partial output discarded)` for an attempt that had already shown output. The screen
+/// shows it as a [`failover_block`].
 pub fn failover_note(
     from_provider: &str,
     model: &str,
@@ -172,21 +205,70 @@ pub fn failover_note(
     discarded: bool,
     style: Style,
 ) -> String {
-    let th = Theme::new(style);
-    let k = kind_text(kind, from_provider, model, &th);
-    let mut s = format!("{} {}", style.yellow("⚠"), k.inline);
+    let lk = Look::new(style);
+    let k = kind_text(kind, from_provider, model);
+    let mut s = format!("{} {}", kind_paint(kind, kind_mark(kind), &lk), k.inline);
     if let Some(h) = &k.hint {
         s.push_str(": ");
-        s.push_str(&mark_code(h, style));
+        s.push_str(&with_code(h, &lk, str::to_string));
     }
     if let Some((p, m)) = to {
-        s.push_str(&format!(" → trying {} · {m}", th.name(p)));
+        s.push_str(&format!(" → trying {p} · {m}"));
     }
     if discarded {
         s.push(' ');
-        s.push_str(&style.dim("(partial output discarded)"));
+        s.push_str(&lk.faint("(partial output discarded)"));
     }
     s
+}
+
+/// A model that failed while the turn moves on, as a block under the empty speaker gutter:
+/// the problem set into a rule, both in rust (amber for a login),
+/// `       ■ claude hit its limit · resets 5pm ──────────────`, and under it in secondary what
+/// to do and where the turn goes on: `         continuing on codex gpt-6.1-sol`. Nothing is
+/// filled.
+pub fn failover_block(
+    from_provider: &str,
+    model: &str,
+    kind: &ErrorKind,
+    to: Option<(&str, &str)>,
+    discarded: bool,
+    style: Style,
+    width: usize,
+) -> String {
+    failover_block_in(from_provider, model, kind, to, discarded, &Look::new(style), width)
+}
+
+pub(crate) fn failover_block_in(
+    from_provider: &str,
+    model: &str,
+    kind: &ErrorKind,
+    to: Option<(&str, &str)>,
+    discarded: bool,
+    lk: &Look,
+    width: usize,
+) -> String {
+    let width = clamp_width(width);
+    let k = kind_text(kind, from_provider, model);
+    let head = format!("{} {}", kind_mark(kind), k.inline);
+    let fill = width.saturating_sub(GUTTER + display_width(&head) + 1);
+    let top = format!("{}{} {}", " ".repeat(GUTTER), kind_paint(kind, &head, lk), kind_paint(kind, &rule(fill), lk));
+    let mut rows = vec![truncate_to_width(top.trim_end(), width)];
+    let mut said: Vec<String> = Vec::new();
+    if let Some(h) = &k.hint {
+        said.push(with_code(h, lk, |t| lk.secondary(t)));
+    }
+    if let Some((p, m)) = to {
+        said.push(lk.secondary(format!("continuing on {p} {m}").trim_end()));
+    }
+    if discarded {
+        said.push(lk.faint("partial output discarded"));
+    }
+    if !said.is_empty() {
+        let sep = lk.secondary(" · ");
+        rows.push(truncate_to_width(&format!("{}{}", " ".repeat(GUTTER + 2), said.join(&sep)), width));
+    }
+    rows.join("\n")
 }
 
 const MAX_DETAIL_LINES: usize = 3;
@@ -207,26 +289,28 @@ fn detail_lines(message: &str) -> Vec<String> {
     lines
 }
 
-/// A title, dim detail lines and a "Try:" list: the shape of every fatal message.
+/// A title, detail lines and a "Try:" list: the shape of every fatal message. The title and
+/// its `✗` in rust, the detail in secondary, the steps in secondary with code in ink.
 pub(super) fn block(title: &str, details: &[String], steps: &[String], style: Style) -> String {
-    let mut lines = vec![style.paint("1;31", &format!("✗ {title}"))];
-    lines.extend(details.iter().map(|d| format!("  {}", style.dim(d))));
+    let lk = Look::new(style);
+    let mut lines = vec![lk.alert(&format!("✗ {title}"))];
+    lines.extend(details.iter().map(|d| format!("  {}", lk.secondary(d))));
     if !steps.is_empty() {
-        lines.push(format!("  {}", style.bold("Try:")));
-        lines.extend(steps.iter().map(|s| format!("    • {}", mark_code(s, style))));
+        lines.push(format!("  {}", lk.faint("Try:")));
+        lines.extend(steps.iter().map(|s| format!("    {} {}", lk.faint("•"), with_code(s, &lk, |t| lk.secondary(t)))));
     }
     lines.join("\n")
 }
 
-/// A fatal turn error: a red title for the kind, the CLI's message dimmed (at most 3
+/// A fatal turn error: a rust title for the kind, the CLI's message in secondary (at most 3
 /// lines, trimmed, control characters removed) and the steps to try (see
 /// [`next_steps_for`]).
 pub fn error_block(kind: &ErrorKind, message: &str, next_steps: &[String], style: Style) -> String {
-    let title = kind_text(kind, "", "", &Theme::new(Style::off())).block_title;
+    let title = kind_text(kind, "", "").block_title;
     block(title, &detail_lines(message), next_steps, style)
 }
 
-/// A boxed message in the shape of every fatal message: a red title, dim detail lines and
+/// A message in the shape of every fatal message: a rust title, detail lines and
 /// a "Try:" list of steps. For callers that have their own wording.
 pub fn problem_block(title: &str, details: &[String], steps: &[String], style: Style) -> String {
     block(title, details, steps, style)
@@ -320,20 +404,20 @@ mod tests {
     fn failover_notes_per_kind() {
         let to = Some(("codex", "gpt-6.1-sol"));
         let cases: Vec<Case> = vec![
-            (quota(), "claude", "opus", to, false, "⚠ claude hit its limit (resets 5pm) → trying codex · gpt-6.1-sol"),
-            (ErrorKind::Quota { resets_at: None }, "claude", "opus", to, false, "⚠ claude hit its limit → trying codex · gpt-6.1-sol"),
+            (quota(), "claude", "opus", to, false, "■ claude hit its limit · resets 5pm → trying codex · gpt-6.1-sol"),
+            (ErrorKind::Quota { resets_at: None }, "claude", "opus", to, false, "■ claude hit its limit → trying codex · gpt-6.1-sol"),
             // an epoch number is not a time anyone can read
-            (ErrorKind::Quota { resets_at: Some("1794853451".into()) }, "claude", "opus", None, false, "⚠ claude hit its limit"),
-            (ErrorKind::NotEntitled, "claude", "opus", to, false, "⚠ claude:opus is not on your plan → trying codex · gpt-6.1-sol"),
-            (ErrorKind::Auth, "codex", "gpt", None, false, "⚠ codex needs a login: run `codex login`"),
-            (ErrorKind::Auth, "claude", "x", Some(("codex", "g")), false, "⚠ claude needs a login: run `claude auth login` → trying codex · g"),
-            (ErrorKind::Auth, "deepseek", "x", None, false, "⚠ deepseek needs a valid API key: add `DEEPSEEK_API_KEY` to ~/.jev-router.env"),
-            (ErrorKind::Empty, "codex", "gpt", to, false, "⚠ codex:gpt gave an empty answer → trying codex · gpt-6.1-sol"),
-            (ErrorKind::Stalled, "codex", "gpt", to, false, "⚠ codex:gpt stopped answering → trying codex · gpt-6.1-sol"),
-            (ErrorKind::UnusableHere, "codex", "gpt", Some(("claude", "sonnet")), false, "⚠ codex can't run in this directory: it needs a git repository here (run `git init`, or work in a repo) → trying claude · sonnet"),
-            (ErrorKind::UnusableHere, "gemini", "x", None, false, "⚠ gemini can't run in this directory: it needs a trusted folder (run `agy` here once and trust it)"),
-            (ErrorKind::Other, "grok", "g5", Some(("claude", "sonnet")), false, "⚠ grok:g5 failed → trying claude · sonnet"),
-            (quota(), "claude", "opus", to, true, "⚠ claude hit its limit (resets 5pm) → trying codex · gpt-6.1-sol (partial output discarded)"),
+            (ErrorKind::Quota { resets_at: Some("1794853451".into()) }, "claude", "opus", None, false, "■ claude hit its limit"),
+            (ErrorKind::NotEntitled, "claude", "opus", to, false, "✗ claude:opus is not on your plan → trying codex · gpt-6.1-sol"),
+            (ErrorKind::Auth, "codex", "gpt", None, false, "◌ codex needs a login: run `codex login`"),
+            (ErrorKind::Auth, "claude", "x", Some(("codex", "g")), false, "◌ claude needs a login: run `claude auth login` → trying codex · g"),
+            (ErrorKind::Auth, "deepseek", "x", None, false, "◌ deepseek needs a valid API key: add `DEEPSEEK_API_KEY` to ~/.jev-router.env"),
+            (ErrorKind::Empty, "codex", "gpt", to, false, "✗ codex:gpt gave an empty answer → trying codex · gpt-6.1-sol"),
+            (ErrorKind::Stalled, "codex", "gpt", to, false, "✗ codex:gpt stopped answering → trying codex · gpt-6.1-sol"),
+            (ErrorKind::UnusableHere, "codex", "gpt", Some(("claude", "sonnet")), false, "✗ codex can't run in this directory: it needs a git repository here (run `git init`, or work in a repo) → trying claude · sonnet"),
+            (ErrorKind::UnusableHere, "gemini", "x", None, false, "✗ gemini can't run in this directory: it needs a trusted folder (run `agy` here once and trust it)"),
+            (ErrorKind::Other, "grok", "g5", Some(("claude", "sonnet")), false, "✗ grok:g5 failed → trying claude · sonnet"),
+            (quota(), "claude", "opus", to, true, "■ claude hit its limit · resets 5pm → trying codex · gpt-6.1-sol (partial output discarded)"),
         ];
         for (kind, from, model, to, discarded, want) in cases {
             assert_eq!(failover_note(from, model, &kind, to, discarded, OFF), want, "{kind:?}");
@@ -351,8 +435,36 @@ mod tests {
             }
         }
         let s = failover_note("codex", "g", &ErrorKind::Auth, None, false, ON);
-        assert!(s.contains("\x1b[36m`codex login`\x1b[0m"), "{s:?}");
-        assert!(s.starts_with("\x1b[33m⚠\x1b[0m"));
+        assert!(!s.contains("\x1b[36m"), "code is not cyan: {s:?}");
+        assert!(s.starts_with("\x1b[") && strip_ansi(&s).starts_with("◌ codex"), "{s:?}");
+    }
+
+    #[test]
+    fn a_failover_block_is_the_problem_set_into_a_rust_rule_and_what_next_under_it() {
+        let to = Some(("codex", "gpt-6.1-sol"));
+        let s = failover_block("claude", "opus", &quota(), to, false, OFF, 60);
+        let rows = lines(&s);
+        assert_eq!(rows[0], format!("       ■ claude hit its limit · resets 5pm {}", "─".repeat(60 - 43)));
+        assert_eq!(rows[1], "         continuing on codex gpt-6.1-sol");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(display_width(rows[0]), 60);
+        let s = failover_block("codex", "gpt", &ErrorKind::Auth, None, true, OFF, 80);
+        assert_eq!(lines(&s)[1], "         run `codex login` · partial output discarded");
+        assert!(lines(&s)[0].starts_with("       ◌ codex needs a login ─"));
+        assert_eq!(failover_block("grok", "g5", &ErrorKind::Other, None, false, OFF, 40), format!("       ✗ grok:g5 failed {}", "─".repeat(40 - 24)), "nothing to say under it: one row");
+        let lk = Look::with(ON, crate::render::ColorDepth::TrueColor, false);
+        let on = failover_block_in("claude", "opus", &quota(), to, false, &lk, 60);
+        let rows = lines(&on);
+        assert!(rows[0].contains("\x1b[38;2;239;125;97m■ claude") && rows[0].contains("\x1b[38;2;239;125;97m─"), "rust line and rust rule: {:?}", rows[0]);
+        assert!(!rows[0].contains("48;"), "nothing is filled: {:?}", rows[0]);
+        assert!(rows[1].contains("38;2;179;172;160"), "what next is secondary: {:?}", rows[1]);
+        assert_eq!(strip_ansi(&on), failover_block("claude", "opus", &quota(), to, false, OFF, 60));
+        for kind in all_kinds() {
+            no_esc(&failover_block("claude", "opus", &kind, to, true, OFF, 30));
+            for row in lines(&failover_block("claude", "opus", &kind, to, true, ON, 30)) {
+                assert!(display_width(&strip_ansi(row)) <= 30, "{row:?}");
+            }
+        }
     }
 
     #[test]

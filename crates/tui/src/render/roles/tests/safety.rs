@@ -13,12 +13,16 @@ use super::*;
 
     #[test]
     fn untrusted_text_in_output_edits_and_reasoning_is_neutralised() {
-        let out = tool_output_fold("Bash", false, &format!("first\n{EVIL}"), ON, 80).unwrap_or_default();
+        let lk = crate::render::look::Look::with(ON, crate::render::ColorDepth::Ansi16, false);
+        let out = tool_output_fold_in("Bash", false, &format!("first\n{EVIL}"), &lk, 80).unwrap_or_default();
         assert_safe(&out);
         assert!(out.contains("\x1b[2m"), "our colour stays: {out:?}");
-        let edit = edit_preview(&[EVIL.to_string()], &[EVIL.to_string()], ON, 80);
+        assert_safe(&tool_output_fold("Bash", false, &format!("first\n{EVIL}"), ON, 80).unwrap_or_default());
+        let edit = edit_preview_in(&[EVIL.to_string()], &[EVIL.to_string()], None, &lk, 80);
         assert_safe(&edit);
         assert!(edit.contains("\x1b[31m") && edit.contains("\x1b[32m"));
+        assert_safe(&edit_preview(&[EVIL.to_string()], &[EVIL.to_string()], ON, 80));
+        assert_safe(&tool_result_row("Bash", false, EVIL, ON, 80).unwrap_or_default());
         assert_safe(&thinking_block(EVIL, ON, 80));
         assert!(thinking_block(EVIL, ON, 80).contains("\x1b[3m"));
         assert_safe(&narration(EVIL, ON, 80));

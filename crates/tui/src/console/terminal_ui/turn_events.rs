@@ -131,7 +131,7 @@ impl Inner {
     }
 
     pub(super) fn failover_line(&self, p: &Pending, to: Option<(&str, &str)>) -> String {
-        format!("  {}", uifmt::failover_note(&p.provider, &p.model, &p.kind, to, p.discarded, self.cfg.err_style))
+        uifmt::failover_block(&p.provider, &p.model, &p.kind, to, p.discarded, self.cfg.err_style, self.width())
     }
 
     pub(super) fn route(&mut self, f: &RouteFacts) {

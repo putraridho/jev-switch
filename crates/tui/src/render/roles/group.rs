@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
-use super::tool::{display_tool, plural};
+use super::tool::{display_tool, look, plural, step_line, verb_cell};
+use crate::render::look::Look;
 use crate::render::style::Style;
-use crate::render::width::{clamp_width, truncate_to_width};
 
 /// What a tool does, for counting a run of calls in words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,11 +79,11 @@ impl ToolGroup {
         *self == Self::default()
     }
 
-    /// The run as phrases: `Edited a.rs`, `explored 1 directory, 3 files`, `ran 2 commands`.
+    /// The run as phrases: `edited a.rs`, `explored 1 directory, 3 files`, `ran 2 commands`.
     fn phrases(&self) -> Vec<String> {
         let mut out = Vec::new();
         if !self.files.is_empty() || self.edit_calls > 0 {
-            let verb = if !self.files.is_empty() && self.files.iter().all(|(_, created)| *created) { "Created" } else { "Edited" };
+            let verb = if !self.files.is_empty() && self.files.iter().all(|(_, created)| *created) { "created" } else { "edited" };
             let what = match self.files.len() {
                 0 => plural(self.edit_calls, "file", "files"),
                 1 | 2 => self.files.iter().map(|(f, _)| f.as_str()).collect::<Vec<_>>().join(", "),
@@ -109,29 +109,35 @@ impl ToolGroup {
     }
 }
 
-/// A run of tool calls as one row, the way it reads in a sentence:
-/// `  ◇ Edited parser.rs, explored 3 files, 1 search, ran 2 commands +12 −4`. The leading verb
-/// in bold, the rest dim, lines added green and taken out red, failures counted in red.
+/// A run of tool calls as one step, the way it reads in a sentence:
+/// `       → edited parser.rs, explored 3 files, 1 search, ran 2 commands   +12 −4`, in
+/// secondary under an empty gutter with the leading verb in the verb column, lines added in
+/// green and taken out in rust, failures counted in rust.
 pub fn tool_group_row(group: &ToolGroup, style: Style, width: usize) -> String {
-    let mut phrases = group.phrases();
+    tool_group_row_in(group, &look(style), width)
+}
+
+pub(crate) fn tool_group_row_in(group: &ToolGroup, lk: &Look, width: usize) -> String {
+    let phrases = group.phrases();
     if phrases.is_empty() {
         return String::new();
     }
-    let first = crate::render::text::capitalised(&phrases.remove(0));
-    let (verb, rest) = first.split_once(' ').unwrap_or((&first, ""));
-    let mut body = style.bold(verb);
-    let tail: Vec<String> = std::iter::once(rest.to_string()).filter(|r| !r.is_empty()).chain(phrases).collect();
-    if !tail.is_empty() {
-        body.push_str(&style.dim(&format!(" {}", tail.join(", "))));
-    }
+    let sentence = phrases.join(", ");
+    let (verb, rest) = sentence.split_once(' ').unwrap_or((&sentence, ""));
+    let mut body = lk.secondary(&format!("{}{rest}", verb_cell(verb)));
+    let mut counts = Vec::new();
     if group.added > 0 {
-        body.push_str(&format!(" {}", style.green(&format!("+{}", group.added))));
+        counts.push(lk.added(&format!("+{}", group.added)));
     }
     if group.removed > 0 {
-        body.push_str(&format!(" {}", style.red(&format!("−{}", group.removed))));
+        counts.push(lk.alert(&format!("−{}", group.removed)));
     }
     if group.failed > 0 {
-        body.push_str(&format!(" {}", style.red(&format!("· {} failed", group.failed))));
+        counts.push(lk.alert(&format!("· {} failed", group.failed)));
     }
-    truncate_to_width(&format!("  {} {body}", style.dim("◇")), clamp_width(width))
+    if !counts.is_empty() {
+        body.push_str("   ");
+        body.push_str(&counts.join(" "));
+    }
+    step_line(&lk.secondary("→"), &body, width)
 }
