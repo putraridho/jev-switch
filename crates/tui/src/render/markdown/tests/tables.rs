@@ -6,7 +6,7 @@ use super::*;
         let out = answer_text(t, ON, 80);
         assert_eq!(strip_ansi(&out), "name     n\n─────  ───\nalpha    1\nb      100");
         assert!(out.starts_with("\x1b[1mname\x1b[0m"), "{out:?}");
-        assert!(out.contains("\x1b[2m─────  ───\x1b[0m"), "{out:?}");
+        assert!(out.contains(&lk().rule_ink("─────  ───")), "{out:?}");
         // wide characters count by columns, centre alignment splits the gap
         let wide = answer_text("| a | b |\n|:-:|---|\n| 日本 | x |", ON, 80);
         assert_eq!(strip_ansi(&wide), " a    b\n────  ─\n日本  x");

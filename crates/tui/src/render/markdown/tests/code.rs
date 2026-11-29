@@ -5,21 +5,21 @@ use super::*;
         let t = "before\n```text\nfn main() {\n\n    let x = 1;\n}\n```\nafter";
         assert_eq!(
             answer_text(t, ON, 80),
-            "before\n  \x1b[2mtext\x1b[0m\n    \x1b[2mfn main() {\x1b[0m\n\n    \x1b[2m    let x = 1;\x1b[0m\n    \x1b[2m}\x1b[0m\nafter"
+            format!("before\n  {}\n    {}\n\n    {}\n    {}\nafter", lk().faint("text"), lk().secondary("fn main() {"), lk().secondary("    let x = 1;"), lk().secondary("}"))
         );
         // no language, tilde fence, longer closing fence
-        assert_eq!(answer_text("~~~\ncode\n~~~~", ON, 80), "    \x1b[2mcode\x1b[0m");
+        assert_eq!(answer_text("~~~\ncode\n~~~~", ON, 80), format!("    {}", lk().secondary("code")));
         // markdown inside code is not interpreted and not wrapped
         let long = format!("```\n# not a heading **x** {}\n```", "word ".repeat(40));
         let out = answer_text(&long, ON, 30);
         assert!(strip_ansi(&out).contains("# not a heading **x**"));
         assert_eq!(out.matches('\n').count(), 0, "one code line, not wrapped");
         // a fence shorter than the opening one does not close it
-        assert_eq!(answer_text("````\n```\nstill code\n````\nprose", ON, 80), "    \x1b[2m```\x1b[0m\n    \x1b[2mstill code\x1b[0m\nprose");
+        assert_eq!(answer_text("````\n```\nstill code\n````\nprose", ON, 80), format!("    {}\n    {}\nprose", lk().secondary("```"), lk().secondary("still code")));
         // a closing fence cannot carry an info string
-        assert_eq!(answer_text("```\n```rust\n```", ON, 80), "    \x1b[2m```rust\x1b[0m");
+        assert_eq!(answer_text("```\n```rust\n```", ON, 80), format!("    {}", lk().secondary("```rust")));
         // triple backticks inline are not a fence
-        assert_eq!(answer_text("use ```x``` here", ON, 80), "use \x1b[36mx\x1b[0m here");
+        assert_eq!(answer_text("use ```x``` here", ON, 80), format!("use {} here", code("x")));
     }
 
     #[test]
@@ -57,7 +57,7 @@ use super::*;
         let out = answer_text("```txt\nprint(1)\n# still code\n**not bold**", ON, 80);
         assert_eq!(
             out,
-            "  \x1b[2mtxt\x1b[0m\n    \x1b[2mprint(1)\x1b[0m\n    \x1b[2m# still code\x1b[0m\n    \x1b[2m**not bold**\x1b[0m"
+            format!("  {}\n    {}\n    {}\n    {}", lk().faint("txt"), lk().secondary("print(1)"), lk().secondary("# still code"), lk().secondary("**not bold**"))
         );
         assert_eq!(answer_text("```", ON, 80), "");
     }

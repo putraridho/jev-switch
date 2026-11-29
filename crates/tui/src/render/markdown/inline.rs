@@ -1,15 +1,15 @@
 //! Inline spans (`code`, `**bold**`, links), words and wrapped drawing.
 
-use crate::render::style::Style;
+use crate::render::look::Look;
 use crate::render::wrap::{push_char, wrap_words, Span, Tok, Word};
 
-/// `s` painted the way `span` is drawn.
-pub(super) fn paint_span(style: Style, span: Span, s: &str) -> String {
+/// `s` painted the way `span` is drawn: code in ink on the raised colour, links faint.
+pub(super) fn paint_span(lk: &Look, span: Span, s: &str) -> String {
     match span {
         Span::Plain => s.to_string(),
-        Span::Bold => style.bold(s),
-        Span::Code => style.cyan(s),
-        Span::Dim => style.dim(s),
+        Span::Bold => lk.style.bold(s),
+        Span::Code => lk.on_raised(&lk.ink(s)),
+        Span::Dim => lk.faint(s),
     }
 }
 
@@ -64,7 +64,7 @@ fn find_link(chars: &[char], at: usize) -> Option<(usize, usize)> {
     (chars[end] == ')' && end > close + 2).then_some((close, end))
 }
 
-/// `text (url)` with the url dimmed, or just the url when the text is the url.
+/// `text (url)` with the url faint, or just the url when the text is the url.
 fn push_link(out: &mut Vec<Tok>, text: &str, url: &str, base: Span) {
     if text == url {
         push_tok(out, url, Span::Dim);
@@ -142,19 +142,19 @@ pub(super) fn to_words(toks: &[Tok]) -> Vec<Word> {
     words
 }
 
-pub(super) fn render_words(row: &[Word], style: Style) -> String {
+pub(super) fn render_words(row: &[Word], lk: &Look) -> String {
     row.iter()
-        .map(|w| w.iter().map(|t| paint_span(style, t.span, &t.text)).collect::<String>())
+        .map(|w| w.iter().map(|t| paint_span(lk, t.span, &t.text)).collect::<String>())
         .collect::<Vec<_>>()
         .join(" ")
 }
 
 /// Wrap `words` to `avail` columns and draw them, with `first` before the first row and
 /// `rest` before the others.
-pub(super) fn draw_wrapped(words: &[Word], avail: usize, first: &str, rest: &str, style: Style) -> Vec<String> {
+pub(super) fn draw_wrapped(words: &[Word], avail: usize, first: &str, rest: &str, lk: &Look) -> Vec<String> {
     wrap_words(words, avail)
         .iter()
         .enumerate()
-        .map(|(i, row)| format!("{}{}", if i == 0 { first } else { rest }, render_words(row, style)))
+        .map(|(i, row)| format!("{}{}", if i == 0 { first } else { rest }, render_words(row, lk)))
         .collect()
 }

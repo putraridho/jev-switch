@@ -211,7 +211,8 @@ impl Inner {
         } else {
             // On the interactive screen the answer shares the margin of the rows around it.
             if self.front.is_some() {
-                uifmt::answer_panel(&uifmt::answer_text(&text, style, width.saturating_sub(4)), style)
+                let speaker = self.last_route.as_ref().map_or(String::new(), |r| uifmt::roles::prose::speaker_name(&r.provider, &r.model));
+                uifmt::answer_panel(&uifmt::answer_text(&text, style, width.saturating_sub(uifmt::look::GUTTER)), &speaker, style, width)
             } else {
                 uifmt::answer_block(&uifmt::answer_text(&text, style, width), 0)
             }

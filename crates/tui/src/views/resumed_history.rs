@@ -30,7 +30,8 @@ pub fn history_block(turns: &[TurnRecord], style: Style, width: usize) -> String
         }
         let reply = t.reply.trim();
         if !reply.is_empty() {
-            out.push(answer_panel(&answer_text(reply, style, width.saturating_sub(4)), style));
+            let speaker = crate::render::roles::prose::speaker_name(t.provider.as_str(), &t.model);
+            out.push(answer_panel(&answer_text(reply, style, width.saturating_sub(crate::render::look::GUTTER)), &speaker, style, width));
         }
         if !t.ok {
             out.push(style.dim("  (did not finish)"));
@@ -52,7 +53,7 @@ mod tests {
     #[test]
     fn a_resumed_session_shows_what_was_asked_and_answered() {
         let text = strip_ansi(&history_block(&[turn("fix the bug", "Done, it was the cache."), turn("and the test", "Added.")], Style::off(), 60));
-        for want in ["❯ fix the bug", "claude · claude-sonnet-5-5", "⎿ Read src/a.rs", "Done, it was the cache.", "❯ and the test", "Added."] {
+        for want in ["you    fix the bug", "claude · claude-sonnet-5-5", "⎿ Read src/a.rs", "sonnet Done, it was the cache.", "you    and the test", "Added."] {
             assert!(text.contains(want), "missing {want:?} in {text}");
         }
     }
@@ -61,7 +62,7 @@ mod tests {
     fn a_long_session_shows_its_latest_turns_and_says_so() {
         let turns: Vec<TurnRecord> = (0..SHOWN_TURNS + 5).map(|i| turn(&format!("q{i}"), "a")).collect();
         let text = history_block(&turns, Style::off(), 60);
-        assert!(text.contains("5 earlier turns not shown") && text.contains("q34") && !text.contains("❯ q0\n"));
+        assert!(text.contains("5 earlier turns not shown") && text.contains("q34") && !text.contains("you    q0\n"));
         assert_eq!(history_block(&[], Style::off(), 60), "");
     }
 }

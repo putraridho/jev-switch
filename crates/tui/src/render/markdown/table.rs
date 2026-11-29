@@ -1,6 +1,6 @@
 //! GitHub pipe tables drawn as aligned columns.
 
-use crate::render::style::Style;
+use crate::render::look::Look;
 use crate::render::width::display_width;
 
 /// How a table column is aligned.
@@ -61,10 +61,10 @@ fn draw_row(cells: &[String], widths: &[usize], aligns: &[Align], paint: impl Fn
     drawn.join("  ").trim_end().to_string()
 }
 
-/// A GitHub pipe table (header, separator, rows) drawn as aligned columns with a dim
+/// A GitHub pipe table (header, separator, rows) drawn as aligned columns with a faint
 /// rule under the header. Anything that is not a table, or is wider than `width`, is
 /// returned as the lines were written.
-pub(super) fn render_table(lines: &[String], style: Style, width: usize) -> Vec<String> {
+pub(super) fn render_table(lines: &[String], lk: &Look, width: usize) -> Vec<String> {
     let as_written = || lines.iter().map(|l| l.trim_end().to_string()).collect();
     let rows: Vec<Vec<String>> = lines.iter().map(|l| split_row(l)).collect();
     let Some(aligns) = rows.get(1).and_then(|r| r.iter().map(|c| parse_align(c)).collect::<Option<Vec<Align>>>()) else {
@@ -81,7 +81,7 @@ pub(super) fn render_table(lines: &[String], style: Style, width: usize) -> Vec<
         return as_written();
     }
     let rule = widths.iter().map(|w| "─".repeat(*w)).collect::<Vec<_>>().join("  ");
-    let mut out = vec![draw_row(&rows[0], &widths, &aligns, |c| style.bold(c)), style.dim(&rule)];
+    let mut out = vec![draw_row(&rows[0], &widths, &aligns, |c| lk.style.bold(c)), lk.rule_ink(&rule)];
     out.extend(body.iter().skip(1).map(|r| draw_row(r, &widths, &aligns, |c| c.to_string())));
     out
 }
