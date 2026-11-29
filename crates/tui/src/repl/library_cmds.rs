@@ -65,7 +65,7 @@ impl Repl {
         }
         let shown = &hits[..hits.len().min(SHOWN)];
         let mut lines = vec![style.bold(&format!("Sessions ({})", hits.len()))];
-        lines.extend(crate::views::session_hits::render_hits(shown, now, &session_file::project_key(self.engine.dir()), style));
+        lines.extend(crate::views::session_hits::render_hits(shown, &query.words, now, &session_file::project_key(self.engine.dir()), style));
         if hits.len() > SHOWN {
             lines.push(style.dim(&format!("  ... and {} more: narrow with words or filters", hits.len() - SHOWN)));
         }

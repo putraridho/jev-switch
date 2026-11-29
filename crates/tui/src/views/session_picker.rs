@@ -6,7 +6,9 @@
 //! are tested; only [`run`] touches the terminal.
 
 use jev_session::domain::saved_session::SessionEntry;
+use crate::render::look::{caps, input_line, keys, marker, menu_top, Look, Role};
 use crate::render::{display_width, truncate_to_width, Style};
+use crate::views::session_hits::mark_hits;
 use crate::views::status_facts::startup::human_ago;
 
 /// A key the list understands.
@@ -124,39 +126,68 @@ impl Picker {
         Outcome::Continue
     }
 
-    /// The lines to draw: title, search, the page of sessions (two lines each), footer.
+    /// The lines to draw: the bright top rule with the count, the `›` search line, the page
+    /// of sessions under faint date groups (one row each), and the keycaps.
     pub fn render(&self, now_ms: u64, width: usize, style: Style) -> Vec<String> {
+        let lk = Look::new(style);
         let width = width.max(20);
         let shown = self.visible();
-        let mut out = vec![style.bold("Resume a session"), String::new()];
-        let search = if self.filter.is_empty() { style.dim("type to search") } else { self.filter.clone() };
-        out.push(format!("  {} {search}", style.dim("Search:")));
+        let words: Vec<String> = self.filter.split_whitespace().map(str::to_string).collect();
+        let count = format!("{} of {} · this folder", shown.len(), self.entries.len());
+        let mut out = vec![menu_top("sessions", &count, width, &lk), String::new()];
+        out.extend(input_line("›", &clean(&self.filter), "type to search", width, true, &lk));
         out.push(String::new());
         if shown.is_empty() {
-            out.push(format!("  {}", style.dim("No session matches.")));
+            out.push(lk.faint("No session matches."));
         }
+        let mut group = None;
         for (pos, &i) in shown.iter().enumerate().skip(self.offset).take(self.page) {
             let e = &self.entries[i];
-            let title = truncate_to_width(&clean(&e.title), width.saturating_sub(4));
+            let ago = now_ms.saturating_sub(e.info.last_used_ms);
+            let g = date_group(ago);
+            if group != Some(g) {
+                if group.is_some() {
+                    out.push(String::new());
+                }
+                out.push(lk.faint(&caps(g)));
+                group = Some(g);
+            }
             let turns = if e.info.turns == 1 { "1 turn".to_string() } else { format!("{} turns", e.info.turns) };
             let last = e.info.current.as_ref().map_or(String::new(), |(p, m)| format!(" · {p} {m}"));
-            let detail = truncate_to_width(&format!("{} · {turns}{last}", human_ago(now_ms.saturating_sub(e.info.last_used_ms))), width.saturating_sub(4));
-            if pos == self.selected {
-                out.push(format!("{} {}", style.cyan("❯"), style.bold(&title)));
-                out.push(format!("  {}", style.dim(&detail)));
-            } else {
-                out.push(format!("  {title}"));
-                out.push(format!("  {}", style.dim(&detail)));
-            }
+            let facts = format!("{turns}{last} · {}", human_ago(ago));
+            out.push(session_row(pos == self.selected, &clean(&e.title), &facts, &words, width, &lk));
         }
         if shown.len() > self.page {
             let end = (self.offset + self.page).min(shown.len());
-            out.push(style.dim(&format!("  {}-{} of {}", self.offset + 1, end, shown.len())));
+            out.push(lk.faint(&format!("  {}-{} of {}", self.offset + 1, end, shown.len())));
         }
         out.push(String::new());
-        out.push(style.dim(&truncate_to_width("  ↑↓ select · Enter resume · Esc cancel · type to search", width)));
+        out.push(keys(&[("↑↓", "move"), ("⏎", "continue"), ("esc", "close")], width, &lk));
         out
     }
+}
+
+/// The date group a session last used `ago_ms` ago falls in, by whole days.
+fn date_group(ago_ms: u64) -> &'static str {
+    match ago_ms / 86_400_000 {
+        0 => "today",
+        1 => "yesterday",
+        2..=7 => "previous 7 days",
+        8..=30 => "previous 30 days",
+        _ => "older",
+    }
+}
+
+/// One session: `▸ title` (ink when selected, secondary otherwise, what was typed in amber)
+/// and its faint facts flush right; the facts are left off when the row is too narrow.
+fn session_row(selected: bool, title: &str, facts: &str, words: &[String], width: usize, lk: &Look) -> String {
+    let body = width.saturating_sub(2);
+    let room = body.saturating_sub(display_width(facts) + 2);
+    let (title, facts) = if room < 12 { (truncate_to_width(title, body), "") } else { (truncate_to_width(title, room), facts) };
+    let pad = body.saturating_sub(display_width(&title) + display_width(facts));
+    let (mark, base) = if selected { (lk.ink(marker(true)), Role::Ink) } else { (marker(false).to_string(), Role::Secondary) };
+    let facts = if facts.is_empty() { String::new() } else { format!("{}{}", " ".repeat(pad), lk.faint(facts)) };
+    truncate_to_width(&format!("{mark}{}{facts}", mark_hits(&title, words, lk, base)), width)
 }
 
 /// A line of text with nothing in it that could move the cursor.
@@ -178,10 +209,10 @@ pub fn matches(e: &SessionEntry, filter: &str) -> bool {
     filter.split_whitespace().all(|w| hay.contains(&w.to_lowercase()))
 }
 
-/// How many sessions fit at once on a screen of `rows` rows (two lines each, and seven for
-/// the title, search, counter and footer), at most ten.
+/// How many sessions fit at once on a screen of `rows` rows (one row each, eight for the
+/// title, search, counter and keys, and nine for up to five date groups), at most ten.
 pub fn page_for(rows: Option<usize>) -> usize {
-    rows.map_or(8, |r| (r.saturating_sub(9) / 2).clamp(1, 10))
+    rows.map_or(8, |r| r.saturating_sub(17).clamp(1, 10))
 }
 
 /// Show the list and wait for a choice: the index of the chosen entry, or `None` when the
@@ -213,19 +244,22 @@ pub fn run(entries: Vec<SessionEntry>, now_ms: u64, style: Style, rows: Option<u
 }
 
 /// The list as plain lines, numbered, for a terminal that cannot take keys: `/resume 2`
-/// then picks one.
+/// then picks one. A faint number, the title, and its faint facts flush right.
 pub fn numbered(entries: &[SessionEntry], now_ms: u64, width: usize, style: Style) -> Vec<String> {
+    let lk = Look::new(style);
     entries
         .iter()
         .enumerate()
-        .flat_map(|(n, e)| {
+        .map(|(n, e)| {
             let turns = if e.info.turns == 1 { "1 turn".to_string() } else { format!("{} turns", e.info.turns) };
-            let head = format!("{:>3}. ", n + 1);
-            let room = width.saturating_sub(display_width(&head));
-            [
-                format!("{head}{}", truncate_to_width(&clean(&e.title), room)),
-                format!("     {}", style.dim(&format!("{} · {turns}", human_ago(now_ms.saturating_sub(e.info.last_used_ms))))),
-            ]
+            let facts = format!("{turns} · {}", human_ago(now_ms.saturating_sub(e.info.last_used_ms)));
+            let head = format!("{:>3}  ", n + 1);
+            let body = width.saturating_sub(display_width(&head));
+            let room = body.saturating_sub(display_width(&facts) + 2);
+            let (title, facts) = if room < 12 { (truncate_to_width(&clean(&e.title), body), String::new()) } else { (truncate_to_width(&clean(&e.title), room), facts) };
+            let pad = body.saturating_sub(display_width(&title) + display_width(&facts));
+            let facts = if facts.is_empty() { String::new() } else { format!("{}{}", " ".repeat(pad), lk.faint(&facts)) };
+            format!("{}{}{facts}", lk.faint(&head), lk.secondary(&title))
         })
         .collect()
 }
@@ -323,24 +357,57 @@ mod tests {
             p.press(Key::Down);
         }
         let text = p.render(NOW, 60, Style::off()).join("\n");
-        assert!(text.contains("❯ task 3"), "{text}");
+        assert!(text.contains("▸ task 3"), "{text}");
         assert!(!text.contains("task 0"), "{text}");
         assert!(text.contains("3-4 of 6"), "{text}");
         p.press(Key::PageUp);
         let text = p.render(NOW, 60, Style::off()).join("\n");
-        assert!(text.contains("❯ task 1"), "{text}");
+        assert!(text.contains("▸ task 1"), "{text}");
     }
 
     #[test]
     fn the_list_shows_what_was_asked_and_when() {
         let lines = Picker::new(three(), 5).render(NOW, 70, Style::off());
         let text = lines.join("\n");
-        assert!(text.contains("❯ fix the parser"), "{text}");
-        assert!(text.contains("5m ago · 4 turns · claude sonnet"), "{text}");
-        assert!(text.contains("2h ago · 1 turn · claude sonnet"), "{text}");
-        assert!(text.contains("2d ago"), "{text}");
-        assert!(text.contains("Esc cancel"), "{text}");
+        assert!(lines[0].starts_with("━━ SESSIONS ━") && lines[0].ends_with(" 3 of 3 · this folder"), "{text}");
+        assert_eq!(lines[2], "› type to search");
+        assert_eq!(lines[3], "─".repeat(70));
+        assert_eq!(lines[5], "TODAY");
+        assert!(lines[6].starts_with("▸ fix the parser ") && lines[6].ends_with("4 turns · claude sonnet · 5m ago"), "{text}");
+        assert!(lines[7].starts_with("  add a settings page ") && lines[7].ends_with("1 turn · claude sonnet · 2h ago"), "{text}");
+        assert_eq!(lines[9], "PREVIOUS 7 DAYS");
+        assert!(lines[10].ends_with("2d ago"), "{text}");
+        assert_eq!(lines.last().unwrap(), "[↑↓] move   [⏎] continue   [esc] close");
         assert!(lines.iter().all(|l| display_width(l) <= 70), "{text}");
+    }
+
+    #[test]
+    fn the_count_follows_the_search_and_the_hit_is_amber() {
+        let mut p = Picker::new(three(), 5);
+        for c in "parser".chars() {
+            p.press(Key::Char(c));
+        }
+        let plain = p.render(NOW, 60, Style::off());
+        assert!(plain[0].ends_with(" 1 of 3 · this folder"), "{plain:?}");
+        assert_eq!(plain[2], "› parser");
+        let lit = p.render(NOW, 60, Style::on()).join("\n");
+        assert!(lit.contains("parser") && !lit.contains("fix the parser"), "the hit is painted apart: {lit:?}");
+    }
+
+    #[test]
+    fn the_sessions_fall_into_date_groups() {
+        assert_eq!(date_group(0), "today");
+        assert_eq!(date_group(30 * 3_600_000), "yesterday");
+        assert_eq!(date_group(3 * 86_400_000), "previous 7 days");
+        assert_eq!(date_group(20 * 86_400_000), "previous 30 days");
+        assert_eq!(date_group(90 * 86_400_000), "older");
+    }
+
+    #[test]
+    fn a_narrow_row_keeps_the_title_and_drops_the_facts() {
+        let lines = Picker::new(three(), 5).render(NOW, 24, Style::off());
+        assert_eq!(lines[6], "▸ fix the parser");
+        assert!(lines.iter().all(|l| display_width(l) <= 24), "{lines:?}");
     }
 
     #[test]
@@ -361,8 +428,8 @@ mod tests {
     #[test]
     fn the_plain_list_is_numbered() {
         let lines = numbered(&three(), NOW, 60, Style::off());
-        assert_eq!(lines[0], "  1. fix the parser");
-        assert_eq!(lines[1], "     5m ago · 4 turns");
-        assert_eq!(lines[4], "  3. rename the crate");
+        assert!(lines[0].starts_with("  1  fix the parser ") && lines[0].ends_with(" 4 turns · 5m ago"), "{lines:?}");
+        assert!(lines[2].starts_with("  3  rename the crate ") && lines[2].ends_with(" 9 turns · 2d ago"), "{lines:?}");
+        assert!(lines.iter().all(|l| display_width(l) == 60), "{lines:?}");
     }
 }
