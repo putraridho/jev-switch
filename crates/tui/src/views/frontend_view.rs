@@ -26,11 +26,11 @@ use std::time::Instant;
 
 use crate::app::screen_state::App;
 use crate::render::{display_width, truncate_to_width, Style};
-use approval::{approval_card, choice};
+use approval::{approval_card, confirm_rows};
 use chat::chat_rows;
 use header::header_row;
 use input_box::{footer, input_box};
-use layout::{raised_row, spread};
+use layout::spread;
 use menu::menu_rows;
 use theme::Theme;
 pub use activity::{doing, working_line};
@@ -100,12 +100,7 @@ fn live(app: &App, width: usize, now: Instant, style: Style, place: Place) -> Fr
         cursor = at.map(|(r, c)| (rows.len() + r, c));
         rows.extend(card);
     } else if let Some(c) = &app.confirm {
-        rows.push(raised_row(&th.strong(&c.question), w, &th));
-        rows.push(raised_row("", w, &th));
-        for (i, label) in ["Yes", "No"].iter().enumerate() {
-            rows.push(raised_row(&choice(i, label, i == c.selected, &th), w, &th));
-        }
-        rows.push(th.keys(&[("y", "yes"), ("n/Esc", "no"), ("↑↓", "move"), ("Enter", "choose")], w));
+        rows.extend(confirm_rows(&c.question, c.selected, w, &th));
     } else if let Some(a) = &app.approval {
         rows.extend(approval_card(a, w, &th));
     } else {
