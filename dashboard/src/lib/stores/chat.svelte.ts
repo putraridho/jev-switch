@@ -175,6 +175,12 @@ export const chat = {
     return historyLoaded;
   },
   refreshHistory,
+  /** The saved sessions whose words match `query`, best match first. */
+  async searchHistory(query: string): Promise<ChatHistoryEntry[] | null> {
+    if (client === null) return null;
+    const result = await client.chatHistory(query);
+    return result.status === "ok" ? result.value : null;
+  },
   /** Opens a saved session and carries on from it. */
   async open(path: string): Promise<Outcome<ChatSessionState>> {
     if (client === null)

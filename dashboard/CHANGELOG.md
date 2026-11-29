@@ -7,8 +7,10 @@
   Previous 7 days, Previous 30 days, then by month, with a search box. Click one to open
   it in its folder and carry on; the next message continues the same session, so the
   terminal's `/resume` picks it up too. AI-written titles are saved as the session's name,
-  so both sides show them. A session saved in the last few minutes (maybe still open in a
-  terminal) continues in a copy, so neither side overwrites the other.
+  so both sides show them. Search looks through everything said in every session, not
+  just titles, and sessions the terminal saves appear within seconds. Opened sessions show
+  replies in full. If the terminal saves the same session while you continue it here, this
+  side carries on as a new session (with a note) instead of overwriting those turns.
 - Chat sessions get a short title written by Claude Haiku after the first reply (through your own `claude` login, no tools or project settings), instead of the first line of the prompt; the first line stays as the fallback.
 - Chat takes attachments. Drop files on the conversation, paste a screenshot, or press +
   (⌘U) to pick them. They wait in the composer as chips: pictures with a preview, other

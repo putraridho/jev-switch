@@ -34,6 +34,7 @@
   import type { ProviderKey } from "../lib/ipc/bindings/ProviderKey";
   import type { ChatAttachment } from "../lib/ipc/chat-bindings/ChatAttachment";
   import type { ChatDecision } from "../lib/ipc/chat-bindings/ChatDecision";
+  import type { ChatHistoryEntry } from "../lib/ipc/chat-bindings/ChatHistoryEntry";
   import type { ChatDirListing } from "../lib/ipc/chat-bindings/ChatDirListing";
   import type { ChatMessage } from "../lib/ipc/chat-bindings/ChatMessage";
   import type { ChatMode } from "../lib/ipc/chat-bindings/ChatMode";
@@ -426,9 +427,47 @@
     chat.state.session_path !== null &&
       chat.history.some((e) => e.path === chat.state.session_path),
   );
+  // Searching asks the session database (every word said, not just titles); until its
+  // answer arrives, titles and folders are matched here.
+  let searchHits = $state<ChatHistoryEntry[] | null>(null);
+  $effect(() => {
+    const query = historyQuery.trim();
+    searchHits = null;
+    if (query.length === 0) return;
+    const timer = setTimeout(() => {
+      void chat.searchHistory(query).then((hits) => {
+        if (historyQuery.trim() === query) searchHits = hits;
+      });
+    }, 200);
+    return () => {
+      clearTimeout(timer);
+    };
+  });
   const historyGroups = $derived(
-    groupHistory(filterHistory(chat.history, historyQuery), Date.now()),
+    historyQuery.trim().length > 0
+      ? [
+          {
+            label: "Matches",
+            entries: searchHits ?? filterHistory(chat.history, historyQuery),
+          },
+        ].filter((g) => g.entries.length > 0)
+      : groupHistory(chat.history, Date.now()),
   );
+  // Sessions the terminal saves show up without a restart: look again every so often while
+  // the chat is open, and whenever the window comes back to the front.
+  $effect(() => {
+    const timer = setInterval(() => {
+      if (!chat.state.busy) void chat.refreshHistory();
+    }, 15_000);
+    const onFocus = (): void => {
+      void chat.refreshHistory();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  });
 
   async function openSession(path: string): Promise<void> {
     if (chat.state.busy || path === chat.state.session_path) return;

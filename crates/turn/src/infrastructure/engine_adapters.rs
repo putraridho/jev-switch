@@ -7,7 +7,7 @@ use std::sync::Arc;
 use jev_backend::idle_timeout_from_env;
 use jev_backend::infrastructure::claude::claude_cli::mcp_config::write_mcp_config;
 use jev_providers::infrastructure::backend_factory::session_backend_for;
-use jev_session::infrastructure::session_file::FileSessions;
+use jev_session::infrastructure::session_file::DbSessions;
 use jev_shared::infrastructure::system_host::SystemHost;
 use crate::application::ports::Adapters;
 
@@ -23,7 +23,7 @@ pub fn real() -> Adapters {
         idle_timeout: idle_timeout_from_env(),
         write_mcp: Box::new(write_mcp_config),
         host: Arc::new(SystemHost),
-        sessions: Arc::new(FileSessions),
+        sessions: Arc::new(DbSessions),
         path_facts: Arc::new(jev_approval::infrastructure::path_facts::SystemPathFacts),
         remembered_rules: Arc::new(jev_approval::infrastructure::claude_settings_file::ClaudeSettingsFiles { host: Arc::new(SystemHost) }),
         privacy_audit: Arc::new(super::privacy_audit::FilePrivacyAudit),

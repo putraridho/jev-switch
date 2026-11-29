@@ -51,7 +51,8 @@ async fn a_session_is_saved_after_every_turn_and_resumed_by_a_new_engine() {
     r.turn("first request", want(TaskType::Feature)).await;
     r.turn("second request", want(TaskType::Feature)).await;
     let file = r.engine.session_path().unwrap().to_path_buf();
-    assert!(file.starts_with(session_file::project_sessions_dir(&state.0, &repo.0)) && file.exists(), "{file:?}");
+    assert!(file.starts_with(session_file::project_sessions_dir(&state.0, &repo.0)), "{file:?}");
+    assert!(session_file::session_files(&state.0, &repo.0).contains(&file), "saved in the database");
 
     // A fresh process: nothing in memory, same folder.
     let mut again = persisting(&repo, &state, &[Claude]);
@@ -101,7 +102,7 @@ async fn new_session_starts_another_file_and_leaves_the_old_one_resumable() {
     r.turn("hello", want(TaskType::Feature)).await;
     let old = r.engine.session_path().unwrap().to_path_buf();
     r.engine.new_session();
-    assert!(old.exists(), "/new no longer deletes the saved session");
+    assert!(session_file::session_files(&state.0, &repo.0).contains(&old), "/new no longer deletes the saved session");
     assert_eq!(r.engine.session_path(), None);
     r.turn("something else", want(TaskType::Feature)).await;
     let new = r.engine.session_path().unwrap().to_path_buf();
@@ -152,7 +153,7 @@ async fn resuming_continues_the_resumed_file_and_a_further_resume_steps_back() {
     let recent = r.engine.session_path().unwrap().to_path_buf();
     r.turn("and more", want(TaskType::Feature)).await;
     assert_eq!(r.engine.session_path(), Some(recent.as_path()), "a resumed session is continued in place, not copied");
-    assert_eq!(std::fs::read_dir(recent.parent().unwrap()).unwrap().count(), 2, "no third file");
+    assert_eq!(session_file::session_files(&state.0, &repo.0).len(), 2, "no third session");
     assert_eq!(r.engine.resume().unwrap().turns, 2, "the older session is next; the running one is skipped");
     assert_ne!(r.engine.session_path(), Some(recent.as_path()));
     // With only two sessions, the running one is always skipped, so it alternates.
@@ -197,25 +198,63 @@ async fn only_the_newest_sessions_of_a_project_are_kept() {
         let r = session_of(&repo, &state, &["hello"], NOW + i * 1000).await;
         files.push(r.engine.session_path().unwrap().to_path_buf());
     }
-    let dir = session_file::project_sessions_dir(&state.0, &repo.0);
-    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), session_file::SAVED_KEEP);
-    assert!(!files[0].exists() && !files[1].exists(), "the oldest went");
-    assert!(files[2..].iter().all(|f| f.exists()));
+    let kept = session_file::session_files(&state.0, &repo.0);
+    assert_eq!(kept.len(), session_file::SAVED_KEEP);
+    assert!(!kept.contains(&files[0]) && !kept.contains(&files[1]), "the oldest went");
+    assert!(files[2..].iter().all(|f| kept.contains(f)));
+}
+
+/// A session as an older version wrote it to disk, for `turns` prompts.
+fn old_file(repo: &Repo, path: &Path, prompts: &[&str]) {
+    use jev_session::domain::saved_session::SavedSession;
+    use jev_session::domain::session::Sessions;
+    use jev_session::domain::turn_record::TurnRecord;
+    let mut sessions = Sessions::new();
+    for p in prompts {
+        sessions.record(TurnRecord { prompt: (*p).into(), provider: Claude, model: "m".into(), reply: "ok".into(), tools: vec![], ok: true });
+    }
+    let saved = SavedSession { project: session_file::project_key(&repo.0), saved_ms: NOW, sessions, current: None };
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, jev_session::infrastructure::saved_session_wire::render(&saved)).unwrap();
 }
 
 #[tokio::test]
 async fn a_session_saved_by_an_older_version_in_one_file_is_still_resumed() {
     let (repo, state) = (Repo::new("persist-legacy", false), StateDir::new("persist-legacy"));
-    let donor = session_of(&repo, &state, &["from before"], NOW).await;
-    // Move that session to where the old version kept it.
+    // Where the oldest versions kept it, before the database existed.
     let legacy = session_file::legacy_session_file(&state.0, &repo.0);
-    std::fs::rename(donor.engine.session_path().unwrap(), &legacy).unwrap();
+    old_file(&repo, &legacy, &["from before"]);
     assert_eq!(session_file::saved_session_info_in(&state.0, &repo.0, NOW).unwrap().turns, 1);
     let mut r = persisting(&repo, &state, &[Claude]);
     assert_eq!(r.engine.resume().unwrap().turns, 1);
     r.turn("carry on", want(TaskType::Feature)).await;
     assert_eq!(r.engine.sessions.turns(), 2);
-    assert_eq!(std::fs::read_dir(session_file::project_sessions_dir(&state.0, &repo.0)).map_or(0, Iterator::count), 0);
+    assert_eq!(r.engine.session_path(), Some(legacy.as_path()), "continued in place");
+    assert_eq!(session_file::session_files(&state.0, &repo.0).len(), 1);
+}
+
+#[tokio::test]
+async fn two_programs_on_one_session_never_overwrite_each_other() {
+    let (repo, state) = (Repo::new("persist-two", false), StateDir::new("persist-two"));
+    let first = session_of(&repo, &state, &["shared start"], NOW).await;
+    let key = first.engine.session_path().unwrap().to_path_buf();
+    // The terminal and the desktop both open it.
+    let mut terminal = persisting(&repo, &state, &[Claude]);
+    let mut desktop = persisting(&repo, &state, &[Claude]);
+    terminal.engine.resume_from(&key).unwrap();
+    desktop.engine.resume_from(&key).unwrap();
+    terminal.turn("from the terminal", want(TaskType::Feature)).await;
+    desktop.turn("from the desktop", want(TaskType::Feature)).await;
+    assert_eq!(terminal.engine.session_path(), Some(key.as_path()), "the first to save keeps the session");
+    let fork = desktop.engine.session_path().unwrap().to_path_buf();
+    assert_ne!(fork, key, "the second continues under a new key");
+    let kept = session_file::load_path(&repo.0, &key).unwrap();
+    assert!(kept.sessions.recent_context(3, 80).contains("from the terminal"));
+    let forked = session_file::load_path(&repo.0, &fork).unwrap();
+    assert!(forked.sessions.recent_context(3, 80).contains("from the desktop"));
+    // Each keeps saving to its own from then on.
+    desktop.turn("more", want(TaskType::Feature)).await;
+    assert_eq!(desktop.engine.session_path(), Some(fork.as_path()));
 }
 
 #[tokio::test]
@@ -235,16 +274,16 @@ async fn old_sessions_are_not_resumed_and_projects_do_not_see_each_other() {
 }
 
 #[tokio::test]
-async fn a_garbage_saved_file_is_reported_and_a_new_session_saves_beside_it() {
+async fn a_damaged_old_file_is_left_out_and_a_new_session_saves_beside_it() {
     let (repo, state) = (Repo::new("persist-bad", false), StateDir::new("persist-bad"));
-    let mut r = persisting(&repo, &state, &[Claude]);
     let dir = session_file::project_sessions_dir(&state.0, &repo.0);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("1-1.json"), "{ this is not json").unwrap();
-    assert!(matches!(r.engine.resume(), Err(ResumeError::Corrupt(_))));
+    let mut r = persisting(&repo, &state, &[Claude]);
+    assert_eq!(r.engine.resume().unwrap_err(), ResumeError::NotFound);
     assert_eq!(r.turn("hello", want(TaskType::Feature)).await.status, TurnStatus::Answered);
     let mut again = persisting(&repo, &state, &[Claude]);
-    assert_eq!(again.engine.resume().unwrap().turns, 1, "the good session is found past the damaged file");
+    assert_eq!(again.engine.resume().unwrap().turns, 1, "the good session is found");
 }
 
 #[tokio::test]

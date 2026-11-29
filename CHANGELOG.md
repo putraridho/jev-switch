@@ -5,6 +5,7 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 ## Unreleased
 
 - **One chat history for the terminal and Flashboard.** Both read and write the same saved sessions: Flashboard's Chat lists every session from every folder and continues them, and `jev-code`'s `/resume` resumes what Flashboard saved. Each folder now keeps its last 200 sessions (was 10), and the `/resume` list shows them at any age (the startup offer still only looks back 14 days).
+- **Saved sessions live in a database.** Sessions and their marks (pins, tags, archive) are kept in one SQLite file, `sessions.db` in the state folder, that the terminal and Flashboard share safely at the same time. Replies are kept whole (they were cut at 4,000 characters), every word said is searchable, and when two programs continue the same session at once the later save becomes a new session instead of overwriting the other's turns. The first run takes in every existing session file and `session-meta.json`; the files are left in place as a backup.
 
 ## 1.15.1
 

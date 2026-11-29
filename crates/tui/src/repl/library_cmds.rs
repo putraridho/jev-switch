@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::repl::session_cmds::resolve;
 use crate::repl::session::Repl;
-use jev_session::infrastructure::session_file::{self, FileSessions};
+use jev_session::infrastructure::session_file::{self, DbSessions};
 use crate::repl::library_command::SessionsCmd;
 use jev_session::infrastructure::session_import as sessionimport;
 use jev_session::infrastructure::session_import::Found;
@@ -36,7 +36,7 @@ impl Repl {
         let Some(state) = self.engine.state_dir().map(Path::to_path_buf) else {
             return self.console.out(&format!("  {}", style.dim("Saving sessions is switched off, so there is no library.")));
         };
-        let moved = upkeep::migrate_legacy(&FileSessions, &SystemHost, &state);
+        let moved = upkeep::migrate_legacy(&DbSessions, &SystemHost, &state);
         if moved > 0 {
             self.console.out(&format!("  {}", style.dim(&format!("Moved {moved} session(s) saved by an older version into their project folders."))));
         }
@@ -48,7 +48,7 @@ impl Repl {
             SessionsCmd::ImportHistory { source, pick } => self.import_history(&state, source, pick),
             SessionsCmd::Disk => self.disk(&state),
             SessionsCmd::Clean { days } => {
-                let (n, bytes) = upkeep::clean(&FileSessions, &state, days, self.now());
+                let (n, bytes) = upkeep::clean(&DbSessions, &state, days, self.now());
                 let text = format!("removed {n} session file(s) older than {days} days or unreadable, freeing {}; pinned sessions are never removed", human_bytes(bytes));
                 self.console.out(&format!("{} {text}", style.green("✓")));
             }
@@ -58,7 +58,7 @@ impl Repl {
     fn find_sessions(&mut self, state: &Path, query: &Query) {
         let style = self.out_style();
         let now = self.now();
-        let hits = lsearch::search(sessionlib::scan_all(&FileSessions, state), query, now);
+        let hits = lsearch::search(sessionlib::scan_all(&DbSessions, state), query, now);
         self.library.listing = hits.iter().map(|h| h.entry.path.clone()).collect();
         if hits.is_empty() {
             return self.console.out(&format!("  {}", style.dim("No saved session matches. Filters: provider: tag: file: since: project: pinned archived all.")));
@@ -86,7 +86,7 @@ impl Repl {
 
     fn mark_session(&mut self, state: &Path, n: usize, mark: &Mark) {
         let style = self.out_style();
-        let result = self.listed(n).and_then(|path| marks::mark(&FileSessions, state, &path, mark).map_err(|e| format!("could not save the mark: {e}")));
+        let result = self.listed(n).and_then(|path| marks::mark(&DbSessions, state, &path, mark).map_err(|e| format!("could not save the mark: {e}")));
         let done = match mark {
             Mark::Pin(true) => format!("pinned session {n}: it stays at the top and is never deleted"),
             Mark::Pin(false) => format!("unpinned session {n}"),
@@ -107,14 +107,14 @@ impl Repl {
             Ok(p) => p,
             Err(e) => return self.console.out(&format!("{} {e}", style.yellow("⚠"))),
         };
-        let Some(entry) = sessionlib::scan_all(&FileSessions, state).into_iter().find(|e| e.path == path) else {
+        let Some(entry) = sessionlib::scan_all(&DbSessions, state).into_iter().find(|e| e.path == path) else {
             return self.console.out(&format!("{} that session is gone from disk", style.yellow("⚠")));
         };
         let dest = match file {
             Some(f) => resolve(f, self.engine.dir(), self.home.as_deref()),
             None => self.engine.dir().join(format!("jev-session-{}.json", utc_stamp(self.now()).1)),
         };
-        match transfer::export_to(&FileSessions, &SystemHost, &entry, &dest) {
+        match transfer::export_to(&DbSessions, &SystemHost, &entry, &dest) {
             Ok(()) => self.console.out(&format!("{} exported \u{201c}{}\u{201d} to {} {}", style.green("✓"), entry.title(), dest.display(), style.dim("· /sessions import <file> reads it back"))),
             Err(e) => self.console.out(&format!("{} not exported: {e}", style.yellow("⚠"))),
         }
@@ -123,7 +123,7 @@ impl Repl {
     fn import_file(&mut self, state: &Path, file: &str) {
         let style = self.out_style();
         let source = resolve(file, self.engine.dir(), self.home.as_deref());
-        match transfer::import_file(&FileSessions, &SystemHost, state, self.engine.dir(), &source, self.now()) {
+        match transfer::import_file(&DbSessions, &SystemHost, state, self.engine.dir(), &source, self.now()) {
             Ok(_) => self.console.out(&format!("{} imported into this folder: /resume lists it", style.green("✓"))),
             Err(e) => self.console.out(&format!("{} not imported: {e}", style.yellow("⚠"))),
         }
@@ -158,7 +158,7 @@ impl Repl {
             .and_then(|turns| {
                 let count = turns.len();
                 let saved = sessionimport::to_saved(turns, self.engine.dir(), chosen.modified_ms);
-                transfer::adopt(&FileSessions, &SystemHost, state, self.engine.dir(), saved, now).map(|_| count).map_err(|e| e.to_string())
+                transfer::adopt(&DbSessions, &SystemHost, state, self.engine.dir(), saved, now).map(|_| count).map_err(|e| e.to_string())
             });
         match result {
             Ok(count) => self.console.out(&format!("{} imported {count} turns from {}: /resume continues it on any provider", style.green("✓"), source.label())),
@@ -168,7 +168,7 @@ impl Repl {
 
     fn disk(&mut self, state: &Path) {
         let style = self.out_style();
-        let usage = upkeep::disk_use(&sessionlib::scan_all(&FileSessions, state));
+        let usage = upkeep::disk_use(&sessionlib::scan_all(&DbSessions, state));
         let mut lines = vec![
             style.bold("Saved sessions"),
             format!("  {} sessions, {} on disk ({} pinned, {} archived)", usage.sessions, human_bytes(usage.bytes), usage.pinned, usage.archived),
@@ -227,7 +227,7 @@ mod tests {
         let now = jev_shared::infrastructure::jsonl_log::now_ms();
         let saved = SavedSession { project: session_file::project_key(&r.project), saved_ms: now, sessions, current: None };
         let path = session_file::new_session_file(&r.state, &r.project, now + prompt.len() as u64);
-        jev_shared::infrastructure::private_file::write_atomic(&path, &jev_session::infrastructure::saved_session_wire::render(&saved)).unwrap();
+        session_file::save(&r.state, &path, &saved, None).unwrap();
     }
 
     fn run(r: &mut Rig, line: &str) -> String {

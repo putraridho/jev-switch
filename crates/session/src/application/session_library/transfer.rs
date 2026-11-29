@@ -58,7 +58,7 @@ pub fn import_file(store: &dyn SessionStore, host: &dyn Host, state_dir: &Path, 
 }
 
 /// Store `saved` as a session of `project_dir`.
-pub fn adopt(store: &dyn SessionStore, host: &dyn Host, state_dir: &Path, project_dir: &Path, mut saved: SavedSession, now_ms: u64) -> Result<PathBuf, ImportError> {
+pub fn adopt(store: &dyn SessionStore, _host: &dyn Host, state_dir: &Path, project_dir: &Path, mut saved: SavedSession, now_ms: u64) -> Result<PathBuf, ImportError> {
     if saved.sessions.turns() == 0 {
         return Err(ImportError::Empty);
     }
@@ -66,8 +66,8 @@ pub fn adopt(store: &dyn SessionStore, host: &dyn Host, state_dir: &Path, projec
     // Another machine's CLI sessions mean nothing here.
     saved.sessions = strip_cli_ids(saved.sessions);
     let path = store.new_session_file(state_dir, project_dir, now_ms);
-    host.write_private(&path, &store.render_session(&saved)).map_err(|e| ImportError::Unreadable(e.to_string()))?;
-    Ok(path)
+    let at = store.save_session(state_dir, &path, &saved, None).map_err(|e| ImportError::Unreadable(e.to_string()))?;
+    Ok(at.key)
 }
 
 /// The same dialogue with no provider CLI session ids and nobody marked as caught up, so

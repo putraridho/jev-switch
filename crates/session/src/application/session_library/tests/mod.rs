@@ -6,7 +6,7 @@ use jev_backend::ProviderId;
 use crate::domain::saved_session::SavedSession;
 use crate::domain::session::Sessions;
 use jev_shared::infrastructure::private_file::write_atomic;
-use crate::infrastructure::session_file::{self, FileSessions};
+use crate::infrastructure::session_file::{self, DbSessions};
 pub(super) use crate::infrastructure::library_fixtures::{library, put, temp, turn, NOW};
 use jev_shared::infrastructure::system_host::SystemHost;
 

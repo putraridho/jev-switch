@@ -1,19 +1,15 @@
-//! The desktop app's chat history: every saved session of every folder (the same files the
-//! terminal's `/resume` and `/sessions` read), and the turns of the one an [`Engine`] has
+//! The desktop app's chat history: every saved session of every folder (the same session
+//! database the terminal's `/resume` and `/sessions` read), and the turns of the one an [`Engine`] has
 //! resumed. Built on the session library so the two never disagree about what is saved.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
 
 use jev_session::application::session_library::scan_all;
-use jev_session::infrastructure::session_file::FileSessions;
+use jev_session::infrastructure::session_file::{self, DbSessions};
 use jev_shared::infrastructure::jsonl_log as log;
 use jev_shared::ProviderId;
 
 use crate::application::engine::Engine;
-
-/// A session file written this recently by someone else may still be open in a terminal.
-const LIVE_WINDOW: Duration = Duration::from_secs(10 * 60);
 
 /// One saved session, as the history list shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,7 +51,7 @@ pub fn saved_chats() -> Vec<SavedChat> {
 
 /// [`saved_chats`] for `state_dir`.
 pub fn saved_chats_in(state_dir: &Path) -> Vec<SavedChat> {
-    scan_all(&FileSessions, state_dir)
+    scan_all(&DbSessions, state_dir)
         .into_iter()
         .filter(|e| !e.meta.archived)
         .map(|e| SavedChat {
@@ -93,14 +89,10 @@ pub fn name_session(engine: &mut Engine, name: &str) {
     let _ = engine.save_now();
 }
 
-/// Whether the session file at `path` was written within the last few minutes, so a
-/// terminal may still have it open. `now` is passed in for tests.
-pub fn recently_written(path: &Path, now: SystemTime) -> bool {
-    std::fs::metadata(path)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|at| now.duration_since(at).ok())
-        .is_some_and(|age| age < LIVE_WINDOW)
+/// The keys of the saved sessions whose text (title, prompts, replies, tools) matches every
+/// word of `query`, best match first.
+pub fn search_chats(query: &str) -> Vec<PathBuf> {
+    log::state_dir().map_or_else(Vec::new, |state| session_file::search(&state, query))
 }
 
 #[cfg(test)]
@@ -109,8 +101,7 @@ mod tests {
     use jev_session::domain::saved_session::SavedSession;
     use jev_session::domain::session::Sessions;
     use jev_session::domain::turn_record::TurnRecord;
-    use jev_session::infrastructure::saved_session_wire::render;
-    use jev_session::infrastructure::session_file::{new_session_file, project_key};
+    use jev_session::infrastructure::session_file::{new_session_file, project_key, save as save_session};
 
     fn save(state: &Path, project: &Path, prompt: &str, saved_ms: u64) -> PathBuf {
         let mut sessions = Sessions::new();
@@ -124,9 +115,7 @@ mod tests {
         });
         let saved = SavedSession { project: project_key(project), saved_ms, sessions, current: None };
         let path = new_session_file(state, project, saved_ms);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, render(&saved)).unwrap();
-        path
+        save_session(state, &path, &saved, None).unwrap().key
     }
 
     #[test]
@@ -145,14 +134,4 @@ mod tests {
         assert_eq!(chats[1].title, "Old question");
     }
 
-    #[test]
-    fn a_file_written_minutes_ago_counts_as_live() {
-        let dir = jev_testkit::temp_folder::Dir::new();
-        let file = dir.path().join("s.json");
-        std::fs::write(&file, "{}").unwrap();
-        let now = SystemTime::now();
-        assert!(recently_written(&file, now));
-        assert!(!recently_written(&file, now + LIVE_WINDOW + Duration::from_secs(1)));
-        assert!(!recently_written(&dir.path().join("missing.json"), now));
-    }
 }

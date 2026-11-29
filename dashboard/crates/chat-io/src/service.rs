@@ -4,8 +4,8 @@ use crate::attachments::{self, MAX_PER_MESSAGE};
 use crate::engine_bridge::{
     build_engine, catalog_models, history_entries, name_session, provider_statuses,
     resolve_permission, resume_session, run_turn, session_path, to_engine_mode, to_engine_pin,
-    transcript, CancelToken, ChatSink, DesktopChatUi, EngineHandle, PermissionMap, Resumed,
-    TOOL_EDIT, TOOL_RESULT,
+    transcript, CancelToken, ChatSink, DesktopChatUi, EngineHandle, PermissionMap, TOOL_EDIT,
+    TOOL_RESULT,
 };
 use jev_chat_core::ipc::{
     ChatAttachResult, ChatAttachment, ChatDirListing, ChatEvent, ChatHistoryEntry, ChatMessage,
@@ -319,7 +319,7 @@ impl ChatServiceHandle {
     }
 
     fn staging_dir() -> Result<PathBuf, CommandError> {
-        jev_engine::state_dir()
+        crate::engine_bridge::state_dir()
             .map(|state| attachments::staging_dir(&state))
             .ok_or(CommandError::Io)
     }
@@ -400,9 +400,12 @@ impl ChatServiceHandle {
                 service.usage_signal.clone(),
             );
             eng.attach_images(images);
+            let saved_before = session_path(eng);
             let summary = run_turn(eng, &engine_prompt, &mut ui, &cancel).await;
             let providers = provider_statuses(eng);
             let saved_to = session_path(eng);
+            // Saved under a new key: someone else (the terminal) saved this session meanwhile.
+            let forked = saved_before.is_some() && saved_to != saved_before;
             drop(eng_guard);
 
             {
@@ -437,6 +440,11 @@ impl ChatServiceHandle {
                 st.busy = false;
                 st.providers = providers;
                 st.session_path = saved_to;
+                if forked {
+                    st.notes.push(String::from(
+                        "This session was also continued elsewhere (in the terminal?), so this conversation now carries on as a new session. Both are in the history.",
+                    ));
+                }
                 let msg_id = service.next_id();
                 st.messages.push(ChatMessage {
                     id: msg_id,
@@ -538,13 +546,16 @@ impl ChatServiceHandle {
     }
 
     /// Every saved session of every folder, newest first (pinned ones on top), the open one
-    /// marked.
-    pub async fn history(&self) -> Vec<ChatHistoryEntry> {
+    /// marked. With a `query`, the sessions whose words match it, best match first.
+    pub async fn history(&self, query: Option<String>) -> Vec<ChatHistoryEntry> {
         let current = self.state().session_path.map(PathBuf::from);
         tokio::task::spawn_blocking(move || {
-            let mut entries = history_entries(current.as_deref());
-            // Pinned first; the sort is stable, so each group stays newest first.
-            entries.sort_by_key(|e| !e.pinned);
+            let searching = query.as_deref().is_some_and(|q| !q.trim().is_empty());
+            let mut entries = history_entries(current.as_deref(), query.as_deref());
+            if !searching {
+                // Pinned first; the sort is stable, so each group stays newest first.
+                entries.sort_by_key(|e| !e.pinned);
+            }
             entries
         })
         .await
@@ -552,16 +563,16 @@ impl ChatServiceHandle {
     }
 
     /// Opens the saved session at `path` (one of [`Self::history`]): moves to its folder when
-    /// needed, loads its conversation, and carries on from it with the next message. A
-    /// session written in the last few minutes (maybe open in a terminal) continues in a
-    /// copy, so neither side overwrites the other.
+    /// needed, loads its conversation, and carries on from it with the next message. If the
+    /// terminal saves the same session meanwhile, this one continues as a new session rather
+    /// than overwrite those turns (the session database tells by revision).
     pub async fn open_session(&self, path: String) -> Result<ChatSessionState, CommandError> {
         if self.state().busy {
             return Err(CommandError::Busy);
         }
         let wanted = PathBuf::from(&path);
         let entry = tokio::task::spawn_blocking(move || {
-            history_entries(None)
+            history_entries(None, None)
                 .into_iter()
                 .find(|e| Path::new(&e.path) == wanted)
         })
@@ -579,7 +590,7 @@ impl ChatServiceHandle {
         }
         let mut eng_guard = self.engine.lock().await;
         let eng = eng_guard.as_mut().ok_or(CommandError::Internal)?;
-        let resumed = resume_session(eng, Path::new(&entry.path))?;
+        resume_session(eng, Path::new(&entry.path))?;
         let messages = transcript(eng, || self.next_id());
         let saved_to = session_path(eng);
         drop(eng_guard);
@@ -591,15 +602,7 @@ impl ChatServiceHandle {
             st.title = Some(entry.title);
             st.messages = messages;
             st.notes.clear();
-            if matches!(resumed, Resumed::AsCopy) {
-                st.notes.push(String::from(
-                    "This session was saved in the last few minutes, so it may be open in a terminal. Replies here continue in a copy.",
-                ));
-            }
-            st.session_path = match resumed {
-                Resumed::InPlace => saved_to,
-                Resumed::AsCopy => None,
-            };
+            st.session_path = saved_to;
             st.streaming_text.clear();
             st.streaming_thinking.clear();
             st.streaming_tools.clear();

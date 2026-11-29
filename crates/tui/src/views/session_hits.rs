@@ -40,12 +40,12 @@ mod tests {
     use jev_session::application::session_library::scan_all;
     use jev_session::application::session_library::search::search;
     use jev_session::infrastructure::library_fixtures::{library, NOW};
-    use jev_session::infrastructure::session_file::{self, FileSessions};
+    use jev_session::infrastructure::session_file::{self, DbSessions};
 
     #[test]
     fn rendered_hits_show_marks_and_the_matching_line() {
         let (state, a, _) = library("render");
-        let hits = search(scan_all(&FileSessions, &state), &Query::parse("lexer").unwrap(), NOW);
+        let hits = search(scan_all(&DbSessions, &state), &Query::parse("lexer").unwrap(), NOW);
         let text = render_hits(&hits, NOW, &session_file::project_key(&a), Style::off()).join("\n");
         assert!(text.contains("  1. fix the lexer") && text.contains("24h ago") && text.contains("claude"), "{text}");
         assert!(!text.contains("proj-a"), "the current project is not repeated: {text}");

@@ -273,14 +273,21 @@ export function createMockClient(script: MockScript): MockIpcClient {
       emitChat({ kind: "state", state: currentChat });
       return Promise.resolve({ status: "ok", value: currentChat });
     },
-    chatHistory: () => {
+    chatHistory: (query) => {
       calls.push({ command: "chatHistory" });
+      // Stands in for the database's word search: every word in the title or folder.
+      const words = (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
       return Promise.resolve({
         status: "ok",
-        value: savedChats.map((e) => ({
-          ...e,
-          current: e.path === currentChat.session_path,
-        })),
+        value: savedChats
+          .filter((e) => {
+            const hay = `${e.title} ${e.project}`.toLowerCase();
+            return words.every((w) => hay.includes(w));
+          })
+          .map((e) => ({
+            ...e,
+            current: e.path === currentChat.session_path,
+          })),
       });
     },
     chatOpen: (path) => {

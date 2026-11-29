@@ -189,13 +189,15 @@ pub fn chat_list_dirs(
     Outcome::from(chat.list_dirs(path))
 }
 
-/// Every saved chat session of every folder (desktop and terminal), newest first.
+/// Every saved chat session of every folder (desktop and terminal), newest first; with a
+/// `query`, the sessions whose words match it, best match first.
 #[tauri::command]
 pub async fn chat_history(
     chat: State<'_, ChatServiceHandle>,
+    query: Option<String>,
 ) -> Result<Outcome<Vec<ChatHistoryEntry>>, CommandError> {
     Ok(Outcome::Ok {
-        value: chat.history().await,
+        value: chat.history(query).await,
     })
 }
 

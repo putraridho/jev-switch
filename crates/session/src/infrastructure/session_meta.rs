@@ -1,6 +1,6 @@
-//! The file the marks of the sessions live in (`<state>/session-meta.json`), beside the
-//! sessions: a damaged meta file never costs a conversation. The marks themselves are
-//! [`crate::domain::session_meta`].
+//! Where the marks of the sessions live: the session database (once in
+//! `<state>/session-meta.json`, which the database takes in on first use). The marks
+//! themselves are [`crate::domain::session_meta`].
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -8,7 +8,6 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::domain::session_meta::{Meta, MetaStore};
-use jev_shared::infrastructure::private_file::write_atomic;
 
 const FILE: &str = "session-meta.json";
 
@@ -34,16 +33,22 @@ impl From<&Meta> for MetaWire {
     }
 }
 
-/// The marks kept in `state_dir`; none when the file is missing or unreadable.
-pub fn load(state_dir: &Path) -> MetaStore {
+/// The marks of the old store's file (`<state>/session-meta.json`), read once when the
+/// session database takes it in; none when the file is missing or unreadable.
+pub fn load_file(state_dir: &Path) -> MetaStore {
     let entries: BTreeMap<String, MetaWire> = std::fs::read_to_string(state_dir.join(FILE)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     MetaStore::from_entries(entries.into_iter().map(|(key, value)| (key, value.into())).collect())
 }
 
+/// The marks kept in `state_dir`'s session database; none when it can't be read.
+pub fn load(state_dir: &Path) -> MetaStore {
+    super::session_db::open(state_dir).and_then(|db| super::session_db::marks(&db)).unwrap_or_default()
+}
+
+/// Write the marks back to the session database.
 pub fn save(state_dir: &Path, marks: &MetaStore) -> std::io::Result<()> {
-    let entries: BTreeMap<_, MetaWire> = marks.entries().iter().map(|(key, value)| (key, value.into())).collect();
-    let text = serde_json::to_string_pretty(&entries).map_err(std::io::Error::other)?;
-    write_atomic(&state_dir.join(FILE), &text)
+    let mut db = super::session_db::open(state_dir)?;
+    super::session_db::save_marks(&mut db, marks)
 }
 
 #[cfg(test)]
@@ -68,19 +73,19 @@ mod tests {
             m.tags = vec!["b".into(), "a".into(), "b".into()];
         });
         save(&dir, &store).unwrap();
-        assert_eq!(std::fs::read_to_string(dir.join(FILE)).unwrap(), "{\n  \"100-1\": {\n    \"tags\": [\n      \"a\",\n      \"b\"\n    ],\n    \"pinned\": true,\n    \"archived\": false\n  }\n}");
         let again = load(&dir);
         assert_eq!(again.get(session), Meta { tags: vec!["a".into(), "b".into()], pinned: true, archived: false });
         let mut again = again;
         again.update(session, |m| *m = Meta::default());
         save(&dir, &again).unwrap();
-        assert_eq!(std::fs::read_to_string(dir.join(FILE)).unwrap().trim(), "{}");
+        assert!(load(&dir).entries().is_empty());
     }
 
     #[test]
-    fn a_damaged_file_means_no_marks_not_an_error() {
+    fn a_damaged_old_file_means_no_marks_not_an_error() {
         let dir = temp("damaged");
         std::fs::write(dir.join(FILE), "{ nope").unwrap();
+        assert!(!load_file(&dir).is_pinned(Path::new("x/1-1.json")));
         assert!(!load(&dir).is_pinned(Path::new("x/1-1.json")));
     }
 }

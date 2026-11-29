@@ -123,9 +123,18 @@ pub async fn build_engine(
 }
 
 /// Every saved session of every folder, newest first, marking `current` (the open one's
-/// file). The same files the terminal resumes.
-pub fn history_entries(current: Option<&Path>) -> Vec<ChatHistoryEntry> {
-    engine::saved_chats()
+/// key). The same session database the terminal resumes from. With a `query`, only the
+/// sessions whose text matches it, best match first.
+pub fn history_entries(current: Option<&Path>, query: Option<&str>) -> Vec<ChatHistoryEntry> {
+    let chats = engine::saved_chats();
+    let ordered: Vec<engine::SavedChat> = match query.map(str::trim).filter(|q| !q.is_empty()) {
+        None => chats,
+        Some(q) => engine::search_chats(q)
+            .into_iter()
+            .filter_map(|key| chats.iter().find(|c| c.path == key).cloned())
+            .collect(),
+    };
+    ordered
         .into_iter()
         .map(|c| ChatHistoryEntry {
             current: current.is_some_and(|p| p == c.path),
@@ -140,29 +149,23 @@ pub fn history_entries(current: Option<&Path>) -> Vec<ChatHistoryEntry> {
         .collect()
 }
 
+/// The engine's state folder (sessions, logs; attachments are staged under it).
+pub fn state_dir() -> Option<PathBuf> {
+    engine::state_dir()
+}
+
 /// What the engine's open session saves to.
 pub fn session_path(eng: &EngineHandle) -> Option<String> {
     eng.session_path().map(|p| p.to_string_lossy().into_owned())
 }
 
-/// How resuming a saved session went.
-pub enum Resumed {
-    /// Carrying on in the session's own file.
-    InPlace,
-    /// The file was written minutes ago (a terminal may have it open), so the conversation
-    /// continues in a new file and the original is left alone.
-    AsCopy,
-}
-
-/// Loads the session saved at `path` into `eng` (whose folder must be the session's).
-pub fn resume_session(eng: &mut EngineHandle, path: &Path) -> Result<Resumed, CommandError> {
-    let live = engine::recently_written(path, std::time::SystemTime::now());
-    eng.resume_from(path).map_err(|_| CommandError::Io)?;
-    if live {
-        eng.fork_session();
-        return Ok(Resumed::AsCopy);
-    }
-    Ok(Resumed::InPlace)
+/// Loads the saved session `path` into `eng` (whose folder must be the session's). Saving
+/// continues it in place; if another program (the terminal) saves it in the meantime, the
+/// engine carries on under a new key instead of overwriting those turns.
+pub fn resume_session(eng: &mut EngineHandle, path: &Path) -> Result<(), CommandError> {
+    eng.resume_from(path)
+        .map(|_| ())
+        .map_err(|_| CommandError::Io)
 }
 
 /// The open session's turns as transcript entries, numbered by `next_id`.

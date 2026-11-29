@@ -1,13 +1,17 @@
-//! Where saved sessions live on disk, and reading, listing and pruning them. The files are
-//! `<state dir>/sessions/<hash of the project folder>/<time>-<pid>.json`, one per session.
+//! Saved sessions: where they are kept, and reading, listing, saving and pruning them. They
+//! live in the session database (`<state dir>/sessions.db`, see
+//! [`super::session_db`]), each under the key its file used to have,
+//! `<state dir>/sessions/<hash of the project folder>/<time>-<pid>.json`, so a session is
+//! still named by a path.
 
 use std::path::{Path, PathBuf};
 
+use rusqlite::Connection;
 
-
-use crate::application::ports::SessionStore;
+use crate::application::ports::{SavedAt, SessionStore};
 use crate::domain::session_meta::MetaStore;
 use crate::domain::saved_session::{ResumeError, SavedSession, SessionEntry, SessionInfo};
+use crate::infrastructure::session_db;
 
 /// The project folder as it is keyed on disk: canonical when it can be.
 pub fn project_key(dir: &Path) -> String {
@@ -28,117 +32,154 @@ pub fn project_hash(project_dir: &Path) -> String {
     format!("{:016x}", fnv1a(project_key(project_dir).as_bytes()))
 }
 
-/// `<state_dir>/sessions/<hash of the canonical project folder>/`: one file per session.
+/// `<state_dir>/sessions/<hash of the canonical project folder>/`: the folder part of the
+/// project's session keys.
 pub fn project_sessions_dir(state_dir: &Path, project_dir: &Path) -> PathBuf {
     state_dir.join("sessions").join(project_hash(project_dir))
 }
 
-/// The single file older versions kept per project, `<state_dir>/sessions/<hash>.json`.
-/// It is still found (and resumed) like any session of the project.
+/// The key of the single file older versions kept per project, `<state_dir>/sessions/<hash>.json`.
 pub fn legacy_session_file(state_dir: &Path, project_dir: &Path) -> PathBuf {
     state_dir.join("sessions").join(format!("{}.json", project_hash(project_dir)))
 }
 
-/// A file for a session that starts now: `<project dir>/<now_ms>-<pid>.json`. A name that
-/// is taken (two sessions in one millisecond of one process) moves on a millisecond, so a
-/// new session never lands on, and overwrites, an older one.
+/// A key for a session that starts now: `<project dir>/<now_ms>-<pid>.json`. A key that is
+/// taken (two sessions in one millisecond of one process) moves on a millisecond, so a new
+/// session never lands on, and overwrites, an older one.
 pub fn new_session_file(state_dir: &Path, project_dir: &Path, now_ms: u64) -> PathBuf {
+    match session_db::open(state_dir) {
+        Ok(db) => fresh_key(&db, state_dir, project_dir, now_ms),
+        Err(_) => fresh_key_on_disk(state_dir, project_dir, now_ms),
+    }
+}
+
+fn fresh_key(db: &Connection, state_dir: &Path, project_dir: &Path, now_ms: u64) -> PathBuf {
+    let dir = project_sessions_dir(state_dir, project_dir);
+    let pid = std::process::id();
+    (now_ms..).map(|ms| dir.join(format!("{ms}-{pid}.json"))).find(|p| !session_db::exists(db, p) && !p.exists()).expect("an unbounded range")
+}
+
+fn fresh_key_on_disk(state_dir: &Path, project_dir: &Path, now_ms: u64) -> PathBuf {
     let dir = project_sessions_dir(state_dir, project_dir);
     let pid = std::process::id();
     (now_ms..).map(|ms| dir.join(format!("{ms}-{pid}.json"))).find(|p| !p.exists()).expect("an unbounded range")
 }
 
-/// Read one session file. One that is not for `project_dir` (a hash collision) is
-/// [`ResumeError::NotFound`].
-fn read_session(path: &Path, project_dir: &Path) -> Result<SavedSession, ResumeError> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(ResumeError::NotFound),
-        Err(e) => return Err(ResumeError::Io(e.to_string())),
-    };
-    let saved = crate::infrastructure::saved_session_wire::parse(&text).map_err(ResumeError::Corrupt)?;
-    if saved.project != project_key(project_dir) {
-        return Err(ResumeError::NotFound);
-    }
-    Ok(saved)
+fn db_error(e: &std::io::Error) -> ResumeError {
+    ResumeError::Io(e.to_string())
 }
 
-/// Every session file of the project: those in its folder, and the old single file.
-fn session_files(state_dir: &Path, project_dir: &Path) -> Vec<PathBuf> {
-    let listed = std::fs::read_dir(project_sessions_dir(state_dir, project_dir))
-        .into_iter()
-        .flatten()
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|x| x == "json"));
-    let legacy = legacy_session_file(state_dir, project_dir);
-    listed.chain(legacy.exists().then_some(legacy)).collect()
+/// Saves `saved` under `key` in `state_dir`'s database. `base` is the revision it was read
+/// at (`None` for a session not saved before); a session someone else saved since goes to a
+/// fresh key instead (see [`session_db::save`]).
+pub fn save(state_dir: &Path, key: &Path, saved: &SavedSession, base: Option<u64>) -> std::io::Result<SavedAt> {
+    let mut db = session_db::open(state_dir)?;
+    let project = PathBuf::from(&saved.project);
+    let written = session_db::save(&mut db, key, saved, base, |db| fresh_key(db, state_dir, &project, saved.saved_ms))?;
+    Ok(SavedAt { key: written.key, rev: written.rev })
 }
 
-/// The most recently saved session of `project_dir` other than `current` (the file the
-/// running session writes to). Sessions older than 14 days and files of other projects do
-/// not count. `NotFound` when there is none; a damaged file is skipped unless it is all
-/// there is, and then it is reported.
+/// The revision the session under `key` is at, if it is stored.
+pub fn revision(key: &Path) -> Option<u64> {
+    let state = session_db::state_of_key(key)?;
+    let db = session_db::open(&state).ok()?;
+    session_db::get(&db, key).ok().flatten().map(|r| r.rev)
+}
+
+/// Every stored session of the project, newest first.
+fn project_rows(state_dir: &Path, project_dir: &Path) -> Result<Vec<session_db::Row>, ResumeError> {
+    let db = session_db::open(state_dir).map_err(|e| db_error(&e))?;
+    session_db::of_project(&db, &project_key(project_dir)).map_err(|e| db_error(&e))
+}
+
+/// The keys of every stored session of the project.
+pub fn session_files(state_dir: &Path, project_dir: &Path) -> Vec<PathBuf> {
+    project_rows(state_dir, project_dir).map(|rows| rows.into_iter().map(|r| r.key).collect()).unwrap_or_default()
+}
+
+/// The most recently saved session of `project_dir` other than `current` (the one the
+/// running session writes to). Sessions older than 14 days do not count. `NotFound` when
+/// there is none.
 pub fn load_latest(
     state_dir: &Path,
     project_dir: &Path,
     now_ms: u64,
     current: Option<&Path>,
 ) -> Result<(PathBuf, SavedSession), ResumeError> {
-    let mut best: Option<(PathBuf, SavedSession)> = None;
-    let mut broken: Option<ResumeError> = None;
-    for path in session_files(state_dir, project_dir).into_iter().filter(|p| Some(p.as_path()) != current) {
-        match read_session(&path, project_dir) {
-            Ok(s) if s.expired(now_ms) => {}
-            // Equal times (a coarse clock): the later file name is the newer session.
-            Ok(s) if best.as_ref().is_none_or(|(p, b)| (s.saved_ms, &path) > (b.saved_ms, p)) => best = Some((path, s)),
-            Ok(_) | Err(ResumeError::NotFound) => {}
-            Err(e) => broken = Some(e),
-        }
-    }
-    best.ok_or(broken.unwrap_or(ResumeError::NotFound))
+    // Rows come newest first (equal times: the later key first).
+    project_rows(state_dir, project_dir)?
+        .into_iter()
+        .filter(|r| Some(r.key.as_path()) != current && !r.saved.expired(now_ms))
+        .map(|r| (r.key, r.saved))
+        .next()
+        .ok_or(ResumeError::NotFound)
 }
 
 /// Every usable saved session of `project_dir` other than `current`, newest first: the
 /// list `/resume` offers, the same sessions the desktop chat lists (one history, any age).
-/// Empty, damaged, archived and other projects' files are left out.
+/// Empty and archived sessions are left out.
 pub fn list_sessions(state_dir: &Path, project_dir: &Path, _now_ms: u64, current: Option<&Path>) -> Vec<SessionEntry> {
     let marks = super::session_meta::load(state_dir);
-    let mut found: Vec<(u64, SessionEntry)> = session_files(state_dir, project_dir)
+    let mut found: Vec<SessionEntry> = project_rows(state_dir, project_dir)
+        .unwrap_or_default()
         .into_iter()
-        .filter(|p| Some(p.as_path()) != current && !marks.is_archived(p))
-        .filter_map(|path| {
-            let saved = read_session(&path, project_dir).ok().filter(|s| s.sessions.turns() > 0)?;
-            let title = saved.sessions.title().unwrap_or_else(|| "(no message)".to_string());
-            Some((saved.saved_ms, SessionEntry { info: saved.info(), title, path }))
+        .filter(|r| Some(r.key.as_path()) != current && !marks.is_archived(&r.key) && r.saved.sessions.turns() > 0)
+        .map(|r| {
+            let title = r.saved.sessions.title().unwrap_or_else(|| "(no message)".to_string());
+            SessionEntry { info: r.saved.info(), title, path: r.key }
         })
         .collect();
-    // Equal times (a coarse clock): the later file name is the newer session.
-    found.sort_by(|(a, x), (b, y)| (b, &y.path).cmp(&(a, &x.path)));
     // Pinned sessions stay on top (the sort is stable, so each group keeps its order).
-    found.sort_by_key(|(_, e)| !marks.is_pinned(&e.path));
-    found.into_iter().map(|(_, e)| e).collect()
+    found.sort_by_key(|e| !marks.is_pinned(&e.path));
+    found
 }
 
-/// Load one session file of the project, as chosen from [`list_sessions`].
+/// Load one session of the project, as chosen from [`list_sessions`]. One that is not for
+/// `project_dir` is [`ResumeError::NotFound`].
 pub fn load_path(project_dir: &Path, path: &Path) -> Result<SavedSession, ResumeError> {
-    read_session(path, project_dir)
+    let state = session_db::state_of_key(path).ok_or(ResumeError::NotFound)?;
+    let db = session_db::open(&state).map_err(|e| db_error(&e))?;
+    let row = session_db::get(&db, path).map_err(|e| db_error(&e))?.ok_or(ResumeError::NotFound)?;
+    if row.saved.project != project_key(project_dir) {
+        return Err(ResumeError::NotFound);
+    }
+    Ok(row.saved)
+}
+
+/// Every stored session of every project, newest first: `(key, session, size)`.
+pub fn scan_all(state_dir: &Path) -> Vec<(PathBuf, SavedSession, u64)> {
+    session_db::open(state_dir)
+        .and_then(|db| session_db::all(&db))
+        .map(|rows| rows.into_iter().map(|r| (r.key, r.saved, r.bytes)).collect())
+        .unwrap_or_default()
+}
+
+/// Deletes the session stored under `key`; true when there was one.
+pub fn delete(state_dir: &Path, key: &Path) -> bool {
+    session_db::open(state_dir).and_then(|db| session_db::delete(&db, key)).unwrap_or(false)
+}
+
+/// The keys of the sessions whose text (title, prompts, replies, tools) matches every word
+/// of `query`, best match first.
+pub fn search(state_dir: &Path, query: &str) -> Vec<PathBuf> {
+    session_db::open(state_dir).and_then(|db| session_db::search(&db, query)).unwrap_or_default()
 }
 
 /// Keep at most [`SAVED_KEEP`] sessions of the project: delete the oldest, never `current`.
-/// A file that cannot be read counts as the oldest. Cheap while under the cap (a listing).
 pub fn prune(state_dir: &Path, project_dir: &Path, current: &Path) {
     let marks = super::session_meta::load(state_dir);
+    let Ok(db) = session_db::open(state_dir) else { return };
     // Pinned sessions are never deleted and do not count towards the cap.
-    let files: Vec<PathBuf> = session_files(state_dir, project_dir).into_iter().filter(|p| !marks.is_pinned(p)).collect();
-    if files.len() <= SAVED_KEEP {
-        return;
-    }
-    let mut aged: Vec<(u64, PathBuf)> =
-        files.into_iter().map(|p| (read_session(&p, project_dir).map_or(0, |s| s.saved_ms), p)).collect();
-    aged.sort();
-    let surplus = aged.len() - SAVED_KEEP;
-    for (_, path) in aged.into_iter().filter(|(_, p)| p != current).take(surplus) {
-        let _ = std::fs::remove_file(path);
+    let keys: Vec<PathBuf> = session_db::of_project(&db, &project_key(project_dir))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| r.key)
+        .filter(|k| !marks.is_pinned(k))
+        .collect();
+    let surplus = keys.len().saturating_sub(SAVED_KEEP);
+    // Rows come newest first: delete the oldest, passing over the current session.
+    for key in keys.iter().rev().filter(|k| k.as_path() != current).take(surplus) {
+        let _ = session_db::delete(&db, key);
     }
 }
 
@@ -154,10 +195,10 @@ pub fn saved_session_info(project_dir: &Path) -> Option<SessionInfo> {
     saved_session_info_in(&jev_shared::infrastructure::jsonl_log::state_dir()?, project_dir, jev_shared::infrastructure::jsonl_log::now_ms())
 }
 
-/// The session files on disk, as the use cases see them.
-pub struct FileSessions;
+/// The saved sessions as the use cases see them: the session database.
+pub struct DbSessions;
 
-impl SessionStore for FileSessions {
+impl SessionStore for DbSessions {
     fn render_session(&self, saved: &SavedSession) -> String {
         crate::infrastructure::saved_session_wire::render(saved)
     }
@@ -167,11 +208,14 @@ impl SessionStore for FileSessions {
     fn project_key(&self, dir: &Path) -> String {
         project_key(dir)
     }
-    fn project_sessions_dir(&self, state_dir: &Path, project_dir: &Path) -> PathBuf {
-        project_sessions_dir(state_dir, project_dir)
-    }
     fn new_session_file(&self, state_dir: &Path, project_dir: &Path, now_ms: u64) -> PathBuf {
         new_session_file(state_dir, project_dir, now_ms)
+    }
+    fn save_session(&self, state_dir: &Path, key: &Path, saved: &SavedSession, base: Option<u64>) -> std::io::Result<SavedAt> {
+        save(state_dir, key, saved, base)
+    }
+    fn revision(&self, key: &Path) -> Option<u64> {
+        revision(key)
     }
     fn load_latest(&self, state_dir: &Path, project_dir: &Path, now_ms: u64, current: Option<&Path>) -> Result<(PathBuf, SavedSession), ResumeError> {
         load_latest(state_dir, project_dir, now_ms, current)
@@ -181,6 +225,12 @@ impl SessionStore for FileSessions {
     }
     fn load_path(&self, project_dir: &Path, path: &Path) -> Result<SavedSession, ResumeError> {
         load_path(project_dir, path)
+    }
+    fn scan_all(&self, state_dir: &Path) -> Vec<(PathBuf, SavedSession, u64)> {
+        scan_all(state_dir)
+    }
+    fn delete_session(&self, state_dir: &Path, key: &Path) -> bool {
+        delete(state_dir, key)
     }
     fn prune(&self, state_dir: &Path, project_dir: &Path, current: &Path) {
         prune(state_dir, project_dir, current);
@@ -243,57 +293,55 @@ mod tests {
 
     fn store(state: &Path, dir: &Path, saved: &SavedSession) -> PathBuf {
         let path = new_session_file(state, dir, saved.saved_ms);
-        write_atomic(&path, &crate::infrastructure::saved_session_wire::render(saved)).unwrap();
-        path
+        save(state, &path, saved, None).unwrap().key
     }
 
     #[test]
-    fn a_saved_session_round_trips_through_its_file() {
+    fn a_saved_session_round_trips_through_the_database() {
         let (state, project) = (TempState::new("rt-state"), TempState::new("rt-proj"));
         let saved = saved_for(&project.0, NOW - 1000);
-        store(&state.0, &project.0, &saved);
-        let (_file, back) = load_latest(&state.0, &project.0, NOW, None).unwrap();
+        let key = store(&state.0, &project.0, &saved);
+        let (file, back) = load_latest(&state.0, &project.0, NOW, None).unwrap();
+        assert_eq!(file, key);
         assert_eq!((back.saved_ms, back.project.as_str()), (NOW - 1000, saved.project.as_str()));
         assert_eq!(back.current, Some((ProviderId::Claude, "m1".into())));
         assert_eq!(back.sessions.session_id(ProviderId::Claude), Some("s1"));
         let info = saved_session_info_in(&state.0, &project.0, NOW).unwrap();
         assert_eq!(info, SessionInfo { turns: 1, last_used_ms: NOW - 1000, providers: vec![ProviderId::Claude], current: back.current });
-        // Written atomically and privately: no temp file left, owner-only on unix.
-        let names: Vec<_> = std::fs::read_dir(project_sessions_dir(&state.0, &project.0)).unwrap().flatten().map(|e| e.file_name()).collect();
-        assert_eq!(names.len(), 1, "{names:?}");
+        assert_eq!(load_path(&project.0, &key).unwrap().saved_ms, NOW - 1000);
+        assert_eq!(revision(&key), Some(1));
+        // Kept privately: the database is owner-only on unix, and no session file is written.
+        assert!(!key.exists());
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&_file).unwrap().permissions().mode();
+            let mode = std::fs::metadata(state.0.join(session_db::DB_FILE)).unwrap().permissions().mode();
             assert_eq!(mode & 0o077, 0);
         }
     }
 
     #[test]
-    fn a_garbage_or_foreign_file_is_an_error_not_a_session() {
+    fn another_project_s_session_is_not_ours() {
         let (state, project) = (TempState::new("bad-state"), TempState::new("bad-proj"));
         assert_eq!(load_latest(&state.0, &project.0, NOW, None).unwrap_err(), ResumeError::NotFound);
-        let file = new_session_file(&state.0, &project.0, NOW);
-        for junk in ["not json at all", "[1,2,3]", "{}", r#"{"project":"x"}"#] {
-            write_atomic(&file, junk).unwrap();
-            assert!(matches!(load_latest(&state.0, &project.0, NOW, None), Err(ResumeError::Corrupt(_))), "{junk}");
-            assert_eq!(saved_session_info_in(&state.0, &project.0, NOW), None);
-        }
-        // A file that says it is for another project is not ours.
         let mut other = saved_for(&project.0, NOW);
         other.project = "/somewhere/else".into();
-        write_atomic(&file, &crate::infrastructure::saved_session_wire::render(&other)).unwrap();
+        let key = new_session_file(&state.0, &project.0, NOW);
+        save(&state.0, &key, &other, None).unwrap();
         assert_eq!(load_latest(&state.0, &project.0, NOW, None).unwrap_err(), ResumeError::NotFound);
+        assert_eq!(load_path(&project.0, &key).unwrap_err(), ResumeError::NotFound);
+        assert_eq!(load_path(&project.0, Path::new("/nowhere/1-1.json")).unwrap_err(), ResumeError::NotFound);
     }
 
     #[test]
-    fn sessions_older_than_fourteen_days_are_ignored() {
+    fn sessions_older_than_fourteen_days_are_not_offered_at_start_but_are_listed() {
         let (state, project) = (TempState::new("age-state"), TempState::new("age-proj"));
-        let file = store(&state.0, &project.0, &saved_for(&project.0, NOW - 13 * DAY));
+        let key = store(&state.0, &project.0, &saved_for(&project.0, NOW - 13 * DAY));
         assert!(saved_session_info_in(&state.0, &project.0, NOW).is_some());
-        write_atomic(&file, &crate::infrastructure::saved_session_wire::render(&saved_for(&project.0, NOW - 15 * DAY))).unwrap();
+        save(&state.0, &key, &saved_for(&project.0, NOW - 15 * DAY), Some(1)).unwrap();
         assert_eq!(saved_session_info_in(&state.0, &project.0, NOW), None);
         assert_eq!(load_latest(&state.0, &project.0, NOW, None).unwrap_err(), ResumeError::NotFound);
+        assert_eq!(list_sessions(&state.0, &project.0, NOW, None).len(), 1, "the history keeps it");
     }
 
     #[test]
@@ -304,70 +352,80 @@ mod tests {
         let expired = store(&state.0, &project.0, &saved_for(&project.0, NOW - 20 * DAY));
         assert_eq!(load_latest(&state.0, &project.0, NOW, None).unwrap().0, newer);
         assert_eq!(load_latest(&state.0, &project.0, NOW, Some(&newer)).unwrap().0, old, "the running session is skipped");
-        std::fs::remove_file(&old).unwrap();
+        assert!(delete(&state.0, &old));
         assert_eq!(load_latest(&state.0, &project.0, NOW, Some(&newer)).unwrap_err(), ResumeError::NotFound);
-        assert!(expired.exists(), "an expired file is ignored, not deleted by a lookup");
+        assert!(session_files(&state.0, &project.0).contains(&expired), "an expired session is ignored, not deleted by a lookup");
     }
 
     #[test]
-    fn the_old_single_file_is_still_found_and_ranks_by_its_time() {
+    fn old_files_are_taken_in_once_including_the_single_legacy_file() {
         let (state, project) = (TempState::new("legacy-state"), TempState::new("legacy-proj"));
         let legacy = legacy_session_file(&state.0, &project.0);
-        write_atomic(&legacy, &crate::infrastructure::saved_session_wire::render(&saved_for(&project.0, NOW - DAY))).unwrap();
+        let folder = project_sessions_dir(&state.0, &project.0);
+        std::fs::create_dir_all(&folder).unwrap();
+        let render = crate::infrastructure::saved_session_wire::render;
+        write_atomic(&legacy, &render(&saved_for(&project.0, NOW - DAY))).unwrap();
+        write_atomic(&folder.join("1-1.json"), "{ broken").unwrap();
+        let file = folder.join(format!("{}-7.json", NOW - 2 * DAY));
+        write_atomic(&file, &render(&saved_for(&project.0, NOW - 2 * DAY))).unwrap();
         assert_eq!(load_latest(&state.0, &project.0, NOW, None).unwrap().0, legacy);
-        assert_eq!(saved_session_info_in(&state.0, &project.0, NOW).unwrap().turns, 1);
+        assert_eq!(load_latest(&state.0, &project.0, NOW, Some(&legacy)).unwrap().0, file);
+        assert_eq!(session_files(&state.0, &project.0).len(), 2, "the damaged file is skipped");
         let newer = store(&state.0, &project.0, &saved_for(&project.0, NOW - 1000));
         assert_eq!(load_latest(&state.0, &project.0, NOW, None).unwrap().0, newer);
-        assert_eq!(load_latest(&state.0, &project.0, NOW, Some(&newer)).unwrap().0, legacy);
     }
 
     #[test]
-    fn a_damaged_file_is_skipped_when_a_good_one_exists() {
-        let (state, project) = (TempState::new("skip-state"), TempState::new("skip-proj"));
-        let good = store(&state.0, &project.0, &saved_for(&project.0, NOW - DAY));
-        write_atomic(&project_sessions_dir(&state.0, &project.0).join("1-1.json"), "{ broken").unwrap();
-        assert_eq!(load_latest(&state.0, &project.0, NOW, None).unwrap().0, good);
-    }
-
-    #[test]
-    fn new_session_files_never_collide() {
+    fn new_session_keys_never_collide() {
         let (state, project) = (TempState::new("collide-state"), TempState::new("collide-proj"));
         let first = store(&state.0, &project.0, &saved_for(&project.0, NOW));
         let second = new_session_file(&state.0, &project.0, NOW);
-        assert_ne!(first, second, "a session started in the same millisecond must not take over the first one's file");
+        assert_ne!(first, second, "a session started in the same millisecond must not take over the first one's key");
         assert_eq!(second.parent(), Some(project_sessions_dir(&state.0, &project.0).as_path()));
+    }
+
+    #[test]
+    fn a_save_over_a_newer_revision_continues_under_a_new_key() {
+        let (state, project) = (TempState::new("rev-state"), TempState::new("rev-proj"));
+        let key = store(&state.0, &project.0, &saved_for(&project.0, NOW));
+        // Two programs both read revision 1; the second to save keeps its turns elsewhere.
+        assert_eq!(save(&state.0, &key, &saved_for(&project.0, NOW + 1), Some(1)).unwrap(), SavedAt { key: key.clone(), rev: 2 });
+        let late = save(&state.0, &key, &saved_for(&project.0, NOW + 2), Some(1)).unwrap();
+        assert_ne!(late.key, key);
+        assert_eq!(late.rev, 1);
+        assert_eq!(session_files(&state.0, &project.0).len(), 2);
     }
 
     #[test]
     fn only_the_newest_sessions_are_kept_and_the_current_one_never_goes() {
         let (state, project) = (TempState::new("prune-state"), TempState::new("prune-proj"));
         let total = SAVED_KEEP + 3;
-        let files: Vec<PathBuf> = (0..total).map(|i| store(&state.0, &project.0, &saved_for(&project.0, NOW - (total as u64 + 10 - i as u64) * 1000))).collect();
-        prune(&state.0, &project.0, &files[total - 1]);
+        let keys: Vec<PathBuf> = (0..total).map(|i| store(&state.0, &project.0, &saved_for(&project.0, NOW - (total as u64 + 10 - i as u64) * 1000))).collect();
+        prune(&state.0, &project.0, &keys[total - 1]);
         let left = session_files(&state.0, &project.0);
         assert_eq!(left.len(), SAVED_KEEP);
-        assert!(files[..3].iter().all(|f| !f.exists()), "the three oldest are gone");
-        assert!(files[3..].iter().all(|f| f.exists()));
+        assert!(keys[..3].iter().all(|k| !left.contains(k)), "the three oldest are gone");
         // The current session is spared even when it is the oldest.
         let oldest = store(&state.0, &project.0, &saved_for(&project.0, NOW - 10_000_000));
         prune(&state.0, &project.0, &oldest);
-        assert!(oldest.exists());
-        assert_eq!(session_files(&state.0, &project.0).len(), SAVED_KEEP);
-        assert!(!files[3].exists(), "the next oldest went instead");
+        let left = session_files(&state.0, &project.0);
+        assert!(left.contains(&oldest));
+        assert_eq!(left.len(), SAVED_KEEP);
+        assert!(!left.contains(&keys[3]), "the next oldest went instead");
     }
 
     #[test]
-    fn each_project_has_its_own_file_and_the_name_is_stable() {
+    fn each_project_has_its_own_sessions_and_the_name_is_stable() {
         let state = TempState::new("iso-state");
         let (a, b) = (TempState::new("iso-a"), TempState::new("iso-b"));
         assert_ne!(project_sessions_dir(&state.0, &a.0), project_sessions_dir(&state.0, &b.0));
-        // A path spelled differently but the same folder keys the same file.
+        // A path spelled differently but the same folder keys the same sessions.
         let roundabout = a.0.join("..").join(a.0.file_name().unwrap());
         assert_eq!(project_sessions_dir(&state.0, &a.0), project_sessions_dir(&state.0, &roundabout));
         store(&state.0, &a.0, &saved_for(&a.0, NOW));
         assert!(saved_session_info_in(&state.0, &a.0, NOW).is_some());
         assert_eq!(saved_session_info_in(&state.0, &b.0, NOW), None);
-        // FNV-1a test vector, so the file names never drift between releases.
+        // FNV-1a test vector, so the keys never drift between releases.
         assert_eq!(fnv1a(b""), 0xcbf2_9ce4_8422_2325);
         assert_eq!(fnv1a(b"a"), 0xaf63_dc4c_8601_ec8c);
     }
@@ -379,6 +437,15 @@ mod tests {
         saved.sessions = Sessions::new();
         store(&state.0, &project.0, &saved);
         assert_eq!(saved_session_info_in(&state.0, &project.0, NOW), None);
+        assert!(list_sessions(&state.0, &project.0, NOW, None).is_empty());
+    }
+
+    #[test]
+    fn search_reaches_every_turn() {
+        let (state, project) = (TempState::new("search-state"), TempState::new("search-proj"));
+        let key = store(&state.0, &project.0, &saved_for(&project.0, NOW));
+        assert_eq!(search(&state.0, "hello"), vec![key]);
+        assert!(search(&state.0, "nothing").is_empty());
     }
 
     #[test]

@@ -533,14 +533,17 @@ each value and which file it came from.
 
 #### Saved sessions
 
-Every session has its own file under `<state dir>/sessions/<project>/`
-(`~/.local/state/jev-router`, or `$XDG_STATE_HOME/jev-router`), written after every turn. A new
-session never touches an older one: the last 200 per folder are kept, and `/resume` lists them
-at any age. Flashboard's Chat reads and writes the same files (one history), listing every
-folder's sessions. On start, the
+Sessions are saved after every turn in one database, `sessions.db` in the state folder
+(`~/.local/state/jev-router`, or `$XDG_STATE_HOME/jev-router`), shared by `jev-code` and
+Flashboard's Chat: one history, read and written by both, safely at the same time. A new
+session never touches an older one; the last 200 per folder are kept, and `/resume` lists them
+at any age. Replies are kept whole, and every word said is searchable. If two programs
+continue the same session at once, the later save becomes a new session rather than overwrite
+the other's turns. (Older versions kept one JSON file per session under `sessions/`; the first
+run takes those and `session-meta.json` in and leaves the files as a backup.) On start, the
 most recent earlier session of the folder is offered with a dim line (`previous session: 12
-turns, 2h ago · /resume`); `-c` or `/resume` loads it and carries on in the same file, and
-`/resume` again steps back to the one before. `/new` starts a new file and leaves the old ones.
+turns, 2h ago · /resume`); `-c` or `/resume` loads it and carries on in the same session, and
+`/resume` again steps back to the one before. `/new` starts a new session and leaves the old ones.
 
 #### Environment and keys
 

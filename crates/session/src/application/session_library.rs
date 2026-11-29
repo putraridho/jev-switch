@@ -54,28 +54,14 @@ impl LibraryEntry {
     }
 }
 
-fn session_dirs(state_dir: &Path) -> Vec<PathBuf> {
-    std::fs::read_dir(state_dir.join("sessions")).into_iter().flatten().filter_map(|e| e.ok().map(|e| e.path())).collect()
-}
-
-/// Every readable session file under `<state>/sessions/`, in any project, newest first.
-/// Damaged files are skipped (they stay on disk; `clean` removes them).
+/// Every saved session, in any project, newest first, with its marks.
 pub fn scan_all(store: &dyn SessionStore, state_dir: &Path) -> Vec<LibraryEntry> {
     let meta = store.load_marks(state_dir);
-    let files = session_dirs(state_dir).into_iter().flat_map(|p| {
-        if p.is_dir() {
-            std::fs::read_dir(p).into_iter().flatten().filter_map(|e| e.ok().map(|e| e.path())).collect()
-        } else {
-            vec![p]
-        }
-    });
-    let mut found: Vec<LibraryEntry> = files
-        .filter(|p| p.extension().is_some_and(|x| x == "json"))
-        .filter_map(|path| {
-            let text = std::fs::read_to_string(&path).ok()?;
-            let saved = store.parse_session(&text).ok().filter(|s| s.sessions.turns() > 0)?;
-            Some(LibraryEntry { bytes: text.len() as u64, meta: meta.get(&path), path, saved })
-        })
+    let mut found: Vec<LibraryEntry> = store
+        .scan_all(state_dir)
+        .into_iter()
+        .filter(|(_, saved, _)| saved.sessions.turns() > 0)
+        .map(|(path, saved, bytes)| LibraryEntry { meta: meta.get(&path), path, saved, bytes })
         .collect();
     found.sort_by(|a, b| (b.saved.saved_ms, &b.path).cmp(&(a.saved.saved_ms, &a.path)));
     found

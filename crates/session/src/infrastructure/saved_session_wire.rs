@@ -9,8 +9,8 @@ use crate::domain::turn_record::TurnRecord;
 use jev_shared::ProviderId;
 
 /// The session as JSON for saving: CLI session ids, how far each provider has seen,
-/// and the turn log with every reply cut to [`SAVED_REPLY_CHARS`].
-fn sessions_to_json(sessions: &Sessions) -> Value {
+/// and the turn log, every reply cut to `reply_cap` characters when there is one.
+fn sessions_to_json(sessions: &Sessions, reply_cap: Option<usize>) -> Value {
     let ids: serde_json::Map<String, Value> = sessions.ids.iter().map(|(p, id)| (p.as_str().into(), json!(id))).collect();
     let seen: serde_json::Map<String, Value> = sessions.seen.iter().map(|(p, n)| (p.as_str().into(), json!(n))).collect();
     let log: Vec<Value> = sessions
@@ -21,7 +21,7 @@ fn sessions_to_json(sessions: &Sessions) -> Value {
                 "prompt": r.prompt,
                 "provider": r.provider.as_str(),
                 "model": r.model,
-                "reply": truncate_chars(&r.reply, SAVED_REPLY_CHARS),
+                "reply": reply_cap.map_or_else(|| r.reply.clone(), |cap| truncate_chars(&r.reply, cap)),
                 "tools": r.tools,
                 "ok": r.ok,
             })
@@ -76,13 +76,13 @@ fn sessions_from_json(v: &Value) -> Sessions {
     out
 }
 
-fn to_json(saved: &SavedSession) -> Value {
+fn to_json(saved: &SavedSession, reply_cap: Option<usize>) -> Value {
     json!({
         "version": 1,
         "project": saved.project,
         "saved_ms": saved.saved_ms,
         "current": saved.current.as_ref().map(|(p, m)| json!({ "provider": p.as_str(), "model": m })),
-        "sessions": sessions_to_json(&saved.sessions),
+        "sessions": sessions_to_json(&saved.sessions, reply_cap),
     })
 }
 
@@ -104,9 +104,15 @@ pub fn parse(text: &str) -> Result<SavedSession, String> {
     from_json(&value)
 }
 
-/// Render a saved session in the on-disk format.
+/// Render a saved session in the file format (exports), replies cut to
+/// [`SAVED_REPLY_CHARS`].
 pub fn render(saved: &SavedSession) -> String {
-    to_json(saved).to_string()
+    to_json(saved, Some(SAVED_REPLY_CHARS)).to_string()
+}
+
+/// The same format with every reply whole, as the session database keeps it.
+pub fn render_full(saved: &SavedSession) -> String {
+    to_json(saved, None).to_string()
 }
 
 #[cfg(test)]
@@ -132,7 +138,7 @@ mod tests {
         s.set_session_id(ProviderId::Codex, "xyz".into());
         s.record(rec(ProviderId::Claude, "one", "r1", &["Edit src/a.rs"], true));
         s.record(rec(ProviderId::Codex, "two", &"r".repeat(SAVED_REPLY_CHARS + 500), &[], false));
-        let back = sessions_from_json(&sessions_to_json(&s));
+        let back = sessions_from_json(&sessions_to_json(&s, Some(SAVED_REPLY_CHARS)));
         assert_eq!(back.session_id(ProviderId::Claude), Some("abc"));
         assert_eq!(back.session_id(ProviderId::Codex), Some("xyz"));
         assert_eq!(back.turns(), 2);
@@ -151,12 +157,12 @@ mod tests {
         assert_eq!(s.title(), None);
         s.set_name(Some("  parser   fix "));
         assert_eq!(s.name(), Some("parser fix"));
-        let back = sessions_from_json(&sessions_to_json(&s));
+        let back = sessions_from_json(&sessions_to_json(&s, Some(SAVED_REPLY_CHARS)));
         assert_eq!(back.name(), Some("parser fix"));
         assert_eq!(back.title().as_deref(), Some("parser fix"));
         s.set_name(Some("   "));
         assert_eq!(s.name(), None, "a blank name takes the name away");
-        assert!(sessions_to_json(&s).get("name").is_none());
+        assert!(sessions_to_json(&s, Some(SAVED_REPLY_CHARS)).get("name").is_none());
     }
 
     #[test]

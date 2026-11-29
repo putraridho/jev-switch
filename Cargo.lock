@@ -2340,6 +2340,7 @@ dependencies = [
  "jev-backend",
  "jev-shared",
  "jev-testkit",
+ "rusqlite",
  "serde",
  "serde_json",
  "tokio",

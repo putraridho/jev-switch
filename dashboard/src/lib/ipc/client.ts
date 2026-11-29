@@ -42,8 +42,9 @@ export interface IpcClient {
     name: string,
     data: string,
   ): Promise<Outcome<ChatAttachResult>>;
-  /** Every saved chat session of every folder, newest first. */
-  chatHistory(): Promise<Outcome<ChatHistoryEntry[]>>;
+  /** Every saved chat session of every folder, newest first; with `query`, the sessions
+      whose words (title, prompts, replies, tools) match it, best match first. */
+  chatHistory(query?: string): Promise<Outcome<ChatHistoryEntry[]>>;
   /** Opens a saved session from the history and carries on from it. */
   chatOpen(path: string): Promise<Outcome<ChatSessionState>>;
   /** Keeps long pasted text as an attachment. */

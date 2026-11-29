@@ -76,8 +76,10 @@ export function createTauriClient(): IpcClient {
         status: "error",
         error: { code: "internal" },
       })),
-    chatHistory: () =>
-      invoke<Outcome<ChatHistoryEntry[]>>("chat_history").catch(() => ({
+    chatHistory: (query) =>
+      invoke<Outcome<ChatHistoryEntry[]>>("chat_history", {
+        query: query ?? null,
+      }).catch(() => ({
         status: "error",
         error: { code: "internal" },
       })),

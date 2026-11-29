@@ -19,8 +19,9 @@ impl Engine {
         self.last_changes = None;
         self.change_history.clear();
         self.runtime.forget_unusable_here();
-        // The saved file stays (it can be resumed); the next save starts a new one.
+        // The saved session stays (it can be resumed); the next save starts a new one.
         self.session_file = None;
+        self.session_rev = None;
     }
 
     /// Point a test engine at a state folder after it was built.
@@ -42,8 +43,10 @@ impl Engine {
     }
 
     /// Save the session now and say why not on failure. A session with no turns is not
-    /// written. Each session has its own file (see [`jev_session::application::ports::SessionStore::new_session_file`]), so
+    /// written. Each session has its own key (see [`jev_session::application::ports::SessionStore::new_session_file`]), so
     /// saving never touches an earlier session; the oldest beyond [`jev_session::infrastructure::session_file::SAVED_KEEP`] are deleted.
+    /// A session another program saved since this one read it is not overwritten: this one
+    /// continues under a new key.
     /// Turns save themselves best-effort; the binary calls this once more on exit.
     pub fn save_now(&mut self) -> std::io::Result<()> {
         let Some(state) = self.persist.clone() else { return Ok(()) };
@@ -61,9 +64,10 @@ impl Engine {
             sessions: self.sessions.clone(),
             current: self.routing.current.clone(),
         };
-        self.host.write_private(&path, &self.session_store.render_session(&saved))?;
-        self.session_store.prune(&state, &self.dir, &path);
-        self.session_file = Some(path);
+        let at = self.session_store.save_session(&state, &path, &saved, self.session_rev)?;
+        self.session_store.prune(&state, &self.dir, &at.key);
+        self.session_file = Some(at.key);
+        self.session_rev = Some(at.rev);
         Ok(())
     }
 
@@ -95,13 +99,8 @@ impl Engine {
         Ok(self.adopt(path.to_path_buf(), saved))
     }
 
-    /// Keep the conversation but save from the next turn into a new file, leaving the one it
-    /// came from alone: for carrying on a session another process may still be writing.
-    pub fn fork_session(&mut self) {
-        self.session_file = None;
-    }
-
     pub(super) fn adopt(&mut self, path: std::path::PathBuf, saved: SavedSession) -> SessionInfo {
+        self.session_rev = self.session_store.revision(&path);
         self.session_file = Some(path);
         let info = saved.info();
         self.previous = saved.sessions.last_answered().map(|(p, r)| (p.to_string(), r.to_string()));

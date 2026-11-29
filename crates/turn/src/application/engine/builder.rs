@@ -80,6 +80,7 @@ impl Engine {
             settings: None,
             git_snapshot: None,
             session_file: None,
+            session_rev: None,
             mode: Mode::default(),
             effort: EffortSetting::default(),
             allowed_tools,

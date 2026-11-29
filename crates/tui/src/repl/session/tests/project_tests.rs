@@ -14,12 +14,18 @@ fn rig_with_state(name: &str, script: &str) -> Rig {
     r
 }
 
+/// The session as saved under `key`, in the saved-session format.
+fn stored(r: &Rig, key: &std::path::Path) -> String {
+    let saved = jev_session::infrastructure::session_file::load_path(r.repl.engine.dir(), key).unwrap();
+    jev_session::infrastructure::saved_session_wire::render_full(&saved)
+}
+
 #[tokio::test]
 async fn compact_uses_a_fresh_cli_even_when_the_old_history_exceeds_every_window() {
     let mut r = rig_with_state("compact-full", "case \"$FAKE_PROMPT\" in Summarise*) test -z \"$FAKE_SESSION_ID\" || exit 1; printf '%s' \"$FAKE_PROMPT\" > summary-request; printf 'FIN:recovered summary\\n';; *) printf 'TOOL:Read src/main.rs\\nFIN:original answer\\n';; esac");
     send(&mut r, "original goal").await;
     let path = r.repl.engine.session_path().unwrap().to_path_buf();
-    let saved = std::fs::read(&path).unwrap();
+    let saved = stored(&r, &path);
     let mut oversized = r.repl.engine.sessions.log()[0].clone();
     oversized.prompt = "x".repeat(8_000_000);
     oversized.reply = "latest next step".into();
@@ -33,7 +39,7 @@ async fn compact_uses_a_fresh_cli_even_when_the_old_history_exceeds_every_window
     for expected in ["original goal", "original answer", "Read src/main.rs", "latest next step", "keep paths", "omitted to fit"] {
         assert!(request.contains(expected), "missing {expected}");
     }
-    assert_eq!(std::fs::read(&path).unwrap(), saved, "the temporary summary must not overwrite the old saved session");
+    assert_eq!(stored(&r, &path), saved, "the temporary summary must not overwrite the old saved session");
     assert_eq!(r.repl.engine.sessions.turns(), 0);
     assert!(r.repl.engine.session_path().is_none());
     assert!(r.repl.with_carry("next").contains("recovered summary"));
@@ -45,7 +51,7 @@ async fn compact_failure_preserves_the_conversation_and_saved_session() {
     let mut r = rig_with_state("compact-failed", "case \"$FAKE_PROMPT\" in Summarise*) printf 'context window exceeded\\n' >&2; exit 1;; *) printf 'FIN:original answer\\n';; esac");
     send(&mut r, "original goal").await;
     let path = r.repl.engine.session_path().unwrap().to_path_buf();
-    let saved = std::fs::read(&path).unwrap();
+    let saved = stored(&r, &path);
     let records = r.repl.engine.sessions.log().to_vec();
     let mode = r.repl.engine.mode();
     r.repl.carry.push("waiting note".into());
@@ -58,7 +64,7 @@ async fn compact_failure_preserves_the_conversation_and_saved_session() {
     assert_eq!(r.repl.log().turns().len(), 1);
     assert_eq!(r.repl.carry, ["waiting note"]);
     assert_eq!(r.repl.engine.session_path(), Some(path.as_path()));
-    assert_eq!(std::fs::read(path).unwrap(), saved);
+    assert_eq!(stored(&r, &path), saved);
 }
 
 #[tokio::test]

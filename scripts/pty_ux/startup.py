@@ -1,6 +1,8 @@
 """Scenarios: banner, suggestions, update, turns, ctrl keys, help views."""
 
 from .harness import *  # noqa: F401,F403
+import contextlib
+import sqlite3
 
 
 @scenario
@@ -243,9 +245,13 @@ def ctrl_d_exits_cleanly_and_saves_the_session(w):
         prompt_ready(p)
         ask(p, "explain quick")
         quit_with_ctrl_d(p)
-        sessions = os.path.join(w.jev_state, "sessions")
-        if not (os.path.isdir(sessions) and os.listdir(sessions)):
-            raise Fail("the session should have been saved under <state>/sessions")
+        db = os.path.join(w.jev_state, "sessions.db")
+        saved = 0
+        if os.path.isfile(db):
+            with contextlib.closing(sqlite3.connect(db)) as conn:
+                saved = conn.execute("SELECT count(*) FROM sessions").fetchone()[0]
+        if saved == 0:
+            raise Fail("the session should have been saved in <state>/sessions.db")
     finally:
         p.close()
 

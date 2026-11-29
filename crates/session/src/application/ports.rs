@@ -1,33 +1,48 @@
-//! The door the use cases have to where sessions are kept: the session files of a project
-//! and the marks beside them.
+//! The door the use cases have to where sessions are kept: the saved sessions of every
+//! project and their marks.
 //!
 //! Owns the port ([`SessionStore`]). Use cases receive it through their constructor or as a
 //! parameter; the composition roots pass the real adapter,
-//! [`crate::infrastructure::session_file::FileSessions`], and tests pass their own.
+//! [`crate::infrastructure::session_file::DbSessions`], and tests pass their own.
 
 use std::path::{Path, PathBuf};
 
 use crate::domain::saved_session::{ResumeError, SavedSession, SessionEntry};
 use crate::domain::session_meta::MetaStore;
 
-/// Where saved sessions live and how they are read, listed, pruned and marked.
+/// Where a save went: the key the session is stored under (a fresh one when someone else
+/// had saved it since it was read) and its revision.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedAt {
+    pub key: PathBuf,
+    pub rev: u64,
+}
+
+/// Where saved sessions live and how they are read, listed, saved, pruned and marked.
 pub trait SessionStore: Send + Sync {
-    /// Render a session in the saved-session format.
+    /// Render a session in the saved-session file format (exports).
     fn render_session(&self, saved: &SavedSession) -> String;
     /// Parse a saved-session file.
     fn parse_session(&self, text: &str) -> Result<SavedSession, String>;
-    /// The project folder as it is keyed on disk.
+    /// The project folder as sessions are keyed by it.
     fn project_key(&self, dir: &Path) -> String;
-    /// The folder of one project's session files.
-    fn project_sessions_dir(&self, state_dir: &Path, project_dir: &Path) -> PathBuf;
-    /// A fresh session file name for the project.
+    /// A fresh session key for the project.
     fn new_session_file(&self, state_dir: &Path, project_dir: &Path, now_ms: u64) -> PathBuf;
+    /// Save `saved` under `key`; `base` is the revision it was read at (`None` when new).
+    /// A session saved by someone else since goes under a fresh key: never overwritten.
+    fn save_session(&self, state_dir: &Path, key: &Path, saved: &SavedSession, base: Option<u64>) -> std::io::Result<SavedAt>;
+    /// The revision of the session stored under `key`.
+    fn revision(&self, key: &Path) -> Option<u64>;
     /// The most recent session of the project other than `current`.
     fn load_latest(&self, state_dir: &Path, project_dir: &Path, now_ms: u64, current: Option<&Path>) -> Result<(PathBuf, SavedSession), ResumeError>;
     /// Every usable saved session of the project other than `current`, newest first.
     fn list_sessions(&self, state_dir: &Path, project_dir: &Path, now_ms: u64, current: Option<&Path>) -> Vec<SessionEntry>;
-    /// Load one session file of the project.
+    /// Load one session of the project.
     fn load_path(&self, project_dir: &Path, path: &Path) -> Result<SavedSession, ResumeError>;
+    /// Every saved session of every project, newest first: `(key, session, size)`.
+    fn scan_all(&self, state_dir: &Path) -> Vec<(PathBuf, SavedSession, u64)>;
+    /// Delete the session under `key`; true when there was one.
+    fn delete_session(&self, state_dir: &Path, key: &Path) -> bool;
     /// Delete the oldest sessions of the project beyond the keep limit, never `current`.
     fn prune(&self, state_dir: &Path, project_dir: &Path, current: &Path);
     /// The marks kept in `state_dir`.
