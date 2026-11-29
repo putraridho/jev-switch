@@ -20,7 +20,7 @@ fn the_changes_screen_has_a_header_a_file_list_turns_the_diff_and_keys() {
     assert_eq!(l[6], "  2  docs/b.md  +1");
     assert_eq!(l[7], "  1  src/a.rs  +1 −1");
     assert!(l.iter().any(|r| r.starts_with("src/a.rs  +1 −1 ┄")), "{out}");
-    assert!(l.iter().any(|r| *r == "2 + new"), "{out}");
+    assert!(l.contains(&"2 + new"), "{out}");
     assert_eq!(*l.last().unwrap(), "[/diff --split] side by side   [/diff --review] review it");
     assert!(l.iter().all(|r| display_width(r) <= 60), "{out}");
 }

@@ -253,7 +253,7 @@ fn context(app: &App, lk: &Look) -> Vec<String> {
     let Some(pct) = app.context else { return Vec::new() };
     let mut rows = vec![section("context", &format!("{pct}%"), PANEL, lk)];
     match app.context_tokens {
-        Some(n) => rows.push(lk.ink(&format!("{} tokens", thousands(n)))),
+        Some(n) => rows.push(lk.ink(&format!("{} tokens", crate::render::grouped(n)))),
         None => rows.push(meter(pct, lk)),
     }
     if pct >= 80 {
@@ -262,18 +262,6 @@ fn context(app: &App, lk: &Look) -> Vec<String> {
     rows
 }
 
-/// `41203` → `41,203`.
-fn thousands(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
 
 /// The team strip above the chat on a narrow terminal, `● opus 1:12   ▶ w1 0:42   ◆ w0`,
 /// over a dashed rule. Nothing when no worker is open.
@@ -351,9 +339,9 @@ mod tests {
 
     #[test]
     fn thousands_are_grouped() {
-        assert_eq!(thousands(41_203), "41,203");
-        assert_eq!(thousands(999), "999");
-        assert_eq!(thousands(1_000_000), "1,000,000");
+        assert_eq!(crate::render::grouped(41_203), "41,203");
+        assert_eq!(crate::render::grouped(999), "999");
+        assert_eq!(crate::render::grouped(1_000_000), "1,000,000");
     }
 
     #[test]

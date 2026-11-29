@@ -145,7 +145,7 @@ mod tests {
         let mut last = 0;
         for t in (0..=200).step_by(10) {
             let n = m.rule_cells(ms(t), 30);
-            assert!(n >= last && (n % RULE_GROUP == 0 || n == 30), "{n} at {t}ms");
+            assert!(n >= last && (n.is_multiple_of(RULE_GROUP) || n == 30), "{n} at {t}ms");
             last = n;
         }
         assert_eq!(m.rule_cells(ms(100), 32), 16);

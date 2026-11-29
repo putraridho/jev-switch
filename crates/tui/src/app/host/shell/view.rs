@@ -4,6 +4,7 @@
 //! the file it is kept in, the path in ink. Plain text with colour off; every row the code
 //! builds is cut to the width (the command's own output lines are left whole, as printed).
 
+use crate::render::grouped;
 use super::ShellRun;
 use crate::render::look::{rule, Look};
 use crate::render::wrap::wrap_to_width;
@@ -101,14 +102,14 @@ pub fn goes_with_next(run: &ShellRun, width: usize, lk: &Look) -> Vec<String> {
         return vec![truncate_to_width(&lk.faint("the output goes with your next message"), width)];
     };
     let capped = if full.capped { " (cut at 50 MB)" } else { "" };
-    let mut rows = vec![truncate_to_width(&format!("{}{}{}", lk.secondary(&format!("All {} lines are in ", grouped(full.lines))), lk.ink(&full.path), lk.faint(capped)), width)];
+    let mut rows = vec![truncate_to_width(&format!("{}{}{}", lk.secondary(&format!("All {} lines are in ", grouped(full.lines as u64))), lk.ink(&full.path), lk.faint(capped)), width)];
     let kept = run.output.lines().count();
     let errors = match full.notable_total {
         0 => String::new(),
         1 => ", the 1 line that looks like an error from anywhere in it".to_string(),
-        n => format!(", the {} lines that look like errors from anywhere in it", grouped(n)),
+        n => format!(", the {} lines that look like errors from anywhere in it", grouped(n as u64)),
     };
-    let carries = format!("Your next message carries the last {} lines{errors}, and that file, so the model can read the rest.", grouped(kept));
+    let carries = format!("Your next message carries the last {} lines{errors}, and that file, so the model can read the rest.", grouped(kept as u64));
     rows.extend(wrap_to_width(&carries, width).iter().map(|r| truncate_to_width(&lk.secondary(r), width)));
     rows
 }
@@ -123,18 +124,6 @@ pub fn took_label(took: std::time::Duration) -> String {
     }
 }
 
-/// A count with thousands set apart: `4912` → `4,912`.
-pub fn grouped(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
 
 #[cfg(test)]
 mod tests {
