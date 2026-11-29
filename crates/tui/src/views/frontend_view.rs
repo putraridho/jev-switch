@@ -27,12 +27,11 @@ use std::time::Instant;
 
 use crate::app::screen_state::App;
 use crate::render::look::Look;
-use crate::render::{display_width, truncate_to_width, Style};
+use crate::render::{truncate_to_width, Style};
 use approval::{approval_card, confirm_rows};
 use chat::chat_rows;
 use header::header_row;
 use input_box::{footer, input_box};
-use layout::spread;
 use menu::menu_rows;
 use theme::Theme;
 pub use activity::{doing, working_line};

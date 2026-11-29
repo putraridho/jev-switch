@@ -268,7 +268,7 @@ fn the_worker_view_keeps_working_beside_the_panel() {
     let mut a = team_app();
     a.worker_view = Some(crate::app::screen_state::WorkerView { id: "w1".into(), steps: Vec::new(), scroll: 0 });
     let (f, _) = render_full(&a, 140, 30, Instant::now(), OFF);
-    assert!(f.rows[1].contains("Worker w1") && f.rows[1].contains(" ┊ "), "{}", f.rows[1]);
+    assert!(f.rows[1].starts_with("w1 · codex ─") && f.rows[1].contains(" ┊ "), "{}", f.rows[1]);
     let (f, _) = render_full(&a, 80, 30, Instant::now(), OFF);
-    assert!(f.rows.iter().any(|r| r.contains("Worker w1")));
+    assert!(f.rows.iter().any(|r| r.starts_with("w1 · codex ─")));
 }

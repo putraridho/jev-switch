@@ -7,16 +7,9 @@ use crate::render::Style;
 pub(super) struct Theme(pub(super) Style);
 
 impl Theme {
-    pub(super) fn provider_theme(style: Style) -> crate::render::Theme {
-        crate::render::Theme::new(style)
-    }
     /// The painter for this frame.
     pub(super) fn look(&self) -> Look {
         Look::new(self.0)
-    }
-    /// Ink: the only accent.
-    pub(super) fn accent(&self, s: &str) -> String {
-        self.look().ink(s)
     }
     pub(super) fn muted(&self, s: &str) -> String {
         self.look().faint(s)
@@ -31,13 +24,6 @@ impl Theme {
     /// A control's edge (the input's underline): the empty colour.
     pub(super) fn field(&self, s: &str) -> String {
         self.look().empty(s)
-    }
-    /// A raised surface (the menu's selected row, an approval card): a step off the background.
-    pub(super) fn raised(&self, s: &str) -> String {
-        self.0.band(s)
-    }
-    pub(super) fn selected(&self, s: &str) -> String {
-        self.look().strong(s)
     }
     /// The mode's word in spaced capitals, `EDIT`; ask and auto in amber.
     pub(super) fn mode(&self, m: Mode) -> String {
