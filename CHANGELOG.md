@@ -4,7 +4,13 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.17.1
+
+TLS-inspecting proxy support and a reproducible Linux development environment.
+
 - **Develop in Docker.** `compose.yaml` and `docker/Dockerfile` provide a Linux development environment matching the repository's toolchains (Rust 1.95, Node 22, pnpm 10), mounting `~/.jev-router.env` read-only for API access.
+- **`jev-claude` works behind TLS-inspecting proxies.** The local gateway's HTTPS clients now trust the operating system's native certificate store, so Netskope and similar proxies no longer fail certificate verification.
+- **`jev-code` keeps startup fast with native certificates.** Its optional Jev HTTP client waits until the first request to load operating-system certificate roots.
 
 ## 1.17.0
 

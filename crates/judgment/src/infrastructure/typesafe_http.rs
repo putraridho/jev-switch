@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 pub struct TypeSafe {
     key: String,
     url: String,
-    http: reqwest::Client,
+    http: std::sync::OnceLock<reqwest::Client>,
 }
 
 const TYPESAFE_URL: &str = "https://api.typesafe.ai/v1/systemone";
@@ -39,17 +39,17 @@ impl TypeSafe {
         let key = key_lookup()
             .context("Jev key not found: set TYPESAFE_API_KEY or JEV_API_KEY, or put JEV_API_KEY=... in ~/.jev-router.env")?;
         let url = endpoint(jev_shared::infrastructure::env_file::lookup("JEV_TYPESAFE_URL").as_deref());
-        Ok(Self { key, url, http: http_client() })
+        Ok(Self { key, url, http: std::sync::OnceLock::new() })
     }
 
     /// A client for a different endpoint (tests, proxies).
     pub fn with_url(key: &str, url: &str) -> Self {
-        Self { key: key.into(), url: url.into(), http: http_client() }
+        Self { key: key.into(), url: url.into(), http: std::sync::OnceLock::new() }
     }
 
     /// A placeholder client when no Jev key is configured, so routing falls back cleanly.
     pub fn unconfigured() -> Self {
-        Self { key: String::new(), url: String::new(), http: http_client() }
+        Self { key: String::new(), url: String::new(), http: std::sync::OnceLock::new() }
     }
 
     async fn ask(&self, state: Value, questions: Value) -> Result<Value> {
@@ -59,6 +59,7 @@ impl TypeSafe {
         let req = json!({ "state": state, "model": "jev-latest", "questions": questions });
         let resp = self
             .http
+            .get_or_init(http_client)
             .post(&self.url)
             .header("authorization", format!("Bearer {}", self.key))
             .json(&req)
