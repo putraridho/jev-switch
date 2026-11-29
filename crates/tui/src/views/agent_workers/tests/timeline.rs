@@ -9,8 +9,10 @@ fn timeline_shows_overlap_waits_and_the_critical_path() {
     ];
     let t = timeline(&spans, 60, OFF);
     let rows: Vec<&str> = t.lines().collect();
-    assert!(rows[0].contains("20s"));
+    assert!(rows[0].starts_with("TIMELINE ─") && rows[0].contains("0 … 20S"), "{t}");
     assert!(rows[1].contains('█') && !rows[1].contains("critical"));
     assert!(rows[2].contains('░') && rows[2].contains("critical path"));
+    assert!(rows[1].starts_with("  w1 │█"), "{t}");
     assert!(timeline(&[], 60, OFF).contains("No timeline"));
+    assert_eq!(crate::render::strip_ansi(&timeline(&spans, 60, ON)), t);
 }

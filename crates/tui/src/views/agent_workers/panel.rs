@@ -1,8 +1,9 @@
 //! The `/agents` panel and the footer cue.
 
-use super::{WorkerInfo, WorkerState};
-use crate::render::{display_width, human_count, human_duration, Style, Theme};
-use crate::views::agent_render::{bar, clamp_width, fit, plural, usd};
+use super::{struck, WorkerInfo, WorkerState};
+use crate::render::look::{section, Look, Role};
+use crate::render::{display_width, human_count, human_duration, strip_ansi, truncate_to_width, Style};
+use crate::views::agent_render::{clamp_width, fit, plural, usd};
 
 /// Below this width the panel is one short line per worker.
 const NARROW: usize = 70;
@@ -13,30 +14,37 @@ fn sorted(workers: &[WorkerInfo]) -> Vec<&WorkerInfo> {
     v
 }
 
-/// The `/agents` panel: every worker, needing-you first.
+/// The `/agents` panel: an `AGENTS ──── 1 OF 3 DONE` rule, then every worker, needing-you
+/// first, each led by its mark (`◆ ▶ ○ ✗ ■ ✓`).
 pub fn agents_panel(workers: &[WorkerInfo], width: usize, style: Style) -> String {
     let width = clamp_width(width);
+    let lk = Look::new(style);
     if workers.is_empty() {
-        return format!("  {}", style.dim("No workers yet. Workers appear here when a planner hands pieces off (/orchestrate on)."));
+        return format!("  {}", lk.faint("No workers yet. Workers appear here when a planner hands pieces off (/orchestrate on)."));
     }
-    let theme = Theme::new(style);
     let done = workers.iter().filter(|w| w.state == WorkerState::Done).count();
-    let mut out = vec![format!("  {}  {}", style.bold("Agents"), style.dim(&format!("{} {done} of {}", bar(done, workers.len(), 8), workers.len())))];
+    let mut out = vec![section("agents", &format!("{done} of {} done", workers.len()), width, &lk)];
     for w in sorted(workers) {
-        out.push(if width < NARROW { narrow_row(w, width, style, &theme) } else { wide_row(w, width, style, &theme) });
+        if width < NARROW {
+            out.push(narrow_row(w, width, &lk));
+        } else {
+            out.extend(wide_rows(w, width, &lk));
+        }
     }
     out.join("\n")
 }
 
-fn narrow_row(w: &WorkerInfo, width: usize, s: Style, theme: &Theme) -> String {
-    let lead = format!("  {} {} {} ", w.state.glyph(), w.id, w.provider);
+fn narrow_row(w: &WorkerInfo, width: usize, lk: &Look) -> String {
+    let who = w.who(lk);
+    let lead = format!("  {} {} {} ", w.state.glyph(), w.id, strip_ansi(&who));
     let room = width.saturating_sub(display_width(&lead));
-    format!("  {} {} {} {}", w.state.paint(s, w.state.glyph()), w.id, theme.provider(&w.provider, &w.provider), s.dim(&fit(&w.task, room)))
+    truncate_to_width(&format!("  {} {} {} {}", w.state.paint(lk, w.state.glyph()), lk.ink(&w.id), who, lk.faint(&fit(&w.task, room))), width)
 }
 
-fn wide_row(w: &WorkerInfo, width: usize, s: Style, theme: &Theme) -> String {
+/// `▶ w1  codex gpt-x  running  14s · 1.2K tok  write the parser tests`, and under a live
+/// worker with a last action `└ editing src/parser.rs`. A failed worker's lead is struck.
+fn wide_rows(w: &WorkerInfo, width: usize, lk: &Look) -> Vec<String> {
     let indent = "  ".repeat(w.depth + 1);
-    let state = format!("{} {:<9}", w.state.glyph(), w.state.word());
     let mut parts = vec![human_duration(w.elapsed_ms)];
     if w.tokens > 0 {
         parts.push(format!("{} tok", human_count(w.tokens)));
@@ -47,12 +55,24 @@ fn wide_row(w: &WorkerInfo, width: usize, s: Style, theme: &Theme) -> String {
     if !w.files.is_empty() {
         parts.push(plural(w.files.len(), "file", "files"));
     }
+    let retry = w.retry();
+    if !retry.is_empty() {
+        parts.push(retry);
+    }
     let meta = parts.join(" · ");
-    let who = format!("{} {}", w.provider, w.model);
-    let fixed = display_width(&indent) + display_width(&state) + 1 + display_width(&w.id) + 2 + display_width(&who) + 2 + display_width(&meta) + 2;
-    let detail = w.last_action.as_deref().filter(|_| w.state.live()).unwrap_or(&w.task);
-    let detail = fit(detail, width.saturating_sub(fixed));
-    format!("{indent}{} {}  {}  {}  {}", w.state.paint(s, &state), w.id, theme.provider(&w.provider, &who), s.dim(&meta), detail)
+    let who = w.who(lk);
+    let word = format!("{:<9}", w.state.word());
+    let fixed = display_width(&indent) + 2 + display_width(&w.id) + 2 + display_width(&strip_ansi(&who)) + 2 + display_width(&word) + 1 + display_width(&meta) + 2;
+    let task = fit(&w.task, width.saturating_sub(fixed));
+    let lead = format!("{} {}", w.state.glyph(), w.id);
+    let lead = if w.state == WorkerState::Failed { struck(lk, Role::Alert, &lead) } else { w.state.paint(lk, &lead) };
+    let row = format!("{indent}{lead}  {who}  {} {}  {}", w.state.paint(lk, &word), lk.faint(&meta), lk.secondary(&task));
+    let mut out = vec![truncate_to_width(&row, width)];
+    if let Some(a) = w.last_action.as_deref().filter(|_| w.state.live()) {
+        let pad = format!("{indent}  └ ");
+        out.push(format!("{pad}{}", lk.faint(&fit(a, width.saturating_sub(display_width(&pad))))));
+    }
+    out
 }
 
 /// The quiet footer cue: `4 workers · 2 running`; nothing when no worker exists.
