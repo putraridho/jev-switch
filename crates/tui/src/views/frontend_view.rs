@@ -25,17 +25,17 @@ mod tests;
 use std::time::Instant;
 
 use crate::app::screen_state::App;
-use crate::render::{display_width, truncate_to_width, Style};
+use crate::render::{truncate_to_width, Style};
 use approval::{approval_card, choice};
 use chat::chat_rows;
 use header::header_row;
 use input_box::{footer, input_box};
-use layout::{raised_row, spread};
+use layout::raised_row;
 use menu::menu_rows;
 use theme::Theme;
 pub use activity::{doing, working_line};
 pub use worker_view::worker_log_text;
-use activity::workers_rows;
+use activity::{working_row, workers_rows};
 
 /// The most rows of typed text the box shows; longer text scrolls with the cursor.
 pub const INPUT_ROWS: usize = 8;
@@ -76,16 +76,9 @@ fn live(app: &App, width: usize, now: Instant, style: Style, place: Place) -> Fr
 
     // The working row steps aside while a question waits: one thing to look at.
     if let Some(work) = app.working.as_ref().filter(|_| app.approval.is_none() && app.elicitation.is_none()) {
-        let hint = "esc to stop";
-        let elapsed = now.duration_since(work.started);
-        // Who is working goes first when the row is short: what runs and how to stop it stay.
-        let who = if work.label == "thinking" { String::new() } else { format!("{} · ", work.label) };
-        let full = display_width(&working_line(work, elapsed, usize::MAX, style)) + 2;
-        let right = if full + display_width(&who) + display_width(hint) + 2 <= w { format!("{who}{hint}") } else { hint.to_string() };
-        let line = working_line(work, elapsed, w.saturating_sub(display_width(&right) + 4), style);
-        rows.push(spread(&format!("  {line}"), &th.muted(&right), w));
+        rows.push(working_row(work, now.duration_since(work.started), w, style));
     }
-    rows.extend(workers_rows(app, w, style));
+    rows.extend(workers_rows(app, w, now, style));
     for (i, queued) in app.queue.iter().take(3).enumerate() {
         let first = queued.lines().next().unwrap_or_default();
         let more = if queued.lines().count() > 1 { " …" } else { "" };

@@ -1,9 +1,11 @@
-//! The in-progress status line and its spinner.
+//! The in-progress status line: the working mark, the loop meter and how long.
 
 use std::time::Duration;
 
+use crate::render::look::{dots, Look, Role};
+use crate::render::motion::Motion;
 use crate::render::style::Style;
-use crate::render::text::{human_duration, one_line};
+use crate::render::text::one_line;
 use crate::render::width::{display_width, truncate_to_width};
 
 /// Braille spinner frames.
@@ -42,26 +44,42 @@ impl Spinner {
     }
 }
 
-/// The in-progress line: `⠹ codex · gpt-6-luna · 12s · shell cargo test`. The spinner
-/// frame follows `elapsed`; the activity (the last tool call) is optional. Cut to at
-/// most `width` columns (wide characters counted as 2) with an ellipsis. The caller
-/// prints it after [`clear_line`].
-pub fn status_line(model_label: &str, elapsed: Duration, activity: Option<&str>, width: usize, style: Style) -> String {
-    let mut parts = vec![one_line(model_label), format!("{}s", elapsed.as_secs())];
-    if elapsed.as_secs() >= 60 {
-        parts[1] = human_duration(elapsed.as_secs() * 1000);
-    }
-    if let Some(a) = activity.map(one_line).filter(|a| !a.is_empty()) {
-        parts.push(a);
-    }
-    parts.retain(|p| !p.is_empty());
-    let model = parts.first().cloned().unwrap_or_default();
-    let rest = parts.iter().skip(1).cloned().collect::<Vec<_>>().join(" · ");
-    let line = if rest.is_empty() {
-        format!("{} {}", style.cyan(Spinner::frame_for(elapsed)), style.bold(&model))
+/// The working meter's dots: `●●●○○`.
+pub const WORKING_DOTS: usize = 5;
+
+/// The working meter in place of a spinner: five dots that fill in a loop, ink on the empty
+/// colour; a steady meter when the screen keeps still ([`Motion`]).
+pub fn working_meter(elapsed: Duration, lk: &Look) -> String {
+    let filled = Motion::for_style(lk.style).loop_fill(elapsed, WORKING_DOTS);
+    dots(filled, WORKING_DOTS, Role::Ink, lk)
+}
+
+/// How long a turn has run: `12s`, `1m 12s`.
+pub fn working_time(elapsed: Duration) -> String {
+    let secs = elapsed.as_secs();
+    if secs >= 60 {
+        format!("{}m {:02}s", secs / 60, secs % 60)
     } else {
-        format!("{} {} {} {}", style.cyan(Spinner::frame_for(elapsed)), style.bold(&model), style.dim("·"), style.dim(&rest))
-    };
+        format!("{secs}s")
+    }
+}
+
+/// The in-progress line: `● codex · gpt-6-luna  ●●●○○  12s  shell cargo test`. The working
+/// mark and who is working in ink, the meter (which follows `elapsed`), how long in faint, and
+/// the activity (the last tool call, optional) in secondary. Cut to at most `width` columns
+/// (wide characters counted as 2) with an ellipsis. The caller prints it after [`clear_line`].
+pub fn status_line(model_label: &str, elapsed: Duration, activity: Option<&str>, width: usize, style: Style) -> String {
+    let lk = Look::new(style);
+    let model = one_line(model_label);
+    let mut line = lk.ink("●");
+    if !model.is_empty() {
+        line.push(' ');
+        line.push_str(&lk.strong(&model));
+    }
+    line.push_str(&format!("  {}  {}", working_meter(elapsed, &lk), lk.faint(&working_time(elapsed))));
+    if let Some(a) = activity.map(one_line).filter(|a| !a.is_empty()) {
+        line.push_str(&format!("  {}", lk.secondary(&a)));
+    }
     truncate_to_width(&line, width)
 }
 
@@ -70,11 +88,12 @@ pub fn status_line(model_label: &str, elapsed: Duration, activity: Option<&str>,
 /// and queued. A long draft keeps its end (where the cursor is); new lines show as `⏎`; waiting
 /// messages are counted at the end. At most `width` columns.
 pub fn input_row(draft: &str, queued: usize, width: usize, style: Style) -> String {
-    let prefix = format!("{} ", style.cyan("›"));
-    let count = if queued > 0 { format!("  {}", style.dim(&format!("{queued} queued"))) } else { String::new() };
+    let lk = Look::new(style);
+    let prefix = format!("{} ", lk.ink("›"));
+    let count = if queued > 0 { format!("  {}", lk.faint(&format!("{queued} queued"))) } else { String::new() };
     let body = if draft.is_empty() {
         let hint = if queued > 0 { "Enter queues another · Esc stops the turn" } else { "type to queue the next message · Esc stops the turn" };
-        format!("▏{}", style.dim(hint))
+        format!("▏{}", lk.faint(hint))
     } else {
         let flat: String = draft.chars().map(|c| if c == '\n' { '⏎' } else { c }).collect();
         // Room for what is typed: the row, less the prefix, the cursor mark and the count.
@@ -126,12 +145,34 @@ mod tests {
     #[test]
     fn status_line_layout() {
         let s = status_line("codex · gpt-6-luna", Duration::from_secs(12), Some("shell cargo test"), 80, OFF);
-        assert_eq!(s, "⠋ codex · gpt-6-luna · 12s · shell cargo test");
-        assert_eq!(status_line("codex", Duration::from_millis(300), None, 80, OFF), "⠸ codex · 0s");
-        assert_eq!(status_line("codex", Duration::from_secs(125), Some("  "), 80, OFF), "⠋ codex · 2m05s");
+        assert_eq!(s, "● codex · gpt-6-luna  ●●●●●  12s  shell cargo test");
+        assert_eq!(status_line("codex", Duration::from_millis(300), None, 80, OFF), "● codex  ●●●●●  0s");
+        assert_eq!(status_line("codex", Duration::from_secs(125), Some("  "), 80, OFF), "● codex  ●●●●●  2m 05s");
+        assert_eq!(status_line("", Duration::from_secs(1), None, 80, OFF), "●  ●●●●●  1s");
         let styled = status_line("codex", Duration::ZERO, Some("a"), 80, ON);
-        assert_eq!(crate::render::strip_ansi(&styled), "⠋ codex · 0s · a");
-        assert!(styled.contains("\x1b[1mcodex\x1b[0m"));
+        assert_eq!(crate::render::strip_ansi(&styled), "● codex  ●●●●●  0s  a");
+        assert!(styled.contains("\x1b[1m") && styled.contains("codex"), "who is working is strong: {styled:?}");
+    }
+
+    #[test]
+    fn the_meter_fills_in_a_loop_in_ink_on_the_empty_colour() {
+        let lk = Look::with(ON, crate::render::ColorDepth::TrueColor, false);
+        let ink = format!("38;2;{};{};{}", 0xF2, 0xEF, 0xE8);
+        if Motion::for_style(ON).is_still() {
+            return; // reduced motion is on in this environment: covered by motion's own tests
+        }
+        assert_eq!(crate::render::strip_ansi(&working_meter(Duration::ZERO, &lk)), "●●●●●");
+        assert!(working_meter(Duration::ZERO, &lk).contains(&ink));
+        assert_ne!(working_meter(Duration::ZERO, &lk), working_meter(crate::render::motion::LOOP_STEP * 2, &lk), "the meter moves");
+        assert_eq!(working_meter(Duration::ZERO, &lk), working_meter(crate::render::motion::LOOP_STEP * WORKING_DOTS as u32, &lk), "the loop starts again");
+    }
+
+    #[test]
+    fn working_time_reads_seconds_then_minutes() {
+        assert_eq!(working_time(Duration::from_millis(900)), "0s");
+        assert_eq!(working_time(Duration::from_secs(59)), "59s");
+        assert_eq!(working_time(Duration::from_secs(72)), "1m 12s");
+        assert_eq!(working_time(Duration::from_secs(3605)), "60m 05s");
     }
 
     #[test]

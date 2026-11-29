@@ -36,6 +36,7 @@ pub mod highlight;
 pub mod identity;
 pub mod look;
 pub mod markdown;
+pub mod motion;
 pub mod packs;
 pub mod permissions;
 pub mod provider_view;
