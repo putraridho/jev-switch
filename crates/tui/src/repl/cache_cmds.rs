@@ -5,7 +5,9 @@ use crate::repl::session::Repl;
 use jev_backend::ProviderId;
 use jev_routing::domain::warm_cache::{self, WarmCache};
 use jev_shared::domain::wording::human_count;
-use crate::render::Style;
+use crate::render::look::{menu_top, section, Look};
+use crate::render::truncate_to_width;
+use crate::repl::run_card;
 use jev_turn::domain::cache::{by_provider, per_turn, MissCause, TurnCache};
 use jev_session::domain::session_log::SessionLog;
 use jev_catalog::domain::model_table as catalog;
@@ -15,7 +17,8 @@ use jev_turn::domain::effort::EffortSetting;
 impl Repl {
     /// `/cache`.
     pub(super) fn cache_text(&self) -> String {
-        dashboard(&self.log, self.engine.warm_cache().as_ref(), self.now(), self.out_style())
+        let width = run_card::card_width(self.console.width());
+        dashboard(&self.log, self.engine.warm_cache().as_ref(), self.now(), &Look::new(self.out_style()), width)
     }
 
     /// Providers with at least one model that can run now.
@@ -34,39 +37,45 @@ impl Repl {
     }
 }
 
-/// `/cache`: the dashboard.
-fn dashboard(log: &SessionLog, warm: Option<&WarmCache>, now_ms: u64, style: Style) -> String {
+/// `/cache`: the dashboard, `width` wide. Providers under the title rule, then what is warm
+/// now and the turns that missed, each under a section rule.
+fn dashboard(log: &SessionLog, warm: Option<&WarmCache>, now_ms: u64, lk: &Look, width: usize) -> String {
     let rows = by_provider(log);
     if rows.is_empty() {
-        return format!("  {}", style.dim("No cache data yet: no turn in this session reported token usage."));
+        return format!("  {}", lk.secondary("No cache data yet: no turn in this session reported token usage."));
     }
-    let mut lines = vec![style.bold("Cache by provider")];
+    let mut lines = vec![menu_top("cache by provider", &run_card::count(rows.len(), "provider"), width, lk)];
     for r in &rows {
-        lines.push(format!(
-            "  {:<10}  hit {:>3}%  read {:>6}  rebuilt {:>6}  saved ~{} tokens of input cost",
-            r.provider,
-            r.hit_percent(),
-            human_count(r.read),
-            human_count(r.rebuilt),
-            human_count(r.saved_tokens())
-        ));
+        let row = format!(
+            "{}  {}  {}",
+            lk.ink(&format!("{:<10}", r.provider)),
+            lk.secondary(&format!("hit {:>3}%  read {:>6}  rebuilt {:>6}", r.hit_percent(), human_count(r.read), human_count(r.rebuilt))),
+            lk.faint(&format!("saved ~{} tokens of input cost", human_count(r.saved_tokens())))
+        );
+        lines.push(truncate_to_width(&row, width));
     }
     if let Some(w) = warm {
         let state = warm_cache::countdown(w, now_ms);
         lines.push(String::new());
-        lines.push(format!("  {} {} tokens cached ({}); {state}", style.bold("Warm now"), human_count(w.tokens),
-                w.tokens_basis.label()));
+        lines.push(section("warm now", "", width, lk));
+        lines.push(truncate_to_width(&format!("{} {}", lk.ink(&format!("{} tokens cached", human_count(w.tokens))), lk.secondary(&format!("({}); {state}", w.tokens_basis.label()))), width));
         if let Some(warning) = warm_cache::expiry_warning(w, now_ms) {
-            lines.push(format!("  {} {warning}", style.yellow("⚠")));
+            lines.push(truncate_to_width(&format!("{} {}", lk.decide("◆"), lk.ink(&warning)), width));
         }
     }
     let misses: Vec<TurnCache> = per_turn(log).into_iter().filter(|t| t.miss.is_some()).collect();
     if !misses.is_empty() {
         lines.push(String::new());
-        lines.push(style.bold("Cache misses"));
+        lines.push(section("cache misses", &run_card::count(misses.len(), "turn"), width, lk));
         for m in misses.iter().rev().take(8).rev() {
             let why = m.miss.map_or("", MissCause::label);
-            lines.push(format!("  turn {:<3} {}  hit {:>3}%  rebuilt {:>6}  {}", m.turn, m.model, m.hit_percent(), human_count(m.rebuilt), style.yellow(why)));
+            let row = format!(
+                "{}  {}  {}",
+                lk.secondary(&format!("turn {:<3} {}", m.turn, m.model)),
+                lk.secondary(&format!("hit {:>3}%  rebuilt {:>6}", m.hit_percent(), human_count(m.rebuilt))),
+                lk.ink(why)
+            );
+            lines.push(truncate_to_width(&row, width));
         }
     }
     lines.join("\n")
@@ -111,10 +120,14 @@ Usage { input_tokens: input, cached_input_tokens: cached, output_tokens: 1, cont
         let w = WarmCache::after_turn(
             &CacheKey::new(ProviderId::Claude, "sonnet", "Claude login"), &usage(45_000, 40_000), 5_000,
             None);
-        let text = dashboard(&log, Some(&w), 5_000 + 250_000, Style::off());
-        assert!(text.contains("Cache by provider") && text.contains("hit  47%"), "{text}");
-        assert!(text.contains("Warm now") && text.contains("expires in 50s"), "{text}");
-        assert!(text.contains("Cache misses") && text.contains("turn 1") && text.contains("first turn"), "{text}");
-        assert!(dashboard(&SessionLog::default(), None, 0, Style::off()).contains("No cache data yet"));
+        let lk = Look::with(crate::render::Style::off(), crate::render::ColorDepth::TrueColor, false);
+        let text = dashboard(&log, Some(&w), 5_000 + 250_000, &lk, 80);
+        let rows: Vec<&str> = text.lines().collect();
+        assert!(rows[0].starts_with("━━ CACHE BY PROVIDER ━") && rows[0].ends_with(" 1 provider"), "{text}");
+        assert!(rows[1].starts_with("claude      hit  47%") && rows[1].contains("saved ~"), "{text}");
+        assert!(text.contains("WARM NOW ─") && text.contains("expires in 50s"), "{text}");
+        assert!(text.contains("CACHE MISSES ─") && text.contains("turn 1") && text.contains("first turn"), "{text}");
+        assert!(text.lines().all(|l| crate::render::display_width(l) <= 80), "{text}");
+        assert!(dashboard(&SessionLog::default(), None, 0, &lk, 80).contains("No cache data yet"));
     }
 }

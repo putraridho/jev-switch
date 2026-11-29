@@ -80,7 +80,7 @@ impl Repl {
                     .filter_map(|p| self.engine.runtime.plan_utilization(p).map(|u| (p.to_string(), u)))
                     .collect();
                 let (guards, settings) = self.engine.guards_and_settings();
-                let text = crate::repl::guard_commands::run(cmd, guards, settings, &plans);
+                let text = crate::repl::guard_commands::run(cmd, guards, settings, &plans, &crate::render::look::Look::new(style), crate::repl::run_card::card_width(self.console.width()));
                 self.page_out(&text);
             }
             Command::Why => {

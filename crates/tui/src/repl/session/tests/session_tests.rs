@@ -48,7 +48,7 @@ async fn cache_and_effort_commands_read_and_set_the_session() {
     r.out.clear();
     run(&mut r, "/cache").await;
     let o = r.out.text();
-    assert!(o.contains("Cache by provider") && o.contains("claude") && o.contains("hit  50%") && o.contains("Warm now"), "{o}");
+    assert!(o.contains("CACHE BY PROVIDER") && o.contains("claude") && o.contains("hit  50%") && o.contains("WARM NOW"), "{o}");
     r.out.clear();
     run(&mut r, "/cost").await;
     assert!(r.out.text().contains("Cache by provider"), "{}", r.out.text());

@@ -8,6 +8,8 @@ use jev_turn::domain::budget::Cap;
 use jev_turn::application::guards::Guards;
 use jev_shared::infrastructure::system_host::SystemHost;
 
+use crate::render::look::{menu_top, Look};
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum GuardCmd {
     /// `/budget`: the meter and the cap.
@@ -37,6 +39,21 @@ pub enum GuardCmd {
 const AUDIT_LINES: usize = 20;
 
 impl GuardCmd {
+    /// The title a command that shows something opens under; `None` for one that changes a
+    /// setting and only says so.
+    fn page_title(&self) -> Option<&'static str> {
+        match self {
+            Self::BudgetShow => Some("budget"),
+            Self::PrivacyShow => Some("privacy"),
+            Self::Audit => Some("privacy audit"),
+            Self::FailoverShow => Some("failover"),
+            Self::Health => Some("scoreboard"),
+            _ => None,
+        }
+    }
+}
+
+impl GuardCmd {
     /// `head` is the command word, `args` the rest of the line.
     pub fn parse(head: &str, args: &str) -> Result<Self, String> {
         let args = args.trim();
@@ -64,8 +81,16 @@ impl GuardCmd {
 }
 
 /// Run `cmd`; `plans` are the subscriptions' use of their limits. Settings that outlive the
-/// session are saved under `state_dir` when there is one.
-pub fn run(cmd: GuardCmd, guards: &mut Guards, state_dir: Option<&Path>, plans: &[(String, f64)]) -> String {
+/// session are saved under `state_dir` when there is one. What it shows opens under a
+/// [`menu_top`] `width` wide; what it changes is a `✓` line.
+pub fn run(cmd: GuardCmd, guards: &mut Guards, state_dir: Option<&Path>, plans: &[(String, f64)], lk: &Look, width: usize) -> String {
+    match cmd.page_title() {
+        Some(title) => format!("{}\n{}", menu_top(title, "", width, lk), outcome(cmd, guards, state_dir, plans, lk)),
+        None => outcome(cmd, guards, state_dir, plans, lk),
+    }
+}
+
+fn outcome(cmd: GuardCmd, guards: &mut Guards, state_dir: Option<&Path>, plans: &[(String, f64)], lk: &Look) -> String {
     match cmd {
         GuardCmd::BudgetShow => {
             let total = guards.total_meter();
@@ -75,51 +100,51 @@ pub fn run(cmd: GuardCmd, guards: &mut Guards, state_dir: Option<&Path>, plans: 
         }
         GuardCmd::BudgetSet(cap) => {
             guards.budget.cap = Some(cap);
-            saved(state_dir, |d| jev_turn::application::guard_store::save_budget(&SystemHost, &guards.budget, d), "Paid models stop being picked once the cap is used up.")
+            saved(lk, state_dir, |d| jev_turn::application::guard_store::save_budget(&SystemHost, &guards.budget, d), "Paid models stop being picked once the cap is used up.")
         }
         GuardCmd::BudgetDaily(cap) => {
             guards.budget.daily = cap;
             let done = if cap.is_some() { "Paid models stop being admitted once the day's paid use over every session reaches the cap." } else { "No daily cap on paid use." };
-            saved(state_dir, |d| jev_turn::application::guard_store::save_budget(&SystemHost, &guards.budget, d), done)
+            saved(lk, state_dir, |d| jev_turn::application::guard_store::save_budget(&SystemHost, &guards.budget, d), done)
         }
         GuardCmd::BudgetAllowance(tokens) => {
             guards.budget.allowance = tokens.map(|tokens| budget::Allowance { tokens });
             let done = if tokens.is_some() { "A subscription provider past the allowance is warned about; it is never refused." } else { "No subscription allowance." };
-            saved(state_dir, |d| jev_turn::application::guard_store::save_budget(&SystemHost, &guards.budget, d), done)
+            saved(lk, state_dir, |d| jev_turn::application::guard_store::save_budget(&SystemHost, &guards.budget, d), done)
         }
         GuardCmd::BudgetClear => {
             guards.budget.cap = None;
-            saved(state_dir, |d| jev_turn::application::guard_store::save_budget(&SystemHost, &guards.budget, d), "No cap on paid use.")
+            saved(lk, state_dir, |d| jev_turn::application::guard_store::save_budget(&SystemHost, &guards.budget, d), "No cap on paid use.")
         }
-        GuardCmd::PrivacyShow => privacy_text(guards),
+        GuardCmd::PrivacyShow => privacy_text(guards, lk),
         GuardCmd::LocalOnly(on) => match guards.privacy.set_local_only(on) {
-            Err(why) => format!("  {why}"),
-            Ok(()) if on => "  Local-only mode is on for this session: no prompt goes to a cloud provider.".into(),
-            Ok(()) => "  Local-only mode is off.".into(),
+            Err(why) => format!("  {}", lk.secondary(&why.to_string())),
+            Ok(()) if on => done_line(lk, "Local-only mode is on for this session: no prompt goes to a cloud provider."),
+            Ok(()) => done_line(lk, "Local-only mode is off."),
         },
         GuardCmd::Audit => match &guards.audit {
-            None => "  No audit log: this session does not keep state.".into(),
+            None => format!("  {}", lk.secondary("No audit log: this session does not keep state.")),
             Some(log) => {
                 let recs = log.tail(AUDIT_LINES);
                 if recs.is_empty() {
-                    format!("  Nothing recorded yet in {}", log.path().display())
+                    format!("  {}", lk.secondary(&format!("Nothing recorded yet in {}", log.path().display())))
                 } else {
-                    recs.iter().map(|r| format!("  {r}")).collect::<Vec<_>>().join("\n")
+                    recs.iter().map(|r| format!("  {}", lk.secondary(&r.to_string()))).collect::<Vec<_>>().join("\n")
                 }
             }
         },
-        GuardCmd::FailoverShow => format!(
-            "  max-attempts {}  (how many models one turn may try)\n  paid-fallback {}  (a failover may land on a model that costs money)",
-            guards.failover.max_attempts,
-            if guards.failover.paid_fallback { "on" } else { "off" }
-        ),
+        GuardCmd::FailoverShow => [
+            setting_row(lk, "max-attempts", &guards.failover.max_attempts.to_string(), "how many models one turn may try"),
+            setting_row(lk, "paid-fallback", on_off(guards.failover.paid_fallback), "a failover may land on a model that costs money"),
+        ]
+        .join("\n"),
         GuardCmd::FailoverSet { key, value } => match guards.failover.set(&key, &value) {
-            Ok(()) => saved(state_dir, |d| jev_turn::application::guard_store::save_failover(&SystemHost, &guards.failover, d), "Failover policy changed."),
-            Err(e) => format!("  {e}"),
+            Ok(()) => saved(lk, state_dir, |d| jev_turn::application::guard_store::save_failover(&SystemHost, &guards.failover, d), "Failover policy changed."),
+            Err(e) => format!("  {}", lk.secondary(&e.to_string())),
         },
         GuardCmd::Health => {
             if guards.scoreboard.is_empty() {
-                "  No provider has answered yet in this session.".into()
+                format!("  {}", lk.secondary("No provider has answered yet in this session."))
             } else {
                 guards.scoreboard.text()
             }
@@ -127,35 +152,73 @@ pub fn run(cmd: GuardCmd, guards: &mut Guards, state_dir: Option<&Path>, plans: 
     }
 }
 
-fn saved(state_dir: Option<&Path>, save: impl FnOnce(&Path) -> std::io::Result<()>, done: &str) -> String {
-    match state_dir.map(save) {
-        Some(Err(e)) => format!("  {done} (could not be kept for next time: {e})"),
-        _ => format!("  {done}"),
+/// A setting that was changed: `✓ No cap on paid use.`
+fn done_line(lk: &Look, done: &str) -> String {
+    format!("{} {}", lk.ink("✓"), lk.ink(done))
+}
+
+fn on_off(on: bool) -> &'static str {
+    if on {
+        "on"
+    } else {
+        "off"
     }
 }
 
-fn privacy_text(g: &Guards) -> String {
+/// `  max-attempts   3   how many models one turn may try`: the name faint, the value in
+/// ink, what it means faint.
+fn setting_row(lk: &Look, name: &str, value: &str, means: &str) -> String {
+    let row = format!("  {}{}", lk.faint(&format!("{name:<15}")), lk.ink(value));
+    if means.is_empty() {
+        row
+    } else {
+        format!("{row}   {}", lk.faint(means))
+    }
+}
+
+fn saved(lk: &Look, state_dir: Option<&Path>, save: impl FnOnce(&Path) -> std::io::Result<()>, done: &str) -> String {
+    match state_dir.map(save) {
+        Some(Err(e)) => format!("{} {}", done_line(lk, done), lk.alert(&format!("✗ could not be kept for next time: {e}"))),
+        _ => done_line(lk, done),
+    }
+}
+
+fn privacy_text(g: &Guards, lk: &Look) -> String {
     let p = &g.privacy;
-    let mut out = format!(
-        "  Local-only: {}\n  Secret scan: {}\n  Privacy rules: {}\n  Routing rules: {}\n",
-        if p.local_only() { "on" } else { "off" },
-        if p.redacts() { "on (secrets are blanked before a prompt leaves)" } else { "off" },
-        p.rule_count(),
-        g.rules.lines().count()
-    );
-    for line in g.rules.lines() {
-        out.push_str(&format!("    {line}\n"));
-    }
-    for problem in &g.problems {
-        out.push_str(&format!("  Could not read: {problem}\n"));
-    }
-    out.push_str("  See what was sent: /privacy audit");
-    out
+    let mut rows = vec![
+        setting_row(lk, "local-only", on_off(p.local_only()), ""),
+        setting_row(lk, "secret scan", on_off(p.redacts()), if p.redacts() { "secrets are blanked before a prompt leaves" } else { "" }),
+        setting_row(lk, "privacy rules", &p.rule_count().to_string(), ""),
+        setting_row(lk, "routing rules", &g.rules.lines().count().to_string(), ""),
+    ];
+    rows.extend(g.rules.lines().map(|line| format!("    {}", lk.secondary(line))));
+    rows.extend(g.problems.iter().map(|problem| format!("  {} {}", lk.alert("✗"), lk.ink(&format!("could not read: {problem}")))));
+    rows.push(lk.faint("/privacy audit shows what was sent"));
+    rows.join("\n")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::{ColorDepth, Style};
+
+    fn plain() -> Look {
+        Look::with(Style::off(), ColorDepth::TrueColor, false)
+    }
+
+    #[test]
+    fn pages_open_under_a_titled_rule_and_changes_say_done() {
+        let mut g = Guards::default();
+        let shown = run(GuardCmd::FailoverShow, &mut g, None, &[], &plain(), 40);
+        let rows: Vec<&str> = shown.lines().collect();
+        assert_eq!(rows[0], "━━ FAILOVER ━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+        assert!(rows[1].starts_with("  max-attempts   ") && rows[1].contains("   how many models one turn may try"), "{shown}");
+        assert!(rows[2].starts_with("  paid-fallback  "), "{shown}");
+        let privacy = run(GuardCmd::PrivacyShow, &mut g, None, &[], &plain(), 40);
+        assert!(privacy.starts_with("━━ PRIVACY ━") && privacy.contains("  local-only     off") && privacy.ends_with("/privacy audit shows what was sent"), "{privacy}");
+        assert_eq!(run(GuardCmd::BudgetClear, &mut g, None, &[], &plain(), 40), "✓ No cap on paid use.");
+        assert!(run(GuardCmd::Health, &mut g, None, &[], &plain(), 40).starts_with("━━ SCOREBOARD ━"));
+    }
 
     #[test]
     fn parses_each_spelling() {
@@ -181,9 +244,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("jev-guardcmd-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut g = Guards::default();
-        run(GuardCmd::BudgetSet(Cap::Usd(3.0)), &mut g, Some(&dir), &[]);
+        run(GuardCmd::BudgetSet(Cap::Usd(3.0)), &mut g, Some(&dir), &[], &plain(), 60);
         assert_eq!(Guards::load(&SystemHost, std::sync::Arc::new(jev_turn::infrastructure::privacy_audit::FilePrivacyAudit), Some(&dir), &dir).budget.cap, Some(Cap::Usd(3.0)));
-        run(GuardCmd::BudgetClear, &mut g, Some(&dir), &[]);
+        run(GuardCmd::BudgetClear, &mut g, Some(&dir), &[], &plain(), 60);
         assert_eq!(Guards::load(&SystemHost, std::sync::Arc::new(jev_turn::infrastructure::privacy_audit::FilePrivacyAudit), Some(&dir), &dir).budget.cap, None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -191,13 +254,13 @@ mod tests {
     #[test]
     fn local_only_toggles_and_failover_rejects_bad_values() {
         let mut g = Guards::default();
-        run(GuardCmd::LocalOnly(true), &mut g, None, &[]);
+        run(GuardCmd::LocalOnly(true), &mut g, None, &[], &plain(), 60);
         assert!(g.privacy.local_only());
-        run(GuardCmd::LocalOnly(false), &mut g, None, &[]);
+        run(GuardCmd::LocalOnly(false), &mut g, None, &[], &plain(), 60);
         assert!(!g.privacy.local_only());
-        let said = run(GuardCmd::FailoverSet { key: "max-attempts".into(), value: "99".into() }, &mut g, None, &[]);
+        let said = run(GuardCmd::FailoverSet { key: "max-attempts".into(), value: "99".into() }, &mut g, None, &[], &plain(), 60);
         assert!(said.contains("between 1 and"), "{said}");
-        run(GuardCmd::FailoverSet { key: "paid-fallback".into(), value: "off".into() }, &mut g, None, &[]);
+        run(GuardCmd::FailoverSet { key: "paid-fallback".into(), value: "off".into() }, &mut g, None, &[], &plain(), 60);
         assert!(!g.failover.paid_fallback);
     }
 }
