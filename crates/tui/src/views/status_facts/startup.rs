@@ -7,6 +7,7 @@ use jev_doctor::domain::diagnose as doctor;
 use jev_providers::domain::availability::Availability;
 use jev_session::domain::saved_session::SessionInfo;
 use crate::render as uifmt;
+use crate::render::look::Look;
 use crate::render::{AvailRow, ProviderStatus, Style};
 
 /// `dir` with the home directory shown as `~`.
@@ -26,17 +27,18 @@ pub fn banner(dir: &Path, home: Option<&str>, routing_on: bool, rows: &[AvailRow
     let width = width.max(uifmt::MIN_WIDTH);
     let ready: Vec<&str> = rows.iter().filter(|r| r.status == ProviderStatus::Ready && r.cooldown.is_none()).map(|r| r.provider.as_str()).collect();
     let cooling: Vec<&str> = rows.iter().filter(|r| r.status == ProviderStatus::Ready && r.cooldown.is_some()).map(|r| r.provider.as_str()).collect();
-    let mut providers = if ready.is_empty() { style.yellow("no provider ready · /doctor") } else { format!("{} ready", ready.join(", ")) };
+    let lk = Look::new(style);
+    let mut providers = if ready.is_empty() { lk.decide("no provider ready · /doctor") } else { lk.secondary(&format!("{} ready", ready.join(", "))) };
     if !cooling.is_empty() {
-        providers.push_str(&style.dim(&format!(" · {} cooling down", cooling.join(", "))));
+        providers.push_str(&lk.faint(&format!(" · {} cooling down", cooling.join(", "))));
     }
-    let routing = if routing_on { String::new() } else { format!(" {} {}", style.dim("·"), style.yellow("Claude only")) };
-    let brand = format!("{} {}", style.bold(&style.accent("jev-code")), style.dim(env!("CARGO_PKG_VERSION")));
-    let sep = style.dim("·");
+    let routing = if routing_on { String::new() } else { format!(" {} {}", lk.faint("·"), lk.decide("Claude only")) };
+    let brand = format!("{} {}", lk.strong("jev-code"), lk.faint(env!("CARGO_PKG_VERSION")));
+    let sep = lk.faint("·");
     // What can run comes before the folder: a long path is what gets cut, never the providers.
     let head = format!("{brand} {sep} {providers}{routing} {sep} ");
     let room = width.saturating_sub(uifmt::display_width(&head));
-    uifmt::truncate_to_width(&format!("{head}{}", keep_tail(&display_path(dir, home), room)), width)
+    uifmt::truncate_to_width(&format!("{head}{}", lk.faint(&keep_tail(&display_path(dir, home), room))), width)
 }
 
 /// `path` cut from the front to `width` columns, `…/project/src`: the end of a path is the part
@@ -77,7 +79,7 @@ pub fn human_ago(ms: u64) -> String {
 pub fn previous_session_line(info: &SessionInfo, now_ms: u64, style: Style) -> String {
     let turns = if info.turns == 1 { "1 turn".to_string() } else { format!("{} turns", info.turns) };
     let ago = human_ago(now_ms.saturating_sub(info.last_used_ms));
-    style.dim(&format!("previous session: {turns}, {ago} · /resume"))
+    Look::new(style).faint(&format!("previous session: {turns}, {ago} · /resume"))
 }
 
 /// What `/resume` (or `-c`) says after loading a session.
@@ -85,7 +87,8 @@ pub fn resumed_line(info: &SessionInfo, now_ms: u64, style: Style) -> String {
     let turns = if info.turns == 1 { "1 turn".to_string() } else { format!("{} turns", info.turns) };
     let last = info.current.as_ref().map_or(String::new(), |(p, m)| format!(", last on {p} · {m}"));
     let ago = human_ago(now_ms.saturating_sub(info.last_used_ms));
-    format!("{} resumed {}", style.green("✓"), style.dim(&format!("{turns}{last}, {ago}")))
+    let lk = Look::new(style);
+    format!("{} {} {}", lk.ink("✓"), lk.secondary("resumed"), lk.faint(&format!("{turns}{last}, {ago}")))
 }
 
 /// The marker file whose presence means the first-run hint was shown on this machine.

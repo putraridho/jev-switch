@@ -216,13 +216,13 @@ def the_status_line_follows_a_resize_in_the_middle_of_a_turn(w):
 
 
 def providers_line(p, name):
-    """The row `/providers` prints for one provider (`● codex    -   all models`)."""
+    """The row `/providers` prints for one provider (`● codex  codex  yes  plus  ready`)."""
     p.send("/providers\r")
     deadline = time.time() + 10
     while True:
         text = p.visible()
         shown = text[text.rfind("❯ /providers") :] if "❯ /providers" in text else ""
-        rows = re.findall(rf"^\s*[●○✕?]\s+{name}\b.*$", shown, re.M)
+        rows = re.findall(rf"^\s*[●◌○■?]\s+{name}\b.*$", shown, re.M)
         if rows:
             return rows[-1]
         if time.time() > deadline:

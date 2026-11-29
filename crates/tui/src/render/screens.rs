@@ -1,7 +1,8 @@
-//! Whole screens: `/help`, `/status` and the `doctor` report.
+//! Whole screens: `/help`, `/status` and the `doctor` report, in the jev look.
 
 use crate::command_table::{Group, COMMANDS, KEYS, usage};
-use crate::render::style::{Style, Theme};
+use crate::render::look::{caps, section, Look, Role};
+use crate::render::style::Style;
 use crate::render::summary::{turn_summary, SummaryFacts};
 use crate::render::text::{one_line, plural};
 use crate::render::width::{clamp_width, display_width, pad_to_width, truncate_to_width};
@@ -10,13 +11,18 @@ use crate::render::wrap::wrap_to_width;
 /// The widest the command column of `/help` grows.
 const COMMAND_COL_MAX: usize = 28;
 
-/// The `/help` screen for `width` columns: the commands in five groups, then the keys. A
-/// description that does not fit wraps at a word, under itself; on a narrow terminal it goes
+/// The `/help` screen for `width` columns: a section title, then the commands in five groups
+/// under faint capital labels, then the keys. Commands are in ink, what they do in secondary.
+/// A description that does not fit wraps at a word, under itself; on a narrow terminal it goes
 /// on the line under its command. No row is ever wider than `width`.
 pub fn help_text(style: Style, width: usize) -> String {
+    help_text_in(&Look::new(style), width)
+}
+
+fn help_text_in(lk: &Look, width: usize) -> String {
     let width = width.max(crate::render::MIN_WIDTH);
-    let mut lines: Vec<String> = vec![style.bold("Commands & shortcuts")];
-    lines.extend(crate::render::wrap_to_width("Type / to pick a command from a menu; Tab completes, Enter runs.", width).iter().map(|l| style.dim(l)));
+    let mut lines: Vec<String> = vec![section("commands & shortcuts", &plural(COMMANDS.len(), "command", "commands"), width, lk)];
+    lines.extend(crate::render::wrap_to_width("Type / to pick a command from a menu; Tab completes, Enter runs.", width).iter().map(|l| lk.faint(l)));
     lines.push(String::new());
     // Capped, so one long synopsis (`/diff ...`) does not push every description off to the right.
     let command_col = (COMMANDS.iter().map(|c| display_width(&usage(c))).max().unwrap_or(0) + 2).min(COMMAND_COL_MAX);
@@ -26,28 +32,26 @@ pub fn help_text(style: Style, width: usize) -> String {
         let side = width >= 2 + col + 30;
         let (indent, room) = if side { (2 + col, width - 2 - col) } else { (4, width - 4) };
         for (key, about) in pairs {
-            let wrapped = crate::render::wrap_to_width(about, room);
-            if side && display_width(&key) + 2 > col {
-                // Too wide for the column: it gets a row, its description starts under it.
-                lines.push(truncate_to_width(&format!("  {}", style.cyan(&key)), width));
-                lines.extend(wrapped.iter().map(|part| format!("{}{part}", " ".repeat(indent))));
-            } else if side {
+            let wrapped: Vec<String> = crate::render::wrap_to_width(about, room).iter().map(|l| lk.secondary(l)).collect();
+            if side && display_width(&key) + 2 <= col {
                 for (i, part) in wrapped.iter().enumerate() {
-                    let lead = if i == 0 { format!("  {}", style.cyan(&pad_to_width(&key, col))) } else { " ".repeat(indent) };
+                    let lead = if i == 0 { format!("  {}", lk.ink(&pad_to_width(&key, col))) } else { " ".repeat(indent) };
                     lines.push(format!("{lead}{part}"));
                 }
             } else {
-                lines.push(truncate_to_width(&format!("  {}", style.cyan(&key)), width));
+                // Too wide for the column, or a narrow screen: the command gets a row and its
+                // description starts under it.
+                lines.push(truncate_to_width(&format!("  {}", lk.ink(&key)), width));
                 lines.extend(wrapped.iter().map(|part| format!("{}{part}", " ".repeat(indent))));
             }
         }
     };
     for (group, title) in [(Group::Model, "Model & routing"), (Group::Session, "Session"), (Group::Context, "Context & output"), (Group::Project, "Project"), (Group::Info, "Info")] {
-        lines.push(style.bold(&style.cyan(title)));
+        lines.push(lk.faint(&caps(title)));
         rows(COMMANDS.iter().filter(|c| c.group == group).map(|c| (usage(c), c.about)).collect(), command_col, &mut lines);
         lines.push(String::new());
     }
-    lines.push(style.bold("Keys"));
+    lines.push(lk.faint(&caps("Keys")));
     rows(KEYS.iter().map(|(k, what)| (k.to_string(), *what)).collect(), key_col, &mut lines);
     lines.join("\n")
 }
@@ -82,54 +86,64 @@ pub struct StatusFacts {
 
 const LABEL_COLS: usize = 13;
 
-fn status_row(label: &str, value: &str, style: Style) -> String {
-    format!("  {}{value}", style.dim(&pad_to_width(label, LABEL_COLS)))
+/// The narrowest the `/status` title rule is drawn.
+const STATUS_MIN_WIDTH: usize = 40;
+
+fn status_row(label: &str, value: &str, lk: &Look) -> String {
+    format!("  {}{value}", lk.faint(&pad_to_width(label, LABEL_COLS)))
 }
 
-fn on_off(on: bool, style: Style) -> String {
+/// `on` in ink, `off` in secondary.
+fn on_off(on: bool, lk: &Look) -> String {
     if on {
-        style.green("on")
+        lk.ink("on")
     } else {
-        "off".to_string()
+        lk.secondary("off")
     }
 }
 
-/// `/status`: project, routing, pin, orchestration, ready providers with plan use,
-/// cooldowns, the last turn and how many turns the session has had.
+/// `/status`: under a `SESSION ──── 4 TURNS` title, project, routing, pin, orchestration,
+/// ready providers with plan use, cooldowns (`■`, the limit mark) and the last turn. Labels
+/// are faint, values secondary, what is on in ink. Providers are named, never coloured.
 pub fn status_text(f: &StatusFacts, style: Style) -> String {
-    let th = Theme::new(style);
-    let mut rows = vec![style.bold("Session overview"), String::new(), status_row("Project", &one_line(&f.project), style)];
-    let routing = if f.routing_on { on_off(true, style) } else { format!("off {}", style.dim("(Claude only)")) };
-    rows.push(status_row("Routing", &routing, style));
-    rows.push(status_row("Model", &one_line(&f.pin), style));
-    rows.push(status_row("Orchestrate", &on_off(f.orchestrate, style), style));
+    status_text_in(f, &Look::new(style))
+}
+
+fn status_text_in(f: &StatusFacts, lk: &Look) -> String {
+    let mut rows = vec![status_row("Project", &lk.secondary(&one_line(&f.project)), lk)];
+    let routing = if f.routing_on { on_off(true, lk) } else { format!("{} {}", on_off(false, lk), lk.faint("(Claude only)")) };
+    rows.push(status_row("Routing", &routing, lk));
+    rows.push(status_row("Model", &lk.secondary(&one_line(&f.pin)), lk));
+    rows.push(status_row("Orchestrate", &on_off(f.orchestrate, lk), lk));
     if f.ready.is_empty() {
-        rows.push(status_row("Providers", &style.yellow("none ready: see /providers or `jev-code doctor`"), style));
+        rows.push(status_row("Providers", &lk.decide("none ready: see /providers or `jev-code doctor`"), lk));
     }
     for (i, p) in f.ready.iter().enumerate() {
-        let mut v = format!("{} {}", style.green("●"), th.name(&p.provider));
+        let mut v = lk.ink(&format!("● {}", p.provider));
         if let Some(plan) = &p.plan {
-            v.push_str(&format!("  {}", style.dim(&one_line(plan))));
+            v.push_str(&format!("  {}", lk.faint(&one_line(plan))));
         }
         if let Some(used) = p.plan_used {
             let pct = (used.clamp(0.0, 1.0) * 100.0).round() as u32;
             let text = format!("plan {pct}% used");
-            v.push_str(&format!("  {}", if pct >= 80 { style.yellow(&text) } else { style.dim(&text) }));
+            v.push_str(&format!("  {}", if pct >= 80 { lk.ink(&text) } else { lk.faint(&text) }));
         }
         if let Some(credit) = &p.credit {
-            v.push_str(&format!("  {}", style.dim(&one_line(credit))));
+            v.push_str(&format!("  {}", lk.faint(&one_line(credit))));
         }
-        rows.push(status_row(if i == 0 { "Providers" } else { "" }, &v, style));
+        rows.push(status_row(if i == 0 { "Providers" } else { "" }, &v, lk));
     }
     for (i, (p, left)) in f.cooldowns.iter().enumerate() {
-        let v = format!("{} {}", th.name(p), style.yellow(&format!("for {left}")));
-        rows.push(status_row(if i == 0 { "Cooling down" } else { "" }, &v, style));
+        let v = format!("{} {} {}", lk.alert("■"), lk.secondary(p), lk.alert(&format!("for {left}")));
+        rows.push(status_row(if i == 0 { "Cooling down" } else { "" }, &v, lk));
     }
-    let last = f.last_turn.as_ref().map_or_else(|| style.dim("none yet"), |t| turn_summary(t, style));
-    rows.push(status_row("Last turn", &last, style));
+    let last = f.last_turn.as_ref().map_or_else(|| lk.faint("none yet"), |t| turn_summary(t, lk.style));
+    rows.push(status_row("Last turn", &last, lk));
     let turns = if f.turns == 0 { "no turns yet".to_string() } else { plural(f.turns, "turn", "turns") };
-    rows.push(status_row("Session", &turns, style));
-    rows.join("\n")
+    let width = rows.iter().map(|r| display_width(&crate::render::strip_ansi(r))).max().unwrap_or(0).max(STATUS_MIN_WIDTH);
+    let mut out = vec![section("session", &turns, width, lk), String::new()];
+    out.extend(rows);
+    out.join("\n")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,53 +164,87 @@ pub struct DoctorItem {
     pub fix: Vec<String>,
 }
 
-fn severity_mark(s: Severity, style: Style) -> String {
+/// The mark and the role of a finding's title: `✓` passed and `ⓘ` a note (secondary), `◆`
+/// worth a look (decide), `✗` to fix (alert, mark and title both).
+fn severity_mark(s: Severity, lk: &Look) -> (String, Role) {
     match s {
-        Severity::Ok => style.green("✓"),
-        Severity::Info => style.cyan("ⓘ"),
-        Severity::Warn => style.yellow("⚠"),
-        Severity::Fail => style.red("✗"),
+        Severity::Ok => (lk.secondary("✓"), Role::Secondary),
+        Severity::Info => (lk.faint("ⓘ"), Role::Secondary),
+        Severity::Warn => (lk.decide("◆"), Role::Ink),
+        Severity::Fail => (lk.alert("✗"), Role::Alert),
     }
 }
 
-/// The doctor's findings in the order given (callers put problems first): a mark and
-/// title per item, the detail dimmed and wrapped under it, and each fix on its own
-/// indented line in cyan (`$ codex login`; a `/slash` command has no `$`). A blank line
-/// separates items that have more than a title.
+/// A fix as it is typed: `⏎ /terminal-setup install` for a slash command (Enter runs it
+/// here), `$ codex login` for a shell command, the `$` amber like shell input. Returns the
+/// painted text and its width.
+fn fix_text(fix: &str, room: usize, lk: &Look) -> (String, usize) {
+    let fix = one_line(fix);
+    let (lead, rest) = if fix.starts_with('/') { (lk.faint("⏎"), fix) } else { (lk.decide("$"), fix) };
+    let rest = truncate_to_width(&rest, room.saturating_sub(2).max(1));
+    let w = 2 + display_width(&rest);
+    (format!("{lead} {}", lk.secondary(&rest)), w)
+}
+
+/// The doctor's findings in the order given (callers put problems first): a mark and title
+/// per item, the first fix on the same row after it when it fits (`✗ Shift-Enter sends …
+/// ⏎ /terminal-setup install`), the detail faint and wrapped under it, and any other fix on
+/// its own indented row. Nothing wider than `width`.
 pub fn doctor_report(items: &[DoctorItem], style: Style, width: usize) -> String {
+    doctor_report_in(items, &Look::new(style), width)
+}
+
+fn doctor_report_in(items: &[DoctorItem], lk: &Look, width: usize) -> String {
     let width = clamp_width(width);
     let mut lines: Vec<String> = Vec::new();
-    for (i, it) in items.iter().enumerate() {
+    for it in items {
+        let (mark, role) = severity_mark(it.severity, lk);
         let title = truncate_to_width(&one_line(&it.title), width - 2);
-        let title = if matches!(it.severity, Severity::Warn | Severity::Fail) { style.bold(&title) } else { title };
-        lines.push(format!("{} {title}", severity_mark(it.severity, style)));
+        let mut row = format!("{mark} {}", lk.paint(role, &title));
+        let used = 2 + display_width(&title);
+        let mut fixes = it.fix.iter();
+        let mut below = Vec::new();
+        if let Some(first) = fixes.next() {
+            let (text, w) = fix_text(first, width, lk);
+            if used + 3 + w <= width {
+                row.push_str(&format!("   {text}"));
+            } else {
+                below.push(format!("  {}", fix_text(first, width - 2, lk).0));
+            }
+        }
+        below.extend(fixes.map(|f| format!("  {}", fix_text(f, width - 2, lk).0)));
+        lines.push(row);
         let detail = it.detail.trim();
         if !detail.is_empty() {
             let clean = detail.lines().map(one_line).collect::<Vec<_>>().join("\n");
-            lines.extend(wrap_to_width(&clean, width - 4).into_iter().map(|l| format!("    {}", style.dim(&l))));
+            lines.extend(wrap_to_width(&clean, width - 2).into_iter().map(|l| format!("  {}", lk.faint(&l))));
         }
-        for fix in &it.fix {
-            let fix = one_line(fix);
-            let cmd = if fix.starts_with('/') { fix } else { format!("$ {fix}") };
-            lines.push(format!("    {}", style.cyan(&truncate_to_width(&cmd, width - 4))));
-        }
-        if (!detail.is_empty() || !it.fix.is_empty()) && i + 1 < items.len() {
-            lines.push(String::new());
-        }
+        lines.extend(below);
     }
     lines.join("\n")
 }
 
-/// A closing line for the report: `All good`, or the counts of problems and warnings.
+/// How the checks came out, for the doctor's title: `7 checks · 1 to fix`, `· 2 to look at`
+/// for warnings, `all good` when nothing needs doing.
 pub fn doctor_summary(items: &[DoctorItem], style: Style) -> String {
     let count = |s: Severity| items.iter().filter(|i| i.severity == s).count();
     let (fails, warns) = (count(Severity::Fail), count(Severity::Warn));
-    match (fails, warns) {
-        (0, 0) => style.green("All good"),
-        (f, 0) => style.red(&plural(f, "problem", "problems")),
-        (0, w) => style.yellow(&plural(w, "warning", "warnings")),
-        (f, w) => format!("{} · {}", style.red(&plural(f, "problem", "problems")), style.yellow(&plural(w, "warning", "warnings"))),
+    let mut parts = vec![plural(items.len(), "check", "checks")];
+    if fails > 0 {
+        parts.push(format!("{fails} to fix"));
     }
+    if warns > 0 {
+        parts.push(format!("{warns} to look at"));
+    }
+    if fails + warns == 0 {
+        parts.push("all good".to_string());
+    }
+    Look::new(style).faint(&parts.join(" · "))
+}
+
+/// The doctor's title: `DOCTOR ──────── 7 CHECKS · 1 TO FIX`.
+pub fn doctor_title(items: &[DoctorItem], style: Style, width: usize) -> String {
+    section("doctor", &doctor_summary(items, Style::off()), clamp_width(width), &Look::new(style))
 }
 
 #[cfg(test)]
@@ -204,6 +252,10 @@ mod tests {
     use super::*;
     use crate::render::{strip_ansi, MIN_WIDTH};
     use crate::render::test_facts::*;
+
+    fn truecolor() -> Look {
+        Look::with(ON, crate::render::ColorDepth::TrueColor, false)
+    }
 
     #[test]
     fn help_lists_every_command_and_key() {
@@ -219,15 +271,20 @@ mod tests {
             assert!(s.contains(k), "{k}");
         }
         let ls = lines(&s);
+        assert!(ls[0].starts_with("COMMANDS & SHORTCUTS ─") && ls[0].ends_with(&format!(" {} COMMANDS", COMMANDS.len())), "{}", ls[0]);
         let at = |h: &str| ls.iter().position(|l| *l == h).unwrap_or_else(|| panic!("{h}"));
-        assert!(at("Model & routing") < at("Session") && at("Session") < at("Info") && at("Info") < at("Keys"));
+        assert!(at("MODEL & ROUTING") < at("SESSION") && at("SESSION") < at("INFO") && at("INFO") < at("KEYS"));
         // each command sits in its group
         let line_of = |c: &str| ls.iter().position(|l| l.trim_start().starts_with(c)).unwrap();
-        assert!(line_of("/model") > at("Model & routing") && line_of("/model") < at("Session"));
-        assert!(line_of("/undo") > at("Session") && line_of("/undo") < at("Info"));
-        assert!(line_of("/doctor") > at("Info") && line_of("/doctor") < at("Keys"));
+        assert!(line_of("/model") > at("MODEL & ROUTING") && line_of("/model") < at("SESSION"));
+        assert!(line_of("/undo") > at("SESSION") && line_of("/undo") < at("INFO"));
+        assert!(line_of("/doctor") > at("INFO") && line_of("/doctor") < at("KEYS"));
         assert_eq!(strip_ansi(&help_text(ON, 100)), s);
-        assert!(help_text(ON, 100).contains("\x1b[1mKeys\x1b[0m"));
+        let lk = truecolor();
+        let on = help_text_in(&lk, 100);
+        assert!(on.contains(&lk.faint("KEYS")), "group labels are faint capitals");
+        assert!(on.contains(&lk.ink(&pad_to_width("/undo", 28))) || on.contains(&lk.ink("/undo")), "commands in ink");
+        assert!(!on.contains("\x1b[36m"), "no cyan: {on:?}");
     }
 
     #[test]
@@ -272,18 +329,22 @@ mod tests {
         };
         assert_eq!(
             status_text(&f, OFF),
-            "Session overview\n\n  Project      /home/me/proj\n  Routing      on\n  Model        auto\n  Orchestrate  off\n  Providers    ● claude  max_5x  plan 32% used\n               ● codex\n               ● deepseek  $4.20 left\n  Cooling down gemini for 1h 5m\n  Last turn    ✓ codex · g · 2s\n  Session      4 turns"
+            "SESSION ────────────────────────────── 4 TURNS\n\n  Project      /home/me/proj\n  Routing      on\n  Model        auto\n  Orchestrate  off\n  Providers    ● claude  max_5x  plan 32% used\n               ● codex\n               ● deepseek  $4.20 left\n  Cooling down ■ gemini for 1h 5m\n  Last turn    ✓ codex · g · 2s"
         );
         let bare = StatusFacts { project: "/p".into(), pin: "codex".into(), turns: 1, ..Default::default() };
         assert_eq!(
             status_text(&bare, OFF),
-            "Session overview\n\n  Project      /p\n  Routing      off (Claude only)\n  Model        codex\n  Orchestrate  off\n  Providers    none ready: see /providers or `jev-code doctor`\n  Last turn    none yet\n  Session      1 turn"
+            "SESSION ─────────────────────────────────────────────── 1 TURN\n\n  Project      /p\n  Routing      off (Claude only)\n  Model        codex\n  Orchestrate  off\n  Providers    none ready: see /providers or `jev-code doctor`\n  Last turn    none yet"
         );
         let fresh = StatusFacts { ..Default::default() };
-        assert!(status_text(&fresh, OFF).ends_with("Session      no turns yet"));
+        assert!(status_text(&fresh, OFF).starts_with("SESSION ─") && status_text(&fresh, OFF).lines().next().unwrap().ends_with(" NO TURNS YET"));
         assert_eq!(strip_ansi(&status_text(&f, ON)), status_text(&f, OFF));
+        let lk = truecolor();
         let hot = StatusFacts { ready: vec![ReadyProvider { provider: "claude".into(), plan: None, plan_used: Some(0.9), credit: None }], ..Default::default() };
-        assert!(status_text(&hot, ON).contains("\x1b[33mplan 90% used\x1b[0m"));
+        assert!(status_text_in(&hot, &lk).contains(&lk.ink("plan 90% used")));
+        let on = status_text_in(&f, &lk);
+        assert!(on.contains(&lk.ink("● claude")) && on.contains(&lk.alert("■")), "{on:?}");
+        assert!(!on.contains("\x1b[32m"), "providers are named, never coloured: {on:?}");
     }
 
     #[test]
@@ -296,15 +357,21 @@ mod tests {
         ];
         assert_eq!(
             doctor_report(&items, OFF, 80),
-            "✗ codex is not logged in\n    The probe could not see a login.\n    $ codex login\n    /providers refresh\n\n⚠ No Jev key\nⓘ Orchestration is off\n    /orchestrate on\n\n✓ claude ready"
+            "✗ codex is not logged in   $ codex login\n  The probe could not see a login.\n  ⏎ /providers refresh\n◆ No Jev key\nⓘ Orchestration is off   ⏎ /orchestrate on\n✓ claude ready"
         );
         assert_eq!(doctor_report(&[], OFF, 80), "");
-        let styled = doctor_report(&items, ON, 80);
-        assert!(styled.contains("\x1b[31m✗\x1b[0m") && styled.contains("\x1b[33m⚠\x1b[0m"));
-        assert!(styled.contains("\x1b[36mⓘ\x1b[0m") && styled.contains("\x1b[32m✓\x1b[0m"));
-        assert!(styled.contains("\x1b[36m$ codex login\x1b[0m"));
-        assert!(styled.contains("\x1b[1mcodex is not logged in\x1b[0m"));
+        let lk = truecolor();
+        let styled = doctor_report_in(&items, &lk, 80);
+        assert!(styled.contains(&lk.alert("✗")) && styled.contains(&lk.alert("codex is not logged in")), "to fix is in alert");
+        assert!(styled.contains(&lk.decide("◆")) && styled.contains(&lk.faint("ⓘ")) && styled.contains(&lk.secondary("✓")));
+        assert!(styled.contains(&format!("{} {}", lk.decide("$"), lk.secondary("codex login"))), "shell input's amber $");
+        assert!(styled.contains(&format!("{} {}", lk.faint("⏎"), lk.secondary("/providers refresh"))));
+        assert!(styled.contains(&lk.faint("The probe could not see a login.")));
         assert_eq!(strip_ansi(&styled), doctor_report(&items, OFF, 80));
+        assert_eq!(strip_ansi(&doctor_report(&items, ON, 80)), doctor_report(&items, OFF, 80));
+        // A fix that does not fit beside its title goes under it.
+        let narrow = doctor_report(&items[..1], OFF, 30);
+        assert_eq!(narrow, "✗ codex is not logged in\n  The probe could not see a login.\n  $ codex login\n  ⏎ /providers refresh".replace("The probe could not see a login.", "The probe could not see a\n  login."));
     }
 
     #[test]
@@ -328,10 +395,15 @@ mod tests {
         let ok = item(Severity::Ok, "x", "", &[]);
         let warn = item(Severity::Warn, "x", "", &[]);
         let fail = item(Severity::Fail, "x", "", &[]);
-        assert_eq!(doctor_summary(std::slice::from_ref(&ok), OFF), "All good");
-        assert_eq!(doctor_summary(&[ok.clone(), warn.clone()], OFF), "1 warning");
-        assert_eq!(doctor_summary(&[fail.clone(), fail.clone()], OFF), "2 problems");
-        assert_eq!(doctor_summary(&[fail, warn.clone(), warn], OFF), "1 problem · 2 warnings");
-        assert_eq!(doctor_summary(&[], ON), "\x1b[32mAll good\x1b[0m");
+        assert_eq!(doctor_summary(std::slice::from_ref(&ok), OFF), "1 check · all good");
+        assert_eq!(doctor_summary(&[ok.clone(), warn.clone()], OFF), "2 checks · 1 to look at");
+        assert_eq!(doctor_summary(&[fail.clone(), fail.clone()], OFF), "2 checks · 2 to fix");
+        assert_eq!(doctor_summary(&[fail.clone(), warn.clone(), warn.clone()], OFF), "3 checks · 1 to fix · 2 to look at");
+        assert_eq!(strip_ansi(&doctor_summary(&[], ON)), "0 checks · all good");
+        let seven: Vec<DoctorItem> = std::iter::repeat_n(ok, 6).chain([fail]).collect();
+        let title = doctor_title(&seven, OFF, 60);
+        assert!(title.starts_with("DOCTOR ─") && title.ends_with(" 7 CHECKS · 1 TO FIX") && display_width(&title) == 60, "{title}");
+        assert_eq!(strip_ansi(&doctor_title(&seven, ON, 60)), title);
+        assert!(display_width(&doctor_title(&seven, OFF, 10)) <= MIN_WIDTH.max(10));
     }
 }
