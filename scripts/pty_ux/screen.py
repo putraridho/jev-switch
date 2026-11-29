@@ -390,6 +390,62 @@ def a_sheet_opens_over_the_full_screen_and_esc_or_q_closes_it(w):
 
 
 @scenario
+def a_picker_opens_over_the_full_screen_and_enter_applies_the_choice(w):
+    """Full screen, a bare `/model` opens the model picker: a filter line, `▸` on the current
+    choice; ↓ then ⏎ pins the next model through the same `/model <target>` typing it runs.
+    A bare `/mode` opens its picker and Esc closes it with nothing changed. Ctrl-P opens the
+    command menu. Inline the same command still prints its sheet."""
+    p = Pty(w, [w.repo], "picker", env=w.env(JEV_INLINE=None), cols=120, rows=40)
+    try:
+        p.expect("ask anything", 15, "the input")
+        p.send("/model\r")
+        p.expect("type to filter", 10, "the model picker's filter line")
+        p.settle(0.6)
+        if "▸ auto" not in p.printed().split("type to filter")[-1]:
+            raise Fail(f"the picker should open on the current choice (auto):\n{p.tail()}")
+        p.send("\x1b[B")
+        p.settle(0.4)
+        p.send("\r")
+        p.expect("model: claude:", 10, "the chosen model pinned, as /model claude:<model> says")
+        p.settle(0.4)
+        mark = len(p.raw)
+        p.send("/mode\r")
+        p.expect("shift-tab cycles", 10, "the mode picker")
+        p.settle(0.6)
+        if not re.search(r"esc\]? +keep", strip_known_escapes(p.raw[mark:].decode("utf-8", "replace"))):
+            raise Fail(f"the mode picker should offer esc keep:\n{p.tail()}")
+        mark = len(p.raw)
+        p.send("\x1b")
+        p.settle(0.8)
+        after = strip_known_escapes(p.raw[mark:].decode("utf-8", "replace"))
+        if "ask anything" not in after or "shift-tab cycles" in after:
+            raise Fail(f"Esc should close the picker and draw the box again:\n{after[-1500:]}")
+        if "mode: " in after:
+            raise Fail(f"Esc should change nothing:\n{after[-1500:]}")
+        p.send("\x10")
+        p.expect("COMMANDS", 10, "Ctrl-P opens the command menu")
+        p.send("\x1b")
+        p.settle(0.3)
+        p.send("\x15\x04")
+        code = p.wait_exit(10)
+        if code != 0:
+            raise Fail(f"Ctrl-D should exit with 0, got {code}")
+    finally:
+        p.close()
+    inline = Pty(w, [w.repo], "picker-inline")
+    try:
+        prompt_ready(inline)
+        inline.send("/mode\r")
+        inline.expect("/mode <name> switch", 10, "the /mode sheet printed inline with its commands")
+        wait_prompt(inline, 5, "the prompt")
+        inline.send("/mode plan\r")
+        inline.expect("mode: plan", 10, "the typed argument still sets it")
+        quit_with_ctrl_d(inline)
+    finally:
+        inline.close()
+
+
+@scenario
 def diff_opens_a_full_screen_viewer_that_esc_closes(w):
     """Full screen, `/diff` opens the viewer over the screen: the files on the left, the diff
     on the right, `[esc] close` at the bottom; Esc puts the screen back with the box."""
@@ -451,3 +507,16 @@ def commit_proposes_a_message_in_a_card_and_esc_commits_nothing(w):
             raise Fail(f"Ctrl-D should exit with 0, got {code}")
     finally:
         p.close()
+    inline = Pty(w, [w.repo], "picker-inline")
+    try:
+        prompt_ready(inline)
+        inline.send("/mode\r")
+        inline.expect("/mode <name> switch", 10, "the /mode sheet printed inline with its commands")
+        wait_prompt(inline, 5, "the prompt")
+        inline.send("/mode plan\r")
+        inline.expect("mode: plan", 10, "the typed argument still sets it")
+        quit_with_ctrl_d(inline)
+    finally:
+        inline.close()
+
+

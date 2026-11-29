@@ -100,10 +100,13 @@ pub const COMMANDS: [Cmd; 61] = [
     Cmd { name: "/terminal-setup", args: "[install]", group: Group::Info, about: "Make Shift-Enter insert a new line in your terminal", example: "/terminal-setup install", hint: "[install]" },
 ];
 
-pub const KEYS: [(&str, &str); 17] = [
+pub const KEYS: [(&str, &str); 20] = [
     ("Enter", "send; while a turn runs, queue it for after the turn"),
     ("Shift-Enter", "new line inside your message (also Alt-Enter, Ctrl-J, or \\ then Enter)"),
     ("/", "open the command menu: ↑↓ choose, Tab complete, Enter run, Esc close"),
+    ("Ctrl-P", "open the command menu (on an empty box, as / does)"),
+    ("Ctrl-N", "start a new session (as /new does)"),
+    ("Ctrl-T", "full screen: watch the newest worker; again to go back"),
     ("@", "pick a file or folder to point the agent at"),
     ("Esc", "stop the running turn; what you typed is sent right after (queue kept)"),
     ("Ctrl-C", "stop the running turn and drop the queue; on the box, clear it; twice on an empty box to exit"),

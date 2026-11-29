@@ -88,6 +88,23 @@ pub fn draw(rows: &mut [String], sheet: &OpenSheet, width: usize, lk: &Look) {
     draw_box(rows, &body, inner, width, lk);
 }
 
+/// The rows an open picker may take on a screen `height` rows tall: all but a margin.
+pub fn picker_room(height: usize) -> usize {
+    if height > 2 * MARGIN + 4 {
+        height - 2 * MARGIN
+    } else {
+        height
+    }
+}
+
+/// Draw `body`, rows already laid out with their own keys (an open picker), as the centred
+/// box over `rows`.
+pub fn draw_rows(rows: &mut [String], body: &[String], width: usize, lk: &Look) {
+    let widest = body.iter().map(|r| display_width(r)).max().unwrap_or(0);
+    let inner = widest.max(MIN_INNER).min(width.saturating_sub(2)).max(1);
+    draw_box(rows, body, inner, width, lk);
+}
+
 /// The room an interactive view gets on a screen `width` by `height`: inside the box's
 /// padding, with a dimmed row above and below when the screen has them.
 pub fn view_room(width: usize, height: usize) -> (usize, usize) {

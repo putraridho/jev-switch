@@ -30,6 +30,7 @@ mod front;
 mod keys;
 mod mouse;
 mod completion;
+mod picker;
 mod sheet;
 pub use sheet::OpenSheet;
 mod view;
@@ -250,6 +251,8 @@ pub struct App {
     pub sheet: Option<OpenSheet>,
     /// An interactive view a command opened over the full screen, and when it appeared.
     pub view: Option<(crate::views::interactive::ViewBox, Instant)>,
+    /// A picker open over the full screen (`/model`, `/mode`, …); Esc closes it.
+    pub picker: Option<crate::input::picker::PickerState>,
 }
 
 /// One subscription on the router row: its name, how much of its plan window is used, or how
@@ -335,6 +338,7 @@ impl App {
             context_tokens: None,
             sheet: None,
             view: None,
+            picker: None,
         }
     }
 

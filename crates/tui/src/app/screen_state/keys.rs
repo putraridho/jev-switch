@@ -16,6 +16,9 @@ impl App {
         }
         // A key ends a mouse selection (it was copied when the button came up).
         self.selection = None;
+        if let Some(actions) = self.picker_key(&k) {
+            return actions;
+        }
         if let Some(actions) = self.view_key(&k, now) {
             return actions;
         }
@@ -40,6 +43,9 @@ impl App {
             if let Some(actions) = self.menu_key(&k) {
                 return actions;
             }
+        }
+        if let Some(actions) = self.shortcut_key(&k) {
+            return actions;
         }
         self.edit_key(k, now)
     }

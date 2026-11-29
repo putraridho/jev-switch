@@ -7,6 +7,9 @@
 | Enter                          | Send; while a turn runs, queue it for after the turn                                                                                          |
 | Shift-Enter                    | New line inside the message (also Alt-Enter, Ctrl-J, or `\` then Enter; `/terminal-setup` makes Shift-Enter work in your terminal)            |
 | `/`                            | Command menu: Up/Down choose, Tab complete, Enter run, Esc close                                                                              |
+| Ctrl-P                         | Command menu, as `/` on an empty box                                                                                                          |
+| Ctrl-N                         | New session, as `/new`                                                                                                                        |
+| Ctrl-T                         | Full screen: watch the newest worker; again to go back                                                                                        |
 | `@`                            | Pick a file or folder to point the agent at                                                                                                   |
 | Esc                            | Stop the running turn; what you typed is sent right after                                                                                     |
 | Ctrl-C                         | Stop the running turn and drop the queue; clears the box; twice on an empty box exits                                                         |

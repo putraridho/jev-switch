@@ -38,6 +38,9 @@ pub enum FrontMsg {
     /// A report or setting sheet (`/cost`, `/model`, …): full screen, a box over the screen
     /// until Esc closes it; inline, printed like [`FrontMsg::Print`].
     Sheet(String),
+    /// A setting sheet to choose from (`/model`, `/mode`, …): full screen, a picker over the
+    /// screen; inline, `text` is printed like [`FrontMsg::Sheet`].
+    Pick { picker: Box<crate::render::picker::Picker>, text: String },
     /// More assistant text while the answer is being written. Transient: it is drawn in
     /// place and never enters the conversation; the finished answer arrives as a `Print`.
     AnswerDelta(String),

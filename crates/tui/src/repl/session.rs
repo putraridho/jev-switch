@@ -135,6 +135,14 @@ impl Repl {
     /// chat until Esc closes it.
     ///
     /// [`Console::sheet`]: crate::console::terminal_ui::Console::sheet
+    /// Offer `picker` (the full screen opens it to choose from); anywhere else print `text`,
+    /// its sheet, as [`Repl::page_out`] does.
+    pub fn pick_out(&self, picker: crate::render::picker::Picker, text: &str) {
+        if !self.console.pick(picker, text) {
+            self.page_out(text);
+        }
+    }
+
     pub fn page_out(&self, text: &str) {
         if crate::render::sheet::opens_sheet(text) {
             self.console.sheet(text);

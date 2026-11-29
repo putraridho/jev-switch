@@ -187,6 +187,59 @@ struct RuleRow<'a> {
     saved: String,
 }
 
+/// The allowed rules, the project's first, then the person's own (read only).
+fn rule_rows<'a>(l: &'a jev_approval::domain::listing::Listing, project_dir: &Path) -> Vec<RuleRow<'a>> {
+    let project = relativize_paths(&l.local_path.display().to_string(), project_dir);
+    let user = l.user_path.as_deref().map(|p| p.display().to_string());
+    l.allow
+        .iter()
+        .map(|r| RuleRow { rule: one_line(r), from: FROM_PROJECT, saved: format!("saved in {project}") })
+        .chain(l.user_allow.iter().map(|r| RuleRow {
+            rule: one_line(r),
+            from: "you \u{b7} read only",
+            saved: user.as_deref().map_or_else(|| "your rules, read only".to_string(), |p| format!("saved in {p}, read only")),
+        }))
+        .collect()
+}
+
+/// Where a rule of this project's own file comes from; only these can be removed here.
+const FROM_PROJECT: &str = "this project";
+
+/// Which tools the rules bind, under each rule's detail.
+const BINDS: [&str; 2] = ["for Claude and DeepSeek, which run through Claude Code", "Codex, Gemini and Grok decide for themselves"];
+
+/// `/permissions` to choose from on the full screen: the Allowed and Folders tabs, ⌫ removes
+/// one of this project's rules (`/permissions remove <rule>`), `n` starts a new rule or
+/// folder in the input box, and each rule's detail says where it is saved.
+pub fn permissions_picker(l: &jev_approval::domain::listing::Listing, mode: &str, project_dir: &Path, lk: &Look) -> crate::render::picker::Picker {
+    use crate::render::picker::{Binding, Choice, PickAction, PickKey, Picker};
+    let rules = rule_rows(l, project_dir).into_iter().map(|r| {
+        let detail = vec![format!("{}  {}", lk.ink(&r.rule), lk.secondary(&r.saved)), lk.secondary(BINDS[0]), lk.faint(BINDS[1])];
+        let choice = Choice::new(r.rule.clone(), "", false).right(r.from).detail(detail);
+        if r.from == FROM_PROJECT {
+            choice.on(PickKey::Backspace, PickAction::Run(format!("/permissions remove {}", r.rule)))
+        } else {
+            choice
+        }
+    });
+    let folders = l.directories.iter().map(|d| Choice::new(one_line(d), "", false).tab(1).detail(vec![lk.secondary("Claude Code may work in this folder too")]));
+    Picker {
+        title: "permissions".into(),
+        right: if mode.is_empty() { String::new() } else { format!("mode {mode}") },
+        tabs: vec!["Allowed".into(), "Folders".into()],
+        choices: rules.chain(folders).collect(),
+        empty: "none yet: answer `a` at a question, or press n".into(),
+        note: l.problems.iter().map(|p| format!("\u{2717} {}", one_line(p))).collect(),
+        bindings: vec![
+            Binding::hint(PickKey::Backspace, "remove").on_tab(0),
+            Binding::does(PickKey::Char('n'), "new rule", PickAction::Type("/permissions allow ".into())).on_tab(0),
+            Binding::does(PickKey::Char('n'), "add folder", PickAction::Type("/permissions dir ".into())).on_tab(1),
+        ],
+        esc: "close".into(),
+        ..Picker::default()
+    }
+}
+
 /// A tab word: `Allowed 2`, in ink when it is the one shown, faint otherwise.
 fn tab(name: &str, count: usize) -> String {
     format!("{name} {count}")
@@ -206,19 +259,7 @@ fn spread(left: String, left_w: usize, right: &str, width: usize, lk: &Look) -> 
 /// dashed rule, the extra folders, problems, and the subcommands as keycaps.
 pub fn permissions_text(l: &jev_approval::domain::listing::Listing, mode: &str, style: Style, width: usize, project_dir: &Path) -> String {
     let (lk, width) = (Look::new(style), clamp_width(width));
-    let show = |path: &Path| relativize_paths(&path.display().to_string(), project_dir);
-    let project = show(&l.local_path);
-    let user = l.user_path.as_deref().map(|p| p.display().to_string());
-    let rows: Vec<RuleRow> = l
-        .allow
-        .iter()
-        .map(|r| RuleRow { rule: one_line(r), from: "this project", saved: format!("saved in {project}") })
-        .chain(l.user_allow.iter().map(|r| RuleRow {
-            rule: one_line(r),
-            from: "you \u{b7} read only",
-            saved: user.as_deref().map_or_else(|| "your rules, read only".to_string(), |p| format!("saved in {p}, read only")),
-        }))
-        .collect();
+    let rows = rule_rows(l, project_dir);
 
     let right = if mode.is_empty() { String::new() } else { format!("mode {mode}") };
     let mut lines = vec![look::menu_top("permissions", &right, width, &lk), String::new()];
@@ -243,8 +284,8 @@ pub fn permissions_text(l: &jev_approval::domain::listing::Listing, mode: &str, 
     if let Some(first) = rows.first() {
         lines.push(truncate_to_width(&format!("{}  {}", lk.ink(&first.rule), lk.secondary(&first.saved)), width));
     }
-    lines.push(truncate_to_width(&lk.secondary("for Claude and DeepSeek, which run through Claude Code"), width));
-    lines.push(truncate_to_width(&lk.faint("Codex, Gemini and Grok decide for themselves"), width));
+    lines.push(truncate_to_width(&lk.secondary(BINDS[0]), width));
+    lines.push(truncate_to_width(&lk.faint(BINDS[1]), width));
 
     if !l.directories.is_empty() {
         lines.push(String::new());

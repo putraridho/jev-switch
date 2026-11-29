@@ -143,16 +143,13 @@ impl Repl {
                 return self.page_out(&diff_args::checkpoint_list(history, width, style));
             }
             let sheet = rewind_sheet(history, None, None, &[("/rewind <number>", "puts the files back to before that turn")], width, &lk);
-            return self.page_out(&sheet);
+            return self.pick_out(rewind_picker(history, &lk), &sheet);
         };
         if number > history.len() {
             return self.say_dim(&format!("There is no turn {number}: this session has {} turn(s) that changed files (see /rewind).", history.len()));
         }
-        let turns = history.len() - number + 1;
-        let noun = if turns == 1 { "turn" } else { "turns" };
-        let files: Vec<String> = history[number - 1..].iter().flat_map(|s| s.files.iter().map(|f| f.path.clone())).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
-        let goes = if files.len() == 1 { "goes" } else { "go" };
-        let consequence = format!("Would undo {turns} {noun}: {} {goes} back", files.join(", "));
+        let files = rewound_files(history, number);
+        let consequence = format!("Would undo {}", undoes(history, number));
         self.console.out(&rewind_sheet(history, Some(number), Some(&consequence), &[("y", "rewind"), ("n", "keep")], width, &lk));
         let Some(confirm) = io.confirm.as_mut() else {
             self.console.out(&format!("{} Not rewound: asking needs a terminal. Run /rewind in an interactive session.", crate::render::Notice::NeedsYou.paint(style)));
@@ -173,6 +170,42 @@ impl Repl {
                 self.console.out(&uifmt::problem_block("Not fully rewound", &[why, how_far], &steps, style));
             }
         }
+    }
+}
+
+/// The files rewinding to before turn `number` puts back, each once, in order.
+fn rewound_files(history: &[ChangeSummary], number: usize) -> Vec<String> {
+    history[number - 1..].iter().flat_map(|s| s.files.iter().map(|f| f.path.clone())).collect::<std::collections::BTreeSet<_>>().into_iter().collect()
+}
+
+/// What rewinding to before turn `number` undoes: `2 turns: a.rs, b.rs go back`.
+fn undoes(history: &[ChangeSummary], number: usize) -> String {
+    let turns = history.len() - number + 1;
+    let noun = if turns == 1 { "turn" } else { "turns" };
+    let files = rewound_files(history, number);
+    let goes = if files.len() == 1 { "goes" } else { "go" };
+    format!("{turns} {noun}: {} {goes} back", files.join(", "))
+}
+
+/// `/rewind` to choose from on the full screen: the turns, newest first, what rewinding to
+/// each undoes in amber below; ⏎ runs `/rewind <turn>`, which still asks before it rewinds.
+fn rewind_picker(history: &[ChangeSummary], lk: &Look) -> crate::render::picker::Picker {
+    use crate::render::picker::{Choice, Picker};
+    let choices = diff_args::turn_rows(history)
+        .into_iter()
+        .map(|row| {
+            let about = format!("{} {}", row.files, crate::render::changes::line_counts(row.added, row.removed, lk));
+            let detail = vec![lk.decide(&format!("undoes {}", undoes(history, row.number)))];
+            Choice::new(format!("● turn {}", row.number), about.trim_end(), false).runs(format!("/rewind {}", row.number)).detail(detail)
+        })
+        .collect();
+    Picker {
+        title: "rewind".into(),
+        about: Some("Put the files back to before a turn.".into()),
+        choices,
+        enter: "rewind".into(),
+        esc: "keep".into(),
+        ..Picker::default()
     }
 }
 

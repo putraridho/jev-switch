@@ -7,6 +7,7 @@ mod ghost;
 mod keys;
 mod menu;
 mod mouse;
+mod picker;
 mod sheet;
 mod view;
 

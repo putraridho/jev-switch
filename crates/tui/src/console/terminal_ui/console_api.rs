@@ -280,6 +280,15 @@ impl Console {
         g.emit_out("");
     }
 
+    /// Offer a picker to the front (it opens it on the full screen and prints `text` inline).
+    /// `false` when no front is attached: the caller prints `text` itself.
+    pub fn pick(&self, picker: crate::render::picker::Picker, text: &str) -> bool {
+        let g = self.lock();
+        let Some(front) = &g.front else { return false };
+        front.send(FrontMsg::Pick { picker: Box::new(picker), text: text.strip_suffix('\n').unwrap_or(text).to_string() });
+        true
+    }
+
     /// Print text on stderr (messages), with a newline.
     pub fn err(&self, text: &str) {
         self.lock().emit_err(text);
