@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 mod compose;
 mod context;
+pub(super) mod pickers;
 mod setup;
 
 
