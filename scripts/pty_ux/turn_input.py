@@ -121,3 +121,30 @@ def backslash_enter_adds_a_line_and_bang_runs_a_shell_command(w):
         quit_with_ctrl_d(p)
     finally:
         p.close()
+
+
+@scenario
+def a_bang_command_stops_on_esc_or_ctrl_c_and_the_session_stays(w):
+    p = Pty(w, [w.repo], "bang-stop")
+    try:
+        prompt_ready(p)
+        for key, name in (("\x1b", "Esc"), ("\x03", "Ctrl-C")):
+            p.send("!sleep 30\r")
+            p.expect("$ sleep 30 ┄", 10, "the shell block's head")
+            expect_stop_key(p, 10, f"the working row of the running command ({name})")
+            if "running sleep 30" not in screen_text(p.vt):
+                raise Fail(f"the working row should name the command:\n{p.screen_tail()}")
+            started = time.time()
+            p.send(key)
+            p.expect("■ stopped", 5, f"the command stopped by {name}")
+            if time.time() - started > 4:
+                raise Fail(f"{name} took {time.time() - started:.1f}s to stop the command")
+            wait_prompt(p, 10, f"the prompt after {name}")
+            if p.poll() is not None:
+                raise Fail(f"{name} must stop the command, not end the session")
+        if STOP_KEY.search(screen_text(p.vt)):
+            raise Fail(f"the working row must be gone once the command stopped:\n{p.screen_tail()}")
+        ask(p, "explain quick")
+        quit_with_ctrl_d(p)
+    finally:
+        p.close()

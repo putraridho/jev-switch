@@ -157,6 +157,9 @@ fn relative_to_root(root: &Path, dir: &Path, raw: &str) -> Option<String> {
 pub fn summarize_turn(dir: &Path, before: &Snapshot, after: &Snapshot, activity: &TurnActivity) -> Option<ChangeSummary> {
     let mut summary = summarize(dir, before, after)?;
     let root = toplevel(dir)?;
+    // What jev-code wrote itself (a saved permission rule) is the person's choice, not the turn's work.
+    let own: HashSet<String> = activity.own.iter().filter_map(|w| relative_to_root(&root, dir, w)).collect();
+    summary.files.retain(|f| !own.contains(&f.path));
     // A write outside the repository cannot be among the changed files: it is dropped.
     let written: HashSet<String> = activity.written.iter().filter_map(|w| relative_to_root(&root, dir, w)).collect();
     let moved = (before.repo != after.repo).then(|| RepoMove { from: before.repo.clone(), to: after.repo.clone() });

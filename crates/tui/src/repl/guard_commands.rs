@@ -53,6 +53,15 @@ impl GuardCmd {
     }
 }
 
+/// A `/budget` the cap parser refused: its own reason when it has one (`the amount must be a
+/// positive number`), otherwise every subcommand, as `/help` lists them.
+fn budget_usage(why: String) -> String {
+    if !why.starts_with("usage:") {
+        return why;
+    }
+    crate::command_table::command_usage("/budget").map_or(why, |all| format!("usage: {all} (like `usd 5`, `tokens 2m` or `daily 3`)"))
+}
+
 impl GuardCmd {
     /// `head` is the command word, `args` the rest of the line.
     pub fn parse(head: &str, args: &str) -> Result<Self, String> {
@@ -62,10 +71,12 @@ impl GuardCmd {
             ("/budget", []) => Ok(Self::BudgetShow),
             ("/budget", ["off" | "none"]) => Ok(Self::BudgetClear),
             ("/budget", ["daily", "off" | "none"]) => Ok(Self::BudgetDaily(None)),
-            ("/budget", ["daily", rest @ ..]) => Cap::parse(&rest.join(" ")).map(|cap| Self::BudgetDaily(Some(cap))),
+            // `daily 3`: a bare amount is dollars, as `/help` writes it (`daily <cap>`).
+            ("/budget", ["daily", amount]) if amount.trim_start_matches('$').parse::<f64>().is_ok() => Cap::parse(&format!("usd {}", amount.trim_start_matches('$'))).map(|cap| Self::BudgetDaily(Some(cap))),
+            ("/budget", ["daily", rest @ ..]) => Cap::parse(&rest.join(" ")).map(|cap| Self::BudgetDaily(Some(cap))).map_err(budget_usage),
             ("/budget", ["allowance", "off" | "none"]) => Ok(Self::BudgetAllowance(None)),
             ("/budget", ["allowance", amount]) => budget::parse_tokens(amount).map(|t| Self::BudgetAllowance(Some(t))).ok_or_else(|| "usage: /budget allowance <tokens, like 5m> | off".to_string()),
-            ("/budget", _) => Cap::parse(args).map(Self::BudgetSet),
+            ("/budget", _) => Cap::parse(args).map(Self::BudgetSet).map_err(budget_usage),
             ("/privacy", []) => Ok(Self::PrivacyShow),
             ("/privacy", ["audit"]) => Ok(Self::Audit),
             ("/privacy", ["local-only", "on"]) => Ok(Self::LocalOnly(true)),
@@ -232,6 +243,14 @@ mod tests {
         assert_eq!(GuardCmd::parse("/budget", "allowance off"), Ok(GuardCmd::BudgetAllowance(None)));
         assert!(GuardCmd::parse("/budget", "allowance lots").is_err());
         assert!(GuardCmd::parse("/budget", "daily lots").is_err());
+        // `daily <cap>` as `/help` documents it: a bare amount is dollars.
+        assert_eq!(GuardCmd::parse("/budget", "daily 3"), Ok(GuardCmd::BudgetDaily(Some(Cap::Usd(3.0)))));
+        assert_eq!(GuardCmd::parse("/budget", "daily $2.5"), Ok(GuardCmd::BudgetDaily(Some(Cap::Usd(2.5)))));
+        assert_eq!(GuardCmd::parse("/budget", "daily tokens 2m"), Ok(GuardCmd::BudgetDaily(Some(Cap::Tokens(2_000_000)))));
+        // A refusal lists every subcommand, not only the cap's units.
+        let refused = GuardCmd::parse("/budget", "nonsense").unwrap_err();
+        assert!(["usd <n>", "tokens <n>", "daily <cap>", "allowance <n>", "off"].iter().all(|w| refused.contains(w)), "{refused}");
+        assert_eq!(GuardCmd::parse("/budget", "usd -1").unwrap_err(), "the amount must be a positive number");
         assert_eq!(GuardCmd::parse("/privacy", "local-only on"), Ok(GuardCmd::LocalOnly(true)));
         assert_eq!(GuardCmd::parse("/privacy", "audit"), Ok(GuardCmd::Audit));
         assert!(GuardCmd::parse("/privacy", "x y z").is_err());

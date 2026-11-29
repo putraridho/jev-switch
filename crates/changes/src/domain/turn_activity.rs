@@ -12,6 +12,9 @@ pub struct TurnActivity {
     /// At least one tool line was reported. A turn that reported none may still have changed
     /// files (some CLIs report no tool events), so nothing can be told apart then.
     pub reported: bool,
+    /// Files jev-code itself wrote during the turn (the rule an "always" answer saves), as
+    /// paths absolute or relative to the turn's folder: never the turn's change, never undone.
+    pub own: Vec<String>,
 }
 
 /// Tools that write the one file their line names.

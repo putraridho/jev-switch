@@ -120,9 +120,10 @@ impl Engine {
         let started = Instant::now();
         let places = self.places();
         let runtime = &mut self.runtime;
+        let saved_rule;
         let result = {
             let shared_ui: SharedUi = Mutex::new(&mut *ui);
-            let approver = EngineApprover { ui: &shared_ui, cancel, dir: &self.dir, mode: self.mode, hooks: &self.hooks, allowed_tools: &self.allowed_tools, rules: &*self.remembered_rules, places };
+            let approver = EngineApprover { ui: &shared_ui, cancel, dir: &self.dir, mode: self.mode, hooks: &self.hooks, allowed_tools: &self.allowed_tools, rules: &*self.remembered_rules, places, saved_rule: Default::default() };
             let hooks = &self.hooks;
             let (guards, now, dir, model) = (&self.guards, &self.now, &self.dir, chosen.spec.id);
             let prepare = move |text: &str| {
@@ -165,10 +166,12 @@ impl Engine {
                 }
             };
             // Dropping the turn future on a cancel kills the CLI and its children.
-            tokio::select! {
+            let result = tokio::select! {
                 r = backend::run_turn_steered(&*backend, &req, idle, &mut on_event, &approver, steering) => Some(r),
                 _ = cancel.cancelled() => None,
-            }
+            };
+            saved_rule = approver.saved_rule.load(std::sync::atomic::Ordering::SeqCst);
+            result
         };
         let cancelled = result.is_none();
         runtime.after_turn(provider);
@@ -205,6 +208,6 @@ impl Engine {
                 ui.event(&Event::Text(answer.to_string()));
             }
         }
-        Attempt { chosen, tools, tool_errors, steered, wall_ms: started.elapsed().as_millis() as u64, result, discarded, cancelled, background_results, background_noticed }
+        Attempt { chosen, tools, tool_errors, steered, wall_ms: started.elapsed().as_millis() as u64, result, discarded, cancelled, background_results, background_noticed, saved_rule }
     }
 }

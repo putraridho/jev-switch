@@ -176,7 +176,7 @@ def ctrl_c_at_the_question_denies_stops_the_turn_and_leaves_no_process_behind(w)
 
 
 @scenario
-def keys_typed_ahead_never_answer_a_card_and_arrows_only_move_the_choice(w):
+def keys_typed_ahead_never_answer_a_card_and_up_down_never_move_the_choice(w):
     p = Pty(w, [w.repo], "approve-keys")
     try:
         prompt_ready(p)
@@ -187,18 +187,21 @@ def keys_typed_ahead_never_answer_a_card_and_arrows_only_move_the_choice(w):
         p.settle(0.5)
         if "✓" in p.visible().split(QUESTION)[-1] or "denied" in p.visible().split(QUESTION)[-1]:
             raise Fail(f"keys typed ahead must not answer the card:\n{p.tail()}")
-        # Up arrow is Esc [ A: it moves the choice (the `A` is not "always"); a stray letter says nothing.
-        p.send("\x1b[Aq")
+        # Up and down arrows are Esc [ A / Esc [ B: on the one-row card they move nothing (the
+        # `A` is not "always", and ↓ must never land on it); a stray letter says nothing.
+        p.send("\x1b[Aq\x1b[B\x1b[B")
         p.settle(0.4)
         if "✓" in p.visible().split(QUESTION)[-1] or "denied" in p.visible().split(QUESTION)[-1]:
             raise Fail(f"an arrow key or a stray letter must not answer:\n{p.tail()}")
-        if not selected_choice(screen_text(p.vt), CHOICES[2]):
-            raise Fail(f"↑ from the first choice should select the last:\n{screen_text(p.vt)}")
+        if not selected_choice(screen_text(p.vt), CHOICES[0]):
+            raise Fail(f"↑ and ↓ must leave the first choice selected:\n{screen_text(p.vt)}")
         if settings_rules(w) is not None:
             raise Fail("an arrow key must not save a rule")
         p.send("\r")
-        p.expect("✗ denied", 10, "the denial once `n` is pressed")
+        p.expect("✓ allowed", 10, "Enter allows once")
         wait_prompt(p, 10, "the next prompt")
+        if settings_rules(w) is not None:
+            raise Fail(f"Enter after ↑/↓ must allow once, not save a rule: {settings_rules(w)}")
         quit_with_ctrl_d(p)
     finally:
         p.close()

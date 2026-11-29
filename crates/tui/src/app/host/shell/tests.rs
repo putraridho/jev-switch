@@ -29,7 +29,7 @@ fn long_output_keeps_its_end() {
     assert!(cut && kept.len() <= SHELL_KEEP_BYTES);
     assert_eq!(keep_tail("short"), ("short".to_string(), false));
     let (output, truncated) = keep_tail(&many);
-    let note = shell_note(&ShellRun { command: "x".into(), output, truncated, code: Some(0), failed: None, full: None, took: std::time::Duration::ZERO });
+    let note = shell_note(&ShellRun { command: "x".into(), output, truncated, code: Some(0), failed: None, stopped: false, full: None, took: std::time::Duration::ZERO });
     assert!(note.contains("(only the end is shown)"));
 }
 
@@ -62,7 +62,7 @@ fn bounded_tail_matches_full_output_policy() {
         let cut = tail.cut;
         let output = tail.into_text();
         assert_eq!((&output, cut), (&expected.0, expected.1));
-        let actual = shell_note(&ShellRun { command: "x".into(), output, truncated: cut, code: Some(0), failed: None, full: None, took: std::time::Duration::ZERO });
+        let actual = shell_note(&ShellRun { command: "x".into(), output, truncated: cut, code: Some(0), failed: None, stopped: false, full: None, took: std::time::Duration::ZERO });
         let marker = if expected.1 { " (only the end is shown)" } else { "" };
         assert_eq!(actual, format!("I ran `x` in the shell; it exited 0. Its output{marker}:\n```\n{}\n```", expected.0.trim_end()));
     }
@@ -147,13 +147,63 @@ fn a_long_output_goes_whole_to_a_file_the_note_names() {
     let dir = std::env::temp_dir().join(format!("jev-shell-keep-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let run = run_shell_with("echo 'error: early'; seq 1 5000", &dir, Some(&dir), &mut |_| {});
+    let never = AtomicBool::new(false);
+    let run = run_shell_with("echo 'error: early'; seq 1 5000", &dir, Some(&dir), &never, &mut |_| {});
     let full = run.full.as_ref().expect("kept");
     let text = std::fs::read_to_string(dir.join(&full.path)).unwrap();
     assert!(text.starts_with("error: early\n1\n") && text.ends_with("4999\n5000\n"));
     let note = shell_note(&run);
     assert!(note.contains(&full.path) && note.contains("error: early") && note.contains("5000"), "{note}");
-    let short = run_shell_with("echo hi", &dir, Some(&dir), &mut |_| {});
+    let short = run_shell_with("echo hi", &dir, Some(&dir), &never, &mut |_| {});
     assert!(short.full.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A fast command whose output is still in the pipe when it exits loses none of it, however
+/// slowly the lines are taken: the reading goes on to the pipe's end.
+#[cfg(unix)]
+#[test]
+fn every_line_of_a_burst_is_read_after_the_command_exits() {
+    let mut seen = 0usize;
+    let mut last = String::new();
+    let run = run_shell("seq 1 200000", Path::new("."), &mut |line| {
+        seen += 1;
+        // A slow screen: the reader must not give up on the pipe while lines wait their turn.
+        if seen.is_multiple_of(20_000) {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        last = line.to_string();
+    });
+    assert_eq!(run.code, Some(0));
+    assert_eq!((seen, last.as_str()), (200_000, "200000"));
+    assert!(run.output.ends_with("199999\n200000"), "{}", &run.output[run.output.len().saturating_sub(40)..]);
+}
+
+/// Setting the stop flag kills the command and everything it started, and the run says so.
+#[cfg(unix)]
+#[test]
+fn a_stopped_command_ends_at_once_with_its_children() {
+    let dir = std::env::temp_dir().join(format!("jev-shell-stop-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    let started = std::time::Instant::now();
+    let run = run_shell_with("sleep 30 & echo $! > child; echo begun; sleep 30", &dir, None, &stop, &mut |line| {
+        if line == "begun" {
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    });
+    assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    assert!(run.stopped && run.code.is_none() && run.failed.is_none(), "{run:?}");
+    assert_eq!(run.output, "begun");
+    assert!(shell_note(&run).contains("I stopped it before it finished"), "{}", shell_note(&run));
+    let child = std::fs::read_to_string(dir.join("child")).unwrap();
+    let alive = || std::process::Command::new("kill").args(["-0", child.trim()]).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while alive() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(!alive(), "the job it started in the background was left running");
     let _ = std::fs::remove_dir_all(&dir);
 }

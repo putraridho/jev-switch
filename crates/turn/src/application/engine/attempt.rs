@@ -43,4 +43,6 @@ pub(super) struct Attempt {
     pub(super) background_results: usize,
     /// The backend already said that work was left running.
     pub(super) background_noticed: bool,
+    /// An "always" answer saved a permission rule during the attempt.
+    pub(super) saved_rule: bool,
 }

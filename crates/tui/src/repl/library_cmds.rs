@@ -265,6 +265,26 @@ mod tests {
     }
 
     #[test]
+    fn a_bare_resume_shows_even_one_session_and_a_resumed_one_can_be_exported() {
+        let mut r = rig("resume-one");
+        save(&r, "fix the lexer", "the lexer is fixed");
+        r.out.clear();
+        r.repl.resume(None);
+        let listed = r.out.text();
+        assert!(listed.contains("fix the lexer") && listed.contains("/resume <number>") && !listed.contains("resumed"), "a bare /resume must not switch at once: {listed}");
+        assert!(r.repl.log().is_empty());
+        r.out.clear();
+        r.repl.resume(Some("1"));
+        assert!(r.out.text().contains("resumed 1 turn"), "{}", r.out.text());
+        assert_eq!(r.repl.log().last_answer(), Some("the lexer is fixed"), "/copy sees the resumed answer");
+        r.out.clear();
+        r.repl.export(Some("resumed.md"));
+        assert!(r.out.text().contains("saved 1 turn"), "{}", r.out.text());
+        let md = std::fs::read_to_string(r.project.join("resumed.md")).unwrap();
+        assert!(md.contains("> fix the lexer") && md.contains("the lexer is fixed"), "{md}");
+    }
+
+    #[test]
     fn numbers_need_a_listing_first() {
         let mut r = rig("nolist");
         assert!(run(&mut r, "/sessions pin 1").contains("List sessions first"));

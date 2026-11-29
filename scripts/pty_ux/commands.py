@@ -90,7 +90,13 @@ def continue_resumes_the_saved_session(w):
         if "resumed 1 turn" not in c.visible():
             raise Fail(f"-c should resume the most recent saved session:\n{c.tail()}")
         # /resume again steps back to the one before: the original two turns are still there.
+        # A bare /resume shows even a single session to pick, so Esc can keep this one.
         c.send("/resume\r")
+        c.expect("1 of 1 · this folder", 10, "the picker, even for one session")
+        c.settle(0.3)
+        if "resumed 2 turns" in c.visible():
+            raise Fail(f"/resume must not switch before a choice:\n{c.tail()}")
+        c.send("\r")
         c.expect("resumed 2 turns", 10, "the original session survived the newer one")
         quit_with_ctrl_d(c)
     finally:
@@ -119,6 +125,8 @@ def rename_names_the_session_in_the_header_and_in_resume(w):
         prompt_ready(q)
         ask(q, "another topic quick")
         q.send("/resume\r")
+        q.expect("1 of 1 · this folder", 10, "the picker, even for one session")
+        q.send("\r")
         q.expect("resumed 1 turn", 10, "the named session resumed")
         wait_prompt(q, 5)
         if not any("\u201cparser fix\u201d" in r and r.startswith("JEV \u2500\u2500") for r in q.vt.screen()):

@@ -42,9 +42,43 @@ pub struct ModelTotal {
 #[derive(Debug, Clone, Default)]
 pub struct SessionLog {
     turns: Vec<TurnRecord>,
+    /// How many of the first turns came from a resumed session: they are part of the
+    /// conversation (`/export`, `/copy`) but spent nothing in this run (`/cost`).
+    resumed: usize,
 }
 
 impl SessionLog {
+    /// The log of a resumed session, from its saved transcript. The notes that stand in for
+    /// an undo are not turns; a turn stopped before it answered reads as stopped.
+    pub fn resumed(records: &[crate::domain::turn_record::TurnRecord]) -> Self {
+        use crate::domain::turn_record::{INTERRUPTED_NOTE, UNDO_NOTE};
+        let turns: Vec<TurnRecord> = records
+            .iter()
+            .filter(|r| r.reply != UNDO_NOTE)
+            .map(|r| {
+                let status = match (r.ok, r.reply == INTERRUPTED_NOTE) {
+                    (true, _) => TurnStatus::Answered,
+                    (false, true) => TurnStatus::Cancelled,
+                    (false, false) => TurnStatus::Failed,
+                };
+                let model = if r.model.is_empty() { r.provider.to_string() } else { format!("{} · {}", r.provider, r.model) };
+                TurnRecord {
+                    prompt: r.prompt.clone(),
+                    answer: if r.ok { r.reply.clone() } else { String::new() },
+                    status,
+                    model,
+                    route: Some((r.provider, r.model.clone())),
+                    usage: None,
+                    elapsed_ms: 0,
+                    ended_ms: 0,
+                    tool_calls: u32::try_from(r.tools.len()).unwrap_or(u32::MAX),
+                    verdict: None,
+                }
+            })
+            .collect();
+        Self { resumed: turns.len(), turns }
+    }
+
     pub fn push(&mut self, record: TurnRecord) {
         self.turns.push(record);
     }
@@ -52,6 +86,7 @@ impl SessionLog {
     /// `/new`, `/clear`: forget the turns.
     pub fn clear(&mut self) {
         self.turns.clear();
+        self.resumed = 0;
     }
 
     pub fn is_empty(&self) -> bool {
@@ -71,7 +106,7 @@ impl SessionLog {
     pub fn totals(&self) -> (Vec<ModelTotal>, ModelTotal) {
         let mut rows: Vec<ModelTotal> = Vec::new();
         let mut all = ModelTotal { model: "total".into(), ..ModelTotal::default() };
-        for t in self.turns.iter().filter(|t| !t.model.is_empty()) {
+        for t in self.turns.iter().skip(self.resumed).filter(|t| !t.model.is_empty()) {
             let at = match rows.iter().position(|r| r.model == t.model) {
                 Some(i) => i,
                 None => {
@@ -182,5 +217,26 @@ mod tests {
         assert!(md.starts_with("# jev-code session\n\n- Project: `/p`"), "{md}");
         assert!(md.contains("## 1. You\n\n> fix it\n> please\n\n### claude · s\n\nDone.\n"), "{md}");
         assert!(md.contains("### codex · g\n\n_(stopped)_"), "{md}");
+    }
+
+    #[test]
+    fn a_resumed_transcript_is_the_conversation_but_costs_nothing_in_this_run() {
+        use crate::domain::turn_record::{TurnRecord as Saved, INTERRUPTED_NOTE, UNDO_NOTE};
+        use jev_shared::ProviderId;
+        let saved = |prompt: &str, reply: &str, ok: bool| Saved { prompt: prompt.into(), provider: ProviderId::Claude, model: "sonnet".into(), reply: reply.into(), tools: vec!["Edit a.rs".into()], ok };
+        let mut log = SessionLog::resumed(&[saved("first", "the answer", true), saved("/undo", UNDO_NOTE, false), saved("second", INTERRUPTED_NOTE, false)]);
+        assert_eq!(log.turns().len(), 2, "the undo note is not a turn");
+        assert_eq!((log.turns()[0].status, log.turns()[0].model.as_str(), log.turns()[0].tool_calls), (TurnStatus::Answered, "claude · sonnet", 1));
+        assert_eq!((log.turns()[1].status, log.turns()[1].answer.as_str()), (TurnStatus::Cancelled, ""));
+        assert_eq!(log.last_answer(), Some("the answer"));
+        let md = log.to_markdown("/p", "now");
+        assert!(md.contains("> first") && md.contains("the answer") && md.contains("_(stopped)_"), "{md}");
+        assert_eq!(log.totals().1.turns, 0, "resumed turns were paid for in another run");
+        log.push(record("claude · opus", "new", (10, 0, 5)));
+        let (rows, total) = log.totals();
+        assert_eq!((rows.len(), total.turns, total.in_tokens), (1, 1, 10));
+        log.clear();
+        log.push(record("claude · opus", "new", (10, 0, 5)));
+        assert_eq!(log.totals().1.turns, 1);
     }
 }

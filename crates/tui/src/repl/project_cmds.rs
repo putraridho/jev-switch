@@ -129,8 +129,7 @@ impl Repl {
         self.check_card(check, command, fix).iter().for_each(|r| self.console.out(r));
         for round in 1..=FIX_ROUNDS {
             self.console.out(&format!("  {}  {}", lk.faint("→ run"), lk.secondary(&format!("{command}{}", if round > 1 { format!("   attempt {round} of {FIX_ROUNDS}") } else { String::new() }))));
-            let console = self.console.clone();
-            let run = host::shell::run_shell_with(command, self.engine.dir(), host::shell::keep_dir(self.engine.dir()), &mut |line| console.out(&format!("    {}", lk.faint(line))));
+            let run = self.run_stoppable(command, move |line| format!("    {}", lk.faint(line)), io).await;
             if run.failed.is_none() && run.code == Some(0) {
                 self.console.out(&format!("{} {}", lk.added("✓"), lk.ink(&format!("{check} passed"))));
                 return Flow::Continue;
