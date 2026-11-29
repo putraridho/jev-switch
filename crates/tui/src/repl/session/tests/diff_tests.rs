@@ -67,17 +67,17 @@ async fn diff_looks_at_one_turn_or_all_of_them_with_line_numbers() {
     let mut r = two_edit_turns("diff-scopes").await;
     run(&mut r, "/diff --list").await;
     let l = r.out.text();
-    assert!(l.contains(" 1 a.txt") && l.contains(" 2 a.txt"), "{l}");
+    assert!(l.contains("TURNS") && l.contains("turn 1  a.txt") && l.contains("turn 2  a.txt"), "{l}");
 
     r.out.clear();
     run(&mut r, "/diff --all").await;
     let all = r.out.text();
-    assert!(all.contains("▸ a.txt  +2 −0") && all.contains("+ two"), "{all}");
+    assert!(all.starts_with("CHANGES ── this session · 1 file · +2 ─") && all.contains("▸ a.txt  +2") && all.contains("BY TURN") && all.contains("+ two"), "{all}");
 
     r.out.clear();
     run(&mut r, "/diff --turn 1").await;
     let one = r.out.text();
-    assert!(one.contains("▸ a.txt  +1 −0") && one.contains("  1 1   one") && one.contains("2 + two"), "{one}");
+    assert!(one.contains("CHANGES ── turn 1 · 1 file · +1") && one.contains("▸ a.txt  +1") && one.contains("1   one") && one.contains("2 + two") && !one.contains("BY TURN"), "{one}");
 
     r.out.clear();
     run(&mut r, "/diff --turn 9").await;
@@ -140,14 +140,14 @@ async fn undo_and_rewind_still_work_after_a_hunk_was_reverted_in_review() {
 async fn rewind_lists_turns_and_undoes_from_the_chosen_one() {
     let mut r = two_edit_turns("rewind").await;
     run(&mut r, "/rewind").await;
-    assert!(r.out.text().contains(" 1 a.txt") && r.out.text().contains("/rewind <number>"), "{}", r.out.text());
+    assert!(r.out.text().contains("━━ REWIND ━") && r.out.text().contains("● turn 1  a.txt") && r.out.text().contains("/rewind <number>"), "{}", r.out.text());
     r.out.clear();
     run(&mut r, "/rewind 5").await;
     assert!(r.out.text().contains("There is no turn 5"), "{}", r.out.text());
 
     r.out.clear();
     run(&mut r, "/rewind 1").await;
-    assert!(r.out.text().contains("Would undo 2 turns") && r.out.text().contains("needs a terminal"), "{}", r.out.text());
+    assert!(r.out.text().contains("▸ ● turn 1") && r.out.text().contains("Would undo 2 turns: a.txt goes back") && r.out.text().contains("needs a terminal"), "{}", r.out.text());
     assert_eq!(std::fs::read_to_string(r.dir.join("a.txt")).unwrap(), "one\ntwo\ntwo\n");
 
     assert_eq!(run_with(&mut r, "/rewind 1", false).await, ["Rewind to before turn 1? [y/N] "]);

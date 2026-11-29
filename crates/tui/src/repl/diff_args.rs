@@ -4,7 +4,10 @@
 use jev_changes::application::diff_command::Scope;
 use jev_changes::domain::change_set::ChangeSummary;
 use jev_changes::domain::file_change::FileChange;
-use crate::render::{Fold, Layout, Style};
+use crate::render::changes::line_counts;
+use crate::render::diffview::TurnRow;
+use crate::render::look::{marker, section, Look};
+use crate::render::{truncate_to_width, Fold, Layout, Style};
 
 /// `/diff [--turn N | --all | --list] [--split | --unified] [--full | --collapse]
 /// [--review] [--export FILE] [file]`, parsed.
@@ -58,21 +61,61 @@ pub fn parse_args(rest: &str) -> Result<DiffArgs, String> {
     Ok(args)
 }
 
-/// One row per checkpoint: its number, the files it touched and the line counts.
-pub fn checkpoint_list(history: &[ChangeSummary], style: Style) -> String {
-    if history.is_empty() {
-        return style.dim("  No turn of this session has changed files yet.");
+/// The files a turn touched, worded for one row: `a.rs, b.rs, c.rs and 2 more`.
+fn turn_files(s: &ChangeSummary) -> String {
+    let names: Vec<&str> = s.files.iter().map(|f: &FileChange| f.path.as_str()).collect();
+    if names.len() > 3 {
+        format!("{} and {} more", names[..3].join(", "), names.len() - 3)
+    } else {
+        names.join(", ")
     }
-    let rows: Vec<String> = history
+}
+
+/// The session's turns that changed files, newest first, for the `BY TURN` list of `/diff`.
+pub fn turn_rows(history: &[ChangeSummary]) -> Vec<TurnRow> {
+    history
         .iter()
         .enumerate()
+        .rev()
         .map(|(i, s)| {
             let (a, r) = s.totals();
-            let names: Vec<&str> = s.files.iter().map(|f: &FileChange| f.path.as_str()).collect();
-            let shown = if names.len() > 3 { format!("{} and {} more", names[..3].join(", "), names.len() - 3) } else { names.join(", ") };
-            format!("  {} {}  {} {}  {}", style.bold(&format!("{:>2}", i + 1)), shown, style.green(&format!("+{a}")), style.red(&format!("−{r}")), style.dim(&format!("{} file(s)", s.files.len())))
+            TurnRow { number: i + 1, files: turn_files(s), added: a as usize, removed: r as usize }
         })
-        .collect();
+        .collect()
+}
+
+/// The turns as a timeline, newest at the top: `● now`, then one `● turn 3  a.rs +18 −4` per
+/// turn joined by `│`, down to `○ start of session`. `selected` (a turn number) gets `▸ ` and
+/// ink; the rest stay secondary. Empty for no turns.
+pub fn turn_timeline(history: &[ChangeSummary], selected: Option<usize>, width: usize, lk: &Look) -> Vec<String> {
+    if history.is_empty() {
+        return Vec::new();
+    }
+    let num_w = history.len().to_string().len();
+    let stem = format!("    {}", lk.rule_ink("│"));
+    let mut rows = vec![format!("    {} {}", lk.faint("●"), lk.secondary("now"))];
+    for row in turn_rows(history) {
+        let chosen = selected == Some(row.number);
+        let text = format!("turn {:<num_w$}  {}", row.number, row.files);
+        let (dot, text) = if chosen { (lk.ink("●"), lk.ink(&text)) } else { (lk.faint("●"), lk.secondary(&text)) };
+        let counts = line_counts(row.added, row.removed, lk);
+        rows.push(stem.clone());
+        rows.push(truncate_to_width(format!("  {}{dot} {text} {counts}", marker(chosen)).trim_end(), width));
+    }
+    rows.push(stem);
+    rows.push(format!("    {} {}", lk.faint("○"), lk.faint("start of session")));
+    rows
+}
+
+/// The checkpoint list `/diff --list` and `/rewind` print: a `TURNS` section over the
+/// [`turn_timeline`], or a faint line when no turn changed files.
+pub fn checkpoint_list(history: &[ChangeSummary], width: usize, style: Style) -> String {
+    let lk = Look::new(style);
+    if history.is_empty() {
+        return lk.faint("  No turn of this session has changed files yet.");
+    }
+    let mut rows = vec![section("turns", &history.len().to_string(), width, &lk)];
+    rows.extend(turn_timeline(history, None, width, &lk));
     rows.join("\n")
 }
 
@@ -105,11 +148,32 @@ mod tests {
     }
 
     #[test]
-    fn the_checkpoint_list_numbers_turns() {
+    fn the_checkpoint_list_is_a_timeline_of_numbered_turns() {
         let h = [summary("t0", "t1", "a.rs"), summary("t1", "t2", "b.rs")];
-        let out = checkpoint_list(&h, Style::off());
-        assert_eq!(out.lines().next().unwrap(), "   1 a.rs  +2 −1  1 file(s)");
-        assert!(out.lines().nth(1).unwrap().starts_with("   2 b.rs"));
-        assert!(checkpoint_list(&[], Style::off()).contains("No turn"));
+        let out = checkpoint_list(&h, 40, Style::off());
+        assert_eq!(
+            out.lines().collect::<Vec<_>>(),
+            [
+                "TURNS ──────────────────────────────── 2",
+                "    ● now",
+                "    │",
+                "    ● turn 2  b.rs +2 −1",
+                "    │",
+                "    ● turn 1  a.rs +2 −1",
+                "    │",
+                "    ○ start of session",
+            ]
+        );
+        assert!(checkpoint_list(&[], 40, Style::off()).contains("No turn"));
+    }
+
+    #[test]
+    fn the_timeline_marks_the_chosen_turn_and_fits_the_width() {
+        let h = [summary("t0", "t1", "a.rs"), summary("t1", "t2", "a_very_long_file_name_indeed.rs")];
+        let lk = Look::with(Style::off(), crate::render::ColorDepth::TrueColor, false);
+        let rows = turn_timeline(&h, Some(1), 30, &lk);
+        assert_eq!(rows[4], "  ▸ ● turn 1  a.rs +2 −1");
+        assert!(rows.iter().all(|r| crate::render::display_width(r) <= 30), "{rows:?}");
+        assert_eq!(turn_rows(&h)[0].number, 2, "newest first");
     }
 }

@@ -1,10 +1,11 @@
 use super::word_diff::{word_diff, Piece};
 use jev_changes::domain::diff_parse::LineKind;
+use crate::render::look::Look;
 use crate::render::style::Style;
 
-/// The `- old` / `+ new` lines of an edit approval card, coloured: removed red, added
-/// green, and when a run of removed lines is followed by as many added ones the words that
-/// differ are reversed. One entry per input line, `None` for a line that is not a change
+/// The `- old` / `+ new` lines of an edit approval card, on look's diff tints: removed in
+/// alert on the removed tint, added in green on the added tint, and when a run of removed
+/// lines is followed by as many added ones the words that differ are bold. One entry per input line, `None` for a line that is not a change
 /// line (the path row, `edit 2:`) or when colour is off. A painted entry has the text of
 /// its line exactly; only escapes are added.
 pub(in crate::render) fn paint_edit_lines(
@@ -20,28 +21,18 @@ pub(in crate::render) fn paint_edit_lines(
             .map(|t| (LineKind::Removed, t))
             .or_else(|| l.strip_prefix("+ ").map(|t| (LineKind::Added, t)))
     }
+    let lk = Look::new(style);
     let paint = |kind: LineKind, marker: &str, pieces: Option<&[Piece]>, text: &str| {
-        let color = |s: &str| {
-            if kind == LineKind::Removed {
-                style.red(s)
-            } else {
-                style.green(s)
-            }
+        let body: String = match pieces {
+            Some(p) => p.iter().map(|p| if p.changed { style.bold(&p.text) } else { p.text.clone() }).collect(),
+            None => text.to_string(),
         };
-        let body = match pieces {
-            Some(p) => p
-                .iter()
-                .map(|p| {
-                    if p.changed {
-                        style.reverse(&color(&p.text))
-                    } else {
-                        color(&p.text)
-                    }
-                })
-                .collect(),
-            None => color(text),
-        };
-        format!("{}{body}", color(marker))
+        let line = format!("{marker}{body}");
+        if kind == LineKind::Removed {
+            lk.del_line(&line)
+        } else {
+            lk.add_line(&line)
+        }
     };
     let mut i = 0;
     while i < lines.len() {

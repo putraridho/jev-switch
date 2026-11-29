@@ -5,6 +5,7 @@ use crate::render::test_facts::*;
 use crate::render::width::display_width;
 
 mod fold;
+mod screen;
 mod split;
 mod unified;
 mod word;
