@@ -11,6 +11,7 @@ use crossterm::event::{Event, EventStream, KeyCode, KeyEventKind, KeyModifiers};
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
+use tokio::time::{Interval, MissedTickBehavior};
 
 use crate::app::screen_state::{Action, App};
 use crate::input::history::History;
@@ -36,6 +37,11 @@ use status::{provider_chips, refresh, route_label, worker_chips};
 use tty_io::{draw, fullscreen_wanted, keys_off, keys_on, term_env, width, KeyModes, FULLSCREEN};
 use turn::{start, Done, Stops};
 
+/// The timer while only the running workers' clocks (whole seconds) change.
+const SLOW_TICK: Duration = Duration::from_millis(250);
+/// How often the registry is read between turns, whatever wakes the loop (a key, a tick).
+const WORKERS_IDLE_EVERY: Duration = Duration::from_millis(500);
+
 /// What the loop needs besides the session.
 pub struct Options {
     pub style: Style,
@@ -49,6 +55,23 @@ async fn next_event(events: &mut Option<EventStream>) -> Option<std::io::Result<
         Some(stream) => stream.next().await,
         None => std::future::pending().await,
     }
+}
+
+/// The next frame: on the frame-rate timer while something animates, else on the slow one.
+async fn next_tick(fast: &mut Interval, slow: &mut Interval, animating: bool) {
+    if animating {
+        fast.tick().await;
+    } else {
+        slow.tick().await;
+    }
+}
+
+/// A fresh tick timer every `period` that, after a pause, waits a period instead of replaying
+/// every tick it missed.
+fn timer(period: Duration) -> Interval {
+    let mut t = tokio::time::interval(period);
+    t.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    t
 }
 
 /// The running line, or never.
@@ -89,7 +112,8 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
     let console = repl.console.clone();
     let project = repl.engine.dir().to_path_buf();
     let state_dir = repl.state_dir().map(std::path::Path::to_path_buf);
-    let mut workers_read = Instant::now();
+    // When the worker registry was last read; `None` reads it on the next pass.
+    let mut workers_read: Option<Instant> = None;
     let tracked = lineedit::completion::tracked_files(&project);
     let mut app = App::new(project.clone(), History::load(opts.history.as_deref()), repl.engine.mode(), route_label(&repl), tracked);
     app.fullscreen = FULLSCREEN.load(std::sync::atomic::Ordering::SeqCst);
@@ -106,7 +130,8 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
     let mut idle: Option<(Repl, Stops)> = Some((repl, Stops(stop_rx)));
     let mut task: Option<JoinHandle<Done>> = None;
     let mut mode_picked_during_turn = false;
-    let mut tick = tokio::time::interval(term_env().tick(FRAME_TICK));
+    let mut tick = timer(term_env().tick(FRAME_TICK));
+    let mut slow_tick = timer(SLOW_TICK);
     let mut last_width = width();
     // The answer the suggestion was last made from: a line that brings no new answer (a
     // command) makes none. A resumed session's last answer is not suggested from.
@@ -122,7 +147,8 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
             repl.console.flush_notices();
             // A provider that just became ready (or came off a cooldown) shows on the router row.
             app.providers = provider_chips(repl);
-            if app.orchestrate {
+            if app.orchestrate && workers_read.is_none_or(|at| at.elapsed() >= WORKERS_IDLE_EVERY) {
+                workers_read = Some(Instant::now());
                 app.set_workers(worker_chips(state_dir.as_deref(), &project), Instant::now());
             }
             if app.mode != repl.engine.mode() {
@@ -200,13 +226,13 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                 Some(m) => app.on_front(m),
                 None => Vec::new(),
             },
-            _ = tick.tick(), if app.needs_ticks() => {
+            _ = next_tick(&mut tick, &mut slow_tick, app.animating(Instant::now())), if app.needs_ticks() => {
                 app.expire(Instant::now());
                 app.step_scroll();
                 // Workers start and finish while a turn runs, in other processes: look at the
                 // registry about once a second.
-                if workers_read.elapsed() >= Duration::from_secs(1) {
-                    workers_read = Instant::now();
+                if workers_read.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
+                    workers_read = Some(Instant::now());
                     app.set_workers(worker_chips(state_dir.as_deref(), &project), Instant::now());
                     if let (Some(view), Some(state)) = (app.worker_view.as_mut(), state_dir.as_deref()) {
                         view.steps = jev_orchestration::infrastructure::worker_file::worker_steps(state, &view.id);
@@ -228,6 +254,8 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                             app.mode = repl.engine.mode();
                         }
                         refresh(&mut app, &repl);
+                        // The line may have opened or closed workers: read the registry now.
+                        workers_read = None;
                         let answer = repl.engine.last_answer();
                         if answer != answer_seen.as_deref() {
                             app.suggestion = answer.and_then(crate::input::suggest::next_prompt);

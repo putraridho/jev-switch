@@ -35,6 +35,43 @@ pub struct Screen<W: Write> {
     last: Option<Frame>,
 }
 
+/// The shortest run of blanks worth a cursor move instead of spaces.
+const BLANK_RUN: usize = 4;
+
+/// Append `row` to `buf` for a line that was just erased: a run of unstyled spaces (the chat's
+/// padding before the side panel, mostly) becomes a cursor move, `CSI n C`, and blanks at the
+/// end are left off, since the erased line is blank already. A styled space can paint a
+/// background, so spaces after any SGR other than a reset are written as they are.
+fn push_skipping_blanks(buf: &mut String, row: &str) {
+    let mut plain = true;
+    let mut blanks = 0;
+    let mut rest = row;
+    while let Some(c) = rest.chars().next() {
+        if c == ' ' && plain {
+            blanks += 1;
+            rest = &rest[1..];
+            continue;
+        }
+        if blanks > 0 {
+            if blanks >= BLANK_RUN {
+                buf.push_str(&format!("\x1b[{blanks}C"));
+            } else {
+                buf.extend(std::iter::repeat_n(' ', blanks));
+            }
+            blanks = 0;
+        }
+        if let Some(sgr) = rest.strip_prefix("\x1b[").and_then(|r| r.find(|ch: char| !(ch.is_ascii_digit() || ch == ';')).filter(|&n| r.as_bytes()[n] == b'm').map(|n| &r[..n])) {
+            plain = sgr.is_empty() || sgr == "0";
+            let len = 3 + sgr.len();
+            buf.push_str(&rest[..len]);
+            rest = &rest[len..];
+            continue;
+        }
+        buf.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+}
+
 impl<W: Write> Screen<W> {
     pub fn new(out: W, styled: bool) -> Self {
         Self { out, styled, rows: Vec::new(), cursor_row: 0, last: None }
@@ -68,7 +105,8 @@ impl<W: Write> Screen<W> {
             if same_shape && self.last.as_ref().and_then(|l| l.rows.get(i)) == Some(row) {
                 continue;
             }
-            buf.push_str(&format!("\x1b[{};1H\x1b[2K{row}", i + 1));
+            buf.push_str(&format!("\x1b[{};1H\x1b[2K", i + 1));
+            push_skipping_blanks(&mut buf, row);
             if self.styled {
                 buf.push_str("\x1b[0m");
             }
@@ -247,6 +285,17 @@ mod tests {
 
     fn written(s: Screen<Vec<u8>>) -> String {
         String::from_utf8(s.into_inner()).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_full_frame_moves_over_unstyled_blanks_instead_of_writing_them() {
+        let mut buf = String::new();
+        push_skipping_blanks(&mut buf, "chat        \x1b[2m┊\x1b[0m side   ");
+        assert_eq!(buf, "chat\x1b[8C\x1b[2m┊\x1b[0m side");
+        // Short runs stay spaces; spaces inside a style may paint a background, so they stay.
+        let mut buf = String::new();
+        push_skipping_blanks(&mut buf, "a  b\x1b[48;5;1m      x\x1b[m      y");
+        assert_eq!(buf, "a  b\x1b[48;5;1m      x\x1b[m\x1b[6Cy");
     }
 
     #[test]

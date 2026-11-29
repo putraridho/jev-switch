@@ -131,33 +131,42 @@ impl Look {
     /// default foreground, secondary and faint are dim, empty and rule are dim, alert red,
     /// decide yellow, added green. On a light background yellow and green are too pale to
     /// read, so decide and added take the darker shades [`hue_code`] picks there.
-    fn code(&self, role: Role) -> String {
+    fn push_code(&self, role: Role, out: &mut String) {
         if self.depth == ColorDepth::Ansi16 {
-            return match role {
-                Role::Ink => "39".to_string(),
-                Role::Secondary | Role::Faint | Role::Empty | Role::Rule => "2".to_string(),
-                Role::Alert => "31".to_string(),
-                Role::Decide => hue_code("33", YELLOW_ON_LIGHT, self.light()),
-                Role::Added => hue_code("32", GREEN_ON_LIGHT, self.light()),
-            };
+            match role {
+                Role::Ink => out.push_str("39"),
+                Role::Secondary | Role::Faint | Role::Empty | Role::Rule => out.push('2'),
+                Role::Alert => out.push_str("31"),
+                Role::Decide => out.push_str(&hue_code("33", YELLOW_ON_LIGHT, self.light())),
+                Role::Added => out.push_str(&hue_code("32", GREEN_ON_LIGHT, self.light())),
+            }
+            return;
         }
-        self.rgb(role).sgr(self.depth)
+        self.rgb(role).push_sgr(self.depth, out);
     }
 
-    fn bg_code(&self, c: Rgb) -> Option<String> {
-        match self.depth {
-            ColorDepth::Ansi16 => None,
-            d => Some(c.sgr(d).replacen("38;", "48;", 1)),
+    /// The background SGR parameters for `c`; nothing on 16 colours.
+    fn push_bg_code(&self, c: Rgb, out: &mut String) -> bool {
+        if self.depth == ColorDepth::Ansi16 {
+            return false;
         }
+        let at = out.len();
+        c.push_sgr(self.depth, out);
+        // A foreground `38;…` becomes the background `48;…`.
+        out.replace_range(at..at + 1, "4");
+        true
     }
 
     pub fn paint(&self, role: Role, s: &str) -> String {
         if !self.style.enabled || s.is_empty() {
             return s.to_string();
         }
-        let code = self.code(role);
-        let reopen = format!("{RESET}\x1b[{code}m");
-        format!("\x1b[{code}m{}{RESET}", s.replace(RESET, &reopen))
+        let mut out = String::with_capacity(s.len() + 24);
+        out.push_str("\x1b[");
+        self.push_code(role, &mut out);
+        out.push('m');
+        let open = out.len();
+        enclose(out, open, s, "")
     }
 
     pub fn ink(&self, s: &str) -> String {
@@ -197,10 +206,15 @@ impl Look {
         if !self.style.enabled || s.is_empty() {
             return s.to_string();
         }
-        match self.bg_code(bg) {
-            Some(code) => format!("\x1b[{code}m{}\x1b[{code}m{RESET}", s.replace(RESET, &format!("{RESET}\x1b[{code}m"))),
-            None => s.to_string(),
+        let mut out = String::with_capacity(s.len() + 48);
+        out.push_str("\x1b[");
+        if !self.push_bg_code(bg, &mut out) {
+            return s.to_string();
         }
+        out.push('m');
+        let open = out.len();
+        let close = out.clone();
+        enclose(out, open, s, &close)
     }
     pub fn on_raised(&self, s: &str) -> String {
         self.on(self.palette.raised, s)
@@ -228,6 +242,27 @@ impl Look {
         }
         self.on_raised(&self.ink(&format!(" {key} ")))
     }
+}
+
+/// `out` (which holds an opening SGR in its first `open` bytes) followed by `s`, every reset
+/// inside `s` reopened with that SGR, then `close` and a reset: one allocation when `s` has
+/// no reset of its own.
+fn enclose(mut out: String, open: usize, s: &str, close: &str) -> String {
+    if s.contains(RESET) {
+        let sgr = out[..open].to_string();
+        for (i, part) in s.split(RESET).enumerate() {
+            if i > 0 {
+                out.push_str(RESET);
+                out.push_str(&sgr);
+            }
+            out.push_str(part);
+        }
+    } else {
+        out.push_str(s);
+    }
+    out.push_str(close);
+    out.push_str(RESET);
+    out
 }
 
 /// Capitals for a section or menu title: `team` → `TEAM`.
@@ -339,16 +374,15 @@ pub const GUTTER: usize = 7;
 /// A block with its speaker in the left column: `you    add retries…`. The speaker is faint;
 /// `lines` are already painted and are cut to fit; continuation rows get an empty gutter.
 pub fn gutter(speaker: &str, lines: &[String], width: usize, lk: &Look) -> Vec<String> {
-    let body = width.saturating_sub(GUTTER);
-    lines
-        .iter()
-        .enumerate()
-        .map(|(i, l)| {
-            let who = if i == 0 { truncate_to_width(speaker, GUTTER - 1) } else { String::new() };
-            let pad = GUTTER - display_width(&who);
-            format!("{}{}{}", lk.faint(&who), " ".repeat(pad), truncate_to_width(l, body))
-        })
-        .collect()
+    lines.iter().enumerate().map(|(i, l)| gutter_row(if i == 0 { speaker } else { "" }, l, width, lk)).collect()
+}
+
+/// One row of a [`gutter`] block: `speaker` (empty on a continuation row) in the left column,
+/// then `line` cut to the rest of `width`.
+pub fn gutter_row(speaker: &str, line: &str, width: usize, lk: &Look) -> String {
+    let who = truncate_to_width(speaker, GUTTER - 1);
+    let pad = GUTTER - display_width(&who);
+    format!("{}{}{}", lk.faint(&who), " ".repeat(pad), truncate_to_width(line, width.saturating_sub(GUTTER)))
 }
 
 /// A menu or sheet's top: one bright rule with the title set into it, `━━ MODEL ━━━━━━ now opus`.
@@ -385,7 +419,8 @@ pub fn keys(pairs: &[(&str, &str)], width: usize, lk: &Look) -> String {
     let mut used = 0;
     for (k, does) in pairs {
         let cap = if k.len() > 1 && k.starts_with('/') { lk.ink(k) } else { lk.keycap(k) };
-        let cw = display_width(&crate::render::strip_ansi(&cap));
+        // A keycap is the key with a space (or a bracket) each side.
+        let cw = display_width(k) + if k.len() > 1 && k.starts_with('/') { 0 } else { 2 };
         let piece_w = cw + 1 + display_width(does) + if used == 0 { 0 } else { 3 };
         if used + piece_w > width {
             break;
@@ -445,6 +480,17 @@ mod tests {
 
     fn plain() -> Look {
         Look::with(Style::off(), ColorDepth::TrueColor, DARK)
+    }
+
+    #[test]
+    fn a_reset_inside_painted_text_reopens_the_colour_and_a_background_closes_twice() {
+        for depth in [ColorDepth::TrueColor, ColorDepth::Ansi256] {
+            let lk = Look::with(Style { enabled: true, terminal: true }, depth, DARK);
+            let fg = format!("\x1b[{}m", DARK.faint.sgr(depth));
+            assert_eq!(lk.faint("a\x1b[0mb"), format!("{fg}a\x1b[0m{fg}b\x1b[0m"));
+            let bg = format!("\x1b[{}m", DARK.raised.sgr(depth).replacen("38;", "48;", 1));
+            assert_eq!(lk.on_raised("a\x1b[0mb"), format!("{bg}a\x1b[0m{bg}b{bg}\x1b[0m"));
+        }
     }
 
     #[test]

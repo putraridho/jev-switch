@@ -11,6 +11,7 @@ use std::time::Instant;
 use crate::app::screen_state::{App, WorkerChip};
 use crate::render::look::{meter, section, Look};
 use crate::render::width::pad_to_width;
+use crate::render::status::working_time;
 use crate::render::{display_width, human_count, human_duration, short_reason, truncate_to_width, SummaryFacts};
 
 /// The panel's width.
@@ -40,35 +41,52 @@ pub fn chat_width(cols: usize) -> usize {
     }
 }
 
-/// `chat` rows (each cut to `cw`) with the panel beside them, behind the dashed rule.
+/// `chat` rows (each already cut to `cw`) with the panel beside them, behind the dashed rule.
+/// Each row is measured once and padded once; a row wider than `cw` is cut.
 pub(super) fn beside(chat: Vec<String>, panel: &[String], cw: usize, lk: &Look) -> Vec<String> {
     let bar = format!(" {} ", lk.rule_ink("┊"));
     chat.into_iter()
         .enumerate()
         .map(|(i, row)| {
             let side = panel.get(i).map(String::as_str).unwrap_or_default();
-            format!("{}{bar}{side}", pad_to_width(&truncate_to_width(&row, cw), cw))
+            let used = display_width(&row);
+            let mut row = if used > cw { pad_to_width(&truncate_to_width(&row, cw), cw) } else { row };
+            row.reserve(cw.saturating_sub(used) + bar.len() + side.len());
+            row.extend(std::iter::repeat_n(' ', cw.saturating_sub(used)));
+            row.push_str(&bar);
+            row.push_str(side);
+            row
         })
         .collect()
 }
 
-/// The panel's rows, each at most [`PANEL`] columns.
-pub(super) fn panel_rows(app: &App, now: Instant, lk: &Look) -> Vec<String> {
+/// The panel's rows, each at most [`PANEL`] columns and at most `height` of them. When the
+/// panel is taller, the TEAM gives way first (the activity rows, then workers, counted in
+/// `… and N more`) so PLANS and CONTEXT stay; what still does not fit ends in `…`.
+pub(super) fn panel_rows(app: &App, now: Instant, height: usize, lk: &Look) -> Vec<String> {
+    let mut below = Vec::new();
+    for block in [plans(app, lk), context(app, lk)] {
+        if !block.is_empty() {
+            below.push(String::new());
+            below.extend(block);
+        }
+    }
+    if app.last_route.is_some() && app.workers.is_empty() {
+        below.push(String::new());
+        below.push(lk.faint("/why for the whole decision"));
+    }
     let mut rows = vec![String::new()];
     if app.workers.is_empty() {
         rows.extend(this_turn(app, now, lk));
     } else {
-        rows.extend(team(app, now, lk));
+        rows.extend(team(app, now, height.saturating_sub(1 + below.len()), lk));
     }
-    for block in [plans(app, lk), context(app, lk)] {
-        if !block.is_empty() {
-            rows.push(String::new());
-            rows.extend(block);
+    rows.extend(below);
+    if rows.len() > height {
+        rows.truncate(height.saturating_sub(1));
+        if height > 0 {
+            rows.push(lk.faint("…"));
         }
-    }
-    if app.last_route.is_some() && app.workers.is_empty() {
-        rows.push(String::new());
-        rows.push(lk.faint("/why for the whole decision"));
     }
     rows.into_iter().map(|r| truncate_to_width(&r, PANEL)).collect()
 }
@@ -126,7 +144,8 @@ fn this_turn(app: &App, now: Instant, lk: &Look) -> Vec<String> {
         rows.push(format!("{} {}", lk.ink("●"), lk.ink(&label)));
         rows.push(lk.secondary(&super::doing(work.activity.as_deref())));
         rows.push(String::new());
-        rows.push(fact("time", &human_duration(now.duration_since(work.started).as_millis() as u64), lk));
+        // Whole seconds, like the working row: a millisecond clock would redraw the row every frame.
+        rows.push(fact("time", &working_time(now.duration_since(work.started)), lk));
         return rows;
     }
     let Some(t) = &app.last_turn else {
@@ -179,8 +198,17 @@ fn worker_mark(wk: &WorkerChip, lk: &Look) -> String {
 }
 
 /// The session's title and TEAM: the planner and each worker, with what a running one is doing
-/// under it.
-fn team(app: &App, now: Instant, lk: &Look) -> Vec<String> {
+/// under it, in at most `budget` rows when it can: without the activity rows, then with fewer
+/// workers listed.
+fn team(app: &App, now: Instant, budget: usize, lk: &Look) -> Vec<String> {
+    let most = app.workers.len().min(WORKER_ROWS);
+    let tries = std::iter::once((most, true)).chain((0..=most).rev().map(|n| (n, false)));
+    // Nothing fits: list no worker, so the most of what follows shows.
+    tries.map(|(n, doing)| team_rows(app, now, n, doing, lk)).find(|rows| rows.len() <= budget).unwrap_or_else(|| team_rows(app, now, 0, false, lk))
+}
+
+/// [`team`] with `listed` workers, and with their activity rows when `doing`.
+fn team_rows(app: &App, now: Instant, listed: usize, doing: bool, lk: &Look) -> Vec<String> {
     let mut rows = Vec::new();
     let boss = planner(app);
     if let Some(name) = &app.session_name {
@@ -201,19 +229,19 @@ fn team(app: &App, now: Instant, lk: &Look) -> Vec<String> {
         None => (lk.ink("✓"), String::new()),
     };
     rows.push(line(mark, &boss, "planner", &time, &|s| lk.ink(s)));
-    for wk in app.workers.iter().take(WORKER_ROWS) {
+    for wk in app.workers.iter().take(listed) {
         let name = format!("{} {}", wk.id, wk.provider);
         if wk.running {
             rows.push(line(worker_mark(wk, lk), &name, &wk.model, &clock(wk.age_ms), &|s| lk.ink(s)));
-            if let Some(doing) = wk.activity.as_deref() {
-                rows.push(format!("  {}", lk.faint(&format!("└ {doing}"))));
+            if let Some(what) = wk.activity.as_deref().filter(|_| doing) {
+                rows.push(format!("  {}", lk.faint(&format!("└ {what}"))));
             }
         } else {
             rows.push(line(worker_mark(wk, lk), &name, "review", "", &|s| lk.decide(s)));
         }
     }
-    if app.workers.len() > WORKER_ROWS {
-        rows.push(lk.faint(&format!("  … and {} more", app.workers.len() - WORKER_ROWS)));
+    if app.workers.len() > listed {
+        rows.push(lk.faint(&format!("  … and {} more", app.workers.len() - listed)));
     }
     rows
 }
@@ -301,16 +329,35 @@ pub(super) fn plans_strip(app: &App, w: usize, lk: &Look) -> Vec<String> {
     vec![dashed_rule(w, lk), strip(&parts, w)]
 }
 
-/// Pieces on one row, three spaces apart; those that do not fit are left off whole.
+/// Pieces on one row, three spaces apart. Those that do not fit are left off whole and counted
+/// at the end, `+2`; a first piece wider than the row is cut instead.
 fn strip(parts: &[String], w: usize) -> String {
-    let mut row = String::new();
-    for p in parts {
-        let sep = if row.is_empty() { "" } else { "   " };
-        if display_width(&row) + display_width(sep) + display_width(p) > w {
+    const SEP: usize = 3;
+    let widths: Vec<usize> = parts.iter().map(|p| display_width(p)).collect();
+    let more = |shown: usize| if shown < parts.len() { format!("+{}", parts.len() - shown) } else { String::new() };
+    // How many pieces fit with room left for the count of the rest.
+    let mut shown = 0;
+    let mut used = 0;
+    while shown < parts.len() {
+        let next = used + if shown == 0 { 0 } else { SEP } + widths[shown];
+        let tail = more(shown + 1);
+        if next + if tail.is_empty() { 0 } else { SEP + tail.len() } > w {
             break;
         }
-        row.push_str(sep);
-        row.push_str(p);
+        used = next;
+        shown += 1;
+    }
+    if shown == 0 {
+        let Some(first) = parts.first() else { return String::new() };
+        let tail = more(1);
+        let room = if tail.is_empty() { w } else { w.saturating_sub(SEP + tail.len()) };
+        return if tail.is_empty() || room == 0 { truncate_to_width(first, w) } else { format!("{}   {tail}", truncate_to_width(first, room)) };
+    }
+    let mut row = parts[..shown].join("   ");
+    let tail = more(shown);
+    if !tail.is_empty() {
+        row.push_str("   ");
+        row.push_str(&tail);
     }
     row
 }

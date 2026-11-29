@@ -229,6 +229,8 @@ pub struct App {
     /// The answer as it is being written, for the live preview in the full-screen layout.
     /// Never part of the conversation: the finished answer arrives as a `Print`.
     pub live_answer: Option<String>,
+    /// The rows of `live_answer` already laid out, so a frame lays out only what is new.
+    pub answer_preview: crate::views::frontend_view::AnswerPreview,
     /// The rows drawn last, without the highlight: what the mouse selects from.
     pub screen_rows: Vec<String>,
     /// What the mouse has selected, highlighted until the next key or click.
@@ -319,6 +321,7 @@ impl App {
             scroll_pending: 0,
             pane_rows: 20,
             live_answer: None,
+            answer_preview: Default::default(),
             screen_rows: Vec::new(),
             selection: None,
             dragging: false,
@@ -367,6 +370,18 @@ impl App {
     /// Something to animate or expire: the loop redraws on its timer only then.
     pub fn needs_ticks(&self) -> bool {
         self.working.is_some() || self.notice.is_some() || self.scroll_pending != 0 || self.workers.iter().any(|w| w.running) || self.worker_view.is_some()
+    }
+
+    /// Something moves between frames at `now` (a turn's meter, a notice, an eased scroll, a
+    /// worker's log, a review blink), so the timer runs at the frame rate. Otherwise only the
+    /// running workers' clocks change, once a second, and a slow timer is enough.
+    pub fn animating(&self, now: Instant) -> bool {
+        let blink = crate::render::motion::BLINK_HALF * 2 * crate::render::motion::REVIEW_BLINKS;
+        self.working.is_some()
+            || self.notice.is_some()
+            || self.scroll_pending != 0
+            || self.worker_view.is_some()
+            || self.ready_since.values().any(|t| now.saturating_duration_since(*t) < blink)
     }
 
     /// Drop a notice that has been up long enough.

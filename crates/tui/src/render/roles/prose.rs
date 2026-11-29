@@ -108,9 +108,16 @@ pub fn thinking_block(text: &str, style: Style, width: usize) -> String {
 /// to `width - GUTTER` columns.
 pub fn answer_panel(laid_out: &str, speaker: &str, style: Style, width: usize) -> String {
     let lk = Look::new(style);
-    let lines: Vec<String> = laid_out.trim_end_matches('\n').split('\n').map(str::to_string).collect();
-    let rows: Vec<String> = look::gutter(speaker, &lines, clamp_width(width), &lk).into_iter().map(|r| r.trim_end().to_string()).collect();
+    let rows: Vec<String> = laid_out.trim_end_matches('\n').split('\n').enumerate().map(|(i, l)| answer_row(i, l, speaker, width, &lk)).collect();
     format!("\n{}", rows.join("\n"))
+}
+
+/// Row `index` of [`answer_panel`]'s body (after its blank line): the laid-out `line` behind
+/// the speaker column, which only the first row fills.
+pub fn answer_row(index: usize, line: &str, speaker: &str, width: usize, lk: &Look) -> String {
+    let mut row = look::gutter_row(if index == 0 { speaker } else { "" }, line, clamp_width(width), lk);
+    row.truncate(row.trim_end().len());
+    row
 }
 
 /// The answer: laid out text, set apart by a blank line above it and indented `margin`

@@ -127,14 +127,22 @@ impl Rgb {
 
     /// The SGR parameters selecting this colour as a foreground at `depth`.
     pub fn sgr(self, depth: ColorDepth) -> String {
-        match depth {
-            ColorDepth::TrueColor => format!("38;2;{};{};{}", self.0, self.1, self.2),
-            ColorDepth::Ansi256 => format!("38;5;{}", self.to_256()),
+        let mut out = String::new();
+        self.push_sgr(depth, &mut out);
+        out
+    }
+
+    /// [`Rgb::sgr`], appended to `out` with no allocation of its own.
+    pub fn push_sgr(self, depth: ColorDepth, out: &mut String) {
+        use std::fmt::Write;
+        let _ = match depth {
+            ColorDepth::TrueColor => write!(out, "38;2;{};{};{}", self.0, self.1, self.2),
+            ColorDepth::Ansi256 => write!(out, "38;5;{}", self.to_256()),
             ColorDepth::Ansi16 => {
                 let i = self.to_16();
-                (if i < 8 { 30 + i } else { 90 + i - 8 }).to_string()
+                write!(out, "{}", if i < 8 { 30 + i } else { 90 + i - 8 })
             }
-        }
+        };
     }
 }
 

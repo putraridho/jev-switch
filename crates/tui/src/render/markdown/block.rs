@@ -45,6 +45,7 @@ pub(super) fn heading_text(trimmed: &str) -> Option<&str> {
 }
 
 /// An open code fence: what closes it, and how its lines are coloured.
+#[derive(Clone)]
 pub(super) struct Fence {
     pub(super) ch: char,
     pub(super) len: usize,

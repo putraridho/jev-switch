@@ -46,6 +46,10 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **The inline screen fits the terminal.** Inline (`JEV_INLINE=1`) the input area, cards and menu are never taller than the terminal, so a redraw on a short window no longer leaves old copies in the scrollback.
 - **A card says what waits.** The approval and confirm cards end with an amber `ASK  waiting for your answer` beside their keys.
 - **An empty worker view wraps its note** instead of running past the edge of a narrow screen.
+- **Long answers stream smoothly.** The full screen lays out only the newest part of an answer as it arrives, so a frame costs the same at 200 KB as at 20 KB (it used to grow with the answer and pass the frame budget at about 100 KB), also after a resize or inside an open code block.
+- **The side panel draws faster and writes less.** Each chat row is measured and padded once, and blank stretches are skipped with a cursor move instead of being written as spaces, which about halves the bytes of a full repaint.
+- **The side panel no longer drops PLANS and CONTEXT on a short terminal.** The team list gives way first (activity lines, then workers, counted in `… and N more`), and a panel that still does not fit ends in `…`. The narrow team strip counts the workers it leaves out (`+3`) and cuts a planner name too long for the row instead of leaving it blank.
+- **Less work while idle.** The first frame after a pause no longer replays every frame it missed (about a second of full CPU), an open worker no longer keeps the screen redrawing 60 times a second, and the worker list is read at most twice a second between turns. The side panel's turn clock counts whole seconds.
 
 ## 1.17.0
 
