@@ -35,6 +35,7 @@ use input_box::{footer, input_box};
 use menu::menu_rows;
 use theme::Theme;
 pub use activity::{doing, working_line};
+pub use chat::AnswerPreview;
 pub use worker_view::worker_log_text;
 pub use side_panel::chat_width;
 use activity::{working_row, workers_rows};
@@ -152,7 +153,7 @@ pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: S
     if wide {
         let mut chat = chat;
         chat.resize(chat_h, String::new());
-        rows.extend(side_panel::beside(chat, &side_panel::panel_rows(app, now, &lk), cw, &lk));
+        rows.extend(side_panel::beside(chat, &side_panel::panel_rows(app, now, chat_h, &lk), cw, &lk));
     } else {
         rows.extend(chat);
     }

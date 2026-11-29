@@ -272,3 +272,47 @@ fn the_worker_view_keeps_working_beside_the_panel() {
     let (f, _) = render_full(&a, 80, 30, Instant::now(), OFF);
     assert!(f.rows.iter().any(|r| r.starts_with("w1 · codex ─")));
 }
+
+/// [`team_app`] with eight workers, six running and busy, and plans and context worth a warning.
+fn crowded_team_app() -> App {
+    let mut a = team_app();
+    a.context = Some(85);
+    a.context_tokens = None;
+    a.workers = (0..8)
+        .map(|i| crate::app::screen_state::WorkerChip { id: format!("w{i}"), provider: "codex".into(), model: String::new(), running: i < 6, age_ms: 10_000, tools: 0, activity: Some("cargo test".into()) })
+        .collect();
+    a
+}
+
+#[test]
+fn a_short_panel_lets_the_team_give_way_so_plans_and_context_stay() {
+    let a = crowded_team_app();
+    let (f, pane) = render_full(&a, 140, 24, Instant::now(), OFF);
+    let panel = panel_of(&f);
+    assert!(panel.len() <= pane);
+    let all = panel.join("\n");
+    assert!(all.contains("PLANS") && all.contains("CONTEXT ────────────────────── 85%") && all.contains("/compact to make room"), "{panel:#?}");
+    assert!(all.contains("… and"), "the workers left out are counted: {panel:#?}");
+    // Room for everything: every worker that fits the list, with what it is doing.
+    let (tall, _) = render_full(&a, 140, 60, Instant::now(), OFF);
+    let tall = panel_of(&tall).join("\n");
+    assert!(tall.contains("└ cargo test") && tall.contains("… and 2 more"), "{tall}");
+    // Too short for even that: the panel says it was cut.
+    let (tiny, pane) = render_full(&a, 140, 12, Instant::now(), OFF);
+    let tiny = panel_of(&tiny);
+    assert!(tiny.len() <= pane);
+    assert_eq!(tiny.iter().rev().find(|r| !r.is_empty()).map(String::as_str), Some("…"), "{tiny:#?}");
+}
+
+#[test]
+fn the_team_strip_counts_the_workers_it_leaves_out_and_cuts_a_first_piece_too_wide() {
+    let a = crowded_team_app();
+    let (f, _) = render_full(&a, 80, 30, Instant::now(), OFF);
+    assert!(f.rows[1].ends_with("+3") || f.rows[1].contains("   +"), "{:?}", f.rows[1]);
+    assert!(display_width(&f.rows[1]) < 80);
+    let mut wide = team_app();
+    wide.on_front(FrontMsg::Label(format!("claude · {}", "x".repeat(500))));
+    let (f, _) = render_full(&wide, 60, 30, Instant::now(), OFF);
+    assert!(f.rows[1].starts_with("● xxx") && f.rows[1].contains('…') && f.rows[1].ends_with("+3"), "{:?}", f.rows[1]);
+    assert!(display_width(&f.rows[1]) < 60);
+}
