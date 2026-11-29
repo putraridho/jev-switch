@@ -38,18 +38,24 @@ fn typing_a_slash_opens_the_menu_above_the_box_with_names_and_descriptions() {
     let f = render(&a, 80, Instant::now(), OFF);
     let s = f.rows.join("\n");
     let box_top = f.rows.iter().position(|r| r.starts_with('╭')).unwrap_or(0);
-    let selected = f.rows.iter().position(|r| r.starts_with(" ❯ /model  ")).unwrap_or(usize::MAX);
+    let selected = f.rows.iter().position(|r| r.starts_with("▸ Pin a model or provider") && r.ends_with(" /model")).unwrap_or(usize::MAX);
     assert!(selected < box_top, "the menu sits above the box, the first command selected: {s}");
-    assert!(f.rows[1].starts_with("  /model [target]") && f.rows[1].ends_with(&format!("1/{}", crate::render::COMMANDS.len())), "the heading row: {}", f.rows[1]);
-    assert!(s.contains("Pin a model or provider, or `auto` to let the router choose"), "names only, so the description fits at 80 columns: {s}");
+    assert!(f.rows[1].starts_with("━━ COMMANDS ━") && f.rows[1].ends_with(&format!(" 1/{}", crate::render::COMMANDS.len())), "the title set into a bright rule: {}", f.rows[1]);
+    assert_eq!(f.rows[2], "› /", "the typed word is the filter: {s}");
+    assert_eq!(f.rows[4], "MODEL & ROUTING", "rows sit under their group: {s}");
     assert!(!s.contains("/effort ["), "arguments stay out of the list: {s}");
-    assert_eq!(f.rows.iter().filter(|r| r.starts_with("   /") || r.starts_with(" ❯ /")).count(), MENU_ROWS);
-    assert!(f.rows.last().is_some_and(|r| r == "  ↑↓:select │ Tab:complete │ Enter:run │ Esc:close"), "the keys say what they do in the menu: {s}");
+    let dashed = f.rows.iter().position(|r| r.starts_with('┄')).expect("a dashed rule before the detail");
+    assert_eq!(f.rows[4..dashed].iter().filter(|r| r.starts_with("▸ ") || r.starts_with("  ")).count(), MENU_ROWS);
+    assert_eq!(f.rows[dashed + 1], "/model [target]", "the detail names the selected command with its arguments: {s}");
+    assert_eq!(f.rows[dashed + 2], "Pin a model or provider, or `auto` to let the router choose");
+    assert_eq!(f.rows[box_top - 1], "[↑↓] move   [tab] complete   [⏎] run   [esc] close", "keycaps close the menu: {s}");
     a.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), Instant::now());
-    assert!(screen(&a, 80).contains("  /provider auto|off"), "the heading follows the selection");
-    // With colour the selected row is raised the width of the row.
+    assert!(screen(&a, 80).contains("\n/provider auto|off\n"), "the detail follows the selection");
+    // With colour nothing is filled: the selected row is ink, marked with ▸.
     let on = render(&a, 80, Instant::now(), ON);
-    assert!(on.rows.iter().any(|r| r.contains("\x1b[48;5;236") && strip_ansi(r).starts_with(" ❯ /provider")), "{:?}", on.rows);
+    let row = on.rows.iter().find(|r| strip_ansi(r).starts_with("▸ Route across providers")).expect("the selected row");
+    assert!(!row.contains("\x1b[48;"), "{row:?}");
+    assert!(on.rows.iter().all(|r| display_width(&strip_ansi(r)) <= 79), "{:?}", on.rows);
 }
 
 #[test]
