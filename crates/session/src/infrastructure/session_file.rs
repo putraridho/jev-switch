@@ -20,8 +20,9 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
 }
 
-/// How many saved sessions are kept per project; the oldest go on save.
-pub const SAVED_KEEP: usize = 10;
+/// How many saved sessions are kept per project; the oldest go on save. High enough that
+/// the history (the desktop's sessions list, `/sessions`) keeps everything in practice.
+pub const SAVED_KEEP: usize = 200;
 
 pub fn project_hash(project_dir: &Path) -> String {
     format!("{:016x}", fnv1a(project_key(project_dir).as_bytes()))
@@ -98,14 +99,15 @@ pub fn load_latest(
 }
 
 /// Every usable saved session of `project_dir` other than `current`, newest first: the
-/// list `/resume` offers. Expired, empty, damaged and other projects' files are left out.
-pub fn list_sessions(state_dir: &Path, project_dir: &Path, now_ms: u64, current: Option<&Path>) -> Vec<SessionEntry> {
+/// list `/resume` offers, the same sessions the desktop chat lists (one history, any age).
+/// Empty, damaged, archived and other projects' files are left out.
+pub fn list_sessions(state_dir: &Path, project_dir: &Path, _now_ms: u64, current: Option<&Path>) -> Vec<SessionEntry> {
     let marks = super::session_meta::load(state_dir);
     let mut found: Vec<(u64, SessionEntry)> = session_files(state_dir, project_dir)
         .into_iter()
         .filter(|p| Some(p.as_path()) != current && !marks.is_archived(p))
         .filter_map(|path| {
-            let saved = read_session(&path, project_dir).ok().filter(|s| !s.expired(now_ms) && s.sessions.turns() > 0)?;
+            let saved = read_session(&path, project_dir).ok().filter(|s| s.sessions.turns() > 0)?;
             let title = saved.sessions.title().unwrap_or_else(|| "(no message)".to_string());
             Some((saved.saved_ms, SessionEntry { info: saved.info(), title, path }))
         })
@@ -337,16 +339,17 @@ mod tests {
     }
 
     #[test]
-    fn only_the_newest_ten_sessions_are_kept_and_the_current_one_never_goes() {
+    fn only_the_newest_sessions_are_kept_and_the_current_one_never_goes() {
         let (state, project) = (TempState::new("prune-state"), TempState::new("prune-proj"));
-        let files: Vec<PathBuf> = (0..13).map(|i| store(&state.0, &project.0, &saved_for(&project.0, NOW - (20 - i) * 1000))).collect();
-        prune(&state.0, &project.0, &files[12]);
+        let total = SAVED_KEEP + 3;
+        let files: Vec<PathBuf> = (0..total).map(|i| store(&state.0, &project.0, &saved_for(&project.0, NOW - (total as u64 + 10 - i as u64) * 1000))).collect();
+        prune(&state.0, &project.0, &files[total - 1]);
         let left = session_files(&state.0, &project.0);
         assert_eq!(left.len(), SAVED_KEEP);
         assert!(files[..3].iter().all(|f| !f.exists()), "the three oldest are gone");
         assert!(files[3..].iter().all(|f| f.exists()));
         // The current session is spared even when it is the oldest.
-        let oldest = store(&state.0, &project.0, &saved_for(&project.0, NOW - 100_000));
+        let oldest = store(&state.0, &project.0, &saved_for(&project.0, NOW - 10_000_000));
         prune(&state.0, &project.0, &oldest);
         assert!(oldest.exists());
         assert_eq!(session_files(&state.0, &project.0).len(), SAVED_KEEP);

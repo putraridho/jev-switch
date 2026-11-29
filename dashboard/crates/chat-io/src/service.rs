@@ -2,13 +2,15 @@
 
 use crate::attachments::{self, MAX_PER_MESSAGE};
 use crate::engine_bridge::{
-    build_engine, catalog_models, provider_statuses, resolve_permission, run_turn, to_engine_mode,
-    to_engine_pin, CancelToken, ChatSink, DesktopChatUi, EngineHandle, PermissionMap, TOOL_EDIT,
-    TOOL_RESULT,
+    build_engine, catalog_models, history_entries, name_session, provider_statuses,
+    resolve_permission, resume_session, run_turn, session_path, to_engine_mode, to_engine_pin,
+    transcript, CancelToken, ChatSink, DesktopChatUi, EngineHandle, PermissionMap, Resumed,
+    TOOL_EDIT, TOOL_RESULT,
 };
 use jev_chat_core::ipc::{
-    ChatAttachResult, ChatAttachment, ChatDirListing, ChatEvent, ChatMessage, ChatMode,
-    ChatPermissionReply, ChatPin, ChatRole, ChatSessionState, ChatToolCall, ChatTurnStatus,
+    ChatAttachResult, ChatAttachment, ChatDirListing, ChatEvent, ChatHistoryEntry, ChatMessage,
+    ChatMode, ChatPermissionReply, ChatPin, ChatRole, ChatSessionState, ChatToolCall,
+    ChatTurnStatus,
 };
 use jev_usage_core::ipc::CommandError;
 use jev_usage_core::port::SourceId;
@@ -124,6 +126,7 @@ impl ChatServiceHandle {
             orchestrate: false,
             jev_key_present: false,
             title: None,
+            session_path: None,
             busy: false,
             active_route: None,
             streaming_text: String::new(),
@@ -210,9 +213,20 @@ impl ChatServiceHandle {
                 if service.session_gen.load(Ordering::SeqCst) != generation || st.title.is_some() {
                     return;
                 }
-                st.title = Some(title);
+                st.title = Some(title.clone());
             }
             service.emit_full_state();
+            // Saved as the session's name, so the history (here and in the terminal) shows it.
+            let mut eng_guard = service.engine.lock().await;
+            if service.session_gen.load(Ordering::SeqCst) == generation {
+                if let Some(eng) = eng_guard.as_mut() {
+                    name_session(eng, &title);
+                    let path = session_path(eng);
+                    drop(eng_guard);
+                    let mut st = service.state.lock().unwrap_or_else(PoisonError::into_inner);
+                    st.session_path = path;
+                }
+            }
         });
     }
 
@@ -388,6 +402,7 @@ impl ChatServiceHandle {
             eng.attach_images(images);
             let summary = run_turn(eng, &engine_prompt, &mut ui, &cancel).await;
             let providers = provider_statuses(eng);
+            let saved_to = session_path(eng);
             drop(eng_guard);
 
             {
@@ -421,6 +436,7 @@ impl ChatServiceHandle {
                 st.pending_permission = None;
                 st.busy = false;
                 st.providers = providers;
+                st.session_path = saved_to;
                 let msg_id = service.next_id();
                 st.messages.push(ChatMessage {
                     id: msg_id,
@@ -493,25 +509,102 @@ impl ChatServiceHandle {
             }
         }
         let canonical = std::fs::canonicalize(&dir).unwrap_or(dir);
+        self.switch_workspace(canonical).await;
+        self.emit_full_state();
+        Ok(self.state())
+    }
+
+    /// Starts a fresh engine in `dir` with the current settings and an empty conversation.
+    async fn switch_workspace(&self, dir: PathBuf) {
         let (mode, orchestrate, pin, routing_enabled) = {
             let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-            st.workspace = canonical.to_string_lossy().into_owned();
+            st.workspace = dir.to_string_lossy().into_owned();
             st.messages.clear();
             self.reset_title(&mut st);
+            st.session_path = None;
             st.notes.clear();
             st.active_route = None;
             (st.mode, st.orchestrate, st.pin.clone(), st.routing_enabled)
         };
-        let built = build_engine(canonical, mode, orchestrate, &pin, routing_enabled).await;
+        let built = build_engine(dir, mode, orchestrate, &pin, routing_enabled).await;
         let providers = provider_statuses(&built.engine);
         {
             let mut eng_guard = self.engine.lock().await;
             *eng_guard = Some(built.engine);
         }
+        let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        st.jev_key_present = built.jev_key_present;
+        st.providers = providers;
+    }
+
+    /// Every saved session of every folder, newest first (pinned ones on top), the open one
+    /// marked.
+    pub async fn history(&self) -> Vec<ChatHistoryEntry> {
+        let current = self.state().session_path.map(PathBuf::from);
+        tokio::task::spawn_blocking(move || {
+            let mut entries = history_entries(current.as_deref());
+            // Pinned first; the sort is stable, so each group stays newest first.
+            entries.sort_by_key(|e| !e.pinned);
+            entries
+        })
+        .await
+        .unwrap_or_default()
+    }
+
+    /// Opens the saved session at `path` (one of [`Self::history`]): moves to its folder when
+    /// needed, loads its conversation, and carries on from it with the next message. A
+    /// session written in the last few minutes (maybe open in a terminal) continues in a
+    /// copy, so neither side overwrites the other.
+    pub async fn open_session(&self, path: String) -> Result<ChatSessionState, CommandError> {
+        if self.state().busy {
+            return Err(CommandError::Busy);
+        }
+        let wanted = PathBuf::from(&path);
+        let entry = tokio::task::spawn_blocking(move || {
+            history_entries(None)
+                .into_iter()
+                .find(|e| Path::new(&e.path) == wanted)
+        })
+        .await
+        .map_err(|_| CommandError::Internal)?
+        .ok_or(CommandError::InvalidArgument)?;
+        let project = PathBuf::from(&entry.project);
+        if !project.is_dir() {
+            return Err(CommandError::InvalidArgument);
+        }
+        let project = std::fs::canonicalize(&project).unwrap_or(project);
+        let _ = self.ensure_engine().await;
+        if Path::new(&self.state().workspace) != project.as_path() {
+            self.switch_workspace(project).await;
+        }
+        let mut eng_guard = self.engine.lock().await;
+        let eng = eng_guard.as_mut().ok_or(CommandError::Internal)?;
+        let resumed = resume_session(eng, Path::new(&entry.path))?;
+        let messages = transcript(eng, || self.next_id());
+        let saved_to = session_path(eng);
+        drop(eng_guard);
         {
             let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-            st.jev_key_present = built.jev_key_present;
-            st.providers = providers;
+            self.reset_title(&mut st);
+            // A saved session already has its title; don't write another.
+            self.title_asked.store(true, Ordering::SeqCst);
+            st.title = Some(entry.title);
+            st.messages = messages;
+            st.notes.clear();
+            if matches!(resumed, Resumed::AsCopy) {
+                st.notes.push(String::from(
+                    "This session was saved in the last few minutes, so it may be open in a terminal. Replies here continue in a copy.",
+                ));
+            }
+            st.session_path = match resumed {
+                Resumed::InPlace => saved_to,
+                Resumed::AsCopy => None,
+            };
+            st.streaming_text.clear();
+            st.streaming_thinking.clear();
+            st.streaming_tools.clear();
+            st.active_route = None;
+            st.pending_permission = None;
         }
         self.emit_full_state();
         Ok(self.state())
@@ -580,6 +673,7 @@ impl ChatServiceHandle {
             let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             st.messages.clear();
             self.reset_title(&mut st);
+            st.session_path = None;
             st.notes.clear();
             st.streaming_text.clear();
             st.streaming_thinking.clear();

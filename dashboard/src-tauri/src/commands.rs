@@ -5,7 +5,8 @@
 
 use crate::bus::TrayHost;
 use jev_chat_core::ipc::{
-    ChatAttachResult, ChatDirListing, ChatMode, ChatPermissionReply, ChatPin, ChatSessionState,
+    ChatAttachResult, ChatDirListing, ChatHistoryEntry, ChatMode, ChatPermissionReply, ChatPin,
+    ChatSessionState,
 };
 use jev_chat_io::service::ChatServiceHandle;
 use jev_usage_core::ipc::{
@@ -186,4 +187,23 @@ pub fn chat_list_dirs(
     path: Option<String>,
 ) -> Outcome<ChatDirListing> {
     Outcome::from(chat.list_dirs(path))
+}
+
+/// Every saved chat session of every folder (desktop and terminal), newest first.
+#[tauri::command]
+pub async fn chat_history(
+    chat: State<'_, ChatServiceHandle>,
+) -> Result<Outcome<Vec<ChatHistoryEntry>>, CommandError> {
+    Ok(Outcome::Ok {
+        value: chat.history().await,
+    })
+}
+
+/// Opens a saved session from the history and carries on from it.
+#[tauri::command]
+pub async fn chat_open(
+    chat: State<'_, ChatServiceHandle>,
+    path: String,
+) -> Result<Outcome<ChatSessionState>, CommandError> {
+    Ok(Outcome::from(chat.open_session(path).await))
 }

@@ -10,6 +10,7 @@ import type { ProviderKey } from "./bindings/ProviderKey";
 import type { ReadingView } from "./bindings/ReadingView";
 import type { UsageView } from "./bindings/UsageView";
 import type { WindowKind } from "./bindings/WindowKind";
+import type { ChatHistoryEntry } from "./chat-bindings/ChatHistoryEntry";
 import type { ChatSessionState } from "./chat-bindings/ChatSessionState";
 import type { MockScript } from "./mock";
 
@@ -59,6 +60,45 @@ function sampleHistory(): HistorySeries {
   };
 }
 
+/** Saved sessions over the last weeks and folders, for the sessions list. */
+function sampleChatHistory(): ChatHistoryEntry[] {
+  const now = Date.now();
+  const hour = 3_600_000;
+  const rows: [string, string, number, ProviderKey][] = [
+    ["Why is Gemini cold-starting?", "/workspace/project", 3 * hour, "gemini"],
+    ["Router weights for refactors", "/workspace/project", 26 * hour, "codex"],
+    [
+      "Fix flaky watch test on macOS",
+      "/workspace/project",
+      30 * hour,
+      "claude",
+    ],
+    [
+      "Explain the usage-io crate",
+      "/workspace/usage-io",
+      4 * 24 * hour,
+      "deepseek",
+    ],
+    ["Release notes for 1.15", "/workspace/project", 12 * 24 * hour, "claude"],
+    [
+      "Port the gateway to axum 0.9",
+      "/workspace/gateway",
+      70 * 24 * hour,
+      "codex",
+    ],
+  ];
+  return rows.map(([title, project, ago, provider], i) => ({
+    path: `/state/sessions/h${String(i)}.json`,
+    project,
+    title,
+    saved_ms: now - ago,
+    turns: 2 + i,
+    providers: [provider],
+    pinned: false,
+    current: false,
+  }));
+}
+
 function sampleChatState(): ChatSessionState {
   return {
     workspace: "/workspace/project",
@@ -68,6 +108,7 @@ function sampleChatState(): ChatSessionState {
     orchestrate: false,
     jev_key_present: true,
     title: null,
+    session_path: null,
     busy: false,
     active_route: null,
     streaming_text: "",
@@ -145,6 +186,7 @@ const empty: MockScript = {
   },
   history: sampleHistory(),
   chat: sampleChatState(),
+  chatHistory: sampleChatHistory(),
   diagnostics: {
     app_version: "0.1.0",
     sources: [

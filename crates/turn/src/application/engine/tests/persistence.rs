@@ -190,10 +190,10 @@ async fn the_resume_list_leaves_out_other_folders_and_missing_files_fail_cleanly
 }
 
 #[tokio::test]
-async fn only_the_ten_newest_sessions_of_a_project_are_kept() {
+async fn only_the_newest_sessions_of_a_project_are_kept() {
     let (repo, state) = (Repo::new("persist-cap", false), StateDir::new("persist-cap"));
     let mut files = Vec::new();
-    for i in 0..12u64 {
+    for i in 0..(session_file::SAVED_KEEP as u64 + 2) {
         let r = session_of(&repo, &state, &["hello"], NOW + i * 1000).await;
         files.push(r.engine.session_path().unwrap().to_path_buf());
     }

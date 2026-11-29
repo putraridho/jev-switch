@@ -8,5 +8,6 @@ pub mod turn_log;
 pub mod worker_policy;
 pub mod engine_adapters;
 pub mod desktop_engine;
+pub mod desktop_history;
 
 pub mod mcp_access;

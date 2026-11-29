@@ -43,7 +43,7 @@ impl Engine {
 
     /// Save the session now and say why not on failure. A session with no turns is not
     /// written. Each session has its own file (see [`jev_session::application::ports::SessionStore::new_session_file`]), so
-    /// saving never touches an earlier session; the oldest beyond ten are deleted.
+    /// saving never touches an earlier session; the oldest beyond [`jev_session::infrastructure::session_file::SAVED_KEEP`] are deleted.
     /// Turns save themselves best-effort; the binary calls this once more on exit.
     pub fn save_now(&mut self) -> std::io::Result<()> {
         let Some(state) = self.persist.clone() else { return Ok(()) };
@@ -93,6 +93,12 @@ impl Engine {
     pub fn resume_from(&mut self, path: &std::path::Path) -> Result<SessionInfo, ResumeError> {
         let saved = self.session_store.load_path(&self.dir, path)?;
         Ok(self.adopt(path.to_path_buf(), saved))
+    }
+
+    /// Keep the conversation but save from the next turn into a new file, leaving the one it
+    /// came from alone: for carrying on a session another process may still be writing.
+    pub fn fork_session(&mut self) {
+        self.session_file = None;
     }
 
     pub(super) fn adopt(&mut self, path: std::path::PathBuf, saved: SavedSession) -> SessionInfo {

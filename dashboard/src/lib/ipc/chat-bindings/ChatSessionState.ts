@@ -42,6 +42,10 @@ export type ChatSessionState = {
    */
   title: string | null;
   /**
+   * The file the open session saves to; `None` until its first turn is saved.
+   */
+  session_path: string | null;
+  /**
    * True while a turn is currently running.
    */
   busy: boolean;

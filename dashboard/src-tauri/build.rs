@@ -21,6 +21,8 @@ fn main() -> impl std::process::Termination {
         "chat_list_dirs",
         "chat_attach_data",
         "chat_attach_text",
+        "chat_history",
+        "chat_open",
     ];
     let manifest = tauri_build::AppManifest::new().commands(commands);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))

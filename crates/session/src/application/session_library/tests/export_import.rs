@@ -15,9 +15,9 @@ fn an_export_imports_into_another_project_and_resumes_there() {
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].path, moved);
     assert_eq!(listed[0].title, "fix the lexer");
-    // The original stays where it was.
-    // (The 20-day-old one is past the 14 days `/resume` offers.)
-    assert_eq!(session_file::list_sessions(&state, &a, NOW, None).len(), 1);
+    // The original stays where it was, listed with the 20-day-old one: the history keeps
+    // sessions of any age.
+    assert_eq!(session_file::list_sessions(&state, &a, NOW, None).len(), 2);
     assert!(matches!(import_file(&FileSessions, &SystemHost, &state, &other, &state.join("nope.json"), NOW), Err(ImportError::Unreadable(_))));
     std::fs::write(state.join("junk.json"), "{}").unwrap();
     assert!(matches!(import_file(&FileSessions, &SystemHost, &state, &other, &state.join("junk.json"), NOW), Err(ImportError::NotASession(_))));

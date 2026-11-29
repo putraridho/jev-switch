@@ -194,6 +194,29 @@ pub enum ChatAttachResult {
     },
 }
 
+/// One saved session in the chat history, from every folder, the desktop or the terminal.
+#[derive(Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+pub struct ChatHistoryEntry {
+    /// The session file, which identifies it (pass it to `chat_open`).
+    pub path: String,
+    /// The folder it ran in.
+    pub project: String,
+    /// Its name, else what was first asked.
+    pub title: String,
+    /// When it was last saved (ms since the epoch).
+    #[cfg_attr(feature = "bindings", ts(type = "number"))]
+    pub saved_ms: u64,
+    /// Logged turns.
+    pub turns: u32,
+    /// Providers that answered, in the order they first did.
+    pub providers: Vec<ProviderKey>,
+    /// Pinned in the terminal (`/sessions pin`): listed first.
+    pub pinned: bool,
+    /// The session open in the chat now.
+    pub current: bool,
+}
+
 /// One entry in the chat transcript.
 #[derive(Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
@@ -309,6 +332,8 @@ pub struct ChatSessionState {
     /// A short title a model wrote for the session after its first reply; `None` until then
     /// (or when no model could write one), and the UI falls back to the first prompt.
     pub title: Option<String>,
+    /// The file the open session saves to; `None` until its first turn is saved.
+    pub session_path: Option<String>,
     /// True while a turn is currently running.
     pub busy: bool,
     /// Active route chosen for the in-flight turn.

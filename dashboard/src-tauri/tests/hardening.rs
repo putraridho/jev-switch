@@ -63,6 +63,8 @@ fn capabilities_are_exactly_the_event_listeners_and_six_commands() {
             "allow-chat-list-dirs",
             "allow-chat-attach-data",
             "allow-chat-attach-text",
+            "allow-chat-history",
+            "allow-chat-open",
         ]
     );
     let files: Vec<_> = std::fs::read_dir(root().join("capabilities"))

@@ -7,6 +7,7 @@ import type { Route } from "./bindings/Route";
 import type { Settings } from "./bindings/Settings";
 import type { Snapshot } from "./bindings/Snapshot";
 import type { ChatAttachResult } from "./chat-bindings/ChatAttachResult";
+import type { ChatHistoryEntry } from "./chat-bindings/ChatHistoryEntry";
 import type { ChatDirListing } from "./chat-bindings/ChatDirListing";
 import type { ChatEvent } from "./chat-bindings/ChatEvent";
 import type { ChatSessionState } from "./chat-bindings/ChatSessionState";
@@ -72,6 +73,16 @@ export function createTauriClient(): IpcClient {
         name,
         data,
       }).catch(() => ({
+        status: "error",
+        error: { code: "internal" },
+      })),
+    chatHistory: () =>
+      invoke<Outcome<ChatHistoryEntry[]>>("chat_history").catch(() => ({
+        status: "error",
+        error: { code: "internal" },
+      })),
+    chatOpen: (path) =>
+      invoke<Outcome<ChatSessionState>>("chat_open", { path }).catch(() => ({
         status: "error",
         error: { code: "internal" },
       })),

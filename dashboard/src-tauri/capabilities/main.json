@@ -22,6 +22,8 @@
     "allow-chat-new-session",
     "allow-chat-list-dirs",
     "allow-chat-attach-data",
-    "allow-chat-attach-text"
+    "allow-chat-attach-text",
+    "allow-chat-history",
+    "allow-chat-open"
   ]
 }

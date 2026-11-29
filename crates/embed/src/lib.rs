@@ -23,3 +23,6 @@ pub use jev_turn::domain::route_facts::RouteFacts;
 pub use jev_turn::infrastructure::desktop_engine::{
     build_desktop_engine, catalog_models, provider_readiness, DesktopEngine, ProviderReadiness,
 };
+pub use jev_turn::infrastructure::desktop_history::{
+    name_session, recently_written, saved_chats, saved_turns, SavedChat, SavedTurn,
+};

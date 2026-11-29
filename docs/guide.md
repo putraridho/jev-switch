@@ -535,7 +535,9 @@ each value and which file it came from.
 
 Every session has its own file under `<state dir>/sessions/<project>/`
 (`~/.local/state/jev-router`, or `$XDG_STATE_HOME/jev-router`), written after every turn. A new
-session never touches an older one: the last 10 per folder are kept, for 14 days. On start, the
+session never touches an older one: the last 200 per folder are kept, and `/resume` lists them
+at any age. Flashboard's Chat reads and writes the same files (one history), listing every
+folder's sessions. On start, the
 most recent earlier session of the folder is offered with a dim line (`previous session: 12
 turns, 2h ago · /resume`); `-c` or `/resume` loads it and carries on in the same file, and
 `/resume` again steps back to the one before. `/new` starts a new file and leaves the old ones.

@@ -45,7 +45,7 @@ impl std::fmt::Display for ResumeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Disabled => f.write_str("saving sessions is switched off"),
-            Self::NotFound => f.write_str("no earlier saved session for this folder (the last 10 are kept, for 14 days)"),
+            Self::NotFound => f.write_str("no earlier saved session for this folder (sessions older than 14 days are not offered here)"),
             Self::Corrupt(m) => write!(f, "the saved session is unreadable: {m}"),
             Self::Io(m) => write!(f, "could not read the saved session: {m}"),
         }

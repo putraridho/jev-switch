@@ -169,7 +169,9 @@ pub fn run() {
             commands::chat_new_session,
             commands::chat_list_dirs,
             commands::chat_attach_data,
-            commands::chat_attach_text
+            commands::chat_attach_text,
+            commands::chat_history,
+            commands::chat_open
         ])
         .setup(move |app| {
             let usage_signal = start_service(app.handle());

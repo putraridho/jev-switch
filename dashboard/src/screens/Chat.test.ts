@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/svelte";
+import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { fixtures } from "../lib/ipc/fixtures";
@@ -254,6 +254,80 @@ describe("Chat screen", () => {
     expect(list.textContent).toContain("Pasted text");
     expect(list.textContent).toContain("85 lines");
     expect(chat.draft).toBe("short note");
+    stop();
+  });
+
+  it("lists every saved session by day and opens one to carry on", async () => {
+    const client = createMockClient(fixtures.mixed);
+    const stop = await initChat(client);
+    render(Chat);
+
+    const saved = screen.getByRole("navigation", { name: "Saved sessions" });
+    expect(saved.textContent).toContain("Today");
+    expect(saved.textContent).toContain("Yesterday");
+    expect(saved.textContent).toContain("Previous 7 days");
+    expect(saved.textContent).toContain("Explain the usage-io crate");
+    expect(saved.textContent).toContain("usage-io");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /Explain the usage-io crate/ }),
+    );
+    expect(client.calls.some((c) => c.command === "chatOpen")).toBe(true);
+    expect(chat.state.workspace).toBe("/workspace/usage-io");
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Explain the usage-io crate",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Saved reply from Explain the usage-io crate."),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: /Explain the usage-io crate/ })
+        .getAttribute("aria-current"),
+    ).toBe("true");
+    stop();
+  });
+
+  it("puts a new session at the top of the history once it's saved", async () => {
+    const client = createMockClient(fixtures.mixed);
+    const stop = await initChat(client);
+    render(Chat);
+
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Prompt" }),
+      "Add a dark-mode toggle{Enter}",
+    );
+    await waitFor(() => {
+      expect(chat.history[0]?.title).toBe("Add a dark-mode toggle");
+    });
+    const row = screen.getByRole("button", { name: /Add a dark-mode toggle/ });
+    expect(row.getAttribute("aria-current")).toBe("true");
+    stop();
+  });
+
+  it("searches the history by title and folder", async () => {
+    const client = createMockClient(fixtures.mixed);
+    const stop = await initChat(client);
+    render(Chat);
+
+    await userEvent.type(
+      screen.getByRole("searchbox", { name: "Search sessions" }),
+      "gateway",
+    );
+    const saved = screen.getByRole("navigation", { name: "Saved sessions" });
+    expect(saved.textContent).toContain("Port the gateway to axum 0.9");
+    expect(saved.textContent).not.toContain("Release notes");
+    await userEvent.clear(
+      screen.getByRole("searchbox", { name: "Search sessions" }),
+    );
+    await userEvent.type(
+      screen.getByRole("searchbox", { name: "Search sessions" }),
+      "nothing like this",
+    );
+    expect(screen.getByText("No sessions match.")).toBeTruthy();
     stop();
   });
 });

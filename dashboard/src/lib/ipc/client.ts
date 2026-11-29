@@ -12,6 +12,7 @@ import type { Settings } from "./bindings/Settings";
 import type { SettingsPatch } from "./bindings/SettingsPatch";
 import type { Snapshot } from "./bindings/Snapshot";
 import type { ChatAttachResult } from "./chat-bindings/ChatAttachResult";
+import type { ChatHistoryEntry } from "./chat-bindings/ChatHistoryEntry";
 import type { ChatDirListing } from "./chat-bindings/ChatDirListing";
 import type { ChatEvent } from "./chat-bindings/ChatEvent";
 import type { ChatMode } from "./chat-bindings/ChatMode";
@@ -41,6 +42,10 @@ export interface IpcClient {
     name: string,
     data: string,
   ): Promise<Outcome<ChatAttachResult>>;
+  /** Every saved chat session of every folder, newest first. */
+  chatHistory(): Promise<Outcome<ChatHistoryEntry[]>>;
+  /** Opens a saved session from the history and carries on from it. */
+  chatOpen(path: string): Promise<Outcome<ChatSessionState>>;
   /** Keeps long pasted text as an attachment. */
   chatAttachText(text: string): Promise<Outcome<ChatAttachResult>>;
   chatCancel(): Promise<Outcome<ChatSessionState>>;

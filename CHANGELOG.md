@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **One chat history for the terminal and Flashboard.** Both read and write the same saved sessions: Flashboard's Chat lists every session from every folder and continues them, and `jev-code`'s `/resume` resumes what Flashboard saved. Each folder now keeps its last 200 sessions (was 10), and the `/resume` list shows them at any age (the startup offer still only looks back 14 days).
+
 ## 1.15.1
 
 - **Route MCP requests to configured providers.** Named MCP servers restrict automatic routing to providers with that configuration. Explicit MCP access failures try another provider instead of ending with an error answer.

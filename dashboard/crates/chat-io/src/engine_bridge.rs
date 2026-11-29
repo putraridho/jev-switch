@@ -2,14 +2,16 @@
 //! that imports the engine facade.
 
 use jev_chat_core::ipc::{
-    ChatCatalogModel, ChatDecision, ChatEdit, ChatEvent, ChatMode, ChatPermissionPrompt, ChatPin,
-    ChatProviderStatus, ChatRouteInfo, ChatToolCall, ChatTurnStatus, ChatUsage,
+    ChatCatalogModel, ChatDecision, ChatEdit, ChatEvent, ChatHistoryEntry, ChatMessage, ChatMode,
+    ChatPermissionPrompt, ChatPin, ChatProviderStatus, ChatRole, ChatRouteInfo, ChatToolCall,
+    ChatTurnStatus, ChatUsage,
 };
 use jev_engine as engine;
+use jev_usage_core::ipc::CommandError;
 use jev_usage_core::port::SourceId;
 use jev_usage_core::provider::ProviderKey;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::{broadcast, mpsc, oneshot};
 
@@ -118,6 +120,105 @@ pub async fn build_engine(
         engine: built.engine,
         jev_key_present: built.jev_key_present,
     }
+}
+
+/// Every saved session of every folder, newest first, marking `current` (the open one's
+/// file). The same files the terminal resumes.
+pub fn history_entries(current: Option<&Path>) -> Vec<ChatHistoryEntry> {
+    engine::saved_chats()
+        .into_iter()
+        .map(|c| ChatHistoryEntry {
+            current: current.is_some_and(|p| p == c.path),
+            path: c.path.to_string_lossy().into_owned(),
+            project: c.project.to_string_lossy().into_owned(),
+            title: c.title,
+            saved_ms: c.saved_ms,
+            turns: u32::try_from(c.turns).unwrap_or(u32::MAX),
+            providers: c.providers.into_iter().map(to_provider_key).collect(),
+            pinned: c.pinned,
+        })
+        .collect()
+}
+
+/// What the engine's open session saves to.
+pub fn session_path(eng: &EngineHandle) -> Option<String> {
+    eng.session_path().map(|p| p.to_string_lossy().into_owned())
+}
+
+/// How resuming a saved session went.
+pub enum Resumed {
+    /// Carrying on in the session's own file.
+    InPlace,
+    /// The file was written minutes ago (a terminal may have it open), so the conversation
+    /// continues in a new file and the original is left alone.
+    AsCopy,
+}
+
+/// Loads the session saved at `path` into `eng` (whose folder must be the session's).
+pub fn resume_session(eng: &mut EngineHandle, path: &Path) -> Result<Resumed, CommandError> {
+    let live = engine::recently_written(path, std::time::SystemTime::now());
+    eng.resume_from(path).map_err(|_| CommandError::Io)?;
+    if live {
+        eng.fork_session();
+        return Ok(Resumed::AsCopy);
+    }
+    Ok(Resumed::InPlace)
+}
+
+/// The open session's turns as transcript entries, numbered by `next_id`.
+pub fn transcript(eng: &EngineHandle, mut next_id: impl FnMut() -> u64) -> Vec<ChatMessage> {
+    let mut out = Vec::new();
+    for turn in engine::saved_turns(eng) {
+        if !turn.prompt.trim().is_empty() {
+            out.push(ChatMessage {
+                id: next_id(),
+                role: ChatRole::User,
+                content: turn.prompt.trim().to_owned(),
+                provider: None,
+                model: None,
+                route_reason: None,
+                tool_calls: Vec::new(),
+                thinking: None,
+                changed_files: Vec::new(),
+                status: ChatTurnStatus::Answered,
+                usage: None,
+                attachments: Vec::new(),
+            });
+        }
+        out.push(ChatMessage {
+            id: next_id(),
+            role: ChatRole::Assistant,
+            content: turn.reply,
+            provider: Some(to_provider_key(turn.provider)),
+            model: (!turn.model.is_empty()).then_some(turn.model),
+            route_reason: None,
+            tool_calls: turn
+                .tools
+                .into_iter()
+                .map(|summary| ChatToolCall {
+                    summary,
+                    ok: None,
+                    output_preview: None,
+                    edit: None,
+                })
+                .collect(),
+            thinking: None,
+            changed_files: Vec::new(),
+            status: if turn.ok {
+                ChatTurnStatus::Answered
+            } else {
+                ChatTurnStatus::Failed
+            },
+            usage: None,
+            attachments: Vec::new(),
+        });
+    }
+    out
+}
+
+/// Names the open session (every history list shows the name) and saves it.
+pub fn name_session(eng: &mut EngineHandle, name: &str) {
+    engine::name_session(eng, name);
 }
 
 /// Reads provider availability from the engine runtime.

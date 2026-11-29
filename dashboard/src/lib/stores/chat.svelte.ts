@@ -1,6 +1,7 @@
 import type { Outcome } from "../ipc/bindings/Outcome";
 import type { ChatDirListing } from "../ipc/chat-bindings/ChatDirListing";
 import type { ChatEvent } from "../ipc/chat-bindings/ChatEvent";
+import type { ChatHistoryEntry } from "../ipc/chat-bindings/ChatHistoryEntry";
 import type { ChatMode } from "../ipc/chat-bindings/ChatMode";
 import type { ChatPermissionReply } from "../ipc/chat-bindings/ChatPermissionReply";
 import type { ChatPin } from "../ipc/chat-bindings/ChatPin";
@@ -17,6 +18,7 @@ const emptyState: ChatSessionState = {
   orchestrate: false,
   jev_key_present: false,
   title: null,
+  session_path: null,
   busy: false,
   active_route: null,
   streaming_text: "",
@@ -34,6 +36,20 @@ let loaded = $state(false);
 // The unsent prompt outlives the Chat screen, so leaving the tab (or Esc) never loses it.
 let draft = $state("");
 let client: IpcClient | null = null;
+// Every saved session (desktop and terminal), newest first; refreshed when the open one
+// is saved, renamed or replaced.
+let history = $state<ChatHistoryEntry[]>([]);
+let historyLoaded = $state(false);
+
+async function refreshHistory(): Promise<void> {
+  const ipc = client;
+  if (ipc === null) return;
+  const result = await ipc.chatHistory();
+  if (result.status === "ok") {
+    history = result.value;
+    historyLoaded = true;
+  }
+}
 
 /** The summaries that carry the result or the edit diff of the tool row before them. */
 const TOOL_RESULT = "Tool result";
@@ -66,7 +82,15 @@ function applyEvent(event: ChatEvent): void {
   switch (event.kind) {
     case "state": {
       const wasBusy = state.busy;
+      const before = state;
       state = event.state;
+      if (
+        (wasBusy && !event.state.busy) ||
+        before.session_path !== event.state.session_path ||
+        before.title !== event.state.title
+      ) {
+        void refreshHistory();
+      }
       loaded = true;
       if (wasBusy && !event.state.busy) {
         const last = event.state.messages[event.state.messages.length - 1];
@@ -129,6 +153,7 @@ export async function initChat(ipc: IpcClient): Promise<() => void> {
     state = result.value;
     loaded = true;
   }
+  await refreshHistory();
   return () => {
     active = false;
     unsubscribe();
@@ -141,6 +166,26 @@ export const chat = {
   },
   get loaded(): boolean {
     return loaded;
+  },
+  /** Every saved session, newest first. */
+  get history(): readonly ChatHistoryEntry[] {
+    return history;
+  },
+  get historyLoaded(): boolean {
+    return historyLoaded;
+  },
+  refreshHistory,
+  /** Opens a saved session and carries on from it. */
+  async open(path: string): Promise<Outcome<ChatSessionState>> {
+    if (client === null)
+      return { status: "error", error: { code: "internal" } };
+    const result = await client.chatOpen(path);
+    if (result.status === "ok") {
+      state = result.value;
+      announce.say(`Opened ${result.value.title ?? "session"}`);
+      await refreshHistory();
+    }
+    return result;
   },
   get draft(): string {
     return draft;
@@ -215,6 +260,7 @@ export const chat = {
     if (result.status === "ok") {
       state = result.value;
       announce.say("New conversation started");
+      await refreshHistory();
     }
     return result;
   },

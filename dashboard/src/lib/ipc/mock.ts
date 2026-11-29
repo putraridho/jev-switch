@@ -9,6 +9,7 @@ import type { Snapshot } from "./bindings/Snapshot";
 import type { ChatAttachment } from "./chat-bindings/ChatAttachment";
 import type { ChatAttachResult } from "./chat-bindings/ChatAttachResult";
 import type { ChatEvent } from "./chat-bindings/ChatEvent";
+import type { ChatHistoryEntry } from "./chat-bindings/ChatHistoryEntry";
 import type { ChatSessionState } from "./chat-bindings/ChatSessionState";
 import type { IpcClient } from "./client";
 
@@ -19,6 +20,8 @@ export type MockScript = {
   history: HistorySeries;
   diagnostics: Diagnostics;
   chat: ChatSessionState;
+  /** Saved sessions the chat history lists. */
+  chatHistory: ChatHistoryEntry[];
   fail: Partial<
     Record<
       | "refresh"
@@ -51,6 +54,8 @@ export type MockCall = {
     | "chatSetOrchestrate"
     | "chatAnswerPermission"
     | "chatNewSession"
+    | "chatHistory"
+    | "chatOpen"
     | "chatListDirs";
 };
 
@@ -76,6 +81,34 @@ export function createMockClient(script: MockScript): MockIpcClient {
     providers: [...script.chat.providers],
     models: [...script.chat.models],
   };
+
+  // Saved sessions: the script's, plus the one the chat writes once it has a turn.
+  let savedChats: ChatHistoryEntry[] = script.chatHistory.map((e) => ({
+    ...e,
+  }));
+  let sessionCount = 0;
+  function saveCurrent(title: string): void {
+    const path =
+      currentChat.session_path ??
+      `/state/sessions/mock/${String(Date.now())}-${String(++sessionCount)}.json`;
+    currentChat = { ...currentChat, session_path: path };
+    const turns = currentChat.messages.filter(
+      (m) => m.role === "assistant",
+    ).length;
+    savedChats = [
+      {
+        path,
+        project: currentChat.workspace,
+        title: currentChat.title ?? title,
+        saved_ms: Date.now(),
+        turns,
+        providers: ["claude"],
+        pinned: false,
+        current: true,
+      },
+      ...savedChats.filter((e) => e.path !== path),
+    ];
+  }
 
   // Files "kept" by the attach commands, by path, the way the app stages them.
   const staged = new Map<string, ChatAttachment>();
@@ -234,6 +267,75 @@ export function createMockClient(script: MockScript): MockIpcClient {
           },
         ],
       };
+      saveCurrent(
+        currentChat.messages.find((m) => m.role === "user")?.content ?? trimmed,
+      );
+      emitChat({ kind: "state", state: currentChat });
+      return Promise.resolve({ status: "ok", value: currentChat });
+    },
+    chatHistory: () => {
+      calls.push({ command: "chatHistory" });
+      return Promise.resolve({
+        status: "ok",
+        value: savedChats.map((e) => ({
+          ...e,
+          current: e.path === currentChat.session_path,
+        })),
+      });
+    },
+    chatOpen: (path) => {
+      calls.push({ command: "chatOpen" });
+      const entry = savedChats.find((e) => e.path === path);
+      if (entry === undefined) {
+        return Promise.resolve({
+          status: "error",
+          error: { code: "invalid_argument" },
+        });
+      }
+      currentChat = {
+        ...currentChat,
+        workspace: entry.project,
+        title: entry.title,
+        session_path: entry.path,
+        notes: [],
+        messages: [
+          {
+            id: 1,
+            role: "user",
+            content: entry.title,
+            provider: null,
+            model: null,
+            route_reason: null,
+            tool_calls: [],
+            thinking: null,
+            changed_files: [],
+            status: "answered",
+            usage: null,
+            attachments: [],
+          },
+          {
+            id: 2,
+            role: "assistant",
+            content: `Saved reply from ${entry.title}.`,
+            provider: entry.providers[0] ?? "claude",
+            model: "claude-sonnet-5-5",
+            route_reason: null,
+            tool_calls: [
+              {
+                summary: "Bash git status",
+                ok: null,
+                output_preview: null,
+                edit: null,
+              },
+            ],
+            thinking: null,
+            changed_files: [],
+            status: "answered",
+            usage: null,
+            attachments: [],
+          },
+        ],
+      };
       emitChat({ kind: "state", state: currentChat });
       return Promise.resolve({ status: "ok", value: currentChat });
     },
@@ -283,6 +385,8 @@ export function createMockClient(script: MockScript): MockIpcClient {
       calls.push({ command: "chatNewSession" });
       currentChat = {
         ...currentChat,
+        title: null,
+        session_path: null,
         messages: [],
         notes: [],
         streaming_text: "",

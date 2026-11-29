@@ -24,6 +24,7 @@
     isLongPaste,
     typeTag,
   } from "../lib/chat/attachments";
+  import { filterHistory, folderName, groupHistory } from "../lib/chat/history";
   import { planUsage, turnSpend, usageByProvider } from "../lib/chat/quota";
   import { modelLabel, routeSentence } from "../lib/chat/route";
   import { changedFiles, sessionTitle, tokensLine } from "../lib/chat/session";
@@ -132,6 +133,16 @@
   const startedAt = $derived.by(() => {
     const first = messages.find((m) => m.role === "user");
     return first ? timeOf(first.id) : null;
+  });
+  // A session opened from the history says when it was last saved instead.
+  const savedAt = $derived.by(() => {
+    const entry = chat.history.find((e) => e.path === chat.state.session_path);
+    if (!entry) return null;
+    const date = new Date(entry.saved_ms).toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric",
+    });
+    return `${date}, ${timeOfDay(entry.saved_ms, settings.value.hour_cycle)}`;
   });
 
   const pinKey = $derived.by(() => {
@@ -408,9 +419,36 @@
     }
   }
 
-  function folderName(path: string): string {
-    const parts = path.split("/").filter((s) => s.length > 0);
-    return parts[parts.length - 1] ?? path;
+  // The sessions list: every saved session, grouped by day, filtered by the search box.
+  let historyQuery = $state("");
+  let opening = $state<string | null>(null);
+  const currentSaved = $derived(
+    chat.state.session_path !== null &&
+      chat.history.some((e) => e.path === chat.state.session_path),
+  );
+  const historyGroups = $derived(
+    groupHistory(filterHistory(chat.history, historyQuery), Date.now()),
+  );
+
+  async function openSession(path: string): Promise<void> {
+    if (chat.state.busy || path === chat.state.session_path) return;
+    opening = path;
+    errorText = null;
+    // Saved turns carry no times of their own: leave them untimed rather than "now".
+    primed = false;
+    const res = await chat.open(path);
+    primed = true;
+    opening = null;
+    if (res.status === "error") {
+      errorText =
+        res.error.code === "invalid_argument"
+          ? "That session's folder is gone, or the session was removed."
+          : "Could not open that session.";
+      return;
+    }
+    followLatest = true;
+    sentUsage = null;
+    void tick().then(() => promptBox?.focus());
   }
 
   async function answerPerm(decision: ChatDecision): Promise<void> {
@@ -497,18 +535,71 @@
         }}>New</button
       >
     </div>
-    {#if started}
-      <h3 class="group">Today</h3>
-      <div class="session" aria-current="true">
-        <span class="session-title">{title}</span>
-        <span class="session-meta"
-          >{usedProviders.length > 0 ? usedProviders.join(", ") : "Routing"} ·
-          <span class="mono">{folderName(workspace)}</span></span
-        >
-      </div>
-    {:else}
-      <p class="sessions-note">Your first message starts a session.</p>
+    {#if chat.history.length > 0}
+      <input
+        class="history-search"
+        type="search"
+        placeholder="Search sessions"
+        aria-label="Search sessions"
+        bind:value={historyQuery}
+      />
     {/if}
+    <nav class="history" aria-label="Saved sessions">
+      {#if started && !currentSaved}
+        <!-- The open session before its first turn is saved. -->
+        <h3 class="group">Today</h3>
+        <ul class="history-list">
+          <li>
+            <span class="session" aria-current="true">
+              <span class="session-title">{title}</span>
+              <span class="session-meta"
+                >{usedProviders.length > 0
+                  ? usedProviders.join(", ")
+                  : "Routing"} ·
+                <span class="mono">{folderName(workspace)}</span></span
+              >
+            </span>
+          </li>
+        </ul>
+      {/if}
+      {#each historyGroups as group (group.label)}
+        <h3 class="group">{group.label}</h3>
+        <ul class="history-list">
+          {#each group.entries as entry (entry.path)}
+            {@const current = entry.path === chat.state.session_path}
+            <li>
+              <button
+                type="button"
+                class="session"
+                aria-current={current ? "true" : undefined}
+                aria-busy={opening === entry.path}
+                disabled={chat.state.busy && !current}
+                title={entry.project}
+                onclick={() => {
+                  void openSession(entry.path);
+                }}
+              >
+                <span class="session-title"
+                  >{current ? title : entry.title}</span
+                >
+                <span class="session-meta"
+                  >{entry.providers.length > 0
+                    ? entry.providers.map((p) => providerName[p]).join(", ")
+                    : "No reply"} ·
+                  <span class="mono">{folderName(entry.project)}</span></span
+                >
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        {#if historyQuery.trim().length > 0}
+          <p class="sessions-note">No sessions match.</p>
+        {:else if !started && chat.historyLoaded}
+          <p class="sessions-note">Your first message starts a session.</p>
+        {/if}
+      {/each}
+    </nav>
   </aside>
 
   <div
@@ -524,9 +615,11 @@
       <header class="chat-head">
         <h1 id="view-title" tabindex="-1">{title}</h1>
         <p class="chat-sub">
-          {startedAt ? `Started ${startedAt} · ` : ""}{replies === 1
-            ? "1 turn"
-            : `${String(replies)} turns`}
+          {startedAt
+            ? `Started ${startedAt} · `
+            : savedAt
+              ? `Last saved ${savedAt} · `
+              : ""}{replies === 1 ? "1 turn" : `${String(replies)} turns`}
         </p>
       </header>
     {/if}
@@ -942,27 +1035,79 @@
     letter-spacing: 0.06em;
     text-transform: uppercase;
   }
+  .history-search {
+    flex: none;
+    width: 100%;
+    min-height: var(--control-sm-h);
+    margin-block-end: var(--space-2);
+    padding-inline: var(--space-3);
+    border-color: var(--color-rule);
+    border-radius: var(--radius-control);
+    font-size: var(--text-sm);
+  }
+  .history {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+  .history-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
   .session {
     position: relative;
     display: flex;
     flex-direction: column;
+    align-items: stretch;
     gap: var(--space-1);
+    width: 100%;
+    min-height: 0;
     padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+    border: 0;
     border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--color-ink);
+    font: inherit;
+    text-align: start;
+    transition: background-color var(--duration-fast) var(--ease);
+  }
+  button.session:hover:not(:disabled) {
+    background: var(--color-hover);
+  }
+  button.session:active:not(:disabled) {
+    background: var(--color-pressed);
+  }
+  .session[aria-current="true"] {
     background: var(--color-chip);
   }
-  .session::before {
+  .session[aria-current="true"]::before {
     content: "";
     position: absolute;
     inset-block: var(--space-2);
     inset-inline-start: 0;
     border-inline-start: var(--tab-indicator) solid var(--color-ink);
   }
+  .session[aria-busy="true"] {
+    opacity: 0.6;
+  }
   .session-title {
+    overflow: hidden;
     font-size: var(--text-sm);
-    font-weight: var(--text-md-weight-strong);
     line-height: var(--text-sm-line);
-    overflow-wrap: anywhere;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .session[aria-current="true"] .session-title {
+    font-weight: var(--text-md-weight-strong);
+  }
+  .session-meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .session-meta,
   .sessions-note {
