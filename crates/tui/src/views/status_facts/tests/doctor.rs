@@ -15,7 +15,8 @@ fn the_doctor_screen_counts_in_its_title_and_puts_problems_first() {
     assert!(lines[2].starts_with("✗ "), "the worst first: {text}");
     assert!(text.contains("$ claude auth login"), "{text}");
     assert!(text.contains("No provider is ready"), "{text}");
-    assert!(text.trim_end().ends_with(report.routing_note.trim_end()), "the routing note closes it: {text}");
+    assert!(text.contains(report.routing_note.trim_end()), "{text}");
+    assert!(lines.last().is_some_and(|l| l.starts_with("✗ ") && l.contains("problem")), "the verdict closes it: {text}");
     assert_eq!(uifmt::strip_ansi(&doctor_text(&report, Style::on(), 80)), text);
     for l in doctor_text(&report, Style::on(), 40).lines().take(2) {
         assert!(uifmt::display_width(&uifmt::strip_ansi(l)) <= 40, "{l:?}");
@@ -23,4 +24,6 @@ fn the_doctor_screen_counts_in_its_title_and_puts_problems_first() {
 
     let fine = doctor::diagnose(&doctor::Inputs { avail: vec![av(Claude, State::Ready), av(Codex, State::Ready)], jev_key_present: true, ..doctor::Inputs::default() });
     assert!(!has_problem(&fine));
+    let fine_text = doctor_text(&fine, Style::off(), 80);
+    assert!(!fine_text.lines().last().unwrap_or("").starts_with('✗'), "{fine_text}");
 }

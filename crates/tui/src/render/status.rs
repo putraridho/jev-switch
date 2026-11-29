@@ -8,42 +8,6 @@ use crate::render::style::Style;
 use crate::render::text::one_line;
 use crate::render::width::{display_width, truncate_to_width};
 
-/// Braille spinner frames.
-pub const SPINNER_FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-
-/// The one frame shown in place of the spinner when motion is reduced (`JEV_REDUCED_MOTION`).
-pub const STILL_FRAME: &str = "•";
-
-/// How long each spinner frame shows.
-pub const SPINNER_FRAME_MS: u128 = 100;
-
-#[derive(Debug, Clone, Default)]
-pub struct Spinner {
-    frame: usize,
-}
-
-impl Spinner {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// The next frame, wrapping.
-    pub fn tick(&mut self) -> &'static str {
-        let f = SPINNER_FRAMES[self.frame % SPINNER_FRAMES.len()];
-        self.frame = (self.frame + 1) % SPINNER_FRAMES.len();
-        f
-    }
-
-    /// The frame for a moment in time, so a status line is a pure function of the
-    /// elapsed time and needs no spinner state.
-    pub fn frame_for(elapsed: Duration) -> &'static str {
-        if crate::tty::accessibility::reduced_motion() {
-            return STILL_FRAME;
-        }
-        SPINNER_FRAMES[(elapsed.as_millis() / SPINNER_FRAME_MS) as usize % SPINNER_FRAMES.len()]
-    }
-}
-
 /// The working meter's dots: `●●●○○`.
 pub const WORKING_DOTS: usize = 5;
 
@@ -204,15 +168,4 @@ mod tests {
         assert!(!status_line("x", Duration::ZERO, Some("a\nb"), 80, OFF).contains('\n'));
     }
 
-    #[test]
-    fn spinner_frames_cycle() {
-        let mut sp = Spinner::new();
-        let first: Vec<&str> = (0..10).map(|_| sp.tick()).collect();
-        assert_eq!(first, SPINNER_FRAMES.to_vec());
-        assert_eq!(sp.tick(), SPINNER_FRAMES[0]);
-        assert_eq!(Spinner::frame_for(Duration::ZERO), "⠋");
-        assert_eq!(Spinner::frame_for(Duration::from_millis(250)), "⠹");
-        assert_eq!(Spinner::frame_for(Duration::from_millis(1000)), "⠋");
-        assert!(SPINNER_FRAMES.iter().all(|f| display_width(f) == 1));
-    }
 }

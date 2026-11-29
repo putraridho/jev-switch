@@ -97,9 +97,9 @@ fn file_row(file: &FileDiff, lk: &Look, width: usize) -> String {
     file_title(&file.path, "", &line_counts(file.added(), file.removed(), lk), lk, width)
 }
 
-fn fold_row(hidden: usize, lk: &Look) -> String {
+fn fold_row(hidden: usize, lk: &Look, width: usize) -> String {
     let noun = if hidden == 1 { "line" } else { "lines" };
-    lk.faint(&format!("  ⋯ {hidden} more {noun} folded (/diff --full to show)"))
+    truncate_to_width(&lk.faint(&format!("  ⋯ {hidden} more {noun} folded (/diff --full to show)")), width)
 }
 
 /// Rows for one hunk header: faint, cut to the width.
@@ -124,7 +124,7 @@ fn render_file(file: &FileDiff, opts: &DiffOpts, lk: &Look) -> Vec<String> {
     let width = clamp_width(opts.width);
     let mut out = vec![file_row(file, lk, width)];
     if file.hunks.is_empty() {
-        out.push(lk.faint("  (no text changes: binary file, rename or mode change)"));
+        out.push(truncate_to_width(&lk.faint("  (no text changes: binary file, rename or mode change)"), width));
         return out;
     }
     let all: Vec<Vec<String>> = file
@@ -139,7 +139,7 @@ fn render_file(file: &FileDiff, opts: &DiffOpts, lk: &Look) -> Vec<String> {
         Fold::Collapsed => 0,
     };
     if limit == 0 {
-        out.push(fold_row(total, lk));
+        out.push(fold_row(total, lk, width));
         return out;
     }
     let mut shown = 0;
@@ -153,7 +153,7 @@ fn render_file(file: &FileDiff, opts: &DiffOpts, lk: &Look) -> Vec<String> {
         }
     }
     if shown < total {
-        out.push(fold_row(total - shown, lk));
+        out.push(fold_row(total - shown, lk, width));
     }
     out
 }

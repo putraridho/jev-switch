@@ -13,10 +13,11 @@ pub struct Transcript {
 }
 
 impl Transcript {
-    /// Add finished output. While scrolled back the view stays on what is being read.
+    /// Add finished output, each row closing its own colour. While scrolled back the view
+    /// stays on what is being read.
     pub fn push_text(&mut self, text: &str) {
         let before = self.lines.len();
-        self.lines.extend(text.split('\n').map(str::to_string));
+        self.lines.extend(crate::render::ansi::split_styled_lines(text));
         let added = self.lines.len() - before;
         if self.scroll > 0 {
             self.scroll += added;
@@ -109,6 +110,13 @@ mod tests {
         assert_eq!(t.window(3), vec!["l6", "l7", "l8"]);
         t.to_end();
         assert_eq!(t.window(3), vec!["l10", "a", "b"]);
+    }
+
+    #[test]
+    fn a_painted_block_keeps_its_colour_on_every_row_and_leaks_none() {
+        let mut t = Transcript::default();
+        t.push_text("\x1b[31mfailed one\nfailed two\x1b[0m");
+        assert_eq!(t.window(2), ["\x1b[31mfailed one\x1b[0m", "\x1b[31mfailed two\x1b[0m"]);
     }
 
     #[test]

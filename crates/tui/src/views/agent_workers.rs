@@ -104,12 +104,12 @@ impl WorkerInfo {
         }
     }
 
-    /// `codex gpt-x`, or `~~codex~~ agy gpt-x` when it moved after a limit (the old provider
-    /// struck out and faint).
+    /// `codex gpt-x`, or `~~codex~~ → agy gpt-x` when it moved after a limit (the old
+    /// provider struck out and faint, and an arrow so the move reads without colour too).
     fn who(&self, lk: &Look) -> String {
         let now = if self.model.is_empty() { self.provider.clone() } else { format!("{} {}", self.provider, self.model) };
         match &self.moved_from {
-            Some(old) => format!("{} {now}", struck(lk, Role::Faint, old)),
+            Some(old) => format!("{} {} {now}", struck(lk, Role::Faint, old), lk.faint("→")),
             None => now,
         }
     }

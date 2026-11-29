@@ -19,9 +19,6 @@ impl Theme {
     pub(super) fn muted(&self, s: &str) -> String {
         self.look().faint(s)
     }
-    pub(super) fn strong(&self, s: &str) -> String {
-        self.look().strong(s)
-    }
     /// Amber: the person decides.
     pub(super) fn warning(&self, s: &str) -> String {
         self.look().decide(s)

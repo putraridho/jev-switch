@@ -127,7 +127,7 @@ async fn why_config_and_terminal_setup_print_their_screens() {
     assert!(r.out.text().contains("Shift-Enter for a new line"), "{}", r.out.text());
     r.out.clear();
     run(&mut r, "/mcp").await;
-    assert!(r.out.text().contains("MCP servers"), "{}", r.out.text());
+    assert!(r.out.text().contains("MCP SERVERS"), "{}", r.out.text());
 }
 
 #[tokio::test]

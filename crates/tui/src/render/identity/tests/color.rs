@@ -14,6 +14,23 @@ fn depth_detection_table() {
 }
 
 #[test]
+fn terminals_known_for_true_colour_get_it_without_colorterm() {
+    use ColorDepth::*;
+    for (term, wt, program, want) in [
+        (None, Some("{guid}"), None, TrueColor),
+        (Some("xterm-256color"), None, Some("iTerm.app"), TrueColor),
+        (Some("xterm-256color"), None, Some("WezTerm"), TrueColor),
+        (Some("xterm-256color"), None, Some("Apple_Terminal"), Ansi256),
+        (Some("tmux-256color"), Some("{guid}"), None, Ansi256),
+        (Some("screen"), None, Some("vscode"), Ansi16),
+        (Some("dumb"), Some("{guid}"), None, Ansi16),
+        (None, Some(""), None, Ansi16),
+    ] {
+        assert_eq!(ColorDepth::resolve_known(None, term, wt, program), want, "{term:?} {wt:?} {program:?}");
+    }
+}
+
+#[test]
 fn colour_sequences_per_depth() {
     let orange = Rgb(255, 135, 0);
     assert_eq!(orange.sgr(ColorDepth::TrueColor), "38;2;255;135;0");

@@ -20,13 +20,28 @@ impl ColorDepth {
         }
     }
 
+    /// [`ColorDepth::resolve`], then terminals known to draw true colour without saying so in
+    /// `COLORTERM`: Windows Terminal (`WT_SESSION`, which sets no `TERM`) and `TERM_PROGRAM`
+    /// iTerm.app, WezTerm, vscode or ghostty. Not inside tmux or screen, which may not pass it on.
+    pub fn resolve_known(colorterm: Option<&str>, term: Option<&str>, wt_session: Option<&str>, term_program: Option<&str>) -> Self {
+        let depth = Self::resolve(colorterm, term);
+        let multiplexed = term.is_some_and(|t| t.starts_with("screen") || t.starts_with("tmux"));
+        let known = wt_session.is_some_and(|v| !v.is_empty())
+            || term_program.is_some_and(|p| matches!(p.to_ascii_lowercase().as_str(), "iterm.app" | "wezterm" | "vscode" | "ghostty"));
+        if depth != Self::TrueColor && known && !multiplexed && term != Some("dumb") {
+            Self::TrueColor
+        } else {
+            depth
+        }
+    }
+
     /// The depth this process draws at: read from the environment on the first call only,
     /// so painting never asks the environment again.
     pub fn detect() -> Self {
         static DEPTH: std::sync::OnceLock<ColorDepth> = std::sync::OnceLock::new();
         *DEPTH.get_or_init(|| {
             let var = |k: &str| std::env::var(k).ok();
-            Self::resolve(var("COLORTERM").as_deref(), var("TERM").as_deref())
+            Self::resolve_known(var("COLORTERM").as_deref(), var("TERM").as_deref(), var("WT_SESSION").as_deref(), var("TERM_PROGRAM").as_deref())
         })
     }
 }

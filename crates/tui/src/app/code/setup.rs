@@ -9,7 +9,7 @@ use jev_shared::infrastructure::env_file as envfile;
 use jev_shared::infrastructure::jsonl_log as log;
 use jev_approval::domain::mode;
 use jev_orchestration::domain::orchestration_gate as orchestrate;
-use jev_orchestration::domain::orchestration_gate::{GateSettings, Setup};
+use jev_orchestration::domain::orchestration_gate::Setup;
 use crate::app::preferences::Saved;
 use jev_providers::domain::probe_source::ProbeSource;
 use jev_providers::infrastructure::probe_cache as probecache;
@@ -105,7 +105,7 @@ pub(super) fn engine_for(args: &Args, runtime: Runtime, router: Router, dir: Pat
         )
         .with_orch_setup(
             Setup::detect(jev_shared::infrastructure::jsonl_log::state_dir(), envfile::lookup("JEV_DELEGATE_BIN"), std::env::current_exe().ok().as_deref(), &|p| p.is_file())
-                .map(|s| s.with_gate(GateSettings::from_settings(envfile::lookup("JEV_ORCH_TRIGGER_P").as_deref(), envfile::lookup("JEV_ORCH_REQUIRE_TOP").as_deref()))),
+                .map(|s| s.with_gate(jev_orchestration::infrastructure::gate_settings::from_env())),
         )
         .with_hooks(hooks)
         .with_downgrade_after(envfile::lookup_f64("DOWNGRADE_AFTER", 2.0) as u32);

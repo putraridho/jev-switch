@@ -49,14 +49,6 @@ impl Pack {
         (palette, ThemeOverrides::parse(text).0)
     }
 
-    /// The working spinner's frames: the braille default, or a smaller set.
-    pub fn spinner_frames(self) -> &'static [&'static str] {
-        match self {
-            Self::Winter => &["❄", "❅", "❆", "❅"],
-            Self::Mono => &["|", "/", "-", "\\"],
-            Self::Default | Self::ColorBlind => &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"],
-        }
-    }
 }
 
 #[cfg(test)]
@@ -93,10 +85,7 @@ mod tests {
     }
 
     #[test]
-    fn every_pack_parses_cleanly_and_has_spinner_frames() {
-        for p in ALL {
-            assert!(p.spinner_frames().len() >= 4);
-        }
+    fn every_pack_parses_cleanly() {
         let text = "claude.accent=#8ec5ff;codex.accent=#a5f3fc;gemini.accent=#c4b5fd;grok.accent=#93c5fd;deepseek.accent=#67e8f9";
         assert!(ThemeOverrides::parse(text).1.is_empty());
     }

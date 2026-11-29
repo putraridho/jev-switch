@@ -123,7 +123,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
             // A provider that just became ready (or came off a cooldown) shows on the router row.
             app.providers = provider_chips(repl);
             if app.orchestrate {
-                app.workers = worker_chips(state_dir.as_deref(), &project);
+                app.set_workers(worker_chips(state_dir.as_deref(), &project), Instant::now());
             }
             if app.mode != repl.engine.mode() {
                 app.mode = repl.adopt_mode(app.mode);
@@ -207,7 +207,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                 // registry about once a second.
                 if workers_read.elapsed() >= Duration::from_secs(1) {
                     workers_read = Instant::now();
-                    app.workers = worker_chips(state_dir.as_deref(), &project);
+                    app.set_workers(worker_chips(state_dir.as_deref(), &project), Instant::now());
                     if let (Some(view), Some(state)) = (app.worker_view.as_mut(), state_dir.as_deref()) {
                         view.steps = jev_orchestration::infrastructure::worker_file::worker_steps(state, &view.id);
                     }

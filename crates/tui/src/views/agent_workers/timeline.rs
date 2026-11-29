@@ -20,7 +20,7 @@ pub fn timeline(spans: &[Span], width: usize, style: Style) -> String {
     let width = clamp_width(width);
     let lk = Look::new(style);
     let Some(total) = spans.iter().map(|s| s.end_ms).max().filter(|t| *t > 0) else {
-        return format!("  {}", lk.faint("No timeline yet: no worker has run."));
+        return truncate_to_width(&format!("  {}", lk.faint("No timeline yet: no worker has run.")), width);
     };
     let label_w = spans.iter().map(|s| display_width(&s.id)).max().unwrap_or(0);
     let cells = width.saturating_sub(label_w + 28).clamp(8, 60);

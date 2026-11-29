@@ -68,7 +68,7 @@ pub(super) fn width() -> usize {
 }
 
 /// The full-screen layout is on: the app keeps the conversation and draws the whole terminal
-/// (alternate screen, chat pane, input box, full-height side panel).
+/// (alternate screen, chat pane, input box, side panel or strips).
 pub(super) static FULLSCREEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Full screen on a terminal, unless `JEV_INLINE=1` asks for the conversation to go into the

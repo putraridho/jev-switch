@@ -1,8 +1,8 @@
-//! The setting sheets: what `/model`, `/mode`, `/effort`, `/orchestrate`, `/thinking` and
-//! `/profile` show when asked without an argument. Each opens under a bright titled rule
+//! The setting sheets: what `/model`, `/effort`, `/orchestrate` and `/thinking` show when
+//! asked without an argument (`/mode` and `/profile` are in `repl::team_cmds`). Each opens under a bright titled rule
 //! ([`look::menu_top`]), lists the choices in groups with the current one marked
 //! ([`look::list_row`]), puts its detail below a dashed rule and ends with the commands
-//! that change it as keycaps. The sheets only show; the commands themselves set.
+//! that change it, written as text (they are typed, not pressed). The sheets only show; the commands themselves set.
 
 use crate::render::look::{self, Look, Role};
 use crate::render::display_width;
@@ -12,7 +12,6 @@ use jev_catalog::domain::model_table::{Billing, Tier};
 use jev_orchestration::domain::orchestration_gate::GateSettings;
 use jev_routing::domain::decide::Pin;
 use jev_shared::domain::wording::human_count;
-use jev_shared::infrastructure::env_file as envfile;
 use jev_shared::ProviderId;
 use jev_turn::domain::effort::EffortSetting;
 
@@ -238,8 +237,8 @@ impl Repl {
 
     /// `/orchestrate` with no argument.
     pub(in crate::repl) fn orchestrate_sheet(&self) -> String {
-        // The same settings the engine was built with (`app::code::setup`).
-        let gate = GateSettings::from_settings(envfile::lookup("JEV_ORCH_TRIGGER_P").as_deref(), envfile::lookup("JEV_ORCH_REQUIRE_TOP").as_deref());
+        // The settings the engine was built with, not a second read of the env file.
+        let gate = self.engine.gate();
         let usable = self.engine.runtime.usable(self.now());
         let planners = catalog::models().iter().filter(|m| m.tier == Tier::Top && usable.contains(m)).map(|m| m.id).collect();
         let facts = OrchestrateFacts { on: self.engine.orchestrate(), gate, planners };
@@ -291,7 +290,7 @@ DEEPSEEK · PAID PER TOKEN
 ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄
 Every turn goes to claude-opus-5-5 (claude), context up to 1M.
 
-[/model auto] router picks   [/model <provider>] any of its models";
+/model auto router picks   /model <provider> any of its models";
         assert_eq!(text, expected);
         assert!(text.lines().all(|l| display_width(l) <= crate::render::sheet::SHEET_MAX));
     }
@@ -321,7 +320,7 @@ Every turn goes to claude-opus-5-5 (claude), context up to 1M.
 effort: auto
   claude    light 2K
 
-[/effort <setting>] set it";
+/effort <setting> set it";
         assert_eq!(text, expected);
     }
 
@@ -350,7 +349,7 @@ JEV_AUTO_MERGE=0 sends every result to review
 ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄
 Kept for the next session.
 
-[/orchestrate on] teams when it pays   [/orchestrate off] never";
+/orchestrate on teams when it pays   /orchestrate off never";
         assert_eq!(text, expected);
         let lk = Look::with(Style::on(), ColorDepth::TrueColor, crate::render::look::DARK);
         let painted = orchestrate_sheet(&facts, 72, &lk);

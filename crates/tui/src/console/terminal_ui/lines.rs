@@ -97,8 +97,3 @@ pub(super) fn hint_line(text: &str, style: Style, width: usize) -> String {
     }
     format!("  {}", style.yellow(&uifmt::truncate_to_width(&flat, width.saturating_sub(2))))
 }
-
-/// The provider's name in its colour, for lines built outside this module.
-pub fn provider_name(provider: &str, style: Style) -> String {
-    Theme::new(style).name(provider)
-}

@@ -20,7 +20,8 @@ pub fn agents_panel(workers: &[WorkerInfo], width: usize, style: Style) -> Strin
     let width = clamp_width(width);
     let lk = Look::new(style);
     if workers.is_empty() {
-        return format!("  {}", lk.faint("No workers yet. Workers appear here when a planner hands pieces off (/orchestrate on)."));
+        let none = "No workers yet. Workers appear here when a planner hands pieces off (/orchestrate on).";
+        return crate::render::wrap_to_width(none, width - 2).iter().map(|l| format!("  {}", lk.faint(l))).collect::<Vec<_>>().join("\n");
     }
     let done = workers.iter().filter(|w| w.state == WorkerState::Done).count();
     let mut out = vec![section("agents", &format!("{done} of {} done", workers.len()), width, &lk)];

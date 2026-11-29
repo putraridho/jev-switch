@@ -4,13 +4,13 @@
 //! The report sheets (`/context`, `/cost`, `/why`, `/config`) share one shape: a bright
 //! rule with the title set in it ([`look::menu_top`]), sections set into faint rules, plain
 //! aligned tables with a faint header row, dot meters, and a footer under a dashed rule
-//! naming the other sheets with an `esc` keycap.
+//! naming the other sheets. They are printed into the chat, so they show no key hints.
 
 use crate::render::gauge::{fuel_gauge, line_column, score_meter, shaded_bar};
 use crate::render::look::{self, Look, Role};
 use crate::render::route::RouteFacts;
 use crate::render::style::Style;
-use crate::render::text::{human_count, human_duration};
+use crate::render::text::{human_count, human_duration, one_line};
 use crate::render::width::{display_width, pad_to_width, truncate_to_width};
 
 const LABEL_COLS: usize = 12;
@@ -22,18 +22,23 @@ const BAR_CELLS: usize = 64;
 /// The report sheets, named in each one's footer.
 const SHEETS: [&str; 7] = ["/context", "/cost", "/status", "/cache", "/budget", "/why", "/config"];
 
+/// A sentence in faint, wrapped to `width`: what an empty sheet says.
+fn faint_prose(text: &str, width: usize, lk: &Look) -> Vec<String> {
+    crate::render::wrap_to_width(text, width.max(1)).iter().map(|l| lk.faint(l)).collect()
+}
+
 fn row(label: &str, value: &str, width: usize, lk: &Look) -> String {
     truncate_to_width(&format!("{}{value}", lk.faint(&pad_to_width(label, LABEL_COLS))), width)
 }
 
-/// A sheet's footer: a dashed rule, then `left` (already painted) and `[esc] close` flush
-/// right. `left` is cut to leave room for the keycap.
+/// A sheet's footer: a dashed rule, then `left` (already painted) cut to the width. No key
+/// hint: the sheet is printed into the chat, so no key closes it.
 pub fn sheet_footer(left: &str, width: usize, lk: &Look) -> Vec<String> {
-    let close = format!("{} {}", lk.keycap("esc"), lk.faint("close"));
-    let cw = display_width(&close);
-    let left = truncate_to_width(left, width.saturating_sub(cw + 2));
-    let pad = width.saturating_sub(display_width(&left) + cw).max(1);
-    vec![look::dashed(width, lk), truncate_to_width(&format!("{left}{}{close}", " ".repeat(pad)), width)]
+    let mut rows = vec![look::dashed(width, lk)];
+    if !crate::render::strip_ansi(left).trim().is_empty() {
+        rows.push(truncate_to_width(left, width));
+    }
+    rows
 }
 
 /// The footer naming the other report sheets: `same sheet: /status /cache …`.
@@ -89,7 +94,9 @@ pub struct CostRow {
 pub fn cost_text(rows: &[CostRow], total: &CostRow, plans: &[(String, f64)], extra: &[(String, String)], width: usize, style: Style) -> String {
     let lk = Look::new(style);
     if rows.is_empty() {
-        let mut lines = vec![look::menu_top("cost this session", "", width, &lk), String::new(), lk.faint("No turns in this session yet."), String::new()];
+        let mut lines = vec![look::menu_top("cost this session", "", width, &lk), String::new()];
+        lines.extend(faint_prose("No turns in this session yet.", width, &lk));
+        lines.push(String::new());
         lines.extend(same_sheet("/cost", width, &lk));
         return lines.join("\n");
     }
@@ -120,10 +127,11 @@ pub fn cost_text(rows: &[CostRow], total: &CostRow, plans: &[(String, f64)], ext
         for (provider, used) in plans {
             let g = fuel_gauge(*used, 10);
             let pct = format!("{}% used", g.percent);
+            // The level has a word as well as a colour: `◆ low`, `■ near the limit`.
             let pct = match g.level {
                 crate::render::gauge::FuelLevel::Ok => pct,
-                crate::render::gauge::FuelLevel::Low => lk.decide(&pct),
-                crate::render::gauge::FuelLevel::Critical => lk.alert(&pct),
+                crate::render::gauge::FuelLevel::Low => lk.decide(&format!("{pct} · ◆ low")),
+                crate::render::gauge::FuelLevel::Critical => lk.alert(&format!("{pct} · ■ near the limit")),
             };
             lines.push(truncate_to_width(&format!("{}{}  {pct}", pad_to_width(provider, col), g.meter(&lk)), width));
         }
@@ -213,7 +221,8 @@ fn legend(fills: &[Fill], side: &[String], width: usize, lk: &Look) -> Vec<Strin
 pub fn context_text(f: Option<&ContextFacts>, fills: &[Fill], notes: &[String], width: usize, style: Style) -> String {
     let lk = Look::new(style);
     let Some(f) = f else {
-        let mut lines = vec![look::menu_top("context", "", width, &lk), String::new(), lk.faint("No turn has run yet, so nothing is in context.")];
+        let mut lines = vec![look::menu_top("context", "", width, &lk), String::new()];
+        lines.extend(faint_prose("No turn has run yet, so nothing is in context.", width, &lk));
         if !fills.is_empty() {
             lines.push(String::new());
             lines.extend(legend(fills, &[], width, &lk));
@@ -312,7 +321,9 @@ pub fn why_text(route: Option<&RouteFacts>, pin: &str, routing_on: bool, width: 
     let lk = Look::new(style);
     let top = look::menu_top("why", "last turn · /why", width, &lk);
     let Some(r) = route else {
-        let mut lines = vec![top, String::new(), lk.faint("No turn has been routed yet."), String::new()];
+        let mut lines = vec![top, String::new()];
+        lines.extend(faint_prose("No turn has been routed yet.", width, &lk));
+        lines.push(String::new());
         lines.extend(sheet_footer("", width, &lk));
         return lines.join("\n");
     };
@@ -436,43 +447,41 @@ pub fn terminal_setup_text(f: &TerminalSetupFacts, style: Style) -> String {
 
 // ------------------------------------------------------------------------ /mcp
 
-/// `/mcp`: show configured MCP servers across ready providers.
-pub fn mcp_text(servers: &[jev_backend::infrastructure::mcp_discovery::McpRow], style: Style) -> String {
+/// `/mcp`: the MCP servers configured across ready providers, as a section and a table cut
+/// to `width`. Names come from config files, so each cell is one plain line, and the name
+/// column is capped so one long name cannot push the others off the row.
+pub fn mcp_text(servers: &[jev_backend::infrastructure::mcp_discovery::McpRow], style: Style, width: usize) -> String {
+    let lk = Look::new(style);
+    let width = width.max(crate::render::MIN_WIDTH);
+    let count = crate::render::text::plural(servers.len(), "server", "servers");
+    let mut lines = vec![look::section("mcp servers", &count, width, &lk), String::new()];
     if servers.is_empty() {
-        return format!(
-            "{}\n\n  {}",
-            style.bold("MCP servers"),
-            style.dim("No MCP servers configured in this project or in ~/.claude.json, ~/.codex/config.toml, ~/.gemini/config/mcp_config.json.")
-        );
+        let none = "No MCP servers configured in this project or in ~/.claude.json, ~/.codex/config.toml, ~/.gemini/config/mcp_config.json.";
+        lines.extend(crate::render::wrap_to_width(none, width.saturating_sub(2)).iter().map(|l| format!("  {}", lk.faint(l))));
+        return lines.join("\n");
     }
-
-    let name_col = servers.iter().map(|r| display_width(&r.name)).max().unwrap_or(4).max(4) + 2;
-    let scope_col = servers.iter().map(|r| display_width(&r.scope.to_string())).max().unwrap_or(8).max(8) + 2;
-    let transport_col = servers.iter().map(|r| display_width(&r.transport.to_string())).max().unwrap_or(9).max(9) + 2;
-
+    let cells: Vec<[String; 4]> = servers
+        .iter()
+        .map(|r| [one_line(&r.name), r.scope.to_string(), r.transport.to_string(), one_line(&r.target)])
+        .collect();
+    let cap = (width * 2 / 5).max(8);
+    let col = |i: usize, head: &str| cells.iter().map(|c| display_width(&c[i])).chain([display_width(head)]).max().unwrap_or(0).min(cap) + 2;
+    let (name_col, scope_col, transport_col) = (col(0, "Name"), col(1, "Provider"), col(2, "Transport"));
+    let fit = |s: &str, w: usize| pad_to_width(&truncate_to_width(s, w - 2), w);
     let header = format!(
         "  {}{}{}{}",
-        style.dim(&pad_to_width("Name", name_col)),
-        style.dim(&pad_to_width("Provider", scope_col)),
-        style.dim(&pad_to_width("Transport", transport_col)),
-        style.dim("Target")
+        lk.faint(&fit("Name", name_col)),
+        lk.faint(&fit("Provider", scope_col)),
+        lk.faint(&fit("Transport", transport_col)),
+        lk.faint("Target")
     );
-
-    let mut lines = vec![style.bold("MCP servers"), String::new(), header];
-    for r in servers {
-        let line = format!(
-            "  {}{}{}{}",
-            pad_to_width(&r.name, name_col),
-            pad_to_width(&r.scope.to_string(), scope_col),
-            pad_to_width(&r.transport.to_string(), transport_col),
-            r.target
-        );
-        lines.push(line);
+    lines.push(truncate_to_width(&header, width));
+    for c in &cells {
+        let row = format!("  {}{}{}{}", lk.ink(&fit(&c[0], name_col)), lk.secondary(&fit(&c[1], scope_col)), lk.secondary(&fit(&c[2], transport_col)), lk.secondary(&c[3]));
+        lines.push(truncate_to_width(&row, width));
     }
-
     lines.push(String::new());
-    lines.push(format!("  {}", style.dim("To sign in to an HTTP server: /mcp login <server>")));
-
+    lines.push(truncate_to_width(&format!("  {}", lk.faint("To sign in to an HTTP server: /mcp login <server>")), width));
     lines.join("\n")
 }
 
@@ -501,13 +510,13 @@ mod tests {
         assert_eq!(l[3], "claude · sonnet       2         45K / 189     88%    14s");
         assert!(l[5].starts_with("total             ") && l[5].contains("3"), "{text}");
         assert!(text.contains("PLAN WINDOWS ─") && text.contains("claude  ●●●●○○○○○○  42% used") && text.contains("codex   ●●●●●●●●●○  85% used"), "{text}");
-        assert!(text.contains("same sheet: /context /status /cache /budget /why /config") && text.ends_with("[esc] close"), "{text}");
+        assert!(text.contains("same sheet: /context /status /cache /budget /why /config") && !text.contains("[esc]"), "{text}");
         no_esc(&text);
         fits(&text, 72);
         assert!(cost_text(&rows[..1], &rows[0], &[], &[], 72, OFF).lines().all(|l| !l.starts_with("total")));
         assert!(cost_text(&[], &CostRow::default(), &[], &[], 72, OFF).contains("No turns"));
         let painted = cost_text(&rows, &rows[0], &[("codex".into(), 0.85)], &[], 72, ON);
-        assert!(painted.contains("85% used\x1b[0m") && !painted.contains("85% used\n"), "the high plan is painted: {painted:?}");
+        assert!(painted.contains("85% used · ◆ low\x1b[0m") && !painted.contains("85% used\n"), "the high plan is painted and says so: {painted:?}");
     }
 
     #[test]
@@ -546,7 +555,7 @@ mod tests {
         assert_eq!(l[4], "● memory 2K");
         assert!(text.contains("150K of 200K tokens · 9 turns · 1 note(s) go with your next message"), "{text}");
         assert!(text.contains("/compact") && text.contains("\nnote\n"), "{text}");
-        assert!(text.contains("same sheet: /cost /status") && text.ends_with("[esc] close"), "{text}");
+        assert!(text.contains("same sheet: /cost /status") && !text.contains("[esc]"), "{text}");
         fits(&text, 80);
         fits(&context_text(Some(&f), &fills(), &[], 30, OFF), 30);
         let small = ContextFacts { used: Some(20_000), carried: 0, ..f.clone() };
@@ -589,7 +598,7 @@ mod tests {
         assert!(text.contains("WHAT COUNTED ─") && text.contains("\n+ warm session\n+ switched provider"), "{text}");
         assert!(text.contains("\n− a lower tier"), "{text}");
         assert!(text.contains("OUTCOME ─") && text.contains("ran on codex · gpt-6-luna\ntask: feature (0.9) → codex luna; warm session"), "{text}");
-        assert!(text.contains("the router picks per turn") && text.ends_with("[esc] close"), "{text}");
+        assert!(text.contains("the router picks per turn") && !text.contains("[esc]"), "{text}");
         fits(&text, 72);
         assert!(why_text(Some(&r), "claude:claude-opus-5-5", true, 120, OFF).contains("pinned to claude:claude-opus-5-5"));
         assert!(why_text(None, "auto", true, 72, OFF).contains("No turn"));
@@ -606,7 +615,7 @@ mod tests {
         assert!(text.contains("\nmode         edit  /mode, Shift-Tab\n"), "{text}");
         assert!(text.contains("\nJEV_API_KEY  set\n"), "{text}");
         assert!(text.contains("\nhistory  /s/history\n"), "{text}");
-        assert!(text.contains("same sheet: /context /cost /status /cache /budget /why\u{20}"), "{text}");
+        assert!(text.ends_with("same sheet: /context /cost /status /cache /budget /why"), "{text}");
         fits(&text, 72);
     }
 
@@ -621,8 +630,9 @@ mod tests {
 
     #[test]
     fn mcp_text_renders_empty_and_populated_tables() {
-        let empty = mcp_text(&[], OFF);
+        let empty = mcp_text(&[], OFF, 80);
         assert!(empty.contains("No MCP servers configured"), "{empty}");
+        assert!(empty.lines().all(|l| display_width(l) <= 80), "{empty}");
 
         let rows = [jev_backend::infrastructure::mcp_discovery::McpRow {
             name: "test-server".into(),
@@ -630,11 +640,24 @@ mod tests {
             transport: jev_backend::infrastructure::mcp_discovery::McpTransport::Http,
             target: "https://example.com/mcp".into(),
         }];
-        let populated = mcp_text(&rows, OFF);
+        let populated = mcp_text(&rows, OFF, 80);
         assert!(populated.contains("test-server"), "{populated}");
         assert!(populated.contains("claude"), "{populated}");
         assert!(populated.contains("http"), "{populated}");
         assert!(populated.contains("https://example.com/mcp"), "{populated}");
         assert!(populated.contains("/mcp login"), "{populated}");
+        assert_eq!(crate::render::strip_ansi(&mcp_text(&rows, ON, 80)), populated);
+
+        // A hostile or huge name is one plain line, capped, and every row fits.
+        let wild = [jev_backend::infrastructure::mcp_discovery::McpRow { name: format!("a\tb\rc{}", "n".repeat(300)), ..rows[0].clone() }];
+        for w in [20, 40, 80] {
+            let text = mcp_text(&wild, ON, w);
+            for l in text.lines() {
+                assert!(display_width(&crate::render::strip_ansi(l)) <= w, "{w}: {l:?}");
+                assert!(!crate::render::strip_ansi(l).contains(['\t', '\r']), "{l:?}");
+                assert!(!l.contains('\x1b') || l.ends_with("\x1b[0m"), "each row closes its colour: {l:?}");
+            }
+            assert!(text.contains("claude"), "the provider column survives a long name: {text}");
+        }
     }
 }

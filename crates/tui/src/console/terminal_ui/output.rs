@@ -166,7 +166,7 @@ impl Inner {
     }
 
     /// The run of tool calls is over: print it as one row that reads as a sentence
-    /// (`◇ Edited parser.rs, explored 3 files, ran 2 commands +12 −4`), then the calls among
+    /// (`→ edited parser.rs, explored 3 files, ran 2 commands   +12 −4`), then the calls among
     /// it that failed, in full, so what went wrong is never folded away.
     pub(super) fn flush_run(&mut self) {
         let mut group = std::mem::take(&mut self.group);

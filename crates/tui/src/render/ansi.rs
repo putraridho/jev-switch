@@ -7,6 +7,40 @@ pub(super) const RESET: &str = "\x1b[0m";
 pub use jev_shared::domain::text::{segs, Seg};
 pub use jev_shared::domain::text::strip_ansi;
 
+/// Split painted text into rows, each standing on its own: a row that ends with colour still
+/// open is closed with a reset, and the next row opens with the colour that was open. So a
+/// row drawn alone (scrolled into view, padded beside the side panel) neither leaks its
+/// colour into what follows nor loses its own.
+pub fn split_styled_lines(text: &str) -> Vec<String> {
+    let mut rows = Vec::new();
+    let mut open: Vec<&str> = Vec::new();
+    let mut row = String::new();
+    for seg in segs(text) {
+        match seg {
+            Seg::Ch('\n') => {
+                if !open.is_empty() {
+                    row.push_str(RESET);
+                }
+                rows.push(std::mem::take(&mut row));
+                row.extend(open.iter().copied());
+            }
+            Seg::Ch(c) => row.push(c),
+            Seg::Esc(e) => {
+                row.push_str(e);
+                if let Some(params) = e.strip_prefix("\x1b[").and_then(|p| p.strip_suffix('m')) {
+                    if params.is_empty() || params == "0" {
+                        open.clear();
+                    } else {
+                        open.push(e);
+                    }
+                }
+            }
+        }
+    }
+    rows.push(row);
+    rows
+}
+
 /// Erase the current line and return to column 0.
 pub fn clear_line() -> &'static str {
     "\r\x1b[2K"
@@ -50,4 +84,15 @@ mod tests {
         assert_eq!(display_width(&format!("{}x{}", hide_cursor(), show_cursor())), 1);
     }
 
+    #[test]
+    fn painted_rows_close_their_colour_and_the_next_row_reopens_it() {
+        let red = "\x1b[31m";
+        let rows = split_styled_lines(&format!("{red}one\ntwo\nthree{RESET} after\nplain"));
+        assert_eq!(rows, [format!("{red}one{RESET}"), format!("{red}two{RESET}"), format!("{red}three{RESET} after"), "plain".to_string()]);
+        assert_eq!(split_styled_lines("a\nb"), ["a", "b"]);
+        assert_eq!(split_styled_lines(""), [""]);
+        // Nested colours both carry over.
+        let bold = "\x1b[1m";
+        assert_eq!(split_styled_lines(&format!("{bold}{red}x\ny{RESET}"))[1], format!("{bold}{red}y{RESET}"));
+    }
 }

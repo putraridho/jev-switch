@@ -5,7 +5,6 @@ pub mod history;
 pub mod keymap;
 pub mod line_editor;
 pub mod menu;
-pub mod palette;
 pub mod shortcuts;
 pub mod suggest;
 pub mod typeahead;

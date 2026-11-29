@@ -130,13 +130,15 @@ impl McpPicker {
             Screen::Detail { server, action } => self.press_detail(key, server, action),
         }
     }
-    /// The lines to draw for the screen that is up.
+    /// The lines to draw for the screen that is up, laid out for at least 24 columns and
+    /// each cut to `width`.
     pub fn render(&self, width: usize, style: Style) -> Vec<String> {
-        let width = width.max(24);
-        match self.screen {
-            Screen::List => self.render_list(width, style),
-            Screen::Detail { server, action } => self.render_detail(server, action, width, style),
-        }
+        let room = width.max(24);
+        let lines = match self.screen {
+            Screen::List => self.render_list(room, style),
+            Screen::Detail { server, action } => self.render_detail(server, action, room, style),
+        };
+        lines.into_iter().map(|l| crate::render::truncate_to_width(&l, width.max(1))).collect()
     }
 }
 

@@ -105,11 +105,14 @@ fn on_off(on: bool, lk: &Look) -> String {
 /// `/status`: under a `SESSION ──── 4 TURNS` title, project, routing, pin, orchestration,
 /// ready providers with plan use, cooldowns (`■`, the limit mark) and the last turn. Labels
 /// are faint, values secondary, what is on in ink. Providers are named, never coloured.
-pub fn status_text(f: &StatusFacts, style: Style) -> String {
-    status_text_in(f, &Look::new(style))
+/// `/status` for `width` columns: the rule is as wide as the longest row (never wider than
+/// `width`), and every row is cut to the width.
+pub fn status_text(f: &StatusFacts, style: Style, width: usize) -> String {
+    status_text_in(f, &Look::new(style), width)
 }
 
-fn status_text_in(f: &StatusFacts, lk: &Look) -> String {
+fn status_text_in(f: &StatusFacts, lk: &Look, width: usize) -> String {
+    let limit = width.max(crate::render::MIN_WIDTH);
     let mut rows = vec![status_row("Project", &lk.secondary(&one_line(&f.project)), lk)];
     let routing = if f.routing_on { on_off(true, lk) } else { format!("{} {}", on_off(false, lk), lk.faint("(Claude only)")) };
     rows.push(status_row("Routing", &routing, lk));
@@ -140,9 +143,9 @@ fn status_text_in(f: &StatusFacts, lk: &Look) -> String {
     let last = f.last_turn.as_ref().map_or_else(|| lk.faint("none yet"), |t| turn_summary(t, lk.style));
     rows.push(status_row("Last turn", &last, lk));
     let turns = if f.turns == 0 { "no turns yet".to_string() } else { plural(f.turns, "turn", "turns") };
-    let width = rows.iter().map(|r| display_width(&crate::render::strip_ansi(r))).max().unwrap_or(0).max(STATUS_MIN_WIDTH);
+    let width = rows.iter().map(|r| display_width(&crate::render::strip_ansi(r))).max().unwrap_or(0).max(STATUS_MIN_WIDTH).min(limit);
     let mut out = vec![section("session", &turns, width, lk), String::new()];
-    out.extend(rows);
+    out.extend(rows.iter().map(|r| truncate_to_width(r, limit)));
     out.join("\n")
 }
 
@@ -242,6 +245,27 @@ pub fn doctor_summary(items: &[DoctorItem], style: Style) -> String {
     Look::new(style).faint(&parts.join(" · "))
 }
 
+/// The doctor's closing verdict, last so `jev-code doctor | tail -1` answers: `✓ All good`, or
+/// the worst mark and the counts, `✗ 1 problem · 2 warnings` (rust) or `◆ 2 warnings` (amber).
+pub fn doctor_verdict(items: &[DoctorItem], style: Style) -> String {
+    let lk = Look::new(style);
+    let count = |s: Severity| items.iter().filter(|i| i.severity == s).count();
+    let (fails, warns) = (count(Severity::Fail), count(Severity::Warn));
+    let mut parts = Vec::new();
+    if fails > 0 {
+        parts.push(plural(fails, "problem", "problems"));
+    }
+    if warns > 0 {
+        parts.push(plural(warns, "warning", "warnings"));
+    }
+    let text = parts.join(" · ");
+    match (fails, warns) {
+        (0, 0) => format!("{} {}", lk.added("✓"), lk.ink("All good")),
+        (0, _) => lk.decide(&format!("◆ {text}")),
+        _ => lk.alert(&format!("✗ {text}")),
+    }
+}
+
 /// The doctor's title: `DOCTOR ──────── 7 CHECKS · 1 TO FIX`.
 pub fn doctor_title(items: &[DoctorItem], style: Style, width: usize) -> String {
     section("doctor", &doctor_summary(items, Style::off()), clamp_width(width), &Look::new(style))
@@ -328,21 +352,27 @@ mod tests {
             turns: 4,
         };
         assert_eq!(
-            status_text(&f, OFF),
+            status_text(&f, OFF, 200),
             "SESSION ────────────────────────────── 4 TURNS\n\n  Project      /home/me/proj\n  Routing      on\n  Model        auto\n  Orchestrate  off\n  Providers    ● claude  max_5x  plan 32% used\n               ● codex\n               ● deepseek  $4.20 left\n  Cooling down ■ gemini for 1h 5m\n  Last turn    ✓ codex · g · 2s"
         );
         let bare = StatusFacts { project: "/p".into(), pin: "codex".into(), turns: 1, ..Default::default() };
         assert_eq!(
-            status_text(&bare, OFF),
+            status_text(&bare, OFF, 200),
             "SESSION ─────────────────────────────────────────────── 1 TURN\n\n  Project      /p\n  Routing      off (Claude only)\n  Model        codex\n  Orchestrate  off\n  Providers    none ready: see /providers or `jev-code doctor`\n  Last turn    none yet"
         );
         let fresh = StatusFacts { ..Default::default() };
-        assert!(status_text(&fresh, OFF).starts_with("SESSION ─") && status_text(&fresh, OFF).lines().next().unwrap().ends_with(" NO TURNS YET"));
-        assert_eq!(strip_ansi(&status_text(&f, ON)), status_text(&f, OFF));
+        assert!(status_text(&fresh, OFF, 200).starts_with("SESSION ─") && status_text(&fresh, OFF, 200).lines().next().unwrap().ends_with(" NO TURNS YET"));
+        assert_eq!(strip_ansi(&status_text(&f, ON, 200)), status_text(&f, OFF, 200));
+        let long = StatusFacts { project: format!("/home/{}", "deep/".repeat(60)), ..f.clone() };
+        for w in [20, 40, 80] {
+            for l in status_text(&long, ON, w).lines() {
+                assert!(display_width(&strip_ansi(l)) <= w, "{w}: {l:?}");
+            }
+        }
         let lk = truecolor();
         let hot = StatusFacts { ready: vec![ReadyProvider { provider: "claude".into(), plan: None, plan_used: Some(0.9), credit: None }], ..Default::default() };
-        assert!(status_text_in(&hot, &lk).contains(&lk.ink("plan 90% used")));
-        let on = status_text_in(&f, &lk);
+        assert!(status_text_in(&hot, &lk, 200).contains(&lk.ink("plan 90% used")));
+        let on = status_text_in(&f, &lk, 200);
         assert!(on.contains(&lk.ink("● claude")) && on.contains(&lk.alert("■")), "{on:?}");
         assert!(!on.contains("\x1b[32m"), "providers are named, never coloured: {on:?}");
     }
@@ -400,6 +430,10 @@ mod tests {
         assert_eq!(doctor_summary(&[fail.clone(), fail.clone()], OFF), "2 checks · 2 to fix");
         assert_eq!(doctor_summary(&[fail.clone(), warn.clone(), warn.clone()], OFF), "3 checks · 1 to fix · 2 to look at");
         assert_eq!(strip_ansi(&doctor_summary(&[], ON)), "0 checks · all good");
+        assert_eq!(doctor_verdict(std::slice::from_ref(&ok), OFF), "✓ All good");
+        assert_eq!(doctor_verdict(&[ok.clone(), warn.clone()], OFF), "◆ 1 warning");
+        assert_eq!(doctor_verdict(&[fail.clone(), warn.clone(), warn.clone()], OFF), "✗ 1 problem · 2 warnings");
+        assert_eq!(strip_ansi(&doctor_verdict(std::slice::from_ref(&fail), ON)), "✗ 1 problem");
         let seven: Vec<DoctorItem> = std::iter::repeat_n(ok, 6).chain([fail]).collect();
         let title = doctor_title(&seven, OFF, 60);
         assert!(title.starts_with("DOCTOR ─") && title.ends_with(" 7 CHECKS · 1 TO FIX") && display_width(&title) == 60, "{title}");

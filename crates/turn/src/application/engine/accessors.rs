@@ -110,6 +110,12 @@ impl Engine {
         self.orchestrate
     }
 
+    /// When a turn is orchestrated: the gate settings the engine was built with (the defaults
+    /// when orchestration was not set up).
+    pub fn gate(&self) -> jev_orchestration::domain::orchestration_gate::GateSettings {
+        self.orch_setup.as_ref().map(|s| s.gate).unwrap_or_default()
+    }
+
     pub fn set_orchestrate(&mut self, on: bool) {
         self.orchestrate = on;
     }
