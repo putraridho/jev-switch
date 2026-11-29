@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Develop in Docker.** `compose.yaml` and `docker/Dockerfile` provide a Linux development environment matching the repository's toolchains (Rust 1.95, Node 22, pnpm 10), mounting `~/.jev-router.env` read-only for API access.
+
 ## 1.17.0
 
 Orchestration that actually fires, mouse selection and live workers on the full screen, and long outputs kept whole.

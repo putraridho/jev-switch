@@ -1,0 +1,63 @@
+# Linux development environment. See "Develop in Docker" in docs/guide.md.
+
+x-dev: &dev
+  image: jev-switch-dev
+  # Only `dev` builds the image; the others reuse it rather than racing to build it too.
+  pull_policy: never
+  init: true
+  volumes:
+    - .:/work
+    # Linux build output and packages stay out of the host's own directories.
+    - target:/work/target
+    - node_modules:/work/dashboard/node_modules
+    - cargo-registry:/usr/local/cargo/registry
+    - pnpm-store:/pnpm/store
+    - ${HOME}/.jev-router.env:/home/dev/.jev-router.env:ro
+
+services:
+  # A shell with every toolchain: `docker compose run --rm dev`.
+  dev:
+    <<: *dev
+    build: ./docker
+    pull_policy: build
+    command: bash
+    stdin_open: true
+    tty: true
+    # Chromium crashes with Docker's 64 MB default.
+    shm_size: 1gb
+
+  # One-shot package install that the web servers wait for.
+  deps:
+    <<: *dev
+    working_dir: /work/dashboard
+    environment:
+      CI: "true"
+    command: pnpm install --frozen-lockfile
+
+  # Flashboard's UI in a browser, without the Tauri backend: http://localhost:691
+  ui:
+    <<: *dev
+    working_dir: /work/dashboard
+    command: pnpm exec vite --host 0.0.0.0
+    ports:
+      - "127.0.0.1:691:1420"
+    depends_on:
+      deps:
+        condition: service_completed_successfully
+
+  # The component gallery: http://localhost:692/gallery.html
+  gallery:
+    <<: *dev
+    working_dir: /work/dashboard
+    command: pnpm gallery --host 0.0.0.0
+    ports:
+      - "127.0.0.1:692:1421"
+    depends_on:
+      deps:
+        condition: service_completed_successfully
+
+volumes:
+  target:
+  node_modules:
+  cargo-registry:
+  pnpm-store:
