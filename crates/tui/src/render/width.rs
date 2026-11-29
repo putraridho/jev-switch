@@ -140,7 +140,7 @@ pub(super) fn truncate_start_to_width(s: &str, width: usize) -> String {
 }
 
 /// `s` padded with spaces on the right to `width` columns (unchanged when wider).
-pub(super) fn pad_to_width(s: &str, width: usize) -> String {
+pub(crate) fn pad_to_width(s: &str, width: usize) -> String {
     let w = display_width(s);
     format!("{s}{}", " ".repeat(width.saturating_sub(w)))
 }

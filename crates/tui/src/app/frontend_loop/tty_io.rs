@@ -99,7 +99,7 @@ fn size() -> (usize, usize) {
 pub(super) fn text_width(app: &App) -> usize {
     let cols = size().0;
     if app.fullscreen {
-        cols.saturating_sub(1).max(20)
+        view::chat_width(cols)
     } else {
         cols
     }
