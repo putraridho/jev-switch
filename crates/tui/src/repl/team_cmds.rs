@@ -7,7 +7,6 @@ use jev_shared::domain::audit as audit_log;
 use jev_turn::infrastructure::audit;
 use crate::repl::extended_commands::ExtCmd;
 use jev_approval::domain::mode::Mode;
-use jev_approval::domain::profile;
 use jev_approval::domain::profile::Profile;
 use jev_routing::domain::decide::Pin;
 use jev_session::domain::session_log::TurnRecord;
@@ -17,6 +16,83 @@ use jev_turn::application::bench;
 use crate::repl::gitflow;
 use jev_turn::infrastructure::inflight;
 use jev_session::application::replay;
+use crate::render::look::{self, Look};
+use crate::repl::session_cmds::pickers::{self, Group, Row, Sheet, Tone};
+
+/// Said after a choice the repo's shared file does not allow.
+const ABOVE_LIMIT: &str = "above this repo's limit";
+
+/// Whether `p` is above the repo's limit `cap`.
+fn above(p: Profile, cap: Option<Profile>) -> bool {
+    cap.is_some_and(|c| p > c)
+}
+
+/// `/mode`: ask, edit, plan, auto; auto in amber (nothing asks first).
+fn mode_sheet(current: Mode, cap: Option<Profile>, width: usize, lk: &Look) -> String {
+    let rows = Mode::ALL
+        .into_iter()
+        .map(|m| {
+            let blocked = above(Profile::of_mode(m), cap);
+            let about = if blocked { ABOVE_LIMIT } else { m.about() };
+            let tone = match (blocked, m) {
+                (true, _) => Tone::Off,
+                (false, Mode::Auto) => Tone::Decide,
+                (false, _) => Tone::Plain,
+            };
+            Row::new(m.name(), about, m == current).tone(tone)
+        })
+        .collect();
+    let sheet = Sheet {
+        title: "mode",
+        right: "/mode · shift-tab cycles".into(),
+        groups: vec![Group { label: None, rows }],
+        keys: vec![("/mode <name>", "switch"), ("shift-tab", "cycle")],
+        ..Sheet::default()
+    };
+    pickers::render(&sheet, width, lk)
+}
+
+/// `/profile`: the profiles, most to least restrictive, the current one marked.
+fn profile_sheet(current: Profile, cap: Option<Profile>, width: usize, lk: &Look) -> String {
+    let rows = Profile::ALL
+        .into_iter()
+        .map(|p| {
+            let blocked = above(p, cap);
+            let about = if blocked { ABOVE_LIMIT } else { p.about() };
+            Row::new(p.name(), about, p == current).tone(if blocked { Tone::Off } else { Tone::Plain })
+        })
+        .collect();
+    let sheet = Sheet {
+        title: "profile",
+        right: format!("now {current}"),
+        groups: vec![Group { label: Some("most to least restrictive".into()), rows }],
+        detail: vec![lk.faint(&format!("A profile sets the mode; {} can cap it.", team::FILE))],
+        keys: vec![("/profile <name>", "switch")],
+        ..Sheet::default()
+    };
+    pickers::render(&sheet, width, lk)
+}
+
+/// `/team`: the repo's shared rules under a titled rule.
+fn team_sheet(t: &Team, width: usize, lk: &Look) -> String {
+    let w = pickers::sheet_width(width);
+    let mut out = vec![look::menu_top("team", team::FILE, w, lk), String::new()];
+    if t.is_empty() {
+        out.push(lk.secondary(&format!("No shared rules: create {} to route and limit this repo for the whole team.", team::FILE)));
+        return out.into_iter().map(|l| crate::render::truncate_to_width(&l, w)).collect::<Vec<_>>().join("\n");
+    }
+    out.push(look::section("max profile", "", w, lk));
+    out.push(match t.max_profile {
+        Some(p) => format!("{} {}", lk.ink(p.name()), lk.faint(&format!("· {}", p.about()))),
+        None => lk.secondary("not limited"),
+    });
+    if !t.routing.is_empty() {
+        out.push(String::new());
+        out.push(look::section("routing", &t.routing.len().to_string(), w, lk));
+        out.extend(t.routing.iter().map(|r| lk.secondary(&format!("prompts containing \"{}\" go to {}", r.contains, r.pin))));
+    }
+    out.into_iter().map(|l| crate::render::truncate_to_width(&l, w)).collect::<Vec<_>>().join("\n")
+}
 
 impl Repl {
     pub(super) async fn trust(&mut self, cmd: ExtCmd, io: &mut Io<'_>) -> Flow {
@@ -36,7 +112,7 @@ impl Repl {
             }
             ExtCmd::Profile(None) => {
                 let (cap, _) = self.cap_or_locked(true);
-                self.page_out(&profile::list_text(Profile::of_mode(self.engine.mode()), cap));
+                self.page_out(&profile_sheet(Profile::of_mode(self.engine.mode()), cap, self.console.width(), &self.sheet_look()));
             }
             ExtCmd::Profile(Some(wanted)) => {
                 let (cap, readable) = self.cap_or_locked(true);
@@ -53,10 +129,11 @@ impl Repl {
                 self.engine.set_mode(applied.mode());
                 self.remember_mode();
                 self.audit_event(audit_log::Event::Profile { name: applied.name().to_string() });
-                self.console.out(&format!("  profile: {applied} ({})", applied.about()));
+                let lk = self.sheet_look();
+                self.console.out(&format!("  {} {}", lk.ink(&format!("profile: {applied}")), lk.faint(&format!("({})", applied.about()))));
             }
             ExtCmd::Team => match self.team() {
-                Ok(t) => self.page_out(&t.text()),
+                Ok(t) => self.page_out(&team_sheet(&t, self.console.width(), &self.sheet_look())),
                 Err(e) => self.console.out(&format!("{} {e}", style.yellow("⚠"))),
             },
             ExtCmd::Audit(n) => self.page_out(&audit_log::audit_text(&self.audit_entries(), n)),
@@ -94,6 +171,13 @@ impl Repl {
 
     fn team(&self) -> Result<Team, team::TeamError> {
         Team::load(self.engine.dir())
+    }
+
+    /// `/mode` with no argument: the modes, the current one marked, those above the repo's
+    /// limit faint.
+    pub(super) fn mode_sheet(&self) -> String {
+        let (cap, _) = self.cap_or_locked(false);
+        mode_sheet(self.engine.mode(), cap, self.console.width(), &self.sheet_look())
     }
 
     /// The mode, lowered to what the repo's shared file allows (and said so).
@@ -237,7 +321,8 @@ mod tests {
     async fn profile_command_sets_the_mode_and_a_team_file_caps_it() {
         let mut r = rig("profile", ANSWER);
         run(&mut r, "/profile").await;
-        assert!(r.out.text().contains("Permission profiles"), "{}", r.out.text());
+        let o = r.out.text();
+        assert!(o.contains("━━ PROFILE ━") && o.contains("MOST TO LEAST RESTRICTIVE") && o.contains("▸ standard"), "{o}");
         std::fs::create_dir_all(r.dir.join(".jev")).unwrap();
         std::fs::write(r.dir.join(".jev/team.json"), r#"{"max_profile":"careful"}"#).unwrap();
         run(&mut r, "/profile trusted").await;
@@ -320,6 +405,60 @@ mod tests {
         run(&mut r, "my actual question").await;
         let seen = std::fs::read_to_string(r.dir.join("seen.json")).expect("the marker existed during the turn");
         assert!(seen.contains("my actual question") && !seen.contains("summary of earlier"), "{seen}");
+    }
+
+    fn plain() -> crate::render::look::Look {
+        crate::render::look::Look::with(crate::render::Style::off(), crate::render::ColorDepth::TrueColor, false)
+    }
+
+    #[test]
+    fn mode_sheet_marks_the_mode_and_fades_what_the_repo_forbids() {
+        use jev_approval::domain::mode::Mode;
+        use jev_approval::domain::profile::Profile;
+        let text = super::mode_sheet(Mode::Edit, Some(Profile::Standard), 72, &plain());
+        let expected = "\
+━━ MODE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ /mode · shift-tab cycles
+
+  ask   asks before every edit and command
+▸ edit  accepts edits, asks before commands
+  plan  plans only, changes nothing
+  auto  above this repo's limit
+
+[/mode <name>] switch   [shift-tab] cycle";
+        assert_eq!(text, expected);
+        let lk = crate::render::look::Look::with(crate::render::Style::on(), crate::render::ColorDepth::TrueColor, false);
+        let painted = super::mode_sheet(Mode::Ask, None, 72, &lk);
+        assert!(painted.contains("\x1b[38;2;226;174;76m  auto"), "auto is amber: {painted:?}");
+    }
+
+    #[test]
+    fn profile_and_team_sheets_open_under_a_titled_rule() {
+        use jev_approval::domain::profile::Profile;
+        let text = super::profile_sheet(Profile::Careful, None, 60, &plain());
+        let expected = "\
+━━ PROFILE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ now careful
+
+MOST TO LEAST RESTRICTIVE
+  locked    reads and plans, changes nothing
+▸ careful   asks before every edit and command
+  standard  accepts edits, asks before commands
+  trusted   accepts everything without asking
+┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄
+A profile sets the mode; .jev/team.json can cap it.
+
+[/profile <name>] switch";
+        assert_eq!(text, expected);
+        let team = jev_turn::application::team_rules::Team::parse(r#"{"routing":[{"contains":"docs","pin":"codex"}],"max_profile":"standard"}"#).unwrap();
+        let text = super::team_sheet(&team, 60, &plain());
+        let expected = "\
+━━ TEAM ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ .jev/team.json
+
+MAX PROFILE ────────────────────────────────────────────────
+standard · accepts edits, asks before commands
+
+ROUTING ────────────────────────────────────────────────── 1
+prompts containing \"docs\" go to codex";
+        assert_eq!(text, expected);
     }
 
     #[tokio::test]

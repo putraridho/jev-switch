@@ -33,7 +33,7 @@ impl Repl {
             self.engine.set_effort(s);
         }
         let text = effort::effort_text(self.engine.effort(), &self.ready_providers());
-        self.page_out(&text);
+        self.page_out(&self.effort_sheet(&text));
     }
 }
 
