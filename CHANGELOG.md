@@ -66,6 +66,9 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **A turn given a team says why.** The route row is followed by the team score against the orchestration line and the planner it chose, and `/why` now shows the team score for every turn (`0.42 < 0.60 · solo: …`).
 - **`✓ TEAM DONE` after a team's turn**: each part, which worker did it (a retry marked) and how long it took, then the turn's time and the files it changed.
 - **Esc while a team works asks first.** A STOP menu offers to stop everything or keep going; Esc again stops everything.
+- **Ctrl-C at an approval question always stops the turn**, even when the CLI finishes at the same moment; before, the turn could end as an answer.
+- **The light theme keeps its green on 256-colour terminals** (`TERM=*256color` without `COLORTERM`): added lines and other green marks no longer turn grey.
+- **`jev-code doctor` wraps its routing note** to the terminal's width instead of running past it on a narrow window.
 
 ## 1.17.0
 

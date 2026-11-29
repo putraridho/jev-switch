@@ -123,15 +123,18 @@ mod tests {
 
     #[test]
     fn the_meter_fills_in_a_loop_in_ink_on_the_empty_colour() {
+        // Unit tests never run under reduced motion (see `tty::accessibility::reduced_motion`).
         let lk = Look::with(ON, crate::render::ColorDepth::TrueColor, crate::render::look::DARK);
-        let ink = format!("38;2;{};{};{}", 0xF2, 0xEF, 0xE8);
-        if Motion::for_style(ON).is_still() {
-            return; // reduced motion is on in this environment: covered by motion's own tests
+        let (ink, empty) = ("\x1b[38;2;242;239;232m", "\x1b[38;2;74;72;68m");
+        assert_eq!(working_meter(Duration::ZERO, &lk), format!("{ink}●\x1b[0m{empty}●●●●\x1b[0m"), "one dot in ink, four in the empty colour");
+        let step = crate::render::motion::LOOP_STEP;
+        assert_eq!(working_meter(step * 2, &lk), format!("{ink}●●●\x1b[0m{empty}●●\x1b[0m"), "the meter moves");
+        assert_eq!(working_meter(step * (WORKING_DOTS as u32 - 1), &lk), format!("{ink}●●●●●\x1b[0m"), "then fills");
+        assert_eq!(working_meter(Duration::ZERO, &lk), working_meter(step * WORKING_DOTS as u32, &lk), "the loop starts again");
+        let plain = Look::with(crate::render::Style::off(), crate::render::ColorDepth::TrueColor, crate::render::look::DARK);
+        for t in [Duration::ZERO, step * 2, step * 7] {
+            assert_eq!(working_meter(t, &plain), "●●●○○", "with colour off the meter keeps still and reads without colour");
         }
-        assert_eq!(crate::render::strip_ansi(&working_meter(Duration::ZERO, &lk)), "●●●●●");
-        assert!(working_meter(Duration::ZERO, &lk).contains(&ink));
-        assert_ne!(working_meter(Duration::ZERO, &lk), working_meter(crate::render::motion::LOOP_STEP * 2, &lk), "the meter moves");
-        assert_eq!(working_meter(Duration::ZERO, &lk), working_meter(crate::render::motion::LOOP_STEP * WORKING_DOTS as u32, &lk), "the loop starts again");
     }
 
     #[test]

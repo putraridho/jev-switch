@@ -37,8 +37,8 @@ def a_tool_that_needs_approval_asks_and_y_lets_it_run_once(w):
         for part in ("cargo test --quiet",) + CHOICES:
             if part not in screen:
                 raise Fail(f"the card should show {part!r}:\n{screen}")
-        if spinner_in(screen.split(QUESTION)[-1]):
-            raise Fail("the working row must stay away while the question waits")
+        if working_row_in(screen):
+            raise Fail(f"the working row must stay away while the question waits:\n{screen}")
         answer_card(p, "y")
         p.expect("✓ allowed", 10, "the allowed line")
         p.expect("FAKE ALLOWED", 10, "the answer after approval")
@@ -55,8 +55,9 @@ def a_tool_that_needs_approval_asks_and_y_lets_it_run_once(w):
         p.close()
 
 
-def spinner_in(text):
-    return any(c in text for c in SPINNER)
+def working_row_in(screen):
+    """The working row is on screen: its meter and clock, or its stop key."""
+    return any(WORKING_METER.search(r) or STOP_KEY.search(r) for r in screen.split("\n"))
 
 
 @scenario
@@ -240,11 +241,10 @@ def a_question_the_cli_withdraws_is_erased_and_the_keyboard_stays_with_the_box(w
             raise Fail("a withdrawn question must never be answered")
         if settings_rules(w) is not None:
             raise Fail("a withdrawn question must not save a rule")
-        if "› z" not in screen_text(p.vt):
+        if not wait_until(p, lambda p: "› z" in screen_text(p.vt), 3):
             raise Fail(f"the key typed after the withdrawal should be in the box:\n{screen_text(p.vt)}")
         p.send("yz")
-        p.settle(0.4)
-        if "› zyz" not in screen_text(p.vt):
+        if not wait_until(p, lambda p: "› zyz" in screen_text(p.vt), 3):
             raise Fail(f"typing in the box should show:\n{screen_text(p.vt)}")
         p.send("\x15")  # clear the box
         ask(p, "explain quick")

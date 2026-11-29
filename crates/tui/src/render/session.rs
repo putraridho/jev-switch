@@ -530,7 +530,7 @@ mod tests {
         assert!(l[0].starts_with("━━ COST THIS SESSION ━") && l[0].ends_with(" 3 turns · 14s"), "{text}");
         assert_eq!(l[2], "model             turns   tokens in / out   cache   time");
         assert_eq!(l[3], "claude · sonnet       2         45K / 189     88%    14s");
-        assert!(l[5].starts_with("total             ") && l[5].contains("3"), "{text}");
+        assert_eq!(l[5], "total                 3         45K / 189     88%    14s", "the total row lines up with the table: {text}");
         assert!(text.contains("PLAN WINDOWS ─") && text.contains("claude  ●●●●○○○○○○  42% used") && text.contains("codex   ●●●●●●●●●○  85% used"), "{text}");
         assert!(text.contains("same sheet: /context /status /cache /budget /why /config") && !text.contains("[esc]"), "{text}");
         no_esc(&text);
@@ -538,7 +538,8 @@ mod tests {
         assert!(cost_text(&rows[..1], &rows[0], &[], &[], 72, OFF).lines().all(|l| !l.starts_with("total")));
         assert!(cost_text(&[], &CostRow::default(), &[], &[], 72, OFF).contains("No turns"));
         let painted = cost_text(&rows, &rows[0], &[("codex".into(), 0.85)], &[], 72, ON);
-        assert!(painted.contains("85% used · ◆ low\x1b[0m") && !painted.contains("85% used\n"), "the high plan is painted and says so: {painted:?}");
+        let decide = crate::render::look_tests::sgr::DECIDE;
+        assert!(painted.contains(&format!("{decide}85% used · ◆ low\x1b[0m")) && !painted.contains("85% used\n"), "the high plan is amber and says so: {painted:?}");
     }
 
     #[test]

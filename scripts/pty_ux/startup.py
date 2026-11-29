@@ -164,9 +164,18 @@ def status_line_shows_during_a_slow_turn_and_is_erased_after(w):
         frames = strip_known_escapes(turn).count(meter)
         if frames < 5:
             raise Fail(f"the working row should be redrawn about every 100 ms (saw {frames} frames in a 3 s turn)")
-        last = turn.rfind("●")
-        if "\x1b[J" not in turn[last:]:
-            raise Fail("the working row was not erased (no \\x1b[J after the last meter frame)")
+        # The meter loops: its filled and empty dots are told apart by colour, so a moving meter
+        # is drawn more than one way (a frozen one prints the same bytes on every redraw).
+        drawn = {m for m in re.findall(r"●(?:\x1b\[[0-9;]*m|●)*", turn) if m.count("●") == 5}
+        if len(drawn) < 2:
+            raise Fail(f"the working meter should move during a slow turn, it was drawn {len(drawn)} way(s): {sorted(drawn)!r}")
+        # Anchor on the working row's stop key, not on any dot: a later ● (the summary, a
+        # sent block) must not hide a row that was never erased.
+        stops = list(re.finditer(r"esc\]?(?:\x1b\[[0-9;]*m| )+stop", turn))
+        if not stops:
+            raise Fail("the working row should show its stop key")
+        if "\x1b[J" not in turn[stops[-1].end():]:
+            raise Fail("the working row was not erased (no \\x1b[J after the last working-row frame)")
         if turn.rfind("\x1b[?25h") < turn.find("\x1b[?25l"):
             raise Fail("the cursor was hidden for the working row and never shown again")
         # The row says what is running.

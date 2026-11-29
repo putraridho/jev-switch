@@ -229,6 +229,9 @@ mod tests {
         for hue in ["\x1b[32m", "\x1b[35m", "\x1b[34m", "\x1b[36m", "38;5;208"] {
             assert!(!s.contains(hue), "{hue:?} in {s:?}");
         }
+        assert!(s.contains("38;2;"), "painted at all: {s:?}");
+        let foreign = crate::render::look_tests::colours_outside(&s, crate::render::look::DARK);
+        assert!(foreign.is_empty(), "only the palette's roles, never a provider's own colour: {foreign:?}");
     }
 
     #[test]

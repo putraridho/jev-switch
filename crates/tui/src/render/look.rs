@@ -69,6 +69,10 @@ pub const LIGHT: Palette = Palette {
 
 /// The palette for the terminal's background.
 pub fn palette() -> Palette {
+    #[cfg(test)]
+    if let Some(p) = crate::render::look_tests::test_look::palette() {
+        return p;
+    }
     if light_background() {
         LIGHT
     } else {

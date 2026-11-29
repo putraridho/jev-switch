@@ -35,8 +35,9 @@ fn the_answer_is_laid_out_for_the_terminal_when_styled() {
     let (mut c, out, _) = console(false, Style::on(), true);
     c.event(&Event::Text("# Title\n\nuse `cargo test`".into()));
     let o = out.text();
-    let code = crate::render::look::Look::new(Style::on()).ink("cargo");
-    assert!(o.contains("\x1b[1mTitle") && o.contains(&code), "{o:?}");
+    use crate::render::look_tests::sgr::{INK, ON_RAISED};
+    // Inline code is ink on the raised colour: told apart from prose by its background.
+    assert!(o.contains("\x1b[1mTitle") && o.contains(&format!("{ON_RAISED}{INK}cargo")), "{o:?}");
 }
 
 #[test]

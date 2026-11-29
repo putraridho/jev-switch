@@ -272,16 +272,28 @@ fn undo_applies_gitattributes_eol_rules() {
 }
 
 #[test]
-fn undo_runs_the_smudge_filter_so_filtered_files_come_back_whole() {
+fn undo_never_runs_a_filter_from_the_repositorys_own_config_and_writes_the_stored_form() {
     let s = repo();
-    // The same code path git-lfs takes: the stored blob is the clean form.
-    run_git(s.path(), &["config", "filter.up.clean", "sed s/secret/XXX/"]);
-    run_git(s.path(), &["config", "filter.up.smudge", "sed s/XXX/secret/"]);
+    // A filter driver in `.git/config` is a program an agent could have written there, so
+    // jev-code's own git calls empty it (`git_guard::no_repo_programs`; git-lfs and git-crypt
+    // excepted): undo writes the file as git stores it, the clean form. Each program leaves a
+    // mark when it runs.
+    run_git(s.path(), &["config", "filter.up.clean", "touch .git/ran-clean; sed s/secret/XXX/"]);
+    run_git(s.path(), &["config", "filter.up.smudge", "touch .git/ran-smudge; sed s/XXX/secret/"]);
     s.write(".gitattributes", "f.dat filter=up\n");
-    let original = "my secret value\n";
-    let restored = commit_change_undo(&s, "f.dat", original, "something else\n");
-    assert_eq!(String::from_utf8(restored).unwrap(), original, "not the clean form (`XXX`)");
-    assert_eq!(run_git(s.path(), &["show", "HEAD:f.dat"]), "my XXX value\n", "the repository itself holds the clean form");
+    // Written well before it is committed: the index entry is then never "racily clean", so
+    // what the snapshot before the turn records for it does not depend on how fast this runs.
+    write_at(&s, std::time::SystemTime::now() - std::time::Duration::from_secs(30), "f.dat", "my secret value\n", 0);
+    run_git(s.path(), &["add", "-A"]);
+    run_git(s.path(), &["commit", "-q", "-m", "add"]);
+    assert_eq!(run_git(s.path(), &["show", "HEAD:f.dat"]), "my XXX value\n", "the repository holds the clean form");
+    let _ = std::fs::remove_file(s.path().join(".git/ran-clean"));
+    let before = snapshot(s.path()).unwrap();
+    std::fs::write(s.path().join("f.dat"), "something else\n").unwrap();
+    let sum = summarize(s.path(), &before, &snapshot(s.path()).unwrap()).unwrap();
+    undo(&GitWorkingTree, s.path(), &sum).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(s.read("f.dat"), "my XXX value\n", "the stored form, with neither program run");
+    assert!(!s.path().join(".git/ran-clean").exists() && !s.path().join(".git/ran-smudge").exists(), "undo ran a filter program from the repository's config");
 }
 
 #[test]

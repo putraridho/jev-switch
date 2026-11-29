@@ -37,9 +37,9 @@ fn a_running_turn_shows_the_working_row_the_queue_and_the_keys_for_now() {
     assert!(s.lines().last().is_some_and(|l| l.starts_with("EDIT   auto · claude · sonnet-5-5") && l.ends_with("[⏎] queue   [⇧⇥] mode")), "Esc is said once, on the working row: {s}");
     assert_eq!(s.matches("esc").count(), 1, "{s}");
     let on = render(&a, 80, Instant::now(), ON).rows[1].clone();
-    let lk = crate::render::look::Look::new(ON);
-    assert!(on.contains(&lk.ink("running")) && on.contains(&lk.secondary("cargo test")), "the verb in ink, what it acts on secondary: {on:?}");
-    assert!(on.contains(&lk.keycap("esc")) && strip_ansi(&on).contains(" esc  stop"), "the stop hint is a keycap: {on:?}");
+    use crate::render::look_tests::sgr::*;
+    assert!(on.contains(&format!("{INK}running{RESET} {SECONDARY}cargo test{RESET}")), "the verb in ink, what it acts on secondary: {on:?}");
+    assert!(on.contains(&format!("{ON_RAISED}{INK} esc ")) && on.contains(&format!("{FAINT}stop{RESET}")) && strip_ansi(&on).contains(" esc  stop"), "the stop hint is a keycap: {on:?}");
 }
 
 #[test]

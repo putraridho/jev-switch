@@ -165,11 +165,15 @@ impl Engine {
                     }
                 }
             };
-            // Dropping the turn future on a cancel kills the CLI and its children.
+            // Dropping the turn future on a cancel kills the CLI and its children. A cancel
+            // wins over a turn that ended in the same moment (Ctrl-C at an approval question
+            // while the CLI was finishing): the person stopped it, so it is not an answer.
             let result = tokio::select! {
-                r = backend::run_turn_steered(&*backend, &req, idle, &mut on_event, &approver, steering) => Some(r),
+                biased;
                 _ = cancel.cancelled() => None,
-            };
+                r = backend::run_turn_steered(&*backend, &req, idle, &mut on_event, &approver, steering) => Some(r),
+            }
+            .filter(|_| !cancel.is_cancelled());
             saved_rule = approver.saved_rule.load(std::sync::atomic::Ordering::SeqCst);
             result
         };

@@ -264,6 +264,70 @@ async fn ctrl_c_at_the_question_cancels_the_turn_and_kills_the_cli() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// [`Asked`] that tells the CLI it was asked (a file `asked` in `dir`), and once the person's
+/// answer is in, waits for the CLI (its pid in `cli.pid`) to have exited before the turn goes
+/// on: the CLI's end is then ready at the same moment as the answer.
+struct OutlivedByTheAnswer {
+    asked: Asked,
+    dir: PathBuf,
+}
+
+impl OutlivedByTheAnswer {
+    /// Until `ps` says the CLI is gone or a zombie (exited, not yet reaped).
+    fn wait_for_the_cli_to_exit(&self) {
+        let pid = std::fs::read_to_string(self.dir.join("cli.pid")).expect("the CLI wrote its pid before asking");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let out = std::process::Command::new("ps").args(["-o", "stat=", "-p", pid.trim()]).output().expect("ps runs");
+            let stat = String::from_utf8_lossy(&out.stdout);
+            if stat.trim().is_empty() || stat.trim_start().starts_with('Z') {
+                return;
+            }
+            assert!(Instant::now() < deadline, "the CLI never exited: {stat}");
+            std::thread::yield_now();
+        }
+    }
+}
+
+impl Ui for OutlivedByTheAnswer {
+    fn route(&mut self, r: &str) {
+        self.asked.route(r)
+    }
+    fn event(&mut self, e: &Event) {
+        self.asked.event(e)
+    }
+    fn note(&mut self, line: &str) {
+        self.asked.note(line)
+    }
+    fn ask_permission(&mut self, req: &PermissionRequest, offer: &Offer) -> Answer {
+        std::fs::write(self.dir.join("asked"), "").unwrap();
+        self.asked.ask_permission(req, offer)
+    }
+    fn permission_settled(&mut self, req: &PermissionRequest, settled: &Settled) {
+        self.wait_for_the_cli_to_exit();
+        self.asked.permission_settled(req, settled)
+    }
+}
+
+#[tokio::test]
+async fn ctrl_c_at_the_question_cancels_the_turn_even_when_the_cli_has_already_finished() {
+    // The CLI asks, then (once the question is up) finishes without waiting for the answer.
+    // By the time the person's Ctrl-C at the question is settled it has printed its answer and
+    // exited, so the turn's own end is ready as soon as the cancel is: the Ctrl-C must still win.
+    let script = r#"read p; echo $$ > cli.pid; echo "ASK:Bash:cargo test --quiet"; while [ ! -e asked ]; do sleep 0.01; done; echo "FIN:finished anyway""#;
+    // Which of two ready ends a select takes first is not fixed, so try it more than once.
+    for round in 0..8 {
+        let (mut engine, dir) = ask_engine_running(&format!("interrupt-finished-{round}"), Box::new(move |_| Box::new(AskFake(script))));
+        let mut ui = OutlivedByTheAnswer { asked: Asked { answers: [None].into(), ..Asked::default() }, dir: dir.clone() };
+        let cancel = Cancel::new();
+        let report = engine.run_judged_cancellable("run the tests", Judged::Providers(Some(want(TaskType::Feature))), &mut ui, &cancel).await;
+        assert_eq!(report.status, TurnStatus::Cancelled, "round {round}: {:?}", report.text);
+        assert!(report.text.is_empty(), "round {round}: {:?}", report.text);
+        assert_eq!(ui.asked.questions.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 #[tokio::test]
 async fn a_ui_that_cannot_ask_denies_at_once_with_a_hint_and_never_hangs() {
     let (mut engine, dir) = ask_engine("mute");

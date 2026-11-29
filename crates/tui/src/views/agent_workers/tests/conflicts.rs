@@ -48,5 +48,10 @@ fn the_conflict_card_shows_both_hunks_side_by_side_and_the_choices() {
 fn the_conflict_card_paints_the_rule_amber_and_hunks_on_tints() {
     let on = conflict_card(&card(0), 90, ON);
     let plain = crate::render::strip_ansi(&on);
-    assert!(on.contains('\x1b') && plain.starts_with("── SAME FILE, TWO WORKERS ──") && plain.contains("+     .retries(3);"), "{plain}");
+    assert!(plain.starts_with("── SAME FILE, TWO WORKERS ──") && plain.contains("+     .retries(3);"), "{plain}");
+    use crate::render::look_tests::sgr::*;
+    let rows: Vec<&str> = on.lines().collect();
+    assert!(rows[0].starts_with(DECIDE), "the rule is amber: {:?}", rows[0]);
+    assert!(on.contains(&format!("{ON_ADD}{ADDED}+")), "an added line is green on the added tint: {on:?}");
+    assert!(on.contains(&format!("{ON_DEL}{ALERT}-")), "a removed line is rust on the removed tint: {on:?}");
 }

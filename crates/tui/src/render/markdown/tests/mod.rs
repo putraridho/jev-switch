@@ -7,9 +7,9 @@ use crate::render::width::display_width;
 use crate::render::look::Look;
 use crate::render::MIN_WIDTH;
 
-/// The painter the answer uses on this terminal.
+/// The painter the answer uses in unit tests: true colour on the dark palette.
 fn lk() -> Look {
-    Look::new(ON)
+    Look::with(ON, crate::render::ColorDepth::TrueColor, crate::render::look::DARK)
 }
 
 /// Inline code as drawn: ink on the raised colour.

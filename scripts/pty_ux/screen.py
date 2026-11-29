@@ -149,12 +149,51 @@ def watch_status_rows(p):
     p.on_chunk = check
 
 
-def status_width(vt):
-    """How wide the working row is drawn, up to its last printed character."""
+def status_row(vt):
+    """The one working row: how wide it is drawn (up to its last printed character), and what
+    stands left of its stop key (the mark, what runs, the meter and the clock), trailing blanks
+    dropped. The stop key sits at the right edge, so the row's own width says little about how
+    much of the label survived; the left part does."""
     rows = [line for line in vt.rows if STOP_KEY.search("".join(c or " " for c in line))]
     if len(rows) != 1:
         raise Fail(f"expected exactly one status row, found {len(rows)}: {working_rows(vt)}")
-    return sum(vt.width_of(c) for c in rows[0] if c)
+    cells = [c for c in rows[0] if c]
+    text = "".join(cells)
+    left = text[: STOP_KEY.search(text).start()].rstrip()
+    return sum(vt.width_of(c) for c in cells), left, sum(vt.width_of(c) for c in left)
+
+
+# What the stop key and the gap around it take on the right of the working row.
+STOP_ROOM = len("[esc] stop") + 12
+
+
+def expect_status_fills(vt, cols, label):
+    """The working row fits in `cols - 1` columns and its left part keeps the meter and the
+    clock; from 41 columns it also says what runs and fills the room the stop key leaves."""
+    width, left, used = status_row(vt)
+    if width > cols - 1:
+        raise Fail(f"{label}: the status frame is {width} columns wide at {cols} columns (the last column must stay free)")
+    if not WORKING_METER.search(left):
+        raise Fail(f"{label}: the meter and the clock should stay on the row: {left!r}")
+    if cols >= 41:
+        if "running ls" not in left:
+            raise Fail(f"{label}: the row should still say what runs: {left!r}")
+        if used < cols - STOP_ROOM:
+            raise Fail(f"{label}: the label is cut far short ({used} of {cols} columns): {left!r}")
+        if "…" not in left:
+            raise Fail(f"{label}: a 200-character command cannot fit, so the label should end in …: {left!r}")
+
+
+def wait_status_fills(p, cols, label, timeout=3.0):
+    """[`expect_status_fills`] once the redraw after a resize has landed."""
+    deadline = time.time() + timeout
+    while True:
+        try:
+            return expect_status_fills(p.vt, cols, label)
+        except Fail:
+            if time.time() > deadline:
+                raise
+            p.pump(0.1)
 
 
 def expect_one_row_status_then_nothing_left(p, label):
@@ -178,9 +217,7 @@ def the_status_line_is_one_row_on_a_narrow_terminal_whatever_columns_says(w):
         p.send("longcmd please\r")
         p.expect("running ls", 15, "the working row of the long command")
         p.settle(2.0)
-        width = status_width(p.vt)
-        if not 20 < width <= 59:
-            raise Fail(f"the status frame should fill a 60-column window up to the last-but-one column, it is {width} columns wide")
+        expect_status_fills(p.vt, 60, "a 60-column window")
         p.expect("✓ claude", 20, "the end of the turn")
         wait_prompt(p, 10, "the next prompt")
         expect_one_row_status_then_nothing_left(p, "narrow")
@@ -206,16 +243,10 @@ def the_status_line_follows_a_resize_in_the_middle_of_a_turn(w):
         p.send("longcmd please\r")
         p.expect("running ls", 15, "the working row of the long command")
         p.settle(0.5)
-        if not 60 < status_width(p.vt) <= 99:
-            raise Fail("at 100 columns the long status line should use most of the row")
+        expect_status_fills(p.vt, 100, "at 100 columns")
         for cols in (50, 30, 120, 41):
             p.resize(cols)
-            p.settle(0.45)
-            width = status_width(p.vt)
-            if width > cols - 1:
-                raise Fail(f"after resizing to {cols} columns the status frame is {width} columns wide (the last column must stay free)")
-            if cols >= 41 and width < min(cols - 1, 40):
-                raise Fail(f"after resizing to {cols} columns the status line is cut far short ({width} columns)")
+            wait_status_fills(p, cols, f"after resizing to {cols} columns")
         p.expect("✓ claude", 20, "the end of the turn")
         wait_prompt(p, 10, "the next prompt")
         left = working_rows(p.vt)

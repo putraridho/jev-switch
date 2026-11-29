@@ -1,5 +1,4 @@
 use super::*;
-use crate::render::look::Look;
 
 #[test]
 fn the_header_shows_each_subscription_and_what_it_has_left() {
@@ -17,7 +16,7 @@ fn the_header_shows_each_subscription_and_what_it_has_left() {
     assert!(header.ends_with("─ auto · claude 32% · codex 85% · gemini (agy) cooling 1h20m · deepseek $4.20 left · orchestrate on"), "the CLI is named only when it differs: {header}");
     assert_eq!(display_width(&header), 159, "the rule fills the row");
     let on = render(&a, 160, Instant::now(), ON).rows[0].clone();
-    assert!(on.contains(&Look::new(ON).decide("85%")), "a plan window at 80% or more is amber: {on:?}");
+    assert!(on.contains(&format!("{}85%{}", crate::render::look_tests::sgr::DECIDE, crate::render::look_tests::sgr::RESET)), "a plan window at 80% or more is amber: {on:?}");
     // Narrow, orchestrate goes first, then the later subscriptions.
     let narrow = render(&a, 90, Instant::now(), OFF).rows[0].clone();
     assert!(narrow.ends_with("─ auto · claude 32% · codex 85% · gemini (agy) cooling 1h20m"), "{narrow}");
@@ -38,7 +37,7 @@ fn the_header_names_the_branch_the_folder_and_the_context_window() {
     a.context = Some(85);
     assert!(render(&a, 140, Instant::now(), OFF).rows[0].ends_with("context 85% · /compact"));
     let on = render(&a, 140, Instant::now(), ON).rows[0].clone();
-    assert!(on.contains(&Look::new(ON).decide("context 85% · /compact")), "{on:?}");
+    assert!(on.contains(&format!("{}context 85% · /compact{}", crate::render::look_tests::sgr::DECIDE, crate::render::look_tests::sgr::RESET)), "{on:?}");
     // Narrower, the folder is cut, then left off, before the router's side gives way.
     let cut = render(&a, 102, Instant::now(), OFF).rows[0].clone();
     assert!(cut.starts_with("JEV ── …") && cut.contains("main ±3") && cut.ends_with("auto · no provider ready · /doctor · context 85% · /compact"), "{cut}");
