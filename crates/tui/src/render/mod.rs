@@ -34,6 +34,7 @@ pub mod failure;
 pub mod gauge;
 pub mod highlight;
 pub mod identity;
+pub mod look;
 pub mod markdown;
 pub mod packs;
 pub mod permissions;
