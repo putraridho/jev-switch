@@ -14,7 +14,7 @@ mod screen;
 mod tests;
 pub mod word_diff;
 
-pub use screen::{render_changes, ChangesView, TurnRow};
+pub use screen::{by_turn, changes_title, file_list, render_changes, ChangesView, TurnRow};
 
 use jev_changes::domain::diff_parse::{FileDiff, Hunk};
 use crate::render::changes::line_counts;
@@ -166,6 +166,12 @@ pub fn render_diff(files: &[FileDiff], opts: &DiffOpts, style: Style) -> String 
         .map(|f| render_file(f, opts, &lk).join("\n"))
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+
+/// One file's hunks in full, without its title row: what the full-screen viewer scrolls.
+pub fn file_body(file: &FileDiff, opts: &DiffOpts, style: Style) -> Vec<String> {
+    let open = DiffOpts { fold: Fold::Open, ..*opts };
+    render_file(file, &open, &Look::new(style)).split_off(1)
 }
 
 /// One hunk of one file, with its file row: what a per-hunk review shows.

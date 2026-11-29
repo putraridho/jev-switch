@@ -456,35 +456,32 @@ pub fn terminal_setup_text(f: &TerminalSetupFacts, style: Style) -> String {
 pub fn mcp_text(servers: &[jev_backend::infrastructure::mcp_discovery::McpRow], style: Style, width: usize) -> String {
     let lk = Look::new(style);
     let width = width.max(crate::render::MIN_WIDTH);
-    let count = crate::render::text::plural(servers.len(), "server", "servers");
-    let mut lines = vec![look::section("mcp servers", &count, width, &lk), String::new()];
-    if servers.is_empty() {
+    let grouped = jev_backend::infrastructure::mcp_server::group(servers);
+    let count = crate::render::text::plural(grouped.len(), "server", "servers");
+    let mut lines = vec![look::menu_top("mcp servers", &count, width, &lk)];
+    if grouped.is_empty() {
         let none = "No MCP servers configured in this project or in ~/.claude.json, ~/.codex/config.toml, ~/.gemini/config/mcp_config.json.";
-        lines.extend(crate::render::wrap_to_width(none, width.saturating_sub(2)).iter().map(|l| format!("  {}", lk.faint(l))));
+        lines.extend(crate::render::wrap_to_width(none, width).iter().map(|l| lk.faint(l)));
+        lines.push(truncate_to_width(&format!("{} {}", lk.ink("/mcp add"), lk.faint("<name> <url | command> adds one")), width));
         return lines.join("\n");
     }
-    let cells: Vec<[String; 4]> = servers
+    // The servers once each, as the `/mcp` list shows them: name, the providers it is set up
+    // for, how it is reached and where it points.
+    let cells: Vec<[String; 4]> = grouped
         .iter()
-        .map(|r| [one_line(&r.name), r.scope.to_string(), r.transport.to_string(), one_line(&r.target)])
+        .map(|s| [one_line(&s.name), s.presences.iter().map(|p| p.scope.to_string()).collect::<Vec<_>>().join(" · "), s.transport.to_string(), one_line(&s.target)])
         .collect();
     let cap = (width * 2 / 5).max(8);
-    let col = |i: usize, head: &str| cells.iter().map(|c| display_width(&c[i])).chain([display_width(head)]).max().unwrap_or(0).min(cap) + 2;
-    let (name_col, scope_col, transport_col) = (col(0, "Name"), col(1, "Provider"), col(2, "Transport"));
-    let fit = |s: &str, w: usize| pad_to_width(&truncate_to_width(s, w - 2), w);
-    let header = format!(
-        "  {}{}{}{}",
-        lk.faint(&fit("Name", name_col)),
-        lk.faint(&fit("Provider", scope_col)),
-        lk.faint(&fit("Transport", transport_col)),
-        lk.faint("Target")
-    );
-    lines.push(truncate_to_width(&header, width));
+    let col = |i: usize| cells.iter().map(|c| display_width(&c[i])).max().unwrap_or(0).min(cap) + 3;
+    let (name_col, via_col, transport_col) = (col(0), col(1), col(2));
+    let fit = |s: &str, w: usize| pad_to_width(&truncate_to_width(s, w - 3), w);
     for c in &cells {
-        let row = format!("  {}{}{}{}", lk.ink(&fit(&c[0], name_col)), lk.secondary(&fit(&c[1], scope_col)), lk.secondary(&fit(&c[2], transport_col)), lk.secondary(&c[3]));
+        let row = format!("{}{}{}{}", lk.ink(&fit(&c[0], name_col)), lk.secondary(&fit(&c[1], via_col)), lk.faint(&fit(&c[2], transport_col)), lk.secondary(&c[3]));
         lines.push(truncate_to_width(&row, width));
     }
-    lines.push(String::new());
-    lines.push(truncate_to_width(&format!("  {}", lk.faint("To sign in to an HTTP server: /mcp login <server>")), width));
+    lines.push(look::dashed(width, &lk));
+    let more = format!("{} {}   {} {}", lk.ink("/mcp login <server>"), lk.faint("signs in"), lk.ink("/mcp add"), lk.faint("adds a server"));
+    lines.push(truncate_to_width(&more, width));
     lines.join("\n")
 }
 

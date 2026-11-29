@@ -86,6 +86,29 @@ impl Picker {
         &self.filter
     }
 
+    pub fn entries(&self) -> &[SessionEntry] {
+        &self.entries
+    }
+
+    /// How many sessions show at once (the full screen sets it from the room it has).
+    pub fn set_page(&mut self, page: usize) {
+        self.page = page.max(1);
+    }
+
+    /// The index into the entries of the session under the cursor.
+    pub fn selected(&self) -> Option<usize> {
+        self.visible().get(self.selected).copied()
+    }
+
+    /// Take a session out of the list (archived); the cursor stays where it was.
+    pub fn remove(&mut self, index: usize) {
+        if index < self.entries.len() {
+            self.entries.remove(index);
+            self.selected = self.selected.min(self.visible().len().saturating_sub(1));
+            self.offset = self.offset.min(self.selected);
+        }
+    }
+
     /// Indexes into the entries of those that match what was typed, in list order.
     pub fn visible(&self) -> Vec<usize> {
         (0..self.entries.len()).filter(|&i| matches(&self.entries[i], &self.filter)).collect()
@@ -129,7 +152,16 @@ impl Picker {
     /// The lines to draw: the bright top rule with the count, the `›` search line, the page
     /// of sessions under faint date groups (one row each), and the keycaps.
     pub fn render(&self, now_ms: u64, width: usize, style: Style) -> Vec<String> {
-        let lk = Look::new(style);
+        let mut out = self.list_rows(now_ms, width, &Look::new(style), &|_| String::new());
+        out.push(String::new());
+        out.push(keys(&[("↑↓", "move"), ("⏎", "continue"), ("esc", "close")], width.max(20), &Look::new(style)));
+        out
+    }
+
+    /// The list without its keys: the rule, the search line and the page of sessions;
+    /// `mark` puts a word before a session's facts (`pinned`).
+    pub fn list_rows(&self, now_ms: u64, width: usize, lk: &Look, mark: &dyn Fn(&SessionEntry) -> String) -> Vec<String> {
+        let lk = *lk;
         let width = width.max(20);
         let shown = self.visible();
         let words: Vec<String> = self.filter.split_whitespace().map(str::to_string).collect();
@@ -154,15 +186,15 @@ impl Picker {
             }
             let turns = if e.info.turns == 1 { "1 turn".to_string() } else { format!("{} turns", e.info.turns) };
             let last = e.info.current.as_ref().map_or(String::new(), |(p, m)| format!(" · {p} {m}"));
-            let facts = format!("{turns}{last} · {}", human_ago(ago));
+            let pin = mark(e);
+            let pin = if pin.is_empty() { pin } else { format!("{pin} · ") };
+            let facts = format!("{pin}{turns}{last} · {}", human_ago(ago));
             out.push(session_row(pos == self.selected, &clean(&e.title), &facts, &words, width, &lk));
         }
         if shown.len() > self.page {
             let end = (self.offset + self.page).min(shown.len());
             out.push(lk.faint(&format!("  {}-{} of {}", self.offset + 1, end, shown.len())));
         }
-        out.push(String::new());
-        out.push(keys(&[("↑↓", "move"), ("⏎", "continue"), ("esc", "close")], width, &lk));
         out
     }
 }

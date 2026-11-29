@@ -24,6 +24,9 @@ fn simple_commands() {
     assert_eq!(parse("/mcp login"), Command::Mcp(McpCmd::Browse));
     assert!(matches!(parse("/mcp login a b"), Command::Invalid(_)));
     assert!(matches!(parse("/mcp nope"), Command::Invalid(_)));
+    assert_eq!(parse("/mcp add"), Command::Mcp(McpCmd::Add(None)));
+    assert_eq!(parse("/mcp add linear npx -y @linear/mcp-server"), Command::Mcp(McpCmd::Add(Some(("linear".into(), "npx -y @linear/mcp-server".into())))));
+    assert!(matches!(parse("/mcp add linear"), Command::Invalid(_)));
 }
 
 #[test]

@@ -8,7 +8,10 @@ use std::path::Path;
 use crate::render::look::Look;
 use crate::render::sheet::{self, Sheet};
 use crate::render::text::count;
-use crate::repl::session::Repl;
+use crate::repl::session::{Flow, Io, Repl};
+use crate::views::commit_card::CommitChoice;
+use jev_approval::domain::mode::Mode;
+use jev_session::domain::turn_status::TurnStatus;
 
 use jev_shared::infrastructure::git_guard::no_repo_programs;
 use std::process::{Command, Stdio};
@@ -73,7 +76,109 @@ pub fn pr_card(base: Option<&str>, branch: Option<&str>, task: Option<&str>, wid
     sheet::sheet(&card, width, lk)
 }
 
+/// `/commit`'s proposal turn on the full screen: the model reads the changes and answers
+/// with the message only; the person confirms it in a card before anything is committed.
+pub fn propose_prompt(hint: Option<&str>) -> String {
+    let mut prompt = "Propose a commit message for the current changes in this repository. Run `git status` and `git diff HEAD` to see \
+them, and `git log -n 10 --oneline` to learn how this repository words its commit messages. Do not stage, commit or change \
+anything: the person reviews the message first. Write it in the repository's own style: a short subject saying what changed, \
+and a body saying why when it is not obvious. Answer with the message alone inside one ```commit fenced block."
+        .to_string();
+    if let Some(h) = hint {
+        prompt.push_str(&format!(" The person says about the change: {h}."));
+    }
+    prompt
+}
+
+/// Whether a changed path looks like a secret or a key, which a commit leaves out.
+pub fn looks_secret(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    name.starts_with(".env") || name.starts_with("id_rsa") || name.starts_with("id_ed25519") || name == "credentials.json" || [".pem", ".key", ".p12", ".pfx"].iter().any(|ext| name.ends_with(ext))
+}
+
+/// Stage `files` by name and commit them with `message` in `dir`. The new commit's short
+/// hash, or what git said when it failed. Nothing is pushed or amended.
+pub fn commit_files(dir: &Path, files: &[String], message: &str) -> Result<String, String> {
+    use std::io::Write;
+    let git = || {
+        let mut c = Command::new("git");
+        c.args(no_repo_programs(dir)).current_dir(dir);
+        c
+    };
+    let said = |out: std::process::Output| String::from_utf8_lossy(if out.stderr.is_empty() { &out.stdout } else { &out.stderr }).trim().to_string();
+    let added = git().args(["add", "--"]).args(files).output().map_err(|e| format!("could not run git: {e}"))?;
+    if !added.status.success() {
+        return Err(said(added));
+    }
+    let mut child = git().args(["commit", "-q", "-F", "-"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("could not run git: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(message.as_bytes());
+    }
+    let out = child.wait_with_output().map_err(|e| format!("git did not finish: {e}"))?;
+    if !out.status.success() {
+        return Err(said(out));
+    }
+    let head = git().args(["rev-parse", "--short", "HEAD"]).output().map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&head.stdout).trim().to_string())
+}
+
 impl Repl {
+    /// `/commit` on the full screen: a turn proposes the message, a card shows it, and only
+    /// Enter (or `p`) commits; `e` edits it in place and Esc commits nothing.
+    pub(super) async fn commit_proposed(&mut self, hint: Option<&str>, io: &mut Io<'_>) -> Flow {
+        let lk = Look::new(self.out_style());
+        let (files, secret): (Vec<String>, Vec<String>) = changed_files(self.engine.dir()).into_iter().partition(|f| !looks_secret(f));
+        if !secret.is_empty() {
+            self.console.out(&format!("  {} {}", lk.faint("left out (looks like a secret):"), lk.secondary(&secret.join("  "))));
+        }
+        if files.is_empty() {
+            self.commit_opening(hint);
+            return Flow::Continue;
+        }
+        let flow = self.canned(&propose_prompt(hint), "/commit", Some(Mode::Plan), io).await;
+        if flow != Flow::Continue {
+            return flow;
+        }
+        let answered = self.log.turns().last().map(|t| t.status) == Some(TurnStatus::Answered);
+        let message = self.engine.last_answer().map(crate::views::commit_card::message_from_answer).unwrap_or_default();
+        if !answered || message.is_empty() {
+            self.console.out(&format!("{} {}", lk.alert("✗"), lk.secondary("no message was proposed; nothing committed")));
+            return Flow::Continue;
+        }
+        let choice = self.console.view(crate::views::commit_card::CommitCard::new(files.clone(), &message)).flatten();
+        let (message, then_pr) = match choice {
+            Some(CommitChoice::Commit(m)) => (m, false),
+            Some(CommitChoice::CommitAndPr(m)) => (m, true),
+            None => {
+                self.console.out(&format!("  {}", lk.faint("commit cancelled: nothing committed")));
+                return Flow::Continue;
+            }
+        };
+        match commit_files(self.engine.dir(), &files, &message) {
+            Ok(hash) => {
+                let subject = message.lines().next().unwrap_or_default();
+                self.console.out(&format!("{} {} {}", lk.ink("✓"), lk.secondary(&format!("committed {hash}")), lk.ink(&crate::render::clean(subject))));
+            }
+            Err(e) => {
+                self.console.out(&format!("{} {}", lk.alert("✗"), lk.secondary(&format!("not committed: {e}"))));
+                return Flow::Continue;
+            }
+        }
+        if then_pr {
+            return self.pr_flow(None, io).await;
+        }
+        Flow::Continue
+    }
+
+    /// `/pr [base]`: the card, then the agent prepares the pull request.
+    pub(super) async fn pr_flow(&mut self, base: Option<&str>, io: &mut Io<'_>) -> Flow {
+        let branch = current_branch(self.engine.dir());
+        let task = self.engine.sessions.first_prompt();
+        self.pr_opening(base, branch.as_deref(), task.as_deref());
+        let prompt = pr_prompt(base, branch.as_deref(), task.as_deref());
+        self.canned(&prompt, "/pr", None, io).await
+    }
+
     /// Print a card above the turn it opens, followed by a blank line.
     pub(super) fn show_card(&self, rows: &[String]) {
         rows.iter().for_each(|r| self.console.out(r));
@@ -174,6 +279,40 @@ mod tests {
         assert!(p.contains("Do not push") && p.contains("do not amend") && p.contains("secret"), "{p}");
         assert!(p.ends_with("the parser fix."), "{p}");
         assert!(!commit_prompt(None).contains("The person says"));
+    }
+
+    #[test]
+    fn the_proposal_changes_nothing_and_secrets_are_left_out() {
+        let p = propose_prompt(Some("retries"));
+        assert!(p.contains("Do not stage, commit or change") && p.contains("```commit") && p.ends_with("retries."), "{p}");
+        for secret in [".env", "config/.env.local", "id_rsa", "certs/server.pem", "a/credentials.json"] {
+            assert!(looks_secret(secret), "{secret}");
+        }
+        for fine in ["src/env.rs", "docs/keys.md", "environment.md"] {
+            assert!(!looks_secret(fine), "{fine}");
+        }
+    }
+
+    #[test]
+    fn commit_files_stages_by_name_and_commits_the_message() {
+        let dir = std::env::temp_dir().join(format!("jev-gitflow-commit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| Command::new("git").args(args).current_dir(&dir).output().is_ok_and(|o| o.status.success());
+        if !git(&["init", "-q"]) {
+            return;
+        }
+        git(&["config", "user.email", "t@example.com"]);
+        git(&["config", "user.name", "T"]);
+        std::fs::write(dir.join("a.rs"), "a").unwrap();
+        std::fs::write(dir.join("b.rs"), "b").unwrap();
+        let hash = commit_files(&dir, &["a.rs".into()], "add a\n\nbecause").expect("committed");
+        assert!(!hash.is_empty());
+        let log = Command::new("git").args(["log", "-1", "--format=%B"]).current_dir(&dir).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&log.stdout).trim(), "add a\n\nbecause");
+        assert_eq!(changed_files(&dir), ["b.rs"], "only the named file was committed");
+        assert!(commit_files(&dir, &["missing.rs".into()], "x").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

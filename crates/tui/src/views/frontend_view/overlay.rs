@@ -78,7 +78,6 @@ pub fn draw(rows: &mut [String], sheet: &OpenSheet, width: usize, lk: &Look) {
     let keys_w = display_width(&look::keys(&keys, usize::MAX, lk)) + if at.is_empty() { 0 } else { display_width(&at) + 2 };
     let widest = sheet.rows.iter().map(|r| display_width(r)).max().unwrap_or(0);
     let inner = widest.max(keys_w).max(MIN_INNER).min(width.saturating_sub(2)).max(1);
-    let boxw = (inner + 2).min(width);
 
     let mut body: Vec<String> = Vec::with_capacity(shown + 2);
     if !has_top_rule(sheet) {
@@ -86,8 +85,32 @@ pub fn draw(rows: &mut [String], sheet: &OpenSheet, width: usize, lk: &Look) {
     }
     body.extend(sheet.rows.iter().skip(scroll).take(shown).cloned());
     body.push(spread(&look::keys(&keys, inner, lk), &at, inner));
-    body.truncate(height);
+    draw_box(rows, &body, inner, width, lk);
+}
 
+/// The room an interactive view gets on a screen `width` by `height`: inside the box's
+/// padding, with a dimmed row above and below when the screen has them.
+pub fn view_room(width: usize, height: usize) -> (usize, usize) {
+    let h = if height > 2 * MARGIN + 6 { height - 2 * MARGIN } else { height };
+    (width.saturating_sub(2).max(1), h.max(1))
+}
+
+/// Draw an interactive view over `rows` (the whole screen): the same box as a sheet, as
+/// wide as the view's widest row. Returns where the text cursor goes on the screen, if the
+/// view has one.
+pub fn draw_view(rows: &mut [String], view: &crate::views::interactive::Drawn, width: usize, lk: &Look) -> Option<(usize, usize)> {
+    let room = width.saturating_sub(2).max(1);
+    let inner = view.rows.iter().map(|r| display_width(r)).max().unwrap_or(0).clamp(MIN_INNER.min(room), room);
+    let (top, left) = draw_box(rows, &view.rows, inner, width, lk);
+    view.cursor.filter(|(r, _)| *r < rows.len().saturating_sub(top)).map(|(r, c)| (top + r, left + 1 + c.min(inner)))
+}
+
+/// Draw `body` (rows at most `inner` wide) in a centred box on the panel colour over `rows`,
+/// the rest of the screen dimmed. Returns the box's top row and left column.
+fn draw_box(rows: &mut [String], body: &[String], inner: usize, width: usize, lk: &Look) -> (usize, usize) {
+    let height = rows.len();
+    let boxw = (inner + 2).min(width);
+    let body = &body[..body.len().min(height)];
     let top = (height - body.len()) / 2;
     let left = (width - boxw) / 2;
     for (i, row) in rows.iter_mut().enumerate() {
@@ -101,6 +124,7 @@ pub fn draw(rows: &mut [String], sheet: &OpenSheet, width: usize, lk: &Look) {
         let right = columns(&plain, left + boxw, width);
         *row = format!("{}{boxed}{}", dim(&pad_to_width(&columns(&plain, 0, left), left), lk), dim(right.trim_end(), lk));
     }
+    (top, left)
 }
 
 #[cfg(test)]

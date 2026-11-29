@@ -393,7 +393,27 @@ project's files. Reports such as `/cost`, `/context`, `/why`, `/config` and the 
 sheets (`/model`, `/effort`, `/orchestrate`) share that shape: a bright rule with the title, the
 rows, and details below a dashed rule `┄┄┄`. On the full screen they open as a box over the dimmed
 screen: ↑/↓ and PageUp/PageDown scroll a long one, Esc or `q` closes it (any other key closes it
-and goes on to the input box). Inline and in pipes they are printed into the conversation. `JEV_CLASSIC_UI=1` starts the previous
+and goes on to the input box). Inline and in pipes they are printed into the conversation.
+
+A few commands open an interactive view over the full screen instead (inline and in pipes they
+print what they always did):
+
+- `/diff`: the changed files on the left (and `BY TURN` under them), the selected file's diff on
+  the right. ↑/↓ or `j`/`k` scroll, PageUp/PageDown page, ←/→ or Tab change file, Esc or `q` closes.
+- `/commit [hint]`: a read-only turn proposes a message, shown in a card with the files. Enter
+  commits them (staged by name; files that look like secrets are left out), `p` commits and then
+  runs `/pr`, `e` edits the message in place (Enter commits, Shift-Enter or Ctrl-J starts a new
+  line, Esc stops editing), Esc commits nothing.
+- `/mcp add`: a form with the URL or command, the name (filled in from what you paste) and
+  `KEY=value` environment; Tab moves between fields, Enter saves the server to the project's
+  `.mcp.json`, Esc cancels. `/mcp add <name> <url | command…>` does the same in one line anywhere.
+- `/skill`: the skill library, with a filter, tabs by where each skill comes from (←/→) and the
+  selected skill's detail beside it; Enter runs it.
+- `/resume`: the session list with a preview of the selected session (turns per provider and the
+  last exchanges). Ctrl-P pins or unpins it, Ctrl-T tags it, Delete archives it (`/sessions
+  archived` finds it again).
+
+`JEV_CLASSIC_UI=1` starts the previous
 line-editor interface instead.
 
 The theme follows the terminal's background: `JEV_THEME=light` or `dark` sets it (else
@@ -436,7 +456,7 @@ coloured.
 | `/cost`                       | tokens and time of this session by model, and how full each plan window is (also `/usage`)                                                                                                                         |
 | `/config`                     | the effective settings and the files they live in (keys show only as set / not set)                                                                                                                                |
 | `/providers [refresh\|probe]` | what was detected and why each provider can or cannot run, with the readiness rung each has reached; `refresh` probes again, `probe` runs the capability check (no prompt, no quota)                               |
-| `/mcp [list\|login <srv>]`    | show configured MCP servers across ready providers, or log in (`/mcp login <server>`)                                                                                                                              |
+| `/mcp [list\|login <srv>\|add]` | show configured MCP servers across ready providers, log in (`/mcp login <server>`), or add one to `.mcp.json` (`/mcp add`)                                                                                         |
 | `/doctor`                     | the setup check, inside the session                                                                                                                                                                                |
 | `/update`                     | update jev-code: a downloaded release fetches the newest GitHub release, verifies it and replaces the programs; a build from a checkout fast-forwards the checkout and runs `scripts/install.sh`; `jev-code update [--yes]` from the shell         |
 | `/terminal-setup [install]`   | make Shift-Enter insert a new line: shows the line for your terminal (kitty, Ghostty, Alacritty, foot, WezTerm, VS Code); `install` adds it, with a backup                                                         |
@@ -965,7 +985,8 @@ text.
 
 - `/profile locked|careful|standard|trusted` sets how much the agent may do unasked.
 - `/commit [hint]` and `/pr [base]` have the agent commit or prepare a pull request in your
-  repository's own style (never pushing or amending; `gh` only when signed in).
+  repository's own style (never pushing or amending; `gh` only when signed in). On the full
+  screen `/commit` shows the proposed message first and commits only when you press Enter.
 - `.jev/team.json` (commit it) gives a repo shared routing rules and a `max_profile`; `/team`
   shows it. A shared rule that pins a provider your own routing rules avoid is skipped. See
   `docs/migrating-0.2.md`.

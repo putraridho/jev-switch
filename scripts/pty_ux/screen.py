@@ -387,3 +387,67 @@ def a_sheet_opens_over_the_full_screen_and_esc_or_q_closes_it(w):
     expect_no_escapes("piped sheets", r.stdout)
     if "COST THIS SESSION" not in r.stdout or "STATUS" not in r.stdout or ESC_CLOSE.search(r.stdout):
         raise Fail(f"piped sheets are printed whole, with no key hint:\n{r.stdout}")
+
+
+@scenario
+def diff_opens_a_full_screen_viewer_that_esc_closes(w):
+    """Full screen, `/diff` opens the viewer over the screen: the files on the left, the diff
+    on the right, `[esc] close` at the bottom; Esc puts the screen back with the box."""
+    p = Pty(w, [w.repo], "diff-viewer", env=w.env(JEV_INLINE=None), cols=120, rows=30)
+    try:
+        p.expect("ask anything", 15, "the input")
+        p.send("edit a file quick\r")
+        p.expect("/diff to review", 20, "the review hint")
+        p.settle(0.5)
+        p.send("/diff\r")
+        p.expect("CHANGES", 10, "the viewer's header")
+        p.settle(0.6)
+        shown = p.printed().split("CHANGES")[-1]
+        if "new.txt" not in shown or not ESC_CLOSE.search(shown):
+            raise Fail(f"the viewer should list new.txt and offer [esc] close:\n{p.tail()}")
+        mark = len(p.raw)
+        p.send("j")
+        p.settle(0.4)
+        p.send("\x1b")
+        p.settle(0.8)
+        after = strip_known_escapes(p.raw[mark:].decode("utf-8", "replace"))
+        if "ask anything" not in after:
+            raise Fail(f"Esc should close the viewer and draw the box again:\n{after[-1500:]}")
+        if "[j" in after.split("ask anything")[-1]:
+            raise Fail("a key for the viewer was typed into the box")
+        p.send("\x04")
+        code = p.wait_exit(10)
+        if code != 0:
+            raise Fail(f"Ctrl-D should exit with 0, got {code}")
+    finally:
+        p.close()
+
+
+@scenario
+def commit_proposes_a_message_in_a_card_and_esc_commits_nothing(w):
+    """Full screen, `/commit` asks the model for a message, shows it in a card with
+    `[⏎] Commit`, `[e] edit message` and `[esc] cancel`; Esc leaves the repository as it was."""
+    p = Pty(w, [w.repo], "commit-card", env=w.env(JEV_INLINE=None), cols=120, rows=34)
+    try:
+        p.expect("ask anything", 15, "the input")
+        p.send("edit a file quick\r")
+        p.expect("/diff to review", 20, "the review hint")
+        p.settle(0.5)
+        before = subprocess.run(["git", "rev-list", "--count", "--all"], cwd=w.repo, capture_output=True, text=True).stdout.strip()
+        p.send("/commit\r")
+        p.expect("edit message", 25, "the commit card")
+        p.settle(0.6)
+        card = p.printed().split("COMMIT")[-1]
+        if ANSWER not in card or "new.txt" not in card:
+            raise Fail(f"the card should carry the proposed message and the file:\n{p.tail()}")
+        p.send("\x1b")
+        p.expect("commit cancelled", 10, "the cancel notice")
+        after = subprocess.run(["git", "rev-list", "--count", "--all"], cwd=w.repo, capture_output=True, text=True).stdout.strip()
+        if after != before:
+            raise Fail(f"Esc must commit nothing: {before} commits before, {after} after")
+        p.send("\x04")
+        code = p.wait_exit(10)
+        if code != 0:
+            raise Fail(f"Ctrl-D should exit with 0, got {code}")
+    finally:
+        p.close()

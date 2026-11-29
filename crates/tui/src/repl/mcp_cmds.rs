@@ -6,7 +6,9 @@ use std::io::IsTerminal;
 use std::path::Path;
 
 use jev_backend::infrastructure::mcp_discovery::{self, McpRow, McpScope};
+use jev_backend::infrastructure::mcp_project_file::{self, McpSpec};
 use jev_backend::infrastructure::{mcp_health_check, mcp_server};
+use crate::views::mcp_add_form::McpAddForm;
 use jev_shared::infrastructure::env_file as envfile;
 use crate::command::McpCmd;
 use crate::render as uifmt;
@@ -25,6 +27,37 @@ impl Repl {
                 self.page_out(&uifmt::mcp_text(&rows, self.out_style(), self.console.width()));
             }
             McpCmd::Login(server) => self.mcp_login(&server),
+            McpCmd::Add(Some((name, target))) => match McpSpec::parse(&target, Vec::new()) {
+                Some(spec) => self.mcp_add(&name, &spec),
+                None => self.say_dim("usage: /mcp add <name> <url | command…>"),
+            },
+            McpCmd::Add(None) => self.mcp_add_form(),
+        }
+    }
+
+    /// `/mcp add` with nothing after it: the form on the full screen; elsewhere, how to add
+    /// one in a line.
+    fn mcp_add_form(&mut self) {
+        if !self.console.full_screen() {
+            return self.say_dim("usage: /mcp add <name> <url | command…>   (saved to this project's .mcp.json)");
+        }
+        let taken = mcp_server::group(&self.mcp_rows()).into_iter().map(|s| s.name).collect();
+        match self.console.view(McpAddForm::new(taken)) {
+            Some(Some(add)) => self.mcp_add(&add.name, &add.spec),
+            _ => self.say_dim("No server added."),
+        }
+    }
+
+    /// Save a server to the project's `.mcp.json` and say so.
+    fn mcp_add(&mut self, name: &str, spec: &McpSpec) {
+        let lk = Look::new(self.out_style());
+        match mcp_project_file::add(self.engine.dir(), name, spec) {
+            Ok(path) => {
+                mcp_health_check::forget_checks();
+                let shown = path.strip_prefix(self.engine.dir()).unwrap_or(&path).display().to_string();
+                self.console.out(&format!("{} {} {}", lk.added("✓"), lk.ink(&format!("added {}", crate::render::clean(name))), lk.faint(&format!("· {} · saved to {shown} · /mcp checks it", spec.about()))));
+            }
+            Err(e) => self.console.out(&format!("{} {}", lk.alert("✗"), lk.secondary(&format!("not added: {e}")))),
         }
     }
 

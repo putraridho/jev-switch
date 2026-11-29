@@ -10,6 +10,7 @@ use jev_approval::application::extension_library as library;
 use jev_approval::application::extension_library::{Invocation, Kind, Library};
 use jev_approval::application::extension_market as market;
 use crate::render::extension_view as view;
+use crate::views::skill_library::{SkillItem, SkillLibrary};
 use crate::render::look::{menu_top, Look};
 use jev_approval::application::extensions::{ExtCmd, Places};
 use crate::app::layered_settings as layers;
@@ -79,6 +80,18 @@ impl Repl {
                 match lib.find(&name).filter(|e| e.kind == jev_approval::application::extension_library::Kind::Recipe) {
                     Some(entry) => return self.run_invocation(entry.invoke(&args), io).await,
                     None => self.console.out(&failed(&format!("no recipe named {name}. {}", lk.faint("/recipe lists them")), &lk)),
+                }
+            }
+            ExtCmd::Skills if self.console.full_screen() => {
+                let lib = Library::discover(&places, &crate::render::command_names());
+                let dir = self.engine.dir().to_path_buf();
+                let skills: Vec<SkillItem> = lib.of_kind(Kind::Skill).map(|e| SkillItem::from(e).relative_to(&dir)).collect();
+                if skills.is_empty() {
+                    self.page_out(&view::skills_text(&lib, style, width));
+                } else if let Some(name) = self.console.view(SkillLibrary::new(skills)).flatten() {
+                    if let Some(entry) = lib.find(&name) {
+                        return self.run_invocation(entry.invoke(""), io).await;
+                    }
                 }
             }
             ExtCmd::Skills => self.page_out(&view::skills_text(&Library::discover(&places, &crate::render::command_names()), style, width)),

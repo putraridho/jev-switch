@@ -72,7 +72,14 @@ pub enum FrontMsg {
     Bell,
     /// The model took this queued message into the running turn: it no longer waits.
     Steered(String),
+    /// An interactive view over the full screen (`/diff`, `/commit`, …); its answer goes back
+    /// through the view itself. Inline the front drops it and the command hears nothing.
+    View(crate::views::interactive::ViewBox),
 }
+
+/// The full-screen layout is on (set once by the front before the session starts): commands
+/// open interactive views only then.
+pub static FULL_SCREEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The session's end of the channel. Cheap to clone.
 #[derive(Debug, Clone)]
@@ -97,6 +104,15 @@ impl Front {
         let (reply, answer) = std_mpsc::channel();
         self.send(FrontMsg::Confirm { question: question.to_string(), reply });
         block(|| answer.recv().unwrap_or(false))
+    }
+
+    /// Open `view` and wait for what the person chose. Blocking, like [`Front::confirm`]; a
+    /// front that drops the view (inline, or gone) gives `None`.
+    pub fn view<V: crate::views::interactive::Interactive>(&self, view: V) -> Option<V::Out> {
+        use crate::views::interactive::{Hosted, ViewBox};
+        let (reply, answer) = std_mpsc::channel();
+        self.send(FrontMsg::View(ViewBox(Box::new(Hosted::new(view, reply)))));
+        block(|| answer.recv().ok())
     }
 
     /// Run `f` with the real terminal (the front steps aside first and comes back after).

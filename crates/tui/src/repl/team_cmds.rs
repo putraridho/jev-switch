@@ -99,18 +99,13 @@ impl Repl {
     pub(super) async fn trust(&mut self, cmd: ExtCmd, io: &mut Io<'_>) -> Flow {
         let style = self.out_style();
         match cmd {
+            ExtCmd::Commit(hint) if self.console.full_screen() => return self.commit_proposed(hint.as_deref(), io).await,
             ExtCmd::Commit(hint) => {
                 self.commit_opening(hint.as_deref());
                 let prompt = gitflow::commit_prompt(hint.as_deref());
                 return self.canned(&prompt, "/commit", None, io).await;
             }
-            ExtCmd::Pr(base) => {
-                let branch = gitflow::current_branch(self.engine.dir());
-                let task = self.engine.sessions.first_prompt();
-                self.pr_opening(base.as_deref(), branch.as_deref(), task.as_deref());
-                let prompt = gitflow::pr_prompt(base.as_deref(), branch.as_deref(), task.as_deref());
-                return self.canned(&prompt, "/pr", None, io).await;
-            }
+            ExtCmd::Pr(base) => return self.pr_flow(base.as_deref(), io).await,
             ExtCmd::Profile(None) => {
                 let (cap, _) = self.cap_or_locked(true);
                 self.page_out(&profile_sheet(Profile::of_mode(self.engine.mode()), cap, self.console.width(), &self.sheet_look()));

@@ -65,6 +65,8 @@ impl Repl {
         // `/resume` always shows what it would switch to, so Esc can still keep this session.
         let chosen = if candidates.len() == 1 && query.is_some() {
             Some(0)
+        } else if self.console.full_screen() {
+            return self.resume_in_view(candidates, now);
         } else if self.paging && std::io::IsTerminal::is_terminal(&std::io::stdin()) {
             self.console.with_terminal(|| picker::run(candidates.clone(), now, style, terminal::rows(), terminal::width()))
         } else {
@@ -76,7 +78,40 @@ impl Repl {
         let Some(entry) = chosen.and_then(|i| candidates.get(i)) else {
             return self.console.out(&format!("  {}", style.dim("Resume cancelled.")));
         };
-        match self.engine.resume_from(&entry.path) {
+        self.resume_path(&entry.path);
+    }
+
+    /// The full-screen list with a preview of each session; the pins, tags and archives made
+    /// there are saved whatever was chosen.
+    fn resume_in_view(&mut self, candidates: Vec<jev_session::domain::saved_session::SessionEntry>, now: u64) {
+        use jev_session::application::ports::SessionStore;
+        use jev_session::infrastructure::session_file::DbSessions;
+        let style = self.out_style();
+        let state = self.engine.state_dir().map(std::path::Path::to_path_buf);
+        let store = state.as_deref().map(|s| DbSessions.load_marks(s)).unwrap_or_default();
+        let pinned = candidates.iter().filter(|e| store.is_pinned(&e.path)).map(|e| e.path.clone()).collect();
+        let tags = candidates.iter().map(|e| (e.path.clone(), store.get(&e.path).tags)).filter(|(_, t)| !t.is_empty()).collect();
+        let dir = self.engine.dir().to_path_buf();
+        let previews: crate::views::resume_view::Previews = Box::new(move |path| DbSessions.load_path(&dir, path).map(|s| s.sessions.records().to_vec()).unwrap_or_default());
+        let view = crate::views::resume_view::ResumeView::new(candidates, now, picker::page_for(terminal::rows()), (pinned, tags), previews);
+        let out = self.console.view(view).unwrap_or_default();
+        if let Some(state) = &state {
+            for (path, mark) in &out.marks {
+                if let Err(e) = jev_session::application::session_library::marks::mark(&DbSessions, state, path, mark) {
+                    self.console.out(&format!("  {}", style.dim(&format!("could not save a mark: {e}"))));
+                }
+            }
+        }
+        match out.chosen {
+            Some(path) => self.resume_path(&path),
+            None => self.console.out(&format!("  {}", style.dim("Resume cancelled."))),
+        }
+    }
+
+    /// Continue the saved session at `path`.
+    fn resume_path(&mut self, path: &std::path::Path) {
+        let style = self.out_style();
+        match self.engine.resume_from(path) {
             Ok(info) => {
                 self.last_summary = None;
                 // The resumed turns are this session's history now: `/export` and `/copy` see them.

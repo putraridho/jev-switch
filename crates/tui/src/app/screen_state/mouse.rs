@@ -21,7 +21,12 @@ impl App {
                 let by = if m.kind == MouseEventKind::ScrollUp { WHEEL_LINES } else { -WHEEL_LINES };
                 // What is selected moves away with the text: the highlight goes.
                 self.selection = None;
-                if let Some(sheet) = self.sheet.as_mut() {
+                if let Some((view, _)) = self.view.as_mut() {
+                    let code = if by > 0 { KeyCode::Up } else { KeyCode::Down };
+                    for _ in 0..WHEEL_LINES / 2 {
+                        view.0.key(&KeyEvent::new(code, KeyModifiers::NONE));
+                    }
+                } else if let Some(sheet) = self.sheet.as_mut() {
                     sheet.scroll_by(-by);
                 } else if let Some(view) = self.worker_view.as_mut() {
                     view.scroll = if by > 0 { view.scroll.saturating_add(by as usize) } else { view.scroll.saturating_sub(by.unsigned_abs()) };

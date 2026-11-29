@@ -67,6 +67,21 @@ impl Console {
         }
     }
 
+    /// Whether commands may open interactive views: a front is attached and it draws the
+    /// full screen. Inline, in pipes and with `-p`, never.
+    pub fn full_screen(&self) -> bool {
+        self.front().is_some() && crate::console::front::FULL_SCREEN.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Open an interactive view over the full screen and wait for its answer; `None` when
+    /// there is no full screen or the person left without one.
+    pub fn view<V: crate::views::interactive::Interactive>(&self, view: V) -> Option<V::Out> {
+        if !self.full_screen() {
+            return None;
+        }
+        self.front()?.view(view)
+    }
+
     /// Ring the terminal bell (a long turn is over), on a live terminal only.
     pub fn bell(&self) {
         let mut g = self.lock();

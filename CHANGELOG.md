@@ -53,6 +53,11 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **The console and REPL lines use the new look too.** A tool approval outside the interactive screen now reads like its card (`── ALLOW THIS COMMAND? ──`, `[y] Allow once   [a] Always for …   [n] No`), tool calls print as `→ read   src/a.rs` steps instead of `⏺ Read`, and REPL notices mark what happened with `✓` done, `✗` failed or `◆` needs you instead of a yellow `⚠`.
 - **Code blocks are coloured from the theme's palette**, so they read on light terminals as on dark ones: keywords in bold, strings in a softer ink, comments faint. Nothing is coloured with colour off.
 - **Providers are named, never coloured.** `JEV_CODE_GUTTER=1` now puts the speaker in the left column instead of a provider-coloured bar; `JEV_CODE_PALETTE`, `JEV_CODE_THEME_OVERRIDES` and the theme packs are gone.
+- **`/diff` opens a viewer on the full screen**: the changed files on the left, the selected file's diff on the right; ↑/↓ or `j`/`k` scroll, ←/→ or Tab change file, Esc closes. Inline and in pipes it prints as before.
+- **`/commit` shows the message before committing** on the full screen: a read-only turn proposes it in a card with the files; Enter commits, `e` edits the message in place, `p` commits and prepares a pull request, Esc commits nothing. Files that look like secrets are left out.
+- **`/mcp add`** adds an MCP server to the project's `.mcp.json`: a form on the full screen (paste a URL or a command; the name fills itself in; Tab between fields, Enter saves, Esc cancels), or `/mcp add <name> <url | command…>` in one line. `/mcp list` now lists each server once under the sheet rule, like the `/mcp` list.
+- **`/skill` opens the skill library** on the full screen: a filter, tabs by where each skill comes from, and the selected skill's description, mode, file and first lines beside the list; Enter runs it.
+- **`/resume` previews each session** on the full screen (turns per provider and the last exchanges), and Ctrl-P pins, Ctrl-T tags and Delete archives the selected session right there.
 
 ## 1.17.0
 

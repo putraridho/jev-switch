@@ -19,7 +19,7 @@ use crate::render::{DiffOpts, Fold};
 use crate::views::status_facts as views;
 
 impl Repl {
-    fn say_dim(&self, text: &str) {
+    pub(super) fn say_dim(&self, text: &str) {
         self.console.out(&format!("  {}", Look::new(self.out_style()).faint(text)));
     }
 
@@ -68,6 +68,12 @@ impl Repl {
         };
         let history = self.engine.change_history();
         let turns = if args.scope == diffcmd::Scope::All && history.len() > 1 { diff_args::turn_rows(history) } else { Vec::new() };
+        if self.console.full_screen() {
+            // Full screen, the changes open in the viewer; Esc puts the screen back.
+            let viewer = crate::views::diff_viewer::DiffViewer::new(&scope, files, turns, opts.layout);
+            self.console.view(viewer);
+            return;
+        }
         let view = ChangesView { scope: &scope, files: &files, turns: &turns };
         let rendered = render_changes(&view, &opts, style);
         if self.paging && views::pager::should_page(&rendered, terminal::rows(), true) && self.console.with_terminal(|| page(&rendered)) {

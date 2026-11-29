@@ -197,6 +197,12 @@ pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: S
         overlay::draw(&mut rows, sheet, w, &lk);
         cursor = None;
     }
+    // A view a command opened sits over everything and has the keys.
+    if let Some((view, _)) = &app.view {
+        let (vw, vh) = overlay::view_room(w, rows.len());
+        let drawn = view.0.draw(vw, vh, &lk);
+        cursor = overlay::draw_view(&mut rows, &drawn, w, &lk);
+    }
     (Frame { rows, cursor }, chat_h)
 }
 

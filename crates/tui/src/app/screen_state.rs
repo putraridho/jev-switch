@@ -32,6 +32,7 @@ mod mouse;
 mod completion;
 mod sheet;
 pub use sheet::OpenSheet;
+mod view;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -247,6 +248,8 @@ pub struct App {
     pub context_tokens: Option<u64>,
     /// A report or setting sheet open over the full screen; Esc closes it.
     pub sheet: Option<OpenSheet>,
+    /// An interactive view a command opened over the full screen, and when it appeared.
+    pub view: Option<(crate::views::interactive::ViewBox, Instant)>,
 }
 
 /// One subscription on the router row: its name, how much of its plan window is used, or how
@@ -331,6 +334,7 @@ impl App {
             last_route: None,
             context_tokens: None,
             sheet: None,
+            view: None,
         }
     }
 

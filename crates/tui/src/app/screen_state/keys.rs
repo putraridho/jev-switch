@@ -16,6 +16,9 @@ impl App {
         }
         // A key ends a mouse selection (it was copied when the button came up).
         self.selection = None;
+        if let Some(actions) = self.view_key(&k, now) {
+            return actions;
+        }
         if let Some(actions) = self.sheet_key(&k) {
             return actions;
         }

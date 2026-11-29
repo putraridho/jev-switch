@@ -23,6 +23,9 @@ pub enum McpCmd {
     List,
     /// `/mcp login <server>`.
     Login(String),
+    /// `/mcp add`: the form on the full screen; `/mcp add <name> <url | command…>` adds it
+    /// straight away anywhere.
+    Add(Option<(String, String)>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -270,6 +273,14 @@ pub fn parse(line: &str) -> Command {
             _ => invalid("usage: /providers [refresh|probe]"),
         },
         "/mcp" => match (arg, extra) {
+            (Some("add"), false) => Command::Mcp(McpCmd::Add(None)),
+            (Some("add"), true) => {
+                let rest = line[head.len()..].trim_start().strip_prefix("add").unwrap_or_default().trim();
+                match rest.split_once(char::is_whitespace) {
+                    Some((name, target)) if !target.trim().is_empty() => Command::Mcp(McpCmd::Add(Some((name.to_string(), target.trim().to_string())))),
+                    _ => invalid("usage: /mcp add [<name> <url | command…>]"),
+                }
+            }
             (None, _) | (Some("login" | "auth"), false) => Command::Mcp(McpCmd::Browse),
             (Some("list"), false) => Command::Mcp(McpCmd::List),
             (Some("login" | "auth"), true) => {
@@ -280,7 +291,7 @@ pub fn parse(line: &str) -> Command {
                     invalid("usage: /mcp login <server>")
                 }
             }
-            _ => invalid("usage: /mcp [list | login <server>]"),
+            _ => invalid("usage: /mcp [list | login <server> | add [<name> <url | command…>]]"),
         },
         // A typo'd command must not cost a model turn; a path like `/etc/hosts` is still a prompt.
         "/extensions" | "/recipe" | "/skill" | "/hooks" | "/settings" => {

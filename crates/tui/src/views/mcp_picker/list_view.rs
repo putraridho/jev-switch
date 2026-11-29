@@ -38,7 +38,7 @@ impl McpPicker {
             out.extend(Self::glance(&self.servers[i], width, &lk));
         }
         out.push(String::new());
-        out.push(keys(&[("↑↓", "move"), ("⏎", "open"), ("esc", "close")], width, &lk));
+        out.push(keys(&[("↑↓", "move"), ("⏎", "open"), ("esc", "close"), ("/mcp add", "adds a server")], width, &lk));
         out
     }
 

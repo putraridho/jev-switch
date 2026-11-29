@@ -63,6 +63,7 @@ impl App {
                 None => self.live_answer = Some(text),
             },
             FrontMsg::AnswerReset => self.live_answer = None,
+            FrontMsg::View(view) => self.open_view(view),
             FrontMsg::Steered(text) => {
                 if let Some(at) = self.queue.iter().position(|q| *q == text) {
                     self.queue.remove(at);
@@ -74,7 +75,9 @@ impl App {
 
     /// Pasted text goes into the box as one piece (line breaks kept).
     pub fn on_paste(&mut self, text: &str) {
-        if let Some(e) = self.elicitation.as_mut() {
+        if let Some((view, _)) = self.view.as_mut() {
+            view.0.paste(text);
+        } else if let Some(e) = self.elicitation.as_mut() {
             if e.editing() { e.editor.insert_str(text); }
         } else if self.approval.is_none() && self.confirm.is_none() {
             self.editor.insert_str(text);

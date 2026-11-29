@@ -1,0 +1,299 @@
+//! `/skill` on the full screen: the skills this session can call, with a filter, tabs by
+//! where they come from, and the selected skill's detail beside the list (under it on a
+//! narrow screen).
+//!
+//! ```text
+//! ━━ SKILL LIBRARY ━━━━━━━━━━━━━━━━━━━━ 3 skills ┊ release
+//! All 3   Project 2   Yours 1                     ┊ project · /release [version]
+//! › filter skills                                 ┊ Bump, changelog and release.
+//! ──────────────────────────────────────────────  ┊
+//!   name         from      runs in                ┊ SAFETY ─────────────────
+//! ▸ release      project   your mode              ┊ runs in your current mode
+//!   db           yours     plan mode              ┊ FILE ───────────────────
+//! [↑↓] move   [←→] tab   [⏎] run   [esc] close    ┊ .jev/skills/release/SKILL.md
+//! ```
+//!
+//! Typing narrows the list, ←→ change tab, Enter runs the selected skill (as `/skill <name>`),
+//! Esc clears the filter, then closes.
+
+use crossterm::event::{KeyCode, KeyEvent};
+use jev_approval::application::extension_library::{Entry, Origin};
+
+use crate::input::editor::Editor;
+use crate::render::look::{self, keys, list_row, menu_top, section, Look};
+use crate::render::width::pad_to_width;
+use crate::render::{display_width, truncate_to_width};
+use crate::views::interactive::{field_key, is_cancel, Drawn, Interactive, ListCursor, Step};
+
+/// One skill as the library shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkillItem {
+    pub name: String,
+    pub origin: String,
+    pub usage: String,
+    pub description: String,
+    /// The mode it runs under, in words.
+    pub mode: String,
+    pub path: String,
+    pub body: String,
+}
+
+impl From<&Entry> for SkillItem {
+    fn from(e: &Entry) -> Self {
+        let origin = match &e.origin {
+            Origin::Project => "project".to_string(),
+            Origin::User => "yours".to_string(),
+            Origin::Extension(name) => name.clone(),
+        };
+        let mode = e.meta.mode.map_or_else(|| "your mode".to_string(), |m| format!("{m} mode"));
+        Self { name: e.name.clone(), origin, usage: e.usage(), description: e.meta.description.clone(), mode, path: e.path.display().to_string(), body: e.steps.first().map(|s| s.body.clone()).unwrap_or_default() }
+    }
+}
+
+impl SkillItem {
+    /// The file shown from `dir` when it is inside it (`.jev/skills/release/SKILL.md`).
+    pub fn relative_to(mut self, dir: &std::path::Path) -> Self {
+        if let Ok(rel) = std::path::Path::new(&self.path).strip_prefix(dir) {
+            self.path = rel.display().to_string();
+        }
+        self
+    }
+}
+
+/// The widest the detail column is drawn.
+const DETAIL_MAX: usize = 44;
+/// Under this many columns the detail goes under the list.
+const SIDE_BY_SIDE: usize = 90;
+/// The column between the list and the detail.
+const DIVIDER: &str = " ┊ ";
+
+pub struct SkillLibrary {
+    skills: Vec<SkillItem>,
+    /// The tabs: `All`, then each origin that has skills.
+    tabs: Vec<String>,
+    tab: usize,
+    filter: Editor,
+    cursor: ListCursor,
+}
+
+impl SkillLibrary {
+    pub fn new(skills: Vec<SkillItem>) -> Self {
+        let mut tabs = vec!["all".to_string()];
+        for s in &skills {
+            if !tabs.contains(&s.origin) {
+                tabs.push(s.origin.clone());
+            }
+        }
+        Self { skills, tabs, tab: 0, filter: Editor::default(), cursor: ListCursor::default() }
+    }
+
+    /// The skills on the tab that match the filter: every word is in the name, the
+    /// description or the origin.
+    fn visible(&self) -> Vec<&SkillItem> {
+        let words: Vec<String> = self.filter.text().split_whitespace().map(str::to_lowercase).collect();
+        self.skills
+            .iter()
+            .filter(|s| self.tab == 0 || s.origin == self.tabs[self.tab])
+            .filter(|s| {
+                let hay = format!("{} {} {}", s.name, s.description, s.origin).to_lowercase();
+                words.iter().all(|w| hay.contains(w))
+            })
+            .collect()
+    }
+
+    fn tab_row(&self, width: usize, lk: &Look) -> String {
+        let pieces: Vec<String> = self
+            .tabs
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let n = if i == 0 { self.skills.len() } else { self.skills.iter().filter(|s| &s.origin == t).count() };
+                let mut word = t.clone();
+                word[..1].make_ascii_uppercase();
+                let text = format!("{word} {n}");
+                if i == self.tab {
+                    lk.strong(&text)
+                } else {
+                    lk.faint(&text)
+                }
+            })
+            .collect();
+        truncate_to_width(&pieces.join("   "), width)
+    }
+
+    fn list(&self, width: usize, height: usize, lk: &Look) -> (Vec<String>, Option<(usize, usize)>) {
+        let shown = self.visible();
+        let mut rows = vec![menu_top("skill library", &crate::render::text::plural(self.skills.len(), "skill", "skills"), width, lk), self.tab_row(width, lk)];
+        let before = display_width(&crate::render::clean(&self.filter.text()[..self.filter.cursor()]));
+        let cursor = Some((rows.len(), (2 + before).min(width.saturating_sub(1))));
+        rows.extend(look::input_line("›", &crate::render::clean(self.filter.text()), "filter skills", width, false, lk));
+        let name_w = shown.iter().map(|s| display_width(&s.name)).max().unwrap_or(4).clamp(4, width / 3);
+        let from_w = shown.iter().map(|s| display_width(&s.origin)).max().unwrap_or(4).clamp(4, 16);
+        let line = |name: &str, from: &str, mode: &str| format!("{}  {}  {mode}", pad_to_width(&truncate_to_width(name, name_w), name_w), pad_to_width(&truncate_to_width(from, from_w), from_w));
+        if shown.is_empty() {
+            rows.push(lk.faint("  No skill matches."));
+        } else {
+            rows.push(truncate_to_width(&lk.faint(&format!("  {}", line("name", "from", "runs in"))), width));
+        }
+        let page = height.saturating_sub(rows.len() + 2).max(1);
+        for i in self.cursor.window(shown.len(), page) {
+            let s = shown[i];
+            rows.push(list_row(i == self.cursor.selected, &line(&s.name, &s.origin, &s.mode), width, lk));
+        }
+        (rows, cursor)
+    }
+
+    fn detail(&self, width: usize, lk: &Look) -> Vec<String> {
+        let shown = self.visible();
+        let Some(s) = shown.get(self.cursor.selected.min(shown.len().saturating_sub(1))) else { return Vec::new() };
+        let fit = |t: String| truncate_to_width(&t, width);
+        let mut rows = vec![fit(lk.strong(&s.name)), fit(lk.faint(&format!("{} · {}", s.origin, s.usage))), String::new()];
+        if !s.description.is_empty() {
+            rows.extend(crate::render::wrap_to_width(&crate::render::clean(&s.description), width).iter().map(|l| lk.ink(l)));
+            rows.push(String::new());
+        }
+        rows.push(section("safety", "", width, lk));
+        rows.push(fit(lk.secondary(&format!("runs in {}{}", s.mode, if s.mode == "your mode" { "" } else { " (never widens yours)" }))));
+        rows.push(String::new());
+        rows.push(section("file", "", width, lk));
+        rows.push(fit(lk.secondary(&s.path)));
+        let body: Vec<&str> = s.body.lines().filter(|l| !l.trim().is_empty()).take(6).collect();
+        if !body.is_empty() {
+            rows.push(String::new());
+            rows.extend(body.iter().map(|l| fit(format!("{}{}", lk.rule_ink("┆ "), lk.faint(&crate::render::clean(l))))));
+        }
+        rows
+    }
+}
+
+impl Interactive for SkillLibrary {
+    /// The skill to run.
+    type Out = Option<String>;
+
+    fn key(&mut self, k: &KeyEvent) -> Step<Self::Out> {
+        let len = self.visible().len();
+        if self.cursor.key(k, len, 10) {
+            return Step::Stay;
+        }
+        match k.code {
+            KeyCode::Esc if !self.filter.is_empty() => {
+                self.filter.take();
+                self.cursor.reset();
+            }
+            _ if is_cancel(k) => return Step::Done(None),
+            KeyCode::Enter => {
+                let shown = self.visible();
+                if let Some(s) = shown.get(self.cursor.selected) {
+                    return Step::Done(Some(s.name.clone()));
+                }
+            }
+            KeyCode::Right | KeyCode::Tab => {
+                self.tab = (self.tab + 1) % self.tabs.len();
+                self.cursor.reset();
+            }
+            KeyCode::Left | KeyCode::BackTab => {
+                self.tab = (self.tab + self.tabs.len() - 1) % self.tabs.len();
+                self.cursor.reset();
+            }
+            _ => {
+                if field_key(&mut self.filter, k) {
+                    self.cursor.reset();
+                }
+            }
+        }
+        Step::Stay
+    }
+
+    fn paste(&mut self, text: &str) {
+        self.filter.insert_str(&text.split_whitespace().collect::<Vec<_>>().join(" "));
+        self.cursor.reset();
+    }
+
+    fn draw(&self, width: usize, height: usize, lk: &Look) -> Drawn {
+        let hints = keys(&[("↑↓", "move"), ("←→", "tab"), ("⏎", "run"), ("esc", "close")], width, lk);
+        if width < SIDE_BY_SIDE {
+            let (mut rows, cursor) = self.list(width, height.saturating_sub(8), lk);
+            rows.push(look::dashed(width, lk));
+            rows.extend(self.detail(width, lk).into_iter().take(6));
+            rows.push(String::new());
+            rows.push(hints);
+            rows.truncate(height);
+            return Drawn { rows, cursor };
+        }
+        let dw = (width * 2 / 5).min(DETAIL_MAX);
+        let lw = width - dw - display_width(DIVIDER);
+        let (mut left, cursor) = self.list(lw, height, lk);
+        let body = height.saturating_sub(1).max(left.len());
+        left.resize(body.saturating_sub(1), String::new());
+        left.push(String::new());
+        left.push(keys(&[("↑↓", "move"), ("←→", "tab"), ("⏎", "run"), ("esc", "close")], lw, lk));
+        let right = self.detail(dw, lk);
+        let rows = left
+            .iter()
+            .enumerate()
+            .map(|(i, l)| {
+                let r = right.get(i).cloned().unwrap_or_default();
+                truncate_to_width(format!("{}{}{r}", pad_to_width(l, lw), lk.rule_ink(DIVIDER)).trim_end(), width)
+            })
+            .collect();
+        Drawn { rows, cursor }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render::Style;
+    use crate::views::interactive::{plain, press_all};
+
+    fn lk() -> Look {
+        Look::with(Style::off(), crate::render::ColorDepth::TrueColor, crate::render::look::DARK)
+    }
+
+    fn item(name: &str, origin: &str, description: &str) -> SkillItem {
+        SkillItem { name: name.into(), origin: origin.into(), usage: format!("/{name}"), description: description.into(), mode: "your mode".into(), path: format!(".jev/skills/{name}/SKILL.md"), body: "1. Read the version.\n2. Bump it.".into() }
+    }
+
+    fn library() -> SkillLibrary {
+        SkillLibrary::new(vec![item("release", "project", "Bump, changelog and release."), item("db", "yours", "Query the database."), item("review", "project", "Review a change.")])
+    }
+
+    #[test]
+    fn the_library_lists_skills_beside_the_selected_ones_detail() {
+        let rows = library().draw(100, 20, &lk()).rows;
+        assert_eq!(rows.len(), 20);
+        assert!(rows[0].starts_with("━━ SKILL LIBRARY ━") && rows[0].contains("3 skills ┊ release"), "{rows:#?}");
+        assert!(rows[1].starts_with("All 3   Project 2   Yours 1") && rows[1].ends_with("project · /release"), "{rows:#?}");
+        assert!(rows[4].starts_with("  name     from     runs in"), "{rows:#?}");
+        assert!(rows[5].starts_with("▸ release  project  your mode"), "{rows:#?}");
+        assert!(rows.iter().any(|r| r.contains("┊ SAFETY ─")) && rows.iter().any(|r| r.contains("┆ 1. Read the version.")), "{rows:#?}");
+        assert!(rows[19].starts_with("[↑↓] move   [←→] tab   [⏎] run   [esc] close"), "{rows:#?}");
+        assert!(rows.iter().all(|r| display_width(r) <= 100));
+    }
+
+    #[test]
+    fn typing_filters_tabs_narrow_and_enter_runs() {
+        let mut lib = library();
+        for c in "data".chars() {
+            lib.key(&plain(KeyCode::Char(c)));
+        }
+        assert_eq!(lib.visible().len(), 1);
+        assert_eq!(press_all(&mut lib, &[plain(KeyCode::Enter)]), Some(Some("db".into())));
+        let mut lib = library();
+        lib.key(&plain(KeyCode::Right));
+        assert_eq!(lib.visible().iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["release", "review"]);
+        lib.key(&plain(KeyCode::Down));
+        assert_eq!(press_all(&mut lib, &[plain(KeyCode::Enter)]), Some(Some("review".into())));
+    }
+
+    #[test]
+    fn esc_clears_the_filter_then_closes_and_a_narrow_screen_stacks() {
+        let mut lib = library();
+        lib.key(&plain(KeyCode::Char('z')));
+        assert_eq!(lib.key(&plain(KeyCode::Esc)), Step::Stay);
+        assert_eq!(lib.visible().len(), 3);
+        assert_eq!(lib.key(&plain(KeyCode::Esc)), Step::Done(None));
+        let rows = library().draw(60, 24, &lk()).rows;
+        assert!(rows.iter().any(|r| r.starts_with("┄┄┄")) && rows.iter().all(|r| display_width(r) <= 60), "{rows:#?}");
+    }
+}

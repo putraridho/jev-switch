@@ -1,0 +1,341 @@
+//! `/resume` on the full screen: the sessions list ([`crate::views::session_picker`]) with a
+//! preview of the selected session beside it (its title, turns per provider, and the last
+//! exchanges), and the marks the session library keeps: pin, tag, archive.
+//!
+//! ```text
+//! ━━ SESSIONS ━━━━━━━━━━━━━ 3 of 3 · this folder ┊ Fix flaky watch test
+//! › type to search                               ┊ 12 turns · codex 9 · claude 3
+//!                                                ┊
+//! TODAY                                          ┊ you    why does the watch test
+//! ▸ Fix flaky watch test       12 turns · 09:41  ┊        flake on macOS?
+//! [↑↓] move [⏎] continue [ctrl p] pin [ctrl t] tag [del] archive [esc] close
+//! ```
+//!
+//! Typing searches; Ctrl-P pins or unpins, Ctrl-T asks for a tag (Enter saves it, Esc drops
+//! it), Delete archives the session (it leaves the list; `/sessions archived` finds it). The
+//! marks are applied by the command once the view closes, whatever was chosen.
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use crossterm::event::{KeyCode, KeyEvent};
+use jev_session::application::session_library::marks::Mark;
+use jev_session::domain::saved_session::SessionEntry;
+use jev_session::domain::session_meta::clean_tag;
+use jev_session::domain::turn_record::TurnRecord;
+
+use crate::input::editor::Editor;
+use crate::render::look::{self, gutter, keys, Look};
+use crate::render::width::pad_to_width;
+use crate::render::{display_width, truncate_to_width};
+use crate::views::interactive::{ctrl, field_key, typed, Drawn, Interactive, Step};
+use crate::views::session_picker::{Key, Outcome, Picker};
+
+/// Reads a saved session's turns for the preview.
+pub type Previews = Box<dyn Fn(&Path) -> Vec<TurnRecord> + Send>;
+
+/// What the view gives back: the session to continue (if any) and the marks to save.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ResumeOutcome {
+    pub chosen: Option<PathBuf>,
+    pub marks: Vec<(PathBuf, Mark)>,
+}
+
+/// Under this many columns the preview steps aside.
+const SIDE_BY_SIDE: usize = 90;
+/// The widest the preview is drawn.
+const PREVIEW_MAX: usize = 48;
+/// The column between the list and the preview.
+const DIVIDER: &str = " ┊ ";
+/// The exchanges the preview shows, newest last.
+const EXCHANGES: usize = 3;
+
+pub struct ResumeView {
+    picker: Picker,
+    now_ms: u64,
+    previews: Previews,
+    /// Turns read so far, by session.
+    read: RefCell<HashMap<PathBuf, Vec<TurnRecord>>>,
+    pinned: HashSet<PathBuf>,
+    tags: HashMap<PathBuf, Vec<String>>,
+    marks: Vec<(PathBuf, Mark)>,
+    /// The tag being typed, while Ctrl-T asks for one.
+    tagging: Option<Editor>,
+}
+
+impl ResumeView {
+    /// `page`: how many sessions show at once ([`crate::views::session_picker::page_for`]).
+    pub fn new(entries: Vec<SessionEntry>, now_ms: u64, page: usize, marks: (HashSet<PathBuf>, HashMap<PathBuf, Vec<String>>), previews: Previews) -> Self {
+        let (pinned, tags) = marks;
+        Self { picker: Picker::new(entries, page), now_ms, previews, read: RefCell::default(), pinned, tags, marks: Vec::new(), tagging: None }
+    }
+
+    fn selected(&self) -> Option<&SessionEntry> {
+        self.picker.selected().map(|i| &self.picker.entries()[i])
+    }
+
+    fn done(&mut self, chosen: Option<PathBuf>) -> Step<ResumeOutcome> {
+        Step::Done(ResumeOutcome { chosen, marks: std::mem::take(&mut self.marks) })
+    }
+
+    fn tag_key(&mut self, k: &KeyEvent) -> Step<ResumeOutcome> {
+        let Some(editor) = self.tagging.as_mut() else { return Step::Stay };
+        match k.code {
+            KeyCode::Esc => self.tagging = None,
+            KeyCode::Char('c') if ctrl(k) => self.tagging = None,
+            KeyCode::Enter => {
+                let tag = clean_tag(editor.text());
+                self.tagging = None;
+                if let (Some(tag), Some(path)) = (tag, self.selected().map(|e| e.path.clone())) {
+                    let tags = self.tags.entry(path.clone()).or_default();
+                    if !tags.contains(&tag) {
+                        tags.push(tag.clone());
+                        self.marks.push((path, Mark::Tag(tag)));
+                    }
+                }
+            }
+            _ => {
+                field_key(editor, k);
+            }
+        }
+        Step::Stay
+    }
+
+    /// Words before a session's facts: `pinned`, `#tag`.
+    fn mark_words(&self, e: &SessionEntry) -> String {
+        let mut words: Vec<String> = Vec::new();
+        if self.pinned.contains(&e.path) {
+            words.push("pinned".into());
+        }
+        words.extend(self.tags.get(&e.path).into_iter().flatten().map(|t| format!("#{t}")));
+        words.join(" ")
+    }
+
+    fn list(&self, width: usize, lk: &Look) -> Vec<String> {
+        let mut picker_rows = self.picker.list_rows(self.now_ms, width, lk, &|e| self.mark_words(e));
+        if let Some(editor) = &self.tagging {
+            // The search line becomes the tag being typed.
+            picker_rows[2] = truncate_to_width(&format!("{} {}", lk.decide("tag ›"), crate::render::clean(editor.text())), width);
+            picker_rows[3] = lk.decide(&look::rule(width));
+        }
+        picker_rows
+    }
+
+    /// The selected session: title, turns per provider, then the last exchanges.
+    fn preview(&self, width: usize, height: usize, lk: &Look) -> Vec<String> {
+        let Some(e) = self.selected() else { return Vec::new() };
+        let mut read = self.read.borrow_mut();
+        let turns = read.entry(e.path.clone()).or_insert_with(|| (self.previews)(&e.path));
+        let mut per: Vec<(String, usize)> = Vec::new();
+        for t in turns.iter() {
+            let p = t.provider.to_string();
+            match per.iter_mut().find(|(name, _)| *name == p) {
+                Some((_, n)) => *n += 1,
+                None => per.push((p, 1)),
+            }
+        }
+        let fit = |s: String| truncate_to_width(&s, width);
+        let mut rows = vec![fit(lk.strong(&crate::render::clean(&e.title)))];
+        let mut facts = vec![crate::render::text::plural(e.info.turns, "turn", "turns")];
+        facts.extend(per.iter().map(|(p, n)| format!("{p} {n}")));
+        rows.push(fit(lk.faint(&facts.join(" · "))));
+        let marks = self.mark_words(e);
+        if !marks.is_empty() {
+            rows.push(fit(lk.secondary(&marks)));
+        }
+        let body = width.saturating_sub(look::GUTTER).max(8);
+        for t in turns.iter().rev().take(EXCHANGES).collect::<Vec<_>>().into_iter().rev() {
+            rows.push(String::new());
+            let asked: Vec<String> = crate::render::wrap_to_width(&one_line(&t.prompt), body).into_iter().take(2).map(|l| lk.ink(&l)).collect();
+            rows.extend(gutter("you", &asked, width, lk));
+            if !t.reply.trim().is_empty() {
+                rows.push(String::new());
+                let said: Vec<String> = crate::render::wrap_to_width(&one_line(&t.reply), body).into_iter().take(3).map(|l| lk.secondary(&l)).collect();
+                rows.extend(gutter(&t.provider.to_string(), &said, width, lk));
+            }
+        }
+        rows.truncate(height);
+        rows
+    }
+
+    fn keys_row(&self, width: usize, lk: &Look) -> String {
+        if self.tagging.is_some() {
+            return keys(&[("⏎", "save tag"), ("esc", "never mind")], width, lk);
+        }
+        keys(&[("↑↓", "move"), ("⏎", "continue"), ("ctrl p", "pin"), ("ctrl t", "tag"), ("del", "archive"), ("esc", "close")], width, lk)
+    }
+}
+
+/// A message as one line, `…` where it was cut.
+fn one_line(text: &str) -> String {
+    let flat = crate::render::text::one_line(text);
+    let words: Vec<&str> = flat.split_whitespace().collect();
+    words.join(" ")
+}
+
+impl Interactive for ResumeView {
+    type Out = ResumeOutcome;
+
+    fn key(&mut self, k: &KeyEvent) -> Step<ResumeOutcome> {
+        if self.tagging.is_some() {
+            return self.tag_key(k);
+        }
+        let path = self.selected().map(|e| e.path.clone());
+        let key = match k.code {
+            KeyCode::Char('p') if ctrl(k) => {
+                if let Some(path) = path {
+                    let on = !self.pinned.remove(&path);
+                    if on {
+                        self.pinned.insert(path.clone());
+                    }
+                    self.marks.push((path, Mark::Pin(on)));
+                }
+                return Step::Stay;
+            }
+            KeyCode::Char('t') if ctrl(k) => {
+                if path.is_some() {
+                    self.tagging = Some(Editor::default());
+                }
+                return Step::Stay;
+            }
+            KeyCode::Delete => {
+                if let (Some(path), Some(i)) = (path, self.picker.selected()) {
+                    self.picker.remove(i);
+                    self.marks.push((path, Mark::Archive(true)));
+                }
+                return Step::Stay;
+            }
+            KeyCode::Char('c') if ctrl(k) => Key::Interrupt,
+            KeyCode::Up => Key::Up,
+            KeyCode::Down => Key::Down,
+            KeyCode::PageUp => Key::PageUp,
+            KeyCode::PageDown => Key::PageDown,
+            KeyCode::Enter => Key::Enter,
+            KeyCode::Esc => Key::Cancel,
+            KeyCode::Backspace => Key::Backspace,
+            _ => match typed(k) {
+                Some(c) => Key::Char(c),
+                None => return Step::Stay,
+            },
+        };
+        match self.picker.press(key) {
+            Outcome::Continue => Step::Stay,
+            Outcome::Chosen(i) => {
+                let chosen = self.picker.entries().get(i).map(|e| e.path.clone());
+                self.done(chosen)
+            }
+            Outcome::Cancelled => self.done(None),
+        }
+    }
+
+    fn paste(&mut self, text: &str) {
+        for c in text.chars().filter(|c| !c.is_control()) {
+            let _ = self.key(&crate::views::interactive::plain(KeyCode::Char(c)));
+        }
+    }
+
+    fn draw(&self, width: usize, height: usize, lk: &Look) -> Drawn {
+        let mut rows;
+        if width < SIDE_BY_SIDE {
+            rows = self.list(width, lk);
+            rows.push(look::dashed(width, lk));
+            rows.extend(self.preview(width, 6, lk));
+            rows.truncate(height.saturating_sub(2));
+            rows.push(String::new());
+            rows.push(self.keys_row(width, lk));
+            return Drawn::rows(rows);
+        }
+        let pw = (width * 2 / 5).min(PREVIEW_MAX);
+        let lw = width - pw - display_width(DIVIDER);
+        let mut left = self.list(lw, lk);
+        left.resize(height.saturating_sub(2).max(left.len()), String::new());
+        left.truncate(height.saturating_sub(2));
+        let right = self.preview(pw, height.saturating_sub(2), lk);
+        rows = left
+            .iter()
+            .enumerate()
+            .map(|(i, l)| truncate_to_width(format!("{}{}{}", pad_to_width(l, lw), lk.rule_ink(DIVIDER), right.get(i).cloned().unwrap_or_default()).trim_end(), width))
+            .collect();
+        rows.push(String::new());
+        rows.push(self.keys_row(width, lk));
+        Drawn::rows(rows)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render::Style;
+    use crate::views::interactive::{plain, press_all};
+    use crossterm::event::KeyModifiers;
+    use jev_backend::ProviderId;
+    use jev_session::domain::saved_session::SessionInfo;
+
+    const NOW: u64 = 10 * 86_400_000;
+
+    fn lk() -> Look {
+        Look::with(Style::off(), crate::render::ColorDepth::TrueColor, crate::render::look::DARK)
+    }
+
+    fn entry(title: &str, turns: usize) -> SessionEntry {
+        SessionEntry { path: PathBuf::from(format!("{title}.db")), info: SessionInfo { turns, last_used_ms: NOW - 60_000, providers: vec![ProviderId::Codex], current: None }, title: title.into() }
+    }
+
+    fn turn(prompt: &str, reply: &str) -> TurnRecord {
+        TurnRecord { prompt: prompt.into(), provider: ProviderId::Codex, model: "gpt".into(), reply: reply.into(), tools: vec![], ok: true }
+    }
+
+    fn view() -> ResumeView {
+        let previews: Previews = Box::new(|p: &Path| if p == Path::new("watch test.db") { vec![turn("why does the watch test flake?", "FSEvents batches changes."), turn("yes, do 1", "waits with a timeout now")] } else { vec![] });
+        ResumeView::new(vec![entry("watch test", 2), entry("debounce", 7)], NOW, 10, (HashSet::new(), HashMap::new()), previews)
+    }
+
+    fn ctrl_key(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
+    }
+
+    #[test]
+    fn the_list_has_a_preview_of_the_selected_session() {
+        let rows = view().draw(110, 24, &lk()).rows;
+        assert_eq!(rows.len(), 24);
+        assert!(rows[0].starts_with("━━ SESSIONS ━") && rows[0].ends_with("┊ watch test"), "{rows:#?}");
+        assert!(rows[1].ends_with("┊ 2 turns · codex 2"), "{rows:#?}");
+        assert!(rows.iter().any(|r| r.ends_with("┊ you    why does the watch test flake?")), "{rows:#?}");
+        assert!(rows.iter().any(|r| r.ends_with("┊ codex  waits with a timeout now")), "{rows:#?}");
+        assert!(rows[23].starts_with("[↑↓] move   [⏎] continue   [ctrl p] pin   [ctrl t] tag   [del] archive   [esc] close"), "{rows:#?}");
+        assert!(rows.iter().all(|r| display_width(r) <= 110));
+        let narrow = view().draw(70, 30, &lk()).rows;
+        assert!(narrow.iter().any(|r| r.starts_with("┄┄┄")) && narrow.iter().all(|r| display_width(r) <= 70), "{narrow:#?}");
+    }
+
+    #[test]
+    fn enter_continues_the_selected_session_and_esc_keeps_this_one() {
+        let mut v = view();
+        assert_eq!(press_all(&mut v, &[plain(KeyCode::Down), plain(KeyCode::Enter)]), Some(ResumeOutcome { chosen: Some("debounce.db".into()), marks: vec![] }));
+        assert_eq!(press_all(&mut view(), &[plain(KeyCode::Esc)]), Some(ResumeOutcome::default()));
+    }
+
+    #[test]
+    fn pin_tag_and_archive_are_shown_at_once_and_given_back() {
+        let mut v = view();
+        v.key(&ctrl_key('p'));
+        assert!(v.draw(110, 24, &lk()).rows.iter().any(|r| r.contains("pinned · 2 turns")));
+        v.key(&ctrl_key('t'));
+        assert!(v.draw(110, 24, &lk()).rows[23].starts_with("[⏎] save tag"));
+        for c in "#Flaky".chars() {
+            v.key(&plain(KeyCode::Char(c)));
+        }
+        assert!(v.draw(110, 24, &lk()).rows[2].starts_with("tag › #Flaky"));
+        v.key(&plain(KeyCode::Enter));
+        v.key(&plain(KeyCode::Down));
+        v.key(&plain(KeyCode::Delete));
+        assert!(!v.draw(110, 24, &lk()).rows.iter().any(|r| r.contains("debounce")), "archived sessions leave the list");
+        let out = press_all(&mut v, &[plain(KeyCode::Esc)]).unwrap();
+        assert_eq!(out.chosen, None);
+        assert_eq!(
+            out.marks,
+            vec![("watch test.db".into(), Mark::Pin(true)), ("watch test.db".into(), Mark::Tag("flaky".into())), ("debounce.db".into(), Mark::Archive(true))]
+        );
+    }
+}
