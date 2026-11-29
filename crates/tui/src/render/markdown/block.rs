@@ -58,7 +58,7 @@ pub(super) struct Fence {
 pub(super) fn code_line(line: &str, fence: &mut Fence, lk: &Look) -> String {
     let line = line.trim_end();
     let body = match fence.lang {
-        Some(lang) => highlight_line(lang, line, &mut fence.state, lk.style),
+        Some(lang) => highlight_line(lang, line, &mut fence.state, lk),
         None => lk.secondary(line),
     };
     format!("    {body}")

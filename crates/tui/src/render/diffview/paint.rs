@@ -2,7 +2,6 @@ use super::word_diff::Piece;
 use jev_changes::domain::diff_parse::{FileDiff, LineKind};
 use crate::render::highlight::{highlight_line, Lang, LineState};
 use crate::render::look::Look;
-use crate::render::style::Style;
 use crate::render::width::{display_width, truncate_to_width};
 
 /// Widest a diff line's tint runs (its text, after the number and the mark): past this the
@@ -24,12 +23,13 @@ pub(super) fn paint_text(
     kind: LineKind,
     lang: Option<Lang>,
     state: &mut LineState,
-    style: Style,
+    lk: &Look,
 ) -> String {
+    let style = lk.style;
     if !style.enabled {
         return cell_text.to_string();
     }
-    let highlighted = lang.map(|l| highlight_line(l, cell_text, state, style));
+    let highlighted = lang.map(|l| highlight_line(l, cell_text, state, lk));
     if kind == LineKind::Context {
         return highlighted.unwrap_or_else(|| cell_text.to_string());
     }

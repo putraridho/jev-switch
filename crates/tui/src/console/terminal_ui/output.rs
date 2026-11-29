@@ -208,13 +208,10 @@ impl Inner {
             return;
         } else if narration {
             self.step(uifmt::narration(&text, style, width))
-        } else if let Some(route) = self.last_route.as_ref().filter(|_| attribution_gutter_enabled()) {
-            // The answer says who wrote it, so a mid-session switch shows at a glance.
-            let laid_out = uifmt::answer_text(&text, style, width.saturating_sub(2));
-            uifmt::ProviderTheme::from_env(style).attributed_answer(&[(route.provider.as_str(), route.model.as_str())], &laid_out)
         } else {
-            // On the interactive screen the answer shares the margin of the rows around it.
-            if self.front.is_some() {
+            // On the interactive screen the answer shares the margin of the rows around it,
+            // its speaker in the left column; `JEV_CODE_GUTTER=1` asks for the same column here.
+            if self.front.is_some() || attribution_gutter_enabled() {
                 let speaker = self.last_route.as_ref().map_or(String::new(), |r| uifmt::roles::prose::speaker_name(&r.provider, &r.model));
                 uifmt::answer_panel(&uifmt::answer_text(&text, style, width.saturating_sub(uifmt::look::GUTTER)), &speaker, style, width)
             } else {

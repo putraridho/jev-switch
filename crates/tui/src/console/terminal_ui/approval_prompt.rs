@@ -28,7 +28,7 @@ pub(super) fn indented(text: &str) -> String {
 
 impl Inner {
     /// The approval question laid out for the terminal as it is right now.
-    pub(super) fn question(&self, tool: &str, review: &Review, always: bool, note: Option<&str>) -> uifmt::Prompt {
+    pub(super) fn question(&self, tool: &str, review: &Review, always: Option<&str>, note: Option<&str>) -> uifmt::Prompt {
         uifmt::permission_prompt(&uifmt::Question {
             tool,
             notes: &review.notes,
@@ -73,7 +73,8 @@ impl Console {
         };
         let project = self.lock().cfg.project.clone();
         let review = review::review(&req.tool, &req.input, Some(&project));
-        let question = PendingQuestion { tool: req.tool.clone(), review, offered, note };
+        let always = offer.as_ref().ok().map(always_plan::Always::label);
+        let question = PendingQuestion { tool: req.tool.clone(), review, always, note };
 
         let full = {
             let mut g = self.lock();
@@ -180,13 +181,14 @@ pub(super) fn decision_for(key: AnswerKey, offered: bool) -> Option<Decision> {
 pub(super) struct PendingQuestion {
     tool: String,
     review: Review,
-    offered: bool,
+    /// What `a` would save, when it is offered.
+    always: Option<String>,
     note: Option<String>,
 }
 
 impl PendingQuestion {
     pub(super) fn layout(&self, g: &Inner) -> uifmt::Prompt {
-        g.question(&self.tool, &self.review, self.offered, self.note.as_deref())
+        g.question(&self.tool, &self.review, self.always.as_deref(), self.note.as_deref())
     }
 }
 

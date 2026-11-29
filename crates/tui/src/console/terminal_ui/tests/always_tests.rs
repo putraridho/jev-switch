@@ -19,7 +19,7 @@ fn always_for_a_path_blocked_call_saves_the_folder_and_says_exactly_what_was_sav
     let d = ask(&mut c, &blocked_touch("touch /tmp/spike/outside.txt"));
     assert_eq!(d, Some(Decision::AllowAlways));
     let e = err.text();
-    assert!(e.contains("[a]lways in this project"), "{e}");
+    assert!(e.contains("[a] Always for Bash(touch:*)"), "{e}");
     assert!(e.contains("[a] also lets Claude Code use everything in the folder /tmp/spike"), "{e}");
     assert!(e.trim_end().ends_with("✓ allowed, and always in this project: Bash(touch:*) and folder /tmp/spike"), "{e}");
     let saved = jev_approval::infrastructure::claude_settings_file::load(&jev_approval::domain::settings_document::local_settings_path(&dir)).unwrap();

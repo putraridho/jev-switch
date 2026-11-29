@@ -9,7 +9,7 @@ fn a_plain_console_prints_route_tools_and_answers_without_any_escape() {
     c.event(&Event::Text("the answer".into()));
     let e = err.text();
     assert!(e.contains("  → claude · sonnet-5-5   explain · first turn"), "{e}");
-    assert!(e.contains("  ⏺ Edit src/a.rs"), "{e}");
+    assert!(e.contains("       → edit   src/a.rs"), "{e}");
     assert!(e.contains("  ✗ denied Bash"), "{e}");
     assert_eq!(out.text(), "the answer\n");
     assert!(!e.contains('\x1b') && !out.text().contains('\x1b'));
@@ -56,7 +56,7 @@ fn a_live_console_draws_the_status_line_and_keeps_lines_from_interleaving_with_i
     let erase = uifmt::clear_line();
     let route_at = e.find("→ codex · gpt-6").expect("route line");
     assert!(e[..route_at].ends_with(&format!("{erase}  ")), "the status line is erased before the route line: {e:?}");
-    let tool_at = e.find("⏺ Bash cargo test").expect("tool line");
+    let tool_at = e.find("→ bash   cargo test").expect("tool line");
     let status_after_tool = &e[tool_at..];
     assert!(status_after_tool.contains("codex · gpt-6") && status_after_tool.contains("Bash cargo test"), "{e:?}");
     assert!(e.contains("2s"), "the tick shows the elapsed time: {e:?}");
@@ -167,11 +167,11 @@ fn a_cancelled_turn_prints_nothing_of_its_own() {
 
 #[test]
 fn plain_notes_become_warning_lines() {
-    assert_eq!(note_line("[jev] unavailable (timeout); routing without its judgment", Style::off()), "  ⚠ jev: unavailable (timeout); routing without its judgment");
-    assert_eq!(note_line("something else", Style::off()), "  ⚠ something else");
+    assert_eq!(note_line("[jev] unavailable (timeout); routing without its judgment", Style::off()), "  ✗ jev: unavailable (timeout); routing without its judgment");
+    assert_eq!(note_line("something else", Style::off()), "  ✗ something else");
     let (mut c, _, err) = console(false, Style::off(), true);
     c.note("[orchestrate] could not write x\n\nsecond");
-    assert_eq!(err.text(), "  ⚠ orchestrate: could not write x\n  ⚠ second\n");
+    assert_eq!(err.text(), "  ✗ orchestrate: could not write x\n  ✗ second\n");
 }
 
 #[test]

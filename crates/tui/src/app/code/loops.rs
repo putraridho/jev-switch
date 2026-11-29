@@ -65,7 +65,7 @@ pub(super) async fn edit_loop(repl: &mut Repl, term: &Term, console: &Console, s
                 // Messages typed during the turn run next, in order, until one stops the loop.
                 while flow == Flow::Continue {
                     let Some(next) = console.take_queued() else { break };
-                    console.out(&format!("{} {}", term.out_style.cyan("›"), next.replace('\n', "\n  ")));
+                    console.out(&format!("{} {}", crate::render::look::Look::new(term.out_style).ink("›"), next.replace('\n', "\n  ")));
                     lineedit::history::remember(&mut editor, &next, history.as_deref());
                     flow = run_line(repl, &mut editor, sigint, &next).await;
                 }

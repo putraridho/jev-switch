@@ -1,5 +1,7 @@
 //! `Repl::handle`: the dispatch from a parsed command to what does it.
 
+use crate::render::Notice;
+use crate::render::look::Look;
 use crate::command::Command;
 use crate::render as uifmt;
 use crate::repl::session::{Flow, Io, Repl};
@@ -62,12 +64,12 @@ impl Repl {
             Command::ShowMode => self.page_out(&self.mode_sheet()),
             Command::New => {
                 self.fresh_session();
-                self.console.out(&format!("{} new session", style.green("✓")));
+                self.console.out(&format!("{} new session", Notice::Done.paint(style)));
             }
             Command::Clear => {
                 self.console.clear_screen();
                 self.fresh_session();
-                self.console.out(&format!("{} new session", style.green("✓")));
+                self.console.out(&format!("{} new session", Notice::Done.paint(style)));
             }
             Command::Compact(focus) => return self.compact(focus.as_deref(), io).await,
             Command::Context => self.page_out(&self.context_text()),
@@ -122,17 +124,17 @@ impl Repl {
             Command::Diff(args) => self.diff(args.as_deref(), io),
             Command::Rewind(turn) => self.rewind(turn, io),
             Command::Undo => self.undo(io).await,
-            Command::Invalid(message) => self.console.out(&format!("{} {message}", style.yellow("⚠"))),
+            Command::Invalid(message) => self.console.out(&format!("{} {message}", Notice::Failed.paint(style))),
             Command::Ext(cmd) => return self.ext_command(cmd, io).await,
             Command::Unknown { typed, args, suggestion } => {
                 if let Some(flow) = self.custom(&typed, &args, io).await {
                     return flow;
                 }
-                let mut text = format!("{} unknown command {typed}", style.red("✗"));
+                let mut text = format!("{} unknown command {typed}", Notice::Failed.paint(style));
                 if let Some(s) = suggestion {
-                    text.push_str(&format!(". Did you mean {}?", style.cyan(s)));
+                    text.push_str(&format!(". Did you mean {}?", Look::new(style).ink(s)));
                 }
-                text.push_str(&format!(" Type {} for the commands.", style.cyan("/help")));
+                text.push_str(&format!(" Type {} for the commands.", Look::new(style).ink("/help")));
                 self.console.out(&text);
             }
         }

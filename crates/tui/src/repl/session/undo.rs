@@ -1,5 +1,6 @@
 //! `/undo`: revert the last turn's changes, after asking.
 
+use crate::render::Notice;
 use jev_changes::domain::undo_report::UndoError;
 use crate::render as uifmt;
 use crate::repl::session::{Io, Repl};
@@ -23,7 +24,7 @@ impl Repl {
             return;
         }
         if let Some(w) = summary.outside.warning() {
-            self.console.out(&format!("  {} {}", style.yellow("⚠"), w));
+            self.console.out(&format!("  {} {}", Notice::NeedsYou.paint(style), w));
         }
         let files = views::turns::file_changes(&summary);
         let noun = if files.len() == 1 { "file" } else { "files" };
@@ -32,7 +33,7 @@ impl Repl {
         let Some(confirm) = io.confirm.as_mut() else {
             self.console.out(&format!(
                 "{} Not undone: asking needs a terminal. Run /undo in an interactive session.",
-                style.yellow("⚠")
+                Notice::NeedsYou.paint(style)
             ));
             return;
         };
@@ -49,7 +50,7 @@ impl Repl {
                         parts.push(format!("{verb} {}", jev_shared::domain::text::one_line(&list.join(", "))));
                     }
                 }
-                self.console.out(&format!("{} reverted: {}", style.green("✓"), parts.join("; ")));
+                self.console.out(&format!("{} reverted: {}", Notice::Done.paint(style), parts.join("; ")));
             }
             Err(UndoError::ChangedSince(changed)) => {
                 let steps = [

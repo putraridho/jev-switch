@@ -15,6 +15,8 @@
 //! `~/.jev-router.env`. Everything here is pure over text, so each rule is a unit test;
 //! [`Layered::load`] only reads the three files.
 
+use crate::render::Notice;
+use crate::render::look::Look;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -198,10 +200,10 @@ pub fn settings_text(layered: &Layered, active: Option<&str>, available: &[Strin
     }
     let width = layered.settings.iter().map(|s| s.key.len()).max().unwrap_or(0);
     for s in &layered.settings {
-        lines.push(format!("  {:<width$}  {}  {}", style.cyan(&crate::render::clean(&s.key)), crate::render::clean(&s.value), style.dim(&format!("({})", s.source))));
+        lines.push(format!("  {:<width$}  {}  {}", Look::new(style).ink(&crate::render::clean(&s.key)), crate::render::clean(&s.value), style.dim(&format!("({})", s.source))));
     }
     let profile_row = match (active, available.is_empty()) {
-        (Some(name), _) => format!("  active profile {}", style.cyan(&crate::render::clean(name))),
+        (Some(name), _) => format!("  active profile {}", Look::new(style).ink(&crate::render::clean(name))),
         (None, true) => style.dim("  no profiles (profiles/<name>.env in the config folder, then --profile <name>)"),
         (None, false) => style.dim("  no profile active (--profile <name> or JEV_PROFILE)"),
     };
@@ -211,7 +213,7 @@ pub fn settings_text(layered: &Layered, active: Option<&str>, available: &[Strin
         lines.push(format!("  available: {}", crate::render::clean(&available.join(", "))));
     }
     for problem in &layered.problems {
-        lines.push(format!("{} {}", style.yellow("⚠"), crate::render::clean(problem)));
+        lines.push(format!("{} {}", Notice::NeedsYou.paint(style), crate::render::clean(problem)));
     }
     lines.join("\n")
 }
@@ -296,7 +298,7 @@ mod tests {
         let l = Layered::merge(&[(Source::Profile("ci".into()), "JEV_PROVIDERS=off\nPASSWORD=x")]);
         let text = settings_text(&l, Some("ci"), &["ci".into(), "work".into()], Style::off());
         assert!(text.contains("JEV_PROVIDERS  off  (profile ci)") && text.contains("active profile ci") && text.contains("available: ci, work"), "{text}");
-        assert!(text.contains("⚠ profile ci: PASSWORD is a secret"), "{text}");
+        assert!(text.contains("◆ profile ci: PASSWORD is a secret"), "{text}");
         assert!(settings_text(&Layered::default(), None, &[], Style::off()).contains("no profiles"));
     }
 

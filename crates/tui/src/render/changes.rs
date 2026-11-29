@@ -142,21 +142,6 @@ pub fn relativize_paths(text: &str, project_dir: &Path) -> String {
     out
 }
 
-/// One tool call: `  ⏺ Edit src/a.rs`, the mark faint, the verb ink, the detail secondary. Paths inside the project are relative,
-/// whitespace and newlines are collapsed to single spaces, and the line is cut with an
-/// ellipsis to `width`.
-pub fn tool_line(summary: &str, project_dir: &Path, style: Style, width: usize) -> String {
-    let lk = Look::new(style);
-    let body = relativize_paths(&one_line(summary), project_dir);
-    let (verb, detail) = body.split_once(' ').unwrap_or((&body, ""));
-    let line = if detail.is_empty() {
-        format!("  {} {}", lk.faint("⏺"), lk.ink(verb))
-    } else {
-        format!("  {} {} {}", lk.faint("⏺"), lk.ink(verb), lk.secondary(detail))
-    };
-    truncate_to_width(&line, clamp_width(width))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,50 +232,5 @@ mod tests {
         assert_eq!(diff_colorize(diff, OFF), diff);
         assert_eq!(diff_colorize("", ON), "");
         assert_eq!(diff_colorize("+a\r\n", ON), format!("{}\n", Look::new(ON).add_line("+a\r")));
-    }
-
-    #[test]
-    fn tool_lines() {
-        let dir = Path::new("/home/me/proj");
-        for (summary, want) in [
-            ("Edit /home/me/proj/src/a.rs", "  ⏺ Edit src/a.rs"),
-            ("Edit src/a.rs", "  ⏺ Edit src/a.rs"),
-            ("Read /home/me/proj2/x.rs", "  ⏺ Read /home/me/proj2/x.rs"),
-            ("Read /home/me/proj-old/x.rs", "  ⏺ Read /home/me/proj-old/x.rs"),
-            ("Bash cd /home/me/proj && cargo test", "  ⏺ Bash cd . && cargo test"),
-            ("Bash ls /home/me/proj/", "  ⏺ Bash ls ."),
-            ("Grep foo --path=/home/me/proj/src", "  ⏺ Grep foo --path=src"),
-            ("Edit /elsewhere/a.rs", "  ⏺ Edit /elsewhere/a.rs"),
-            ("Bash echo a\n  b\tc", "  ⏺ Bash echo a b c"),
-            ("Write /home/me/proj/a.rs and /home/me/proj/b.rs", "  ⏺ Write a.rs and b.rs"),
-        ] {
-            assert_eq!(tool_line(summary, dir, OFF, 80), want, "{summary}");
-        }
-        // the project dir with a trailing slash behaves the same; the root dir changes nothing
-        assert_eq!(tool_line("Edit /p/a.rs", Path::new("/p/"), OFF, 80), "  ⏺ Edit a.rs");
-        assert_eq!(tool_line("Edit /p/a.rs", Path::new("/"), OFF, 80), "  ⏺ Edit /p/a.rs");
-    }
-
-    #[test]
-    fn tool_lines_are_cut_to_width() {
-        let dir = Path::new("/p");
-        let cmd = format!("Bash {}", "cargo test --all-targets ".repeat(10));
-        for w in [MIN_WIDTH, 30, 50, 120] {
-            let s = tool_line(&cmd, dir, ON, w);
-            assert!(display_width(&s) <= w, "{w}");
-            assert!(strip_ansi(&s).ends_with('…') || w >= 120);
-        }
-        assert_eq!(tool_line("Bash 日本語日本語日本語日本語日本語日本語", dir, OFF, 20), "  ⏺ Bash 日本語日本…");
-        let hostile = tool_line("Bash \x1b[2Jrm", dir, OFF, 40);
-        no_esc(&hostile);
-        assert_eq!(hostile, "  ⏺ Bash rm");
-    }
-
-    #[test]
-    fn tool_line_separates_action_from_detail() {
-        let line = tool_line("Edit a", Path::new("/p"), ON, 40);
-        let lk = Look::new(ON);
-        assert!(line.contains(&lk.ink("Edit")), "{line:?}");
-        assert!(line.contains(&lk.secondary("a")), "{line:?}");
     }
 }

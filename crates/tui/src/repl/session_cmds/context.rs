@@ -1,5 +1,6 @@
 //! The conversation as context: `/compact`, `/context`, `/cost`, `/export`, `/copy`.
 
+use crate::render::Notice;
 use std::io::IsTerminal;
 use super::{resolve};
 
@@ -73,7 +74,7 @@ impl Repl {
         let TurnEnd::Done(report, elapsed) = end else { return Flow::Aborted };
         self.finish(&report, elapsed);
         if report.status != TurnStatus::Answered || report.text.trim().is_empty() {
-            self.console.out(&format!("{} Not compacted: no summary came back, so the session is as it was.", style.yellow("⚠")));
+            self.console.out(&format!("{} Not compacted: no summary came back, so the session is as it was.", Notice::Failed.paint(style)));
             return Flow::Continue;
         }
         let turns = self.log.turns().len();
@@ -82,7 +83,7 @@ impl Repl {
         self.carry.push(compact_note(&report.text));
         self.carry.extend(waiting);
         let noun = if turns == 1 { "turn" } else { "turns" };
-        self.console.out(&format!("{} compacted {turns} {noun}: your next message starts a fresh session from the summary above", style.green("✓")));
+        self.console.out(&format!("{} compacted {turns} {noun}: your next message starts a fresh session from the summary above", Notice::Done.paint(style)));
         Flow::Continue
     }
 
@@ -165,12 +166,12 @@ impl Repl {
         match written {
             Ok(()) => {
                 self.audit_event(jev_shared::domain::audit::Event::Export { path: target.display().to_string() });
-                self.console.out(&format!("{} saved {} turns to {} (secrets masked)", style.green("✓"), self.log.turns().len(), target.display()));
+                self.console.out(&format!("{} saved {} turns to {} (secrets masked)", Notice::Done.paint(style), self.log.turns().len(), target.display()));
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                self.console.out(&format!("{} {} exists already; give another name: /export <file>", style.yellow("⚠"), target.display()));
+                self.console.out(&format!("{} {} exists already; give another name: /export <file>", Notice::NeedsYou.paint(style), target.display()));
             }
-            Err(e) => self.console.out(&format!("{} cannot write {}: {e}", style.yellow("⚠"), target.display())),
+            Err(e) => self.console.out(&format!("{} cannot write {}: {e}", Notice::Failed.paint(style), target.display())),
         }
     }
 
@@ -183,9 +184,9 @@ impl Repl {
         };
         let lines = answer.lines().count();
         match host::clipboard::copy_to_clipboard(answer.trim_end(), std::io::stderr().is_terminal()) {
-            Ok(Copied::By(tool)) => self.console.out(&format!("{} copied the last answer ({lines} lines) with {tool}", style.green("✓"))),
-            Ok(Copied::Terminal) => self.console.out(&format!("{} sent the last answer ({lines} lines) to the terminal's clipboard", style.green("✓"))),
-            Err(e) => self.console.out(&format!("{} not copied: {e}", style.yellow("⚠"))),
+            Ok(Copied::By(tool)) => self.console.out(&format!("{} copied the last answer ({lines} lines) with {tool}", Notice::Done.paint(style))),
+            Ok(Copied::Terminal) => self.console.out(&format!("{} sent the last answer ({lines} lines) to the terminal's clipboard", Notice::Done.paint(style))),
+            Err(e) => self.console.out(&format!("{} not copied: {e}", Notice::Failed.paint(style))),
         }
     }
 }

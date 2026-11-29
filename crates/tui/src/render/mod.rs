@@ -33,11 +33,11 @@ pub mod extension_view;
 pub mod failure;
 pub mod gauge;
 pub mod highlight;
-pub mod identity;
+pub mod color;
 pub mod look;
 pub mod markdown;
+pub mod notice;
 pub mod motion;
-pub mod packs;
 pub mod permissions;
 pub mod provider_view;
 pub mod race;
@@ -59,16 +59,14 @@ pub mod workflows;
 pub mod wrap;
 
 pub use ansi::{clear_line, hide_cursor, restore_cursor, save_cursor, show_cursor, strip_ansi, up_row};
-pub use changes::{changes_block, diff_colorize, relativize_paths, tool_line, FileChange, MAX_CHANGE_ROWS};
+pub use changes::{changes_block, diff_colorize, relativize_paths, FileChange, MAX_CHANGE_ROWS};
 pub use crate::command_table::{command_names, command_usage, Cmd, Group, COMMANDS, KEYS};
 pub use completion::{complete, completion_start, hint, Candidate, CompleteCtx, SkillChoice};
 pub use diffview::word_diff::{word_diff, Piece};
 pub use diffview::{render_diff, render_hunk, DiffOpts, Fold, Layout, FOLD_AFTER, SPLIT_MIN_WIDTH};
 pub use failure::{error_block, failover_block, failover_note, next_steps_for, no_route_message, problem_block};
-pub use identity::color::{ColorDepth, Rgb};
-pub use identity::events::{ChipFacts, Health, NativeEvent};
-pub use identity::overrides::{OverrideError, ThemeOverrides};
-pub use identity::{builtin_identity, Identity, Palette, ProviderTheme};
+pub use color::{ColorDepth, Rgb};
+pub use notice::{notice, Notice};
 pub use markdown::{answer_text, AnswerLayout};
 pub use permissions::{allowed_by_setting, auto_allowed, denied_without_asking, remembered_allowed, permission_answered, permission_prompt, permissions_text, Prompt, Question};
 pub use provider_view::{provider_glyphs, providers_table, AvailRow, ProviderStatus};
@@ -113,7 +111,16 @@ mod tests {
         no_esc(&turn_summary(&facts(), OFF));
         no_esc(&changes_block(&[fc('M', "a", 1, 1)], OFF, 40));
         no_esc(&diff_colorize("+a\n-b\n@@ x\n", OFF));
-        no_esc(&tool_line("Edit a", Path::new("/p"), OFF, 40));
+        no_esc(&tool_row("Edit a", Path::new("/p"), OFF, 40));
+        for kind in [Notice::Done, Notice::Failed, Notice::NeedsYou] {
+            no_esc(&notice(kind, "text", OFF));
+        }
+        let lines = ["ls".to_string(), "- old".to_string(), "+ new".to_string()];
+        for tool in ["Bash", "Edit"] {
+            let p = permission_prompt(&Question { tool, notes: &["x=1".to_string()], lines: &lines, always: Some("Bash(ls:*)"), note: Some("n"), style: OFF, width: 40 });
+            no_esc(&p.text);
+            no_esc(&p.tail);
+        }
         no_esc(&help_text(OFF, 100));
         no_esc(&status_text(&StatusFacts::default(), OFF, 80));
         no_esc(&providers_table(&all_rows, OFF, 80));
@@ -135,7 +142,7 @@ mod tests {
                 error_block(&ErrorKind::Auth, "bad\nthing", &["Do `x`".to_string()], OFF),
             ),
             (changes_block(&[fc('M', "a", 1, 1)], ON, 40), changes_block(&[fc('M', "a", 1, 1)], OFF, 40)),
-            (tool_line("Edit a", Path::new("/p"), ON, 40), tool_line("Edit a", Path::new("/p"), OFF, 40)),
+            (tool_row("Edit a", Path::new("/p"), ON, 40), tool_row("Edit a", Path::new("/p"), OFF, 40)),
             (help_text(ON, 100), help_text(OFF, 100)),
             (doctor_summary(&[item(Severity::Warn, "t", "", &[])], ON), doctor_summary(&[item(Severity::Warn, "t", "", &[])], OFF)),
             (status_line("m", Duration::from_secs(3), Some("a"), 40, ON), status_line("m", Duration::from_secs(3), Some("a"), 40, OFF)),

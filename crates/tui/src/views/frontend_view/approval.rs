@@ -21,15 +21,8 @@ pub(super) fn choice(label: &str, selected: bool, width: usize, th: &Theme) -> S
     look::list_row(selected, label, width, &Look::new(th.0))
 }
 
-/// The title of an approval card: `allow this command?` for a shell command, `allow Edit?`
-/// for another tool, and `w1 · codex asks` when a worker (`id`, `provider`) is the one asking.
-pub(super) fn approval_title(tool: &str, asker: Option<(&str, &str)>) -> String {
-    match asker {
-        Some((id, provider)) => format!("{id} · {provider} asks"),
-        None if tool == "Bash" => "allow this command?".to_string(),
-        None => format!("allow {tool}?"),
-    }
-}
+/// The title of an approval card, shared with the console's question.
+pub(super) use crate::render::permissions::approval_title;
 
 /// One choice as it sits in the row: the marker, the keycap, the label.
 struct Choice<'a> {

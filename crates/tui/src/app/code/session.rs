@@ -110,10 +110,10 @@ pub(super) fn startup(repl: &mut Repl, args: &Args, term: &Term, console: &Conso
     let rows = views::providers::avail_rows(&repl.engine.runtime, now);
     console.out(&views::startup::banner(repl.engine.dir(), home, repl.engine.enabled(), &rows, style, width));
     if let Some(notice) = state_dir.and_then(|d| jev_turn::infrastructure::inflight::recovery_notice(d, repl.engine.dir())) {
-        console.out(&style.yellow(&notice));
+        console.out(&format!("  {}", crate::render::notice(crate::render::Notice::NeedsYou, notice.trim_start(), style)));
     }
     if repl.engine.hooks().settings_changed {
-        console.out(&style.yellow("⚠ this project's .claude/settings.json changed since you trusted it, so Claude Code is not loading it: /hooks to review, /hooks trust to accept"));
+        console.out(&crate::render::notice(crate::render::Notice::NeedsYou, "this project's .claude/settings.json changed since you trusted it, so Claude Code is not loading it: /hooks to review, /hooks trust to accept", style));
     }
     if args.resume {
         match repl.engine.resume() {

@@ -21,7 +21,7 @@ async fn settings_commands_change_the_engine_and_say_so() {
     let o = r.out.text();
     assert!(o.contains("model: codex") && o.contains("routing: off (Claude only)") && o.contains("orchestrate: on"), "{o}");
     assert!(o.contains("thinking: on") && o.contains("thinking: off"), "{o}");
-    assert!(o.contains("⚠ unknown provider"), "{o}");
+    assert!(o.contains("✗ unknown provider"), "{o}");
     run(&mut r, "/providers").await;
     assert!(r.out.text().contains("● claude"), "{}", r.out.text());
 }
@@ -174,7 +174,7 @@ async fn permissions_lists_adds_removes_and_adds_folders() {
     run(&mut r, "/permissions dir data").await;
     run(&mut r, "/permissions dir nowhere").await;
     let o = r.out.text();
-    assert!(o.contains("✓ added folder") && o.contains("data") && o.contains("⚠"), "{o}");
+    assert!(o.contains("✓ added folder") && o.contains("data") && o.contains("✗ "), "{o}");
     r.out.clear();
 
     run(&mut r, "/permissions").await;

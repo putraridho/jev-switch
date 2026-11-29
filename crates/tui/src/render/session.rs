@@ -436,12 +436,13 @@ pub fn terminal_setup_text(f: &TerminalSetupFacts, style: Style) -> String {
     };
     lines.push(format!("  {} {}", style.bold(name), style.dim(&format!("· add to {}", f.file))));
     lines.push(String::new());
+    let lk = Look::new(style);
     for l in f.snippet.lines() {
-        lines.push(format!("    {}", style.cyan(l)));
+        lines.push(format!("    {}", lk.ink(l)));
     }
     lines.push(String::new());
     if f.can_install {
-        lines.push(format!("  {} {}", style.dim("Let jev-code add it (with a backup):"), style.cyan("/terminal-setup install")));
+        lines.push(format!("  {} {}", style.dim("Let jev-code add it (with a backup):"), lk.ink("/terminal-setup install")));
     }
     lines.push(format!("  {}", style.dim(&format!("Then: {}.", f.reload))));
     lines.join("\n")

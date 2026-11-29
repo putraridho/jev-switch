@@ -1,5 +1,6 @@
 //! Commands on the session itself: `/rename` and `/resume`.
 
+use crate::render::Notice;
 use jev_session::domain::saved_session::ResumeError;
 use crate::render as uifmt;
 use crate::repl::session::Repl;
@@ -26,7 +27,7 @@ impl Repl {
         let saving = self.engine.save_now();
         self.said_if_failed(saving, "the name");
         let when = if saved { "" } else { " (kept with your first message)" };
-        self.console.out(&format!("{} this session is now called \u{201c}{set}\u{201d}{}", style.green("✓"), style.dim(when)));
+        self.console.out(&format!("{} this session is now called \u{201c}{set}\u{201d}{}", Notice::Done.paint(style), style.dim(when)));
     }
 
 

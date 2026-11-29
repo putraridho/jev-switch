@@ -18,6 +18,34 @@ use crate::render::ColorDepth;
         assert!(crate::render::display_width(&tool_row(&"x".repeat(300), Path::new("/p"), OFF, 40)) <= 40);
     }
 
+    #[test]
+    fn tool_rows_shorten_project_paths_and_keep_one_clean_line() {
+        let dir = Path::new("/home/me/proj");
+        for (summary, want) in [
+            ("Edit /home/me/proj/src/a.rs", "edit   src/a.rs"),
+            ("Read /home/me/proj2/x.rs", "read   /home/me/proj2/x.rs"),
+            ("Read /home/me/proj-old/x.rs", "read   /home/me/proj-old/x.rs"),
+            ("Bash cd /home/me/proj && cargo test", "bash   cd . && cargo test"),
+            ("Bash ls /home/me/proj/", "bash   ls ."),
+            ("Grep foo --path=/home/me/proj/src", "grep   foo --path=src"),
+            ("Bash echo a\n  b\tc", "bash   echo a b c"),
+            ("Write /home/me/proj/a.rs and /home/me/proj/b.rs", "write  a.rs and b.rs"),
+        ] {
+            assert_eq!(tool_row(summary, dir, OFF, 80), format!("       → {want}"), "{summary}");
+        }
+        assert_eq!(tool_row("Edit /p/a.rs", Path::new("/p/"), OFF, 80), "       → edit   a.rs");
+        assert_eq!(tool_row("Edit /p/a.rs", Path::new("/"), OFF, 80), "       → edit   /p/a.rs");
+        let hostile = tool_row("Bash \x1b[2Jrm", Path::new("/p"), OFF, 40);
+        assert!(!hostile.contains('\x1b'), "{hostile:?}");
+        assert_eq!(hostile, "       → bash   rm");
+        let cmd = format!("Bash {}", "cargo test --all-targets ".repeat(10));
+        for w in [crate::render::MIN_WIDTH, 30, 50, 120] {
+            let s = tool_row(&cmd, Path::new("/p"), ON, w);
+            assert!(crate::render::display_width(&s) <= w, "{w}");
+            assert!(strip_ansi(&s).ends_with('…') || w >= 120);
+        }
+    }
+
 
     #[test]
     fn delegation_has_its_own_mark_and_a_worker_result_says_who_did_what() {

@@ -2,6 +2,7 @@
 //! `/keys` (or `?` on an empty box) is the key cheat sheet, `/whatsnew` shows the changelog.
 //! Every screen is a pure function of the command table and the embedded changelog.
 
+use crate::render::look::Look;
 use crate::render::{command_usage, display_width, truncate_to_width, wrap_to_width, Style, COMMANDS, KEYS, MIN_WIDTH};
 
 /// The changelog, newest version first; each version starts with a `## <version>` line.
@@ -69,14 +70,15 @@ fn rows(entries: &[(String, &str)], style: Style, width: usize) -> Vec<String> {
     let col = entries.iter().map(|(k, _)| display_width(k)).max().unwrap_or(0) + 2;
     let side = width >= 2 + col + 30;
     let mut lines = Vec::new();
+    let lk = Look::new(style);
     for (key, about) in entries {
         if side {
             for (i, part) in wrap_to_width(about, width - 2 - col).iter().enumerate() {
-                let lead = if i == 0 { format!("  {}{}", style.cyan(key), " ".repeat(col - display_width(key))) } else { " ".repeat(2 + col) };
+                let lead = if i == 0 { format!("  {}{}", lk.ink(key), " ".repeat(col - display_width(key))) } else { " ".repeat(2 + col) };
                 lines.push(format!("{lead}{part}"));
             }
         } else {
-            lines.push(truncate_to_width(&format!("  {}", style.cyan(key)), width));
+            lines.push(truncate_to_width(&format!("  {}", lk.ink(key)), width));
             lines.extend(wrap_to_width(about, width - 4).iter().map(|p| format!("    {p}")));
         }
     }

@@ -28,7 +28,7 @@ impl Repl {
         let style = self.out_style();
         let args = match diff_args::parse_args(rest.unwrap_or("")) {
             Ok(a) => a,
-            Err(e) => return self.console.out(&format!("{} {e}", Look::new(style).decide("⚠"))),
+            Err(e) => return self.console.out(&crate::render::notice(crate::render::Notice::Failed, &e.to_string(), style)),
         };
         if args.list {
             return self.page_out(&diff_args::checkpoint_list(self.engine.change_history(), self.console.width(), style));
@@ -89,7 +89,7 @@ impl Repl {
     fn review_hunks(&mut self, files: &[FileDiff], opts: &DiffOpts, newest_only: bool, io: &mut Io<'_>) {
         let style = self.out_style();
         let Some(confirm) = io.confirm.as_mut() else {
-            self.console.out(&format!("{} Review needs a terminal to ask in. Run /diff --review in an interactive session.", Look::new(style).decide("⚠")));
+            self.console.out(&format!("{} Review needs a terminal to ask in. Run /diff --review in an interactive session.", crate::render::Notice::NeedsYou.paint(style)));
             return;
         };
         let opts = DiffOpts { fold: Fold::Open, ..*opts };
@@ -149,7 +149,7 @@ impl Repl {
         let consequence = format!("Would undo {turns} {noun}: {} {goes} back", files.join(", "));
         self.console.out(&rewind_sheet(history, Some(number), Some(&consequence), &[("y", "rewind"), ("n", "keep")], width, &lk));
         let Some(confirm) = io.confirm.as_mut() else {
-            self.console.out(&format!("{} Not rewound: asking needs a terminal. Run /rewind in an interactive session.", Look::new(style).decide("⚠")));
+            self.console.out(&format!("{} Not rewound: asking needs a terminal. Run /rewind in an interactive session.", crate::render::Notice::NeedsYou.paint(style)));
             return;
         };
         if !confirm.confirm(&format!("Rewind to before turn {number}? [y/N] ")) {

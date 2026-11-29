@@ -29,8 +29,8 @@ use super::*;
         let lines: Vec<&str> = out.split('\n').collect();
         assert_eq!(lines.len(), 4);
         assert_eq!(strip_ansi(&out), "  rust\n        let s = \"hi\";\n\n    fn f() {}");
-        assert!(lines[1].contains("\x1b[35mlet\x1b[0m") && lines[1].contains("\x1b[32m\"hi\"\x1b[0m"), "{out:?}");
-        assert!(lines[3].contains("\x1b[35mfn\x1b[0m"), "{out:?}");
+        assert!(lines[1].contains(&lk().strong("let")) && lines[1].contains(&lk().secondary("\"hi\"")), "{out:?}");
+        assert!(lines[3].contains(&lk().strong("fn")), "{out:?}");
         // a long code line is still not wrapped
         let long = format!("```rust\nlet x = \"{}\";\n```", "word ".repeat(40));
         assert_eq!(answer_text(&long, ON, 30).matches('\n').count(), 1);
@@ -39,9 +39,9 @@ use super::*;
     #[test]
     fn diff_blocks_colour_added_and_removed_lines() {
         let out = answer_text("```diff\n@@ -1 +1 @@\n-old\n+new\n ctx\n```", ON, 80);
-        assert!(out.contains("\x1b[36m@@ -1 +1 @@\x1b[0m"), "{out:?}");
-        assert!(out.contains("    \x1b[31m-old\x1b[0m"), "{out:?}");
-        assert!(out.contains("    \x1b[32m+new\x1b[0m"), "{out:?}");
+        assert!(out.contains(&lk().secondary("@@ -1 +1 @@")), "{out:?}");
+        assert!(out.contains(&format!("    {}", lk().alert("-old"))), "{out:?}");
+        assert!(out.contains(&format!("    {}", lk().added("+new"))), "{out:?}");
     }
 
     #[test]

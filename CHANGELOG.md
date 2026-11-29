@@ -50,6 +50,9 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **The side panel draws faster and writes less.** Each chat row is measured and padded once, and blank stretches are skipped with a cursor move instead of being written as spaces, which about halves the bytes of a full repaint.
 - **The side panel no longer drops PLANS and CONTEXT on a short terminal.** The team list gives way first (activity lines, then workers, counted in `… and N more`), and a panel that still does not fit ends in `…`. The narrow team strip counts the workers it leaves out (`+3`) and cuts a planner name too long for the row instead of leaving it blank.
 - **Less work while idle.** The first frame after a pause no longer replays every frame it missed (about a second of full CPU), an open worker no longer keeps the screen redrawing 60 times a second, and the worker list is read at most twice a second between turns. The side panel's turn clock counts whole seconds.
+- **The console and REPL lines use the new look too.** A tool approval outside the interactive screen now reads like its card (`── ALLOW THIS COMMAND? ──`, `[y] Allow once   [a] Always for …   [n] No`), tool calls print as `→ read   src/a.rs` steps instead of `⏺ Read`, and REPL notices mark what happened with `✓` done, `✗` failed or `◆` needs you instead of a yellow `⚠`.
+- **Code blocks are coloured from the theme's palette**, so they read on light terminals as on dark ones: keywords in bold, strings in a softer ink, comments faint. Nothing is coloured with colour off.
+- **Providers are named, never coloured.** `JEV_CODE_GUTTER=1` now puts the speaker in the left column instead of a provider-coloured bar; `JEV_CODE_PALETTE`, `JEV_CODE_THEME_OVERRIDES` and the theme packs are gone.
 
 ## 1.17.0
 
