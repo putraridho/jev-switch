@@ -71,10 +71,8 @@ pub(super) fn carry_out(
             Action::Bell => screen.raw("\x07"),
             Action::Copy(text) => {
                 let chars = text.chars().count();
-                app.notice = Some(match crate::app::host::clipboard::copy_to_clipboard(&text, true) {
-                    Ok(_) => (format!("copied {chars} characters"), std::time::Instant::now()),
-                    Err(why) => (format!("could not copy: {why}"), std::time::Instant::now()),
-                });
+                let copied = crate::app::host::clipboard::copy_to_clipboard(&text, true).map(|_| chars);
+                app.notice = Some((crate::views::screen_selection::copy_notice(copied), std::time::Instant::now()));
             }
             Action::Open(url) => {
                 let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };

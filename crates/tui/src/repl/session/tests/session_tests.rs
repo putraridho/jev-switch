@@ -90,7 +90,7 @@ async fn a_shell_command_shows_its_output_and_goes_with_the_next_message() {
     let mut r = rig("bang", "read -r first; printf 'FIN:%s\\n' \"$first\"");
     run(&mut r, "!echo hello-from-shell").await;
     let o = r.out.text();
-    assert!(o.contains("hello-from-shell") && o.contains("✓ exit 0") && o.contains("goes with your next message"), "{o}");
+    assert!(o.contains("hello-from-shell") && o.contains("┄ exit 0 · ") && o.contains("goes with your next message"), "{o}");
     assert_eq!(r.repl.carry.len(), 1);
     assert!(r.repl.with_carry("now fix it").starts_with("I ran `echo hello-from-shell` in the shell; it exited 0."));
     assert!(r.repl.with_carry("now fix it").ends_with("---\n\nnow fix it"));

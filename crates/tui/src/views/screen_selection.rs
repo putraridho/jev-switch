@@ -164,6 +164,29 @@ pub fn highlight(rows: &mut [String], sel: &Selection) {
     }
 }
 
+/// The notice after a copy: `✓ copied 67 characters`, or `✗ could not copy: …`.
+pub fn copy_notice(copied: Result<usize, String>) -> String {
+    match copied {
+        Ok(chars) => format!("{COPIED_MARK} copied {chars} characters"),
+        Err(why) => format!("{FAILED_MARK} could not copy: {why}"),
+    }
+}
+
+const COPIED_MARK: char = '✓';
+const FAILED_MARK: char = '✗';
+
+/// A copy notice painted: the confirmation in added, a failed copy in alert. `None` for any
+/// other notice, which the caller paints as it does.
+pub fn paint_copy_notice(text: &str, lk: &crate::render::look::Look) -> Option<String> {
+    if text.starts_with(&format!("{COPIED_MARK} copied ")) {
+        Some(lk.added(text))
+    } else if text.starts_with(&format!("{FAILED_MARK} could not copy")) {
+        Some(lk.alert(text))
+    } else {
+        None
+    }
+}
+
 /// Part of a word, path or link for a double-click.
 fn wordish(c: char) -> bool {
     c.is_alphanumeric() || "_-./:~@#%+=?&$".contains(c)
@@ -252,6 +275,29 @@ mod tests {
         assert_eq!(r[0], "a\x1b[7mb\x1b[31m\x1b[7mcd\x1b[0m\x1b[7m\x1b[27mef");
         assert_eq!(r[1], "gh");
         assert_eq!(crate::render::strip_ansi(&r[0]), "abcdef");
+    }
+
+    #[test]
+    fn a_copy_is_confirmed_in_added_and_a_failure_in_alert() {
+        use crate::render::look::Look;
+        use crate::render::{ColorDepth, Style};
+        let lk = Look::with(Style::on(), ColorDepth::TrueColor, false);
+        let done = copy_notice(Ok(67));
+        assert_eq!(done, "✓ copied 67 characters");
+        assert_eq!(paint_copy_notice(&done, &lk), Some(lk.added("✓ copied 67 characters")));
+        let failed = copy_notice(Err("no clipboard tool".into()));
+        assert_eq!(failed, "✗ could not copy: no clipboard tool");
+        assert_eq!(paint_copy_notice(&failed, &lk), Some(lk.alert(&failed)));
+        assert_eq!(paint_copy_notice("Press Ctrl-C again to exit", &lk), None);
+        let plain = Look::with(Style::off(), ColorDepth::TrueColor, false);
+        assert_eq!(paint_copy_notice(&done, &plain).as_deref(), Some("✓ copied 67 characters"));
+    }
+
+    #[test]
+    fn the_selection_stays_reverse_video_with_no_colour_of_its_own() {
+        let mut r = rows(&["plain text"]);
+        highlight(&mut r, &Selection { anchor: (0, 0), head: (0, 4) });
+        assert_eq!(r[0], "\x1b[7mplain\x1b[27m text");
     }
 
     #[test]

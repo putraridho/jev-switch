@@ -1,6 +1,7 @@
 //! `!command`: run it in a shell, keep a bounded tail of its output for the next message.
 
 pub mod full_output;
+pub mod view;
 
 use std::collections::VecDeque;
 use std::path::Path;
@@ -26,6 +27,8 @@ pub struct ShellRun {
     pub failed: Option<String>,
     /// A long output, kept whole in a file, with its digest ([`full_output`]).
     pub full: Option<full_output::FullOutput>,
+    /// How long it ran.
+    pub took: std::time::Duration,
 }
 
 /// Run `command` with the platform's shell (`sh -c`, `cmd /C` on Windows) in `dir`, stdin closed, stderr joined to stdout; each line
@@ -43,10 +46,11 @@ pub fn keep_dir(project: &Path) -> Option<&Path> {
 /// [`run_shell`] that also keeps a long output whole under `<keep>/.jev/outputs` when `keep`
 /// is given (the project folder), for the next message to point at.
 pub fn run_shell_with(command: &str, dir: &Path, keep: Option<&Path>, on_line: &mut dyn FnMut(&str)) -> ShellRun {
+    let started = std::time::Instant::now();
     let child = jev_shared::infrastructure::platform::shell_merged(command).current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).spawn();
     let mut child = match child {
         Ok(c) => c,
-        Err(e) => return ShellRun { command: command.to_string(), output: String::new(), truncated: false, code: None, failed: Some(e.to_string()), full: None },
+        Err(e) => return ShellRun { command: command.to_string(), output: String::new(), truncated: false, code: None, failed: Some(e.to_string()), full: None, took: started.elapsed() },
     };
     // The pipe is read on its own thread: a job the command left in the background (`npm run
     // dev &`) keeps it open after `sh` exits, and the session must not wait for that job.
@@ -104,9 +108,10 @@ pub fn run_shell_with(command: &str, dir: &Path, keep: Option<&Path>, on_line: &
     let truncated = output.cut;
     let output = output.into_text();
     let full = if truncated { keeper.and_then(full_output::Keeper::finish) } else { None };
+    let took = started.elapsed();
     match status {
-        Ok(status) => ShellRun { command: command.to_string(), output, truncated, code: status.code(), failed: None, full },
-        Err(e) => ShellRun { command: command.to_string(), output, truncated, code: None, failed: Some(e.to_string()), full },
+        Ok(status) => ShellRun { command: command.to_string(), output, truncated, code: status.code(), failed: None, full, took },
+        Err(e) => ShellRun { command: command.to_string(), output, truncated, code: None, failed: Some(e.to_string()), full, took },
     }
 }
 
