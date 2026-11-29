@@ -7,10 +7,10 @@ fn panel_sorts_what_needs_you_first_and_names_each_state_in_words() {
     let ws = [w("w1", WorkerState::Done), w("w2", WorkerState::WaitingApproval), w("w3", WorkerState::Running)];
     let p = agents_panel(&ws, 100, OFF);
     let rows: Vec<&str> = p.lines().collect();
-    assert!(rows[0].contains("Agents") && rows[0].contains("1 of 3"), "{p}");
-    assert!(rows[1].contains("waiting") && rows[1].contains("w2"));
-    assert!(rows[2].contains("running"));
-    assert!(rows[3].contains("done") && rows[3].contains("1.2K tok") && rows[3].contains("$0.04"));
+    assert!(rows[0].starts_with("AGENTS ─") && rows[0].ends_with(" 1 OF 3 DONE"), "{p}");
+    assert!(rows[1].starts_with("  ◆ w2  codex gpt-x  waiting"), "{p}");
+    assert!(rows[2].starts_with("  ▶ w3  codex gpt-x  running"), "{p}");
+    assert!(rows[3].starts_with("  ✓ w1") && rows[3].contains("done") && rows[3].contains("1.2K tok") && rows[3].contains("$0.04"));
     assert!(!p.contains('\x1b'));
 }
 
@@ -18,7 +18,29 @@ fn panel_sorts_what_needs_you_first_and_names_each_state_in_words() {
 fn a_running_worker_shows_its_last_action_instead_of_the_task() {
     let mut r = w("w1", WorkerState::Running);
     r.last_action = Some("editing src/parser.rs".into());
-    assert!(agents_panel(&[r], 100, OFF).contains("editing src/parser.rs"));
+    let p = agents_panel(&[r], 100, OFF);
+    assert_eq!(p.lines().nth(2), Some("    └ editing src/parser.rs"), "{p}");
+}
+
+#[test]
+fn a_worker_that_moved_after_a_limit_strikes_its_old_provider_and_a_retry_says_so() {
+    let mut x = w("w1", WorkerState::Running);
+    x.provider = "agy".into();
+    x.model = String::new();
+    x.moved_from = Some("codex".into());
+    x.attempt = 2;
+    let plain = agents_panel(&[x.clone()], 100, OFF);
+    assert!(plain.lines().nth(1).unwrap().starts_with("  ▶ w1  codex agy  running"), "{plain}");
+    assert!(plain.contains("↻ try 2"), "{plain}");
+    let on = agents_panel(&[x], 100, ON);
+    assert!(on.contains("\x1b[9m"), "struck through: {on:?}");
+    assert_eq!(strip_ansi(&on), plain);
+}
+
+#[test]
+fn every_state_has_its_mark() {
+    let marks: Vec<&str> = [WorkerState::WaitingApproval, WorkerState::Running, WorkerState::Queued, WorkerState::Failed, WorkerState::Cancelled, WorkerState::Done].iter().map(|s| s.glyph()).collect();
+    assert_eq!(marks, ["◆", "▶", "○", "✗", "■", "✓"]);
 }
 
 #[test]

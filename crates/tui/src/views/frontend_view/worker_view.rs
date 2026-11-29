@@ -4,8 +4,10 @@
 use jev_orchestration::domain::worker_step::WorkerStep;
 
 use crate::app::screen_state::{App, WorkerView};
+use crate::render::look::{gutter, keys, rule, Look, GUTTER};
 use crate::render::wrap::wrap_to_width;
-use crate::render::{truncate_to_width, Style};
+use crate::render::{display_width, truncate_to_width, Style};
+use crate::views::agent_workers::step_row;
 
 use super::layout::spread;
 
@@ -13,29 +15,35 @@ use super::layout::spread;
 const RESULT_ROWS: usize = 6;
 /// Rows of reasoning shown for one thought.
 const THOUGHT_ROWS: usize = 3;
+/// Where a step's argument (and what the tool returned) starts: the arrow, then the
+/// seven-column tool word of [`step_row`].
+const ARG: usize = 9;
 
-/// Exactly `height` rows for the pane: the title, then the newest steps that fit (or older
+/// Exactly `height` rows for the pane: the title row set into a rule with the neighbouring
+/// workers on the right, a secondary status line, then the newest steps that fit (or older
 /// ones as far as the view is scrolled back).
 pub(super) fn worker_rows(app: &App, view: &WorkerView, width: usize, height: usize, style: Style) -> Vec<String> {
-    let chip = app.workers.iter().find(|w| w.id == view.id);
+    let lk = Look::new(style);
+    let at = app.workers.iter().position(|w| w.id == view.id);
+    let chip = at.map(|i| &app.workers[i]);
     let who = chip.map_or(String::new(), |c| if c.model.is_empty() { format!(" · {}", c.provider) } else { format!(" · {} {}", c.provider, c.model) });
     let state = match chip {
-        Some(c) if c.running => format!(" · running {}", clock(c.age_ms)),
-        Some(_) => " · done, waiting for the planner to review".to_string(),
-        None => " · finished".to_string(),
+        Some(c) if c.running => format!("running {}", clock(c.age_ms)),
+        Some(_) => "done, waiting for the planner to review".to_string(),
+        None => "finished".to_string(),
     };
     let calls = view.steps.iter().filter(|s| matches!(s, WorkerStep::Tool(_))).count();
-    let title = format!("  {} {}{who}{state} · {calls} tool calls", style.accent("◆"), style.bold(&format!("Worker {}", view.id)));
-    let keys = style.dim("Esc back");
-    let mut out = vec![spread(&title, &keys, width), String::new()];
+    let status = lk.secondary(&format!("{state} · {calls} {}", if calls == 1 { "call" } else { "calls" }));
+    let back = keys(&[("esc", "back")], width, &lk);
+    let mut out = vec![title_row(&format!("{}{who}", view.id), &neighbours(app, at), width, &lk), spread(&status, &back, width), String::new()];
 
-    let body = step_lines(&view.steps, width, style);
+    let body = step_lines(&view.id, &view.steps, width, &lk);
     let room = height.saturating_sub(out.len());
-    let back = view.scroll.min(body.len().saturating_sub(room));
-    let end = body.len() - back;
+    let scrolled = view.scroll.min(body.len().saturating_sub(room));
+    let end = body.len() - scrolled;
     let start = end.saturating_sub(room);
     if body.is_empty() {
-        out.push(style.dim("  No steps logged yet. A worker started before this version logs none."));
+        out.push(lk.faint("No steps logged yet. A worker started before this version logs none."));
     }
     out.extend(body[start..end].iter().cloned());
     out.truncate(height);
@@ -45,48 +53,76 @@ pub(super) fn worker_rows(app: &App, view: &WorkerView, width: usize, height: us
     out
 }
 
+/// `w1 · codex gpt-6.1-terra ──────────── ‹ chat   w2 ›`: the name in strong ink, a faint
+/// rule, and the neighbours (faint) flush right.
+fn title_row(name: &str, nav: &str, width: usize, lk: &Look) -> String {
+    let nw = display_width(name);
+    let rw = if nav.is_empty() { 0 } else { display_width(nav) + 1 };
+    if nw + 2 + rw > width {
+        return truncate_to_width(&lk.strong(name), width);
+    }
+    let fill = width - nw - 1 - rw;
+    let mut row = format!("{} {}", lk.strong(name), lk.rule_ink(&rule(fill)));
+    if !nav.is_empty() {
+        row.push(' ');
+        row.push_str(&lk.faint(nav));
+    }
+    row
+}
+
+/// `‹ w1   w3 ›`: the worker before this one (or the chat) and the one after it.
+fn neighbours(app: &App, at: Option<usize>) -> String {
+    let Some(i) = at else { return String::new() };
+    let before = if i == 0 { "chat" } else { app.workers[i - 1].id.as_str() };
+    match app.workers.get(i + 1) {
+        Some(next) => format!("‹ {before}   {} ›", next.id),
+        None => format!("‹ {before}"),
+    }
+}
+
 /// A worker's steps as printed text (`/worker` outside the full screen).
 pub fn worker_log_text(id: &str, steps: &[WorkerStep], width: usize, style: Style) -> String {
-    let mut out = vec![style.bold(&format!("Worker {id}"))];
-    let body = step_lines(steps, width.saturating_sub(1).max(20), style);
+    let lk = Look::new(style);
+    let width = width.saturating_sub(1).max(20);
+    let mut out = vec![title_row(id, "", width, &lk)];
+    let body = step_lines(id, steps, width, &lk);
     if body.is_empty() {
-        out.push(style.dim("  No steps logged."));
+        out.push(lk.faint("No steps logged."));
     }
     out.extend(body);
     out.join("\n")
 }
 
-/// Every step laid out in rows of `width`.
-fn step_lines(steps: &[WorkerStep], width: usize, style: Style) -> Vec<String> {
-    let inner = width.saturating_sub(6).max(10);
+/// Every step laid out in rows of `width`: `→` rows for tool calls, what they returned under
+/// the argument (failures in alert), reasoning in faint italics, and what the worker wrote
+/// under its own id in the speaker column.
+fn step_lines(id: &str, steps: &[WorkerStep], width: usize, lk: &Look) -> Vec<String> {
+    let thought_w = width.saturating_sub(2).max(10);
+    let said_w = width.saturating_sub(GUTTER).max(10);
+    let indent = " ".repeat(ARG);
     let mut out = Vec::new();
     for step in steps {
         match step {
-            WorkerStep::Tool(t) => out.push(truncate_to_width(&format!("  {} {}", style.accent("⏺"), t), width)),
+            WorkerStep::Tool(t) => out.push(step_row(t, width, lk)),
             WorkerStep::Result { ok, text } => {
                 let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
-                for (i, l) in lines.iter().take(RESULT_ROWS).enumerate() {
-                    let lead = if i == 0 { "⎿ " } else { "  " };
-                    let shown = format!("    {lead}{l}");
-                    out.push(truncate_to_width(&if *ok { style.dim(&shown) } else { style.red(&shown) }, width));
+                for l in lines.iter().take(RESULT_ROWS) {
+                    let shown = truncate_to_width(l, width.saturating_sub(ARG));
+                    out.push(format!("{indent}{}", if *ok { lk.secondary(&shown) } else { lk.alert(&shown) }));
                 }
                 if lines.len() > RESULT_ROWS {
-                    out.push(style.dim(&format!("      … {} more lines", lines.len() - RESULT_ROWS)));
+                    out.push(format!("{indent}{}", lk.faint(&format!("… {} more lines", lines.len() - RESULT_ROWS))));
                 }
             }
             WorkerStep::Thought(t) => {
-                for (i, l) in wrap_to_width(t.trim(), inner).into_iter().take(THOUGHT_ROWS).enumerate() {
-                    let lead = if i == 0 { "✻ " } else { "  " };
-                    out.push(style.dim(&style.italic(&format!("  {lead}{l}"))));
+                for l in wrap_to_width(t.trim(), thought_w).into_iter().take(THOUGHT_ROWS) {
+                    out.push(format!("  {}", lk.faint(&lk.style.italic(&l))));
                 }
             }
             WorkerStep::Said(t) => {
+                let lines: Vec<String> = t.trim().lines().flat_map(|l| wrap_to_width(l, said_w)).map(|l| lk.ink(&l)).collect();
                 out.push(String::new());
-                for l in t.trim().lines() {
-                    for w in wrap_to_width(l, inner) {
-                        out.push(format!("    {w}"));
-                    }
-                }
+                out.extend(gutter(id, &lines, width, lk));
                 out.push(String::new());
             }
         }
@@ -105,6 +141,41 @@ mod tests {
     use super::*;
     use crate::app::screen_state::tests_support::app_for_view;
 
+    fn chip(id: &str) -> crate::app::screen_state::WorkerChip {
+        crate::app::screen_state::WorkerChip { id: id.into(), provider: "codex".into(), model: "gpt-6.1-terra".into(), running: true, age_ms: 44_000, tools: 0, activity: None }
+    }
+
+    #[test]
+    fn the_title_names_the_worker_and_its_neighbours_and_steps_read_as_arrows() {
+        let mut app = app_for_view();
+        app.workers = vec![chip("w1"), chip("w2")];
+        let steps = vec![
+            WorkerStep::Tool("Read src/importer.rs".into()),
+            WorkerStep::Thought("empty input should return Ok".into()),
+            WorkerStep::Tool("Bash cargo test importer".into()),
+            WorkerStep::Result { ok: false, text: "importer::empty FAILED".into() },
+            WorkerStep::Result { ok: true, text: "14 passed".into() },
+            WorkerStep::Said("Tests pass.".into()),
+        ];
+        let view = WorkerView { id: "w1".into(), steps, scroll: 0 };
+        let rows = worker_rows(&app, &view, 60, 14, Style::off());
+        assert!(rows[0].starts_with("w1 · codex gpt-6.1-terra ─") && rows[0].ends_with("─ ‹ chat   w2 ›"), "{}", rows[0]);
+        assert_eq!(crate::render::display_width(&rows[0]), 60);
+        assert!(rows[1].starts_with("running 0:44 · 2 calls"), "{}", rows[1]);
+        assert_eq!(&rows[3..9], ["→ read   src/importer.rs", "  empty input should return Ok", "→ bash   cargo test importer", "         importer::empty FAILED", "         14 passed", ""]);
+        assert_eq!(rows[9], "w1     Tests pass.");
+        let last = WorkerView { id: "w2".into(), steps: vec![], scroll: 0 };
+        assert!(worker_rows(&app, &last, 60, 5, Style::off())[0].ends_with("─ ‹ w1"));
+    }
+
+    #[test]
+    fn colour_only_adds_escapes_and_failures_are_alert() {
+        let steps = vec![WorkerStep::Tool("Edit a.rs".into()), WorkerStep::Result { ok: false, text: "boom".into() }];
+        let on = worker_log_text("w1", &steps, 60, Style::on());
+        assert_eq!(crate::render::strip_ansi(&on), worker_log_text("w1", &steps, 60, Style::off()));
+        assert!(on.contains('\x1b'));
+    }
+
     #[test]
     fn the_view_shows_the_newest_steps_and_scrolls_back() {
         let app = app_for_view();
@@ -114,10 +185,12 @@ mod tests {
         let mut view = WorkerView { id: "w1-1".into(), steps, scroll: 0 };
         let rows = worker_rows(&app, &view, 80, 10, Style::off());
         assert_eq!(rows.len(), 10);
-        assert!(rows[0].contains("Worker w1-1") && rows[0].contains("31 tool calls") && rows[0].contains("Esc back"), "{}", rows[0]);
-        assert!(rows.iter().any(|r| r.contains("All done.")));
+        assert!(rows[0].starts_with("w1-1 ─"), "{}", rows[0]);
+        assert!(rows[1].contains("finished · 31 calls") && rows[1].ends_with("[esc] back"), "{}", rows[1]);
+        assert!(rows.iter().any(|r| r.starts_with("w1-1") && r.contains("All done.")), "{rows:?}");
         view.scroll = 1000;
         let top = worker_rows(&app, &view, 80, 10, Style::off());
-        assert!(top[2].contains("Read src/lib.rs") && top[3].contains("⎿ error: nope"), "{top:?}");
+        assert_eq!(top[3], "→ read   src/lib.rs");
+        assert_eq!(top[4], "         error: nope");
     }
 }
