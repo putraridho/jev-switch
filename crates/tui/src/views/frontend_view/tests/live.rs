@@ -31,8 +31,8 @@ fn a_running_turn_shows_the_working_row_the_queue_and_the_keys_for_now() {
     let work = s.lines().nth(1).unwrap_or_default();
     assert!(work.starts_with("  • Running cargo test 0s") && work.ends_with("claude · sonnet-5-5 · esc to stop"), "a still mark without colour: {work}");
     assert!(s.contains("\n  #1 then run clippy\n"), "{s}");
-    assert!(s.contains("Type to queue a message for after this turn"), "{s}");
-    assert_eq!(s.lines().last(), Some("  Enter:queue │ Shift+Enter:newline │ Shift+Tab:mode"), "Esc is said once, on the working row: {s}");
+    assert!(s.contains("› type to queue a message for after this turn"), "{s}");
+    assert!(s.lines().last().is_some_and(|l| l.starts_with("EDIT   auto · claude · sonnet-5-5") && l.ends_with("[⏎] queue   [⇧⇥] mode")), "Esc is said once, on the working row: {s}");
     assert_eq!(s.matches("esc").count(), 1, "{s}");
     let on = render(&a, 80, Instant::now(), ON).rows[1].clone();
     // What it acts on shimmers, so it is painted a letter at a time: read it with the colour off.
@@ -70,8 +70,8 @@ fn an_approval_replaces_the_box_with_a_raised_card_of_numbered_choices() {
     assert!(s.contains("▌ ● 1. Yes "), "{s}");
     assert!(s.contains("▌ ○ 2. Yes, and don't ask again (Bash(cargo test:*))"), "{s}");
     assert!(s.contains("▌ ○ 3. No, and tell the model what to do instead"), "{s}");
-    assert!(f.rows.last().is_some_and(|r| r.starts_with("  1–3:choose │ ↑↓:move │ Enter:confirm │ Esc:no")), "{s}");
-    assert!(!s.contains('╭'), "no box while the card is up: {s}");
+    assert!(f.rows.last().is_some_and(|r| r.starts_with("[1–3] choose   [↑↓] move   [⏎] confirm   [esc] no")), "{s}");
+    assert!(!s.contains("› "), "no input line while the card is up: {s}");
     assert_eq!(f.cursor, None, "no text cursor on a card");
     let on = render(&a, 70, Instant::now(), ON);
     assert!(on.rows[1..7].iter().all(|r| r.contains("\x1b[48;5;236")), "the card is one raised surface: {:?}", on.rows);

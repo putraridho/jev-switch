@@ -1,4 +1,6 @@
 //! The row shapes the screen is built from: spread rows, box edges, boxed and raised rows.
+//! The input is no longer boxed (it is `render::look::input_line`); the box shapes stay for
+//! callers that still draw one.
 
 use super::theme::Theme;
 use crate::render::{display_width, truncate_to_width};
@@ -22,6 +24,7 @@ pub(super) fn spread(left: &str, right: &str, width: usize) -> String {
 }
 
 /// A box border row: `╭─ title ─────╮` (or the bottom one), its lines in `edge`.
+#[allow(dead_code)]
 pub(super) fn frame(left: char, right: char, title: &str, width: usize, th: &Theme, edge: impl Fn(&str) -> String) -> String {
     let inner = width.saturating_sub(2);
     if title.is_empty() {
@@ -34,6 +37,7 @@ pub(super) fn frame(left: char, right: char, title: &str, width: usize, th: &The
 
 /// The input box's bottom edge: a hint set in on the left (`→ to use`, `12 lines`) and the
 /// route and mode on the right, `╰─ → to use ──────── auto · edit mode ─╯`.
+#[allow(dead_code)]
 pub(super) fn bottom_edge(hint: &str, label: &str, width: usize, th: &Theme) -> String {
     let inner = width.saturating_sub(2);
     let label_w = display_width(label);
@@ -49,6 +53,7 @@ pub(super) fn bottom_edge(hint: &str, label: &str, width: usize, th: &Theme) -> 
 }
 
 /// A row inside a box: `│ content   │`, content cut or padded to fit, its sides in `edge`.
+#[allow(dead_code)]
 pub(super) fn boxed_in(content: &str, width: usize, edge: impl Fn(&str) -> String) -> String {
     let inner = width.saturating_sub(4);
     let shown = truncate_to_width(content, inner);

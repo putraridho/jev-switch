@@ -21,10 +21,10 @@ fn full_screen_is_the_header_on_top_the_chat_full_width_and_the_box_at_the_botto
     assert!(!f.rows.join("\n").contains("Router"));
     // The cursor is in the box, under the chat.
     let (row, col) = f.cursor.unwrap_or_default();
-    assert_eq!(row, pane + 2);
-    assert_eq!(col, 4);
-    assert!(f.rows[row].contains("Ask anything"), "{}", f.rows[row]);
-    assert!(f.rows[39].starts_with("  Enter:send"), "{}", f.rows[39]);
+    assert_eq!(row, pane + 1);
+    assert_eq!(col, 2);
+    assert!(f.rows[row].contains("ask anything"), "{}", f.rows[row]);
+    assert!(f.rows[39].starts_with("EDIT   auto") && f.rows[39].ends_with("[?] keys"), "{}", f.rows[39]);
 }
 
 #[test]
