@@ -53,7 +53,7 @@ pub fn width_cap() -> Option<usize> {
 }
 
 /// Leave the mouse modes and the alternate screen.
-pub const LEAVE_ALT_SCREEN: &[u8] = b"\x1b[?1006l\x1b[?1000l\x1b[?1049l";
+pub const LEAVE_ALT_SCREEN: &[u8] = b"\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?1049l";
 
 /// Set while the keyboard protocol is pushed (it is not asked for inside tmux, on a console
 /// or on a dumb terminal, see [`crate::tty::terminal_environment`]), so [`restore`] only pops what was pushed.

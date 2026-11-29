@@ -1,0 +1,130 @@
+//! The mouse on the full screen: the wheel scrolls, a drag selects and copies, a double-click
+//! takes a word, a click opens a link or a worker. Works on the rows drawn last
+//! ([`App::screen_rows`]), so what is selected is exactly what is on screen.
+
+use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+
+use super::*;
+use crate::views::screen_selection::{self as sel, Selection};
+
+/// Rows one wheel notch scrolls.
+pub const WHEEL_LINES: isize = 4;
+/// Two presses on one cell this close together are a double-click.
+const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+
+impl App {
+    /// One mouse event at `now`.
+    pub fn on_mouse(&mut self, m: MouseEvent, now: Instant) -> Vec<Action> {
+        let cell = (usize::from(m.row), usize::from(m.column));
+        match m.kind {
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                let by = if m.kind == MouseEventKind::ScrollUp { WHEEL_LINES } else { -WHEEL_LINES };
+                // What is selected moves away with the text: the highlight goes.
+                self.selection = None;
+                if let Some(view) = self.worker_view.as_mut() {
+                    view.scroll = if by > 0 { view.scroll.saturating_add(by as usize) } else { view.scroll.saturating_sub(by.unsigned_abs()) };
+                } else {
+                    self.scroll_chat(by);
+                }
+                Vec::new()
+            }
+            MouseEventKind::Down(MouseButton::Left) => {
+                let double = self.last_press.is_some_and(|(at, c)| c == cell && now.duration_since(at) <= DOUBLE_CLICK);
+                self.last_press = Some((now, cell));
+                if double {
+                    self.dragging = false;
+                    return self.select_word(cell);
+                }
+                self.selection = Some(Selection::at(cell));
+                self.dragging = true;
+                Vec::new()
+            }
+            MouseEventKind::Drag(MouseButton::Left) if self.dragging => {
+                if let Some(s) = self.selection.as_mut() {
+                    s.head = cell;
+                }
+                Vec::new()
+            }
+            MouseEventKind::Up(MouseButton::Left) if self.dragging => {
+                self.dragging = false;
+                let Some(s) = self.selection else { return Vec::new() };
+                if s.is_click() {
+                    self.selection = None;
+                    return self.click(cell);
+                }
+                self.copy(&s)
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// A double-click: select the word under it and copy it.
+    fn select_word(&mut self, (r, c): (usize, usize)) -> Vec<Action> {
+        let Some(row) = self.screen_rows.get(r) else { return Vec::new() };
+        let Some((from, to)) = sel::word_at(row, c) else { return Vec::new() };
+        let s = Selection { anchor: (r, from), head: (r, to.saturating_sub(1)) };
+        self.selection = Some(s);
+        self.copy(&s)
+    }
+
+    /// A click: a worker's id opens its view, a link opens in the browser.
+    fn click(&mut self, (r, c): (usize, usize)) -> Vec<Action> {
+        let Some(row) = self.screen_rows.get(r) else { return Vec::new() };
+        if let Some(id) = sel::word_text(row, c).filter(|w| self.workers.iter().any(|x| x.id == *w)) {
+            self.open_worker(&id);
+            return Vec::new();
+        }
+        sel::url_at(row, c).map(|url| vec![Action::Open(url)]).unwrap_or_default()
+    }
+
+    fn copy(&mut self, s: &Selection) -> Vec<Action> {
+        let text = sel::selected_text(&self.screen_rows, s);
+        if text.is_empty() {
+            return Vec::new();
+        }
+        vec![Action::Copy(text)]
+    }
+
+    /// A key while a worker is watched: Esc goes back to the chat, the arrows and pages
+    /// scroll its steps. `None` lets the key through to the box.
+    pub(super) fn worker_view_key(&mut self, k: &KeyEvent) -> Option<Vec<Action>> {
+        let page = self.pane_rows.max(2) - 1;
+        let view = self.worker_view.as_mut()?;
+        match k.code {
+            KeyCode::Esc => self.worker_view = None,
+            KeyCode::Up => view.scroll += 1,
+            KeyCode::Down => view.scroll = view.scroll.saturating_sub(1),
+            KeyCode::PageUp => view.scroll += page,
+            KeyCode::PageDown => view.scroll = view.scroll.saturating_sub(page),
+            KeyCode::End => view.scroll = 0,
+            _ => return None,
+        }
+        Some(Vec::new())
+    }
+
+    /// `/worker [id]` on the full screen: watch that worker, or the newest running one (else
+    /// the newest). The text is the whole line typed; `None` when it is not this command.
+    pub(super) fn worker_command(&mut self, line: &str) -> Option<Vec<Action>> {
+        let mut words = line.split_whitespace();
+        // Inline, the session prints the steps instead.
+        if words.next() != Some("/worker") || !self.fullscreen {
+            return None;
+        }
+        let wanted = words.next();
+        let id = match wanted {
+            Some(w) => self.workers.iter().find(|x| x.id == w || x.id.ends_with(&format!("-{w}"))).map(|x| x.id.clone()).or_else(|| Some(w.to_string())),
+            None => self.workers.iter().rev().find(|x| x.running).or_else(|| self.workers.last()).map(|x| x.id.clone()),
+        };
+        match id {
+            Some(id) => self.open_worker(&id),
+            None => self.notice = Some(("no worker to watch: none is open in this project".to_string(), Instant::now())),
+        }
+        Some(Vec::new())
+    }
+
+    /// Watch worker `id` in the chat pane's place.
+    pub fn open_worker(&mut self, id: &str) {
+        self.selection = None;
+        self.worker_view = Some(WorkerView { id: id.to_string(), steps: Vec::new(), scroll: 0 });
+    }
+}

@@ -327,7 +327,10 @@ top, the chat under it, and the input box at the bottom. Only the input box is b
 is rows of text set apart by space and weight. Scroll the chat with the
 mouse wheel (it eases to a stop) or PageUp/PageDown; Ctrl-Home and Ctrl-End jump to the start and the end. New output
 does not move you while you read back. Because the app draws the screen, the terminal's own
-scrollback does not apply, and the mouse is reported to the app for the wheel, so hold Shift to select text or click a link. `JEV_INLINE=1` starts the inline layout instead: the conversation goes
+scrollback does not apply; jev-code handles the mouse itself instead. Drag to select text and
+it is copied when you let go (`pbcopy`, `wl-copy`/`xclip`, else the terminal's OSC 52, which
+also works over SSH); double-click copies a word or path; click a link to open it; any key
+clears the highlight. Holding Shift still hands the mouse to the terminal's own selection. While a planner has workers out, the rows above the box list them: click a worker's id, or type `/worker [id]`, to watch it live in the chat's place (every tool call, the start of what each returned, its reasoning and what it wrote; arrows and PageUp/PageDown scroll, Esc goes back). Inline, `/worker` prints the steps so far. A worker's step log is kept for a day under `<state dir>/workers/logs/`. `JEV_INLINE=1` starts the inline layout instead: the conversation goes
 into the terminal's own scrollback (scroll, search and copy work as usual) and only the area
 under it is redrawn. Each kind of thing in a turn has its own look, so a glance tells them
 apart:

@@ -14,6 +14,8 @@ impl App {
         if self.elicitation.as_ref().is_some_and(Elicitation::withdrawn) {
             self.elicitation = None;
         }
+        // A key ends a mouse selection (it was copied when the button came up).
+        self.selection = None;
         if self.elicitation.is_some() {
             return self.elicitation_key(k, now);
         }
@@ -22,6 +24,11 @@ impl App {
         }
         if self.approval.is_some() {
             return self.approval_key(k, now);
+        }
+        if self.menu.is_none() {
+            if let Some(actions) = self.worker_view_key(&k) {
+                return actions;
+            }
         }
         if self.menu.is_some() {
             if let Some(actions) = self.menu_key(&k) {
@@ -38,6 +45,10 @@ impl App {
         self.menu_closed_for = None;
         if text.trim().is_empty() {
             return Vec::new();
+        }
+        if let Some(actions) = self.worker_command(text.trim()) {
+            self.history.remember(&text);
+            return actions;
         }
         // Anything sent answers the last answer: its offer no longer stands.
         self.suggestion = None;

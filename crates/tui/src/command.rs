@@ -123,6 +123,8 @@ pub enum Command {
     Config,
     /// `/agents`: the workers a planner handed pieces to.
     Agents,
+    /// `/worker [id]`: a worker's logged steps (the full screen shows them live instead).
+    Worker(Option<String>),
     /// `/orchestration`: whether orchestration is on, and the turn as a flow diagram.
     Orchestration,
     /// `/terminal-setup [install]`: Shift-Enter for a new line.
@@ -202,6 +204,7 @@ pub fn parse(line: &str) -> Command {
         "/review" => Command::Review(rest()),
         "/config" => Command::Config,
         "/agents" => Command::Agents,
+        "/worker" => Command::Worker(arg.map(str::to_string)),
         "/orchestration" => Command::Orchestration,
         "/terminal-setup" => match (arg, extra) {
             (None, _) => Command::TerminalSetup { install: false },

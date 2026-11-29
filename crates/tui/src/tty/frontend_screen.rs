@@ -15,9 +15,10 @@ const SYNC_ON: &str = "\x1b[?2026h";
 const SYNC_OFF: &str = "\x1b[?2026l";
 const HIDE: &str = "\x1b[?25l";
 const SHOW: &str = "\x1b[?25h";
-/// The alternate screen, with the mouse reported (wheel scrolling) in the SGR encoding. The
-/// terminal's own selection and link clicks need Shift held while the mouse is reported.
-pub const FULL_ON: &str = "\x1b[?1049h\x1b[?1000h\x1b[?1006h";
+/// The alternate screen, with the mouse reported in the SGR encoding: presses, drags and the
+/// wheel, so jev-code scrolls, selects and copies itself (Shift still hands the mouse to the
+/// terminal's own selection).
+pub const FULL_ON: &str = "\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1006h";
 /// Clear from the cursor to the end of the screen.
 const CLEAR_DOWN: &str = "\x1b[J";
 

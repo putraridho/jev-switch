@@ -69,6 +69,27 @@ pub(super) fn carry_out(
                 screen.forget();
             }
             Action::Bell => screen.raw("\x07"),
+            Action::Copy(text) => {
+                let chars = text.chars().count();
+                app.notice = Some(match crate::app::host::clipboard::copy_to_clipboard(&text, true) {
+                    Ok(_) => (format!("copied {chars} characters"), std::time::Instant::now()),
+                    Err(why) => (format!("could not copy: {why}"), std::time::Instant::now()),
+                });
+            }
+            Action::Open(url) => {
+                let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+                let spawned = std::process::Command::new(opener)
+                    .arg(&url)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn();
+                if let Ok(mut child) = spawned {
+                    std::thread::spawn(move || child.wait());
+                } else {
+                    app.notice = Some((format!("could not open {url}: {opener} is missing"), std::time::Instant::now()));
+                }
+            }
             Action::Suspend(ack) => {
                 screen.erase();
                 // The key reader must let go of stdin before the command reads it.

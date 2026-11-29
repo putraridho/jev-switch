@@ -14,6 +14,7 @@ use crate::domain::brief_signals::{worker_task, BriefSignals};
 use crate::domain::delegation::{DelegateRequest, DelegateResult, Landing, ReviewReason};
 use crate::domain::file_patch::{split_patch, truncate_with_note, FileDiff, FileStat, MAX_SUMMARY_CHARS};
 use crate::domain::worker_prompt::{plan_mode_enforced, worker_prompt};
+use crate::domain::worker_step::WorkerStep;
 
 use crate::application::ports::{AttemptLog, CheckRun};
 use super::outcome::{AttemptFailure, AttemptOutcome, Finished, Pending, Verdict};
@@ -27,13 +28,22 @@ impl Delegator {
         let backend = (self.backend_factory)(spec.provider);
         let req = self.policy.request(dir, spec.id, prompt, read_only);
         let mut tools: Vec<String> = Vec::new();
+        let step = |s: WorkerStep| {
+            if let Some(records) = &self.records {
+                records.note_step(id, &s.capped());
+            }
+        };
         let mut on_event = |e: &Event| match e {
             Event::Tool(summary) => {
                 tools.push(summary.clone());
                 if let Some(records) = &self.records {
                     records.note_activity(id, tools.len(), summary);
                 }
+                step(WorkerStep::Tool(summary.clone()));
             }
+            Event::ToolResult { ok, text } => step(WorkerStep::Result { ok: *ok, text: text.clone() }),
+            Event::Text(text) if !text.trim().is_empty() => step(WorkerStep::Said(text.clone())),
+            Event::Thinking(text) if !text.trim().is_empty() => step(WorkerStep::Thought(text.clone())),
             Event::Plan(plan) => lock(&self.runtime).note_plan(spec.provider, plan.clone()),
             _ => {}
         };

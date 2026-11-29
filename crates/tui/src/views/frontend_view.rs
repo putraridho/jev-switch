@@ -18,6 +18,7 @@ mod input_box;
 mod layout;
 mod menu;
 mod theme;
+mod worker_view;
 #[cfg(test)]
 mod tests;
 
@@ -33,6 +34,7 @@ use layout::{raised_row, spread};
 use menu::menu_rows;
 use theme::Theme;
 pub use activity::{doing, working_line};
+pub use worker_view::worker_log_text;
 use activity::workers_rows;
 
 /// The most rows of typed text the box shows; longer text scrolls with the cursor.
@@ -137,7 +139,10 @@ pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: S
     if header == 1 {
         rows.push(header_row(app, w, &Theme(style)));
     }
-    rows.extend(chat_rows(app, w, chat_h, style));
+    match &app.worker_view {
+        Some(view) => rows.extend(worker_view::worker_rows(app, view, w, chat_h, style)),
+        None => rows.extend(chat_rows(app, w, chat_h, style)),
+    }
     let top = rows.len();
     rows.extend(live.rows);
     let cursor = live.cursor.map(|(r, c)| (r + top, c));

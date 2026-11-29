@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use crossterm::event::{Event, EventStream, KeyCode, KeyEventKind, KeyModifiers, MouseEventKind};
+use crossterm::event::{Event, EventStream, KeyCode, KeyEventKind, KeyModifiers};
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -19,8 +19,6 @@ use crate::tty::title::{title_sequence, Activity};
 use crate::views::frontend_view as view;
 use crate::console::terminal_ui::FRAME_TICK;
 
-/// Rows one wheel notch asks the chat to move.
-const WHEEL_LINES: isize = 4;
 use crate::console::front::FrontMsg;
 use crate::input::line_editor as lineedit;
 use crate::repl::session::{Flow, Repl};
@@ -193,14 +191,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                     last_width = w;
                     Vec::new()
                 }
-                Some(Ok(Event::Mouse(m))) => {
-                    match m.kind {
-                        MouseEventKind::ScrollUp => app.scroll_chat(WHEEL_LINES),
-                        MouseEventKind::ScrollDown => app.scroll_chat(-WHEEL_LINES),
-                        _ => {}
-                    }
-                    Vec::new()
-                }
+                Some(Ok(Event::Mouse(m))) => app.on_mouse(m, Instant::now()),
                 Some(Ok(_)) => Vec::new(),
                 // The terminal went away: end the session.
                 Some(Err(_)) | None => vec![Action::Quit],
@@ -217,6 +208,9 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                 if workers_read.elapsed() >= Duration::from_secs(1) {
                     workers_read = Instant::now();
                     app.workers = worker_chips(state_dir.as_deref(), &project);
+                    if let (Some(view), Some(state)) = (app.worker_view.as_mut(), state_dir.as_deref()) {
+                        view.steps = jev_orchestration::infrastructure::worker_file::worker_steps(state, &view.id);
+                    }
                 }
                 Vec::new()
             }

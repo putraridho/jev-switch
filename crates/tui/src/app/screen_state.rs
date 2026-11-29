@@ -28,9 +28,17 @@ mod elicitation;
 pub use elicitation::Elicitation;
 mod front;
 mod keys;
+mod mouse;
 mod completion;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) mod tests_support {
+    /// An app for the view tests.
+    pub(crate) fn app_for_view() -> super::App {
+        super::App::new("/nonexistent".into(), crate::input::history::History::from_entries(&[]), super::Mode::Edit, "auto".into(), Vec::new())
+    }
+}
 
 /// What the loop must do after a key or a message.
 #[derive(Debug)]
@@ -56,6 +64,20 @@ pub enum Action {
     Suspend(std_mpsc::Sender<()>),
     /// Take the terminal back.
     Resume,
+    /// Put this text on the clipboard (what the mouse selected).
+    Copy(String),
+    /// Open this link in the browser.
+    Open(String),
+}
+
+/// A worker watched in the chat pane's place (`/worker`, or a click on its id): every step
+/// it has logged, read again while it runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkerView {
+    pub id: String,
+    pub steps: Vec<jev_orchestration::domain::worker_step::WorkerStep>,
+    /// Rows scrolled back from the newest step; 0 follows the worker.
+    pub scroll: usize,
 }
 
 /// A tool call waiting for the person: the card that replaces the input box.
@@ -202,6 +224,16 @@ pub struct App {
     /// The answer as it is being written, for the live preview in the full-screen layout.
     /// Never part of the conversation: the finished answer arrives as a `Print`.
     pub live_answer: Option<String>,
+    /// The rows drawn last, without the highlight: what the mouse selects from.
+    pub screen_rows: Vec<String>,
+    /// What the mouse has selected, highlighted until the next key or click.
+    pub selection: Option<crate::views::screen_selection::Selection>,
+    /// The left button is down and a drag extends the selection.
+    dragging: bool,
+    /// The last press and where, to tell a double-click.
+    last_press: Option<(Instant, (usize, usize))>,
+    /// The worker being watched, if any.
+    pub worker_view: Option<WorkerView>,
 }
 
 /// One subscription on the router row: its name, how much of its plan window is used, or how
@@ -265,6 +297,11 @@ impl App {
             scroll_pending: 0,
             pane_rows: 20,
             live_answer: None,
+            screen_rows: Vec::new(),
+            selection: None,
+            dragging: false,
+            last_press: None,
+            worker_view: None,
         }
     }
 
@@ -298,7 +335,7 @@ impl App {
 
     /// Something to animate or expire: the loop redraws on its timer only then.
     pub fn needs_ticks(&self) -> bool {
-        self.working.is_some() || self.notice.is_some() || self.scroll_pending != 0 || self.workers.iter().any(|w| w.running)
+        self.working.is_some() || self.notice.is_some() || self.scroll_pending != 0 || self.workers.iter().any(|w| w.running) || self.worker_view.is_some()
     }
 
     /// Drop a notice that has been up long enough.

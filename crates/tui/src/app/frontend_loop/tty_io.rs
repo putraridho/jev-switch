@@ -110,8 +110,12 @@ fn frame(app: &mut App, style: Style) -> view::Frame {
     let (cols, rows) = size();
     if app.fullscreen {
         crate::tty::terminal_guard::set_width_cap(Some(text_width(app)));
-        let (frame, pane) = view::render_full(app, cols, rows, Instant::now(), style);
+        let (mut frame, pane) = view::render_full(app, cols, rows, Instant::now(), style);
         app.pane_rows = pane;
+        app.screen_rows.clone_from(&frame.rows);
+        if let Some(sel) = &app.selection {
+            crate::views::screen_selection::highlight(&mut frame.rows, sel);
+        }
         frame
     } else {
         view::render(app, cols, Instant::now(), style)

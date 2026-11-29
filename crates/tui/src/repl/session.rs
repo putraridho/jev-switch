@@ -111,6 +111,16 @@ impl Repl {
         log::now_ms()
     }
 
+    /// `/worker [id]` as text: the worker's logged steps, the newest worker's when no id is
+    /// given.
+    fn worker_text(&self, id: Option<&str>, style: Style) -> String {
+        let Some(state) = log::state_dir() else { return "no state directory: workers keep no log".to_string() };
+        let newest = || self.stored_workers().into_iter().max_by_key(|w| w.created_ms).map(|w| w.id);
+        let Some(id) = id.map(str::to_string).or_else(newest) else { return "no worker to show: none is open".to_string() };
+        let steps = jev_orchestration::infrastructure::worker_file::worker_steps(&state, &id);
+        crate::views::frontend_view::worker_log_text(&id, &steps, self.console.width(), style)
+    }
+
     /// The worker records on disk (none without a state directory).
     fn stored_workers(&self) -> Vec<jev_orchestration::infrastructure::worker_file::StoredWorker> {
         log::state_dir().map(|d| jev_orchestration::infrastructure::worker_file::stored_workers(&d)).unwrap_or_default()

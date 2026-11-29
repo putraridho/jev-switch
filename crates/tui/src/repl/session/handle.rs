@@ -97,6 +97,10 @@ impl Repl {
                 return self.canned(&prompt, "/review", Some(jev_approval::domain::mode::Mode::Plan), io).await;
             }
             Command::Config => self.page_out(&self.config_text()),
+            Command::Worker(id) => {
+                let text = self.worker_text(id.as_deref(), style);
+                self.page_out(&text);
+            }
             Command::Agents => self.page_out(&crate::views::agent_stored::agents_text(&self.stored_workers(), self.now(), self.console.width(), style)),
             Command::Orchestration => {
                 let text = crate::views::agent_stored::orchestration_text(self.engine.orchestrate(), &self.stored_workers(), self.now(), self.console.width(), style);

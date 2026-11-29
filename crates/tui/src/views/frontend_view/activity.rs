@@ -62,7 +62,8 @@ pub(super) fn workers_rows(app: &App, w: usize, style: Style) -> Vec<String> {
     if waiting > 0 {
         title.push_str(&format!(" · {waiting} to review"));
     }
-    let mut rows = vec![truncate_to_width(&format!("  {} {}", th.muted("▾"), th.muted(&th.strong(&title))), w)];
+    let watch = if app.fullscreen { th.muted("  click an id or /worker to watch") } else { String::new() };
+    let mut rows = vec![truncate_to_width(&format!("  {} {}{watch}", th.muted("▾"), th.muted(&th.strong(&title))), w)];
     for wk in app.workers.iter().take(WORKER_ROWS) {
         let (glyph, state) = if wk.running {
             (style.accent("▶"), style.dim(&format!("running {}", clock(wk.age_ms))))

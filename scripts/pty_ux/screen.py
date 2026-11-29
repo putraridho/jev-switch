@@ -34,6 +34,7 @@ def full_screen_draws_header_chat_and_box_and_leaves_the_terminal_clean(w):
         for needle, what in (
             ("\x1b[?1049h", "the alternate screen"),
             ("\x1b[?1000h", "mouse reporting"),
+            ("\x1b[?1002h", "mouse drags (selection)"),
             ("\x1b[?1006h", "SGR mouse encoding"),
             ("\x1b[1;1H", "rows drawn in place"),
             ("orchestrate on", "the header row"),
@@ -50,7 +51,7 @@ def full_screen_draws_header_chat_and_box_and_leaves_the_terminal_clean(w):
         if code != 0:
             raise Fail(f"Ctrl-D should exit with 0, got {code}")
         raw = p.raw.decode("utf-8", "replace")
-        if raw.rfind("\x1b[?1000l") < raw.rfind("\x1b[?1000h") or raw.rfind("\x1b[?1006l") < raw.rfind("\x1b[?1006h"):
+        if raw.rfind("\x1b[?1000l") < raw.rfind("\x1b[?1000h") or raw.rfind("\x1b[?1006l") < raw.rfind("\x1b[?1006h") or raw.rfind("\x1b[?1002l") < raw.rfind("\x1b[?1002h"):
             raise Fail("mouse reporting was not turned off at exit")
         if raw.rfind("\x1b[?1049l") < raw.rfind("\x1b[?1049h"):
             raise Fail("the alternate screen was not left at exit")

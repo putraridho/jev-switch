@@ -1,0 +1,271 @@
+//! Text selected with the mouse on the full screen: which cells it covers, the text it copies,
+//! the rows drawn with it highlighted, and the word or link under a click. Pure, on the rows
+//! of a drawn frame (styled text, one row per terminal row).
+
+use crate::render::width::char_width;
+
+/// A selection from where the button went down (`anchor`) to where the pointer is (`head`),
+/// as (row, column) cells of the screen. It runs like text: from the earlier cell to the
+/// later one, both included, whole rows in between.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Selection {
+    pub anchor: (usize, usize),
+    pub head: (usize, usize),
+}
+
+impl Selection {
+    pub fn at(cell: (usize, usize)) -> Self {
+        Self { anchor: cell, head: cell }
+    }
+
+    /// The earlier and the later cell.
+    pub fn ordered(&self) -> ((usize, usize), (usize, usize)) {
+        if self.anchor <= self.head {
+            (self.anchor, self.head)
+        } else {
+            (self.head, self.anchor)
+        }
+    }
+
+    /// Nothing dragged yet: a click, not a selection.
+    pub fn is_click(&self) -> bool {
+        self.anchor == self.head
+    }
+
+    /// The columns of row `r` it covers, `[from, to)`; `None` when it does not reach the row.
+    fn columns(&self, r: usize) -> Option<(usize, usize)> {
+        let ((r0, c0), (r1, c1)) = self.ordered();
+        if r < r0 || r > r1 {
+            return None;
+        }
+        let from = if r == r0 { c0 } else { 0 };
+        let to = if r == r1 { c1 + 1 } else { usize::MAX };
+        Some((from, to))
+    }
+}
+
+/// One piece of a styled row: an escape sequence (no columns) or a character at a column.
+enum Piece<'a> {
+    Esc(&'a str),
+    Ch(char, usize),
+}
+
+/// The pieces of `row`, each character with the column it starts at.
+fn pieces(row: &str) -> Vec<Piece<'_>> {
+    let mut out = Vec::new();
+    let mut col = 0;
+    let mut i = 0;
+    let bytes = row.as_bytes();
+    while i < row.len() {
+        if bytes[i] == 0x1b {
+            let end = escape_end(row, i);
+            out.push(Piece::Esc(&row[i..end]));
+            i = end;
+            continue;
+        }
+        let c = row[i..].chars().next().unwrap_or(' ');
+        out.push(Piece::Ch(c, col));
+        col += char_width(c);
+        i += c.len_utf8();
+    }
+    out
+}
+
+/// Where the escape sequence starting at byte `i` ends: CSI to its final byte, OSC to BEL or
+/// ST, any other to the character after ESC.
+fn escape_end(s: &str, i: usize) -> usize {
+    let b = s.as_bytes();
+    match b.get(i + 1) {
+        Some(b'[') => (i + 2..b.len()).find(|&j| (0x40..=0x7e).contains(&b[j])).map_or(b.len(), |j| j + 1),
+        Some(b']') => {
+            let mut j = i + 2;
+            while j < b.len() {
+                if b[j] == 0x07 {
+                    return j + 1;
+                }
+                if b[j] == 0x1b && b.get(j + 1) == Some(&b'\\') {
+                    return j + 2;
+                }
+                j += 1;
+            }
+            b.len()
+        }
+        Some(_) => s[i + 1..].chars().next().map_or(b.len(), |c| i + 1 + c.len_utf8()),
+        None => b.len(),
+    }
+}
+
+/// The characters of `row` with their columns, without styling.
+fn cells(row: &str) -> Vec<(char, usize)> {
+    pieces(row)
+        .into_iter()
+        .filter_map(|p| match p {
+            Piece::Ch(c, col) if !c.is_control() => Some((c, col)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The text `sel` covers in `rows`: each row's part with trailing spaces trimmed, joined by
+/// newlines, and the indent all its lines share removed (the chat's margin is not copied).
+pub fn selected_text(rows: &[String], sel: &Selection) -> String {
+    let ((r0, c0), (r1, _)) = sel.ordered();
+    let mut lines: Vec<String> = Vec::new();
+    for (r, row) in rows.iter().enumerate().take(r1 + 1).skip(r0) {
+        let Some((from, to)) = sel.columns(r) else { continue };
+        let line: String = cells(row).into_iter().filter(|(_, col)| *col >= from && *col < to).map(|(c, _)| c).collect();
+        lines.push(line.trim_end().to_string());
+    }
+    while lines.last().is_some_and(String::is_empty) {
+        lines.pop();
+    }
+    // A first line that starts mid-row has no margin of its own: it is not measured.
+    let mid_row = usize::from(c0 > 0);
+    let indent = lines.iter().skip(mid_row).filter(|l| !l.is_empty()).map(|l| l.len() - l.trim_start_matches(' ').len()).min().unwrap_or(0);
+    let mut out: Vec<&str> = lines.iter().enumerate().map(|(i, l)| if i < mid_row { l.trim_start() } else { l.get(indent..).unwrap_or("") }).collect();
+    while out.first().is_some_and(|l| l.is_empty()) {
+        out.remove(0);
+    }
+    out.join("\n")
+}
+
+/// `rows` with the cells `sel` covers in reverse video. The rows' own styling is kept; the
+/// highlight is set again after any style change inside it.
+pub fn highlight(rows: &mut [String], sel: &Selection) {
+    for (r, row) in rows.iter_mut().enumerate() {
+        let Some((from, to)) = sel.columns(r) else { continue };
+        let mut out = String::with_capacity(row.len() + 16);
+        let mut on = false;
+        for p in pieces(row) {
+            match p {
+                Piece::Esc(e) => {
+                    out.push_str(e);
+                    if on {
+                        out.push_str("\x1b[7m");
+                    }
+                }
+                Piece::Ch(c, col) => {
+                    let inside = col >= from && col < to;
+                    if inside && !on {
+                        out.push_str("\x1b[7m");
+                        on = true;
+                    } else if !inside && on {
+                        out.push_str("\x1b[27m");
+                        on = false;
+                    }
+                    out.push(c);
+                }
+            }
+        }
+        if on {
+            out.push_str("\x1b[27m");
+        }
+        *row = out;
+    }
+}
+
+/// Part of a word, path or link for a double-click.
+fn wordish(c: char) -> bool {
+    c.is_alphanumeric() || "_-./:~@#%+=?&$".contains(c)
+}
+
+/// The columns `[from, to)` of the word at column `col` of `row`, if a word is there.
+pub fn word_at(row: &str, col: usize) -> Option<(usize, usize)> {
+    let cells = cells(row);
+    let i = cells.iter().rposition(|(_, c)| *c <= col)?;
+    if !wordish(cells[i].0) {
+        return None;
+    }
+    let mut a = i;
+    while a > 0 && wordish(cells[a - 1].0) {
+        a -= 1;
+    }
+    let mut b = i;
+    while b + 1 < cells.len() && wordish(cells[b + 1].0) {
+        b += 1;
+    }
+    Some((cells[a].1, cells[b].1 + char_width(cells[b].0)))
+}
+
+/// The text of the word at column `col` of `row`.
+pub fn word_text(row: &str, col: usize) -> Option<String> {
+    let (from, to) = word_at(row, col)?;
+    Some(cells(row).into_iter().filter(|(_, c)| *c >= from && *c < to).map(|(ch, _)| ch).collect())
+}
+
+/// The text of the whitespace-free run at column `col` of `row`.
+pub fn token_at(row: &str, col: usize) -> Option<String> {
+    let cells = cells(row);
+    let i = cells.iter().rposition(|(_, c)| *c <= col)?;
+    if cells[i].0.is_whitespace() {
+        return None;
+    }
+    let mut a = i;
+    while a > 0 && !cells[a - 1].0.is_whitespace() {
+        a -= 1;
+    }
+    let mut b = i;
+    while b + 1 < cells.len() && !cells[b + 1].0.is_whitespace() {
+        b += 1;
+    }
+    Some(cells[a..=b].iter().map(|(c, _)| *c).collect())
+}
+
+/// The web link under column `col` of `row`, without the punctuation around it.
+pub fn url_at(row: &str, col: usize) -> Option<String> {
+    let token = token_at(row, col)?;
+    let start = token.find("https://").or_else(|| token.find("http://"))?;
+    let url = token[start..].trim_end_matches(|c: char| ".,;:!?)]}>'\"`".contains(c));
+    (url.len() > "https://".len()).then(|| url.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rows(lines: &[&str]) -> Vec<String> {
+        lines.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_selection_runs_like_text_and_drops_the_margin() {
+        let r = rows(&["  hello world   ", "  second line", "  third"]);
+        let sel = Selection { anchor: (0, 8), head: (2, 4) };
+        assert_eq!(selected_text(&r, &sel), "world\nsecond line\nthi");
+        let back = Selection { anchor: (2, 4), head: (0, 8) };
+        assert_eq!(selected_text(&r, &back), "world\nsecond line\nthi", "dragged upward");
+        let whole = Selection { anchor: (0, 0), head: (1, 40) };
+        assert_eq!(selected_text(&r, &whole), "hello world\nsecond line");
+    }
+
+    #[test]
+    fn styling_is_not_copied_and_wide_characters_count_two_columns() {
+        let r = rows(&["\x1b[1mbold\x1b[0m 日本 x"]);
+        assert_eq!(selected_text(&r, &Selection { anchor: (0, 0), head: (0, 3) }), "bold");
+        assert_eq!(selected_text(&r, &Selection { anchor: (0, 5), head: (0, 8) }), "日本");
+    }
+
+    #[test]
+    fn highlighting_wraps_the_cells_in_reverse_video_and_keeps_styles() {
+        let mut r = rows(&["ab\x1b[31mcd\x1b[0mef", "gh"]);
+        highlight(&mut r, &Selection { anchor: (0, 1), head: (0, 3) });
+        assert_eq!(r[0], "a\x1b[7mb\x1b[31m\x1b[7mcd\x1b[0m\x1b[7m\x1b[27mef");
+        assert_eq!(r[1], "gh");
+        assert_eq!(crate::render::strip_ansi(&r[0]), "abcdef");
+    }
+
+    #[test]
+    fn a_double_click_takes_a_word_or_a_path() {
+        let row = "  see src/main.rs:12 now";
+        assert_eq!(word_at(row, 8), Some((6, 20)));
+        assert_eq!(word_at(row, 1), None);
+    }
+
+    #[test]
+    fn a_link_is_found_without_its_punctuation() {
+        let row = "docs at (https://example.com/a?b=1). ok";
+        assert_eq!(url_at(row, 15).as_deref(), Some("https://example.com/a?b=1"));
+        assert_eq!(url_at(row, 1), None);
+        assert_eq!(url_at("\x1b[4mhttp://x.io\x1b[0m", 3).as_deref(), Some("http://x.io"));
+    }
+}

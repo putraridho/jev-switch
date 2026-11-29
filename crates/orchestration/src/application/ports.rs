@@ -59,6 +59,8 @@ pub trait Records: Send + Sync {
     /// The worker just began a tool call (`summary`), the `count`th. Kept beside its record
     /// so a screen can show what a running worker is doing; nothing depends on it.
     fn note_activity(&self, _id: &str, _count: usize, _summary: &str) {}
+    /// One step of the worker's run, for a screen that watches it ([`crate::domain::worker_step`]).
+    fn note_step(&self, _id: &str, _step: &crate::domain::worker_step::WorkerStep) {}
 }
 
 /// What the MCP server calls. Implemented by [`Delegator`]; tests use a fake.

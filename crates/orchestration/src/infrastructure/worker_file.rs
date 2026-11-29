@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::application::ports::{Liveness, Records};
 use crate::domain::recovery::{Found, Scan};
 use crate::domain::worker::Saved;
+use crate::domain::worker_step::WorkerStep;
 
 use super::delegation_log::handoff_key;
 use super::worker_wire::SavedWire;
@@ -15,6 +16,38 @@ use super::worker_wire::SavedWire;
 /// rename); a missing, unreadable or corrupt file is skipped, never an error.
 pub struct Store {
     pub dir: PathBuf,
+}
+
+/// How long a worker's step log is kept: a day.
+pub const LOG_KEEP_MS: u64 = 24 * 60 * 60 * 1000;
+/// A log stops growing past this size (a runaway worker cannot fill the disk).
+const LOG_MAX_BYTES: u64 = 2 * 1024 * 1024;
+
+fn encode_step(step: &WorkerStep) -> String {
+    let (kind, ok, text) = match step {
+        WorkerStep::Tool(t) => ("tool", None, t),
+        WorkerStep::Result { ok, text } => ("result", Some(*ok), text),
+        WorkerStep::Said(t) => ("said", None, t),
+        WorkerStep::Thought(t) => ("thought", None, t),
+    };
+    serde_json::json!({ "k": kind, "ok": ok, "t": text }).to_string()
+}
+
+fn decode_step(line: &str) -> Option<WorkerStep> {
+    let v: serde_json::Value = serde_json::from_str(line).ok()?;
+    let text = v.get("t")?.as_str()?.to_string();
+    Some(match v.get("k")?.as_str()? {
+        "tool" => WorkerStep::Tool(text),
+        "result" => WorkerStep::Result { ok: v.get("ok").and_then(serde_json::Value::as_bool).unwrap_or(true), text },
+        "said" => WorkerStep::Said(text),
+        "thought" => WorkerStep::Thought(text),
+        _ => return None,
+    })
+}
+
+/// The steps worker `id` has logged under `state_dir`, oldest first.
+pub fn worker_steps(state_dir: &Path, id: &str) -> Vec<WorkerStep> {
+    Store { dir: state_dir.join("workers") }.steps(id)
 }
 
 pub fn plain_id(id: &str) -> bool {
@@ -28,6 +61,32 @@ impl Store {
 
     pub fn activity_file(&self, id: &str) -> PathBuf {
         self.dir.join(format!("{id}.activity"))
+    }
+
+    /// A worker's step log. Kept after the worker is merged or discarded (so a finished
+    /// worker can still be looked at), and removed after [`LOG_KEEP_MS`].
+    pub fn log_file(&self, id: &str) -> PathBuf {
+        self.dir.join("logs").join(format!("{id}.jsonl"))
+    }
+
+    /// The steps the worker has logged, oldest first; none when it has no log.
+    pub fn steps(&self, id: &str) -> Vec<WorkerStep> {
+        if !plain_id(id) {
+            return Vec::new();
+        }
+        std::fs::read_to_string(self.log_file(id)).map(|t| t.lines().filter_map(decode_step).collect()).unwrap_or_default()
+    }
+
+    /// Remove step logs older than [`LOG_KEEP_MS`].
+    fn prune_logs(&self) {
+        let Ok(entries) = std::fs::read_dir(self.dir.join("logs")) else { return };
+        let now = std::time::SystemTime::now();
+        for e in entries.flatten() {
+            let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| now.duration_since(t).ok()).is_some_and(|d| d.as_millis() as u64 > LOG_KEEP_MS);
+            if old {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
     }
 
     /// How many tool calls the worker has made and the latest one, if it has made any.
@@ -61,6 +120,27 @@ impl Records for Store {
         if plain_id(id) && self.dir.is_dir() {
             let one_line: String = summary.split_whitespace().collect::<Vec<_>>().join(" ");
             let _ = std::fs::write(self.activity_file(id), format!("{count}\n{one_line}"));
+        }
+    }
+
+    fn note_step(&self, id: &str, step: &WorkerStep) {
+        use std::io::Write;
+        if !plain_id(id) {
+            return;
+        }
+        let path = self.log_file(id);
+        let new = !path.exists();
+        if new {
+            if std::fs::create_dir_all(self.dir.join("logs")).is_err() {
+                return;
+            }
+            self.prune_logs();
+        }
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() > LOG_MAX_BYTES) {
+            return;
+        }
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+            let _ = writeln!(f, "{}", encode_step(step));
         }
     }
 
@@ -169,5 +249,31 @@ pub fn gather_scan(records: &dyn Records, liveness: &dyn Liveness, root: &Path) 
             })
             .collect();
         Scan { records, dirs }
+    }
+}
+
+#[cfg(test)]
+mod step_log_tests {
+    use super::*;
+
+    #[test]
+    fn steps_are_logged_and_read_back_in_order() {
+        let dir = std::env::temp_dir().join(format!("jev-steps-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store { dir: dir.join("workers") };
+        let steps = [
+            WorkerStep::Tool("Bash cargo test".into()),
+            WorkerStep::Result { ok: false, text: "1 failed\nline two".into() },
+            WorkerStep::Thought("look at the parser".into()),
+            WorkerStep::Said("Fixed it.".into()),
+        ];
+        for s in &steps {
+            store.note_step("w1-1", s);
+        }
+        assert_eq!(worker_steps(&dir, "w1-1"), steps);
+        store.remove("w1-1");
+        assert_eq!(worker_steps(&dir, "w1-1").len(), 4, "the log outlives the record");
+        assert!(worker_steps(&dir, "../x").is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
