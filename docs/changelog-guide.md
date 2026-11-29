@@ -104,7 +104,13 @@ git commit -am "jev-code 1.4.0: inline steering, delegate tool, and trimmed hint
 > [!IMPORTANT]
 > The commit subject line should name the version and its primary highlight. Follow with a detailed body explaining the major changes.
 
-### Step 5: Git Tag (Avoid Bare Tags!)
+### Step 5: Release with the button, or tag by hand
+
+The simplest way: push the release commit to `main`, then open **Actions → release → Run workflow** on GitHub and run it on `main`. It reads the version from `Cargo.toml`, refuses if that tag exists already, builds every platform, tags the commit `vX.Y.Z` with an annotated tag naming the release's theme (the first line of its changelog section), and publishes the release. Steps 5 and 6 below are then done for you.
+
+Tagging by hand still works:
+
+### Step 5b: Git Tag (Avoid Bare Tags!)
 
 > [!WARNING]
 > **Never create a bare tag annotation** like `git tag -a v1.4.0 -m "jev-code 1.4.0"`.
@@ -126,7 +132,7 @@ git push origin main v1.4.0
 
 ### Step 7: The Release Is Published by CI
 
-Pushing the tag starts the `release` workflow (`.github/workflows/release.yml`). It checks that the tag matches the version in `Cargo.toml`, builds jev-code with `JEV_RELEASE_BUILD=1` for linux-x86_64, linux-aarch64, macos-x86_64, macos-aarch64 and windows-x86_64, packages each with `scripts/package-release.sh`, and publishes the GitHub release with `jev-code-v1.4.0-<platform>.tar.gz` and its `.sha256`. The release notes are this version's section of `CHANGELOG.md`. **Do not create the release by hand with `gh release create`**: a release made first has no binaries, and the workflow then fails to create its own.
+Pushing the tag (or the **Run workflow** button) starts the `release` workflow (`.github/workflows/release.yml`). It checks that the tag matches the version in `Cargo.toml`, builds jev-code with `JEV_RELEASE_BUILD=1` for linux-x86_64, linux-aarch64, macos-x86_64, macos-aarch64 and windows-x86_64, packages each with `scripts/package-release.sh`, and publishes the GitHub release with `jev-code-v1.4.0-<platform>.tar.gz` and its `.sha256`. The release notes are this version's section of `CHANGELOG.md`. **Do not create the release by hand with `gh release create`**: a release made first has no binaries, and the workflow then fails to create its own.
 
 Installed releases pick it up with `/update`, and `scripts/install-release.sh` installs it fresh. Watch the run with `gh run watch`.
 

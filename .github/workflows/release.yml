@@ -1,20 +1,55 @@
 name: release
 
-# Pushing a tag vX.Y.Z builds jev-code for each platform and publishes a GitHub release that
-# `/update` and scripts/install-release.sh download. The tag must match the version in Cargo.toml.
+# Builds jev-code for each platform and publishes a GitHub release that `/update` and
+# scripts/install-release.sh download. Two ways to start it:
+#   - "Run workflow" on the Actions page, on main: releases the version in Cargo.toml from the
+#     newest commit, creating its tag vX.Y.Z (refused if that tag exists already);
+#   - pushing a tag vX.Y.Z yourself, which must match the version in Cargo.toml.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+# One release at a time: pressing the button twice queues the second, which then finds the
+# tag made and stops.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: never
 
 jobs:
+  # Which tag this release is, and that it may be made.
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: tag
+        name: The tag, from Cargo.toml
+        shell: bash
+        run: |
+          # awk, not sed: macOS's BSD sed rejects a range with a substitution in braces.
+          version=$(awk -F'"' '/^\[workspace.package\]/{f=1;next} /^\[/{f=0} f && /^version/{print $2; exit}' Cargo.toml)
+          tag="v$version"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            test "$GITHUB_REF" = "refs/heads/main" || { echo "run it on main, not $GITHUB_REF_NAME"; exit 1; }
+            if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+              echo "$tag is released already: bump the version in Cargo.toml first"; exit 1
+            fi
+          else
+            test "$tag" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME is not $tag"; exit 1; }
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   build:
     name: build (${{ matrix.platform }})
+    needs: prepare
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.experimental == true }}
     defaults:
@@ -33,11 +68,6 @@ jobs:
           - { os: windows-latest, platform: windows-x86_64, experimental: true }
     steps:
       - uses: actions/checkout@v4
-      - name: The tag matches Cargo.toml
-        run: |
-          # awk, not sed: macOS's BSD sed rejects a range with a substitution in braces.
-          version=$(awk -F'"' '/^\[workspace.package\]/{f=1;next} /^\[/{f=0} f && /^version/{print $2; exit}' Cargo.toml)
-          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME is not v$version"; exit 1; }
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.95.0
@@ -48,7 +78,7 @@ jobs:
           JEV_RELEASE_BUILD: "1"
         run: cargo build --release --locked --bin code --bin ask --bin chat --bin gateway --bin delegate_mcp
       - name: Package
-        run: scripts/package-release.sh "$GITHUB_REF_NAME" "${{ matrix.platform }}" dist
+        run: scripts/package-release.sh "${{ needs.prepare.outputs.tag }}" "${{ matrix.platform }}" dist
       - uses: actions/upload-artifact@v4
         with:
           name: jev-code-${{ matrix.platform }}
@@ -56,10 +86,12 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: build
+    needs: [prepare, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -68,10 +100,21 @@ jobs:
           merge-multiple: true
       - name: Release notes from the changelog
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${TAG#v}"
           awk -v v="## $version" '$0 == v {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
           test -s notes.md || echo "jev-code $version" > notes.md
+      - name: Tag the release (when started from the Actions page)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          # An annotated tag naming the release's theme (its changelog's first line), never a
+          # bare one (docs/changelog-guide.md). Pushed with this job's token, which does not
+          # start the workflow again.
+          theme=$(sed -n '/./{p;q}' notes.md | sed 's/^- //; s/\*\*//g' | cut -c1-200)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "jev-code ${TAG#v}: $theme" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "jev-code ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag
+        run: gh release create "$TAG" dist/* --title "jev-code ${TAG#v}" --notes-file notes.md --verify-tag
