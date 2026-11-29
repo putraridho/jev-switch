@@ -30,9 +30,11 @@ impl Repl {
 
     /// `/effort` with no argument shows the setting; with one, sets it.
     pub(super) fn effort(&mut self, setting: Option<EffortSetting>) {
-        if let Some(s) = setting {
-            self.engine.set_effort(s);
-        }
+        let Some(s) = setting else {
+            let text = effort::effort_text(self.engine.effort(), &self.ready_providers());
+            return self.show_effort(&text);
+        };
+        self.engine.set_effort(s);
         let text = effort::effort_text(self.engine.effort(), &self.ready_providers());
         self.page_out(&self.effort_sheet(&text));
     }

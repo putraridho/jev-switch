@@ -7,9 +7,9 @@ fn the_idle_screen_is_the_header_the_prompt_on_its_underline_and_the_status_line
     assert!(f.rows[0].starts_with("JEV ── /nonexistent ─") && f.rows[0].ends_with("─ auto · no provider ready · /doctor"), "the header: {}", f.rows[0]);
     assert_eq!(f.rows[1], "› ask anything · / commands · @ files · ! shell");
     assert_eq!(f.rows[2], "─".repeat(69), "the underline, not a box");
-    assert!(f.rows[3].starts_with("EDIT   auto ") && f.rows[3].ends_with("[⇧⇥] mode   [/] commands   [?] keys"), "the mode word, what's happening, the keycaps: {}", f.rows[3]);
+    assert!(f.rows[3].starts_with("EDIT   auto ") && f.rows[3].ends_with("[⇧⇥] mode   [ctrl p] commands   [?] keys"), "the mode word, what's happening, the keycaps: {}", f.rows[3]);
     assert_eq!(display_width(&f.rows[3]), 69);
-    assert_eq!(render(&a, 40, Instant::now(), OFF).rows[3], "EDIT   auto    [⇧⇥] mode   [/] commands", "a hint that does not fit is left off whole");
+    assert_eq!(render(&a, 40, Instant::now(), OFF).rows[3], "EDIT   auto                   [⇧⇥] mode", "a hint that does not fit is left off whole");
     assert_eq!(f.rows.len(), 4, "nothing else is boxed or listed: {:?}", f.rows);
     assert_eq!(f.cursor, Some((1, 2)));
     // With colour the placeholder is faint and the underline in the empty colour.

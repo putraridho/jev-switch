@@ -21,13 +21,13 @@ impl Repl {
         }
         let rows = views::providers::avail_rows(&self.engine.runtime, self.now());
         let mut text = uifmt::providers_table(&rows, style, self.console.width());
-        for view in self.engine.runtime.readiness_views(self.now()) {
-            text.push_str(&format!("\n  {}", style.dim(&view.line)));
+        let mut notes: Vec<String> = self.engine.runtime.readiness_views(self.now()).into_iter().map(|view| view.line).collect();
+        notes.extend(self.engine.runtime.overrides.notes.iter().map(|note| format!("override: {note}")));
+        for note in &notes {
+            text.push_str(&format!("\n  {}", style.dim(note)));
         }
-        for note in &self.engine.runtime.overrides.notes {
-            text.push_str(&format!("\n  {}", style.dim(&format!("override: {note}"))));
-        }
-        self.page_out(&text);
+        let picker = crate::render::provider_picker::providers_picker(&rows, notes, &crate::render::look::Look::new(style));
+        self.pick_out(picker, &text);
     }
 
     /// `/providers probe`: run the capability handshake again, then show the ladders. It sends
@@ -71,7 +71,12 @@ impl Repl {
         };
         match outcome {
             Ok(Some(line)) => self.console.out(&line),
-            Ok(None) => self.page_out(&uifmt::permissions_text(&claude_settings_file::listing(&dir, home), self.engine.mode().name(), style, self.console.width(), &dir)),
+            Ok(None) => {
+                let listing = claude_settings_file::listing(&dir, home);
+                let mode = self.engine.mode().name();
+                let text = uifmt::permissions_text(&listing, mode, style, self.console.width(), &dir);
+                self.pick_out(crate::render::permissions::permissions_picker(&listing, mode, &dir, &crate::render::look::Look::new(style)), &text);
+            }
             Err(message) => self.console.out(&format!("{} {message}", Notice::Failed.paint(style))),
         }
     }

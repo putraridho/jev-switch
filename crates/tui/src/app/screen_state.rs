@@ -30,6 +30,7 @@ mod front;
 mod keys;
 mod mouse;
 mod completion;
+mod picker;
 mod sheet;
 pub use sheet::OpenSheet;
 #[cfg(test)]
@@ -247,6 +248,8 @@ pub struct App {
     pub context_tokens: Option<u64>,
     /// A report or setting sheet open over the full screen; Esc closes it.
     pub sheet: Option<OpenSheet>,
+    /// A picker open over the full screen (`/model`, `/mode`, …); Esc closes it.
+    pub picker: Option<crate::input::picker::PickerState>,
 }
 
 /// One subscription on the router row: its name, how much of its plan window is used, or how
@@ -331,6 +334,7 @@ impl App {
             last_route: None,
             context_tokens: None,
             sheet: None,
+            picker: None,
         }
     }
 

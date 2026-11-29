@@ -63,7 +63,7 @@ impl AvailRow {
 /// The row's mark and the role its text is painted in: `●` ready (ink), `■` ready but held
 /// at a usage limit (alert), `◌` needs a login or a key (decide: the person acts), `○` not
 /// installed and `?` unknown (both faint). Providers are named, never coloured.
-fn status_mark(status: ProviderStatus, cooling: bool) -> (&'static str, Role) {
+pub(crate) fn status_mark(status: ProviderStatus, cooling: bool) -> (&'static str, Role) {
     match (status, cooling) {
         (ProviderStatus::Ready, false) => ("●", Role::Ink),
         (ProviderStatus::Ready, true) => ("■", Role::Alert),
@@ -90,7 +90,7 @@ pub fn provider_glyphs(rows: &[AvailRow], style: Style, width: usize) -> String 
 
 /// The table's columns after the name, in order: the CLI that runs it, whether it is logged
 /// in, the plan. `—` where there is nothing to say.
-fn columns(r: &AvailRow) -> [String; 3] {
+pub(crate) fn columns(r: &AvailRow) -> [String; 3] {
     let cli = match r.status {
         ProviderStatus::NoKey => "api key".to_string(),
         _ => one_line(r.via.as_deref().unwrap_or(&r.provider)),
@@ -107,7 +107,7 @@ fn columns(r: &AvailRow) -> [String; 3] {
 
 /// What the last column says: `ready` (and the models, when the login lists them), or why it
 /// is not usable.
-fn readiness(r: &AvailRow) -> String {
+pub(crate) fn readiness(r: &AvailRow) -> String {
     if r.status == ProviderStatus::Ready {
         return r.models.as_ref().map_or("ready".to_string(), |m| format!("ready · {}", one_line(&m.join(", "))));
     }

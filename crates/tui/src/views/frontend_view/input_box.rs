@@ -81,7 +81,7 @@ pub(super) fn footer(app: &App, w: usize, now: Instant, th: &Theme) -> String {
         // The working row above already says `esc to stop`.
         &[("Enter", "queue"), ("Shift+Tab", "mode")]
     } else {
-        &[("Shift+Tab", "mode"), ("/", "commands"), ("?", "keys")]
+        &[("Shift+Tab", "mode"), ("Ctrl+P", "commands"), ("?", "keys")]
     };
     let left = format!("{word}   {}", lk.faint(&doing(app, w, shell)));
     let left_w = display_width(&left);

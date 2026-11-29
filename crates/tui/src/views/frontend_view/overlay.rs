@@ -78,7 +78,6 @@ pub fn draw(rows: &mut [String], sheet: &OpenSheet, width: usize, lk: &Look) {
     let keys_w = display_width(&look::keys(&keys, usize::MAX, lk)) + if at.is_empty() { 0 } else { display_width(&at) + 2 };
     let widest = sheet.rows.iter().map(|r| display_width(r)).max().unwrap_or(0);
     let inner = widest.max(keys_w).max(MIN_INNER).min(width.saturating_sub(2)).max(1);
-    let boxw = (inner + 2).min(width);
 
     let mut body: Vec<String> = Vec::with_capacity(shown + 2);
     if !has_top_rule(sheet) {
@@ -86,8 +85,32 @@ pub fn draw(rows: &mut [String], sheet: &OpenSheet, width: usize, lk: &Look) {
     }
     body.extend(sheet.rows.iter().skip(scroll).take(shown).cloned());
     body.push(spread(&look::keys(&keys, inner, lk), &at, inner));
-    body.truncate(height);
+    draw_box(rows, &body, inner, width, lk);
+}
 
+/// The rows an open picker may take on a screen `height` rows tall: all but a margin.
+pub fn picker_room(height: usize) -> usize {
+    if height > 2 * MARGIN + 4 {
+        height - 2 * MARGIN
+    } else {
+        height
+    }
+}
+
+/// Draw `body`, rows already laid out with their own keys (an open picker), as the centred
+/// box over `rows`.
+pub fn draw_rows(rows: &mut [String], body: &[String], width: usize, lk: &Look) {
+    let widest = body.iter().map(|r| display_width(r)).max().unwrap_or(0);
+    let inner = widest.max(MIN_INNER).min(width.saturating_sub(2)).max(1);
+    draw_box(rows, body, inner, width, lk);
+}
+
+/// `body` in a box `inner` columns wide (and a column of padding each side), centred over
+/// `rows`, the rest of the screen dimmed.
+fn draw_box(rows: &mut [String], body: &[String], inner: usize, width: usize, lk: &Look) {
+    let height = rows.len();
+    let body = &body[..body.len().min(height)];
+    let boxw = (inner + 2).min(width);
     let top = (height - body.len()) / 2;
     let left = (width - boxw) / 2;
     for (i, row) in rows.iter_mut().enumerate() {
