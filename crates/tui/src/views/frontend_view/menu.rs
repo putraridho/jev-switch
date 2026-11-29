@@ -39,8 +39,9 @@ pub(super) fn menu_rows(m: &Menu, w: usize, th: &Theme) -> Vec<String> {
     let s = Sheet {
         title: &m.title,
         meta: &position,
-        filter: &m.typed,
-        placeholder: "type to filter",
+        // The input line under the menu already shows what was typed: no second filter row.
+        filter: "",
+        placeholder: "",
         rows,
         detail: m.current().map(|i| detail(i, w, &lk)).unwrap_or_default(),
         keys: &KEYS,

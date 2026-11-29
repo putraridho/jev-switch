@@ -52,7 +52,10 @@ pub fn working_line(work: &Working, elapsed: Duration, width: usize, style: Styl
     let lk = Look::new(style);
     let (verb, rest) = doing_parts(work.activity.as_deref());
     let what = if rest.is_empty() { lk.ink(&lower_first(&verb)) } else { format!("{} {}", lk.ink(&lower_first(&verb)), lk.secondary(&rest)) };
-    truncate_to_width(&format!("{} {what}  {}  {}", lk.ink("●"), working_meter(elapsed, &lk), lk.faint(&working_time(elapsed))), width)
+    // A long label gives way first: the meter and the time always stay on the row.
+    let tail = format!("  {}  {}", working_meter(elapsed, &lk), lk.faint(&working_time(elapsed)));
+    let room = width.saturating_sub(2 + display_width(&tail));
+    truncate_to_width(&format!("{} {}{tail}", lk.ink("●"), truncate_to_width(&what, room)), width)
 }
 
 /// The key that stops the turn, as a keycap: `[esc] stop`.

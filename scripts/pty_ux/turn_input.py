@@ -3,20 +3,35 @@
 from .harness import *  # noqa: F401,F403
 
 
+def expect_stop_key(p, timeout, what):
+    """Wait for a new drawing of the working row's stop keycap (`[esc] stop`, or ` esc  stop`
+    with colour on)."""
+    deadline = time.time() + timeout
+    key = "<stop-key>"
+    while True:
+        seen = len(STOP_KEY.findall(p.printed()))
+        if seen > p.counts.get(key, 0):
+            p.counts[key] = seen
+            return
+        if time.time() >= deadline or (p.eof and p.poll() is not None):
+            raise Fail(f"{what} ('[esc] stop') within {timeout}s, got:\n{p.screen_tail()}")
+        p.pump(0.1)
+
+
 @scenario
 def typing_during_a_turn_queues_a_message_that_runs_after_it(w):
     p = Pty(w, [w.repo], "queue")
     try:
         prompt_ready(p)
         p.send("slow work please\r")
-        p.expect("esc to stop", 15, "the working row of the slow turn")
+        expect_stop_key(p, 15, "the working row of the slow turn")
         p.settle(0.3)
         p.send("and then hello")
-        p.expect("│ ❯ and then hello", 5, "the typed message in the box")
+        p.expect("› and then hello", 5, "the typed message in the box")
         p.send("\r")
         p.expect("#1 and then hello", 5, "the queued message above the box")
         p.expect("✓ claude", 20, "the end of the slow turn")
-        p.expect("❯ and then hello", 10, "the queued message run as the next one")
+        p.expect("you    and then hello", 10, "the queued message run as the next one")
         p.expect(ANSWER, 20, "the answer to the queued message")
         wait_prompt(p, 10, "the next prompt")
         quit_with_ctrl_d(p)
@@ -31,27 +46,32 @@ def the_input_box_stays_under_the_working_row_for_the_whole_turn(w):
         prompt_ready(p)
         p.send("slow work please\r")
         # Before anything is typed the box is there, saying what it is for during a turn.
-        p.expect("Type to queue a message for after this turn", 15, "the box with its turn hint")
+        p.expect("type to queue a message for after this turn", 15, "the input with its turn hint")
         p.settle(0.2)
         rows = [r for r in p.vt.screen() if r.strip()]
-        work = [i for i, r in enumerate(rows) if "esc to stop" in r]
-        box = [i for i, r in enumerate(rows) if r.startswith("╭")]
+        work = [i for i, r in enumerate(rows) if STOP_KEY.search(r)]
+        box = [i for i, r in enumerate(rows) if r.startswith("› ")]
         if not work or not box or [b for b in box if b > work[-1]][:1] != [work[-1] + 1]:
-            raise Fail(f"the box should sit right under the working row:\n{p.screen_tail()}")
-        # Under load a frame can be read half drawn: wait for the footer rather than read it once.
+            raise Fail(f"the input should sit right under the working row:\n{p.screen_tail()}")
+
+        # Under load a frame can be read half drawn: wait for the status line rather than read it once.
+        def says_queue():
+            f = footer(p)
+            return f.startswith(MODE_WORDS) and re.search(r"⏎\]? +queue", f)
+
         deadline = time.time() + 5
-        while not footer(p).lstrip().startswith("Enter:queue") and time.time() < deadline:
+        while not says_queue() and time.time() < deadline:
             p.pump(0.1)
-        if not footer(p).lstrip().startswith("Enter:queue") or "Esc" in footer(p):
-            raise Fail(f"the footer should say what Enter does now, and leave Esc to the working row:\n{p.screen_tail()}")
+        if not says_queue() or "esc" in footer(p).lower():
+            raise Fail(f"the status line should say what Enter does now, and leave esc to the working row:\n{p.screen_tail()}")
         p.send("and then hello")
-        p.expect("│ ❯ and then hello", 5, "what is typed in the box")
+        p.expect("› and then hello", 5, "what is typed in the box")
         p.send("\r")
         p.expect("#1 and then hello", 5, "the waiting message above the box")
         p.expect("✓ claude", 20, "the end of the turn")
         p.expect(ANSWER, 20, "the answer to the queued message")
         wait_prompt(p, 10, "the next prompt")
-        if "esc to stop" in screen_text(p.vt):
+        if STOP_KEY.search(screen_text(p.vt)):
             raise Fail(f"the working row must be gone once the turn is over:\n{p.screen_tail()}")
         quit_with_ctrl_d(p)
     finally:
@@ -64,13 +84,13 @@ def esc_stops_the_turn_and_sends_what_was_typed_right_after(w):
     try:
         prompt_ready(p)
         p.send("slow work please\r")
-        p.expect("esc to stop", 15, "the working row of the slow turn")
+        expect_stop_key(p, 15, "the working row of the slow turn")
         p.settle(0.3)
         p.send("do this now")
-        p.expect("│ ❯ do this now", 5, "the typed message in the box")
+        p.expect("› do this now", 5, "the typed message in the box")
         p.send("\x1b")
         p.expect("Stopped after", 10, "the stopped turn")
-        p.expect("❯ do this now", 10, "the message run at once")
+        p.expect("you    do this now", 10, "the message run at once")
         p.expect(ANSWER, 20, "its answer")
         quit_with_ctrl_d(p)
     finally:
@@ -85,13 +105,19 @@ def backslash_enter_adds_a_line_and_bang_runs_a_shell_command(w):
         start = len(p.raw)
         p.send("first line\\\r")
         p.settle(0.6)
-        if "✓ claude" in p.raw[start:].decode("utf-8", "replace") or "│   " not in screen_text(p.vt):
+        rows = p.vt.screen()
+        first = [i for i, r in enumerate(rows) if r.startswith("› first line")]
+        # The new, empty line sits under the first one (indented, so blank), above the underline.
+        added = first and first[-1] + 1 < len(rows) and not rows[first[-1] + 1].strip()
+        if "✓ claude" in p.raw[start:].decode("utf-8", "replace") or not added:
             raise Fail(f"backslash then Enter must add a line, not send the message:\n{p.screen_tail()}")
         ask(p, "second line")
         p.send("!echo shell-says-hi\r")
-        p.expect("shell-says-hi", 10, "the shell output")
+        p.expect("$ echo shell-says-hi ┄", 10, "the shell block's head")
         p.expect("exit 0", 10, "the exit status")
         wait_prompt(p, 10, "the next prompt")
+        if not any(r.strip() == "shell-says-hi" for r in p.vt.screen()):
+            raise Fail(f"the shell output should show as its own line:\n{p.screen_tail()}")
         quit_with_ctrl_d(p)
     finally:
         p.close()

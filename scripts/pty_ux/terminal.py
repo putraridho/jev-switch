@@ -212,8 +212,9 @@ class VT:
         return ["".join(line).rstrip() for line in self.rows]
 
     def status_rows(self):
-        """Rows that carry a status-line frame (a spinner glyph) or what is left of one."""
-        return [r for r in self.screen() if any(g in r for g in SPINNER) or " · Bash" in r]
+        """Rows that carry the working row (its dot meter and clock, or its stop keycap) or what
+        is left of one."""
+        return [r for r in self.screen() if WORKING_METER.search(r) or STOP_KEY.search(r) or " · Bash" in r]
 
 
 class Pty:
@@ -339,6 +340,12 @@ class Pty:
 
 
 MODES = ("ask mode", "edit mode", "plan mode", "auto mode")
+# The status line's mode word, followed by the gap before what's happening.
+MODE_WORDS = tuple(f"{m}   " for m in ("EDIT", "ASK", "PLAN", "AUTO"))
+# The working row's stop keycap: `[esc] stop` with colour off, ` esc  stop` with it.
+STOP_KEY = re.compile(r"esc\]? +stop")
+# The working row's dot meter and clock: `●●●○○  12s` (colour off draws every dot as ●).
+WORKING_METER = re.compile(r"[●○]{5}  \d+(?:m \d+)?s")
 
 
 def footer(p):
@@ -348,11 +355,12 @@ def footer(p):
 
 
 def idle_now(p):
-    """The input box is up and no turn runs: the box's bottom edge names the mode, and neither
-    the working row nor the keys of a running turn are there."""
+    """The input is up and no turn runs: the status line opens with the mode word, and neither
+    the working row's stop key nor the keys of a running turn are there."""
     rows = [r for r in p.vt.screen() if r.strip()][-12:]
-    boxed = any(r.rstrip().endswith(tuple(f"{m} ─╯" for m in MODES)) for r in rows)
-    busy = any("esc to stop" in r for r in rows) or footer(p).lstrip().startswith("Enter:queue")
+    # The status line opens with the mode word in capitals: `EDIT   auto ...`.
+    boxed = any(r.startswith(MODE_WORDS) for r in rows)
+    busy = any("esc to stop" in r or STOP_KEY.search(r) for r in rows) or "queue" in footer(p)
     return boxed and not busy
 
 
@@ -388,7 +396,7 @@ def ask(p, text, answer=ANSWER, timeout=20):
 
 def at_empty_prompt(p):
     """The input box is idle and empty: it shows its placeholder."""
-    return idle_now(p) and any("Ask anything" in r for r in p.vt.screen())
+    return idle_now(p) and any("ask anything" in r for r in p.vt.screen())
 
 
 def quit_with_ctrl_d(p):

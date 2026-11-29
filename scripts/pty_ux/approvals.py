@@ -5,8 +5,13 @@ from .harness import *  # noqa: F401,F403
 
 # ------------------------------------------------------------ tool approvals
 
-QUESTION = "Allow Bash?"
-CHOICES = ("1. Yes", "2. Yes, and don't ask again", "3. No, and tell the model what to do instead")
+QUESTION = "ALLOW THIS COMMAND?"
+CHOICES = ("Allow once", "Always for Bash(cargo test:*)", "No, and say why")
+
+
+def selected_choice(screen, label):
+    """The card marks the selected choice with `▸` before its keycap (` n ` or `[n]`)."""
+    return re.search(r"▸\s*\[?\w\]?\s+" + re.escape(label), screen) is not None
 
 
 def answer_card(p, key):
@@ -107,9 +112,10 @@ def a_sub_agent_question_shows_the_whole_prompt_before_the_key(w):
     try:
         prompt_ready(p)
         p.send("subagent please\r")
-        p.expect("1. Yes", 15, "the sub-agent question")
+        p.expect("ALLOW TASK?", 15, "the sub-agent question")
+        p.expect(CHOICES[2], 5, "the last choice")
         shown = screen_text(p.vt)
-        for part in ("Allow Task?", "description=tidy up", "subagent_type=general-purpose", "prompt=Read the code.",
+        for part in ("ALLOW TASK?", "description=tidy up", "subagent_type=general-purpose", "prompt=Read the code.",
                      "Then delete the build folder and push to main."):
             if part not in shown:
                 raise Fail(f"the question should show {part!r}:\n{shown}")
@@ -127,13 +133,13 @@ def a_read_of_a_system_folder_is_never_offered_always(w):
     try:
         prompt_ready(p)
         p.send("broadread please\r")
-        p.expect("1. Yes", 15, "the read question")
+        p.expect("ALLOW READ?", 15, "the read question")
         p.expect("too broad or too sensitive to allow for good", 10, "the reason always is missing")
-        if "don't ask again" in screen_text(p.vt).split("Allow Read?")[-1]:
+        if "Always for" in screen_text(p.vt).split("ALLOW READ?")[-1]:
             raise Fail(f"a read in /etc/ssh must not offer always:\n{screen_text(p.vt)}")
         answer_card(p, "a")
         time.sleep(0.5)
-        if "✓" in p.visible().split("Allow Read?")[-1]:
+        if "✓" in p.visible().split("ALLOW READ?")[-1]:
             raise Fail(f"`a` must not answer a question that does not offer it:\n{p.tail()}")
         p.send("y")
         p.expect("✓ allowed", 10, "the allowed line")
@@ -186,7 +192,7 @@ def keys_typed_ahead_never_answer_a_card_and_arrows_only_move_the_choice(w):
         p.settle(0.4)
         if "✓" in p.visible().split(QUESTION)[-1] or "denied" in p.visible().split(QUESTION)[-1]:
             raise Fail(f"an arrow key or a stray letter must not answer:\n{p.tail()}")
-        if "● 3. No" not in screen_text(p.vt):
+        if not selected_choice(screen_text(p.vt), CHOICES[2]):
             raise Fail(f"↑ from the first choice should select the last:\n{screen_text(p.vt)}")
         if settings_rules(w) is not None:
             raise Fail("an arrow key must not save a rule")
@@ -219,7 +225,7 @@ def a_question_the_cli_withdraws_is_erased_and_the_keyboard_stays_with_the_box(w
         p.expect("(the tool call was withdrawn)", 10, "the withdrawal line")
         p.settle(0.3)
         screen = screen_text(p.vt)
-        if QUESTION in screen or "1. Yes" in screen:
+        if QUESTION in screen or CHOICES[0] in screen:
             raise Fail(f"the withdrawn question should be gone from the screen:\n{screen}")
         if "✓" in screen.split("withdrawn")[-1] or "denied" in screen or "Stopped after" in screen:
             raise Fail(f"a withdrawn question is not an answer:\n{screen}")
@@ -231,11 +237,11 @@ def a_question_the_cli_withdraws_is_erased_and_the_keyboard_stays_with_the_box(w
             raise Fail("a withdrawn question must never be answered")
         if settings_rules(w) is not None:
             raise Fail("a withdrawn question must not save a rule")
-        if "│ ❯ z" not in screen_text(p.vt):
+        if "› z" not in screen_text(p.vt):
             raise Fail(f"the key typed after the withdrawal should be in the box:\n{screen_text(p.vt)}")
         p.send("yz")
         p.settle(0.4)
-        if "│ ❯ zyz" not in screen_text(p.vt):
+        if "› zyz" not in screen_text(p.vt):
             raise Fail(f"typing in the box should show:\n{screen_text(p.vt)}")
         p.send("\x15")  # clear the box
         ask(p, "explain quick")
@@ -285,7 +291,7 @@ def a_long_command_scrolls_inside_its_card_and_a_withdrawal_takes_the_card_away(
     try:
         prompt_ready(p)
         p.send("pagewithdraw please\r")
-        p.expect("Allow Bash?", 15, "the card of the long command")
+        p.expect(QUESTION, 15, "the card of the long command")
         p.expect("more lines · pgup/pgdn to scroll", 5, "the scroll hint of a long command")
         if os.path.exists(os.path.join(w.pids, "pager.open")):
             raise Fail("a long command scrolls in its card: no pager takes the screen")
@@ -304,7 +310,7 @@ def a_long_command_scrolls_inside_its_card_and_a_withdrawal_takes_the_card_away(
         p.expect("(the tool call was withdrawn)", 10, "the withdrawal line")
         p.expect("FAKE CARRIED ON", 10, "the turn going on")
         wait_prompt(p, 10, "the next prompt")
-        if "Allow Bash?" in screen_text(p.vt) or "Stopped after" in p.visible().split("pagewithdraw please")[-1]:
+        if QUESTION in screen_text(p.vt) or "Stopped after" in p.visible().split("pagewithdraw please")[-1]:
             raise Fail(f"a withdrawn card is gone and the turn was not stopped:\n{screen_text(p.vt)}")
         if os.path.exists(os.path.join(w.pids, "reply.json")):
             raise Fail("a withdrawn question must never be answered")
@@ -320,9 +326,9 @@ def elicitation_returns_a_boolean_answer_even_in_auto_mode(w):
     try:
         prompt_ready(p)
         p.send("elicitation please quick\r")
-        p.expect("lunagraph needs your input", 15, "the MCP question in auto mode")
+        p.expect("LUNAGRAPH NEEDS YOUR INPUT", 15, "the MCP question in auto mode")
         p.expect("Run pnpm install?", 5, "the server's question")
-        p.expect("Approve", 5, "the boolean field")
+        p.expect("APPROVE", 5, "the boolean field")
         answer_card(p, "\x1b[B")  # false -> true
         p.send("\r")  # review
         p.expect("Send answer", 5, "the final confirmation")
@@ -345,7 +351,7 @@ def elicitation_decline_returns_to_the_running_turn(w):
     try:
         prompt_ready(p)
         p.send("elicitation please quick\r")
-        p.expect("lunagraph needs your input", 15, "the MCP question")
+        p.expect("LUNAGRAPH NEEDS YOUR INPUT", 15, "the MCP question")
         answer_card(p, "\r")  # retain false, review
         p.expect("Send answer", 5, "the final confirmation")
         p.send("\r")  # decline is selected initially
@@ -364,7 +370,7 @@ def elicitation_escape_cancels_the_question(w):
     try:
         prompt_ready(p)
         p.send("elicitation please quick\r")
-        p.expect("lunagraph needs your input", 15, "the MCP question")
+        p.expect("LUNAGRAPH NEEDS YOUR INPUT", 15, "the MCP question")
         answer_card(p, "\x1b")
         p.expect("FAKE ELICITATION DONE", 10, "the result after cancelling")
         if host_reply(w)["response"] != {"action": "cancel"}:
@@ -381,12 +387,12 @@ def elicitation_withdrawal_removes_the_form_without_an_answer(w):
     try:
         prompt_ready(p)
         p.send("elicitation withdraw quick\r")
-        p.expect("lunagraph needs your input", 15, "the MCP question")
+        p.expect("LUNAGRAPH NEEDS YOUR INPUT", 15, "the MCP question")
         p.expect("FAKE ELICITATION DONE", 10, "the result after withdrawal")
         wait_prompt(p, 10, "the next prompt")
         if os.path.exists(os.path.join(w.pids, "reply.json")):
             raise Fail("a withdrawn form must not send a response")
-        if "lunagraph needs your input" in screen_text(p.vt):
+        if "LUNAGRAPH NEEDS YOUR INPUT" in screen_text(p.vt):
             raise Fail("the withdrawn form is still on screen")
         quit_with_ctrl_d(p)
     finally:

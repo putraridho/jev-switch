@@ -26,7 +26,7 @@ def full_screen_draws_header_chat_and_box_and_leaves_the_terminal_clean(w):
     emulator does not know absolute cursor moves, so this reads the bytes written."""
     p = Pty(w, [w.repo], "fullscreen", env=w.env(JEV_INLINE=None), cols=130, rows=34)
     try:
-        p.expect("Ask anything", 15, "the box")
+        p.expect("ask anything", 15, "the input")
         p.send("explain the code quick\r")
         p.expect(ANSWER, 20, "the answer in the chat pane")
         p.settle(0.5)
@@ -68,7 +68,7 @@ def a_streamed_answer_is_drawn_before_the_turn_ends(w):
     then commits the whole answer and the choice of asking for partial text is visible."""
     p = Pty(w, [w.repo], "stream", env=w.env(JEV_INLINE=None), cols=130, rows=34)
     try:
-        p.expect("Ask anything", 15, "the box")
+        p.expect("ask anything", 15, "the input")
         p.send("streamtest please\r")
         p.expect("STREAMCHUNKONE", 10, "the first piece of the answer while it is written")
         if "✓ claude" in p.printed():
@@ -120,18 +120,28 @@ def thinking_shows_the_whole_reasoning_when_turned_on_and_the_choice_is_kept(w):
     try:
         prompt_ready(p)
         p.send("/thinking\r")
-        p.expect("thinking: off", 10, "the saved choice")
+        p.expect("▸ off", 10, "the saved choice marked in the thinking picker")
         quit_with_ctrl_d(p)
     finally:
         p.close()
 
 
+# The working row: `● running ls  ●●●○○  12s ... [esc] stop`. A long label is cut before the
+# meter, but the stop keycap always stays; either one on a second row is what a wrapped frame or
+# an unerased one leaves behind.
+
+
+def working_rows(vt):
+    """Rows that carry the working row or what is left of one."""
+    return vt.status_rows()
+
+
 def watch_status_rows(p):
-    """From now on, fail the moment the emulated screen shows more than one status-line row:
+    """From now on, fail the moment the emulated screen shows more than one working row:
     a frame that wrapped, or leftovers a redraw did not erase."""
 
     def check(vt):
-        rows = vt.status_rows()
+        rows = working_rows(vt)
         if len(rows) > 1:
             shown = "\n".join(f"      | {r}" for r in rows[:6])
             raise Fail(f"the status line is on {len(rows)} rows at {vt.cols} columns (it must always be one):\n{shown}")
@@ -140,14 +150,15 @@ def watch_status_rows(p):
 
 
 def status_width(vt):
-    rows = [line for line in vt.rows if any(g in "".join(line) for g in SPINNER)]
+    """How wide the working row is drawn, up to its last printed character."""
+    rows = [line for line in vt.rows if STOP_KEY.search("".join(c or " " for c in line))]
     if len(rows) != 1:
-        raise Fail(f"expected exactly one status row, found {len(rows)}: {vt.status_rows()}")
+        raise Fail(f"expected exactly one status row, found {len(rows)}: {working_rows(vt)}")
     return sum(vt.width_of(c) for c in rows[0] if c)
 
 
 def expect_one_row_status_then_nothing_left(p, label):
-    left = p.vt.status_rows()
+    left = working_rows(p.vt)
     if left:
         raise Fail(f"{label}: fragments of the status line are left on screen after the turn:\n" + "\n".join(f"      | {r}" for r in left))
     tool_rows = [r for r in p.vt.screen() if "→ ran    1 command" in r]
@@ -165,7 +176,7 @@ def the_status_line_is_one_row_on_a_narrow_terminal_whatever_columns_says(w):
         prompt_ready(p)
         watch_status_rows(p)
         p.send("longcmd please\r")
-        p.expect("Running ls", 15, "the working row of the long command")
+        p.expect("running ls", 15, "the working row of the long command")
         p.settle(2.0)
         width = status_width(p.vt)
         if not 20 < width <= 59:
@@ -193,7 +204,7 @@ def the_status_line_follows_a_resize_in_the_middle_of_a_turn(w):
         prompt_ready(p)
         watch_status_rows(p)
         p.send("longcmd please\r")
-        p.expect("Running ls", 15, "the working row of the long command")
+        p.expect("running ls", 15, "the working row of the long command")
         p.settle(0.5)
         if not 60 < status_width(p.vt) <= 99:
             raise Fail("at 100 columns the long status line should use most of the row")
@@ -207,7 +218,7 @@ def the_status_line_follows_a_resize_in_the_middle_of_a_turn(w):
                 raise Fail(f"after resizing to {cols} columns the status line is cut far short ({width} columns)")
         p.expect("✓ claude", 20, "the end of the turn")
         wait_prompt(p, 10, "the next prompt")
-        left = p.vt.status_rows()
+        left = working_rows(p.vt)
         if left:
             raise Fail("fragments of the status line are left after the resized turn:\n" + "\n".join(f"      | {r}" for r in left))
         quit_with_ctrl_d(p)
@@ -221,7 +232,7 @@ def providers_line(p, name):
     deadline = time.time() + 10
     while True:
         text = p.visible()
-        shown = text[text.rfind("❯ /providers") :] if "❯ /providers" in text else ""
+        shown = text[text.rfind("you    /providers") :] if "you    /providers" in text else ""
         rows = re.findall(rf"^\s*[●◌○■?]\s+{name}\b.*$", shown, re.M)
         if rows:
             return rows[-1]
@@ -243,14 +254,14 @@ def a_slow_provider_probe_is_retried_in_the_background_applied_after_the_turn_an
             raise Fail(f"a probe that timed out is not named ready in the banner:\n{banner_line(p)}")
         watch_status_rows(p)
         p.send("please stall forever\r")
-        p.expect("Running sleep 300", 15, "the working row of the stalled turn")
+        p.expect("running sleep 300", 15, "the working row of the stalled turn")
         # The retry answers ~7 s after the banner, mid-turn. Routing never changes under a
         # running turn, and the notice only reports what was applied, so it must NOT appear
         # yet, and the live status line must stay one row.
         p.settle(10.0)
         if "ready now" in p.visible():
             raise Fail(f"the notice was printed before the answer was applied (mid-turn):\n{p.tail()}")
-        if len(p.vt.status_rows()) != 1:
+        if len(working_rows(p.vt)) != 1:
             raise Fail("the live status line must stay a single row")
         p.send("\x03")
         p.expect("Stopped after", 10, "the `stopped` summary")
@@ -282,7 +293,7 @@ def a_slow_provider_probe_that_finishes_at_the_prompt_is_reported_at_the_next_in
         p.send("x")
         p.expect("codex is ready now", 10, "the notice at the next key")
         p.settle(0.3)
-        if "│ ❯ typed x" not in screen_text(p.vt):
+        if not re.search(r"^› typed x\s*$", screen_text(p.vt), re.M):
             raise Fail(f"the notice must not disturb what is being typed:\n{screen_text(p.vt)}")
         p.send("\x15")  # clear the box
         line = providers_line(p, "codex")
@@ -302,11 +313,11 @@ def mouse_wheel_scrolls_the_chat_and_an_arrow_still_recalls_history(w):
     message."""
     p = Pty(w, [w.repo], "wheel", env=w.env(JEV_INLINE=None), cols=130, rows=34)
     try:
-        p.expect("Ask anything", 15, "the box")
+        p.expect("ask anything", 15, "the input")
         p.send("explain the code quick\r")
         p.expect(ANSWER, 20, "the answer in the chat pane")
         p.settle(1.0)
-        working = "Reading a.txt"
+        working = "reading a.txt"
         turns = p.printed().count(working)
         # SGR mouse wheel up (\x1b[<64;10;10M) scrolls the chat: Enter on the still-empty box sends nothing.
         p.send("\x1b[<64;10;10M")

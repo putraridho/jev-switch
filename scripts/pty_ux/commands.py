@@ -109,7 +109,7 @@ def rename_names_the_session_in_the_header_and_in_resume(w):
         p.send("/rename parser   fix\r")
         p.expect("this session is now called \u201cparser fix\u201d", 10, "the confirmation")
         wait_prompt(p, 5)
-        if not any("\u201cparser fix\u201d" in r and "\u21c4" in r for r in p.vt.screen()):
+        if not any("\u201cparser fix\u201d" in r and r.startswith("JEV \u2500\u2500") for r in p.vt.screen()):
             raise Fail(f"the header row should show the session's name:\n{p.screen_tail()}")
         quit_with_ctrl_d(p)
     finally:
@@ -121,7 +121,7 @@ def rename_names_the_session_in_the_header_and_in_resume(w):
         q.send("/resume\r")
         q.expect("resumed 1 turn", 10, "the named session resumed")
         wait_prompt(q, 5)
-        if not any("\u201cparser fix\u201d" in r and "\u21c4" in r for r in q.vt.screen()):
+        if not any("\u201cparser fix\u201d" in r and r.startswith("JEV \u2500\u2500") for r in q.vt.screen()):
             raise Fail(f"a resumed session keeps its name in the header row:\n{q.screen_tail()}")
         quit_with_ctrl_d(q)
     finally:
@@ -237,12 +237,18 @@ def the_permission_mode_carries_over_to_the_next_session(w):
         return p
 
     def hint(p):
-        """The mode the input box's bottom edge names."""
+        """The mode the status line starts with (`EDIT   …`)."""
         for row in reversed(p.vt.screen()):
-            m = re.search(r"(ask|edit|plan|auto) mode ─╯", row)
+            m = re.match(r"(ASK|EDIT|PLAN|AUTO)   ", row)
             if m:
-                return m.group(1)
+                return m.group(1).lower()
         return None
+
+    def wait_hint(p, want, timeout):
+        deadline = time.time() + timeout
+        while hint(p) != want and time.time() < deadline:
+            p.settle(0.1)
+        return hint(p)
 
     # /mode is kept: the next session starts in it, with no flag.
     p = start([], "mode-1")
@@ -260,7 +266,8 @@ def the_permission_mode_carries_over_to_the_next_session(w):
         if hint(q) != "auto":
             raise Fail(f"the mode set with /mode should carry over:\n{q.tail()}")
         q.send("\x1b[Z")
-        q.expect("ask mode", 10, "shift-tab moves to the next mode")
+        if wait_hint(q, "ask", 10) != "ask":
+            raise Fail(f"shift-tab moves to the next mode:\n{q.screen_tail()}")
         q.settle(0.3)
         quit_with_ctrl_d(q)
     finally:
@@ -299,7 +306,7 @@ def orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session(w):
     p = start("flags-1")
     try:
         p.send("/orchestrate\r")
-        p.expect("orchestrate: on", 10, "orchestration is on by default")
+        p.expect("\u25b8 on ", 10, "orchestration is on by default")
         if banner_routing(p) != "routing on":
             raise Fail(f"routing starts on:\n{p.tail()}")
         p.send("/orchestrate off\r")
@@ -316,7 +323,7 @@ def orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session(w):
         if banner_routing(q) != "routing off":
             raise Fail(f"/provider off should carry over:\n{q.tail()}")
         q.send("/orchestrate\r")
-        q.expect("orchestrate: off", 10, "/orchestrate off should carry over")
+        q.expect("\u25b8 off ", 10, "/orchestrate off should carry over")
         q.send("/orchestrate on\r")
         q.expect("orchestrate: on", 10, "/orchestrate on confirms")
         q.send("/provider auto\r")
@@ -330,7 +337,7 @@ def orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session(w):
         if banner_routing(r) != "routing on":
             raise Fail(f"/provider auto should carry over:\n{r.tail()}")
         r.send("/orchestrate\r")
-        r.expect("orchestrate: on", 10, "/orchestrate on should carry over")
+        r.expect("\u25b8 on ", 10, "/orchestrate on should carry over")
         quit_with_ctrl_d(r)
     finally:
         r.close()

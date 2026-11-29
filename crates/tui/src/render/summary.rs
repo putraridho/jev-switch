@@ -1,6 +1,6 @@
 //! The quiet faint row after a turn.
 
-use crate::render::look::Look;
+use crate::render::look::{Look, GUTTER};
 use crate::render::style::Style;
 use crate::render::text::{human_count, human_duration, plural};
 
@@ -94,7 +94,7 @@ fn turn_closing_in(f: &SummaryFacts, lk: &Look) -> String {
     let time = human_duration(f.elapsed_ms);
     let mark = outcome_mark(f, lk);
     if f.cancelled {
-        return format!("  {mark} {}", lk.faint(&format!("Stopped after {time}")));
+        return format!("{}{mark} {}", " ".repeat(GUTTER), lk.faint(&format!("Stopped after {time}")));
     }
     let mut parts = vec![lk.faint(&format!("Worked for {time}"))];
     if !f.provider.is_empty() {
@@ -108,7 +108,7 @@ fn turn_closing_in(f: &SummaryFacts, lk: &Look) -> String {
     if let Some(files) = files_text(f) {
         parts.push(lk.faint(&files));
     }
-    format!("  {}", parts.join(&lk.faint(" · ")))
+    format!("{}{}", " ".repeat(GUTTER), parts.join(&lk.faint(" · ")))
 }
 
 /// The plan window's provider and how full it is, in whole percent (at most 100).
@@ -165,13 +165,13 @@ mod tests {
 
     #[test]
     fn the_closing_row_says_how_long_it_worked_and_who() {
-        assert_eq!(turn_closing(&facts(), OFF), "  Worked for 14s · ✓ codex");
+        assert_eq!(turn_closing(&facts(), OFF), "       Worked for 14s · ✓ codex");
         let busy = SummaryFacts { plan: Some(("claude".into(), 0.91)), files_changed: Some((2, 5, 1)), ..facts() };
-        assert_eq!(turn_closing(&busy, OFF), "  Worked for 14s · ✓ codex · claude plan 91% · 2 files +5 −1");
+        assert_eq!(turn_closing(&busy, OFF), "       Worked for 14s · ✓ codex · claude plan 91% · 2 files +5 −1");
         let failed = SummaryFacts { ok: false, elapsed_ms: 850, ..facts() };
-        assert_eq!(turn_closing(&failed, OFF), "  Worked for 850ms · ✗ codex");
-        assert_eq!(turn_closing(&SummaryFacts { ok: false, elapsed_ms: 2_000, ..Default::default() }, OFF), "  Worked for 2s · ✗ failed");
-        assert_eq!(turn_closing(&SummaryFacts { cancelled: true, elapsed_ms: 3_000, ..facts() }, OFF), "  ■ Stopped after 3s");
+        assert_eq!(turn_closing(&failed, OFF), "       Worked for 850ms · ✗ codex");
+        assert_eq!(turn_closing(&SummaryFacts { ok: false, elapsed_ms: 2_000, ..Default::default() }, OFF), "       Worked for 2s · ✗ failed");
+        assert_eq!(turn_closing(&SummaryFacts { cancelled: true, elapsed_ms: 3_000, ..facts() }, OFF), "       ■ Stopped after 3s");
         let lk = truecolor();
         let on = turn_closing_in(&facts(), &lk);
         assert!(on.contains(&lk.faint("Worked for 14s")) && on.contains(&lk.faint("✓")), "{on:?}");

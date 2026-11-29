@@ -60,8 +60,16 @@ def reduced_motion_keeps_the_working_row_still(w):
         turn = p.raw[start:].decode("utf-8", "replace")
         if any(g in turn for g in SPINNER):
             raise Fail(f"no spinner frame should show with JEV_REDUCED_MOTION:\n{p.tail()}")
-        if "•" not in turn:
-            raise Fail("a still marker should stand in for the spinner")
+        # The working meter is five dots, filled ones and empty ones told apart by colour: as it
+        # loops its drawing changes; kept still it is drawn the same way every time.
+        meters = {
+            m for m in re.findall(r"●(?:\x1b\[[0-9;]*m|●)*", turn)
+            if m.count("●") == 5 and "●●" in strip_known_escapes(m)
+        }
+        if not meters:
+            raise Fail(f"a still dot meter should stand in for the spinner:\n{p.tail()}")
+        if len(meters) > 1:
+            raise Fail(f"the working meter should keep still with JEV_REDUCED_MOTION, drawn {len(meters)} ways: {sorted(meters)!r}")
         quit_with_ctrl_d(p)
     finally:
         p.close()

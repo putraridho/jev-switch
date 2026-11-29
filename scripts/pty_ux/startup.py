@@ -16,8 +16,8 @@ def the_banner_is_one_line_naming_the_ready_providers(w):
             raise Fail(f"the banner should start with the name and version:\n{p.screen_tail()}")
         if "claude ready" not in line:
             raise Fail(f"the banner should name the ready provider in words:\n{p.screen_tail()}")
-        if "⇄ auto" not in rows[1] or "╭" not in rows[2]:
-            raise Fail(f"the header row and the input box should follow the one banner line:\n{p.screen_tail()}")
+        if not rows[1].startswith("JEV ── ") or not rows[2].startswith("› "):
+            raise Fail(f"the header row and the input row should follow the one banner line:\n{p.screen_tail()}")
         if "checking providers" in p.visible().replace("checking providers...", "", 1):
             raise Fail("the progress notice must be erased, not left as a banner line")
         quit_with_ctrl_d(p)
@@ -32,13 +32,13 @@ def an_answer_that_offers_a_next_step_suggests_it_and_right_takes_it(w):
         prompt_ready(p)
         ask(p, "please offernext", answer="Want me to commit this and tag v9.9.9?")
         rows = p.vt.screen()
-        box = [r for r in rows if "│ ❯ commit this and tag v9.9.9" in r]
+        box = [r for r in rows if r.startswith("› commit this and tag v9.9.9")]
         if not box or not any("→ to use" in r for r in rows):
             raise Fail(f"the empty box should show the offered step and how to take it:\n{p.screen_tail()}")
         p.send("\x1b[C")  # Right
         p.settle(0.3)
         p.send("\r")
-        p.expect("❯ commit this and tag v9.9.9", 15, "the suggestion, sent as typed")
+        p.expect("you    commit this and tag v9.9.9", 15, "the suggestion, sent as typed")
         p.expect(ANSWER, 15, "its answer")
         wait_prompt(p, 15, "the next prompt")
         if any("→ to use" in r for r in p.vt.screen()):
@@ -46,7 +46,7 @@ def an_answer_that_offers_a_next_step_suggests_it_and_right_takes_it(w):
         # What is typed is completed from earlier messages, dim; Right takes the rest.
         p.send("please off")
         p.settle(0.3)
-        if not any("│ ❯ please offernext" in r for r in p.vt.screen()):
+        if not any(r.startswith("› please offernext") for r in p.vt.screen()):
             raise Fail(f"the typed text should be followed by the rest of the earlier message:\n{p.screen_tail()}")
         p.send("\x1b[C")
         p.settle(0.2)
@@ -54,7 +54,7 @@ def an_answer_that_offers_a_next_step_suggests_it_and_right_takes_it(w):
         # A message queued during the turn answers the offer: once it has run, even a command
         # that brings no answer, the offer is gone.
         p.send("please offernextpause\r")
-        p.expect("❯ please offernextpause", 15, "the sent message")
+        p.expect("you    please offernextpause", 15, "the sent message")
         p.settle(0.3)
         p.send("/keys\r")
         p.expect("Want me to commit this and tag v9.9.9?", 15, "the answer with its offer")
@@ -125,7 +125,7 @@ def a_typed_prompt_runs_a_turn_with_tools_answer_and_summary(w):
     try:
         prompt_ready(p)
         p.send("explain the code quick\r")
-        p.expect("❯ explain the code quick", 15, "the sent message, kept in the scrollback")
+        p.expect("you    explain the code quick", 15, "the sent message, kept in the scrollback")
         p.expect("→ explored 1 file", 15, "the run of tool calls as one row")
         p.expect(ANSWER, 15, "the answer")
         p.expect("✓ claude", 15, "the turn summary")
@@ -150,24 +150,27 @@ def status_line_shows_during_a_slow_turn_and_is_erased_after(w):
         prompt_ready(p)
         start = len(p.raw)
         p.send("slow work please\r")
+        # The working row: `● running cargo test  ●●●○○  2s`; its five-dot meter stands in for
+        # a spinner, so each redraw of the row prints the meter once (escapes stripped).
+        meter = "●" * 5
         deadline = time.time() + 15
-        while not any(g in p.raw[start:].decode("utf-8", "replace") for g in SPINNER):
+        while meter not in strip_known_escapes(p.raw[start:].decode("utf-8", "replace")):
             if time.time() > deadline:
-                raise Fail(f"no spinner glyph appeared during a slow turn:\n{p.tail()}")
+                raise Fail(f"no working row appeared during a slow turn:\n{p.tail()}")
             p.pump(0.1)
         p.expect("✓ claude", 20, "the end of the slow turn")
         wait_prompt(p, 10, "the next prompt")
         turn = p.raw[start:].decode("utf-8", "replace")
-        frames = sum(turn.count(g) for g in SPINNER)
+        frames = strip_known_escapes(turn).count(meter)
         if frames < 5:
-            raise Fail(f"the status line should be redrawn about every 100 ms (saw {frames} frames in a 3 s turn)")
-        last = max(turn.rfind(g) for g in SPINNER)
+            raise Fail(f"the working row should be redrawn about every 100 ms (saw {frames} frames in a 3 s turn)")
+        last = turn.rfind("●")
         if "\x1b[J" not in turn[last:]:
-            raise Fail("the status line was not erased (no \\x1b[J after the last spinner frame)")
+            raise Fail("the working row was not erased (no \\x1b[J after the last meter frame)")
         if turn.rfind("\x1b[?25h") < turn.find("\x1b[?25l"):
-            raise Fail("the cursor was hidden for the status line and never shown again")
-        # The line carries the model and what is running.
-        if "Running cargo test" not in strip_known_escapes(turn):
+            raise Fail("the cursor was hidden for the working row and never shown again")
+        # The row says what is running.
+        if "running cargo test" not in strip_known_escapes(turn):
             raise Fail("the tool call should show on the working row")
         quit_with_ctrl_d(p)
     finally:
@@ -180,7 +183,7 @@ def ctrl_c_stops_the_turn_not_the_program_and_leaves_no_process_behind(w):
     try:
         prompt_ready(p)
         p.send("please stall forever\r")
-        p.expect("Running sleep 300", 15, "the working row of the stalled turn")
+        p.expect("running sleep 300", 15, "the working row of the stalled turn")
         cli, child = w.pid_file("cli.pid"), w.pid_file("child.pid")
         if not (alive(cli) and alive(child)):
             raise Fail("the fake CLI and its child should be running before Ctrl-C")
@@ -262,7 +265,8 @@ def help_lists_every_command_and_the_keys(w):
     try:
         prompt_ready(p)
         p.send("/help\r")
-        p.expect("Keys", 10, "the keys section of /help")
+        p.expect("COMMANDS & SHORTCUTS", 10, "the title of /help")
+        p.expect("KEYS", 10, "the keys section of /help")
         wait_prompt(p, 5, "the prompt")
         shown = p.visible()
         for name in ["/model", "/provider", "/orchestrate", "/new", "/resume", "/diff", "/undo", "/quit", "/help", "/status", "/providers", "/doctor"]:

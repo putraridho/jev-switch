@@ -73,7 +73,8 @@ pub(super) fn footer(app: &App, w: usize, now: Instant, th: &Theme) -> String {
         return truncate_to_width(&format!("{word}   {painted}"), w);
     }
     let keys: &[(&str, &str)] = if app.menu.is_some() {
-        &[("↑↓", "select"), ("Tab", "complete"), ("Enter", "run"), ("Esc", "close")]
+        // The menu draws its own keys above the input.
+        &[]
     } else if shell {
         &[("Enter", "run"), ("⌫", "on empty: back to chat")]
     } else if app.working.is_some() {

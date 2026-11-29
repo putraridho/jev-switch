@@ -82,7 +82,9 @@ fn grouped(rows: &[SheetRow]) -> bool {
 /// The sheet's rows, each cut to `width`.
 pub fn sheet(s: &Sheet, width: usize, lk: &Look) -> Vec<String> {
     let mut out = vec![look::menu_top(s.title, s.meta, width, lk)];
-    out.extend(look::input_line("›", s.filter, s.placeholder, width, false, lk));
+    if !(s.filter.is_empty() && s.placeholder.is_empty()) {
+        out.extend(look::input_line("›", s.filter, s.placeholder, width, false, lk));
+    }
     let labels = grouped(&s.rows);
     let mut last = None;
     for r in &s.rows {
@@ -158,6 +160,6 @@ mod tests {
         let lk = Look::with(Style::on(), ColorDepth::TrueColor, false);
         let on = sheet(&s, 30, &lk);
         assert!(on.iter().all(|x| !x.contains("\x1b[48;")), "nothing is filled: {on:#?}");
-        assert_eq!(strip_ansi(&on[3]), "▸ one");
+        assert_eq!(strip_ansi(&on[1]), "▸ one", "with no filter the rows follow the title");
     }
 }
