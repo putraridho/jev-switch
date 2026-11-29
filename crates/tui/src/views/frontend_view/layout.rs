@@ -1,6 +1,4 @@
-//! The row shapes the screen is built from: spread rows, box edges, boxed and raised rows.
-//! The input is no longer boxed (it is `render::look::input_line`); the box shapes stay for
-//! callers that still draw one.
+//! The row shapes the screen is built from: spread rows, box edges and boxed rows.
 
 use super::theme::Theme;
 use crate::render::{display_width, truncate_to_width};
@@ -59,12 +57,4 @@ pub(super) fn boxed_in(content: &str, width: usize, edge: impl Fn(&str) -> Strin
     let shown = truncate_to_width(content, inner);
     let pad = inner.saturating_sub(display_width(&shown));
     format!("{} {shown}{} {}", edge("│"), " ".repeat(pad), edge("│"))
-}
-
-/// A row on a raised surface: shaded the whole `width`, an accent bar `▌` on its left edge.
-pub(super) fn raised_row(content: &str, width: usize, th: &Theme) -> String {
-    let inner = width.saturating_sub(4);
-    let shown = truncate_to_width(content, inner);
-    let pad = inner.saturating_sub(display_width(&shown));
-    th.raised(&format!("{} {shown}{}  ", th.accent("▌"), " ".repeat(pad)))
 }

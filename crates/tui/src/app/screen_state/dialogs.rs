@@ -37,11 +37,11 @@ impl App {
             KeyCode::Char('a' | 'A') => pick(AnswerKey::Always),
             KeyCode::Char('n' | 'N') | KeyCode::Esc => Some(AnswerKey::No),
             KeyCode::Char(c @ '1'..='9') => c.to_digit(10).and_then(|d| choices.get(d as usize - 1)).map(|(key, _)| *key),
-            KeyCode::Up => {
+            KeyCode::Up | KeyCode::Left => {
                 a.selected = (a.selected + choices.len() - 1) % choices.len();
                 None
             }
-            KeyCode::Down | KeyCode::Tab => {
+            KeyCode::Down | KeyCode::Right | KeyCode::Tab => {
                 a.selected = (a.selected + 1) % choices.len();
                 None
             }

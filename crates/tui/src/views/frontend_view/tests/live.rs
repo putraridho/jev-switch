@@ -55,7 +55,7 @@ fn the_working_row_says_what_is_happening_as_an_action() {
 }
 
 #[test]
-fn an_approval_replaces_the_box_with_a_raised_card_of_numbered_choices() {
+fn an_approval_replaces_the_box_with_an_amber_card_of_keycap_choices() {
     let mut a = app();
     let (reply, _rx) = tokio::sync::oneshot::channel();
     a.on_front(FrontMsg::Approval(Box::new(ApprovalAsk {
@@ -66,18 +66,16 @@ fn an_approval_replaces_the_box_with_a_raised_card_of_numbered_choices() {
         note: None,
         reply,
     })));
-    let f = render(&a, 70, Instant::now(), OFF);
+    let f = render(&a, 90, Instant::now(), OFF);
     let s = f.rows.join("\n");
-    assert!(f.rows[1].starts_with("▌ Allow Bash?"), "{s}");
-    assert!(s.contains("▌ cargo test --quiet"), "{s}");
-    assert!(s.contains("▌ ● 1. Yes "), "{s}");
-    assert!(s.contains("▌ ○ 2. Yes, and don't ask again (Bash(cargo test:*))"), "{s}");
-    assert!(s.contains("▌ ○ 3. No, and tell the model what to do instead"), "{s}");
-    assert!(f.rows.last().is_some_and(|r| r.starts_with("[1–3] choose   [↑↓] move   [⏎] confirm   [esc] no")), "{s}");
-    assert!(!s.contains("› "), "no input line while the card is up: {s}");
+    assert!(f.rows[1].starts_with("── ALLOW THIS COMMAND? ───"), "{s}");
+    assert!(s.contains("\n  $ cargo test --quiet\n    runs in the background\n"), "{s}");
+    assert!(s.contains("\n  ▸ [y] Allow once    [a] Always for Bash(cargo test:*)    [n] No, and say why\n"), "{s}");
+    assert!(f.rows.last().is_some_and(|r| r.starts_with("[←→] choose   [enter] confirm   [esc] no")), "{s}");
+    assert!(!s.contains('╭') && !s.contains('▌'), "no box and no bar while the card is up: {s}");
     assert_eq!(f.cursor, None, "no text cursor on a card");
-    let on = render(&a, 70, Instant::now(), ON);
-    assert!(on.rows[1..7].iter().all(|r| r.contains("\x1b[48;5;236")), "the card is one raised surface: {:?}", on.rows);
+    let on = render(&a, 90, Instant::now(), ON);
+    assert!(on.rows[1..5].iter().all(|r| !r.contains("[48;")), "no raised band: {:?}", on.rows);
 }
 
 #[test]
