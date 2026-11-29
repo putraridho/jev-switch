@@ -38,14 +38,14 @@ fn login_hint(provider: &str) -> String {
 fn unusable_here_hint(provider: &str) -> String {
     match provider {
         "codex" => "it needs a git repository here (run `git init`, or work in a repo)".into(),
-        "gemini" => "it needs a trusted folder (run `agy` here once and trust it)".into(),
+        "antigravity" | "gemini" => "it needs a trusted folder (run `agy` here once and trust it)".into(),
         _ => "it refuses to run in this directory".into(),
     }
 }
 
 fn unsupported_hint(provider: &str) -> String {
     match provider {
-        "gemini" => "Google retired this Gemini CLI login; install Antigravity (`agy`) and log in there".into(),
+        "antigravity" | "gemini" => "Google retired this Gemini CLI login; install Antigravity (`agy`) and log in there".into(),
         _ => "its service no longer accepts this CLI; update or replace it".into(),
     }
 }

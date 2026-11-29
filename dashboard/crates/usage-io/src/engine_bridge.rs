@@ -45,7 +45,6 @@ pub fn login_command(p: ProviderKey) -> Option<&'static str> {
         ProviderKey::Claude => engine::ProviderId::Claude,
         ProviderKey::Codex => engine::ProviderId::Codex,
         ProviderKey::DeepSeek
-        | ProviderKey::Gemini
         | ProviderKey::Antigravity
         | ProviderKey::Grok => return None,
     };

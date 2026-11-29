@@ -36,7 +36,7 @@ describe("stores", () => {
   it("subscribes before it reads and shows the first snapshot", async () => {
     const client = createMockClient(script("known"));
     const stop = await initStores(client);
-    expect(usage.snapshot?.providers.length).toBe(6);
+    expect(usage.snapshot?.providers.length).toBe(5);
     expect(client.calls.map((c) => c.command)).toContain("getSnapshot");
     stop();
   });

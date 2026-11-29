@@ -45,7 +45,7 @@ fn collapse_limit(provider: &str, event: &NativeEvent<'_>) -> usize {
 fn event_label(provider: &str, event: &NativeEvent<'_>) -> &'static str {
     match (provider, event) {
         ("codex", NativeEvent::Thinking(_)) => "reasoning",
-        ("gemini", NativeEvent::Thinking(_)) => "thoughts",
+        ("antigravity" | "gemini", NativeEvent::Thinking(_)) => "thoughts",
         (_, NativeEvent::Thinking(_)) => "thinking",
         ("codex", NativeEvent::Patch { .. }) => "apply_patch",
         (_, NativeEvent::Patch { .. }) => "patch",

@@ -18,7 +18,7 @@ fn hint_is_absent_when_two_are_ready_and_nothing_is_half_configured() {
 fn hint_names_a_half_configured_provider_even_with_two_ready() {
     use State::*;
     let hint = first_run_hint(&all([Ready, NotInstalled, Ready, NotLoggedIn, NotInstalled])).unwrap();
-    assert!(hint.contains("gemini is installed but not logged in"), "{hint}");
+    assert!(hint.contains("antigravity is installed but not logged in"), "{hint}");
     assert!(!hint.contains("nothing to route between"));
 }
 

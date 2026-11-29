@@ -17,7 +17,7 @@ use crate::application::provider_registry::BlockReason;
         assert_eq!(rt.blocked.get(&ProviderId::Gemini), Some(&BlockReason::Unsupported));
         rt.forget_unusable_here();
         assert_eq!(rt.blocked.get(&ProviderId::Gemini), Some(&BlockReason::Unsupported), "/new does not clear it");
-        assert!(rt.render(1_000).contains("gemini blocked this session"));
+        assert!(rt.render(1_000).contains("antigravity blocked this session"));
     }
 
     #[test]
@@ -81,7 +81,7 @@ use crate::application::provider_registry::BlockReason;
         assert!(first.contains("trying the next model"), "{first}");
         assert!(rt.usable(1_000).without(&excluded).has_provider(ProviderId::Gemini));
         let second = rt.react(ProviderId::Gemini, "gemini-4-argon", &err, &mut excluded, 1_000).unwrap();
-        assert!(second.contains("skipping gemini for this turn"), "{second}");
+        assert!(second.contains("skipping antigravity for this turn"), "{second}");
         assert!(!rt.usable(1_000).without(&excluded).has_provider(ProviderId::Gemini));
         assert!(rt.cooldowns.active(ProviderId::Gemini, 1_000).is_none(), "nothing lasting");
         assert!(rt.blocked.is_empty());

@@ -235,7 +235,7 @@ impl Theme {
             // #ff8700 is 2.4:1 on white; #af5f00 keeps the hue at 4.7:1.
             "claude" => s.fg256(if light_background() { 130 } else { 208 }, text),
             "codex" => s.green(text),
-            "gemini" => s.magenta(text),
+            "antigravity" | "gemini" => s.magenta(text),
             "grok" => s.blue(text),
             "deepseek" => s.cyan(text),
             _ => s.bold(text),

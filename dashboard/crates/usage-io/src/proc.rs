@@ -5,7 +5,7 @@ use jev_usage_core::usage::Unavailable;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// The programs the app can start. There is no variant for `grok` or `gemini`, so they
+/// The programs the app can start. There is no variant for `grok`, so it
 /// cannot be run.
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum Program {

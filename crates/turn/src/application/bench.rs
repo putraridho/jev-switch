@@ -306,7 +306,7 @@ mod tests {
         );
         assert!(
             text.contains(
-                "gemini flash: 80% of input read from cache (observed, n=1); lives ~10m00s (observed)"
+                "antigravity flash: 80% of input read from cache (observed, n=1); lives ~10m00s (observed)"
             ),
             "{text}"
         );

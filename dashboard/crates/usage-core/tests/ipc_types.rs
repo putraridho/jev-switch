@@ -251,7 +251,6 @@ fn every_enum_variant_serialises_to_its_documented_form() {
         (SourceId::ClaudeLive, "claude_live"),
         (SourceId::CodexAppServer, "codex_app_server"),
         (SourceId::DeepSeekBalance, "deepseek_balance"),
-        (SourceId::GeminiNone, "gemini_none"),
         (SourceId::AntigravityCli, "antigravity_cli"),
         (SourceId::GrokNone, "grok_none"),
     ] {
@@ -434,7 +433,7 @@ fn structs_serialise_field_for_field() {
     let provider = &snapshot(false).providers[3];
     assert_eq!(
         json(provider),
-        r#"{"provider":"gemini","enabled":true,"usage":{"state":"unsupported"},"refresh":{"in_flight":false,"last_attempt_at":null,"next_at":null,"free_refresh":true,"live_check":false,"live_check_error":null}}"#
+        r#"{"provider":"antigravity","enabled":true,"usage":{"state":"unsupported"},"refresh":{"in_flight":false,"last_attempt_at":null,"next_at":null,"free_refresh":true,"live_check":false,"live_check_error":null}}"#
     );
 }
 

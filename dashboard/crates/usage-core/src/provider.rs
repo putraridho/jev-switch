@@ -2,8 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-/// A provider Flashboard shows. Its own list: Antigravity is separate from Gemini for
-/// billing. The mapping to the engine's provider id lives in `io::engine_bridge`.
+/// A provider Flashboard shows. Google's models are reached through Antigravity (the
+/// Gemini CLI entry is gone; `gemini` in an older settings file reads as Antigravity). The
+/// mapping to the engine's provider id lives in `io::engine_bridge`.
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub enum ProviderKey {
@@ -16,11 +17,9 @@ pub enum ProviderKey {
     /// DeepSeek (API balance).
     #[serde(rename = "deepseek")]
     DeepSeek,
-    /// Gemini CLI (Google).
-    #[serde(rename = "gemini")]
-    Gemini,
     /// Antigravity (Google).
     #[serde(rename = "antigravity")]
+    #[serde(alias = "gemini")]
     Antigravity,
     /// Grok (xAI).
     #[serde(rename = "grok")]
@@ -29,11 +28,10 @@ pub enum ProviderKey {
 
 impl ProviderKey {
     /// Every provider, in display and tie-break order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 5] = [
         Self::Claude,
         Self::Codex,
         Self::DeepSeek,
-        Self::Gemini,
         Self::Antigravity,
         Self::Grok,
     ];
@@ -44,7 +42,6 @@ impl ProviderKey {
             Self::Claude => "claude",
             Self::Codex => "codex",
             Self::DeepSeek => "deepseek",
-            Self::Gemini => "gemini",
             Self::Antigravity => "antigravity",
             Self::Grok => "grok",
         }
@@ -94,7 +91,6 @@ mod tests {
                 "claude",
                 "codex",
                 "deepseek",
-                "gemini",
                 "antigravity",
                 "grok"
             ]
@@ -102,6 +98,11 @@ mod tests {
         let mut sorted = ProviderKey::ALL;
         sorted.sort();
         assert_eq!(sorted, ProviderKey::ALL);
+    }
+
+    #[test]
+    fn the_old_gemini_entry_reads_as_antigravity() {
+        assert_eq!(serde_json::from_str::<ProviderKey>("\"gemini\"").unwrap(), ProviderKey::Antigravity);
     }
 
     #[test]

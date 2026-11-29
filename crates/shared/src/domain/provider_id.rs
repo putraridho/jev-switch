@@ -20,7 +20,8 @@ impl ProviderId {
             Self::Claude => "claude",
             Self::DeepSeek => "deepseek",
             Self::Codex => "codex",
-            Self::Gemini => "gemini",
+            // Google's models, run through Antigravity (`agy`); the variant keeps its old name.
+            Self::Gemini => "antigravity",
             Self::Grok => "grok",
         }
     }
@@ -44,9 +45,10 @@ impl FromStr for ProviderId {
             "claude" => Ok(Self::Claude),
             "deepseek" => Ok(Self::DeepSeek),
             "codex" => Ok(Self::Codex),
-            "gemini" => Ok(Self::Gemini),
+            // `gemini` is the name before 1.17, still in saved settings, logs and habits.
+            "antigravity" | "agy" | "gemini" => Ok(Self::Gemini),
             "grok" => Ok(Self::Grok),
-            other => Err(format!("unknown provider `{other}` (claude, deepseek, codex, gemini, grok)")),
+            other => Err(format!("unknown provider `{other}` (claude, deepseek, codex, antigravity, grok)")),
         }
     }
 }

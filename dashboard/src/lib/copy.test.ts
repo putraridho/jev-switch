@@ -39,7 +39,6 @@ describe("copy", () => {
       "Claude",
       "Codex",
       "DeepSeek",
-      "Gemini",
       "Antigravity",
       "Grok",
     ]);
@@ -83,8 +82,8 @@ describe("copy", () => {
 
   it("is honest about providers with no source", () => {
     expect(unsupportedCopy("grok")).toBe("Grok has no usage source yet.");
-    expect(unsupportedLine(["gemini", "antigravity", "grok"])).toBe(
-      "Gemini, Antigravity and Grok have no usage source yet.",
+    expect(unsupportedLine(["antigravity", "grok"])).toBe(
+      "Antigravity and Grok have no usage source yet.",
     );
     expect(unsupportedLine(["grok"])).toBe("Grok has no usage source yet.");
     expect(unsupportedLine([])).toBe("");
@@ -253,7 +252,7 @@ describe("detail-screen words", () => {
     expect(sourceLine("codex")).toContain("app-server");
     expect(sourceLine("deepseek")).toContain("DeepSeek balance");
     expect(sourceLine("antigravity")).toContain("agy /usage");
-    for (const none of ["gemini", "grok"] as const) {
+    for (const none of ["grok"] as const) {
       expect(sourceLine(none)).toBe("Source: none yet");
     }
   });

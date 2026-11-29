@@ -32,19 +32,19 @@ pub fn to_provider_key(id: engine::ProviderId) -> ProviderKey {
     match id {
         engine::ProviderId::Claude => ProviderKey::Claude,
         engine::ProviderId::Codex => ProviderKey::Codex,
-        engine::ProviderId::Gemini => ProviderKey::Gemini,
+        engine::ProviderId::Gemini => ProviderKey::Antigravity,
         engine::ProviderId::Grok => ProviderKey::Grok,
         engine::ProviderId::DeepSeek => ProviderKey::DeepSeek,
     }
 }
 
-/// Converts a Flashboard `ProviderKey` to an engine `ProviderId`. `Antigravity` maps to
-/// `Gemini` because the engine routes Antigravity quota through `ProviderId::Gemini`.
+/// Converts a Flashboard `ProviderKey` to an engine `ProviderId` (the engine's Antigravity
+/// keeps the variant name `Gemini`).
 pub fn to_provider_id(key: ProviderKey) -> engine::ProviderId {
     match key {
         ProviderKey::Claude => engine::ProviderId::Claude,
         ProviderKey::Codex => engine::ProviderId::Codex,
-        ProviderKey::Gemini | ProviderKey::Antigravity => engine::ProviderId::Gemini,
+        ProviderKey::Antigravity => engine::ProviderId::Gemini,
         ProviderKey::Grok => engine::ProviderId::Grok,
         ProviderKey::DeepSeek => engine::ProviderId::DeepSeek,
     }

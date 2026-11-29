@@ -16,7 +16,6 @@ export const providerName: Record<ProviderKey, string> = {
   claude: "Claude",
   codex: "Codex",
   deepseek: "DeepSeek",
-  gemini: "Gemini",
   antigravity: "Antigravity",
   grok: "Grok",
 };
@@ -26,17 +25,15 @@ export const providerHint: Record<ProviderKey, string> = {
   claude: "5-hour and 7-day windows.",
   codex: "5-hour and weekly windows.",
   deepseek: "Balance.",
-  gemini: "No source Flashboard can read yet.",
   antigravity: "Gemini and Claude/GPT limits.",
   grok: "No source Flashboard can read yet.",
 };
 
-/** The fixed order of `ProviderKey::ALL`: the digits 1 to 6 follow it. */
+/** The fixed order of `ProviderKey::ALL`: the digits 1 to 5 follow it. */
 export const providerOrder: readonly ProviderKey[] = [
   "claude",
   "codex",
   "deepseek",
-  "gemini",
   "antigravity",
   "grok",
 ];
@@ -46,7 +43,6 @@ const loginCommand: Record<ProviderKey, string | undefined> = {
   claude: "claude auth login",
   codex: "codex login",
   deepseek: undefined,
-  gemini: undefined,
   antigravity: undefined,
   grok: undefined,
 };
@@ -230,7 +226,6 @@ export function sourceLine(provider: ProviderKey): string {
       return "Source: DeepSeek balance (asked every few minutes)";
     case "antigravity":
       return "Source: agy /usage (asked every 15 minutes)";
-    case "gemini":
     case "grok":
       return "Source: none yet";
   }

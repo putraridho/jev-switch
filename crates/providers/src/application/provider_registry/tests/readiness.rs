@@ -110,7 +110,7 @@ fn the_handshake_proves_rungs_and_a_failed_check_holds() {
     rt.apply_handshake(Gemini, &Handshake { protocol: Check::Passed("ok".into()), project: Check::Failed("gemini refuses an untrusted folder".into()) }, NOW + 2);
     assert!(!rt.usable(NOW + 3).has_provider(Gemini));
     let text = rt.render(NOW + 3);
-    assert!(text.contains("readiness: gemini: ") && text.contains("validated for this project failed: gemini refuses an untrusted folder"), "{text}");
+    assert!(text.contains("readiness: antigravity: ") && text.contains("validated for this project failed: gemini refuses an untrusted folder"), "{text}");
     let view = rt.readiness_views(NOW + 3).into_iter().find(|v| v.provider == Gemini).unwrap();
     assert!(view.fix.join(" ").contains("Trust this folder"));
 }

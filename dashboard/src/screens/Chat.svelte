@@ -59,7 +59,7 @@
   const pinProviders: readonly ProviderKey[] = [
     "claude",
     "codex",
-    "gemini",
+    "antigravity",
     "grok",
     "deepseek",
   ];

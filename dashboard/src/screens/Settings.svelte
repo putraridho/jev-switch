@@ -30,8 +30,8 @@
     { keys: ",", does: "Open Settings" },
     { keys: "?", does: "Open this list" },
     {
-      keys: "1 to 6",
-      does: "Open Claude, Codex, DeepSeek, Gemini, Antigravity, Grok",
+      keys: "1 to 5",
+      does: "Open Claude, Codex, DeepSeek, Antigravity, Grok",
     },
     { keys: "Esc", does: "Close, else go back" },
     { keys: "Ctrl and +", does: "Zoom in" },

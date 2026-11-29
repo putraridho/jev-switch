@@ -1,4 +1,4 @@
-//! Providers with no usage source the app can read yet (DESIGN 6.5): Gemini and Grok. The source does no IO and always answers `Unsupported`.
+//! Providers with no usage source the app can read yet (DESIGN 6.5): Grok. The source does no IO and always answers `Unsupported`.
 
 use jev_usage_core::port::{
     Cost, FetchFuture, SourceDescriptor, SourceError, SourceId, Trigger, UsageSource,
@@ -15,12 +15,11 @@ pub struct PlaceholderSource {
 }
 
 impl PlaceholderSource {
-    /// The placeholder for Gemini or Grok. `None` for a provider that has a
+    /// The placeholder for Grok. `None` for a provider that has a
     /// real source (Claude, Codex, DeepSeek, Antigravity): there is no placeholder id for it, so a
     /// placeholder can never stand in for a real adapter by mistake.
     pub fn new(provider: ProviderKey) -> Option<Self> {
         let id = match provider {
-            ProviderKey::Gemini => SourceId::GeminiNone,
             ProviderKey::Grok => SourceId::GrokNone,
             ProviderKey::Claude
             | ProviderKey::Codex

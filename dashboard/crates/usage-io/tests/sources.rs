@@ -39,11 +39,8 @@ fn now<T>(future: impl Future<Output = T>) -> T {
 const MIN: u64 = 60;
 
 #[test]
-fn placeholders_exist_for_exactly_the_two_providers_without_a_source() {
-    let cases = [
-        (ProviderKey::Gemini, SourceId::GeminiNone),
-        (ProviderKey::Grok, SourceId::GrokNone),
-    ];
+fn a_placeholder_exists_for_exactly_the_provider_without_a_source() {
+    let cases = [(ProviderKey::Grok, SourceId::GrokNone)];
     for (provider, id) in cases {
         let source = PlaceholderSource::new(provider).unwrap();
         let d = source.descriptor();

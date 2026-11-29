@@ -105,7 +105,6 @@ fn the_two_login_commands_and_none_elsewhere() {
     );
     for p in [
         ProviderKey::DeepSeek,
-        ProviderKey::Gemini,
         ProviderKey::Antigravity,
         ProviderKey::Grok,
     ] {

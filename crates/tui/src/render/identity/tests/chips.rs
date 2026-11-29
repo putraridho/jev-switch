@@ -7,7 +7,7 @@ fn golden_chip_per_provider_and_depth() {
         ("claude", ColorDepth::TrueColor, "\x1b[38;2;255;135;0m◆ claude\x1b[0m"),
         ("claude", ColorDepth::Ansi256, "\x1b[38;5;208m◆ claude\x1b[0m"),
         ("codex", ColorDepth::Ansi16, "\x1b[32m▲ codex\x1b[0m"),
-        ("gemini", ColorDepth::Ansi256, "\x1b[38;5;134m✦ gemini\x1b[0m"),
+        ("antigravity", ColorDepth::Ansi256, "\x1b[38;5;134m✦ antigravity\x1b[0m"),
         ("grok", ColorDepth::TrueColor, "\x1b[38;2;95;135;255m✕ grok\x1b[0m"),
         ("deepseek", ColorDepth::Ansi16, "\x1b[36m◉ deepseek\x1b[0m"),
     ];
@@ -49,7 +49,7 @@ fn footer_chip_shows_plan_gauge_and_cooldown() {
     let hot = ChipFacts { used: Some(0.97), cooldown: Some("2h 10m".into()), health: Health::CoolingDown, ..facts.clone() };
     assert_eq!(th.footer_chip("claude", &hot), "◆ claude max_5x ▰▰▰▰▰ 97% ⏳ 2h 10m");
     let down = ChipFacts { plan: None, used: None, cooldown: None, health: Health::Unavailable };
-    assert_eq!(th.footer_chip("gemini", &down), "✦ gemini ✗ unavailable");
+    assert_eq!(th.footer_chip("gemini", &down), "✦ antigravity ✗ unavailable");
     let styled = theme(ON, ColorDepth::Ansi16, Palette::Standard).footer_chip("claude", &hot);
     assert!(styled.contains("\x1b[31m▰▰▰▰▰ 97%"), "critical is red: {styled:?}");
 }

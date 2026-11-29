@@ -41,7 +41,7 @@ describe("overview arrangement", () => {
   it("splits the providers with no usage source into one quiet group", () => {
     expect(
       arrange(fixtures.known.snapshot).unsupported.map((p) => p.provider),
-    ).toEqual(["gemini", "antigravity", "grok"]);
+    ).toEqual(["antigravity", "grok"]);
   });
 
   it("leaves hidden providers out", () => {

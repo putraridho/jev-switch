@@ -10,7 +10,7 @@ fn rows_carry_the_probe_and_what_happened_since() {
     rt.blocked.insert(Grok, BlockReason::Auth);
     rt.blocked.insert(Claude, BlockReason::UnusableHere);
     let rows = avail_rows(&rt, NOW);
-    assert_eq!(rows.iter().map(|r| r.provider.as_str()).collect::<Vec<_>>(), ["claude", "deepseek", "codex", "gemini", "grok"]);
+    assert_eq!(rows.iter().map(|r| r.provider.as_str()).collect::<Vec<_>>(), ["claude", "deepseek", "codex", "antigravity", "grok"]);
     assert_eq!(rows[1].status, ProviderStatus::NoKey);
     assert_eq!(rows[2].status, ProviderStatus::Ready);
     assert!(rows[2].cooldown.as_deref().is_some_and(|c| c.contains('h') || c.contains('m')), "{:?}", rows[2].cooldown);

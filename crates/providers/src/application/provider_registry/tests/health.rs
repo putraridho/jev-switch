@@ -26,7 +26,7 @@ fn a_provider_that_keeps_giving_empty_answers_is_paused_then_comes_back() {
     assert!(rt.usable(NOW).has_provider(Claude), "others are untouched");
     assert_eq!(rt.paused_left(Gemini, NOW), Some(FIRST_PAUSE_MS));
     let text = rt.render(NOW);
-    assert!(text.contains("gemini paused for") && text.contains("last: empty answer") && text.contains("/providers refresh"), "{text}");
+    assert!(text.contains("antigravity paused for") && text.contains("last: empty answer") && text.contains("/providers refresh"), "{text}");
     assert!(rt.usable(NOW + FIRST_PAUSE_MS).has_provider(Gemini), "the pause ends by itself");
 }
 

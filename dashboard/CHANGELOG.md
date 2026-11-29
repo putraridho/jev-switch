@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Gemini is gone as a separate provider: Google's models are listed under Antigravity,
+  which is how they are reached. A hidden-provider setting saved for Gemini now applies to
+  Antigravity.
 - The chat history loads 50 sessions at a time and fetches older ones as you scroll to
   the end (or with **Older sessions**), so a long history opens as fast as a short one.
   Search results page the same way.

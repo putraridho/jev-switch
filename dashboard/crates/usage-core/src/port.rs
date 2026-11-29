@@ -29,9 +29,6 @@ pub enum SourceId {
     /// The DeepSeek balance endpoint.
     #[serde(rename = "deepseek_balance")]
     DeepSeekBalance,
-    /// Gemini: no source yet.
-    #[serde(rename = "gemini_none")]
-    GeminiNone,
     /// Antigravity's quota through `agy -p /usage`.
     #[serde(rename = "antigravity_cli")]
     AntigravityCli,
@@ -186,7 +183,6 @@ mod tests {
             (SourceId::ClaudeLive, "claude_live"),
             (SourceId::CodexAppServer, "codex_app_server"),
             (SourceId::DeepSeekBalance, "deepseek_balance"),
-            (SourceId::GeminiNone, "gemini_none"),
             (SourceId::AntigravityCli, "antigravity_cli"),
             (SourceId::GrokNone, "grok_none"),
         ];

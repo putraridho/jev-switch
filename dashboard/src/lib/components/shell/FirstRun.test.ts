@@ -33,9 +33,7 @@ describe("FirstRun", () => {
     expect(screen.getByText(/Codex · found/)).toBeTruthy();
     expect(screen.getByText(/DeepSeek · add a key/)).toBeTruthy();
     expect(
-      screen.getByText(
-        "Gemini, Antigravity and Grok have no usage source yet.",
-      ),
+      screen.getByText("Antigravity and Grok have no usage source yet."),
     ).toBeTruthy();
     expect(screen.getByText(/waits in the tray/)).toBeTruthy();
   });

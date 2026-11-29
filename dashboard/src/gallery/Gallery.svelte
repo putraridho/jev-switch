@@ -551,7 +551,7 @@
       body="Make a request and it shows here."
       ghost
     />
-    <NoSource names={["Gemini", "Antigravity", "Grok"]} />
+    <NoSource names={["Antigravity", "Grok"]} />
   </section>
 
   <section data-gallery="data" aria-label="Lists, rows, history">

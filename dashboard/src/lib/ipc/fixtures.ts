@@ -65,7 +65,12 @@ function sampleChatHistory(): ChatHistoryEntry[] {
   const now = Date.now();
   const hour = 3_600_000;
   const rows: [string, string, number, ProviderKey][] = [
-    ["Why is Gemini cold-starting?", "/workspace/project", 3 * hour, "gemini"],
+    [
+      "Why is Antigravity cold-starting?",
+      "/workspace/project",
+      3 * hour,
+      "antigravity",
+    ],
     ["Router weights for refactors", "/workspace/project", 26 * hour, "codex"],
     [
       "Fix flaky watch test on macOS",
@@ -126,7 +131,7 @@ function sampleChatState(): ChatSessionState {
         detail: "no key",
         plan: null,
       },
-      { provider: "gemini", ready: true, detail: "Ready", plan: null },
+      { provider: "antigravity", ready: true, detail: "Ready", plan: null },
       {
         provider: "grok",
         ready: false,
@@ -140,7 +145,7 @@ function sampleChatState(): ChatSessionState {
       { provider: "claude", id: "claude-haiku-5-5" },
       { provider: "codex", id: "gpt-6.1-sol" },
       { provider: "codex", id: "gpt-6.1-terra" },
-      { provider: "gemini", id: "gemini-4-hydrogen" },
+      { provider: "antigravity", id: "gemini-4-neon" },
       { provider: "deepseek", id: "deepseek-v4-pro" },
       { provider: "grok", id: "grok-4.7" },
     ],
@@ -151,7 +156,7 @@ const empty: MockScript = {
   snapshot: {
     generated_at: 1700000000000,
     providers: (
-      ["claude", "codex", "deepseek", "gemini", "antigravity", "grok"] as const
+      ["claude", "codex", "deepseek", "antigravity", "grok"] as const
     ).map((provider) => ({
       provider,
       enabled: true,
@@ -207,13 +212,6 @@ const empty: MockScript = {
       {
         source: "deepseek_balance",
         provider: "deepseek",
-        last_ok_at: null,
-        last_error: null,
-        failures: 0,
-      },
-      {
-        source: "gemini_none",
-        provider: "gemini",
         last_ok_at: null,
         last_error: null,
         failures: 0,
@@ -307,7 +305,6 @@ function perProvider(
     claude,
     codex,
     deepseek,
-    gemini: unsupported,
     antigravity: unsupported,
     grok: unsupported,
   };
@@ -317,7 +314,6 @@ function everyProvider(view: UsageView): PerProvider {
     claude: view,
     codex: view,
     deepseek: view,
-    gemini: view,
     antigravity: view,
     grok: view,
   };

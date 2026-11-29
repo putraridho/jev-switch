@@ -45,7 +45,6 @@ fn provider_name(p: ProviderKey) -> &'static str {
         ProviderKey::Claude => "Claude",
         ProviderKey::Codex => "Codex",
         ProviderKey::DeepSeek => "DeepSeek",
-        ProviderKey::Gemini => "Gemini",
         ProviderKey::Antigravity => "Antigravity",
         ProviderKey::Grok => "Grok",
     }

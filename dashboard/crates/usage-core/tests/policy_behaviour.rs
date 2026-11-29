@@ -542,7 +542,7 @@ fn headline_picks_the_fullest_visible_window() {
         &[
             (ProviderKey::Claude, &low),
             (ProviderKey::Codex, &high),
-            (ProviderKey::Gemini, &stale),
+            (ProviderKey::Grok, &stale),
         ],
         now,
         &settings,
@@ -555,7 +555,7 @@ fn headline_picks_the_fullest_visible_window() {
     assert_eq!(picked.resets_at, Some(UnixSeconds(9_999)));
 
     // A stale reading still counts.
-    let from_stale = headline(&[(ProviderKey::Gemini, &stale)], now, &settings).unwrap();
+    let from_stale = headline(&[(ProviderKey::Grok, &stale)], now, &settings).unwrap();
     assert_eq!(from_stale.meter, MeterId::Window(WindowKind::SevenDay));
     assert_eq!(from_stale.severity, Severity::Warn);
 
@@ -632,11 +632,6 @@ fn snapshot_maps_every_usage_state_sorted_by_provider() {
     };
     let states = [
         ProviderState {
-            provider: ProviderKey::Grok,
-            usage: &Usage::Unsupported,
-            refresh: refresh(),
-        },
-        ProviderState {
             provider: ProviderKey::DeepSeek,
             usage: &not_configured,
             refresh: refresh(),
@@ -647,7 +642,7 @@ fn snapshot_maps_every_usage_state_sorted_by_provider() {
             refresh: refresh(),
         },
         ProviderState {
-            provider: ProviderKey::Gemini,
+            provider: ProviderKey::Grok,
             usage: &unavailable,
             refresh: refresh(),
         },
@@ -721,7 +716,7 @@ fn snapshot_maps_every_usage_state_sorted_by_provider() {
         other => panic!("{other:?}"),
     }
     assert!(matches!(
-        by(ProviderKey::Gemini).usage,
+        by(ProviderKey::Grok).usage,
         UsageView::Unavailable {
             reason: Unavailable::Timeout
         }
@@ -731,10 +726,6 @@ fn snapshot_maps_every_usage_state_sorted_by_provider() {
         UsageView::NotConfigured {
             setup: Setup::AddDeepSeekKey
         }
-    ));
-    assert!(matches!(
-        by(ProviderKey::Grok).usage,
-        UsageView::Unsupported
     ));
     assert!(matches!(
         by(ProviderKey::Antigravity).usage,
@@ -968,7 +959,7 @@ fn tray_rows_for_every_state() {
         rows_of(vec![
             provider_view(ProviderKey::Claude, true, UsageView::Pending),
             provider_view(
-                ProviderKey::Gemini,
+                ProviderKey::Grok,
                 true,
                 UsageView::NotConfigured {
                     setup: Setup::UseGateway
@@ -986,7 +977,7 @@ fn tray_rows_for_every_state() {
         ]),
         vec![
             "Claude · checking".to_owned(),
-            "Gemini · use gateway to start".to_owned(),
+            "Grok · use gateway to start".to_owned(),
             "DeepSeek · add DeepSeek key".to_owned(),
         ],
         "unsupported providers have no row; disabled ones are skipped"

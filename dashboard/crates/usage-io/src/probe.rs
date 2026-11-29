@@ -26,7 +26,7 @@ pub enum Readiness {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct LoginFacts {
     /// One entry per provider, in `ProviderKey::ALL` order.
-    entries: [(Readiness, Option<Label>); 6],
+    entries: [(Readiness, Option<Label>); ProviderKey::ALL.len()],
 }
 
 impl LoginFacts {
@@ -65,9 +65,8 @@ impl LoginFacts {
             ProviderKey::Claude => 0,
             ProviderKey::Codex => 1,
             ProviderKey::DeepSeek => 2,
-            ProviderKey::Gemini => 3,
-            ProviderKey::Antigravity => 4,
-            ProviderKey::Grok => 5,
+            ProviderKey::Antigravity => 3,
+            ProviderKey::Grok => 4,
         }
     }
 }
@@ -319,7 +318,7 @@ mod tests {
         assert_eq!(
             format!("{facts:?}"),
             "LoginFacts { entries: [(Ready, Some(Label(\"max_5x\"))), (NotLoggedIn, None), (Unknown, None), \
-             (Unknown, None), (Unknown, None), (NotInstalled, None)] }"
+             (Unknown, None), (NotInstalled, None)] }"
         );
     }
 

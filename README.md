@@ -1,10 +1,11 @@
 # jev-router
 
 A terminal coding agent that routes each turn to the best available model across Claude Code,
-Codex, Gemini, Grok and DeepSeek, using the subscriptions you already have.
+Codex, Antigravity, Grok and DeepSeek, using the subscriptions you already have.
 
-- **`jev-code`**: the coding agent. It picks a provider per task and fails over when one hits its limit.
+- **`jev-code`**: the coding agent. It picks a provider per task, fails over when one hits its limit, and can hand a big task to a top-model planner that splits it across cheaper workers.
 - **`jev-claude`**: Claude Code with a model that switches between Haiku, Sonnet and Opus per turn.
+- **Flashboard** ([`dashboard/`](dashboard/)): a desktop app showing every subscription's plan usage in one place, with a chat that shares its history with `jev-code`.
 
 ## Requirements
 
@@ -55,8 +56,12 @@ jev-code
 
 Type a request and press Enter. Type `/` to see all commands, and press `Shift-Tab` to switch
 between permission modes (`ask`, `edit`, `plan`, `auto`). Scroll the chat with the mouse wheel or
-`PageUp`/`PageDown` (hold `Shift` to select text or click links, or run with `JEV_INLINE=1` for
-your terminal's own scrollback).
+`PageUp`/`PageDown`; drag to select and copy, double-click to copy a word, click a link to open it
+(or run with `JEV_INLINE=1` for your terminal's own scrollback).
+
+With `/orchestrate on` (the default), a request Jev judges to be several independent pieces is
+planned by a top model (Opus, Fable or GPT Sol) that hands the pieces to cheaper workers. Click a
+worker's id above the input box, or type `/worker`, to watch it work.
 
 To run a single prompt from a script:
 

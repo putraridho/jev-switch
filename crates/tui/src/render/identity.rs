@@ -52,7 +52,7 @@ pub fn builtin_identity(provider: &str, palette: Palette) -> Identity {
     let (standard, blind, glyph, badge) = match name.as_str() {
         "claude" => (Rgb(255, 135, 0), Rgb(230, 159, 0), '◆', "claude"),
         "codex" => (Rgb(0, 175, 95), Rgb(86, 180, 233), '▲', "codex"),
-        "gemini" => (Rgb(175, 95, 215), Rgb(204, 121, 167), '✦', "gemini"),
+        "antigravity" | "gemini" => (Rgb(175, 95, 215), Rgb(204, 121, 167), '✦', "antigravity"),
         "grok" => (Rgb(95, 135, 255), Rgb(60, 150, 210), '✕', "grok"),
         "deepseek" => (Rgb(0, 175, 215), Rgb(0, 158, 115), '◉', "deepseek"),
         "local" => (Rgb(150, 150, 150), Rgb(150, 150, 150), '○', "local"),

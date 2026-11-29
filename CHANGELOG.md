@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Gemini is now called Antigravity.** Google's models run through Antigravity (`agy`), so jev-code names the provider `antigravity` everywhere it shows it: the router row, `[route]` lines, `/providers`, logs. `gemini` still works wherever a provider is typed or saved (`/provider gemini`, `JEV_PROVIDERS`, chain overrides, older logs and sessions). The models keep their names (`gemini-4-neon`).
+
 - **Select and copy with the mouse on jev-code's full screen.** Drag to select, and the text is copied when you let go; double-click copies a word; a click opens a link. The wheel still scrolls, and no key has to be held.
 - **Watch a worker while it runs.** Click a worker's id above the input box, or type `/worker [id]`, to see every tool call it makes, what each returned, its reasoning and its report, updated live. Esc goes back to the chat.
 

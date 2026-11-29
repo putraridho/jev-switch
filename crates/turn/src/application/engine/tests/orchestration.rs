@@ -74,7 +74,7 @@ async fn a_planner_is_never_a_provider_without_mcp_support() {
     assert_eq!(report.status, TurnStatus::Answered);
     assert_eq!(r.started()[0].provider, Claude, "the planner is the best Top model that can take the tool");
     assert_eq!(r.attached.lock().unwrap()[0].0, Claude);
-    assert!(r.ui.routes[0].contains("gemini cannot take the delegate tool"), "{:?}", r.ui.routes);
+    assert!(r.ui.routes[0].contains("antigravity cannot take the delegate tool"), "{:?}", r.ui.routes);
 }
 
 #[tokio::test]

@@ -92,7 +92,7 @@ mod tests {
     #[test]
     fn a_healthy_ladder_names_the_rung_reached_and_what_is_unverified() {
         let v = describe(ProviderId::Gemini, &Ladder::build(&ready(), NOW - 300_000, None, NOW), Admission::Closed, NOW);
-        assert!(v.line.starts_with("gemini: reached logged in (last evidence 5m ago)"), "{}", v.line);
+        assert!(v.line.starts_with("antigravity: reached logged in (last evidence 5m ago)"), "{}", v.line);
         assert!(v.line.contains("unverified: entitled, protocol-compatible, validated for this project"), "{}", v.line);
         assert!(v.failed.is_none() && v.fix.is_empty() && v.retry == Retry::Now);
     }

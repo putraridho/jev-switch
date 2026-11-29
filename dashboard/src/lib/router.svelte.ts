@@ -7,7 +7,6 @@ const providers: readonly ProviderKey[] = [
   "claude",
   "codex",
   "deepseek",
-  "gemini",
   "antigravity",
   "grok",
 ];

@@ -31,7 +31,7 @@ fn provider_cause(provider: &str, kind: &ErrorKind) -> &'static str {
         ErrorKind::Empty => "provider: it answered with nothing",
         ErrorKind::Stalled => "provider: it stopped responding",
         ErrorKind::UnusableHere => {
-            if provider == "codex" || provider == "gemini" { "folder: the provider refuses to run in this folder" } else { "folder: the provider cannot run here" }
+            if provider == "codex" || provider == "antigravity" || provider == "gemini" { "folder: the provider refuses to run in this folder" } else { "folder: the provider cannot run here" }
         }
         ErrorKind::Unsupported => "provider: this CLI is no longer supported by the service",
         ErrorKind::Other => "provider: it failed for a reason it did not say",

@@ -76,8 +76,8 @@ describe("display primitives", () => {
   });
 
   it("names providers without a source in one block, or nothing", () => {
-    render(NoSource, { names: ["Gemini", "Grok"] });
-    expect(screen.getByText("Gemini, Grok")).toBeTruthy();
+    render(NoSource, { names: ["Antigravity", "Grok"] });
+    expect(screen.getByText("Antigravity, Grok")).toBeTruthy();
     cleanup();
     const view = render(NoSource, { names: [] });
     expect(view.container.textContent.trim()).toBe("");

@@ -12,7 +12,6 @@ const sourceNames: Record<SourceId, string> = {
   claude_live: "Claude live check",
   codex_app_server: "Codex app-server",
   deepseek_balance: "DeepSeek balance",
-  gemini_none: "Gemini (no source yet)",
   antigravity_cli: "Antigravity quota",
   grok_none: "Grok (no source yet)",
 };
