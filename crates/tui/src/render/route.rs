@@ -1,7 +1,8 @@
 //! The one-line route announcement, and the short tag made from the engine's long
 //! reason.
 
-use crate::render::style::{Style, Theme};
+use crate::render::look::Look;
+use crate::render::style::Style;
 
 pub use jev_turn::domain::route_facts::RouteFacts;
 
@@ -134,9 +135,10 @@ pub fn short_reason(reason: &str) -> String {
     [p.task.unwrap_or_default(), p.why].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")
 }
 
-/// The one-line route announcement: `→ codex · gpt-6-luna   simple_edit · pinned`.
+/// The one-line route announcement, a quiet faint line: `→ codex · gpt-6-luna   simple_edit ·
+/// pinned`. The provider is named in secondary, never coloured; the rest is faint.
 pub fn route_line(f: &RouteFacts, style: Style) -> String {
-    let th = Theme::new(style);
+    let lk = Look::new(style);
     let p = parse_reason(&f.reason);
     let mut tag: Vec<String> = Vec::new();
     match p.task {
@@ -154,15 +156,15 @@ pub fn route_line(f: &RouteFacts, style: Style) -> String {
         tag.push("lower tier".into());
     }
     let who = if f.model.is_empty() {
-        th.name(&f.provider)
+        lk.secondary(&f.provider)
     } else {
-        format!("{} {} {}", th.name(&f.provider), style.dim("·"), f.model)
+        format!("{} {} {}", lk.secondary(&f.provider), lk.faint("·"), lk.faint(&f.model))
     };
-    let head = format!("{} {who}", style.cyan("→"));
+    let head = format!("{} {who}", lk.faint("→"));
     if tag.is_empty() {
         head
     } else {
-        format!("{head}   {}", style.dim(&tag.join(" · ")))
+        format!("{head}   {}", lk.faint(&tag.join(" · ")))
     }
 }
 
@@ -234,7 +236,7 @@ mod tests {
     }
 
     #[test]
-    fn route_line_colours_the_provider_and_dims_the_reason() {
+    fn route_line_names_the_provider_and_keeps_the_reason_faint() {
         let f = RouteFacts {
             provider: "codex".into(),
             model: "gpt".into(),
@@ -242,8 +244,9 @@ mod tests {
             ..Default::default()
         };
         let s = route_line(&f, ON);
-        assert!(s.contains("\x1b[32mcodex\x1b[0m"));
-        assert!(s.contains("\x1b[2mexplain · first turn\x1b[0m"));
+        let lk = Look::new(ON);
+        assert!(s.contains(&lk.secondary("codex")), "named, not coloured: {s:?}");
+        assert!(s.contains(&lk.faint("explain · first turn")), "{s:?}");
         assert_eq!(strip_ansi(&s), route_line(&f, OFF));
     }
 }

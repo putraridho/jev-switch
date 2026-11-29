@@ -68,7 +68,7 @@ use super::*;
     fn answer_text_strips_model_escapes() {
         let out = answer_text("hello \x1b[2Jworld \x1b]0;title\x07done", ON, 80);
         assert_eq!(out, "hello world done");
-        assert_eq!(answer_text("```\n\x1b[31mred\n```", ON, 80), "    \x1b[2mred\x1b[0m");
+        assert_eq!(answer_text("```\n\x1b[31mred\n```", ON, 80), format!("    {}", lk().secondary("red")));
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use crate::render::ansi::strip_ansi;
 use crate::render::highlight::{highlight_line, Lang, LineState};
-use crate::render::style::Style;
+use crate::render::look::Look;
 
 /// Remove escape sequences and control characters (except tab) from model text, so
 /// nothing the model prints can drive the terminal.
@@ -58,12 +58,12 @@ pub(super) struct Fence {
 }
 
 /// One line of a code block, indented four columns. A known language is highlighted;
-/// any other is dimmed.
-pub(super) fn code_line(line: &str, fence: &mut Fence, style: Style) -> String {
+/// any other is secondary.
+pub(super) fn code_line(line: &str, fence: &mut Fence, lk: &Look) -> String {
     let line = line.trim_end();
     let body = match fence.lang {
-        Some(lang) => highlight_line(lang, line, &mut fence.state, style),
-        None => style.dim(line),
+        Some(lang) => highlight_line(lang, line, &mut fence.state, lk.style),
+        None => lk.secondary(line),
     };
     format!("    {body}")
 }

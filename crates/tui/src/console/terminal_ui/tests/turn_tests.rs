@@ -35,7 +35,8 @@ fn the_answer_is_laid_out_for_the_terminal_when_styled() {
     let (mut c, out, _) = console(false, Style::on(), true);
     c.event(&Event::Text("# Title\n\nuse `cargo test`".into()));
     let o = out.text();
-    assert!(o.contains("\x1b[1mTitle") && o.contains("\x1b[36m"), "{o:?}");
+    let code = crate::render::look::Look::new(Style::on()).ink("cargo");
+    assert!(o.contains("\x1b[1mTitle") && o.contains(&code), "{o:?}");
 }
 
 #[test]

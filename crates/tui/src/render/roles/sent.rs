@@ -1,61 +1,54 @@
 //! What you sent, and the row that says where a turn went.
 
-use crate::render::ansi::strip_ansi;
+use crate::render::look::{self, Look, GUTTER};
 use crate::render::route::{short_reason, RouteFacts};
-use crate::render::style::{Style, Theme};
+use crate::render::style::Style;
 use crate::render::width::{clamp_width, display_width, truncate_to_width};
 use crate::render::wrap::wrap_to_width;
 
-/// The message you sent, as it stays in the scrollback: with colour, a full-width shaded
-/// band, a blank band row above and below the text, `❯` on its first row and the time it was
-/// sent (`stamp`, `6:27 PM`) flush right; the one block of background in the scrollback, so
-/// your prompts are easy to find. Without colour, `❯ text` under a rule between turns.
-/// `first` leaves out the separation above.
+/// The speaker column's word for what you sent.
+pub const YOU: &str = "you";
+
+/// The message you sent, as it stays in the scrollback: `you` in the speaker column and your
+/// text beside it in ink, with no band or bar behind it; with colour, the time it was sent
+/// (`stamp`, `6:27 PM`) faint and flush right. A blank row sets it apart from the turn above;
+/// `first` leaves that out.
 pub fn sent_block(text: &str, first: bool, stamp: Option<&str>, style: Style, width: usize) -> String {
-    let width = clamp_width(width);
-    let row_w = width.saturating_sub(1);
-    let mut out = Vec::new();
-    // With colour the band's own blank top row sets it apart; without, a rule does.
-    if !first && !style.enabled {
-        out.push("─".repeat(row_w));
-    }
+    let lk = Look::new(style);
+    let row_w = clamp_width(width).saturating_sub(1);
     let stamp = stamp.filter(|_| style.enabled).unwrap_or("");
-    // Text wraps clear of the stamp: `  ❯ ` before it, `  6:27 PM  ` after.
-    let right = if stamp.is_empty() { 2 } else { display_width(stamp) + 4 };
-    let blank = style.band(&" ".repeat(row_w));
-    if style.enabled {
-        out.push(blank.clone());
-    }
-    let mut first_row = true;
+    // Text wraps clear of the stamp: `  6:27 PM` after it.
+    let right = if stamp.is_empty() { 0 } else { display_width(stamp) + 2 };
+    let avail = row_w.saturating_sub(GUTTER + right).max(1);
+    let mut lines: Vec<String> = Vec::new();
     for line in text.split('\n') {
-        for part in wrap_to_width(line, row_w.saturating_sub(4 + right).max(1)) {
-            let lead = if first_row { "❯" } else { " " };
-            if style.enabled {
-                let tail = if first_row && !stamp.is_empty() { format!("{}  ", style.dim(stamp)) } else { String::new() };
-                let fill = row_w.saturating_sub(4 + display_width(&part) + display_width(&strip_ansi(&tail)));
-                out.push(style.band(&format!("  {} {}{}{tail}", style.accent(lead), style.bold(&part), " ".repeat(fill))));
-            } else {
-                out.push(format!("{lead} {part}"));
+        for part in wrap_to_width(line, avail) {
+            let mut row = lk.ink(&part);
+            if lines.is_empty() && !stamp.is_empty() {
+                let fill = avail.saturating_sub(display_width(&part)) + 2;
+                row = format!("{row}{}{}", " ".repeat(fill), lk.faint(stamp));
             }
-            first_row = false;
+            lines.push(row);
         }
     }
-    if style.enabled {
-        out.push(blank);
+    let mut out = Vec::new();
+    if !first {
+        out.push(String::new());
     }
+    out.extend(look::gutter(YOU, &lines, row_w, &lk).into_iter().map(|r| r.trim_end().to_string()));
     out.push(String::new());
     out.join("\n")
 }
 
-/// Where a turn went: `  ⇄ claude · sonnet-5-5   feature · switched from codex (limit)`.
-/// The provider in its colour, the router's reason in a few words. This is the router at
-/// work, so it leads every turn; `⇄` is the router's mark wherever it shows.
+/// Where a turn went, one quiet faint row under an empty speaker column:
+/// `       ⇄ claude · sonnet-5-5   feature · switched from codex`. The provider is named, not
+/// coloured; `⇄` is the router's mark wherever it shows.
 pub fn route_row(f: &RouteFacts, style: Style, width: usize) -> String {
-    let th = Theme::new(style);
-    let who = if f.model.is_empty() { th.name(&f.provider) } else { format!("{} {}", th.name(&f.provider), style.dim(&format!("· {}", f.model))) };
+    let lk = Look::new(style);
+    let who = if f.model.is_empty() { f.provider.clone() } else { format!("{} · {}", f.provider, f.model) };
     let why = short_reason(&f.reason);
     let why = if why.is_empty() { f.task.clone() } else { why };
-    let mark = style.dim("⇄");
-    let line = if why.is_empty() { format!("  {mark} {who}") } else { format!("  {mark} {who}   {}", style.dim(&why)) };
-    truncate_to_width(&line, clamp_width(width))
+    let line = if why.is_empty() { format!("⇄ {who}") } else { format!("⇄ {who}   {why}") };
+    let width = clamp_width(width);
+    truncate_to_width(&format!("{}{}", " ".repeat(GUTTER), lk.faint(&line)), width)
 }
