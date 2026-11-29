@@ -3,12 +3,22 @@ name: release
 # Builds jev-code for each platform and publishes a GitHub release that `/update` and
 # scripts/install-release.sh download. Two ways to start it:
 #   - "Run workflow" on the Actions page, on main: releases the version in Cargo.toml from the
-#     newest commit, creating its tag vX.Y.Z (refused if that tag exists already);
+#     newest commit, creating its tag vX.Y.Z. If that version is out already it stops and says
+#     so, unless "replace" is ticked: then the release and tag are made again from this commit;
 #   - pushing a tag vX.Y.Z yourself, which must match the version in Cargo.toml.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      replace:
+        description: "If this version is released already, release it again from the newest commit (moves its tag; installs that already have it are not updated)"
+        type: boolean
+        default: false
+
+# The run's title in the Actions list: the tag's commit message for a pushed tag, else what
+# the button was asked to do.
+run-name: ${{ github.event_name == 'workflow_dispatch' && (inputs.replace && 'Release again from main (replacing the current version)' || 'Release the Cargo.toml version from main') || github.event.head_commit.message }}
 
 permissions:
   contents: read
@@ -28,6 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+      replace: ${{ steps.tag.outputs.replace }}
     steps:
       - uses: actions/checkout@v4
       - id: tag
@@ -39,9 +50,16 @@ jobs:
           tag="v$version"
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             test "$GITHUB_REF" = "refs/heads/main" || { echo "run it on main, not $GITHUB_REF_NAME"; exit 1; }
+            replace=false
             if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
-              echo "$tag is released already: bump the version in Cargo.toml first"; exit 1
+              if [ "${{ inputs.replace }}" != "true" ]; then
+                echo "::error title=$tag is released already::Bump the version in Cargo.toml (and the changelog) for a new release, or run again with \"replace\" ticked to rebuild $tag from the newest commit."
+                exit 1
+              fi
+              replace=true
+              echo "::notice title=Replacing $tag::Its release and tag will be made again from $GITHUB_SHA."
             fi
+            echo "replace=$replace" >> "$GITHUB_OUTPUT"
           else
             test "$tag" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME is not $tag"; exit 1; }
           fi
@@ -103,6 +121,13 @@ jobs:
           version="${TAG#v}"
           awk -v v="## $version" '$0 == v {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
           test -s notes.md || echo "jev-code $version" > notes.md
+      - name: Take down the release being replaced
+        if: needs.prepare.outputs.replace == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete "$TAG" --yes --cleanup-tag || true
+          git push origin ":refs/tags/$TAG" || true
       - name: Tag the release (when started from the Actions page)
         if: github.event_name == 'workflow_dispatch'
         run: |

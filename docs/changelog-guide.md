@@ -106,7 +106,7 @@ git commit -am "jev-code 1.4.0: inline steering, delegate tool, and trimmed hint
 
 ### Step 5: Release with the button, or tag by hand
 
-The simplest way: push the release commit to `main`, then open **Actions → release → Run workflow** on GitHub and run it on `main`. It reads the version from `Cargo.toml`, refuses if that tag exists already, builds every platform, tags the commit `vX.Y.Z` with an annotated tag naming the release's theme (the first line of its changelog section), and publishes the release. Steps 5 and 6 below are then done for you.
+The simplest way: push the release commit to `main`, then open **Actions → release → Run workflow** on GitHub and run it on `main`. It reads the version from `Cargo.toml`, refuses if that tag exists already, builds every platform, tags the commit `vX.Y.Z` with an annotated tag naming the release's theme (the first line of its changelog section), and publishes the release. Steps 5 and 6 below are then done for you. If that version is released already, the run stops with an error saying so: bump the version for a new release, or tick **replace** to rebuild and republish the same version from the newest commit (its tag moves; installs that already have that version are not offered it again).
 
 Tagging by hand still works:
 
