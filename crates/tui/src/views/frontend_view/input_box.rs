@@ -1,74 +1,109 @@
-//! The input box, its edge label and the key hints under it.
+//! The input line (a `›` prompt on an underline) and the status line under it.
 
 use std::time::Instant;
 
-use super::layout::{boxed_in, bottom_edge, frame};
+use super::layout::spread;
 use super::theme::Theme;
 use super::INPUT_ROWS;
 use crate::app::screen_state::App;
+use crate::render::look;
 use crate::render::{display_width, truncate_to_width};
 
-/// The input box and where the cursor is in its rows. Its bottom edge carries the mode.
+/// Columns before the text: the prompt and a space.
+const PROMPT_W: usize = 2;
+
+/// The text starts with `!` (and not `!!`): a shell command, shown after an amber `$`.
+fn shell(app: &App) -> bool {
+    let t = app.editor.text();
+    t.starts_with('!') && !t.starts_with("!!")
+}
+
+/// The input rows and where the cursor is in them: `› text` (more rows for longer text,
+/// scrolling within [`INPUT_ROWS`]) and the underline in the empty colour.
 pub(super) fn input_box(app: &App, w: usize, th: &Theme) -> (Vec<String>, (usize, usize)) {
-    // Inside the borders: `│ ❯ ` before the text, ` │` after.
-    let text_w = w.saturating_sub(6).max(1);
-    let edge = |s: &str| th.field(s);
-    let mut rows = vec![frame('╭', '╮', "", w, th, edge)];
-    let label = box_label(app, th);
+    let lk = th.look();
+    let text_w = w.saturating_sub(PROMPT_W).max(1);
     let ghost = app.ghost();
     if app.editor.is_empty() {
-        // A suggested next prompt takes the placeholder's place; the edge says how to take it.
-        let (shown, hint) = match &ghost {
-            Some(suggestion) => (truncate_to_width(suggestion, text_w), "→ to use"),
-            None if app.working.is_some() => ("Type to queue a message for after this turn".to_string(), ""),
-            None => ("Ask anything · / for commands · @ for files".to_string(), ""),
+        // A suggested next prompt takes the placeholder's place, with how to take it.
+        let placeholder = match &ghost {
+            Some(suggestion) => suggestion.clone(),
+            None if app.working.is_some() => "type to queue a message for after this turn".to_string(),
+            None => "ask anything · / commands · @ files · ! shell".to_string(),
         };
-        rows.push(boxed_in(&format!("{} {}", th.accent("❯"), th.muted(&shown)), w, edge));
-        rows.push(bottom_edge(hint, &label, w, th));
-        return (rows, (1, 4));
+        let [top, under] = look::input_line("›", "", &placeholder, w, false, &lk);
+        let top = if ghost.is_some() { spread(&top, &lk.faint("→ to use"), w) } else { top };
+        return (vec![top, under], (0, PROMPT_W));
     }
+    let shell = shell(app);
     let (lines, (cr, cc)) = app.editor.layout(text_w);
     let first = cr.saturating_sub(INPUT_ROWS - 1);
+    let mut rows = Vec::new();
+    let mut cursor_col = PROMPT_W + cc;
     for (i, line) in lines.iter().enumerate().skip(first).take(INPUT_ROWS) {
-        let lead = if i == 0 { th.accent("❯") } else { " ".to_string() };
+        // A shell command shows after `$`, its `!` left off.
+        let line = if shell && i == 0 { line.strip_prefix('!').unwrap_or(line) } else { line.as_str() };
+        if shell && i == 0 && i == cr {
+            cursor_col = PROMPT_W + cc.saturating_sub(1);
+        }
+        let lead = match (i, shell) {
+            (0, true) => lk.decide("$"),
+            (0, false) => lk.ink("›"),
+            _ => " ".to_string(),
+        };
         // The ghost text follows the cursor, on its row, cut to what is left of it.
         let rest = match &ghost {
             Some(g) if i == cr => truncate_to_width(g, text_w.saturating_sub(display_width(line))),
             _ => String::new(),
         };
-        let rest = if rest.is_empty() { rest } else { th.muted(&rest) };
-        rows.push(boxed_in(&format!("{lead} {line}{rest}"), w, edge));
+        rows.push(truncate_to_width(&format!("{lead} {line}{}", lk.faint(&rest)), w));
     }
-    let hidden = lines.len().saturating_sub(first + INPUT_ROWS);
-    let hint = if first > 0 || hidden > 0 { format!("{} lines", lines.len()) } else { String::new() };
-    rows.push(bottom_edge(&hint, &label, w, th));
-    (rows, (1 + cr - first, 4 + cc))
+    rows.push(th.field(&look::rule(w)));
+    (rows, (cr - first, cursor_col))
 }
 
-/// What the box's edge says: `NORMAL · auto · edit mode`, the mode in its colour.
-fn box_label(app: &App, th: &Theme) -> String {
-    let mut parts = Vec::new();
-    if let Some(label) = app.vim.as_ref().and_then(|v| v.label()) {
-        parts.push(th.strong(label));
-    }
-    parts.push(th.muted(&app.route));
-    parts.push(th.mode(app.mode));
-    parts.join(&th.muted(" · "))
-}
-
-/// The key hints under the box, for what the keys do right now; a notice takes their place
-/// for a moment.
+/// The status line: the mode word (`EDIT`, `SHELL`), what's happening in faint, and keycaps
+/// for what the keys do right now on the right. A notice takes the place of the rest for a moment.
 pub(super) fn footer(app: &App, w: usize, now: Instant, th: &Theme) -> String {
+    let lk = th.look();
+    let shell = shell(app);
+    let word = if shell { look::mode_word("shell", &lk) } else { th.mode(app.mode) };
     if let Some((text, _)) = app.notice.as_ref().filter(|(_, at)| now.duration_since(*at) < crate::app::screen_state::NOTICE_FOR) {
-        return truncate_to_width(&format!("  {}", th.warning(text)), w);
+        return truncate_to_width(&format!("{word}   {}", th.warning(text)), w);
     }
     let keys: &[(&str, &str)] = if app.menu.is_some() {
         &[("↑↓", "select"), ("Tab", "complete"), ("Enter", "run"), ("Esc", "close")]
+    } else if shell {
+        &[("Enter", "run"), ("⌫", "on empty: back to chat")]
     } else if app.working.is_some() {
         // The working row above already says `esc to stop`.
-        &[("Enter", "queue"), ("Shift+Enter", "newline"), ("Shift+Tab", "mode")]
+        &[("Enter", "queue"), ("Shift+Tab", "mode")]
     } else {
-        &[("Enter", "send"), ("Shift+Enter", "newline"), ("Shift+Tab", "mode"), ("/", "commands"), ("@", "files")]
+        &[("Shift+Tab", "mode"), ("/", "commands"), ("?", "keys")]
     };
-    th.keys(keys, w)
+    let left = format!("{word}   {}", lk.faint(&doing(app, w, shell)));
+    let left_w = display_width(&left);
+    // The keys get what the mode word and a little of what's happening leave them.
+    let right = th.keys(keys, w.saturating_sub(left_w.min(display_width(&word) + 16) + 3));
+    spread(&left, &right, w)
+}
+
+/// What's happening, for the status line: `NORMAL · auto · thinking · 12 lines`.
+fn doing(app: &App, w: usize, shell: bool) -> String {
+    if shell {
+        return format!("runs in {} · output goes with your next message", app.place);
+    }
+    let mut parts = Vec::new();
+    if let Some(label) = app.vim.as_ref().and_then(|v| v.label()) {
+        parts.push(label.to_string());
+    }
+    parts.push(app.route.clone());
+    if let Some(work) = &app.working {
+        parts.push(work.label.clone());
+    }
+    let lines = app.editor.layout(w.saturating_sub(PROMPT_W).max(1)).0.len();
+    if lines > INPUT_ROWS {
+        parts.push(format!("{lines} lines"));
+    }
+    parts.join(" · ")
 }

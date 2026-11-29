@@ -1,18 +1,35 @@
 use super::*;
 
 #[test]
-fn the_idle_screen_is_the_header_the_box_with_the_mode_in_its_edge_and_the_keys() {
+fn the_idle_screen_is_the_header_the_prompt_on_its_underline_and_the_status_line() {
     let a = app();
     let f = render(&a, 70, Instant::now(), OFF);
     assert!(f.rows[0].starts_with(" /nonexistent") && f.rows[0].ends_with("⇄ auto · no provider ready · /doctor"), "the header: {}", f.rows[0]);
-    assert_eq!(f.rows[1], format!("╭{}╮", "─".repeat(67)));
-    assert_eq!(f.rows[2], format!("│ ❯ Ask anything · / for commands · @ for files{}│", " ".repeat(21)));
-    assert!(f.rows[3].starts_with("╰──") && f.rows[3].ends_with(" auto · edit mode ─╯"), "the mode in the box's edge: {}", f.rows[3]);
+    assert_eq!(f.rows[1], "› ask anything · / commands · @ files · ! shell");
+    assert_eq!(f.rows[2], "─".repeat(69), "the underline, not a box");
+    assert!(f.rows[3].starts_with("EDIT   auto ") && f.rows[3].ends_with("[⇧⇥] mode   [/] commands   [?] keys"), "the mode word, what's happening, the keycaps: {}", f.rows[3]);
     assert_eq!(display_width(&f.rows[3]), 69);
-    assert_eq!(f.rows[4], "  Enter:send │ Shift+Enter:newline │ Shift+Tab:mode │ /:commands", "a hint that does not fit is left off whole");
-    assert_eq!(render(&a, 90, Instant::now(), OFF).rows[4], "  Enter:send │ Shift+Enter:newline │ Shift+Tab:mode │ /:commands │ @:files");
-    assert_eq!(f.rows.len(), 5, "nothing else is boxed or listed: {:?}", f.rows);
-    assert_eq!(f.cursor, Some((2, 4)));
+    assert_eq!(render(&a, 40, Instant::now(), OFF).rows[3], "EDIT   auto    [⇧⇥] mode   [/] commands", "a hint that does not fit is left off whole");
+    assert_eq!(f.rows.len(), 4, "nothing else is boxed or listed: {:?}", f.rows);
+    assert_eq!(f.cursor, Some((1, 2)));
+    // With colour the placeholder is faint and the underline in the empty colour.
+    let on = render(&a, 70, Instant::now(), ON);
+    let lk = crate::render::look::Look::new(ON);
+    assert!(on.rows[1].ends_with(&lk.faint("ask anything · / commands · @ files · ! shell")), "{:?}", on.rows[1]);
+    assert_eq!(on.rows[2], lk.empty(&"─".repeat(69)));
+}
+
+#[test]
+fn a_shell_command_shows_after_an_amber_dollar_and_the_status_line_says_shell() {
+    let mut a = app();
+    typed(&mut a, "!npm run lint");
+    let f = render(&a, 70, Instant::now(), OFF);
+    assert_eq!(f.rows[1], "$ npm run lint");
+    assert!(f.rows[3].starts_with("SHELL   runs in /nonexistent") && f.rows[3].ends_with("[⏎] run   [⌫] on empty: back to chat"), "{}", f.rows[3]);
+    assert_eq!(f.cursor, Some((1, 14)), "the cursor stays after the command, the `!` left off");
+    let on = render(&a, 70, Instant::now(), ON);
+    let lk = crate::render::look::Look::new(ON);
+    assert!(on.rows[1].starts_with(&lk.decide("$")) && on.rows[3].starts_with(&lk.decide("SHELL")), "{:?}", on.rows);
 }
 
 #[test]
@@ -20,15 +37,16 @@ fn a_suggestion_takes_the_placeholders_place_and_ghost_text_follows_the_typed_te
     let mut a = app();
     a.suggestion = Some("commit this and tag v1.1.0".into());
     let f = render(&a, 70, Instant::now(), OFF);
-    assert!(f.rows[2].starts_with("│ ❯ commit this and tag v1.1.0 "), "{}", f.rows[2]);
-    assert!(f.rows[3].starts_with("╰─ → to use ") && f.rows[3].ends_with("edit mode ─╯"), "{}", f.rows[3]);
-    assert_eq!(f.cursor, Some((2, 4)), "the cursor sits before the suggestion");
+    assert!(f.rows[1].starts_with("› commit this and tag v1.1.0 ") && f.rows[1].ends_with(" → to use"), "{}", f.rows[1]);
+    assert_eq!(f.cursor, Some((1, 2)), "the cursor sits before the suggestion");
 
     let mut typing = App::new(Path::new("/nonexistent").into(), History::from_entries(&["fix the parser"]), jev_approval::domain::mode::Mode::Edit, "auto".into(), Vec::new());
     typed(&mut typing, "fix t");
     let f = render(&typing, 70, Instant::now(), OFF);
-    assert!(f.rows[2].starts_with("│ ❯ fix the parser "), "{}", f.rows[2]);
-    assert_eq!(f.cursor, Some((2, 9)), "the cursor stays after what was typed");
+    assert_eq!(f.rows[1], "› fix the parser");
+    assert_eq!(f.cursor, Some((1, 7)), "the cursor stays after what was typed");
+    let on = render(&typing, 70, Instant::now(), ON);
+    assert!(on.rows[1].contains(&crate::render::look::Look::new(ON).faint("he parser")), "the ghost text is faint: {:?}", on.rows[1]);
 }
 
 #[test]
@@ -37,14 +55,14 @@ fn typing_a_slash_opens_the_menu_above_the_box_with_names_and_descriptions() {
     typed(&mut a, "/");
     let f = render(&a, 80, Instant::now(), OFF);
     let s = f.rows.join("\n");
-    let box_top = f.rows.iter().position(|r| r.starts_with('╭')).unwrap_or(0);
+    let box_top = f.rows.iter().position(|r| r.starts_with("› /")).unwrap_or(0);
     let selected = f.rows.iter().position(|r| r.starts_with(" ❯ /model  ")).unwrap_or(usize::MAX);
     assert!(selected < box_top, "the menu sits above the box, the first command selected: {s}");
     assert!(f.rows[1].starts_with("  /model [target]") && f.rows[1].ends_with(&format!("1/{}", crate::render::COMMANDS.len())), "the heading row: {}", f.rows[1]);
     assert!(s.contains("Pin a model or provider, or `auto` to let the router choose"), "names only, so the description fits at 80 columns: {s}");
     assert!(!s.contains("/effort ["), "arguments stay out of the list: {s}");
     assert_eq!(f.rows.iter().filter(|r| r.starts_with("   /") || r.starts_with(" ❯ /")).count(), MENU_ROWS);
-    assert!(f.rows.last().is_some_and(|r| r == "  ↑↓:select │ Tab:complete │ Enter:run │ Esc:close"), "the keys say what they do in the menu: {s}");
+    assert!(f.rows.last().is_some_and(|r| r.ends_with("[↑↓] select   [tab] complete   [⏎] run   [esc] close")), "the keys say what they do in the menu: {s}");
     a.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), Instant::now());
     assert!(screen(&a, 80).contains("  /provider auto|off"), "the heading follows the selection");
     // With colour the selected row is raised the width of the row.
@@ -53,14 +71,23 @@ fn typing_a_slash_opens_the_menu_above_the_box_with_names_and_descriptions() {
 }
 
 #[test]
-fn a_long_message_wraps_inside_the_box_and_the_cursor_follows() {
+fn a_long_message_wraps_above_the_underline_and_the_cursor_follows() {
     let mut a = app();
     typed(&mut a, &"word ".repeat(20));
     let f = render(&a, 40, Instant::now(), OFF);
-    let inside: Vec<_> = f.rows.iter().filter(|r| r.starts_with('│')).collect();
-    assert!(inside.len() >= 3, "{:?}", f.rows);
-    let (row, col) = f.cursor.unwrap_or_default();
-    assert!(row >= 4 && col >= 4, "{:?}", f.cursor);
+    assert_eq!(f.rows[1], format!("› {}", "word ".repeat(7).trim_end()));
+    assert_eq!(f.rows[2], format!("  {}", "word ".repeat(7).trim_end()));
+    assert_eq!(f.rows[3], format!("  {}", "word ".repeat(6)));
+    assert_eq!(f.rows[4], "─".repeat(39));
+    assert_eq!(f.cursor, Some((3, 32)));
+    // Past INPUT_ROWS the text scrolls with the cursor and the status line counts the lines.
+    typed(&mut a, &"word ".repeat(60));
+    let f = render(&a, 40, Instant::now(), OFF);
+    let under = f.rows.iter().position(|r| r.starts_with('─')).unwrap_or_default();
+    assert_eq!(under, 1 + INPUT_ROWS, "{:?}", f.rows);
+    assert!(f.rows[1].starts_with("  word"), "the first row scrolled away: {:?}", f.rows);
+    assert_eq!(f.cursor.map(|c| c.0), Some(INPUT_ROWS), "the cursor on the last text row");
+    assert!(f.rows[under + 1].contains(" lines"), "{}", f.rows[under + 1]);
 }
 
 #[test]
@@ -68,8 +95,8 @@ fn a_notice_takes_the_place_of_the_keys_and_the_mode_is_named_not_only_coloured(
     let mut a = app();
     a.notice = Some(("Press Ctrl-C again to exit".into(), Instant::now()));
     let s = screen(&a, 80);
-    assert_eq!(s.lines().last(), Some("  Press Ctrl-C again to exit"), "{s}");
-    assert!(s.contains("edit mode ─╯"), "{s}");
+    assert_eq!(s.lines().last(), Some("EDIT   Press Ctrl-C again to exit"), "{s}");
     a.mode = jev_approval::domain::mode::Mode::Plan;
-    assert!(screen(&a, 80).contains(" auto · plan mode ─╯"));
+    assert!(screen(&a, 80).lines().last().is_some_and(|l| l.starts_with("PLAN   ")));
 }
+
