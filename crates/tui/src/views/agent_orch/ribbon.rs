@@ -1,6 +1,7 @@
 //! The phase ribbon and the role badges.
 
-use crate::render::{human_duration, Style, Theme};
+use crate::render::look::{Look, GUTTER};
+use crate::render::{human_duration, Style};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -23,10 +24,11 @@ impl Phase {
     }
 }
 
-/// `plan ✓ 4s → [delegate] 12s → review → report`: the active phase in brackets (and
-/// bold), finished ones ticked with their time. `elapsed_ms` is per phase, in order, for
-/// the phases that have started.
+/// `✓ plan 4s ── ● delegate 12s ── review ── report`, under the speaker column: finished
+/// phases ticked with their time, the active one marked `●` in strong ink, the rest faint.
+/// `elapsed_ms` is per phase, in order, for the phases that have started.
 pub fn phase_ribbon(active: Phase, elapsed_ms: &[u64], style: Style) -> String {
+    let lk = Look::new(style);
     let at = Phase::ALL.iter().position(|p| *p == active).unwrap_or(0);
     let parts: Vec<String> = Phase::ALL
         .iter()
@@ -34,13 +36,13 @@ pub fn phase_ribbon(active: Phase, elapsed_ms: &[u64], style: Style) -> String {
         .map(|(i, p)| {
             let time = elapsed_ms.get(i).filter(|_| i <= at).map(|ms| format!(" {}", human_duration(*ms))).unwrap_or_default();
             match i.cmp(&at) {
-                std::cmp::Ordering::Less => style.green(&format!("{} ✓{time}", p.name())),
-                std::cmp::Ordering::Equal => style.bold(&format!("[{}]{time}", p.name())),
-                std::cmp::Ordering::Greater => style.dim(p.name()),
+                std::cmp::Ordering::Less => lk.secondary(&format!("✓ {}{time}", p.name())),
+                std::cmp::Ordering::Equal => lk.strong(&format!("● {}{time}", p.name())),
+                std::cmp::Ordering::Greater => lk.faint(p.name()),
             }
         })
         .collect();
-    format!("  {}", parts.join(&style.dim(" → ")))
+    format!("{}{}", " ".repeat(GUTTER), parts.join(&format!(" {} ", lk.rule_ink("──"))))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,18 +52,14 @@ pub enum Role {
     Reviewer,
 }
 
-/// `[planner] claude opus (top)`: the role as a word in brackets, then the model in its
-/// provider colour with its tier.
+/// `planner claude opus · top`: the role as a faint word, then the model in ink (providers
+/// are named, never coloured) and its tier.
 pub fn role_badge(role: Role, provider: &str, model: &str, tier: &str, style: Style) -> String {
+    let lk = Look::new(style);
     let name = match role {
         Role::Planner => "planner",
         Role::Worker => "worker",
         Role::Reviewer => "reviewer",
     };
-    let badge = match role {
-        Role::Planner => style.bold(&format!("[{name}]")),
-        Role::Worker => style.dim(&format!("[{name}]")),
-        Role::Reviewer => style.yellow(&format!("[{name}]")),
-    };
-    format!("{badge} {} {}", Theme::new(style).provider(provider, &format!("{provider} {model}")), style.dim(&format!("({tier})")))
+    format!("{} {} {}", lk.faint(name), lk.ink(&format!("{provider} {model}")), lk.faint(&format!("· {tier}")))
 }
