@@ -61,7 +61,7 @@ fn odd_lines_do_not_panic() {
     for lang in [Lang::Rust, Lang::Python, Lang::JavaScript, Lang::Go, Lang::Shell, Lang::Json, Lang::Toml, Lang::Yaml, Lang::C, Lang::Java, Lang::Sql, Lang::Diff] {
         for line in ["", "\"", "\\", "\"\\", "/*", "*/", "/", "#", "-", "日本語 \"語\" 1", "1.", "1..2", "'", "`"] {
             let mut state = LineState::Normal;
-            assert_eq!(strip_ansi(&highlight_line(lang, line, &mut state, ON)), line);
+            assert_eq!(strip_ansi(&highlight_line(lang, line, &mut state, &lk(ON))), line);
         }
     }
 }

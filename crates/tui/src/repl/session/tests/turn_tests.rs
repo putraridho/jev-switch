@@ -32,7 +32,7 @@ async fn a_turn_prints_route_tools_answer_summary_and_the_review_hint() {
     r.repl.finish(&report, elapsed);
     let (o, e) = (r.out.text(), r.err.text());
     assert!(o.contains("working") && o.contains("the answer"), "{o}");
-    assert!(e.contains("→ claude") && e.contains("⏺ Edit a.txt"), "{e}");
+    assert!(e.contains("→ claude") && e.contains("→ edit   a.txt"), "{e}");
     assert!(e.contains("✓ claude") && e.contains("1 file") && e.contains("/diff to review, /undo to revert"), "{e}");
     assert!(!e.contains("Answered") && !e.contains("TurnReport"), "no Debug output: {e}");
 }
@@ -114,7 +114,7 @@ async fn one_shot_prints_only_the_answer_on_stdout_and_exits_zero() {
     assert_eq!(code, 0);
     assert_eq!(r.out.text(), "the answer\n");
     let e = r.err.text();
-    assert!(e.contains("⏺ Edit a.txt") && e.contains("✓ claude"), "{e}");
+    assert!(e.contains("→ edit   a.txt") && e.contains("✓ claude"), "{e}");
     assert!(!e.contains("the answer"), "the answer is not repeated on stderr: {e}");
 }
 
@@ -137,7 +137,7 @@ async fn json_output_is_one_object_on_stdout_and_progress_stays_on_stderr() {
     let out = r.out.text();
     assert_eq!(out.lines().count(), 1, "{out}");
     assert!(out.starts_with("{\"status\":\"answered\",\"exit_code\":0,\"answer\":\"the answer\"") && out.contains("\"files\":["), "{out}");
-    assert!(r.err.text().contains("⏺ Edit a.txt"), "{}", r.err.text());
+    assert!(r.err.text().contains("→ edit   a.txt"), "{}", r.err.text());
 }
 
 #[tokio::test]

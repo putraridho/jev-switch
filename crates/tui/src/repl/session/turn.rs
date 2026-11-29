@@ -1,6 +1,7 @@
 //! Running one turn for the REPL: sending a message, keeping it in the session's log, and
 //! what follows it (the summary, the bell, the changed files).
 
+use crate::render::Notice;
 use std::time::{Duration, Instant};
 
 use crate::render as uifmt;
@@ -106,7 +107,7 @@ impl Repl {
         // Changes other processes made during the turn: said apart from the turn's own files.
         let warning = report.changes.as_ref().and_then(|c| c.outside.warning());
         if let Some(w) = warning {
-            self.console.err(&format!("  {} {}\n", self.console.err_style().yellow("⚠"), w));
+            self.console.err(&format!("  {} {}\n", Notice::NeedsYou.paint(self.console.err_style()), w));
         }
         self.last_summary = Some(facts);
     }

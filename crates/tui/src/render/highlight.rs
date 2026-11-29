@@ -1,9 +1,13 @@
 //! Small hand-rolled syntax colouring for fenced code blocks. It is a line scanner, not
 //! a parser: it finds keywords, strings, comments and numbers, and leaves the rest
-//! plain. The text of a line is never changed, only wrapped in colour, so a disabled
-//! [`Style`] gives back exactly the line it was given.
+//! plain. The text of a line is never changed, only wrapped in colour, so a look with colour
+//! off gives back exactly the line it was given.
+//!
+//! The colours are the look's roles, so code reads on a light terminal as on a dark one:
+//! keywords in bold ink, strings in secondary, comments faint, the rest plain. A diff keeps
+//! its meaning colours: added lines green, removed rust.
 
-use crate::render::style::Style;
+use crate::render::look::Look;
 use scanner::tokenize;
 use spec::spec_of;
 
@@ -70,36 +74,35 @@ enum Kind {
     Number,
 }
 
-fn paint(style: Style, kind: Kind, text: &str) -> String {
+fn paint(lk: &Look, kind: Kind, text: &str) -> String {
     match kind {
-        Kind::Plain => text.to_string(),
-        Kind::Keyword => style.magenta(text),
-        Kind::Str => style.green(text),
-        Kind::Comment => style.dim(text),
-        Kind::Number => style.yellow(text),
+        Kind::Plain | Kind::Number => text.to_string(),
+        Kind::Keyword => lk.strong(text),
+        Kind::Str => lk.secondary(text),
+        Kind::Comment => lk.faint(text),
     }
 }
 
-/// A diff line: `+` green, `-` red, `@@` cyan, anything else dim.
-fn diff_line(line: &str, style: Style) -> String {
+/// A diff line: `+` added, `-` alert, `@@` secondary, anything else faint.
+fn diff_line(line: &str, lk: &Look) -> String {
     if line.starts_with('+') {
-        style.green(line)
+        lk.added(line)
     } else if line.starts_with('-') {
-        style.red(line)
+        lk.alert(line)
     } else if line.starts_with("@@") {
-        style.cyan(line)
+        lk.secondary(line)
     } else {
-        style.dim(line)
+        lk.faint(line)
     }
 }
 
 /// One line of a code block in `lang`, coloured. `state` carries an open block comment
 /// to the next line. The text of the line is not changed.
-pub(super) fn highlight_line(lang: Lang, line: &str, state: &mut LineState, style: Style) -> String {
+pub(super) fn highlight_line(lang: Lang, line: &str, state: &mut LineState, lk: &Look) -> String {
     if lang == Lang::Diff {
-        return diff_line(line, style);
+        return diff_line(line, lk);
     }
     let (runs, next) = tokenize(&spec_of(lang), line, *state);
     *state = next;
-    runs.iter().map(|(kind, text)| paint(style, *kind, text)).collect()
+    runs.iter().map(|(kind, text)| paint(lk, *kind, text)).collect()
 }

@@ -1,6 +1,7 @@
 //! `-p --output-format json`: the same one turn as [`Repl::one_shot`], with the result as a
 //! JSON object on stdout instead of the answer text. (Its test is in `repl.rs`, with the rig.)
 
+use crate::render::Notice;
 use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
@@ -34,7 +35,7 @@ impl Repl {
                 return code;
             }
             let Some(delay) = repeat.schedule.delay_from(jev_shared::infrastructure::jsonl_log::now_ms() / 1000) else {
-                self.console.err(&format!("  {} the schedule never fires again", style.yellow("⚠")));
+                self.console.err(&format!("  {} the schedule never fires again", Notice::NeedsYou.paint(style)));
                 return code;
             };
             self.console.err(&style.dim(&format!("  run {run} {}; next in {}s (Ctrl-C stops)", if code == 0 { "answered" } else { "failed" }, delay.as_secs())));

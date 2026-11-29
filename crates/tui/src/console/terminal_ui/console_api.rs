@@ -105,7 +105,7 @@ impl Console {
         let shown = message.lines().next().unwrap_or_default().to_string();
         let more = if message.lines().count() > 1 { " …" } else { "" };
         let when = if first { "next, after the stop" } else { "after this turn" };
-        let line = format!("  {} {}{more} {}", style.cyan("↳"), shown, style.dim(&format!("(queued: {when})")));
+        let line = format!("  {} {}{more} {}", uifmt::look::Look::new(style).ink("↳"), shown, style.dim(&format!("(queued: {when})")));
         if first {
             g.queued.push_front(message);
         } else {

@@ -41,6 +41,9 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **Narrowing the window no longer erases the conversation** in the inline layout: the redraw never climbs above the live area.
 - **`/budget daily 3` works** as `/help` shows it (a bare amount is dollars), and a mistyped `/budget` lists every subcommand.
 - **Long lines break between words.** Notices, usage lines and other output wider than the window are wrapped at spaces, with their indent kept; only a word longer than the row is cut.
+- **The console and REPL lines use the new look too.** A tool approval outside the interactive screen now reads like its card (`── ALLOW THIS COMMAND? ──`, `[y] Allow once   [a] Always for …   [n] No`), tool calls print as `→ read   src/a.rs` steps instead of `⏺ Read`, and REPL notices mark what happened with `✓` done, `✗` failed or `◆` needs you instead of a yellow `⚠`.
+- **Code blocks are coloured from the theme's palette**, so they read on light terminals as on dark ones: keywords in bold, strings in a softer ink, comments faint. Nothing is coloured with colour off.
+- **Providers are named, never coloured.** `JEV_CODE_GUTTER=1` now puts the speaker in the left column instead of a provider-coloured bar; `JEV_CODE_PALETTE`, `JEV_CODE_THEME_OVERRIDES` and the theme packs are gone.
 
 ## 1.17.0
 

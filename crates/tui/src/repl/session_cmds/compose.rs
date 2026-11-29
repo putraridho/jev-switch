@@ -1,6 +1,7 @@
 //! Composing: carried notes, pasted attachments, `!command`, `#note`, `/edit` and canned prompts.
 
-
+use crate::render::Notice;
+use crate::render::look::Look;
 use crate::repl::session::{Flow, Io, Repl};
 use jev_turn::application::attach;
 use crate::app::host;
@@ -27,7 +28,7 @@ impl Repl {
         let style = self.console.err_style();
         for image in &found.images {
             let name = image.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            self.console.err(&format!("  {} {}", style.cyan("⎘"), style.dim(&format!("image: {name}"))));
+            self.console.err(&format!("  {} {}", Look::new(style).secondary("⎘"), style.dim(&format!("image: {name}"))));
         }
         self.engine.attach_images(found.images);
         found.text
@@ -65,8 +66,8 @@ impl Repl {
         let style = self.out_style();
         let path = self.engine.dir().join("AGENTS.md");
         let line = match crate::input::shortcuts::append_note(&path, note) {
-            Ok(()) => format!("{} noted in AGENTS.md", style.green("✓")),
-            Err(e) => format!("{} could not write AGENTS.md: {e}", style.yellow("⚠")),
+            Ok(()) => format!("{} noted in AGENTS.md", Notice::Done.paint(style)),
+            Err(e) => format!("{} could not write AGENTS.md: {e}", Notice::Failed.paint(style)),
         };
         self.console.out(&line);
         self.console.out("");
@@ -80,7 +81,7 @@ impl Repl {
                 let first = text.lines().next().unwrap_or_default();
                 let more = text.lines().count().saturating_sub(1);
                 let tail = if more > 0 { format!(" (+{more} lines)") } else { String::new() };
-                self.console.out(&format!("{} {first}{}", style.cyan("›"), style.dim(&tail)));
+                self.console.out(&format!("{} {first}{}", Look::new(style).ink("›"), style.dim(&tail)));
                 self.prompt(&text, io).await
             }
             Ok(None) => {
@@ -88,7 +89,7 @@ impl Repl {
                 Flow::Continue
             }
             Err(e) => {
-                self.console.out(&format!("{} {e}", style.yellow("⚠")));
+                self.console.out(&format!("{} {e}", Notice::Failed.paint(style)));
                 Flow::Continue
             }
         }

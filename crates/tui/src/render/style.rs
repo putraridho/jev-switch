@@ -1,4 +1,5 @@
-//! Colour: whether to emit it, the SGR painters, and the per-provider palette.
+//! Colour: whether to emit it, the light or dark background, and the plain SGR painters
+//! (bold, dim, italic, reverse). Hues come from the look's roles (`render::look`).
 
 use crate::render::ansi::RESET;
 
@@ -99,34 +100,6 @@ impl Style {
     pub fn italic(&self, s: &str) -> String {
         self.paint("3", s)
     }
-    /// A basic ANSI hue on a dark terminal, so the person's own palette applies. On a light one,
-    /// a fixed darker shade from the 256 palette instead: the stock light palettes' yellow,
-    /// green, cyan and magenta measure 1.7 to 4.1:1 on white, under the 4.5:1 text needs.
-    fn hue(&self, ansi: &str, on_light: u8, s: &str) -> String {
-        self.paint(&hue_code(ansi, on_light, light_background()), s)
-    }
-    pub fn red(&self, s: &str) -> String {
-        self.paint("31", s)
-    }
-    /// #008700 on light: 4.7:1 on white.
-    pub fn green(&self, s: &str) -> String {
-        self.hue("32", GREEN_ON_LIGHT, s)
-    }
-    /// #875f00 on light: 5.7:1 on white.
-    pub fn yellow(&self, s: &str) -> String {
-        self.hue("33", YELLOW_ON_LIGHT, s)
-    }
-    pub fn blue(&self, s: &str) -> String {
-        self.paint("34", s)
-    }
-    /// #af00af on light: 6.1:1 on white.
-    pub fn magenta(&self, s: &str) -> String {
-        self.hue("35", 127, s)
-    }
-    /// #005f87 on light: 7.0:1 on white.
-    pub fn cyan(&self, s: &str) -> String {
-        self.hue("36", 24, s)
-    }
 }
 
 /// The 256-colour shades yellow and green take on a light background: #875f00 (5.7:1 on
@@ -171,7 +144,7 @@ mod tests {
 
     #[test]
     fn a_disabled_style_adds_nothing() {
-        for f in [Style::bold, Style::dim, Style::red, Style::green, Style::yellow, Style::cyan, Style::magenta, Style::blue] {
+        for f in [Style::bold, Style::dim, Style::italic, Style::reverse] {
             assert_eq!(f(&OFF, "text"), "text");
         }
     }
@@ -180,19 +153,13 @@ mod tests {
     fn an_enabled_style_wraps_and_resets() {
         assert_eq!(ON.bold("x"), "\x1b[1mx\x1b[0m");
         assert_eq!(ON.dim("x"), "\x1b[2mx\x1b[0m");
-        assert_eq!(ON.red("x"), "\x1b[31mx\x1b[0m");
-        assert_eq!(ON.green("x"), "\x1b[32mx\x1b[0m");
-        assert_eq!(ON.yellow("x"), "\x1b[33mx\x1b[0m");
-        assert_eq!(ON.cyan("x"), "\x1b[36mx\x1b[0m");
-        assert_eq!(ON.magenta("x"), "\x1b[35mx\x1b[0m");
-        assert_eq!(ON.blue("x"), "\x1b[34mx\x1b[0m");
         assert_eq!(ON.bold(""), "");
     }
 
     #[test]
     fn nested_styles_reopen_the_outer_one() {
-        let s = ON.dim(&format!("a {} b", ON.red("x")));
-        assert_eq!(s, "\x1b[2ma \x1b[31mx\x1b[0m\x1b[2m b\x1b[0m");
+        let s = ON.dim(&format!("a {} b", ON.bold("x")));
+        assert_eq!(s, "\x1b[2ma \x1b[1mx\x1b[0m\x1b[2m b\x1b[0m");
         assert_eq!(strip_ansi(&s), "a x b");
     }
 

@@ -402,8 +402,9 @@ keycaps reverse video. With colour off (`NO_COLOR`, `--no-color`, `JEV_THEME=mon
 same rows are drawn as plain text, with no escape bytes and no motion. `JEV_REDUCED_MOTION=1`
 keeps the working meter, blinks and scrolling still. For a screen reader or braille display,
 `JEV_INLINE=1` keeps the side panel off the chat rows and leaves the conversation in the
-terminal's own scrollback. `JEV_CODE_GUTTER=1` brings back the old attributed answer header
-(with `JEV_CODE_PALETTE=colorblind` and `JEV_CODE_THEME_OVERRIDES` for its accents).
+terminal's own scrollback. `JEV_CODE_GUTTER=1` puts the speaker (`opus`, `codex`) in a left
+column beside answers printed outside the interactive screen too. Providers are named, never
+coloured.
 
 | command                       | what it does                                                                                                                                                                                                       |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

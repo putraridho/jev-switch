@@ -2,6 +2,7 @@
 //! `/audit`, `/history`, `/bench`, `/replay`) and the hooks the turn loop calls for them
 //! (audit lines, the in-flight marker, shared team rules).
 
+use crate::render::Notice;
 use crate::repl::session::{Flow, Io, Repl};
 use jev_shared::domain::audit as audit_log;
 use jev_turn::infrastructure::audit;
@@ -134,7 +135,7 @@ impl Repl {
             }
             ExtCmd::Team => match self.team() {
                 Ok(t) => self.page_out(&team_sheet(&t, self.console.width(), &self.sheet_look())),
-                Err(e) => self.console.out(&format!("{} {e}", style.yellow("⚠"))),
+                Err(e) => self.console.out(&format!("{} {e}", Notice::Failed.paint(style))),
             },
             ExtCmd::Audit(n) => self.page_out(&audit_log::audit_text(&self.audit_entries(), n)),
             ExtCmd::History => self.page_out(&audit_log::history_text(&audit_log::history(&self.audit_entries()))),
@@ -143,7 +144,7 @@ impl Repl {
                         self.engine.cache_book()));
             }
             ExtCmd::Replay(n) => self.replay(n),
-            ExtCmd::Invalid(message) => self.console.out(&format!("{} {message}", style.yellow("⚠"))),
+            ExtCmd::Invalid(message) => self.console.out(&format!("{} {message}", Notice::Failed.paint(style))),
         }
         Flow::Continue
     }
@@ -213,7 +214,7 @@ impl Repl {
 
     /// A warning on stderr: in -p mode stdout carries the answer alone.
     pub(super) fn warn(&self, text: &str) {
-        self.console.err(&format!("  {}", self.console.err_style().yellow(text)));
+        self.console.err(&format!("  {}", crate::render::notice(Notice::NeedsYou, text, self.console.err_style())));
     }
 
 

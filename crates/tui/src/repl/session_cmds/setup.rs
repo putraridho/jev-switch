@@ -1,5 +1,6 @@
 //! The project and setup commands: `/memory`, `/config`, `/update`, `/terminal-setup`.
 
+use crate::render::Notice;
 use super::{clip, tilde};
 use std::path::{Path, PathBuf};
 
@@ -29,9 +30,9 @@ impl Repl {
             style.dim("Codex reads AGENTS.md, Claude CLAUDE.md, Gemini GEMINI.md; /init writes AGENTS.md and points the others at it.")
         ));
         match self.console.with_terminal(|| host::editor::edit_file(&dir.join(file))) {
-            Ok(()) if dir.join(file).is_file() => self.console.out(&format!("{} {file} saved; every model reads it from the next turn", style.green("✓"))),
+            Ok(()) if dir.join(file).is_file() => self.console.out(&format!("{} {file} saved; every model reads it from the next turn", Notice::Done.paint(style))),
             Ok(()) => self.console.out(&format!("  {}", style.dim(&format!("{file} was not created.")))),
-            Err(e) => self.console.out(&format!("{} {e}", style.yellow("⚠"))),
+            Err(e) => self.console.out(&format!("{} {e}", Notice::Failed.paint(style))),
         }
     }
 
@@ -90,7 +91,7 @@ impl Repl {
         let source = match selfupdate::source() {
             Ok(source) => source,
             Err(why) => {
-                self.console.out(&format!("{} cannot update: {why}", style.yellow("⚠")));
+                self.console.out(&format!("{} cannot update: {why}", Notice::Failed.paint(style)));
                 return;
             }
         };
@@ -98,11 +99,11 @@ impl Repl {
         self.console.out(&style.dim(&format!("  checking {} for a new version...", source.label(|d| tilde(d, home)))));
         let (lines, question, action) = match selfupdate::prepare(&source) {
             Prepared::UpToDate(lines) => {
-                self.console.out(&format!("{} {}", style.green("✓"), lines.join("\n")));
+                self.console.out(&format!("{} {}", Notice::Done.paint(style), lines.join("\n")));
                 return;
             }
             Prepared::Refused(lines) => {
-                self.console.out(&format!("{} {}", style.yellow("⚠"), lines.join("\n  ")));
+                self.console.out(&format!("{} {}", Notice::Failed.paint(style), lines.join("\n  ")));
                 return;
             }
             Prepared::Offer { lines, question, action } => (lines, question, action),
@@ -115,7 +116,7 @@ impl Repl {
             self.console.out(&format!("  {}", style.dim(&line)));
         }
         let Some(confirm) = io.confirm.as_mut() else {
-            self.console.out(&format!("{} Not updated: asking needs a terminal. Run `jev-code update` in one.", style.yellow("⚠")));
+            self.console.out(&format!("{} Not updated: asking needs a terminal. Run `jev-code update` in one.", Notice::NeedsYou.paint(style)));
             return;
         };
         if !confirm.confirm(question) {
@@ -124,8 +125,8 @@ impl Repl {
         }
         let console = &self.console;
         match action.run(&mut |line| console.out(&format!("  {}", style.dim(&crate::render::clean(line))))) {
-            Ok(version) => self.console.out(&format!("{} jev-code {version} is installed. Restart jev-code to use it (this session keeps running the old one).", style.green("✓"))),
-            Err(why) => self.console.out(&format!("{} {why}", style.yellow("⚠"))),
+            Ok(version) => self.console.out(&format!("{} jev-code {version} is installed. Restart jev-code to use it (this session keeps running the old one).", Notice::Done.paint(style))),
+            Err(why) => self.console.out(&format!("{} {why}", Notice::Failed.paint(style))),
         }
     }
 
@@ -154,12 +155,12 @@ impl Repl {
             return;
         };
         if !terminal.can_append() {
-            self.console.out(&format!("{} {}'s config needs the lines placed by hand:", style.yellow("⚠"), terminal.name()));
+            self.console.out(&format!("{} {}'s config needs the lines placed by hand:", Notice::NeedsYou.paint(style), terminal.name()));
             self.page_out(&uifmt::terminal_setup_text(&facts, style));
             return;
         }
         let Some(confirm) = io.confirm.as_mut() else {
-            self.console.out(&format!("{} Not changed: asking needs a terminal.", style.yellow("⚠")));
+            self.console.out(&format!("{} Not changed: asking needs a terminal.", Notice::NeedsYou.paint(style)));
             return;
         };
         if !confirm.confirm(&format!("Add Shift-Enter to {}? [y/N] ", facts.file)) {
@@ -169,10 +170,10 @@ impl Repl {
         match termsetup::install(terminal, &file) {
             Ok(Installed::Added { backup }) => {
                 let kept = backup.map(|b| format!(" (the old one is {})", tilde(&b, self.home.as_deref()))).unwrap_or_default();
-                self.console.out(&format!("{} added to {}{kept}. Then: {}.", style.green("✓"), facts.file, facts.reload));
+                self.console.out(&format!("{} added to {}{kept}. Then: {}.", Notice::Done.paint(style), facts.file, facts.reload));
             }
             Ok(Installed::AlreadyThere) => self.console.out(&format!("  {}", style.dim(&format!("{} has it already. {}.", facts.file, facts.reload)))),
-            Err(e) => self.console.out(&format!("{} not changed: {e}", style.yellow("⚠"))),
+            Err(e) => self.console.out(&format!("{} not changed: {e}", Notice::Failed.paint(style))),
         }
     }
 }

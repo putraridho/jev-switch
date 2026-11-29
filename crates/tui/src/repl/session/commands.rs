@@ -1,6 +1,7 @@
 //! Commands that read or change the setup: `/providers`, `/doctor`, `/permissions`,
 //! `/workflows`.
 
+use crate::render::Notice;
 use jev_doctor::infrastructure::gather_inputs::gather;
 use jev_doctor::domain::diagnose as doctor;
 use jev_approval::infrastructure::claude_settings_file;
@@ -53,7 +54,7 @@ impl Repl {
         let style = self.out_style();
         let dir = self.engine.dir().to_path_buf();
         let home = self.home.as_deref().map(std::path::Path::new);
-        let saved = |what: &str| format!("{} {what} ({})", style.green("✓"), settings_document::LOCAL_SETTINGS);
+        let saved = |what: &str| format!("{} {what} ({})", Notice::Done.paint(style), settings_document::LOCAL_SETTINGS);
         let outcome: Result<Option<String>, String> = match cmd {
             PermissionsCmd::List => Ok(None),
             PermissionsCmd::Allow(rule) => claude_settings_file::add_allow_rule(&dir, &rule)
@@ -71,7 +72,7 @@ impl Repl {
         match outcome {
             Ok(Some(line)) => self.console.out(&line),
             Ok(None) => self.page_out(&uifmt::permissions_text(&claude_settings_file::listing(&dir, home), self.engine.mode().name(), style, self.console.width(), &dir)),
-            Err(message) => self.console.out(&format!("{} {message}", style.yellow("⚠"))),
+            Err(message) => self.console.out(&format!("{} {message}", Notice::Failed.paint(style))),
         }
     }
 

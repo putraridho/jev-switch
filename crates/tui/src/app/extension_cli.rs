@@ -8,6 +8,7 @@
 //!
 //! [`parse`] and [`run`] are pure over a config folder, so each spelling and outcome is a test.
 
+use crate::render::Notice;
 use std::path::{Path, PathBuf};
 
 use jev_approval::application::extension_market as market;
@@ -53,12 +54,12 @@ fn ok(text: String) -> Outcome {
 }
 
 fn failed(style: Style, e: &market::MarketError) -> Outcome {
-    Outcome { text: format!("{} {e}", style.red("✗")), code: 1 }
+    Outcome { text: format!("{} {e}", Notice::Failed.paint(style)), code: 1 }
 }
 
 fn installed_line(done: &market::installer::Installed, style: Style) -> String {
     let replaced = done.replaced.as_ref().map(|v| format!(" (was {v})")).unwrap_or_default();
-    format!("{} {} {} installed, {} file(s) verified{replaced}", style.green("✓"), done.name, done.version, done.files)
+    format!("{} {} {} installed, {} file(s) verified{replaced}", Notice::Done.paint(style), done.name, done.version, done.files)
 }
 
 /// Do the action against the user's config folder.
@@ -67,9 +68,9 @@ pub fn run(action: &ExtAction, user: &Path, style: Style) -> Outcome {
         ExtAction::List => ok(view::installed_text(&market::listing::list(user), style)),
         ExtAction::Install(folder) => market::installer::install(&SystemHost, user, folder).map_or_else(|e| failed(style, &e), |done| ok(installed_line(&done, style))),
         ExtAction::Update(name) => update(user, name.as_deref(), style),
-        ExtAction::Remove(name) => market::installer::remove(&SystemHost, user, name).map_or_else(|e| failed(style, &e), |()| ok(format!("{} {name} removed", style.green("✓")))),
+        ExtAction::Remove(name) => market::installer::remove(&SystemHost, user, name).map_or_else(|e| failed(style, &e), |()| ok(format!("{} {name} removed", Notice::Done.paint(style)))),
         ExtAction::Pack { dir, name, version } => market::manifest::pack(dir, name, version)
-            .map_or_else(|e| failed(style, &e), |m| ok(format!("{} wrote {} for {} {} ({} file(s))", style.green("✓"), market::MANIFEST, m.name, m.version, m.files.len()))),
+            .map_or_else(|e| failed(style, &e), |m| ok(format!("{} wrote {} for {} {} ({} file(s))", Notice::Done.paint(style), market::MANIFEST, m.name, m.version, m.files.len()))),
     }
 }
 

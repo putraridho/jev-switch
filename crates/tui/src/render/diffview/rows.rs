@@ -16,18 +16,17 @@ fn unified_row(number: u32, kind: LineKind, text: &str, w: usize, lk: &Look, wid
 
 /// The rows of one hunk, unified.
 pub(super) fn unified_rows(hunk: &Hunk, lang: Option<Lang>, w: usize, lk: &Look, width: usize) -> Vec<String> {
-    let style = lk.style;
     let mut state = LineState::default();
     let mut rows = Vec::new();
     for block in blocks_of(hunk) {
         match block {
             Block::Same { new, text, .. } => {
-                let t = paint_text(&text, None, LineKind::Context, lang, &mut state, style);
+                let t = paint_text(&text, None, LineKind::Context, lang, &mut state, lk);
                 rows.push(unified_row(new, LineKind::Context, &t, w, lk, width));
             }
             Block::Change { removed, added } => {
                 for c in removed.iter().chain(&added) {
-                    let t = paint_text(&c.text, c.pieces.as_deref(), c.kind, lang, &mut state, style);
+                    let t = paint_text(&c.text, c.pieces.as_deref(), c.kind, lang, &mut state, lk);
                     rows.push(unified_row(c.number, c.kind, &t, w, lk, width));
                 }
             }
@@ -51,7 +50,6 @@ fn half_cell(number: Option<u32>, kind: LineKind, text: &str, w: usize, half: us
 
 /// The rows of one hunk, side by side: old on the left, new on the right.
 pub(super) fn split_rows(hunk: &Hunk, lang: Option<Lang>, w: usize, lk: &Look, width: usize) -> Vec<String> {
-    let style = lk.style;
     let half = (width.saturating_sub(3) / 2).max(1);
     let sep = format!(" {} ", lk.rule_ink("│"));
     let mut state = LineState::default();
@@ -60,7 +58,7 @@ pub(super) fn split_rows(hunk: &Hunk, lang: Option<Lang>, w: usize, lk: &Look, w
     for block in blocks_of(hunk) {
         match block {
             Block::Same { old, new, text } => {
-                let t = paint_text(&text, None, LineKind::Context, lang, &mut state, style);
+                let t = paint_text(&text, None, LineKind::Context, lang, &mut state, lk);
                 row(
                     half_cell(Some(old), LineKind::Context, &t, w, half, lk),
                     half_cell(Some(new), LineKind::Context, &t, w, half, lk),
@@ -70,7 +68,7 @@ pub(super) fn split_rows(hunk: &Hunk, lang: Option<Lang>, w: usize, lk: &Look, w
                 for i in 0..removed.len().max(added.len()) {
                     let mut side = |c: Option<&Cell>| match c {
                         Some(c) => {
-                            let t = paint_text(&c.text, c.pieces.as_deref(), c.kind, lang, &mut state, style);
+                            let t = paint_text(&c.text, c.pieces.as_deref(), c.kind, lang, &mut state, lk);
                             half_cell(Some(c.number), c.kind, &t, w, half, lk)
                         }
                         None => half_cell(None, LineKind::Context, "", w, half, lk),

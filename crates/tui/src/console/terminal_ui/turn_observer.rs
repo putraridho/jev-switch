@@ -20,7 +20,7 @@ impl Ui for Console {
         match e {
             Event::Tool(summary) => {
                 let (style, width) = (g.cfg.err_style, g.width());
-                let line = uifmt::tool_line(summary, &g.cfg.project, style, width);
+                let line = uifmt::tool_row(summary, &g.cfg.project, style, width);
                 let activity = uifmt::relativize_paths(&uifmt::strip_ansi(summary), &g.cfg.project);
                 g.set_activity(&activity);
                 g.emit_err(&line);

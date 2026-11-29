@@ -31,9 +31,9 @@ pub struct Question<'a> {
     /// Facts about the call that are not its input, printed apart from the input rows.
     pub notes: &'a [String],
     pub lines: &'a [String],
-    /// Whether the `a` choice is offered.
-    pub always: bool,
-    /// A dim line under the choices: why `a` is missing, or what it would also allow.
+    /// What the `a` choice would save (`Bash(cargo test:*)`); `None` when it is not offered.
+    pub always: Option<&'a str>,
+    /// A line under the choices: why `a` is missing, or what it would also allow.
     pub note: Option<&'a str>,
     pub style: Style,
     pub width: usize,
@@ -44,12 +44,23 @@ pub struct Prompt {
     /// What to print once everything the answer approves has been shown. When the input is
     /// long this keeps its first rows and says that the pager showed the rest.
     pub text: String,
-    /// For a long input, all of it (the question's first line and every row): the caller
-    /// pages it, or, with no pager to run, prints it and then [`Prompt::tail`] instead of
+    /// For a long input, all of it (the question's title and every row): the caller pages
+    /// it, or, with no pager to run, prints it and then [`Prompt::tail`] instead of
     /// [`Prompt::text`].
     pub full: Option<String>,
-    /// The choices and the note.
+    /// The choices, the note and the keys.
     pub tail: String,
+}
+
+/// The title of an approval question, the same on the full screen and in the console:
+/// `allow this command?` for a shell command, `allow Edit?` for another tool, and
+/// `w1 · codex asks` when a worker (`id`, `provider`) is the one asking.
+pub fn approval_title(tool: &str, asker: Option<(&str, &str)>) -> String {
+    match asker {
+        Some((id, provider)) => format!("{id} · {provider} asks"),
+        None if tool == "Bash" => "allow this command?".to_string(),
+        None => format!("allow {tool}?"),
+    }
 }
 
 /// `text` as rows of at most `width` columns, cut by display width and never dropped. Every
@@ -69,42 +80,44 @@ fn wrap_hard(text: &str, width: usize) -> Vec<String> {
     rows
 }
 
-/// The choices on one line: each key letter cyan (`[y]es`), the rest dim.
-fn choices(always: bool, style: Style) -> String {
-    let items: &[&str] = if always { &["[y]es", "[n]o", "[a]lways in this project"] } else { &["[y]es", "[n]o"] };
+/// The choices as keycaps, `[y] Allow once   [a] Always for Bash(ls:*)   [n] No`, on one row
+/// when they fit and one per row (each wrapped, never cut) when they do not: the keys that
+/// answer must always be on screen whole.
+fn choice_rows(always: Option<&str>, width: usize, lk: &Look) -> Vec<String> {
+    let mut items = vec![("y", "Allow once".to_string())];
+    if let Some(label) = always {
+        items.push(("a", format!("Always for {}", one_line(label))));
+    }
+    items.push(("n", "No".to_string()));
+    // A keycap is three columns with colour (` y `) or without (`[y]`).
+    let plain = |(k, label): &(&str, String)| format!("[{k}] {label}");
+    let one: Vec<String> = items.iter().map(plain).collect();
+    let paint = |(k, label): &(&str, String)| format!("{} {}", lk.keycap(k), lk.secondary(label));
+    if display_width(&one.join("   ")) <= width {
+        return vec![items.iter().map(paint).collect::<Vec<_>>().join("   ")];
+    }
     items
         .iter()
-        .map(|item| match item.split_once(']') {
-            Some((key, rest)) => format!("{}{}", style.cyan(&format!("{key}]")), style.dim(rest)),
-            None => (*item).to_string(),
+        .flat_map(|(k, label)| {
+            let rows = wrap_hard(label, width.saturating_sub(4).max(1));
+            rows.into_iter().enumerate().map(move |(i, r)| if i == 0 { format!("{} {}", lk.keycap(k), lk.secondary(&r)) } else { format!("    {}", lk.secondary(&r)) })
         })
-        .collect::<Vec<_>>()
-        .join("  ")
+        .collect()
 }
 
-/// The question for one tool call. A short single-line input and the choices share a line
-/// (`Allow Bash: cargo test --quiet?  [y]es  [n]o  [a]lways in this project`); anything else
-/// is the first line, every row of the input wrapped to the width (a gutter marks where a
-/// line starts and where one only continues), then the choices. Nothing is cut: an input
-/// of more than a screenful comes as [`Prompt::full`] too.
+/// The question for one tool call, shaped like the full screen's approval card: the amber
+/// title rule (`── ALLOW THIS COMMAND? ───`), the call's options in secondary, every row of
+/// the input wrapped to the width in ink (a faint gutter marks where a line starts, `│`, and
+/// where one only continues, `┆`), then the choices as keycaps, the note in amber and the
+/// keys. Nothing is cut: an input of more than a screenful comes as [`Prompt::full`] too.
 pub fn permission_prompt(q: &Question) -> Prompt {
     let (style, width) = (q.style, clamp_width(q.width).saturating_sub(1));
-    let tool = one_line(q.tool);
+    let lk = Look::new(style);
     let lines = q.lines;
-    let choices_plain = if q.always { "[y]es  [n]o  [a]lways in this project" } else { "[y]es  [n]o" };
-    let note_rows: Vec<String> = q.note.map(|n| wrap_hard(&one_line(n), width).into_iter().map(|r| style.dim(&r)).collect()).unwrap_or_default();
     let join = |parts: &[&[String]]| parts.iter().flat_map(|p| p.iter()).map(String::as_str).collect::<Vec<_>>().join("\n");
 
-    let head = format!("Allow {tool}: ");
-    if let ([line], true) = (lines, q.notes.is_empty()) {
-        if display_width(&head) + display_width(line) + 1 + 2 + display_width(choices_plain) <= width {
-            let first = format!("{}{line}{}  {}", style.bold(&head), style.bold("?"), choices(q.always, style));
-            return Prompt { text: join(&[&[first], &note_rows]), full: None, tail: String::new() };
-        }
-    }
-
     let text_width = width.saturating_sub(2).max(1);
-    // An edit shows what it changes as a diff: red and green, changed words reversed.
+    // An edit shows what it changes as a diff: removed and added lines, changed words marked.
     let painted = if is_edit(q.tool) { paint_edit_lines(lines, style) } else { vec![None; lines.len()] };
     let rows: Vec<String> = lines
         .iter()
@@ -113,26 +126,32 @@ pub fn permission_prompt(q: &Question) -> Prompt {
             let rows = wrap_hard(l, text_width);
             // A line that fits keeps its word-level marks; a wrapped one is tinted row by row.
             let whole = paint.as_ref().filter(|_| rows.len() == 1);
+            let lk = &lk;
             rows.into_iter().enumerate().map(move |(i, r)| {
-                let bar = style.dim(if i == 0 { "\u{2502} " } else { "\u{2506} " });
+                let bar = lk.faint(if i == 0 { "\u{2502} " } else { "\u{2506} " });
                 match (whole, l.chars().next()) {
                     (Some(p), _) => format!("{bar}{p}"),
-                    (None, Some('-')) if paint.is_some() => format!("{bar}{}", style.red(&r)),
-                    (None, Some('+')) if paint.is_some() => format!("{bar}{}", style.green(&r)),
-                    _ => format!("{bar}{r}"),
+                    (None, Some('-')) if paint.is_some() => format!("{bar}{}", lk.alert(&r)),
+                    (None, Some('+')) if paint.is_some() => format!("{bar}{}", lk.added(&r)),
+                    _ => format!("{bar}{}", lk.ink(&r)),
                 }
             })
         })
         .collect();
-    let mut top = vec![style.bold(&format!("Allow {tool}:"))];
+    let mut top = vec![look::decide_rule(&approval_title(&one_line(q.tool), None), "", width, &lk)];
     if !q.notes.is_empty() {
-        top.extend(wrap_hard(&format!("options: {}", q.notes.join(" ")), width).into_iter().map(|r| style.yellow(&r)));
+        top.extend(wrap_hard(&format!("options: {}", q.notes.join(" ")), width).into_iter().map(|r| lk.secondary(&r)));
     }
-    let tail = join(&[&[choices(q.always, style)], &note_rows]);
+    let mut tail_rows = choice_rows(q.always, width, &lk);
+    if let Some(n) = q.note {
+        tail_rows.extend(wrap_hard(&one_line(n), width).into_iter().map(|r| lk.decide(&r)));
+    }
+    tail_rows.push(look::keys(&[("esc", "no"), ("ctrl c", "stop the turn")], width, &lk));
+    let tail = tail_rows.join("\n");
     if rows.len() <= MAX_INLINE_ROWS {
         return Prompt { text: join(&[&top, &rows, std::slice::from_ref(&tail)]), full: None, tail };
     }
-    let more = style.dim(&format!(
+    let more = lk.faint(&format!(
         "\u{2026} {} more rows ({} lines in all): the pager above showed all of it",
         rows.len() - PEEK_ROWS,
         lines.len()
@@ -254,6 +273,7 @@ mod tests {
     /// Lay out a question about `lines` with the defaults the tests share.
     fn ask(lines: &[&str], always: bool, style: Style, width: usize) -> Prompt {
         let lines: Vec<String> = lines.iter().map(|l| (*l).to_string()).collect();
+        let always = always.then_some("Bash(cargo test:*)");
         permission_prompt(&Question { tool: "Bash", notes: &[], lines: &lines, always, note: None, style, width })
     }
 
@@ -265,10 +285,21 @@ mod tests {
         p.text.lines().collect()
     }
 
+    const CHOICES: &str = "[y] Allow once   [a] Always for Bash(cargo test:*)   [n] No";
+    const KEYS: &str = "[esc] no   [ctrl c] stop the turn";
+
     #[test]
-    fn a_short_command_and_the_choices_share_one_line() {
-        assert_eq!(ask(&["cargo test --quiet"], true, OFF, 100).text, "Allow Bash: cargo test --quiet?  [y]es  [n]o  [a]lways in this project");
-        assert_eq!(ask(&["x"], false, OFF, 100).text, "Allow Bash: x?  [y]es  [n]o");
+    fn the_question_is_shaped_like_the_full_screen_card() {
+        let p = ask(&["cargo test --quiet"], true, OFF, 100);
+        let rows = rows_of(&p);
+        assert!(rows[0].starts_with("── ALLOW THIS COMMAND? ─"), "{rows:?}");
+        assert_eq!(display_width(rows[0]), 99);
+        assert_eq!(rows[1..], ["\u{2502} cargo test --quiet", CHOICES, KEYS]);
+        assert_eq!(rows_of(&ask(&["x"], false, OFF, 100))[2], "[y] Allow once   [n] No");
+        let edit = permission_prompt(&Question { tool: "Edit", notes: &[], lines: &["a.rs".to_string()], always: None, note: None, style: OFF, width: 60 });
+        assert!(edit.text.starts_with("── ALLOW EDIT? ─"), "{}", edit.text);
+        assert_eq!(approval_title("Bash", None), "allow this command?");
+        assert_eq!(approval_title("Bash", Some(("w1", "codex"))), "w1 · codex asks");
     }
 
     #[test]
@@ -276,39 +307,39 @@ mod tests {
         // A command naming the project folder runs with that text, so it is shown with it:
         // the prompt does not shorten paths (the review shortened only path fields).
         let command = "rm -rf /proj/build /proj && cat /proj/.env";
-        assert_eq!(ask(&[command], false, OFF, 100).text, format!("Allow Bash: {command}?  [y]es  [n]o"));
+        assert_eq!(rows_of(&ask(&[command], false, OFF, 100))[1], format!("\u{2502} {command}"));
         let content = ["/w/x.txt (20 bytes)".to_string(), "  path=/proj/src/a.rs".to_string()];
-        let p = permission_prompt(&Question { tool: "Write", notes: &[], lines: &content, always: false, note: None, style: OFF, width: 100 });
+        let p = permission_prompt(&Question { tool: "Write", notes: &[], lines: &content, always: None, note: None, style: OFF, width: 100 });
         assert!(p.text.contains("\u{2502}   path=/proj/src/a.rs"), "{}", p.text);
     }
 
     #[test]
     fn a_command_that_does_not_fit_is_wrapped_never_cut() {
         let long = format!("echo {}", "x".repeat(300));
-        // The choices alone are 38 columns, so the question needs at least 40.
         for width in [40usize, 50, 60, 80, 120] {
             let p = ask(&[&long], true, OFF, width);
             for line in p.text.lines() {
                 assert!(display_width(line) < width.max(MIN_WIDTH), "width {width}: {line:?}");
             }
-            assert!(p.text.contains("[y]es") && p.text.contains("[n]o") && p.text.contains("[a]lways"), "{}", p.text);
+            let flat: String = p.text.lines().collect();
+            assert!(flat.contains("[y] Allow once") && flat.contains("[n] No") && flat.contains("Bash(cargo test:*)"), "every choice is whole at {width}: {}", p.text);
             assert!(!p.text.contains('\u{2026}'), "nothing is cut: {}", p.text);
             let kept: String = p.text.lines().filter_map(|l| l.strip_prefix("\u{2502} ").or_else(|| l.strip_prefix("\u{2506} "))).collect();
             assert_eq!(kept, long, "every character is on screen at width {width}");
             assert!(p.full.is_none(), "{width}");
         }
-        assert_eq!(ask(&[&long], true, OFF, 100).text.lines().count(), 1 + 4 + 1);
+        assert_eq!(ask(&[&long], true, OFF, 100).text.lines().count(), 1 + 4 + 2);
     }
 
     #[test]
     fn every_line_of_a_multi_line_command_is_shown_with_a_gutter_and_a_continuation_mark() {
         let p = ask(&["echo hi", "rm -rf ~", &"y".repeat(60)], true, OFF, 40);
         let rows = rows_of(&p);
-        assert_eq!(rows[0], "Allow Bash:");
+        assert!(rows[0].starts_with("── ALLOW THIS COMMAND?"), "{rows:?}");
         assert_eq!(rows[1], "\u{2502} echo hi");
         assert_eq!(rows[2], "\u{2502} rm -rf ~");
         assert!(rows[3].starts_with("\u{2502} y") && rows[4].starts_with("\u{2506} y"), "{rows:?}");
-        assert!(rows.last().unwrap().contains("[y]es"), "{rows:?}");
+        assert_eq!(rows[rows.len() - 4..], ["[y] Allow once", "[a] Always for Bash(cargo test:*)", "[n] No", KEYS], "stacked when narrow");
     }
 
     #[test]
@@ -320,10 +351,10 @@ mod tests {
         for line in &lines {
             assert!(full.contains(line.as_str()), "{line}");
         }
-        assert!(!full.contains("[y]es"), "the choices are not in the paged text");
+        assert!(!full.contains("Allow once"), "the choices are not in the paged text");
         assert!(p.text.contains("more rows (40 lines in all): the pager above showed all of it"), "{}", p.text);
-        assert!(p.text.lines().count() < 15 && p.text.contains("[y]es") && !p.text.contains("line-30"), "{}", p.text);
-        assert!(p.tail.contains("[y]es") && !p.tail.contains("echo"), "{}", p.tail);
+        assert!(p.text.lines().count() < 15 && p.text.contains("[y] Allow once") && !p.text.contains("line-30"), "{}", p.text);
+        assert!(p.tail.contains("[y] Allow once") && !p.tail.contains("echo"), "{}", p.tail);
         // Exactly at the limit nothing is held back.
         let twenty = many(MAX_INLINE_ROWS);
         let refs: Vec<&str> = twenty.iter().map(String::as_str).collect();
@@ -335,27 +366,36 @@ mod tests {
     fn options_of_the_call_are_printed_apart_from_the_input() {
         let lines = vec!["ls".to_string()];
         let notes = vec!["dangerouslyDisableSandbox=true".to_string()];
-        let p = permission_prompt(&Question { tool: "Bash", notes: &notes, lines: &lines, always: false, note: None, style: OFF, width: 100 });
-        assert_eq!(rows_of(&p)[..3], ["Allow Bash:", "options: dangerouslyDisableSandbox=true", "\u{2502} ls"]);
+        let p = permission_prompt(&Question { tool: "Bash", notes: &notes, lines: &lines, always: None, note: None, style: OFF, width: 100 });
+        assert_eq!(rows_of(&p)[1..3], ["options: dangerouslyDisableSandbox=true", "\u{2502} ls"]);
     }
 
     #[test]
     fn the_note_goes_under_the_choices_and_is_wrapped() {
         let lines = vec!["ls".to_string()];
         let note = "can't remember this one: it runs other commands and then some more words to make it long";
-        let p = permission_prompt(&Question { tool: "Bash", notes: &[], lines: &lines, always: false, note: Some(note), style: OFF, width: 50 });
+        let p = permission_prompt(&Question { tool: "Bash", notes: &[], lines: &lines, always: None, note: Some(note), style: OFF, width: 50 });
         let rows = rows_of(&p);
-        assert_eq!(rows[0], "Allow Bash: ls?  [y]es  [n]o");
-        assert!(rows.len() >= 3 && rows.iter().all(|r| display_width(r) < 50), "{rows:?}");
-        assert_eq!(rows[1..].concat(), note, "wrapped by columns, no character lost");
+        assert_eq!(rows[2], "[y] Allow once   [n] No");
+        assert!(rows.iter().all(|r| display_width(r) < 50), "{rows:?}");
+        assert_eq!(rows[3..rows.len() - 1].concat(), note, "wrapped by columns, no character lost");
+        assert_eq!(rows[rows.len() - 1], KEYS);
     }
 
     #[test]
-    fn the_question_is_plain_text_and_styled_only_when_asked() {
+    fn the_question_is_plain_text_and_painted_in_the_look_only_when_asked() {
+        let lk = Look::new(ON);
         let p = ask(&["ls"], true, ON, 100);
-        assert!(p.text.contains("\x1b[1mAllow Bash: \x1b[0m") && p.text.contains("\x1b[36m[y]\x1b[0m"), "{:?}", p.text);
-        assert_eq!(strip_ansi(&p.text), "Allow Bash: ls?  [y]es  [n]o  [a]lways in this project");
-        no_esc(&ask(&["ls", "pwd"], true, OFF, 100).text);
+        assert!(p.text.contains(&lk.decide("ALLOW THIS COMMAND?")), "the title is amber: {:?}", p.text);
+        assert!(p.text.contains(&lk.keycap("y")) && p.text.contains(&lk.secondary("Allow once")), "{:?}", p.text);
+        for hue in ["\x1b[36m", "\x1b[1mAllow"] {
+            assert!(!p.text.contains(hue), "no old-look colour {hue:?}: {:?}", p.text);
+        }
+        let plain = ask(&["ls"], true, OFF, 100);
+        assert_eq!(strip_ansi(&p.text).replace(" y ", "[y]").replace(" a ", "[a]").replace(" n ", "[n]").replace(" esc ", "[esc]").replace(" ctrl c ", "[ctrl c]"), plain.text);
+        for text in [plain.text, ask(&["ls", "pwd"], true, OFF, 100).text, ask(&many(40).iter().map(String::as_str).collect::<Vec<_>>(), true, OFF, 80).full.unwrap_or_default()] {
+            no_esc(&text);
+        }
     }
 
     #[test]

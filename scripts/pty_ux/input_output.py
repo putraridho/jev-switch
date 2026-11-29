@@ -342,25 +342,32 @@ def print_mode_exit_codes(w):
 
 
 @scenario
-def the_answer_has_a_gutter_naming_who_wrote_it_when_asked_for_and_not_by_default(w):
+def the_answer_names_who_wrote_it_in_the_speaker_column_never_in_a_provider_colour(w):
     p = Pty(w, [w.repo], "gutter", env=w.env(JEV_CODE_GUTTER="1"))
     try:
         prompt_ready(p)
         p.send("explain the code quick\r")
-        p.expect("▌ ◆ claude · claude-sonnet-5-5", 15, "the attribution header above the answer")
-        p.expect("▌ " + ANSWER, 15, "the answer behind the gutter")
+        p.expect("sonnet " + ANSWER, 15, "the speaker in the left column beside the answer")
         wait_prompt(p, 15, "the next prompt")
+        if "\u258c" in p.visible():
+            raise Fail("the answer should have no provider-coloured bar")
         quit_with_ctrl_d(p)
     finally:
         p.close()
+    # Outside the interactive screen the column is opt-in, and plain text with colour off.
+    r = run_cli(w, ["-p", "say hi quick", w.repo], env=w.env(JEV_CODE_GUTTER="1", NO_COLOR="1"))
+    if ANSWER not in r.stdout:
+        raise Fail(f"-p with JEV_CODE_GUTTER=1 should print the answer, got {r.stdout!r}")
+    expect_no_escapes("-p stdout with JEV_CODE_GUTTER=1", r.stdout)
+    expect_no_escapes("-p stderr with JEV_CODE_GUTTER=1", r.stderr)
     off = Pty(w, [w.repo], "gutter-off")
     try:
         prompt_ready(off)
         off.send("explain the code quick\r")
         off.expect(ANSWER, 15, "the answer")
         wait_prompt(off, 15, "the next prompt")
-        if "▌" in off.visible():
-            raise Fail("the answer should have no gutter unless JEV_CODE_GUTTER=1")
+        if "\u258c" in off.visible():
+            raise Fail("the answer should have no provider-coloured bar")
         quit_with_ctrl_d(off)
     finally:
         off.close()

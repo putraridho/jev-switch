@@ -1,3 +1,4 @@
+use crate::render::Notice;
 use super::*;
 
 /// `JEV_SHOW_THINKING=1` seeds whether the model's whole reasoning is printed; `/thinking`
@@ -27,8 +28,8 @@ pub(super) fn show_narration() -> bool {
     std::env::var("JEV_SHOW_NARRATION").is_ok_and(|v| !v.is_empty() && v != "0")
 }
 
-/// The answer gutter and attribution header are opt-in: `JEV_CODE_GUTTER=1`. Off by default
-/// so existing users' answers (and the PTY scenarios) keep their layout.
+/// The speaker column beside an answer printed outside the interactive screen is opt-in:
+/// `JEV_CODE_GUTTER=1`. Off by default so plain output (pipes, `-p`) stays flush left.
 pub(super) fn attribution_gutter_enabled() -> bool {
     gutter_setting(std::env::var("JEV_CODE_GUTTER").ok().as_deref())
 }
@@ -47,7 +48,7 @@ pub fn note_line(line: &str, style: Style) -> String {
         Some((tag, rest)) => format!("{tag}: {rest}"),
         None => line.to_string(),
     };
-    format!("  {} {text}", style.yellow("⚠"))
+    format!("  {} {text}", Notice::Failed.paint(style))
 }
 
 /// Whether a queued line is a message for the model. A command (`/model`, `!ls`, a custom
@@ -60,7 +61,7 @@ pub(super) fn steerable_text(text: &str) -> bool {
 pub(super) fn steered_line(text: &str, style: Style) -> String {
     let shown = jev_shared::domain::text::one_line(text.lines().next().unwrap_or_default());
     let more = if text.lines().count() > 1 { " …" } else { "" };
-    format!("  {} {}{more} {}", style.cyan("↳"), shown, style.dim("(taken into the running turn)"))
+    format!("  {} {}{more} {}", uifmt::look::Look::new(style).ink("↳"), shown, style.dim("(taken into the running turn)"))
 }
 
 /// `JEV_TOOL_ROWS=all` prints every tool call as it comes, with its result and an edit's diff,
@@ -95,5 +96,5 @@ pub(super) fn hint_line(text: &str, style: Style, width: usize) -> String {
             return format!("    {}", style.dim(&format!("\u{2713} {short}")));
         }
     }
-    format!("  {}", style.yellow(&uifmt::truncate_to_width(&flat, width.saturating_sub(2))))
+    format!("  {}", uifmt::look::Look::new(style).decide(&uifmt::truncate_to_width(&flat, width.saturating_sub(2))))
 }
