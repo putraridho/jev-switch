@@ -10,14 +10,16 @@ pub(super) fn full_app() -> App {
 }
 
 #[test]
-fn full_screen_is_the_header_on_top_the_chat_full_width_and_the_box_at_the_bottom() {
+fn full_screen_is_the_header_on_top_the_chat_beside_the_panel_and_the_box_at_the_bottom() {
     let a = full_app();
     let (f, pane) = render_full(&a, 140, 40, Instant::now(), OFF);
     assert_eq!(f.rows.len(), 40);
     assert!(f.rows.iter().all(|r| display_width(r) < 140), "no row reaches the last column");
     assert!(f.rows[0].starts_with("JEV ── /nonexistent ── main ±3 ─") && f.rows[0].ends_with("─ auto · codex 71%"), "{}", f.rows[0]);
-    // The chat's newest lines sit just above the box, nothing beside them.
-    assert_eq!(f.rows[pane], "three");
+    // The chat's newest lines sit just above the box, the side panel beside them.
+    let cw = chat_width(140);
+    assert_eq!(f.rows[pane], format!("{:cw$} ┊ ", "three"));
+    assert!(f.rows[1].contains(" ┊ ") && f.rows[2].ends_with(" ┊ THIS TURN ────────────────────────"), "{}", f.rows[2]);
     assert!(!f.rows.join("\n").contains("Router"));
     // The cursor is in the box, under the chat.
     let (row, col) = f.cursor.unwrap_or_default();
@@ -115,4 +117,156 @@ fn the_answer_being_written_sits_under_the_model_that_writes_it() {
     a.live_answer = Some("FSEvents batches changes.".into());
     let (f, _) = render_full(&a, 100, 30, Instant::now(), OFF);
     assert!(f.rows.iter().any(|r| r == "codex  FSEvents batches changes."), "{:#?}", f.rows);
+fn team_app() -> App {
+    use crate::app::screen_state::{ProviderChip, WorkerChip};
+    let mut a = full_app();
+    a.session_name = Some("Importer retries".into());
+    a.context = Some(21);
+    a.context_tokens = Some(41_203);
+    a.providers = vec![
+        ProviderChip { name: "claude".into(), used: Some(42), cooling: None, via: None, credit: None },
+        ProviderChip { name: "codex".into(), used: Some(18), cooling: None, via: None, credit: None },
+        ProviderChip { name: "agy".into(), used: Some(7), cooling: None, via: None, credit: None },
+    ];
+    let wk = |id: &str, provider: &str, running: bool, age_ms: u64, activity: Option<&str>| WorkerChip {
+        id: id.into(),
+        provider: provider.into(),
+        model: String::new(),
+        running,
+        age_ms,
+        tools: 0,
+        activity: activity.map(String::from),
+    };
+    a.workers = vec![wk("w1", "codex", true, 42_000, Some("cargo test importer")), wk("w2", "agy", true, 38_000, None), wk("w0", "codex", false, 90_000, None)];
+    a.on_front(FrontMsg::TurnStarted);
+    a.on_front(FrontMsg::Label("claude · opus".into()));
+    a
+}
+
+/// The panel column of a wide frame: what stands right of the dashed rule.
+fn panel_of(f: &Frame) -> Vec<String> {
+    f.rows.iter().filter_map(|r| r.split_once(" ┊ ").map(|(_, p)| p.trim_end().to_string())).collect()
+}
+
+#[test]
+fn the_side_panel_shows_the_last_turn_its_plans_and_context() {
+    let mut a = full_app();
+    a.context = Some(21);
+    a.last_turn = Some(crate::render::SummaryFacts {
+        ok: true,
+        provider: "codex".into(),
+        model: "gpt-6.1-sol".into(),
+        elapsed_ms: 38_000,
+        in_tokens: 41_000,
+        cached_tokens: 35_260,
+        out_tokens: 1_200,
+        plan: Some(("codex".into(), 0.71)),
+        ..Default::default()
+    });
+    a.last_route = Some(crate::render::RouteFacts {
+        provider: "codex".into(),
+        model: "gpt-6.1-sol".into(),
+        reason: "task: hard_debug (0.91) → codex gpt-6.1-sol; first turn".into(),
+        ..Default::default()
+    });
+    let (f, _) = render_full(&a, 140, 30, Instant::now(), OFF);
+    let panel = panel_of(&f);
+    let expected = [
+        "",
+        "THIS TURN ────────────────────────",
+        "codex gpt-6.1-sol",
+        "hard debug · 91% sure",
+        "first turn",
+        "",
+        "time    38s",
+        "tokens  41K in · 1.2K out",
+        "cache   86% read",
+        "plan    71% of codex",
+        "",
+        "PLANS ────────────────────────────",
+        "codex     ●●●●●●●●●●  71%",
+        "",
+        "CONTEXT ────────────────────── 21%",
+        "●●●●●●●●●●",
+        "",
+        "/why for the whole decision",
+    ];
+    assert_eq!(&panel[..expected.len()], &expected, "{panel:#?}");
+    assert!(panel[expected.len()..].iter().all(String::is_empty));
+    assert!(f.rows.iter().all(|r| display_width(r) < 140));
+}
+
+#[test]
+fn the_side_panel_shows_the_team_while_workers_are_open() {
+    let a = team_app();
+    let (f, pane) = render_full(&a, 140, 30, Instant::now(), OFF);
+    let panel = panel_of(&f);
+    let expected = [
+        "",
+        "Importer retries",
+        "opus · 3 workers",
+        "",
+        "TEAM ────────────────────── 2 LIVE",
+        "● opus        planner   0:00",
+        "▶ w1 codex              0:42",
+        "  └ cargo test importer",
+        "▶ w2 agy                0:38",
+        "◆ w0 codex    review",
+        "",
+        "PLANS ────────────────────────────",
+        "claude    ●●●●●●●●●●  42%",
+    ];
+    assert_eq!(&panel[..expected.len()], &expected, "{panel:#?}");
+    assert!(panel.contains(&"CONTEXT ────────────────────── 21%".to_string()) && panel.contains(&"41,203 tokens".to_string()), "{panel:#?}");
+    // The team is in the panel, so the rows above the box leave it out.
+    assert!(!f.rows[pane + 1..].join("\n").contains("Workers"));
+    // Clicking a worker's id in the panel opens it, as in the chat.
+    let mut a = a;
+    a.screen_rows = f.rows.clone();
+    let row = f.rows.iter().position(|r| r.contains("▶ w1 codex")).unwrap_or_default();
+    let col = display_width(&f.rows[row][..f.rows[row].find("w1").unwrap_or_default()]);
+    a.on_mouse(crossterm::event::MouseEvent { kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left), column: col as u16, row: row as u16, modifiers: KeyModifiers::NONE }, Instant::now());
+    a.on_mouse(crossterm::event::MouseEvent { kind: crossterm::event::MouseEventKind::Up(crossterm::event::MouseButton::Left), column: col as u16, row: row as u16, modifiers: KeyModifiers::NONE }, Instant::now());
+    assert_eq!(a.worker_view.as_ref().map(|v| v.id.as_str()), Some("w1"));
+}
+
+#[test]
+fn under_110_columns_the_panel_folds_into_a_team_strip_and_a_plans_strip() {
+    let a = team_app();
+    let (f, pane) = render_full(&a, 80, 36, Instant::now(), OFF);
+    assert_eq!(f.rows.len(), 36);
+    assert!(!f.rows.join("\n").contains('┊'));
+    assert_eq!(f.rows[1], "● opus 0:00   ▶ w1 0:42   ▶ w2 0:38   ◆ w0");
+    assert_eq!(f.rows[2], "┄".repeat(79));
+    let at = f.rows.iter().position(|r| r == "claude 42%   codex 18%   agy 7%").expect("plans strip");
+    assert_eq!(f.rows[at - 1], "┄".repeat(79));
+    // The plans sit right above the input; the chat keeps the rows in between.
+    assert_eq!(at, 2 + pane + 2);
+    assert!(f.rows[at + 1..].join("\n").contains("Ask anything") || f.cursor.is_some_and(|(r, _)| r > at));
+    // A short terminal keeps its rows for the chat: no strips.
+    let (short, _) = render_full(&a, 80, 12, Instant::now(), OFF);
+    assert!(!short.rows.join("\n").contains("claude 42%   codex"));
+    assert!(!short.rows.join("\n").contains("▶ w1 0:42"));
+    assert!(f.rows.iter().all(|r| display_width(r) < 80));
+}
+
+#[test]
+fn the_panel_and_strips_are_plain_without_colour_and_coloured_with_it() {
+    let a = team_app();
+    for cols in [80, 140] {
+        let (off, _) = render_full(&a, cols, 30, Instant::now(), OFF);
+        assert!(!off.rows.join("").contains('\x1b'), "{cols}");
+        let (on, _) = render_full(&a, cols, 30, Instant::now(), ON);
+        assert!(on.rows.iter().all(|r| display_width(r) < cols), "{cols}");
+    }
+}
+
+#[test]
+fn the_worker_view_keeps_working_beside_the_panel() {
+    let mut a = team_app();
+    a.worker_view = Some(crate::app::screen_state::WorkerView { id: "w1".into(), steps: Vec::new(), scroll: 0 });
+    let (f, _) = render_full(&a, 140, 30, Instant::now(), OFF);
+    assert!(f.rows[1].contains("Worker w1") && f.rows[1].contains(" ┊ "), "{}", f.rows[1]);
+    let (f, _) = render_full(&a, 80, 30, Instant::now(), OFF);
+    assert!(f.rows.iter().any(|r| r.contains("Worker w1")));
 }

@@ -234,6 +234,10 @@ pub struct App {
     last_press: Option<(Instant, (usize, usize))>,
     /// The worker being watched, if any.
     pub worker_view: Option<WorkerView>,
+    /// The last finished turn, how it was routed and the context it filled, for the side panel.
+    pub last_turn: Option<crate::render::SummaryFacts>,
+    pub last_route: Option<crate::render::RouteFacts>,
+    pub context_tokens: Option<u64>,
 }
 
 /// One subscription on the router row: its name, how much of its plan window is used, or how
@@ -302,6 +306,9 @@ impl App {
             dragging: false,
             last_press: None,
             worker_view: None,
+            last_turn: None,
+            last_route: None,
+            context_tokens: None,
         }
     }
 

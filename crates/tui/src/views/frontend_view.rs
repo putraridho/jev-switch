@@ -17,6 +17,7 @@ mod header;
 mod input_box;
 mod layout;
 mod menu;
+mod side_panel;
 mod theme;
 mod worker_view;
 #[cfg(test)]
@@ -25,7 +26,8 @@ mod tests;
 use std::time::Instant;
 
 use crate::app::screen_state::App;
-use crate::render::{truncate_to_width, Style};
+use crate::render::look::Look;
+use crate::render::{display_width, truncate_to_width, Style};
 use approval::{approval_card, choice};
 use chat::chat_rows;
 use header::header_row;
@@ -35,6 +37,7 @@ use menu::menu_rows;
 use theme::Theme;
 pub use activity::{doing, working_line};
 pub use worker_view::worker_log_text;
+pub use side_panel::chat_width;
 use activity::{working_row, workers_rows};
 
 /// The most rows of typed text the box shows; longer text scrolls with the cursor.
@@ -78,7 +81,10 @@ fn live(app: &App, width: usize, now: Instant, style: Style, place: Place) -> Fr
     if let Some(work) = app.working.as_ref().filter(|_| app.approval.is_none() && app.elicitation.is_none()) {
         rows.push(working_row(work, now.duration_since(work.started), w, style));
     }
-    rows.extend(workers_rows(app, w, now, style));
+    // Full screen, the team has its own place: the side panel, or the strip above the chat.
+    if place == Place::Inline {
+        rows.extend(workers_rows(app, w, now, style));
+    }
     for (i, queued) in app.queue.iter().take(3).enumerate() {
         let first = queued.lines().next().unwrap_or_default();
         let more = if queued.lines().count() > 1 { " …" } else { "" };
@@ -114,10 +120,13 @@ fn live(app: &App, width: usize, now: Instant, style: Style, place: Place) -> Fr
 }
 
 /// The whole terminal, `cols` by `height`: the header pinned on top, the chat under it, and
-/// the input box with its key hints at the bottom. Returns the frame (exactly `height` rows)
-/// and how many rows the chat pane has.
+/// the input box with its key hints at the bottom. From [`side_panel::MIN_COLS`] columns the
+/// side panel stands to the right of the chat; under that the team and the plans fold into
+/// one-line strips above the chat and above the input. Returns the frame (exactly `height`
+/// rows) and how many rows the chat pane has.
 pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: Style) -> (Frame, usize) {
     let w = cols.saturating_sub(1).max(20);
+    let lk = Look::new(style);
     let mut live = live(app, cols, now, style, Place::Full);
     // A terminal too short for the live area keeps its bottom rows (the box and the keys).
     if live.rows.len() > height {
@@ -127,17 +136,38 @@ pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: S
     }
     // The header takes the top row once there is a row to spare for it.
     let header = usize::from(height > live.rows.len());
-    let chat_h = height - live.rows.len() - header;
+    let room = height - live.rows.len() - header;
+    let wide = side_panel::has_panel(cols);
+    // The strips only take rows the chat can spare.
+    let (team, plans) = if wide || room < STRIPS_MIN_CHAT {
+        (Vec::new(), Vec::new())
+    } else {
+        (side_panel::team_strip(app, now, w, &lk), side_panel::plans_strip(app, w, &lk))
+    };
+    let chat_h = room - team.len() - plans.len();
+    let cw = side_panel::chat_width(cols);
     let mut rows = Vec::with_capacity(height);
     if header == 1 {
         rows.push(header_row(app, w, &Theme(style)));
     }
-    match &app.worker_view {
-        Some(view) => rows.extend(worker_view::worker_rows(app, view, w, chat_h, style)),
-        None => rows.extend(chat_rows(app, w, chat_h, style)),
+    rows.extend(team);
+    let chat = match &app.worker_view {
+        Some(view) => worker_view::worker_rows(app, view, cw, chat_h, style),
+        None => chat_rows(app, cw, chat_h, style),
+    };
+    if wide {
+        let mut chat = chat;
+        chat.resize(chat_h, String::new());
+        rows.extend(side_panel::beside(chat, &side_panel::panel_rows(app, now, &lk), cw, &lk));
+    } else {
+        rows.extend(chat);
     }
+    rows.extend(plans);
     let top = rows.len();
     rows.extend(live.rows);
     let cursor = live.cursor.map(|(r, c)| (r + top, c));
     (Frame { rows, cursor }, chat_h)
 }
+
+/// The fewest chat rows that leave room for the narrow terminal's strips.
+const STRIPS_MIN_CHAT: usize = 10;
