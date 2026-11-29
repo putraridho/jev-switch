@@ -21,8 +21,34 @@ use crate::infrastructure::saved_session_wire;
 pub const DB_FILE: &str = "sessions.db";
 
 /// The layout this build reads and writes (`PRAGMA user_version`). A newer database is left
-/// alone rather than written by an older program.
-const SCHEMA: i64 = 1;
+/// alone rather than written by an older program. 1: sessions, marks, text index.
+/// 2: a summary of each session (title, providers, mark key) beside it, so lists page
+/// through small columns without reading whole sessions.
+const SCHEMA: i64 = 2;
+
+/// Layout 2, on top of layout 1: the sessions table rebuilt with a stable integer id (the
+/// search text is keyed by it; a plain rowid may change on `VACUUM`) and the summary
+/// columns, read by an index on time and key.
+const SUMMARY: &str = "
+CREATE TABLE sessions_v2 (
+    id        INTEGER PRIMARY KEY,
+    key       TEXT NOT NULL UNIQUE,
+    project   TEXT NOT NULL,
+    saved_ms  INTEGER NOT NULL,
+    turns     INTEGER NOT NULL,
+    rev       INTEGER NOT NULL,
+    title     TEXT NOT NULL DEFAULT '',
+    providers TEXT NOT NULL DEFAULT '',
+    mark_key  TEXT NOT NULL DEFAULT '',
+    body      TEXT NOT NULL
+);
+INSERT INTO sessions_v2 (key, project, saved_ms, turns, rev, body)
+    SELECT key, project, saved_ms, turns, rev, body FROM sessions;
+DROP TABLE sessions;
+ALTER TABLE sessions_v2 RENAME TO sessions;
+CREATE INDEX sessions_by_project ON sessions (project, saved_ms DESC);
+CREATE INDEX sessions_by_time ON sessions (saved_ms DESC, key DESC);
+";
 
 /// How long a writer waits for the other program's write to finish.
 const BUSY_WAIT: Duration = Duration::from_secs(5);
@@ -105,9 +131,17 @@ pub fn open(state_dir: &Path) -> std::io::Result<Connection> {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(io)?;
         // Another program may have set it up while this one waited for the lock.
         let again: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(io)?;
-        if again < SCHEMA {
+        if again < 1 {
             tx.execute_batch(CREATE).map_err(io)?;
+        }
+        if again < 2 {
+            tx.execute_batch(SUMMARY).map_err(io)?;
+            fill_summaries(&tx)?;
+        }
+        if again < 1 {
             import_files(&tx, state_dir)?;
+        }
+        if again < SCHEMA {
             tx.pragma_update(None, "user_version", SCHEMA).map_err(io)?;
         }
         tx.commit().map_err(io)?;
@@ -148,6 +182,37 @@ fn import_files(conn: &Connection, state_dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Writes the summary columns of every session stored before they existed, and rebuilds
+/// the search text keyed by the sessions' ids.
+fn fill_summaries(conn: &Connection) -> std::io::Result<()> {
+    conn.execute("DELETE FROM sessions_text", []).map_err(io)?;
+    let rows: Vec<(String, String)> = {
+        let mut stmt = conn.prepare("SELECT key, body FROM sessions").map_err(io)?;
+        let found = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(io)?.filter_map(Result::ok).collect();
+        found
+    };
+    for (key, body) in rows {
+        if let Ok(saved) = saved_session_wire::parse(&body) {
+            let (title, providers, mark_key) = summary_of(Path::new(&key), &saved);
+            conn.execute(
+                "UPDATE sessions SET title = ?2, providers = ?3, mark_key = ?4 WHERE key = ?1",
+                params![key, title, providers, mark_key],
+            )
+            .map_err(io)?;
+            index_text(conn, &key, &saved)?;
+        }
+    }
+    Ok(())
+}
+
+/// What a list shows of a session: its title, the providers that answered (in order, as
+/// `claude,codex`), and the key its marks are kept under.
+fn summary_of(key: &Path, saved: &SavedSession) -> (String, String, String) {
+    let title = saved.sessions.title().unwrap_or_else(|| "(no message)".to_string());
+    let providers: Vec<&str> = saved.sessions.providers_used().iter().map(|p| p.as_str()).collect();
+    (title, providers.join(","), crate::domain::session_meta::key_of(key))
+}
+
 /// Everything searchable about a session, one line per piece.
 fn search_text(saved: &SavedSession) -> String {
     let mut lines = vec![saved.sessions.title().unwrap_or_default()];
@@ -160,17 +225,27 @@ fn search_text(saved: &SavedSession) -> String {
 }
 
 fn insert(conn: &Connection, key: &Path, saved: &SavedSession, rev: u64) -> std::io::Result<()> {
+    let (title, providers, mark_key) = summary_of(key, saved);
     let key = key_text(key);
     let body = saved_session_wire::render_full(saved);
     conn.execute(
-        "INSERT INTO sessions (key, project, saved_ms, turns, rev, body) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+        "INSERT INTO sessions (key, project, saved_ms, turns, rev, body, title, providers, mark_key)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT (key) DO UPDATE SET project = excluded.project, saved_ms = excluded.saved_ms,
-             turns = excluded.turns, rev = excluded.rev, body = excluded.body",
-        params![key, saved.project, to_i64(saved.saved_ms), to_i64(saved.sessions.turns() as u64), to_i64(rev), body],
+             turns = excluded.turns, rev = excluded.rev, body = excluded.body, title = excluded.title,
+             providers = excluded.providers, mark_key = excluded.mark_key",
+        params![key, saved.project, to_i64(saved.saved_ms), to_i64(saved.sessions.turns() as u64), to_i64(rev), body, title, providers, mark_key],
     )
     .map_err(io)?;
-    conn.execute("DELETE FROM sessions_text WHERE key = ?1", params![key]).map_err(io)?;
-    conn.execute("INSERT INTO sessions_text (key, text) VALUES (?1, ?2)", params![key, search_text(saved)]).map_err(io)?;
+    index_text(conn, &key, saved)
+}
+
+/// (Re)writes the search text of the session under `key`. The text row shares the session
+/// row's id, so replacing it is a lookup, not a scan of the index.
+fn index_text(conn: &Connection, key: &str, saved: &SavedSession) -> std::io::Result<()> {
+    let rowid: i64 = conn.query_row("SELECT id FROM sessions WHERE key = ?1", params![key], |r| r.get(0)).map_err(io)?;
+    conn.execute("DELETE FROM sessions_text WHERE rowid = ?1", params![rowid]).map_err(io)?;
+    conn.execute("INSERT INTO sessions_text (rowid, key, text) VALUES (?1, ?2, ?3)", params![rowid, key, search_text(saved)]).map_err(io)?;
     Ok(())
 }
 
@@ -247,21 +322,108 @@ pub fn all(conn: &Connection) -> std::io::Result<Vec<Row>> {
     rows(conn, "SELECT key, body, rev FROM sessions ORDER BY saved_ms DESC, key DESC", &[])
 }
 
+/// One session as a list shows it, read without the session itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Summary {
+    pub key: PathBuf,
+    pub project: String,
+    pub title: String,
+    pub saved_ms: u64,
+    pub turns: u64,
+    /// Providers that answered, in the order they first did (`claude`, `codex`, …).
+    pub providers: Vec<String>,
+    pub pinned: bool,
+}
+
+/// Where a page of the list ends: the last session shown, by time then key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cursor {
+    pub saved_ms: u64,
+    pub key: PathBuf,
+}
+
+const SUMMARY_COLUMNS: &str = "s.key, s.project, s.title, s.saved_ms, s.turns, s.providers, coalesce(m.pinned, 0)";
+const WITH_MARKS: &str = "FROM sessions s LEFT JOIN marks m ON m.key = s.mark_key";
+
+fn summary_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Summary> {
+    let providers: String = r.get(5)?;
+    Ok(Summary {
+        key: PathBuf::from(r.get::<_, String>(0)?),
+        project: r.get(1)?,
+        title: r.get(2)?,
+        saved_ms: to_u64(r.get(3)?),
+        turns: to_u64(r.get(4)?),
+        providers: providers.split(',').filter(|p| !p.is_empty()).map(String::from).collect(),
+        pinned: r.get(6)?,
+    })
+}
+
+fn summaries_where(conn: &Connection, filter: &str, args: &[&dyn rusqlite::ToSql]) -> std::io::Result<Vec<Summary>> {
+    let sql = format!("SELECT {SUMMARY_COLUMNS} {WITH_MARKS} WHERE s.turns > 0 AND coalesce(m.archived, 0) = 0 {filter}");
+    let mut stmt = conn.prepare(&sql).map_err(io)?;
+    let found = stmt.query_map(args, summary_row).map_err(io)?.filter_map(Result::ok).collect();
+    Ok(found)
+}
+
+/// The pinned sessions (never archived, never empty), newest first. Lists show them above
+/// the pages.
+pub fn pinned(conn: &Connection) -> std::io::Result<Vec<Summary>> {
+    summaries_where(conn, "AND m.pinned = 1 ORDER BY s.saved_ms DESC, s.key DESC", &[])
+}
+
+/// One page of the other sessions, newest first: up to `limit` after `after` (from the
+/// start when `None`). Read by time and key along an index, so a page costs the same however
+/// long the history is.
+pub fn page(conn: &Connection, after: Option<&Cursor>, limit: usize) -> std::io::Result<Vec<Summary>> {
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    match after {
+        None => summaries_where(conn, "AND coalesce(m.pinned, 0) = 0 ORDER BY s.saved_ms DESC, s.key DESC LIMIT ?1", &[&limit]),
+        Some(c) => summaries_where(
+            conn,
+            "AND coalesce(m.pinned, 0) = 0 AND (s.saved_ms, s.key) < (?1, ?2) ORDER BY s.saved_ms DESC, s.key DESC LIMIT ?3",
+            &[&to_i64(c.saved_ms), &key_text(&c.key), &limit],
+        ),
+    }
+}
+
+/// The summary of the session stored under `key`, archived or not.
+pub fn summary(conn: &Connection, key: &Path) -> std::io::Result<Option<Summary>> {
+    let sql = format!("SELECT {SUMMARY_COLUMNS} {WITH_MARKS} WHERE s.key = ?1");
+    conn.query_row(&sql, params![key_text(key)], summary_row).optional().map_err(io)
+}
+
+/// One page of the sessions whose text matches every word of `query`, best match first
+/// (archived and empty ones left out): up to `limit`, skipping the first `offset`.
+pub fn search_page(conn: &Connection, query: &str, offset: usize, limit: usize) -> std::io::Result<Vec<Summary>> {
+    let Some(expr) = match_expression(query) else { return Ok(Vec::new()) };
+    let sql = format!(
+        "SELECT {SUMMARY_COLUMNS} FROM sessions_text t JOIN sessions s ON s.id = t.rowid LEFT JOIN marks m ON m.key = s.mark_key
+         WHERE sessions_text MATCH ?1 AND s.turns > 0 AND coalesce(m.archived, 0) = 0 ORDER BY t.rank LIMIT ?2 OFFSET ?3"
+    );
+    let mut stmt = conn.prepare(&sql).map_err(io)?;
+    let found = stmt
+        .query_map(params![expr, i64::try_from(limit).unwrap_or(i64::MAX), i64::try_from(offset).unwrap_or(i64::MAX)], summary_row)
+        .map_err(io)?
+        .filter_map(Result::ok)
+        .collect();
+    Ok(found)
+}
+
+/// Each word of `query` as a quoted prefix term, so punctuation typed is never syntax;
+/// `None` when there are no words.
+fn match_expression(query: &str) -> Option<String> {
+    let terms: Vec<String> = query.split_whitespace().map(|w| format!("\"{}\"*", w.replace('"', "\"\""))).collect();
+    (!terms.is_empty()).then(|| terms.join(" AND "))
+}
+
 /// The keys of the sessions whose text matches every word of `query`, best first.
 pub fn search(conn: &Connection, query: &str) -> std::io::Result<Vec<PathBuf>> {
-    // Each word as a quoted prefix term, so punctuation in what was typed is never syntax.
-    let terms: Vec<String> = query
-        .split_whitespace()
-        .map(|w| format!("\"{}\"*", w.replace('"', "\"\"")))
-        .collect();
-    if terms.is_empty() {
-        return Ok(Vec::new());
-    }
+    let Some(expr) = match_expression(query) else { return Ok(Vec::new()) };
     let mut stmt = conn
         .prepare("SELECT key FROM sessions_text WHERE sessions_text MATCH ?1 ORDER BY rank")
         .map_err(io)?;
     let keys = stmt
-        .query_map(params![terms.join(" AND ")], |r| r.get::<_, String>(0))
+        .query_map(params![expr], |r| r.get::<_, String>(0))
         .map_err(io)?
         .filter_map(Result::ok)
         .map(PathBuf::from)
@@ -272,8 +434,11 @@ pub fn search(conn: &Connection, query: &str) -> std::io::Result<Vec<PathBuf>> {
 /// Deletes the session stored under `key` (and its marks). True when there was one.
 pub fn delete(conn: &Connection, key: &Path) -> std::io::Result<bool> {
     let key = key_text(key);
+    let rowid: Option<i64> = conn.query_row("SELECT id FROM sessions WHERE key = ?1", params![key], |r| r.get(0)).optional().map_err(io)?;
+    if let Some(rowid) = rowid {
+        conn.execute("DELETE FROM sessions_text WHERE rowid = ?1", params![rowid]).map_err(io)?;
+    }
     let n = conn.execute("DELETE FROM sessions WHERE key = ?1", params![key]).map_err(io)?;
-    conn.execute("DELETE FROM sessions_text WHERE key = ?1", params![key]).map_err(io)?;
     conn.execute("DELETE FROM marks WHERE key = ?1", params![crate::domain::session_meta::key_of(Path::new(&key))]).map_err(io)?;
     Ok(n > 0)
 }
@@ -433,6 +598,88 @@ mod tests {
         m.update(&key, |meta| meta.pinned = false);
         save_marks(&mut db, &m).unwrap();
         assert!(marks(&db).unwrap().entries().is_empty());
+    }
+
+    #[test]
+    fn the_list_pages_by_time_with_pinned_and_archived_apart() {
+        let state = temp("pages");
+        let mut db = open(&state).unwrap();
+        let keys: Vec<PathBuf> = (0..7u64)
+            .map(|i| {
+                let key = state.join(format!("sessions/x/{i}-1.json"));
+                save(&mut db, &key, &saved("/p", &format!("task {i}"), "ok", 100 + i), None, |_| unreachable!()).unwrap();
+                key
+            })
+            .collect();
+        let mut marks_now = MetaStore::default();
+        marks_now.update(&keys[6], |m| m.pinned = true);
+        marks_now.update(&keys[5], |m| m.archived = true);
+        save_marks(&mut db, &marks_now).unwrap();
+
+        let pins = pinned(&db).unwrap();
+        assert_eq!(pins.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["task 6"]);
+        assert!(pins[0].pinned);
+        let first = page(&db, None, 2).unwrap();
+        assert_eq!(first.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["task 4", "task 3"], "pinned and archived are not in the pages");
+        assert_eq!(first[0].providers, ["claude"]);
+        let last = first.last().unwrap();
+        let next = page(&db, Some(&Cursor { saved_ms: last.saved_ms, key: last.key.clone() }), 10).unwrap();
+        assert_eq!(next.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["task 2", "task 1", "task 0"]);
+        assert_eq!(summary(&db, &keys[5]).unwrap().unwrap().title, "task 5", "an archived one can still be looked up");
+    }
+
+    #[test]
+    fn a_page_is_read_along_the_time_index() {
+        let state = temp("plan");
+        let db = open(&state).unwrap();
+        let plan: Vec<String> = {
+            let sql = format!("EXPLAIN QUERY PLAN SELECT {SUMMARY_COLUMNS} {WITH_MARKS} WHERE s.turns > 0 AND coalesce(m.archived, 0) = 0 AND coalesce(m.pinned, 0) = 0 AND (s.saved_ms, s.key) < (1, 'k') ORDER BY s.saved_ms DESC, s.key DESC LIMIT 50");
+            let mut stmt = db.prepare(&sql).unwrap();
+            let rows = stmt.query_map([], |r| r.get::<_, String>(3)).unwrap().filter_map(Result::ok).collect();
+            rows
+        };
+        assert!(plan.iter().any(|step| step.contains("sessions_by_time")), "{plan:?}");
+        assert!(!plan.iter().any(|step| step.contains("TEMP B-TREE")), "no sort of the whole table: {plan:?}");
+    }
+
+    #[test]
+    fn search_pages_rank_matches_and_skip_archived() {
+        let state = temp("search-pages");
+        let mut db = open(&state).unwrap();
+        for i in 0..5u64 {
+            let key = state.join(format!("sessions/x/{i}-1.json"));
+            save(&mut db, &key, &saved("/p", &format!("lexer pass {i}"), "ok", i), None, |_| unreachable!()).unwrap();
+        }
+        let mut m = MetaStore::default();
+        m.update(&state.join("sessions/x/0-1.json"), |meta| meta.archived = true);
+        save_marks(&mut db, &m).unwrap();
+        let one = search_page(&db, "lexer", 0, 2).unwrap();
+        let two = search_page(&db, "lexer", 2, 10).unwrap();
+        assert_eq!((one.len(), two.len()), (2, 2), "four, the archived one left out");
+        assert!(one.iter().chain(&two).all(|s| s.title.starts_with("lexer pass")));
+        assert!(search_page(&db, "  ", 0, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_layout_one_database_gains_its_summaries() {
+        let state = temp("upgrade");
+        let path = state.join(DB_FILE);
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(CREATE).unwrap();
+            let body = saved_session_wire::render_full(&saved("/p", "from layout one", "ok", 7));
+            conn.execute(
+                "INSERT INTO sessions (key, project, saved_ms, turns, rev, body) VALUES ('/s/sessions/x/7-1.json', '/p', 7, 1, 1, ?1)",
+                params![body],
+            )
+            .unwrap();
+            conn.pragma_update(None, "user_version", 1).unwrap();
+        }
+        let db = open(&state).unwrap();
+        let rows = page(&db, None, 10).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].title, "from layout one");
+        assert_eq!(rows[0].providers, ["claude"]);
     }
 
     #[test]

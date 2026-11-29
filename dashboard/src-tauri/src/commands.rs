@@ -5,7 +5,7 @@
 
 use crate::bus::TrayHost;
 use jev_chat_core::ipc::{
-    ChatAttachResult, ChatDirListing, ChatHistoryEntry, ChatMode, ChatPermissionReply, ChatPin,
+    ChatAttachResult, ChatDirListing, ChatHistoryPage, ChatMode, ChatPermissionReply, ChatPin,
     ChatSessionState,
 };
 use jev_chat_io::service::ChatServiceHandle;
@@ -189,15 +189,19 @@ pub fn chat_list_dirs(
     Outcome::from(chat.list_dirs(path))
 }
 
-/// Every saved chat session of every folder (desktop and terminal), newest first; with a
-/// `query`, the sessions whose words match it, best match first.
+/// One page of the saved chat sessions of every folder (desktop and terminal): newest
+/// first, or with a `query`, the sessions whose words match it. `cursor` is the previous
+/// page's `next_cursor`.
 #[tauri::command]
 pub async fn chat_history(
     chat: State<'_, ChatServiceHandle>,
     query: Option<String>,
-) -> Result<Outcome<Vec<ChatHistoryEntry>>, CommandError> {
+    cursor: Option<String>,
+    limit: Option<u32>,
+) -> Result<Outcome<ChatHistoryPage>, CommandError> {
+    let limit = limit.map_or(50, |n| usize::try_from(n).unwrap_or(usize::MAX));
     Ok(Outcome::Ok {
-        value: chat.history(query).await,
+        value: chat.history(query, cursor, limit).await,
     })
 }
 

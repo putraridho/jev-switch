@@ -2,6 +2,7 @@ import type { Outcome } from "../ipc/bindings/Outcome";
 import type { ChatDirListing } from "../ipc/chat-bindings/ChatDirListing";
 import type { ChatEvent } from "../ipc/chat-bindings/ChatEvent";
 import type { ChatHistoryEntry } from "../ipc/chat-bindings/ChatHistoryEntry";
+import type { ChatHistoryPage } from "../ipc/chat-bindings/ChatHistoryPage";
 import type { ChatMode } from "../ipc/chat-bindings/ChatMode";
 import type { ChatPermissionReply } from "../ipc/chat-bindings/ChatPermissionReply";
 import type { ChatPin } from "../ipc/chat-bindings/ChatPin";
@@ -36,18 +37,41 @@ let loaded = $state(false);
 // The unsent prompt outlives the Chat screen, so leaving the tab (or Esc) never loses it.
 let draft = $state("");
 let client: IpcClient | null = null;
-// Every saved session (desktop and terminal), newest first; refreshed when the open one
-// is saved, renamed or replaced.
+// Saved sessions (desktop and terminal), newest first, as many pages as have been loaded;
+// refreshed when the open one is saved, renamed or replaced.
+const HISTORY_PAGE = 50;
 let history = $state<ChatHistoryEntry[]>([]);
+let historyNext = $state<string | null>(null);
 let historyLoaded = $state(false);
+let historyLoading = false;
 
+/** Reloads the history from the start, as far as was loaded (at least one page). */
 async function refreshHistory(): Promise<void> {
   const ipc = client;
   if (ipc === null) return;
-  const result = await ipc.chatHistory();
+  const want = Math.min(200, Math.max(HISTORY_PAGE, history.length));
+  const result = await ipc.chatHistory(null, null, want);
   if (result.status === "ok") {
-    history = result.value;
+    history = result.value.entries;
+    historyNext = result.value.next_cursor;
     historyLoaded = true;
+  }
+}
+
+/** Loads the next page of the history onto the end. */
+async function loadMoreHistory(): Promise<void> {
+  const ipc = client;
+  if (ipc === null || historyNext === null || historyLoading) return;
+  historyLoading = true;
+  const result = await ipc.chatHistory(null, historyNext, HISTORY_PAGE);
+  historyLoading = false;
+  if (result.status === "ok") {
+    const seen = new Set(history.map((e) => e.path));
+    history = [
+      ...history,
+      ...result.value.entries.filter((e) => !seen.has(e.path)),
+    ];
+    historyNext = result.value.next_cursor;
   }
 }
 
@@ -174,11 +198,19 @@ export const chat = {
   get historyLoaded(): boolean {
     return historyLoaded;
   },
+  /** Whether there are older sessions to load. */
+  get historyHasMore(): boolean {
+    return historyNext !== null;
+  },
   refreshHistory,
-  /** The saved sessions whose words match `query`, best match first. */
-  async searchHistory(query: string): Promise<ChatHistoryEntry[] | null> {
+  loadMoreHistory,
+  /** One page of the saved sessions whose words match `query`, best match first. */
+  async searchHistory(
+    query: string,
+    cursor: string | null = null,
+  ): Promise<ChatHistoryPage | null> {
     if (client === null) return null;
-    const result = await client.chatHistory(query);
+    const result = await client.chatHistory(query, cursor, HISTORY_PAGE);
     return result.status === "ok" ? result.value : null;
   },
   /** Opens a saved session and carries on from it. */

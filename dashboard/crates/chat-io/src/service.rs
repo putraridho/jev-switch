@@ -2,13 +2,13 @@
 
 use crate::attachments::{self, MAX_PER_MESSAGE};
 use crate::engine_bridge::{
-    build_engine, catalog_models, history_entries, name_session, provider_statuses,
+    build_engine, catalog_models, history_entry, history_page, name_session, provider_statuses,
     resolve_permission, resume_session, run_turn, session_path, to_engine_mode, to_engine_pin,
     transcript, CancelToken, ChatSink, DesktopChatUi, EngineHandle, PermissionMap, TOOL_EDIT,
     TOOL_RESULT,
 };
 use jev_chat_core::ipc::{
-    ChatAttachResult, ChatAttachment, ChatDirListing, ChatEvent, ChatHistoryEntry, ChatMessage,
+    ChatAttachResult, ChatAttachment, ChatDirListing, ChatEvent, ChatHistoryPage, ChatMessage,
     ChatMode, ChatPermissionReply, ChatPin, ChatRole, ChatSessionState, ChatToolCall,
     ChatTurnStatus,
 };
@@ -19,6 +19,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::{broadcast, mpsc, Mutex as AsyncMutex};
+
+/// The most sessions one history page carries.
+pub const HISTORY_PAGE_MAX: usize = 200;
 
 /// The folder the chat opens in. A launch from Finder or the Dock starts in `/`, which is
 /// never a project, so that (or no folder at all) falls back to the home folder. Inside a git
@@ -545,21 +548,30 @@ impl ChatServiceHandle {
         st.providers = providers;
     }
 
-    /// Every saved session of every folder, newest first (pinned ones on top), the open one
-    /// marked. With a `query`, the sessions whose words match it, best match first.
-    pub async fn history(&self, query: Option<String>) -> Vec<ChatHistoryEntry> {
+    /// One page of the saved sessions of every folder, the open one marked: newest first
+    /// with the pinned ones on the first page, or with a `query`, the sessions whose words
+    /// match it, best match first. `cursor` is the previous page's `next_cursor`.
+    pub async fn history(
+        &self,
+        query: Option<String>,
+        cursor: Option<String>,
+        limit: usize,
+    ) -> ChatHistoryPage {
         let current = self.state().session_path.map(PathBuf::from);
+        let limit = limit.clamp(1, HISTORY_PAGE_MAX);
         tokio::task::spawn_blocking(move || {
-            let searching = query.as_deref().is_some_and(|q| !q.trim().is_empty());
-            let mut entries = history_entries(current.as_deref(), query.as_deref());
-            if !searching {
-                // Pinned first; the sort is stable, so each group stays newest first.
-                entries.sort_by_key(|e| !e.pinned);
-            }
-            entries
+            history_page(
+                current.as_deref(),
+                query.as_deref(),
+                cursor.as_deref(),
+                limit,
+            )
         })
         .await
-        .unwrap_or_default()
+        .unwrap_or(ChatHistoryPage {
+            entries: Vec::new(),
+            next_cursor: None,
+        })
     }
 
     /// Opens the saved session at `path` (one of [`Self::history`]): moves to its folder when
@@ -571,14 +583,10 @@ impl ChatServiceHandle {
             return Err(CommandError::Busy);
         }
         let wanted = PathBuf::from(&path);
-        let entry = tokio::task::spawn_blocking(move || {
-            history_entries(None, None)
-                .into_iter()
-                .find(|e| Path::new(&e.path) == wanted)
-        })
-        .await
-        .map_err(|_| CommandError::Internal)?
-        .ok_or(CommandError::InvalidArgument)?;
+        let entry = tokio::task::spawn_blocking(move || history_entry(&wanted))
+            .await
+            .map_err(|_| CommandError::Internal)?
+            .ok_or(CommandError::InvalidArgument)?;
         let project = PathBuf::from(&entry.project);
         if !project.is_dir() {
             return Err(CommandError::InvalidArgument);

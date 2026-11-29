@@ -217,6 +217,16 @@ pub struct ChatHistoryEntry {
     pub current: bool,
 }
 
+/// One page of the chat history.
+#[derive(Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+pub struct ChatHistoryPage {
+    /// The sessions on this page (the first page starts with the pinned ones).
+    pub entries: Vec<ChatHistoryEntry>,
+    /// Pass back as `cursor` for the next page; `None` at the end.
+    pub next_cursor: Option<String>,
+}
+
 /// One entry in the chat transcript.
 #[derive(Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]

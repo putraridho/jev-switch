@@ -24,5 +24,5 @@ pub use jev_turn::infrastructure::desktop_engine::{
     build_desktop_engine, catalog_models, provider_readiness, DesktopEngine, ProviderReadiness,
 };
 pub use jev_turn::infrastructure::desktop_history::{
-    name_session, saved_chats, saved_turns, search_chats, SavedChat, SavedTurn,
+    chat_page, name_session, saved_chat, saved_turns, search_page, ChatPage, SavedChat, SavedTurn,
 };

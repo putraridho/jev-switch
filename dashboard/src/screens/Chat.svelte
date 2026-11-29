@@ -430,19 +430,62 @@
   // Searching asks the session database (every word said, not just titles); until its
   // answer arrives, titles and folders are matched here.
   let searchHits = $state<ChatHistoryEntry[] | null>(null);
+  let searchNext = $state<string | null>(null);
   $effect(() => {
     const query = historyQuery.trim();
     searchHits = null;
+    searchNext = null;
     if (query.length === 0) return;
     const timer = setTimeout(() => {
-      void chat.searchHistory(query).then((hits) => {
-        if (historyQuery.trim() === query) searchHits = hits;
+      void chat.searchHistory(query).then((page) => {
+        if (page && historyQuery.trim() === query) {
+          searchHits = page.entries;
+          searchNext = page.next_cursor;
+        }
       });
     }, 200);
     return () => {
       clearTimeout(timer);
     };
   });
+
+  // The list loads a page at a time: reaching its end asks for the next.
+  let loadingMore = false;
+  async function loadMore(): Promise<void> {
+    if (loadingMore) return;
+    loadingMore = true;
+    const query = historyQuery.trim();
+    if (query.length === 0) {
+      await chat.loadMoreHistory();
+    } else if (searchNext !== null) {
+      const page = await chat.searchHistory(query, searchNext);
+      if (page && historyQuery.trim() === query) {
+        searchHits = [...(searchHits ?? []), ...page.entries];
+        searchNext = page.next_cursor;
+      }
+    }
+    loadingMore = false;
+  }
+  const hasMore = $derived(
+    historyQuery.trim().length > 0 ? searchNext !== null : chat.historyHasMore,
+  );
+  /** Calls `loadMore` whenever the element scrolls into view (the end of the list). */
+  function whenSeen(node: HTMLElement): { destroy: () => void } {
+    if (typeof IntersectionObserver === "undefined") {
+      return {
+        destroy: () => undefined,
+      };
+    }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) void loadMore();
+    });
+    observer.observe(node);
+    return {
+      destroy() {
+        observer.disconnect();
+      },
+    };
+  }
   const historyGroups = $derived(
     historyQuery.trim().length > 0
       ? [
@@ -638,6 +681,16 @@
           <p class="sessions-note">Your first message starts a session.</p>
         {/if}
       {/each}
+      {#if hasMore}
+        <button
+          type="button"
+          class="text more"
+          use:whenSeen
+          onclick={() => {
+            void loadMore();
+          }}>Older sessions</button
+        >
+      {/if}
     </nav>
   </aside>
 
@@ -1088,6 +1141,12 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
+  }
+  .more {
+    align-self: flex-start;
+    margin-block: var(--space-2);
+    color: var(--color-muted);
+    font-size: var(--text-micro);
   }
   .history-list {
     display: flex;

@@ -14,8 +14,8 @@
 mod bindings {
     use jev_chat_core::ipc::{
         ChatAttachResult, ChatAttachment, ChatAttachmentKind, ChatCatalogModel, ChatDecision,
-        ChatDirListing, ChatEdit, ChatEvent, ChatHistoryEntry, ChatMessage, ChatMode,
-        ChatPermissionPrompt, ChatPermissionReply, ChatPin, ChatProviderStatus, ChatRole,
+        ChatDirListing, ChatEdit, ChatEvent, ChatHistoryEntry, ChatHistoryPage, ChatMessage,
+        ChatMode, ChatPermissionPrompt, ChatPermissionReply, ChatPin, ChatProviderStatus, ChatRole,
         ChatRouteInfo, ChatSessionState, ChatToolCall, ChatTurnStatus, ChatUsage,
     };
     use std::path::PathBuf;
@@ -71,6 +71,7 @@ mod bindings {
         export_one::<ChatAttachment>(&mut files);
         export_one::<ChatAttachResult>(&mut files);
         export_one::<ChatHistoryEntry>(&mut files);
+        export_one::<ChatHistoryPage>(&mut files);
         export_one::<ChatMessage>(&mut files);
         export_one::<ChatPermissionPrompt>(&mut files);
         export_one::<ChatPermissionReply>(&mut files);

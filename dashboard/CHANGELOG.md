@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The chat history loads 50 sessions at a time and fetches older ones as you scroll to
+  the end (or with **Older sessions**), so a long history opens as fast as a short one.
+  Search results page the same way.
 - Chat has its history back, shared with the terminal: the sessions list shows every saved
   session from every folder, desktop and `jev-code` alike, grouped Today, Yesterday,
   Previous 7 days, Previous 30 days, then by month, with a search box. Click one to open

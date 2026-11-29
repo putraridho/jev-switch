@@ -273,21 +273,26 @@ export function createMockClient(script: MockScript): MockIpcClient {
       emitChat({ kind: "state", state: currentChat });
       return Promise.resolve({ status: "ok", value: currentChat });
     },
-    chatHistory: (query) => {
+    chatHistory: (query, cursor, limit) => {
       calls.push({ command: "chatHistory" });
       // Stands in for the database's word search: every word in the title or folder.
       const words = (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+      const matching = savedChats.filter((e) => {
+        const hay = `${e.title} ${e.project}`.toLowerCase();
+        return words.every((w) => hay.includes(w));
+      });
+      const start = Number(cursor ?? "0");
+      const page = matching.slice(start, start + limit);
       return Promise.resolve({
         status: "ok",
-        value: savedChats
-          .filter((e) => {
-            const hay = `${e.title} ${e.project}`.toLowerCase();
-            return words.every((w) => hay.includes(w));
-          })
-          .map((e) => ({
+        value: {
+          entries: page.map((e) => ({
             ...e,
             current: e.path === currentChat.session_path,
           })),
+          next_cursor:
+            start + limit < matching.length ? String(start + limit) : null,
+        },
       });
     },
     chatOpen: (path) => {

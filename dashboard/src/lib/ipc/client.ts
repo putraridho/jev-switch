@@ -12,7 +12,7 @@ import type { Settings } from "./bindings/Settings";
 import type { SettingsPatch } from "./bindings/SettingsPatch";
 import type { Snapshot } from "./bindings/Snapshot";
 import type { ChatAttachResult } from "./chat-bindings/ChatAttachResult";
-import type { ChatHistoryEntry } from "./chat-bindings/ChatHistoryEntry";
+import type { ChatHistoryPage } from "./chat-bindings/ChatHistoryPage";
 import type { ChatDirListing } from "./chat-bindings/ChatDirListing";
 import type { ChatEvent } from "./chat-bindings/ChatEvent";
 import type { ChatMode } from "./chat-bindings/ChatMode";
@@ -42,9 +42,14 @@ export interface IpcClient {
     name: string,
     data: string,
   ): Promise<Outcome<ChatAttachResult>>;
-  /** Every saved chat session of every folder, newest first; with `query`, the sessions
-      whose words (title, prompts, replies, tools) match it, best match first. */
-  chatHistory(query?: string): Promise<Outcome<ChatHistoryEntry[]>>;
+  /** One page of the saved chat sessions of every folder: newest first (pinned ones on the
+      first page), or with `query`, the sessions whose words (title, prompts, replies, tools)
+      match it, best match first. `cursor` is the previous page's `next_cursor`. */
+  chatHistory(
+    query: string | null,
+    cursor: string | null,
+    limit: number,
+  ): Promise<Outcome<ChatHistoryPage>>;
   /** Opens a saved session from the history and carries on from it. */
   chatOpen(path: string): Promise<Outcome<ChatSessionState>>;
   /** Keeps long pasted text as an attachment. */

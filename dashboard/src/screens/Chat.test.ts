@@ -1,6 +1,7 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
+import type { ChatHistoryEntry } from "../lib/ipc/chat-bindings/ChatHistoryEntry";
 import { fixtures } from "../lib/ipc/fixtures";
 import { createMockClient } from "../lib/ipc/mock";
 import { closeTopmost } from "../lib/escape";
@@ -328,6 +329,36 @@ describe("Chat screen", () => {
       "nothing like this",
     );
     expect(screen.getByText("No sessions match.")).toBeTruthy();
+    stop();
+  });
+
+  it("loads the history a page at a time", async () => {
+    const many: ChatHistoryEntry[] = [];
+    for (let i = 0; i < 62; i += 1) {
+      many.push({
+        path: `/state/sessions/p${String(i)}.json`,
+        project: "/workspace/project",
+        title: `Session number ${String(i)}`,
+        saved_ms: Date.now() - i * 60_000,
+        turns: 1,
+        providers: ["claude"],
+        pinned: false,
+        current: false,
+      });
+    }
+    const client = createMockClient({ ...fixtures.mixed, chatHistory: many });
+    const stop = await initChat(client);
+    render(Chat);
+
+    expect(chat.history).toHaveLength(50);
+    const saved = screen.getByRole("navigation", { name: "Saved sessions" });
+    expect(saved.textContent).not.toContain("Session number 55");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Older sessions" }),
+    );
+    expect(chat.history).toHaveLength(62);
+    expect(saved.textContent).toContain("Session number 61");
+    expect(screen.queryByRole("button", { name: "Older sessions" })).toBeNull();
     stop();
   });
 });

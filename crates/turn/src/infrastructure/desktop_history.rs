@@ -1,11 +1,11 @@
 //! The desktop app's chat history: every saved session of every folder (the same session
 //! database the terminal's `/resume` and `/sessions` read), and the turns of the one an [`Engine`] has
-//! resumed. Built on the session library so the two never disagree about what is saved.
+//! resumed, read a page at a time from the database's summaries.
 
 use std::path::{Path, PathBuf};
 
-use jev_session::application::session_library::scan_all;
-use jev_session::infrastructure::session_file::{self, DbSessions};
+use jev_session::infrastructure::session_db::{Cursor, Summary};
+use jev_session::infrastructure::session_file;
 use jev_shared::infrastructure::jsonl_log as log;
 use jev_shared::ProviderId;
 
@@ -36,7 +36,7 @@ pub struct SavedTurn {
     pub prompt: String,
     pub provider: ProviderId,
     pub model: String,
-    /// The reply as saved (long replies are kept shortened).
+    /// The reply, whole.
     pub reply: String,
     /// Tool summaries, in order.
     pub tools: Vec<String>,
@@ -44,26 +44,71 @@ pub struct SavedTurn {
     pub ok: bool,
 }
 
-/// Every saved session in the default state folder, newest first; archived ones left out.
-pub fn saved_chats() -> Vec<SavedChat> {
-    log::state_dir().map_or_else(Vec::new, |state| saved_chats_in(&state))
+/// One page of the history and how to ask for the next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatPage {
+    pub chats: Vec<SavedChat>,
+    /// Pass back for the next page; `None` at the end.
+    pub next: Option<String>,
 }
 
-/// [`saved_chats`] for `state_dir`.
-pub fn saved_chats_in(state_dir: &Path) -> Vec<SavedChat> {
-    scan_all(&DbSessions, state_dir)
-        .into_iter()
-        .filter(|e| !e.meta.archived)
-        .map(|e| SavedChat {
-            title: e.title(),
-            project: PathBuf::from(&e.saved.project),
-            saved_ms: e.saved.saved_ms,
-            turns: e.saved.sessions.turns(),
-            providers: e.saved.sessions.providers_used(),
-            pinned: e.meta.pinned,
-            path: e.path,
-        })
-        .collect()
+impl From<Summary> for SavedChat {
+    fn from(s: Summary) -> Self {
+        Self {
+            path: s.key,
+            project: PathBuf::from(s.project),
+            title: s.title,
+            saved_ms: s.saved_ms,
+            turns: usize::try_from(s.turns).unwrap_or(usize::MAX),
+            providers: s.providers.iter().filter_map(|p| p.parse().ok()).collect(),
+            pinned: s.pinned,
+        }
+    }
+}
+
+fn state() -> Option<PathBuf> {
+    log::state_dir()
+}
+
+/// A page of the history in the default state folder: the pinned sessions first (on the
+/// first page), then up to `limit` others, newest first; archived ones left out. `cursor` is
+/// a page's `next`.
+pub fn chat_page(cursor: Option<&str>, limit: usize) -> ChatPage {
+    state().map_or(ChatPage { chats: Vec::new(), next: None }, |s| chat_page_in(&s, cursor, limit))
+}
+
+/// [`chat_page`] for `state_dir`.
+pub fn chat_page_in(state_dir: &Path, cursor: Option<&str>, limit: usize) -> ChatPage {
+    let after = cursor.and_then(parse_cursor);
+    let Ok((pinned, rest)) = session_file::history_page(state_dir, after.as_ref(), limit) else {
+        return ChatPage { chats: Vec::new(), next: None };
+    };
+    let next = (rest.len() == limit).then(|| rest.last().map(|l| format!("{}:{}", l.saved_ms, l.key.display()))).flatten();
+    ChatPage { chats: pinned.into_iter().chain(rest).map(SavedChat::from).collect(), next }
+}
+
+fn parse_cursor(text: &str) -> Option<Cursor> {
+    let (ms, key) = text.split_once(':')?;
+    Some(Cursor { saved_ms: ms.parse().ok()?, key: PathBuf::from(key) })
+}
+
+/// A page of the sessions whose text (title, prompts, replies, tools) matches every word of
+/// `query`, best match first. `cursor` is a page's `next`.
+pub fn search_page(query: &str, cursor: Option<&str>, limit: usize) -> ChatPage {
+    state().map_or(ChatPage { chats: Vec::new(), next: None }, |s| search_page_in(&s, query, cursor, limit))
+}
+
+/// [`search_page`] for `state_dir`.
+pub fn search_page_in(state_dir: &Path, query: &str, cursor: Option<&str>, limit: usize) -> ChatPage {
+    let offset: usize = cursor.and_then(|c| c.parse().ok()).unwrap_or(0);
+    let found = session_file::search_page(state_dir, query, offset, limit).unwrap_or_default();
+    let next = (found.len() == limit).then(|| (offset + limit).to_string());
+    ChatPage { chats: found.into_iter().map(SavedChat::from).collect(), next }
+}
+
+/// The history entry of the session saved under `key`, if there is one.
+pub fn saved_chat(key: &Path) -> Option<SavedChat> {
+    session_file::summary(&state()?, key).map(SavedChat::from)
 }
 
 /// The turns of the session `engine` holds, oldest first.
@@ -87,12 +132,6 @@ pub fn saved_turns(engine: &Engine) -> Vec<SavedTurn> {
 pub fn name_session(engine: &mut Engine, name: &str) {
     engine.sessions.set_name(Some(name));
     let _ = engine.save_now();
-}
-
-/// The keys of the saved sessions whose text (title, prompts, replies, tools) matches every
-/// word of `query`, best match first.
-pub fn search_chats(query: &str) -> Vec<PathBuf> {
-    log::state_dir().map_or_else(Vec::new, |state| session_file::search(&state, query))
 }
 
 #[cfg(test)]
@@ -119,19 +158,24 @@ mod tests {
     }
 
     #[test]
-    fn every_folder_s_sessions_are_listed_newest_first() {
+    fn every_folder_s_sessions_are_listed_newest_first_a_page_at_a_time() {
         let state = jev_testkit::temp_folder::Dir::new();
         let (a, b) = (jev_testkit::temp_folder::Dir::new(), jev_testkit::temp_folder::Dir::new());
         // Older than the 14 days /resume offers: the history still lists it.
         save(state.path(), a.path(), "Old question", 1_000);
         let newer = save(state.path(), b.path(), "Fix the flaky test", 2_000_000_000_000);
-        let chats = saved_chats_in(state.path());
-        assert_eq!(chats.len(), 2);
-        assert_eq!(chats[0].title, "Fix the flaky test");
-        assert_eq!(chats[0].path, newer);
-        assert_eq!(chats[0].project, PathBuf::from(project_key(b.path())));
-        assert_eq!(chats[0].providers, vec![ProviderId::Claude]);
-        assert_eq!(chats[1].title, "Old question");
+        save(state.path(), b.path(), "Middle one", 1_000_000_000_000);
+        let first = chat_page_in(state.path(), None, 2);
+        assert_eq!(first.chats.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(), ["Fix the flaky test", "Middle one"]);
+        assert_eq!(first.chats[0].path, newer);
+        assert_eq!(first.chats[0].project, PathBuf::from(project_key(b.path())));
+        assert_eq!(first.chats[0].providers, vec![ProviderId::Claude]);
+        let rest = chat_page_in(state.path(), first.next.as_deref(), 2);
+        assert_eq!(rest.chats.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(), ["Old question"]);
+        assert_eq!(rest.next, None, "the end");
+        let hits = search_page_in(state.path(), "flaky", None, 10);
+        assert_eq!(hits.chats.len(), 1);
+        assert_eq!(hits.next, None);
     }
 
 }

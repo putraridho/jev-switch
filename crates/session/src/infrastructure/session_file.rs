@@ -165,6 +165,25 @@ pub fn search(state_dir: &Path, query: &str) -> Vec<PathBuf> {
     session_db::open(state_dir).and_then(|db| session_db::search(&db, query)).unwrap_or_default()
 }
 
+/// The history a list shows, one page at a time: the pinned sessions (on the first page
+/// only) and then up to `limit` others after `after`, newest first. Read from the summary
+/// columns, never whole sessions.
+pub fn history_page(state_dir: &Path, after: Option<&session_db::Cursor>, limit: usize) -> std::io::Result<(Vec<session_db::Summary>, Vec<session_db::Summary>)> {
+    let db = session_db::open(state_dir)?;
+    let pinned = if after.is_none() { session_db::pinned(&db)? } else { Vec::new() };
+    Ok((pinned, session_db::page(&db, after, limit)?))
+}
+
+/// One page of the sessions whose text matches `query`, best first.
+pub fn search_page(state_dir: &Path, query: &str, offset: usize, limit: usize) -> std::io::Result<Vec<session_db::Summary>> {
+    session_db::search_page(&session_db::open(state_dir)?, query, offset, limit)
+}
+
+/// The list summary of the session stored under `key`.
+pub fn summary(state_dir: &Path, key: &Path) -> Option<session_db::Summary> {
+    session_db::open(state_dir).and_then(|db| session_db::summary(&db, key)).ok().flatten()
+}
+
 /// Keep at most [`SAVED_KEEP`] sessions of the project: delete the oldest, never `current`.
 pub fn prune(state_dir: &Path, project_dir: &Path, current: &Path) {
     let marks = super::session_meta::load(state_dir);

@@ -2,9 +2,9 @@
 //! that imports the engine facade.
 
 use jev_chat_core::ipc::{
-    ChatCatalogModel, ChatDecision, ChatEdit, ChatEvent, ChatHistoryEntry, ChatMessage, ChatMode,
-    ChatPermissionPrompt, ChatPin, ChatProviderStatus, ChatRole, ChatRouteInfo, ChatToolCall,
-    ChatTurnStatus, ChatUsage,
+    ChatCatalogModel, ChatDecision, ChatEdit, ChatEvent, ChatHistoryEntry, ChatHistoryPage,
+    ChatMessage, ChatMode, ChatPermissionPrompt, ChatPin, ChatProviderStatus, ChatRole,
+    ChatRouteInfo, ChatToolCall, ChatTurnStatus, ChatUsage,
 };
 use jev_engine as engine;
 use jev_usage_core::ipc::CommandError;
@@ -122,31 +122,45 @@ pub async fn build_engine(
     }
 }
 
-/// Every saved session of every folder, newest first, marking `current` (the open one's
-/// key). The same session database the terminal resumes from. With a `query`, only the
-/// sessions whose text matches it, best match first.
-pub fn history_entries(current: Option<&Path>, query: Option<&str>) -> Vec<ChatHistoryEntry> {
-    let chats = engine::saved_chats();
-    let ordered: Vec<engine::SavedChat> = match query.map(str::trim).filter(|q| !q.is_empty()) {
-        None => chats,
-        Some(q) => engine::search_chats(q)
-            .into_iter()
-            .filter_map(|key| chats.iter().find(|c| c.path == key).cloned())
-            .collect(),
+fn to_entry(c: engine::SavedChat, current: Option<&Path>) -> ChatHistoryEntry {
+    ChatHistoryEntry {
+        current: current.is_some_and(|p| p == c.path),
+        path: c.path.to_string_lossy().into_owned(),
+        project: c.project.to_string_lossy().into_owned(),
+        title: c.title,
+        saved_ms: c.saved_ms,
+        turns: u32::try_from(c.turns).unwrap_or(u32::MAX),
+        providers: c.providers.into_iter().map(to_provider_key).collect(),
+        pinned: c.pinned,
+    }
+}
+
+/// One page of the saved sessions of every folder (the session database the terminal
+/// shares), marking `current`: newest first with the pinned ones on the first page, or with
+/// a `query`, the sessions whose words match it, best match first.
+pub fn history_page(
+    current: Option<&Path>,
+    query: Option<&str>,
+    cursor: Option<&str>,
+    limit: usize,
+) -> ChatHistoryPage {
+    let page = match query.map(str::trim).filter(|q| !q.is_empty()) {
+        None => engine::chat_page(cursor, limit),
+        Some(q) => engine::search_page(q, cursor, limit),
     };
-    ordered
-        .into_iter()
-        .map(|c| ChatHistoryEntry {
-            current: current.is_some_and(|p| p == c.path),
-            path: c.path.to_string_lossy().into_owned(),
-            project: c.project.to_string_lossy().into_owned(),
-            title: c.title,
-            saved_ms: c.saved_ms,
-            turns: u32::try_from(c.turns).unwrap_or(u32::MAX),
-            providers: c.providers.into_iter().map(to_provider_key).collect(),
-            pinned: c.pinned,
-        })
-        .collect()
+    ChatHistoryPage {
+        entries: page
+            .chats
+            .into_iter()
+            .map(|c| to_entry(c, current))
+            .collect(),
+        next_cursor: page.next,
+    }
+}
+
+/// The history entry of the session saved under `key`.
+pub fn history_entry(key: &Path) -> Option<ChatHistoryEntry> {
+    engine::saved_chat(key).map(|c| to_entry(c, None))
 }
 
 /// The engine's state folder (sessions, logs; attachments are staged under it).
