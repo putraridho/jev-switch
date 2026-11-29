@@ -8,6 +8,7 @@ impl App {
         match msg {
             FrontMsg::Print(text) => return vec![Action::Print(text)],
             FrontMsg::Sheet(text) => return self.open_sheet(text),
+            FrontMsg::Pick { picker, text } => return self.open_picker(*picker, text),
             FrontMsg::TurnStarted => {
                 self.live_answer = None;
                 self.turn_started_ms = Some(jev_shared::infrastructure::jsonl_log::now_ms());

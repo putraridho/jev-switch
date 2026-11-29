@@ -2,7 +2,8 @@
 //! asked without an argument (`/mode` and `/profile` are in `repl::team_cmds`). Each opens under a bright titled rule
 //! ([`look::menu_top`]), lists the choices in groups with the current one marked
 //! ([`look::list_row`]), puts its detail below a dashed rule and ends with the commands
-//! that change it, written as text (they are typed, not pressed). The sheets only show; the commands themselves set.
+//! that change it, written as text (they are typed, not pressed). Each is a [`Picker`]: on the
+//! full screen the person chooses with ↑↓ and ⏎, which runs the same command typed.
 
 use crate::render::look::{self, Look, Role};
 use crate::render::display_width;
@@ -15,6 +16,7 @@ use jev_shared::domain::wording::human_count;
 use jev_shared::ProviderId;
 use jev_turn::domain::effort::EffortSetting;
 
+pub(in crate::repl) use crate::render::picker::{Choice, Picker};
 pub(in crate::repl) use crate::render::sheet::{sheet_width, Group, Sheet, SheetRow as Row, Tone};
 use crate::render::width::pad_to_width as pad;
 
@@ -63,32 +65,9 @@ fn model_about(spec: &catalog::ModelSpec) -> String {
     about
 }
 
-/// `/model`: auto, then each provider's models under its name, the plan meter on the
-/// group's first row, the pin's meaning below the dashed rule.
-pub(in crate::repl) fn model_sheet(pin: &Pin, providers: &[ProviderFacts], width: usize, lk: &Look) -> String {
-    let about_w = providers.iter().flat_map(|p| &p.models).map(|m| display_width(&model_about(m.spec))).max().unwrap_or(0) + 2;
-    let mut groups = vec![Group { label: None, rows: vec![Row::new("auto", "the router picks per turn", *pin == Pin::Auto)] }];
-    for p in providers {
-        let paid = p.models.iter().all(|m| m.spec.billing == Billing::PerToken);
-        let label = if paid { format!("{} · paid per token", p.provider) } else { p.provider.to_string() };
-        let rows = p
-            .models
-            .iter()
-            .enumerate()
-            .map(|(i, m)| {
-                let about = model_about(m.spec);
-                let meter = p.plan_used.filter(|_| i == 0).map(|u| plan_meter((u * 100.0).round().clamp(0.0, 100.0) as u8, lk));
-                let about = match meter {
-                    Some(meter) => format!("{}{meter}", pad(&about, about_w)),
-                    None => about,
-                };
-                let current = matches!(pin, Pin::Model(pp, id) if *pp == p.provider && id == m.spec.id);
-                Row::new(m.spec.id, about, current).tone(if m.usable { Tone::Plain } else { Tone::Off })
-            })
-            .collect();
-        groups.push(Group { label: Some(label), rows });
-    }
-    let detail = match pin {
+/// What pinning `pin` means, below the dashed rule.
+fn pin_detail(pin: &Pin, providers: &[ProviderFacts]) -> String {
+    match pin {
         Pin::Auto => "Each turn goes to the model that suits it, from the plans you can use.".to_string(),
         Pin::Provider(p) => format!("Any {p} model: the best one for each turn is chosen."),
         Pin::Model(p, id) => match providers.iter().flat_map(|f| &f.models).find(|m| m.spec.provider == *p && m.spec.id == id) {
@@ -96,43 +75,94 @@ pub(in crate::repl) fn model_sheet(pin: &Pin, providers: &[ProviderFacts], width
             Some(_) => format!("Every turn goes to {id} ({p}); it is not usable right now."),
             None => format!("Every turn goes to {id} ({p})."),
         },
+    }
+}
+
+/// `/model`: auto, then each provider's models under its name, the plan meter on the
+/// group's first row, the pin's meaning below the dashed rule. Choosing one runs
+/// `/model <provider>:<model>`.
+pub(in crate::repl) fn model_picker(pin: &Pin, providers: &[ProviderFacts], lk: &Look) -> Picker {
+    let about_w = providers.iter().flat_map(|p| &p.models).map(|m| display_width(&model_about(m.spec))).max().unwrap_or(0) + 2;
+    let choice = |to: Pin, name: &str, about: String| {
+        let detail = vec![pin_detail(&to, providers)];
+        Choice::new(name, about, *pin == to).runs(format!("/model {to}")).detail(detail)
     };
-    let sheet = Sheet {
-        title: "model",
+    let mut choices = vec![choice(Pin::Auto, "auto", "the router picks per turn".into())];
+    for p in providers {
+        let paid = p.models.iter().all(|m| m.spec.billing == Billing::PerToken);
+        let label = if paid { format!("{} · paid per token", p.provider) } else { p.provider.to_string() };
+        for (i, m) in p.models.iter().enumerate() {
+            let about = model_about(m.spec);
+            let meter = p.plan_used.filter(|_| i == 0).map(|u| plan_meter((u * 100.0).round().clamp(0.0, 100.0) as u8, lk));
+            let about = match meter {
+                Some(meter) => format!("{}{meter}", pad(&about, about_w)),
+                None => about,
+            };
+            let to = Pin::Model(p.provider, m.spec.id.to_string());
+            choices.push(choice(to, m.spec.id, about).group(label.clone()).tone(if m.usable { Tone::Plain } else { Tone::Off }));
+        }
+    }
+    Picker {
+        title: "model".into(),
         right: format!("now {pin}"),
-        groups,
-        detail: vec![detail],
-        keys: vec![("/model auto", "router picks"), ("/model <provider>", "any of its models"), ("/model <provider>:<model>", "this one")],
-        ..Sheet::default()
-    };
-    render(sheet, width, lk)
+        placeholder: Some("type to filter".into()),
+        choices,
+        empty: "no model matches".into(),
+        detail: vec![pin_detail(pin, providers)],
+        enter: "use".into(),
+        esc: "close".into(),
+        printed_keys: keys(&[("/model auto", "router picks"), ("/model <provider>", "any of its models"), ("/model <provider>:<model>", "this one")]),
+        ..Picker::default()
+    }
+}
+
+/// `/model` printed: the picker's sheet.
+#[cfg(test)]
+pub(in crate::repl) fn model_sheet(pin: &Pin, providers: &[ProviderFacts], width: usize, lk: &Look) -> String {
+    model_picker(pin, providers, lk).printed(width, lk)
+}
+
+/// Owned key hints for a picker's printed sheet.
+pub(in crate::repl) fn keys(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+    pairs.iter().map(|(k, d)| ((*k).to_string(), (*d).to_string())).collect()
+}
+
+/// The choices of an on/off setting, each running `/<command> on|off`.
+fn on_off(command: &str, on: bool, on_about: String, off_about: &str) -> Vec<Choice> {
+    vec![Choice::new("on", on_about, on).runs(format!("/{command} on")), Choice::new("off", off_about, !on).runs(format!("/{command} off"))]
 }
 
 // ---------------------------------------------------------------- /effort
 
 /// `/effort`: the five settings, the levels as three-dot meters, and what the setting does
 /// per provider (`detail`, the effort screen's own lines) below the dashed rule.
-pub(in crate::repl) fn effort_sheet(setting: EffortSetting, detail: &str, width: usize, lk: &Look) -> String {
+pub(in crate::repl) fn effort_picker(setting: EffortSetting, detail: &str, lk: &Look) -> Picker {
     use jev_backend::Effort;
     let level = |n: usize, about: &str| format!("{}  {about}", look::dots(n, 3, Role::Ink, lk));
-    let fixed = |e: Effort| setting == EffortSetting::Fixed(e);
-    let rows = vec![
-        Row::new("default", "each CLI's own setting", setting == EffortSetting::Default),
-        Row::new("auto", "follows the model's tier: light low, top high", setting == EffortSetting::Auto),
-        Row::new("low", level(1, "fast, cheap"), fixed(Effort::Low)),
-        Row::new("medium", level(2, ""), fixed(Effort::Medium)),
-        Row::new("high", level(3, "slow, thorough"), fixed(Effort::High)),
+    let choice = |name: &str, about: String, to: EffortSetting| Choice::new(name, about, setting == to).runs(format!("/effort {name}"));
+    let choices = vec![
+        choice("default", "each CLI's own setting".into(), EffortSetting::Default),
+        choice("auto", "follows the model's tier: light low, top high".into(), EffortSetting::Auto),
+        choice("low", level(1, "fast, cheap"), EffortSetting::Fixed(Effort::Low)),
+        choice("medium", level(2, ""), EffortSetting::Fixed(Effort::Medium)),
+        choice("high", level(3, "slow, thorough"), EffortSetting::Fixed(Effort::High)),
     ];
-    let detail = detail.lines().map(|l| l.strip_prefix("  ").unwrap_or(l).to_string()).collect();
-    let sheet = Sheet {
-        title: "effort",
+    Picker {
+        title: "effort".into(),
         right: "/effort".into(),
-        groups: vec![Group { label: None, rows }],
-        detail,
-        keys: vec![("/effort <setting>", "set it")],
-        ..Sheet::default()
-    };
-    render(sheet, width, lk)
+        choices,
+        detail: detail.lines().map(|l| l.strip_prefix("  ").unwrap_or(l).to_string()).collect(),
+        enter: "use".into(),
+        esc: "keep".into(),
+        numbers: true,
+        printed_keys: keys(&[("/effort <setting>", "set it")]),
+        ..Picker::default()
+    }
+}
+
+/// `/effort` printed.
+pub(in crate::repl) fn effort_sheet(setting: EffortSetting, detail: &str, width: usize, lk: &Look) -> String {
+    effort_picker(setting, detail, lk).printed(width, lk)
 }
 
 // ---------------------------------------------------------------- /orchestrate
@@ -147,7 +177,7 @@ pub(in crate::repl) struct OrchestrateFacts {
 
 /// `/orchestrate`: on (with the cutoff as a dot meter) or off, then who plans and how
 /// workers land their work.
-pub(in crate::repl) fn orchestrate_sheet(f: &OrchestrateFacts, width: usize, lk: &Look) -> String {
+pub(in crate::repl) fn orchestrate_picker(f: &OrchestrateFacts, width: usize, lk: &Look) -> Picker {
     let w = sheet_width(width);
     let cutoff = f.gate.cutoff;
     let line = format!(
@@ -155,7 +185,6 @@ pub(in crate::repl) fn orchestrate_sheet(f: &OrchestrateFacts, width: usize, lk:
         look::dots((cutoff * 10.0).round() as usize, 10, Role::Ink, lk),
         lk.ink(&format!("{cutoff:.2}"))
     );
-    let rows = vec![Row::new("on", line, f.on), Row::new("off", "one model per turn, never a team", !f.on)];
     let mut planner = vec![
         look::section("planner", "", w, lk),
         String::new(),
@@ -176,36 +205,46 @@ pub(in crate::repl) fn orchestrate_sheet(f: &OrchestrateFacts, width: usize, lk:
         lk.secondary("work whose tests pass lands on its own"),
         lk.secondary("JEV_AUTO_MERGE=0 sends every result to review"),
     ];
-    let sheet = Sheet {
-        title: "orchestrate",
+    Picker {
+        title: "orchestrate".into(),
         right: "/orchestrate".into(),
-        groups: vec![Group { label: None, rows }],
+        choices: on_off("orchestrate", f.on, line, "one model per turn, never a team"),
         note: vec!["JEV_ORCH_TRIGGER_P moves the line · lower means teams more often".into()],
         blocks: vec![planner.join("\n"), workers.join("\n")],
         detail: vec![lk.faint("Kept for the next session.")],
-        keys: vec![("/orchestrate on", "teams when it pays"), ("/orchestrate off", "never")],
-        ..Sheet::default()
-    };
-    render(sheet, width, lk)
+        enter: "use".into(),
+        esc: "keep".into(),
+        printed_keys: keys(&[("/orchestrate on", "teams when it pays"), ("/orchestrate off", "never")]),
+        ..Picker::default()
+    }
+}
+
+/// `/orchestrate` printed.
+#[cfg(test)]
+pub(in crate::repl) fn orchestrate_sheet(f: &OrchestrateFacts, width: usize, lk: &Look) -> String {
+    orchestrate_picker(f, width, lk).printed(width, lk)
 }
 
 // ---------------------------------------------------------------- /thinking
 
 /// `/thinking`: whether the model's whole reasoning is printed.
-pub(in crate::repl) fn thinking_sheet(on: bool, width: usize, lk: &Look) -> String {
-    let rows = vec![
-        Row::new("on", "print the model's whole reasoning", on),
-        Row::new("off", "its latest line on the working row, one trace line after", !on),
-    ];
-    let sheet = Sheet {
-        title: "thinking",
+pub(in crate::repl) fn thinking_picker(on: bool, lk: &Look) -> Picker {
+    Picker {
+        title: "thinking".into(),
         right: "/thinking".into(),
-        groups: vec![Group { label: None, rows }],
+        choices: on_off("thinking", on, "print the model's whole reasoning".into(), "its latest line on the working row, one trace line after"),
         detail: vec![lk.faint("Kept for the next session.")],
-        keys: vec![("/thinking on", "show"), ("/thinking off", "fold")],
-        ..Sheet::default()
-    };
-    render(sheet, width, lk)
+        enter: "use".into(),
+        esc: "keep".into(),
+        printed_keys: keys(&[("/thinking on", "show"), ("/thinking off", "fold")]),
+        ..Picker::default()
+    }
+}
+
+/// `/thinking` printed.
+#[cfg(test)]
+pub(in crate::repl) fn thinking_sheet(on: bool, width: usize, lk: &Look) -> String {
+    thinking_picker(on, lk).printed(width, lk)
 }
 
 // ---------------------------------------------------------------- facts from the session
@@ -216,8 +255,15 @@ impl Repl {
         Look::new(self.out_style())
     }
 
+    /// Offer `picker`: chosen from on the full screen, printed (at the console's width)
+    /// everywhere else.
+    pub(in crate::repl) fn offer(&self, picker: Picker) {
+        let text = picker.printed(self.console.width(), &self.sheet_look());
+        self.pick_out(picker, &text);
+    }
+
     /// `/model` with no argument.
-    pub(in crate::repl) fn model_sheet(&self) -> String {
+    pub(in crate::repl) fn show_model(&self) {
         let usable = self.engine.runtime.usable(self.now());
         let providers: Vec<ProviderFacts> = jev_shared::ALL_PROVIDERS
             .into_iter()
@@ -227,27 +273,32 @@ impl Repl {
                 models: catalog::models().iter().filter(|m| m.provider == p).map(|m| ModelFacts { spec: m, usable: usable.contains(m) }).collect(),
             })
             .collect();
-        model_sheet(self.engine.pin(), &providers, self.console.width(), &self.sheet_look())
+        self.offer(model_picker(self.engine.pin(), &providers, &self.sheet_look()));
     }
 
-    /// `/effort`: the sheet around the effort screen's own lines.
+    /// `/effort` with no argument: the setting around the effort screen's own lines.
+    pub(in crate::repl) fn show_effort(&self, detail: &str) {
+        self.offer(effort_picker(self.engine.effort(), detail, &self.sheet_look()));
+    }
+
+    /// `/effort` with an argument, once set: the sheet, printed or over the screen.
     pub(in crate::repl) fn effort_sheet(&self, detail: &str) -> String {
         effort_sheet(self.engine.effort(), detail, self.console.width(), &self.sheet_look())
     }
 
     /// `/orchestrate` with no argument.
-    pub(in crate::repl) fn orchestrate_sheet(&self) -> String {
+    pub(in crate::repl) fn show_orchestrate(&self) {
         // The settings the engine was built with, not a second read of the env file.
         let gate = self.engine.gate();
         let usable = self.engine.runtime.usable(self.now());
         let planners = catalog::models().iter().filter(|m| m.tier == Tier::Top && usable.contains(m)).map(|m| m.id).collect();
         let facts = OrchestrateFacts { on: self.engine.orchestrate(), gate, planners };
-        orchestrate_sheet(&facts, self.console.width(), &self.sheet_look())
+        self.offer(orchestrate_picker(&facts, self.console.width(), &self.sheet_look()));
     }
 
     /// `/thinking` with no argument.
-    pub(in crate::repl) fn thinking_sheet(&self) -> String {
-        thinking_sheet(self.console.show_thinking(), self.console.width(), &self.sheet_look())
+    pub(in crate::repl) fn show_thinking(&self) {
+        self.offer(thinking_picker(self.console.show_thinking(), &self.sheet_look()));
     }
 }
 
@@ -293,6 +344,17 @@ Every turn goes to claude-opus-5-5 (claude), context up to 1M.
 /model auto router picks   /model <provider> any of its models";
         assert_eq!(text, expected);
         assert!(text.lines().all(|l| display_width(l) <= crate::render::sheet::SHEET_MAX));
+    }
+
+    #[test]
+    fn choosing_a_model_runs_the_command_typing_it_would_and_says_what_it_means() {
+        use crate::render::picker::{PickAction, PickKey};
+        let providers = vec![ProviderFacts { provider: ProviderId::Claude, plan_used: None, models: vec![ModelFacts { spec: spec("claude-opus-5-5"), usable: true }] }];
+        let p = model_picker(&Pin::Auto, &providers, &plain());
+        assert!(p.choices[0].current && p.placeholder.is_some(), "auto is now, and the long list filters");
+        assert_eq!(p.choices[1].action(PickKey::Enter), Some(&PickAction::Run("/model claude:claude-opus-5-5".into())));
+        assert_eq!(p.choices[1].detail, ["Every turn goes to claude-opus-5-5 (claude), context up to 1M."]);
+        assert_eq!(p.choices[1].group.as_deref(), Some("claude"));
     }
 
     #[test]

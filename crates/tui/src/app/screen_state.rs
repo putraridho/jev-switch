@@ -30,6 +30,7 @@ mod front;
 mod keys;
 mod mouse;
 mod completion;
+mod picker;
 mod sheet;
 pub use sheet::OpenSheet;
 mod stop_menu;
@@ -288,6 +289,8 @@ pub struct App {
     pub turn_started_ms: Option<u64>,
     /// The STOP menu Esc opens while a team works, and its selected choice.
     pub stop_menu: Option<usize>,
+    /// A picker open over the full screen (`/model`, `/mode`, …); Esc closes it.
+    pub picker: Option<crate::input::picker::PickerState>,
 }
 
 /// One subscription on the router row: its name, how much of its plan window is used, or how
@@ -374,6 +377,7 @@ impl App {
             sheet: None,
             turn_started_ms: None,
             stop_menu: None,
+            picker: None,
         }
     }
 

@@ -202,6 +202,12 @@ pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: S
         overlay::draw_keyed(&mut rows, &crate::app::screen_state::OpenSheet::new(&text), &crate::views::agent_orch::stop::KEYS, w, &lk);
         cursor = None;
     }
+    // So does an open picker.
+    if let Some(picker) = &app.picker {
+        let body = picker.rows(crate::render::sheet::sheet_width(w.saturating_sub(2)), overlay::picker_room(height), &lk);
+        overlay::draw_rows(&mut rows, &body, w, &lk);
+        cursor = None;
+    }
     (Frame { rows, cursor }, chat_h)
 }
 

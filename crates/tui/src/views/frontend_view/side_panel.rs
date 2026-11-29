@@ -328,7 +328,11 @@ pub(super) fn team_strip(app: &App, now: Instant, w: usize, lk: &Look) -> Vec<St
             WorkerState::Stopped => format!("{mark} {}", lk.alert(&id)),
         });
     }
-    vec![strip(&parts, w), dashed_rule(w, lk)]
+    // Ctrl-T opens the worker view (full screen, where the strip is drawn).
+    let key = crate::render::look::keys(&[("ctrl t", "watch")], w, lk);
+    let room = w.saturating_sub(display_width(&key) + 3);
+    let row = if room >= 20 { super::layout::spread(&strip(&parts, room), &key, w) } else { strip(&parts, w) };
+    vec![row, dashed_rule(w, lk)]
 }
 
 /// The plans strip above the input on a narrow terminal, `claude 42%   codex 18%   agy 7%`,

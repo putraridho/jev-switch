@@ -28,9 +28,10 @@ fn above(p: Profile, cap: Option<Profile>) -> bool {
     cap.is_some_and(|c| p > c)
 }
 
-/// `/mode`: ask, edit, plan, auto; auto in amber (nothing asks first).
-fn mode_sheet(current: Mode, cap: Option<Profile>, width: usize, lk: &Look) -> String {
-    let rows = Mode::ALL
+/// `/mode`: ask, edit, plan, auto; auto in amber (nothing asks first). Choosing one runs
+/// `/mode <name>`; 1-4 choose by number.
+fn mode_picker(current: Mode, cap: Option<Profile>) -> pickers::Picker {
+    let choices = Mode::ALL
         .into_iter()
         .map(|m| {
             let blocked = above(Profile::of_mode(m), cap);
@@ -40,17 +41,24 @@ fn mode_sheet(current: Mode, cap: Option<Profile>, width: usize, lk: &Look) -> S
                 (false, Mode::Auto) => Tone::Decide,
                 (false, _) => Tone::Plain,
             };
-            Row::new(m.name(), about, m == current).tone(tone)
+            pickers::Choice::new(m.name(), about, m == current).tone(tone).runs(format!("/mode {}", m.name()))
         })
         .collect();
-    let sheet = Sheet {
-        title: "mode",
+    pickers::Picker {
+        title: "mode".into(),
         right: "/mode · shift-tab cycles".into(),
-        groups: vec![Group { label: None, rows }],
-        keys: vec![("/mode <name>", "switch"), ("shift-tab", "cycle")],
-        ..Sheet::default()
-    };
-    pickers::render(sheet, width, lk)
+        choices,
+        enter: "use".into(),
+        esc: "keep".into(),
+        numbers: true,
+        printed_keys: pickers::keys(&[("/mode <name>", "switch"), ("shift-tab", "cycle")]),
+        ..pickers::Picker::default()
+    }
+}
+
+#[cfg(test)]
+fn mode_sheet(current: Mode, cap: Option<Profile>, width: usize, lk: &Look) -> String {
+    mode_picker(current, cap).printed(width, lk)
 }
 
 /// `/profile`: the profiles, most to least restrictive, the current one marked.
@@ -176,9 +184,9 @@ impl Repl {
 
     /// `/mode` with no argument: the modes, the current one marked, those above the repo's
     /// limit faint.
-    pub(super) fn mode_sheet(&self) -> String {
+    pub(super) fn show_mode(&self) {
         let (cap, _) = self.cap_or_locked(false);
-        mode_sheet(self.engine.mode(), cap, self.console.width(), &self.sheet_look())
+        self.offer(mode_picker(self.engine.mode(), cap));
     }
 
     /// The mode, lowered to what the repo's shared file allows (and said so).

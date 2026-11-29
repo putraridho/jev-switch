@@ -31,7 +31,7 @@ impl Repl {
                 let text = self.doctor_text().await;
                 self.page_out(&text);
             }
-            Command::ShowModel => self.page_out(&self.model_sheet()),
+            Command::ShowModel => self.show_model(),
             Command::SetPin(pin) => self.set_pin(pin),
             Command::SetRouting(on) => {
                 self.engine.set_enabled(on);
@@ -44,7 +44,7 @@ impl Repl {
                 self.remember_flag(crate::app::preferences::Flag::Orchestrate, on, "orchestrate");
                 self.console.out(&format!("  orchestrate: {}", on_off(on)));
             }
-            Command::ShowOrchestrate => self.page_out(&self.orchestrate_sheet()),
+            Command::ShowOrchestrate => self.show_orchestrate(),
             Command::Verify(None) => self.console.out(&format!("  verify: {}", self.engine.verify_mode().label())),
             Command::Verify(Some(mode)) => {
                 self.engine.set_verify_mode(mode);
@@ -55,13 +55,13 @@ impl Repl {
                 self.remember_flag(crate::app::preferences::Flag::Thinking, on, "thinking");
                 self.console.out(&format!("  thinking: {}", on_off(on)));
             }
-            Command::ShowThinking => self.page_out(&self.thinking_sheet()),
+            Command::ShowThinking => self.show_thinking(),
             Command::Trust(cmd) => return self.trust(cmd, io).await,
             Command::SetMode(mode) => {
                 let mode = self.adopt_mode(mode);
                 self.console.out(&format!("  mode: {}", views::prompt::mode_line(mode)));
             }
-            Command::ShowMode => self.page_out(&self.mode_sheet()),
+            Command::ShowMode => self.show_mode(),
             Command::New => {
                 self.fresh_session();
                 self.console.out(&format!("{} new session", Notice::Done.paint(style)));

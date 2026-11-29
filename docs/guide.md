@@ -411,6 +411,19 @@ screen: ↑/↓ and PageUp/PageDown scroll a long one, Esc or `q` closes it (any
 and goes on to the input box). Inline and in pipes they are printed into the conversation. `JEV_CLASSIC_UI=1` starts the previous
 line-editor interface instead.
 
+Asked without an argument, `/model`, `/mode`, `/effort`, `/orchestrate`, `/thinking`,
+`/permissions`, `/providers` and `/rewind` open as a picker on the full screen: the cursor `▸`
+starts on the current choice (marked `now`), ↑/↓ or j/k move, Enter chooses, Esc closes with
+nothing changed, `/` closes it and starts a command. `/model` has a `›` filter line (type to narrow
+it), `/mode` and `/effort` take 1-5 to choose by number, `/permissions` has tabs (←/→; ⌫ removes one
+of this project's rules, `n` starts a new rule in the box), `/providers` uses a ready provider or
+runs `/doctor` for one that is not (`r` checks them again), and `/rewind` asks before it rewinds.
+Choosing runs the same command as typing it (`/model claude:claude-opus-5-5`), and the typed
+arguments work everywhere; inline, in pipes and with `-p` the sheet is printed as before.
+
+Shortcuts: Ctrl-P opens the command menu (on an empty box), Ctrl-N starts a new session, and
+Ctrl-T (full screen) watches the newest worker and goes back.
+
 The theme follows the terminal's background: `JEV_THEME=light` or `dark` sets it (else
 `COLORFGBG`, else the terminal is asked; inside tmux or screen, where it cannot be asked, dark is
 assumed, so set `JEV_THEME` there). `JEV_THEME=mono` turns colour off, like `NO_COLOR=1`.

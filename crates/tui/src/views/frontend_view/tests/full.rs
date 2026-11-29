@@ -239,7 +239,7 @@ fn under_110_columns_the_panel_folds_into_a_team_strip_and_a_plans_strip() {
     let (f, pane) = render_full(&a, 80, 36, Instant::now(), OFF);
     assert_eq!(f.rows.len(), 36);
     assert!(!f.rows.join("\n").contains('┊'));
-    assert_eq!(f.rows[1], "● opus 0:00   ▶ w1 0:42   ▶ w2 0:38   ◆ w0");
+    assert_eq!(f.rows[1], format!("● opus 0:00   ▶ w1 0:42   ▶ w2 0:38   ◆ w0{}[ctrl t] watch", " ".repeat(23)));
     assert_eq!(f.rows[2], "┄".repeat(79));
     let at = f.rows.iter().position(|r| r == "claude 42%   codex 18%   agy 7%").expect("plans strip");
     assert_eq!(f.rows[at - 1], "┄".repeat(79));
@@ -395,7 +395,7 @@ fn the_team_strip_counts_the_workers_it_leaves_out_and_cuts_a_first_piece_too_wi
     let mut wide = team_app();
     wide.on_front(FrontMsg::Label(format!("claude · {}", "x".repeat(500))));
     let (f, _) = render_full(&wide, 60, 30, Instant::now(), OFF);
-    assert!(f.rows[1].starts_with("● xxx") && f.rows[1].contains('…') && f.rows[1].ends_with("+3"), "{:?}", f.rows[1]);
+    assert!(f.rows[1].starts_with("● xxx") && f.rows[1].contains('…') && f.rows[1].contains("   +3"), "{:?}", f.rows[1]);
     assert!(display_width(&f.rows[1]) < 60);
 }
 
@@ -456,6 +456,7 @@ fn the_team_names_each_workers_part_and_state() {
     let (narrow, _) = render_full(&a, 80, 36, Instant::now(), OFF);
     let strip = narrow.rows.iter().find(|r| r.contains("● opus")).expect("team strip");
     assert!(strip.contains("▶ w1 1:30") && strip.contains("✗ w2") && strip.contains("◌ w4"), "{strip}");
+    assert!(strip.ends_with("[ctrl t] watch"), "Ctrl-T opens the worker view: {strip}");
 }
 
 #[test]
