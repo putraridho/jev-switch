@@ -17,7 +17,7 @@ use crate::render::ColorDepth;
         new.call("Bash");
         new.failed();
         assert_eq!(tool_group_row(&new, OFF, 80), "       → created README.md, ran 1 command   +3 · 1 failed", "file names keep their case");
-        let on = tool_group_row_in(&new, &Look::with(ON, ColorDepth::TrueColor, false), 80);
+        let on = tool_group_row_in(&new, &Look::with(ON, ColorDepth::TrueColor, crate::render::look::DARK), 80);
         assert!(on.contains("\x1b[38;2;179;172;160mcreated") && on.contains("\x1b[38;2;156;203;138m+3") && on.contains("\x1b[38;2;239;125;97m· 1 failed"), "{on:?}");
         assert_eq!(strip_ansi(&tool_group_row(&new, ON, 80)), tool_group_row(&new, OFF, 80));
         let mut reads = ToolGroup::default();

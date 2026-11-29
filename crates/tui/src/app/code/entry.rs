@@ -51,6 +51,9 @@ pub async fn run() -> i32 {
         }
     };
     apply_layered_settings(&args, &dir);
+    // Before the first painted byte: the banner, `-p` and `doctor` follow the theme too.
+    let asks = term.interactive() && term.out_style.enabled && !args.startup_profile && !matches!(args.action, Action::Doctor | Action::Print(_));
+    crate::tty::background_query::resolve_background(asks);
     // A person at a terminal gets the interactive screen; everything else prints plainly.
     let (front, front_rx) = match args.action {
         Action::Doctor | Action::Print(_) => (None, None),

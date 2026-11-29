@@ -554,7 +554,7 @@ mod tests {
         let unknown = ContextFacts { window: None, ..f };
         assert!(context_text(Some(&unknown), &fills(), &[], 80, OFF).contains("window size unknown"));
         assert!(context_text(None, &[], &[], 80, OFF).contains("No turn"));
-        let lk = Look::with(ON, crate::render::ColorDepth::TrueColor, false);
+        let lk = Look::with(ON, crate::render::ColorDepth::TrueColor, crate::render::look::DARK);
         assert!(shaded_bar(&[(1, Role::Secondary)], 2, 2, &lk).contains("38;2;179;172;160"), "the second source takes the secondary shade");
     }
 

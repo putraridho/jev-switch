@@ -3,23 +3,7 @@
 use super::theme::Theme;
 use crate::render::{display_width, truncate_to_width};
 
-/// `left` and `right` on one row of `width` columns, `right` flush right. When both do not
-/// fit, `left` is cut to make room, down to a few columns; past that `right` gives way.
-pub(super) fn spread(left: &str, right: &str, width: usize) -> String {
-    let (lw, rw) = (display_width(left), display_width(right));
-    if right.is_empty() {
-        return truncate_to_width(left, width);
-    }
-    if lw + rw + 2 > width {
-        let room = width.saturating_sub(rw + 2);
-        if room < 12 {
-            return truncate_to_width(left, width);
-        }
-        let cut = truncate_to_width(left, room);
-        return format!("{cut}{}{right}", " ".repeat(width - display_width(&cut) - rw));
-    }
-    format!("{left}{}{right}", " ".repeat(width - lw - rw))
-}
+pub(super) use crate::render::width::spread;
 
 /// A box border row: `╭─ title ─────╮` (or the bottom one), its lines in `edge`.
 #[allow(dead_code)]

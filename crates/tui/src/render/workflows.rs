@@ -46,9 +46,7 @@ pub struct WorkflowFacts {
     pub day: (usize, usize, u64),
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
-}
+use crate::render::text::plural;
 
 /// The `/workflows` sheet: `━━ ORCHESTRATION ━━━━ on`, then OPEN WORKERS and RECENT
 /// DELEGATIONS as sections, and the last day's totals below a dashed rule. Providers are

@@ -58,7 +58,7 @@ pub mod width;
 pub mod workflows;
 pub mod wrap;
 
-pub use ansi::{clean_text, clear_line, hide_cursor, restore_cursor, save_cursor, show_cursor, strip_ansi, up_row};
+pub use ansi::{clear_line, hide_cursor, restore_cursor, save_cursor, show_cursor, strip_ansi, up_row};
 pub use changes::{changes_block, diff_colorize, relativize_paths, tool_line, FileChange, MAX_CHANGE_ROWS};
 pub use crate::command_table::{command_names, command_usage, Cmd, Group, COMMANDS, KEYS};
 pub use completion::{complete, completion_start, hint, Candidate, CompleteCtx, SkillChoice};
@@ -86,7 +86,7 @@ pub use status::{input_row, status_line, Spinner, SPINNER_FRAMES, SPINNER_FRAME_
 pub use style::{background_from_env, light_background, set_light_background, stderr_is_tty, stdout_is_tty, Style, Theme};
 pub use summary::{turn_closing, turn_summary, SummaryFacts};
 pub use text::{clock_12h, grouped, human_count, human_duration, local_clock};
-pub use width::{char_width, display_width, terminal_width, truncate_to_width, width_from_env, DEFAULT_WIDTH, MIN_WIDTH};
+pub use width::{char_width, clean, display_width, set_no_colour_anywhere, terminal_width, truncate_to_width, width_from_env, DEFAULT_WIDTH, MIN_WIDTH};
 pub use wrap::wrap_to_width;
 pub use workflows::{workflows_text, DelegationRow, OpenWorkerRow, WorkflowFacts};
 
@@ -141,7 +141,8 @@ mod tests {
             (status_line("m", Duration::from_secs(3), Some("a"), 40, ON), status_line("m", Duration::from_secs(3), Some("a"), 40, OFF)),
         ];
         for (styled, plain) in pairs {
-            assert_eq!(strip_ansi(&styled), plain);
+            // Meters are the one exception: with colour off their empty dots turn to `○`.
+            assert_eq!(strip_ansi(&styled), plain.replace('○', "●"));
         }
     }
 }

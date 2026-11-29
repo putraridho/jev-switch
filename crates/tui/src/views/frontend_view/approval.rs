@@ -8,8 +8,8 @@
 use super::theme::Theme;
 use super::CARD_INPUT_ROWS;
 use crate::input::line_editor::approval::AnswerKey;
-use crate::render::look::{self, caps, keys, marker, rule, Look};
-use crate::render::{display_width, strip_ansi, truncate_to_width, wrap_to_width};
+use crate::render::look::{self, decide_rule, keys, marker, Look};
+use crate::render::{display_width, truncate_to_width, wrap_to_width};
 
 /// How far the card's body sits in from the rule.
 const INDENT: &str = "  ";
@@ -18,20 +18,6 @@ const INDENT: &str = "  ";
 /// secondary otherwise.
 pub(super) fn choice(label: &str, selected: bool, width: usize, th: &Theme) -> String {
     look::list_row(selected, label, width, &Look::new(th.0))
-}
-
-/// An amber rule with `title` set into it in spaced capitals, and `right` (may be empty)
-/// near its end: `── W1 · CODEX ASKS ────────── for: tests for the empty case ──`.
-pub(super) fn decide_rule(title: &str, right: &str, width: usize, lk: &Look) -> String {
-    let title = caps(title);
-    let tw = display_width(&title);
-    let rw = if right.is_empty() { 0 } else { display_width(right) + 4 };
-    let fill = width.saturating_sub(4 + tw + rw).max(1);
-    let mut row = format!("{} {} {}", lk.decide("──"), lk.decide(&title), lk.decide(&rule(fill)));
-    if !right.is_empty() {
-        row.push_str(&format!(" {} {}", lk.faint(right), lk.decide("──")));
-    }
-    truncate_to_width(&row, width)
 }
 
 /// The title of an approval card: `allow this command?` for a shell command, `allow Edit?`
@@ -61,8 +47,8 @@ fn choice_rows(choices: &[Choice], width: usize, lk: &Look) -> Vec<String> {
     };
     let pieces: Vec<String> = choices.iter().map(piece).collect();
     let one = format!("{INDENT}{}", pieces.join("  "));
-    if display_width(&strip_ansi(&one)) <= width {
-        return vec![one];
+    if display_width(&one) <= width {
+        return vec![truncate_to_width(&one, width)];
     }
     pieces.iter().map(|p| truncate_to_width(&format!("{INDENT}{p}"), width)).collect()
 }
@@ -107,7 +93,7 @@ fn approval_rows(a: &crate::app::screen_state::Approval, w: usize, lk: &Look) ->
         .map(|(i, (key, _))| {
             let (k, label) = match key {
                 AnswerKey::Yes => ("y", "Allow once".to_string()),
-                AnswerKey::Always => ("a", format!("Always for {}", a.always.as_deref().unwrap_or_default())),
+                AnswerKey::Always => ("a", format!("Always for {}", jev_shared::domain::text::one_line(a.always.as_deref().unwrap_or_default()))),
                 AnswerKey::No | AnswerKey::Interrupt => ("n", "No, and say why".to_string()),
             };
             Choice { key: k, label, selected: i == a.selected }
@@ -115,8 +101,8 @@ fn approval_rows(a: &crate::app::screen_state::Approval, w: usize, lk: &Look) ->
         .collect();
     rows.extend(choice_rows(&choices, w, lk));
     if let Some(note) = &a.note {
-        for line in wrap_to_width(note, w.saturating_sub(2)) {
-            rows.push(format!("{INDENT}{}", lk.decide(&line)));
+        for line in wrap_to_width(&crate::render::clean(note), w.saturating_sub(2)) {
+            rows.push(truncate_to_width(&format!("{INDENT}{}", lk.decide(&line)), w));
         }
     }
     rows.push(keys(&[("←→", "choose"), ("enter", "confirm"), ("esc", "no"), ("ctrl c", "stop the turn")], w, lk));
@@ -151,7 +137,7 @@ mod tests {
     use crate::render::{ColorDepth, Style};
 
     fn plain() -> Look {
-        Look::with(Style::off(), ColorDepth::TrueColor, false)
+        Look::with(Style::off(), ColorDepth::TrueColor, crate::render::look::DARK)
     }
 
     #[test]
@@ -164,7 +150,7 @@ mod tests {
         assert!(w.ends_with("─ for: tests ──"), "{w}");
         assert_eq!(display_width(&w), 50);
         assert_eq!(approval_title("Edit", None), "allow Edit?");
-        let on = decide_rule("confirm", "", 30, &Look::with(Style::on(), ColorDepth::TrueColor, false));
+        let on = decide_rule("confirm", "", 30, &Look::with(Style::on(), ColorDepth::TrueColor, crate::render::look::DARK));
         assert!(on.contains("38;2;226;174;76"), "amber: {on:?}");
     }
 

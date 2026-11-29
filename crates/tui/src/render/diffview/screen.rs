@@ -27,9 +27,7 @@ pub struct ChangesView<'a> {
     pub turns: &'a [TurnRow],
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
-}
+use crate::render::text::plural;
 
 /// `CHANGES ── this session · 3 files · +54 −13 ─────`, the counts coloured.
 fn title(view: &ChangesView<'_>, lk: &Look, width: usize) -> String {

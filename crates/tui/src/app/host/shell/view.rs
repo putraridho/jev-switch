@@ -30,6 +30,9 @@ pub fn head(command: &str, width: usize, lk: &Look) -> String {
 
 /// One line of the command's output: indented, secondary, its failure words in alert.
 pub fn output_line(line: &str, lk: &Look) -> String {
+    // A command's output is untrusted (`ls --color`, a hostile file name): cleaned first.
+    let line = crate::render::clean(line);
+    let line: &str = &line;
     let mut out = String::from(INDENT);
     let mut plain = String::new();
     for word in split_words(line) {
@@ -133,11 +136,11 @@ mod tests {
     use std::time::Duration;
 
     fn plain() -> Look {
-        Look::with(Style::off(), ColorDepth::TrueColor, false)
+        Look::with(Style::off(), ColorDepth::TrueColor, crate::render::look::DARK)
     }
 
     fn colour() -> Look {
-        Look::with(Style::on(), ColorDepth::TrueColor, false)
+        Look::with(Style::on(), ColorDepth::TrueColor, crate::render::look::DARK)
     }
 
     fn run(code: Option<i32>, took_ms: u64) -> ShellRun {

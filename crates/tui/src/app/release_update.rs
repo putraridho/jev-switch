@@ -215,7 +215,7 @@ fn fetch(url: &str, dest: Option<&Path>, max_bytes: u64, allow: Allow) -> Result
     }
     let out = cmd.arg("--").arg(url).stdin(Stdio::null()).output().map_err(|e| format!("could not run curl: {e}"))?;
     if !out.status.success() {
-        let why = crate::render::clean_text(&String::from_utf8_lossy(&out.stderr));
+        let why = crate::render::clean(&String::from_utf8_lossy(&out.stderr)).into_owned();
         return Err(format!("downloading {url} failed ({}){}", out.status, if why.trim().is_empty() { String::new() } else { format!(": {}", why.trim()) }));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
@@ -393,7 +393,7 @@ pub fn install(release: &Release, dir: &Path, mods: Option<&Path>, on_line: &mut
     tar.arg(if release.platform.archive() == Archive::TarGz { "-xzf" } else { "-xf" });
     let tar = tar.arg(&archive).arg("-C").arg(&unpacked).stdin(Stdio::null()).output().map_err(|e| format!("could not run tar: {e}"))?;
     if !tar.status.success() {
-        return Err(format!("could not unpack the download ({}): {}", tar.status, crate::render::clean_text(&String::from_utf8_lossy(&tar.stderr)).trim()));
+        return Err(format!("could not unpack the download ({}): {}", tar.status, crate::render::clean(&String::from_utf8_lossy(&tar.stderr)).trim()));
     }
     let root = unpacked.join(release.top_dir());
     if let Some(missing) = files.iter().find(|f| !is_plain_file(&root.join(f))) {

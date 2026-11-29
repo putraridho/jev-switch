@@ -65,8 +65,12 @@ fn local_hour_minute(unix_seconds: u64) -> Option<(u32, u32)> {
     Some((u32::try_from(tm.hour).ok()?, u32::try_from(tm.min).ok()?))
 }
 
-pub(super) fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
+pub use jev_shared::domain::wording::{count, plural};
+
+/// `0:42`, `12:05`: how long something has run, from milliseconds.
+pub fn elapsed_clock(ms: u64) -> String {
+    let s = ms / 1000;
+    format!("{}:{:02}", s / 60, s % 60)
 }
 
 pub(super) fn capitalised(s: &str) -> String {

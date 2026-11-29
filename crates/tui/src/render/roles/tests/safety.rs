@@ -13,7 +13,7 @@ use super::*;
 
     #[test]
     fn untrusted_text_in_output_edits_and_reasoning_is_neutralised() {
-        let lk = crate::render::look::Look::with(ON, crate::render::ColorDepth::Ansi16, false);
+        let lk = crate::render::look::Look::with(ON, crate::render::ColorDepth::Ansi16, crate::render::look::DARK);
         let out = tool_output_fold_in("Bash", false, &format!("first\n{EVIL}"), &lk, 80).unwrap_or_default();
         assert_safe(&out);
         assert!(out.contains("\x1b[2m"), "our colour stays: {out:?}");

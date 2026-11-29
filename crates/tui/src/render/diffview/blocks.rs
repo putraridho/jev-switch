@@ -25,8 +25,10 @@ pub(super) enum Block {
     },
 }
 
+/// A diff line as it shows: the file's text is untrusted, so escapes and controls go
+/// (a hidden `ESC[8m` must never conceal code under review) and tabs become spaces.
 fn expand_tabs(s: &str) -> String {
-    s.replace('\t', "    ")
+    crate::render::clean(s).into_owned()
 }
 
 pub(super) fn blocks_of(hunk: &Hunk) -> Vec<Block> {

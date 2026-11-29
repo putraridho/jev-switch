@@ -40,7 +40,9 @@ pub(super) fn gutter_setting(value: Option<&str>) -> bool {
 /// A plain engine note ("[jev] unavailable ...") as a warning line: the bracketed tag
 /// becomes a prefix (`jev: unavailable ...`).
 pub fn note_line(line: &str, style: Style) -> String {
-    let line = line.trim();
+    // Notes can quote the person's own text, paths and I/O errors: one clean line.
+    let line = jev_shared::domain::text::one_line(line);
+    let line = line.as_str();
     let text = match line.strip_prefix('[').and_then(|r| r.split_once("] ")) {
         Some((tag, rest)) => format!("{tag}: {rest}"),
         None => line.to_string(),
@@ -56,7 +58,7 @@ pub(super) fn steerable_text(text: &str) -> bool {
 
 /// `↳ message (taken into the running turn)`: a queued message the model has now.
 pub(super) fn steered_line(text: &str, style: Style) -> String {
-    let shown = text.lines().next().unwrap_or_default();
+    let shown = jev_shared::domain::text::one_line(text.lines().next().unwrap_or_default());
     let more = if text.lines().count() > 1 { " …" } else { "" };
     format!("  {} {}{more} {}", style.cyan("↳"), shown, style.dim("(taken into the running turn)"))
 }

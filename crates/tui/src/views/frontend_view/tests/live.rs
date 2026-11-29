@@ -31,7 +31,7 @@ fn a_running_turn_shows_the_working_row_the_queue_and_the_keys_for_now() {
     a.queue.push_back("then run clippy".into());
     let s = screen(&a, 80);
     let work = s.lines().nth(1).unwrap_or_default();
-    assert!(work.starts_with("  ● running cargo test  ●●●●●  0s") && work.ends_with("claude · sonnet-5-5   [esc] stop"), "a still meter without colour: {work}");
+    assert!(work.starts_with("  ● running cargo test  ●●●○○  0s") && work.ends_with("claude · sonnet-5-5   [esc] stop"), "a still meter without colour: {work}");
     assert!(s.contains("\n  #1 then run clippy\n"), "{s}");
     assert!(s.contains("› type to queue a message for after this turn"), "{s}");
     assert!(s.lines().last().is_some_and(|l| l.starts_with("EDIT   auto · claude · sonnet-5-5") && l.ends_with("[⏎] queue   [⇧⇥] mode")), "Esc is said once, on the working row: {s}");

@@ -1,12 +1,13 @@
 //! `/commit` and `/pr`: the agent is asked to do the git work, with a prompt that says what
 //! a good commit and a good pull request are in this repository. The prompts are pure, so
 //! what they promise (never push without being told, never commit secrets) is a unit test.
-//! Each opens with a [`run_card`](crate::repl::run_card) saying what it is about to do.
+//! Each opens with a [`Sheet`](crate::render::sheet::Sheet) saying what it is about to do.
 
 use std::path::Path;
 
 use crate::render::look::Look;
-use crate::repl::run_card::{self, Card};
+use crate::render::sheet::{self, Sheet};
+use crate::render::text::count;
 use crate::repl::session::Repl;
 
 use jev_shared::infrastructure::git_guard::no_repo_programs;
@@ -41,16 +42,16 @@ pub fn changed_files(dir: &Path) -> Vec<String> {
 /// `/commit`'s card: how many files, the person's words about the change behind the rule,
 /// and the files. It runs straight away, so it offers no keys.
 pub fn commit_card(files: &[String], hint: Option<&str>, width: usize, lk: &Look) -> Vec<String> {
-    let right = if files.is_empty() { "nothing changed".to_string() } else { run_card::count(files.len(), "file") };
-    let card = Card {
+    let right = if files.is_empty() { "nothing changed".to_string() } else { count(files.len(), "file") };
+    let card = Sheet {
         title: "commit",
         right,
         about: Some("written in this repo's message style".into()),
         body: hint.map(|h| vec![h.to_string()]).unwrap_or_default(),
         files: files.to_vec(),
-        keys: &[],
+        ..Sheet::default()
     };
-    run_card::render(&card, width, lk)
+    sheet::sheet(&card, width, lk)
 }
 
 /// `/pr`'s card: where the branch goes, and the branch made first when the repository is on a
@@ -62,15 +63,14 @@ pub fn pr_card(base: Option<&str>, branch: Option<&str>, task: Option<&str>, wid
         Some(_) => None,
         None => Some("detached head: a branch comes first".to_string()),
     };
-    let card = Card {
+    let card = Sheet {
         title: "pr",
         right: format!("{} → {base}", branch.unwrap_or("HEAD")),
         about: Some("titled and described from the branch's commits; pushed only through gh".into()),
         body: first.into_iter().collect(),
-        files: Vec::new(),
-        keys: &[],
+        ..Sheet::default()
     };
-    run_card::render(&card, width, lk)
+    sheet::sheet(&card, width, lk)
 }
 
 impl Repl {
@@ -82,13 +82,13 @@ impl Repl {
 
     /// Open `/commit` with its card.
     pub(super) fn commit_opening(&self, hint: Option<&str>) {
-        let width = run_card::card_width(self.console.width());
+        let width = sheet::sheet_width(self.console.width());
         self.show_card(&commit_card(&changed_files(self.engine.dir()), hint, width, &Look::new(self.out_style())));
     }
 
     /// Open `/pr` with its card.
     pub(super) fn pr_opening(&self, base: Option<&str>, branch: Option<&str>, task: Option<&str>) {
-        let width = run_card::card_width(self.console.width());
+        let width = sheet::sheet_width(self.console.width());
         self.show_card(&pr_card(base, branch, task, width, &Look::new(self.out_style())));
     }
 }
@@ -189,7 +189,7 @@ mod tests {
     }
 
     fn plain() -> Look {
-        Look::with(crate::render::Style::off(), crate::render::ColorDepth::TrueColor, false)
+        Look::with(crate::render::Style::off(), crate::render::ColorDepth::TrueColor, crate::render::look::DARK)
     }
 
     #[test]

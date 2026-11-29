@@ -186,7 +186,7 @@ mod tests {
     use crate::render::test_facts::*;
 
     fn truecolor() -> Look {
-        Look::with(ON, ColorDepth::TrueColor, false)
+        Look::with(ON, ColorDepth::TrueColor, crate::render::look::DARK)
     }
 
     #[test]

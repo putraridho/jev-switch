@@ -77,7 +77,7 @@ impl DiffOpts {
 /// A file's title over its diff: `src/a.rs  +2 −1 ┄┄┄┄┄┄`, the path secondary, the counts
 /// coloured, a dashed rule to the edge. `note` (may be empty) follows the path, faint.
 fn file_title(path: &str, note: &str, counts: &str, lk: &Look, width: usize) -> String {
-    let mut head = lk.secondary(path);
+    let mut head = lk.secondary(&jev_shared::domain::text::one_line(path));
     if !note.is_empty() {
         head.push_str(&lk.faint(&format!(" · {note}")));
     }

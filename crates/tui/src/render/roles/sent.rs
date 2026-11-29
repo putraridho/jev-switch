@@ -21,6 +21,7 @@ pub fn sent_block(text: &str, first: bool, stamp: Option<&str>, style: Style, wi
     let right = if stamp.is_empty() { 0 } else { display_width(stamp) + 2 };
     let avail = row_w.saturating_sub(GUTTER + right).max(1);
     let mut lines: Vec<String> = Vec::new();
+    let text = crate::render::clean(text);
     for line in text.split('\n') {
         for part in wrap_to_width(line, avail) {
             let mut row = lk.ink(&part);
@@ -48,6 +49,7 @@ pub fn route_row(f: &RouteFacts, style: Style, width: usize) -> String {
     let who = if f.model.is_empty() { f.provider.clone() } else { format!("{} · {}", f.provider, f.model) };
     let why = short_reason(&f.reason);
     let why = if why.is_empty() { f.task.clone() } else { why };
+    let (who, why) = (jev_shared::domain::text::one_line(&who), jev_shared::domain::text::one_line(&why));
     let line = if why.is_empty() { format!("⇄ {who}") } else { format!("⇄ {who}   {why}") };
     let width = clamp_width(width);
     truncate_to_width(&format!("{}{}", " ".repeat(GUTTER), lk.faint(&line)), width)

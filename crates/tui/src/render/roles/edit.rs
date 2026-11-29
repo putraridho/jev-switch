@@ -1,7 +1,7 @@
 //! An edit as a small diff under its row.
 
 use super::tool::{look, plural};
-use crate::render::ansi::clean_text;
+use crate::render::width::clean;
 use crate::render::look::{dashed, Look, GUTTER};
 use crate::render::style::Style;
 use crate::render::width::{clamp_width, display_width, truncate_to_width};
@@ -40,8 +40,8 @@ pub(crate) fn edit_preview_in(removed: &[String], added: &[String], start: Optio
     let shown: Vec<(bool, String, usize)> = removed
         .iter()
         .enumerate()
-        .map(|(i, l)| (false, format!("- {}", clean_text(l)), i))
-        .chain(added.iter().enumerate().map(|(i, l)| (true, format!("+ {}", clean_text(l)), i)))
+        .map(|(i, l)| (false, format!("- {}", clean(l)), i))
+        .chain(added.iter().enumerate().map(|(i, l)| (true, format!("+ {}", clean(l)), i)))
         .collect();
     let total = shown.len();
     for (is_added, text, i) in shown.into_iter().take(EDIT_PREVIEW_LINES) {

@@ -4,12 +4,17 @@ use crate::render::Style;
 
 /// The roles colour plays on this screen, in one place, painted in the jev palette
 /// (`render::look`). Nothing here is colour alone: each role also has a glyph or a word.
-pub(super) struct Theme(pub(super) Style);
+pub(super) struct Theme(pub(super) Style, Look);
 
 impl Theme {
+    /// The theme for a frame: one painter built here and reused by every role below.
+    pub(super) fn new(style: Style) -> Self {
+        Self(style, Look::new(style))
+    }
+
     /// The painter for this frame.
     pub(super) fn look(&self) -> Look {
-        Look::new(self.0)
+        self.1
     }
     pub(super) fn muted(&self, s: &str) -> String {
         self.look().faint(s)
@@ -56,7 +61,7 @@ mod tests {
         assert_eq!(keycap_name("Enter"), "⏎");
         assert_eq!(keycap_name("Ctrl+C"), "ctrl c");
         assert_eq!(keycap_name("n/Esc"), "n/esc");
-        let th = Theme(Style::off());
+        let th = Theme::new(Style::off());
         assert_eq!(th.keys(&[("Enter", "send"), ("Shift+Tab", "mode")], 40), "[⏎] send   [⇧⇥] mode");
         assert_eq!(th.keys(&[("Enter", "send"), ("Shift+Tab", "mode")], 12), "[⏎] send", "a hint that does not fit is left off whole");
     }

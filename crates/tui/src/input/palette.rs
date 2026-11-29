@@ -1,7 +1,7 @@
 //! The Ctrl-K command palette: fuzzy search over commands, sessions, files and settings.
 
 use crate::render::look::Look;
-use crate::render::sheet::{self, SheetRow};
+use crate::render::sheet::{self, Group, SheetRow};
 
 /// What an entry opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -78,8 +78,8 @@ pub fn row(e: &Entry, selected: bool, width: usize, lk: &Look) -> String {
 }
 
 /// The ranked entries as sheet rows under their kind's heading, `selected` marked.
-pub fn sheet_rows(entries: &[Entry], selected: usize) -> Vec<SheetRow> {
-    entries.iter().enumerate().map(|(i, e)| SheetRow { group: Some(e.kind.title()), text: e.label.clone(), right: e.kind.tag().to_string(), selected: i == selected }).collect()
+pub fn sheet_rows(entries: &[Entry], selected: usize) -> Vec<Group> {
+    sheet::grouped_rows(entries.iter().enumerate().map(|(i, e)| (Some(e.kind.title()), SheetRow::new(e.label.clone(), "", i == selected).right(e.kind.tag()))).collect())
 }
 
 #[cfg(test)]
@@ -115,7 +115,7 @@ mod tests {
     }
 
     fn plain() -> Look {
-        Look::with(crate::render::Style::off(), crate::render::ColorDepth::TrueColor, false)
+        Look::with(crate::render::Style::off(), crate::render::ColorDepth::TrueColor, crate::render::look::DARK)
     }
 
     #[test]
@@ -126,8 +126,9 @@ mod tests {
 
     #[test]
     fn sheet_rows_group_by_kind() {
-        let rows = sheet_rows(&[e(Kind::Command, "/a"), e(Kind::File, "b.rs")], 1);
-        assert_eq!((rows[0].group, rows[0].selected, rows[1].group, rows[1].selected), (Some("commands"), false, Some("files"), true));
-        assert_eq!(rows[1].right, "file");
+        let groups = sheet_rows(&[e(Kind::Command, "/a"), e(Kind::File, "b.rs")], 1);
+        assert_eq!(groups.iter().map(|g| g.label.as_deref()).collect::<Vec<_>>(), [Some("COMMANDS"), Some("FILES")]);
+        assert_eq!((groups[0].rows[0].selected, groups[1].rows[0].selected), (false, true));
+        assert_eq!(groups[1].rows[0].right, "file");
     }
 }

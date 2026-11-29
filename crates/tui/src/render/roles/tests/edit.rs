@@ -8,7 +8,7 @@ use crate::render::ColorDepth;
         let added = vec!["let a = 2;".to_string(), "let b = 3;".to_string()];
         let head = format!("       +2 −1 {}", "┄".repeat(80 - 13));
         assert_eq!(edit_preview_at(&removed, &added, Some(9), OFF, 80), format!("{head}\n        9 - let a = 1;\n        9 + let a = 2;\n       10 + let b = 3;"));
-        let lk = Look::with(ON, ColorDepth::TrueColor, false);
+        let lk = Look::with(ON, ColorDepth::TrueColor, crate::render::look::DARK);
         let on = edit_preview_in(&removed, &added, Some(9), &lk, 40);
         let rows: Vec<&str> = on.lines().collect();
         assert!(rows[1].contains("\x1b[48;2;51;32;27m") && rows[1].contains("38;2;239;125;97"), "a removed line: rust on the removed tint: {:?}", rows[1]);

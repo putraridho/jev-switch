@@ -203,7 +203,7 @@ mod tests {
     use crate::render::{ColorDepth, Style};
 
     fn plain() -> Look {
-        Look::with(Style::off(), ColorDepth::TrueColor, false)
+        Look::with(Style::off(), ColorDepth::TrueColor, crate::render::look::DARK)
     }
 
     #[test]

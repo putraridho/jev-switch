@@ -186,10 +186,10 @@ fn the_side_panel_shows_the_last_turn_its_plans_and_context() {
         "plan    71% of codex",
         "",
         "PLANS ────────────────────────────",
-        "codex     ●●●●●●●●●●  71%",
+        "codex     ●●●●●●●○○○  71%",
         "",
         "CONTEXT ────────────────────── 21%",
-        "●●●●●●●●●●",
+        "●●○○○○○○○○",
         "",
         "/why for the whole decision",
     ];
@@ -216,7 +216,7 @@ fn the_side_panel_shows_the_team_while_workers_are_open() {
         "◆ w0 codex    review",
         "",
         "PLANS ────────────────────────────",
-        "claude    ●●●●●●●●●●  42%",
+        "claude    ●●●●○○○○○○  42%",
     ];
     assert_eq!(&panel[..expected.len()], &expected, "{panel:#?}");
     assert!(panel.contains(&"CONTEXT ────────────────────── 21%".to_string()) && panel.contains(&"41,203 tokens".to_string()), "{panel:#?}");

@@ -1,8 +1,8 @@
 //! The flow diagram of a whole turn and its Markdown export.
 
-use crate::render::look::Look;
+use crate::render::look::{caps, titled, Line, Look};
 use crate::render::{display_width, Style};
-use crate::views::agent_render::{body_width, clamp_width, clean, fit, title_rule, under_gutter};
+use crate::views::agent_render::{body_width, clamp_width, clean, fit, under_gutter};
 use crate::views::agent_workers::{WorkerInfo, WorkerState};
 
 /// The whole turn as a team strip under a `TEAM ──── 1 of 2 merged back` rule: the planner
@@ -13,7 +13,7 @@ pub fn flow_diagram(planner: &str, workers: &[WorkerInfo], width: usize, style: 
     let lk = Look::new(style);
     let room = body_width(width);
     let done = workers.iter().filter(|w| w.state == WorkerState::Done).count();
-    let mut out = vec![title_rule("team", |t| lk.faint(t), &lk.faint(&format!("{done} of {} merged back", workers.len())), room, &lk)];
+    let mut out = vec![titled(&lk.faint(&caps("team")), &lk.faint(&format!("{done} of {} merged back", workers.len())), Line::SECTION, room, &lk)];
     out.push(format!("{} {}", lk.ink("● planner"), lk.secondary(&fit(planner, room.saturating_sub(10)))));
     if workers.is_empty() {
         out.push(lk.faint("  no workers yet"));
@@ -38,9 +38,7 @@ pub fn flow_diagram(planner: &str, workers: &[WorkerInfo], width: usize, style: 
 }
 
 /// `s` padded with spaces to `w` columns.
-fn pad(s: &str, w: usize) -> String {
-    format!("{s}{}", " ".repeat(w.saturating_sub(display_width(s))))
-}
+use crate::render::width::pad_to_width as pad;
 
 /// The diagram as a Markdown section, for export.
 pub fn flow_markdown(planner: &str, workers: &[WorkerInfo]) -> String {

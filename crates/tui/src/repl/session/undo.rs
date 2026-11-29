@@ -45,7 +45,8 @@ impl Repl {
                 let mut parts: Vec<String> = Vec::new();
                 for (verb, list) in [("restored", &r.restored), ("removed", &r.removed), ("recreated", &r.recreated)] {
                     if !list.is_empty() {
-                        parts.push(format!("{verb} {}", list.join(", ")));
+                        // Paths come from git as raw bytes: never print one unclean.
+                        parts.push(format!("{verb} {}", jev_shared::domain::text::one_line(&list.join(", "))));
                     }
                 }
                 self.console.out(&format!("{} reverted: {}", style.green("✓"), parts.join("; ")));

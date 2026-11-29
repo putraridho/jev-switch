@@ -4,7 +4,7 @@ use std::path::Path;
 
 use super::group::{tool_kind, ToolKind};
 use super::tool::{is_delegate, look, plural, step_line, step_verb, tool_name, under_detail, verb_cell};
-use crate::render::ansi::clean_text;
+use crate::render::width::clean;
 use crate::render::changes::relativize_paths;
 use crate::render::look::Look;
 use crate::render::style::Style;
@@ -124,7 +124,7 @@ pub fn tool_output_fold(tool: &str, ok: bool, text: &str, style: Style, width: u
 }
 
 pub(crate) fn tool_output_fold_in(tool: &str, ok: bool, text: &str, lk: &Look, width: usize) -> Option<String> {
-    let lines: Vec<String> = clean_text(text).lines().filter(|l| !l.trim().is_empty()).map(|l| l.trim_end().to_string()).collect();
+    let lines: Vec<String> = clean(text).lines().filter(|l| !l.trim().is_empty()).map(|l| l.trim_end().to_string()).collect();
     let tool_lc = tool.to_ascii_lowercase();
     let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
     let shell = matches!(tool_lc.as_str(), "bash" | "shell");

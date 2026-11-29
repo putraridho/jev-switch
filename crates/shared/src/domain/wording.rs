@@ -1,5 +1,15 @@
 //! How counts and durations read to a person. No other module of this crate is needed here.
 
+/// `n` with its noun in the right number: `1 part`, `3 parts`.
+pub fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// `n` with a noun that takes an `s` in the plural: `1 file`, `3 files`.
+pub fn count(n: usize, noun: &str) -> String {
+    plural(n, noun, &format!("{noun}s"))
+}
+
 /// A token count the way people read it: `189`, `1.2K`, `45K`, `1.2M`.
 pub fn human_count(n: u64) -> String {
     fn scaled(n: u64, unit: u64, suffix: &str) -> String {

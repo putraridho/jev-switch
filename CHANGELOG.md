@@ -4,6 +4,13 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Meters read without colour.** With `NO_COLOR`, `--no-color`, `JEV_THEME=mono` or in a pipe, the empty dots of every meter (plans, context, effort, the orchestration cutoff, the working row) are now `○`, so `●●●●○○○○○○` no longer shows as ten full dots.
+- **The light theme applies everywhere.** `JEV_THEME=light` and a light `COLORFGBG` now also colour the startup banner, `-p`, `doctor` and the inline screen, and the terminal is asked about its background before the banner prints. Faint text on the light theme is darker (it now passes 4.5:1), and on 16-colour light terminals amber and green use darker shades that read on white.
+- **Greys stay grey on 256-colour terminals.** Rules, keycaps and tints now map to the grey ramp instead of turning olive or pure black.
+- **Piped output is 80 columns wide.** Rules and right-aligned columns in pipes (`doctor`, a piped session) follow `COLUMNS`, else 80, instead of filling 4,096 columns.
+- **Safer handling of text from models, commands and files.** Escape sequences (colours included), control characters and terminal commands in worker reasoning and results, shell output, diff lines and paths, file names in `/undo`, notes, queued messages, session titles and approval notes are removed before they are drawn, so nothing can hide code under review, retitle the terminal or write the clipboard. Tabs are expanded to spaces instead of disappearing, and cut text never splits an emoji or a flag.
+- **The header fills the whole row** when nothing sits on its right.
+
 ## 1.17.0
 
 Orchestration that actually fires, mouse selection and live workers on the full screen, and long outputs kept whole.

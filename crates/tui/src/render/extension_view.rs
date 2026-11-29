@@ -11,9 +11,7 @@ use crate::render::look::{dashed, menu_top, section, Look};
 use crate::render::{display_width, truncate_to_width, Style};
 
 /// `s` padded with spaces to `w` columns (never cut).
-fn pad(s: &str, w: usize) -> String {
-    format!("{s}{}", " ".repeat(w.saturating_sub(display_width(s))))
-}
+use crate::render::width::pad_to_width as pad;
 
 /// A file that was skipped: it failed to load, so the alert mark.
 fn problem(text: &str, lk: &Look) -> String {
@@ -47,9 +45,7 @@ fn next_steps(pairs: &[(&str, &str)], width: usize, lk: &Look) -> Vec<String> {
 }
 
 /// `n noun` with the noun in the plural when `n` is not one.
-fn count(n: usize, noun: &str) -> String {
-    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
-}
+use crate::render::text::count;
 
 /// Rows of entries under faint column names: `name`, `from`, `about`. Recipes add their steps
 /// to `from`.
@@ -290,7 +286,7 @@ mod tests {
         assert!(text.contains("\n┄┄┄") && text.contains("read /skill show <name>") && text.contains("start /skill new <name>"), "{text}");
         fits(&text, 100);
         fits(&skills_text(&lib, Style::off(), 30), 30);
-        let lk = Look::with(Style::on(), crate::render::ColorDepth::TrueColor, false);
+        let lk = Look::with(Style::on(), crate::render::ColorDepth::TrueColor, crate::render::look::DARK);
         assert_eq!(strip_ansi(&entry_table(&lib.entries.iter().collect::<Vec<_>>(), 100, &lk).join("\n")), lines[1..4].join("\n"));
     }
 

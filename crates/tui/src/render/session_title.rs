@@ -11,7 +11,8 @@ const FILLER: [&str; 8] = ["please ", "can you ", "could you ", "would you ", "i
 /// first letter capitalised, cut at [`MAX_TITLE_COLUMNS`] columns. Empty for a message with
 /// no words (a slash command is not a title).
 pub fn auto_title(first_message: &str) -> String {
-    let text = first_message.trim();
+    let text = crate::render::clean(first_message);
+    let text = text.trim();
     if text.starts_with('/') {
         return String::new();
     }

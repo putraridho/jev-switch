@@ -13,7 +13,7 @@ fn the_changes_screen_has_a_header_a_file_list_turns_the_diff_and_keys() {
     let out = render_changes(&view, &opts(60, Layout::Unified), OFF);
     no_esc(&out);
     let l = lines(&out);
-    assert_eq!(l[0], format!("CHANGES ── this session · 2 files · +2 −1 {}", "─".repeat(17)));
+    assert_eq!(l[0], format!("CHANGES ── this session · 2 files · +2 −1 {}", "─".repeat(18)));
     assert_eq!(l[2], "▸ src/a.rs   +1 −1");
     assert_eq!(l[3], "  docs/b.md  +1");
     assert!(l[5].starts_with("BY TURN ─"), "{out}");

@@ -4,7 +4,8 @@
 //! Each field is a label in faint spaced capitals over a `›` input line on an underline: the
 //! underline is ink while the field is being typed in, the empty colour otherwise.
 
-use super::{approval::{choice, decide_rule}, theme::Theme, CARD_INPUT_ROWS};
+use super::{approval::choice, theme::Theme, CARD_INPUT_ROWS};
+use crate::render::look::decide_rule;
 use crate::app::screen_state::Elicitation;
 use crate::render::look::{caps, keys, rule, Look};
 use crate::render::{truncate_to_width, wrap_to_width};
@@ -96,7 +97,7 @@ mod tests {
     use crate::render::{display_width, ColorDepth, Style};
 
     fn plain() -> Look {
-        Look::with(Style::off(), ColorDepth::TrueColor, false)
+        Look::with(Style::off(), ColorDepth::TrueColor, crate::render::look::DARK)
     }
 
     #[test]
@@ -104,7 +105,7 @@ mod tests {
         assert_eq!(label("Branch name", "1/2 · required", 40, &plain()), "BRANCH NAME  1/2 · REQUIRED");
         let rows = input_rows(&["main".into()], 10, false, &plain());
         assert_eq!(rows, vec!["› main".to_string(), "──────────".to_string()]);
-        let on = Look::with(Style::on(), ColorDepth::TrueColor, false);
+        let on = Look::with(Style::on(), ColorDepth::TrueColor, crate::render::look::DARK);
         assert!(label("x", "", 10, &on).contains("38;2;138;132;120"), "faint");
         let focused = input_rows(&[], 6, true, &on);
         assert!(focused[1].contains("38;2;242;239;232"), "ink underline while typing: {focused:?}");

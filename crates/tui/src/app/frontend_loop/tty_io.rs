@@ -15,7 +15,6 @@ use crate::views::frontend_view as view;
 /// ignore the request).
 pub(super) fn keys_on() -> std::io::Result<()> {
     terminal::enable_raw_mode()?;
-    pick_background();
     let mut out = std::io::stdout();
     if FULLSCREEN.load(std::sync::atomic::Ordering::SeqCst) {
         use std::io::Write;
@@ -32,17 +31,6 @@ pub(super) fn keys_on() -> std::io::Result<()> {
     }
     crate::tty::terminal_guard::note_front_keys(true);
     Ok(())
-}
-
-/// Light or dark terminal: what `JEV_THEME` or `COLORFGBG` says, else what the terminal
-/// answers (not asked inside tmux or screen, which may print the question instead).
-fn pick_background() {
-    let var = |k: &str| std::env::var(k).ok();
-    let light = crate::render::background_from_env(var("JEV_THEME").as_deref(), var("COLORFGBG").as_deref()).or_else(|| {
-        let env = term_env();
-        (env.multiplexer.is_none() && env.kind == crate::tty::terminal_environment::Kind::Normal).then(crate::tty::background_query::query_light).flatten()
-    });
-    crate::render::set_light_background(light.unwrap_or(false));
 }
 
 pub(super) fn term_env() -> crate::tty::terminal_environment::TermEnv {

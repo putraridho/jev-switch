@@ -1,7 +1,12 @@
 //! Terminal columns: how wide text is on screen, and cutting or padding it to fit.
 //! Character widths come from the `unicode-width` crate (UAX #11 plus emoji
-//! sequences); escape sequences and control characters count 0.
+//! sequences); escape sequences and control characters count 0. [`clean`] is the one
+//! cleaner for untrusted text.
 
+use std::borrow::Cow;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::render::ansi::{segs, Seg, RESET};
@@ -36,86 +41,124 @@ pub fn char_width(c: char) -> usize {
     c.width().unwrap_or(0)
 }
 
-/// A running width measure. Text is measured in runs, because a character's width can
-/// depend on its neighbours; an escape sequence or control character ends a run.
-struct Run {
-    committed: usize,
-    text: String,
+/// Columns between tab stops: a tab in untrusted text becomes spaces up to the next stop.
+pub const TAB_STOP: usize = 4;
+
+/// Set once at startup when no stream takes colour (`--no-color`, `NO_COLOR`, pipes): then
+/// no SGR can be one of ours, so [`truncate_to_width`] drops every escape.
+static NO_COLOUR_ANYWHERE: AtomicBool = AtomicBool::new(false);
+
+/// Tell the width helpers that no output stream takes colour (see [`truncate_to_width`]).
+pub fn set_no_colour_anywhere(off: bool) {
+    NO_COLOUR_ANYWHERE.store(off, Ordering::Relaxed);
 }
 
-impl Run {
-    fn new() -> Self {
-        Self { committed: 0, text: String::new() }
-    }
-
-    /// Close the current run: what it measured counts for good.
-    fn flush(&mut self) {
-        self.committed += self.text.width();
-        self.text.clear();
-    }
-
-    /// Columns so far if the run ended here.
-    fn width(&self) -> usize {
-        self.committed + self.text.width()
-    }
+/// Whether `esc` is a whole colour/style sequence (`ESC [ digits ; : m`).
+fn is_sgr(esc: &str) -> bool {
+    esc.strip_prefix("\x1b[").and_then(|r| r.strip_suffix('m')).is_some_and(|p| p.bytes().all(|b| b.is_ascii_digit() || b == b';' || b == b':'))
 }
 
-/// Terminal columns `s` takes: ANSI escape sequences count 0, wide characters 2,
-/// combining characters 0, a multi-character emoji (flag, skin tone, ZWJ sequence) as
-/// Unicode says. Newlines and other control characters count 0, so call it per line.
-pub fn display_width(s: &str) -> usize {
-    let mut run = Run::new();
+/// What a terminal would show of `s`: the visible text with every escape sequence and
+/// control character dropped (a newline kept when `keep_newline`), tabs expanded to the next
+/// [`TAB_STOP`], and, when `keep_sgr`, the SGRs that were in it with the byte offset in the
+/// visible text where each one sat.
+fn scan(s: &str, keep_sgr: bool, keep_newline: bool) -> (String, Vec<(usize, &str)>) {
+    let (mut text, mut sgrs, mut line_start) = (String::with_capacity(s.len()), Vec::new(), 0);
     for seg in segs(s) {
         match seg {
-            Seg::Ch(c) if !c.is_control() => run.text.push(c),
-            _ => run.flush(),
+            Seg::Esc(e) if keep_sgr && is_sgr(e) => sgrs.push((text.len(), e)),
+            Seg::Esc(_) => {}
+            Seg::Ch('\t') => {
+                let col = text[line_start..].width();
+                text.extend(std::iter::repeat_n(' ', TAB_STOP - col % TAB_STOP));
+            }
+            Seg::Ch('\n') if keep_newline => {
+                text.push('\n');
+                line_start = text.len();
+            }
+            Seg::Ch(c) if c.is_control() => {}
+            Seg::Ch(c) => text.push(c),
         }
     }
-    run.width()
+    (text, sgrs)
 }
 
-/// `s` cut to at most `width` columns with a trailing `…` when something was cut. Escape
-/// sequences are kept (they take no columns) and a reset is appended after a cut so a
-/// style never leaks past it. Width 0 gives an empty string.
+/// Untrusted text (model output, command output, file names, pasted text) made safe to
+/// print and to style: every escape sequence (CSI and SGR included, OSC, DCS, a bare ESC)
+/// and every C0/C1 control character removed except the newline, tabs expanded to spaces.
+/// Clean text BEFORE styling it, so only our own colour codes reach the terminal. Borrows
+/// when there is nothing to remove.
+pub fn clean(s: &str) -> Cow<'_, str> {
+    if !s.chars().any(char::is_control) {
+        return Cow::Borrowed(s);
+    }
+    Cow::Owned(scan(s, false, true).0)
+}
+
+/// Terminal columns `s` takes, measured as it shows once cleaned: escape sequences and
+/// control characters count 0 (and do not split what they sit between), a tab counts up to
+/// its stop, wide characters 2, combining characters 0, a multi-character emoji (flag, skin
+/// tone, ZWJ sequence) as Unicode says. Newlines count 0, so call it per line.
+pub fn display_width(s: &str) -> usize {
+    if !s.chars().any(char::is_control) {
+        return s.width();
+    }
+    scan(s, false, false).0.width()
+}
+
+/// `s` cut to at most `width` columns with a trailing `…` when something was cut. The text
+/// is cleaned first (escapes other than SGR and every control character dropped, tabs
+/// expanded), then measured, then cut between grapheme clusters. Whole SGR sequences, the
+/// painters' own styling, are kept and take no columns, and a reset follows a cut so a style
+/// never leaks past it; once [`set_no_colour_anywhere`] says no stream takes colour they are
+/// dropped too. Untrusted text must go through [`clean`] before it is painted: this cannot
+/// tell its SGRs from ours. Width 0 gives an empty string.
 pub fn truncate_to_width(s: &str, width: usize) -> String {
-    let fits = display_width(s) <= width;
+    // Plain text that fits, the common case: one measure, no copy work beyond the result.
+    if !s.chars().any(char::is_control) && s.width() <= width {
+        return s.to_string();
+    }
+    let (text, sgrs) = scan(s, !NO_COLOUR_ANYWHERE.load(Ordering::Relaxed), false);
+    let fits = text.width() <= width;
     if width == 0 && !fits {
         return String::new();
     }
-    // Text that fits is still passed through the filter below, only without a cut.
-    let budget = if fits { usize::MAX } else { width - 1 };
-    let (mut out, mut run, mut styled) = (String::new(), Run::new(), false);
-    for seg in segs(s) {
-        match seg {
-            // Only a whole colour/style sequence (`ESC [ ... m`) is kept; any other escape is
-            // dropped, so this never carries a terminal-driving sequence through.
-            Seg::Esc(e) => {
-                let sgr = e.strip_prefix("\x1b[").and_then(|r| r.strip_suffix('m'));
-                if sgr.is_some_and(|p| p.bytes().all(|b| b.is_ascii_digit() || b == b';' || b == b':')) {
-                    styled = true;
-                    run.flush();
-                    out.push_str(e);
-                }
-            }
-            // Control characters are dropped, never passed on.
-            Seg::Ch(c) if c.is_control() => run.flush(),
-            Seg::Ch(c) => {
-                run.text.push(c);
-                if run.width() > budget {
-                    break;
-                }
-                out.push(c);
-            }
-        }
+    let end = if fits { text.len() } else { cut_at(&text, width - 1) };
+    let mut out = String::with_capacity(s.len().min(end * 2 + 16));
+    let mut at = 0;
+    for (pos, e) in sgrs.iter().take_while(|(pos, _)| *pos <= end) {
+        out.push_str(&text[at..*pos]);
+        out.push_str(e);
+        at = *pos;
     }
+    out.push_str(&text[at..end]);
     if fits {
         return out;
     }
     out.push('…');
-    if styled {
+    if sgrs.first().is_some_and(|(pos, _)| *pos <= end) {
         out.push_str(RESET);
     }
     out
+}
+
+/// The byte offset in `text` after the longest run of whole grapheme clusters that fits in
+/// `budget` columns.
+fn cut_at(text: &str, budget: usize) -> usize {
+    let mut end = 0;
+    let mut used = 0;
+    for (i, g) in text.grapheme_indices(true) {
+        used += g.width();
+        if used > budget {
+            break;
+        }
+        end = i + g.len();
+    }
+    // Sums of clusters can disagree with the measure of the whole run; never overflow.
+    while end > 0 && text[..end].width() > budget {
+        end = text[..end].grapheme_indices(true).next_back().map_or(0, |(i, _)| i);
+    }
+    end
 }
 
 /// Plain `s` cut from the START to at most `width` columns, keeping the tail (what
@@ -143,6 +186,24 @@ pub(super) fn truncate_start_to_width(s: &str, width: usize) -> String {
 pub(crate) fn pad_to_width(s: &str, width: usize) -> String {
     let w = display_width(s);
     format!("{s}{}", " ".repeat(width.saturating_sub(w)))
+}
+
+/// `left` and `right` on one row of `width` columns, `right` flush right. When both do not
+/// fit, `left` is cut to make room, down to a few columns; past that `right` gives way.
+pub(crate) fn spread(left: &str, right: &str, width: usize) -> String {
+    let (lw, rw) = (display_width(left), display_width(right));
+    if right.is_empty() {
+        return truncate_to_width(left, width);
+    }
+    if lw + rw + 2 > width {
+        let room = width.saturating_sub(rw + 2);
+        if room < 12 {
+            return truncate_to_width(left, width);
+        }
+        let cut = truncate_to_width(left, room);
+        return format!("{cut}{}{right}", " ".repeat(width - display_width(&cut) - rw));
+    }
+    format!("{left}{}{right}", " ".repeat(width - lw - rw))
 }
 
 #[cfg(test)]
@@ -180,7 +241,8 @@ mod tests {
             ("⚠", 1),
             ("→", 1),
             ("한글", 4),
-            ("\t", 0),
+            ("\t", 4),
+            ("ab\tc", 5),
         ] {
             assert_eq!(display_width(s), w, "{s:?}");
         }
@@ -224,6 +286,45 @@ mod tests {
                 assert!(display_width(&t) <= w, "{s:?} at {w}: {t:?}");
             }
         }
+    }
+
+    #[test]
+    fn clean_strips_every_escape_and_control_and_expands_tabs() {
+        assert!(matches!(clean("plain 日本"), Cow::Borrowed(_)));
+        let s = "\x1b[8;5mhid\x1b[0m\x1b]52;c;QUFB\x07\x1bPq#0\x1b\\\x1bc\u{9b}2J\r\x08\x7fa\tb\nc";
+        assert_eq!(clean(s), "hid2Ja  b\nc", "a tab runs to the next stop");
+    }
+
+    #[test]
+    fn tabs_expand_instead_of_vanishing() {
+        assert_eq!(truncate_to_width("a\tb", 80), "a   b");
+        assert_eq!(truncate_to_width("\tfn x", 80), "    fn x");
+        assert_eq!(display_width("a\tb"), display_width(&truncate_to_width("a\tb", 80)));
+    }
+
+    #[test]
+    fn truncate_measures_after_cleaning_and_keeps_clusters_whole() {
+        // A dropped control used to split what joined once it was gone.
+        for (s, w) in [("#8\u{c}\u{fe0f}\u{17b3d}|--", 7), ("8\x07\u{fe0f}", 1), ("8\x1b[2J\u{fe0f}", 1)] {
+            let t = truncate_to_width(s, w);
+            assert!(display_width(&t) <= w, "{s:?} at {w}: {t:?}");
+            assert_eq!(display_width(s), display_width(&strip_ansi(&clean(s))), "{s:?}");
+        }
+        assert_eq!(truncate_to_width("\u{2764}\u{fe0f}ll", 3), "\u{2764}\u{fe0f}…");
+        assert_eq!(truncate_to_width("a\u{1f1ef}\u{1f1f5}b", 3), "a…", "never half a flag");
+        let cut = truncate_to_width("\x1b[2mhello\x1b[0m world", 7);
+        assert_eq!(cut, "\x1b[2mhello\x1b[0m …\x1b[0m", "our own styling survives the cut");
+    }
+
+    #[test]
+    fn long_input_is_cut_in_one_pass() {
+        // Thousands of columns, styled and plain: each is measured once, not per character.
+        let long = format!("\x1b[2m{}\x1b[0m", "word ".repeat(2000));
+        let cut = truncate_to_width(&long, 80);
+        assert_eq!(display_width(&cut), 80);
+        assert!(cut.starts_with("\x1b[2mword word") && cut.ends_with("…\x1b[0m"));
+        assert_eq!(truncate_to_width(&"x".repeat(10_000), 10_000).len(), 10_000);
+        assert_eq!(display_width(&truncate_to_width(&"日".repeat(10_000), 9)), 9);
     }
 
     #[test]

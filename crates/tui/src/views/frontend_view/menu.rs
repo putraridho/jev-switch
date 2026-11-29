@@ -6,7 +6,7 @@
 use super::theme::Theme;
 use crate::input::menu::{Item, Menu, MENU_ROWS};
 use crate::render::look::Look;
-use crate::render::sheet::{sheet, Sheet, SheetRow};
+use crate::render::sheet::{grouped_rows, sheet, Sheet, SheetRow};
 use crate::render::wrap::wrap_to_width;
 
 /// The most rows the selected item's description takes under the dashed rule.
@@ -16,9 +16,9 @@ const KEYS: [(&str, &str); 4] = [("↑↓", "move"), ("tab", "complete"), ("⏎"
 
 /// A row: what a command does on the left and its name flush right; a bare choice or a file
 /// is its name alone.
-fn sheet_row(item: &Item, selected: bool) -> SheetRow {
+fn sheet_row(item: &Item, selected: bool) -> (Option<&'static str>, SheetRow) {
     let (text, right) = if item.detail.is_empty() { (item.label.clone(), String::new()) } else { (item.detail.clone(), item.label.clone()) };
-    SheetRow { group: item.group, text, right, selected }
+    (item.group, SheetRow::new(text, "", selected).right(right))
 }
 
 /// About the selected item: its name with the arguments it takes, then what it does.
@@ -38,14 +38,12 @@ pub(super) fn menu_rows(m: &Menu, w: usize, th: &Theme) -> Vec<String> {
     let rows = m.items.iter().enumerate().skip(first).take(MENU_ROWS).map(|(i, item)| sheet_row(item, i == m.selected)).collect();
     let s = Sheet {
         title: &m.title,
-        meta: &position,
+        right: position,
         // The input line under the menu already shows what was typed: no second filter row.
-        filter: "",
-        placeholder: "",
-        rows,
+        groups: grouped_rows(rows),
         detail: m.current().map(|i| detail(i, w, &lk)).unwrap_or_default(),
-        keys: &KEYS,
-        keys_right: "",
+        keys: KEYS.to_vec(),
+        ..Sheet::default()
     };
     sheet(&s, w, &lk)
 }

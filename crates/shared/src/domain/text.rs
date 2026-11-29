@@ -32,9 +32,9 @@ pub fn segs(s: &str) -> Segs<'_> {
 }
 
 /// Byte length of the escape sequence at the start of `s` (which starts with ESC).
-/// Handles CSI (`ESC [ ... final`), OSC (`ESC ] ... BEL|ST`) and two-byte escapes
-/// (`ESC 7`). A malformed or unterminated sequence ends where it stops making sense,
-/// always on a char boundary.
+/// Handles CSI (`ESC [ ... final`), the string sequences OSC, DCS, SOS, PM and APC
+/// (`ESC ] ... BEL|ST`, `ESC P ... ST`, …) and two-byte escapes (`ESC 7`). A malformed or
+/// unterminated sequence ends where it stops making sense, always on a char boundary.
 fn escape_len(s: &str) -> usize {
     let b = s.as_bytes();
     match b.get(1) {
@@ -50,7 +50,7 @@ fn escape_len(s: &str) -> usize {
             }
             b.len()
         }
-        Some(b']') => {
+        Some(b']' | b'P' | b'X' | b'^' | b'_') => {
             let mut i = 2;
             while i < b.len() {
                 match b[i] {
@@ -106,5 +106,13 @@ mod tests {
     fn strip_ansi_drops_c1_controls_and_clean_text_drops_all_controls() {
         assert_eq!(strip_ansi("a\u{9b}2Jb\u{9d}x"), "a2Jbx");
         assert_eq!(clean_text("a\x1b]52;c;AAAA\x07b\x1b]8;;http://x\x1b\\c\x1b[2Jd\re\x08f\u{9b}g\th\nz"), "abcdefg    h\nz");
+    }
+
+    #[test]
+    fn device_control_and_other_string_sequences_are_dropped_whole() {
+        for s in ["a\x1bPq#0;2;0;0;0\x1b\\b", "a\x1bXsos\x1b\\b", "a\x1b^pm\x07b", "a\x1b_apc\x1b\\b"] {
+            assert_eq!(strip_ansi(s), "ab", "{s:?}");
+        }
+        assert_eq!(strip_ansi("a\x1bP"), "a", "unterminated runs to the end");
     }
 }

@@ -5,7 +5,7 @@
 pub(super) const RESET: &str = "\x1b[0m";
 
 pub use jev_shared::domain::text::{segs, Seg};
-pub use jev_shared::domain::text::{clean_text, strip_ansi};
+pub use jev_shared::domain::text::strip_ansi;
 
 /// Erase the current line and return to column 0.
 pub fn clear_line() -> &'static str {

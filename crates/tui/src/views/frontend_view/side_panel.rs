@@ -73,11 +73,7 @@ pub(super) fn panel_rows(app: &App, now: Instant, lk: &Look) -> Vec<String> {
     rows.into_iter().map(|r| truncate_to_width(&r, PANEL)).collect()
 }
 
-/// `0:42`, `12:05`: how long something has run.
-fn clock(ms: u64) -> String {
-    let s = ms / 1000;
-    format!("{}:{:02}", s / 60, s % 60)
-}
+use crate::render::text::elapsed_clock as clock;
 
 /// `claude · opus-5-5` → `claude opus-5-5`: who a label names, without the dot.
 fn who(label: &str) -> String {

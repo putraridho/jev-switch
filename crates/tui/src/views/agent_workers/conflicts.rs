@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use super::{titled_rule, WorkerInfo, WorkerState};
-use crate::render::look::{marker, Look, Role, GUTTER};
+use super::{conflict_rule, WorkerInfo, WorkerState};
+use crate::render::look::{marker, Look, GUTTER};
 use crate::render::{display_width, strip_ansi, truncate_to_width, Style};
 use crate::views::agent_render::{clamp_width, clean, fit};
 
@@ -45,7 +45,10 @@ pub fn conflict_warning(conflicts: &[Conflict], style: Style) -> Option<String> 
     let lk = Look::new(style);
     let mut out = Vec::new();
     for c in conflicts {
-        out.push(format!("  {}", titled_rule(&conflict_title(c.workers.len()), &clean(&c.path), 0, Role::Decide, &lk)));
+        let (title, path) = (conflict_title(c.workers.len()), clean(&c.path));
+        // Only as wide as it needs: a short stretch of rule between the title and the path.
+        let w = display_width(&title) + display_width(&path) + 7;
+        out.push(format!("  {}", conflict_rule(&title, &path, w, &lk)));
         out.push(format!("     {}", lk.secondary(&format!("{} changed it; merging the second will conflict", c.workers.join(", ")))));
     }
     Some(out.join("\n"))
@@ -85,7 +88,7 @@ const COLUMN: usize = 34;
 pub fn conflict_card(c: &ConflictCard, width: usize, style: Style) -> String {
     let width = clamp_width(width);
     let lk = Look::new(style);
-    let mut out = vec![titled_rule(&conflict_title(c.sides.len()), &clean(&c.path), width, Role::Decide, &lk)];
+    let mut out = vec![conflict_rule(&conflict_title(c.sides.len()), &clean(&c.path), width, &lk)];
     let columns: Vec<Vec<String>> = c.sides.iter().map(|s| side_rows(s, &lk)).collect();
     let side_by_side = c.sides.len() == 2 && width >= 2 * COLUMN + 7;
     if side_by_side {

@@ -52,22 +52,11 @@ impl Gauge {
             FuelLevel::Critical => Role::Alert,
         };
         let filled = self.bar.chars().filter(|c| c.to_string() == FULL).count();
-        dot_meter(filled, self.bar.chars().count(), role, lk)
+        dots(filled, self.bar.chars().count(), role, lk)
     }
 }
 
-const FULL: &str = "●";
-const OPEN: &str = "○";
-
-/// `filled` of `total` dots: [`look::dots`] in colour, `●●●○○` with colour off.
-pub fn dot_meter(filled: usize, total: usize, role: Role, lk: &Look) -> String {
-    let filled = filled.min(total);
-    if lk.style.enabled {
-        look::dots(filled, total, role, lk)
-    } else {
-        format!("{}{}", FULL.repeat(filled), OPEN.repeat(total - filled))
-    }
-}
+use look::{dots, FULL_DOT as FULL, OPEN_DOT as OPEN};
 
 /// Dots for `share` (0..1, clamped; NaN counts as 0) of `cells`.
 pub fn share_cells(share: f64, cells: usize) -> usize {
@@ -80,7 +69,7 @@ pub fn share_cells(share: f64, cells: usize) -> usize {
 pub fn score_meter(score: f64, line: f64, cells: usize, lk: &Look) -> String {
     let filled = share_cells(score, cells);
     let at = share_cells(line, cells);
-    let run = |from: usize, to: usize| dot_meter(filled.clamp(from, to) - from, to - from, Role::Ink, lk);
+    let run = |from: usize, to: usize| dots(filled.clamp(from, to) - from, to - from, Role::Ink, lk);
     format!("{}{}{}", run(0, at), lk.decide("│"), run(at, cells))
 }
 
@@ -99,7 +88,7 @@ pub fn shaded_bar(parts: &[(u64, Role)], total: u64, cells: usize, lk: &Look) ->
     let counts = apportion(&parts.iter().map(|p| p.0).collect::<Vec<_>>(), used_cells);
     let mut row = String::new();
     for ((_, role), n) in parts.iter().zip(counts) {
-        row.push_str(&dot_meter(n, n, *role, lk));
+        row.push_str(&dots(n, n, *role, lk));
     }
     let free = cells - used_cells;
     row.push_str(&if lk.style.enabled { lk.rule_ink(&FULL.repeat(free)) } else { OPEN.repeat(free) });
@@ -175,12 +164,12 @@ mod tests {
     }
 
     fn plain() -> Look {
-        Look::with(crate::render::Style::off(), crate::render::ColorDepth::TrueColor, false)
+        Look::with(crate::render::Style::off(), crate::render::ColorDepth::TrueColor, crate::render::look::DARK)
     }
 
     #[test]
     fn gauge_meter_paints_by_level() {
-        let lk = Look::with(crate::render::Style::on(), crate::render::ColorDepth::TrueColor, false);
+        let lk = Look::with(crate::render::Style::on(), crate::render::ColorDepth::TrueColor, crate::render::look::DARK);
         assert!(fuel_gauge(0.85, 5).meter(&lk).contains("38;2;226;174;76"), "amber when low");
         assert!(fuel_gauge(0.97, 5).meter(&lk).contains("38;2;239;125;97"), "rust when critical");
         assert_eq!(fuel_gauge(0.6, 5).meter(&plain()), "●●●○○");

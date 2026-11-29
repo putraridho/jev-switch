@@ -1,8 +1,8 @@
 //! The plan checklist and the approve-plan card.
 
-use crate::render::look::{keys, Look};
+use crate::render::look::{caps, keys, titled, Line, Look};
 use crate::render::{display_width, Style};
-use crate::views::agent_render::{body_width, clamp_width, fit, plural, title_rule, under_gutter};
+use crate::views::agent_render::{body_width, clamp_width, fit, plural, under_gutter};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StepState {
@@ -92,7 +92,7 @@ pub fn plan_view(steps: &[PlanStep], collapse_when_done: bool, width: usize, sty
     if collapse_when_done && !steps.is_empty() && done == steps.len() {
         return under_gutter(&[lk.faint(&format!("✓ plan · {} done", plural(steps.len(), "step", "steps")))], width, &lk);
     }
-    let mut out = vec![title_rule("plan", |t| lk.faint(t), &lk.faint(&format!("{done} of {} done", steps.len())), room, &lk)];
+    let mut out = vec![titled(&lk.faint(&caps("plan")), &lk.faint(&format!("{done} of {} done", steps.len())), Line::SECTION, room, &lk)];
     out.extend(step_rows(steps, room, &lk));
     under_gutter(&out, width, &lk)
 }
@@ -103,7 +103,7 @@ pub fn approve_plan_card(steps: &[PlanStep], width: usize, style: Style) -> Stri
     let width = clamp_width(width);
     let lk = Look::new(style);
     let room = body_width(width);
-    let mut out = vec![title_rule("plan", |t| lk.decide(t), &lk.faint(&plural(steps.len(), "part", "parts")), room, &lk)];
+    let mut out = vec![titled(&lk.decide(&caps("plan")), &lk.faint(&plural(steps.len(), "part", "parts")), Line::SECTION, room, &lk)];
     out.extend(step_rows(steps, room, &lk));
     out.push(String::new());
     out.push(format!("{} {}", lk.decide("◆ waiting for you"), lk.faint("· approve this plan before workers start")));

@@ -9,7 +9,8 @@ use jev_session::domain::context_intelligence::AutoCompact;
 use jev_shared::infrastructure::env_file as envfile;
 use crate::app::host;
 use crate::render::look::{dashed, menu_top, Look};
-use crate::repl::run_card::{self, Card};
+use crate::render::sheet::{self, Sheet};
+use crate::render::text::count;
 use crate::repl::project_command::ProjectCmd;
 use jev_orchestration::infrastructure::project_kind as projectkind;
 use jev_orchestration::infrastructure::project_kind::{Check, Project};
@@ -54,14 +55,14 @@ impl Repl {
 
     /// The look and the width cards and pages of this module are drawn in.
     fn card_look(&self) -> (Look, usize) {
-        (Look::new(self.out_style()), run_card::card_width(self.console.width()))
+        (Look::new(self.out_style()), sheet::sheet_width(self.console.width()))
     }
 
     fn project_overview(&self) -> String {
         let (lk, width) = self.card_look();
         let found = projectkind::detect(self.engine.dir());
         let notes = self.memory_store().map_or(0, |m| m.notes().len());
-        let mut lines = vec![menu_top("project", &run_card::count(notes, "note"), width, &lk)];
+        let mut lines = vec![menu_top("project", &count(notes, "note"), width, &lk)];
         if found.is_empty() {
             lines.push(lk.secondary("No Cargo.toml, package.json, pyproject.toml or go.mod here, so no checks to run."));
         }
@@ -87,7 +88,7 @@ impl Repl {
         let text = repomap::render(&map, words, MAP_BUDGET);
         self.carry.push(repomap::note(&text));
         self.console.out(&text);
-        self.console.out(&format!("  {}", lk.faint(&format!("{} mapped · the map goes with your next message", run_card::count(map.len(), "file")))));
+        self.console.out(&format!("  {}", lk.faint(&format!("{} mapped · the map goes with your next message", count(map.len(), "file")))));
     }
 
     /// The command for `check`, or why there is none.
@@ -119,8 +120,8 @@ impl Repl {
     fn check_card(&self, check: Check, command: &str, fix: bool) -> Vec<String> {
         let (lk, width) = self.card_look();
         let about = if fix { format!("a failure goes to the model to fix, then it runs again, up to {FIX_ROUNDS} times") } else { "a failure's output goes with your next message".to_string() };
-        let card = Card { title: "check", right: check.to_string(), about: Some(about), body: vec![command.to_string()], ..Card::default() };
-        run_card::render(&card, width, &lk)
+        let card = Sheet { title: "check", right: check.to_string(), about: Some(about), body: vec![command.to_string()], ..Sheet::default() };
+        sheet::sheet(&card, width, &lk)
     }
 
     pub(super) async fn run_check_command(&mut self, check: Check, command: &str, fix: bool, io: &mut Io<'_>) -> Flow {
@@ -174,7 +175,7 @@ impl Repl {
         if notes.is_empty() {
             return format!("  {}", lk.secondary("No notes. /project note <text> keeps one that every session of this project starts with."));
         }
-        let mut lines = vec![menu_top("project notes", &run_card::count(notes.len(), "note"), width, &lk)];
+        let mut lines = vec![menu_top("project notes", &count(notes.len(), "note"), width, &lk)];
         lines.extend(notes.iter().enumerate().map(|(i, n)| format!("{} {}", lk.faint(&format!("{:>2}.", i + 1)), lk.secondary(n))));
         lines.push(lk.faint("/project forget <number> drops one"));
         lines.join("\n")
@@ -204,8 +205,8 @@ impl Repl {
             return None;
         }
         let (lk, width) = self.card_look();
-        let card = Card { title: "compact", right: "auto".into(), about: Some(format!("context is {}% full: compacting before this message", self.context_percent().unwrap_or(100))), ..Card::default() };
-        run_card::render(&card, width, &lk).iter().for_each(|r| self.console.out(r));
+        let card = Sheet { title: "compact", right: "auto".into(), about: Some(format!("context is {}% full: compacting before this message", self.context_percent().unwrap_or(100))), ..Sheet::default() };
+        sheet::sheet(&card, width, &lk).iter().for_each(|r| self.console.out(r));
         match self.compact(None, io).await {
             Flow::Aborted => Some(Flow::Aborted),
             _ => None,

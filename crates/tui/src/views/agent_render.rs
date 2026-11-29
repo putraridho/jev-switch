@@ -9,14 +9,13 @@
 //! worker is cleaned to one plain line first.
 
 
-use crate::render::look::{caps, gutter, rule, Look, GUTTER};
-use crate::render::{display_width, strip_ansi, truncate_to_width, MIN_WIDTH};
+use crate::render::look::{gutter, Look, GUTTER};
+use crate::render::{truncate_to_width, MIN_WIDTH};
 
 /// A single plain line from untrusted text: escapes and control characters removed,
 /// whitespace runs collapsed.
 pub fn clean(s: &str) -> String {
-    let plain: String = strip_ansi(s).chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
-    plain.split_whitespace().collect::<Vec<_>>().join(" ")
+    jev_shared::domain::text::one_line(s)
 }
 
 /// `s` cleaned and cut to `width` columns.
@@ -47,22 +46,6 @@ pub fn bar_cells(done: usize, total: usize, cells: usize) -> usize {
     }
 }
 
-/// A block title set into a faint rule: `PLAN ──────────── 3 parts`. Unlike
-/// [`crate::render::look::section`] the caller paints the title (amber while the person
-/// decides, strong for a sheet), and `right` comes painted (usually faint) and stays as
-/// written, not in capitals.
-pub fn title_rule(title: &str, paint: impl Fn(&str) -> String, right: &str, width: usize, lk: &Look) -> String {
-    let title = caps(title);
-    let rw = if right.is_empty() { 0 } else { display_width(right) + 1 };
-    let fill = width.saturating_sub(display_width(&title) + 1 + rw).max(1);
-    let mut row = format!("{} {}", paint(&title), lk.rule_ink(&rule(fill)));
-    if !right.is_empty() {
-        row.push(' ');
-        row.push_str(right);
-    }
-    truncate_to_width(&row, width)
-}
-
 /// The width left for a block's body once it sits under the empty speaker column.
 pub fn body_width(width: usize) -> usize {
     width.saturating_sub(GUTTER)
@@ -79,9 +62,7 @@ pub fn usd(v: f64) -> String {
     format!("${v:.2}")
 }
 
-pub fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
-}
+pub use crate::render::text::plural;
 
 #[cfg(test)]
 mod tests {
@@ -100,8 +81,9 @@ mod tests {
 
     #[test]
     fn title_rule_fits_and_under_gutter_leaves_blank_rows_empty() {
-        let lk = Look::with(crate::render::Style::off(), crate::render::ColorDepth::TrueColor, false);
-        let t = title_rule("plan", |t| lk.decide(t), "3 parts", 30, &lk);
+        let lk = Look::with(crate::render::Style::off(), crate::render::ColorDepth::TrueColor, crate::render::look::DARK);
+        use crate::render::look::{caps, titled, Line};
+        let t = titled(&lk.decide(&caps("plan")), "3 parts", Line::SECTION, 30, &lk);
         assert_eq!(t, format!("PLAN {} 3 parts", "─".repeat(17)));
         assert_eq!(under_gutter(&[t, String::new()], 37, &lk), format!("       PLAN {} 3 parts\n", "─".repeat(17)));
     }

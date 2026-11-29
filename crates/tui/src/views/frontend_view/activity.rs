@@ -232,11 +232,7 @@ pub(super) fn workers_rows(app: &App, w: usize, now: Instant, style: Style) -> V
     rows
 }
 
-/// `0:42`, `12:05`: a worker's age.
-fn clock(ms: u64) -> String {
-    let s = ms / 1000;
-    format!("{}:{:02}", s / 60, s % 60)
-}
+use crate::render::text::elapsed_clock as clock;
 
 #[cfg(test)]
 mod tests {
@@ -248,12 +244,12 @@ mod tests {
     }
 
     fn plain() -> Look {
-        Look::with(Style::off(), ColorDepth::TrueColor, false)
+        Look::with(Style::off(), ColorDepth::TrueColor, crate::render::look::DARK)
     }
 
     #[test]
     fn every_mark_has_its_glyph_and_its_one_colour() {
-        let lk = Look::with(Style::on(), ColorDepth::TrueColor, false);
+        let lk = Look::with(Style::on(), ColorDepth::TrueColor, crate::render::look::DARK);
         let row = |mark| worker_rows(&chip("w1", true, 42_000), mark, (8, 5), None, 80, Motion::STILL, &lk)[0].clone();
         assert_eq!(strip_ansi(&row(WorkerMark::Running)), "  ▶ w1 codex  tests  0:42");
         assert_eq!(strip_ansi(&row(WorkerMark::Review)), "  ◆ w1 codex  tests  review");
@@ -273,13 +269,13 @@ mod tests {
         assert_eq!(rows, ["  ▶ w1 codex  tests  0:42", "    └ cargo test importer"]);
         assert_eq!(step_words("Read importer.md"), "read importer.md");
         assert_eq!(step_words("⎿ Bash"), "bash");
-        let lk = Look::with(Style::on(), ColorDepth::TrueColor, false);
+        let lk = Look::with(Style::on(), ColorDepth::TrueColor, crate::render::look::DARK);
         assert!(worker_rows(&wk, WorkerMark::Running, (8, 5), None, 80, Motion::STILL, &lk)[1].contains(&lk.faint("└ cargo test importer")));
     }
 
     #[test]
     fn a_new_row_inks_in_and_a_review_mark_blinks_twice() {
-        let lk = Look::with(Style::on(), ColorDepth::TrueColor, false);
+        let lk = Look::with(Style::on(), ColorDepth::TrueColor, crate::render::look::DARK);
         let fresh = worker_rows(&chip("w1", true, 50), WorkerMark::Running, (8, 5), None, 80, Motion::MOVING, &lk);
         assert_eq!(fresh[0], lk.faint("  ▶ w1 codex  tests  0:00"), "50ms in: the whole row is faint");
         let settled = worker_rows(&chip("w1", true, 500), WorkerMark::Running, (8, 5), None, 80, Motion::MOVING, &lk);

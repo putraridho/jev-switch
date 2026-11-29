@@ -1,7 +1,8 @@
 //! The decision card: why a prompt was or was not orchestrated.
 
 use jev_orchestration::domain::orchestration_gate::Gate;
-use crate::render::look::{dots, Look, Role};
+use crate::render::gauge::score_meter;
+use crate::render::look::Look;
 use crate::render::Style;
 use crate::views::agent_render::{body_width, clamp_width, fit, under_gutter};
 
@@ -53,16 +54,8 @@ pub struct DecisionFacts {
     pub planner: Option<String>,
 }
 
-/// The team score as ten dots with the cutoff set in as an amber `│`: `●●●●●●●│●●●`. The
-/// dots up to the score are ink, the rest the empty colour.
-pub fn score_meter(score: f64, cutoff: f64, lk: &Look) -> String {
-    const CELLS: usize = 10;
-    let cell = |v: f64| ((v.clamp(0.0, 1.0) * CELLS as f64).round()) as usize;
-    let (filled, line) = (cell(score), cell(cutoff));
-    let below = dots(filled.min(line), line, Role::Ink, lk);
-    let above = dots(filled.saturating_sub(line), CELLS - line, Role::Ink, lk);
-    format!("{below}{}{above}", lk.decide("│"))
-}
+/// The team score as ten dots with the cutoff set in as an amber `│`.
+const SCORE_CELLS: usize = 10;
 
 /// The decision card: three rows when orchestrated, ONE line when skipped (no extra noise).
 ///
@@ -76,7 +69,7 @@ pub fn decision_card(d: &DecisionFacts, width: usize, style: Style) -> String {
     let lk = Look::new(style);
     let room = body_width(width);
     let cmp = if d.multi_part >= d.cutoff { "≥" } else { "<" };
-    let score = format!("{}  {} {}", score_meter(d.multi_part, d.cutoff, &lk), lk.ink(&format!("{:.2}", d.multi_part)), lk.faint(&format!("{cmp} {:.2}", d.cutoff)));
+    let score = format!("{}  {} {}", score_meter(d.multi_part, d.cutoff, SCORE_CELLS, &lk), lk.ink(&format!("{:.2}", d.multi_part)), lk.faint(&format!("{cmp} {:.2}", d.cutoff)));
     if d.decision != Decision::Orchestrated {
         let why = lk.faint(&fit(&format!("· {}", d.decision.reason()), room));
         return under_gutter(&[format!("{}{}  {score} {why}", lk.secondary(&format!("{:<11}", "→ route")), lk.ink("solo"))], width, &lk);

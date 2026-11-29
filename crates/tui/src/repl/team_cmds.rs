@@ -49,7 +49,7 @@ fn mode_sheet(current: Mode, cap: Option<Profile>, width: usize, lk: &Look) -> S
         keys: vec![("/mode <name>", "switch"), ("shift-tab", "cycle")],
         ..Sheet::default()
     };
-    pickers::render(&sheet, width, lk)
+    pickers::render(sheet, width, lk)
 }
 
 /// `/profile`: the profiles, most to least restrictive, the current one marked.
@@ -70,7 +70,7 @@ fn profile_sheet(current: Profile, cap: Option<Profile>, width: usize, lk: &Look
         keys: vec![("/profile <name>", "switch")],
         ..Sheet::default()
     };
-    pickers::render(&sheet, width, lk)
+    pickers::render(sheet, width, lk)
 }
 
 /// `/team`: the repo's shared rules under a titled rule.
@@ -408,7 +408,7 @@ mod tests {
     }
 
     fn plain() -> crate::render::look::Look {
-        crate::render::look::Look::with(crate::render::Style::off(), crate::render::ColorDepth::TrueColor, false)
+        crate::render::look::Look::with(crate::render::Style::off(), crate::render::ColorDepth::TrueColor, crate::render::look::DARK)
     }
 
     #[test]
@@ -426,7 +426,7 @@ mod tests {
 
 [/mode <name>] switch   [shift-tab] cycle";
         assert_eq!(text, expected);
-        let lk = crate::render::look::Look::with(crate::render::Style::on(), crate::render::ColorDepth::TrueColor, false);
+        let lk = crate::render::look::Look::with(crate::render::Style::on(), crate::render::ColorDepth::TrueColor, crate::render::look::DARK);
         let painted = super::mode_sheet(Mode::Ask, None, 72, &lk);
         assert!(painted.contains("\x1b[38;2;226;174;76m  auto"), "auto is amber: {painted:?}");
     }

@@ -86,6 +86,4 @@ pub fn tool_name(summary: &str) -> &str {
     summary.split_whitespace().next().unwrap_or_default()
 }
 
-pub(super) fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
-}
+pub(super) use crate::render::text::plural;

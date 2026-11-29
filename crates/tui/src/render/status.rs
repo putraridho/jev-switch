@@ -89,6 +89,9 @@ pub fn status_line(model_label: &str, elapsed: Duration, activity: Option<&str>,
 /// messages are counted at the end. At most `width` columns.
 pub fn input_row(draft: &str, queued: usize, width: usize, style: Style) -> String {
     let lk = Look::new(style);
+    // The draft is plain typed or pasted text: a stray escape must not be cut in half.
+    let draft = crate::render::clean(draft);
+    let draft: &str = &draft;
     let prefix = format!("{} ", lk.ink("›"));
     let count = if queued > 0 { format!("  {}", lk.faint(&format!("{queued} queued"))) } else { String::new() };
     let body = if draft.is_empty() {
@@ -145,10 +148,10 @@ mod tests {
     #[test]
     fn status_line_layout() {
         let s = status_line("codex · gpt-6-luna", Duration::from_secs(12), Some("shell cargo test"), 80, OFF);
-        assert_eq!(s, "● codex · gpt-6-luna  ●●●●●  12s  shell cargo test");
-        assert_eq!(status_line("codex", Duration::from_millis(300), None, 80, OFF), "● codex  ●●●●●  0s");
-        assert_eq!(status_line("codex", Duration::from_secs(125), Some("  "), 80, OFF), "● codex  ●●●●●  2m 05s");
-        assert_eq!(status_line("", Duration::from_secs(1), None, 80, OFF), "●  ●●●●●  1s");
+        assert_eq!(s, "● codex · gpt-6-luna  ●●●○○  12s  shell cargo test");
+        assert_eq!(status_line("codex", Duration::from_millis(300), None, 80, OFF), "● codex  ●●●○○  0s");
+        assert_eq!(status_line("codex", Duration::from_secs(125), Some("  "), 80, OFF), "● codex  ●●●○○  2m 05s");
+        assert_eq!(status_line("", Duration::from_secs(1), None, 80, OFF), "●  ●●●○○  1s");
         let styled = status_line("codex", Duration::ZERO, Some("a"), 80, ON);
         assert_eq!(crate::render::strip_ansi(&styled), "● codex  ●●●●●  0s  a");
         assert!(styled.contains("\x1b[1m") && styled.contains("codex"), "who is working is strong: {styled:?}");
@@ -156,7 +159,7 @@ mod tests {
 
     #[test]
     fn the_meter_fills_in_a_loop_in_ink_on_the_empty_colour() {
-        let lk = Look::with(ON, crate::render::ColorDepth::TrueColor, false);
+        let lk = Look::with(ON, crate::render::ColorDepth::TrueColor, crate::render::look::DARK);
         let ink = format!("38;2;{};{};{}", 0xF2, 0xEF, 0xE8);
         if Motion::for_style(ON).is_still() {
             return; // reduced motion is on in this environment: covered by motion's own tests

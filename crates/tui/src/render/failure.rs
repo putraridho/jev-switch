@@ -293,11 +293,12 @@ fn detail_lines(message: &str) -> Vec<String> {
 /// its `✗` in rust, the detail in secondary, the steps in secondary with code in ink.
 pub(super) fn block(title: &str, details: &[String], steps: &[String], style: Style) -> String {
     let lk = Look::new(style);
-    let mut lines = vec![lk.alert(&format!("✗ {title}"))];
-    lines.extend(details.iter().map(|d| format!("  {}", lk.secondary(d))));
+    // Titles, details and steps can carry file names and CLI words: cleaned before painting.
+    let mut lines = vec![lk.alert(&format!("✗ {}", one_line(title)))];
+    lines.extend(details.iter().map(|d| format!("  {}", lk.secondary(&one_line(d)))));
     if !steps.is_empty() {
         lines.push(format!("  {}", lk.faint("Try:")));
-        lines.extend(steps.iter().map(|s| format!("    {} {}", lk.faint("•"), with_code(s, &lk, |t| lk.secondary(t)))));
+        lines.extend(steps.iter().map(|s| format!("    {} {}", lk.faint("•"), with_code(&one_line(s), &lk, |t| lk.secondary(t)))));
     }
     lines.join("\n")
 }
@@ -452,7 +453,7 @@ mod tests {
         assert_eq!(lines(&s)[1], "         run `codex login` · partial output discarded");
         assert!(lines(&s)[0].starts_with("       ◌ codex needs a login ─"));
         assert_eq!(failover_block("grok", "g5", &ErrorKind::Other, None, false, OFF, 40), format!("       ✗ grok:g5 failed {}", "─".repeat(40 - 24)), "nothing to say under it: one row");
-        let lk = Look::with(ON, crate::render::ColorDepth::TrueColor, false);
+        let lk = Look::with(ON, crate::render::ColorDepth::TrueColor, crate::render::look::DARK);
         let on = failover_block_in("claude", "opus", &quota(), to, false, &lk, 60);
         let rows = lines(&on);
         assert!(rows[0].contains("\x1b[38;2;239;125;97m■ claude") && rows[0].contains("\x1b[38;2;239;125;97m─"), "rust line and rust rule: {:?}", rows[0]);

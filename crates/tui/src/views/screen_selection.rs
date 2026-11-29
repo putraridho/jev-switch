@@ -281,7 +281,7 @@ mod tests {
     fn a_copy_is_confirmed_in_added_and_a_failure_in_alert() {
         use crate::render::look::Look;
         use crate::render::{ColorDepth, Style};
-        let lk = Look::with(Style::on(), ColorDepth::TrueColor, false);
+        let lk = Look::with(Style::on(), ColorDepth::TrueColor, crate::render::look::DARK);
         let done = copy_notice(Ok(67));
         assert_eq!(done, "✓ copied 67 characters");
         assert_eq!(paint_copy_notice(&done, &lk), Some(lk.added("✓ copied 67 characters")));
@@ -289,7 +289,7 @@ mod tests {
         assert_eq!(failed, "✗ could not copy: no clipboard tool");
         assert_eq!(paint_copy_notice(&failed, &lk), Some(lk.alert(&failed)));
         assert_eq!(paint_copy_notice("Press Ctrl-C again to exit", &lk), None);
-        let plain = Look::with(Style::off(), ColorDepth::TrueColor, false);
+        let plain = Look::with(Style::off(), ColorDepth::TrueColor, crate::render::look::DARK);
         assert_eq!(paint_copy_notice(&done, &plain).as_deref(), Some("✓ copied 67 characters"));
     }
 

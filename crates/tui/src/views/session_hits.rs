@@ -98,13 +98,13 @@ mod tests {
 
     #[test]
     fn the_searched_words_are_amber_and_nothing_else_is() {
-        let lk = Look::with(Style::on(), ColorDepth::TrueColor, false);
+        let lk = Look::with(Style::on(), ColorDepth::TrueColor, crate::render::look::DARK);
         let amber = "38;2;226;174;76";
         let marked = mark_hits("the first Watch event", &["watch".into()], &lk, Role::Secondary);
         assert!(marked.contains(&format!("\x1b[{amber}mWatch")), "{marked:?}");
         assert_eq!(marked.matches(amber).count(), 1, "{marked:?}");
         assert!(!mark_hits("no match here", &["watch".into()], &lk, Role::Secondary).contains(amber));
-        let plain = Look::with(Style::off(), ColorDepth::TrueColor, false);
+        let plain = Look::with(Style::off(), ColorDepth::TrueColor, crate::render::look::DARK);
         assert_eq!(mark_hits("the watch test", &["watch".into()], &plain, Role::Ink), "the watch test");
     }
 }

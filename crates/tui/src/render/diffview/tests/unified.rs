@@ -48,13 +48,13 @@ fn changed_lines_sit_on_the_look_tints_to_a_common_edge() {
     use super::paint::tinted;
     use crate::render::look::Look;
     use crate::render::ColorDepth;
-    let lk = Look::with(ON, ColorDepth::TrueColor, false);
+    let lk = Look::with(ON, ColorDepth::TrueColor, crate::render::look::DARK);
     let del = tinted("old", LineKind::Removed, 20, &lk);
     let add = tinted("new", LineKind::Added, 20, &lk);
     assert!(del.contains("48;2;51;32;27") && del.contains("38;2;239;125;97"), "{del:?}");
     assert!(add.contains("48;2;31;42;28") && add.contains("38;2;156;203;138"), "{add:?}");
     assert_eq!(display_width(&del), 20, "the band runs to the edge");
     assert_eq!(tinted("same", LineKind::Context, 20, &lk), "same", "unchanged lines are not tinted");
-    let off = Look::with(OFF, ColorDepth::TrueColor, false);
+    let off = Look::with(OFF, ColorDepth::TrueColor, crate::render::look::DARK);
     assert_eq!(tinted("old", LineKind::Removed, 20, &off), "old", "no tint and no padding without colour");
 }

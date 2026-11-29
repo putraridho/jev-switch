@@ -5,7 +5,7 @@
 //! that change it as keycaps. The sheets only show; the commands themselves set.
 
 use crate::render::look::{self, Look, Role};
-use crate::render::{display_width, truncate_to_width};
+use crate::render::display_width;
 use crate::repl::session::Repl;
 use jev_catalog::domain::model_table as catalog;
 use jev_catalog::domain::model_table::{Billing, Tier};
@@ -16,110 +16,12 @@ use jev_shared::infrastructure::env_file as envfile;
 use jev_shared::ProviderId;
 use jev_turn::domain::effort::EffortSetting;
 
-/// The widest a sheet is drawn, however wide the terminal.
-const SHEET_MAX: usize = 76;
+pub(in crate::repl) use crate::render::sheet::{sheet_width, Group, Sheet, SheetRow as Row, Tone};
+use crate::render::width::pad_to_width as pad;
 
-/// How a row reads besides selected or not.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::repl) enum Tone {
-    /// Ink when selected, secondary otherwise.
-    Plain,
-    /// Amber: a choice where nothing asks the person first (`auto` mode).
-    Decide,
-    /// Faint: there, but not usable now (no login, above the repo's limit).
-    Off,
-}
-
-/// One choice: its name, what it does (may carry painted pieces such as a meter) and how
-/// it reads.
-pub(in crate::repl) struct Row {
-    pub name: String,
-    pub about: String,
-    pub current: bool,
-    pub tone: Tone,
-}
-
-impl Row {
-    pub fn new(name: impl Into<String>, about: impl Into<String>, current: bool) -> Self {
-        Self { name: name.into(), about: about.into(), current, tone: Tone::Plain }
-    }
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
-        self
-    }
-}
-
-/// A run of rows under an optional faint label (`CLAUDE · PLAN`).
-pub(in crate::repl) struct Group {
-    pub label: Option<String>,
-    pub rows: Vec<Row>,
-}
-
-/// What a sheet holds besides its choices.
-#[derive(Default)]
-pub(in crate::repl) struct Sheet<'a> {
-    pub title: &'a str,
-    pub right: String,
-    pub groups: Vec<Group>,
-    /// Faint lines right under the choices, at the column of their descriptions.
-    pub note: Vec<String>,
-    /// Already-drawn blocks after the choices (titled with [`look::section`]).
-    pub blocks: Vec<String>,
-    /// Lines below the dashed rule.
-    pub detail: Vec<String>,
-    pub keys: Vec<(&'a str, &'a str)>,
-}
-
-/// The width a sheet is drawn at in a terminal `width` wide.
-pub(in crate::repl) fn sheet_width(width: usize) -> usize {
-    width.clamp(20, SHEET_MAX)
-}
-
-/// `s` padded with spaces to `w` columns.
-fn pad(s: &str, w: usize) -> String {
-    format!("{s}{}", " ".repeat(w.saturating_sub(display_width(s))))
-}
-
-/// One row, marked and painted by its tone.
-fn row_line(r: &Row, name_w: usize, width: usize, lk: &Look) -> String {
-    let text = format!("{}{}", pad(&r.name, name_w), r.about);
-    let text = text.trim_end();
-    match r.tone {
-        Tone::Plain => look::list_row(r.current, text, width, lk),
-        Tone::Decide => truncate_to_width(&lk.decide(&format!("{}{text}", look::marker(r.current))), width),
-        Tone::Off => truncate_to_width(&lk.faint(&format!("{}{text}", look::marker(r.current))), width),
-    }
-}
-
-/// The sheet as text, every row cut to `width`.
-pub(in crate::repl) fn render(sheet: &Sheet, width: usize, lk: &Look) -> String {
-    let width = sheet_width(width);
-    let name_w = sheet.groups.iter().flat_map(|g| &g.rows).map(|r| display_width(&r.name)).max().unwrap_or(0) + 2;
-    let mut out = vec![look::menu_top(sheet.title, &sheet.right, width, lk), String::new()];
-    for (i, g) in sheet.groups.iter().enumerate() {
-        if i > 0 {
-            out.push(String::new());
-        }
-        if let Some(label) = &g.label {
-            out.push(truncate_to_width(&lk.faint(&look::caps(label)), width));
-        }
-        out.extend(g.rows.iter().map(|r| row_line(r, name_w, width, lk)));
-    }
-    let indent = " ".repeat(look::marker(false).len() + name_w);
-    out.extend(sheet.note.iter().map(|n| truncate_to_width(&format!("{indent}{}", lk.faint(n)), width)));
-    for block in &sheet.blocks {
-        out.push(String::new());
-        out.extend(block.lines().map(|l| truncate_to_width(l, width)));
-    }
-    if !sheet.detail.is_empty() {
-        out.push(look::dashed(width, lk));
-        out.extend(sheet.detail.iter().map(|d| truncate_to_width(d, width)));
-    }
-    if !sheet.keys.is_empty() {
-        out.push(String::new());
-        out.push(look::keys(&sheet.keys, width, lk));
-    }
-    out.join("\n")
+/// A setting sheet as text: airy, at the sheet width, every row cut to fit.
+pub(in crate::repl) fn render(sheet: Sheet, width: usize, lk: &Look) -> String {
+    crate::render::sheet::page(&Sheet { airy: true, ..sheet }, width, lk)
 }
 
 /// A percentage as the ten-dot meter and the number: `●●●●○○○○○○  42%`.
@@ -204,7 +106,7 @@ pub(in crate::repl) fn model_sheet(pin: &Pin, providers: &[ProviderFacts], width
         keys: vec![("/model auto", "router picks"), ("/model <provider>", "any of its models"), ("/model <provider>:<model>", "this one")],
         ..Sheet::default()
     };
-    render(&sheet, width, lk)
+    render(sheet, width, lk)
 }
 
 // ---------------------------------------------------------------- /effort
@@ -231,7 +133,7 @@ pub(in crate::repl) fn effort_sheet(setting: EffortSetting, detail: &str, width:
         keys: vec![("/effort <setting>", "set it")],
         ..Sheet::default()
     };
-    render(&sheet, width, lk)
+    render(sheet, width, lk)
 }
 
 // ---------------------------------------------------------------- /orchestrate
@@ -283,8 +185,9 @@ pub(in crate::repl) fn orchestrate_sheet(f: &OrchestrateFacts, width: usize, lk:
         blocks: vec![planner.join("\n"), workers.join("\n")],
         detail: vec![lk.faint("Kept for the next session.")],
         keys: vec![("/orchestrate on", "teams when it pays"), ("/orchestrate off", "never")],
+        ..Sheet::default()
     };
-    render(&sheet, width, lk)
+    render(sheet, width, lk)
 }
 
 // ---------------------------------------------------------------- /thinking
@@ -303,7 +206,7 @@ pub(in crate::repl) fn thinking_sheet(on: bool, width: usize, lk: &Look) -> Stri
         keys: vec![("/thinking on", "show"), ("/thinking off", "fold")],
         ..Sheet::default()
     };
-    render(&sheet, width, lk)
+    render(sheet, width, lk)
 }
 
 // ---------------------------------------------------------------- facts from the session
@@ -355,7 +258,7 @@ mod tests {
     use crate::render::{strip_ansi, ColorDepth, Style};
 
     fn plain() -> Look {
-        Look::with(Style::off(), ColorDepth::TrueColor, false)
+        Look::with(Style::off(), ColorDepth::TrueColor, crate::render::look::DARK)
     }
 
     fn spec(id: &str) -> &'static catalog::ModelSpec {
@@ -375,27 +278,27 @@ mod tests {
         let pin = Pin::Model(ProviderId::Claude, "claude-opus-5-5".into());
         let text = model_sheet(&pin, &providers, 90, &plain());
         let expected = "\
-━━ MODEL ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ now claude:claude-opus-5-5
+━━ MODEL ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ now claude:claude-opus-5-5
 
   auto               the router picks per turn
 
 CLAUDE
-▸ claude-opus-5-5    top · 1M       ●●●●●●●●●●   42%
+▸ claude-opus-5-5    top · 1M       ●●●●○○○○○○   42%
   claude-sonnet-5-5  everyday · 1M
 
 DEEPSEEK · PAID PER TOKEN
   deepseek-v4-pro    top · 1M
-┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄
+┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄
 Every turn goes to claude-opus-5-5 (claude), context up to 1M.
 
 [/model auto] router picks   [/model <provider>] any of its models";
         assert_eq!(text, expected);
-        assert!(text.lines().all(|l| display_width(l) <= SHEET_MAX));
+        assert!(text.lines().all(|l| display_width(l) <= crate::render::sheet::SHEET_MAX));
     }
 
     #[test]
     fn model_sheet_paints_the_meter_and_fades_what_cannot_run() {
-        let lk = Look::with(Style::on(), ColorDepth::TrueColor, false);
+        let lk = Look::with(Style::on(), ColorDepth::TrueColor, crate::render::look::DARK);
         let providers = vec![ProviderFacts { provider: ProviderId::Codex, plan_used: Some(0.18), models: vec![ModelFacts { spec: spec("gpt-6.1-sol"), usable: false }] }];
         let text = model_sheet(&Pin::Auto, &providers, 80, &lk);
         assert!(text.contains("\x1b[38;2;138;132;120m"), "faint row: {text:?}");
@@ -411,8 +314,8 @@ Every turn goes to claude-opus-5-5 (claude), context up to 1M.
 
   default  each CLI's own setting
 ▸ auto     follows the model's tier: light low, top high
-  low      ●●●  fast, cheap
-  medium   ●●●
+  low      ●○○  fast, cheap
+  medium   ●●○
   high     ●●●  slow, thorough
 ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄
 effort: auto
@@ -429,7 +332,7 @@ effort: auto
         let expected = "\
 ━━ ORCHESTRATE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ /orchestrate
 
-▸ on   team when a request scores over ●●●●●●●●●● 0.60
+▸ on   team when a request scores over ●●●●●●○○○○ 0.60
   off  one model per turn, never a team
        JEV_ORCH_TRIGGER_P moves the line · lower means teams more often
 
@@ -449,7 +352,7 @@ Kept for the next session.
 
 [/orchestrate on] teams when it pays   [/orchestrate off] never";
         assert_eq!(text, expected);
-        let lk = Look::with(Style::on(), ColorDepth::TrueColor, false);
+        let lk = Look::with(Style::on(), ColorDepth::TrueColor, crate::render::look::DARK);
         let painted = orchestrate_sheet(&facts, 72, &lk);
         assert_eq!(painted.matches("\x1b[38;2;74;72;68m●●●●").count(), 1, "four empty dots after six filled");
     }

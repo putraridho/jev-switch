@@ -170,7 +170,7 @@ mod tests {
     #[test]
     fn the_timeline_marks_the_chosen_turn_and_fits_the_width() {
         let h = [summary("t0", "t1", "a.rs"), summary("t1", "t2", "a_very_long_file_name_indeed.rs")];
-        let lk = Look::with(Style::off(), crate::render::ColorDepth::TrueColor, false);
+        let lk = Look::with(Style::off(), crate::render::ColorDepth::TrueColor, crate::render::look::DARK);
         let rows = turn_timeline(&h, Some(1), 30, &lk);
         assert_eq!(rows[4], "  ▸ ● turn 1  a.rs +2 −1");
         assert!(rows.iter().all(|r| crate::render::display_width(r) <= 30), "{rows:?}");

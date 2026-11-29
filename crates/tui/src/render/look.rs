@@ -14,6 +14,7 @@
 //! shades, 16-colour falls back to dim, bold, red, yellow, green and reverse video.
 
 use crate::render::ansi::RESET;
+use crate::render::style::{hue_code, GREEN_ON_LIGHT, YELLOW_ON_LIGHT};
 use crate::render::{display_width, light_background, truncate_to_width, ColorDepth, Rgb, Style};
 
 /// One theme's colours.
@@ -56,7 +57,7 @@ pub const LIGHT: Palette = Palette {
     raised: Rgb(0xE6, 0xE1, 0xD6),
     ink: Rgb(0x1E, 0x1E, 0x22),
     secondary: Rgb(0x55, 0x50, 0x4A),
-    faint: Rgb(0x7A, 0x74, 0x68),
+    faint: Rgb(0x6E, 0x68, 0x5D),
     empty: Rgb(0xCF, 0xC9, 0xBC),
     rule: Rgb(0xDD, 0xD7, 0xCB),
     alert: Rgb(0xA8, 0x33, 0x1A),
@@ -97,13 +98,19 @@ pub struct Look {
 }
 
 impl Look {
+    /// The look for this process: the colour depth read from the environment once, and the
+    /// palette for the background resolved at startup. Nothing here reads the environment.
     pub fn new(style: Style) -> Self {
-        Self { style, depth: ColorDepth::detect(), palette: palette() }
+        Self::with(style, ColorDepth::detect(), palette())
     }
 
-    /// For tests: a fixed depth and theme.
-    pub fn with(style: Style, depth: ColorDepth, light: bool) -> Self {
-        Self { style, depth, palette: if light { LIGHT } else { DARK } }
+    /// A fixed depth and palette, whatever the environment says (tests, previews).
+    pub fn with(style: Style, depth: ColorDepth, palette: Palette) -> Self {
+        Self { style, depth, palette }
+    }
+
+    fn light(&self) -> bool {
+        self.palette == LIGHT
     }
 
     fn rgb(&self, role: Role) -> Rgb {
@@ -122,17 +129,17 @@ impl Look {
 
     /// The SGR for a role. 16-colour terminals get the person's own palette: ink is the
     /// default foreground, secondary and faint are dim, empty and rule are dim, alert red,
-    /// decide yellow, added green.
+    /// decide yellow, added green. On a light background yellow and green are too pale to
+    /// read, so decide and added take the darker shades [`hue_code`] picks there.
     fn code(&self, role: Role) -> String {
         if self.depth == ColorDepth::Ansi16 {
             return match role {
-                Role::Ink => "39",
-                Role::Secondary | Role::Faint | Role::Empty | Role::Rule => "2",
-                Role::Alert => "31",
-                Role::Decide => "33",
-                Role::Added => "32",
-            }
-            .to_string();
+                Role::Ink => "39".to_string(),
+                Role::Secondary | Role::Faint | Role::Empty | Role::Rule => "2".to_string(),
+                Role::Alert => "31".to_string(),
+                Role::Decide => hue_code("33", YELLOW_ON_LIGHT, self.light()),
+                Role::Added => hue_code("32", GREEN_ON_LIGHT, self.light()),
+            };
         }
         self.rgb(role).sgr(self.depth)
     }
@@ -223,7 +230,7 @@ impl Look {
     }
 }
 
-/// Spaced capitals for a section or menu title: `team` → `TEAM`.
+/// Capitals for a section or menu title: `team` → `TEAM`.
 pub fn caps(s: &str) -> String {
     s.to_uppercase()
 }
@@ -233,21 +240,68 @@ pub fn rule(n: usize) -> String {
     "─".repeat(n)
 }
 
-/// A label set into a faint rule across `width`: `TEAM ────────────── 2 LIVE`. The label is
-/// spaced capitals in faint; `right` (may be empty) sits flush right. Used for side-panel
-/// sections and any titled block.
-pub fn section(label: &str, right: &str, width: usize, lk: &Look) -> String {
-    let label = caps(label);
-    let right = caps(right);
-    let lw = display_width(&label);
-    let rw = if right.is_empty() { 0 } else { display_width(&right) + 1 };
-    let fill = width.saturating_sub(lw + 1 + rw).max(1);
-    let mut row = format!("{} {}", lk.faint(&label), lk.rule_ink(&rule(fill)));
+/// How a titled rule is drawn: its glyph and colour, and whether a short stretch of it
+/// opens the row before the title (`── TITLE`) and closes it after `right` (`right ──`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Line {
+    pub glyph: char,
+    pub role: Role,
+    pub lead: bool,
+    pub tail: bool,
+}
+
+impl Line {
+    /// A section: `TEAM ────────── 2 LIVE`.
+    pub const SECTION: Line = Line { glyph: '─', role: Role::Rule, lead: false, tail: false };
+    /// A menu or sheet's top: `━━ MODEL ━━━━━━ now opus`.
+    pub const MENU: Line = Line { glyph: '━', role: Role::Ink, lead: true, tail: false };
+    /// A card where the person decides: `── ALLOW THIS COMMAND? ───── for: tests ──`.
+    pub const DECIDE: Line = Line { glyph: '─', role: Role::Decide, lead: true, tail: true };
+    /// A section-weight rule in another colour, opened by a short stretch: `── TITLE ────`.
+    pub const fn led(role: Role) -> Line {
+        Line { glyph: '─', role, lead: true, tail: false }
+    }
+}
+
+/// The one titled rule every block and sheet opens with: `title` (already painted) set into
+/// a rule drawn as `line` says, with `right` (already painted, may be empty) flush right.
+/// The rule fills the row to `width` (at least one cell of it) and the row is cut to fit.
+pub fn titled(title: &str, right: &str, line: Line, width: usize, lk: &Look) -> String {
+    let edge = |n: usize| lk.paint(line.role, &line.glyph.to_string().repeat(n));
+    let lead = if line.lead { 3 } else { 0 };
+    let (rw, tail) = if right.is_empty() { (0, 0) } else { (display_width(right) + 1, if line.tail { 3 } else { 0 }) };
+    let fill = width.saturating_sub(lead + display_width(title) + 1 + rw + tail).max(1);
+    let mut row = String::new();
+    if line.lead {
+        row.push_str(&edge(2));
+        row.push(' ');
+    }
+    row.push_str(title);
+    row.push(' ');
+    row.push_str(&edge(fill));
     if !right.is_empty() {
         row.push(' ');
-        row.push_str(&lk.faint(&right));
+        row.push_str(right);
+        if line.tail {
+            row.push(' ');
+            row.push_str(&edge(2));
+        }
     }
     truncate_to_width(&row, width)
+}
+
+/// A label set into a faint rule across `width`: `TEAM ────────────── 2 LIVE`. The label is
+/// capitals in faint; `right` (may be empty) sits flush right. Used for side-panel sections
+/// and any titled block.
+pub fn section(label: &str, right: &str, width: usize, lk: &Look) -> String {
+    titled(&lk.faint(&caps(label)), &lk.faint(&caps(right)), Line::SECTION, width, lk)
+}
+
+/// An amber rule with `title` set into it in capitals, and `right` (may be empty) near its
+/// end: `── W1 · CODEX ASKS ────────── for: tests for the empty case ──`. Amber means the
+/// person decides.
+pub fn decide_rule(title: &str, right: &str, width: usize, lk: &Look) -> String {
+    titled(&lk.decide(&caps(title)), &lk.faint(right), Line::DECIDE, width, lk)
 }
 
 /// The header threaded with rules: `JEV ── folder ── branch ───────────── 14:02`. `parts` go
@@ -268,8 +322,8 @@ pub fn header(brand: &str, parts: &[&str], right: &str, width: usize, lk: &Look)
         row.push_str(&piece);
         used += pw;
     }
-    let rw = display_width(right);
-    let fill = width.saturating_sub(used + rw + 2).max(1);
+    let rw = if right.is_empty() { 0 } else { display_width(right) + 1 };
+    let fill = width.saturating_sub(used + 1 + rw).max(1);
     row.push(' ');
     row.push_str(&lk.rule_ink(&rule(fill)));
     if !right.is_empty() {
@@ -298,17 +352,8 @@ pub fn gutter(speaker: &str, lines: &[String], width: usize, lk: &Look) -> Vec<S
 }
 
 /// A menu or sheet's top: one bright rule with the title set into it, `━━ MODEL ━━━━━━ now opus`.
-/// Use [`menu_edge`] for the bottom.
 pub fn menu_top(title: &str, right: &str, width: usize, lk: &Look) -> String {
-    let title = caps(title);
-    let tw = display_width(&title);
-    let rw = if right.is_empty() { 0 } else { display_width(right) + 1 };
-    let fill = width.saturating_sub(4 + tw + rw).max(1);
-    let mut row = format!("{} {} {}", lk.ink("━━"), lk.strong(&title), lk.ink(&"━".repeat(fill)));
-    if !right.is_empty() {
-        row.push_str(&format!(" {}", lk.faint(right)));
-    }
-    truncate_to_width(&row, width)
+    titled(&lk.strong(&caps(title)), &lk.faint(right), Line::MENU, width, lk)
 }
 
 /// A dashed divider inside a menu, before its detail.
@@ -356,10 +401,16 @@ pub fn keys(pairs: &[(&str, &str)], width: usize, lk: &Look) -> String {
 }
 
 /// A dot meter: `filled` of `total` dots in ink (or `role`), the rest in the empty colour.
+/// With colour off the rest are `○`, so the meter still reads: `●●●●○○○○○○`.
 pub fn dots(filled: usize, total: usize, role: Role, lk: &Look) -> String {
     let filled = filled.min(total);
-    format!("{}{}", lk.paint(role, &"●".repeat(filled)), lk.empty(&"●".repeat(total - filled)))
+    let rest = if lk.style.enabled { lk.empty(&FULL_DOT.repeat(total - filled)) } else { OPEN_DOT.repeat(total - filled) };
+    format!("{}{rest}", lk.paint(role, &FULL_DOT.repeat(filled)))
 }
+
+/// A meter's filled dot, and its empty one when colour cannot tell them apart.
+pub const FULL_DOT: &str = "●";
+pub const OPEN_DOT: &str = "○";
 
 /// A percentage as a ten-dot meter.
 pub fn meter(pct: u8, lk: &Look) -> String {
@@ -392,7 +443,7 @@ mod tests {
     use crate::render::strip_ansi;
 
     fn plain() -> Look {
-        Look::with(Style::off(), ColorDepth::TrueColor, false)
+        Look::with(Style::off(), ColorDepth::TrueColor, DARK)
     }
 
     #[test]
@@ -426,21 +477,22 @@ mod tests {
 
     #[test]
     fn meter_rounds_to_dots() {
-        assert_eq!(strip_ansi(&meter(42, &plain())), "●●●●●●●●●●");
-        assert_eq!(meter(42, &plain()).chars().filter(|c| *c == '●').count(), 10);
+        assert_eq!(meter(42, &plain()), "●●●●○○○○○○");
+        let on = meter(42, &Look::with(Style::on(), ColorDepth::TrueColor, DARK));
+        assert_eq!(strip_ansi(&on), "●●●●●●●●●●", "in colour the empty dots are drawn in the empty colour");
     }
 
     #[test]
     fn colour_paints_truecolor() {
-        let lk = Look::with(Style::on(), ColorDepth::TrueColor, false);
+        let lk = Look::with(Style::on(), ColorDepth::TrueColor, DARK);
         assert!(lk.alert("x").contains("38;2;239;125;97"));
-        let light = Look::with(Style::on(), ColorDepth::TrueColor, true);
+        let light = Look::with(Style::on(), ColorDepth::TrueColor, LIGHT);
         assert!(light.alert("x").contains("38;2;168;51;26"));
     }
 
     #[test]
     fn sixteen_colours_fall_back() {
-        let lk = Look::with(Style::on(), ColorDepth::Ansi16, false);
+        let lk = Look::with(Style::on(), ColorDepth::Ansi16, DARK);
         assert!(lk.faint("x").starts_with("\x1b[2m"));
         assert!(lk.keycap("esc").contains("\x1b[7m"));
     }
@@ -451,5 +503,50 @@ mod tests {
         assert!(t.starts_with("━━ MODEL ━"));
         assert!(t.ends_with(" now opus"));
         assert_eq!(display_width(&t), 40);
+    }
+
+    #[test]
+    fn header_fills_the_row_with_nothing_on_the_right() {
+        for w in [30, 60, 81] {
+            let h = header("jev", &["~/p"], "", w, &plain());
+            assert_eq!(display_width(&h), w, "{h:?}");
+        }
+    }
+
+    #[test]
+    fn titled_rules_share_one_shape() {
+        let lk = plain();
+        assert_eq!(titled("PLAN", "3 parts", Line::SECTION, 20, &lk), format!("PLAN {} 3 parts", rule(7)));
+        assert_eq!(titled("ASK", "for: x", Line::DECIDE, 24, &lk), format!("── ASK {} for: x ──", rule(7)));
+        assert_eq!(display_width(&titled("ASK", "for: x", Line::DECIDE, 24, &lk)), 24);
+        assert_eq!(titled("ASK", "", Line::DECIDE, 12, &lk), "── ASK ─────");
+    }
+
+    #[test]
+    fn text_roles_read_on_their_background() {
+        for p in [DARK, LIGHT] {
+            for (name, c) in [("ink", p.ink), ("secondary", p.secondary), ("faint", p.faint), ("alert", p.alert), ("decide", p.decide), ("added", p.added)] {
+                assert!(c.contrast(p.bg) >= 4.5, "{name} {:.2}", c.contrast(p.bg));
+            }
+        }
+    }
+
+    #[test]
+    fn light_sixteen_colours_use_readable_shades() {
+        let lk = Look::with(Style::on(), ColorDepth::Ansi16, LIGHT);
+        assert!(lk.decide("x").starts_with("\x1b[38;5;94m"));
+        assert!(lk.added("x").starts_with("\x1b[38;5;28m"));
+        let dark = Look::with(Style::on(), ColorDepth::Ansi16, DARK);
+        assert!(dark.decide("x").starts_with("\x1b[33m"));
+    }
+
+    #[test]
+    fn rules_stay_grey_at_256_colours() {
+        for p in [DARK, LIGHT] {
+            let lk = Look::with(Style::on(), ColorDepth::Ansi256, p);
+            let code: u8 = lk.rule_ink("─").split("38;5;").nth(1).and_then(|r| r.split('m').next()).and_then(|n| n.parse().ok()).unwrap_or(0);
+            let cube_grey = [16, 59, 102, 145, 188, 231].contains(&code);
+            assert!((232..=255).contains(&code) || cube_grey, "{code}");
+        }
     }
 }

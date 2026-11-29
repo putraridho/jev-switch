@@ -5,7 +5,7 @@
 //! mark, the `→` step row, a struck-out provider, a titled rule); each visual is a child
 //! module.
 
-use crate::render::look::{caps, rule, Look, Role};
+use crate::render::look::{caps, titled, Line, Look, Role};
 use crate::render::{display_width, truncate_to_width};
 
 /// Where a worker is. Ordered the way the panel sorts: what needs you first.
@@ -137,37 +137,18 @@ pub(crate) fn struck(lk: &Look, role: Role, text: &str) -> String {
 pub(crate) fn step_row(tool: &str, width: usize, lk: &Look) -> String {
     const VERB: usize = 7;
     let tool = tool.trim();
+    let tool = crate::render::clean(tool);
+    let tool = tool.trim();
     let (verb, arg) = tool.split_once(' ').unwrap_or((tool, ""));
     let verb = verb.to_lowercase();
     let pad = VERB.saturating_sub(display_width(&verb)).max(1);
     truncate_to_width(&format!("{} {}{}{}", lk.ink("→"), lk.ink(&verb), " ".repeat(pad), lk.secondary(arg.trim())), width)
 }
 
-/// A rule in one colour with spaced capitals set into it: `── SAME FILE, TWO WORKERS ──── docs/a.md`.
-/// `right` (may be empty) sits flush right in faint; with `width` 0 the rule stops after
-/// the title.
-pub(crate) fn titled_rule(title: &str, right: &str, width: usize, role: Role, lk: &Look) -> String {
-    let title = caps(title);
-    let head = format!("{} {}", lk.paint(role, "──"), lk.paint(role, &title));
-    let used = 3 + display_width(&title);
-    let rw = if right.is_empty() { 0 } else { display_width(right) + 1 };
-    let fill = width.saturating_sub(used + 1 + rw);
-    let mut row = head;
-    if fill > 0 {
-        row.push(' ');
-        row.push_str(&lk.paint(role, &rule(fill)));
-    } else {
-        row.push_str(&format!(" {}", lk.paint(role, "──")));
-    }
-    if !right.is_empty() {
-        row.push(' ');
-        row.push_str(&lk.faint(right));
-    }
-    if width == 0 {
-        row
-    } else {
-        truncate_to_width(&row, width)
-    }
+/// An amber rule with capitals set into it: `── SAME FILE, TWO WORKERS ──── docs/a.md`.
+/// `right` (may be empty) sits flush right in faint.
+pub(crate) fn conflict_rule(title: &str, right: &str, width: usize, lk: &Look) -> String {
+    titled(&lk.decide(&caps(title)), &lk.faint(right), Line::led(Role::Decide), width, lk)
 }
 
 pub mod conflicts;

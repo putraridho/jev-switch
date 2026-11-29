@@ -110,11 +110,11 @@ impl Style {
     }
     /// #008700 on light: 4.7:1 on white.
     pub fn green(&self, s: &str) -> String {
-        self.hue("32", 28, s)
+        self.hue("32", GREEN_ON_LIGHT, s)
     }
     /// #875f00 on light: 5.7:1 on white.
     pub fn yellow(&self, s: &str) -> String {
-        self.hue("33", 94, s)
+        self.hue("33", YELLOW_ON_LIGHT, s)
     }
     pub fn blue(&self, s: &str) -> String {
         self.paint("34", s)
@@ -207,8 +207,13 @@ impl Style {
     }
 }
 
+/// The 256-colour shades yellow and green take on a light background: #875f00 (5.7:1 on
+/// white) and #008700 (4.7:1).
+pub(crate) const YELLOW_ON_LIGHT: u8 = 94;
+pub(crate) const GREEN_ON_LIGHT: u8 = 28;
+
 /// The SGR code for a hue: the ANSI one on a dark terminal, the 256-palette shade on a light one.
-fn hue_code(ansi: &str, on_light: u8, light: bool) -> String {
+pub(crate) fn hue_code(ansi: &str, on_light: u8, light: bool) -> String {
     if light {
         format!("38;5;{on_light}")
     } else {

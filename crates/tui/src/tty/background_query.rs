@@ -3,6 +3,25 @@
 //! Best effort: no answer in a moment, inside tmux or screen, or off a terminal means
 //! "unknown", and the caller keeps dark.
 
+/// Light or dark terminal, settled once at startup before anything is printed (the banner,
+/// `-p`, `doctor` and the screen all paint with it): what `JEV_THEME` or `COLORFGBG` says,
+/// else, when `may_ask` (a person at the terminal), what the terminal answers. Not asked
+/// inside tmux or screen, which may print the question instead. Dark when nothing says.
+pub fn resolve_background(may_ask: bool) {
+    let var = |k: &str| std::env::var(k).ok();
+    let light = crate::render::background_from_env(var("JEV_THEME").as_deref(), var("COLORFGBG").as_deref()).or_else(|| {
+        let env = crate::tty::terminal_environment::detect(&|name| std::env::var(name).ok());
+        if !may_ask || env.multiplexer.is_some() || env.kind != crate::tty::terminal_environment::Kind::Normal {
+            return None;
+        }
+        crossterm::terminal::enable_raw_mode().ok()?;
+        let light = query_light();
+        let _ = crossterm::terminal::disable_raw_mode();
+        light
+    });
+    crate::render::set_light_background(light.unwrap_or(false));
+}
+
 /// Light (`true`) or dark (`false`) from an OSC 11 reply such as
 /// `\x1b]11;rgb:ffff/ffff/ffff\x07`: the colour's perceived brightness against the middle.
 pub fn parse_osc11(reply: &[u8]) -> Option<bool> {

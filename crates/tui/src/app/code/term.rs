@@ -22,9 +22,13 @@ impl Term {
         let (stdin_tty, stdout_tty, stderr_tty) =
             (std::io::stdin().is_terminal(), std::io::stdout().is_terminal(), std::io::stderr().is_terminal());
         let style = |tty: bool| if no_color { Style::off() } else { Style::detect(tty) };
-        // A width only means something on a terminal; elsewhere lines are never cut.
-        let width = if stdout_tty || stderr_tty { terminal::width() } else { 4096 };
-        Self { stdin_tty, stdout_tty, out_style: style(stdout_tty), err_style: style(stderr_tty), width }
+        // Off a terminal, rules and right-aligned columns still need a width to fill: the
+        // `COLUMNS` the shell exported, else 80. Prose written raw to a pipe is never cut.
+        let width = if stdout_tty || stderr_tty { terminal::width() } else { crate::render::terminal_width() };
+        let (out_style, err_style) = (style(stdout_tty), style(stderr_tty));
+        // With colour on no stream, no SGR in a row can be ours: rows drop every escape.
+        crate::render::set_no_colour_anywhere(!out_style.enabled && !err_style.enabled);
+        Self { stdin_tty, stdout_tty, out_style, err_style, width }
     }
 
     /// Whether this is a person at a keyboard: the line editor, the banner hints and the

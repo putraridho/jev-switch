@@ -3,7 +3,7 @@ use crate::render::look::Look;
 use crate::render::ColorDepth;
 
     fn truecolor() -> Look {
-        Look::with(ON, ColorDepth::TrueColor, false)
+        Look::with(ON, ColorDepth::TrueColor, crate::render::look::DARK)
     }
 
     const ALERT: &str = "38;2;239;125;97";

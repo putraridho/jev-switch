@@ -149,7 +149,7 @@ fn git_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<String, St
 fn git_failure(args: &[&str], out: &std::process::Output) -> String {
     let diagnostics = [&out.stderr, &out.stdout]
         .into_iter()
-        .map(|bytes| crate::render::clean_text(&String::from_utf8_lossy(bytes)))
+        .map(|bytes| crate::render::clean(&String::from_utf8_lossy(bytes)).into_owned())
         .filter(|text| !text.trim().is_empty())
         .map(|text| text.trim().to_string())
         .collect::<Vec<_>>()
@@ -186,7 +186,7 @@ pub fn check_with(dir: &Path, fetch_env: &[(&str, &str)]) -> Result<Facts, Strin
     let (ahead, behind) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
     let incoming = if behind > 0 {
         let limit = format!("-{MAX_COMMITS_SHOWN}");
-        git(dir, &["log", "--oneline", "--no-decorate", &limit, "HEAD..@{upstream}"])?.lines().map(crate::render::clean_text).collect()
+        git(dir, &["log", "--oneline", "--no-decorate", &limit, "HEAD..@{upstream}"])?.lines().map(|l| crate::render::clean(l).into_owned()).collect()
     } else {
         Vec::new()
     };
@@ -337,7 +337,7 @@ fn prepare_release(latest: Result<crate::app::release_update::Release, String>, 
     }
     let mut lines = vec![format!("jev-code {running} → {}", release.version)];
     if !release.page.is_empty() {
-        lines.push(format!("  {}", crate::render::clean_text(&release.page)));
+        lines.push(format!("  {}", crate::render::clean(&release.page)));
     }
     lines.push(format!("({RELEASE_NOTE})"));
     Prepared::Offer { lines, question: "Download it and replace jev-code now? [y/N] ", action: Action::Release(release) }

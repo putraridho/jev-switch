@@ -211,6 +211,8 @@ def skill_starts_lists_shows_and_completes_a_skill(w):
             raise Fail("the skill file should be written in the project")
         p.send("/skill\r")
         p.expect("1 found", 10, "the list")
+        # The sheet is printed row by row: wait for its last row before reading it.
+        p.expect("/skill show <name>", 10, "the end of the list")
         shown = p.printed()
         if "query the database" not in shown or "/skill show <name>" not in shown:
             raise Fail(f"the list should show the description and how to use it:\n{p.screen_tail()}")

@@ -5,7 +5,7 @@
 //! answer is what reads first.
 
 use super::tool::plural;
-use crate::render::ansi::clean_text;
+use crate::render::width::clean;
 use crate::render::look::{self, Look, GUTTER};
 use crate::render::style::Style;
 use crate::render::text::one_line;
@@ -43,7 +43,7 @@ pub fn narration(text: &str, style: Style, width: usize) -> String {
     let width = clamp_width(width);
     let lk = Look::new(style);
     let mut rows = Vec::new();
-    for line in clean_text(text).trim().lines() {
+    for line in clean(text).trim().lines() {
         for part in wrap_to_width(line, width.saturating_sub(GUTTER)) {
             rows.push(lk.faint(&part));
         }
@@ -88,7 +88,7 @@ pub fn thinking_block(text: &str, style: Style, width: usize) -> String {
     let width = clamp_width(width);
     let lk = Look::new(style);
     let mut lines: Vec<String> = Vec::new();
-    for line in clean_text(text).trim().lines().filter(|l| !l.trim().is_empty()) {
+    for line in clean(text).trim().lines().filter(|l| !l.trim().is_empty()) {
         lines.extend(wrap_to_width(line.trim(), width.saturating_sub(GUTTER + 2)));
     }
     let total = lines.len();

@@ -20,9 +20,14 @@ impl ColorDepth {
         }
     }
 
+    /// The depth this process draws at: read from the environment on the first call only,
+    /// so painting never asks the environment again.
     pub fn detect() -> Self {
-        let var = |k: &str| std::env::var(k).ok();
-        Self::resolve(var("COLORTERM").as_deref(), var("TERM").as_deref())
+        static DEPTH: std::sync::OnceLock<ColorDepth> = std::sync::OnceLock::new();
+        *DEPTH.get_or_init(|| {
+            let var = |k: &str| std::env::var(k).ok();
+            Self::resolve(var("COLORTERM").as_deref(), var("TERM").as_deref())
+        })
     }
 }
 
@@ -82,11 +87,23 @@ impl Rgb {
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
 
+    /// The nearest of the 256-colour palette's 6x6x6 cube and its 24-step grey ramp
+    /// (232-255, `8 + 10 * i`), so near-greys stay grey instead of turning olive or black.
     fn to_256(self) -> u8 {
         // The 6x6x6 cube's levels are not evenly spaced: 0, 95, 135, 175, 215, 255.
         const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
-        let level = |c: u8| LEVELS.iter().enumerate().min_by_key(|(_, l)| i32::from(c).abs_diff(i32::from(**l))).map_or(0, |(i, _)| i as u32);
-        (16 + 36 * level(self.0) + 6 * level(self.1) + level(self.2)) as u8
+        let level = |c: u8| LEVELS.iter().enumerate().min_by_key(|(_, l)| i32::from(c).abs_diff(i32::from(**l))).map_or(0, |(i, _)| i);
+        let (r, g, b) = (level(self.0), level(self.1), level(self.2));
+        let cube = Self(LEVELS[r], LEVELS[g], LEVELS[b]);
+        let mean = (u32::from(self.0) + u32::from(self.1) + u32::from(self.2)) / 3;
+        let step = (mean.saturating_sub(8) + 5) / 10;
+        let step = step.min(23) as u8;
+        let grey = Self(8 + 10 * step, 8 + 10 * step, 8 + 10 * step);
+        if self.distance(grey) < self.distance(cube) {
+            232 + step
+        } else {
+            (16 + 36 * r + 6 * g + b) as u8
+        }
     }
 
     fn to_16(self) -> usize {
@@ -103,5 +120,21 @@ impl Rgb {
                 (if i < 8 { 30 + i } else { 90 + i - 8 }).to_string()
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn near_greys_take_the_grey_ramp_and_colours_the_cube() {
+        let n = |c: Rgb| c.to_256();
+        assert_eq!(n(Rgb(0x34, 0x33, 0x2F)), 236, "a dark rule stays grey, not olive");
+        assert_eq!(n(Rgb(0x15, 0x15, 0x17)), 233, "a dark background is not pure black");
+        assert_eq!(n(Rgb(0xEF, 0xEB, 0xE3)), 255);
+        assert_eq!(n(Rgb(0, 0, 0)), 16);
+        assert_eq!(n(Rgb(255, 255, 255)), 231);
+        assert_eq!(n(Rgb(0xEF, 0x7D, 0x61)), 209, "a colour keeps its hue");
     }
 }

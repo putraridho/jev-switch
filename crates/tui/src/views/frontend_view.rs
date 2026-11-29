@@ -67,7 +67,7 @@ pub fn render(app: &App, width: usize, now: Instant, style: Style) -> Frame {
 }
 
 fn live(app: &App, width: usize, now: Instant, style: Style, place: Place) -> Frame {
-    let th = Theme(style);
+    let th = Theme::new(style);
     // One column short of the terminal, so a full row never wraps.
     let w = width.saturating_sub(1).max(20);
     let mut rows: Vec<String> = Vec::new();
@@ -142,7 +142,7 @@ pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: S
     let cw = side_panel::chat_width(cols);
     let mut rows = Vec::with_capacity(height);
     if header == 1 {
-        rows.push(header_row(app, w, &Theme(style)));
+        rows.push(header_row(app, w, &Theme::new(style)));
     }
     rows.extend(team);
     let chat = match &app.worker_view {

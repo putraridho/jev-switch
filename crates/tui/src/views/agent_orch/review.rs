@@ -1,8 +1,8 @@
 //! The review round and the savings meter.
 
-use crate::render::look::{keys, section, Look, GUTTER};
+use crate::render::look::{caps, keys, section, titled, Line, Look, GUTTER};
 use crate::render::Style;
-use crate::views::agent_render::{body_width, clamp_width, fit, title_rule, under_gutter, usd};
+use crate::views::agent_render::{body_width, clamp_width, fit, under_gutter, usd};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Check {
@@ -27,7 +27,7 @@ pub fn review_view(r: &ReviewRound, width: usize, style: Style) -> String {
     let lk = Look::new(style);
     let room = body_width(width);
     let failed = r.checks.iter().filter(|c| !c.passed).count();
-    let mut out = vec![title_rule("review", |t| lk.strong(t), &lk.faint(&format!("round {} of {}", r.round, r.of)), room, &lk), String::new()];
+    let mut out = vec![titled(&lk.strong(&caps("review")), &lk.faint(&format!("round {} of {}", r.round, r.of)), Line::SECTION, room, &lk), String::new()];
     out.push(section("planner says", "", room, &lk));
     out.push(if failed > 0 {
         lk.alert(&format!("✗ {failed} failed"))

@@ -4,9 +4,9 @@
 use jev_orchestration::domain::worker_step::WorkerStep;
 
 use crate::app::screen_state::{App, WorkerView};
-use crate::render::look::{gutter, keys, rule, Look, GUTTER};
+use crate::render::look::{gutter, keys, titled, Line, Look, GUTTER};
 use crate::render::wrap::wrap_to_width;
-use crate::render::{display_width, truncate_to_width, Style};
+use crate::render::{clean, display_width, truncate_to_width, Style};
 use crate::views::agent_workers::step_row;
 
 use super::layout::spread;
@@ -56,18 +56,10 @@ pub(super) fn worker_rows(app: &App, view: &WorkerView, width: usize, height: us
 /// `w1 · codex gpt-6.1-terra ──────────── ‹ chat   w2 ›`: the name in strong ink, a faint
 /// rule, and the neighbours (faint) flush right.
 fn title_row(name: &str, nav: &str, width: usize, lk: &Look) -> String {
-    let nw = display_width(name);
-    let rw = if nav.is_empty() { 0 } else { display_width(nav) + 1 };
-    if nw + 2 + rw > width {
+    if display_width(name) + 2 + if nav.is_empty() { 0 } else { display_width(nav) + 1 } > width {
         return truncate_to_width(&lk.strong(name), width);
     }
-    let fill = width - nw - 1 - rw;
-    let mut row = format!("{} {}", lk.strong(name), lk.rule_ink(&rule(fill)));
-    if !nav.is_empty() {
-        row.push(' ');
-        row.push_str(&lk.faint(nav));
-    }
-    row
+    titled(&lk.strong(name), &lk.faint(nav), Line::SECTION, width, lk)
 }
 
 /// `‹ w1   w3 ›`: the worker before this one (or the chat) and the one after it.
@@ -104,7 +96,9 @@ fn step_lines(id: &str, steps: &[WorkerStep], width: usize, lk: &Look) -> Vec<St
     for step in steps {
         match step {
             WorkerStep::Tool(t) => out.push(step_row(t, width, lk)),
+            // Results, reasoning and replies come from another model CLI: cleaned first.
             WorkerStep::Result { ok, text } => {
+                let text = clean(text);
                 let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
                 for l in lines.iter().take(RESULT_ROWS) {
                     let shown = truncate_to_width(l, width.saturating_sub(ARG));
@@ -115,12 +109,12 @@ fn step_lines(id: &str, steps: &[WorkerStep], width: usize, lk: &Look) -> Vec<St
                 }
             }
             WorkerStep::Thought(t) => {
-                for l in wrap_to_width(t.trim(), thought_w).into_iter().take(THOUGHT_ROWS) {
-                    out.push(format!("  {}", lk.faint(&lk.style.italic(&l))));
+                for l in wrap_to_width(clean(t).trim(), thought_w).into_iter().take(THOUGHT_ROWS) {
+                    out.push(truncate_to_width(&format!("  {}", lk.faint(&lk.style.italic(&l))), width));
                 }
             }
             WorkerStep::Said(t) => {
-                let lines: Vec<String> = t.trim().lines().flat_map(|l| wrap_to_width(l, said_w)).map(|l| lk.ink(&l)).collect();
+                let lines: Vec<String> = clean(t).trim().lines().flat_map(|l| wrap_to_width(l, said_w)).map(|l| lk.ink(&l)).collect();
                 out.push(String::new());
                 out.extend(gutter(id, &lines, width, lk));
                 out.push(String::new());
@@ -130,11 +124,7 @@ fn step_lines(id: &str, steps: &[WorkerStep], width: usize, lk: &Look) -> Vec<St
     out
 }
 
-/// `0:42`, `12:05`.
-fn clock(ms: u64) -> String {
-    let s = ms / 1000;
-    format!("{}:{:02}", s / 60, s % 60)
-}
+use crate::render::text::elapsed_clock as clock;
 
 #[cfg(test)]
 mod tests {

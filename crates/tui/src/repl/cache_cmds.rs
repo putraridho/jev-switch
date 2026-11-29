@@ -7,7 +7,8 @@ use jev_routing::domain::warm_cache::{self, WarmCache};
 use jev_shared::domain::wording::human_count;
 use crate::render::look::{menu_top, section, Look};
 use crate::render::truncate_to_width;
-use crate::repl::run_card;
+use crate::render::sheet;
+use crate::render::text::count;
 use jev_turn::domain::cache::{by_provider, per_turn, MissCause, TurnCache};
 use jev_session::domain::session_log::SessionLog;
 use jev_catalog::domain::model_table as catalog;
@@ -17,7 +18,7 @@ use jev_turn::domain::effort::EffortSetting;
 impl Repl {
     /// `/cache`.
     pub(super) fn cache_text(&self) -> String {
-        let width = run_card::card_width(self.console.width());
+        let width = sheet::sheet_width(self.console.width());
         dashboard(&self.log, self.engine.warm_cache().as_ref(), self.now(), &Look::new(self.out_style()), width)
     }
 
@@ -44,7 +45,7 @@ fn dashboard(log: &SessionLog, warm: Option<&WarmCache>, now_ms: u64, lk: &Look,
     if rows.is_empty() {
         return format!("  {}", lk.secondary("No cache data yet: no turn in this session reported token usage."));
     }
-    let mut lines = vec![menu_top("cache by provider", &run_card::count(rows.len(), "provider"), width, lk)];
+    let mut lines = vec![menu_top("cache by provider", &count(rows.len(), "provider"), width, lk)];
     for r in &rows {
         let row = format!(
             "{}  {}  {}",
@@ -66,7 +67,7 @@ fn dashboard(log: &SessionLog, warm: Option<&WarmCache>, now_ms: u64, lk: &Look,
     let misses: Vec<TurnCache> = per_turn(log).into_iter().filter(|t| t.miss.is_some()).collect();
     if !misses.is_empty() {
         lines.push(String::new());
-        lines.push(section("cache misses", &run_card::count(misses.len(), "turn"), width, lk));
+        lines.push(section("cache misses", &count(misses.len(), "turn"), width, lk));
         for m in misses.iter().rev().take(8).rev() {
             let why = m.miss.map_or("", MissCause::label);
             let row = format!(
@@ -120,7 +121,7 @@ Usage { input_tokens: input, cached_input_tokens: cached, output_tokens: 1, cont
         let w = WarmCache::after_turn(
             &CacheKey::new(ProviderId::Claude, "sonnet", "Claude login"), &usage(45_000, 40_000), 5_000,
             None);
-        let lk = Look::with(crate::render::Style::off(), crate::render::ColorDepth::TrueColor, false);
+        let lk = Look::with(crate::render::Style::off(), crate::render::ColorDepth::TrueColor, crate::render::look::DARK);
         let text = dashboard(&log, Some(&w), 5_000 + 250_000, &lk, 80);
         let rows: Vec<&str> = text.lines().collect();
         assert!(rows[0].starts_with("━━ CACHE BY PROVIDER ━") && rows[0].ends_with(" 1 provider"), "{text}");
