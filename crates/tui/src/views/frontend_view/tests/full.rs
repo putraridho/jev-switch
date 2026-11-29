@@ -117,6 +117,8 @@ fn the_answer_being_written_sits_under_the_model_that_writes_it() {
     a.live_answer = Some("FSEvents batches changes.".into());
     let (f, _) = render_full(&a, 100, 30, Instant::now(), OFF);
     assert!(f.rows.iter().any(|r| r == "codex  FSEvents batches changes."), "{:#?}", f.rows);
+}
+
 fn team_app() -> App {
     use crate::app::screen_state::{ProviderChip, WorkerChip};
     let mut a = full_app();
