@@ -78,7 +78,7 @@ impl Repl {
         if let Some(p) = self.engine.session_path() {
             files.push(("session".into(), tilde(p)));
         }
-        uifmt::config_text(&session, &env, &files, self.out_style())
+        uifmt::config_text(&session, &env, &files, self.console.width(), self.out_style())
     }
 
     /// `/update`: look for a newer release (or, in a build from a checkout, the checkout's

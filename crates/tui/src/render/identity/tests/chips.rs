@@ -45,11 +45,11 @@ fn the_answer_gets_a_gutter_and_a_header_naming_the_author() {
 fn footer_chip_shows_plan_gauge_and_cooldown() {
     let th = theme(OFF, ColorDepth::Ansi16, Palette::Standard);
     let facts = ChipFacts { plan: Some("max_5x".into()), used: Some(0.6), cooldown: None, health: Health::Ok };
-    assert_eq!(th.footer_chip("claude", &facts), "◆ claude max_5x ▰▰▰▱▱ 60%");
+    assert_eq!(th.footer_chip("claude", &facts), "◆ claude max_5x ●●●○○ 60%");
     let hot = ChipFacts { used: Some(0.97), cooldown: Some("2h 10m".into()), health: Health::CoolingDown, ..facts.clone() };
-    assert_eq!(th.footer_chip("claude", &hot), "◆ claude max_5x ▰▰▰▰▰ 97% ⏳ 2h 10m");
+    assert_eq!(th.footer_chip("claude", &hot), "◆ claude max_5x ●●●●● 97% ⏳ 2h 10m");
     let down = ChipFacts { plan: None, used: None, cooldown: None, health: Health::Unavailable };
     assert_eq!(th.footer_chip("gemini", &down), "✦ antigravity ✗ unavailable");
     let styled = theme(ON, ColorDepth::Ansi16, Palette::Standard).footer_chip("claude", &hot);
-    assert!(styled.contains("\x1b[31m▰▰▰▰▰ 97%"), "critical is red: {styled:?}");
+    assert!(styled.contains("\x1b[31m●●●●● 97%"), "critical is red: {styled:?}");
 }

@@ -212,10 +212,10 @@ impl Repl {
         }
     }
 
-    /// The "what fills it" rows of `/context`.
-    pub(super) fn context_breakdown(&self) -> String {
+    /// The `/context` sheet: the window from `facts`, shaded by what fills it.
+    pub(super) fn context_breakdown(&self, facts: Option<&crate::render::ContextFacts>) -> String {
         let memory = self.memory_note();
         let b = ctxintel::breakdown(self.log.turns(), &self.carry, memory.as_deref());
-        crate::views::context_breakdown::breakdown_text(&b, self.auto_compact(), self.out_style())
+        crate::views::context_breakdown::breakdown_text(facts, &b, self.auto_compact(), self.console.width(), self.out_style())
     }
 }
