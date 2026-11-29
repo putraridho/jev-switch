@@ -23,12 +23,14 @@ impl Repl {
         let style = self.out_style();
         match cmd {
             ExtCmd::Commit(hint) => {
+                self.commit_opening(hint.as_deref());
                 let prompt = gitflow::commit_prompt(hint.as_deref());
                 return self.canned(&prompt, "/commit", None, io).await;
             }
             ExtCmd::Pr(base) => {
                 let branch = gitflow::current_branch(self.engine.dir());
                 let task = self.engine.sessions.first_prompt();
+                self.pr_opening(base.as_deref(), branch.as_deref(), task.as_deref());
                 let prompt = gitflow::pr_prompt(base.as_deref(), branch.as_deref(), task.as_deref());
                 return self.canned(&prompt, "/pr", None, io).await;
             }

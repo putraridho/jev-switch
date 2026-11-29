@@ -8,6 +8,8 @@ use jev_session::domain::context_intelligence as ctxintel;
 use jev_session::domain::context_intelligence::AutoCompact;
 use jev_shared::infrastructure::env_file as envfile;
 use crate::app::host;
+use crate::render::look::{dashed, menu_top, Look};
+use crate::repl::run_card::{self, Card};
 use crate::repl::project_command::ProjectCmd;
 use jev_orchestration::infrastructure::project_kind as projectkind;
 use jev_orchestration::infrastructure::project_kind::{Check, Project};
@@ -50,36 +52,42 @@ impl Repl {
         self.memory_store().and_then(|m| m.as_note())
     }
 
+    /// The look and the width cards and pages of this module are drawn in.
+    fn card_look(&self) -> (Look, usize) {
+        (Look::new(self.out_style()), run_card::card_width(self.console.width()))
+    }
+
     fn project_overview(&self) -> String {
-        let style = self.out_style();
+        let (lk, width) = self.card_look();
         let found = projectkind::detect(self.engine.dir());
-        let mut lines = vec![style.bold("Project")];
+        let notes = self.memory_store().map_or(0, |m| m.notes().len());
+        let mut lines = vec![menu_top("project", &run_card::count(notes, "note"), width, &lk)];
         if found.is_empty() {
-            lines.push(format!("  {}", style.dim("No Cargo.toml, package.json, pyproject.toml or go.mod here, so no checks to run.")));
+            lines.push(lk.secondary("No Cargo.toml, package.json, pyproject.toml or go.mod here, so no checks to run."));
         }
         for p in &found {
-            lines.push(format!("  {}", p.kind));
+            lines.push(lk.ink(&p.kind.to_string()));
             for check in [Check::Test, Check::Lint, Check::Build] {
                 if let Some(command) = p.command(check) {
-                    lines.push(format!("    {}{}", style.dim(&format!("{check:<6}")), style.cyan(command)));
+                    lines.push(format!("  {}{}", lk.faint(&format!("{check:<7}")), lk.secondary(command)));
                 }
             }
         }
-        let notes = self.memory_store().map_or(0, |m| m.notes().len());
-        lines.push(format!("  {}", style.dim(&format!("{notes} note(s) · /project map · /project check [test|lint|build] [fix] · /project note <text>"))));
+        lines.push(dashed(width, &lk));
+        lines.push(lk.faint("/project map · /project check [test|lint|build] [fix] · /project note <text>"));
         lines.join("\n")
     }
 
     fn repo_map(&mut self, words: &[String]) {
-        let style = self.out_style();
+        let (lk, _) = self.card_look();
         let map = repomap::build(self.engine.dir());
         if map.is_empty() {
-            return self.console.out(&format!("  {}", style.dim("No source files with symbols found (Rust, Python, JS/TS and Go are read).")));
+            return self.console.out(&format!("  {}", lk.secondary("No source files with symbols found (Rust, Python, JS/TS and Go are read).")));
         }
         let text = repomap::render(&map, words, MAP_BUDGET);
         self.carry.push(repomap::note(&text));
         self.console.out(&text);
-        self.console.out(&format!("  {}", style.dim(&format!("{} files mapped · the map goes with your next message", map.len()))));
+        self.console.out(&format!("  {}", lk.faint(&format!("{} mapped · the map goes with your next message", run_card::count(map.len(), "file")))));
     }
 
     /// The command for `check`, or why there is none.
@@ -97,33 +105,42 @@ impl Repl {
     /// Run the check; with `fix`, ask the model to repair each failure and rerun, up to
     /// [`FIX_ROUNDS`] times.
     async fn run_check(&mut self, check: Check, fix: bool, io: &mut Io<'_>) -> Flow {
-        let style = self.out_style();
+        let (lk, _) = self.card_look();
         match self.check_command(check) {
             Ok((_, command)) => self.run_check_command(check, &command, fix, io).await,
             Err(why) => {
-                self.console.out(&format!("{} {why}", style.yellow("⚠")));
+                self.console.out(&format!("  {}", lk.secondary(&why)));
                 Flow::Continue
             }
         }
     }
 
+    /// The card a check opens with: the check, the command behind the rule, and the fix loop.
+    fn check_card(&self, check: Check, command: &str, fix: bool) -> Vec<String> {
+        let (lk, width) = self.card_look();
+        let about = if fix { format!("a failure goes to the model to fix, then it runs again, up to {FIX_ROUNDS} times") } else { "a failure's output goes with your next message".to_string() };
+        let card = Card { title: "check", right: check.to_string(), about: Some(about), body: vec![command.to_string()], ..Card::default() };
+        run_card::render(&card, width, &lk)
+    }
+
     pub(super) async fn run_check_command(&mut self, check: Check, command: &str, fix: bool, io: &mut Io<'_>) -> Flow {
-        let style = self.out_style();
+        let (lk, _) = self.card_look();
+        self.check_card(check, command, fix).iter().for_each(|r| self.console.out(r));
         for round in 1..=FIX_ROUNDS {
-            self.console.out(&format!("  {} {}", style.dim("running"), style.cyan(command)));
+            self.console.out(&format!("  {}  {}", lk.faint("→ run"), lk.secondary(&format!("{command}{}", if round > 1 { format!("   attempt {round} of {FIX_ROUNDS}") } else { String::new() }))));
             let console = self.console.clone();
-            let run = host::shell::run_shell_with(command, self.engine.dir(), host::shell::keep_dir(self.engine.dir()), &mut |line| console.out(&format!("  {}", style.dim(line))));
+            let run = host::shell::run_shell_with(command, self.engine.dir(), host::shell::keep_dir(self.engine.dir()), &mut |line| console.out(&format!("    {}", lk.faint(line))));
             if run.failed.is_none() && run.code == Some(0) {
-                self.console.out(&format!("{} {check} passed", style.green("✓")));
+                self.console.out(&format!("{} {}", lk.added("✓"), lk.ink(&format!("{check} passed"))));
                 return Flow::Continue;
             }
             self.carry.push(host::shell::shell_note(&run));
             if !fix {
-                self.console.out(&format!("{} {check} failed {}", style.yellow("⚠"), style.dim("· the output goes with your next message; /project check fix repairs and reruns")));
+                self.console.out(&format!("{} {} {}", lk.alert("✗"), lk.ink(&format!("{check} failed")), lk.faint("· the output goes with your next message; /project check fix repairs and reruns")));
                 return Flow::Continue;
             }
             if round == FIX_ROUNDS {
-                self.console.out(&format!("{} {check} still fails after {FIX_ROUNDS} fix attempts; the output goes with your next message", style.yellow("⚠")));
+                self.console.out(&format!("{} {} {}", lk.alert("✗"), lk.ink(&format!("{check} still fails after {FIX_ROUNDS} fix attempts")), lk.faint("· the output goes with your next message")));
                 return Flow::Continue;
             }
             let answered = self.prompt(&fix_prompt(check, command, round), io).await;
@@ -141,35 +158,36 @@ impl Repl {
     }
 
     fn add_note(&mut self, text: &str) {
-        let style = self.out_style();
+        let (lk, _) = self.card_look();
         let Some(mut memory) = self.memory_store() else {
-            return self.console.out(&format!("  {}", style.dim("Saving is switched off, so there is nowhere to keep notes.")));
+            return self.console.out(&format!("  {}", lk.secondary("Saving is switched off, so there is nowhere to keep notes.")));
         };
         match memory.add(text) {
-            Ok(()) => self.console.out(&format!("{} noted ({} for this project): every new session starts with it", style.green("✓"), memory.notes().len())),
-            Err(e) => self.console.out(&format!("{} {e}", style.yellow("⚠"))),
+            Ok(()) => self.console.out(&format!("{} {} {}", lk.ink("✓"), lk.ink(&format!("noted ({} for this project)", memory.notes().len())), lk.faint("· every new session starts with it"))),
+            Err(e) => self.console.out(&format!("{} {}", lk.alert("✗"), lk.ink(&e.to_string()))),
         }
     }
 
     fn notes_text(&self) -> String {
-        let style = self.out_style();
+        let (lk, width) = self.card_look();
         let notes = self.memory_store().map(|m| m.notes().to_vec()).unwrap_or_default();
         if notes.is_empty() {
-            return format!("  {}", style.dim("No notes. /project note <text> keeps one that every session of this project starts with."));
+            return format!("  {}", lk.secondary("No notes. /project note <text> keeps one that every session of this project starts with."));
         }
-        let mut lines = vec![style.bold("Project notes")];
-        lines.extend(notes.iter().enumerate().map(|(i, n)| format!("  {} {n}", style.dim(&format!("{:>2}.", i + 1)))));
+        let mut lines = vec![menu_top("project notes", &run_card::count(notes.len(), "note"), width, &lk)];
+        lines.extend(notes.iter().enumerate().map(|(i, n)| format!("{} {}", lk.faint(&format!("{:>2}.", i + 1)), lk.secondary(n))));
+        lines.push(lk.faint("/project forget <number> drops one"));
         lines.join("\n")
     }
 
     fn forget_note(&mut self, n: usize) {
-        let style = self.out_style();
+        let (lk, _) = self.card_look();
         let Some(mut memory) = self.memory_store() else {
-            return self.console.out(&format!("  {}", style.dim("Saving is switched off, so there are no notes.")));
+            return self.console.out(&format!("  {}", lk.secondary("Saving is switched off, so there are no notes.")));
         };
         match memory.forget(n) {
-            Ok(gone) => self.console.out(&format!("{} forgot \u{201c}{gone}\u{201d}", style.green("✓"))),
-            Err(e) => self.console.out(&format!("{} {e}", style.yellow("⚠"))),
+            Ok(gone) => self.console.out(&format!("{} {}", lk.ink("✓"), lk.ink(&format!("forgot \u{201c}{gone}\u{201d}")))),
+            Err(e) => self.console.out(&format!("{} {}", lk.alert("✗"), lk.ink(&e.to_string()))),
         }
     }
 
@@ -185,8 +203,9 @@ impl Repl {
         if !self.auto_compact().due(self.context_percent(), self.log.turns().len()) {
             return None;
         }
-        let style = self.out_style();
-        self.console.out(&format!("  {}", style.dim(&format!("context is {}% full: compacting before this message", self.context_percent().unwrap_or(100)))));
+        let (lk, width) = self.card_look();
+        let card = Card { title: "compact", right: "auto".into(), about: Some(format!("context is {}% full: compacting before this message", self.context_percent().unwrap_or(100))), ..Card::default() };
+        run_card::render(&card, width, &lk).iter().for_each(|r| self.console.out(r));
         match self.compact(None, io).await {
             Flow::Aborted => Some(Flow::Aborted),
             _ => None,

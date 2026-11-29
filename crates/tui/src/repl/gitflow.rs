@@ -1,8 +1,13 @@
 //! `/commit` and `/pr`: the agent is asked to do the git work, with a prompt that says what
 //! a good commit and a good pull request are in this repository. The prompts are pure, so
 //! what they promise (never push without being told, never commit secrets) is a unit test.
+//! Each opens with a [`run_card`](crate::repl::run_card) saying what it is about to do.
 
 use std::path::Path;
+
+use crate::render::look::Look;
+use crate::repl::run_card::{self, Card};
+use crate::repl::session::Repl;
 
 use jev_shared::infrastructure::git_guard::no_repo_programs;
 use std::process::{Command, Stdio};
@@ -15,6 +20,77 @@ pub fn current_branch(dir: &Path) -> Option<String> {
     let out = Command::new("git").args(no_repo_programs(dir)).args(["symbolic-ref", "--short", "-q", "HEAD"]).current_dir(dir).stderr(Stdio::null()).output().ok()?;
     let name = String::from_utf8(out.stdout).ok()?.trim().to_string();
     (out.status.success() && !name.is_empty()).then_some(name)
+}
+
+/// The paths `git status` reports as changed in `dir` (staged, unstaged or untracked); empty
+/// outside a repository.
+pub fn changed_files(dir: &Path) -> Vec<String> {
+    let Ok(out) = Command::new("git").args(no_repo_programs(dir)).args(["status", "--porcelain", "-uall"]).current_dir(dir).stderr(Stdio::null()).output() else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.get(3..))
+        .map(|p| p.rsplit(" -> ").next().unwrap_or(p).trim_matches('"').to_string())
+        .collect()
+}
+
+/// `/commit`'s card: how many files, the person's words about the change behind the rule,
+/// and the files. It runs straight away, so it offers no keys.
+pub fn commit_card(files: &[String], hint: Option<&str>, width: usize, lk: &Look) -> Vec<String> {
+    let right = if files.is_empty() { "nothing changed".to_string() } else { run_card::count(files.len(), "file") };
+    let card = Card {
+        title: "commit",
+        right,
+        about: Some("written in this repo's message style".into()),
+        body: hint.map(|h| vec![h.to_string()]).unwrap_or_default(),
+        files: files.to_vec(),
+        keys: &[],
+    };
+    run_card::render(&card, width, lk)
+}
+
+/// `/pr`'s card: where the branch goes, and the branch made first when the repository is on a
+/// trunk or a detached head.
+pub fn pr_card(base: Option<&str>, branch: Option<&str>, task: Option<&str>, width: usize, lk: &Look) -> Vec<String> {
+    let base = base.unwrap_or("default branch");
+    let first = match branch {
+        Some(b) if is_trunk(b) => Some(format!("{b} cannot open a pull request: {} comes first", task.map_or_else(|| "jev/work".to_string(), branch_slug))),
+        Some(_) => None,
+        None => Some("detached head: a branch comes first".to_string()),
+    };
+    let card = Card {
+        title: "pr",
+        right: format!("{} → {base}", branch.unwrap_or("HEAD")),
+        about: Some("titled and described from the branch's commits; pushed only through gh".into()),
+        body: first.into_iter().collect(),
+        files: Vec::new(),
+        keys: &[],
+    };
+    run_card::render(&card, width, lk)
+}
+
+impl Repl {
+    /// Print a card above the turn it opens, followed by a blank line.
+    pub(super) fn show_card(&self, rows: &[String]) {
+        rows.iter().for_each(|r| self.console.out(r));
+        self.console.out("");
+    }
+
+    /// Open `/commit` with its card.
+    pub(super) fn commit_opening(&self, hint: Option<&str>) {
+        let width = run_card::card_width(self.console.width());
+        self.show_card(&commit_card(&changed_files(self.engine.dir()), hint, width, &Look::new(self.out_style())));
+    }
+
+    /// Open `/pr` with its card.
+    pub(super) fn pr_opening(&self, base: Option<&str>, branch: Option<&str>, task: Option<&str>) {
+        let width = run_card::card_width(self.console.width());
+        self.show_card(&pr_card(base, branch, task, width, &Look::new(self.out_style())));
+    }
 }
 
 pub fn is_trunk(branch: &str) -> bool {
@@ -112,15 +188,47 @@ mod tests {
         }
     }
 
+    fn plain() -> Look {
+        Look::with(crate::render::Style::off(), crate::render::ColorDepth::TrueColor, false)
+    }
+
+    #[test]
+    fn the_commit_card_counts_files_and_carries_the_hint() {
+        let files = vec!["src/importer.rs".to_string(), "tests/importer.rs".to_string()];
+        assert_eq!(
+            commit_card(&files, Some("retry fetches"), 40, &plain()),
+            [
+                "━━ COMMIT ━━━━━━━━━━━━━━━━━━━━━━ 2 files",
+                "written in this repo's message style",
+                "┊ retry fetches",
+                "src/importer.rs  tests/importer.rs",
+            ]
+        );
+        assert!(commit_card(&[], None, 40, &plain())[0].ends_with(" nothing changed"));
+    }
+
+    #[test]
+    fn the_pr_card_names_the_branch_made_first() {
+        let rows = pr_card(None, Some("main"), Some("Fix the parser"), 60, &plain());
+        assert!(rows[0].starts_with("━━ PR ━") && rows[0].ends_with(" main → default branch"), "{rows:?}");
+        assert_eq!(rows[2], "┊ main cannot open a pull request: jev/fix-the-parser comes");
+        let feature = pr_card(Some("develop"), Some("feat/x"), None, 60, &plain());
+        assert!(feature[0].ends_with(" feat/x → develop") && feature.len() == 2, "{feature:?}");
+        assert!(pr_card(None, None, None, 60, &plain())[2].contains("detached head"));
+    }
+
     #[test]
     fn the_branch_of_a_real_repository_and_of_a_plain_folder() {
         let dir = std::env::temp_dir().join(format!("jev-gitflow-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         assert_eq!(current_branch(&dir), None, "not a repository");
+        assert!(changed_files(&dir).is_empty());
         let ok = Command::new("git").args(["init", "-q", "-b", "trunk"]).current_dir(&dir).status().is_ok_and(|s| s.success());
         if ok {
             assert_eq!(current_branch(&dir).as_deref(), Some("trunk"));
             assert!(is_trunk("trunk") && !is_trunk("feat/x"));
+            std::fs::write(dir.join("new.rs"), "x").unwrap();
+            assert_eq!(changed_files(&dir), ["new.rs"]);
         }
     }
 }
