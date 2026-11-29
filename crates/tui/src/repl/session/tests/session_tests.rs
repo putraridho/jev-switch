@@ -51,7 +51,7 @@ async fn cache_and_effort_commands_read_and_set_the_session() {
     assert!(o.contains("Cache by provider") && o.contains("claude") && o.contains("hit  50%") && o.contains("Warm now"), "{o}");
     r.out.clear();
     run(&mut r, "/cost").await;
-    assert!(r.out.text().contains("Cache by provider"), "{}", r.out.text());
+    assert!(r.out.text().contains("CACHE BY PROVIDER"), "{}", r.out.text());
 }
 
 #[tokio::test]
@@ -66,11 +66,11 @@ async fn cost_context_copy_and_export_read_the_session() {
     r.out.clear();
     run(&mut r, "/cost").await;
     let o = r.out.text();
-    assert!(o.contains("This session") && o.contains("1 turn") && o.contains("in     2K (cached     1K)"), "{o}");
+    assert!(o.contains("COST THIS SESSION") && o.contains("1 turn") && o.contains("2K / "), "{o}");
     r.out.clear();
     run(&mut r, "/context").await;
     let o = r.out.text();
-    assert!(o.contains("2K of") && o.contains("turns       1"), "{o}");
+    assert!(o.contains("2K of") && o.contains("· 1 turn"), "{o}");
     r.out.clear();
     run(&mut r, "/export session.md").await;
     assert!(r.out.text().contains("✓ saved 1 turns to"), "{}", r.out.text());
@@ -116,7 +116,7 @@ async fn why_config_and_terminal_setup_print_their_screens() {
     r.out.clear();
     run(&mut r, "/why").await;
     let o = r.out.text();
-    assert!(o.contains("Last route") && o.contains("claude") && o.contains("setting"), "{o}");
+    assert!(o.contains("WHY") && o.contains("ran on claude") && o.contains("the router picks per turn"), "{o}");
     r.out.clear();
     run(&mut r, "/config").await;
     let o = r.out.text();

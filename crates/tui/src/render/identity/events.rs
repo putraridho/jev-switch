@@ -74,7 +74,7 @@ impl ProviderTheme {
         rows.join("\n")
     }
 
-    /// A footer chip: `◆ claude max_5x ▰▰▰▱▱ 60% ⏳ 2h 10m`.
+    /// A footer chip: `◆ claude max_5x ●●●○○ 60% ⏳ 2h 10m`.
     pub fn footer_chip(&self, provider: &str, f: &ChipFacts) -> String {
         let mut parts = vec![self.chip(provider)];
         if let Some(plan) = &f.plan {

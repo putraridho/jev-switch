@@ -109,7 +109,7 @@ impl Repl {
                 carried: self.carry.len(),
             }
         });
-        format!("{}\n{}", uifmt::context_text(facts.as_ref(), self.out_style()), self.context_breakdown())
+        self.context_breakdown(facts.as_ref())
     }
 
     /// `/cost`.
@@ -127,16 +127,16 @@ impl Repl {
         let rows: Vec<CostRow> = rows.iter().map(to_row).collect();
         let facts = crate::views::status_facts::providers::status_facts(&self.engine, self.last_summary.as_ref(), self.home.as_deref(), self.now());
         let plans: Vec<(String, f64)> = facts.ready.iter().filter_map(|r| r.plan_used.map(|u| (r.provider.clone(), u))).collect();
-        let mut text = uifmt::cost_text(&rows, &to_row(&total), &plans, self.out_style());
+        let mut extra = Vec::new();
         if !self.engine.guards.meter.is_empty() {
-            text.push_str(&format!("\n\n{}\n{}", self.out_style().bold("Model attempts (includes failures)"),
+            extra.push(("model attempts (includes failures)".to_string(),
                 jev_turn::domain::budget::meter_text(&self.engine.guards.meter, &self.engine.guards.budget, &[])));
         }
         let cache = jev_turn::domain::cache::cost_lines(&self.log);
         if !cache.is_empty() {
-            text.push_str(&format!("\n\n{}\n  {}", self.out_style().bold("Cache by provider"), cache.join("\n  ")));
+            extra.push(("cache by provider".to_string(), cache.join("\n")));
         }
-        text
+        uifmt::cost_text(&rows, &to_row(&total), &plans, &extra, self.console.width(), self.out_style())
     }
 
     /// `/export [file]`: the conversation as Markdown, in the project unless a path says

@@ -85,7 +85,7 @@ impl Repl {
             }
             Command::Why => {
                 let pin = self.engine.pin().to_string();
-                self.page_out(&uifmt::why_text(self.console.last_route().as_ref(), &pin, self.engine.enabled(), style));
+                self.page_out(&uifmt::why_text(self.console.last_route().as_ref(), &pin, self.engine.enabled(), self.console.width(), style));
             }
             Command::Export(path) => self.export(path.as_deref()),
             Command::Copy => self.copy(),
