@@ -22,6 +22,12 @@ pub const CODE_STRONG_THRESHOLD: f64 = 0.85;
 /// one PR). The 0.60-0.70 band starts mixing in follow-ups and single asks.
 pub const ORCH_TRIGGER_P: f64 = 0.70;
 
+/// jev-code's default for the same cutoff (`JEV_ORCH_TRIGGER_P`), lower than the gateway's:
+/// with orchestration switched on, the person has asked for it, and at 0.70 it almost never
+/// fired. The 0.60-0.70 band brings in more real multi-part work along with some follow-ups;
+/// the sequence veto still keeps ordered steps out.
+pub const CODE_ORCH_TRIGGER_P: f64 = 0.60;
+
 /// `sequential` probability at or above which a multi-part request is NOT orchestrated:
 /// steps that must run in order ("run the tests, then check the report, then refactor",
 /// "do 1 -> 2 -> 3") gain nothing from parallel workers. A veto, not a rescaling, so

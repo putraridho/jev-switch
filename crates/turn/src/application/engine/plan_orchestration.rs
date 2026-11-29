@@ -1,12 +1,12 @@
 //! Giving a turn a planner when the orchestration gate opens.
 
 use jev_backend::{McpAttachment, ProviderId};
-use jev_catalog::domain::model_table::ModelSpec;
+use jev_catalog::domain::model_table::{self as catalog, ModelSpec, Tier, Usable};
 use jev_approval::domain::mode::Mode;
 use jev_orchestration::domain::orchestration_gate as orchestrate;
 use jev_orchestration::domain::orchestration_gate::Outcome;
 use jev_routing::domain::decide as routing;
-use jev_routing::domain::decide::{RouteDecision, RouteInput, RoutingState, Signals};
+use jev_routing::domain::decide::{Pin, RouteDecision, RouteInput, RoutingState, Signals};
 use super::Engine;
 
 impl Engine {
@@ -32,16 +32,23 @@ impl Engine {
         // tree: no planner then (`/review`, `/compact` and a team limit of plan rely on it).
         let enabled = self.orchestrate && self.mode != Mode::Plan;
         let mcp = if enabled { self.mcp_providers() } else { Vec::new() };
+        let gate = self.orch_setup.as_ref().map(|s| s.gate).unwrap_or_default();
         orchestrate::choose_planner(
             enabled,
             signals.map(|s| &s.orchestration),
+            gate,
             normal.spec,
             tool_ready,
             &mcp,
             |keep| {
-                let restricted = input.usable.only_providers(keep);
+                // Only top models of the providers that can take the tool: the planner is
+                // always a top model, even when the turn itself routed to an everyday one.
+                let restricted = input.usable.filter(|p, id| keep.contains(&p) && catalog::find(p, id).is_some_and(|s| s.tier == Tier::Top));
                 let mut state = base.clone();
-                routing::decide(&mut state, &RouteInput { usable: &restricted, ..*input }).ok().map(|d| d.spec)
+                routing::decide(&mut state, &RouteInput { usable: &restricted, ..*input })
+                    .ok()
+                    .map(|d| d.spec)
+                    .or_else(|| top_planner(&restricted, input.pin, normal.spec.provider))
             },
         )
     }
@@ -63,4 +70,20 @@ impl Engine {
             }
         }
     }
+}
+
+/// A top model to plan with when the task's own chain has none (an everyday task such as a
+/// feature): a top model that is not kept for very hard work first, the normal route's
+/// provider first, else the catalog's order. A `/model` pin to one model is never overridden;
+/// a provider pin keeps to that provider.
+fn top_planner(usable: &Usable, pin: &Pin, normal: ProviderId) -> Option<&'static ModelSpec> {
+    let allowed = |p: ProviderId| match pin {
+        Pin::Auto => true,
+        Pin::Provider(only) => p == *only,
+        Pin::Model(..) => false,
+    };
+    catalog::models()
+        .iter()
+        .filter(|s| s.tier == Tier::Top && usable.contains(s) && allowed(s.provider))
+        .min_by_key(|s| (s.very_hard_only, s.provider != normal))
 }

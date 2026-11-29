@@ -10,7 +10,7 @@ fn multi(task: TaskType) -> ProviderWant {
 }
 
 fn orchestrating(mut r: Rig) -> Rig {
-    let setup = Setup { bin: Some(PathBuf::from("/bin/delegate_mcp")), config_dir: std::env::temp_dir() };
+    let setup = Setup { bin: Some(PathBuf::from("/bin/delegate_mcp")), config_dir: std::env::temp_dir(), gate: Default::default() };
     r.engine = r.engine.with_orchestrate(true).with_orch_setup(Some(setup));
     r
 }
@@ -44,8 +44,21 @@ async fn a_multi_part_top_route_runs_on_a_planner_with_the_delegate_tool() {
 }
 
 #[tokio::test]
-async fn orchestration_needs_both_multi_part_and_a_top_route() {
+async fn a_multi_part_everyday_route_is_planned_by_a_top_model() {
     let mut r = orchestrating(rig(&[Claude, Codex]));
+    // Multi-part, and a Feature turn normally goes to an Everyday model: the planner is a top one.
+    r.turn("add the endpoint, the page and the docs", multi(TaskType::Feature)).await;
+    let started = r.started();
+    assert!(find(started[0].provider, &started[0].model).is_some_and(|m| m.tier == catalog::Tier::Top), "{}", started[0].model);
+    assert_eq!(r.attached.lock().unwrap().len(), 1);
+    assert!(r.ui.routes[0].contains("orchestrating"), "{:?}", r.ui.routes);
+}
+
+#[tokio::test]
+async fn with_require_top_orchestration_needs_both_multi_part_and_a_top_route() {
+    let mut r = orchestrating(rig(&[Claude, Codex]));
+    let strict = Setup { bin: Some(PathBuf::from("/bin/delegate_mcp")), config_dir: std::env::temp_dir(), gate: GateSettings { cutoff: 0.7, require_top: true } };
+    r.engine = r.engine.with_orch_setup(Some(strict));
     // Multi-part, but a Feature turn normally goes to an Everyday model.
     r.turn("add the endpoint, the page and the docs", multi(TaskType::Feature)).await;
     // A Top route, but not multi-part.
@@ -97,7 +110,7 @@ async fn the_mcp_config_file_for_claude_code_is_written_before_the_planner_start
     let dir = std::env::temp_dir().join(format!("jev-turn-mcp-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut r = rig(&[Claude]);
-    let setup = Setup { bin: Some(PathBuf::from("/bin/delegate_mcp")), config_dir: dir.clone() };
+    let setup = Setup { bin: Some(PathBuf::from("/bin/delegate_mcp")), config_dir: dir.clone(), gate: Default::default() };
     r.engine = r.engine.with_orchestrate(true).with_orch_setup(Some(setup));
     r.turn("rebuild the whole importer", multi(TaskType::Review)).await;
     let path = r.attached.lock().unwrap()[0].1.config_path.clone();

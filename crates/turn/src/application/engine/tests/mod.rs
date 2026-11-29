@@ -34,7 +34,7 @@ use jev_catalog::domain::model_table::find;
 use jev_changes::domain::undo_report::UndoError;
 use jev_session::domain::saved_session::ResumeError;
 use jev_approval::domain::mode::Mode;
-use jev_orchestration::domain::orchestration_gate::Setup;
+use jev_orchestration::domain::orchestration_gate::{GateSettings, Setup};
 use jev_approval::domain::always_plan::{Offer, Settled};
 use jev_providers::application::provider_registry::Runtime;
 use jev_judgment::application::judge::Router;

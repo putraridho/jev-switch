@@ -13,7 +13,7 @@ use jev_changes::infrastructure::git_tree::GitWorkingTree;
 use jev_judgment::application::judge::Router;
 use jev_judgment::domain::thresholds::CODE_STRONG_THRESHOLD;
 use jev_judgment::infrastructure::typesafe_http::TypeSafe;
-use jev_orchestration::domain::orchestration_gate::{self, Setup};
+use jev_orchestration::domain::orchestration_gate::{self, GateSettings, Setup};
 use jev_orchestration::infrastructure::worker_check::ProjectChecks;
 use jev_providers::application::provider_registry::{ProbeCache, Runtime};
 use jev_providers::domain::availability::State as ProviderState;
@@ -90,7 +90,13 @@ pub async fn build_desktop_engine(
         envfile::lookup("JEV_DELEGATE_BIN"),
         std::env::current_exe().ok().as_deref(),
         &|p| p.is_file(),
-    );
+    )
+    .map(|s| {
+        s.with_gate(GateSettings::from_settings(
+            envfile::lookup("JEV_ORCH_TRIGGER_P").as_deref(),
+            envfile::lookup("JEV_ORCH_REQUIRE_TOP").as_deref(),
+        ))
+    });
     let downgrade_after = envfile::lookup_f64("DOWNGRADE_AFTER", 2.0).max(0.0) as u32;
 
     let mut engine = Engine::new(runtime, router, dir, engine_adapters::real())

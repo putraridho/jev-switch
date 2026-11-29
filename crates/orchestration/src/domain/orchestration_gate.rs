@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use jev_backend::{McpAttachment, ProviderId};
 use jev_catalog::domain::model_table::{ModelSpec, Tier};
 use jev_judgment::domain::orchestration::Orchestration;
-use jev_judgment::domain::thresholds::ORCH_TRIGGER_P;
+use jev_judgment::domain::thresholds::CODE_ORCH_TRIGGER_P;
 
 /// The MCP server name; the tools reach the planner as `mcp__jev__delegate` etc.
 pub const MCP_NAME: &str = "jev";
@@ -89,6 +89,36 @@ pub enum Outcome {
     Unavailable(String),
 }
 
+/// When jev-code orchestrates: the `multi_part` cutoff and whether the turn's normal route must
+/// already be a top model. Read by the caller from `JEV_ORCH_TRIGGER_P` and
+/// `JEV_ORCH_REQUIRE_TOP` ([`GateSettings::from_settings`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GateSettings {
+    pub cutoff: f64,
+    /// Off (the default): a multi-part request on an everyday route is planned by a top model
+    /// instead. On: such a request is not orchestrated (the gateway's rule).
+    pub require_top: bool,
+}
+
+impl Default for GateSettings {
+    fn default() -> Self {
+        Self { cutoff: CODE_ORCH_TRIGGER_P, require_top: false }
+    }
+}
+
+impl GateSettings {
+    /// From the two settings' text; a cutoff that is not a number between 0 and 1 keeps the
+    /// default, and the route rule is on only for `on`, `1`, `true` or `yes`.
+    pub fn from_settings(trigger: Option<&str>, require_top: Option<&str>) -> Self {
+        let cutoff = trigger
+            .and_then(|t| t.trim().parse::<f64>().ok())
+            .filter(|p| (0.0..=1.0).contains(p))
+            .unwrap_or(CODE_ORCH_TRIGGER_P);
+        let require_top = require_top.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "on" | "1" | "true" | "yes"));
+        Self { cutoff, require_top }
+    }
+}
+
 /// Decide the planner. `normal` is the model the turn would run on anyway;
 /// `mcp_providers` are the providers that can take the delegate tool;
 /// `restricted_route` re-runs the routing with only those providers usable and returns
@@ -96,20 +126,23 @@ pub enum Outcome {
 pub fn choose_planner(
     enabled: bool,
     judgment: Option<&Orchestration>,
+    gate: GateSettings,
     normal: &'static ModelSpec,
     tool_ready: bool,
     mcp_providers: &[ProviderId],
     restricted_route: impl FnOnce(&[ProviderId]) -> Option<&'static ModelSpec>,
 ) -> Outcome {
     if !enabled
-        || orch_gate(judgment, ORCH_TRIGGER_P, Some(route_tier_of(normal)), true) != Gate::Trigger
+        || orch_gate(judgment, gate.cutoff, Some(route_tier_of(normal)), gate.require_top) != Gate::Trigger
     {
         return Outcome::Normal;
     }
     if !tool_ready {
         return Outcome::Unavailable(format!("the {DELEGATE_BIN} binary was not found next to jev-code"));
     }
-    if mcp_providers.contains(&normal.provider) {
+    // The planner is always a top model: the normal route's when it is one and its CLI can take
+    // the tool, else the best top model among the providers that can.
+    if normal.tier == Tier::Top && mcp_providers.contains(&normal.provider) {
         return Outcome::Planner(normal);
     }
     match restricted_route(mcp_providers).filter(|s| s.tier == Tier::Top) {
@@ -154,6 +187,8 @@ pub struct Setup {
     pub bin: Option<PathBuf>,
     /// Where the MCP config file for Claude Code is written.
     pub config_dir: PathBuf,
+    /// When a turn is orchestrated.
+    pub gate: GateSettings,
 }
 
 impl Setup {
@@ -167,7 +202,14 @@ impl Setup {
             Some(path) => Some(PathBuf::from(path)).filter(|p| is_file(p)),
             None => exe.and_then(|exe| beside(exe, is_file)),
         };
-        Some(Self { bin, config_dir })
+        Some(Self { bin, config_dir, gate: GateSettings::default() })
+    }
+
+    /// The same, orchestrating when `gate` says.
+    #[must_use]
+    pub fn with_gate(mut self, gate: GateSettings) -> Self {
+        self.gate = gate;
+        self
     }
 
     /// The attachment for one planner, or `None` when the binary was not found.
@@ -300,7 +342,11 @@ mod tests {
     const MCP: [ProviderId; 3] = [Claude, DeepSeek, Codex];
 
     fn choose(enabled: bool, p: f64, normal: &'static ModelSpec, ready: bool, alt: Option<&'static ModelSpec>) -> Outcome {
-        choose_planner(enabled, Some(&parallel(p)), normal, ready, &MCP, |keep| {
+        choose_with(GateSettings { cutoff: 0.7, require_top: true }, enabled, p, normal, ready, alt)
+    }
+
+    fn choose_with(gate: GateSettings, enabled: bool, p: f64, normal: &'static ModelSpec, ready: bool, alt: Option<&'static ModelSpec>) -> Outcome {
+        choose_planner(enabled, Some(&parallel(p)), gate, normal, ready, &MCP, |keep| {
             assert_eq!(keep, MCP, "the restricted route only sees MCP-capable providers");
             alt
         })
@@ -315,7 +361,27 @@ mod tests {
         let sonnet = spec(Claude, "claude-sonnet-5-5");
         assert_eq!(choose(true, 0.9, sonnet, true, None), Outcome::Normal, "normal route would not use a top model");
         let sequence = Orchestration::new(0.95, 0.9);
-        assert_eq!(choose_planner(true, Some(&sequence), opus, true, &MCP, |_| None), Outcome::Normal, "a sequence is never orchestrated");
+        assert_eq!(choose_planner(true, Some(&sequence), GateSettings::default(), opus, true, &MCP, |_| None), Outcome::Normal, "a sequence is never orchestrated");
+    }
+
+    #[test]
+    fn by_default_a_multi_part_request_on_an_everyday_route_gets_a_top_planner() {
+        let (opus, sonnet) = (spec(Claude, "claude-opus-5-5"), spec(Claude, "claude-sonnet-5-5"));
+        let gate = GateSettings::default();
+        assert_eq!(gate, GateSettings { cutoff: CODE_ORCH_TRIGGER_P, require_top: false });
+        assert_eq!(choose_with(gate, true, 0.65, sonnet, true, Some(opus)), Outcome::Planner(opus), "upgraded to a top planner");
+        assert_eq!(choose_with(gate, true, 0.55, sonnet, true, Some(opus)), Outcome::Normal, "below the cutoff");
+        assert!(matches!(choose_with(gate, true, 0.65, sonnet, true, None), Outcome::Unavailable(_)), "no top model to plan with");
+        let strict = GateSettings { require_top: true, ..gate };
+        assert_eq!(choose_with(strict, true, 0.65, sonnet, true, Some(opus)), Outcome::Normal, "JEV_ORCH_REQUIRE_TOP=on keeps the old rule");
+    }
+
+    #[test]
+    fn gate_settings_read_their_text() {
+        assert_eq!(GateSettings::from_settings(None, None), GateSettings::default());
+        assert_eq!(GateSettings::from_settings(Some(" 0.5 "), Some("on")), GateSettings { cutoff: 0.5, require_top: true });
+        assert_eq!(GateSettings::from_settings(Some("2"), Some("off")).cutoff, CODE_ORCH_TRIGGER_P, "out of range keeps the default");
+        assert_eq!(GateSettings::from_settings(Some("lots"), Some("maybe")), GateSettings::default());
     }
 
     #[test]
@@ -354,7 +420,7 @@ mod tests {
         assert_eq!(a.name, "jev");
         assert_eq!(a.args, ["--dir", "/repo", "--planner", "claude:claude-opus-5-5"]);
         assert_eq!(a.config_path, Path::new("/state/mcp-delegate-42.json"));
-        let setup = Setup { bin: None, config_dir: "/state".into() };
+        let setup = Setup { bin: None, config_dir: "/state".into(), gate: GateSettings::default() };
         assert!(setup.attachment(Path::new("/repo"), opus, 42).is_none());
     }
 

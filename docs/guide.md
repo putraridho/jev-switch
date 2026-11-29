@@ -784,8 +784,12 @@ Provider names, tiers and chains in the catalog come from the vendors' pages as 
 
 `/orchestrate on|off`; on by default in a session, and
 what you set is kept for the next `jev-code`, like `/mode` and `/provider`; `JEV_ORCHESTRATE=on|off`
-is the start-up default when nothing was set, and a one-shot `-p` stays off unless it says on). A request that Jev scores multi-part (`multi_part` at `ORCH_TRIGGER_P`, 0.70) AND
-that normal routing would send to a Top-tier model runs on a PLANNER, which gets a
+is the start-up default when nothing was set, and a one-shot `-p` stays off unless it says on). A request that Jev scores multi-part (`multi_part` at 0.60 or above;
+`JEV_ORCH_TRIGGER_P` changes it, and the gateway's own `ORCH_TRIGGER_P` stays 0.70) runs on a
+PLANNER. The planner is always a Top-tier model: the turn's own model when routing chose a Top one,
+else the best Top model the providers that can take the tool offer (a `/model` pin to one model is
+never overridden). `JEV_ORCH_REQUIRE_TOP=on` restores the older rule that only turns normal routing
+already sent to a Top model are orchestrated. The planner gets a
 `delegate` tool (an MCP server, `delegate_mcp`). The planner hands independent pieces to
 cheaper WORKERS. `delegate` returns a task id at once and the worker runs in the background,
 so the planner keeps working; `wait` (optional `task_ids`, `timeout_seconds`; `0` only checks)

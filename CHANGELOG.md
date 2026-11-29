@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **jev-code orchestrates more often.** With orchestration on, a request now needs a multi-part score of 0.60 (was 0.70, which almost never fired), and a multi-part request that would normally run on an everyday model is planned by a top model instead of not being orchestrated. `JEV_ORCH_TRIGGER_P` sets the cutoff and `JEV_ORCH_REQUIRE_TOP=on` brings back the old rule.
+
 ## 1.16.0
 
 One chat history for jev-code and Flashboard, kept in a database both share.
