@@ -1,7 +1,8 @@
 //! The review round and the savings meter.
 
+use crate::render::look::{keys, section, Look, GUTTER};
 use crate::render::Style;
-use crate::views::agent_render::{clamp_width, fit, usd};
+use crate::views::agent_render::{body_width, clamp_width, fit, title_rule, under_gutter, usd};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Check {
@@ -18,20 +19,37 @@ pub struct ReviewRound {
     pub followups: Vec<String>,
 }
 
-/// The planner's review round: each check with pass or fail, then the follow-ups.
+/// The planner's review round under a `REVIEW ──── round 2 of 3` rule: what the planner
+/// says (its verdict, then each follow-up it sent back, in amber), the checks with `✓` or
+/// `✗`, and the review keys.
 pub fn review_view(r: &ReviewRound, width: usize, style: Style) -> String {
     let width = clamp_width(width);
+    let lk = Look::new(style);
+    let room = body_width(width);
     let failed = r.checks.iter().filter(|c| !c.passed).count();
-    let verdict = if failed == 0 { style.green("all checks pass") } else { style.red(&format!("{failed} failed")) };
-    let mut out = vec![format!("  {}  {}", style.bold(&format!("Review round {} of {}", r.round, r.of)), verdict)];
-    for c in &r.checks {
-        let line = fit(&format!("{} {}", if c.passed { "✓ pass" } else { "✗ FAIL" }, c.name), width.saturating_sub(4));
-        out.push(format!("    {}", if c.passed { style.dim(&line) } else { style.red(&line) }));
-    }
+    let mut out = vec![title_rule("review", |t| lk.strong(t), &lk.faint(&format!("round {} of {}", r.round, r.of)), room, &lk), String::new()];
+    out.push(section("planner says", "", room, &lk));
+    out.push(if failed > 0 {
+        lk.alert(&format!("✗ {failed} failed"))
+    } else if r.followups.is_empty() {
+        lk.ink("looks right · all checks pass")
+    } else {
+        lk.ink(&format!("all checks pass · {} sent back", r.followups.len()))
+    });
     for f in &r.followups {
-        out.push(format!("    ↳ {}", fit(f, width.saturating_sub(8))));
+        out.push(lk.decide(&fit(&format!("↳ {f}"), room)));
     }
-    out.join("\n")
+    if !r.checks.is_empty() {
+        out.push(String::new());
+        out.push(section("checks", "", room, &lk));
+    }
+    for c in &r.checks {
+        let name = fit(&c.name, room.saturating_sub(2));
+        out.push(if c.passed { format!("{} {}", lk.added("✓"), lk.ink(&name)) } else { lk.alert(&format!("✗ {name}")) });
+    }
+    out.push(String::new());
+    out.push(keys(&[("a", "accept"), ("c", "ask for changes"), ("v", "open diff")], room, &lk));
+    under_gutter(&out, width, &lk)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -54,17 +72,20 @@ impl Spend {
     }
 }
 
-/// `orchestrated $0.80 (planner $0.50 · workers $0.30) · est. solo Opus $1.40 · saved 43%`.
+/// `$0.80 planner $0.50 · workers $0.30 · saved 43% against $1.40 on opus alone`, set
+/// under the speaker column. A saving is green; a loss is said in words, not coloured.
 pub fn savings_meter(s: &Spend, style: Style) -> String {
+    let lk = Look::new(style);
     let verdict = match s.saved_pct() {
-        None => style.dim("no solo estimate"),
-        Some(p) if p >= 0 => style.green(&format!("saved {p}%")),
-        Some(p) => style.red(&format!("cost {}% more", -p)),
+        None => lk.faint("no solo estimate"),
+        Some(p) if p >= 0 => format!("{} {}", lk.added(&format!("saved {p}%")), lk.faint(&format!("against {} on opus alone", usd(s.solo_usd)))),
+        Some(p) => format!("{} {}", lk.ink(&format!("cost {}% more", -p)), lk.faint(&format!("than {} on opus alone", usd(s.solo_usd)))),
     };
     format!(
-        "  orchestrated {} {} · est. solo Opus {} · {verdict}",
-        usd(s.total()),
-        style.dim(&format!("(planner {} · workers {})", usd(s.planner_usd), usd(s.workers_usd))),
-        usd(s.solo_usd)
+        "{}{} {} {} {verdict}",
+        " ".repeat(GUTTER),
+        lk.ink(&usd(s.total())),
+        lk.faint(&format!("planner {} · workers {}", usd(s.planner_usd), usd(s.workers_usd))),
+        lk.faint("·"),
     )
 }

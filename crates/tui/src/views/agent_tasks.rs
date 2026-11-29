@@ -1,7 +1,8 @@
 //! The live task list: what the agent plans to do, ticking as it goes.
 
-use crate::views::agent_render::{bar, clamp_width, fit};
+use crate::render::look::{dots, Look, Role};
 use crate::render::Style;
+use crate::views::agent_render::{bar_cells, body_width, clamp_width, fit, title_rule, under_gutter};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskState {
@@ -13,9 +14,9 @@ pub enum TaskState {
 impl TaskState {
     fn glyph(self) -> &'static str {
         match self {
-            Self::Pending => "☐",
-            Self::InProgress => "▶",
-            Self::Done => "☑",
+            Self::Pending => "○",
+            Self::InProgress => "●",
+            Self::Done => "✓",
         }
     }
 }
@@ -32,27 +33,28 @@ impl Task {
     }
 }
 
-/// The list with a progress header. Done items are dimmed, the active one bold; the
-/// glyph carries the state without colour. Empty list: `None` (nothing to show).
+/// The list under a `TASKS ──── ●●●○○○○○ 1 of 3` rule. Done items are secondary, the
+/// active one strong, pending ones ink; the mark carries the state without colour. Empty
+/// list: `None` (nothing to show).
 pub fn task_list(tasks: &[Task], width: usize, style: Style) -> Option<String> {
     if tasks.is_empty() {
         return None;
     }
     let width = clamp_width(width);
+    let lk = Look::new(style);
+    let room = body_width(width);
     let done = tasks.iter().filter(|t| t.state == TaskState::Done).count();
-    let mut out = vec![format!("  {}  {}", style.bold("Tasks"), style.dim(&format!("{} {done} of {}", bar(done, tasks.len(), 8), tasks.len())))];
+    let progress = format!("{} {}", dots(bar_cells(done, tasks.len(), 8), 8, Role::Ink, &lk), lk.faint(&format!("{done} of {}", tasks.len())));
+    let mut out = vec![title_rule("tasks", |t| lk.faint(t), &progress, room, &lk)];
     for t in tasks {
-        let line = format!("{} {}", t.state.glyph(), fit(&t.title, width.saturating_sub(6)));
-        out.push(format!(
-            "    {}",
-            match t.state {
-                TaskState::Done => style.dim(&line),
-                TaskState::InProgress => style.bold(&line),
-                TaskState::Pending => line,
-            }
-        ));
+        let line = format!("{} {}", t.state.glyph(), fit(&t.title, room.saturating_sub(2)));
+        out.push(match t.state {
+            TaskState::Done => lk.secondary(&line),
+            TaskState::InProgress => lk.strong(&line),
+            TaskState::Pending => lk.ink(&line),
+        });
     }
-    Some(out.join("\n"))
+    Some(under_gutter(&out, width, &lk))
 }
 
 #[cfg(test)]
@@ -66,7 +68,8 @@ mod tests {
         let t = task_list(&ts, 60, Style::off()).unwrap_or_default();
         let rows: Vec<&str> = t.lines().collect();
         assert!(rows[0].contains("1 of 3"));
-        assert!(rows[1].contains("☑ read code") && rows[2].contains("▶ write fix") && rows[3].contains("☐ run tests"));
+        assert!(rows[0].trim_start().starts_with("TASKS ─") && rows[0].ends_with("●●●●●●●● 1 of 3"), "{t}");
+        assert!(rows[1].ends_with("✓ read code") && rows[2].ends_with("● write fix") && rows[3].ends_with("○ run tests"), "{t}");
         assert!(!t.contains('\x1b'));
     }
 

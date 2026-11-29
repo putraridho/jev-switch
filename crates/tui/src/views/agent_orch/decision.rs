@@ -1,8 +1,9 @@
 //! The decision card: why a prompt was or was not orchestrated.
 
 use jev_orchestration::domain::orchestration_gate::Gate;
+use crate::render::look::{dots, Look, Role};
 use crate::render::Style;
-use crate::views::agent_render::{clamp_width, fit};
+use crate::views::agent_render::{body_width, clamp_width, fit, under_gutter};
 
 /// Why a prompt was or was not orchestrated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,18 +53,40 @@ pub struct DecisionFacts {
     pub planner: Option<String>,
 }
 
+/// The team score as ten dots with the cutoff set in as an amber `│`: `●●●●●●●│●●●`. The
+/// dots up to the score are ink, the rest the empty colour.
+pub fn score_meter(score: f64, cutoff: f64, lk: &Look) -> String {
+    const CELLS: usize = 10;
+    let cell = |v: f64| ((v.clamp(0.0, 1.0) * CELLS as f64).round()) as usize;
+    let (filled, line) = (cell(score), cell(cutoff));
+    let below = dots(filled.min(line), line, Role::Ink, lk);
+    let above = dots(filled.saturating_sub(line), CELLS - line, Role::Ink, lk);
+    format!("{below}{}{above}", lk.decide("│"))
+}
+
 /// The decision card: three rows when orchestrated, ONE line when skipped (no extra noise).
+///
+/// ```text
+/// → route    orchestration  ●●●●●●●│●●●  0.82 ≥ 0.70
+/// → planner  claude opus · would have gone to opus anyway
+///   why      it splits into independent pieces, …
+/// ```
 pub fn decision_card(d: &DecisionFacts, width: usize, style: Style) -> String {
     let width = clamp_width(width);
-    let score = format!("multi-part {:.2} {} cutoff {:.2}", d.multi_part, if d.multi_part >= d.cutoff { "≥" } else { "<" }, d.cutoff);
+    let lk = Look::new(style);
+    let room = body_width(width);
+    let cmp = if d.multi_part >= d.cutoff { "≥" } else { "<" };
+    let score = format!("{}  {} {}", score_meter(d.multi_part, d.cutoff, &lk), lk.ink(&format!("{:.2}", d.multi_part)), lk.faint(&format!("{cmp} {:.2}", d.cutoff)));
     if d.decision != Decision::Orchestrated {
-        return style.dim(&fit(&format!("  ⇉ not orchestrated: {} ({score})", d.decision.reason()), width));
+        let why = lk.faint(&fit(&format!("· {}", d.decision.reason()), room));
+        return under_gutter(&[format!("{}{}  {score} {why}", lk.secondary(&format!("{:<11}", "→ route")), lk.ink("solo"))], width, &lk);
     }
     let planner = d.planner.as_deref().unwrap_or("auto");
-    [
-        format!("  {}  {}", style.bold("⇉ Orchestrated"), style.dim(&score)),
-        format!("    planner: {planner}   would have gone to Opus: {}", if d.would_use_opus { "yes" } else { "no" }),
-        format!("    {}", style.dim(&fit(&format!("why: {}", d.decision.reason()), width.saturating_sub(4)))),
-    ]
-    .join("\n")
+    let (mark, how) = if d.would_use_opus { ("→", "would have gone to opus anyway") } else { ("↑", "upgraded from a lighter route") };
+    let rows = [
+        format!("{}{}  {score}", lk.secondary(&format!("{:<11}", "→ route")), lk.ink("orchestration")),
+        format!("{}{} {}", lk.secondary(&format!("{:<11}", format!("{mark} planner"))), lk.ink(&fit(planner, room / 2)), lk.faint(&format!("· {how}"))),
+        format!("{}{}", lk.faint(&format!("{:<11}", "  why")), lk.faint(&fit(d.decision.reason(), room.saturating_sub(11)))),
+    ];
+    under_gutter(&rows, width, &lk)
 }

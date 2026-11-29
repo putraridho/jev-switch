@@ -7,7 +7,9 @@ use crate::views::agent_workers::conflicts::{conflict_warning, file_conflicts};
 use crate::views::agent_workers::panel::agents_panel;
 use crate::views::agent_workers::{WorkerInfo, WorkerState};
 use jev_orchestration::infrastructure::worker_file::StoredWorker;
+use crate::render::look::{menu_top, Look};
 use crate::render::Style;
+use crate::views::agent_render::clamp_width;
 
 /// The panel facts of recorded workers: a running one is running, any other is done and
 /// waiting for its merge or discard. `now_ms` dates the elapsed time.
@@ -34,11 +36,11 @@ pub fn agents_text(stored: &[StoredWorker], now_ms: u64, width: usize, style: St
     out
 }
 
-/// `/orchestration`: whether it is on, and the turn drawn as a flow.
+/// `/orchestration`: a sheet whose top rule says whether it is on, then the team strip.
 pub fn orchestration_text(on: bool, stored: &[StoredWorker], now_ms: u64, width: usize, style: Style) -> String {
-    let state = if on { style.green("on") } else { style.dim("off") };
+    let top = menu_top("orchestration", if on { "on" } else { "off" }, clamp_width(width), &Look::new(style));
     let diagram = flow_diagram("chosen per turn (Opus or Fable class)", &infos(stored, now_ms), width, style);
-    format!("  {}  {state}\n{diagram}", style.bold("Orchestration"))
+    format!("{top}\n{diagram}")
 }
 
 #[cfg(test)]
@@ -67,7 +69,9 @@ mod tests {
     #[test]
     fn orchestration_text_shows_state_and_diagram() {
         let t = orchestration_text(true, &[rec("a", false)], 5_000, 100, Style::off());
-        assert!(t.contains("Orchestration  on") && t.contains("planner ·") && t.contains("merge → review → report"), "{t}");
-        assert!(orchestration_text(false, &[], 0, 80, Style::off()).contains("off"));
+        let top = t.lines().next().unwrap_or_default();
+        assert!(top.starts_with("━━ ORCHESTRATION ━") && top.ends_with(" on"), "{t}");
+        assert!(t.contains("● planner chosen per turn") && t.contains("merge → review → report"), "{t}");
+        assert!(orchestration_text(false, &[], 0, 80, Style::off()).lines().next().unwrap_or_default().ends_with(" off"));
     }
 }

@@ -8,13 +8,14 @@ fn workers() -> Vec<WorkerInfo> {
 }
 
 #[test]
-fn flow_diagram_has_planner_lanes_and_merge() {
-    let d = flow_diagram("claude opus", &workers(), 90, OFF);
+fn flow_diagram_is_a_team_strip_with_planner_workers_and_merge() {
+    let d = flow_diagram("claude opus", &workers(), 70, OFF);
     let rows: Vec<&str> = d.lines().collect();
-    assert!(rows[0].contains("planner · claude opus"));
-    assert!(rows[1].contains("├──▶") && rows[1].contains("w1") && rows[1].contains("done"));
-    assert!(rows[2].contains("w2") && rows[2].contains("running"));
-    assert!(d.contains("1 of 2 merged back") && d.contains("└ merge → review → report"));
+    assert_eq!(rows[0], format!("       TEAM {} 1 of 2 merged back", "─".repeat(39)));
+    assert_eq!(rows[1], "       ● planner claude opus");
+    assert_eq!(rows[2], "       ✓ w1  codex gpt-x   done       parser");
+    assert_eq!(rows[3], "       ▶ w2  gemini flash  running    lexer");
+    assert_eq!(rows[4], "         then merge → review → report");
     for l in flow_diagram("claude opus", &workers(), 30, OFF).lines() {
         assert!(display_width(l) <= 30, "{l:?}");
     }
