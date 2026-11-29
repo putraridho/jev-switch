@@ -9,16 +9,18 @@ use jev_changes::domain::undo_report::UndoError;
 use jev_changes::application::diff_command as diffcmd;
 use super::diff_args::{self, DiffArgs};
 use jev_changes::domain::diff_parse as diffparse;
+use jev_changes::domain::change_set::ChangeSummary;
 use jev_changes::domain::diff_parse::FileDiff;
 use crate::tty::terminal_guard as terminal;
 use crate::render as uifmt;
+use crate::render::diffview::{render_changes, ChangesView};
+use crate::render::look::{keys, menu_top, Look};
 use crate::render::{DiffOpts, Fold};
 use crate::views::status_facts as views;
 
 impl Repl {
     fn say_dim(&self, text: &str) {
-        let style = self.out_style();
-        self.console.out(&format!("  {}", style.dim(text)));
+        self.console.out(&format!("  {}", Look::new(self.out_style()).faint(text)));
     }
 
     /// `/diff [options] [file]`.
@@ -26,10 +28,10 @@ impl Repl {
         let style = self.out_style();
         let args = match diff_args::parse_args(rest.unwrap_or("")) {
             Ok(a) => a,
-            Err(e) => return self.console.out(&format!("{} {e}", style.yellow("⚠"))),
+            Err(e) => return self.console.out(&format!("{} {e}", Look::new(style).decide("⚠"))),
         };
         if args.list {
-            return self.page_out(&diff_args::checkpoint_list(self.engine.change_history(), style));
+            return self.page_out(&diff_args::checkpoint_list(self.engine.change_history(), self.console.width(), style));
         }
         let summary = match diffcmd::summary_for(args.scope, self.engine.last_changes(), self.engine.change_history()) {
             Ok(s) => s,
@@ -45,7 +47,7 @@ impl Repl {
         }
         if let Some(dest) = &args.export {
             return match diffcmd::export_patch(self.engine.dir(), &files, dest) {
-                Ok(p) => self.console.out(&format!("{} patch written to {} (apply it with `git apply`)", style.green("✓"), p.display())),
+                Ok(p) => self.console.out(&format!("{} patch written to {} (apply it with `git apply`)", Look::new(style).added("✓"), p.display())),
                 Err(e) => self.console.out(&uifmt::problem_block("Patch not written", &[e], &[], style)),
             };
         }
@@ -59,7 +61,15 @@ impl Repl {
             };
             return self.review_hunks(&files, &opts, newest_only, io);
         }
-        let rendered = uifmt::render_diff(&files, &opts, style);
+        let scope = match args.scope {
+            diffcmd::Scope::Last => "last turn".to_string(),
+            diffcmd::Scope::Turn(n) => format!("turn {n}"),
+            diffcmd::Scope::All => "this session".to_string(),
+        };
+        let history = self.engine.change_history();
+        let turns = if args.scope == diffcmd::Scope::All && history.len() > 1 { diff_args::turn_rows(history) } else { Vec::new() };
+        let view = ChangesView { scope: &scope, files: &files, turns: &turns };
+        let rendered = render_changes(&view, &opts, style);
         if self.paging && views::pager::should_page(&rendered, terminal::rows(), true) && self.console.with_terminal(|| page(&rendered)) {
             return;
         }
@@ -79,7 +89,7 @@ impl Repl {
     fn review_hunks(&mut self, files: &[FileDiff], opts: &DiffOpts, newest_only: bool, io: &mut Io<'_>) {
         let style = self.out_style();
         let Some(confirm) = io.confirm.as_mut() else {
-            self.console.out(&format!("{} Review needs a terminal to ask in. Run /diff --review in an interactive session.", style.yellow("⚠")));
+            self.console.out(&format!("{} Review needs a terminal to ask in. Run /diff --review in an interactive session.", Look::new(style).decide("⚠")));
             return;
         };
         let opts = DiffOpts { fold: Fold::Open, ..*opts };
@@ -96,7 +106,7 @@ impl Repl {
                 match diffcmd::revert_hunk(&GitWorkingTree, self.engine.dir(), file, index) {
                     Ok(()) => {
                         reverted += 1;
-                        self.console.out(&format!("{} hunk reverted", style.green("✓")));
+                        self.console.out(&format!("{} hunk reverted", Look::new(style).added("✓")));
                     }
                     Err(e) => {
                         kept += 1;
@@ -105,7 +115,7 @@ impl Repl {
                 }
             }
         }
-        self.console.out(&format!("{} review done: {kept} kept, {reverted} reverted", style.green("✓")));
+        self.console.out(&format!("{} review done: {kept} kept, {reverted} reverted", Look::new(style).added("✓")));
         if reverted > 0 {
             // The newest turn now ends where the tree is, so /undo and /rewind carry on. An
             // older turn's hunk is not covered: that turn's end no longer matches the files.
@@ -120,12 +130,14 @@ impl Repl {
     pub(super) fn rewind(&mut self, turn: Option<usize>, io: &mut Io<'_>) {
         let style = self.out_style();
         let history = self.engine.change_history();
+        let width = self.console.width();
+        let lk = Look::new(style);
         let Some(number) = turn else {
-            self.page_out(&diff_args::checkpoint_list(history, style));
-            if !history.is_empty() {
-                self.say_dim("/rewind <number> puts the files back to before that turn.");
+            if history.is_empty() {
+                return self.page_out(&diff_args::checkpoint_list(history, width, style));
             }
-            return;
+            let sheet = rewind_sheet(history, None, None, &[("/rewind <number>", "puts the files back to before that turn")], width, &lk);
+            return self.page_out(&sheet);
         };
         if number > history.len() {
             return self.say_dim(&format!("There is no turn {number}: this session has {} turn(s) that changed files (see /rewind).", history.len()));
@@ -133,16 +145,18 @@ impl Repl {
         let turns = history.len() - number + 1;
         let noun = if turns == 1 { "turn" } else { "turns" };
         let files: Vec<String> = history[number - 1..].iter().flat_map(|s| s.files.iter().map(|f| f.path.clone())).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
-        self.console.out(&format!("  Would undo {turns} {noun}, touching: {}", files.join(", ")));
+        let goes = if files.len() == 1 { "goes" } else { "go" };
+        let consequence = format!("Would undo {turns} {noun}: {} {goes} back", files.join(", "));
+        self.console.out(&rewind_sheet(history, Some(number), Some(&consequence), &[("y", "rewind"), ("n", "keep")], width, &lk));
         let Some(confirm) = io.confirm.as_mut() else {
-            self.console.out(&format!("{} Not rewound: asking needs a terminal. Run /rewind in an interactive session.", style.yellow("⚠")));
+            self.console.out(&format!("{} Not rewound: asking needs a terminal. Run /rewind in an interactive session.", Look::new(style).decide("⚠")));
             return;
         };
         if !confirm.confirm(&format!("Rewind to before turn {number}? [y/N] ")) {
             return self.say_dim("Left as it is.");
         }
         match self.engine.rewind_to(number) {
-            Ok(done) => self.console.out(&format!("{} rewound: {} turn(s) undone, {} file(s) back as they were before turn {number}", style.green("✓"), done.len(), files.len())),
+            Ok(done) => self.console.out(&format!("{} rewound: {} turn(s) undone, {} file(s) back as they were before turn {number}", Look::new(style).added("✓"), done.len(), files.len())),
             Err((done, e)) => {
                 let how_far = format!("{} turn(s) were undone before this stopped", done.len());
                 let steps = ["Look at what differs: `/diff`".to_string()];
@@ -154,4 +168,16 @@ impl Repl {
             }
         }
     }
+}
+
+/// The `REWIND` sheet: the title rule, what rewinding does, the turn timeline (`selected`
+/// marked), the consequence in amber when a turn is chosen, and the keys.
+fn rewind_sheet(history: &[ChangeSummary], selected: Option<usize>, consequence: Option<&str>, hints: &[(&str, &str)], width: usize, lk: &Look) -> String {
+    let mut rows = vec![menu_top("rewind", "", width, lk), lk.secondary("Put the files back to before a turn.")];
+    rows.extend(diff_args::turn_timeline(history, selected, width, lk));
+    if let Some(c) = consequence {
+        rows.push(uifmt::truncate_to_width(&lk.decide(c), width));
+    }
+    rows.push(keys(hints, width, lk));
+    rows.join("\n")
 }

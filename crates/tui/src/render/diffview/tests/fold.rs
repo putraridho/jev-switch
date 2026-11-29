@@ -50,7 +50,7 @@ fn a_file_with_no_hunks_says_why() {
 fn a_hunk_view_names_its_position_and_no_line_is_too_wide() {
     let files = parse(DIFF);
     let out = render_hunk(&files[0], 0, &opts(30, Layout::Unified), OFF).unwrap();
-    assert!(out.starts_with("▸ src/a.rs  hunk 1 of 1"), "{out}");
+    assert!(out.starts_with("src/a.rs · hunk 1 of 1 ┄"), "{out}");
     assert!(out.lines().all(|l| display_width(l) <= 30), "{out}");
     assert!(render_hunk(&files[0], 1, &opts(30, Layout::Unified), OFF).is_none());
 }

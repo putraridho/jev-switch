@@ -1,10 +1,12 @@
-//! What the agent changed: the per-file list, coloured diffs and tool-call lines.
+//! What the agent changed: the per-file list, coloured diffs and tool-call lines, in the
+//! look (`render::look`): paths secondary, counts green and alert, changed lines tinted.
 
 use std::path::Path;
 
+use crate::render::look::{dashed, Look};
 use crate::render::style::Style;
 use crate::render::text::one_line;
-use crate::render::width::{clamp_width, display_width, pad_to_width, truncate_start_to_width, truncate_to_width};
+use crate::render::width::{clamp_width, display_width, truncate_start_to_width, truncate_to_width};
 
 /// One changed file, from `git status`/`git diff --numstat`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,75 +21,78 @@ pub struct FileChange {
 /// Most files [`changes_block`] lists before saying "… and N more".
 pub const MAX_CHANGE_ROWS: usize = 8;
 
-fn status_letter(c: char, style: Style) -> String {
-    let s = c.to_string();
-    match c {
-        'A' | '?' => style.green(&s),
-        'M' => style.yellow(&s),
-        'D' => style.red(&s),
-        'R' => style.cyan(&s),
-        _ => style.dim(&s),
-    }
+/// Line counts as the look writes them: `+12` in green, `−4` in alert. A zero side is left
+/// out (`+24`, `−3`); nothing at all when both are zero. Plain with colour off.
+pub fn line_counts(added: usize, removed: usize, lk: &Look) -> String {
+    let plus = (added > 0).then(|| lk.added(&format!("+{added}")));
+    let minus = (removed > 0).then(|| lk.alert(&format!("−{removed}")));
+    [plus, minus].into_iter().flatten().collect::<Vec<_>>().join(" ")
 }
 
-/// The compact per-file list under the summary: coloured status letter, path (cut from
-/// the left to fit), `+n −n`. At most [`MAX_CHANGE_ROWS`] files, then `… and N more`.
-/// Empty string for no files. No line is wider than `width`.
+/// The compact per-file list under the summary: faint status letter, path in secondary
+/// (cut from the left to fit), a dashed leader, then `+n −n` in green and alert, the
+/// counts aligned. At most [`MAX_CHANGE_ROWS`] files, then `… and N more`. Empty string for
+/// no files. No line is wider than `width`.
 pub fn changes_block(files: &[FileChange], style: Style, width: usize) -> String {
     if files.is_empty() {
         return String::new();
     }
+    let lk = Look::new(style);
     let width = clamp_width(width);
     let shown = &files[..files.len().min(MAX_CHANGE_ROWS)];
-    let counts: Vec<(String, String)> = shown
+    let plain: Vec<(String, String)> = shown
         .iter()
-        .map(|f| if f.added == 0 && f.removed == 0 { (String::new(), String::new()) } else { (format!("+{}", f.added), format!("−{}", f.removed)) })
+        .map(|f| {
+            let side = |n: u32, sign: char| if n == 0 { String::new() } else { format!("{sign}{n}") };
+            (side(f.added, '+'), side(f.removed, '−'))
+        })
         .collect();
-    let plus_w = counts.iter().map(|(a, _)| display_width(a)).max().unwrap_or(0);
-    let minus_w = counts.iter().map(|(_, r)| display_width(r)).max().unwrap_or(0);
-    let counts_w = if plus_w == 0 { 0 } else { plus_w + 1 + minus_w };
-    let fixed = 4 + if counts_w > 0 { 2 + counts_w } else { 0 };
+    let plus_w = plain.iter().map(|(a, _)| display_width(a)).max().unwrap_or(0);
+    let minus_w = plain.iter().map(|(_, r)| display_width(r)).max().unwrap_or(0);
+    let counts_w = plus_w + minus_w + usize::from(plus_w > 0 && minus_w > 0);
+    // `  M ` then the path, then ` ┄┄ ` and the counts.
+    let fixed = 4 + if counts_w > 0 { 4 + counts_w } else { 0 };
     let budget = width.saturating_sub(fixed).max(1);
     let paths: Vec<String> = shown.iter().map(|f| truncate_start_to_width(&one_line(&f.path), budget)).collect();
     let path_w = paths.iter().map(|p| display_width(p)).max().unwrap_or(0);
     let mut lines: Vec<String> = Vec::new();
-    for ((f, path), (plus, minus)) in shown.iter().zip(&paths).zip(&counts) {
-        let mut line = format!("  {} {}", status_letter(f.status, style), pad_to_width(path, path_w));
-        if counts_w > 0 {
-            if plus.is_empty() {
-                line.push_str(&" ".repeat(2 + counts_w));
-            } else {
-                let pad = " ".repeat(plus_w - display_width(plus));
-                line.push_str(&format!("  {pad}{} {}", style.green(plus), style.red(minus)));
-            }
+    for ((f, path), (plus, minus)) in shown.iter().zip(&paths).zip(&plain) {
+        let mut line = format!("  {} {}", lk.faint(&f.status.to_string()), lk.secondary(path));
+        if !plus.is_empty() || !minus.is_empty() {
+            let leader = 2 + path_w - display_width(path);
+            let pad_plus = " ".repeat(plus_w - display_width(plus));
+            let gap = if plus_w > 0 && minus_w > 0 { " " } else { "" };
+            let counts = format!("{pad_plus}{}{gap}{}", lk.added(plus), lk.alert(minus));
+            line.push_str(&format!(" {} {}", dashed(leader, &lk), counts.trim_end()));
         }
-        lines.push(truncate_to_width(line.trim_end(), width));
+        lines.push(truncate_to_width(&line, width));
     }
     if files.len() > shown.len() {
-        lines.push(style.dim(&format!("  … and {} more", files.len() - shown.len())));
+        lines.push(lk.faint(&format!("  … and {} more", files.len() - shown.len())));
     }
     lines.join("\n")
 }
 
-/// A unified diff coloured: file headers bold, `+` lines green, `-` lines red, `@@`
-/// hunks cyan. Line structure (including a trailing newline) is preserved; a disabled
-/// style returns the text unchanged.
+/// A unified diff in the look: file headers secondary, `@@` hunks faint, `+` lines in green
+/// on the added tint, `-` lines in alert on the removed tint. Line structure (including a
+/// trailing newline) is preserved; a disabled style returns the text unchanged.
 pub fn diff_colorize(text: &str, style: Style) -> String {
     if !style.enabled {
         return text.to_string();
     }
+    let lk = Look::new(style);
     const HEADERS: [&str; 8] = ["diff ", "index ", "--- ", "+++ ", "new file", "deleted file", "similarity ", "rename "];
     text.split('\n')
         .map(|line| {
             let body = line.strip_suffix('\r').unwrap_or(line);
             if HEADERS.iter().any(|h| body.starts_with(h)) {
-                style.bold(line)
+                lk.secondary(line)
             } else if body.starts_with("@@") {
-                style.cyan(line)
+                lk.faint(line)
             } else if body.starts_with('+') {
-                style.green(line)
+                lk.add_line(line)
             } else if body.starts_with('-') {
-                style.red(line)
+                lk.del_line(line)
             } else {
                 line.to_string()
             }
@@ -137,16 +142,17 @@ pub fn relativize_paths(text: &str, project_dir: &Path) -> String {
     out
 }
 
-/// One tool call, dim: `  ⏺ Edit src/a.rs`. Paths inside the project are relative,
+/// One tool call: `  ⏺ Edit src/a.rs`, the mark faint, the verb ink, the detail secondary. Paths inside the project are relative,
 /// whitespace and newlines are collapsed to single spaces, and the line is cut with an
 /// ellipsis to `width`.
 pub fn tool_line(summary: &str, project_dir: &Path, style: Style, width: usize) -> String {
+    let lk = Look::new(style);
     let body = relativize_paths(&one_line(summary), project_dir);
     let (verb, detail) = body.split_once(' ').unwrap_or((&body, ""));
     let line = if detail.is_empty() {
-        format!("  {} {}", style.cyan("⏺"), style.bold(verb))
+        format!("  {} {}", lk.faint("⏺"), lk.ink(verb))
     } else {
-        format!("  {} {} {}", style.cyan("⏺"), style.bold(verb), style.dim(detail))
+        format!("  {} {} {}", lk.faint("⏺"), lk.ink(verb), lk.secondary(detail))
     };
     truncate_to_width(&line, clamp_width(width))
 }
@@ -162,7 +168,7 @@ mod tests {
         let files = vec![fc('M', "src/a.rs", 12, 4), fc('A', "src/very_long_name.rs", 3, 0), fc('D', "old.txt", 0, 20)];
         assert_eq!(
             changes_block(&files, OFF, 80),
-            "  M src/a.rs               +12 −4\n  A src/very_long_name.rs   +3 −0\n  D old.txt                 +0 −20"
+            "  M src/a.rs ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄ +12 −4\n  A src/very_long_name.rs ┄┄  +3\n  D old.txt ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄     −20"
         );
         assert_eq!(changes_block(&[], OFF, 80), "");
         // binary: no counts, no trailing spaces
@@ -201,16 +207,26 @@ mod tests {
     }
 
     #[test]
-    fn changes_block_colours_statuses() {
+    fn changes_block_colours_only_the_counts() {
         let files = vec![fc('A', "a", 1, 0), fc('M', "m", 1, 0), fc('D', "d", 0, 1), fc('?', "u", 0, 0), fc('R', "r", 0, 0)];
         let s = changes_block(&files, ON, 60);
-        assert!(s.contains("\x1b[32mA\x1b[0m"));
-        assert!(s.contains("\x1b[33mM\x1b[0m"));
-        assert!(s.contains("\x1b[31mD\x1b[0m"));
-        assert!(s.contains("\x1b[32m?\x1b[0m"));
-        assert!(s.contains("\x1b[36mR\x1b[0m"));
-        assert!(s.contains("\x1b[32m+1\x1b[0m") && s.contains("\x1b[31m−0\x1b[0m"));
+        let lk = Look::new(ON);
+        for letter in ["A", "M", "D", "?", "R"] {
+            assert!(s.contains(&lk.faint(letter)), "status {letter} is faint: {s:?}");
+        }
+        assert!(s.contains(&lk.secondary("a")), "paths are secondary: {s:?}");
+        assert!(s.contains(&lk.added("+1")) && s.contains(&lk.alert("−1")), "{s:?}");
+        assert!(!s.contains("−0"), "a zero side is left out: {s:?}");
         assert_eq!(strip_ansi(&s), changes_block(&files, OFF, 60));
+    }
+
+    #[test]
+    fn line_counts_leave_out_a_zero_side() {
+        let lk = Look::new(OFF);
+        assert_eq!(line_counts(18, 4, &lk), "+18 −4");
+        assert_eq!(line_counts(24, 0, &lk), "+24");
+        assert_eq!(line_counts(0, 3, &lk), "−3");
+        assert_eq!(line_counts(0, 0, &lk), "");
     }
 
     #[test]
@@ -218,18 +234,19 @@ mod tests {
         let diff = "diff --git a/x b/x\nindex 1..2 100644\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n context\n-old\n+new\n";
         let s = diff_colorize(diff, ON);
         let ls = lines(&s);
-        assert_eq!(ls[0], "\x1b[1mdiff --git a/x b/x\x1b[0m");
-        assert_eq!(ls[2], "\x1b[1m--- a/x\x1b[0m");
-        assert_eq!(ls[3], "\x1b[1m+++ b/x\x1b[0m");
-        assert_eq!(ls[4], "\x1b[36m@@ -1,2 +1,2 @@\x1b[0m");
+        let lk = Look::new(ON);
+        assert_eq!(ls[0], lk.secondary("diff --git a/x b/x"));
+        assert_eq!(ls[2], lk.secondary("--- a/x"));
+        assert_eq!(ls[3], lk.secondary("+++ b/x"));
+        assert_eq!(ls[4], lk.faint("@@ -1,2 +1,2 @@"));
         assert_eq!(ls[5], " context");
-        assert_eq!(ls[6], "\x1b[31m-old\x1b[0m");
-        assert_eq!(ls[7], "\x1b[32m+new\x1b[0m");
+        assert_eq!(ls[6], lk.del_line("-old"));
+        assert_eq!(ls[7], lk.add_line("+new"));
         assert!(s.ends_with('\n'), "a trailing newline survives");
         assert_eq!(strip_ansi(&s), diff);
         assert_eq!(diff_colorize(diff, OFF), diff);
         assert_eq!(diff_colorize("", ON), "");
-        assert_eq!(diff_colorize("+a\r\n", ON), "\x1b[32m+a\r\x1b[0m\n");
+        assert_eq!(diff_colorize("+a\r\n", ON), format!("{}\n", Look::new(ON).add_line("+a\r")));
     }
 
     #[test]
@@ -272,7 +289,8 @@ mod tests {
     #[test]
     fn tool_line_separates_action_from_detail() {
         let line = tool_line("Edit a", Path::new("/p"), ON, 40);
-        assert!(line.contains("\x1b[1mEdit\x1b[0m"));
-        assert!(line.contains("\x1b[2ma\x1b[0m"));
+        let lk = Look::new(ON);
+        assert!(line.contains(&lk.ink("Edit")), "{line:?}");
+        assert!(line.contains(&lk.secondary("a")), "{line:?}");
     }
 }
