@@ -24,7 +24,7 @@ pub fn has_problem(report: &doctor::Report) -> bool {
 }
 
 /// The doctor's screen: a `DOCTOR ──── 7 CHECKS · 1 TO FIX` title, the findings with the
-/// worst first, then what routing can do now, faint.
+/// worst first, what routing can do now, faint, and last the verdict (`✓ All good`).
 pub fn doctor_text(report: &doctor::Report, style: Style, width: usize) -> String {
     let items: Vec<DoctorItem> = report.checks.iter().map(doctor_item).collect();
     let lk = uifmt::look::Look::new(style);
@@ -33,5 +33,6 @@ pub fn doctor_text(report: &doctor::Report, style: Style, width: usize) -> Strin
     if !note.is_empty() {
         out.extend([String::new(), note]);
     }
+    out.extend([String::new(), uifmt::screens::doctor_verdict(&items, style)]);
     out.join("\n")
 }

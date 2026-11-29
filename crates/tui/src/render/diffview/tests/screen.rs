@@ -21,7 +21,7 @@ fn the_changes_screen_has_a_header_a_file_list_turns_the_diff_and_keys() {
     assert_eq!(l[7], "  1  src/a.rs  +1 −1");
     assert!(l.iter().any(|r| r.starts_with("src/a.rs  +1 −1 ┄")), "{out}");
     assert!(l.contains(&"2 + new"), "{out}");
-    assert_eq!(*l.last().unwrap(), "[/diff --split] side by side   [/diff --review] review it");
+    assert_eq!(*l.last().unwrap(), "/diff --split side by side   /diff --review review it");
     assert!(l.iter().all(|r| display_width(r) <= 60), "{out}");
 }
 
@@ -37,5 +37,5 @@ fn the_changes_screen_without_turns_has_no_turn_section_and_fits_any_width() {
         }
     }
     let wide = render_changes(&view, &opts(120, Layout::Auto), OFF);
-    assert!(wide.ends_with("[/diff --unified] one column   [/diff --review] review it   [/undo] undo the last turn"), "{wide}");
+    assert!(wide.ends_with("/diff --unified one column   /diff --review review it   /undo undo the last turn"), "{wide}");
 }

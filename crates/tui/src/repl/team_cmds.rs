@@ -424,7 +424,7 @@ mod tests {
   plan  plans only, changes nothing
   auto  above this repo's limit
 
-[/mode <name>] switch   [shift-tab] cycle";
+/mode <name> switch   [shift-tab] cycle";
         assert_eq!(text, expected);
         let lk = crate::render::look::Look::with(crate::render::Style::on(), crate::render::ColorDepth::TrueColor, crate::render::look::DARK);
         let painted = super::mode_sheet(Mode::Ask, None, 72, &lk);
@@ -446,7 +446,7 @@ MOST TO LEAST RESTRICTIVE
 ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄
 A profile sets the mode; .jev/team.json can cap it.
 
-[/profile <name>] switch";
+/profile <name> switch";
         assert_eq!(text, expected);
         let team = jev_turn::application::team_rules::Team::parse(r#"{"routing":[{"contains":"docs","pin":"codex"}],"max_profile":"standard"}"#).unwrap();
         let text = super::team_sheet(&team, 60, &plain());

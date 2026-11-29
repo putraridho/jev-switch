@@ -322,37 +322,33 @@ providers that are ready, named in words (`claude, codex ready`; `no provider re
 
 #### Using it
 
-Type in the box at the bottom and press Enter. jev-code fills the terminal: a header row on
-top, the chat under it, and the input box at the bottom. Only the input box is boxed; the rest
-is rows of text set apart by space and weight. Scroll the chat with the
-mouse wheel (it eases to a stop) or PageUp/PageDown; Ctrl-Home and Ctrl-End jump to the start and the end. New output
+Type at the `›` prompt at the bottom and press Enter. jev-code fills the terminal: a header row on
+top, the chat under it, and the input at the bottom. Nothing is boxed or filled: rows of text are
+set apart by thin rules, space and weight, and ink (the brightest text) is the only accent. Scroll the chat with the
+mouse wheel (it eases to a stop; under reduced motion it jumps) or PageUp/PageDown; Ctrl-Home and Ctrl-End jump to the start and the end. New output
 does not move you while you read back. Because the app draws the screen, the terminal's own
 scrollback does not apply; jev-code handles the mouse itself instead. Drag to select text and
 it is copied when you let go (`pbcopy`, `wl-copy`/`xclip`, else the terminal's OSC 52, which
 also works over SSH); double-click copies a word or path; click a link to open it; any key
-clears the highlight. Holding Shift still hands the mouse to the terminal's own selection. While a planner has workers out, the rows above the box list them: click a worker's id, or type `/worker [id]`, to watch it live in the chat's place (every tool call, the start of what each returned, its reasoning and what it wrote; arrows and PageUp/PageDown scroll, Esc goes back). Inline, `/worker` prints the steps so far. A worker's step log is kept for a day under `<state dir>/workers/logs/`. `JEV_INLINE=1` starts the inline layout instead: the conversation goes
+clears the highlight. Holding Shift still hands the mouse to the terminal's own selection. While a planner has workers out, the side panel (or the strip above the chat) lists them: click a worker's id, or type `/worker [id]`, to watch it live in the chat's place (every tool call, the start of what each returned, its reasoning and what it wrote; arrows and PageUp/PageDown scroll, Esc goes back). Inline, `/worker` prints the steps so far. A worker's step log is kept for a day under `<state dir>/workers/logs/`. `JEV_INLINE=1` starts the inline layout instead: the conversation goes
 into the terminal's own scrollback (scroll, search and copy work as usual) and only the area
 under it is redrawn. Each kind of thing in a turn has its own look, so a glance tells them
 apart:
 
 ```
- main ±3 ~/proj                     ⇄ auto · claude 32% · codex 71%  │  context 12%   ← the header row
+JEV ── ~/proj ── main ±3 ──────────── auto · claude 32% · codex 71% · context 12%   ← the header row
 
-  ❯ fix the empty-input crash in the parser                         6:27 PM   ← what you sent, on a shaded band
-
-  ⇄ codex · gpt-6.1-sol   feature · switched from claude (limit)    ← where the router sent it, and why
-  ◆ Thought · The empty case returns None; callers unwrap it…       ← a one-line trace of its thinking
-  ◇ Edited parser.rs, explored 3 files, ran 2 commands · 1 failed +3 −1   ← a run of tool calls as one row
-    ✗ Bash cargo test parser                                        ← a call that went wrong keeps its own rows
-      test result: FAILED. 3 passed; 1 failed  (+2 lines)
-  ⇉ Delegate write tests for the empty case                         ← a piece handed to a worker
-    ⎿ worker w1 · gemini gemini-4-argon · done · 1 file
-
-  Fixed: an empty input now yields Token::Eof.                      ← the answer, plain bright text
-
-  Worked for 14s · ✓ codex · 2 files +9 −1                          ← how it ended
+you    fix the empty-input crash in the parser                       ← what you sent
+       → codex · gpt-6.1-sol   feature · switched from claude        ← where the router sent it, and why
+       → edited parser.rs, explored 3 files, ran 2 commands   +3 −1  ← a run of tool calls as one row
+       ✗ Bash cargo test parser                                      ← a call that went wrong keeps its own rows
+       ⇉ write tests for the empty case   w1 gemini                  ← a piece handed to a worker
+codex  Fixed: an empty input now yields Token::Eof.                  ← the answer, plain bright text
+       Worked for 14s · ✓ codex · 2 files +9 −1                      ← how it ended
 ```
 
+Speakers sit in a 7-column column on the left (`you`, the model's short name, a worker's id),
+and tool steps sit under the empty gutter: `→ read   src/lib.rs`, `→ ran    cargo test`.
 A run of tool calls prints as one row once it is over: what was edited (with the lines added
 and taken out), how much was explored, how many commands ran, and how many failed. While it
 runs, the working row says what is running now. `/diff` shows the edits line by line, and
@@ -365,25 +361,49 @@ finished answer replaces the preview. `/thinking on` prints the model's whole re
 the turn and keeps the choice for the next session (`/thinking off` goes back to the one-line
 trace; `JEV_SHOW_THINKING=1` seeds it).
 
-The header row says where you are (the git branch and how many files differ, the folder, the
-session's name) and what the router has: how turns are routed, how much of each
-subscription's plan window is used, which are cooling down after a limit (80% or more is
-yellow), and how full the context window is. Under the conversation: a working row while a
-model works (`⠹ Running cargo test 12s ··· codex · gpt-6.1-sol · esc to stop`), messages
-queued for after the turn (`#1 then run clippy`), the input box with the route and the
-permission mode in its bottom edge (`auto · edit mode`), and the keys that work right now
-(`Enter:send │ Shift+Enter:newline │ Shift+Tab:mode`). Token counts are in `/cost`, the
-router's full reasoning in `/why`. When files changed, `/diff` shows them and `/undo` puts
-them back.
+The header row says where you are (the folder, the git branch and how many files differ, the
+session's name) and, on the right, what the router has: how turns are routed, how much of each
+subscription's plan window is used and how full the context window is; on a narrow terminal it
+drops whole facts rather than cutting them. Under the conversation: a working row while a model
+works (`● running cargo test  ●●●○○  12s     codex · gpt-6.1-sol  [esc] stop`), messages queued
+for after the turn, the `›` prompt on an underline (a `$` in amber for a `!` shell command), and
+the status line: the permission mode in capitals (`EDIT`; `ASK`, `AUTO` and `SHELL` in amber),
+the route, and on the right the keys that work right now (`[⇧⇥] mode   [/] commands   [?] keys`,
+or `[⏎] queue` during a turn). Token counts are in `/cost`, the router's full reasoning in
+`/why`. When files changed, `/diff` shows them and `/undo` puts them back.
 
-Typing `/` opens a menu of every command with what it does, above the box; typing narrows it (`/re` →
-`/resume`, `/review`), ↑/↓ choose, Tab completes, Enter runs, Esc closes. After a command, its
+On a terminal 110 columns wide or more, a side panel of 34 columns sits right of the chat behind
+a dashed rule `┊`, in sections: THIS TURN (the model, the task and how sure the router was,
+time, tokens, cache, plan use), TEAM (the planner and each worker with its state and time),
+PLANS (each provider's plan window as a meter) and CONTEXT (how full the window is, with a
+`/compact` hint near the top). Narrower, it folds into one-line strips: the team above the chat,
+the plans below it. Meters are dots, filled in ink and empty as `○`: `●●●●●●○○○○` (with colour
+off the empty dots still read as `○`). Every state has a mark as well as a colour, so nothing
+is told by colour alone: `→` step, `⇉` handed to a worker, `●` working, `▶` worker running,
+`◆` ready to review or needs you, `✓` done, `✗` failed, `■` limit or stopped, `↻` retrying,
+`◌` needs login, `○` off. Colour means one thing each: rust for stopped or failed, amber for
+something you decide (approvals, review, log in, the `ASK`/`AUTO`/`SHELL` modes), green for added
+lines and passes. Providers are named, never coloured.
+
+Typing `/` opens a menu of every command with what it does, under a bright rule
+(`━━ COMMANDS ━━━ 1/61`) above the prompt; typing narrows it (`/re` →
+`/resume`, `/review`), ↑/↓ choose (the chosen row gets `▸`), Tab completes, Enter runs, Esc closes. After a command, its
 choices are listed (`/mode ` → ask, edit, plan, auto). `@` opens the same menu over the
-project's files. `JEV_CLASSIC_UI=1` starts the previous line-editor interface instead.
-Each answer carries a coloured gutter and a header naming the provider and model that wrote it
-(`JEV_CODE_GUTTER=0` turns it off). Provider look: `JEV_CODE_PALETTE=colorblind` for the
-colour-blind safe accents, `JEV_CODE_THEME_OVERRIDES='claude.accent=#d97706;codex.glyph=*;gemini.badge=agy'`
-to change an accent, glyph or badge; truecolor, 256 and 16-colour terminals are detected.
+project's files. Reports such as `/cost`, `/context`, `/why`, `/config` and the setting
+sheets (`/model`, `/effort`, `/orchestrate`) print into the chat the same way: a bright rule with
+the title, the rows, and details below a dashed rule `┄┄┄`. `JEV_CLASSIC_UI=1` starts the previous
+line-editor interface instead.
+
+The theme follows the terminal's background: `JEV_THEME=light` or `dark` sets it (else
+`COLORFGBG`, else the terminal is asked; inside tmux or screen, where it cannot be asked, dark is
+assumed, so set `JEV_THEME` there). `JEV_THEME=mono` turns colour off, like `NO_COLOR=1`.
+Truecolor, 256 and 16-colour terminals are detected; on 16 colours the greys become dim and
+keycaps reverse video. With colour off (`NO_COLOR`, `--no-color`, `JEV_THEME=mono`, a pipe) the
+same rows are drawn as plain text, with no escape bytes and no motion. `JEV_REDUCED_MOTION=1`
+keeps the working meter, blinks and scrolling still. For a screen reader or braille display,
+`JEV_INLINE=1` keeps the side panel off the chat rows and leaves the conversation in the
+terminal's own scrollback. `JEV_CODE_GUTTER=1` brings back the old attributed answer header
+(with `JEV_CODE_PALETTE=colorblind` and `JEV_CODE_THEME_OVERRIDES` for its accents).
 
 | command                       | what it does                                                                                                                                                                                                       |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -392,7 +412,7 @@ to change an accent, glyph or badge; truecolor, 256 and 16-colour terminals are 
 | `/orchestrate [on\|off]`      | let a planner split a big task across cheaper workers (below)                                                                                                                                                      |
 | `/thinking [on\|off]`         | print the model's whole reasoning for the turn, or only its one-line trace; the choice is kept for the next session                                                                                                |
 | `/new`                        | start a fresh session on every provider; the saved ones stay and can be resumed                                                                                                                                    |
-| `/rename [name]`              | name this session; the footer shows the name and `/resume` lists the session by it                                                                                                                                 |
+| `/rename [name]`              | name this session; the header shows the name and `/resume` lists the session by it                                                                                                                                 |
 | `/resume`                     | pick up the most recent saved session of this folder other than the running one; again, the one before                                                                                                             |
 | `/diff [file]`                | show what the last turn changed, coloured, through `$PAGER` (default `less -R`) when it is long and you are on a terminal                                                                                          |
 | `/undo`                       | revert the last turn's file changes; lists the files and asks `Revert N files? [y/N]` first; refuses without a terminal, and refuses if you edited those files since                                               |
@@ -401,7 +421,7 @@ to change an accent, glyph or badge; truecolor, 256 and 16-colour terminals are 
 | `/clear`                      | clear the screen and start a fresh session                                                                                                                                                                         |
 | `/edit`                       | write the message in `$VISUAL`/`$EDITOR` (default `vi`), then send it                                                                                                                                              |
 | `/compact [focus]`            | have the model summarise the conversation (read-only), then start a fresh session that gets the summary with your next message; frees the context window                                                           |
-| `/context`                    | how full the last model's context window is, as tokens, a share and a bar                                                                                                                                          |
+| `/context`                    | how full the last model's context window is, as tokens, a share and a meter                                                                                                                                        |
 | `/copy`                       | copy the last answer to the clipboard (`wl-copy`, `xclip`, `xsel`, `pbcopy`, else the terminal's OSC 52)                                                                                                           |
 | `/export [file]`              | save the conversation as Markdown (default `jev-session-<time>.md` in the project; never overwrites)                                                                                                               |
 | `/init`                       | have the agent write `AGENTS.md` and point `CLAUDE.md`/`GEMINI.md` at it, so every CLI gets the same instructions                                                                                                  |
@@ -474,8 +494,9 @@ checked.
 | ↑ / ↓                | earlier messages, kept across runs in `<state dir>/history` (private, 2000 lines)                                                                                                                                                                                                     |
 
 Piped input still works (`printf 'explain src/lib.rs\n/quit\n' | jev-code`): one line per
-message, no prompt, no colours, no live line. `NO_COLOR=1` keeps the box and menus but draws them
-without colour and without animation.
+message, no prompt, no colours, no live line; rules and sheets are as wide as `COLUMNS`, else 80.
+`NO_COLOR=1` keeps the prompt, menus and side panel but draws them without colour and without
+animation.
 
 #### Messages typed during a turn
 
@@ -595,12 +616,12 @@ A usage limit puts that provider on a cooldown
 prompt goes to the next model:
 
 ```
-  → claude · claude-opus-5-5   hard_debug · first turn
-  ⏺ Read src/lib.rs
-  ⚠ claude hit its limit (resets 5pm) → trying codex · gpt-6.1-sol
-  → codex · gpt-6.1-sol   hard_debug · switched from claude
-  ...answer...
-  ✓ codex · gpt-6.1-sol · 41s · in 52K (cached 40K) · out 1.1K · 2 files +31 −4
+       → claude · claude-opus-5-5   hard_debug · first turn
+       → read   src/lib.rs
+       ■ claude hit its limit · resets 5pm → trying codex · gpt-6.1-sol
+       → codex · gpt-6.1-sol   hard_debug · switched from claude
+codex  ...answer...
+       Worked for 41s · ✓ codex · 2 files +31 −4
 ```
 
 A model your plan does not include is dropped for the run. A login failure blocks the provider
@@ -711,15 +732,15 @@ In `ask` and `edit` modes, anything else that needs approval (a command, a read 
 run through Claude Code, which `jev-code` starts with `--input-format stream-json
 --permission-prompt-tool stdio`, so it asks its host instead of denying):
 
-    ╭─ Allow Bash? ───────────────────────────────────────╮
-    │ cargo test --quiet                                  │
-    │                                                     │
-    │ › 1. Yes                                            │
-    │   2. Yes, and don't ask again (Bash(cargo test:*))  │
-    │   3. No, and tell the model what to do instead      │
-    ╰─────────────────────────────────────────────────────╯
+    ── ALLOW THIS COMMAND? ──────────────────────────────────────────
 
-One key answers: `1`/`y`, `2`/`a`, `3`/`n`/Esc, or ↑/↓ and Enter. Keys pressed in the first
+        $ cargo test --quiet
+
+      ▸ [y] Allow once    [a] Always for Bash(cargo test:*)    [n] No, and say why
+    [←→] choose   [enter] confirm   [esc] no   [ctrl c] stop the turn
+
+The rule is amber because you decide. One key answers: `y`, `a` or `n` (Esc is no; the
+number keys `1`, `2`, `3` still work), or ←/→ (or ↑/↓) and Enter. Keys pressed in the first
 quarter second after the card appears are ignored, so a message typed ahead cannot approve a
 call you have not seen. A long input scrolls inside the card (PgUp/PgDn). "Don't ask again" also saves a rule in `<project>/.claude/settings.local.json`
 (`Bash(cargo test:*)`, `Read(//abs/dir/**)`, `Edit(//abs/file)`, the rule Claude Code checks

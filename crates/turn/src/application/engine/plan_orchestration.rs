@@ -32,7 +32,7 @@ impl Engine {
         // tree: no planner then (`/review`, `/compact` and a team limit of plan rely on it).
         let enabled = self.orchestrate && self.mode != Mode::Plan;
         let mcp = if enabled { self.mcp_providers() } else { Vec::new() };
-        let gate = self.orch_setup.as_ref().map(|s| s.gate).unwrap_or_default();
+        let gate = self.gate();
         orchestrate::choose_planner(
             enabled,
             signals.map(|s| &s.orchestration),

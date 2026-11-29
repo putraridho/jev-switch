@@ -60,7 +60,7 @@ fn card_in(e: &Elicitation, width: usize, th: &Theme, lk: &Look) -> (Vec<String>
     let first = e.scroll.min(body.len().saturating_sub(CARD_INPUT_ROWS));
     for line in body.iter().skip(first).take(CARD_INPUT_ROWS) { rows.push(truncate_to_width(line, width)); }
     if body.len() > CARD_INPUT_ROWS {
-        rows.push(lk.faint("pgup/pgdn to read the rest"));
+        rows.push(truncate_to_width(&lk.faint("pgup/pgdn to read the rest"), width));
     }
     let mut cursor = None;
     rows.push(String::new());

@@ -40,6 +40,9 @@ def doctor_exit_codes(w):
         raise Fail(f"doctor with a Problem (no Jev key) should exit 1, got {broken.returncode}:\n{broken.stdout}")
     if "Jev key is missing" not in broken.stdout or "JEV_API_KEY" not in broken.stdout:
         raise Fail(f"doctor should say how to fix the missing key:\n{broken.stdout}")
+    last = broken.stdout.strip().splitlines()[-1] if broken.stdout.strip() else ""
+    if not (last.startswith("✗ ") and "problem" in last):
+        raise Fail(f"doctor should close on its verdict line:\n{broken.stdout}")
 
 
 @scenario

@@ -2,8 +2,9 @@
 
 - Start on a clean screen: jev-code and jev-claude clear the terminal when an interactive session opens. Pipes, `--no-color` and `-p` runs never get escape bytes.
 - ↑ with an empty box takes the newest queued message out of the queue and back into the box for editing.
-- Your messages are a full-width shaded band; light and dark terminals follow the background.
-- btop-style side panel on 100+ column terminals; live workers listed above the box.
+- A new terminal look: a `JEV ──` header rule, speakers in a left column (`you`, `codex`, `w1`), tool steps as `→ read   src/lib.rs`, a `›` prompt on an underline, and a status line with the mode and the keys that work now. Light and dark terminals follow the background (`JEV_THEME=light|dark|mono`).
+- A side panel on terminals 110 columns or wider (this turn, team, plans, context), folded into one-line strips when narrower; meters are dots (`●●●●○○`) that read without colour too.
+- `jev-code doctor` ends with a verdict line again (`All good`, or `1 problem · 2 warnings`).
 - Long prompts wrap at spaces; model narration is full brightness; quieter auto-allow lines.
 
 ## 1.4.0

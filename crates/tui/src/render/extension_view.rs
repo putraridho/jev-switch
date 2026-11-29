@@ -67,9 +67,9 @@ pub fn library_text(lib: &Library, style: Style, width: usize) -> String {
         lines.push(String::new());
         lines.push(section(&format!("{}s", kind.noun()), &entries.len().to_string(), width, &lk));
         if entries.is_empty() {
-            lines.push(lk.faint(&format!("  none · .jev/{}/", kind.dir())));
+            lines.push(truncate_to_width(&lk.faint(&format!("  none · .jev/{}/", kind.dir())), width));
         } else {
-            lines.push(lk.faint(&format!("  .jev/{}/", kind.dir())));
+            lines.push(truncate_to_width(&lk.faint(&format!("  .jev/{}/", kind.dir())), width));
             lines.extend(entry_table(&entries, width, &lk));
         }
     }

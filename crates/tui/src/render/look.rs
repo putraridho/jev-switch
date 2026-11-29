@@ -377,13 +377,14 @@ pub fn list_row(selected: bool, text: &str, width: usize, lk: &Look) -> String {
     truncate_to_width(&if selected { lk.ink(&row) } else { lk.secondary(&row) }, width)
 }
 
-/// Key hints as keycaps on one row: `[esc] interrupt   [ctrl p] commands`. Hints that do not
-/// fit are left off whole.
+/// Key hints as keycaps on one row: `[esc] interrupt   [/] commands`. Hints that do not
+/// fit are left off whole. A slash command (`/model auto`) is typed, not pressed, so it is
+/// written in ink rather than on a keycap.
 pub fn keys(pairs: &[(&str, &str)], width: usize, lk: &Look) -> String {
     let mut row = String::new();
     let mut used = 0;
     for (k, does) in pairs {
-        let cap = lk.keycap(k);
+        let cap = if k.len() > 1 && k.starts_with('/') { lk.ink(k) } else { lk.keycap(k) };
         let cw = display_width(&crate::render::strip_ansi(&cap));
         let piece_w = cw + 1 + display_width(does) + if used == 0 { 0 } else { 3 };
         if used + piece_w > width {

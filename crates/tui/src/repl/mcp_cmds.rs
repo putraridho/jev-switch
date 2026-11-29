@@ -22,7 +22,7 @@ impl Repl {
             McpCmd::Browse if interactive => self.mcp_browse(),
             McpCmd::Browse | McpCmd::List => {
                 let rows = self.mcp_rows();
-                self.page_out(&uifmt::mcp_text(&rows, self.out_style()));
+                self.page_out(&uifmt::mcp_text(&rows, self.out_style(), self.console.width()));
             }
             McpCmd::Login(server) => self.mcp_login(&server),
         }
@@ -38,7 +38,7 @@ impl Repl {
         let style = self.out_style();
         let servers = mcp_server::group(&self.mcp_rows());
         if servers.is_empty() {
-            return self.page_out(&uifmt::mcp_text(&[], style));
+            return self.page_out(&uifmt::mcp_text(&[], style, self.console.width()));
         }
         let answers = mcp_health_check::check_in_background(&servers);
         let chosen = self.console.with_terminal(|| crate::views::mcp_picker::session::run(servers, answers, style, terminal::rows(), terminal::width()));

@@ -1,7 +1,5 @@
 //! What is happening now: the working row and the planner's workers above the box.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use super::layout::spread;
@@ -86,13 +84,6 @@ enum WorkerMark {
     Running,
     /// `◆` amber: ready for you to review.
     Review,
-    /// `✓` dim: done. The live chip does not carry this yet (a worker leaves the list once
-    /// landed), so only the tests draw it.
-    #[allow(dead_code)]
-    Done,
-    /// `✗` alert: failed. Not on the live chip yet either.
-    #[allow(dead_code)]
-    Failed,
 }
 
 impl WorkerMark {
@@ -108,8 +99,6 @@ impl WorkerMark {
         match self {
             WorkerMark::Running => "▶",
             WorkerMark::Review => "◆",
-            WorkerMark::Done => "✓",
-            WorkerMark::Failed => "✗",
         }
     }
 
@@ -118,15 +107,13 @@ impl WorkerMark {
         match self {
             WorkerMark::Running => Role::Ink,
             WorkerMark::Review => Role::Decide,
-            WorkerMark::Done => Role::Faint,
-            WorkerMark::Failed => Role::Alert,
         }
     }
 
-    /// The colour of who and what: the whole row is amber for review and dim when done.
+    /// The colour of who and what: the whole row is amber for review.
     fn body_role(self) -> Role {
         match self {
-            WorkerMark::Running | WorkerMark::Failed => Role::Secondary,
+            WorkerMark::Running => Role::Secondary,
             other => other.role(),
         }
     }
@@ -145,26 +132,6 @@ fn step_words(activity: &str) -> String {
     }
 }
 
-thread_local! {
-    /// When each worker on screen was first drawn ready to review, so its mark blinks once, on
-    /// the change, and not on every frame after.
-    static READY_SINCE: RefCell<HashMap<String, Instant>> = RefCell::new(HashMap::new());
-}
-
-/// How long ago each worker in `chips` became ready to review, as first seen at `now`. Workers
-/// that are gone or running again are forgotten, so a later change blinks again.
-fn ready_for(chips: &[WorkerChip], now: Instant) -> HashMap<String, Duration> {
-    READY_SINCE.with(|seen| {
-        let mut seen = seen.borrow_mut();
-        seen.retain(|id, _| chips.iter().any(|c| &c.id == id && !c.running));
-        chips
-            .iter()
-            .filter(|c| !c.running)
-            .map(|c| (c.id.clone(), now.saturating_duration_since(*seen.entry(c.id.clone()).or_insert(now))))
-            .collect()
-    })
-}
-
 /// One worker's row and, while it runs, the step it is on under it:
 /// `▶ w1 codex   tests  0:42` then `  └ cargo test importer`. `who_w` and `what_w` line the
 /// columns up. A new row inks in; a review mark blinks as it appears (`ready`).
@@ -177,8 +144,6 @@ fn worker_rows(wk: &WorkerChip, mark: WorkerMark, cols: (usize, usize), ready: O
     let state = match mark {
         WorkerMark::Running => lk.secondary(&clock(wk.age_ms)),
         WorkerMark::Review => lk.decide("review"),
-        WorkerMark::Done => lk.faint("done"),
-        WorkerMark::Failed => lk.alert("failed"),
     };
     let calls = if mark == WorkerMark::Running && wk.tools > 0 { format!("  {}", lk.faint(&format!("{} tool calls", wk.tools))) } else { String::new() };
     let shown = ready.is_none_or(|since| motion.blink(since, REVIEW_BLINKS));
@@ -222,9 +187,8 @@ pub(super) fn workers_rows(app: &App, w: usize, now: Instant, style: Style) -> V
     let shown = &app.workers[..app.workers.len().min(WORKER_ROWS)];
     let who_w = shown.iter().map(|c| display_width(&c.id) + 1 + display_width(&c.provider)).max().unwrap_or(0);
     let what_w = shown.iter().map(|c| display_width(&c.model)).max().unwrap_or(0);
-    let ready = if motion.is_still() { HashMap::new() } else { ready_for(&app.workers, now) };
     for wk in shown {
-        rows.extend(worker_rows(wk, WorkerMark::of(wk), (who_w, what_w), ready.get(&wk.id).copied(), w, motion, &lk));
+        rows.extend(worker_rows(wk, WorkerMark::of(wk), (who_w, what_w), app.ready_since.get(&wk.id).filter(|_| !motion.is_still()).map(|t| now.saturating_duration_since(*t)), w, motion, &lk));
     }
     if app.workers.len() > WORKER_ROWS {
         rows.push(truncate_to_width(&format!("    {}", lk.faint(&format!("… and {} more", app.workers.len() - WORKER_ROWS))), w));
@@ -253,11 +217,7 @@ mod tests {
         let row = |mark| worker_rows(&chip("w1", true, 42_000), mark, (8, 5), None, 80, Motion::STILL, &lk)[0].clone();
         assert_eq!(strip_ansi(&row(WorkerMark::Running)), "  ▶ w1 codex  tests  0:42");
         assert_eq!(strip_ansi(&row(WorkerMark::Review)), "  ◆ w1 codex  tests  review");
-        assert_eq!(strip_ansi(&row(WorkerMark::Done)), "  ✓ w1 codex  tests  done");
-        assert_eq!(strip_ansi(&row(WorkerMark::Failed)), "  ✗ w1 codex  tests  failed");
         assert!(row(WorkerMark::Review).contains(&lk.decide("◆")), "review is amber");
-        assert!(row(WorkerMark::Failed).contains(&lk.alert("✗")), "failed is the alert colour");
-        assert!(row(WorkerMark::Done).contains(&lk.faint("✓")), "done is dim");
         assert!(row(WorkerMark::Running).contains(&lk.ink("▶")));
     }
 
@@ -289,14 +249,15 @@ mod tests {
 
     #[test]
     fn a_worker_blinks_once_when_it_becomes_ready_not_on_every_frame() {
+        let mut app = App::new(std::path::PathBuf::from("/p"), crate::input::history::History::from_entries(&[]), jev_approval::domain::mode::Mode::Edit, "auto".into(), Vec::new());
         let t0 = Instant::now();
-        let ready = ready_for(&[chip("w1", false, 0), chip("w2", true, 0)], t0);
-        assert_eq!(ready.get("w1"), Some(&Duration::ZERO));
-        assert!(!ready.contains_key("w2"));
-        let later = ready_for(&[chip("w1", false, 0)], t0 + Duration::from_secs(1));
-        assert_eq!(later.get("w1"), Some(&Duration::from_secs(1)));
-        ready_for(&[chip("w1", true, 0)], t0 + Duration::from_secs(2));
-        let again = ready_for(&[chip("w1", false, 0)], t0 + Duration::from_secs(3));
-        assert_eq!(again.get("w1"), Some(&Duration::ZERO), "running again, then ready: it blinks again");
+        app.set_workers(vec![chip("w1", false, 0), chip("w2", true, 0)], t0);
+        assert_eq!(app.ready_since.get("w1"), Some(&t0));
+        assert!(!app.ready_since.contains_key("w2"));
+        app.set_workers(vec![chip("w1", false, 0)], t0 + Duration::from_secs(1));
+        assert_eq!(app.ready_since.get("w1"), Some(&t0), "still the first sighting");
+        app.set_workers(vec![chip("w1", true, 0)], t0 + Duration::from_secs(2));
+        app.set_workers(vec![chip("w1", false, 0)], t0 + Duration::from_secs(3));
+        assert_eq!(app.ready_since.get("w1"), Some(&(t0 + Duration::from_secs(3))), "running again, then ready: it blinks again");
     }
 }

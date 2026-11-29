@@ -2,7 +2,7 @@
 //! it. No terminal here: [`App::on_key`] and [`App::on_front`] return [`Action`]s for the loop
 //! in [`super::run`] to carry out, so every interaction is a unit test.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc as std_mpsc;
 use std::time::{Duration, Instant};
@@ -206,6 +206,9 @@ pub struct App {
     pub orchestrate: bool,
     /// The workers the planner has open, oldest first, for the workers rows above the box.
     pub workers: Vec<WorkerChip>,
+    /// When each worker in `workers` became ready to review, so its mark blinks once, on the
+    /// change, and not on every frame after. Kept by [`App::set_workers`].
+    pub ready_since: HashMap<String, Instant>,
     /// Vim input mode (`JEV_VIM=1`); `None` when off.
     pub vim: Option<Vim>,
     /// The user's own key bindings.
@@ -265,6 +268,16 @@ fn alt(k: &KeyEvent) -> bool {
 }
 
 impl App {
+    /// Take the workers as read at `now`, noting when each became ready to review. Workers
+    /// that are gone or running again are forgotten, so a later change blinks again.
+    pub fn set_workers(&mut self, workers: Vec<WorkerChip>, now: Instant) {
+        self.ready_since.retain(|id, _| workers.iter().any(|w| &w.id == id && !w.running));
+        for w in workers.iter().filter(|w| !w.running) {
+            self.ready_since.entry(w.id.clone()).or_insert(now);
+        }
+        self.workers = workers;
+    }
+
     pub fn new(project: PathBuf, history: History, mode: Mode, route: String, tracked: Vec<String>) -> Self {
         let place = crate::views::status_facts::startup::display_path(&project, std::env::var("HOME").ok().as_deref());
         Self {
@@ -293,6 +306,7 @@ impl App {
             providers: Vec::new(),
             orchestrate: false,
             workers: Vec::new(),
+            ready_since: HashMap::new(),
             vim: vim::enabled_from(std::env::var("JEV_VIM").ok().as_deref()).then(Vim::default),
             keymap: Keymap::default(),
             suggestion: None,
@@ -313,9 +327,14 @@ impl App {
     }
 
     /// Scroll the chat pane: positive goes back in time. A no-op inline (the terminal's own
-    /// scrollback does it).
+    /// scrollback does it). Eased, unless motion is reduced: then it jumps at once.
     pub fn scroll_chat(&mut self, by: isize) {
-        if self.fullscreen {
+        if !self.fullscreen {
+            return;
+        }
+        if crate::tty::accessibility::reduced_motion() {
+            self.transcript.scroll_by(by, self.pane_rows);
+        } else {
             self.scroll_pending = self.scroll_pending.saturating_add(by);
         }
     }

@@ -41,7 +41,7 @@ use crate::tty::terminal_guard::{Screen, StdScreen};
 use jev_turn::application::ports::{Answer, SteerFilter, Ui};
 use jev_turn::domain::failover::{Failover, NoRouteInfo};
 use crate::render as uifmt;
-use crate::render::{FileChange, RouteFacts, Style, SummaryFacts, Theme};
+use crate::render::{FileChange, RouteFacts, Style, SummaryFacts};
 
 use self::approval_prompt::*;
 use self::key_reader::*;

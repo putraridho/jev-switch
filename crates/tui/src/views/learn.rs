@@ -120,8 +120,8 @@ pub const TIPS: [&str; 9] = [
     "/undo puts back the files the last turn changed; /diff shows them first.",
     "Esc stops a running turn and sends what you typed right after it.",
     "Start a command with ! to run it in the shell; the output goes with your next message.",
-    "/compact frees context when the footer says it is filling up.",
-    "Set JEV_VIM=1 for vim keys in the input box, JEV_REDUCED_MOTION=1 for a still spinner.",
+    "/compact frees context when the CONTEXT meter says it is filling up.",
+    "Set JEV_VIM=1 for vim keys in the input box, JEV_REDUCED_MOTION=1 for a still screen, JEV_THEME=light|dark|mono for the theme.",
 ];
 
 /// The tip for a given day, so a hint can change daily without any state.

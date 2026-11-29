@@ -19,7 +19,7 @@ impl Repl {
             Command::Learn(learn) => self.page_out(&learn.render(style, self.console.width())),
             Command::Status => {
                 let facts = views::providers::status_facts(&self.engine, self.last_summary.as_ref(), self.home.as_deref(), self.now());
-                self.page_out(&uifmt::status_text(&facts, style));
+                self.page_out(&uifmt::status_text(&facts, style, self.console.width()));
             }
             Command::Providers { refresh } => self.providers(refresh).await,
             Command::ProbeProviders => self.probe_providers().await,

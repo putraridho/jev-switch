@@ -109,7 +109,7 @@ impl Ui for Console {
         // `claude · sonnet-5-5`, as the turn's header names them.
         let detail = format!("{} · {}: {}", f.provider, f.model, f.message.trim());
         let block = uifmt::error_block(f.kind, &detail, &uifmt::next_steps_for(f.kind, f.provider.as_str()), style);
-        // Indented like the rest of the turn's rows (`  ◆ claude`, `  ⏺ Read`), so it reads as
+        // Indented like the rest of the turn's rows (`  ◆ claude`, `  → read`), so it reads as
         // part of the turn and not as a message from outside it.
         g.emit_err(&indented(&block));
     }

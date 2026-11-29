@@ -127,84 +127,6 @@ impl Style {
     pub fn cyan(&self, s: &str) -> String {
         self.hue("36", 24, s)
     }
-    /// 256-colour foreground.
-    pub fn fg256(&self, n: u8, s: &str) -> String {
-        self.paint(&format!("38;5;{n}"), s)
-    }
-    /// `s` on a full-width shaded row for the user's own messages: a step off the terminal's
-    /// background (darker grey on dark, light grey on light), the text in its own colour so
-    /// it reads on either. Plain when colour is off.
-    pub fn band(&self, s: &str) -> String {
-        self.paint(if light_background() { "48;5;254" } else { "48;5;236" }, s)
-    }
-    /// `s` on a tinted row for a diff: a muted red for what an edit takes out, a muted green
-    /// for what it puts in, a step off the background on either theme. Plain when colour is off.
-    pub fn tint(&self, added: bool, s: &str) -> String {
-        let code = match (added, light_background()) {
-            (true, false) => "48;5;22",
-            (true, true) => "48;5;194",
-            (false, false) => "48;5;52",
-            (false, true) => "48;5;224",
-        };
-        self.paint(code, s)
-    }
-    /// The accent for structure (markers, the prompt, headings): readable on either
-    /// background, where plain cyan washes out on light.
-    pub fn accent(&self, s: &str) -> String {
-        self.paint(if light_background() { "38;5;25" } else { "38;5;110" }, s)
-    }
-    /// `s` in the accent with a soft highlight sweeping across it as `elapsed` grows, so a
-    /// working row feels alive between spinner frames. A pure function of time. Plain accent
-    /// when colour is off, motion is reduced, or the terminal is light (the ramp is for dark).
-    pub fn shimmer(&self, s: &str, elapsed: std::time::Duration) -> String {
-        if !self.enabled || s.is_empty() || light_background() || crate::tty::accessibility::reduced_motion() {
-            return self.accent(s);
-        }
-        const SWEEP_MS: f64 = 1800.0;
-        const BAND: f64 = 5.0;
-        let truecolor = crate::render::ColorDepth::detect() == crate::render::ColorDepth::TrueColor;
-        // Accent (#87afd7, 256-colour 110) rising to near white at the highlight's centre.
-        const BASE: [f64; 3] = [135.0, 175.0, 215.0];
-        const PEAK: [f64; 3] = [235.0, 245.0, 255.0];
-        let len = s.chars().count() as f64;
-        // The highlight travels from before the first char to past the last, then comes round again.
-        let phase = (elapsed.as_millis() as f64 % SWEEP_MS) / SWEEP_MS;
-        let pos = phase * (len + BAND * 2.0) - BAND;
-        let mut out = String::with_capacity(s.len() * 20);
-        for (i, c) in s.chars().enumerate() {
-            let d = (i as f64 - pos).abs() / BAND;
-            // A smooth bump: 1 at the centre, 0 at the edge, no steps in between.
-            let k = if d >= 1.0 { 0.0 } else { let x = 1.0 - d; x * x * (3.0 - 2.0 * x) };
-            if truecolor {
-                let ch = |n: usize| (BASE[n] + (PEAK[n] - BASE[n]) * k).round() as u8;
-                out.push_str(&format!("\x1b[38;2;{};{};{}m{c}", ch(0), ch(1), ch(2)));
-            } else {
-                const STEPS: [u8; 5] = [110, 111, 117, 153, 195];
-                out.push_str(&format!("\x1b[38;5;{}m{c}", STEPS[(k * 4.0).round() as usize]));
-            }
-        }
-        out.push_str(RESET);
-        out
-    }
-    /// Box lines and rules: a quiet grey, so the frame recedes behind the text it holds.
-    pub fn chrome(&self, s: &str) -> String {
-        self.paint(if light_background() { "38;5;250" } else { "38;5;240" }, s)
-    }
-    /// The edge of a control the person types into (the input box). Unlike [`Style::chrome`] it
-    /// must stay visible: #808080 is 4.2:1 on a #1e1e1e terminal and 4.0:1 on white, over the
-    /// 3:1 a control's boundary needs.
-    pub fn field(&self, s: &str) -> String {
-        self.fg256(244, s)
-    }
-    /// The meter's three states in soft tones (sage, amber, rose) instead of raw ANSI colours.
-    pub fn level(&self, pct: u8, s: &str) -> String {
-        let n = match pct {
-            0..=59 => 108,
-            60..=84 => 179,
-            _ => 167,
-        };
-        self.fg256(n, s)
-    }
 }
 
 /// The 256-colour shades yellow and green take on a light background: #875f00 (5.7:1 on
@@ -219,51 +141,6 @@ pub(crate) fn hue_code(ansi: &str, on_light: u8, light: bool) -> String {
     } else {
         ansi.to_string()
     }
-}
-
-/// Where the provider colours live. Plain when the style is disabled.
-#[derive(Debug, Clone, Copy)]
-pub struct Theme {
-    style: Style,
-}
-
-impl Theme {
-    pub fn new(style: Style) -> Self {
-        Self { style }
-    }
-
-    /// `text` in the colour of `provider` (claude orange-ish via the 256 palette, codex
-    /// green, gemini magenta, grok blue, deepseek cyan); an unknown provider is bold.
-    pub fn provider(&self, provider: &str, text: &str) -> String {
-        let s = self.style;
-        match provider.to_ascii_lowercase().as_str() {
-            // #ff8700 is 2.4:1 on white; #af5f00 keeps the hue at 4.7:1.
-            "claude" => s.fg256(if light_background() { 130 } else { 208 }, text),
-            "codex" => s.green(text),
-            "antigravity" | "gemini" => s.magenta(text),
-            "grok" => s.blue(text),
-            "deepseek" => s.cyan(text),
-            _ => s.bold(text),
-        }
-    }
-
-    /// The provider's own name in its colour.
-    pub fn name(&self, provider: &str) -> String {
-        self.provider(provider, provider)
-    }
-}
-
-/// `text` with each `` `backtick span` `` in cyan. Unchanged when the backticks do not
-/// pair up (so a stray one never swallows the rest of a message).
-#[allow(dead_code)] // no caller since the failure look paints code in ink; drop with its test once nothing needs it
-pub(super) fn mark_code(text: &str, style: Style) -> String {
-    if !style.enabled || !text.matches('`').count().is_multiple_of(2) {
-        return text.to_string();
-    }
-    text.split('`')
-        .enumerate()
-        .map(|(i, part)| if i % 2 == 1 { style.cyan(&format!("`{part}`")) } else { part.to_string() })
-        .collect()
 }
 
 #[cfg(test)]
@@ -297,23 +174,6 @@ mod tests {
         for f in [Style::bold, Style::dim, Style::red, Style::green, Style::yellow, Style::cyan, Style::magenta, Style::blue] {
             assert_eq!(f(&OFF, "text"), "text");
         }
-        assert_eq!(OFF.fg256(208, "text"), "text");
-        let th = Theme::new(OFF);
-        for p in ["claude", "codex", "gemini", "grok", "deepseek", "other"] {
-            assert_eq!(th.name(p), p);
-        }
-    }
-
-    #[test]
-    fn the_shimmer_moves_with_time_and_is_plain_without_colour() {
-        use std::time::Duration;
-        let at = |ms| crate::render::strip_ansi(&Style::on().shimmer("Thinking", Duration::from_millis(ms)));
-        assert_eq!(at(0), "Thinking", "the text itself never changes");
-        assert_eq!(Style::off().shimmer("Thinking", Duration::from_millis(300)), "Thinking");
-        let frames: std::collections::HashSet<String> = (0..16).map(|i| Style::on().shimmer("Thinking", Duration::from_millis(i * 100))).collect();
-        // Under reduced motion (or a light terminal) the frames are all alike; otherwise they differ.
-        let still = crate::tty::accessibility::reduced_motion();
-        assert!(still && frames.len() == 1 || !still && frames.len() > 1 || frames.len() == 1);
     }
 
     #[test]
@@ -337,18 +197,6 @@ mod tests {
     }
 
     #[test]
-    fn provider_colours() {
-        let th = Theme::new(ON);
-        assert_eq!(th.name("claude"), "\x1b[38;5;208mclaude\x1b[0m");
-        assert_eq!(th.name("codex"), "\x1b[32mcodex\x1b[0m");
-        assert_eq!(th.name("gemini"), "\x1b[35mgemini\x1b[0m");
-        assert_eq!(th.name("grok"), "\x1b[34mgrok\x1b[0m");
-        assert_eq!(th.name("deepseek"), "\x1b[36mdeepseek\x1b[0m");
-        assert_eq!(th.name("Codex"), "\x1b[32mCodex\x1b[0m");
-        assert_eq!(th.name("mystery"), "\x1b[1mmystery\x1b[0m");
-    }
-
-    #[test]
     fn the_background_comes_from_the_theme_then_colorfgbg() {
         assert_eq!(background_from_env(Some("light"), Some("15;0")), Some(true));
         assert_eq!(background_from_env(Some("Dark"), Some("0;15")), Some(false));
@@ -363,14 +211,5 @@ mod tests {
     fn a_light_terminal_gets_darker_hues_and_a_dark_one_keeps_its_own_palette() {
         assert_eq!(hue_code("33", 94, false), "33");
         assert_eq!(hue_code("33", 94, true), "38;5;94");
-        assert_eq!(ON.field("─"), "\x1b[38;5;244m─\x1b[0m");
-        assert_eq!(OFF.field("─"), "─");
-    }
-
-    #[test]
-    fn mark_code_pairs_backticks() {
-        assert_eq!(mark_code("run `x y` now", ON), "run \x1b[36m`x y`\x1b[0m now");
-        assert_eq!(mark_code("a ` b", ON), "a ` b");
-        assert_eq!(mark_code("run `x`", OFF), "run `x`");
     }
 }

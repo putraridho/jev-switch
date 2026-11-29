@@ -1,4 +1,5 @@
 pub mod delegation_log;
+pub mod gate_settings;
 pub mod git_worktrees;
 pub mod process_liveness;
 pub mod project_kind;

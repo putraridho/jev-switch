@@ -30,7 +30,7 @@ fn a_worker_that_moved_after_a_limit_strikes_its_old_provider_and_a_retry_says_s
     x.moved_from = Some("codex".into());
     x.attempt = 2;
     let plain = agents_panel(&[x.clone()], 100, OFF);
-    assert!(plain.lines().nth(1).unwrap().starts_with("  ▶ w1  codex agy  running"), "{plain}");
+    assert!(plain.lines().nth(1).unwrap().starts_with("  ▶ w1  codex → agy  running"), "{plain}");
     assert!(plain.contains("↻ try 2"), "{plain}");
     let on = agents_panel(&[x], 100, ON);
     assert!(on.contains("\x1b[9m"), "struck through: {on:?}");

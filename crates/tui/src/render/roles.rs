@@ -2,8 +2,8 @@
 //! apart:
 //!
 //! - what **you** sent: `you` in the speaker column (`look::gutter`), your text in ink beside it;
-//! - **tool calls**: dim, under a `⏺` marker, with what came back on a `⎿` row under it and
-//!   an edit's lines as a small diff;
+//! - **tool calls**: `→` steps under the empty speaker column (`→ read   src/lib.rs`), a
+//!   finished run folded into one row, an edit's lines as a small diff;
 //! - the model's **narration** and reasoning between tool calls: faint, under an empty
 //!   speaker column;
 //! - the **answer**: under the model's short name (`opus`, `codex`), set apart by a blank line.

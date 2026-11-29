@@ -7,6 +7,10 @@
 //! newline), a disabled [`crate::render::Style`] adds no escape bytes, and colour is never
 //! the only cue (every state has a glyph AND a word). Text that came from a model or a
 //! worker is cleaned to one plain line first.
+//!
+//! Only the workers panel and the task list are on a screen today. The orchestration cards
+//! (decision, plan approval, review, result and conflict cards, flow diagram) wait for the
+//! screens that will answer their keys; until then nothing draws them.
 
 
 use crate::render::look::{gutter, Look, GUTTER};
@@ -25,13 +29,6 @@ pub fn fit(s: &str, width: usize) -> String {
 
 pub fn clamp_width(width: usize) -> usize {
     width.max(MIN_WIDTH)
-}
-
-/// A progress bar: `▰▰▰▱▱` for `done` of `total` in `cells` cells. Only a finished job
-/// shows full, and a started one shows at least one cell.
-pub fn bar(done: usize, total: usize, cells: usize) -> String {
-    let filled = bar_cells(done, total, cells);
-    format!("{}{}", "▰".repeat(filled), "▱".repeat(cells - filled))
 }
 
 /// How many of `cells` a progress meter fills for `done` of `total`: only a finished job
@@ -69,14 +66,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bar_shows_progress_without_lying_at_the_ends() {
-        assert_eq!(bar(0, 5, 5), "▱▱▱▱▱");
-        assert_eq!(bar(5, 5, 5), "▰▰▰▰▰");
-        assert_eq!(bar(3, 5, 5), "▰▰▰▱▱");
-        assert_eq!(bar(4, 5, 5), "▰▰▰▰▱");
-        assert_eq!(bar(99, 100, 5), "▰▰▰▰▱", "one short of done never shows full");
-        assert_eq!(bar(1, 100, 5), "▰▱▱▱▱", "started shows at least one cell");
-        assert_eq!(bar(0, 0, 3), "▱▱▱");
+    fn bar_cells_show_progress_without_lying_at_the_ends() {
+        assert_eq!(bar_cells(0, 5, 5), 0);
+        assert_eq!(bar_cells(5, 5, 5), 5);
+        assert_eq!(bar_cells(3, 5, 5), 3);
+        assert_eq!(bar_cells(4, 5, 5), 4);
+        assert_eq!(bar_cells(99, 100, 5), 4, "one short of done never shows full");
+        assert_eq!(bar_cells(1, 100, 5), 1, "started shows at least one cell");
+        assert_eq!(bar_cells(0, 0, 3), 0);
     }
 
     #[test]

@@ -22,7 +22,9 @@ are in `/home/claude/terminal-design/v2/*.png` (main screens) and `/home/claude/
   `⇉ tests for the empty case   w1 codex`.
 - **Input** is a `›` prompt on an underline (empty colour), not a box. Shell input uses an amber `$`.
 - **Status line**: the mode word in spaced capitals (`EDIT`; `ASK`/`AUTO`/`SHELL` amber), what's happening,
-  and keycaps on the right: `[esc] interrupt   [ctrl p] commands`.
+  and keycaps on the right: `[⇧⇥] mode   [/] commands   [?] keys` (`[esc] stop` while a turn runs).
+  Keycaps are only for keys the screen handles right now; a slash command is written in ink, not on a
+  keycap (`/model auto  router picks`), and a sheet printed into the chat shows no keys at all.
 - **Meters are dots**: `●●●●●●○○○○` style (filled in ink, the rest in the empty colour).
 - **Side panel** (full screen, ≥110 columns): 34 columns behind a dashed rule, sections THIS TURN / TEAM /
   PLANS / CONTEXT. Under 110 columns it folds into one-line strips above and below the chat.
