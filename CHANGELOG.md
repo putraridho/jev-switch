@@ -4,14 +4,15 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
-- **Long outputs are kept whole instead of cut.** A long `!command` output (or `/project check`) still sends its last 200 lines, and now also saves all of it to `.jev/outputs/` in the project and tells the model where it is, along with every line that looks like an error or warning and the first lines. When a provider is caught up on turns that ran elsewhere and the summary has to shorten them, those turns are written in full to `.jev/handoff/` for it to read. Both folders ignore themselves in git and old outputs are removed after a week. `JEV_DIGEST=off` turns this off.
+## 1.17.0
 
-- **Gemini is now called Antigravity.** Google's models run through Antigravity (`agy`), so jev-code names the provider `antigravity` everywhere it shows it: the router row, `[route]` lines, `/providers`, logs. `gemini` still works wherever a provider is typed or saved (`/provider gemini`, `JEV_PROVIDERS`, chain overrides, older logs and sessions). The models keep their names (`gemini-4-neon`).
-
-- **Select and copy with the mouse on jev-code's full screen.** Drag to select, and the text is copied when you let go; double-click copies a word; a click opens a link. The wheel still scrolls, and no key has to be held.
-- **Watch a worker while it runs.** Click a worker's id above the input box, or type `/worker [id]`, to see every tool call it makes, what each returned, its reasoning and its report, updated live. Esc goes back to the chat.
+Orchestration that actually fires, mouse selection and live workers on the full screen, and long outputs kept whole.
 
 - **jev-code orchestrates more often.** With orchestration on, a request now needs a multi-part score of 0.60 (was 0.70, which almost never fired), and a multi-part request that would normally run on an everyday model is planned by a top model instead of not being orchestrated. `JEV_ORCH_TRIGGER_P` sets the cutoff and `JEV_ORCH_REQUIRE_TOP=on` brings back the old rule.
+- **Watch a worker while it runs.** Click a worker's id above the input box, or type `/worker [id]`, to see every tool call it makes, what each returned, its reasoning and its report, updated live. Esc goes back to the chat.
+- **Select and copy with the mouse on jev-code's full screen.** Drag to select, and the text is copied when you let go; double-click copies a word; a click opens a link. The wheel still scrolls, and no key has to be held.
+- **Long outputs are kept whole instead of cut.** A long `!command` output (or `/project check`) still sends its last 200 lines, and now also saves all of it to `.jev/outputs/` in the project and tells the model where it is, along with every line that looks like an error or warning and the first lines. When a provider is caught up on turns that ran elsewhere and the summary has to shorten them, those turns are written in full to `.jev/handoff/` for it to read. Both folders ignore themselves in git and old outputs are removed after a week. `JEV_DIGEST=off` turns this off.
+- **Gemini is now called Antigravity.** Google's models run through Antigravity (`agy`), so jev-code names the provider `antigravity` everywhere it shows it: the router row, `[route]` lines, `/providers`, logs. `gemini` still works wherever a provider is typed or saved (`/provider gemini`, `JEV_PROVIDERS`, chain overrides, older logs and sessions). The models keep their names (`gemini-4-neon`).
 
 ## 1.16.0
 
