@@ -1,54 +1,84 @@
 //! The header row and the router text on its right.
 
-use super::layout::spread;
 use super::theme::Theme;
 use crate::app::screen_state::App;
 use crate::render::display_width;
+use crate::render::look::{self, Look};
+use crate::views::status_facts::startup::keep_tail;
 
-/// The header row: where you are on the left, `main ±3 ~/Playground/jev-switch “name”`, the
-/// branch dim and the folder bright; what the router has on the right,
-/// `⇄ auto · claude 32% · codex 71%  │  context 12%`.
+/// The brand at the header's left edge.
+const BRAND: &str = "jev";
+/// Between two router facts on the right.
+const DOT: &str = " · ";
+/// The folder is never cut below this many columns; under it the folder is left off whole.
+const MIN_PLACE: usize = 8;
+
+/// The header row, threaded with rules: where you are on the left,
+/// `JEV ── ~/Playground/jev-switch ── main ±3 ── “name” ──────`, and what the router has on the
+/// right, `auto · claude 32% · codex 71% · context 12%`.
+///
+/// Narrow, the router's side drops its least important facts first (orchestrate, then the
+/// subscriptions from the last), and the folder gives way from its front (`…/project`): the
+/// branch, the session's name and the route are what a glance looks for.
 pub(super) fn header_row(app: &App, w: usize, th: &Theme) -> String {
-    let mut right = router_text(app, th);
-    if let Some(pct) = app.context {
-        let text = format!("context {pct}%");
-        let shown = if pct >= 80 { th.warning(&format!("{text} · /compact")) } else { th.muted(&text) };
-        right.push_str(&format!("{}{shown}", th.muted("  │  ")));
-    }
-    let branch = app.git.as_ref().map(|g| format!("{} ", th.muted(g))).unwrap_or_default();
-    let name = app.session_name.as_ref().map(|n| th.muted(&format!(" \u{201c}{n}\u{201d}"))).unwrap_or_default();
-    // The folder gives way first, from its front (`…/project`): the branch, the session's
-    // name and the router's side are what a glance looks for.
-    let room = w.saturating_sub(display_width(&right) + 3 + display_width(&branch) + display_width(&name));
-    let place = if room >= 8 { crate::views::status_facts::startup::keep_tail(&app.place, room) } else { app.place.clone() };
-    spread(&format!(" {branch}{place}{name}"), &right, w)
+    let lk = Look::new(th.0);
+    let branch = app.git.clone().unwrap_or_default();
+    let name = app.session_name.as_ref().map(|n| format!("\u{201c}{n}\u{201d}")).unwrap_or_default();
+    // A part costs ` ── ` (4 columns) plus its text; the brand, and the rule before the right
+    // side (at least ` ── ` with its spaces), are fixed.
+    let part = |s: &str| if s.is_empty() { 0 } else { 4 + display_width(s) };
+    let fixed = display_width(BRAND) + part(&branch) + part(&name) + 4;
+    let right = router_text(app, &lk, w.saturating_sub(fixed + 4 + MIN_PLACE));
+    let room = w.saturating_sub(fixed + display_width(&right) + 4);
+    let place = if room >= MIN_PLACE { keep_tail(&app.place, room) } else { String::new() };
+    // The first part shown is the brighter one, even when the folder was left off.
+    let parts: Vec<&str> = [place.as_str(), &branch, &name].into_iter().filter(|p| !p.is_empty()).collect();
+    look::header(BRAND, &parts, &right, w, &lk)
 }
 
-/// How turns are routed and what each subscription has left:
-/// `⇄ auto · claude 32% · codex 71% · gemini cooling 1h20m · orchestrate on`. A plan window
-/// at 80% or more is yellow (the router will move off it soon).
-fn router_text(app: &App, th: &Theme) -> String {
-    let names = Theme::provider_theme(th.0);
-    let mut parts = vec![format!("{} {}", th.accent("⇄"), app.route)];
-    for p in &app.providers {
-        let name = names.name(&p.name);
-        let via = p.via.as_deref().filter(|v| *v != p.name).map(|v| th.muted(&format!(" ({v})"))).unwrap_or_default();
-        let chip = match (&p.cooling, p.used) {
-            (Some(left), _) => format!("{name}{via} {}", th.muted(&format!("cooling {left}"))),
-            (None, Some(u)) if u >= 80 => format!("{name}{via} {}", th.warning(&format!("{u}%"))),
-            (None, Some(u)) => format!("{name}{via} {}", th.muted(&format!("{u}%"))),
-            (None, None) => match &p.credit {
-                Some(c) => format!("{name}{via} {}", th.muted(c)),
-                None => format!("{name}{via}"),
-            },
+/// One fact on the router's side and how readily it gives way when the row is narrow (higher
+/// goes first).
+struct Fact {
+    text: String,
+    drop: u8,
+}
+
+/// How turns are routed, what each subscription has left and how full the context window is,
+/// `auto · claude 32% · codex 71% · gemini (agy) cooling 1h20m · orchestrate on · context 12%`,
+/// cut to `room` columns by leaving off whole facts. A plan window or context at 80% or more is
+/// amber: the person decides (move off it, `/compact`).
+fn router_text(app: &App, lk: &Look, room: usize) -> String {
+    let mut facts = vec![Fact { text: app.route.clone(), drop: 0 }];
+    for (i, p) in app.providers.iter().enumerate() {
+        let via = p.via.as_deref().filter(|v| *v != p.name).map(|v| format!(" ({v})")).unwrap_or_default();
+        let left = match (&p.cooling, p.used) {
+            (Some(left), _) => format!(" cooling {left}"),
+            (None, Some(u)) if u >= 80 => format!(" {}", lk.decide(&format!("{u}%"))),
+            (None, Some(u)) => format!(" {u}%"),
+            (None, None) => p.credit.as_ref().map(|c| format!(" {c}")).unwrap_or_default(),
         };
-        parts.push(chip);
+        // The later subscriptions give way before the earlier ones.
+        let drop = u8::try_from(i + 1).unwrap_or(u8::MAX).min(u8::MAX - 1);
+        facts.push(Fact { text: format!("{}{via}{left}", p.name), drop });
     }
     if app.providers.is_empty() {
-        parts.push(th.warning("no provider ready · /doctor"));
+        facts.push(Fact { text: lk.decide("no provider ready · /doctor"), drop: 0 });
     }
     if app.orchestrate {
-        parts.push(th.muted("orchestrate on"));
+        facts.push(Fact { text: "orchestrate on".into(), drop: u8::MAX });
     }
-    parts.join(&th.muted(" · "))
+    if let Some(pct) = app.context {
+        let text = if pct >= 80 { lk.decide(&format!("context {pct}% · /compact")) } else { format!("context {pct}%") };
+        facts.push(Fact { text, drop: 0 });
+    }
+    let join = |facts: &[Fact]| facts.iter().map(|f| f.text.as_str()).collect::<Vec<_>>().join(DOT);
+    while display_width(&join(&facts)) > room {
+        match facts.iter().enumerate().filter(|(_, f)| f.drop > 0).max_by_key(|(_, f)| f.drop) {
+            Some((i, _)) => {
+                facts.remove(i);
+            }
+            None => break,
+        }
+    }
+    join(&facts)
 }

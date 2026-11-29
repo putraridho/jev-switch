@@ -15,7 +15,7 @@ fn full_screen_is_the_header_on_top_the_chat_full_width_and_the_box_at_the_botto
     let (f, pane) = render_full(&a, 140, 40, Instant::now(), OFF);
     assert_eq!(f.rows.len(), 40);
     assert!(f.rows.iter().all(|r| display_width(r) < 140), "no row reaches the last column");
-    assert!(f.rows[0].starts_with(" main ±3 /nonexistent") && f.rows[0].ends_with("⇄ auto · codex 71%"), "{}", f.rows[0]);
+    assert!(f.rows[0].starts_with("JEV ── /nonexistent ── main ±3 ─") && f.rows[0].ends_with("─ auto · codex 71%"), "{}", f.rows[0]);
     // The chat's newest lines sit just above the box, nothing beside them.
     assert_eq!(f.rows[pane], "three");
     assert!(!f.rows.join("\n").contains("Router"));

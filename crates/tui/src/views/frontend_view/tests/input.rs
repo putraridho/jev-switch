@@ -4,7 +4,7 @@ use super::*;
 fn the_idle_screen_is_the_header_the_box_with_the_mode_in_its_edge_and_the_keys() {
     let a = app();
     let f = render(&a, 70, Instant::now(), OFF);
-    assert!(f.rows[0].starts_with(" /nonexistent") && f.rows[0].ends_with("⇄ auto · no provider ready · /doctor"), "the header: {}", f.rows[0]);
+    assert!(f.rows[0].starts_with("JEV ── /nonexistent ─") && f.rows[0].ends_with("─ auto · no provider ready · /doctor"), "the header: {}", f.rows[0]);
     assert_eq!(f.rows[1], format!("╭{}╮", "─".repeat(67)));
     assert_eq!(f.rows[2], format!("│ ❯ Ask anything · / for commands · @ for files{}│", " ".repeat(21)));
     assert!(f.rows[3].starts_with("╰──") && f.rows[3].ends_with(" auto · edit mode ─╯"), "the mode in the box's edge: {}", f.rows[3]);
