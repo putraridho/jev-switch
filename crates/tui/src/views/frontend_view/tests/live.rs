@@ -7,17 +7,19 @@ fn open_workers_are_listed_above_the_box_with_who_and_how_long() {
     let chip = |id: &str, running: bool, age_ms: u64| WorkerChip { id: id.into(), provider: "gemini".into(), model: "argon".into(), running, age_ms, tools: 0, activity: None };
     a.workers = vec![chip("w1", true, 42_000), chip("w2", false, 90_000)];
     let text = screen(&a, 80);
-    assert!(text.contains("▾ Workers · 1 running · 1 to review"), "{text}");
-    assert!(text.contains("▶ w1  gemini · argon   running 0:42"), "{text}");
-    assert!(text.contains("✓ w2  gemini · argon   ready to review"), "{text}");
+    assert!(text.contains("\n  TEAM ─") && text.contains("─ 1 LIVE · 1 TO REVIEW\n"), "{text}");
+    assert!(text.contains("\n  ▶ w1 gemini  argon  0:42\n"), "{text}");
+    assert!(text.contains("\n  ◆ w2 gemini  argon  review\n"), "{text}");
     a.workers[0].tools = 7;
     a.workers[0].activity = Some("Bash cargo test".into());
     let text = screen(&a, 80);
-    assert!(text.contains("running 0:42 · 7 tool calls"), "{text}");
-    assert!(text.contains("⎿ Bash cargo test"), "{text}");
+    assert!(text.contains("argon  0:42  7 tool calls"), "{text}");
+    assert!(text.contains("\n    └ cargo test\n"), "the step, faint under the worker: {text}");
     a.workers = (0..6).map(|i| chip(&format!("w{i}"), true, 1000)).collect();
     assert!(screen(&a, 80).contains("… and 2 more"));
-    assert!(!screen(&app(), 80).contains("Workers"));
+    assert!(!screen(&app(), 80).contains("TEAM"));
+    let on = render(&a, 80, Instant::now(), ON).rows.join("\n");
+    assert!(strip_ansi(&on).contains("TEAM") && on.contains('\x1b'));
 }
 
 #[test]
@@ -29,14 +31,15 @@ fn a_running_turn_shows_the_working_row_the_queue_and_the_keys_for_now() {
     a.queue.push_back("then run clippy".into());
     let s = screen(&a, 80);
     let work = s.lines().nth(1).unwrap_or_default();
-    assert!(work.starts_with("  • Running cargo test 0s") && work.ends_with("claude · sonnet-5-5 · esc to stop"), "a still mark without colour: {work}");
+    assert!(work.starts_with("  ● running cargo test  ●●●●●  0s") && work.ends_with("claude · sonnet-5-5   [esc] stop"), "a still meter without colour: {work}");
     assert!(s.contains("\n  #1 then run clippy\n"), "{s}");
     assert!(s.contains("› type to queue a message for after this turn"), "{s}");
     assert!(s.lines().last().is_some_and(|l| l.starts_with("EDIT   auto · claude · sonnet-5-5") && l.ends_with("[⏎] queue   [⇧⇥] mode")), "Esc is said once, on the working row: {s}");
     assert_eq!(s.matches("esc").count(), 1, "{s}");
     let on = render(&a, 80, Instant::now(), ON).rows[1].clone();
-    // What it acts on shimmers, so it is painted a letter at a time: read it with the colour off.
-    assert!(on.contains("\x1b[2mRunning") && on.contains("\x1b[38;5;110m") && crate::render::strip_ansi(&on).contains("cargo test"), "the verb dim, what it acts on in the accent: {on:?}");
+    let lk = crate::render::look::Look::new(ON);
+    assert!(on.contains(&lk.ink("running")) && on.contains(&lk.secondary("cargo test")), "the verb in ink, what it acts on secondary: {on:?}");
+    assert!(on.contains(&lk.keycap("esc")) && strip_ansi(&on).contains(" esc  stop"), "the stop hint is a keycap: {on:?}");
 }
 
 #[test]

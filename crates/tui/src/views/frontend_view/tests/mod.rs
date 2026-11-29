@@ -2,7 +2,7 @@ use super::*;
 use crate::console::front::{ApprovalAsk, FrontMsg};
 use crate::input::history::History;
 use crate::input::menu::MENU_ROWS;
-use crate::render::strip_ansi;
+use crate::render::{display_width, strip_ansi};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::path::Path;
 
