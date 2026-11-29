@@ -161,6 +161,37 @@ fn render_latest(missed: &[TurnRecord], p: ProviderId, model: Option<&str>, cap:
     out
 }
 
+/// Every missed turn in full (each prompt, the whole reply, every tool call), for a file the
+/// receiving model can read when the shrunk catch-up leaves out what it needs.
+pub(super) fn full_transcript(missed: &[TurnRecord]) -> String {
+    let total = missed.len();
+    let mut out = format!("# The {total} turns that ran on other assistants, in full\n\nRe-read shared files before editing: they may have changed since.\n");
+    for (i, rec) in missed.iter().enumerate() {
+        let marker = if rec.ok { "ok" } else { "FAILED" };
+        out.push_str(&format!("\n## Turn {} of {total}: {}/{}, {marker}\n\n### User\n\n{}\n", i + 1, rec.provider, rec.model, rec.prompt.trim()));
+        if !rec.reply.trim().is_empty() {
+            out.push_str(&format!("\n### Assistant\n\n{}\n", rec.reply.trim()));
+        }
+        if !rec.tools.is_empty() {
+            out.push_str("\n### Tool calls\n\n");
+            for t in &rec.tools {
+                out.push_str(&format!("- {t}\n"));
+            }
+        }
+    }
+    out
+}
+
+/// `catch_up` with a line saying where the full text of its turns is, set before the line
+/// that hands over to the new prompt.
+pub fn with_full_text(catch_up: &str, path: &str) -> String {
+    let note = format!("The full text of these turns (every prompt, whole replies, every tool call) is in `{path}`; read it when the summary above leaves out something you need.\n");
+    match catch_up.rfind("Now the user says:\n") {
+        Some(at) => format!("{}{note}\n{}", &catch_up[..at], &catch_up[at..]),
+        None => format!("{catch_up}{note}"),
+    }
+}
+
 /// The delivered catch-up always fits the estimated budget. Shrink older detail,
 /// then the recent window, then the latest turn. Budgets too small for provenance
 /// receive an explicit omission marker (even zero tokens can hold `…` under the
@@ -435,5 +466,19 @@ mod tests {
         let text = s.catch_up(ProviderId::Codex, &git, 100_000).unwrap();
         assert!(text.contains("file39.rs") && !text.contains("file40.rs"));
         assert!(text.contains("(20 more lines)"));
+    }
+}
+
+#[cfg(test)]
+mod full_text_tests {
+    use super::*;
+
+    #[test]
+    fn the_pointer_goes_before_the_new_prompt_and_the_transcript_is_whole() {
+        let text = with_full_text("header\ngit status:\n(no changes)\n\nNow the user says:\n", ".jev/handoff/codex.md");
+        assert!(text.ends_with("read it when the summary above leaves out something you need.\n\nNow the user says:\n"), "{text}");
+        let rec = TurnRecord { prompt: "do it".into(), provider: ProviderId::Claude, model: "m".into(), reply: "x".repeat(5000), tools: vec!["Bash cargo test".into()], ok: true };
+        let full = full_transcript(&[rec]);
+        assert!(full.contains("## Turn 1 of 1: claude/m, ok") && full.contains(&"x".repeat(5000)) && full.contains("- Bash cargo test"));
     }
 }

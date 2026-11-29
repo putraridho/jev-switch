@@ -112,7 +112,7 @@ impl Repl {
         for round in 1..=FIX_ROUNDS {
             self.console.out(&format!("  {} {}", style.dim("running"), style.cyan(command)));
             let console = self.console.clone();
-            let run = host::shell::run_shell(command, self.engine.dir(), &mut |line| console.out(&format!("  {}", style.dim(line))));
+            let run = host::shell::run_shell_with(command, self.engine.dir(), host::shell::keep_dir(self.engine.dir()), &mut |line| console.out(&format!("  {}", style.dim(line))));
             if run.failed.is_none() && run.code == Some(0) {
                 self.console.out(&format!("{} {check} passed", style.green("✓")));
                 return Flow::Continue;

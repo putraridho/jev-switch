@@ -30,9 +30,39 @@ impl Engine {
         }
         let git = snapshot.unwrap_or_else(|| (self.git_status)(&self.dir));
         match self.sessions.catch_up_for(provider, model, &git, CATCH_UP_TOKENS) {
-            Some(text) => format!("{text}{prompt}"),
+            Some(text) => {
+                let text = match self.handoff_file(provider, &text) {
+                    Some(path) => jev_session::domain::catch_up::with_full_text(&text, &path),
+                    None => text,
+                };
+                format!("{text}{prompt}")
+            }
             None => prompt.to_string(),
         }
+    }
+
+    /// When the catch-up for `provider` had to be shrunk, the missed turns in full in
+    /// `<project>/.jev/handoff/<provider>.md` (secrets blanked as in a prompt), and that path
+    /// as the model should name it. Not written when `JEV_DIGEST=off`, when the privacy policy
+    /// would keep the full text from `provider`, or when nothing was left out.
+    fn handoff_file(&self, provider: ProviderId, catch_up: &str) -> Option<String> {
+        let off = self.host.env("JEV_DIGEST").is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "off" | "0" | "false" | "no"));
+        if off || self.sessions.missed_chars(provider) <= catch_up.chars().count() {
+            return None;
+        }
+        let full = self.sessions.missed_transcript(provider)?;
+        if !self.guards.text_permitted(&self.dir, &full, provider) {
+            return None;
+        }
+        let full = self.guards.blank_secrets(&full);
+        let folder = self.dir.join(".jev").join("handoff");
+        let ignore = folder.join(".gitignore");
+        if !ignore.exists() {
+            self.host.write_private(&ignore, "*\n").ok()?;
+        }
+        let name = format!("{provider}.md");
+        self.host.write_private(&folder.join(&name), &full).ok()?;
+        Some(format!(".jev/handoff/{name}"))
     }
 
     pub(super) async fn run_attempt(&mut self, chosen: Chosen, prompt: &str, ui: &mut dyn Ui, cancel: &Cancel) -> Attempt {

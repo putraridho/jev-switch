@@ -267,6 +267,12 @@ impl Guards {
         self.privacy.check(root, text, &[], self.home.as_deref()).permits(provider).then(|| self.outgoing(text, provider, model, now_ms).prompt)
     }
 
+    /// `text` with its secrets blanked as a prompt's are, nothing audited (for a file a model
+    /// may read, not a message sent).
+    pub fn blank_secrets(&self, text: &str) -> String {
+        outgoing::prepare(&self.privacy, text).prompt
+    }
+
     /// Whether the privacy policy lets `text` go to `provider` (nothing is audited or changed).
     pub fn text_permitted(&self, root: &Path, text: &str, provider: ProviderId) -> bool {
         self.privacy.check(root, text, &[], self.home.as_deref()).permits(provider)

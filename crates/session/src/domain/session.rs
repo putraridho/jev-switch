@@ -118,6 +118,13 @@ impl Sessions {
         Some(catch_up::build(missed, p, model, git_status, budget_tokens))
     }
 
+    /// Every turn `p` missed, in full, or `None` when it missed nothing (see
+    /// [`catch_up::with_full_text`]).
+    pub fn missed_transcript(&self, p: ProviderId) -> Option<String> {
+        let missed = &self.log[self.log.len() - self.missed_turns(p)..];
+        (!missed.is_empty()).then(|| catch_up::full_transcript(missed))
+    }
+
     /// Rough token size of the whole dialogue at the built-in four characters per token.
     pub fn context_tokens_estimate(&self) -> usize {
         self.context_chars() / CHARS_PER_TOKEN

@@ -417,7 +417,7 @@ to change an accent, glyph or badge; truecolor, 256 and 16-colour terminals are 
 | `/doctor`                     | the setup check, inside the session                                                                                                                                                                                |
 | `/update`                     | update jev-code: a downloaded release fetches the newest GitHub release, verifies it and replaces the programs; a build from a checkout fast-forwards the checkout and runs `scripts/install.sh`; `jev-code update [--yes]` from the shell         |
 | `/terminal-setup [install]`   | make Shift-Enter insert a new line: shows the line for your terminal (kitty, Ghostty, Alacritty, foot, WezTerm, VS Code); `install` adds it, with a backup                                                         |
-| `!command`                    | run a shell command in the project; its output is shown and goes with your next message                                                                                                                            |
+| `!command`                    | run a shell command in the project; its output is shown and goes with your next message. A long output keeps its last 200 lines in the message and is saved whole to `<project>/.jev/outputs/`; the message names the file and lists the lines that look like errors or warnings from anywhere in it and its first lines (`JEV_DIGEST=off` keeps only the end, as before) |
 
 A mistyped command (`/provders`) is never sent to the model: it says so and suggests the closest one.
 
@@ -643,7 +643,11 @@ not run.
 
 Each CLI keeps its own session, so when the turn goes to a
 provider that missed earlier turns, a short catch-up (your prompts, shrunk replies,
-files touched, commands run, `git status`) is put in front of the prompt. Switching
+files touched, commands run, `git status`) is put in front of the prompt. When that
+summary had to leave things out, the missed turns are also written whole to
+`<project>/.jev/handoff/<provider>.md` (secrets blanked as in a prompt; not written when your
+privacy rules would keep the text from that provider) and the catch-up names the file, so the
+model can read the exact earlier replies instead of a shortened one. Switching
 costs a cold session, so the router changes provider only for a confident new task,
 likely correction, or security work; within a provider an upgrade is immediate and a
 downgrade is held for a few turns (the prompt cache).

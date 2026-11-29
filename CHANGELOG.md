@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Long outputs are kept whole instead of cut.** A long `!command` output (or `/project check`) still sends its last 200 lines, and now also saves all of it to `.jev/outputs/` in the project and tells the model where it is, along with every line that looks like an error or warning and the first lines. When a provider is caught up on turns that ran elsewhere and the summary has to shorten them, those turns are written in full to `.jev/handoff/` for it to read. Both folders ignore themselves in git and old outputs are removed after a week. `JEV_DIGEST=off` turns this off.
+
 - **Gemini is now called Antigravity.** Google's models run through Antigravity (`agy`), so jev-code names the provider `antigravity` everywhere it shows it: the router row, `[route]` lines, `/providers`, logs. `gemini` still works wherever a provider is typed or saved (`/provider gemini`, `JEV_PROVIDERS`, chain overrides, older logs and sessions). The models keep their names (`gemini-4-neon`).
 
 - **Select and copy with the mouse on jev-code's full screen.** Drag to select, and the text is copied when you let go; double-click copies a word; a click opens a link. The wheel still scrolls, and no key has to be held.

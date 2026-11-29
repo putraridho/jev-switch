@@ -77,3 +77,28 @@ fn a_turn_keeps_what_was_added_while_it_ran() {
         "fix the bug\n\n(added while it ran) and run clippy\n\n(added while it ran) then commit"
     );
 }
+
+#[tokio::test]
+async fn a_shrunk_catch_up_points_at_the_missed_turns_in_full() {
+    let dir = std::env::temp_dir().join(format!("jev-handoff-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ready = [Claude, Codex];
+    let mut r = rig_in(dir.clone(), &states_for(&ready), OK);
+    let a = first_choice(TaskType::Feature, &ready);
+    let b = if a == Claude { Codex } else { Claude };
+    // A prompt far over the catch-up's budget, so the catch-up cannot carry it whole.
+    let long = format!("first request {} the end of it", "word ".repeat(12_000));
+    r.turn(&long, want(TaskType::Feature)).await;
+    r.script(a, QUOTA);
+    r.turn("second request", want(TaskType::Feature)).await;
+    let on_b = r.started().last().unwrap().clone();
+    assert_eq!(on_b.provider, b);
+    let path = format!(".jev/handoff/{a_name}.md", a_name = b);
+    assert!(on_b.prompt.contains(&format!("is in `{path}`")), "{}", &on_b.prompt[on_b.prompt.len().saturating_sub(800)..]);
+    assert!(asked(&on_b.prompt).ends_with("Now the user says:\nsecond request"));
+    let full = std::fs::read_to_string(dir.join(&path)).unwrap();
+    assert!(full.contains("the end of it"), "the file has the whole prompt");
+    assert_eq!(std::fs::read_to_string(dir.join(".jev/handoff/.gitignore")).unwrap(), "*\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
