@@ -263,7 +263,7 @@ def the_permission_mode_carries_over_to_the_next_session(w):
             p.settle(0.1)
         return hint(p)
 
-    # /mode is kept: the next session starts in it, with no flag.
+    # /mode is kept: the next session starts in it, with no flag. `auto` lasts one session.
     p = start([], "mode-1")
     try:
         if hint(p) != "edit":
@@ -273,11 +273,23 @@ def the_permission_mode_carries_over_to_the_next_session(w):
         quit_with_ctrl_d(p)
     finally:
         p.close()
-    # Shift-Tab is kept too, even when the line is thrown away: auto -> ask.
+    o = start([], "mode-1b")
+    try:
+        if hint(o) != "edit":
+            raise Fail(f"auto mode should not carry over to the next session:\n{o.tail()}")
+        o.send("/mode plan\r")
+        o.expect("mode: plan", 10, "/mode confirms")
+        quit_with_ctrl_d(o)
+    finally:
+        o.close()
+    # Shift-Tab is kept too, even when the line is thrown away: plan -> auto -> ask.
     q = start([], "mode-2")
     try:
-        if hint(q) != "auto":
+        if hint(q) != "plan":
             raise Fail(f"the mode set with /mode should carry over:\n{q.tail()}")
+        q.send("\x1b[Z")
+        if wait_hint(q, "auto", 10) != "auto":
+            raise Fail(f"shift-tab moves to the next mode:\n{q.screen_tail()}")
         q.send("\x1b[Z")
         if wait_hint(q, "ask", 10) != "ask":
             raise Fail(f"shift-tab moves to the next mode:\n{q.screen_tail()}")
