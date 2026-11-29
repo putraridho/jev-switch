@@ -30,7 +30,7 @@ async fn tools_list_has_six_tools_and_delegate_has_no_model_field() {
     assert!(w.contains("every task not yet collected") && w.contains("auto-merge") && w.contains("never while you work"), "{w}");
     let delegate = &tools[0];
     let props = delegate["inputSchema"]["properties"].as_object().unwrap();
-    assert_eq!(props.keys().map(String::as_str).collect::<Vec<_>>(), ["brief", "files", "read_only", "review"]);
+    assert_eq!(props.keys().map(String::as_str).collect::<Vec<_>>(), ["brief", "files", "part", "read_only", "review"]);
     assert_eq!(props["review"]["type"], "boolean");
     assert!(!props.contains_key("model") && !delegate.to_string().contains("\"model\""));
     assert_eq!(delegate["inputSchema"]["required"], json!(["brief"]));

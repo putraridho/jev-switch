@@ -32,6 +32,7 @@ mod mouse;
 mod completion;
 mod sheet;
 pub use sheet::OpenSheet;
+mod stop_menu;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -147,18 +148,54 @@ impl Confirm {
     }
 }
 
-/// One open worker as the workers rows show it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One worker of the team as the workers rows show it: an open one from the registry, or
+/// one whose attempt failed during this team's run (from the orchestration log).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorkerChip {
     pub id: String,
     pub provider: String,
     pub model: String,
+    /// Starting or running: still working.
     pub running: bool,
-    /// How long ago it started.
+    /// How long ago it started (a failed one: how long it ran).
     pub age_ms: u64,
     /// Tool calls made so far, and the latest one.
     pub tools: usize,
     pub activity: Option<String>,
+    /// The part of the plan it carries (title empty when its record predates parts).
+    pub part: jev_orchestration::domain::worker_part::Part,
+    pub state: jev_orchestration::domain::worker_part::WorkerState,
+    /// Why a failed worker failed, in one line.
+    pub failure: Option<String>,
+    /// The files a finished worker changed (from the orchestration log).
+    pub files: Vec<String>,
+}
+
+impl WorkerChip {
+    /// The part's title, else the model: what the role column shows.
+    pub fn role(&self) -> &str {
+        if self.part.title.is_empty() { &self.model } else { &self.part.title }
+    }
+
+    /// Its state as drawn: a chip that is not running is never drawn as live.
+    pub fn status(&self) -> jev_orchestration::domain::worker_part::WorkerState {
+        use jev_orchestration::domain::worker_part::WorkerState;
+        if !self.running && self.state.live() { WorkerState::Done } else { self.state }
+    }
+
+    /// The short id the person types and reads: `w7-2` gives `w2`.
+    pub fn short_id(&self) -> String {
+        short_worker_id(&self.id)
+    }
+}
+
+/// `w7-2` → `w2`: the run tag is left out (every worker of one run shares it); any other
+/// id is kept whole.
+pub fn short_worker_id(id: &str) -> String {
+    match id.strip_prefix('w').and_then(|r| r.split_once('-')) {
+        Some((tag, n)) if !tag.is_empty() && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) => format!("w{n}"),
+        _ => id.to_string(),
+    }
 }
 
 /// The working row while a turn runs.
@@ -247,6 +284,10 @@ pub struct App {
     pub context_tokens: Option<u64>,
     /// A report or setting sheet open over the full screen; Esc closes it.
     pub sheet: Option<OpenSheet>,
+    /// When the running (or last) turn started, Unix ms: the start of its team.
+    pub turn_started_ms: Option<u64>,
+    /// The STOP menu Esc opens while a team works, and its selected choice.
+    pub stop_menu: Option<usize>,
 }
 
 /// One subscription on the router row: its name, how much of its plan window is used, or how
@@ -331,7 +372,15 @@ impl App {
             last_route: None,
             context_tokens: None,
             sheet: None,
+            turn_started_ms: None,
+            stop_menu: None,
         }
+    }
+
+    /// Since when the team's failed attempts count: the running turn's start; between turns,
+    /// `None` (the oldest open worker's start is used then).
+    pub fn team_since_ms(&self) -> Option<u64> {
+        self.turn_started_ms.filter(|_| self.working.is_some())
     }
 
     /// Scroll the chat pane: positive goes back in time. A no-op inline (the terminal's own

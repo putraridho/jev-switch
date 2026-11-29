@@ -56,7 +56,8 @@ pub(super) fn tools_list() -> Value {
                     "brief": { "type": "string", "description": "The complete, self-contained task for the worker: goal, constraints, what done looks like. It sees nothing else." },
                     "files": { "type": "array", "items": { "type": "string" }, "description": "Optional paths the worker should look at first. Hints, not limits." },
                     "read_only": { "type": "boolean", "description": "True when the piece only reads and reports (no files change). It then runs in your folder in plan mode." },
-                    "review": { "type": "boolean", "description": "True to review the diff yourself even if the tests pass (for risky changes). Default: auto-merge when tests pass." }
+                    "review": { "type": "boolean", "description": "True to review the diff yourself even if the tests pass (for risky changes). Default: auto-merge when tests pass." },
+                    "part": { "type": "string", "description": "Optional: a short name for this piece, 2 to 5 words (\"tests for the empty case\"). The person sees it beside the worker." }
                 },
                 "required": ["brief"]
             }

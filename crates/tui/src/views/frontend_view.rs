@@ -196,6 +196,11 @@ pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: S
     if let Some(sheet) = &app.sheet {
         overlay::draw(&mut rows, sheet, w, &lk);
         cursor = None;
+    } else if let Some(selected) = app.stop_menu {
+        let running = app.workers.iter().filter(|wk| wk.running).count();
+        let text = crate::views::agent_orch::stop::stop_menu_text(selected, &side_panel::planner(app), running, w, style);
+        overlay::draw_keyed(&mut rows, &crate::app::screen_state::OpenSheet::new(&text), &crate::views::agent_orch::stop::KEYS, w, &lk);
+        cursor = None;
     }
     (Frame { rows, cursor }, chat_h)
 }

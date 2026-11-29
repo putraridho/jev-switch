@@ -19,6 +19,9 @@ impl App {
         if let Some(actions) = self.sheet_key(&k) {
             return actions;
         }
+        if let Some(actions) = self.stop_menu_key(&k) {
+            return actions;
+        }
         if self.elicitation.is_some() {
             return self.elicitation_key(k, now);
         }
@@ -109,16 +112,9 @@ impl App {
                 }
             }
             KeyCode::Char('c') if ctrl(&k) => return self.ctrl_c(now),
-            KeyCode::Esc if busy => {
-                // Stop now; what was typed goes first, right after the stop.
-                let text = self.editor.take();
-                if !text.trim().is_empty() {
-                    self.history.remember(&text);
-                    self.queue.push_front(text);
-                }
-                self.edited();
-                return vec![Action::Stop];
-            }
+            // While a team works, full screen, Esc asks what to stop first.
+            KeyCode::Esc if busy && self.fullscreen && self.workers.iter().any(|w| w.running) => self.stop_menu = Some(0),
+            KeyCode::Esc if busy => return self.stop_now(),
             KeyCode::Esc => {}
             KeyCode::Char('d') if ctrl(&k) => {
                 if self.editor.is_empty() && !busy {

@@ -39,7 +39,7 @@ async fn a_slow_record_write_does_not_delay_the_registry() {
     r.d = r.d.with_records(records.clone());
     let d = Arc::new(r.d);
     let spec = models().iter().find(|m| m.provider == Claude).unwrap();
-    let mut w = Worker::reserved(spec, d.worktrees.repo(), NOW);
+    let mut w = Worker::reserved(spec, d.worktrees.repo(), NOW, Part::default());
     w.path = Some(d.worktrees.root().join("w1"));
     lock(&d.live).insert("w1".into(), w);
     let writer = {
@@ -48,7 +48,7 @@ async fn a_slow_record_write_does_not_delay_the_registry() {
     };
     tokio::time::sleep(Duration::from_millis(40)).await; // the save is under way
     let started = Instant::now();
-    d.reserve(&BriefSignals::editing(TaskType::Feature), &HashSet::new(), 10, "w2", 0).unwrap();
+    d.reserve(&BriefSignals::editing(TaskType::Feature), &HashSet::new(), 10, "w2", 0, &Part::default()).unwrap();
     d.lookup("w1").unwrap();
     let took = started.elapsed();
     assert!(took < Duration::from_millis(100), "the registry waited {took:?} for a record write");
@@ -76,7 +76,7 @@ async fn concurrent_record_writes_end_with_the_latest_state() {
     let mut r = rig(&[Claude], TaskType::Feature);
     r.d = r.d.with_records(records.clone());
     let spec = models().iter().find(|m| m.provider == Claude).unwrap();
-    let mut w = Worker::reserved(spec, r.d.worktrees.repo(), NOW);
+    let mut w = Worker::reserved(spec, r.d.worktrees.repo(), NOW, Part::default());
     w.path = Some(r.d.worktrees.root().join("w1"));
     lock(&r.d.live).insert("w1".into(), w);
     let (a, b) = tokio::join!(r.d.update("w1", |w| w.merged.insert("a".into())), r.d.update("w1", |w| w.merged.insert("b".into())));

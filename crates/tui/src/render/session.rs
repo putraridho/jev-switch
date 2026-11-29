@@ -341,6 +341,9 @@ pub fn why_text(route: Option<&RouteFacts>, pin: &str, routing_on: bool, width: 
         lines.push(truncate_to_width(&format!("{under}{}", lk.decide(&format!("└ the unsure line, {UNSURE_BELOW:.2}"))), width));
         lines.push(String::new());
     }
+    if let Some(t) = &r.team {
+        lines.extend(team_score_rows(t, width, &lk));
+    }
     let mut factors: Vec<(char, String)> = reason.split("; ").skip(1).filter(|f| !f.trim().is_empty()).map(|f| ('+', f.trim().to_string())).collect();
     if r.switched_provider {
         factors.push(('+', "switched provider (it was caught up on what the others did)".into()));
@@ -369,6 +372,25 @@ pub fn why_text(route: Option<&RouteFacts>, pin: &str, routing_on: bool, width: 
     lines.push(String::new());
     lines.extend(sheet_footer(&setting, width, &lk));
     lines.join("\n")
+}
+
+/// `/why`'s team score: the gate's `multi_part` score as a dot meter against the orchestration
+/// line, then what was decided and why.
+fn team_score_rows(t: &jev_orchestration::domain::orchestration_gate::TeamScore, width: usize, lk: &Look) -> Vec<String> {
+    use crate::views::agent_orch::decision::Decision;
+    let score = t.multi_part.clamp(0.0, 1.0);
+    let cmp = if score >= t.cutoff { "≥" } else { "<" };
+    let meter = score_meter(score, t.cutoff, SCORE_CELLS, lk);
+    let label = pad_to_width("team score", LABEL_COLS);
+    let under = " ".repeat(LABEL_COLS + line_column(t.cutoff, SCORE_CELLS));
+    let decision = Decision::from(t.verdict);
+    let verdict = if decision == Decision::Orchestrated { "a team: " } else { "solo: " };
+    vec![
+        truncate_to_width(&format!("{}{meter}  {} {}", lk.ink(&label), lk.ink(&format!("{score:.2}")), lk.faint(&format!("{cmp} {:.2}", t.cutoff))), width),
+        truncate_to_width(&format!("{under}{}", lk.decide(&format!("└ the line, {:.2}", t.cutoff))), width),
+        truncate_to_width(&format!("{}{}", " ".repeat(LABEL_COLS), lk.secondary(&format!("{verdict}{}", decision.reason()))), width),
+        String::new(),
+    ]
 }
 
 // --------------------------------------------------------------------- /config
@@ -607,6 +629,28 @@ mod tests {
         assert!(why_text(None, "auto", true, 72, OFF).contains("No turn"));
         let plain = RouteFacts { reason: "pinned".into(), ..r };
         assert!(!why_text(Some(&plain), "auto", true, 72, OFF).contains('│'), "no meter without a score");
+    }
+
+    #[test]
+    fn why_draws_the_team_score_against_the_orchestration_line() {
+        use jev_orchestration::domain::orchestration_gate::{TeamScore, TeamVerdict};
+        let r = RouteFacts {
+            provider: "codex".into(),
+            model: "gpt-6.1-sol".into(),
+            reason: "task: hard_debug (0.91) → codex sol".into(),
+            team: Some(TeamScore { multi_part: 0.42, cutoff: 0.6, verdict: TeamVerdict::BelowCutoff, planner_moved: false }),
+            ..Default::default()
+        };
+        let text = why_text(Some(&r), "auto", true, 90, OFF);
+        let l = lines(&text);
+        let at = l.iter().position(|x| x.starts_with("team score")).expect(&text);
+        assert_eq!(l[at], "team score  ●●●●○○│○○○○  0.42 < 0.60");
+        assert_eq!(l[at + 1], "                  └ the line, 0.60");
+        assert!(l[at + 2].trim_start().starts_with("solo: it does not look like separate pieces"), "{text}");
+        let team = RouteFacts { team: Some(TeamScore { multi_part: 0.78, cutoff: 0.6, verdict: TeamVerdict::Team, planner_moved: false }), ..r };
+        let text = why_text(Some(&team), "auto", true, 90, OFF);
+        assert!(text.contains("0.78 ≥ 0.60") && text.contains("a team: it splits into independent pieces"), "{text}");
+        fits(&text, 90);
     }
 
     #[test]

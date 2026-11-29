@@ -10,11 +10,13 @@ impl App {
             FrontMsg::Sheet(text) => return self.open_sheet(text),
             FrontMsg::TurnStarted => {
                 self.live_answer = None;
+                self.turn_started_ms = Some(jev_shared::infrastructure::jsonl_log::now_ms());
                 self.working = Some(Working { label: "thinking".into(), activity: None, started: Instant::now() });
             }
             FrontMsg::TurnEnded => {
                 self.live_answer = None;
                 self.working = None;
+                self.stop_menu = None;
                 self.approval = None;
                 self.elicitation = None;
             }

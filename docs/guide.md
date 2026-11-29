@@ -385,6 +385,21 @@ is told by colour alone: `→` step, `⇉` handed to a worker, `●` working, `�
 something you decide (approvals, review, log in, the `ASK`/`AUTO`/`SHELL` modes), green for added
 lines and passes. Providers are named, never coloured.
 
+While a planner has workers out, TEAM lists each worker by its short id (`w1 codex`) with the
+part of the plan it carries (`tests`, `docs`: the planner names it with the delegate tool's
+`part`, else it is the brief's first words) and its state: `◌ starting` until its CLI makes a
+first call, `▶` running with its clock and latest step, `◆ done` while its work waits for the
+planner, `✗ failed` struck through (with the worker that took the part over right under it,
+`try 2 · took over from w2 agy`), `■ stopped` when its turn ended while it ran. Two finished
+workers that changed one file are flagged (`◆ w1 and w2 both changed`), since only one of them
+can merge cleanly. In the worker view, ←/→ on an empty box go to the worker before or after
+(← from the first goes back to the chat; the key is offered only when there is another worker).
+A turn given a team shows the gate's score and the planner under its route row
+(`→ route orchestration ●●●●●●●│●●● 0.78 ≥ 0.60`), `/why` draws the team score against the
+orchestration line for every turn, and when the turn ends a `✓ TEAM DONE` table lists each part,
+who did it and how long it took. Esc while workers run opens a STOP menu (stop everything, or
+keep going; Esc again stops everything).
+
 Typing `/` opens a menu of every command with what it does, under a bright rule
 (`━━ COMMANDS ━━━ 1/61`) above the prompt; typing narrows it (`/re` →
 `/resume`, `/review`), ↑/↓ choose (the chosen row gets `▸`), Tab completes, Enter runs, Esc closes. After a command, its

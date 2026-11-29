@@ -156,3 +156,32 @@ fn paste_keeps_its_lines_in_one_message() {
     let out = a.on_key(key(KeyCode::Enter), Instant::now());
     assert_eq!(submitted(&out), Some("line one\nline two"));
 }
+
+#[test]
+fn esc_while_a_team_works_asks_what_to_stop_first() {
+    let mut a = app();
+    a.fullscreen = true;
+    a.on_front(FrontMsg::TurnStarted);
+    a.workers = vec![WorkerChip { id: "w7-1".into(), provider: "codex".into(), running: true, ..Default::default() }];
+    let now = Instant::now();
+    assert!(a.on_key(key(KeyCode::Esc), now).is_empty());
+    assert_eq!(a.stop_menu, Some(0));
+    // Keep going closes it and nothing stops.
+    a.on_key(key(KeyCode::Down), now);
+    assert!(a.on_key(key(KeyCode::Enter), now).is_empty());
+    assert_eq!(a.stop_menu, None);
+    // Esc again stops everything.
+    a.on_key(key(KeyCode::Esc), now);
+    assert!(matches!(a.on_key(key(KeyCode::Esc), now).as_slice(), [Action::Stop]));
+    assert_eq!(a.stop_menu, None);
+    // Enter on "stop everything" stops too; a turn that ends closes the menu.
+    a.on_key(key(KeyCode::Esc), now);
+    assert!(matches!(a.on_key(key(KeyCode::Enter), now).as_slice(), [Action::Stop]));
+    a.on_key(key(KeyCode::Esc), now);
+    a.on_front(FrontMsg::TurnEnded);
+    assert_eq!(a.stop_menu, None);
+    // No live worker: Esc stops at once, as it always did.
+    a.on_front(FrontMsg::TurnStarted);
+    a.workers[0].running = false;
+    assert!(matches!(a.on_key(key(KeyCode::Esc), now).as_slice(), [Action::Stop]));
+}

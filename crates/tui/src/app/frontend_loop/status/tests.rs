@@ -31,3 +31,34 @@ fn status_bar_does_not_run_repo_fsmonitor() {
     assert!(repo.runs::<&str>(&[], &["status", "--porcelain"]));
     assert!(marker.exists(), "without the override the fsmonitor runs (the test is real)");
 }
+
+fn attempt(id: &str, provider: &str, part: &str, ok: bool, attempt: u32, wall_ms: u64) -> jev_orchestration::infrastructure::delegation_log::Delegation {
+    let row = serde_json::json!({
+        "ts_ms": 10, "provider": provider, "model": "m", "ok": ok, "error_kind": if ok { None } else { Some("quota") },
+        "error": if ok { None } else { Some("agy hit its limit\nmore") }, "wall_ms": wall_ms, "kind": "delegate",
+        "worker_id": id, "attempt": attempt, "part": part, "started_at": 5,
+    });
+    serde_json::from_value(row).unwrap()
+}
+
+#[test]
+fn a_failed_attempt_becomes_a_struck_chip_with_its_reason() {
+    use jev_orchestration::domain::worker_part::WorkerState;
+    let chips = super::failed_chips(vec![attempt("w7-2", "gemini", "docs", false, 1, 41_000), attempt("w7-1", "codex", "tests", true, 1, 9)]);
+    assert_eq!(chips.len(), 1);
+    let c = &chips[0];
+    assert_eq!((c.id.as_str(), c.state, c.part.title.as_str(), c.age_ms), ("w7-2", WorkerState::Failed, "docs", 41_000));
+    assert_eq!(c.failure.as_deref(), Some("agy hit its limit"));
+    assert!(!c.running);
+}
+
+#[test]
+fn team_done_lists_the_planner_then_each_attempt_and_nothing_without_workers() {
+    let mut app = crate::app::screen_state::tests_support::app_for_view();
+    app.last_turn = Some(crate::render::SummaryFacts { ok: true, provider: "claude".into(), model: "claude-opus-5-5".into(), elapsed_ms: 72_000, files_changed: Some((2, 10, 3)), ..Default::default() });
+    let style = crate::render::Style::off();
+    assert_eq!(super::team_done(&app, vec![], 90, style), None);
+    let text = super::team_done(&app, vec![attempt("w7-1", "codex", "tests", true, 1, 128_000), attempt("w7-2", "gemini", "docs", false, 1, 38_000), attempt("w7-3", "claude", "docs", true, 2, 52_000)], 90, style).unwrap();
+    assert!(text.contains("plan    claude-opus-5-5"), "{text}");
+    assert!(text.contains("tests   w1 codex") && text.contains("w3 claude (retry)") && text.contains("2 files +10 -3"), "{text}");
+}

@@ -155,6 +155,52 @@ pub fn choose_planner(
     }
 }
 
+/// How the gate judged one turn, for `/why`: the team score against the cutoff and what was
+/// decided.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TeamScore {
+    /// Jev's `multi_part` answer.
+    pub multi_part: f64,
+    pub cutoff: f64,
+    pub verdict: TeamVerdict,
+    /// The planner is not the model the turn would have gone to (a lighter route, or a CLI
+    /// that cannot take the delegate tool).
+    pub planner_moved: bool,
+}
+
+/// Why a turn was or was not given a team.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TeamVerdict {
+    Team,
+    BelowCutoff,
+    /// A sequence of dependent steps.
+    Vetoed,
+    /// The normal route was not a top model (only with `require_top`).
+    SingleModelRoute,
+    /// `/orchestrate off` (or plan mode).
+    Off,
+    /// It should have had a team but no planner could carry the delegate tool.
+    NoPlanner,
+}
+
+/// The [`TeamScore`] of a turn [`choose_planner`] decided as `outcome`. `None` when Jev gave no
+/// judgment (nothing to score).
+pub fn team_score(enabled: bool, judgment: Option<&Orchestration>, gate: GateSettings, normal: &ModelSpec, outcome: &Outcome) -> Option<TeamScore> {
+    let j = judgment?;
+    let verdict = match outcome {
+        Outcome::Planner(_) => TeamVerdict::Team,
+        Outcome::Unavailable(_) => TeamVerdict::NoPlanner,
+        Outcome::Normal if !enabled => TeamVerdict::Off,
+        Outcome::Normal => match orch_gate(Some(j), gate.cutoff, Some(route_tier_of(normal)), gate.require_top) {
+            Gate::Vetoed => TeamVerdict::Vetoed,
+            Gate::SingleModelRoute => TeamVerdict::SingleModelRoute,
+            Gate::BelowCutoff | Gate::Trigger => TeamVerdict::BelowCutoff,
+        },
+    };
+    let planner_moved = matches!(outcome, Outcome::Planner(p) if p.provider != normal.provider || p.id != normal.id);
+    Some(TeamScore { multi_part: j.multi_part_p, cutoff: gate.cutoff, verdict, planner_moved })
+}
+
 fn names(providers: &[ProviderId]) -> String {
     providers.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(", ")
 }
@@ -279,6 +325,21 @@ mod tests {
         assert_eq!(orch_gate(Some(&hot), 0.7, None, true), Gate::Trigger, "no routing judgment: don't veto");
         assert_eq!(orch_gate(Some(&parallel(0.5)), 0.7, Some(2), true), Gate::BelowCutoff);
         assert_eq!(orch_gate(None, 0.7, Some(2), true), Gate::BelowCutoff, "Jev failed the multi-part check");
+    }
+
+    #[test]
+    fn the_team_score_says_what_the_gate_decided() {
+        let opus = models().iter().find(|m| m.tier == Tier::Top && !m.very_hard_only).unwrap();
+        let gate = GateSettings { cutoff: 0.6, require_top: false };
+        let score = |enabled: bool, j: Option<&Orchestration>, o: &Outcome| team_score(enabled, j, gate, opus, o).map(|s| s.verdict);
+        assert_eq!(score(true, Some(&parallel(0.8)), &Outcome::Planner(opus)), Some(TeamVerdict::Team));
+        assert_eq!(score(true, Some(&parallel(0.8)), &Outcome::Unavailable("x".into())), Some(TeamVerdict::NoPlanner));
+        assert_eq!(score(true, Some(&parallel(0.4)), &Outcome::Normal), Some(TeamVerdict::BelowCutoff));
+        assert_eq!(score(true, Some(&Orchestration::new(0.9, 0.9)), &Outcome::Normal), Some(TeamVerdict::Vetoed));
+        assert_eq!(score(false, Some(&parallel(0.9)), &Outcome::Normal), Some(TeamVerdict::Off));
+        assert_eq!(score(true, None, &Outcome::Normal), None, "no judgment, nothing to score");
+        let s = team_score(true, Some(&parallel(0.42)), gate, opus, &Outcome::Normal).unwrap();
+        assert_eq!((s.multi_part, s.cutoff, s.planner_moved), (0.42, 0.6, false));
     }
 
     #[test]

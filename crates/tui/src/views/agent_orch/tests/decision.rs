@@ -50,3 +50,20 @@ fn every_gate_outcome_maps_to_a_decision() {
     assert_eq!(Decision::from(&Gate::BelowCutoff), Decision::BelowCutoff);
     assert_eq!(Decision::from(&Gate::SingleModelRoute), Decision::SingleModelRoute);
 }
+
+#[test]
+fn a_turn_given_a_team_shows_the_card_under_its_route_and_a_solo_one_does_not() {
+    use jev_orchestration::domain::orchestration_gate::{TeamScore, TeamVerdict};
+    let team = |verdict, planner_moved| crate::render::RouteFacts {
+        provider: "claude".into(),
+        model: "claude-opus-5-5".into(),
+        team: Some(TeamScore { multi_part: 0.78, cutoff: 0.6, verdict, planner_moved }),
+        ..Default::default()
+    };
+    let card = team_route_card(&team(TeamVerdict::Team, true), OFF, 100).unwrap();
+    assert!(card.contains("→ route    orchestration") && card.contains("0.78 ≥ 0.60"), "{card}");
+    assert!(card.contains("↑ planner  claude claude-opus-5-5 · upgraded from a lighter route"), "{card}");
+    assert!(team_route_card(&team(TeamVerdict::Team, false), OFF, 100).unwrap().contains("would have gone to opus anyway"));
+    assert_eq!(team_route_card(&team(TeamVerdict::BelowCutoff, false), OFF, 100), None);
+    assert_eq!(team_route_card(&crate::render::RouteFacts::default(), OFF, 100), None);
+}

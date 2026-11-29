@@ -38,6 +38,15 @@ pub struct Delegation {
     pub tool_calls: Vec<String>,
     #[serde(default)]
     pub repo: Option<String>,
+    /// The part of the plan the worker carried (rows before parts were logged have none).
+    #[serde(default)]
+    pub part: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub started_at: Option<u64>,
+    #[serde(default)]
+    pub landing: Option<String>,
 }
 
 /// The project's delegations from the log at `log`, newest last, at most `limit`. Rows
@@ -64,6 +73,7 @@ fn append_attempt(path: &str, planner: &str, repo: &Path, a: &AttemptLog) {
         o.insert("kind".into(), json!("delegate"));
         o.insert("planner".into(), json!(planner));
         o.insert("worker_id".into(), json!(a.id));
+        o.insert("part".into(), json!(a.part));
         o.insert("task".into(), json!(a.task.as_str()));
         o.insert("attempt".into(), json!(a.attempt));
         // When the worker ran, so parallel workers' overlap can be read off the log. The finish

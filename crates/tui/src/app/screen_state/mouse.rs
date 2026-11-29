@@ -72,7 +72,9 @@ impl App {
     /// A click: a worker's id opens its view, a link opens in the browser.
     fn click(&mut self, (r, c): (usize, usize)) -> Vec<Action> {
         let Some(row) = self.screen_rows.get(r) else { return Vec::new() };
-        if let Some(id) = sel::word_text(row, c).filter(|w| self.workers.iter().any(|x| x.id == *w)) {
+        // The panel and strip show short ids (`w2` for `w7-2`): either opens the worker.
+        let word = sel::word_text(row, c);
+        if let Some(id) = word.and_then(|w| self.workers.iter().find(|x| x.id == w || x.short_id() == w).map(|x| x.id.clone())) {
             self.open_worker(&id);
             return Vec::new();
         }
@@ -87,19 +89,37 @@ impl App {
         vec![Action::Copy(text)]
     }
 
-    /// A key while a worker is watched: Esc goes back to the chat, the arrows and pages
-    /// scroll its steps. `None` lets the key through to the box.
+    /// A key while a worker is watched: Esc goes back to the chat, ← and → (on an empty box)
+    /// go to the worker before or after it (← from the first goes back to the chat), the other
+    /// arrows and pages scroll its steps. `None` lets the key through to the box.
     pub(super) fn worker_view_key(&mut self, k: &KeyEvent) -> Option<Vec<Action>> {
         let page = self.pane_rows.max(2) - 1;
-        let view = self.worker_view.as_mut()?;
-        match k.code {
-            KeyCode::Esc => self.worker_view = None,
-            KeyCode::Up => view.scroll += 1,
-            KeyCode::Down => view.scroll = view.scroll.saturating_sub(1),
-            KeyCode::PageUp => view.scroll += page,
-            KeyCode::PageDown => view.scroll = view.scroll.saturating_sub(page),
-            KeyCode::End => view.scroll = 0,
-            _ => return None,
+        let at = self.worker_view.as_ref().map(|v| self.workers.iter().position(|w| w.id == v.id))?;
+        let switch = self.editor.is_empty() && k.modifiers.is_empty();
+        match (k.code, at) {
+            (KeyCode::Left, Some(i)) if switch => match i.checked_sub(1) {
+                Some(before) => {
+                    let id = self.workers[before].id.clone();
+                    self.open_worker(&id);
+                }
+                None => self.worker_view = None,
+            },
+            (KeyCode::Right, Some(i)) if switch && i + 1 < self.workers.len() => {
+                let id = self.workers[i + 1].id.clone();
+                self.open_worker(&id);
+            }
+            _ => {
+                let view = self.worker_view.as_mut()?;
+                match k.code {
+                    KeyCode::Esc => self.worker_view = None,
+                    KeyCode::Up => view.scroll += 1,
+                    KeyCode::Down => view.scroll = view.scroll.saturating_sub(1),
+                    KeyCode::PageUp => view.scroll += page,
+                    KeyCode::PageDown => view.scroll = view.scroll.saturating_sub(page),
+                    KeyCode::End => view.scroll = 0,
+                    _ => return None,
+                }
+            }
         }
         Some(Vec::new())
     }
@@ -114,7 +134,7 @@ impl App {
         }
         let wanted = words.next();
         let id = match wanted {
-            Some(w) => self.workers.iter().find(|x| x.id == w || x.id.ends_with(&format!("-{w}"))).map(|x| x.id.clone()).or_else(|| Some(w.to_string())),
+            Some(w) => self.workers.iter().find(|x| x.id == w || x.short_id() == w || x.id.ends_with(&format!("-{w}"))).map(|x| x.id.clone()).or_else(|| Some(w.to_string())),
             None => self.workers.iter().rev().find(|x| x.running).or_else(|| self.workers.last()).map(|x| x.id.clone()),
         };
         match id {

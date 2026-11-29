@@ -53,6 +53,12 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **The console and REPL lines use the new look too.** A tool approval outside the interactive screen now reads like its card (`── ALLOW THIS COMMAND? ──`, `[y] Allow once   [a] Always for …   [n] No`), tool calls print as `→ read   src/a.rs` steps instead of `⏺ Read`, and REPL notices mark what happened with `✓` done, `✗` failed or `◆` needs you instead of a yellow `⚠`.
 - **Code blocks are coloured from the theme's palette**, so they read on light terminals as on dark ones: keywords in bold, strings in a softer ink, comments faint. Nothing is coloured with colour off.
 - **Providers are named, never coloured.** `JEV_CODE_GUTTER=1` now puts the speaker in the left column instead of a provider-coloured bar; `JEV_CODE_PALETTE`, `JEV_CODE_THEME_OVERRIDES` and the theme packs are gone.
+- **Each worker shows its part and its state.** The side panel, the team strip and the worker view name the part of the plan a worker carries (`tests`, `docs`) and whether it is starting, running, done, failed (struck through, with the worker that took its part over under it) or stopped. The planner can name a part with the delegate tool's new `part` argument; otherwise it is taken from the brief.
+- **←/→ move between workers** in the worker view (on an empty box), and `/worker w2` or a click on a short id opens that worker.
+- **Two finished workers on one file are flagged** in the side panel before the planner merges them.
+- **A turn given a team says why.** The route row is followed by the team score against the orchestration line and the planner it chose, and `/why` now shows the team score for every turn (`0.42 < 0.60 · solo: …`).
+- **`✓ TEAM DONE` after a team's turn**: each part, which worker did it (a retry marked) and how long it took, then the turn's time and the files it changed.
+- **Esc while a team works asks first.** A STOP menu offers to stop everything or keep going; Esc again stops everything.
 
 ## 1.17.0
 

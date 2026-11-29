@@ -27,15 +27,11 @@ pub(super) fn worker_rows(app: &App, view: &WorkerView, width: usize, height: us
     let at = app.workers.iter().position(|w| w.id == view.id);
     let chip = at.map(|i| &app.workers[i]);
     let who = chip.map_or(String::new(), |c| if c.model.is_empty() { format!(" · {}", c.provider) } else { format!(" · {} {}", c.provider, c.model) });
-    let state = match chip {
-        Some(c) if c.running => format!("running {}", clock(c.age_ms)),
-        Some(_) => "done, waiting for the planner to review".to_string(),
-        None => "finished".to_string(),
-    };
     let calls = view.steps.iter().filter(|s| matches!(s, WorkerStep::Tool(_))).count();
-    let status = lk.secondary(&format!("{state} · {calls} {}", if calls == 1 { "call" } else { "calls" }));
-    let back = keys(&[("esc", "back")], width, &lk);
-    let mut out = vec![title_row(&format!("{}{who}", view.id), &neighbours(app, at), width, &lk), spread(&status, &back, width), String::new()];
+    let status = lk.secondary(&status_line(chip, calls));
+    let back = keys(&worker_keys(app, at), width, &lk);
+    let short = crate::app::screen_state::short_worker_id(&view.id);
+    let mut out = vec![title_row(&format!("{short}{who}"), &neighbours(app, at), width, &lk), spread(&status, &back, width), String::new()];
 
     let body = step_lines(&view.id, &view.steps, width, &lk);
     let room = height.saturating_sub(out.len());
@@ -65,11 +61,43 @@ fn title_row(name: &str, nav: &str, width: usize, lk: &Look) -> String {
 /// `‹ w1   w3 ›`: the worker before this one (or the chat) and the one after it.
 fn neighbours(app: &App, at: Option<usize>) -> String {
     let Some(i) = at else { return String::new() };
-    let before = if i == 0 { "chat" } else { app.workers[i - 1].id.as_str() };
+    let before = if i == 0 { "chat".to_string() } else { app.workers[i - 1].short_id() };
     match app.workers.get(i + 1) {
-        Some(next) => format!("‹ {before}   {} ›", next.id),
+        Some(next) => format!("‹ {before}   {} ›", next.short_id()),
         None => format!("‹ {before}"),
     }
+}
+
+/// `running 0:51 · tests · 4 calls`: the worker's state, its part and the calls it made.
+fn status_line(chip: Option<&crate::app::screen_state::WorkerChip>, calls: usize) -> String {
+    use jev_orchestration::domain::worker_part::WorkerState;
+    let calls = format!("{calls} {}", if calls == 1 { "call" } else { "calls" });
+    let Some(c) = chip else { return format!("finished · {calls}") };
+    let state = match c.status() {
+        WorkerState::Running => format!("running {}", clock(c.age_ms)),
+        WorkerState::Starting => format!("starting its {} session", c.provider),
+        WorkerState::Done => "done, waiting for the planner to review".to_string(),
+        WorkerState::Failed => match &c.failure {
+            Some(why) => format!("failed after {}: {why}", clock(c.age_ms)),
+            None => format!("failed after {}", clock(c.age_ms)),
+        },
+        WorkerState::Stopped => "stopped: its turn ended while it ran".to_string(),
+    };
+    let mut parts = vec![state];
+    parts.extend(Some(c.part.title.clone()).filter(|t| !t.is_empty()));
+    parts.extend(crate::views::team::took_over_line(c));
+    parts.push(calls);
+    parts.join(" · ")
+}
+
+/// The view's keys: `←→ other worker` only when there is another worker to go to.
+fn worker_keys(app: &App, at: Option<usize>) -> Vec<(&'static str, &'static str)> {
+    let mut k = Vec::new();
+    if at.is_some() && app.workers.len() > 1 {
+        k.push(("←→", "other worker"));
+    }
+    k.push(("esc", "back"));
+    k
 }
 
 /// A worker's steps as printed text (`/worker` outside the full screen).
@@ -132,7 +160,7 @@ mod tests {
     use crate::app::screen_state::tests_support::app_for_view;
 
     fn chip(id: &str) -> crate::app::screen_state::WorkerChip {
-        crate::app::screen_state::WorkerChip { id: id.into(), provider: "codex".into(), model: "gpt-6.1-terra".into(), running: true, age_ms: 44_000, tools: 0, activity: None }
+        crate::app::screen_state::WorkerChip { id: id.into(), provider: "codex".into(), model: "gpt-6.1-terra".into(), running: true, age_ms: 44_000, tools: 0, activity: None, ..Default::default() }
     }
 
     #[test]
@@ -151,7 +179,7 @@ mod tests {
         let rows = worker_rows(&app, &view, 60, 14, Style::off());
         assert!(rows[0].starts_with("w1 · codex gpt-6.1-terra ─") && rows[0].ends_with("─ ‹ chat   w2 ›"), "{}", rows[0]);
         assert_eq!(crate::render::display_width(&rows[0]), 60);
-        assert!(rows[1].starts_with("running 0:44 · 2 calls"), "{}", rows[1]);
+        assert!(rows[1].starts_with("running 0:44 · 2 calls") && rows[1].ends_with("[←→] other worker   [esc] back"), "{}", rows[1]);
         assert_eq!(&rows[3..9], ["→ read   src/importer.rs", "  empty input should return Ok", "→ bash   cargo test importer", "         importer::empty FAILED", "         14 passed", ""]);
         assert_eq!(rows[9], "w1     Tests pass.");
         let last = WorkerView { id: "w2".into(), steps: vec![], scroll: 0 };
@@ -175,9 +203,10 @@ mod tests {
         let mut view = WorkerView { id: "w1-1".into(), steps, scroll: 0 };
         let rows = worker_rows(&app, &view, 80, 10, Style::off());
         assert_eq!(rows.len(), 10);
-        assert!(rows[0].starts_with("w1-1 ─"), "{}", rows[0]);
+        assert!(rows[0].starts_with("w1 ─"), "{}", rows[0]);
         assert!(rows[1].contains("finished · 31 calls") && rows[1].ends_with("[esc] back"), "{}", rows[1]);
         assert!(rows.iter().any(|r| r.starts_with("w1-1") && r.contains("All done.")), "{rows:?}");
+        assert!(!rows[1].contains("other worker"), "no other worker to go to: no ←→ key");
         view.scroll = 1000;
         let top = worker_rows(&app, &view, 80, 10, Style::off());
         assert_eq!(top[3], "→ read   src/lib.rs");

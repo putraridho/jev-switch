@@ -127,6 +127,8 @@ pub trait QuickChecks: Send + Sync {
 pub struct AttemptLog<'a> {
     pub spec: &'static ModelSpec,
     pub id: &'a str,
+    /// The part of the plan the worker carried.
+    pub part: &'a str,
     pub task: TaskType,
     pub attempt: u32,
     pub read_only: bool,

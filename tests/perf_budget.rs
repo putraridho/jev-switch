@@ -102,7 +102,7 @@ mod render_cost {
         let line = format!("\x1b[38;2;242;239;232m{}\x1b[0m", "words in the conversation ".repeat(10));
         a.show(&vec![line.as_str(); 2_000].join("\n"));
         a.workers = (0..5)
-            .map(|i| WorkerChip { id: format!("w{i}"), provider: "codex".into(), model: "gpt-6".into(), running: i % 2 == 0, age_ms: 42_000, tools: 3, activity: Some("cargo test".into()) })
+            .map(|i| WorkerChip { id: format!("w{i}"), provider: "codex".into(), model: "gpt-6".into(), running: i % 2 == 0, age_ms: 42_000, tools: 3, activity: Some("cargo test".into()), ..Default::default() })
             .collect();
         a.on_front(FrontMsg::TurnStarted);
         a.on_front(FrontMsg::Label("claude · opus".into()));

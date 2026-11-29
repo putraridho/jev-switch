@@ -14,6 +14,7 @@ use crate::domain::brief_signals::{worker_task, BriefSignals};
 use crate::domain::delegation::{DelegateRequest, DelegateResult, Landing, ReviewReason};
 use crate::domain::file_patch::{split_patch, truncate_with_note, FileDiff, FileStat, MAX_SUMMARY_CHARS};
 use crate::domain::worker_prompt::{plan_mode_enforced, worker_prompt};
+use crate::domain::worker_part::Part;
 use crate::domain::worker_step::WorkerStep;
 
 use crate::application::ports::{AttemptLog, CheckRun};
@@ -72,9 +73,10 @@ impl Delegator {
         jev: &Value,
         excluded: &HashSet<(ProviderId, String)>,
         attempt: u32,
+        part: &Part,
     ) -> Result<Finished, AttemptOutcome> {
         let id = self.next_id();
-        let spec = self.reserve(signals, excluded, req.brief.len(), &id, attempt - 1).map_err(|e| AttemptOutcome::Stop(e.to_string()))?;
+        let spec = self.reserve(signals, excluded, req.brief.len(), &id, attempt - 1, part).map_err(|e| AttemptOutcome::Stop(e.to_string()))?;
         let reservation = Reservation::new(self, &id);
         // The budget is reserved for the attempt before any worktree is made; it is settled
         // when the attempt ends, and a cancelled attempt settles as unknown consumption.
@@ -82,7 +84,7 @@ impl Delegator {
             Ok(hold) => Held::new(&*self.policy, hold, spec),
             Err(why) => return Err(AttemptOutcome::Refused { spec, why }),
         };
-        let out = self.run_attempt(req, signals, jev, spec, id, &reservation, attempt, hold).await;
+        let out = self.run_attempt(req, signals, jev, spec, id, &reservation, (attempt, part), hold).await;
         reservation.disarm();
         out
     }
@@ -96,7 +98,7 @@ impl Delegator {
         spec: &'static ModelSpec,
         id: String,
         reservation: &Reservation<'_>,
-        attempt: u32,
+        (attempt, part): (u32, &Part),
         hold: Held<'_>,
     ) -> Result<Finished, AttemptOutcome> {
         // A read-only worker on a CLI that enforces plan mode reads the user's own folder (and
@@ -130,7 +132,7 @@ impl Delegator {
         let wall_ms = started.elapsed().as_millis() as u64;
         let task = worker_task(signals);
         let log = |result: &Result<TurnOutcome, TurnError>, files: &[String], landing: Option<&'static str>| {
-            self.log_attempt(&AttemptLog { spec, id: &id, task, attempt, read_only: req.read_only, jev, result, wall_ms, started_ms, files, tools: &tools, landing, in_place })
+            self.log_attempt(&AttemptLog { spec, id: &id, part: &part.title, task, attempt, read_only: req.read_only, jev, result, wall_ms, started_ms, files, tools: &tools, landing, in_place })
         };
         let out = match result {
             Err(err) => {

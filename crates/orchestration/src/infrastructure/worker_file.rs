@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::application::ports::{Liveness, Records};
 use crate::domain::recovery::{Found, Scan};
 use crate::domain::worker::Saved;
+use crate::domain::worker_part::{Part, WorkerState};
 use crate::domain::worker_step::WorkerStep;
 
 use super::delegation_log::handoff_key;
@@ -203,11 +204,20 @@ pub struct OpenWorker {
     /// Tool calls made so far, and the latest one (`Bash cargo test`).
     pub tools: usize,
     pub activity: Option<String>,
+    /// The part of the plan it carries.
+    pub part: Part,
+    /// Starting, running, done, or stopped (its server is gone while it ran).
+    pub state: WorkerState,
 }
 
 /// The open workers of the project `repo`, from the registry in `<state_dir>/workers`,
 /// oldest first. Read only: nothing is adopted, changed or removed.
 pub fn open_workers(state_dir: &Path, repo: &Path) -> Vec<OpenWorker> {
+    open_workers_with(state_dir, repo, &super::process_liveness::ProcLiveness)
+}
+
+/// [`open_workers`], asking `liveness` whether each worker's server still runs.
+pub fn open_workers_with(state_dir: &Path, repo: &Path, liveness: &dyn Liveness) -> Vec<OpenWorker> {
     let key = handoff_key(repo);
     let store = Store { dir: state_dir.join("workers") };
     let mut out: Vec<OpenWorker> = store
@@ -216,7 +226,10 @@ pub fn open_workers(state_dir: &Path, repo: &Path) -> Vec<OpenWorker> {
         .filter(|s| handoff_key(&s.repo) == key)
         .map(|s| {
             let (tools, activity) = store.activity(&s.worker_id).map_or((0, None), |(n, a)| (n, Some(a)));
-            OpenWorker { worker_id: s.worker_id, provider: s.provider, model: s.model, created_ms: s.created_ms, running: s.running, shown: s.shown.len(), merged: s.merged.len(), tools, activity }
+            // A record without an owner was written before owners were stamped: its server is gone.
+            let owner_alive = s.owner.as_ref().is_some_and(|o| liveness.alive(o));
+            let state = WorkerState::of_record(s.running, owner_alive, tools);
+            OpenWorker { worker_id: s.worker_id, provider: s.provider, model: s.model, created_ms: s.created_ms, running: s.running, shown: s.shown.len(), merged: s.merged.len(), tools, activity, part: s.part, state }
         })
         .collect();
     out.sort_by_key(|w| w.created_ms);
@@ -274,6 +287,49 @@ mod step_log_tests {
         store.remove("w1-1");
         assert_eq!(worker_steps(&dir, "w1-1").len(), 4, "the log outlives the record");
         assert!(worker_steps(&dir, "../x").is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn open_workers_carry_their_part_and_a_state() {
+        use crate::domain::worker::Owner;
+        struct OnlyPid(u32);
+        impl Liveness for OnlyPid {
+            fn me(&self) -> Owner {
+                Owner { pid: self.0, start: None }
+            }
+            fn alive(&self, o: &Owner) -> bool {
+                o.pid == self.0
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("jev-open-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let repo = dir.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        let store = Store { dir: dir.join("workers") };
+        let saved = |id: &str, ms: u64, running: bool, pid: u32| Saved {
+            worker_id: id.into(),
+            path: dir.join(id),
+            repo: repo.clone(),
+            provider: "codex".into(),
+            model: "m".into(),
+            created_ms: ms,
+            running,
+            shown: Default::default(),
+            covered: Default::default(),
+            merged: Default::default(),
+            owner: Some(Owner { pid, start: None }),
+            part: Part::first(Some("tests"), ""),
+        };
+        store.save(&saved("w1-0", 1, true, 7));
+        store.save(&saved("w1-1", 2, true, 7));
+        store.note_activity("w1-1", 2, "Bash cargo test");
+        store.save(&saved("w1-2", 3, false, 7));
+        store.save(&saved("w1-3", 4, true, 99));
+        let open = open_workers_with(&dir, &repo, &OnlyPid(7));
+        let states: Vec<WorkerState> = open.iter().map(|w| w.state).collect();
+        assert_eq!(states, [WorkerState::Starting, WorkerState::Running, WorkerState::Done, WorkerState::Stopped]);
+        assert!(open.iter().all(|w| w.part.title == "tests"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

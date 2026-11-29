@@ -14,4 +14,5 @@ pub mod session_hits;
 pub mod screen_selection;
 pub mod session_picker;
 pub mod status_facts;
+pub mod team;
 pub mod transcript;

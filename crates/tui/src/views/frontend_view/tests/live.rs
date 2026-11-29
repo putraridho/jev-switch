@@ -4,7 +4,7 @@ use super::*;
 fn open_workers_are_listed_above_the_box_with_who_and_how_long() {
     use crate::app::screen_state::WorkerChip;
     let mut a = app();
-    let chip = |id: &str, running: bool, age_ms: u64| WorkerChip { id: id.into(), provider: "gemini".into(), model: "argon".into(), running, age_ms, tools: 0, activity: None };
+    let chip = |id: &str, running: bool, age_ms: u64| WorkerChip { id: id.into(), provider: "gemini".into(), model: "argon".into(), running, age_ms, tools: 0, activity: None, ..Default::default() };
     a.workers = vec![chip("w1", true, 42_000), chip("w2", false, 90_000)];
     let text = screen(&a, 80);
     assert!(text.contains("\n  TEAM ─") && text.contains("─ 1 LIVE · 1 TO REVIEW\n"), "{text}");

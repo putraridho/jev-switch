@@ -33,7 +33,7 @@ mod turn;
 mod tests;
 
 use actions::carry_out;
-use status::{provider_chips, refresh, route_label, worker_chips};
+use status::{provider_chips, refresh, route_label, team_done_text, worker_chips};
 use tty_io::{draw, fullscreen_wanted, keys_off, keys_on, term_env, width, KeyModes, FULLSCREEN};
 use turn::{start, Done, Stops};
 
@@ -149,7 +149,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
             app.providers = provider_chips(repl);
             if app.orchestrate && workers_read.is_none_or(|at| at.elapsed() >= WORKERS_IDLE_EVERY) {
                 workers_read = Some(Instant::now());
-                app.set_workers(worker_chips(state_dir.as_deref(), &project), Instant::now());
+                app.set_workers(worker_chips(state_dir.as_deref(), &project, app.team_since_ms()), Instant::now());
             }
             if app.mode != repl.engine.mode() {
                 app.mode = repl.adopt_mode(app.mode);
@@ -233,7 +233,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                 // registry about once a second.
                 if workers_read.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
                     workers_read = Some(Instant::now());
-                    app.set_workers(worker_chips(state_dir.as_deref(), &project), Instant::now());
+                    app.set_workers(worker_chips(state_dir.as_deref(), &project, app.team_since_ms()), Instant::now());
                     if let (Some(view), Some(state)) = (app.worker_view.as_mut(), state_dir.as_deref()) {
                         view.steps = jev_orchestration::infrastructure::worker_file::worker_steps(state, &view.id);
                     }
@@ -241,6 +241,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                 Vec::new()
             }
             done = finished(&mut task) => {
+                let mut after = Vec::new();
                 match done {
                     Some((repl, stops, flow)) => {
                         let flow_code = match flow {
@@ -256,6 +257,12 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                         refresh(&mut app, &repl);
                         // The line may have opened or closed workers: read the registry now.
                         workers_read = None;
+                        // Once per turn: a command run after it starts no turn of its own.
+                        let since = app.turn_started_ms.take();
+                        if app.orchestrate {
+                            let width = if app.fullscreen { crate::views::frontend_view::chat_width(width()) } else { width() };
+                            after.extend(team_done_text(&app, since, &project, width, style).map(Action::Print));
+                        }
                         let answer = repl.engine.last_answer();
                         if answer != answer_seen.as_deref() {
                             app.suggestion = answer.and_then(crate::input::suggest::next_prompt);
@@ -269,7 +276,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                     // The line's task panicked: the session is lost with it.
                     None => break 1,
                 }
-                Vec::new()
+                after
             }
         };
         // Everything else the session said meanwhile, in order, before the next redraw.

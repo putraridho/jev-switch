@@ -15,7 +15,7 @@ async fn delegate_starts_a_task_and_wait_returns_its_report() {
     assert_eq!(r["result"]["isError"], false);
     let started = r["result"]["content"][0]["text"].as_str().unwrap();
     assert!(started.starts_with("started task t1") && started.contains("call wait") && started.contains("Nothing lands"), "{started}");
-    assert_eq!(*api.delegated.lock().unwrap(), vec![DelegateRequest { brief: "add a retry".into(), files: vec!["src/net.rs".into()], read_only: false, review: true }]);
+    assert_eq!(*api.delegated.lock().unwrap(), vec![DelegateRequest { brief: "add a retry".into(), files: vec!["src/net.rs".into()], read_only: false, review: true, part: None }]);
     let r = send(&s, call(40, "wait", json!({}))).await;
     assert_eq!(r["result"]["isError"], false);
     let text = r["result"]["content"][0]["text"].as_str().unwrap();
@@ -63,7 +63,7 @@ async fn a_model_argument_is_ignored() {
     let r = send(&s, call(5, "delegate", json!({ "brief": "do it", "model": "claude-opus-5-5", "provider": "codex", "read_only": true }))).await;
     assert_eq!(r["result"]["isError"], false, "not rejected, just not heard");
     // The request the delegator received has only the three real fields; there is no place for a model.
-    assert_eq!(*api.delegated.lock().unwrap(), vec![DelegateRequest { brief: "do it".into(), files: vec![], read_only: true, review: false }]);
+    assert_eq!(*api.delegated.lock().unwrap(), vec![DelegateRequest { brief: "do it".into(), files: vec![], read_only: true, review: false, part: None }]);
     assert_eq!(parse_delegate(&json!({ "brief": "x", "model": "opus" })).unwrap(), parse_delegate(&json!({ "brief": "x" })).unwrap());
 }
 
