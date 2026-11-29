@@ -1,163 +1,251 @@
-//! The wording of `/extensions`, `/recipe`, `/hooks` and `jev-code ext list`.
+//! The wording of `/extensions`, `/skill`, `/recipe`, `/hooks` and `jev-code ext list`, in the
+//! jev look: a sheet opens under one bright rule (`━━ SKILLS ━━━━ 2 found`), kinds sit under
+//! spaced-capital sections, columns are named in faint above the rows, and what to type next
+//! sits below a dashed rule.
 
 use jev_approval::application::extension_hooks::{HookDef, Hooks};
 use jev_approval::application::extension_library::{Entry, Kind, Library};
 use jev_approval::application::extension_market::listing::{Listing, State};
 use jev_approval::domain::visible_text::visible;
-use crate::render::Style;
+use crate::render::look::{dashed, menu_top, section, Look};
+use crate::render::{display_width, truncate_to_width, Style};
 
-fn entry_row(e: &Entry, style: Style) -> String {
-    let steps = if e.kind == Kind::Recipe { format!(" · {} steps", e.steps.len()) } else { String::new() };
-    let about = if e.meta.description.is_empty() { String::new() } else { format!("  {}", e.meta.description) };
-    format!("  {}{about} {}", style.cyan(&e.usage()), style.dim(&format!("({}{steps})", e.origin)))
+/// `s` padded with spaces to `w` columns (never cut).
+fn pad(s: &str, w: usize) -> String {
+    format!("{s}{}", " ".repeat(w.saturating_sub(display_width(s))))
 }
 
-/// Commands, skills and recipes found, then what was skipped.
-pub fn library_text(lib: &Library, style: Style) -> String {
-    let mut lines = Vec::new();
+/// A file that was skipped: it failed to load, so the alert mark.
+fn problem(text: &str, lk: &Look) -> String {
+    format!("{} {}", lk.alert("✗"), lk.alert(text))
+}
+
+/// Something that waits for the person (trusting a project): the decide mark.
+fn needs_you(text: &str, lk: &Look) -> String {
+    format!("{} {}", lk.decide("◆"), lk.decide(text))
+}
+
+/// What to type next, below a dashed rule: `run /skill <name> · read /skill show <name>`.
+/// Commands sit in ink, the words around them faint. Steps that do not fit are left off whole
+/// (the first is cut rather than dropped).
+fn next_steps(pairs: &[(&str, &str)], width: usize, lk: &Look) -> Vec<String> {
+    let mut row = String::new();
+    let mut used = 0;
+    for (i, (does, cmd)) in pairs.iter().enumerate() {
+        let sep = if i == 0 { 0 } else { 3 };
+        let w = sep + display_width(does) + 1 + display_width(cmd);
+        if i > 0 && used + w > width {
+            break;
+        }
+        if i > 0 {
+            row.push_str(&lk.faint(" · "));
+        }
+        row.push_str(&format!("{} {}", lk.faint(does), lk.ink(cmd)));
+        used += w;
+    }
+    vec![dashed(width, lk), truncate_to_width(&row, width)]
+}
+
+/// `n noun` with the noun in the plural when `n` is not one.
+fn count(n: usize, noun: &str) -> String {
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
+}
+
+/// Rows of entries under faint column names: `name`, `from`, `about`. Recipes add their steps
+/// to `from`.
+fn entry_table(entries: &[&Entry], width: usize, lk: &Look) -> Vec<String> {
+    let from = |e: &Entry| if e.kind == Kind::Recipe { format!("{} · {}", e.origin, count(e.steps.len(), "step")) } else { e.origin.to_string() };
+    let name_w = entries.iter().map(|e| display_width(&e.usage())).max().unwrap_or(0).max(4);
+    let from_w = entries.iter().map(|e| display_width(&from(e))).max().unwrap_or(0).max(4);
+    let mut rows = vec![truncate_to_width(&lk.faint(&format!("  {}   {}   about", pad("name", name_w), pad("from", from_w))), width)];
+    for e in entries {
+        let about = if e.meta.description.is_empty() { lk.faint("no description") } else { lk.secondary(&visible(&e.meta.description)) };
+        let row = format!("  {}   {}   {about}", lk.ink(&pad(&e.usage(), name_w)), lk.secondary(&pad(&from(e), from_w)));
+        rows.push(truncate_to_width(&row, width));
+    }
+    rows
+}
+
+/// Commands, skills and recipes found, each kind under its section, then what was skipped.
+pub fn library_text(lib: &Library, style: Style, width: usize) -> String {
+    let lk = Look::new(style);
+    let found = Kind::ALL.iter().map(|k| count(lib.of_kind(*k).count(), k.noun())).collect::<Vec<_>>().join(" · ");
+    let mut lines = vec![menu_top("extensions", &found, width, &lk)];
     for kind in Kind::ALL {
         let entries: Vec<&Entry> = lib.of_kind(kind).collect();
-        lines.push(style.bold(&format!("{}s", kind.noun())) + &style.dim(&format!("  .jev/{}/", kind.dir())));
+        lines.push(String::new());
+        lines.push(section(&format!("{}s", kind.noun()), &entries.len().to_string(), width, &lk));
         if entries.is_empty() {
-            lines.push(style.dim("  none"));
+            lines.push(lk.faint(&format!("  none · .jev/{}/", kind.dir())));
+        } else {
+            lines.push(lk.faint(&format!("  .jev/{}/", kind.dir())));
+            lines.extend(entry_table(&entries, width, &lk));
         }
-        lines.extend(entries.into_iter().map(|e| entry_row(e, style)));
     }
-    for problem in &lib.problems {
-        lines.push(format!("{} {problem}", style.yellow("⚠")));
+    if !lib.problems.is_empty() {
+        lines.push(String::new());
     }
+    lines.extend(lib.problems.iter().map(|p| truncate_to_width(&problem(p, &lk), width)));
     lines.join("\n")
 }
 
-/// The installed extensions with whether their files still match.
+/// The installed extensions with whether their files still match: `✓ verified` in faint, or
+/// `✗ changed: files` in alert (the check failed).
 pub fn installed_text(listing: &[Listing], style: Style) -> String {
+    let lk = Look::new(style);
     if listing.is_empty() {
-        return style.dim("  no extensions installed (jev-code ext install <folder>)");
+        return format!("  {} {}", lk.faint("no extensions installed:"), lk.ink("jev-code ext install <folder>"));
     }
+    let name_w = listing.iter().map(|l| display_width(&l.name)).max().unwrap_or(0);
+    let ver_w = listing.iter().map(|l| display_width(&l.version)).max().unwrap_or(0);
     listing
         .iter()
         .map(|l| {
             let state = match &l.state {
-                State::Verified => style.green("verified"),
-                State::Changed(files) => style.yellow(&format!("changed: {}", files.join(", "))),
+                State::Verified => format!("{} {}", lk.ink("✓"), lk.faint("verified")),
+                State::Changed(files) => format!("{} {}", lk.alert("✗"), lk.alert(&format!("changed: {}", files.join(", ")))),
             };
-            format!("  {} {}  {state}", style.cyan(&l.name), l.version)
+            format!("  {}   {}   {state}", lk.ink(&pad(&l.name, name_w)), lk.secondary(&pad(&l.version, ver_w)))
         })
         .collect::<Vec<_>>()
         .join("\n")
 }
 
 /// `/recipe`: the recipes, and how to run one.
-pub fn recipes_text(lib: &Library, style: Style) -> String {
-    let rows: Vec<String> = lib.of_kind(Kind::Recipe).map(|e| entry_row(e, style)).collect();
-    if rows.is_empty() {
-        return format!("{}\n{}", style.dim("  no recipes yet"), style.dim("  write one in .jev/recipes/<name>.md: a `## step` heading per turn"));
+pub fn recipes_text(lib: &Library, style: Style, width: usize) -> String {
+    let lk = Look::new(style);
+    let recipes: Vec<&Entry> = lib.of_kind(Kind::Recipe).collect();
+    let mut lines = vec![menu_top("recipes", &format!("{} found", recipes.len()), width, &lk)];
+    if recipes.is_empty() {
+        lines.push(lk.faint("  no recipes yet"));
+        lines.extend(next_steps(&[("write one in", ".jev/recipes/<name>.md"), ("with a heading per turn:", "## step")], width, &lk));
+    } else {
+        lines.extend(entry_table(&recipes, width, &lk));
+        lines.extend(next_steps(&[("run one", "/recipe <name> [arguments]")], width, &lk));
     }
-    format!("{}\n{}", rows.join("\n"), style.dim("  run one with /recipe <name> [arguments]"))
+    lines.join("\n")
 }
 
 /// `/skill`: the skills as an aligned table, and how to use them.
-pub fn skills_text(lib: &Library, style: Style) -> String {
+pub fn skills_text(lib: &Library, style: Style, width: usize) -> String {
+    let lk = Look::new(style);
     let skills: Vec<&Entry> = lib.of_kind(Kind::Skill).collect();
+    let mut lines = vec![menu_top("skills", &format!("{} found", skills.len()), width, &lk)];
     if skills.is_empty() {
-        return [
-            style.dim("  no skills yet"),
-            style.dim("  a skill is a saved know-how the agent follows when you call it by name"),
-            format!("  start one: {}", style.cyan("/skill new <name> [what it is for]")),
-            style.dim("  or add .jev/skills/<name>/SKILL.md (also read from ~/.config/jev-code/skills)"),
-        ]
-        .join("\n");
+        lines.push(lk.faint("  no skills yet"));
+        lines.push(lk.faint("  a skill is a saved know-how the agent follows when you call it by name"));
+        lines.extend(next_steps(&[("start one", "/skill new <name> [what it is for]")], width, &lk));
+        lines.push(truncate_to_width(&format!("{} {} {}", lk.faint("or add"), lk.ink(".jev/skills/<name>/SKILL.md"), lk.faint("(also read from ~/.config/jev-code/skills)")), width));
+        return lines.iter().map(|l| truncate_to_width(l, width)).collect::<Vec<_>>().join("\n");
     }
-    let width = skills.iter().map(|e| e.usage().chars().count()).max().unwrap_or(0);
-    let mut lines = vec![style.bold(&format!("skills ({})", skills.len()))];
-    for e in &skills {
-        let usage = e.usage();
-        let pad = " ".repeat(width - usage.chars().count());
-        let about = if e.meta.description.is_empty() { style.dim("no description") } else { e.meta.description.clone() };
-        lines.push(format!("  {}{pad}  {about} {}", style.cyan(&usage), style.dim(&format!("({})", e.origin))));
+    lines.extend(entry_table(&skills, width, &lk));
+    for p in lib.problems.iter().filter(|p| p.contains("SKILL.md")) {
+        lines.push(truncate_to_width(&problem(p, &lk), width));
     }
-    for problem in lib.problems.iter().filter(|p| p.contains("SKILL.md")) {
-        lines.push(format!("{} {problem}", style.yellow("⚠")));
-    }
-    lines.push(String::new());
-    lines.push(style.dim("  run one: /skill <name> [arguments] (or just /<name>) · read one: /skill show <name> · start one: /skill new <name>"));
+    lines.extend(next_steps(&[("run", "/skill <name> [arguments]"), ("or", "/<name>"), ("read", "/skill show <name>"), ("start", "/skill new <name>")], width, &lk));
     lines.join("\n")
 }
 
+/// The rule that runs down the left of a skill's text, like a draft held up to be read.
+const QUOTE: &str = "┆ ";
+
 /// `/skill show <name>`: what a skill says and where it lives, so it can be read before it runs.
-pub fn skill_text(e: &Entry, style: Style) -> String {
-    let mut lines = vec![format!("{}  {}", style.bold(&e.usage()), style.dim(&format!("({})", e.origin)))];
+/// The name heads the sheet; SAFETY says what mode it runs in and FILE where it lives; the
+/// text itself sits behind a dashed left rule.
+pub fn skill_text(e: &Entry, style: Style, width: usize) -> String {
+    let lk = Look::new(style);
+    let mut lines = vec![menu_top(&e.name, &e.origin.to_string(), width, &lk), lk.strong(&e.usage())];
     if !e.meta.description.is_empty() {
-        lines.push(format!("  {}", e.meta.description));
+        lines.push(lk.ink(&visible(&e.meta.description)));
     }
-    let mut facts = vec![e.path.display().to_string()];
-    if let Some(mode) = e.meta.mode {
-        facts.push(format!("runs in {mode} mode"));
-    }
-    lines.push(style.dim(&format!("  {}", facts.join(" · "))));
+    let mode = match e.meta.mode {
+        Some(mode) => format!("asks for {mode} mode (never widens yours)"),
+        None => "runs in your current mode".to_string(),
+    };
+    lines.push(String::new());
+    lines.push(section("safety", "", width, &lk));
+    lines.push(lk.secondary(&mode));
+    lines.push(String::new());
+    lines.push(section("file", "", width, &lk));
+    lines.push(lk.secondary(&e.path.display().to_string()));
     lines.push(String::new());
     let body = e.steps.first().map_or("", |s| s.body.as_str());
-    lines.extend(body.lines().map(|l| if l.is_empty() { String::new() } else { format!("  {}", jev_approval::domain::visible_text::visible(l)) }));
-    lines.push(String::new());
-    lines.push(style.dim(format!("  run it: /skill {} {}", e.name, if e.meta.hint.is_empty() { "" } else { &e.meta.hint }).trim_end()));
-    lines.join("\n")
+    lines.extend(body.lines().map(|l| format!("{}{}", lk.rule_ink(QUOTE), lk.secondary(&visible(l)))));
+    let run = format!("/skill {} {}", e.name, e.meta.hint);
+    lines.extend(next_steps(&[("run it:", run.trim_end())], width, &lk));
+    lines.iter().map(|l| truncate_to_width(l, width)).collect::<Vec<_>>().join("\n")
+}
+
+/// One hook: event in ink, tool in secondary, the command it runs faint (secondary when it is
+/// waiting for approval, so it can be read).
+fn hook_row(d: &HookDef, run_readable: bool, lk: &Look) -> String {
+    let run = visible(&d.run);
+    let run = if run_readable { lk.secondary(&run) } else { lk.faint(&run) };
+    format!("  {}  {}  {run}", lk.ink(d.event.as_str()), lk.secondary(&visible(d.tool.as_deref().unwrap_or("*"))))
 }
 
 /// `/hooks`.
-pub fn hooks_text(hooks: &Hooks, style: Style) -> String {
-    let mut lines: Vec<String> = hooks
-        .defs()
-        .iter()
-        .map(|d| format!("  {} {}  {}", style.cyan(d.event.as_str()), visible(d.tool.as_deref().unwrap_or("*")), style.dim(&visible(&d.run))))
-        .collect();
-    if lines.is_empty() {
-        lines.push(style.dim("  no hooks (.jev/hooks.json or the config folder's hooks.json)"));
+pub fn hooks_text(hooks: &Hooks, style: Style, width: usize) -> String {
+    let lk = Look::new(style);
+    let on = hooks.defs().len();
+    let mut lines = vec![menu_top("hooks", &format!("{on} on"), width, &lk)];
+    lines.extend(hooks.defs().iter().map(|d| hook_row(d, false, &lk)));
+    if on == 0 {
+        lines.push(format!("  {} {} {}", lk.faint("no hooks:"), lk.ink(".jev/hooks.json"), lk.faint("or the config folder's hooks.json")));
     }
     if hooks.skipped_untrusted > 0 {
-        lines.push(format!("{} {} hook(s) in this project are off until you trust it: /hooks trust", style.yellow("⚠"), hooks.skipped_untrusted));
-        lines.extend(hooks.untrusted_defs().iter().map(|d| {
-            format!("  {} {}  {}", style.cyan(d.event.as_str()), visible(d.tool.as_deref().unwrap_or("*")), visible(&d.run))
-        }));
+        lines.push(String::new());
+        lines.push(needs_you(&format!("{} hook(s) in this project are off until you trust it: /hooks trust", hooks.skipped_untrusted), &lk));
+        lines.extend(hooks.untrusted_defs().iter().map(|d| hook_row(d, true, &lk)));
     }
     if !hooks.untrusted_settings().is_empty() {
-        lines.push(format!("{} this project's .claude/settings.json is off until you trust it: /hooks trust. It holds:", style.yellow("⚠")));
-        lines.extend(hooks.untrusted_settings().iter().map(|(what, value)| format!("  {}  {}", style.cyan(&visible(what)), visible(value))));
+        lines.push(String::new());
+        lines.push(needs_you("this project's .claude/settings.json is off until you trust it: /hooks trust. It holds:", &lk));
+        lines.extend(hooks.untrusted_settings().iter().map(|(what, value)| format!("  {}  {}", lk.ink(&visible(what)), lk.secondary(&visible(value)))));
     }
-    for problem in &hooks.problems {
-        lines.push(format!("{} {problem}", style.yellow("⚠")));
-    }
-    lines.join("\n")
+    lines.extend(hooks.problems.iter().map(|p| problem(p, &lk)));
+    lines.iter().map(|l| truncate_to_width(l, width)).collect::<Vec<_>>().join("\n")
 }
 
 /// The project commands approved by `/hooks trust`.
-pub fn approved_hooks_text(defs: &[HookDef], style: Style) -> String {
-    let mut lines = vec!["  project hooks approved:".to_string()];
+pub fn approved_hooks_text(defs: &[HookDef], style: Style, width: usize) -> String {
+    let lk = Look::new(style);
+    let mut lines = vec![section("project hooks approved", &defs.len().to_string(), width, &lk)];
     if defs.is_empty() {
-        lines.push(style.dim("  none"));
+        lines.push(lk.faint("  none"));
     }
-    lines.extend(defs.iter().map(|d| {
-        format!("  {} {}  {}", style.cyan(d.event.as_str()), visible(d.tool.as_deref().unwrap_or("*")), visible(&d.run))
-    }));
-    lines.join("\n")
+    lines.extend(defs.iter().map(|d| hook_row(d, true, &lk)));
+    lines.iter().map(|l| truncate_to_width(l, width)).collect::<Vec<_>>().join("\n")
 }
 
 /// What the project's `.claude/settings.json` makes Claude Code run or allow, which
 /// `/hooks trust` approves together with the hooks (see `hooks::claude_settings_preview`).
-pub fn approved_settings_text(preview: &[(String, String)], style: Style) -> String {
+pub fn approved_settings_text(preview: &[(String, String)], style: Style, width: usize) -> String {
     if preview.is_empty() {
         return String::new();
     }
-    let mut lines = vec!["  project .claude/settings.json approved:".to_string()];
-    lines.extend(preview.iter().map(|(what, value)| format!("  {}  {}", style.cyan(&visible(what)), visible(value))));
-    lines.join("\n")
+    let lk = Look::new(style);
+    let mut lines = vec![section("claude settings approved", "", width, &lk), lk.faint("  from this project's .claude/settings.json")];
+    lines.extend(preview.iter().map(|(what, value)| format!("  {}  {}", lk.ink(&visible(what)), lk.secondary(&visible(value)))));
+    lines.iter().map(|l| truncate_to_width(l, width)).collect::<Vec<_>>().join("\n")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::strip_ansi;
     use jev_approval::application::extension_library::Origin;
     use jev_approval::domain::extension_frontmatter::Meta;
     use std::path::PathBuf;
+
+    const W: usize = 60;
+
+    fn fits(text: &str, width: usize) {
+        for line in text.lines() {
+            assert!(display_width(line) <= width, "{line:?} is wider than {width}");
+        }
+        assert!(!text.contains('\x1b'), "escape bytes with colour off: {text:?}");
+    }
 
     #[test]
     fn rows_name_the_usage_the_origin_and_the_steps() {
@@ -165,10 +253,17 @@ mod tests {
             entries: vec![Entry { name: "ship".into(), kind: Kind::Recipe, origin: Origin::User, meta: Meta { description: "Ship".into(), hint: "[tag]".into(), mode: None }, steps: vec![], path: PathBuf::new() }],
             problems: vec!["x.md: no body".into()],
         };
-        let text = library_text(&lib, Style::off());
-        assert!(text.contains("/ship [tag]  Ship (user · 0 steps)") && text.contains("⚠ x.md: no body"), "{text}");
-        assert!(recipes_text(&Library::default(), Style::off()).contains("no recipes yet"));
-        assert!(recipes_text(&lib, Style::off()).contains("/recipe <name>"));
+        let text = library_text(&lib, Style::off(), W);
+        assert!(text.starts_with("━━ EXTENSIONS ━"), "{text}");
+        assert!(text.lines().next().unwrap().ends_with(" 0 commands · 0 skills · 1 recipe"), "{text}");
+        assert!(text.contains("\nRECIPES ─") && text.contains("  none · .jev/skills/"), "{text}");
+        assert!(text.contains("  name          from             about\n  /ship [tag]   user · 0 steps   Ship"), "{text}");
+        assert!(text.ends_with("✗ x.md: no body"), "{text}");
+        fits(&text, W);
+        assert!(recipes_text(&Library::default(), Style::off(), W).contains("no recipes yet"));
+        let recipes = recipes_text(&lib, Style::off(), W);
+        assert!(recipes.starts_with("━━ RECIPES ━") && recipes.ends_with("┄\nrun one /recipe <name> [arguments]"), "{recipes}");
+        fits(&recipes, W);
     }
 
     fn skill(name: &str, description: &str, hint: &str) -> Entry {
@@ -185,25 +280,43 @@ mod tests {
     #[test]
     fn skills_line_up_and_explain_how_to_use_them() {
         let lib = Library { entries: vec![skill("db", "Query the db", "[table]"), skill("review-pr", "", "")], problems: vec!["a/SKILL.md: no body".into(), "b.md: other".into()] };
-        let text = skills_text(&lib, Style::off());
-        assert!(text.starts_with("skills (2)"), "{text}");
-        assert!(text.contains("  /db [table]  Query the db (project)\n"), "{text}");
-        assert!(text.contains("  /review-pr   no description (project)"), "{text}");
-        assert!(text.contains("⚠ a/SKILL.md: no body") && !text.contains("b.md"), "only skill problems: {text}");
-        assert!(text.contains("/skill show <name>") && text.contains("/skill new <name>"), "{text}");
+        let text = skills_text(&lib, Style::off(), 100);
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(lines[0].starts_with("━━ SKILLS ━") && lines[0].ends_with(" 2 found"), "{text}");
+        assert_eq!(lines[1], "  name          from      about");
+        assert_eq!(lines[2], "  /db [table]   project   Query the db");
+        assert_eq!(lines[3], "  /review-pr    project   no description");
+        assert!(text.contains("✗ a/SKILL.md: no body") && !text.contains("b.md"), "only skill problems: {text}");
+        assert!(text.contains("\n┄┄┄") && text.contains("read /skill show <name>") && text.contains("start /skill new <name>"), "{text}");
+        fits(&text, 100);
+        fits(&skills_text(&lib, Style::off(), 30), 30);
+        let lk = Look::with(Style::on(), crate::render::ColorDepth::TrueColor, false);
+        assert_eq!(strip_ansi(&entry_table(&lib.entries.iter().collect::<Vec<_>>(), 100, &lk).join("\n")), lines[1..4].join("\n"));
     }
 
     #[test]
     fn no_skills_says_how_to_start_one() {
-        let text = skills_text(&Library::default(), Style::off());
-        assert!(text.contains("no skills yet") && text.contains("/skill new <name>"), "{text}");
+        let text = skills_text(&Library::default(), Style::off(), W);
+        assert!(text.starts_with("━━ SKILLS ━") && text.contains(" 0 found"), "{text}");
+        assert!(text.contains("no skills yet") && text.contains("start one /skill new <name>"), "{text}");
+        fits(&text, W);
     }
 
     #[test]
-    fn a_skill_shows_its_header_body_and_how_to_run_it() {
-        let text = skill_text(&skill("db", "Query the db", "[table]"), Style::off());
-        assert!(text.starts_with("/db [table]  (project)\n  Query the db\n  /p/.jev/skills/x/SKILL.md\n\n  Do it.\n\n  Then $ARGUMENTS\n"), "{text}");
-        assert!(text.ends_with("run it: /skill db [table]"), "{text}");
+    fn a_skill_shows_its_header_safety_file_body_and_how_to_run_it() {
+        let text = skill_text(&skill("db", "Query the db", "[table]"), Style::off(), W);
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(lines[0].starts_with("━━ DB ━") && lines[0].ends_with(" project"), "{text}");
+        assert_eq!(&lines[1..3], ["/db [table]", "Query the db"]);
+        assert!(lines[4].starts_with("SAFETY ─") && lines[5] == "runs in your current mode", "{text}");
+        assert!(lines[7].starts_with("FILE ─") && lines[8] == "/p/.jev/skills/x/SKILL.md", "{text}");
+        assert_eq!(&lines[10..13], ["┆ Do it.", "┆ ", "┆ Then $ARGUMENTS"]);
+        assert!(text.ends_with("┄\nrun it: /skill db [table]"), "{text}");
+        fits(&text, W);
+        let mut planned = skill("db", "", "");
+        planned.meta.mode = Some("plan".parse().unwrap());
+        let text = skill_text(&planned, Style::off(), W);
+        assert!(text.contains("\nasks for plan mode (never widens yours)\n") && text.ends_with("run it: /skill db"), "{text}");
     }
 
     #[test]
@@ -211,14 +324,15 @@ mod tests {
         let ok = Listing { name: "a".into(), version: "1".into(), source: PathBuf::new(), state: State::Verified };
         let bad = Listing { state: State::Changed(vec!["commands/x.md".into()]), name: "b".into(), ..ok.clone() };
         let text = installed_text(&[ok, bad], Style::off());
-        assert!(text.contains("a 1  verified") && text.contains("changed: commands/x.md"), "{text}");
+        assert!(text.contains("  a   1   ✓ verified") && text.contains("✗ changed: commands/x.md"), "{text}");
         assert!(installed_text(&[], Style::off()).contains("no extensions installed"));
     }
 
     #[test]
     fn hooks_text_lists_and_warns() {
-        let text = hooks_text(&Hooks::none(std::path::Path::new("/p")), Style::off());
-        assert!(text.contains("no hooks"));
+        let text = hooks_text(&Hooks::none(std::path::Path::new("/p")), Style::off(), W);
+        assert!(text.starts_with("━━ HOOKS ━") && text.contains("no hooks"), "{text}");
+        fits(&text, W);
     }
 
     #[test]
@@ -230,11 +344,21 @@ mod tests {
         std::fs::write(dir.join(".jev/hooks.json"), r#"{"hooks":[{"event":"turn_start","run":"echo first\n\u001bsecond"}]}"#).unwrap();
         let places = Places { project: dir.clone(), user: Some(dir.join("cfg")) };
         let loaded = Hooks::load(&places);
-        let text = hooks_text(&loaded, Style::off());
+        let text = hooks_text(&loaded, Style::off(), 100);
+        assert!(text.contains("◆ 1 hook(s) in this project are off until you trust it"), "{text}");
         assert!(text.contains("turn_start") && text.contains("echo first␊␛second"), "{text}");
         let (_, defs) = jev_approval::application::extension_hooks::trust::trust_project_with_preview(places.user.as_deref().unwrap(), &dir).unwrap();
-        let approved = approved_hooks_text(&defs, Style::off());
+        let approved = approved_hooks_text(&defs, Style::off(), 100);
+        assert!(approved.starts_with("PROJECT HOOKS APPROVED ─") && approved.lines().next().unwrap().ends_with(" 1"), "{approved}");
         assert!(approved.contains("turn_start") && approved.contains("echo first␊␛second"), "{approved}");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn approved_settings_name_their_file() {
+        assert_eq!(approved_settings_text(&[], Style::off(), W), "");
+        let text = approved_settings_text(&[("hook".into(), "make lint".into())], Style::off(), W);
+        assert!(text.starts_with("CLAUDE SETTINGS APPROVED ─") && text.ends_with("\n  hook  make lint"), "{text}");
+        assert!(text.contains(".claude/settings.json"), "{text}");
     }
 }
