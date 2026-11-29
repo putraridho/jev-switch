@@ -161,7 +161,7 @@ async fn permissions_lists_adds_removes_and_adds_folders() {
     let mut r = rig("perms", ANSWER);
     run(&mut r, "/permissions").await;
     let o = r.out.text();
-    assert!(o.contains("Permissions") && o.contains("none yet"), "{o}");
+    assert!(o.contains("PERMISSIONS") && o.contains("none yet"), "{o}");
     r.out.clear();
 
     run(&mut r, "/permissions allow Bash(cargo test:*)").await;
@@ -179,7 +179,7 @@ async fn permissions_lists_adds_removes_and_adds_folders() {
 
     run(&mut r, "/permissions").await;
     let o = r.out.text();
-    assert!(o.contains("Bash(cargo test:*)") && o.contains("additional folders"), "{o}");
+    assert!(o.contains("Bash(cargo test:*)") && o.contains("FOLDERS"), "{o}");
     let file = std::fs::read_to_string(r.dir.join(".claude/settings.local.json")).unwrap();
     assert!(file.contains("Bash(cargo test:*)") && file.contains("additionalDirectories"), "{file}");
     r.out.clear();

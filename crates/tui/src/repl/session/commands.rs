@@ -70,7 +70,7 @@ impl Repl {
         };
         match outcome {
             Ok(Some(line)) => self.console.out(&line),
-            Ok(None) => self.page_out(&uifmt::permissions_text(&claude_settings_file::listing(&dir, home), style, &dir)),
+            Ok(None) => self.page_out(&uifmt::permissions_text(&claude_settings_file::listing(&dir, home), self.engine.mode().name(), style, self.console.width(), &dir)),
             Err(message) => self.console.out(&format!("{} {message}", style.yellow("⚠"))),
         }
     }

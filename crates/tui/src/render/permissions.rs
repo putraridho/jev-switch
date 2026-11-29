@@ -8,7 +8,8 @@ use crate::render::diffview::edit_lines::paint_edit_lines;
 use jev_approval::domain::always_plan::Settled;
 use crate::render::style::Style;
 use crate::render::text::one_line;
-use crate::render::width::{char_width, clamp_width, display_width};
+use crate::render::look::{self, Look};
+use crate::render::width::{char_width, clamp_width, display_width, truncate_to_width};
 
 /// The most rows of input the question prints itself; more goes through the pager, so that
 /// the whole of it is on screen before a key approves it.
@@ -140,42 +141,105 @@ pub fn permission_prompt(q: &Question) -> Prompt {
     Prompt { text, full: Some(join(&[&top, &rows])), tail }
 }
 
-/// What the answer to an approval question looks like once the engine has settled it: "always"
-/// only for what was really saved, and a failed save in words on a second line.
+/// What the answer to an approval question looks like once the engine has settled it: a quiet
+/// secondary line with its mark (`✓ allowed`, `✗ denied`), "always" only for what was really
+/// saved, and a failed save in words on a second line.
 pub fn permission_answered(settled: &Settled, style: Style) -> String {
+    let lk = Look::new(style);
+    let ok = |rest: &str| format!("{} {}", lk.added("\u{2713}"), lk.secondary(rest));
+    let quiet = |mark: &str, rest: &str| lk.secondary(&format!("{mark} {rest}"));
     match settled {
-        Settled::Allowed => style.green("\u{2713} allowed"),
-        Settled::Remembered(always) => format!("{} {}", style.green("\u{2713} allowed, and always in this project:"), one_line(&always.label())),
-        Settled::NotSaved(e) => format!("{}\n{}", style.green("\u{2713} allowed"), one_line(&format!("[permissions] {e}; allowed this once, nothing was saved"))),
-        Settled::Denied(_) => style.yellow("\u{2717} denied"),
-        Settled::Stopped => style.yellow("\u{25a0} stopped"),
+        Settled::Allowed => ok("allowed"),
+        Settled::Remembered(always) => ok(&format!("allowed, and always in this project: {}", one_line(&always.label()))),
+        Settled::NotSaved(e) => format!("{}\n{}", ok("allowed"), lk.alert(&one_line(&format!("[permissions] {e}; allowed this once, nothing was saved")))),
+        Settled::Denied(_) => quiet("\u{2717}", "denied"),
+        Settled::Stopped => quiet("\u{25a0}", "stopped"),
     }
 }
 
 pub use jev_approval::domain::permission_request::{allowed_by_setting, auto_allowed, denied_without_asking, remembered_allowed};
 
-/// The `/permissions` screen: the project's rules and folders, then the user-level rules.
-pub fn permissions_text(l: &jev_approval::domain::listing::Listing, style: Style, project_dir: &Path) -> String {
+/// One rule on the `/permissions` screen and where it comes from.
+struct RuleRow<'a> {
+    rule: String,
+    /// Flush right: `this project`, or `you · read only`.
+    from: &'a str,
+    /// The detail's first line after the rule: where it is saved.
+    saved: String,
+}
+
+/// A tab word: `Allowed 2`, in ink when it is the one shown, faint otherwise.
+fn tab(name: &str, count: usize) -> String {
+    format!("{name} {count}")
+}
+
+/// `left` then `right` flush right across `width`; `right` is left off when both do not fit.
+fn spread(left: String, left_w: usize, right: &str, width: usize, lk: &Look) -> String {
+    let rw = display_width(right);
+    if right.is_empty() || left_w + 2 + rw > width {
+        return truncate_to_width(&left, width);
+    }
+    format!("{left}{}{}", " ".repeat(width - left_w - rw), lk.faint(right))
+}
+
+/// The `/permissions` screen under a bright rule: the tabs as words (the allowed rules shown,
+/// underlined in ink), each rule with where it comes from, the first rule's detail under a
+/// dashed rule, the extra folders, problems, and the subcommands as keycaps.
+pub fn permissions_text(l: &jev_approval::domain::listing::Listing, mode: &str, style: Style, width: usize, project_dir: &Path) -> String {
+    let (lk, width) = (Look::new(style), clamp_width(width));
     let show = |path: &Path| relativize_paths(&path.display().to_string(), project_dir);
-    let mut lines = vec![style.bold("Permissions"), format!("  {}", style.dim(&format!("project rules ({})", show(&l.local_path))))];
-    if l.allow.is_empty() {
-        lines.push(format!("    {}", style.dim("none yet: answer `a` at a question, or use /permissions allow <rule> (e.g. /permissions allow Bash(cargo test:*))")));
-    }
-    lines.extend(l.allow.iter().map(|r| format!("    {}", one_line(r))));
+    let project = show(&l.local_path);
+    let user = l.user_path.as_deref().map(|p| p.display().to_string());
+    let rows: Vec<RuleRow> = l
+        .allow
+        .iter()
+        .map(|r| RuleRow { rule: one_line(r), from: "this project", saved: format!("saved in {project}") })
+        .chain(l.user_allow.iter().map(|r| RuleRow {
+            rule: one_line(r),
+            from: "you \u{b7} read only",
+            saved: user.as_deref().map_or_else(|| "your rules, read only".to_string(), |p| format!("saved in {p}, read only")),
+        }))
+        .collect();
+
+    let right = if mode.is_empty() { String::new() } else { format!("mode {mode}") };
+    let mut lines = vec![look::menu_top("permissions", &right, width, &lk), String::new()];
+    let shown = tab("Allowed", rows.len());
+    let mut tabs = lk.ink(&shown);
     if !l.directories.is_empty() {
-        lines.push(format!("  {}", style.dim("additional folders")));
-        lines.extend(l.directories.iter().map(|d| format!("    {}", one_line(d))));
+        tabs.push_str(&format!("   {}", lk.faint(&tab("Folders", l.directories.len()))));
     }
-    if !l.user_allow.is_empty() {
-        let path = l.user_path.as_deref().map(|p| format!(" ({})", p.display())).unwrap_or_default();
-        lines.push(format!("  {}", style.dim(&format!("your rules{path}, read only"))));
-        lines.extend(l.user_allow.iter().map(|r| format!("    {}", one_line(r))));
+    lines.push(truncate_to_width(&tabs, width));
+    lines.push(lk.ink(&"\u{2500}".repeat(display_width(&shown).min(width))));
+
+    if rows.is_empty() {
+        let none = "none yet: answer `a` at a question, or use /permissions allow <rule> (e.g. /permissions allow Bash(cargo test:*))";
+        lines.push(truncate_to_width(&format!("  {}", lk.faint(none)), width));
     }
-    lines.extend(l.problems.iter().map(|p| format!("  {} {}", style.yellow("\u{26a0}"), one_line(p))));
-    lines.push(format!(
-        "  {}",
-        style.dim("Rules apply to Claude and DeepSeek (both run through Claude Code). Codex, Gemini and Grok decide for themselves.")
-    ));
+    for (i, r) in rows.iter().enumerate() {
+        let text = format!("{}{}", look::marker(i == 0), r.rule);
+        let painted = if i == 0 { lk.strong(&text) } else { lk.secondary(&text) };
+        lines.push(spread(painted, display_width(&text), r.from, width, &lk));
+    }
+    lines.push(look::dashed(width, &lk));
+    if let Some(first) = rows.first() {
+        lines.push(truncate_to_width(&format!("{}  {}", lk.ink(&first.rule), lk.secondary(&first.saved)), width));
+    }
+    lines.push(truncate_to_width(&lk.secondary("for Claude and DeepSeek, which run through Claude Code"), width));
+    lines.push(truncate_to_width(&lk.faint("Codex, Gemini and Grok decide for themselves"), width));
+
+    if !l.directories.is_empty() {
+        lines.push(String::new());
+        lines.push(look::section("folders", &l.directories.len().to_string(), width, &lk));
+        lines.extend(l.directories.iter().map(|d| truncate_to_width(&format!("  {}", lk.secondary(&one_line(d))), width)));
+    }
+    if !l.problems.is_empty() {
+        lines.push(String::new());
+        lines.extend(l.problems.iter().map(|p| truncate_to_width(&format!("{} {}", lk.alert("\u{2717}"), lk.secondary(&one_line(p))), width)));
+    }
+    lines.push(String::new());
+    let lead = "/permissions  ";
+    let hints = look::keys(&[("allow", "new rule"), ("remove", "remove a rule"), ("dir", "add a folder")], width.saturating_sub(lead.len()), &lk);
+    lines.push(format!("{}{hints}", lk.faint(lead)));
     lines.join("\n")
 }
 
@@ -309,23 +373,69 @@ mod tests {
         assert!(hint.starts_with("✗ denied Bash") && hint.contains("CODE_ALLOWED_TOOLS") && hint.contains("/permissions"), "{hint}");
     }
 
-    #[test]
-    fn the_permissions_screen_lists_rules_folders_user_rules_and_problems() {
-        let l = jev_approval::domain::listing::Listing {
+    fn listing() -> jev_approval::domain::listing::Listing {
+        jev_approval::domain::listing::Listing {
             local_path: "/proj/.claude/settings.local.json".into(),
             allow: vec!["Bash(cargo test:*)".into()],
             directories: vec!["/opt/data".into()],
             user_path: Some("/home/u/.claude/settings.json".into()),
             user_allow: vec!["Bash(git status:*)".into()],
             problems: vec!["/x: not valid JSON".into()],
-        };
-        let text = permissions_text(&l, OFF, Path::new("/proj"));
-        for want in ["Permissions", ".claude/settings.local.json", "    Bash(cargo test:*)", "additional folders", "    /opt/data",
-                     "read only", "    Bash(git status:*)", "⚠ /x: not valid JSON", "Codex, Gemini and Grok decide"] {
-            assert!(text.contains(want), "{want}: {text}");
         }
-        let empty = permissions_text(&jev_approval::domain::listing::Listing { allow: vec![], directories: vec![], user_allow: vec![], problems: vec![], ..l }, OFF, Path::new("/proj"));
-        assert!(empty.contains("none yet") && !empty.contains("additional folders") && !empty.contains("read only"), "{empty}");
+    }
+
+    #[test]
+    fn the_permissions_screen_lists_rules_folders_user_rules_and_problems() {
+        let text = permissions_text(&listing(), "edit", OFF, 60, Path::new("/proj"));
+        let want = [
+            "━━ PERMISSIONS ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ mode edit",
+            "",
+            "Allowed 2   Folders 1",
+            "─────────",
+            "▸ Bash(cargo test:*)                            this project",
+            "  Bash(git status:*)                         you · read only",
+            "┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄",
+            "Bash(cargo test:*)  saved in .claude/settings.local.json",
+            "for Claude and DeepSeek, which run through Claude Code",
+            "Codex, Gemini and Grok decide for themselves",
+            "",
+            "FOLDERS ────────────────────────────────────────────────── 1",
+            "  /opt/data",
+            "",
+            "✗ /x: not valid JSON",
+            "",
+            "/permissions  [allow] new rule   [remove] remove a rule",
+        ];
+        assert_eq!(lines(&text), want, "{text}");
+        for row in lines(&text) {
+            assert!(display_width(row) <= 60, "{row:?}");
+        }
+        let l = listing();
+        let empty = permissions_text(&jev_approval::domain::listing::Listing { allow: vec![], directories: vec![], user_allow: vec![], problems: vec![], ..l }, "edit", OFF, 60, Path::new("/proj"));
+        assert!(empty.contains("Allowed 0") && empty.contains("none yet") && !empty.contains("Folders") && !empty.contains("read only"), "{empty}");
+    }
+
+    #[test]
+    fn the_permissions_screen_is_width_safe_and_plain_without_colour() {
+        for width in [20usize, 33, 80, 140] {
+            let text = permissions_text(&listing(), "ask", OFF, width, Path::new("/proj"));
+            no_esc(&text);
+            for row in lines(&text) {
+                assert!(display_width(row) <= width.max(MIN_WIDTH), "width {width}: {row:?}");
+            }
+        }
+        let on = strip_ansi(&permissions_text(&listing(), "edit", ON, 80, Path::new("/proj")));
+        let off = permissions_text(&listing(), "edit", OFF, 80, Path::new("/proj"));
+        // Only the keycaps differ: ` allow ` on a raised cell with colour, `[allow]` without.
+        assert_eq!(on.lines().rev().skip(1).collect::<Vec<_>>(), off.lines().rev().skip(1).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn answer_lines_are_quiet_and_marked() {
+        let allowed = permission_answered(&Settled::Allowed, ON);
+        assert_eq!(strip_ansi(&allowed), "✓ allowed");
+        assert!(allowed.contains('\x1b') && !allowed.contains("\x1b[32m\u{2713} allowed"), "only the mark is coloured: {allowed:?}");
+        assert_eq!(strip_ansi(&permission_answered(&Settled::Denied("x".into()), ON)), "✗ denied");
     }
 
     #[test]
