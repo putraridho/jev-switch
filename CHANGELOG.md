@@ -4,6 +4,10 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.19.0
+
+A calmer chat that reads at a glance, and motion on the full screen.
+
 - **A long turn reads at a glance.** Your message sits on a faint band across the chat. Step rows have a faint arrow, the verb in bold (`→ route`, `→ read`) and the detail in ink. Shell commands that only look (`sed`, `cat`, `rg`, `ls`, `git diff`, `gh pr view` and the like) are counted in the run's row, as in `→ read   9 files · searched 1 · ran 1 command   ✓ all exit 0`. The row adds `· 1 failed` in rust only when one of them failed.
 - **A command that changes or tests something gets one row** on a raised band, `$ cargo test -p watch   ✗ exit 101 · 2.3s`, with its real exit code and how long it took: green when it exited 0, bold rust when it did not. Its output still goes to the model; it is no longer dumped into the chat. What a command prints no longer decides whether it failed: only its exit status does.
 - **Thoughts are out of the chat.** The latest one shows faint and italic on the working row (`● thinking · …`). The closing row counts them (`Worked for 3m 04s · ✓ codex · 8 thoughts in /thinking`), and `/thinking on` still prints them in full.
