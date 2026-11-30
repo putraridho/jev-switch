@@ -44,7 +44,7 @@ impl Engine {
         // The backend served a different model than asked: show what really answered and, on
         // later turns, steer automatic routing away from a backend that ignores the model it
         // is given.
-        let swapped = swap.filter(|s| s.served != spec.id);
+        let swapped = swap.filter(|s| !s.serves(spec.id));
         if swapped.is_some() {
             self.routing.steered_off = Some(spec.provider);
         }

@@ -269,6 +269,32 @@ fi
 exit 0
 """
 
+# A logged-in `codex` that answers every turn and keeps its arguments in `codex-args.txt`. A
+# prompt with "reroute" in it is answered the way the AI Controller answers when it serves
+# another model than the one asked for (`-m`): its switch notice opens the reply.
+FAKE_CODEX = r"""#!/bin/sh
+if [ "$1" = "login" ]; then
+  echo "Logged in using ChatGPT"
+  exit 0
+fi
+[ "$1" = "exec" ] || exit 0
+printf '%s\n' "$@" > "$FAKE_PIDS/codex-args.txt"
+prompt=$(cat)
+model=""
+prev=""
+for arg in "$@"; do
+  [ "$prev" = "-m" ] && model="$arg"
+  prev="$arg"
+done
+case "$prompt" in
+  *reroute*) text="AI Controller switched to **gpt-6-luna** (requested $model).\\n\\nFAKE CODEX ANSWER" ;;
+  *) text="FAKE CODEX ANSWER" ;;
+esac
+printf '%s\n' '{"type":"thread.started","thread_id":"thread-1"}'
+printf '%s\n' "{\"type\":\"item.completed\",\"item\":{\"id\":\"i1\",\"type\":\"agent_message\",\"text\":\"$text\"}}"
+printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":0,"output_tokens":3}}'
+"""
+
 TOOLS = ["git", "sh", "bash", "sleep", "cat", "tail", "head", "env", "printf", "echo", "mkdir", "rm", "uname", "id", "tr", "sed", "grep", "date"]
 
 
@@ -309,6 +335,12 @@ class World:
         path = os.path.join(self.bin, "codex")
         with open(path, "w") as f:
             f.write(FAKE_SLOW_CODEX)
+        os.chmod(path, 0o755)
+
+    def add_codex(self):
+        path = os.path.join(self.bin, "codex")
+        with open(path, "w") as f:
+            f.write(FAKE_CODEX)
         os.chmod(path, 0o755)
 
     def _git(self, *args):

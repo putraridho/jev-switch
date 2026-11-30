@@ -20,6 +20,15 @@ pub struct ModelSwap {
     pub requested: String,
 }
 
+impl ModelSwap {
+    /// Whether the model served is `asked` after all: the notice may spell it in another case
+    /// or behind a vendor prefix (`openai/gpt-6.1-sol`), which is no swap.
+    pub fn serves(&self, asked: &str) -> bool {
+        let served = self.served.rsplit('/').next().unwrap_or_default();
+        served.eq_ignore_ascii_case(asked)
+    }
+}
+
 /// One thing a backend found in one stdout line.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {

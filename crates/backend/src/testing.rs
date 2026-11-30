@@ -1,8 +1,9 @@
 //! The scripted fake backend: a "CLI" that is a shell script printing canned lines, so the
 //! runner, the turn engine, the delegator and the REPL are tested without any real CLI.
 //!
-//! Line grammar: `FIN:text` (finish), `FAIL:message`, `TOOL:summary`, `TEXT:text`; any other
-//! line is ignored. What differs between tests is set on the [`ScriptedCli`] itself.
+//! Line grammar: `FIN:text` (finish), `FAIL:message`, `TOOL:summary`, `TEXT:text`,
+//! `SWAP:served|requested` (the backend served another model than asked); any other line is
+//! ignored. What differs between tests is set on the [`ScriptedCli`] itself.
 
 use std::sync::{Arc, Mutex};
 
@@ -130,6 +131,10 @@ impl Backend for ScriptedCli {
             }
             Some(("TOOL", t)) => Event::Tool(t.into()),
             Some(("TEXT", t)) => Event::Text(t.into()),
+            Some(("SWAP", t)) => match t.split_once('|') {
+                Some((served, requested)) => Event::ModelSwap(crate::ModelSwap { served: served.into(), requested: requested.into() }),
+                None => return vec![],
+            },
             _ => return vec![],
         };
         vec![ev]

@@ -62,10 +62,7 @@ impl Engine {
         // A pin the person set is never rerouted silently: when the provider is held below the
         // rung it needs, or paused, the turn says which rung and what to do.
         if self.pin_origin == PinOrigin::User {
-            let pinned = match &self.pin {
-                Pin::Provider(p) | Pin::Model(p, _) => Some(*p),
-                Pin::Auto => None,
-            };
+            let pinned = self.pin.provider();
             if let Some((p, why)) = pinned.and_then(|p| Some((p, self.runtime.exclusion(p, now)?))) {
                 return Err(NoRoute::PinUnusable { what: format!("pinned provider {p} cannot be used: {why}") });
             }
@@ -74,7 +71,8 @@ impl Engine {
             if let Some(steered) = base.steered_off.filter(|p| pinned == Some(*p)) {
                 return Err(NoRoute::PinUnusable {
                     what: format!(
-                        "pinned {steered} was rerouted by its backend last turn (the AI Controller served a different model); use /model auto or pick another provider"
+                        "pinned {steered} was rerouted by its backend (the AI Controller served a different model); /model {} again to retry it, or use /model auto or pick another provider",
+                        self.pin
                     ),
                 });
             }
