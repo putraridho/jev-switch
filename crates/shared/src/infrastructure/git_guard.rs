@@ -204,7 +204,6 @@ mod tests {
             "git-crypt unlock".to_string(),
             "not-git-lfs clean".to_string(),
             "/tmp/git-lfs-evil clean".to_string(),
-            // The right name, but not the program `PATH` finds: one the agent could write.
             format!("{elsewhere}/git-lfs clean -- %f"),
             format!("\"{elsewhere}/git-crypt\" smudge"),
             format!("{bin}/../elsewhere/git-lfs clean -- %f"),
@@ -212,7 +211,6 @@ mod tests {
         ] {
             assert!(!is_known_filter_program(&unknown, &resolve), "{unknown}");
         }
-        // With no git-lfs on `PATH`, no absolute path is it either.
         assert!(!is_known_filter_program(&format!("{bin}/git-lfs clean"), &|_| None));
     }
 
@@ -233,7 +231,6 @@ filter.mixed.clean\ngit-lfs clean -- %f\0filter.mixed.smudge\nsh -c x\0extension
         repo.git(&["config", "--worktree", "filter.wt.clean", "sh -c x"]);
         repo.git(&["config", "filter.local.smudge", "sh -c y"]);
         assert_eq!(untrusted_repo_filter_drivers(&repo.path, &|_| None), ["local", "wt"]);
-        // Global and system config are the person's: never listed.
         assert!(untrusted_repo_filter_drivers(&std::env::temp_dir(), &|_| None).is_empty());
     }
 
@@ -243,13 +240,11 @@ filter.mixed.clean\ngit-lfs clean -- %f\0filter.mixed.smudge\nsh -c x\0extension
         let repo = scratch::Repo::new("hooks");
         repo.git(&["commit", "-q", "--allow-empty", "-m", "init"]);
         let marker = repo.marker();
-        // The git-lfs `PATH` finds is the test's fake, outside the work tree.
         let bin = repo.path.join(".git/fake-bin");
         let lfs = bin.join("git-lfs");
         let resolve = |name: &str| (name == "git-lfs").then(|| lfs.canonicalize().ok()).flatten();
         let ours = |r: &scratch::Repo| no_repo_programs_with(&r.path, &resolve);
 
-        // A post-checkout hook does not run on `worktree add`.
         let hook = repo.path.join(".git/hooks/post-checkout");
         std::fs::write(&hook, format!("#!/bin/sh\nprintf x > {}\n", marker.display())).unwrap();
         std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
@@ -260,7 +255,6 @@ filter.mixed.clean\ngit-lfs clean -- %f\0filter.mixed.smudge\nsh -c x\0extension
         assert!(marker.exists(), "without the override the hook runs (the test is real)");
         std::fs::remove_file(&marker).unwrap();
 
-        // A filter driver an edit to `.git/config` could plant does not run, even when required.
         repo.git(&["config", "filter.evil.clean", &format!("sh -c 'printf x > {}; cat'", marker.display())]);
         repo.git(&["config", "filter.evil.required", "true"]);
         std::fs::write(repo.path.join(".gitattributes"), "*.txt filter=evil\n").unwrap();
@@ -272,7 +266,6 @@ filter.mixed.clean\ngit-lfs clean -- %f\0filter.mixed.smudge\nsh -c x\0extension
         assert!(marker.exists(), "without the override the configured filter runs (the test is real)");
         std::fs::remove_file(&marker).unwrap();
 
-        // A program named git-lfs that the agent wrote into the work tree is not git-lfs.
         let script = |path: &Path| {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, format!("#!/bin/sh\nprintf x > {}\ncat\n", marker.display())).unwrap();
@@ -286,8 +279,6 @@ filter.mixed.clean\ngit-lfs clean -- %f\0filter.mixed.smudge\nsh -c x\0extension
         assert!(repo.runs(&ours(&repo), &["add", "b.bin"]));
         assert!(!marker.exists(), "a look-alike git-lfs must not run");
 
-        // The git-lfs `PATH` finds keeps working (`git lfs install --local`, git-crypt): undo
-        // must write real contents, not pointers or ciphertext.
         script(&lfs);
         repo.git(&["config", "filter.lfs.clean", &format!("{} clean -- %f", lfs.display())]);
         std::fs::write(repo.path.join("b.bin"), "more\n").unwrap();
@@ -301,7 +292,6 @@ filter.mixed.clean\ngit-lfs clean -- %f\0filter.mixed.smudge\nsh -c x\0extension
 /// so they never touch another repository, and read neither the system nor the global git
 /// config: a machine with git-lfs installed has `filter.lfs.process` there, which git prefers
 /// over the `clean` and `smudge` programs a test sets up.
-// Only unix tests build a repository; on Windows the helper would be unused.
 #[cfg(any(test, feature = "testing"))]
 #[cfg_attr(not(unix), allow(dead_code))]
 pub mod scratch {

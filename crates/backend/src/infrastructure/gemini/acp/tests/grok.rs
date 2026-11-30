@@ -77,7 +77,6 @@ fn antigravity_edits_are_never_mapped_to_edit() {
 fn a_grok_error_keeps_its_detail_so_a_quota_is_recognised() {
     let mut acp = Acp::for_agent(Agent::Grok);
     grok_setup(&mut acp, Mode::Edit);
-    // As grok 1.0.92 answered `session/prompt` with its free usage spent (2026-11-21).
     let ev = json!({"jsonrpc":"2.0","id":5,"error":{"code":-32003,"message":"Rate limited","data":"API error (status 429 Too Many Requests): subscription:free-usage-exhausted: You've used all the included free usage for model grok-4.7 for now. Usage resets over a rolling 24-hour window"}});
     let [Event::Failed { message }] = &acp.parse(&ev)[..] else { panic!() };
     assert!(message.starts_with("grok ACP: Rate limited: API error (status 429"), "{message}");

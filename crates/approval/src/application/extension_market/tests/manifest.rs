@@ -11,7 +11,6 @@ fn pack_skips_links_to_folders() {
     std::os::unix::fs::symlink("..", src.join("commands/up")).unwrap();
     let manifest = pack(&src, "hello-kit", "1.0.0").unwrap();
     assert_eq!(manifest.files.keys().collect::<Vec<_>>(), ["commands/hello.md"]);
-    // Links out of the extension are not packed: a folder, a file, or a linked top folder.
     std::fs::create_dir_all(root.join("private")).unwrap();
     std::fs::write(root.join("private/key"), "secret").unwrap();
     std::os::unix::fs::symlink(root.join("private/key"), src.join("commands/key.md")).unwrap();

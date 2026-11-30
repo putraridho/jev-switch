@@ -55,8 +55,6 @@ fn plan(tree: &dyn WorkingTree, dir: &Path, summary: &ChangeSummary) -> Result<P
 fn verify_nothing_changed_since(tree: &dyn WorkingTree, dir: &Path, summary: &ChangeSummary, plan: &Plan) -> Result<(), UndoError> {
     let Plan { steps, root, root_canon } = plan;
 
-    // 1. Has anything the turn touched been edited since? Compare against the state the
-    // turn left, not against `before`: only a difference from `after` is someone's edit.
     let now = tree.snapshot(dir).ok_or_else(|| UndoError::Failed("could not read the working tree".into()))?;
     if now.repo != summary.repo_after {
         let m = RepoMove { from: summary.repo_after.clone(), to: now.repo.clone() };
@@ -69,15 +67,12 @@ fn verify_nothing_changed_since(tree: &dyn WorkingTree, dir: &Path, summary: &Ch
         return Err(UndoError::ChangedSince(changed));
     }
 
-    // 2. Every old content must be in the old tree, so a failure here leaves the tree untouched.
     let wanted = plan.wanted();
     let restorable = tree.paths_in_tree(root, &summary.before, &wanted).ok_or_else(|| UndoError::Failed("could not read the old tree".into()))?;
     if let Some(path) = wanted.iter().find(|p| !restorable.contains(**p)) {
         return Err(UndoError::Failed(format!("{path} is not in the tree from before the turn (or is a submodule)")));
     }
 
-    // 3. Every target must really be inside the repository and not blocked by something
-    // that is not ours to replace.
     let deleting = plan.deleting();
     for step in steps {
         if !tree.inside_root(root_canon, &root.join(step.path())) {

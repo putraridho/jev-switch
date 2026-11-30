@@ -17,12 +17,10 @@ fn full_screen_is_the_header_on_top_the_chat_beside_the_panel_and_the_box_at_the
     assert_eq!(f.rows.len(), 40);
     assert!(f.rows.iter().all(|r| display_width(r) < 140), "no row reaches the last column");
     assert!(f.rows[0].starts_with("JEV ── /nonexistent ── main ±3 ─") && f.rows[0].ends_with("─ auto · codex 71%"), "{}", f.rows[0]);
-    // The chat's newest lines sit just above the box, the side panel beside them.
     let cw = chat_width(140);
     assert_eq!(f.rows[pane], format!("{:cw$} ┊ ", "three"));
     assert!(f.rows[1].contains(" ┊ ") && f.rows[2].ends_with(" ┊ THIS TURN ────────────────────────"), "{}", f.rows[2]);
     assert!(!f.rows.join("\n").contains("Router"));
-    // The cursor is in the box, under the chat.
     let (row, col) = f.cursor.unwrap_or_default();
     assert_eq!(row, pane + 1);
     assert_eq!(col, 2);
@@ -36,7 +34,6 @@ fn the_answer_being_written_is_drawn_in_the_chat_until_it_is_committed() {
     a.live_answer = Some("Hel".into());
     let (f, _) = render_full(&a, 140, 40, Instant::now(), OFF);
     assert!(f.rows.join("\n").contains("Hel"));
-    // Scrolled back, the preview stays out of the way.
     a.show(&(1..=30).map(|i| format!("l{i}")).collect::<Vec<_>>().join("\n"));
     a.transcript.scroll_by(5, 10);
     let (f, _) = render_full(&a, 140, 40, Instant::now(), OFF);
@@ -97,10 +94,8 @@ fn before_the_first_message_the_pane_shows_a_calm_welcome_with_things_to_try() {
     assert!(rows[try_row + 1].starts_with("       › ") && rows[try_row + 3].contains("› /resume   pick up a saved session"), "{rows:#?}");
     assert_eq!(rows[pane], "three", "what the session printed still sits above the box");
     assert!(rows.iter().all(|r| display_width(r) < 100));
-    // Colour on: the title is strong, nothing is filled.
     let (on, _) = render_full(&a, 100, 30, Instant::now(), ON);
     assert!(on.rows.iter().any(|r| strip_ansi(r).contains("What are we working on?") && r.contains("\x1b[1m")));
-    // Gone once a message is sent, while a turn runs, or when the pane has no room for it.
     let mut sent = full_app();
     sent.sent = 1;
     assert!(!render_full(&sent, 100, 30, Instant::now(), OFF).0.rows.join("\n").contains("What are we working on?"));
@@ -222,9 +217,7 @@ fn the_side_panel_shows_the_team_while_workers_are_open() {
     ];
     assert_eq!(&panel[..expected.len()], &expected, "{panel:#?}");
     assert!(panel.contains(&"CONTEXT ────────────────────── 21%".to_string()) && panel.contains(&"41,203 tokens".to_string()), "{panel:#?}");
-    // The team is in the panel, so the rows above the box leave it out.
     assert!(!f.rows[pane + 1..].join("\n").contains("Workers"));
-    // Clicking a worker's id in the panel opens it, as in the chat.
     let mut a = a;
     a.screen_rows = f.rows.clone();
     let row = f.rows.iter().position(|r| r.contains("▶ w1 codex")).unwrap_or_default();
@@ -244,12 +237,10 @@ fn under_110_columns_the_panel_folds_into_a_team_strip_and_a_plans_strip() {
     assert_eq!(f.rows[2], "┄".repeat(79));
     let at = f.rows.iter().position(|r| r == "claude 42%   codex 18%   agy 7%").expect("plans strip");
     assert_eq!(f.rows[at - 1], "┄".repeat(79));
-    // The plans sit right above the input; the chat keeps the rows in between.
     assert_eq!(at, 2 + pane + 2);
     assert!(f.rows[at + 1].starts_with("  ● thinking  ●●●○○"), "the working row sits right under the plans: {:?}", f.rows[at + 1]);
     assert!(f.rows[at + 2].starts_with("› type to queue"), "then the input: {:?}", f.rows[at + 2]);
     assert_eq!(f.cursor.map(|c| c.0), Some(at + 2));
-    // A short terminal keeps its rows for the chat: no strips.
     let (short, _) = render_full(&a, 80, 12, Instant::now(), OFF);
     assert!(!short.rows.join("\n").contains("claude 42%   codex"));
     assert!(!short.rows.join("\n").contains("▶ w1 0:42"));
@@ -286,12 +277,10 @@ fn the_team_strips_and_the_panel_fit_every_width_with_and_without_colour() {
             }
         }
     }
-    // From 110 columns the team is in the side panel; below, in the strip over the chat.
     let (wide, _) = render_full(&a, 110, 30, Instant::now(), OFF);
     assert!(wide.rows.iter().any(|r| r.contains(" ┊ ") && r.contains("▶ w1 codex")), "{:#?}", wide.rows);
     let (narrow, _) = render_full(&a, 109, 30, Instant::now(), OFF);
     assert!(!narrow.rows.join("\n").contains('┊') && narrow.rows[1].starts_with("● opus 0:00   ▶ w1 0:42"), "{:#?}", narrow.rows);
-    // At 40 columns the strip keeps whole pieces and still offers the way in.
     let (tight, _) = render_full(&a, 40, 30, Instant::now(), OFF);
     assert!(tight.rows[1].starts_with("● opus 0:00") && tight.rows[1].ends_with("[ctrl t] watch"), "{:?}", tight.rows[1]);
 }
@@ -442,11 +431,9 @@ fn a_short_panel_lets_the_team_give_way_so_plans_and_context_stay() {
     let all = panel.join("\n");
     assert!(all.contains("PLANS") && all.contains("CONTEXT ────────────────────── 85%") && all.contains("/compact to make room"), "{panel:#?}");
     assert!(all.contains("… and"), "the workers left out are counted: {panel:#?}");
-    // Room for everything: every worker that fits the list, with what it is doing.
     let (tall, _) = render_full(&a, 140, 60, Instant::now(), OFF);
     let tall = panel_of(&tall).join("\n");
     assert!(tall.contains("└ cargo test") && tall.contains("… and 2 more"), "{tall}");
-    // Too short for even that: the panel says it was cut.
     let (tiny, pane) = render_full(&a, 140, 12, Instant::now(), OFF);
     let tiny = panel_of(&tiny);
     assert!(tiny.len() <= pane);
@@ -516,10 +503,8 @@ fn the_team_names_each_workers_part_and_state() {
         "  └ opening codex session",
     ];
     assert_eq!(&panel[..expected.len()], &expected, "{panel:#?}");
-    // Colour on: the failed worker is struck through in alert.
     let (on, _) = render_full(&a, 140, 30, Instant::now(), ON);
     assert!(on.rows.iter().any(|r| strip_ansi(r).contains("✗ w2 agy") && r.contains("\x1b[9m")));
-    // At 80 columns the strip carries the same marks.
     let (narrow, _) = render_full(&a, 80, 36, Instant::now(), OFF);
     let strip = narrow.rows.iter().find(|r| r.contains("● opus")).expect("team strip");
     assert!(strip.contains("▶ w1 1:30") && strip.contains("✗ w2") && strip.contains("◌ w4"), "{strip}");

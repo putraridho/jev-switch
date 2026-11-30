@@ -123,7 +123,6 @@ impl JsonResult {
 
     /// One line of JSON.
     pub fn line(&self) -> String {
-        // Serializing plain strings and numbers cannot fail; the fallback keeps the output valid anyway.
         serde_json::to_string(self).unwrap_or_else(|_| "{\"status\":\"failed\",\"exit_code\":1}".to_string())
     }
 }

@@ -12,7 +12,6 @@ pub(super) fn decode(bytes: &[u8]) -> Vec<Key> {
         [0x1b, b'[' | b'O', b'D'] => vec![Key::Left],
         [0x1b, b'[', b'5', b'~'] => vec![Key::PageUp],
         [0x1b, b'[', b'6', b'~'] => vec![Key::PageDown],
-        // Any other escape sequence (Home, End, F-keys, ...) says nothing.
         [0x1b, ..] => vec![],
         _ => String::from_utf8_lossy(bytes)
             .chars()

@@ -192,7 +192,6 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         }
-        // Two prompts never share a file.
         let other = prompt_arg_in(&dir, &prompt);
         assert_ne!(other.file(), Some(path.as_path()));
         let _ = std::fs::remove_dir_all(&dir);

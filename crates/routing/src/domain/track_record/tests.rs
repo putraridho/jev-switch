@@ -63,7 +63,6 @@ fn too_few_verified_turns_change_nothing() {
     let (chain, a, b) = pair();
     let r = records(&[(a, TaskType::Feature, rec(0, 4, None)), (b, TaskType::Feature, rec(4, 4, None))]);
     assert_eq!(ids(&order_by_evidence(&chain, TaskType::Feature, &r)), ids(&chain));
-    // One model with a record and one without: no comparison.
     let one = records(&[(b, TaskType::Feature, rec(50, 50, None))]);
     assert_eq!(ids(&order_by_evidence(&chain, TaskType::Feature, &one)), ids(&chain));
 }
@@ -87,7 +86,6 @@ fn records_of_another_task_type_do_not_count() {
 
 #[test]
 fn a_different_tier_is_never_passed() {
-    // Whatever the records say, the tier sequence of the chain stays the same.
     let chain = default_chain(TaskType::Feature, false);
     let mut r = TrackRecords::default();
     for (i, s) in chain.iter().enumerate() {

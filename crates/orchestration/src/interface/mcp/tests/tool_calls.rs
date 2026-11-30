@@ -21,7 +21,6 @@ async fn delegate_starts_a_task_and_wait_returns_its_report() {
     let text = r["result"]["content"][0]["text"].as_str().unwrap();
     assert!(text.starts_with("task t1: worker w1") && text.contains("added the retry") && text.contains("diff"), "{text}");
     assert!(text.contains("merge(w1"));
-    // Every changed file is listed with its counts, and the one not shown says how to read it.
     assert!(text.contains("src/net.rs +3 -1") && text.contains("src/big.rs +900 -0"), "{text}");
     assert!(text.contains("NOT SHOWN") && text.contains("src/big.rs") && text.contains("show_diff(w1, file)"), "{text}");
     assert!(text.contains("Not auto-merged"), "{text}");
@@ -53,7 +52,6 @@ async fn a_delegation_that_cannot_start_is_an_error_the_model_sees() {
 #[tokio::test]
 async fn a_model_argument_is_ignored() {
     let (s, api) = rig();
-    // Nor can show_diff or merge be steered by a model: they read only their own keys.
     send(&s, call(50, "show_diff", json!({ "worker_id": "w1", "model": "claude-opus-5-5" }))).await;
     send(&s, call(51, "merge", json!({ "worker_id": "w1", "model": "claude-opus-5-5", "provider": "codex" }))).await;
     assert_eq!(*api.shown.lock().unwrap(), [("w1".to_string(), None, 0)]);
@@ -62,7 +60,6 @@ async fn a_model_argument_is_ignored() {
     api.merged.lock().unwrap().clear();
     let r = send(&s, call(5, "delegate", json!({ "brief": "do it", "model": "claude-opus-5-5", "provider": "codex", "read_only": true }))).await;
     assert_eq!(r["result"]["isError"], false, "not rejected, just not heard");
-    // The request the delegator received has only the three real fields; there is no place for a model.
     assert_eq!(*api.delegated.lock().unwrap(), vec![DelegateRequest { brief: "do it".into(), files: vec![], read_only: true, review: false, part: None }]);
     assert_eq!(parse_delegate(&json!({ "brief": "x", "model": "opus" })).unwrap(), parse_delegate(&json!({ "brief": "x" })).unwrap());
 }

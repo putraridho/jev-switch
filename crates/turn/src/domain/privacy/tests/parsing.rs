@@ -27,7 +27,6 @@ fn a_project_file_cannot_loosen_the_policy() {
     assert!(p.redacts());
     let (user, _) = Policy::parse("redact off", Source::User);
     assert!(!user.redacts());
-    // Merging: the user's `off` is not undone by a file that says nothing.
     assert!(!user.clone().merged(Policy::default()).redacts());
     assert!(!Policy::default().merged(user).redacts());
 }

@@ -22,8 +22,6 @@ fn received(file: &Path) -> String {
 #[tokio::test]
 async fn a_withdrawn_question_is_dropped_unanswered_and_the_ui_is_told() {
     let dir = scratch_dir("withdraw");
-    // The person never answers (a minute); the CLI withdraws the question, with a progress
-    // line before it, and goes on.
     let (script, file) = recording(&dir, r#"read p; echo "ASK:Bash:x"; echo "TOOL:Read a"; sleep 0.2; echo "CANCEL:q1"; echo "FIN:done""#);
     let approver = Scripted::new(60_000, Decision::Allow);
     let started = std::time::Instant::now();
@@ -32,7 +30,6 @@ async fn a_withdrawn_question_is_dropped_unanswered_and_the_ui_is_told() {
     assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
     assert_eq!(approver.withdrawn_ids(), ["q1"]);
     assert_eq!(received(&file), "", "no answer is written for a withdrawn question");
-    // The event that arrived while the question was pending still reaches the UI, after it.
     assert_eq!(*approver.log.lock().unwrap(), ["asked q1", "withdrawn q1", r#"event Tool("Read a")"#]);
     let _ = std::fs::remove_dir_all(&dir);
 }

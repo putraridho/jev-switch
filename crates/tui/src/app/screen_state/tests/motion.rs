@@ -41,7 +41,6 @@ fn a_change_starts_a_motion_and_its_frames_stop_when_it_ends() {
     assert!(a.needs_ticks() && a.animating(t1), "the sheet opens at the frame rate");
     let took = frames_until_idle(&mut a, t1).expect("the frames stop");
     assert!(took >= motion::OPEN_TIME && took <= motion::OPEN_TIME + motion::FRAME * 2, "{took:?}");
-    // Closing is instant: no frames.
     a.sheet = None;
     a.observe(t1 + Duration::from_secs(1));
     assert!(!a.needs_ticks(), "closing asks for no frames");

@@ -6,7 +6,6 @@ use super::*;
 use crate::application::ports::SessionStore;
 use jev_shared::application::host::Host;
 
-// ------------------------------------------------------------ disk and clean
 
 /// What the sessions take on disk.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -68,13 +67,11 @@ pub fn clean(store: &dyn SessionStore, state_dir: &Path, older_than_days: u64, n
     removed
 }
 
-// --------------------------------------------------------------- migration
 
 /// Sessions saved by 0.2.0 and earlier sat as one file per project, `<hash>.json`. The
 /// session database takes those (and every later session file) in when it is first opened,
 /// so there is nothing left to move; kept for `/sessions migrate`, it reports nothing moved.
 pub fn migrate_legacy(store: &dyn SessionStore, _host: &dyn Host, state_dir: &Path) -> usize {
-    // Opening the store is what takes the files in.
     let _ = store.load_marks(state_dir);
     0
 }

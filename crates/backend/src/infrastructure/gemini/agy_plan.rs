@@ -72,7 +72,6 @@ pub async fn fetch(bin: &str) -> Option<PlanUsage> {
     let mut command = Command::new(bin);
     command
         .args(["-p", "/usage", "--output-format", "json"])
-        // Not the project folder: asking for usage must not touch workspace trust.
         .current_dir(std::env::temp_dir())
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
         .stdin(Stdio::null())
@@ -99,7 +98,6 @@ fn parse_utc(text: &str) -> Option<u64> {
     if year < 1970 || !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 {
         return None;
     }
-    // Days from the civil date (Howard Hinnant's algorithm).
     let y = if month <= 2 { year - 1 } else { year };
     let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
     let day_of_era = (y % 400) * 365 + (y % 400) / 4 - (y % 400) / 100 + day_of_year;

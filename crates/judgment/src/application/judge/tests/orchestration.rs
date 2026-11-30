@@ -33,7 +33,6 @@ async fn an_unreadable_sequential_answer_loses_only_the_veto() {
     assert_eq!((w.continues_p, w.edit_p, w.security_p, w.very_hard_p), (0.11, 0.22, 0.33, 0.44));
     assert_eq!((w.orchestration.multi_part_p, w.orchestration.sequential_p, w.orchestration.vetoed), (0.66, None, false));
     assert!(w.signals.to_json()["sequential_error"].as_str().is_some_and(|e| !e.is_empty()), "the log says why: {}", w.signals.to_json());
-    // The gateway's check degrades the same way.
     let j = router.orchestration_p("make the sidebar collapse", "").await.expect("multi_part was readable");
     assert_eq!((j.multi_part_p, j.sequential_p, j.vetoed), (0.66, None, false));
 }

@@ -128,7 +128,6 @@ mod tests {
         assert!(lk.keycap("esc").starts_with("\x1b[48;2;230;225;214m\x1b[38;2;30;30;34m esc "), "{:?}", lk.keycap("esc"));
         assert!(lk.add_line("+x").starts_with("\x1b[48;2;221;235;214m"));
         assert!(lk.del_line("-x").starts_with("\x1b[48;2;246;221;213m"));
-        // Every role differs from the dark palette's.
         let dark = at(ColorDepth::TrueColor, DARK);
         for (l, d) in [(lk.ink("x"), dark.ink("x")), (lk.faint("x"), dark.faint("x")), (lk.rule_ink("x"), dark.rule_ink("x")), (lk.decide("x"), dark.decide("x"))] {
             assert_ne!(l, d);
@@ -143,21 +142,16 @@ mod tests {
                 let n = code_256(&painted);
                 assert!(grey_256(n), "{what} at 256 colours should be grey, is {n} ({painted:?})");
             }
-            // Text roles keep their hue: alert is not a grey, and decide, added and alert differ.
             let (alert, decide, added) = (code_256(&lk.alert("x")), code_256(&lk.decide("x")), code_256(&lk.added("x")));
             assert!(!grey_256(alert) && !grey_256(decide) && !grey_256(added), "{alert} {decide} {added}");
             assert!(alert != decide && decide != added && alert != added);
-            // The diff tints stand out from the background and are never pure black (on the dark
-            // palette both land on the same grey, so the line's own colour tells them apart).
             let (add, del, bg) = (code_256(&lk.add_line("+")), code_256(&lk.del_line("-")), code_256(&format!("\x1b[{}m", p.bg.sgr(ColorDepth::Ansi256))));
             assert!(add != bg && del != bg && add != 16 && del != 16, "add {add} del {del} bg {bg}");
             assert_ne!(lk.add_line("+"), lk.del_line("+"), "an added and a removed line never look alike");
-            // Nothing is drawn in true colour at this depth.
             for painted in [lk.ink("x"), lk.keycap("esc"), meter(42, &lk), menu_top("model", "now", 30, &lk), lk.add_line("+")] {
                 assert!(!painted.contains("38;2;") && !painted.contains("48;2;"), "{painted:?}");
             }
         }
-        // The exact codes for the dark palette, so a change to the mapping is a decision.
         let lk = at(ColorDepth::Ansi256, DARK);
         assert_eq!(code_256(&lk.rule_ink("─")), 236, "a dark rule stays grey, not olive (58)");
         assert_eq!(code_256(&lk.keycap("esc")), 235, "a keycap keeps its plate, not black (16)");
@@ -174,7 +168,6 @@ mod tests {
         for dim in [lk.secondary("x"), lk.faint("x"), lk.empty("x"), lk.rule_ink("x")] {
             assert_eq!(dim, "\x1b[2mx\x1b[0m");
         }
-        // No tint at 16 colours: a diff line keeps its glyph and its colour.
         assert_eq!(lk.add_line("+x"), "\x1b[32m+x\x1b[0m");
         assert_eq!(lk.del_line("-x"), "\x1b[31m-x\x1b[0m");
         assert_eq!(lk.on_raised("x"), "x");

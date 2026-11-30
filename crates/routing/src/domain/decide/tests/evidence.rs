@@ -42,7 +42,6 @@ fn a_better_record_among_equal_tier_models_wins_and_says_so() {
     assert_ne!(got.spec.id, chain[0].id, "{}", got.reason);
     assert_eq!(got.spec.tier, tier);
     assert!(got.reason.contains("accepted work"), "{}", got.reason);
-    // The static winner with the better record keeps its place.
     assert_eq!(decide_with(&mut f, Some(records_for(true))).unwrap().spec.id, chain[0].id);
 }
 
@@ -50,15 +49,12 @@ fn a_better_record_among_equal_tier_models_wins_and_says_so() {
 fn a_pin_a_user_chain_and_quota_steering_outrank_the_records() {
     let chain = default_chain(TaskType::Feature, false);
     let records = records_for(false);
-    // A pin is exact.
     let mut f = Fixture::new(&PROVIDERS);
     f.pin = Pin::Model(Claude, "claude-sonnet-5-5".into());
     assert_eq!(decide_with(&mut f, Some(records.clone())).unwrap().spec.id, "claude-sonnet-5-5");
-    // The user's own chain is not reordered.
     let mut f = Fixture::new(&PROVIDERS);
     f.overrides = Overrides::from_raw(vec![("feature".into(), catalog::RawChain::of(&["claude:claude-sonnet-5-5", "codex:gpt-6.1-terra"]))]);
     assert_eq!(decide_with(&mut f, Some(records.clone())).unwrap().spec.id, "claude-sonnet-5-5");
-    // A nearly spent Claude plan steers off Claude even if Claude has the best record.
     let mut f = Fixture::new(&PROVIDERS);
     f.plan = Some(0.95);
     let got = decide_with(&mut f, Some(records_for(true))).unwrap();
@@ -68,7 +64,6 @@ fn a_pin_a_user_chain_and_quota_steering_outrank_the_records() {
 
 #[test]
 fn an_unusable_better_model_is_never_picked() {
-    // Only Claude can run: whatever the records prefer, an unavailable model is not chosen.
     let mut f = Fixture::new(&[Claude]);
     let got = decide_with(&mut f, Some(records_for(false))).unwrap();
     assert_eq!(got.spec.provider, Claude);

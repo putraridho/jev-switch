@@ -24,7 +24,6 @@ use crate::render::Style;
 /// How long the check after a turn may run before it counts as not checked.
 const VERIFY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
-// ------------------------------------------------------------------------ setup
 
 /// The Jev client, or the message that says how to get a key.
 pub(super) fn jev_client(style: Style) -> Result<TypeSafe, String> {
@@ -88,7 +87,6 @@ pub(super) fn engine_for(args: &Args, runtime: Runtime, router: Router, dir: Pat
     let orchestrate = orchestrate::start(saved.orchestrate, envfile::lookup("JEV_ORCHESTRATE").as_deref(), is_session);
     let verify = saved.verify.clone().unwrap_or_else(|| jev_turn::domain::verify_mode::VerifyMode::from_env(envfile::lookup("JEV_VERIFY").as_deref()));
     let hooks = std::sync::Arc::new(jev_approval::application::extension_hooks::Hooks::load(&jev_approval::application::extensions::Places::from_env(&dir)));
-    // The check after a turn is a quick one, so it gets a short timeout.
     let checks = std::sync::Arc::new(jev_orchestration::infrastructure::worker_check::ProjectChecks { timeout: VERIFY_TIMEOUT });
     let mut engine = Engine::new(runtime, router, dir, jev_turn::infrastructure::engine_adapters::real())
         .with_working_tree(std::sync::Arc::new(jev_changes::infrastructure::git_tree::GitWorkingTree))
@@ -117,6 +115,5 @@ pub(super) fn engine_for(args: &Args, runtime: Runtime, router: Router, dir: Pat
 }
 
 pub(super) fn router_for(ts: TypeSafe) -> Router {
-    // The strong threshold only matters with routing off (the Claude-only tier rule).
     Router::new(ts, 1.0).with_jev_timeout_from(&jev_shared::infrastructure::system_host::SystemHost).with_strong_threshold(envfile::lookup_f64("CODE_STRONG_THRESHOLD", CODE_STRONG_THRESHOLD))
 }

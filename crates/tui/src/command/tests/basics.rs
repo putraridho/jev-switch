@@ -47,7 +47,6 @@ fn a_bang_runs_a_shell_command() {
 
 #[test]
 fn every_command_in_the_table_is_understood() {
-    // The table in uifmt drives help and completion; parsing must know each of its names.
     for name in uifmt::command_names() {
         assert!(!matches!(parse(name), Command::Unknown { .. } | Command::Prompt(_)), "{name}");
     }

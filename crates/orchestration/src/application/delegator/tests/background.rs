@@ -43,7 +43,6 @@ async fn a_timed_wait_reports_what_ended_and_lists_the_rest() {
     let r = rig(&[Claude, Codex], TaskType::Feature);
     r.scripts.lock().unwrap().insert(Codex, SLOW);
     let d = Arc::new(r.d);
-    // Spread across providers, the first goes to Claude (fast), the second to Codex (slow).
     let (fast, slow) = (d.start(brief("one")), d.start(brief("two")));
     ended(&d, &fast).await;
     let text = d.wait(None, Some(Duration::ZERO)).await.unwrap();
@@ -68,7 +67,6 @@ async fn wait_names_unknown_tasks_and_refuses_an_empty_list() {
 #[tokio::test]
 async fn a_task_that_dies_is_reported_as_failed() {
     let d = Arc::new(rig(&[Claude], TaskType::Feature).d);
-    // A sender dropped without an outcome is how a panicked task looks.
     let (tx, done) = tokio::sync::watch::channel(false);
     lock(&d.tasks).insert(7, Task { started_ms: NOW, done, outcome: Arc::default() });
     drop(tx);

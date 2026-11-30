@@ -52,7 +52,6 @@ fn a_real_checkout_that_is_gone_is_cleaned_by_remove_and_prune() {
     wt.prune(&repo).unwrap();
     let list = run_git(&repo, &["worktree", "list"]);
     assert!(!list.contains("wgone") && list.contains("wkept"), "{list}");
-    // A directory git does not know (a leftover of another repository) is deleted, but only under the root.
     let stray = root.join("wstray");
     std::fs::create_dir_all(&stray).unwrap();
     wt.remove(&stray).unwrap();

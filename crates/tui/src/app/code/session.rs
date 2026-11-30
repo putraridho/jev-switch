@@ -22,9 +22,6 @@ use super::term::Term;
 pub(super) type FrontRx = tokio::sync::mpsc::UnboundedReceiver<FrontMsg>;
 
 pub(super) async fn session(args: &Args, dir: &Path, term: &Term, console: Console, state_dir: Option<PathBuf>, front_rx: Option<FrontRx>) -> i32 {
-    // Start on a clean screen: what the shell showed before is not part of this session. Only
-    // on a person's terminal and only with colour on, the rule the console's own clear follows;
-    // a pipe or `--no-color` must never get escape bytes.
     if term.interactive() && term.out_style.enabled {
         let mut out = std::io::stdout();
         let _ = out.write_all(CLEAR_SCREEN.as_bytes());
@@ -43,14 +40,12 @@ pub(super) async fn session(args: &Args, dir: &Path, term: &Term, console: Conso
     timeline.set_probe_source(probes);
     timeline.record(Phase::ProviderProbe, began);
     let saved = timeline.time(Phase::SavedState, || state_dir.as_deref().map(Saved::load).unwrap_or_default());
-    // What the person last chose with `/thinking` beats the environment variable.
     if let Some(on) = saved.thinking {
         console.set_show_thinking(on);
     }
     let home = std::env::var("HOME").ok();
     let mut repl = timeline.time(Phase::Engine, || {
         let engine = engine_for(args, runtime, router, dir.to_path_buf(), console.can_ask(), Some(saved)).with_persistence(state_dir.clone());
-        // The interactive screen shows text as it arrives; plain output keeps it until it is final.
         let engine = if front_rx.is_some() { engine.with_streaming() } else { engine };
         Repl::new(engine, console.clone(), home.clone(), term.stdout_tty).with_state_dir(state_dir.clone())
     });
@@ -73,7 +68,6 @@ pub(super) async fn session(args: &Args, dir: &Path, term: &Term, console: Conso
         }
     };
     if let Some(rx) = front_rx {
-        // The front end saves the session when it ends.
         let opts = crate::app::frontend_loop::Options { style: term.out_style, history: state_dir.as_deref().map(lineedit::history::history_path) };
         return crate::app::frontend_loop::run(repl, rx, opts).await;
     }

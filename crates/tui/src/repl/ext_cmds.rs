@@ -168,9 +168,6 @@ impl Repl {
         let lk = Look::new(self.out_style());
         let before = self.engine.mode();
         if let Some(asked) = inv.mode {
-            // A command, skill or recipe may narrow the mode (plan for a review) but never widen
-            // it: a file committed to a repo must not switch a session to Auto, or past the
-            // repo's own limit.
             let allowed = self.within_team_limit(asked);
             if Profile::of_mode(allowed) > Profile::of_mode(before) {
                 self.warn(&format!("{} asks for {allowed} mode; staying in {before} mode (use Shift-Tab or /mode to widen it)", inv.label));

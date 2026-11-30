@@ -18,7 +18,6 @@ fn a_status_2_pre_tool_hook_refuses_with_what_it_said() {
     let h = hooks_with(&dir, r#"{"hooks":[{"event":"pre_tool","tool":"Bash","run":"echo no rm please>&2& exit 2"}]}"#);
     let out = h.run(Event::PreTool, Some("Bash"), Some("rm -rf /"));
     assert_eq!(out.refused.as_deref(), Some("no rm please"));
-    // The matcher keeps other tools out of it.
     assert_eq!(h.run(Event::PreTool, Some("Read"), Some("a.txt")), Outcome::default());
     assert_eq!(h.run(Event::PostTool, Some("Bash"), None), Outcome::default());
 }
@@ -28,7 +27,6 @@ fn the_event_arrives_as_json_on_stdin_and_in_the_environment() {
     let dir = temp("payload");
     #[cfg(not(windows))]
     let run = format!("cat > {0}/stdin.json; echo \"$JEV_HOOK_EVENT:$JEV_HOOK_TOOL\" > {0}/env.txt", dir.display());
-    // Hooks run through `cmd /C` on Windows.
     #[cfg(windows)]
     let run = format!("more > \"{0}\\stdin.json\"& echo %JEV_HOOK_EVENT%:%JEV_HOOK_TOOL%> \"{0}\\env.txt\"", dir.display());
     let h = hooks_with(&dir, &serde_json::json!({"hooks":[{"event":"post_tool","run":run}]}).to_string());
@@ -46,7 +44,6 @@ fn failures_and_timeouts_warn_but_do_not_refuse() {
     assert_eq!(out.refused, None);
     assert_eq!(out.warnings.len(), 2, "{:?}", out.warnings);
     assert!(out.warnings[0].contains("status 3") && out.warnings[1].contains("was stopped"));
-    // Status 2 only refuses before a tool call.
     let post = h.run(Event::PostTool, Some("Bash"), None);
     assert_eq!((post.refused, post.warnings.len()), (None, 1));
 }
@@ -80,12 +77,10 @@ fn a_refusal_keeps_its_reason_when_a_background_process_holds_stderr() {
 #[test]
 fn long_stderr_is_cut_at_a_character_and_marked() {
     assert_eq!(kept_text(b"short"), "short");
-    // One ASCII byte first, so the limit (even) falls inside a two-byte `é`.
     let mut bytes = format!("x{}", "é".repeat(STDERR_LIMIT)).into_bytes();
     bytes.truncate(STDERR_LIMIT + 1);
     let kept = kept_text(&bytes);
     assert!(kept.ends_with("é…(cut)") && !kept.contains('\u{FFFD}'));
-    // A bad byte the hook wrote right at the limit is kept (shown as U+FFFD).
     let mut bad = vec![b'a'; STDERR_LIMIT + 1];
     bad[STDERR_LIMIT - 1] = 0xFF;
     assert!(kept_text(&bad).ends_with("\u{FFFD}…(cut)"));

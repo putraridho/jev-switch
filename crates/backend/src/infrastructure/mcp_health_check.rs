@@ -25,7 +25,6 @@ fn plain(text: &str) -> String {
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         if c == '\x1b' {
-            // CSI (`ESC [ … final`) or a two-character escape.
             if chars.peek() == Some(&'[') {
                 chars.next();
                 for f in chars.by_ref() {
@@ -121,7 +120,6 @@ fn run(program: &str, args: &[&str], dir: Option<&Path>, timeout: Duration) -> R
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("could not run `{shown}`: {e}"))?;
-    // Read both pipes on threads so a full pipe cannot stall the child.
     let mut out_pipe = child.stdout.take();
     let mut err_pipe = child.stderr.take();
     let out = std::thread::spawn(move || {
@@ -234,8 +232,6 @@ pub type Answer = (String, McpScope, McpHealth);
 /// reason; a server the CLI did not mention becomes [`McpHealth::Unknown`].
 pub fn check_in_background(servers: &[McpServer]) -> std::sync::mpsc::Receiver<Answer> {
     let (tx, rx) = std::sync::mpsc::channel::<Answer>();
-    // Claude runs the project's `.mcp.json` servers too, and its list reports on them, but
-    // only where starting them is safe (see `claude_list_dir`).
     let has_project = servers.iter().any(|s| s.presences.iter().any(|p| p.scope == McpScope::Project));
     let claude_dir = claude_list_dir(has_project, has_project && current_project_trusted(), &std::env::temp_dir());
     let checks: [(McpScope, &[McpScope], Option<PathBuf>); 2] =
@@ -254,7 +250,6 @@ pub fn check_in_background(servers: &[McpServer]) -> std::sync::mpsc::Receiver<A
                     Ok(said) => said.iter().find(|(n, _)| *n == name).map_or(McpHealth::Unknown, |(_, h)| h.clone()),
                     Err(why) => McpHealth::Failed(why.clone()),
                 };
-                // Whoever asked may have stopped listening; then the answer is not needed.
                 if tx.send((name, scope, health)).is_err() {
                     return;
                 }

@@ -26,7 +26,6 @@ impl Engine {
     /// ([`Engine::finish`] records the turn, which marks it caught up). An attempt
     /// that fails first leaves the turns missed, so the next one sends them again.
     pub(super) fn prompt_for(&mut self, provider: ProviderId, model: &str, prompt: &str) -> String {
-        // The privacy check's snapshot, when it took one, so what was checked is what is sent.
         let snapshot = self.git_snapshot.take();
         if self.sessions.missed_turns(provider) == 0 {
             return prompt.to_string();
@@ -58,7 +57,6 @@ impl Engine {
             return None;
         }
         let full = self.guards.blank_secrets(&full);
-        // Never through a symlinked `.jev` or `.jev/handoff` a repository could commit.
         self.host.write_private_under(&self.dir, &HANDOFF_DIRS, ".gitignore", "*\n").ok()?;
         let name = format!("{provider}.md");
         self.host.write_private_under(&self.dir, &HANDOFF_DIRS, &name, &full).ok()?;
@@ -67,7 +65,6 @@ impl Engine {
 
     pub(super) async fn run_attempt(&mut self, chosen: Chosen, prompt: &str, ui: &mut dyn Ui, cancel: &Cancel) -> Attempt {
         let provider = chosen.spec.provider;
-        // Secrets are blanked after the catch-up text is added, so earlier turns are scanned too.
         let sent = self.prompt_for(provider, chosen.spec.id, prompt);
         let mut sent = self.guards.outgoing(&sent, provider, chosen.spec.id, (self.now)()).prompt;
         let mut backend = (self.backend_factory)(provider);
@@ -88,8 +85,6 @@ impl Engine {
                 Err(e) => ui.note(&format!("[orchestrate] could not write {}: {e}; running without workers", mcp.config_path.display())),
             }
         }
-        // Claude Code (and DeepSeek through it) has this in its system note; the other CLIs
-        // take none, so it follows the prompt.
         if !matches!(provider, ProviderId::Claude | ProviderId::DeepSeek) {
             sent = jev_shared::domain::background::with_note(&sent);
         }
@@ -109,12 +104,7 @@ impl Engine {
         let (mut background_results, mut background_noticed) = (0usize, false);
         let steer_rx = if backend.steerable() { ui.steering() } else { None };
         let steer_wanted = if steer_rx.is_some() { ui.steer_wanted() } else { None };
-        // Progress (tools, plan) is shown as it happens; assistant text is held back until
-        // the attempt is known to have succeeded, so a failed attempt's partial commentary
-        // never sits on screen as if it were an answer.
         let mut held: Vec<Event> = Vec::new();
-        // Whether any text was shown before the attempt was known to have succeeded, so a
-        // failed attempt can say it discarded it.
         let mut streamed_any = false;
         let idle = self.idle_timeout;
         let stream = self.stream_text;
@@ -141,16 +131,12 @@ impl Engine {
                     }
                     held.push(e.clone());
                 }
-                // Partial text is a preview of the answer, not an answer: the whole text
-                // still arrives above (or in the finished event) and is what gets committed.
                 Event::TextDelta(_) => {
                     if stream {
                         lock_ui(&shared_ui).event(e);
                         streamed_any = true;
                     }
                 }
-                // A backend that served a different model than asked is a fact to react to,
-                // not UI content: record it, show nothing extra here.
                 Event::ModelSwap(swapped) => swap = Some(swapped.clone()),
                 other => {
                     lock_ui(&shared_ui).event(other);
@@ -169,9 +155,6 @@ impl Engine {
                     }
                 }
             };
-            // Dropping the turn future on a cancel kills the CLI and its children. A cancel
-            // wins over a turn that ended in the same moment (Ctrl-C at an approval question
-            // while the CLI was finishing): the person stopped it, so it is not an answer.
             let result = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => None,
@@ -204,7 +187,6 @@ impl Engine {
                 }
                 !held.is_empty() && remaining.trim().is_empty()
             };
-            // Some CLIs deliver the answer only in the final event; show it unless it was already among the texts.
             let answer = out.text.trim();
             let missing = !answer.is_empty() && !streamed(answer);
             if !stream {

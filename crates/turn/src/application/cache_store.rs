@@ -21,7 +21,6 @@ pub fn save(host: &dyn Host, book: &CacheBook, state_dir: Option<&Path>, now_ms:
         return book.clone();
     };
     let merged = load(host, Some(dir), now_ms).merged(book).expired(now_ms);
-    // A failed write only means the next session starts from what is on disk.
     let _ = host.write_private(&dir.join(FILE), &merged.file_text());
     merged
 }

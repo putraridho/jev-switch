@@ -27,7 +27,6 @@ pub fn detect_one(facts: &dyn AccountFacts, provider: ProviderId) -> Funding {
         ProviderId::Codex => codex(facts),
         ProviderId::Gemini => gemini(facts),
         ProviderId::Grok => grok(facts),
-        // Always a key billed per token, and the key is what makes it ready.
         ProviderId::DeepSeek => Access { api_key: true, ..Access::default() },
     };
     Funding::from_access(access)

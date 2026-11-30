@@ -159,7 +159,6 @@ impl App {
         }
         let ids: Vec<&str> = self.workers.iter().map(|w| w.id.as_str()).collect();
         m.forget("worker:", |id| ids.contains(&id));
-        // A worker that just became ready to review blinks its mark twice.
         if let Some(at) = self.ready_since.values().max() {
             m.hold(*at + motion::blink_time(motion::REVIEW_BLINKS), now);
         }
@@ -174,10 +173,7 @@ impl App {
         }
 
         if self.fullscreen {
-            // The header's rules draw in on the full screen's first frames.
             m.note("header", "1", motion::RULE_DRAW, now);
-            // The side panel folds into its strips (or unfolds) as the terminal crosses its
-            // width; the width the session starts at is not a change.
             if self.cols > 0 {
                 let wide = crate::views::frontend_view::has_panel(self.cols);
                 let (shows, lasts) = if wide { ("wide", motion::FOLD_TIME) } else { ("narrow", motion::FOLD_INTO_STRIP) };
@@ -186,7 +182,6 @@ impl App {
             }
         }
 
-        // The mode the session starts in is not a change.
         m.seed("mode", &mode, now);
         let before = m.marks.get("mode").map_or(0, |mk| mk.shows.chars().count());
         m.note("mode", &mode, motion::swap_time(before, mode.chars().count()), now);

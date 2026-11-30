@@ -86,7 +86,6 @@ async fn cost_context_copy_and_export_read_the_session() {
 
 #[tokio::test]
 async fn a_shell_command_shows_its_output_and_goes_with_the_next_message() {
-    // The fake model echoes what it was sent, so the note can be seen arriving.
     let mut r = rig("bang", "read -r first; printf 'FIN:%s\\n' \"$first\"");
     run(&mut r, "!echo hello-from-shell").await;
     let o = r.out.text();

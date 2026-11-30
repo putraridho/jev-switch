@@ -43,7 +43,6 @@ impl Lazy {
             .with_planner(self.planner.clone())
             .with_auto_merge(auto_merge_on(jev_shared::infrastructure::env_file::lookup("JEV_AUTO_MERGE").as_deref()))
             .with_records(Arc::new(Store { dir: state.join("workers") }));
-        // Workers an earlier run left: reload the mergeable ones, remove the abandoned ones.
         delegator.recover().await;
         Ok(Arc::new(delegator))
     }

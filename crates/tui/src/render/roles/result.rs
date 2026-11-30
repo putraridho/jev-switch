@@ -41,7 +41,6 @@ pub(super) fn worker_result(ok: bool, text: &str, lk: &Look) -> String {
     let state = if done { lk.added("done") } else { lk.alert(outcome.trim()) };
     let provider = who.split_whitespace().next().unwrap_or(who);
     let worker = format!("{} {provider}", crate::render::text::short_worker_id(id));
-    // A worker that took the part over says from whom: `took over from: w7-2 agy`.
     let from = text.lines().find_map(|l| l.trim().strip_prefix("took over from: ")).and_then(|r| r.split_once(' '));
     let attempt = from.map(|(id, p)| format!(" · took over from {} {}", crate::render::text::short_worker_id(id), p.trim())).unwrap_or_default();
     let mut s = format!("{} {state}", lk.secondary(&format!("{worker}{attempt} ·")));
@@ -107,7 +106,6 @@ pub(super) fn result_said(tool: &str, ok: bool, text: &str, lk: &Look) -> Option
             "grep" => if lines.is_empty() { "no matches".to_string() } else { plural(lines.len(), "match", "matches") },
             "glob" | "ls" => if lines.is_empty() { "nothing found".to_string() } else { plural(lines.len(), "path", "paths") },
             _ if lines.is_empty() => "done, no output".to_string(),
-            // A command says how it went at the end (`test result: ok. 12 passed`).
             "bash" | "shell" => format!("{}{}", one_line(lines.last().map_or("", |l| l.trim())), more(lines.len())),
             _ => format!("{}{}", one_line(lines.first().map_or("", |l| l.trim())), more(lines.len())),
         }
@@ -132,8 +130,6 @@ pub(crate) fn tool_output_fold_in(tool: &str, ok: bool, text: &str, lk: &Look, w
     if lines.len() < 2 || is_delegate(&tool_lc) || ok {
         return None;
     }
-    // The result row above already quotes one line (a command's last, an error's first): don't
-    // print it a second time under itself.
     let rest: Vec<String> = lines[1..].to_vec();
     let folded = crate::render::collapse::fold(&rest, FOLD_KEEP, "output cut");
     let rows: Vec<String> = folded.iter().map(|l| under_detail(&lk.faint(l), width)).collect();

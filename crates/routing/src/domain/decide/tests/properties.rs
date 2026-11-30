@@ -48,7 +48,6 @@ fn a_decision_never_leaves_the_usable_set() {
                     security_keywords: rng.pick(&[Security::None, Security::Weak, Security::Strong]),
                 };
                 let signals = (round % 5 != 0).then_some(&s);
-                // Start from a random session, including a model that has since become unusable.
                 let mut st = RoutingState::default();
                 if !rng.next().is_multiple_of(3) {
                     record_turn(&mut st, rng.pick(&models().iter().collect::<Vec<_>>()));
@@ -76,7 +75,6 @@ fn a_decision_never_leaves_the_usable_set() {
 
 #[test]
 fn auto_with_no_failure_always_routes_when_something_in_the_chain_is_usable() {
-    // The non-error side of the property: a usable chain entry means an answer.
     let f = Fixture::new(&[Claude]);
     for task in TaskType::ALL {
         let chain_has_claude = default_chain(task, false).iter().any(|s| s.provider == Claude && s.billing != Billing::Credits);

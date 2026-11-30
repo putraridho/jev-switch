@@ -17,7 +17,6 @@ impl Inner {
                     self.flush_run();
                     self.emit_err(&row);
                 } else {
-                    // The working row says what runs now; the run prints as one row when it ends.
                     let folded = uifmt::folded_kind(summary);
                     if let Some(kind) = folded {
                         self.group.count(kind);
@@ -34,16 +33,12 @@ impl Inner {
                     self.fresh_turn = false;
                     self.emit_err(&block);
                 } else {
-                    // The reasoning is noise once it is over, and the scrollback cannot be
-                    // taken back: it lives on the working row (its latest line) and the
-                    // closing row counts it (`8 thoughts in /thinking`).
                     let latest = uifmt::strip_ansi(t).lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default().to_string();
                     self.set_activity(&if latest.is_empty() { "Thinking".to_string() } else { format!("Thinking · {latest}") });
                     self.thoughts += 1;
                 }
             }
             Event::Edit { path, removed, added } if group_tool_runs() => {
-                // Counted into the run's row (`edit a.rs +3 −1`); `/diff` has the lines.
                 self.discard_preview();
                 self.group.edit(path, removed.len(), added.len());
                 self.show_run();
@@ -60,22 +55,16 @@ impl Inner {
                 let tool = self.tools_waiting.pop_front().unwrap_or_default();
                 let rows: Vec<String> = [uifmt::tool_result_row(&tool, *ok, text, style, width), uifmt::tool_output_fold(&tool, *ok, text, style, width)].into_iter().flatten().collect();
                 let ok = *ok && exit.is_none_or(|c| c == 0);
-                // A held call takes its own result; any other prints at once.
                 let project = self.cfg.project.clone();
                 match self.run.iter_mut().find(|h| !h.resolved && h.tool == tool) {
                     Some(held) => {
                         held.resolved = true;
                         held.failed = uifmt::tool_failed(&tool, ok, text);
                         match (held.folded, uifmt::roles::shell::command_of(&held.summary)) {
-                            // A command that changes or tests something: one row with how it
-                            // exited. Its output went to the model; it is not dumped here.
                             (None, Some(command)) => held.rows = vec![uifmt::shell_row(command, ok, *exit, held.started.elapsed(), width, &uifmt::look::Look::new(style))],
-                            // Any other call that failed shows what went wrong under the run's row.
                             (_, None) if held.failed => held.rows = uifmt::tool_failure_rows(&held.summary, ok, text, &project, style, width),
-                            // A command that only looked is counted, failed or not.
                             _ => {}
                         }
-                        // Once every call is back, a command's row goes into the chat.
                         let shell_done = held.folded.is_none();
                         if shell_done && self.run.iter().all(|h| h.resolved) {
                             self.flush_run();
@@ -90,8 +79,6 @@ impl Inner {
                     }
                 }
             }
-            // That a call went through unasked is what the mode in the footer already
-            // says; under every call it was only noise.
             Event::Hint(t) if !is_allow_note(t) => {
                 let text = hint_line(t, style, width);
                 self.flush_run();
@@ -108,12 +95,9 @@ impl Inner {
                 self.emit_err(&line);
             }
             Event::Text(t) if self.cfg.stream_answers => {
-                // Two texts in a row: the first was part of the answer.
                 self.flush_text(false);
                 self.pending_text = Some(t.clone());
             }
-            // The answer as it is written. Preview only: the whole text still arrives as
-            // `Event::Text` and is what gets committed.
             Event::TextDelta(t) if self.cfg.stream_answers => {
                 self.live_answer.push_str(t);
                 if let Some(front) = &self.front {
@@ -158,14 +142,11 @@ impl Inner {
         let label = if f.model.is_empty() { f.provider.clone() } else { format!("{} · {}", f.provider, f.model) };
         self.flush_run();
         if let Some(front) = self.front.clone() {
-            // The router at work leads the turn: where it went and why, in one row.
             front.send(FrontMsg::Label(label));
             let row = uifmt::route_row(f, self.cfg.err_style, self.width());
             let row = if self.fresh_turn { row } else { format!("\n{row}") };
             self.fresh_turn = true;
             self.emit_err(&row);
-            // A turn given a team says so under the route: the score against the line, and
-            // the planner (O1/O2).
             if let Some(card) = crate::views::agent_orch::decision::team_route_card(f, self.cfg.err_style, self.width()) {
                 self.emit_err(&card);
             }

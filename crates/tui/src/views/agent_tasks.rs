@@ -81,7 +81,6 @@ mod tests {
             assert!(display_width(l) <= 40);
         }
         let styled = task_list(std::slice::from_ref(&long), 40, Style::on()).unwrap_or_default();
-        // With colour off the meter's empty dots are `○`; in colour, `●` in the empty colour.
         assert_eq!(strip_ansi(&styled), task_list(&[long], 40, Style::off()).unwrap_or_default().replacen("○○○○○○○○", "●●●●●●●●", 1));
     }
 }

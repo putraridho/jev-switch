@@ -33,7 +33,6 @@ fn security_never_picks_deepseek_or_grok() {
         let chain = default_chain(TaskType::Security, vh);
         assert!(pick(&chain, TaskType::Security, &usable, &open(), 0).is_none());
     }
-    // Even a hand-built chain containing them cannot get through `pick`.
     let sneaky = [by_id("deepseek-v4-pro"), by_id("grok-4.7")];
     assert!(pick(&sneaky, TaskType::Security, &usable, &open(), 0).is_none());
 }
@@ -90,7 +89,6 @@ fn only_claude_hard_debug_picks_opus() {
     let p = pick(&chain, TaskType::HardDebug, &usable, &no_credits, 0).unwrap();
     assert_eq!(p.spec.id, "claude-opus-5-5");
     assert!(!p.dropped_tier);
-    // Very hard with credits on: Fable (Top) is the first usable entry.
     let chain = default_chain(TaskType::HardDebug, true);
     let p = pick(&chain, TaskType::HardDebug, &usable, &open(), 0).unwrap();
     assert_eq!(p.spec.id, "claude-fable-5-2");
@@ -98,16 +96,13 @@ fn only_claude_hard_debug_picks_opus() {
 
 #[test]
 fn dropped_tier_means_below_what_the_task_needs_not_below_the_chain_head() {
-    // Explain needs an everyday model: Sonnet is not a drop just because Grok 4.7 heads the chain.
     let chain = default_chain(TaskType::Explain, false);
     let p = pick(&chain, TaskType::Explain, &Usable::all_of([Claude]), &open(), 0).unwrap();
     assert_eq!(p.spec.id, "claude-sonnet-5-5");
     assert!(!p.dropped_tier);
-    // A simple edit on a light model is exactly what it needs.
     let chain = default_chain(TaskType::SimpleEdit, false);
     let p = pick(&chain, TaskType::SimpleEdit, &Usable::all_of([Codex]), &open(), 0).unwrap();
     assert!(!p.dropped_tier, "{}", p.spec.id);
-    // Explain landing on a light model (only Gemini usable) is a real drop.
     let chain = default_chain(TaskType::Explain, false);
     let p = pick(&chain, TaskType::Explain, &Usable::all_of([Gemini]), &open(), 0).unwrap();
     assert_eq!(p.spec.id, "gemini-3.8-flash");
@@ -120,7 +115,6 @@ fn what_a_providers_request_adds_counts_against_its_window_only() {
     let usable = Usable::all_of([Codex, Claude]).with_reserves(
         std::collections::HashMap::from([(Codex, 40_000)])
     );
-    // Codex's 500k window holds 450k of session, but not 470k plus its 40k request.
     assert_eq!(
         pick(
             &chain,

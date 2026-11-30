@@ -31,7 +31,6 @@ mod keys;
 #[cfg(test)]
 mod tests;
 
-// ---------------------------------------------------------------------- helper
 
 /// Completion, hint and prompt colouring for the editor.
 pub struct JevHelper {
@@ -80,7 +79,6 @@ impl Hinter for JevHelper {
         if pos < line.len() {
             return None;
         }
-        // An empty line shows the mode, so Shift-Tab has something to change on screen.
         if line.is_empty() {
             return Some(mode_hint(self.mode.get()));
         }
@@ -137,7 +135,6 @@ pub fn build_editor(style: Style, history: Option<&Path>, mode: SharedMode) -> r
     Ok(editor)
 }
 
-// ------------------------------------------------------------------- one prompt
 
 /// What one prompt produced.
 #[derive(Debug, PartialEq, Eq)]

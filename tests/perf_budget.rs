@@ -126,7 +126,6 @@ mod render_cost {
     fn streamed_frame(kb: usize) -> Duration {
         let mut a = session();
         a.live_answer = Some(PARA.repeat(kb * 1024 / PARA.len()));
-        // The first frame lays the whole answer out; the ones after only what is new.
         std::hint::black_box(render_full(&a, 300, 80, Instant::now(), ON));
         fastest(&mut a, 12, 300, 80, |a| {
             if let Some(live) = a.live_answer.as_mut() {
@@ -147,8 +146,6 @@ mod render_cost {
 
     #[test]
     fn the_cost_of_a_streamed_frame_does_not_grow_with_the_answer() {
-        // Ten times the answer: laid out in full every frame, this would be about ten times
-        // the cost. Kept rows make it about the same.
         let (short, long) = (streamed_frame(20), streamed_frame(200));
         assert!(long < short * 3 + Duration::from_millis(2), "20 KB: {short:?}, 200 KB: {long:?}");
     }

@@ -17,7 +17,6 @@ impl StdinFeed {
         let (tx, mut rx) = mpsc::unbounded_channel::<String>();
         tokio::spawn(async move {
             while let Some(text) = rx.recv().await {
-                // A CLI that exits early closes the pipe; its exit is reported by the runner.
                 if stdin.write_all(text.as_bytes()).await.is_err() {
                     break;
                 }

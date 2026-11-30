@@ -66,7 +66,6 @@ fn undo_restores_modified_added_and_deleted_files_and_leaves_ignored_ones_alone(
     assert!(!s.exists("new.txt") && !s.exists("deep"), "the folders the turn made go too");
     assert_eq!(s.read("debug.log"), "noise\n", "an ignored file is not ours to touch");
     assert_eq!(snapshot(s.path()).unwrap(), before, "the tree is exactly as before the turn");
-    // The repository's own state was never touched.
     assert!(run_git(s.path(), &["status", "--porcelain"]).trim().is_empty());
 }
 
@@ -109,9 +108,6 @@ fn undo_refuses_when_a_changed_file_was_edited_again_and_touches_nothing() {
     assert_eq!(s.read("a.txt"), "one\nTWO\nthree\nfour\n", "nothing was undone");
     assert!(!s.exists("b.txt"));
 
-    // A deleted file that came back, and a modified one edited again, are caught too.
-    // (new.txt is untracked, so rewriting it, even with the same text, changes its
-    // mtime and counts as an edit: we cannot compare content we never hashed.)
     s.write("new.txt", "x\ny\nz\n");
     s.write("b.txt", "back again\n");
     s.write("a.txt", "edited again\n");
@@ -173,7 +169,6 @@ fn a_changed_untracked_file_is_reported_and_undo_refuses_to_touch_anything() {
     write_at(&s, t0, "same.txt", "stays\n", 0);
     write_at(&s, t0, "gone.txt", "bye\n", 0);
     let before = snapshot(s.path()).unwrap();
-    // Same size, different mtime still counts; so does a delete.
     write_at(&s, t0, "notes.txt", "MINE\n", 5);
     std::fs::remove_file(s.path().join("gone.txt")).unwrap();
     s.write("a.txt", "one\nTWO\nthree\n");
@@ -274,15 +269,9 @@ fn undo_applies_gitattributes_eol_rules() {
 #[test]
 fn undo_never_runs_a_filter_from_the_repositorys_own_config_and_writes_the_stored_form() {
     let s = repo();
-    // A filter driver in `.git/config` is a program an agent could have written there, so
-    // jev-code's own git calls empty it (`git_guard::no_repo_programs`; git-lfs and git-crypt
-    // excepted): undo writes the file as git stores it, the clean form. Each program leaves a
-    // mark when it runs.
     run_git(s.path(), &["config", "filter.up.clean", "touch .git/ran-clean; sed s/secret/XXX/"]);
     run_git(s.path(), &["config", "filter.up.smudge", "touch .git/ran-smudge; sed s/XXX/secret/"]);
     s.write(".gitattributes", "f.dat filter=up\n");
-    // Written well before it is committed: the index entry is then never "racily clean", so
-    // what the snapshot before the turn records for it does not depend on how fast this runs.
     write_at(&s, std::time::SystemTime::now() - std::time::Duration::from_secs(30), "f.dat", "my secret value\n", 0);
     run_git(s.path(), &["add", "-A"]);
     run_git(s.path(), &["commit", "-q", "-m", "add"]);
@@ -309,7 +298,6 @@ fn restoring_leaves_the_real_index_alone() {
     let sum = summarize(s.path(), &before, &snapshot(s.path()).unwrap()).unwrap();
     run_git(s.path(), &["add", "a.txt"]); // the user stages work after the turn
     let index_before = std::fs::read(s.path().join(".git/index")).unwrap();
-    // a.txt is staged now, but its working copy is still as the turn left it.
     undo(&GitWorkingTree, s.path(), &sum).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(std::fs::read(s.path().join(".git/index")).unwrap(), index_before);
     assert_eq!(std::fs::read(s.path().join("w.txt")).unwrap(), b"x\r\ny\r\n");

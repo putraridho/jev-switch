@@ -115,11 +115,9 @@ impl ResumeView {
     fn list(&self, width: usize, lk: &Look) -> Vec<String> {
         let mut picker_rows = self.picker.list_rows(self.now_ms, width, lk, &|e| self.mark_words(e));
         if let Some(editor) = &self.tagging {
-            // The search line becomes the tag being typed.
             picker_rows[2] = truncate_to_width(&format!("{} {}", lk.decide("tag ›"), crate::render::clean(editor.text())), width);
             picker_rows[3] = lk.decide(&look::rule(width));
         } else if let Some(snippet) = self.snippet(width, lk) {
-            // Under the selected session: where its conversation says what was searched.
             if let Some(at) = picker_rows.iter().position(|r| crate::render::strip_ansi(r).starts_with(look::marker(true))) {
                 picker_rows.insert(at + 1, snippet);
             }
@@ -142,7 +140,6 @@ impl ResumeView {
         })?;
         let text = crate::render::clean(&text);
         let at = text.to_lowercase().find(first.as_str())?;
-        // A few words of what comes before the hit, then as much after as fits.
         let mut start = text[..at].char_indices().rev().filter(|(_, c)| *c == ' ').nth(3).map_or(0, |(i, _)| i + 1);
         while !text.is_char_boundary(start) {
             start -= 1;

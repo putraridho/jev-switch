@@ -2,7 +2,6 @@
 
 use crate::domain::shell_words::split_chain;
 
-// ------------------------------------------------------------------ the rule syntax
 
 /// A rule as Claude Code reads one: a tool name, or `Tool(content)`. Rejects what would
 /// be written to the file and then never match (or break the parser).
@@ -16,7 +15,6 @@ pub fn validate_rule(rule: &str) -> Result<String, String> {
         },
         None => (rule, None),
     };
-    // Claude Code skips a rule whose tool name starts in lower case (`all`), except MCP tools.
     if matches!(rule.to_ascii_lowercase().as_str(), "all" | "any" | "everything" | "*" | "yes") {
         return Err("not a permission rule: no rule allows everything. To be asked less, press Shift-Tab or use /mode auto; to allow one tool or command, name it, e.g. Bash(cargo test:*), Edit or WebFetch(domain:docs.rs)".to_string());
     }
@@ -31,7 +29,6 @@ pub fn validate_rule(rule: &str) -> Result<String, String> {
     Ok(rule.to_string())
 }
 
-// ------------------------------------------------------- rules given on the command line
 
 /// The rules of a `CODE_ALLOWED_TOOLS` list, as Claude Code's `--allowedTools` reads it:
 /// separated by spaces or commas, except inside parentheses (`Bash(cargo test) Edit`).

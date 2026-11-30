@@ -12,13 +12,11 @@ use crate::views::status_facts as views;
 use super::setup::{engine_for, jev_client, router_for, start_runtime, ProbeMode};
 use super::term::Term;
 
-// ----------------------------------------------------------------------- doctor
 
 /// `jev-code doctor`: the report on stdout; exit 1 when something is a Problem.
 pub(super) async fn doctor(dir: &Path, console: &Console) -> i32 {
     let (mut runtime, _) = start_runtime(console, ProbeMode::Live).await;
     runtime.attach_project(dir);
-    // The capability handshake sends no prompt and spends no quota; a recent answer is reused.
     let handshake = runtime.handshake(false).await;
     let mut inputs = jev_doctor::infrastructure::gather_inputs::gather(&runtime, dir).await;
     inputs.handshake = handshake;
@@ -27,7 +25,6 @@ pub(super) async fn doctor(dir: &Path, console: &Console) -> i32 {
     i32::from(views::doctor::has_problem(&report))
 }
 
-// --------------------------------------------------------------------- one-shot
 
 /// `jev-code -p`: one turn. The answer alone on stdout; exit 0 answered, 1 failed, 130 stopped.
 pub(super) async fn print_mode(args: &Args, source: &PromptSource, dir: &Path, term: &Term, console: Console, state_dir: Option<PathBuf>) -> i32 {
@@ -54,10 +51,7 @@ pub(super) async fn print_mode(args: &Args, source: &PromptSource, dir: &Path, t
         }
     };
     let (runtime, _) = start_runtime(&console, ProbeMode::Cached).await;
-    // A one-shot starts a fresh conversation and leaves the saved session alone, unless -c asks to continue it.
     let persist = if args.resume { state_dir.clone() } else { None };
-    // The privacy rules, budget and failover settings apply to a one-shot too: they are read from
-    // the state folder even when the session itself is not kept.
     let engine = engine_for(args, runtime, router, dir.to_path_buf(), console.can_ask(), None).with_persistence_and_settings(persist, state_dir.as_deref());
     let mut repl = Repl::new(engine, console.clone(), std::env::var("HOME").ok(), false);
     repl.enforce_team_limit();

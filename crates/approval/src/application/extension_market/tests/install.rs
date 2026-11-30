@@ -10,14 +10,12 @@ fn install_refuses_files_reached_through_links() {
     let root = temp("links");
     let (src, user) = (root.join("src"), root.join("cfg"));
     package(&src, "1.0.0", "say hello");
-    // The manifest is genuine, then the file is swapped for a link to a file with the same text.
     std::fs::write(root.join("outside.md"), "say hello").unwrap();
     std::fs::remove_file(src.join("commands/hello.md")).unwrap();
     std::os::unix::fs::symlink(root.join("outside.md"), src.join("commands/hello.md")).unwrap();
     let done = install(&SystemHost, &user, &src);
     assert!(done.as_ref().is_err_and(|e| e.0.contains("symbolic link")), "{done:?}");
     assert!(installed_dirs(&user).is_empty());
-    // A linked folder in front of the file is refused too.
     std::fs::remove_file(src.join("commands/hello.md")).unwrap();
     std::fs::remove_dir(src.join("commands")).unwrap();
     std::fs::create_dir_all(root.join("elsewhere")).unwrap();
@@ -46,7 +44,6 @@ fn a_failed_update_keeps_the_installed_copy() {
     let (src, user) = (root.join("src"), root.join("cfg"));
     package(&src, "1.0.0", "say hello");
     install(&SystemHost, &user, &src).unwrap();
-    // A file is in the way of the staged folder's name, so staging cannot be written.
     std::fs::write(user.join("extensions/.hello-kit.new"), "x").unwrap();
     package(&src, "2.0.0", "say hi");
     let done = install(&SystemHost, &user, &src);

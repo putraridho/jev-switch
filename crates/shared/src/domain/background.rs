@@ -29,7 +29,6 @@ pub fn backgrounds(command: &str) -> bool {
     if words.iter().any(|w| matches!(*w, "nohup" | "setsid" | "disown")) {
         return true;
     }
-    // `cmd &`, `cmd & echo started`, `cmd &>log &`: an `&` that is neither `&&` nor a redirect.
     let bytes = c.as_bytes();
     (0..bytes.len()).any(|i| {
         bytes[i] == b'&'

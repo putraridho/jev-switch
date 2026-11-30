@@ -28,7 +28,6 @@ pub(super) fn sticky(
         };
         return Choice { spec: best.spec, why, dropped_tier: best.dropped_tier };
     };
-    // The chain's entries on the current provider that can serve, best first.
     let own: Vec<_> = chain.iter().copied().filter(|s| s.provider == cur.provider && can_serve(s, task, input)).collect();
     let gate = switch_gate(input, task, source);
     if cur.tier < task.needed_tier() && !best.dropped_tier
@@ -51,8 +50,6 @@ pub(super) fn sticky(
         let why = format!("not confident enough to switch from {} ({})", cur.provider, gate.why);
         return hold_within(state, task, cur, &own, why);
     }
-    // A big warm cache is only given up for a better model or a forced reason, not for an
-    // equally strong one elsewhere.
     if !gate.forced && as_strong_here && cache::worth_keeping(state.warm.as_ref(), cur.provider, cur.id, input.now_ms) {
         let tokens = state.warm.as_ref().map_or(0, |w| w.tokens);
         let why = format!("keeping {}: its {} token cache is warm and no stronger model is on offer", cur.provider, jev_shared::domain::wording::human_count(tokens));
@@ -80,10 +77,8 @@ fn hold_within(
     note: String,
 ) -> Choice {
     let target = own[0];
-    // Judged against what the task needs, like `catalog::pick`, not the chain head.
     let dropped = |spec: &'static ModelSpec| spec.tier < task.needed_tier();
     if target.tier >= cur.tier {
-        // Equal tier is not worth rebuilding the cache for.
         let upgrade = target.tier > cur.tier;
         state.held = 0;
         let (spec, why) = if upgrade {

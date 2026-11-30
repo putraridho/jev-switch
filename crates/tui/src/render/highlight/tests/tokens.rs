@@ -16,7 +16,6 @@ fn numbers_and_comments_are_coloured() {
     let out = hl(Lang::Rust, "let x = 42; // answer", ON);
     assert!(out.contains(" 42;"), "numbers stay plain: {out:?}");
     assert!(out.contains(&cm("// answer")), "{out:?}");
-    // a digit inside a name is part of the name
     assert!(!hl(Lang::Rust, "x1", ON).contains('\x1b'));
 }
 

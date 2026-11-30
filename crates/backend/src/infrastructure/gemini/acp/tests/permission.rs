@@ -72,7 +72,6 @@ fn antigravitys_command_line_is_a_plain_command_shown_without_the_protocols_book
     assert_eq!(req.tool, "Bash");
     assert_eq!(jev_approval::infrastructure::tool_input_wire::tool_input_to_json(&req.input), json!({"command":"git status && ls -la"}));
     assert_eq!(req.summary, "git status && ls -la");
-    // The same command run in another directory is not judged as one run in the project.
     ev["params"]["toolCall"]["rawInput"]["Cwd"] = json!("/etc");
     let events = acp.parse(&ev);
     let [Event::PermissionRequest(req)] = &events[..] else { panic!("{events:?}") };

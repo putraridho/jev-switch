@@ -169,7 +169,6 @@ mod tests {
     fn security_briefs_never_go_to_deepseek_or_grok() {
         for mask in 0..(1u32 << PROVIDERS.len()) {
             let world = World::new(&providers_in(mask));
-            // Jev's task label, and Jev's security probability on an otherwise ordinary brief.
             for s in [
                 BriefSignals::editing(TaskType::Security),
                 BriefSignals { security_p: 0.95, ..BriefSignals::editing(TaskType::Feature) },
@@ -181,7 +180,6 @@ mod tests {
                 }
             }
         }
-        // With only the barred providers ready there is no worker, rather than a bad one.
         let only_barred = World::new(&[DeepSeek, Grok]);
         assert_eq!(only_barred.pick(&BriefSignals::editing(TaskType::Security)), Err(NoWorker { task: TaskType::Security, floor: Tier::Everyday }));
     }
@@ -192,7 +190,6 @@ mod tests {
         for task in TaskType::ALL {
             let writes = world.pick(&BriefSignals::editing(task)).unwrap();
             assert!(writes.tier >= Tier::Everyday, "{task}: {}", writes.id);
-            // The planner calling it read-only is not enough when Jev says it edits.
             let claims = BriefSignals { read_only: true, edit_p: 0.9, ..BriefSignals::editing(task) };
             assert!(world.pick(&claims).unwrap().tier >= Tier::Everyday, "{task}");
         }
@@ -202,7 +199,6 @@ mod tests {
 
     #[test]
     fn an_all_top_chain_falls_back_to_the_next_best_worker() {
-        // Review's chain is Top models only; a review brief still gets an Everyday worker.
         let world = World::new(&[Claude]);
         assert_eq!(world.pick(&BriefSignals::editing(TaskType::Review)).unwrap().id, "claude-sonnet-5-5");
     }
@@ -229,7 +225,6 @@ mod tests {
 
     #[test]
     fn spreading_never_picks_a_model_the_rules_bar() {
-        // DeepSeek is idle and Claude is busy, but security still cannot use DeepSeek.
         let mut world = World::new(&[Claude, DeepSeek]);
         world.util.insert(Claude, 0.95);
         assert_eq!(world.pick(&BriefSignals::editing(TaskType::Security)).unwrap().provider, Claude);

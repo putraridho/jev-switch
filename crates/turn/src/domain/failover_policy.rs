@@ -55,7 +55,6 @@ impl FailoverPolicy {
         let mut policy = Self::default();
         for line in text.lines() {
             if let Some((k, v)) = line.split_once(char::is_whitespace) {
-                // A bad line is skipped; the rest still applies.
                 let _ = policy.set(k.trim(), v.trim());
             }
         }
@@ -129,9 +128,7 @@ mod tests {
         assert_eq!(cache_clause(4_999, None), None);
         assert_eq!(cache_clause(24_000, None).unwrap(), "it starts without a cache and reads about 24k tokens of this conversation again");
         let price = Price { input: 3.0, cached_input: 0.3, output: 15.0 };
-        // 200k tokens * (3.0 - 0.3) / 1M = $0.54
         assert!(cache_clause(200_000, Some(&price)).unwrap().ends_with("again (about $0.54 more)"));
-        // A saving too small to mention is left out.
         assert!(!cache_clause(6_000, Some(&Price { input: 0.1, cached_input: 0.09, output: 1.0 })).unwrap().contains('$'));
         assert_eq!(note_with_cache("codex hit its limit: trying the next model", 100, None), "codex hit its limit: trying the next model");
         assert!(note_with_cache("x", 12_000, None).starts_with("x (it starts without a cache"));

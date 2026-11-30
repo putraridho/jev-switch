@@ -89,7 +89,6 @@ fn attached_mcp_config_is_passed_and_its_tools_allowed() {
     }
     let a = args(&b.command(&TurnRequest { mode: jev_approval::domain::mode::Mode::Auto, ..req(None) }));
     assert_eq!(a[a.iter().position(|x| x == "--allowedTools").unwrap() + 1], "Bash(cargo *) mcp__jev");
-    // Without an attachment the command is the one it always was.
     assert!(!args(&backend().command(&req(None))).iter().any(|x| x.contains("mcp")));
 }
 
@@ -171,7 +170,6 @@ fn a_session_runs_with_stream_json_input_a_host_prompt_tool_and_the_note() {
          "--append-system-prompt", SESSION_NOTE]
     );
     assert!(session().interactive());
-    // Headless use is what it always was.
     assert!(!backend().interactive());
     assert!(!args(&backend().command(&req(None))).iter().any(|x| x.contains("input-format") || x.contains("system-prompt")));
 }

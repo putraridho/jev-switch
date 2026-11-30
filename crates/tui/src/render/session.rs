@@ -55,8 +55,6 @@ pub fn table(header: &[&str], rows: &[Vec<String>], right: &[bool], width: usize
     let mut cols: Vec<usize> = (0..header.len())
         .map(|c| rows.iter().filter_map(|r| r.get(c)).map(|s| display_width(s)).chain([display_width(header[c])]).max().unwrap_or(0))
         .collect();
-    // One long name must not push every other column off the row: the first column takes
-    // what the others leave, never under 40% of the width; longer cells are cut with `…`.
     if let Some((first, rest)) = cols.split_first() {
         let others: usize = rest.iter().sum::<usize>() + GAP * rest.len();
         let room = width.saturating_sub(others).max(width * 2 / 5).max(1);
@@ -92,7 +90,6 @@ pub fn table(header: &[&str], rows: &[Vec<String>], right: &[bool], width: usize
     out
 }
 
-// ----------------------------------------------------------------------- /cost
 
 /// Tokens and time of one model (or of all of them) over the session.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -145,7 +142,6 @@ pub fn cost_text(rows: &[CostRow], total: &CostRow, plans: &[(String, f64)], ext
         for (provider, used) in plans {
             let g = fuel_gauge(*used, 10);
             let pct = format!("{}% used", g.percent);
-            // The level has a word as well as a colour: `◆ low`, `■ near the limit`.
             let pct = match g.level {
                 crate::render::gauge::FuelLevel::Ok => pct,
                 crate::render::gauge::FuelLevel::Low => lk.decide(&format!("{pct} · ◆ low")),
@@ -164,7 +160,6 @@ pub fn cost_text(rows: &[CostRow], total: &CostRow, plans: &[(String, f64)], ext
     lines.join("\n")
 }
 
-// -------------------------------------------------------------------- /context
 
 /// What `/context` knows about the last turn.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -257,7 +252,6 @@ pub fn context_text(f: Option<&ContextFacts>, fills: &[Fill], notes: &[String], 
             lines = vec![look::menu_top("context", &format!("{} · {} window · {pct}", f.model, human_count(window)), width, &lk), String::new()];
             let cells = width.min(BAR_CELLS);
             let estimated: u64 = fills.iter().map(|x| x.tokens).sum();
-            // The bar is the provider's count; the estimated split only shares it out.
             let parts: Vec<(u64, Role)> = if estimated == 0 {
                 vec![(used, Role::Ink)]
             } else {
@@ -314,7 +308,6 @@ fn finish_context(mut lines: Vec<String>, notes: &[String], width: usize, lk: &L
     lines.join("\n")
 }
 
-// ------------------------------------------------------------------------ /why
 
 /// Below this confidence the router's task guess counts as unsure (the line `route.rs`
 /// tags `(unsure)`); `/why` draws the score against it.
@@ -409,7 +402,6 @@ fn team_score_rows(t: &jev_orchestration::domain::orchestration_gate::TeamScore,
     ]
 }
 
-// --------------------------------------------------------------------- /config
 
 /// One setting for `/config`: its name, its value as shown, and how to change it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -445,7 +437,6 @@ pub fn config_text(session: &[ConfigRow], env: &[ConfigRow], files: &[(String, S
     lines.join("\n")
 }
 
-// ------------------------------------------------------------- /terminal-setup
 
 /// What `/terminal-setup` found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -486,7 +477,6 @@ pub fn terminal_setup_text(f: &TerminalSetupFacts, style: Style) -> String {
     lines.join("\n")
 }
 
-// ------------------------------------------------------------------------ /mcp
 
 /// `/mcp`: the MCP servers configured across ready providers, as a section and a table cut
 /// to `width`. Names come from config files, so each cell is one plain line, and the name
@@ -503,8 +493,6 @@ pub fn mcp_text(servers: &[jev_backend::infrastructure::mcp_discovery::McpRow], 
         lines.push(truncate_to_width(&format!("{} {}", lk.ink("/mcp add"), lk.faint("<name> <url | command> adds one")), width));
         return lines.join("\n");
     }
-    // The servers once each, as the `/mcp` list shows them: name, the providers it is set up
-    // for, how it is reached and where it points.
     let cells: Vec<[String; 4]> = grouped
         .iter()
         .map(|s| [one_line(&s.name), s.presences.iter().map(|p| p.scope.to_string()).collect::<Vec<_>>().join(" · "), s.transport.to_string(), one_line(&s.target)])
@@ -722,7 +710,6 @@ mod tests {
         assert!(populated.contains("/mcp login"), "{populated}");
         assert_eq!(crate::render::strip_ansi(&mcp_text(&rows, ON, 80)), populated);
 
-        // A hostile or huge name is one plain line, capped, and every row fits.
         let wild = [jev_backend::infrastructure::mcp_discovery::McpRow { name: format!("a\tb\rc{}", "n".repeat(300)), ..rows[0].clone() }];
         for w in [20, 40, 80] {
             let text = mcp_text(&wild, ON, w);

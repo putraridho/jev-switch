@@ -10,7 +10,6 @@ pub fn page(text: &str) -> bool {
     let (program, args) = views::pager::pager_command(jev_shared::infrastructure::env_file::lookup("PAGER").as_deref());
     let Ok(mut child) = Process::new(program).args(args).stdin(Stdio::piped()).spawn() else { return false };
     if let Some(mut stdin) = child.stdin.take() {
-        // The pager may quit before reading everything; that is not an error.
         let _ = stdin.write_all(text.as_bytes());
     }
     let _ = child.wait();

@@ -23,14 +23,11 @@ pub(super) fn auto_choice(
     let current = state.current_spec().filter(|c| can_serve(c, task, input));
     let steer = steered(chain, task, input, state.steered_off);
     let steering_current = steer.excluded.iter().any(|p| current.is_some_and(|c| c.provider == *p));
-    // No judgment means no evidence the work changed: stay on a model that works.
     if let (TaskSource::NoSignals, Some(cur), false) = (source, current, steering_current) {
         return Ok(stay(cur, "Jev unavailable, keeping the current model".into(), false));
     }
     let chain = steer.chain.as_deref().unwrap_or(chain);
     let static_best = pick(chain, task, input.usable, input.allow, input.context_tokens).ok_or(NoRoute::NothingUsable { task })?;
-    // Observed accepted work may reorder equal-tier neighbours of the chain, never a chain
-    // the person wrote, and only when it still lands on a model the pick rules allow.
     let learned = input.records.filter(|_| input.overrides.get(task).is_none()).map(|r| order_by_evidence(chain, task, r));
     let chain = learned.as_deref().unwrap_or(chain);
     let best = pick(chain, task, input.usable, input.allow, input.context_tokens).ok_or(NoRoute::NothingUsable { task })?;

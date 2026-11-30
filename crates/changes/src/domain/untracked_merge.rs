@@ -60,8 +60,6 @@ pub(in crate) fn merge_untracked(tree_files: Vec<FileChange>, before: &Snapshot,
         .iter()
         .filter(|(p, _)| !before.untracked.contains_key(*p) && !deleted.contains(*p))
         .partition(|(_, st)| before.taken_ns == 0 || st.mtime_ns >= before.taken_ns - PRE_EXISTING_SLACK_NS);
-    // Older than the turn: it was there all along, hidden by .gitignore. Report it like
-    // a changed untracked file, so undo refuses rather than deleting the user's file.
     let mut revealed: Vec<&String> = revealed.into_iter().map(|(p, _)| p).collect();
     revealed.sort();
     files.extend(revealed.into_iter().map(|p| FileChange::new(p.clone(), ChangeStatus::ModifiedUntracked)));
@@ -87,7 +85,6 @@ mod tests {
             fc("tracked", ChangeStatus::Modified),
             FileChange { old_path: Some("old".into()), ..fc("moved", ChangeStatus::Renamed) },
         ];
-        // `staged` is on disk unchanged; `gone` and `moved` are not.
         let on_disk = |p: &str| (p == "staged").then(|| st(1));
         let m = merge_untracked(tree, &before, &after, on_disk);
         let got: Vec<_> = m.files.iter().map(|f| (f.path.as_str(), f.status)).collect();

@@ -8,7 +8,6 @@ pub mod infrastructure;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
-// The front door: what the rest of the crate says as `crate::Name`.
 pub use jev_approval::domain::mode::Mode;
 pub use jev_approval::domain::permission_request::{Decision, PermissionRequest};
 pub use jev_shared::{Measurement, ProviderId, Usage};

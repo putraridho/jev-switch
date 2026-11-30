@@ -14,7 +14,6 @@ impl McpPicker {
                     self.screen = Screen::Detail { server, action: 0 };
                 }
             }
-            // Esc first clears a search, then leaves.
             Key::Cancel if self.list.clear() => {}
             Key::Cancel | Key::Interrupt => return Outcome::Cancelled,
             Key::Left => {}

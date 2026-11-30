@@ -56,21 +56,13 @@ pub(super) async fn choose_model(app: &App, meta: &Meta, req: &Value) -> Option<
     };
 
     if class == "auxiliary" {
-        // A fork of the conversation (carries the tool list) shares the main model's
-        // prompt cache and can exceed Haiku's 200k window; only small one-shot
-        // requests (titles, summaries) go to Haiku.
         let fork = req.get("tools").and_then(Value::as_array).is_some_and(|t| !t.is_empty());
         return Some(if fork { same_turn(st) } else { Picked { model: MODEL_CHEAP, auxiliary_one_shot: true, new_turn: false, decision: None } });
     }
     if class == "subagent" {
-        // Subagents arriving as jev-code (the main model named no model) are mostly
-        // searches and reads. Sonnet for every request keeps a run on one model, so a
-        // main-model switch can't rebuild the subagent's cache mid-run. An explicit
-        // model on the Agent tool never reaches here: only the alias is routed.
         return Some(Picked { model: MODEL_MID, auxiliary_one_shot: false, new_turn: false, decision: None });
     }
     if class != "main" {
-        // Workflows, compaction: stay on the turn's model.
         return Some(same_turn(st));
     }
 
@@ -78,33 +70,26 @@ pub(super) async fn choose_model(app: &App, meta: &Meta, req: &Value) -> Option<
     let new_turn = match (&prompt_id, &st.prompt_id) {
         (Some(p), Some(prev)) => p != prev,
         (Some(_), None) => true,
-        // No hint headers: a user message with real text (not just tool results) starts a turn.
         (None, _) => prompt.is_some(),
     };
     if !new_turn || prompt.is_none() {
         return Some(same_turn(st));
     }
     let prompt = prompt.unwrap();
-    // Not something the user typed: don't route it or touch the sticky counters.
     if is_harness_message(&prompt) {
         return Some(same_turn(st));
     }
-    // Only the user's own words are judged. Command echoes, `!` shell output and
-    // notifications gave Jev random verdicts (120 of 2,123 logged decisions).
     let Some(words) = user_words(&prompt) else {
         return Some(same_turn(st));
     };
     let orch_check = st.orch_check.take();
     if is_orchestrated(req) {
-        // The mod attached the orchestration brief: the main thread plans, delegates
-        // and reviews on the planner; the workers it spawns name their own model.
         let planner = orch_check
             .as_ref()
             .and_then(|c| c["planner"].as_str())
             .map(|p| if p == MODEL_TOP { MODEL_TOP } else { app.orch.planner })
             .unwrap_or(app.orch.planner);
         if planner == MODEL_STRONG {
-            // The context is now cached on Opus: let the usual step-down rule apply.
             st.sticky.tier = Some(2);
         } else if planner == MODEL_TOP {
             st.sticky.tier = Some(3);

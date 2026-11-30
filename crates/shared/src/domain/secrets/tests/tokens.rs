@@ -1,7 +1,5 @@
 use super::*;
 
-// Each fake key is written as prefix + body, so no whole key shape sits in the source
-// (a secret scanner would take it for a real one); the test sees the joined string.
 macro_rules! prefix_test {
     ($name:ident, $prefix:literal) => {
         #[test]

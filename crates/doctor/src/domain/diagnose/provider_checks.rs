@@ -24,7 +24,6 @@ pub(super) fn no_provider_check(ready: &[ProviderId]) -> Option<Check> {
 pub(super) fn provider_check(a: &Availability, env_path: &str, funding: Option<Funding>) -> Check {
     let name = a.provider.as_str();
     let (severity, title, mut fix) = match a.state {
-        // A ready provider on a key or endpoint is usable but not on the plan the catalog assumes.
         State::Ready if funding.is_some_and(|f| !f.is_native()) => (Severity::Info, format!("{name} is ready, billing is not a plan"), Vec::new()),
         State::Ready => (Severity::Ok, format!("{name} is ready"), Vec::new()),
         State::NotInstalled => (Severity::Info, format!("{name} is not installed"), fix_steps(a.provider, a.state, env_path)),

@@ -97,8 +97,6 @@ pub fn expand(body: &str, args: &str) -> String {
     let args = args.trim();
     let words: Vec<&str> = args.split_whitespace().collect();
     let mentions = body.contains("$ARGUMENTS") || (1..=9).any(|n| body.contains(&format!("${n}")));
-    // One pass over the body, so text that was substituted in is never scanned again: a
-    // typed `$1` or `$5` stays as typed.
     let mut out = String::with_capacity(body.len() + args.len());
     let mut rest = body;
     while let Some(at) = rest.find('$') {
@@ -277,7 +275,6 @@ impl Library {
             return;
         }
         if let Some(held) = self.entries.iter().find(|e| e.name == name) {
-            // An earlier root already holds the name; say so when the project's is the one hidden.
             if *origin == Origin::Project && held.origin != Origin::Project {
                 self.problems.push(format!("{shown}: /{name} is already defined in your own files, which win"));
             }
@@ -373,7 +370,6 @@ mod tests {
         write(&user.join("skills/db/SKILL.md"), "---\ndescription: Query the db\n---\nUse psql.");
         write(&user.join("recipes/fix-tests.md"), "---\nmode: edit\n---\n## Run\nrun tests\n## Fix\nfix them");
         let lib = Library::discover(&Places { project, user: Some(user) }, BUILTIN);
-        // The repository cannot take over a name the person already uses.
         let ship = lib.find("ship").unwrap();
         assert_eq!((ship.origin.clone(), ship.usage().as_str()), (Origin::User, "/ship"));
         assert!(lib.problems.iter().any(|p| p.contains("/ship is already defined in your own files")), "{:?}", lib.problems);

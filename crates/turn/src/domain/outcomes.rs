@@ -107,7 +107,6 @@ impl Outcomes {
         let mut out = Self::default();
         for e in entries {
             let Event::Turn { model, outcome, quality, verdict, .. } = &e.event else { continue };
-            // A line from before acceptance was recorded still has the check's verdict.
             let mut quality = quality.clone();
             if quality.acceptance == Acceptance::Unverified {
                 quality.acceptance = match verdict {

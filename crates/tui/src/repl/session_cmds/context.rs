@@ -156,7 +156,6 @@ impl Repl {
         let text = jev_session::application::export::render(&self.log, jev_session::application::export::Format::of_path(&target), &self.engine.dir().display().to_string(), &when);
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
-        // The transcript holds the whole conversation: private to the user, like the logs.
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;

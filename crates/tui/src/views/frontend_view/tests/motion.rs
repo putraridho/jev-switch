@@ -55,7 +55,6 @@ fn a_new_chat_row_inks_in_through_the_steps_then_shows_as_painted() {
     assert!(row(t0 + ms(50)).contains(&lk.faint("a new answer")));
     assert!(row(t0 + ms(90)).contains(&lk.secondary("a new answer")));
     assert!(row(t0 + motion::BLOCK_TIME).contains(&lk.ink("a new answer")));
-    // The rows above, already there, do not move.
     assert!(render_full(&a, 140, 30, t0, ON).0.rows.iter().any(|r| strip_ansi(r).starts_with("three ")));
 }
 
@@ -134,7 +133,6 @@ fn a_new_worker_flashes_then_inks_in_on_the_strip_and_in_the_panel() {
     a.motion = Motion::MOVING;
     let t0 = Instant::now();
     let wk = |id: &str| WorkerChip { id: id.into(), provider: "codex".into(), running: true, age_ms: 9_000, ..Default::default() };
-    // The team is already there: only the new worker moves.
     a.set_workers(vec![wk("w0")], t0 - Duration::from_secs(5));
     a.observe(t0 - Duration::from_secs(5));
     a.set_workers(vec![wk("w0"), wk("w1")], t0);
@@ -171,7 +169,6 @@ fn a_still_screen_shows_the_last_frame_at_once() {
     let settled = render_full(&a, 140, 30, t0 + Duration::from_secs(2), ON).0.rows;
     a.motion = Motion::STILL;
     assert_eq!(render_full(&a, 140, 30, t0, ON).0.rows, settled, "reduced motion: the final state, at once");
-    // With colour off (a pipe, -p, NO_COLOR) the screen keeps still and carries no escapes.
     assert_eq!(Motion::for_style(OFF), Motion::STILL);
     assert!(render_full(&a, 140, 30, t0, OFF).0.rows.iter().all(|r| !r.contains('\x1b')));
 }
@@ -206,7 +203,6 @@ fn the_panel_folds_in_four_steps_into_the_strips_and_unfolds_as_the_terminal_wid
     let t1 = t0 + Duration::from_secs(1);
     a.observe(t1);
     let at = |a: &App, t: Instant| render_full(a, 100, 30, t, ON).0.rows.iter().map(|r| strip_ansi(r)).collect::<Vec<_>>();
-    // How many panel columns show behind the dashed rule.
     let panel = |rows: &[String]| rows.iter().find_map(|r| r.find(" ┊ ").map(|i| 99 - r[..i].chars().count() - 3));
     let steps: Vec<Option<usize>> = (0..5).map(|s| panel(&at(&a, t1 + motion::FOLD_STEP * s + ms(5)))).collect();
     assert_eq!(steps, [Some(34), Some(26), Some(17), Some(9), None], "four steps to nothing");
@@ -222,7 +218,6 @@ fn the_panel_folds_in_four_steps_into_the_strips_and_unfolds_as_the_terminal_wid
     a.motion = Motion::STILL;
     assert_eq!(done, render_full(&a, 100, 30, t1, ON).0.rows, "it lands on the still narrow screen");
     a.motion = Motion::MOVING;
-    // Wider again: the panel grows back in four steps, and the strips go at once.
     a.cols = 140;
     let t2 = t1 + Duration::from_secs(1);
     a.observe(t2);

@@ -27,7 +27,6 @@ fn a_status_line_never_carries_control_characters_from_a_tool_summary() {
         err.clear();
         c.event(&Event::Tool(hostile.into()));
         let all = err.text();
-        // Erase, the tool line (only its final newline is a control character), erase, the status frame: two parts after each erase.
         let parts = frames(&all);
         assert_eq!(parts.len(), 2, "{all:?}");
         assert!(!parts[0].trim_end_matches('\n').chars().any(char::is_control), "{hostile:?} leaked into the tool line {:?}", parts[0]);
@@ -42,7 +41,6 @@ fn keys_typed_during_a_turn_are_not_echoed_over_the_status_line() {
     c.end_turn();
     assert_eq!(*screen.echo.lock().unwrap(), [false, true]);
 
-    // A console that draws nothing does not touch the terminal's modes either.
     let (plain, _, _) = console(false, Style::off(), true);
     let quiet = FakeScreen::new(80);
     let plain = plain.with_screen(Box::new(quiet.clone()));
@@ -53,8 +51,6 @@ fn keys_typed_during_a_turn_are_not_echoed_over_the_status_line() {
 
 #[test]
 fn the_end_of_a_turn_restores_the_echo_the_terminal_had_not_always_on() {
-    // Echo was already off (a `stty -echo` shell, a password-style wrapper): it stays off,
-    // and the turn never touches it.
     let (c, _, err) = console(true, Style::off(), true);
     let off = FakeScreen::new(80).starting_with_echo(Some(false));
     let c = c.with_screen(Box::new(off.clone()));
@@ -64,7 +60,6 @@ fn the_end_of_a_turn_restores_the_echo_the_terminal_had_not_always_on() {
     assert_eq!(off.echo(), Some(false));
     drop(err);
 
-    // Not a terminal: nothing to switch, nothing to restore.
     let (c, _, _) = console(true, Style::off(), true);
     let none = FakeScreen::new(80).starting_with_echo(None);
     let c = c.with_screen(Box::new(none.clone()));

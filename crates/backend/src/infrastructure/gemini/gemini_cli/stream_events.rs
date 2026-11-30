@@ -56,8 +56,6 @@ impl GeminiBackend {
                 if ev["role"] == "assistant" {
                     let text = ev["content"].as_str().unwrap_or("");
                     pending.text.push_str(text);
-                    // `delta` messages are pieces of the text being written; the whole text
-                    // still comes at the next tool call or in the result.
                     if ev["delta"] == true && !text.is_empty() {
                         return vec![Event::TextDelta(text.to_string())];
                     }
@@ -66,7 +64,6 @@ impl GeminiBackend {
             }
             Some("tool_use") => {
                 let tool = tool_summary(ev["tool_name"].as_str().unwrap_or("?"), &ev["parameters"]);
-                // Text before a tool call is narration; the answer is what follows the last one.
                 let narration = std::mem::take(&mut pending.text);
                 let narration = narration.trim();
                 let said = (!narration.is_empty()).then(|| Event::Text(narration.to_string()));

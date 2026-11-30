@@ -59,7 +59,6 @@ impl Style {
     /// piped; `TERM=dumb` turns it off; otherwise it follows whether the stream is a tty.
     pub fn detect(stream_is_tty: bool) -> Self {
         let var = |k: &str| std::env::var(k).ok();
-        // `JEV_THEME=mono` is NO_COLOR by another name.
         let mono = crate::tty::accessibility::mono_theme(var("JEV_THEME").as_deref()).then(|| "1".to_string());
         Self::resolve(stream_is_tty, mono.or_else(|| var("NO_COLOR")).as_deref(), var("TERM").as_deref(), var("CLICOLOR_FORCE").as_deref())
     }
@@ -128,7 +127,6 @@ mod tests {
 
     #[test]
     fn style_detection_table() {
-        // (tty, NO_COLOR, TERM, CLICOLOR_FORCE) -> enabled
         for (tty, no_color, term, force, want) in [
             (true, None, Some("xterm-256color"), None, true),
             (false, None, Some("xterm-256color"), None, false),

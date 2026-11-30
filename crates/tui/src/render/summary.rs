@@ -112,7 +112,6 @@ fn turn_closing_in(f: &SummaryFacts, lk: &Look) -> String {
     } else if !f.ok {
         parts.push(format!("{mark} {}", lk.faint("failed")));
     }
-    // What the turn took of its plan window, when that is known (`+2% of codex 5h`).
     if let Some(added) = plan_added_text(f) {
         parts.push(lk.faint(&added));
     }

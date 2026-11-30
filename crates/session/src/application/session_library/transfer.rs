@@ -8,7 +8,6 @@ use crate::domain::saved_session::SavedSession;
 use crate::domain::session::Sessions;
 use jev_shared::application::host::Host;
 
-// ----------------------------------------------------------- export / import
 
 /// The session as a file anyone can carry to another machine: the saved-session format
 /// itself, which `import` reads back. Secrets are masked in the exported copy.
@@ -63,7 +62,6 @@ pub fn adopt(store: &dyn SessionStore, _host: &dyn Host, state_dir: &Path, proje
         return Err(ImportError::Empty);
     }
     saved.project = store.project_key(project_dir);
-    // Another machine's CLI sessions mean nothing here.
     saved.sessions = strip_cli_ids(saved.sessions);
     let path = store.new_session_file(state_dir, project_dir, now_ms);
     let at = store.save_session(state_dir, &path, &saved, None).map_err(|e| ImportError::Unreadable(e.to_string()))?;

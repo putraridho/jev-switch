@@ -99,23 +99,17 @@ mod tests {
     fn only_the_users_own_words_are_judged() {
         let caveat = "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request.</local-command-caveat>";
         let echo = "<command-name>/cockpit</command-name>\n            <command-message>cockpit</command-message>\n            <command-args></command-args>\n\n<local-command-stdout>mech-hud: MECH-OS // COCKPIT ONLINE</local-command-stdout>";
-        // A local command's echo alone: nothing to judge.
         assert_eq!(user_words(&format!("{caveat}\n{echo}")), None);
         assert_eq!(user_words(echo), None);
-        // Echo followed by what the user typed: just their words.
         assert_eq!(
             user_words(&format!("{caveat}\n{echo}\nbefore start, think deeply about the execution")).as_deref(),
             Some("before start, think deeply about the execution")
         );
-        // A skill command: its name and arguments, not the skill text.
         let skill = "<command-message>better-ui</command-message>\n<command-name>/better-ui</command-name>\n<command-args>wdyt of this implementation so far?</command-args>\n\nBase directory for this skill: /home/u/.claude/skills/better-ui\n# Better UI\nPolish the interface...";
         assert_eq!(user_words(skill).as_deref(), Some("/better-ui wdyt of this implementation so far?"));
-        // Output of a `!` command is not a request.
         assert_eq!(user_words("<bash-input>cargo test</bash-input>\n\n<bash-stdout>ok</bash-stdout><bash-stderr></bash-stderr>"), None);
         assert_eq!(user_words("<bash-input>sudo pacman -Syu</bash-input>\n<bash-stdout>:: Proceed? [Y/n] Y\n:: Retrieving packages"), None, "unclosed (cut) output");
-        // Notifications are never judged.
         assert_eq!(user_words("<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>"), None);
-        // Pasted text and ordinary prompts are the user's own.
         let paste = "<pasted_content id=\"9462\">\nerror[E0308]: mismatched types\n</pasted_content>";
         assert_eq!(user_words(paste).as_deref(), Some(paste));
         assert_eq!(user_words("why does the <task-notification> hook fire twice?").as_deref(), Some("why does the <task-notification> hook fire twice?"));

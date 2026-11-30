@@ -6,7 +6,6 @@ use crate::ErrorKind;
 /// 3h20m5s." (the shared classifier only knows the "resets ..." wording).
 pub(super) fn reset_after(message: &str) -> Option<String> {
     const KEY: &str = "reset after ";
-    // ASCII lowercasing keeps byte offsets identical to the original.
     let at = message.to_ascii_lowercase().find(KEY)? + KEY.len();
     let word = message[at..].split_whitespace().next()?.trim_end_matches(['.', ',']);
     (!word.is_empty()).then(|| word.to_string())

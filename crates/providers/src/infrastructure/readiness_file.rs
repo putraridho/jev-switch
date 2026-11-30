@@ -130,7 +130,6 @@ mod tests {
     #[test]
     fn old_and_newer_files_still_read() {
         let path = dir("compat").join("provider-readiness.json");
-        // Only the required fields (as an older build wrote them), one unknown provider, one unknown rung, an extra field.
         std::fs::write(
             &path,
             r#"[{"provider":"gemini","project":"p"},

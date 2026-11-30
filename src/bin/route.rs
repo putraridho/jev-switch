@@ -88,7 +88,6 @@ impl ProviderSetup {
     fn from_env() -> Self {
         let codex: Vec<String> = match std::env::var("ROUTE_CODEX_MODELS") {
             Ok(list) => list.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
-            // Plus does not include the very-hard-only Astra.
             Err(_) => catalog::models()
                 .iter()
                 .filter(|m| m.provider == ProviderId::Codex && !m.very_hard_only)
@@ -108,7 +107,6 @@ impl ProviderSetup {
 /// `routing::decide` picks) or `None` when Jev gave no answer. The decision is the
 /// first turn of a fresh session, so no stickiness applies.
 async fn provider_row(router: &Router, setup: &ProviderSetup, prompt: &str, context: &str) -> Option<(serde_json::Value, &'static str)> {
-    // Orchestration on: the tool shows every signal, the sequence veto included.
     let w = router.provider_want(prompt, context, None, true).await?;
     let signals = Signals::from(&w);
     let plan = |_: ProviderId| None;
@@ -149,7 +147,6 @@ async fn main() -> Result<()> {
         .and_then(|s| s.parse().ok())
         .unwrap_or(0.50); // calibrated: `tune` + 1000-prompt run
 
-    // Sonnet matched Opus on every sampled prompt below this; see docs/guide.md.
     let strong: f64 = std::env::var("STRONG_THRESHOLD")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -172,12 +169,7 @@ async fn main() -> Result<()> {
             .collect()
     };
 
-    // ROUTE_MODE=code dry-runs code mode's first-turn policy (kind column = reason),
-    // with code mode's own cutoffs.
     let code_mode = std::env::var("ROUTE_MODE").as_deref() == Ok("code");
-    // ROUTE_SIGNALS=1 (code mode) adds a `signals` column after kind: every judgment
-    // as JSON, even when a keyword decided the route, so policies can be replayed
-    // offline without calling Jev again.
     let signals = code_mode && std::env::var("ROUTE_SIGNALS").is_ok();
     let (threshold, strong) = if code_mode {
         (1.0, env_or("CODE_STRONG_THRESHOLD", CODE_STRONG_THRESHOLD))
@@ -227,7 +219,6 @@ async fn main() -> Result<()> {
     rows.sort_by_key(|r| r.0);
 
     let tier = |m: &str| TIERS.iter().position(|x| *x == m).unwrap_or(2);
-    // category -> count per tier
     let mut by_cat: BTreeMap<String, [usize; 3]> = BTreeMap::new();
     let mut failed = 0;
     if provider_mode {

@@ -124,9 +124,7 @@ pub fn looks_like_path(s: &str) -> bool {
     let bare = s.trim_end_matches(|c: char| c.is_ascii_digit() || c == ':');
     let bare = if bare.len() < s.len() && s[bare.len()..].starts_with(':') { bare } else { s };
     if bare.contains('/') {
-        // `a/b` reads as a path when a part of it does: not `and/or`, but `src/x`, `./x`, `~/x`, `x/`.
         let parts: Vec<&str> = bare.split('/').collect();
-        // `/diff`, `/model`: a slash command, not a path (one word after the slash, no extension).
         if bare.starts_with('/') && parts.len() == 2 && !has_file_extension(parts[1]) {
             return false;
         }

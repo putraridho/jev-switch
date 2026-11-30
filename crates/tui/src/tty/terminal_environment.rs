@@ -95,7 +95,6 @@ impl TermEnv {
     }
 }
 
-// --------------------------------------------------------------------------- paste
 
 /// The longest paste taken as one message. A bigger one (a whole log file) would make every
 /// redraw crawl; the rest is dropped and the person is told.

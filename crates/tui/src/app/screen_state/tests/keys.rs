@@ -23,7 +23,6 @@ fn a_message_the_model_took_into_the_turn_leaves_the_queue() {
     a.queue.extend(["first".to_string(), "second".to_string()]);
     a.on_front(FrontMsg::Steered("first".into()));
     assert_eq!(a.queue.iter().cloned().collect::<Vec<_>>(), vec!["second".to_string()]);
-    // A message nobody queued changes nothing.
     a.on_front(FrontMsg::Steered("other".into()));
     assert_eq!(a.queue.len(), 1);
 }
@@ -33,7 +32,6 @@ fn typing_during_a_turn_queues_and_esc_stops_sending_the_text_first() {
     let mut a = app();
     a.on_front(FrontMsg::TurnStarted);
     typed(&mut a, "later");
-    // Queued, and offered to the running turn.
     assert!(matches!(a.on_key(key(KeyCode::Enter), Instant::now()).as_slice(), [Action::Steer(t)] if t == "later"));
     typed(&mut a, "now");
     let out = a.on_key(key(KeyCode::Esc), Instant::now());
@@ -81,19 +79,16 @@ fn up_takes_the_last_queued_message_back_into_the_box() {
     a.on_key(key(KeyCode::Enter), Instant::now());
     assert_eq!(a.queue.iter().cloned().collect::<Vec<_>>(), vec!["first".to_string(), "second".to_string()]);
 
-    // The copy already offered to the turn is withdrawn, or the turn would send it AND the edit.
     let out = a.on_key(key(KeyCode::Up), Instant::now());
     assert!(matches!(out.as_slice(), [Action::Unsteer(t)] if t == "second"), "{out:?}");
     assert_eq!(a.editor.text(), "second", "↑ pops the newest queued message");
     assert_eq!(a.queue.iter().cloned().collect::<Vec<_>>(), vec!["first".to_string()]);
 
-    // The box holds that one now; clearing it lets ↑ take the other.
     a.on_key(with(KeyCode::Char('u'), KeyModifiers::CONTROL), Instant::now());
     a.on_key(key(KeyCode::Up), Instant::now());
     assert_eq!(a.editor.text(), "first");
     assert!(a.queue.is_empty());
 
-    // With nothing queued, ↑ is history again (the messages sent above are in it).
     a.on_key(with(KeyCode::Char('u'), KeyModifiers::CONTROL), Instant::now());
     a.on_key(key(KeyCode::Up), Instant::now());
     assert_eq!(a.editor.text(), "second");
@@ -166,21 +161,17 @@ fn esc_while_a_team_works_asks_what_to_stop_first() {
     let now = Instant::now();
     assert!(a.on_key(key(KeyCode::Esc), now).is_empty());
     assert_eq!(a.stop_menu, Some(0));
-    // Keep going closes it and nothing stops.
     a.on_key(key(KeyCode::Down), now);
     assert!(a.on_key(key(KeyCode::Enter), now).is_empty());
     assert_eq!(a.stop_menu, None);
-    // Esc again stops everything.
     a.on_key(key(KeyCode::Esc), now);
     assert!(matches!(a.on_key(key(KeyCode::Esc), now).as_slice(), [Action::Stop]));
     assert_eq!(a.stop_menu, None);
-    // Enter on "stop everything" stops too; a turn that ends closes the menu.
     a.on_key(key(KeyCode::Esc), now);
     assert!(matches!(a.on_key(key(KeyCode::Enter), now).as_slice(), [Action::Stop]));
     a.on_key(key(KeyCode::Esc), now);
     a.on_front(FrontMsg::TurnEnded);
     assert_eq!(a.stop_menu, None);
-    // No live worker: Esc stops at once, as it always did.
     a.on_front(FrontMsg::TurnStarted);
     a.workers[0].running = false;
     assert!(matches!(a.on_key(key(KeyCode::Esc), now).as_slice(), [Action::Stop]));

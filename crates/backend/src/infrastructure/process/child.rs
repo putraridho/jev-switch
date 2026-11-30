@@ -88,8 +88,6 @@ pub async fn run_turn_steered(
     approver: &dyn Approver,
     steer: Option<Steering<'_>>,
 ) -> Result<TurnOutcome, TurnError> {
-    // A guard, not a call after the await: a cancelled turn drops this future, and the
-    // backend's files must go then too.
     let _cleanup = CleanupOnDrop(backend);
     run_child(backend, req, idle_timeout, on_event, approver, steer).await
 }
@@ -114,7 +112,6 @@ async fn run_child(
     let mut cmd = backend.command(req);
     let failure_log = super::failure_record::path_for_command(&cmd);
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-    // Its own process group, so the whole tree can be killed (see [`GroupKill`]).
     #[cfg(unix)]
     cmd.process_group(0);
     let program = cmd.as_std().get_program().to_string_lossy().into_owned();
@@ -143,9 +140,6 @@ async fn run_child(
         denied_unasked: Vec::new(),
     };
     let ended = pump.run().await;
-    // Messages written to the CLI that it never took before the answer: they are still the
-    // person's to run, so the CLI must not start on them now (it would read them from the pipe
-    // and the next turn would run them a second time).
     let not_taken = !pump.sent.is_empty();
     let denied_unasked = std::mem::take(&mut pump.denied_unasked);
     drop(pump);
@@ -161,7 +155,6 @@ async fn run_child(
             Err(classified(message))
         }
         Ok(Ended::Finished(finish)) if not_taken => {
-            // Dropping `group` kills everything the CLI started as well.
             let _ = child.start_kill();
             let _ = reap(&mut child).await;
             judge(finish, plan)

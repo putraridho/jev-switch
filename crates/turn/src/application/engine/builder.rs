@@ -99,7 +99,6 @@ impl Engine {
     /// after a restart. `None` (the default of the library) saves nothing; the binary
     /// passes the host's state directory.
     pub fn with_persistence(self, state_dir: Option<PathBuf>) -> Self {
-        // The settings that fence in the router live beside the saved sessions.
         let settings = state_dir.clone();
         self.with_persistence_and_settings(state_dir, settings.as_deref())
     }
@@ -111,7 +110,6 @@ impl Engine {
         self.guards = Guards::load(&*self.host, self.privacy_audit.clone(), settings, &self.dir);
         self.guards.set_fundings(self.runtime.fundings.clone());
         if let Some(state) = settings {
-            // The workers' processes see this session's spend, and this one theirs.
             let now = self.host.now_ms();
             let path = state.join(crate::application::ports::USAGE_LEDGER_FILE);
             self.guards = std::mem::take(&mut self.guards).with_ledger(UsageAccount::planner(self.usage_ledger.clone(), self.liveness.clone(), path, &self.dir, now));

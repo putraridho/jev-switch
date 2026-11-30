@@ -40,7 +40,6 @@ pub(crate) fn keys(chunk: &[u8]) -> Vec<Key> {
             }
             b'\r' | b'\n' => {
                 flush(&mut text, &mut out);
-                // A CRLF pair is one break.
                 if b == b'\r' && chunk.get(i + 1) == Some(&b'\n') {
                     i += 1;
                 }
@@ -79,15 +78,12 @@ fn escape_len(s: &[u8], out: &mut Vec<Key>) -> usize {
             out.push(Key::Newline);
             2
         }
-        // CSI: parameters, then one final byte in 0x40..=0x7e.
         Some(b'[') => 2 + s[2..].iter().position(|b| (0x40..=0x7e).contains(b)).map_or(s.len() - 2, |p| p + 1),
-        // SS3: one more byte.
         Some(b'O') => s.len().min(3),
         Some(0x1b) => {
             out.push(Key::Esc);
             1
         }
-        // Alt and a key: ignored.
         Some(_) => 2,
     }
 }

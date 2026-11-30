@@ -140,8 +140,6 @@ pub fn choose_planner(
     if !tool_ready {
         return Outcome::Unavailable(format!("the {DELEGATE_BIN} binary was not found next to jev-code"));
     }
-    // The planner is always a top model: the normal route's when it is one and its CLI can take
-    // the tool, else the best top model among the providers that can.
     if normal.tier == Tier::Top && mcp_providers.contains(&normal.provider) {
         return Outcome::Planner(normal);
     }
@@ -346,18 +344,15 @@ mod tests {
     fn the_sequence_veto_holds_whatever_the_cutoff_is() {
         let sequence = Orchestration::new(0.95, 0.9);
         assert!(sequence.vetoed);
-        // A cutoff the old 0.30 cap could not stay under: the veto used to silently fail here.
         for cutoff in [0.7, 0.3, 0.2, 0.05, 0.0] {
             assert_eq!(orch_gate(Some(&sequence), cutoff, Some(2), true), Gate::Vetoed, "cutoff {cutoff}");
             assert_eq!(orch_gate(Some(&sequence), cutoff, Some(2), false), Gate::Vetoed, "cutoff {cutoff}, any route");
         }
-        // Below the cutoff it is just below the cutoff, as it would be without a veto.
         assert_eq!(orch_gate(Some(&Orchestration::new(0.1, 0.9)), 0.7, Some(2), true), Gate::BelowCutoff);
     }
 
     #[test]
     fn the_judgment_alone_passes_only_when_multi_part_enough_and_not_a_sequence() {
-        // The predicate the gateway asks before it pays for the routing question.
         assert!(passes(&parallel(0.7), 0.7), "at the cutoff");
         assert!(!passes(&parallel(0.69), 0.7), "under it");
         assert!(!passes(&Orchestration::new(0.95, 0.9), 0.7), "a sequence, however multi-part");
@@ -378,7 +373,6 @@ mod tests {
 
     #[test]
     fn a_session_starts_with_orchestration_on_unless_a_choice_says_otherwise() {
-        // The env names a choice only with a clear word.
         assert_eq!(env_choice(None), None);
         assert_eq!(env_choice(Some("")), None);
         assert_eq!(env_choice(Some("maybe")), None);
@@ -388,13 +382,11 @@ mod tests {
         for off in ["off", "0", "False", "no"] {
             assert_eq!(env_choice(Some(off)), Some(false), "{off}");
         }
-        // A session: kept choice, else the env, else on.
         assert!(start(None, None, true));
         assert!(start(None, Some("maybe"), true));
         assert!(!start(None, Some("off"), true));
         assert!(!start(Some(false), Some("on"), true), "what the person set last wins over the env");
         assert!(start(Some(true), Some("off"), true));
-        // A one-shot only turns it on when told to, and never reads a kept choice.
         assert!(!start(Some(true), None, false));
         assert!(!start(None, Some("off"), false));
         assert!(start(None, Some("on"), false));
@@ -447,7 +439,6 @@ mod tests {
 
     #[test]
     fn planner_selection_skips_providers_without_mcp_support() {
-        // Gemini and Grok cannot take the tool, so a Top route onto them looks for another planner.
         for no_mcp in [spec(Gemini, "gemini-4-argon"), spec(Grok, "grok-4.7")] {
             let alt = spec(Codex, "gpt-6.1-sol");
             assert_eq!(choose(true, 0.9, no_mcp, true, Some(alt)), Outcome::Planner(alt));
@@ -455,11 +446,9 @@ mod tests {
                 Outcome::Unavailable(why) => assert!(why.contains("cannot take the delegate tool"), "{why}"),
                 other => panic!("{other:?}"),
             }
-            // A restricted route that lands on a non-Top model is not a planner.
             let weak = spec(Codex, "gpt-6.1-terra");
             assert!(matches!(choose(true, 0.9, no_mcp, true, Some(weak)), Outcome::Unavailable(_)));
         }
-        // Whatever the restricted route returned, a planner never comes from a provider outside the list.
         for m in models().iter().filter(|m| m.tier == Tier::Top) {
             if let Outcome::Planner(p) = choose(true, 0.9, m, true, Some(spec(Claude, "claude-opus-5-5"))) {
                 assert!(MCP.contains(&p.provider));

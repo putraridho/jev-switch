@@ -7,20 +7,17 @@ use super::{cooldown_in, fixed, never, unresolvable, NOW};
 fn only_real_zones_are_accepted_abbreviations_and_unknown_names_are_the_default() {
     let seen = RefCell::new(vec![]);
     let two_hours = fixed(NOW / 1000 + 7200, &seen);
-    // `TZ=PST date ...` exits 0 reading UTC, 8 hours wrong, so PST is not a zone.
     assert_eq!(cooldown_in(Some("5pm (PST)"), NOW, &two_hours), DEFAULT_MS);
     assert_eq!(cooldown_in(Some("5pm (Not/AZone)"), NOW, &two_hours), DEFAULT_MS);
     assert_eq!(cooldown_in(Some("5pm (EST)"), NOW, &two_hours), DEFAULT_MS);
     assert!(seen.borrow().is_empty(), "an unknown zone never reaches the resolver");
     assert_eq!(cooldown_in(Some("5pm (Asia/Jakarta)"), NOW, &two_hours), 2 * HOUR_MS);
-    // Exactly UTC and GMT need no zone file.
     for zone in ["UTC", "GMT"] {
         assert_eq!(cooldown_ms_in(Some(&format!("5pm ({zone})")), NOW, &two_hours, &|_| false), 2 * HOUR_MS, "{zone}");
     }
     for zone in ["utc", "Utc", "UTC+3", "Z"] {
         assert_eq!(cooldown_ms_in(Some(&format!("5pm ({zone})")), NOW, &two_hours, &|_| false), DEFAULT_MS, "{zone}");
     }
-    // No zone at all is local time and still goes to the resolver.
     assert_eq!(cooldown_in(Some("5pm"), NOW, &two_hours), 2 * HOUR_MS);
 }
 

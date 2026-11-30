@@ -25,7 +25,6 @@ fn a_2000_character_command_is_kept_whole() {
 
 #[test]
 fn control_characters_cannot_hide_or_move_text() {
-    // A carriage return would draw the rest over the start of the line; ESC [ 2 J clears the screen.
     let shown = visible("echo safe\rrm -rf ~");
     assert_eq!(shown, "echo safe\u{240d}rm -rf ~");
     let shown = visible("a\x1b[2Jb\x1b]0;pwned\x07c");
@@ -33,10 +32,8 @@ fn control_characters_cannot_hide_or_move_text() {
     assert!(shown.contains('\u{241b}') && shown.contains('\u{2407}') && shown.contains("[2J") && shown.contains("pwned"), "nothing is dropped: {shown:?}");
     assert_eq!(visible("a\tb"), "a\u{21e5}b");
     assert_eq!(visible("a\x7fb\u{85}c"), "a\u{2421}b\u{2039}U+0085\u{203a}c");
-    // Characters that take no room or reverse the text are named.
     assert_eq!(visible("a\u{202e}b\u{200b}c\u{feff}"), "a\u{2039}U+202E\u{203a}b\u{2039}U+200B\u{203a}c\u{2039}U+FEFF\u{203a}");
     assert_eq!(visible("a\u{a0}b\u{3000}c"), "a\u{2039}U+00A0\u{203a}b\u{2039}U+3000\u{203a}c");
-    // Plain text is left alone.
     assert_eq!(visible("café 日本 ~/x --flag=\"v\""), "café 日本 ~/x --flag=\"v\"");
     for c in (0u32..0x20).chain([0x7f, 0x80, 0x9b, 0x9f]).filter_map(char::from_u32) {
         let shown = visible(&format!("x{c}y"));
@@ -58,13 +55,11 @@ fn a_blank_question_cannot_happen_for_websearch_notebooks_and_mcp_tools() {
     assert_eq!(lines_of("NotebookEdit", json!({"notebook_path": "/w/n.ipynb", "cell_id": "c1", "edit_mode": "replace", "new_source": "import os\nos.system('x')"})),
         ["/w/n.ipynb", "cell_id=c1 edit_mode=replace", "+ import os", "+ os.system('x')"]);
     assert_eq!(lines_of("Grep", json!({"pattern": "TODO", "path": "src"})), ["pattern=TODO", "path=src"]);
-    // An unknown tool shows every field, in full.
     let long = "z".repeat(500);
     let shown = lines_of("mcp__db__query", json!({"sql": "DROP TABLE users", "limit": 5, "opts": {"force": true}, "note": long}));
     assert!(shown.contains(&"sql=DROP TABLE users".to_string()) && shown.contains(&"limit=5".to_string()), "{shown:?}");
     assert!(shown.contains(&"opts={\"force\":true}".to_string()) && shown.contains(&format!("note={long}")), "{shown:?}");
     assert_eq!(lines_of("mcp__x__y", json!({})), ["(no input)"]);
-    // A known tool that carries none of its telling fields falls back to all of them.
     assert_eq!(lines_of("WebSearch", json!({"q": "x"})), ["q=x"]);
     assert_eq!(lines_of("Task", json!({})), ["(no input)"]);
     assert!(lines_of("mcp__x__y", json!({"k": "a\nb"})).contains(&"  b".to_string()));
@@ -85,7 +80,6 @@ fn writes_and_edits_show_the_path_and_the_whole_of_what_changes() {
 fn options_of_a_bash_call_are_notes_apart_from_the_command() {
     let r = review("Bash", &tool_input_from_json(&json!({"command": "ls", "description": "list", "timeout": 5, "dangerouslyDisableSandbox": true})), None);
     assert_eq!((r.lines, r.notes), (vec!["ls".to_string()], vec!["dangerouslyDisableSandbox=true".to_string()]));
-    // A Bash call without a command still shows what it carries.
     assert_eq!(lines_of("Bash", json!({"cmd": "ls"})), ["cmd=ls"]);
 }
 
@@ -93,21 +87,17 @@ fn options_of_a_bash_call_are_notes_apart_from_the_command() {
 fn only_path_fields_are_shortened_and_commands_and_contents_are_shown_byte_for_byte() {
     let project = Some(project());
     let review_in = |tool: &str, input: Value| review(tool, &tool_input_from_json(&input), project).lines;
-    // A command that names the project folder is shown as it will run.
     let command = "rm -rf /work/app/build /work/app && cat /work/app/.env";
     assert_eq!(review_in("Bash", bash(command)), [command]);
-    // The path of a write is shortened; what is written is not.
     let w = review_in("Write", json!({"file_path": "/work/app/src/a.rs", "content": "include!(\"/work/app/x\");"}));
     assert_eq!(w, ["src/a.rs (24 bytes)", "  include!(\"/work/app/x\");"]);
     let e = review_in("Edit", json!({"file_path": "/work/app/a.rs", "old_string": "/work/app/a", "new_string": "/work/app/b"}));
     assert_eq!(e, ["a.rs", "- /work/app/a", "+ /work/app/b"]);
     assert_eq!(review_in("NotebookEdit", json!({"notebook_path": "/work/app/n.ipynb"})), ["n.ipynb"]);
     assert_eq!(review_in("Read", json!({"file_path": "/work/app"})), ["."]);
-    // Grep: the path field is shortened, the pattern never; a sibling folder is not the project.
     let g = review_in("Grep", json!({"pattern": "/work/app/secret", "path": "/work/app/src"}));
     assert_eq!(g, ["pattern=/work/app/secret", "path=src"]);
     assert_eq!(review_in("Read", json!({"file_path": "/work/app2/x"})), ["/work/app2/x"]);
-    // A sub-agent prompt that mentions the project is shown as written.
     let t = review_in("Task", json!({"description": "d", "prompt": "edit /work/app/a.rs"}));
     assert!(t.contains(&"prompt=edit /work/app/a.rs".to_string()), "{t:?}");
 }

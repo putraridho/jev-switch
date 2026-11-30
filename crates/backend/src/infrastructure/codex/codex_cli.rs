@@ -162,8 +162,6 @@ impl Backend for CodexBackend {
                 let window = self.reported_window(session_id.as_deref());
                 vec![Event::Finished(Finish { text, session_id, usage: usage_of(&ev["usage"], last_request, window) })]
             }
-            // Top-level `error` lines are retry chatter ("Reconnecting... 2/5"); only
-            // `turn.failed` means codex gave up.
             Some("turn.failed") => vec![Event::Failed { message: failure_message(&ev) }],
             _ => vec![],
         }

@@ -1,36 +1,27 @@
 use super::*;
 
-// Unix folder layouts as data (`/home/u`, `/etc`, `/tmp`): on Windows a path without a drive is
-// not absolute, so these cases mean nothing there (the Windows spelling has its own test).
 #[cfg(unix)]
 #[test]
 fn file_rules_use_the_absolute_path_spelling_and_the_right_field() {
     let rule = |tool: &str, input: Value, blocked: Option<&str>| allow_rule(tool, &tool_input_from_json(&input), blocked, &places());
-    // Every file-editing tool is matched against `Edit(...)` rules only.
     assert_eq!(rule("Write", json!({"file_path": "/work/app/src/a.rs"}), None).as_deref(), Some("Edit(//work/app/src/a.rs)"));
     assert_eq!(rule("Edit", json!({"file_path": "/work/app/a.rs"}), None).as_deref(), Some("Edit(//work/app/a.rs)"));
     assert_eq!(rule("MultiEdit", json!({"file_path": "/work/app/a.rs"}), None).as_deref(), Some("Edit(//work/app/a.rs)"));
     assert_eq!(rule("NotebookEdit", json!({"notebook_path": "/work/app/n.ipynb"}), None).as_deref(), Some("Edit(//work/app/n.ipynb)"));
-    // A relative path is the project's, not `/rel`.
     assert_eq!(rule("Write", json!({"file_path": "src/b.rs"}), None).as_deref(), Some("Edit(//work/app/src/b.rs)"));
     assert_eq!(rule("Edit", json!({"file_path": "./b.rs"}), None).as_deref(), Some("Edit(//work/app/b.rs)"));
     assert_eq!(rule("NotebookEdit", json!({"file_path": "/work/app/other"}), None), None, "a notebook is named by notebook_path");
-    // A read outside the project allows its folder; a search names the folder itself.
     assert_eq!(rule("Read", json!({"file_path": "/home/u/notes/todo.md"}), None).as_deref(), Some("Read(//home/u/notes/**)"));
     assert_eq!(rule("Grep", json!({"pattern": "x", "path": "/tmp/build/logs"}), None).as_deref(), Some("Read(//tmp/build/logs/**)"));
     assert_eq!(rule("Read", json!({"file_path": "/work/app/a.rs"}), None).as_deref(), Some("Read(//work/app/a.rs)"));
-    // The blocked path Claude Code reports wins over the input.
     assert_eq!(rule("Read", json!({"file_path": "x"}), Some("/home/u/data/f.txt")).as_deref(), Some("Read(//home/u/data/**)"));
 }
 
-// Unix folder layouts as data (`/home/u`, `/etc`, `/tmp`): on Windows a path without a drive is
-// not absolute, so these cases mean nothing there (the Windows spelling has its own test).
 #[cfg(unix)]
 #[test]
 fn a_write_rule_is_only_for_a_plain_project_file_or_a_grantable_folder() {
     let rule = |tool: &str, path: &str| rule_for(tool, &tool_input_from_json(&json!({"file_path": path})), None, &places());
     for (path, want) in [
-        // Settings, hooks, env files, credentials: writing them for good could grant or run anything.
         ("/work/app/.claude/settings.local.json", Refusal::SensitiveFile),
         (".claude/settings.json", Refusal::SensitiveFile),
         ("/work/app/.git/hooks/pre-commit", Refusal::SensitiveFile),
@@ -38,7 +29,6 @@ fn a_write_rule_is_only_for_a_plain_project_file_or_a_grantable_folder() {
         ("/work/app/.env", Refusal::SensitiveFile),
         ("/work/app/config/secrets/key.pem", Refusal::SensitiveFile),
         ("/home/u/notes/.hidden", Refusal::SensitiveFile),
-        // Outside the project only a grantable folder qualifies.
         ("/home/u/.bashrc", Refusal::SensitiveFile),
         ("/home/u/.ssh/authorized_keys", Refusal::FolderTooBroad),
         ("/home/u/notes.txt", Refusal::FolderTooBroad),
@@ -128,7 +118,6 @@ fn git_failures_do_not_trust_the_local_settings() {
         assert!(!trusted(Some(128), suspicious, true), "{suspicious}");
     }
     assert!(!trusted(None, "", true), "git killed by a signal says nothing: not the person's own");
-    // A passing failure does not switch the person's own rules off.
     assert!(trusted(Some(128), "fatal: Unable to create '/x/.git/index.lock': File exists.", false));
     assert!(trusted(Some(128), "fatal: cannot change to '/gone': No such file or directory", false));
     assert!(trusted(Some(1), "", false));

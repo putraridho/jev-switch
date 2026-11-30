@@ -73,7 +73,6 @@ pub(super) fn parse_line(line: &str) -> Vec<Event> {
     match ev["type"].as_str() {
         Some("assistant") => assistant_events(&ev),
         Some("result") => vec![result_event(&ev)],
-        // Documented for every output format, e.g. "Couldn't start session: ...".
         Some("error") => vec![Event::Failed { message: ev["message"].as_str().unwrap_or("grok reported an error").into() }],
         _ => vec![],
     }

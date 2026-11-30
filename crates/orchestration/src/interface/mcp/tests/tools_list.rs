@@ -15,7 +15,6 @@ async fn tools_list_has_six_tools_and_delegate_has_no_model_field() {
         assert_eq!(t["inputSchema"]["type"], "object");
         assert!(t["inputSchema"]["required"].is_array());
     }
-    // Starting a task changes nothing in the caller's tree; collecting it may merge.
     assert_eq!(tools[0]["annotations"], json!({ "readOnlyHint": true, "destructiveHint": false, "openWorldHint": true }));
     assert_eq!(tools[1]["annotations"], json!({ "readOnlyHint": false, "destructiveHint": false }));
     assert_eq!(tools[2]["annotations"], json!({ "readOnlyHint": true }));
@@ -34,7 +33,6 @@ async fn tools_list_has_six_tools_and_delegate_has_no_model_field() {
     assert_eq!(props["review"]["type"], "boolean");
     assert!(!props.contains_key("model") && !delegate.to_string().contains("\"model\""));
     assert_eq!(delegate["inputSchema"]["required"], json!(["brief"]));
-    // The descriptions carry the guidance the planner needs.
     let d = delegate["description"].as_str().unwrap();
     assert!(d.contains("independent") && d.contains("self-contained") && d.contains("review the diff yourself") && d.contains("merge only what you verified"));
     assert!(d.contains("EVERY file") && d.contains("show_diff"));

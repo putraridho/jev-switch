@@ -119,7 +119,6 @@ pub fn selected_text(rows: &[String], sel: &Selection) -> String {
     while lines.last().is_some_and(String::is_empty) {
         lines.pop();
     }
-    // A first line that starts mid-row has no margin of its own: it is not measured.
     let mid_row = usize::from(c0 > 0);
     let indent = lines.iter().skip(mid_row).filter(|l| !l.is_empty()).map(|l| l.len() - l.trim_start_matches(' ').len()).min().unwrap_or(0);
     let mut out: Vec<&str> = lines.iter().enumerate().map(|(i, l)| if i < mid_row { l.trim_start() } else { l.get(indent..).unwrap_or("") }).collect();

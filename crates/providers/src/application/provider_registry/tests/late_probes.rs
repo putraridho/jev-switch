@@ -15,7 +15,6 @@ use crate::application::provider_registry::{LateMerge, LateProbes};
         assert!(!rt.usable(NOW).contains(some_model(Codex)), "unknown is not routed to");
         let said = std::sync::Arc::new(Mutex::new(Vec::new()));
         let said_in = said.clone();
-        // The fake CLI answers after 30 ms, well inside the retry cap.
         let probe = |p: ProviderId| async move {
             tokio::time::sleep(std::time::Duration::from_millis(30)).await;
             availability(p, State::Ready)
@@ -93,7 +92,6 @@ use crate::application::provider_registry::{LateMerge, LateProbes};
         let mut rt = slow_start();
         let said = std::sync::Arc::new(Mutex::new(Vec::new()));
         let said_in = said.clone();
-        // The late probe answers Ready, but only after the test has let a refresh settle it.
         let (release, gate) = tokio::sync::oneshot::channel::<()>();
         let gate = std::sync::Arc::new(tokio::sync::Mutex::new(Some(gate)));
         let probe = move |p: ProviderId| {

@@ -55,7 +55,6 @@ fn the_mirror_links_everything_but_the_login_and_writes_reach_the_real_home() {
     std::fs::write(mirror.join("sessions/s1"), "turn").unwrap();
     assert_eq!(std::fs::read_to_string(real.join("sessions/s1")).unwrap(), "turn");
 
-    // Later: Grok adds an entry, one goes away, and a login gets written into the mirror.
     std::fs::create_dir(real.join("skills")).unwrap();
     std::fs::remove_file(real.join("config.toml")).unwrap();
     std::fs::write(mirror.join("auth.json"), "{}").unwrap();

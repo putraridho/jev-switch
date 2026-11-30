@@ -33,8 +33,6 @@ pub(super) fn carry_out(
     let mut next = Next::default();
     for action in actions {
         match action {
-            // The model may take it into the turn that is running; if it cannot, the message
-            // waits in the queue for the next one.
             Action::Steer(text) => {
                 console.steer(&text);
             }
@@ -43,7 +41,6 @@ pub(super) fn carry_out(
                 if let Some(started) = start(idle, &line, style, screen, app) {
                     next.start = Some(started);
                 } else {
-                    // A line sent while the session is busy waits for it.
                     app.queue.push_back(line);
                 }
             }
@@ -62,14 +59,11 @@ pub(super) fn carry_out(
             }
             Action::SetTitle(generated) => {
                 if let Some((repl, _)) = idle.as_mut() {
-                    // A `/rename` since the title was asked for wins.
                     if super::title::still_auto_named(repl) {
                         repl.engine.sessions.set_name(Some(&generated));
                         app.session_name = Some(generated);
                     }
                 } else {
-                    // A turn is running: apply it when the session is back, unless it was
-                    // renamed in the meantime.
                     app.session_name = Some(generated.clone());
                     app.pending_title = Some(generated);
                 }
@@ -89,7 +83,6 @@ pub(super) fn carry_out(
                 let failed = copied.is_err();
                 let notice = crate::views::screen_selection::copy_notice(copied);
                 if failed {
-                    // The footer keeps the painted `✗` notice; the conversation gets the same line.
                     let text = notice.trim_start_matches(['✗', ' ']).to_string();
                     super::report_problem(screen, app, &text, style);
                 }
@@ -111,7 +104,6 @@ pub(super) fn carry_out(
             }
             Action::Suspend(ack) => {
                 screen.erase();
-                // The key reader must let go of stdin before the command reads it.
                 *events = None;
                 keys_off();
                 let _ = ack.send(());

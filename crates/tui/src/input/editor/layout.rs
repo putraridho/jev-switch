@@ -31,7 +31,6 @@ impl Editor {
             line_start += line.len() + 1;
         }
         if self.cursor >= self.text.len() && rows.last().is_some_and(|r| display_width(r) >= width) {
-            // The cursor after the last character: on a new row when that one is full.
             rows.push(String::new());
             cursor = (rows.len() - 1, 0);
         }
@@ -44,7 +43,6 @@ impl Editor {
 fn wrap_segments(line: &str, width: usize) -> Vec<(usize, usize)> {
     let mut segs = Vec::new();
     let (mut start, mut col) = (0, 0);
-    // The last space in the current row: where its text would end, and where the next starts.
     let mut brk: Option<(usize, usize)> = None;
     for (idx, c) in line.char_indices() {
         let w = char_width(c);

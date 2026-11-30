@@ -19,7 +19,6 @@ pub(super) fn git(dir: &Path, args: &[&str], stdin: Option<&str>) -> Result<Stri
         .stderr(Stdio::piped())
         .spawn()
         .context("could not run git (is it installed?)")?;
-    // A separate thread, so a big patch cannot deadlock against git printing before it has read it all.
     let feeder = stdin.zip(child.stdin.take()).map(|(text, mut pipe)| {
         let text = text.to_string();
         std::thread::spawn(move || {

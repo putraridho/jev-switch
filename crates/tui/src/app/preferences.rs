@@ -138,7 +138,6 @@ mod tests {
             save_flag(&d, flag, true).unwrap();
             assert_eq!(load_flag(&d, flag), Some(true));
         }
-        // The flags do not share a file.
         save_flag(&d, Flag::Routing, false).unwrap();
         save_flag(&d, Flag::Thinking, false).unwrap();
         assert_eq!(load_flag(&d, Flag::Orchestrate), Some(true));

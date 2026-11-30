@@ -10,14 +10,12 @@ pub(super) fn bash_rule(command: &str) -> Result<String, Refusal> {
     if command.chars().any(is_shell_syntax) {
         return Err(Refusal::ShellSyntax);
     }
-    // A word wholly in quotes is the word (`'1,80p'`); the chain splitter has done this already.
     let unquoted = |w: &'_ str| match (w.chars().next(), w.chars().last()) {
         (Some(open @ ('\'' | '"')), Some(close)) if w.len() >= 2 && open == close && !w[1..w.len() - 1].contains(open) => w[1..w.len() - 1].to_string(),
         _ => w.to_string(),
     };
     let all: Vec<String> = command.split([' ', '\t']).filter(|w| !w.is_empty()).map(unquoted).collect();
     let all: Vec<&str> = all.iter().map(String::as_str).collect();
-    // The rule is the exact command: `sed -n:*` would also allow `sed -n 1e cmd`.
     if is_listing(&all) {
         return Ok(format!("Bash({})", all.join(" ")));
     }
@@ -60,7 +58,6 @@ pub(super) fn bash_rule(command: &str) -> Result<String, Refusal> {
     }
     let writes_files = sub.is_some_and(|sub| WRITES_FILES.iter().any(|(p, subs)| *p == name && subs.contains(&sub)));
     if writes_files {
-        // A `*` would make the exact rule a wildcard pattern again.
         if command.contains('*') {
             return Err(Refusal::NotExact);
         }
@@ -87,9 +84,6 @@ pub(super) fn bash_rules(command: &str) -> Result<Vec<String>, Refusal> {
         if segment.first().is_some_and(|w| w.quoted) {
             return Err(Refusal::NotPlainProgram);
         }
-        // A word that would not survive as one plain word (it held spaces or shell characters
-        // inside quotes) stands in as `ARG`: only the program, its subcommand and its flags
-        // decide the rule, and a flag must be seen as it is.
         let words = segment
             .iter()
             .map(|w| {
@@ -103,8 +97,6 @@ pub(super) fn bash_rules(command: &str) -> Result<Vec<String>, Refusal> {
             .collect::<Result<Vec<String>, Refusal>>()?;
         let command = without_time_wrapper(&words).join(" ");
         let rule = bash_rule(&command)?;
-        // An exact-text rule (`git log --oneline -1`, a listing) is this command's own, as long
-        // as every word of it is the real word and not a stand-in for one that held spaces.
         let literal = !words.iter().any(|w| w == "ARG");
         if !(rule.ends_with(":*)") || literal || is_listing(&command.split(' ').collect::<Vec<_>>())) {
             return Err(Refusal::ShellSyntax);

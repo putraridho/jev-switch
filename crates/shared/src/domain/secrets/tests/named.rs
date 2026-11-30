@@ -49,7 +49,6 @@ fn a_quoted_multi_word_value_is_blanked_whole() {
 fn named_secrets_need_a_secret_name_and_a_real_value() {
     assert_eq!(kinds("DB_PASSWORD=hunter2hunter2"), vec![SecretKind::NamedSecret]);
     assert_eq!(kinds(r#"{"api_key": "abcd1234efgh"}"#), vec![SecretKind::NamedSecret]);
-    // A reference, a placeholder, a short value and a non-secret name are not secrets.
     assert!(kinds("PASSWORD=$DB_PASSWORD").is_empty());
     assert!(kinds("API_KEY=xxxxxxxxxxxx").is_empty());
     assert!(kinds("token=abc").is_empty());

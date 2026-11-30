@@ -44,7 +44,6 @@ pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create(true).truncate(true);
-    // Never through a symlink planted at the temporary name.
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;

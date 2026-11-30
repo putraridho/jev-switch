@@ -20,7 +20,6 @@ pub fn key_bytes(event: &KeyEvent) -> Vec<u8> {
     let mut bytes = match event.code {
         KeyCode::Char(c) if ctrl && c.is_ascii_alphabetic() => vec![c.to_ascii_lowercase() as u8 - b'a' + 1],
         KeyCode::Char(c) => c.to_string().into_bytes(),
-        // Shift-Enter and Alt-Enter are a new line inside the message: Esc, Enter.
         KeyCode::Enter if shift || alt => return b"\x1b\r".to_vec(),
         KeyCode::Enter => b"\r".to_vec(),
         KeyCode::Backspace => vec![0x7f],
@@ -39,7 +38,6 @@ pub fn key_bytes(event: &KeyEvent) -> Vec<u8> {
         KeyCode::F(n) => return function_key(n),
         _ => return Vec::new(),
     };
-    // Alt and a letter is Esc, then the letter.
     if alt && matches!(event.code, KeyCode::Char(_)) {
         bytes.insert(0, 0x1b);
     }

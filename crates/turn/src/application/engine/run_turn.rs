@@ -32,7 +32,6 @@ impl Engine {
             }
         };
         let report = self.run_judged_cancellable(prompt, judged, ui, cancel).await;
-        // Attachments belong to the turn they were sent with.
         self.images.clear();
         report
     }
@@ -41,8 +40,6 @@ impl Engine {
     pub(super) async fn judge(&self, prompt: &str, ui: &mut dyn Ui) -> Judged {
         let recent_raw = self.sessions.recent_context(3, 300);
         let previous_raw = self.previous.as_ref().map(|(p, r)| format!("{p}\n{r}")).unwrap_or_default();
-        // Jev is a cloud service: when the privacy policy lets this text go to no cloud
-        // provider (local-only, a rule blocking it from all), Jev is not asked either.
         let everything = format!("{prompt}\n{recent_raw}\n{previous_raw}");
         if !self.guards.may_leave(&self.dir, &everything, &self.images) {
             ui.note("[jev] not asked: the privacy policy keeps this prompt on this machine");
@@ -53,7 +50,6 @@ impl Engine {
                 Judged::Legacy(CodeWant { tier, confident: false, reason: "jev not asked (privacy policy)".into(), signals: Value::Null.into() })
             };
         }
-        // What does go to Jev has its secrets blanked, as for any provider.
         let blank = |text: &str| crate::domain::privacy::outgoing::prepare(&self.guards.privacy, text).prompt;
         let (prompt, recent) = (blank(prompt), blank(&recent_raw));
         let previous_pair = self.previous.as_ref().map(|(p, r)| (blank(p), blank(r)));
@@ -85,14 +81,11 @@ impl Engine {
         let mut before: Option<Snapshot> = None;
         self.turn_activity = TurnActivity::default();
         self.quality.begin_turn();
-        // A failed check of the turn before is told to this one, ahead of the request.
         let sent = self.with_check_context(prompt);
         let mut report = self.run_attempts(&sent, judged, ui, cancel, &mut before).await;
         if report.attempts == 0 {
             self.keep_check_context(&sent, prompt);
         } else {
-            // A turn the user cancelled has spent its signal, so its summary is not raced
-            // against it; a Ctrl-C while summarising a finished turn still returns at once.
             report.changes = self.changes_since(before, self.turn_activity.clone(), cancel, report.status != TurnStatus::Cancelled).await;
             let verify_ms = self.verify_report(&mut report, ui, cancel).await;
             self.grade(&mut report, verify_ms);

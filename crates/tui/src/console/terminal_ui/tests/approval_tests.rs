@@ -141,7 +141,6 @@ fn the_status_line_is_off_screen_while_asking_and_comes_back_after() {
     let probe = c.clone();
     let during = Arc::new(Mutex::new(String::new()));
     let (seen, errs) = (during.clone(), err.clone());
-    // While the reader waits, a tick must draw nothing.
     let keys: KeyReader = Arc::new(move |_| {
         errs.clear();
         probe.tick();
@@ -249,11 +248,9 @@ async fn the_pager_never_blocks_the_runtime_and_a_withdrawal_meanwhile_is_shown_
     let command: String = (1..=60).map(|i| format!("echo line-{i}\n")).collect::<String>() + "rm -rf ~";
     let req = request("Bash", &command);
     let (pager, opened, close) = held_pager();
-    // `ask_with_pager` returns at once: the pager is part of the answer, not of the call.
     let answer = tokio::spawn(c.ask_with_pager(&req, &Err(refusal::Refusal::NoRule), pager));
     tokio::task::spawn_blocking(move || opened.recv_timeout(Duration::from_secs(5))).await.unwrap().expect("the pager opened");
     assert!(c.is_paging());
-    // The engine keeps working: output and the withdrawal arrive while the pager is open.
     c.err("[jev] a notice that arrived meanwhile");
     c.permission_withdrawn(&req);
     answer.abort();
@@ -315,12 +312,10 @@ fn the_question_follows_the_live_width_not_the_width_at_startup() {
     let (c, _, err) = console(false, Style::off(), true);
     let screen = FakeScreen::new(200);
     let mut c = c.with_screen(Box::new(screen.clone())).with_key_reader(presses(AnswerKey::No).0);
-    // Wide: the cfg width is 60 but the terminal is 200 columns, so it is one line.
     ask(&mut c, &request("Bash", &command));
     let wide = err.text();
     assert_eq!(wide.lines().filter(|l| l.contains("echo www")).count(), 1, "{wide}");
     assert!(wide.contains(&format!("\u{2502} {command}")), "{wide}");
-    // Narrow: the same question wraps to the 45 columns now there.
     screen.cols.store(45, Ordering::SeqCst);
     err.clear();
     ask(&mut c, &request("Bash", &command));

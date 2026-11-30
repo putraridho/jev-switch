@@ -27,8 +27,6 @@ impl Delegator {
     /// Judge the brief, then run workers until one succeeds or the attempts are used up.
     /// Nothing reaches the main tree here: that is [`Delegator::settle`]'s.
     pub(super) async fn run(&self, req: DelegateRequest) -> Finished {
-        // The brief is a prompt like any other: the privacy policy decides which providers may
-        // have it, and Jev (a cloud service) is asked only when some cloud provider may.
         let repo = self.worktrees.repo();
         let outgoing = worker_prompt(&req.brief, &req.files, req.read_only);
         let screen = self.policy.screen(&repo, &outgoing, &req.brief);
@@ -58,7 +56,6 @@ impl Delegator {
                 Err(AttemptOutcome::Stop(message)) => return Finished::done(DelegateResult::failed(message, retries)),
                 Err(AttemptOutcome::Refused { spec, why }) => {
                     excluded.insert((spec.provider, spec.id.to_string()));
-                    // Nothing ran: the next try is still this part's first worker.
                     retries.push(format!("{} {} was not started: {why}", spec.provider, spec.id));
                     if attempt == MAX_WORKER_ATTEMPTS {
                         return Finished::done(DelegateResult::failed(format!("not delegated: {why}"), retries));

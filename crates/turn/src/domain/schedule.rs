@@ -81,7 +81,6 @@ fn interval(text: &str) -> Result<Duration, ScheduleError> {
     if n == 0 {
         return bad("an interval must be more than zero");
     }
-    // A year is the longest interval: more is a typo, and a huge delay may overflow the clock.
     n.checked_mul(seconds).filter(|s| *s <= MAX_INTERVAL_SECS).map(Duration::from_secs).ok_or_else(too_long)
 }
 
@@ -123,7 +122,6 @@ impl Cron {
             return bad("a cron expression has five fields: minute hour day-of-month month day-of-week");
         };
         let weekdays = field(weekday, "day-of-week", 0, 7)?;
-        // 7 is Sunday too.
         let weekdays = (weekdays | (weekdays >> 7 & 1)) & 0x7f;
         Ok(Self {
             minutes: field(minute, "minute", 0, 59)?,
@@ -144,7 +142,6 @@ impl Cron {
         let (d, w) = (Self::has(self.days, day), Self::has(self.weekdays, weekday));
         let day_ok = match (self.day_limited, self.weekday_limited) {
             (true, true) => d || w,
-            // A `*`-leading field is unrestricted, but `*/n` still filters its own values.
             _ => d && w,
         };
         day_ok && Self::has(self.months, month)
@@ -238,40 +235,29 @@ mod tests {
 
     #[test]
     fn cron_finds_the_next_matching_minute() {
-        // Every 15 minutes: 10:15.
         assert_eq!(cron("*/15 * * * *").next_after(NOW), Some(NOW - 7 * 60 - 30 + 15 * 60));
-        // Daily at 03:00: tomorrow.
         assert_eq!(cron("0 3 * * *").next_after(NOW), Some(NOW - 10 * 3600 - 7 * 60 - 30 + 86_400 + 3 * 3600));
-        // The current minute does not count; the next one does.
         assert_eq!(cron("* * * * *").next_after(NOW), Some(NOW + 30));
         assert_eq!(cron("7 10 * * *").next_after(NOW), Some(NOW - 7 * 60 - 30 + 86_400 + 7 * 60));
     }
 
     #[test]
     fn weekdays_months_and_either_day_rule() {
-        // Mon-Fri 09:00 from a Wednesday 10:07: Thursday.
         let start_of_day = NOW - NOW % 86_400;
         assert_eq!(cron("0 9 * * 1-5").next_after(NOW), Some(start_of_day + 86_400 + 9 * 3600));
-        // Sunday as 0 and as 7 are the same: Sunday 2026-11-22.
         let sunday = start_of_day + 4 * 86_400;
         assert_eq!(cron("0 0 * * 0").next_after(NOW), Some(sunday));
         assert_eq!(cron("0 0 * * 7").next_after(NOW), Some(sunday));
-        // Day 20 or a Friday (Nov 20, 2026 is both): the 20th at 00:00.
         assert_eq!(cron("0 0 20 * 5").next_after(NOW), Some(start_of_day + 2 * 86_400));
-        // January only: next year, 2027-01-01 00:00 UTC.
         assert_eq!(cron("0 0 1 1 *").next_after(NOW), Some(1_798_761_600));
-        // A date that never exists.
         assert_eq!(cron("0 0 31 2 *").next_after(NOW), None);
     }
 
     #[test]
     fn a_star_step_day_field_is_not_limited() {
         let start_of_day = NOW - NOW % 86_400;
-        // `*/2` is unrestricted like `*`, so it is ANDed with Monday: 2026-11-16 (a Monday
-        // with an even day) is out, and the next run is Monday 2026-11-23 at 09:00.
         let every_other_day_and_monday = cron("0 9 */2 * 1");
         assert!(!every_other_day_and_monday.day_matches(11, 16, 1));
-        // An odd day that is not a Monday is out too: Thursday 2026-11-19.
         assert!(!every_other_day_and_monday.day_matches(11, 19, 4));
         assert!(every_other_day_and_monday.day_matches(11, 23, 1));
         assert_eq!(every_other_day_and_monday.next_after(NOW), Some(start_of_day + 5 * 86_400 + 9 * 3600));
@@ -279,12 +265,10 @@ mod tests {
 
     #[test]
     fn two_restricted_day_fields_are_ored_and_stars_stay_daily() {
-        // Both fields are limited, so either matches: Tuesday 2026-12-01 or Monday 2026-11-23.
         let first_or_monday = cron("0 9 1 * 1");
         assert!(first_or_monday.day_matches(12, 1, 2));
         assert!(first_or_monday.day_matches(11, 23, 1));
         assert!(!first_or_monday.day_matches(11, 19, 4));
-        // Two unrestricted fields: every day, as before.
         let daily = cron("0 9 * * *");
         assert!(daily.day_matches(11, 19, 4));
         assert_eq!(daily.next_after(NOW), Some(NOW - NOW % 86_400 + 86_400 + 9 * 3600));

@@ -46,7 +46,6 @@ pub fn conflict_warning(conflicts: &[Conflict], style: Style) -> Option<String> 
     let mut out = Vec::new();
     for c in conflicts {
         let (title, path) = (conflict_title(c.workers.len()), clean(&c.path));
-        // Only as wide as it needs: a short stretch of rule between the title and the path.
         let w = display_width(&title) + display_width(&path) + 7;
         out.push(format!("  {}", conflict_rule(&title, &path, w, &lk)));
         out.push(format!("     {}", lk.secondary(&format!("{} changed it; merging the second will conflict", c.workers.join(", ")))));
@@ -123,7 +122,6 @@ pub fn conflict_card(c: &ConflictCard, width: usize, style: Style) -> String {
 fn side_rows(s: &ConflictSide, lk: &Look) -> Vec<String> {
     let mut rows = vec![lk.faint(&clean(&format!("{} {} · {}", s.worker, s.who, s.what)))];
     rows.extend(s.hunk.iter().map(|l| {
-        // Keep the indentation: a hunk is code.
         let l: String = strip_ansi(l).chars().map(|ch| if ch.is_control() { ' ' } else { ch }).collect();
         match l.chars().next() {
             Some('+') => lk.add_line(&l),

@@ -44,7 +44,6 @@ fn the_banner_is_one_line_naming_the_ready_providers_in_words() {
     assert!(long.contains(" ready") || long.contains("no provider ready"), "a long path never hides the providers: {long}");
     let narrow = banner(Path::new("/a/very/long/project/directory"), None, true, &rows, Style::off(), 40);
     assert!(uifmt::display_width(&narrow) <= 40, "{narrow}");
-    // A path too long for the row loses its front, never the folder it names.
     let deep = banner(Path::new("/private/var/folders/n0/j5fhc3d939n_f150v/T/jevux-shot/repo"), None, true, &[], Style::off(), 80);
     assert!(deep.contains(" · …/") && deep.ends_with("/jevux-shot/repo") && uifmt::display_width(&deep) <= 80, "{deep}");
 }

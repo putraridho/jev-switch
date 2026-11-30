@@ -37,8 +37,6 @@ impl Editor {
             self.cursor = start;
         } else if start > 0 {
             self.text.replace_range(start - 1..end, "");
-            // The text now ends where the removed line's break was; `line_start` needs a cursor
-            // inside the text to look back from.
             self.cursor = (start - 1).min(self.text.len());
             self.cursor = self.line_start();
         } else {

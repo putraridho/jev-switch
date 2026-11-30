@@ -18,7 +18,6 @@ use super::turns::{ReqEnd, Turns};
 
 /// Cap on the text a tap keeps while parsing; usage fields are tiny, content is not.
 const TAP_BUF_MAX: usize = 8 * 1024 * 1024;
-// --- per-request tap ---------------------------------------------------------
 
 /// One usage record per /v1/messages request. Writes a line when the response ends
 /// or is dropped, so aborted requests are logged too, with `complete: false`.
@@ -199,7 +198,6 @@ impl Drop for UsageTap {
         }
         let end_ms = self.turns.host.now_ms();
         if self.status.is_some_and(|s| s >= 400) || self.error.is_some() {
-            // Failures of routed requests would otherwise only show up in the log file.
             let model = self.record.get("model").and_then(Value::as_str).unwrap_or("?");
             let msg = self.error.as_ref().and_then(|e| e["message"].as_str()).unwrap_or("");
             eprintln!("[warn] {} {model} {}: {msg}", self.class, self.status.map_or("no response".into(), |s| s.to_string()));
@@ -236,7 +234,6 @@ impl Drop for UsageTap {
     }
 }
 
-// --- per-turn rollup and outcome signals ---------------------------------------
 
 #[cfg(test)]
 mod tests {

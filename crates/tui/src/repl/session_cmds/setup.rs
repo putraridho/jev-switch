@@ -36,7 +36,6 @@ impl Repl {
         }
     }
 
-    // ---------------------------------------------------------------- setup
 
     /// `/config`.
     pub(in crate::repl) fn config_text(&self) -> String {

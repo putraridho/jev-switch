@@ -371,7 +371,6 @@ fn replace_file(stage: &Path, dest: &Path, aside: &Path) -> std::io::Result<()> 
 /// stopping the gateway. Everything is staged before anything is replaced.
 pub fn install(release: &Release, dir: &Path, mods: Option<&Path>, on_line: &mut dyn FnMut(&str)) -> Result<(), String> {
     let files = release.platform.files();
-    // What an earlier update on Windows moved aside.
     for file in &files {
         let _ = std::fs::remove_file(dir.join(aside_name(file)));
     }
@@ -389,7 +388,6 @@ pub fn install(release: &Release, dir: &Path, mods: Option<&Path>, on_line: &mut
     let unpacked = work.0.join("unpacked");
     std::fs::create_dir(&unpacked).map_err(|e| format!("could not make {}: {e}", unpacked.display()))?;
     let mut tar = Command::new("tar");
-    // `-z` only for a .tar.gz: bsdtar (Windows) reads a .zip with plain `-x`.
     tar.arg(if release.platform.archive() == Archive::TarGz { "-xzf" } else { "-xf" });
     let tar = tar.arg(&archive).arg("-C").arg(&unpacked).stdin(Stdio::null()).output().map_err(|e| format!("could not run tar: {e}"))?;
     if !tar.status.success() {
@@ -407,7 +405,6 @@ pub fn install(release: &Release, dir: &Path, mods: Option<&Path>, on_line: &mut
             return Err(format!("could not write {} (is the folder writable? if a package manager owns it, update with that): {e}; nothing was changed", stage.display()));
         }
     }
-    // jev-code last, so an interruption leaves the older launcher with its own helpers.
     for (file, stage) in files.iter().zip(&staged).rev() {
         if let Err(e) = replace_file(stage, &dir.join(file), &dir.join(aside_name(file))) {
             discard(&staged);
@@ -576,14 +573,12 @@ mod tests {
             allow: Allow::HttpsOrFile,
         };
 
-        // A wrong checksum changes nothing.
         let wrong = serve.join("wrong.sha256");
         std::fs::write(&wrong, format!("{}  x\n", "0".repeat(64))).unwrap();
         let err = install(&release(&wrong), &bin, Some(&mods), &mut |_| {}).unwrap_err();
         assert!(err.contains("does not match its checksum"), "{err}");
         assert_eq!(std::fs::read_to_string(bin.join("jev-code")).unwrap(), "old jev-code");
 
-        // The real one replaces every program, executable, and the mod; no staging file is left.
         let mut lines = Vec::new();
         install(&release(&sum), &bin, Some(&mods), &mut |l| lines.push(l.to_string())).unwrap();
         for p in PROGRAMS {
@@ -595,7 +590,6 @@ mod tests {
         assert_eq!(std::fs::read_to_string(mods.join(MOD).join("plugin.json")).unwrap(), "new");
         assert!(lines.iter().any(|l| l == "installed jev-code"), "{lines:?}");
 
-        // A release that lacks a program is refused whole.
         std::fs::remove_file(pack.join("jev-chat")).unwrap();
         std::fs::write(bin.join("jev-code"), "marker").unwrap();
         ok(Command::new("tar").arg("-czf").arg(&archive).arg("-C").arg(root.join("pack")).arg(top));
@@ -628,16 +622,13 @@ mod tests {
         std::fs::create_dir_all(&bin).unwrap();
         let canonical_bin = bin.canonicalize().unwrap();
 
-        // Normal existing binary.
         let exe = bin.join("jev-code");
         std::fs::write(&exe, "v2").unwrap();
         assert_eq!(resolve_install_dir(&exe).unwrap(), canonical_bin);
 
-        // Linux `/proc/self/exe` after an earlier update replaced the binary on disk.
         let deleted = bin.join("jev-code (deleted)");
         assert_eq!(resolve_install_dir(&deleted).unwrap(), canonical_bin);
 
-        // Symlinked install whose target was replaced (Linux appends ` (deleted)`).
         #[cfg(unix)]
         {
             let link_dir = root.join("links");
@@ -648,10 +639,8 @@ mod tests {
             assert_eq!(resolve_install_dir(&link_dir.join("jev-code (deleted)")).unwrap(), canonical_bin);
         }
 
-        // Unlinked binary with no replacement yet still resolves to its parent directory.
         assert_eq!(resolve_install_dir(&bin.join(".jev-code.old (deleted)")).unwrap(), canonical_bin);
 
-        // A missing parent directory is still an error.
         let missing = root.join("gone").join("jev-code (deleted)");
         assert!(resolve_install_dir(&missing).is_err());
 

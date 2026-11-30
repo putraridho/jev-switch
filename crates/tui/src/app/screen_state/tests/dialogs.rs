@@ -23,7 +23,6 @@ fn the_approval_card_answers_by_number_letter_arrows_or_esc() {
         (vec![key(KeyCode::Esc)], AnswerKey::No),
         (vec![key(KeyCode::Right), key(KeyCode::Enter)], AnswerKey::Always),
         (vec![key(KeyCode::Left), key(KeyCode::Enter)], AnswerKey::No),
-        // ↑ and ↓ do not move the one-row choice: Enter still allows once, saving nothing.
         (vec![key(KeyCode::Down), key(KeyCode::Enter)], AnswerKey::Yes),
         (vec![key(KeyCode::Up), key(KeyCode::Down), key(KeyCode::Down), key(KeyCode::Enter)], AnswerKey::Yes),
         (vec![with(KeyCode::Char('c'), KeyModifiers::CONTROL)], AnswerKey::Interrupt),

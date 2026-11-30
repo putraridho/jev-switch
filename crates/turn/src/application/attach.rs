@@ -60,7 +60,6 @@ pub fn extract(prompt: &str, project: &Path) -> Attached {
         rest = &rest[token.original.len()..];
         match lookup(&token, project) {
             Some(Found::Image(path)) if result.images.len() < MAX_IMAGES => {
-                // The path stays readable, so the model can also open or change the file.
                 let shown = project.canonicalize().ok().and_then(|base| path.strip_prefix(base).ok().map(Path::to_path_buf)).unwrap_or_else(|| path.clone());
                 result.text.push_str(&format!("[image: {}]", shown.display()));
                 result.images.push(path);
@@ -123,7 +122,6 @@ fn next_token(s: &str) -> Token<'_> {
         }
     }
     let original = &s[..end];
-    // An unclosed quote is not a path.
     let pasted = quote.is_none() && (original.starts_with(['\'', '"']) || escaped_space);
     if quote.is_some() {
         value.clear();
@@ -146,7 +144,6 @@ fn lookup(token: &Token<'_>, project: &Path) -> Option<Found> {
     } else {
         value.to_string()
     };
-    // A bare word is prose ("fix main"), unless it was mentioned or pasted.
     if !mentioned && !token.pasted && !value.starts_with("file://") && !text.contains('/') {
         return None;
     }

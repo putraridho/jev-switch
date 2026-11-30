@@ -76,9 +76,6 @@ fn append_attempt(path: &str, planner: &str, repo: &Path, a: &AttemptLog) {
         o.insert("part".into(), json!(a.part));
         o.insert("task".into(), json!(a.task.as_str()));
         o.insert("attempt".into(), json!(a.attempt));
-        // When the worker ran, so parallel workers' overlap can be read off the log. The finish
-        // is the start plus the measured wall time, so it can never precede the start even if
-        // the wall clock steps back mid-run.
         o.insert("started_at".into(), json!(a.started_ms));
         o.insert("finished_at".into(), json!(a.started_ms.saturating_add(a.wall_ms)));
         o.insert("duration_ms".into(), json!(a.wall_ms));

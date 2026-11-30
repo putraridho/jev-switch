@@ -50,7 +50,6 @@ pub fn changes_block(files: &[FileChange], style: Style, width: usize) -> String
     let plus_w = plain.iter().map(|(a, _)| display_width(a)).max().unwrap_or(0);
     let minus_w = plain.iter().map(|(_, r)| display_width(r)).max().unwrap_or(0);
     let counts_w = plus_w + minus_w + usize::from(plus_w > 0 && minus_w > 0);
-    // `  M ` then the path, then ` ┄┄ ` and the counts.
     let fixed = 4 + if counts_w > 0 { 4 + counts_w } else { 0 };
     let budget = width.saturating_sub(fixed).max(1);
     let paths: Vec<String> = shown.iter().map(|f| truncate_start_to_width(&one_line(&f.path), budget)).collect();
@@ -101,7 +100,6 @@ pub fn diff_colorize(text: &str, style: Style) -> String {
         .join("\n")
 }
 
-// --------------------------------------------------------------- tool lines
 
 fn is_path_char(c: char) -> bool {
     c.is_alphanumeric() || "/._-~+@%".contains(c)
@@ -156,7 +154,6 @@ mod tests {
             "  M src/a.rs ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄ +12 −4\n  A src/very_long_name.rs ┄┄  +3\n  D old.txt ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄     −20"
         );
         assert_eq!(changes_block(&[], OFF, 80), "");
-        // binary: no counts, no trailing spaces
         assert_eq!(changes_block(&[fc('M', "logo.png", 0, 0)], OFF, 80), "  M logo.png");
     }
 

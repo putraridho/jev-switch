@@ -88,7 +88,6 @@ pub type Judge = Box<dyn Fn(String) -> BoxFut<'static, Option<ProviderWant>> + S
 pub fn router_judge(router: Arc<Router>) -> Judge {
     Box::new(move |brief| {
         let router = router.clone();
-        // A worker never orchestrates, so the sequence veto is not asked.
         Box::pin(async move { router.provider_want(&brief, "", None, false).await })
     })
 }

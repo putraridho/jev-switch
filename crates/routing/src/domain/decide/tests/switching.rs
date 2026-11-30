@@ -113,7 +113,6 @@ fn plan_steering_overrides_continuation_and_cache_but_not_pins() {
 #[test]
 fn short_follow_up_and_continuation_stay_put() {
     let f = Fixture::new(&PROVIDERS);
-    // SimpleEdit's best is DeepSeek, but the session is on Claude.
     let new_task = sig(TaskType::SimpleEdit);
     let d = f.run(&mut on("claude-sonnet-5-5"), Some(&new_task), 3).unwrap();
     assert_eq!(d.spec.id, "claude-sonnet-5-5");
@@ -146,7 +145,6 @@ fn unconfident_boundary_keeps_the_provider_confident_switches() {
     let d = f.run(&mut on("claude-sonnet-5-5"), Some(&sure), NEW_TASK_WORDS).unwrap();
     assert_eq!((d.spec.id, d.switched_provider), ("deepseek-flash", true));
     assert!(d.reason.contains("switched from claude"), "{}", d.reason);
-    // Unconfident, but the current provider's best is weaker than the pick: switch anyway.
     let unsure_hard = Signals { task_confidence: 0.6, ..sig(TaskType::HardDebug) };
     let d = f.run(&mut on("claude-haiku-5-5"), Some(&unsure_hard), NEW_TASK_WORDS).unwrap();
     assert_eq!(d.spec.provider, Claude); // Opus is on the chain: provider kept, upgraded
@@ -166,12 +164,9 @@ fn a_big_warm_cache_keeps_the_provider_until_it_expires_or_a_rule_forces_the_swi
     let d = f.run(&mut warm(80_000), Some(&sure), NEW_TASK_WORDS).unwrap();
     assert_eq!((d.spec.provider, d.switched_provider), (Claude, false));
     assert!(d.reason.contains("80K token cache is warm"), "{}", d.reason);
-    // A small cache is cheap to rebuild.
     assert!(f.run(&mut warm(5_000), Some(&sure), NEW_TASK_WORDS).unwrap().switched_provider);
-    // The window is over: nothing is left to lose.
     f.now_ms = 400_000;
     assert!(f.run(&mut warm(80_000), Some(&sure), NEW_TASK_WORDS).unwrap().switched_provider);
-    // A likely correction switches whatever the cache holds.
     f.now_ms = 60_000;
     let corr = Signals { correction_p: Some(0.8), ..sure };
     assert!(f.run(&mut warm(80_000), Some(&corr), 3).unwrap().switched_provider);
@@ -188,10 +183,8 @@ fn plan_steering_moves_off_claude_but_not_when_it_is_the_only_option() {
     let d = f.run(&mut RoutingState::default(), Some(&s), 20).unwrap();
     assert_eq!(d.spec.id, "gpt-6.1-terra");
     assert!(d.reason.contains("steered off claude"), "{}", d.reason);
-    // At a boundary the steered chain also stops "keep the provider" from picking Claude.
     let d = f.run(&mut on("claude-sonnet-5-5"), Some(&Signals { task_confidence: 0.6, ..s.clone() }), 20).unwrap();
     assert_eq!(d.spec.provider, Codex);
-    // Claude is the only usable provider: it still serves.
     let mut only = Fixture::new(&[Claude]);
     only.plan = Some(0.99);
     assert_eq!(only.run(&mut RoutingState::default(), Some(&s), 20).unwrap().spec.id, "claude-sonnet-5-5");
@@ -294,7 +287,6 @@ fn a_warm_cache_never_overrides_the_floor_hard_rules_quota_steering_or_a_pin() {
                             "a pin is followed exactly: {label}"
                         );
                     }
-                    // Steering leaves Claude when its plan is nearly used, warm or not.
                     if
                         plan.is_some() &&
                         pin == Pin::Auto &&
@@ -330,13 +322,11 @@ fn a_cache_of_another_model_or_one_that_rarely_hits_does_not_hold_the_provider()
         output_tokens: 1,
         ..Default::default()
     };
-    // Same provider, another model: that is not the cache of the model the session is on.
     let mut elsewhere = on("claude-sonnet-5-5");
     elsewhere.warm = Some(
         WarmCache::after_turn(&CacheKey::new(Claude, "claude-haiku-5-5", "b"), &usage, 0, None)
     );
     assert!(f.run(&mut elsewhere, Some(&sure), NEW_TASK_WORDS).unwrap().switched_provider);
-    // The model's own cache, but counted turns show it almost never hits.
     let mut poor = CacheFacts::default();
     for _ in 0..4 {
         poor.observe(
@@ -360,7 +350,6 @@ fn a_cache_of_another_model_or_one_that_rarely_hits_does_not_hold_the_provider()
         )
     );
     assert!(f.run(&mut unreliable, Some(&sure), NEW_TASK_WORDS).unwrap().switched_provider);
-    // The same cache with no counted turns against it is kept.
     let mut fresh = on("claude-sonnet-5-5");
     fresh.warm = Some(
         WarmCache::after_turn(&CacheKey::new(Claude, "claude-sonnet-5-5", "b"), &usage, 0, None)
@@ -372,14 +361,12 @@ fn a_cache_of_another_model_or_one_that_rarely_hits_does_not_hold_the_provider()
 fn a_provider_that_served_the_wrong_model_is_steered_away_from() {
     let f = Fixture::new(&[Claude, Codex]);
     let s = sig(TaskType::Feature);
-    // The session is on Codex, whose backend just served a different model than asked.
     let mut state = on("gpt-6.1-terra");
     state.steered_off = Some(Codex);
     let d = f.run(&mut state, Some(&s), NEW_TASK_WORDS).unwrap();
     assert_eq!(d.spec.provider, Claude, "{}", d.reason);
     assert!(d.switched_provider);
     assert!(d.reason.contains("served the wrong model"), "{}", d.reason);
-    // Codex is the only usable provider: steering never leaves the user without an answer.
     let only = Fixture::new(&[Codex]);
     let d = only.run(&mut on("gpt-6.1-terra"), Some(&s), NEW_TASK_WORDS).unwrap();
     assert_eq!(d.spec.provider, Codex, "{}", d.reason);

@@ -114,12 +114,9 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
             return 1;
         }
     };
-    // The session moves into the task that runs a turn; the console is shared, so messages
-    // typed meanwhile can still reach that turn.
     let console = repl.console.clone();
     let project = repl.engine.dir().to_path_buf();
     let state_dir = repl.state_dir().map(std::path::Path::to_path_buf);
-    // When the worker registry was last read; `None` reads it on the next pass.
     let mut workers_read: Option<Instant> = None;
     let tracked = lineedit::completion::tracked_files(&project);
     let mut app = App::new(project.clone(), History::load(opts.history.as_deref()), repl.engine.mode(), route_label(&repl), tracked);
@@ -139,25 +136,18 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
     let mut idle: Option<(Repl, Stops)> = Some((repl, Stops(stop_rx)));
     let mut task: Option<JoinHandle<Done>> = None;
     let mut mode_picked_during_turn = false;
-    // While something moves the screen redraws at most 30 times a second.
     let mut tick = timer(term_env().tick(crate::render::motion::FRAME));
     let mut slow_tick = timer(SLOW_TICK);
     let mut last_width = width();
-    // The answer the suggestion was last made from: a line that brings no new answer (a
-    // command) makes none. A resumed session's last answer is not suggested from.
     let mut answer_seen: Option<String> = idle.as_ref().and_then(|(r, _)| r.engine.last_answer()).map(String::from);
 
-    // The tab title follows what the agent is doing, so a background tab says when it needs you.
     let mut title: Option<String> = None;
     let mut was_working = false;
-    // The model-written session title is asked for once, after the first answer.
     let mut title_asked = false;
     let code = loop {
-        // Idle: catch up with the session, then run the next queued message, if any.
         if let Some((repl, _)) = idle.as_mut() {
             repl.engine.runtime.absorb_late();
             repl.console.flush_notices();
-            // A provider that just became ready (or came off a cooldown) shows on the router row.
             app.providers = provider_chips(repl);
             if app.orchestrate && workers_read.is_none_or(|at| at.elapsed() >= WORKERS_IDLE_EVERY) {
                 workers_read = Some(Instant::now());
@@ -216,8 +206,6 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                         Vec::new()
                     }
                 }
-                // A resize to 0 columns (a window being dragged shut, some multiplexers
-                // while detaching) says nothing about the real width.
                 Some(Ok(Event::Resize(0, _))) => Vec::new(),
                 Some(Ok(Event::Resize(w, _))) => {
                     let w = usize::from(w);
@@ -231,7 +219,6 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                 }
                 Some(Ok(Event::Mouse(m))) => app.on_mouse(m, Instant::now()),
                 Some(Ok(_)) => Vec::new(),
-                // The terminal went away: end the session.
                 Some(Err(_)) | None => vec![Action::Quit],
             },
             msg = rx.recv() => match msg {
@@ -241,8 +228,6 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
             _ = next_tick(&mut tick, &mut slow_tick, app.animating(Instant::now())), if app.needs_ticks() => {
                 app.expire(Instant::now());
                 app.step_scroll();
-                // Workers start and finish while a turn runs, in other processes: look at the
-                // registry about once a second.
                 if workers_read.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
                     workers_read = Some(Instant::now());
                     app.set_workers(worker_chips(state_dir.as_deref(), &project, app.team_since_ms()), Instant::now());
@@ -266,17 +251,13 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                         } else {
                             app.mode = repl.engine.mode();
                         }
-                        // A title that arrived while this turn ran takes effect now, unless
-                        // the person renamed the session in the meantime.
                         if let Some(generated) = app.pending_title.take() {
                             if title::still_auto_named(&repl) {
                                 repl.engine.sessions.set_name(Some(&generated));
                             }
                         }
                         refresh(&mut app, &repl);
-                        // The line may have opened or closed workers: read the registry now.
                         workers_read = None;
-                        // Once per turn: a command run after it starts no turn of its own.
                         let since = app.turn_started_ms.take();
                         if app.orchestrate {
                             let width = if app.fullscreen { crate::views::frontend_view::chat_width(width()) } else { width() };
@@ -293,13 +274,11 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                             break c;
                         }
                     }
-                    // The line's task panicked: the session is lost with it.
                     None => break 1,
                 }
                 after
             }
         };
-        // Everything else the session said meanwhile, in order, before the next redraw.
         while let Ok(msg) = rx.try_recv() {
             actions.extend(app.on_front(msg));
         }
@@ -312,13 +291,11 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
         }
     };
 
-    // Let the session print what it still has (a save error), then hand the terminal back.
     let mut late = Vec::new();
     while let Ok(FrontMsg::Print(text)) = rx.try_recv() {
         late.push(text);
     }
     if app.fullscreen {
-        // The alternate screen is about to go: what is left to say goes on the real one.
         drop(events);
         keys_off();
         for text in late {

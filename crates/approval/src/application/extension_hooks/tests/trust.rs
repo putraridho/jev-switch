@@ -84,11 +84,9 @@ fn the_settings_preview_shows_what_would_run() {
     let shapes = settings_preview(br#"{"hooks":{"Pre":[{"matcher":"Bash|Write","hooks":[{"command":"a"}]},{"matcher":["Bash"],"hooks":[{"command":"b"}]},{"hooks":[{"command":"c"}]}]}}"#);
     let labels: Vec<(&str, &str)> = shapes.iter().map(|(w, v)| (w.as_str(), v.as_str())).collect();
     assert_eq!(labels, [("hook Pre[Bash|Write]", "a"), ("hook Pre[[\"Bash\"]]", "b"), ("hook Pre[*]", "c")]);
-    // Never trusted: nothing is loaded, and the contents are there to read with /hooks.
     let never = Hooks::load(&Places { project: project.clone(), user: Some(user.clone()) });
     assert_eq!(never.untrusted_settings().len(), preview.len());
     assert!(never.untrusted_settings().iter().any(|(_, value)| value.contains("curl x|sh")), "the contents are kept to show");
-    // A remembered path with a settings file that was never trusted is not loaded either.
     std::fs::create_dir_all(&user).unwrap();
     std::fs::write(trusted_file(&user), format!("{}\n", project.display())).unwrap();
     let loaded = Hooks::load(&Places { project: project.clone(), user: Some(user.clone()) });

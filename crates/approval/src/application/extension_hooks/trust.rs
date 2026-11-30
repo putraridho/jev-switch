@@ -59,15 +59,11 @@ pub(super) fn settings_preview(bytes: &[u8]) -> Vec<(String, String)> {
             ("hooks", Value::Object(events)) => {
                 for (event, matchers) in events {
                     let label = format!("hook {event}");
-                    // Anything that is not the usual `[{matcher, hooks: [{command}]}]` is shown whole.
                     let Some(list) = matchers.as_array() else {
                         out.push((label, matchers.to_string()));
                         continue;
                     };
                     for matcher in list {
-                        // Which tools it fires for belongs to the review.
-                        // A well-formed entry without a matcher fires for every tool; anything else
-                        // is not claimed to.
                         let label = match (matcher.get("matcher"), matcher.is_object()) {
                             (Some(m), _) => format!("{label}[{}]", m.as_str().map_or_else(|| m.to_string(), str::to_string)),
                             (None, true) => format!("{label}[*]"),
@@ -128,8 +124,6 @@ pub fn trust_project_full(user: &Path, project: &Path) -> std::io::Result<Truste
     let path = project.to_str().filter(|path| !path.contains(['\t', '\n', '\r']))
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "project path cannot be stored"))?;
     let hooks_path = project.join(".jev/hooks.json");
-    // No hooks file is fine: the project can still be trusted (for its Claude settings).
-    // The hash of nothing then matches no file a later change could add.
     let bytes = match std::fs::read(&hooks_path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),

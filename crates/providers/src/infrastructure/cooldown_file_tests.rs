@@ -60,11 +60,9 @@ fn save_merges_with_the_file_keeping_the_later_expiry() {
     let dir = temp_dir("merge");
     let path = dir.join("cooldowns.json");
     with(&[(Claude, NOW + 5000), (Codex, NOW + 9000)]).save(&path, NOW).unwrap();
-    // Another process knows a later Claude limit but nothing about Codex.
     let written = with(&[(Claude, NOW + 8000)]).save(&path, NOW).unwrap();
     assert_eq!(written, with(&[(Claude, NOW + 8000), (Codex, NOW + 9000)]));
     assert_eq!(Cooldowns::load(&path), written);
-    // An earlier expiry never shortens what is on disk.
     with(&[(Claude, NOW + 100)]).save(&path, NOW).unwrap();
     assert_eq!(Cooldowns::load(&path).entries()[&Claude], NOW + 8000);
     let _ = std::fs::remove_dir_all(&dir);
@@ -96,7 +94,6 @@ fn disk_watch_reads_only_when_the_file_changed() {
     let dir = temp_dir("watch");
     let path = dir.join("cooldowns.json");
     let mut w = DiskWatch::default();
-    // Missing file: empty, and the initial state already matches it, so no read.
     assert_eq!(*w.refresh(&path, &SystemProbes), Cooldowns::default());
     assert_eq!(w.reloads(), 0);
 
@@ -108,12 +105,10 @@ fn disk_watch_reads_only_when_the_file_changed() {
     }
     assert_eq!(w.reloads(), 1, "unchanged file: no reload");
 
-    // A change in size is seen even if the clock did not tick.
     with(&[(Claude, NOW + 1), (Codex, NOW + 2)]).save(&path, NOW).unwrap();
     assert_eq!(w.refresh(&path, &SystemProbes).entries().len(), 2);
     assert_eq!(w.reloads(), 2);
 
-    // Garbage and deletion are tolerated and read as empty.
     std::fs::write(&path, "garbage that is longer than before").unwrap();
     assert_eq!(*w.refresh(&path, &SystemProbes), Cooldowns::default());
     std::fs::remove_file(&path).unwrap();
@@ -138,8 +133,6 @@ fn golden_cooldowns() {
     let mut typical = Cooldowns::default();
     typical.start_in(Claude, Some("1760003600"), NOW, &never, &|_| false);
     typical.start_in(Codex, None, NOW, &unresolvable, &|_| false);
-    // The file already holds an expired entry, a later one for the same provider, a number
-    // that is not a time and a provider nobody knows: the save merges and drops what is over.
     let mut odd = Cooldowns::default();
     odd.start_in(Claude, Some("a quarter of an hour"), NOW, &unresolvable, &|_| false);
     let before = r#"{"claude": 1760000000001, "codex": 1759999999999, "gemini": 1760090000000, "grok": "soon", "nobody": 5}"#;

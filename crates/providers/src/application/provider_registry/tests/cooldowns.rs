@@ -36,17 +36,13 @@ use crate::domain::reset_time::cooldowns::Cooldowns;
         a.cool_down(Codex, None, NOW);
         b.cool_down(Claude, None, NOW);
 
-        // The file holds both, because B's save merged with A's.
         let on_disk = a.host.load_cooldowns(&path);
         assert!(on_disk.active(Codex, NOW).is_some() && on_disk.active(Claude, NOW).is_some());
-        // A never cooled Claude itself, yet stops offering it, and still skips Codex.
         let usable = a.usable(NOW + 1);
         assert!(!usable.contains(some_model(Claude)));
         assert!(!usable.contains(some_model(Codex)));
-        // B's own set picked up A's Codex limit through the merge.
         assert!(b.cooldowns.active(Codex, NOW).is_some());
         assert!(!b.usable(NOW + 1).contains(some_model(Codex)));
-        // Once the limits pass, both are back.
         assert!(a.usable(NOW + 2 * 60 * MINUTE_MS).contains(some_model(Claude)));
         let _ = std::fs::remove_dir_all(&dir);
     }

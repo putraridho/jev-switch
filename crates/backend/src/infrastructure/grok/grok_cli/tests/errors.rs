@@ -22,7 +22,6 @@ fn plan_refusal_is_not_entitled() {
 
 #[test]
 fn a_model_this_login_cannot_use_is_not_entitled() {
-    // Headless (as in orchestration.jsonl on 2026-11-21) and over ACP (grok 1.0.92).
     for message in [
         "Couldn't set model 'grok-build-0.1': Invalid params: \"unknown model id\". Run 'grok models' to see available models.",
         "grok ACP: Invalid params: unknown model id",
@@ -97,6 +96,5 @@ fn a_bare_cancelled_from_grok_is_a_dead_run_that_fails_over() {
     for message in ["cancelled", "Cancelled.", " canceled "] {
         assert_eq!(backend().classify_error(message), ErrorKind::Stalled, "{message}");
     }
-    // Only the bare word: a sentence that mentions it is still an ordinary failure.
     assert_eq!(backend().classify_error("tool call cancelled by hook"), ErrorKind::Other);
 }

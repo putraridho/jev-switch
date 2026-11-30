@@ -100,8 +100,6 @@ pub fn order_by_evidence(chain: &[&'static ModelSpec], task: TaskType, records: 
             end += 1;
         }
         let mut run = chain[start..end].to_vec();
-        // Only models with a record that counts trade places, and only among the places they
-        // already hold: a model without evidence keeps its slot.
         let slots: Vec<usize> = (0..run.len()).filter(|i| records.get(run[*i], task).is_some_and(TrackRecord::enough)).collect();
         if slots.len() > 1 {
             let mut known: Vec<(&'static ModelSpec, TrackRecord)> = slots.iter().filter_map(|i| records.get(run[*i], task).map(|r| (run[*i], *r))).collect();

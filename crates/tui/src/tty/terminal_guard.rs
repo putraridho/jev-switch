@@ -133,7 +133,6 @@ impl TerminalGuard {
         #[cfg(unix)]
         {
             // SAFETY: `termios` is plain data; `tcgetattr` fills it and reports failure (not a
-            // terminal) by returning -1, in which case nothing is saved.
             let mut t: libc::termios = unsafe { std::mem::zeroed() };
             if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut t) } == 0 {
                 let _ = SAVED_TERMIOS.set(t);
@@ -217,7 +216,6 @@ impl Screen for StdScreen {
 #[cfg(unix)]
 fn stdin_echo() -> Option<bool> {
     // SAFETY: `termios` is plain data; `tcgetattr` fills it and fails (-1) when stdin is not
-    // a terminal, in which case there is no state to report.
     unsafe {
         let mut t: libc::termios = std::mem::zeroed();
         (libc::tcgetattr(libc::STDIN_FILENO, &mut t) == 0).then_some(t.c_lflag & libc::ECHO != 0)
@@ -232,7 +230,6 @@ fn stdin_echo() -> Option<bool> {
 #[cfg(unix)]
 fn set_stdin_echo(on: bool) {
     // SAFETY: `termios` is plain data; `tcgetattr` fills it and fails (-1) when stdin is not
-    // a terminal, in which case nothing is changed.
     unsafe {
         let mut t: libc::termios = std::mem::zeroed();
         if libc::tcgetattr(libc::STDIN_FILENO, &mut t) != 0 {
@@ -262,7 +259,6 @@ pub fn width_from(reported: Option<usize>, columns_env: Option<&str>) -> usize {
 
 #[cfg(unix)]
 fn ioctl_size() -> Option<(usize, usize)> {
-    // stderr first: that is where the status line is drawn.
     for fd in [libc::STDERR_FILENO, libc::STDOUT_FILENO, libc::STDIN_FILENO] {
         // SAFETY: `winsize` is plain data and `TIOCGWINSZ` only writes into it.
         let mut ws: libc::winsize = unsafe { std::mem::zeroed() };
@@ -387,7 +383,6 @@ mod tests {
 
     #[test]
     fn restore_is_quiet_when_nothing_was_changed() {
-        // No cursor was hidden, so there is nothing to write and nothing to panic about.
         note_cursor_hidden(false);
         restore();
         restore();

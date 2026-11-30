@@ -105,7 +105,6 @@ mod tests {
         assert_eq!(worker_alias(1, &lookup, Some(0.9), false), "haiku");
         assert_eq!(worker_alias(1, &edit, Some(0.9), false), "sonnet", "anything that edits stays off Haiku");
         assert_eq!(worker_alias(1, &json!({ "choice": "simple", "confidence": 0.6, "edit_p": 0.05 }).into(), Some(0.9), false), "sonnet");
-        // Opus only under a Fable planner, and only for security or hard tasks
         assert_eq!(worker_alias(2, &lookup, Some(0.9), false), "sonnet", "Opus planner: no Opus workers");
         assert_eq!(worker_alias(2, &lookup, Some(0.9), true), "opus", "Fable planner: Opus for hard or security tasks");
         assert_eq!(worker_alias(1, &edit, None, true), "sonnet", "an everyday task is still Sonnet");

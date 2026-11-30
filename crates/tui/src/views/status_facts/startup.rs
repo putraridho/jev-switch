@@ -35,7 +35,6 @@ pub fn banner(dir: &Path, home: Option<&str>, routing_on: bool, rows: &[AvailRow
     let routing = if routing_on { String::new() } else { format!(" {} {}", lk.faint("·"), lk.decide("Claude only")) };
     let brand = format!("{} {}", lk.strong("jev-code"), lk.faint(env!("CARGO_PKG_VERSION")));
     let sep = lk.faint("·");
-    // What can run comes before the folder: a long path is what gets cut, never the providers.
     let head = format!("{brand} {sep} {providers}{routing} {sep} ");
     let room = width.saturating_sub(uifmt::display_width(&head));
     uifmt::truncate_to_width(&format!("{head}{}", lk.link(&keep_tail(&display_path(dir, home), room))), width)

@@ -38,7 +38,6 @@ fn tier_word(t: Tier) -> &'static str {
     }
 }
 
-// ---------------------------------------------------------------- /model
 
 /// One model as `/model` lists it.
 pub(in crate::repl) struct ModelFacts {
@@ -92,7 +91,6 @@ pub(in crate::repl) fn model_picker(pin: &Pin, providers: &[ProviderFacts], lk: 
     let mut choices = vec![choice(Pin::Auto, "auto", "the router picks per turn".into())];
     for p in providers {
         let paid = p.models.iter().all(|m| m.spec.billing == Billing::PerToken);
-        // The group names its plan tier when it is known: `CLAUDE · MAX 5X`.
         let label = match (&p.plan, paid) {
             (_, true) => format!("{} · paid per token", p.provider),
             (Some(plan), false) => format!("{} · {plan}", p.provider),
@@ -139,7 +137,6 @@ fn on_off(command: &str, on: bool, on_about: String, off_about: &str) -> Vec<Cho
     vec![Choice::new("on", on_about, on).runs(format!("/{command} on")), Choice::new("off", off_about, !on).runs(format!("/{command} off"))]
 }
 
-// ---------------------------------------------------------------- /effort
 
 /// `/effort`: the five settings, the levels as three-dot meters, and what the setting does
 /// per provider (`detail`, the effort screen's own lines) below the dashed rule.
@@ -172,7 +169,6 @@ pub(in crate::repl) fn effort_sheet(setting: EffortSetting, detail: &str, width:
     effort_picker(setting, detail, lk).printed(width, lk)
 }
 
-// ---------------------------------------------------------------- /orchestrate
 
 /// What `/orchestrate` shows besides on or off.
 pub(in crate::repl) struct OrchestrateFacts {
@@ -232,7 +228,6 @@ pub(in crate::repl) fn orchestrate_sheet(f: &OrchestrateFacts, width: usize, lk:
     orchestrate_picker(f, width, lk).printed(width, lk)
 }
 
-// ---------------------------------------------------------------- /thinking
 
 /// `/thinking`: whether the model's whole reasoning is printed.
 pub(in crate::repl) fn thinking_picker(on: bool, lk: &Look) -> Picker {
@@ -254,7 +249,6 @@ pub(in crate::repl) fn thinking_sheet(on: bool, width: usize, lk: &Look) -> Stri
     thinking_picker(on, lk).printed(width, lk)
 }
 
-// ---------------------------------------------------------------- facts from the session
 
 impl Repl {
     /// The look for command output.
@@ -296,7 +290,6 @@ impl Repl {
 
     /// `/orchestrate` with no argument.
     pub(in crate::repl) fn show_orchestrate(&self) {
-        // The settings the engine was built with, not a second read of the env file.
         let gate = self.engine.gate();
         let usable = self.engine.runtime.usable(self.now());
         let planners = catalog::models().iter().filter(|m| m.tier == Tier::Top && usable.contains(m)).map(|m| m.id).collect();

@@ -145,7 +145,6 @@ impl Repl {
             }
             let answered = self.prompt(&fix_prompt(check, command, round), io).await;
             if !matches!(answered, Flow::Continue) || self.carry_waiting() {
-                // Interrupted, or the model could not answer (its notes are still waiting).
                 return answered;
             }
         }
@@ -191,7 +190,6 @@ impl Repl {
         }
     }
 
-    // ------------------------------------------------------------- context
 
     pub(super) fn auto_compact(&self) -> AutoCompact {
         AutoCompact::parse(envfile::lookup("JEV_AUTOCOMPACT").as_deref())

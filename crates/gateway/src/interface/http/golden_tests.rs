@@ -29,12 +29,10 @@ async fn scenarios() -> Vec<Ran> {
         upstream: rig.bodies(),
     };
 
-    // `"model":"jev-code"` exactly as set_model looks for it: only that value changes.
     let rig = Rig::new("bare", jev_answers).await;
     rig.send("s-bare", Some("p1"), "main", &format!(r#"{{"model":"jev-code","max_tokens":  10,{USER_ONE}}}"#)).await;
     ran.push(finish("bare", &rig));
 
-    // Spaced JSON: set_model falls back to a round trip through `Value`.
     let rig = Rig::new("full", jev_answers).await;
     let check = OrchCheck { prompt: "add a login page, a settings page and tests for both".into(), context: "earlier answer".into(), session: "s-full".into() };
     let _ = orchestrate_check(State(rig.app.clone()), Json(check)).await;
@@ -49,7 +47,6 @@ async fn scenarios() -> Vec<Ran> {
     rig.send("s-orch", Some("p1"), "main", &format!(r#"{{"model":"jev-code",{brief}}}"#)).await;
     ran.push(finish("orchestrated", &rig));
 
-    // A small auxiliary request goes to Haiku, adapted: always re-serialised.
     let rig = Rig::new("haiku", jev_answers).await;
     let adaptive = r#""thinking":{"type":"adaptive"},"context_management":{"edits":[]},"output_config":{"effort":"high"},"messages":[{"role":"user","content":"title this"},{"role":"system","content":"note"}]"#;
     rig.send("s-haiku", None, "auxiliary", &format!(r#"{{"model":"jev-code","max_tokens":5,{adaptive}}}"#)).await;

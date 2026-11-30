@@ -31,7 +31,6 @@ use provider_checks::{no_provider_check, provider_check};
 use readiness_checks::{handshake_check, readiness_checks};
 use state_checks::{blocked_check, cooldown_check, credits_check};
 
-// ------------------------------------------------------------------ report types
 
 /// Most severe is greatest, so sorting descending puts Problems first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -93,7 +92,6 @@ pub struct Inputs {
     pub handshake: Vec<String>,
 }
 
-// ---------------------------------------------------------------------- diagnose
 
 /// The whole report. Pure.
 pub fn diagnose(inputs: &Inputs) -> Report {
@@ -114,7 +112,6 @@ pub fn diagnose(inputs: &Inputs) -> Report {
     checks.extend(readiness_checks(&inputs.readiness));
     checks.extend(handshake_check(&inputs.handshake));
 
-    // Stable, so the construction order above breaks ties within a severity.
     checks.sort_by_key(|c| Reverse(c.severity));
 
     let routing_note = routing_note(&ready);

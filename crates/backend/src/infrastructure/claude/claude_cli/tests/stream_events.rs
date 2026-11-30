@@ -33,7 +33,6 @@ fn recorded_turn_parses_to_tool_plan_text_finish() {
     let Event::Finished(f) = &events[3] else { panic!("{:?}", events[3]) };
     assert_eq!(f.text, "hello");
     assert_eq!(f.session_id.as_deref(), Some("03ede922-7bce-402e-b690-5271724d91f6"));
-    // Turn total is 4 + 35536 + 14188; the context is the last iteration only: 2 + 24812 + 100.
     assert_eq!(
         f.usage,
         Usage { input_tokens: 49728, cached_input_tokens: 35536, output_tokens: 85, context_tokens: Some(24914),

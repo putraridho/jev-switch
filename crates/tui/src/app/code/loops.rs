@@ -27,7 +27,6 @@ impl Confirm for EditorConfirm<'_> {
 /// The interactive loop: the line editor, one message or command at a time.
 pub(super) async fn edit_loop(repl: &mut Repl, term: &Term, console: &Console, state_dir: Option<&Path>, sigint: &mut SigInt) -> i32 {
     let history = state_dir.map(lineedit::history::history_path);
-    // Shift-Tab changes this while a prompt is open; it is read back after every line.
     let shared_mode = mode::SharedMode::new(repl.engine.mode());
     let mut editor = match lineedit::build_editor(term.out_style, history.as_deref(), shared_mode.clone()) {
         Ok(e) => e,
@@ -47,10 +46,8 @@ pub(super) async fn edit_loop(repl: &mut Repl, term: &Term, console: &Console, s
         let plain = views::prompt::plain_prompt(label.as_deref());
         let styled = views::prompt::styled_prompt(label.as_deref(), term.out_style);
         let ctx = views::providers::complete_ctx(&repl.engine, log::now_ms());
-        // A message left unfinished when the last turn ended comes back into the prompt.
         let draft = console.take_draft();
         let input = tokio::task::block_in_place(|| lineedit::read(&mut editor, &plain, &styled, ctx, &draft));
-        // A mode picked with Shift-Tab holds even when the line was thrown away.
         if shared_mode.get() != repl.engine.mode() {
             let applied = repl.adopt_mode(shared_mode.get());
             shared_mode.set(applied);
@@ -62,7 +59,6 @@ pub(super) async fn edit_loop(repl: &mut Repl, term: &Term, console: &Console, s
                 guard.reset();
                 lineedit::history::remember(&mut editor, &line, history.as_deref());
                 let mut flow = run_line(repl, &mut editor, sigint, &line).await;
-                // Messages typed during the turn run next, in order, until one stops the loop.
                 while flow == Flow::Continue {
                     let Some(next) = console.take_queued() else { break };
                     console.out(&format!("{} {}", crate::render::look::Look::new(term.out_style).ink("›"), next.replace('\n', "\n  ")));

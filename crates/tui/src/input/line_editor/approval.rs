@@ -58,7 +58,6 @@ pub fn read_answer(always_offered: bool, cancel: &std::sync::atomic::AtomicBool)
                 return !cancel.load(Ordering::Acquire);
             }
             if n < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
-                // Let the read report what is wrong.
                 return true;
             }
         }
@@ -77,7 +76,6 @@ pub fn read_answer(always_offered: bool, cancel: &std::sync::atomic::AtomicBool)
         }
     }
     let fd = libc::STDIN_FILENO;
-    // The type-ahead reader stays off the terminal until the question is answered.
     let _owner = STDIN_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     // SAFETY: termios is plain data; tcgetattr fills it or fails.
     let mut saved: libc::termios = unsafe { std::mem::zeroed() };
@@ -99,7 +97,6 @@ pub fn read_answer(always_offered: bool, cancel: &std::sync::atomic::AtomicBool)
         }
         let Some(byte) = read_byte(fd) else { break Some(AnswerKey::No) };
         if byte == 0x1b {
-            // Wait a tenth of a second for the rest of an escape sequence.
             let mut quick = raw;
             quick.c_cc[libc::VMIN] = 0;
             quick.c_cc[libc::VTIME] = 1;
@@ -144,13 +141,11 @@ pub fn read_answer(always_offered: bool, cancel: &std::sync::atomic::AtomicBool)
     use crate::tty::key_bytes::console_keys::{drain, poll_bytes, Polled, RawMode};
     use std::io::IsTerminal;
     use std::sync::atomic::Ordering;
-    // The type-ahead reader stays off the console until the question is answered.
     let _owner = STDIN_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if !std::io::stdin().is_terminal() {
         return Some(AnswerKey::No);
     }
     let Some(_raw) = RawMode::enter() else { return Some(AnswerKey::No) };
-    // Anything typed before the question appeared must not answer it.
     drain();
     loop {
         if cancel.load(Ordering::Acquire) {

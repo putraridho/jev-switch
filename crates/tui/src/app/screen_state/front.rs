@@ -36,7 +36,6 @@ impl App {
                 }
             }
             FrontMsg::Approval(ask) => {
-                // A question to answer goes before a sheet to read.
                 self.sheet = None;
                 self.approval = Some(Approval::new(*ask, Instant::now()));
             }

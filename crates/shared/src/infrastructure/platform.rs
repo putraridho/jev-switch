@@ -11,7 +11,6 @@ pub fn shell(script: &str) -> Command {
     {
         use std::os::windows::process::CommandExt;
         let mut cmd = Command::new("cmd");
-        // `/S` strips exactly the outer quotes, so the script reaches cmd as typed.
         cmd.args(["/D", "/S", "/C"]).raw_arg(format!("\"{script}\""));
         cmd
     }
@@ -42,7 +41,6 @@ pub fn kill_tree(pid: u32) {
     #[cfg(unix)]
     if let Some(target) = crate::domain::platform::group_signal_target(pid) {
         // SAFETY: plain `kill(2)` on a negative pid, a process group the caller created; no
-        // memory is involved.
         unsafe {
             libc::kill(target, libc::SIGKILL);
         }

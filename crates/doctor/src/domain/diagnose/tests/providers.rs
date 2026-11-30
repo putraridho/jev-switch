@@ -6,7 +6,6 @@ use provider_checks::provider_id;
 #[test]
 fn provider_state_table_gives_severity_and_exact_first_fix() {
     use State::*;
-    // (provider, state, severity, a step that must be present verbatim)
     let table: &[(ProviderId, State, Severity, &str)] = &[
         (Claude, Ready, Severity::Ok, ""),
         (Claude, NotLoggedIn, Severity::Warn, "claude auth login"),

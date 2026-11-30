@@ -309,10 +309,8 @@ mod tests {
         s.record(rec(ProviderId::Claude, "p", "r", &[], true));
         let with = s.catch_up_for(ProviderId::Codex, "gpt-6-luna", "", 1000).unwrap();
         assert!(with.starts_with("You are: codex/gpt-6-luna\n"), "{with}");
-        // The wrapper has no model, so only the provider is named.
         let without = s.catch_up(ProviderId::Codex, "", 1000).unwrap();
         assert!(without.starts_with("You are: codex\n"), "{without}");
-        // Turn headers still name who ran each turn.
         assert!(with.contains("[turn 1 of 1: claude/m1, ok]"));
         let tiny = s.catch_up_for(ProviderId::Codex, "gpt-6-luna", "", 1).unwrap();
         assert_eq!(tiny, "…\n");
@@ -334,7 +332,6 @@ mod tests {
         let text = long_session().catch_up(ProviderId::Codex, "", 100_000).unwrap();
         assert!(text.contains("REPLY0") && text.contains("REPLY1"));
         assert!(text.contains("files touched: src/f0.rs"));
-        // Earlier replies are cut to ~300 chars, the last one keeps up to 1500.
         assert!(!text.contains(&"0".repeat(400)));
         assert!(text.contains(&"0".repeat(290)));
         assert!(text.contains(&"3".repeat(1100)));
@@ -344,12 +341,10 @@ mod tests {
     fn shrinking_budget_drops_old_replies_before_details_before_prompt_length() {
         let s = long_session();
         let full = s.catch_up(ProviderId::Codex, "", 100_000).unwrap();
-        // Just under the full size: older replies go, details stay.
         let no_old_replies = s.catch_up(ProviderId::Codex, "", estimate_tokens(&full) - 1).unwrap();
         assert!(!no_old_replies.contains("REPLY0") && !no_old_replies.contains("REPLY2"));
         assert!(no_old_replies.contains("REPLY3"));
         assert!(no_old_replies.contains("files touched: src/f0.rs"));
-        // Tighter: older details go too.
         let tight = s.catch_up(ProviderId::Codex, "", estimate_tokens(&no_old_replies) - 1).unwrap();
         assert!(!tight.contains("src/f0.rs") && !tight.contains("src/f2.rs"));
         assert!(tight.contains("src/f3.rs") && tight.contains("REPLY3"));

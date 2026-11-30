@@ -41,7 +41,6 @@ pub(super) fn gutter_setting(value: Option<&str>) -> bool {
 /// A plain engine note ("[jev] unavailable ...") as a warning line: the bracketed tag
 /// becomes a prefix (`jev: unavailable ...`).
 pub fn note_line(line: &str, style: Style) -> String {
-    // Notes can quote the person's own text, paths and I/O errors: one clean line.
     let line = jev_shared::domain::text::one_line(line);
     let line = line.as_str();
     let text = match line.strip_prefix('[').and_then(|r| r.split_once("] ")) {
@@ -89,8 +88,6 @@ pub(super) fn is_allow_note(text: &str) -> bool {
 /// instead of filling the screen (the tool row above it already shows the whole call).
 pub(super) fn hint_line(text: &str, style: Style, width: usize) -> String {
     let flat = uifmt::strip_ansi(text).split_whitespace().collect::<Vec<_>>().join(" ");
-    // A call that went through unasked is a quiet note under its tool row, which already
-    // shows the whole call: repeating the command made every call twice as noisy.
     for (prefix, short) in [("\u{2713} auto-allowed ", "auto-allowed"), ("\u{2713} allowed (remembered) ", "allowed (remembered)")] {
         if flat.starts_with(prefix) {
             return format!("    {}", style.dim(&format!("\u{2713} {short}")));

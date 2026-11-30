@@ -1,36 +1,5 @@
 //! Why no "always" rule is offered.
 
-// ------------------------------------------------------------------ rule derivation
-//
-// "Always" saves a rule that stops Claude Code asking again, and a rule is judged by what
-// it would match, not by the command that was just approved. So the policy is an ALLOW-LIST
-// of shapes: a plain `program [subcommand] ...` with no shell syntax anywhere in the text,
-// where the program is on one of two lists and nothing else gets a rule (it is asked each
-// time, y/n only, with the reason shown; `/permissions allow <rule>` is the way to write a
-// rule the list does not give):
-//
-// - [`READ_ONLY`]: programs that read and report. None of them runs another command, takes a
-//   flag that names a file to write, or sends data over a network.
-// - [`SUBCOMMANDS`]: programs used through a subcommand, with the subcommands that are
-//   allowed: inspection, and the build/test/check commands of the project's own toolchain.
-//   Anything that pushes, publishes, installs, deletes, rewrites history, resets, or runs an
-//   arbitrary script is not on the list.
-//
-// Everything that cannot be on either list is refused with a reason ([`RUNS_OTHER_COMMANDS`],
-// [`TOO_BROAD`]) so the question says what kind of danger it is.
-//
-// Accepted exposures, stated here because they are decisions and not oversights:
-// - `cargo build|test|check|clippy|doc|bench`, `go build|test|vet` and `npm|pnpm|yarn test`
-//   run the PROJECT'S OWN code (build scripts, tests), which the model can edit. The person
-//   chose this project and these are the commands they run all day; asking each time is the
-//   fatigue that makes people approve without reading. `cargo fmt` rewrites project sources
-//   in place, the same files the model may edit.
-// - `git commit` records what is staged (an `--amend` rewrites only the local last commit,
-//   recoverable from the reflog); nothing that leaves the machine is listed.
-// - The read-only programs can read any file the user can, inside or outside the project
-//   (`cat ~/.ssh/id_rsa`): a rule limits WHAT runs, not which paths it reads. A request for
-//   a path outside the allowed folders is asked about by Claude Code itself, and then
-//   "always" is judged by [`grantable_folder`].
 
 /// Why no "always" rule is offered; [`Refusal::why`] says it in a few words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

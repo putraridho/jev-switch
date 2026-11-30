@@ -148,7 +148,6 @@ fn providers_table_in(rows: &[AvailRow], lk: &Look, width: usize) -> String {
     for (r, c) in rows.iter().zip(&cols) {
         let cooling = r.cooldown.is_some();
         let (mark, role) = status_mark(r.status, cooling);
-        // A provider held at a limit is still named in ink; the limit itself is the alert.
         let text_role = if cooling { Role::Ink } else { role };
         let mut prefix_plain = format!("{}{mark} {}  ", marker(false), pad_to_width(&r.provider, name_w));
         for (v, w) in c.iter().zip(&col_w) {

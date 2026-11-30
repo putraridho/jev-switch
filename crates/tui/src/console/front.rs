@@ -129,7 +129,6 @@ impl Front {
     pub fn with_terminal<T>(&self, f: impl FnOnce() -> T) -> T {
         let (ack, ready) = std_mpsc::channel();
         self.send(FrontMsg::Suspend { ack });
-        // A front that is gone cannot be in the way.
         block(|| {
             let _ = ready.recv();
         });

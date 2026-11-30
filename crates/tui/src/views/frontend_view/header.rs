@@ -24,14 +24,11 @@ pub(super) fn header_row(app: &App, w: usize, th: &Theme) -> String {
     let lk = Look::new(th.0);
     let branch = app.git.clone().unwrap_or_default();
     let name = app.session_name.as_ref().map(|n| format!("\u{201c}{n}\u{201d}")).unwrap_or_default();
-    // A part costs ` ── ` (4 columns) plus its text; the brand, and the rule before the right
-    // side (at least ` ── ` with its spaces), are fixed.
     let part = |s: &str| if s.is_empty() { 0 } else { 4 + display_width(s) };
     let fixed = display_width(BRAND) + part(&branch) + part(&name) + 4;
     let right = router_text(app, &lk, w.saturating_sub(fixed + 4 + MIN_PLACE));
     let room = w.saturating_sub(fixed + display_width(&right) + 4);
     let place = if room >= MIN_PLACE { keep_tail(&app.place, room) } else { String::new() };
-    // The first part shown is the brighter one, even when the folder was left off.
     let parts: Vec<&str> = [place.as_str(), &branch, &name].into_iter().filter(|p| !p.is_empty()).collect();
     look::header(BRAND, &parts, &right, w, &lk)
 }
@@ -57,7 +54,6 @@ fn router_text(app: &App, lk: &Look, room: usize) -> String {
             (None, Some(u)) => format!(" {u}%"),
             (None, None) => p.credit.as_ref().map(|c| format!(" {c}")).unwrap_or_default(),
         };
-        // The later subscriptions give way before the earlier ones.
         let drop = u8::try_from(i + 1).unwrap_or(u8::MAX).min(u8::MAX - 1);
         facts.push(Fact { text: format!("{}{via}{left}", p.name), drop });
     }

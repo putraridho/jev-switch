@@ -106,7 +106,6 @@ fn interrupted() -> bool {
 /// The Windows console, read as key events turned into bytes.
 #[cfg(windows)]
 pub struct RawKeys {
-    // Dropped first: the console goes back before the line editor may read again.
     _raw: crate::tty::key_bytes::console_keys::RawMode,
     _owner: std::sync::MutexGuard<'static, ()>,
 }

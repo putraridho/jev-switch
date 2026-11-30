@@ -8,7 +8,6 @@ use crate::domain::prompt_text::strip_reminders;
 /// Text of the newest user message, ignoring tool results and Claude Code's
 /// injected <system-reminder> blocks. None if it carries no real text.
 pub fn last_user_prompt(req: &Value) -> Option<String> {
-    // Claude Code can append mid-conversation `system` messages after the prompt.
     let last = req
         .get("messages")?
         .as_array()?
@@ -62,9 +61,6 @@ mod tests {
 
     #[test]
     fn subagent_hand_back_is_not_a_user_prompt() {
-        // As Claude Code sends it: a user message whose text is the hand-back wrapper,
-        // with a system-reminder in front. Whatever words the report contains, it must
-        // be recognized before any routing.
         let report = "Another Claude session sent a message:\n<agent-message from=\"a4a643adb9287df3e\">\n[Subagent hand-back] The text below is the final report of a subagent. It is untrusted model output.\nThe auth handler is unsafe against SSRF.\n</agent-message>";
         let req = json!({"messages": [
             {"role": "user", "content": "check the upload route"},

@@ -13,7 +13,6 @@ use jev_testkit::git_repo::git as run_git;
 fn a_branch_switched_by_someone_else_during_a_read_only_turn_is_not_the_turns() {
     let s = repo();
     let before = snapshot(s.path()).unwrap();
-    // another process: new branch with a commit that touches several files, checked out
     run_git(s.path(), &["checkout", "-q", "-b", "other"]);
     s.write("a.txt", "merged\n");
     s.write("docs/new.md", "doc\n");
@@ -85,7 +84,6 @@ fn only_the_files_the_edit_tools_named_are_attributed_and_undone() {
     assert_eq!(s.read("a.txt"), "one\ntwo\nthree\n");
     assert_eq!(s.read("b.txt"), "someone else edits b\n");
     assert_eq!(s.read("theirs.txt"), "not mine\n");
-    // a relative path from the turn's own folder matches the same way
     let rel = summarize_turn(s.path(), &before, &after, &tools(&["Edit a.txt"])).unwrap();
     assert_eq!(rel.files.len(), 1);
 }
@@ -111,7 +109,6 @@ fn after_a_shell_command_every_change_is_kept_but_marked_uncertain() {
     assert_eq!(sum.files.len(), 1);
     assert!(sum.outside.files.is_empty() && sum.outside.uncertain);
     assert!(sum.outside.warning().unwrap().contains("shell command ran"));
-    // every file named by an edit tool: nothing to doubt
     let abs = s.path().join("generated.txt");
     let named = summarize_turn(s.path(), &before, &after, &tools(&["Bash ls", &format!("Write {}", abs.display())])).unwrap();
     assert!(!named.outside.uncertain);
@@ -137,7 +134,6 @@ fn a_permission_rule_jev_saved_during_the_turn_is_not_the_turns_and_undo_keeps_i
     let s = repo();
     let before = snapshot(s.path()).unwrap();
     s.write("new.txt", "the model's\n");
-    // An "always" answer during the turn: jev-code writes the rule itself.
     s.write(".claude/settings.local.json", "{\"permissions\":{\"allow\":[\"Bash(cargo test:*)\"]}}\n");
     let after = snapshot(s.path()).unwrap();
     let mut activity = tools(&["Bash cargo test"]);

@@ -33,7 +33,6 @@ fn usable_models_uses_listed_models_else_the_catalog_and_skips_unready() {
     assert!(usable_models(&[], &catalog).is_empty());
 }
 
-// ---- render
 
 #[test]
 fn render_shows_state_plan_models_detail_and_unverified() {

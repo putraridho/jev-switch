@@ -9,11 +9,9 @@ fn disk_use_counts_by_project_and_clean_spares_pinned() {
     assert_eq!((usage.sessions, usage.by_project.len()), (3, 2));
     let old = scan_all(&DbSessions, &state).into_iter().find(|e| e.title() == "write docs").unwrap().path;
     mark(&DbSessions, &state, &old, &Mark::Pin(true)).unwrap();
-    // A session with no turns counts as garbage.
     let empty = SavedSession { project: "/p".into(), saved_ms: NOW, sessions: Sessions::new(), current: None };
     let key = session_file::new_session_file(&state, Path::new("/p"), NOW);
     session_file::save(&state, &key, &empty, None).unwrap();
-    // 10 days: the 20-day-old session is pinned (kept), the empty one goes.
     let (n, _) = clean(&DbSessions, &state, 10, NOW);
     assert_eq!(n, 1);
     assert_eq!(scan_all(&DbSessions, &state).len(), 3);
@@ -45,7 +43,6 @@ fn legacy_single_files_are_taken_in_by_the_database() {
     std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
     write_atomic(&legacy, &DbSessions.render_session(&saved)).unwrap();
     std::fs::write(state.join("sessions").join("zzz.json"), "not a session").unwrap();
-    // The first use of the store takes it in; there is nothing left to move.
     assert_eq!(migrate_legacy(&DbSessions, &SystemHost, &state), 0);
     assert!(legacy.exists(), "left as a backup");
     let listed = session_file::list_sessions(&state, &project, NOW, None);

@@ -18,7 +18,6 @@ use std::time::Instant;
 pub(super) fn chat_rows(app: &App, width: usize, height: usize, now: Instant, style: Style) -> Vec<String> {
     let following = app.transcript.scrolled() == 0;
     let preview = app.live_answer.as_deref().filter(|t| !t.trim().is_empty()).filter(|_| following);
-    // The run going on sits under the conversation while following the end.
     let run: Vec<String> = if following { app.run_rows.iter().map(|l| truncate_to_width(l, width)).collect() } else { Vec::new() };
     let Some(text) = preview else {
         if !run.is_empty() {
@@ -32,7 +31,6 @@ pub(super) fn chat_rows(app: &App, width: usize, height: usize, now: Instant, st
         return if app.sent == 0 && app.working.is_none() { welcome::over(rows, app.transcript.len(), width, app.last_session.as_ref(), style) } else { rows };
     };
     let speaker = app.working.as_ref().map_or(String::new(), |w| speaker_from_label(&w.label));
-    // A long answer keeps its newest rows, like the conversation below the fold.
     let rows = app.answer_preview.rows(text, &speaker, style, width, height);
     let above = height - rows.len();
     let mut all = transcript_rows(app, width, above, now, style);

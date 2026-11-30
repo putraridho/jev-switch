@@ -24,7 +24,6 @@ pub(super) fn keys_on() -> std::io::Result<()> {
         crate::tty::terminal_guard::note_alt_screen(true);
     }
     execute!(out, crossterm::event::EnableBracketedPaste)?;
-    // Inside tmux or on a console the request could be printed instead of understood.
     if term_env().keyboard_protocol() {
         execute!(out, PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES))?;
         crate::tty::terminal_guard::note_keyboard_protocol(true);
@@ -98,10 +97,8 @@ fn frame(app: &mut App, style: Style) -> view::Frame {
     let (cols, rows) = size();
     let now = Instant::now();
     app.cols = cols;
-    // What changed since the last frame starts its motion.
     app.observe(now);
     if app.fullscreen {
-        // Command output is laid out no wider than a sheet's box, so an open sheet is never cut.
         crate::tty::terminal_guard::set_width_cap(Some(text_width(app).min(view::sheet_room(cols))));
         let (mut frame, pane) = view::render_full(app, cols, rows, now, style);
         app.pane_rows = pane;

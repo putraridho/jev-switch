@@ -78,7 +78,6 @@ pub struct Evidence {
     pub at_ms: u64,
 }
 
-// ------------------------------------------------------------------- failure classes
 
 /// What to do about a failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,7 +119,6 @@ pub fn classify(kind: &ErrorKind) -> Option<FailureClass> {
     Some(FailureClass { rung, policy, scope })
 }
 
-// ------------------------------------------------------------------- the saved facts
 
 /// What a saved verdict depends on: when any of it changes, the verdict is void. Only
 /// stamps and labels, never a credential or a prompt. An empty part means "not known".
@@ -288,7 +286,6 @@ impl From<BTreeMap<(ProviderId, String), Record>> for Readiness {
     }
 }
 
-// ------------------------------------------------------------------------ the ladder
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RungState {
@@ -331,7 +328,6 @@ impl Ladder {
                 row.1 = RungState::Failed(f.clone());
             }
         }
-        // Nothing above a failed or unverified rung counts as reached, whatever was saved.
         Self { rows }
     }
 

@@ -7,7 +7,6 @@ use crate::domain::availability::gemini::{decide_gemini, GeminiFacts};
 use crate::domain::availability::grok::{decide_grok, GrokFacts};
 use crate::domain::availability::State;
 
-// ---- Claude
 
 #[test]
 fn claude_decisions() {
@@ -19,7 +18,6 @@ fn claude_decisions() {
     assert_eq!((a.state, a.plan.as_deref(), a.verified), (State::Ready, Some("max_5x"), true));
 }
 
-// ---- DeepSeek
 
 #[test]
 fn deepseek_decisions() {
@@ -29,7 +27,6 @@ fn deepseek_decisions() {
     assert_eq!((a.state, a.plan.as_deref()), (State::Ready, Some("pay-per-token")));
 }
 
-// ---- Codex
 
 #[test]
 fn codex_login_text() {
@@ -61,7 +58,6 @@ fn codex_decisions() {
     assert_eq!(decide_codex(true, Some(true), None, Some(vec![])).models, None);
 }
 
-// ---- Gemini
 
 #[test]
 fn gemini_decisions() {
@@ -77,13 +73,11 @@ fn gemini_decisions() {
         let a = decide_gemini(configured);
         assert_eq!((a.state, a.verified), (State::Ready, false));
     }
-    // A login with no CLI to use it is not usable.
     assert_eq!(decide_gemini(GeminiFacts { oauth_creds: true, ..Default::default() }).state, State::NotInstalled);
 }
 
 #[test]
 fn with_agy_installed_only_what_reaches_agy_counts() {
-    // The turn runs `agy`, so the retired Gemini CLI's own login does not make Gemini ready.
     let both = GeminiFacts { gemini_installed: true, agy_installed: true, ..Default::default() };
     for old_login in [GeminiFacts { oauth_creds: true, ..both }, GeminiFacts { settings_auth: true, ..both }] {
         let a = decide_gemini(old_login);
@@ -95,7 +89,6 @@ fn with_agy_installed_only_what_reaches_agy_counts() {
     assert_eq!(decide_gemini(GeminiFacts { api_key_env: true, ..both }).state, State::Ready, "an API key is passed on to agy");
 }
 
-// ---- Grok
 
 #[test]
 fn grok_decisions() {
@@ -104,7 +97,6 @@ fn grok_decisions() {
     assert_eq!(decide_grok(GrokFacts { real_binary: true, ..Default::default() }).state, State::NotLoggedIn);
     let a = decide_grok(GrokFacts { real_binary: true, home_dir: true, ..Default::default() });
     assert_eq!((a.state, a.verified), (State::Ready, false));
-    // An API key alone is enough: no `grok login`, no ~/.grok.
     let k = decide_grok(GrokFacts { real_binary: true, api_key: true, ..Default::default() });
     assert_eq!((k.state, k.verified), (State::Ready, false));
     assert!(k.detail.contains("XAI_API_KEY"), "{}", k.detail);

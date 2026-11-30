@@ -85,7 +85,6 @@ pub fn path_in(project: &Path) -> PathBuf {
 impl Team {
     /// Read rules from the text of a team file.
     pub fn parse(text: &str) -> Result<Self, TeamError> {
-        // An object only, as for the limit alone (serde would also take an array by position).
         let value: serde_json::Value = serde_json::from_str(text).map_err(|e| TeamError(e.to_string()))?;
         if !value.is_object() {
             return Err(TeamError("expected a JSON object".into()));

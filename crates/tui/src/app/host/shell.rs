@@ -53,7 +53,6 @@ pub fn keep_dir(project: &Path) -> Option<&Path> {
 pub fn run_shell_with(command: &str, dir: &Path, keep: Option<&Path>, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> ShellRun {
     let started = std::time::Instant::now();
     let mut shell = jev_shared::infrastructure::platform::shell_merged(command);
-    // Its own process group, so a stop reaches what it started too (`npm run dev` and its server).
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut shell, 0);
     let child = shell.current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).spawn();
@@ -61,8 +60,6 @@ pub fn run_shell_with(command: &str, dir: &Path, keep: Option<&Path>, stop: &Ato
         Ok(c) => c,
         Err(e) => return ShellRun { command: command.to_string(), output: String::new(), truncated: false, code: None, failed: Some(e.to_string()), stopped: false, full: None, took: started.elapsed() },
     };
-    // The pipe is read on its own thread: a job the command left in the background (`npm run
-    // dev &`) keeps it open after `sh` exits, and the session must not wait for that job.
     let (lines, received) = std::sync::mpsc::sync_channel::<String>(SHELL_IN_FLIGHT);
     let reader = std::sync::Arc::new(ReaderState::default());
     if let Some(stdout) = child.stdout.take() {
@@ -79,11 +76,8 @@ pub fn run_shell_with(command: &str, dir: &Path, keep: Option<&Path>, stop: &Ato
     }
     let mut output = ShellTail::default();
     let mut keeper = keep.map(full_output::Keeper::new);
-    // Whether the last piece ended mid-line (a line longer than the cap comes in pieces).
     let mut unfinished = false;
     let mut take = |line: String, output: &mut ShellTail| {
-        // The UI may display a long line as multiple pieces; the model tail joins them. A
-        // piece that is only the end of such a line is not a line of its own.
         let text = line.trim_end_matches(['\n', '\r']);
         if !(unfinished && text.is_empty()) {
             on_line(text);
@@ -103,7 +97,6 @@ pub fn run_shell_with(command: &str, dir: &Path, keep: Option<&Path>, stop: &Ato
             stopped = true;
             let status = child.wait();
             if open {
-                // What the command printed before it was stopped still shows.
                 drain(&received, &reader, &AtomicBool::new(false), &mut |line| take(line, &mut output));
             }
             break status;
@@ -111,21 +104,18 @@ pub fn run_shell_with(command: &str, dir: &Path, keep: Option<&Path>, stop: &Ato
         if open {
             match received.recv_timeout(SHELL_POLL) {
                 Ok(line) => take(line, &mut output),
-                // The pipe closed (the command may still run, its output shut).
                 Err(RecvTimeoutError::Disconnected) => open = false,
                 Err(RecvTimeoutError::Timeout) => {}
             }
         } else {
             std::thread::sleep(SHELL_POLL);
         }
-        // While output pours in, look at the command only now and then.
         if open && checked.elapsed() < SHELL_POLL {
             continue;
         }
         checked = std::time::Instant::now();
         match child.try_wait() {
             Ok(Some(status)) => {
-                // `sh` is done; take everything still on its way.
                 if open {
                     drain(&received, &reader, stop, &mut |line| take(line, &mut output));
                 }
@@ -165,7 +155,6 @@ fn drain(received: &Receiver<String>, reader: &ReaderState, stop: &AtomicBool, t
         }
         let ticks = reader.ticks.load(Ordering::SeqCst);
         if ticks & 1 == 0 {
-            // The reader is busy with what it read: more is coming.
             idle = None;
             continue;
         }
@@ -213,7 +202,6 @@ fn next_piece(reader: &mut impl std::io::Read, pending: &mut Vec<u8>, cap: usize
             return Some(pending.drain(..=end).collect());
         }
         if pending.len() > cap {
-            // `pending[cut]` exists, so a character cut there is visible: back up to its start.
             let mut cut = cap;
             while cut > 0 && pending[cut] & 0xC0 == 0x80 {
                 cut -= 1;

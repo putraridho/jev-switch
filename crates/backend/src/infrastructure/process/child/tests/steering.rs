@@ -69,7 +69,6 @@ const ECHO_ALL: &str = "read prompt; while read line; do case \"$line\" in MSG:G
 
 #[tokio::test]
 async fn a_message_typed_during_the_turn_is_sent_in_and_reported_when_taken() {
-    // `GO` ends the turn, so the first message is echoed before the answer comes.
     let (result, taken) = steered_turn(ECHO_ALL, &["also run the tests", "GO"], &|t| Some(t.to_string())).await;
     assert_eq!(result.unwrap().text, "done");
     assert_eq!(taken, vec!["also run the tests".to_string()], "only the message that was sent in is reported, as typed");
@@ -93,7 +92,6 @@ async fn the_text_sent_may_differ_from_the_text_typed_and_the_typed_one_is_repor
 
 #[tokio::test]
 async fn a_message_not_taken_before_the_answer_is_never_reported() {
-    // The CLI answers without reading what was sent: it is still the person's to run next.
     let (result, taken) = steered_turn("read prompt; echo FIN:done", &["too late"], &|t| Some(t.to_string())).await;
     assert_eq!(result.unwrap().text, "done");
     assert!(taken.is_empty(), "{taken:?}");
@@ -101,7 +99,6 @@ async fn a_message_not_taken_before_the_answer_is_never_reported() {
 
 #[tokio::test]
 async fn the_prompts_own_echo_is_not_a_steered_message() {
-    // A CLI that echoes every user message, the first prompt included.
     let script = "read prompt; echo \"ECHO:$prompt\"; echo FIN:done";
     let (result, taken) = steered_turn(script, &[], &|t| Some(t.to_string())).await;
     assert!(result.is_ok());
@@ -110,7 +107,6 @@ async fn the_prompts_own_echo_is_not_a_steered_message() {
 
 #[tokio::test]
 async fn a_message_the_cli_never_echoes_does_not_hide_the_ones_after_it() {
-    // Takes `b` into the turn but never reports `a`.
     let script = "read prompt; while read line; do case \"$line\" in MSG:GO) echo FIN:done; exit 0;; MSG:b) echo ECHO:b;; esac; done";
     let (result, taken) = steered_turn(script, &["a", "b", "GO"], &|t| Some(t.to_string())).await;
     assert!(result.is_ok());
@@ -122,7 +118,6 @@ async fn a_message_the_cli_never_echoes_does_not_hide_the_ones_after_it() {
 async fn the_cli_is_stopped_at_once_when_a_message_was_not_taken_so_it_runs_only_once_later() {
     let mark = std::env::temp_dir().join(format!("jev-steer-mark-{}", std::process::id()));
     let _ = std::fs::remove_file(&mark);
-    // Answers, then (after the time a model needs to start) would read the message left in the pipe and act on it.
     let script: &'static str = Box::leak(format!("read prompt; sleep 0.3; echo FIN:done; sleep 1.5; read line; touch {}", mark.display()).into_boxed_str());
     let (result, taken) = steered_turn(script, &["run the tests"], &|t| Some(t.to_string())).await;
     assert_eq!(result.unwrap().text, "done");

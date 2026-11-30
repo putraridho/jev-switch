@@ -306,10 +306,8 @@ mod tests {
         let mut s = Sessions::new();
         s.record(rec(ProviderId::Claude, true));
         s.record(rec(ProviderId::Claude, true));
-        // codex is behind (missed 2 turns) and its attempt fails: still owed all 3
         s.record_failed(rec(ProviderId::Codex, false));
         assert_eq!(s.missed_turns(ProviderId::Codex), 3);
-        // a provider that was current keeps its place when its own turn fails
         s.mark_seen(ProviderId::Claude);
         s.record_failed(rec(ProviderId::Claude, false));
         assert_eq!(s.missed_turns(ProviderId::Claude), 0);

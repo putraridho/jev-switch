@@ -19,12 +19,10 @@ fn layout_wraps_by_display_width_and_places_the_cursor() {
 fn layout_breaks_at_spaces_and_never_inside_a_word_that_fits() {
     let e = ed("the quick brown fox", 19);
     assert_eq!(e.layout(10), (vec!["the quick".into(), "brown fox".into()], (1, 9)));
-    // The cursor on the space a row breaks at sits at the end of that row.
     let e = ed("the quick brown fox", 9);
     assert_eq!(e.layout(10), (vec!["the quick".into(), "brown fox".into()], (0, 9)));
     let e = ed("the quick brown fox", 10);
     assert_eq!(e.layout(10).1, (1, 0));
-    // A word wider than a row is still cut by column; a row's text is never lost.
     let e = ed("a supercalifragilistic b", 24);
     let (rows, _) = e.layout(8);
     assert_eq!(rows.join(" ").replace("  ", " "), "a supercal ifragili stic b".replace("  ", " "));

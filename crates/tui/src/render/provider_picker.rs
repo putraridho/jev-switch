@@ -22,7 +22,6 @@ pub fn providers_picker(rows: &[AvailRow], notes: Vec<String>, lk: &Look) -> Pic
         s
     };
     let names: Vec<String> = rows.iter().map(|r| format!("{} {}", status_mark(r.status, r.cooldown.is_some()).0, r.provider)).collect();
-    // The sheet lines descriptions up after the widest name, past the two-column marker.
     let name_w = names.iter().map(|n| display_width(n)).max().unwrap_or(0) + 2;
     let choices = rows
         .iter()

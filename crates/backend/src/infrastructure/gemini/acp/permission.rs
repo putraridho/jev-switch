@@ -25,17 +25,12 @@ impl Acp {
         let id = ev["id"].to_string();
         self.permissions.insert(id.clone(), ev.clone());
         let raw = &call["rawInput"];
-        // Only known raw command inputs get Bash rules/auto approval. Never infer
-        // an executable command from the model-authored title or display content.
         let edited = (self.agent == super::Agent::Grok).then(|| edited_file(&call)).flatten();
         let (tool, input) = match (shell_command(&call), edited) {
             (Some(command), _) => ("Bash".to_string(), json!({ "command": command })),
             (None, Some(path)) => ("Edit".to_string(), json!({ "file_path": path })),
             (None, None) => (
                 foreign_tool_name(call["name"].as_str().or(call["title"].as_str()).unwrap_or("AntigravityTool")),
-                // What the model passed to the tool, not the protocol's bookkeeping around it
-                // (`kind`, `status`, `toolCallId`, a copy of the input): that is all the
-                // question needs to show.
                 if raw.as_object().is_some_and(|o| !o.is_empty()) { raw.clone() } else { json!({ "title": call["title"] }) },
             ),
         };
@@ -50,8 +45,6 @@ impl Acp {
             Decision::Allow | Decision::AllowAlways => "allow_once",
             Decision::Deny { .. } => "reject_once",
         };
-        // The host owns remembered rules; never let an ACP "always" option
-        // persist a broader permission inside Antigravity.
         let option = ev["params"]["options"]
             .as_array()
             .and_then(|options| options.iter().find(|o| o["kind"] == wanted))

@@ -37,11 +37,6 @@ fn snippet_for(e: &LibraryEntry, word: &str) -> Option<String> {
     let log = e.saved.sessions.log();
     let lines = log.iter().flat_map(|t| t.prompt.lines().chain(t.reply.lines()).chain(t.tools.iter().map(String::as_str)));
     let line = lines.into_iter().find(|l| l.to_lowercase().contains(word))?.trim().to_string();
-    // Lowercasing can turn one character into several (U+0130 becomes `i` and a combining dot),
-    // so neither byte nor character offsets carry over. The word is found in the whole-string
-    // lowering (the one the match used: a word-final Σ becomes ς there), and mapped back with a
-    // table built char by char of where each lowered byte's character starts in `line`. The only
-    // mapping that depends on context is σ/ς, both two bytes, so the two lowerings line up.
     let lowered = line.to_lowercase();
     let mut origin = Vec::with_capacity(lowered.len());
     for (i, c) in line.char_indices() {

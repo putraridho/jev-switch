@@ -27,8 +27,6 @@ impl Engine {
         if let Some(id) = out.session_id.clone() {
             self.sessions.set_session_id(spec.provider, id);
         }
-        // What this request held, for the characters-per-token rate: only a provider that has
-        // lived through the whole dialogue was sent all of it.
         let sent_chars = self.sessions.context_chars() + prompt.chars().count();
         let had_it_all = self.sessions.missed_turns(spec.provider) == 0;
         self.sessions.record(TurnRecord {
@@ -41,9 +39,6 @@ impl Engine {
         });
         self.routing = chosen.state;
         routing::record_turn(&mut self.routing, spec);
-        // The backend served a different model than asked: show what really answered and, on
-        // later turns, steer automatic routing away from a backend that ignores the model it
-        // is given.
         let swapped = swap.filter(|s| s.served != spec.id);
         if swapped.is_some() {
             self.routing.steered_off = Some(spec.provider);
@@ -89,7 +84,6 @@ impl Engine {
             spec.id,
             &self.runtime.fundings.identity(spec.provider)
         );
-        // How long the cache sat between turns counts only when the last turn left some behind.
         let gap = self.routing.warm
             .take()
             .filter(|w| w.key() == key && w.tokens > 0)
@@ -121,8 +115,6 @@ impl Engine {
         ui.cancelled(&message);
         let Some(attempt) = attempt else { return TurnReport::ended(TurnStatus::Cancelled, message, attempts) };
         let spec = attempt.chosen.spec;
-        // Not `record_failed`: that would mark the running provider caught up, but its own
-        // CLI session never recorded the killed turn, so it must be told next time too.
         self.sessions.record_interrupted(prompt, spec.provider, spec.id, attempt.tools.clone());
         TurnReport {
             provider: Some(spec.provider),

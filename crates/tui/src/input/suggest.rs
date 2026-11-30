@@ -32,7 +32,6 @@ const TRAILERS: [&str; 6] = [" for you", " next", " now", " as well", " too", " 
 /// The prompt to suggest after `answer`, or `None`.
 pub fn next_prompt(answer: &str) -> Option<String> {
     let tail = tail(answer.trim_end(), TAIL_CHARS);
-    // The last sentence that carries an offer wins: it is the one the answer ends on.
     let mut best: Option<String> = None;
     for sentence in sentences(tail) {
         if let Some(step) = offered_step(&sentence) {
@@ -76,14 +75,11 @@ fn sentences(text: &str) -> Vec<String> {
 /// The step `sentence` offers, ready to send as a prompt.
 fn offered_step(sentence: &str) -> Option<String> {
     let lower = sentence.to_lowercase();
-    // The offer that starts latest: "If you want, I can also X" is "X", not "also X".
     let (at, lead) = OFFERS.iter().filter_map(|lead| lower.rfind(lead).map(|at| (at, *lead))).max_by_key(|(at, lead)| at + lead.len())?;
-    // `to_lowercase` can change lengths outside ASCII; then the offsets are not safe to use.
     if lower.len() != sentence.len() {
         return None;
     }
     let mut step = sentence[at + lead.len()..].trim().to_string();
-    // A question offering a choice: the first option.
     if let Some(i) = step.find(", or ") {
         step.truncate(i);
     }
@@ -94,7 +90,6 @@ fn offered_step(sentence: &str) -> Option<String> {
         }
     }
     let step = step.trim().trim_start_matches("also ").trim();
-    // Model text drawn in the input box: anything that could drive the terminal is refused.
     let printable = !step.chars().any(char::is_control);
     let usable = printable && !step.is_empty() && step.chars().count() <= MAX_CHARS && step.split_whitespace().count() >= 2;
     usable.then(|| step.to_string())

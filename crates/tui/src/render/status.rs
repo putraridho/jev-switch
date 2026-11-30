@@ -53,7 +53,6 @@ pub fn status_line(model_label: &str, elapsed: Duration, activity: Option<&str>,
 /// messages are counted at the end. At most `width` columns.
 pub fn input_row(draft: &str, queued: usize, width: usize, style: Style) -> String {
     let lk = Look::new(style);
-    // The draft is plain typed or pasted text: a stray escape must not be cut in half.
     let draft = crate::render::clean(draft);
     let draft: &str = &draft;
     let prefix = format!("{} ", lk.ink("›"));
@@ -63,7 +62,6 @@ pub fn input_row(draft: &str, queued: usize, width: usize, style: Style) -> Stri
         format!("▏{}", lk.faint(hint))
     } else {
         let flat: String = draft.chars().map(|c| if c == '\n' { '⏎' } else { c }).collect();
-        // Room for what is typed: the row, less the prefix, the cursor mark and the count.
         let room = width.saturating_sub(2 + 1 + display_width(&count));
         let room = if display_width(&flat) > room { room.saturating_sub(1) } else { room };
         let mut kept: Vec<char> = Vec::new();
@@ -123,7 +121,6 @@ mod tests {
 
     #[test]
     fn the_meter_fills_in_a_loop_in_ink_on_the_empty_colour() {
-        // Unit tests never run under reduced motion (see `tty::accessibility::reduced_motion`).
         let lk = Look::with(ON, crate::render::ColorDepth::TrueColor, crate::render::look::DARK);
         let (ink, empty) = ("\x1b[38;2;242;239;232m", "\x1b[38;2;74;72;68m");
         assert_eq!(working_meter(Duration::ZERO, &lk), format!("{ink}●\x1b[0m{empty}●●●●\x1b[0m"), "one dot in ink, four in the empty colour");
@@ -168,7 +165,6 @@ mod tests {
         let s = status_line("codex", Duration::from_secs(1), Some("a very long activity description"), 20, OFF);
         assert!(s.ends_with('…'));
         assert_eq!(display_width(&s), 20);
-        // a newline in the activity cannot break the single line
         assert!(!status_line("x", Duration::ZERO, Some("a\nb"), 80, OFF).contains('\n'));
     }
 

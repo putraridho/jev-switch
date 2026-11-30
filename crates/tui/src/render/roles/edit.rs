@@ -46,7 +46,6 @@ pub(crate) fn edit_preview_in(removed: &[String], added: &[String], start: Optio
     let total = shown.len();
     for (is_added, text, i) in shown.into_iter().take(EDIT_PREVIEW_LINES) {
         let n = numbered(start.unwrap_or(0) + i);
-        // The tint runs the width of the row, so the change is one band, not ragged text.
         let body = truncate_to_width(&text, band_w);
         let pad = if lk.style.enabled { " ".repeat(band_w.saturating_sub(display_width(&body))) } else { String::new() };
         let band = format!("{body}{pad}");

@@ -34,19 +34,16 @@ fn remove_never_deletes_outside_its_root_whatever_the_record_says() {
     let wt = GitWorktrees::new(&repo, root.clone()).unwrap();
     let kept = |why: &str| assert!(victim.join("inner").join("keep.txt").exists(), "{why}");
 
-    // `..` passes a lexical starts_with(root) but leads out of it.
     assert!(wt.remove(&root.join("..").join("victim")).is_err());
     kept("<root>/../victim");
     assert!(wt.remove(&root.join("..").join("..").join(base.file_name().unwrap()).join("victim")).is_err());
     kept("<root>/../../<base>/victim");
     assert!(wt.remove(Path::new("victim")).is_err() && wt.remove(Path::new("root/x")).is_err(), "relative paths are refused");
-    // The root itself is never removed.
     assert!(wt.remove(&root).is_err() && wt.remove(&root.join(".")).is_err());
     assert!(root.exists());
 
     #[cfg(unix)]
     {
-        // A symlink inside the root that points out of it: neither through it nor itself.
         std::os::unix::fs::symlink(&victim, root.join("link")).unwrap();
         assert!(wt.remove(&root.join("link").join("inner")).is_err());
         kept("<root>/link/inner");
@@ -55,7 +52,6 @@ fn remove_never_deletes_outside_its_root_whatever_the_record_says() {
         assert!(root.join("link").exists(), "the link is refused, not followed or removed");
     }
 
-    // A plain leftover under the root still goes, and a vanished one is not an error.
     let stray = root.join("wstray");
     std::fs::create_dir_all(stray.join("deep")).unwrap();
     wt.remove(&stray).unwrap();

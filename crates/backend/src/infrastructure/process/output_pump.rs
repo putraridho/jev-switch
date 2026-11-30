@@ -98,7 +98,6 @@ async fn next_steer(steer: Option<&mut mpsc::UnboundedReceiver<String>>) -> Stri
     match steer {
         Some(rx) => match rx.recv().await {
             Some(text) => text,
-            // The sender is gone: nothing more will come.
             None => std::future::pending().await,
         },
         None => std::future::pending().await,
@@ -148,13 +147,10 @@ impl Pump<'_> {
     /// shell, a monitor) cannot hold the session for minutes after the answer.
     async fn next_line(&mut self) -> Line {
         let wait = if self.finished.is_some() { self.idle.min(AFTER_ANSWER_WAIT) } else { self.idle };
-        // One deadline for the line: a message typed meanwhile is not a sign of life from the CLI.
         let deadline = tokio::time::Instant::now() + wait;
         loop {
             let Self { reader, raw, steer, .. } = &mut *self;
             let steer = steer.as_mut().map(|s| &mut s.rx);
-            // Writing a message to the CLI does not wait for the next line, so a message typed
-            // while a long tool runs goes in at once.
             let typed = tokio::select! {
                 read = tokio::time::timeout_at(deadline, reader.read_until(b'\n', raw)) => match read {
                     Ok(read) => return self.take_line(read),
@@ -193,7 +189,6 @@ impl Pump<'_> {
             Event::Finished(f) => {
                 self.finished = Some(f);
                 self.queue.clear();
-                // An interactive CLI keeps reading stdin until told there is no more.
                 self.feed.close();
                 Some(Signal::Finished)
             }
@@ -214,9 +209,7 @@ impl Pump<'_> {
                 self.queue.retain(|q| q.id() != id);
                 Some(Signal::Withdrawn(id))
             }
-            // The CLI echoes the person's own prompt too: only what was sent in is reported.
             Event::Steered(text) => {
-                // Oldest first, but a message the CLI never echoes must not hide the later ones.
                 if let Some(at) = self.sent.iter().position(|(_, sent)| sent.trim() == text.trim()) {
                     if let Some((typed, _)) = self.sent.remove(at) {
                         match held {
@@ -248,7 +241,6 @@ impl Pump<'_> {
         let answer = loop {
             let Self { reader, raw, steer, .. } = &mut *self;
             let steer = steer.as_mut().map(|s| &mut s.rx);
-            // A message typed while a question waits goes to the CLI as well: it has it at its next step.
             let line = tokio::select! {
                 d = &mut decision => break Some(d),
                 read = reader.read_until(b'\n', raw) => self.take_line(read),
@@ -333,7 +325,6 @@ impl Pump<'_> {
             }
             while let Some(req) = self.queue.pop_front() {
                 match self.ask(req).await {
-                    // The answer may have come while the question was open.
                     Asked::Over if self.answer_left_a_message() => break 'read,
                     Asked::Over => {}
                     Asked::Ended(Ended::Failed(m)) => return Ok(Ended::Failed(m)),

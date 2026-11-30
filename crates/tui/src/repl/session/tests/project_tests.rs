@@ -93,11 +93,9 @@ async fn notes_are_kept_listed_forgotten_and_start_the_next_session() {
     run(&mut r, "/project notes").await;
     let o = r.out.text();
     assert!(o.contains(" 1. tests need docker up") && o.contains(" 2. never edit vendor/"), "{o}");
-    // The first message of a session carries them; a later one does not.
     assert!(r.repl.with_carry("hello").starts_with("Notes the user keeps for this project (project memory):\n- tests need docker up"));
     send(&mut r, "hello").await;
     assert_eq!(r.repl.with_carry("again"), "again");
-    // A new session starts with them again, and they show in /context.
     run(&mut r, "/new").await;
     assert!(r.repl.with_carry("x").contains("never edit vendor/"));
     r.out.clear();
@@ -151,7 +149,6 @@ async fn a_failing_check_is_noted_and_without_fix_no_model_is_asked() {
 
 #[tokio::test]
 async fn the_fix_loop_asks_the_model_then_reruns_until_the_check_passes() {
-    // The check passes once the file exists; the fake model creates it when asked.
     let mut r = rig("proj-fix", "printf 'FIN:fixed it\\n'; touch fixed");
     let mut int = Presses { pending: vec![] };
     let mut io = Io { interrupt: &mut int, confirm: None };
@@ -180,7 +177,6 @@ async fn a_full_window_compacts_before_the_next_message_unless_switched_off() {
     send(&mut r, "one").await;
     send(&mut r, "two").await;
     assert!(!r.repl.auto_compact().due(r.repl.context_percent(), 2), "2000 tokens of a large window: not due");
-    // Two earlier turns that filled 95% of a Claude window.
     let spec = jev_catalog::domain::model_table::models().iter().find(|m| m.provider == ProviderId::Claude).unwrap();
     let mut full = r.repl.log().turns()[1].clone();
     full.route = Some((ProviderId::Claude, spec.id.to_string()));

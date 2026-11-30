@@ -129,7 +129,6 @@ pub fn open(state_dir: &Path) -> std::io::Result<Connection> {
     }
     if version < SCHEMA {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(io)?;
-        // Another program may have set it up while this one waited for the lock.
         let again: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(io)?;
         if again < 1 {
             tx.execute_batch(CREATE).map_err(io)?;
@@ -537,7 +536,6 @@ mod tests {
         let key = state.join("sessions/abc/1-1.json");
         let fork = state.join("sessions/abc/2-1.json");
         save(&mut a, &key, &saved("/p", "one", "x", 1), None, |_| unreachable!()).unwrap();
-        // Both read revision 1; b saves first, so a's save may not overwrite it.
         let w = save(&mut b, &key, &saved("/p", "one + b", "x", 2), Some(1), |_| unreachable!()).unwrap();
         assert_eq!(w.rev, 2);
         let w = save(&mut a, &key, &saved("/p", "one + a", "x", 3), Some(1), |_| fork.clone()).unwrap();
@@ -567,7 +565,6 @@ mod tests {
         assert_eq!(everything[0].key, file);
         assert!(marks(&db).unwrap().is_pinned(&file));
         assert!(file.exists() && legacy.exists(), "the files stay as a backup");
-        // A second open imports nothing again.
         std::fs::write(dir.join("12-1.json"), saved_session_wire::render(&saved("/p", "late", "x", 12))).unwrap();
         drop(db);
         assert_eq!(all(&open(&state).unwrap()).unwrap().len(), 2);

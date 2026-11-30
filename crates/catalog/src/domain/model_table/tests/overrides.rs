@@ -22,6 +22,5 @@ fn overrides_replace_defaults_and_report_unknowns() {
     assert_eq!(o.notes.len(), 5, "{:?}", o.notes);
     let chain = chain_with(TaskType::Feature, false, &o);
     assert_eq!(chain.iter().map(|s| s.id).collect::<Vec<_>>(), ["claude-haiku-5-5"]);
-    // Unlisted task types keep their defaults.
     assert_eq!(chain_with(TaskType::Review, false, &o), default_chain(TaskType::Review, false));
 }

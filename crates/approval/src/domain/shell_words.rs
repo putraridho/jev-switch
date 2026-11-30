@@ -61,7 +61,6 @@ pub(super) fn split_chain(command: &str) -> Result<Vec<Vec<Word>>, Refusal> {
     }
     fn end_segment(words: &mut Vec<Word>, segments: &mut Vec<Vec<Word>>, joint: Joint, last: &mut Joint) -> Result<(), Refusal> {
         if words.is_empty() {
-            // `; ;`, a chain that starts with an operator, or `a && ;`.
             if joint == Joint::Operator || *last == Joint::Operator || segments.is_empty() {
                 return Err(BAD);
             }
@@ -98,8 +97,6 @@ pub(super) fn split_chain(command: &str) -> Result<Vec<Vec<Word>>, Refusal> {
                     match at(i) {
                         None => return Err(BAD),
                         Some('"') => break,
-                        // In double quotes a backslash is itself unless it escapes one of these
-                        // (`grep "a\|b"` is a backslash and a bar); an escape is not followed.
                         Some('\\') if at(i + 1).is_some_and(|n| !(matches!(n, '$' | '`' | '"' | '\\') || n.is_control() || is_invisible(n))) => word.text.push('\\'),
                         Some(q) if matches!(q, '$' | '`' | '\\') || (q.is_control() && !matches!(q, '\t' | '\n')) || is_invisible(q) => return Err(BAD),
                         Some(q) => word.text.push(q),
@@ -125,14 +122,12 @@ pub(super) fn split_chain(command: &str) -> Result<Vec<Vec<Word>>, Refusal> {
                 }
             }
             '>' | '&' => {
-                // `&>` needs `>` next; a lone `&` runs in the background.
                 if c == '&' {
                     if at(i + 1) != Some('>') {
                         return Err(BAD);
                     }
                     i += 1;
                 }
-                // A file-descriptor number right before `>` (`2>`) belongs to the redirection.
                 if in_word {
                     if c == '>' && !word.quoted && word.text.chars().all(|d| d.is_ascii_digit()) {
                         word.text.clear();
@@ -146,7 +141,6 @@ pub(super) fn split_chain(command: &str) -> Result<Vec<Vec<Word>>, Refusal> {
                     i += 1;
                 }
                 if at(i) == Some('&') {
-                    // `>&2`: duplicate a descriptor, no file.
                     i += 1;
                     let start = i;
                     while at(i).is_some_and(|d| d.is_ascii_digit()) {

@@ -38,7 +38,6 @@ async fn a_turn_reports_what_it_changed_and_the_engine_can_diff_and_undo_it() {
     assert!(!repo.0.join("new.txt").exists());
     assert_eq!(repo.read("debug.log"), "noise\n", "ignored files are left alone");
 
-    // One level only, and the conversation knows.
     assert_eq!(r.engine.undo_last(), Err(UndoError::NothingToUndo));
     assert!(r.engine.last_changes().is_none() && r.engine.last_diff(None).is_none());
     let note = r.engine.sessions.catch_up(Claude, "", 10_000).expect("even the model that ran the turn is told");

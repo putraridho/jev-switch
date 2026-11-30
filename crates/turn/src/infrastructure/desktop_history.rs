@@ -161,7 +161,6 @@ mod tests {
     fn every_folder_s_sessions_are_listed_newest_first_a_page_at_a_time() {
         let state = jev_testkit::temp_folder::Dir::new();
         let (a, b) = (jev_testkit::temp_folder::Dir::new(), jev_testkit::temp_folder::Dir::new());
-        // Older than the 14 days /resume offers: the history still lists it.
         save(state.path(), a.path(), "Old question", 1_000);
         let newer = save(state.path(), b.path(), "Fix the flaky test", 2_000_000_000_000);
         save(state.path(), b.path(), "Middle one", 1_000_000_000_000);

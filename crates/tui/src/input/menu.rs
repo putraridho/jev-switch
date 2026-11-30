@@ -107,11 +107,9 @@ fn commands(typed: &str) -> Vec<Item> {
             Some((r, i, Item { label: c.name.to_string(), usage: c.args.to_string(), detail: c.about.to_string(), replacement: c.name.to_string(), then, group: Some(c.group.title()) }))
         })
         .collect();
-    // Letters scattered through a name are a last resort: only when nothing matches better.
     if found.iter().any(|(r, _, _)| *r < 3) {
         found.retain(|(r, _, _)| *r < 3);
     }
-    // Best match first; equal matches keep the table's order (grouped by purpose).
     found.sort_by_key(|(r, i, _)| (*r, *i));
     found.into_iter().map(|(_, _, item)| item).collect()
 }
@@ -161,7 +159,6 @@ pub fn build(before: &str, ctx: &CompleteCtx, project: &Path, tracked: &[String]
             .into_iter()
             .map(|p| Item { label: p.display, usage: String::new(), detail: String::new(), replacement: p.replacement, then: Then::Stay, group: None })
             .collect();
-        // Nothing starts with what was typed: look for its letters scattered through the paths.
         if items.is_empty() && !path.is_empty() {
             items = fuzzy::rank(path, tracked, MENU_ROWS * 2)
                 .into_iter()

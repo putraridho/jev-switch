@@ -6,7 +6,6 @@ pub fn utc_stamp(ms: u64) -> (String, String) {
     let secs = ms / 1000;
     let (days, rem) = ((secs / 86_400) as i64, secs % 86_400);
     let (h, mi, s) = (rem / 3600, rem % 3600 / 60, rem % 60);
-    // Days since 1970 to a civil date (Howard Hinnant's algorithm).
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
@@ -26,7 +25,6 @@ mod tests {
     #[test]
     fn utc_stamps() {
         assert_eq!(utc_stamp(0), ("1970-01-01 00:00:00 UTC".to_string(), "19700101-000000".to_string()));
-        // 2026-11-17 10:04:05 UTC
         assert_eq!(utc_stamp(1_794_909_845_000).0, "2026-11-17 10:04:05 UTC");
         assert_eq!(utc_stamp(951_782_400_000).0, "2000-02-29 00:00:00 UTC");
     }

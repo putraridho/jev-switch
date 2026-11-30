@@ -63,8 +63,6 @@ impl AnswerLayout {
     /// table row is held back until the table ends, since its columns depend on every row.
     pub fn line(&mut self, raw: &str, out: &mut Vec<String>) {
         if !self.style.enabled {
-            // Colour off: keep the text as written, but never pass control sequences to a
-            // terminal (NO_COLOR, --no-color and TERM=dumb are still terminals).
             out.push(if self.style.terminal { sanitize_answer_line(raw) } else { raw.to_string() });
             return;
         }
@@ -99,7 +97,6 @@ impl AnswerLayout {
             out.extend(prose(draw_wrapped(&words, width, "", "", lk), lk));
         } else if let Some((indent, marker, rest)) = list_marker(&line) {
             let indent = if indent * 2 >= width { 0 } else { indent };
-            // A list number is bold, so the items read as steps.
             let shown = if marker.starts_with(|c: char| c.is_ascii_digit()) { lk.style.bold(marker) } else { marker.to_string() };
             let first = format!("{}{shown} ", " ".repeat(indent));
             let hang = " ".repeat(display_width(&first));

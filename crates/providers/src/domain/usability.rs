@@ -15,8 +15,6 @@ use crate::domain::reset_time::cooldowns::Cooldowns;
 /// user's agreement to pay per token.
 pub fn allowances_for(credits_env: Option<&str>, avail: &[Availability]) -> Allowances {
     Allowances {
-        // Extra-credit models (Claude Fable) are free to use when the plan includes them:
-        // Claude Max and Ultra do, Pro bills them as pay-as-you-go credits (opt-in).
         credits: credits_env.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true"))
             || claude_plan_includes_fable(avail),
         per_token: deepseek_ready(avail),

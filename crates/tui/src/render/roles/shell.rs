@@ -49,13 +49,11 @@ const GH_LOOKING: &[(&str, &str)] = &[("pr", "view"), ("pr", "diff"), ("pr", "li
 /// change something.
 fn looking_kind(simple: &str) -> Option<ToolKind> {
     let words: Vec<&str> = simple.split_whitespace().collect();
-    // `cd dir && …` and `VAR=x cmd` are scaffolding, not the command.
     let words: Vec<&str> = words.into_iter().skip_while(|w| w.contains('=') && !w.starts_with('-')).collect();
     let program = words.first()?.rsplit('/').next()?;
     if program == "cd" {
         return Some(ToolKind::Directory);
     }
-    // A redirect into a file writes it.
     if simple.contains('>') && !simple.contains("2>&1") && !simple.contains(">/dev/null") && !simple.contains("> /dev/null") {
         return None;
     }
@@ -127,7 +125,6 @@ pub fn looking_command(command: &str) -> Option<ToolKind> {
             continue;
         }
         let kind = looking_kind(part)?;
-        // `cd dir && …` leads a command; what follows it says what the command does.
         if part.split_whitespace().next() == Some("cd") {
             only_cd = Some(kind);
         } else if first.is_none() {

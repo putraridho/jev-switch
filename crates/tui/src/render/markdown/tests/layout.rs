@@ -9,11 +9,8 @@ use super::*;
         assert_eq!(out, ink("- alpha beta gamma\n  delta epsilon zeta"));
         let out = answer_text("10. alpha beta gamma delta", ON, 20);
         assert_eq!(out, ink("\x1b[1m10.\x1b[0m alpha beta gamma\n    delta"));
-        // a bold line starting with ** is not a bullet
         assert_eq!(answer_text("**Note** here", ON, 80), ink("\x1b[1mNote\x1b[0m here"));
-        // "-5 degrees" is prose
         assert_eq!(answer_text("-5 degrees", ON, 80), ink("-5 degrees"));
-        // quotes keep their marker
         assert_eq!(answer_text("> quoted text", ON, 80), ink("> quoted text"));
     }
 
@@ -28,9 +25,7 @@ use super::*;
         assert_eq!(answer_text("a\n\n\nb\n", ON, 80), ink("a\n\n\nb\n"));
         assert_eq!(answer_text("one two three four five six", ON, 20), ink("one two three four\nfive six"));
         assert_eq!(answer_text("a\r\nb\r\n", ON, 80), ink("a\nb\n"));
-        // two-line paragraphs stay two lines (the model chose those breaks)
         assert_eq!(answer_text("first line\nsecond line", ON, 80), ink("first line\nsecond line"));
-        // leading indentation of prose is kept, but never leaves no room
         assert_eq!(answer_text("  indented text", ON, 80), ink("  indented text"));
         let deep = format!("{}text that is long enough to wrap around", " ".repeat(30));
         for l in answer_text(&deep, ON, 20).split('\n') {
@@ -42,7 +37,6 @@ use super::*;
     fn answer_styled_spans_survive_wrapping() {
         let out = answer_text("**alpha beta gamma delta** epsilon zeta", ON, 20);
         assert_eq!(strip_ansi(&out), "alpha beta gamma\ndelta epsilon zeta");
-        // each word opens and closes its own bold, so a wrap never leaks a style
         assert_eq!(out.split('\n').next().unwrap(), ink("\x1b[1malpha\x1b[0m \x1b[1mbeta\x1b[0m \x1b[1mgamma\x1b[0m"));
     }
 

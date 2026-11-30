@@ -78,8 +78,6 @@ impl Delegator {
         let id = self.next_id();
         let spec = self.reserve(signals, excluded, req.brief.len(), &id, attempt - 1, part).map_err(|e| AttemptOutcome::Stop(e.to_string()))?;
         let reservation = Reservation::new(self, &id);
-        // The budget is reserved for the attempt before any worktree is made; it is settled
-        // when the attempt ends, and a cancelled attempt settles as unknown consumption.
         let hold = match self.policy.hold(spec.provider, spec.id, req.brief.len()) {
             Ok(hold) => Held::new(&*self.policy, hold, spec),
             Err(why) => return Err(AttemptOutcome::Refused { spec, why }),
@@ -101,8 +99,6 @@ impl Delegator {
         (attempt, part): (u32, &Part),
         hold: Held<'_>,
     ) -> Result<Finished, AttemptOutcome> {
-        // A read-only worker on a CLI that enforces plan mode reads the user's own folder (and
-        // so sees uncommitted edits); every other worker gets a worktree.
         let in_place = req.read_only && plan_mode_enforced(spec.provider);
         let path = if in_place {
             self.worktrees.repo()
@@ -125,7 +121,6 @@ impl Delegator {
         }
         let started = Instant::now();
         let started_ms = (self.now)();
-        // Secrets are blanked as for any provider, and the audit log notes what was sent.
         let prompt = self.policy.outgoing(&worker_prompt(&req.brief, &req.files, req.read_only), spec.provider, spec.id, (self.now)());
         let (result, tools) = self.run_worker(&id, spec, &path, prompt, req.read_only, hold).await;
         self.update(&id, |w| w.running = false).await;
@@ -137,7 +132,6 @@ impl Delegator {
         let out = match result {
             Err(err) => {
                 log(&Err(err.clone()), &[], None);
-                // A failed worker's partial work is never offered; its worktree goes.
                 if in_place {
                     self.take(&id).await;
                 } else {
@@ -183,7 +177,6 @@ impl Delegator {
         let parts = split_patch(&diff);
         let stats: Vec<FileStat> = parts.iter().map(FileDiff::stat).collect();
         let files: Vec<String> = stats.iter().map(|s| s.path.clone()).collect();
-        // A read-only worker's worktree, and an editor's that changed nothing, only held a report.
         if req.read_only || parts.is_empty() {
             let _ = self.forget(&id).await;
             let landing = if req.read_only { Landing::Report { discarded: files.clone() } } else { Landing::NoChanges };
@@ -192,7 +185,6 @@ impl Delegator {
         }
         let verdict = self.verify(&path, req.review, reservation.slot()).await;
         log(&Ok(out), &files, Some(verdict.tag()));
-        // The landing is decided by `settle`, when nobody is editing the main tree.
         Ok(Finished::Pending(Box::new(Pending { result: done(Landing::NoChanges, stats, String::new(), vec![]), patch: diff, verdict })))
     }
 
@@ -206,7 +198,6 @@ impl Delegator {
             return Verdict::Review(ReviewReason::Off);
         }
         let (checks, dir) = (self.checks.clone(), worktree.to_path_buf());
-        // The run stops early if the delegation is cancelled: its worktree is going away.
         let ran = Self::off_thread(move || {
             let command = checks.test_command(&dir)?;
             let run = checks.run(&dir, &command, &|| lock(&slot).cancelled);

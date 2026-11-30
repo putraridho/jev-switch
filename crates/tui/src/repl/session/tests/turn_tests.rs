@@ -59,7 +59,6 @@ async fn ctrl_c_stops_the_turn_and_the_session_carries_on() {
     let e = r.err.text();
     assert!(e.contains("■ stopped · 3s"), "{e}");
     assert!(!e.contains("cancelled") && !e.contains("[cancelled]"), "{e}");
-    // The same engine takes the next prompt.
     let mut ok = rig("ctrlc-next", ANSWER);
     let mut none = Presses { pending: vec![] };
     let TurnEnd::Done(next, _) = run_turn(&mut ok.repl.engine, &ok.repl.console, "again", &mut none).await else { panic!() };
@@ -72,7 +71,6 @@ async fn ctrl_c_inside_an_approval_pager_does_not_stop_the_turn() {
         out_style: Style::off(), err_style: Style::off(), width: 80, live: false, project: "/tmp".into(), stream_answers: true,
     });
     console.begin_paging();
-    // Two presses: the first while the pager is open, the second after it closed.
     let mut int = Presses { pending: vec![Duration::from_millis(20), Duration::from_millis(200)] };
     let started = Instant::now();
     let closer = console.clone();
@@ -88,9 +86,6 @@ async fn ctrl_c_inside_an_approval_pager_does_not_stop_the_turn() {
 async fn a_second_ctrl_c_while_stopping_gives_up_waiting() {
     let mut r = rig("ctrlc2", "printf 'TOOL:Edit a.txt\\n'; sleep 30");
     let mut int = Presses { pending: vec![Duration::from_millis(200), Duration::from_millis(50)] };
-    // The engine would stop on the first press; the second arrives while it is stopping
-    // only if stopping takes a while, so drive it with a UI-independent check: either
-    // outcome is a clean end, and an abort must not hang.
     let end = tokio::time::timeout(Duration::from_secs(10), run_turn(&mut r.repl.engine, &r.repl.console, "do it", &mut int)).await;
     assert!(matches!(end, Ok(TurnEnd::Done(..)) | Ok(TurnEnd::Aborted)), "must end promptly");
 }
@@ -108,7 +103,6 @@ async fn one_shot_prints_only_the_answer_on_stdout_and_exits_zero() {
         None,
         false,
     );
-    // run_turn needs the engine's Jev call to fail fast and route without judgment.
     let mut int = Presses { pending: vec![] };
     let code = r.repl.one_shot("change a", &mut int).await;
     assert_eq!(code, 0);
@@ -179,7 +173,6 @@ fn only_a_long_turn_rings_the_bell_unless_it_is_off() {
 
 #[test]
 fn page_without_a_usable_pager_says_so() {
-    // A program that does not exist cannot page; the caller then prints the text itself.
     std::env::set_var("PAGER", "/nonexistent/pager-for-test");
     assert!(!page("text"));
     std::env::remove_var("PAGER");

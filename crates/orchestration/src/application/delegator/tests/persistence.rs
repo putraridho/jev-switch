@@ -62,7 +62,6 @@ async fn a_restarted_server_still_merges_and_discards_its_workers() {
     assert_eq!(saved["shown"], json!(["a.rs"]));
     assert_eq!(saved["covered"], json!({ "big.rs": 20000 }), "page-by-page progress is saved too");
     std::mem::drop(first);
-    // The server process ends; a new one starts on the same state directory.
     let second = saving(&wt, &state, &clock);
     second.recover().await;
     assert!(second.merge(&keep, None).await.unwrap_err().contains("big.rs"), "what was shown, and what was not, survived the restart");
@@ -78,11 +77,9 @@ async fn startup_removes_abandoned_checkouts_and_prunes() {
     let (wt, state, clock) = (FakeWorktrees::new(), temp_dir("state"), real_now());
     let first = saving(&wt, &state, &clock);
     let (old, fresh) = (first.delegate(brief("one")).await.worker_id, first.delegate(brief("two")).await.worker_id);
-    // `fresh` is a later worker: move the clock before saving it again via a show.
     let mut record: Value = serde_json::from_slice(&std::fs::read(state.join("workers").join(format!("{old}.json"))).unwrap()).unwrap();
     record["created_ms"] = json!(system_now_ms() - 25 * HOUR);
     std::fs::write(state.join("workers").join(format!("{old}.json")), record.to_string()).unwrap();
-    // An orphan (no record), a brand new orphan, a corrupt record, and a record of a worker that was running.
     let orphan = wt.base.join("orphan");
     std::fs::create_dir_all(&orphan).unwrap();
     std::fs::write(state.join("workers").join("garbage.json"), "{ not json").unwrap();
@@ -93,7 +90,6 @@ async fn startup_removes_abandoned_checkouts_and_prunes() {
     std::fs::write(state.join("workers").join("w1-running.json"), serde_json::to_string(&crate::infrastructure::worker_wire::SavedWire::from(&live)).unwrap()).unwrap();
     std::mem::drop(first);
 
-    // Now: the old worker is over 24 h, nothing else is. A brand new orphan is left alone.
     let second = saving(&wt, &state, &clock);
     second.recover().await;
     assert!(wt.removed.lock().unwrap().contains(&wt.base.join(&old)), "older than 24 h: checkout removed");
@@ -103,7 +99,6 @@ async fn startup_removes_abandoned_checkouts_and_prunes() {
     assert!(state.join("workers").join("garbage.json").exists(), "a corrupt record is skipped, not deleted or fatal");
     assert!(wt.pruned.lock().unwrap().contains(&wt.repo()), "git worktree prune ran in the affected repository");
 
-    // A day later the orphan and the stale running record are cleaned as well.
     let later = Arc::new(AtomicU64::new(system_now_ms() + 25 * HOUR));
     let third = saving(&wt, &state, &later);
     third.recover().await;
@@ -202,7 +197,6 @@ async fn a_second_server_never_touches_the_workers_of_a_live_one() {
     record["created_ms"] = json!(system_now_ms() - 25 * HOUR);
     std::fs::write(record_file(&state, &old), record.to_string()).unwrap();
 
-    // A second session starts while the first is alive and still using both workers.
     let second = server(&wt, &state, &clock, &procs);
     second.recover().await;
     assert!(wt.removed.lock().unwrap().is_empty(), "nothing of a live server's is deleted, however old");
@@ -210,7 +204,6 @@ async fn a_second_server_never_touches_the_workers_of_a_live_one() {
     assert!(second.merge(&young, None).await.unwrap_err().contains("unknown worker id"), "and nothing is adopted");
     assert!(first.lookup(&young).is_ok() && first.lookup(&old).is_ok(), "the first server still has its workers");
 
-    // Once the first server is gone, a third adopts what is recent and removes what is stale.
     procs.alive.lock().unwrap().remove(&first.owner.pid);
     let third = server(&wt, &state, &clock, &procs);
     third.recover().await;
@@ -244,7 +237,6 @@ fn what_recovery_does_with_a_record() {
     assert_eq!(fate(false, HOUR, false, false), Fate::Drop, "no checkout left");
     assert_eq!(fate(true, HOUR, true, false), Fate::Keep, "a worker that was running is not reloaded");
     assert_eq!(fate(true, 25 * HOUR, true, false), Fate::Drop);
-    // A record written before owners existed has none, and parses.
     let legacy = r#"{"worker_id":"w1","path":"/x/w1","repo":"/x","provider":"claude","model":"m","created_ms":1}"#;
     let wire = serde_json::from_str::<crate::infrastructure::worker_wire::SavedWire>(legacy).unwrap();
     assert_eq!(Saved::from(wire).owner, None);

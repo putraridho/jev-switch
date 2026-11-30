@@ -88,7 +88,6 @@ fn kill_group(child: &mut Child) {
 
 /// The last `max` characters of the file, with a note when the start was cut.
 fn tail(file: &mut File, max: usize) -> String {
-    // Four bytes per character at most, so this many bytes always holds `max` characters.
     let keep = (max * 4) as u64;
     let len = file.metadata().map_or(0, |m| m.len());
     let from = len.saturating_sub(keep);
@@ -132,8 +131,6 @@ fn run_with_timeout(dir: &Path, command: &str, timeout: Duration, stop: &dyn Fn(
             }
             std::thread::sleep(POLL);
         };
-        // Once the shell has exited and been reaped its pid may be reused, so its group is
-        // never signalled after that; anything it left in the background is not waited for.
         Ok(match ended {
             None => CheckRun::TimedOut { after: timeout },
             Some(status) if status.success() => CheckRun::Passed,
@@ -174,7 +171,6 @@ mod tests {
     fn a_run_past_the_timeout_is_killed_with_its_children() {
         let d = Dir::new();
         let started = Instant::now();
-        // The child writes a file after a second if it survives the kill.
         let run = run_with_timeout(d.path(), "(sleep 1; touch survived) & sleep 30", Duration::from_millis(300), &never);
         assert_eq!(run, CheckRun::TimedOut { after: Duration::from_millis(300) });
         assert!(started.elapsed() < Duration::from_secs(5));

@@ -33,10 +33,8 @@ use crate::application::provider_registry::BlockReason;
         assert!(!rt.usable(1_000).contains(catalog::find(ProviderId::Codex, "gpt-6-luna").unwrap()));
         assert!(rt.usable(1_000).contains(catalog::find(ProviderId::Claude, "claude-sonnet-5-5").unwrap()));
         assert!(rt.render(1_000).contains("codex blocked this session: needs a git repository here"), "{}", rt.render(1_000));
-        // A probe that sees codex logged in does not change the directory ...
         rt.apply_probe(vec![ready(ProviderId::Claude), ready(ProviderId::Codex)]);
         assert_eq!(rt.blocked.get(&ProviderId::Codex), Some(&BlockReason::UnusableHere));
-        // ... but a login block still clears while this one stays; /new clears this one.
         rt.blocked.insert(ProviderId::Claude, BlockReason::Auth);
         rt.apply_probe(vec![ready(ProviderId::Claude), ready(ProviderId::Codex)]);
         assert_eq!(rt.blocked.len(), 1);
@@ -53,17 +51,13 @@ use crate::application::provider_registry::BlockReason;
         let err = TurnError::new(ErrorKind::Auth, "401");
         let note = rt.react(ProviderId::Codex, "gpt-6-luna", &err, &mut excluded, 1_000).unwrap();
         assert!(note.contains("log in"), "{note}");
-        // not in the persisted cooldowns, but not offered either
         assert!(rt.cooldowns.active(ProviderId::Codex, 1_000).is_none());
         assert!(!rt.usable(1_000).contains(catalog::find(ProviderId::Codex, "gpt-6-luna").unwrap()));
         assert!(rt.usable(1_000).contains(catalog::find(ProviderId::Claude, "claude-sonnet-5-5").unwrap()));
-        // a probe that still says "not logged in" keeps it blocked ...
         let mut not_logged = ready(ProviderId::Codex);
         not_logged.state = State::NotLoggedIn;
         rt.apply_probe(vec![ready(ProviderId::Claude), not_logged]);
         assert_eq!(rt.blocked.get(&ProviderId::Codex), Some(&BlockReason::Auth));
-        // ... and one that sees the login again ends the session block; the saved hold ends
-        // with an explicit refresh (a background probe at the next start must not undo it)
         rt.apply_probe(vec![ready(ProviderId::Claude), ready(ProviderId::Codex)]);
         assert!(rt.blocked.is_empty());
         assert!(!rt.usable(1_000).contains(catalog::find(ProviderId::Codex, "gpt-6-luna").unwrap()), "still held");

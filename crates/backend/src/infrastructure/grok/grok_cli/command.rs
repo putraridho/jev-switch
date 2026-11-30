@@ -15,7 +15,6 @@ const ALLOWED_TOOLS: [&str; 2] = ["Edit", "Write"];
 impl GrokBackend {
     pub(super) fn turn_command(&self, req: &TurnRequest) -> Command {
         let mut cmd = Command::new(&self.bin);
-        // `--single=` (not `-p <prompt>`) so a prompt that starts with `-` is not read as a flag.
         match self.prompts.arg(&crate::prompt_with_images(req)) {
             PromptArg::Inline(prompt) => cmd.arg(format!("--single={prompt}")),
             PromptArg::File { path, .. } => cmd.arg("--prompt-file").arg(path),

@@ -11,7 +11,6 @@ pub(super) fn tokens(text: &str) -> Vec<Finding> {
     let mut start: Option<usize> = None;
     let mut previous_word: Option<(usize, usize)> = None;
     let flush = |from: usize, to: usize, out: &mut Vec<Finding>, prev: &mut Option<(usize, usize)>| {
-        // A sentence's full stop is not part of the token.
         let to = from + text[from..to].trim_end_matches('.').len();
         let token = &text[from..to];
         let after_auth = prev.is_some_and(|(a, b)| {
@@ -20,8 +19,6 @@ pub(super) fn tokens(text: &str) -> Vec<Finding> {
             (text[a..b].eq_ignore_ascii_case("bearer") || basic_header)
                 && !text[b..from].is_empty() && text[b..from].chars().all(|c| matches!(c, ' ' | '\t'))
         });
-        // `=` is a token character (base64 padding), so `NAME=sk-...` is one word: look
-        // behind the first `=` as well.
         let kind_at = token_kind(token).map(|(k, len)| (k, from, len)).or_else(|| {
             let eq = token.find('=')?;
             token_kind(&token[eq + 1..]).map(|(k, len)| (k, from + eq + 1, len))

@@ -30,14 +30,11 @@ fn a_snapshot_lists_untracked_files_skips_ignored_ones_and_touches_nothing() {
     assert_eq!(names, ["deep/er/more.txt", "untracked.txt"], "ignored files are left out, paths are repository-relative");
     assert_eq!(t2.untracked["untracked.txt"].size, 2);
     assert!(!run_git(s.path(), &["ls-tree", "-r", "--name-only", &t2.tree]).contains("untracked.txt"));
-    // The user's index is as it was and the new file is still untracked, not staged.
     assert_eq!(std::fs::read(s.path().join(".git/index")).unwrap(), index_before);
     let status = run_git(s.path(), &["status", "--porcelain=v1", "--ignored"]);
     assert!(status.contains("?? untracked.txt"), "{status}");
     assert_ne!(status, status_before);
-    // Nothing changed, nothing differs.
     assert_eq!(snapshot(s.path()).unwrap(), t2);
-    // A tracked edit moves the tree.
     s.write("a.txt", "edited\n");
     assert_ne!(snapshot(s.path()).unwrap().tree, t1.tree);
 }
@@ -63,7 +60,6 @@ fn the_summary_lists_added_modified_and_deleted_files_with_line_counts() {
     assert!(!diff.contains('\u{1b}'), "no colour codes");
     let one = diff_text(s.path(), &sum, Some("new.txt")).unwrap();
     assert!(one.contains("new.txt") && !one.contains("a.txt"), "{one}");
-    // A glob is a name here, not a pattern.
     assert_eq!(diff_text(s.path(), &sum, Some("*.txt")).unwrap(), "");
 }
 
@@ -178,7 +174,6 @@ fn diff_of_one_file_works_when_the_project_is_a_subfolder_of_the_repository() {
     fake_turn(&s);
     s.write("src/c.txt", "see\nmore\n");
     let sum = summarize(&sub, &before, &snapshot(&sub).unwrap()).unwrap();
-    // The summary names files from the repository root, and so does the diff.
     for path in ["a.txt", "src/c.txt", "new.txt"] {
         assert!(sum.files.iter().any(|f| f.path == path), "{path} in {:?}", sum.files);
         let d = diff_text(&sub, &sum, Some(path)).unwrap();
@@ -190,12 +185,10 @@ fn diff_of_one_file_works_when_the_project_is_a_subfolder_of_the_repository() {
 #[test]
 fn a_hidden_file_revealed_by_a_gitignore_edit_is_never_deleted_by_undo() {
     let s = repo();
-    // An ignored file the user had long before the turn (say a secret).
     s.write("secret.log", "TOKEN=abc\n");
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
     std::fs::File::options().write(true).open(s.path().join("secret.log")).unwrap().set_modified(old).unwrap();
     let before = snapshot(s.path()).unwrap();
-    // The turn un-ignores it by rewriting .gitignore, and adds a genuinely new file.
     s.write(".gitignore", "# nothing ignored now\n");
     s.write("made.txt", "new\n");
     let after = snapshot(s.path()).unwrap();
@@ -204,7 +197,6 @@ fn a_hidden_file_revealed_by_a_gitignore_edit_is_never_deleted_by_undo() {
     assert_eq!(by["secret.log"].status, ChangeStatus::ModifiedUntracked, "it existed before: not 'added'");
     assert!(!sum.added_stamps.contains_key("secret.log"));
     assert_eq!(by["made.txt"].status, ChangeStatus::Added);
-    // Undo refuses as a whole rather than deleting the user's file.
     assert!(matches!(undo(&GitWorkingTree, s.path(), &sum), Err(UndoError::UntrackedModified(_))));
     assert_eq!(std::fs::read_to_string(s.path().join("secret.log")).unwrap(), "TOKEN=abc\n");
 }

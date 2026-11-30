@@ -16,8 +16,6 @@ impl GroupKill {
 
 impl Drop for GroupKill {
     fn drop(&mut self) {
-        // The group this runner created with `process_group(0)` on Unix; the process tree
-        // under the CLI on Windows.
         if let Some(pid) = self.0 {
             jev_shared::infrastructure::platform::kill_tree(pid);
         }
@@ -64,8 +62,6 @@ mod tests {
         assert!(alive(pid), "a running process is alive");
         assert!(alive(std::process::id() as i32), "so is this one");
         child.kill().unwrap();
-        // Killed but not yet waited for: a zombie, which is not alive (the test helper must
-        // not call it running, or the group tests would pass vacuously on any OS).
         for _ in 0..200 {
             if !alive(pid) {
                 break;

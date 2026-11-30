@@ -32,7 +32,6 @@ impl Cancel {
     pub async fn cancelled(&self) {
         let mut rx = self.rx.clone();
         if rx.wait_for(|c| *c).await.is_err() {
-            // Unreachable while `self` holds the sender; never report a cancel that did not happen.
             std::future::pending::<()>().await;
         }
     }

@@ -21,7 +21,6 @@ async fn fast_probe_passes_through() {
     assert_eq!(a.state, State::Ready);
 }
 
-// ---- the slow-probe retry
 
 fn unknown(p: ProviderId) -> Availability {
     avail(p, State::Unknown, "probe timed out after 5s")
@@ -40,7 +39,6 @@ async fn the_retry_asks_each_provider_once_under_the_cap_and_reports_answers_as_
     use std::sync::Arc;
     let calls = Arc::new(AtomicUsize::new(0));
     let counter = calls.clone();
-    // codex answers after 20 ms; claude never answers; both under a 150 ms cap.
     let fake = move |p: ProviderId| {
         counter.fetch_add(1, Ordering::SeqCst);
         async move {

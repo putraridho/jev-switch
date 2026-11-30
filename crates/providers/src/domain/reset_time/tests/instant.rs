@@ -3,7 +3,6 @@ use super::{never, unresolvable, NOW};
 
 #[test]
 fn default_is_one_hour() {
-    // "tomorrow 9am" is a real date expression, so the resolver here knows nothing.
     for text in [None, Some(""), Some("tomorrow 9am"), Some("12abc")] {
         assert_eq!(cooldown_ms_with(text, NOW, &unresolvable), DEFAULT_MS, "{text:?}");
     }

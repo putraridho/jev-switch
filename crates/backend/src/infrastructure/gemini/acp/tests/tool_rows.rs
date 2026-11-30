@@ -22,7 +22,6 @@ fn a_call_announced_by_name_alone_gets_its_row_when_its_command_arrives() {
     assert_eq!(later, vec![Event::Tool("Bash cargo test -q".into())]);
     let again = acp.parse(&update(json!({"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed"})));
     assert!(again.is_empty(), "one row per call");
-    // A call that ends without saying more still shows, by name.
     acp.parse(&update(json!({"sessionUpdate":"tool_call","toolCallId":"d","name":"manage_task"})));
     let ended = acp.parse(&update(json!({"sessionUpdate":"tool_call_update","toolCallId":"d","status":"completed"})));
     assert_eq!(ended, vec![Event::Tool("manage_task".into())]);

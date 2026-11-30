@@ -13,7 +13,6 @@ async fn finished_turn_streams_events_and_returns_outcome() {
 
 #[tokio::test]
 async fn prompt_is_delivered_on_stdin_and_stdin_is_closed() {
-    // `cat` only returns once stdin is closed, so this also proves the close.
     let (r, _) = run("echo FIN:$(cat)", 5000).await;
     assert_eq!(r.unwrap().text, "hello");
 }

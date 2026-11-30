@@ -264,8 +264,6 @@ pub(crate) fn failover_block_in(
     let fill = width.saturating_sub(GUTTER + display_width(&head) + 1);
     let top = format!("{}{} {}", " ".repeat(GUTTER), kind_paint(kind, &head, lk), kind_paint(kind, &rule(fill), lk));
     let mut rows = vec![truncate_to_width(top.trim_end(), width)];
-    // The transcript goes with the turn, so the next model has all the last one read: said
-    // when the row has room for it.
     let said = |full: bool| {
         let mut said: Vec<String> = Vec::new();
         if let Some(h) = &k.hint {
@@ -309,7 +307,6 @@ fn detail_lines(message: &str) -> Vec<String> {
 /// its `✗` in rust, the detail in secondary, the steps in secondary with code in ink.
 pub(super) fn block(title: &str, details: &[String], steps: &[String], style: Style) -> String {
     let lk = Look::new(style);
-    // Titles, details and steps can carry file names and CLI words: cleaned before painting.
     let mut lines = vec![lk.alert(&format!("✗ {}", one_line(title)))];
     lines.extend(details.iter().map(|d| format!("  {}", lk.secondary(&one_line(d)))));
     if !steps.is_empty() {
@@ -403,7 +400,6 @@ mod tests {
                 Some(cmd) => {
                     assert!(steps.contains(cmd), "{p}: {steps}");
                     assert!(sentence.contains(&format!("`{cmd}`")), "{p}: {sentence}");
-                    // The uifmt wording is built from the same sentence.
                     assert_eq!(crate::render::next_steps_for(&jev_backend::ErrorKind::Auth, p.as_str())[0].to_lowercase(), sentence.to_lowercase());
                 }
                 None => {
@@ -423,7 +419,6 @@ mod tests {
         let cases: Vec<Case> = vec![
             (quota(), "claude", "opus", to, false, "■ claude hit its limit · back at 5pm → trying codex · gpt-6.1-sol"),
             (ErrorKind::Quota { resets_at: None }, "claude", "opus", to, false, "■ claude hit its limit → trying codex · gpt-6.1-sol"),
-            // an epoch number is not a time anyone can read
             (ErrorKind::Quota { resets_at: Some("1794853451".into()) }, "claude", "opus", None, false, "■ claude hit its limit"),
             (ErrorKind::NotEntitled, "claude", "opus", to, false, "✗ claude:opus is not on your plan → trying codex · gpt-6.1-sol"),
             (ErrorKind::Auth, "codex", "gpt", None, false, "◌ codex needs a login: run `codex login`"),
@@ -493,9 +488,7 @@ mod tests {
             s,
             "✗ Login needed\n  codex gpt failed: 401 Unauthorized\n  token expired\n  third …\n  Try:\n    • Run `codex login`\n    • Then check it with `/providers refresh`"
         );
-        // no steps, no "Try:"
         assert_eq!(error_block(&ErrorKind::Other, "boom", &[], OFF), "✗ The turn failed\n  boom");
-        // empty message: just the title
         assert_eq!(error_block(&ErrorKind::Empty, "  \n ", &[], OFF), "✗ Empty answer");
     }
 
@@ -540,7 +533,6 @@ mod tests {
         let none = no_route_message("", &[], OFF);
         assert!(none.starts_with("✗ Nothing can take this turn\n  No provider is ready"));
         assert!(none.contains("/providers") && none.contains("jev-code doctor"));
-        // a ready provider that still could not take it (it failed this turn)
         let ready = vec![AvailRow::new("codex", ProviderStatus::Ready)];
         assert!(no_route_message("docs", &ready, OFF).contains("Ready now, but none could take it: codex"));
     }

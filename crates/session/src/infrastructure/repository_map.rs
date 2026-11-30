@@ -75,14 +75,12 @@ fn symbol_of(line: &str, lang: Lang) -> Option<Symbol> {
     }
     let mut words = line.split_whitespace().peekable();
     let mut head = words.next()?;
-    // `pub(crate)` and friends count as `pub`.
     while MODIFIERS.contains(&head.split('(').next().unwrap_or(head)) {
         head = words.next()?;
     }
     let keyword = lang.keywords().iter().copied().find(|k| *k == head)?;
     let rest = &line[line.find(head)? + head.len()..];
     let name = identifier(rest);
-    // A Go method is `func (r *T) Name(`: take the name after the receiver.
     let name = if lang == Lang::Go && keyword == "func" && rest.trim_start().starts_with('(') {
         let after = rest.split_once(')').map(|(_, r)| identifier(r)).unwrap_or_default();
         if after.is_empty() { name } else { after }
@@ -169,7 +167,6 @@ fn render_file(file: &FileMap, max_symbols: usize) -> String {
 pub fn render(map: &[FileMap], query: &[String], budget: usize) -> String {
     let words: Vec<String> = query.iter().map(|w| w.to_lowercase()).collect();
     let mut ranked: Vec<(usize, &FileMap)> = map.iter().map(|f| (score(f, &words), f)).filter(|(s, _)| words.is_empty() || *s > 0).collect();
-    // Stable: equal scores keep path order. Best first, to decide what fits.
     ranked.sort_by_key(|(s, f)| (std::cmp::Reverse(*s), std::cmp::Reverse(f.symbols.len())));
     let mut used = 0;
     let mut chosen: Vec<&FileMap> = Vec::new();

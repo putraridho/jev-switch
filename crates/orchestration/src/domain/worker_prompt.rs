@@ -48,7 +48,6 @@ mod tests {
         assert!(p.contains("short report") && p.contains("add a retry") && p.contains("src/net.rs"));
         assert!(p.contains("Run the project's tests") && p.contains("merged only if they pass"));
         assert!(!worker_prompt("x", &[], false).contains("Files that are probably involved"));
-        // A read-only worker is told to change nothing, and nothing about merging.
         let r = worker_prompt("find the callers", &[], true);
         assert!(r.contains("READ-ONLY") && r.contains("do not create, change or delete any file") && r.contains("find the callers"));
         assert!(!r.contains("merged") && !r.contains("worktree"));

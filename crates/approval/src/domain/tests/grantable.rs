@@ -1,7 +1,5 @@
 use super::*;
 
-// Unix folder layouts as data (`/home/u`, `/etc`, `/tmp`): on Windows a path without a drive is
-// not absolute, so these cases mean nothing there (the Windows spelling has its own test).
 #[cfg(unix)]
 #[test]
 fn unsafe_home_or_temp_folders_make_nothing_grantable_through_them() {
@@ -19,7 +17,6 @@ fn unsafe_home_or_temp_folders_make_nothing_grantable_through_them() {
     ] {
         assert!(!grantable_in(Path::new(dir), Some(Path::new("/home/u")), Path::new(temp)), "TMPDIR={temp} must not grant {dir}");
     }
-    // The usual places still work.
     assert!(grantable_in(Path::new("/tmp/x"), Some(Path::new("/home/u")), Path::new("/tmp")));
     assert!(grantable_in(Path::new("/var/folders/ab/T/x"), None, Path::new("/var/folders/ab/T")));
     assert!(grantable_in(Path::new("/home/u/tmp/x"), Some(Path::new("/home/u")), Path::new("/home/u/tmp")));
@@ -30,14 +27,12 @@ fn unsafe_home_or_temp_folders_make_nothing_grantable_through_them() {
 fn a_read_family_rule_outside_the_project_never_covers_a_broad_or_secret_folder() {
     let rule = |tool: &str, input: Value| rule_for(tool, &tool_input_from_json(&input), None, &places());
     for (tool, input) in [
-        // `~/.bashrc` would have saved `Read(//home/u/**)`: ~/.ssh and ~/.aws with it.
         ("Read", json!({"file_path": "/home/u/.bashrc"})),
         ("Read", json!({"file_path": "/home/u/.ssh/config"})),
         ("Read", json!({"file_path": "/home/u/.aws/credentials"})),
         ("Read", json!({"file_path": "/home/u/.config/gh/hosts.yml"})),
         ("Read", json!({"file_path": "/home/u/.local/share/keyrings/login.keyring"})),
         ("Read", json!({"file_path": "/home/u/work/.git/config"})),
-        // The root, system folders, another user's home, the temp folder itself.
         ("Grep", json!({"pattern": "x", "path": "/"})),
         ("LS", json!({"path": "/"})),
         ("Glob", json!({"pattern": "*", "path": "/etc"})),
@@ -50,6 +45,5 @@ fn a_read_family_rule_outside_the_project_never_covers_a_broad_or_secret_folder(
     ] {
         assert_eq!(rule(tool, input.clone()), Err(Refusal::FolderTooBroad), "{tool} {input}");
     }
-    // With no home folder known, nothing outside the project but the temp folder qualifies.
     assert_eq!(rule_for("Read", &tool_input_from_json(&json!({"file_path": "/home/u/notes/a"})), None, &places_with(None)), Err(Refusal::FolderTooBroad));
 }

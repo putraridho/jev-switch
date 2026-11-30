@@ -21,7 +21,6 @@ pub(super) struct Stops(pub(super) mpsc::UnboundedReceiver<()>);
 impl Interrupt for Stops {
     fn wait(&mut self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
         Box::pin(async move {
-            // A closed channel never fires: it must not look like a stop.
             if self.0.recv().await.is_none() {
                 std::future::pending::<()>().await;
             }
@@ -50,12 +49,9 @@ pub(super) type Done = (Repl, Stops, Flow);
 /// first, as it stays in the scrollback.
 pub(super) fn start(idle: &mut Option<(Repl, Stops)>, line: &str, style: Style, screen: &mut Screen<std::io::Stdout>, app: &mut App) -> Option<JoinHandle<Done>> {
     let (mut repl, mut stops) = idle.take()?;
-    // Any line that runs answers the last answer, however it was sent (Enter, the queue,
-    // Esc during a turn): its offer no longer stands, even when the line brings no answer.
     app.suggestion = None;
     let first = app.sent == 0;
     app.sent += 1;
-    // A `!command` block opens with its own `$ command` head: no `you` row repeats it.
     if matches!(commands::parse(line), commands::Command::Shell(_)) {
         if !first {
             show(screen, app, "", style);
@@ -65,7 +61,6 @@ pub(super) fn start(idle: &mut Option<(Repl, Stops)>, line: &str, style: Style, 
         let block = crate::render::sent_block(line, first, stamp.as_deref(), style, text_width(app));
         show(screen, app, &block, style);
     }
-    // A thread with no name takes one from its first message, so the tab and header have a title.
     if repl.engine.sessions.name().is_none() {
         let title = crate::render::session_title::auto_title(line);
         if !title.is_empty() {

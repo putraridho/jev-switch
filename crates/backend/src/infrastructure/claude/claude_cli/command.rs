@@ -24,9 +24,6 @@ impl ClaudeBackend {
         let mut cmd = Command::new(&self.bin);
         cmd.args(["-p", "--model", &req.model, "--output-format", "stream-json", "--verbose"])
             .current_dir(&req.dir)
-            // A turn is one process: background shells and monitors would outlive its result,
-            // get killed when the process is reaped, and start turns of their own after stdin
-            // is closed, where every tool approval fails with "Stream closed".
             .env(NO_BACKGROUND_ENV, "1")
             .envs(self.env.iter().map(|(k, v)| (k, v)));
         if self.streaming {
@@ -41,11 +38,7 @@ impl ClaudeBackend {
             cmd.args(["--input-format", "stream-json"]);
         }
         if self.interactive {
-            // The CLI echoes each message sent on stdin once the model has it: how a message
-            // typed during the turn is known to have been taken (see `steer_line`).
             cmd.arg("--replay-user-messages");
-            // AskUserQuestion needs Claude Code's own screen: here it would reach the person as
-            // raw JSON to approve, with no way to answer it.
             cmd.args(["--permission-prompt-tool", "stdio", "--disallowedTools", "AskUserQuestion", "--append-system-prompt", SESSION_NOTE]);
         }
         if req.mode != jev_approval::domain::mode::Mode::Plan {

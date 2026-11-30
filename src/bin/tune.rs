@@ -72,7 +72,6 @@ async fn main() -> Result<()> {
     let mut suggested: Option<f64> = None;
     let mut t = 0.0_f64;
     while t <= 1.0001 {
-        // route to cheap only when judged simple AND confidence >= cutoff
         let cheap: Vec<&Scored> = scored
             .iter()
             .filter(|s| s.choice == "simple" && s.confidence >= t)
@@ -85,7 +84,6 @@ async fn main() -> Result<()> {
             "   {:.2}  |     {:>3}      |  {:>5.1}   |   {:.2}    |  {:>3}",
             t, n_cheap, savings, miss_rate, missed
         );
-        // lowest cutoff within the miss budget that still routes something cheap
         if suggested.is_none() && n_cheap > 0 && miss_rate <= miss_budget {
             suggested = Some(t);
         }

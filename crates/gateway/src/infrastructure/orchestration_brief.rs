@@ -37,11 +37,9 @@ mod tests {
             m.extend(tail.as_array().unwrap().iter().cloned());
             json!({ "messages": m })
         };
-        // As its own text block, wrapped in a reminder, or as a separate user message.
         assert!(is_orchestrated(&with(json!([{"role": "user", "content": [{"type": "text", "text": "build X"}, {"type": "text", "text": brief}]}]))));
         assert!(is_orchestrated(&with(json!([{"role": "user", "content": format!("build X\n<system-reminder>{brief}</system-reminder>")}]))));
         assert!(is_orchestrated(&with(json!([{"role": "user", "content": "build X"}, {"role": "user", "content": brief}]))));
-        // Not triggered, or only an earlier turn was.
         assert!(!is_orchestrated(&with(json!([{"role": "user", "content": "build X"}]))));
         let earlier = json!({ "messages": [
             {"role": "user", "content": format!("old task {brief}")},

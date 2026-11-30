@@ -4,7 +4,6 @@ use std::path::Path;
 
 use crate::application::ports::SessionStore;
 
-// ------------------------------------------------------------------ marks
 
 /// A change to one session's marks.
 #[derive(Debug, Clone, PartialEq, Eq)]

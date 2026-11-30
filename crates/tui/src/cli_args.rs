@@ -98,7 +98,6 @@ where
     let mut every: Option<Schedule> = None;
     let mut times: Option<u32> = None;
     while let Some(arg) = it.next() {
-        // `update`, or one of its flag spellings (`-u`, `--update`, `--upgrade`), first.
         if first && matches!(arg.as_str(), "update" | "-u" | "--update" | "--upgrade") {
             let rest: Vec<String> = it.collect();
             out.action = match rest.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
@@ -316,7 +315,6 @@ mod tests {
         assert_eq!(ok(&["--print", "say hi"]).action, Action::Print(PromptSource::Text("say hi".into())));
         assert_eq!(ok(&["--print=say hi"]).action, Action::Print(PromptSource::Text("say hi".into())));
         assert_eq!(ok(&["-p", "-"]).action, Action::Print(PromptSource::Stdin));
-        // The value is taken as is, even when it looks like a flag.
         assert_eq!(ok(&["-p", "--help"]).action, Action::Print(PromptSource::Text("--help".into())));
         assert_eq!(ok(&["-p", "x", "dir", "-c"]).dir, Some(PathBuf::from("dir")));
     }
@@ -335,9 +333,7 @@ mod tests {
         assert_eq!((a.action, a.dir), (Action::Doctor, Some(PathBuf::from("proj"))));
         assert_eq!(ok(&["--no-color", "doctor"]).action, Action::Doctor);
         assert!(bad(&["doctor", "-p", "x"]).contains("cannot be combined"));
-        // After -p the word is just a directory.
         assert_eq!(ok(&["-p", "x", "doctor"]).dir, Some(PathBuf::from("doctor")));
-        // A directory that happens to be called doctor is reachable.
         assert_eq!(ok(&["./doctor"]).dir, Some(PathBuf::from("./doctor")));
         assert_eq!(ok(&["--", "doctor"]).action, Action::Doctor);
     }

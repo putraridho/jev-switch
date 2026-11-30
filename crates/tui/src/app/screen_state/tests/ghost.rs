@@ -25,7 +25,6 @@ fn the_suggestion_waits_for_an_empty_idle_box_and_typing_something_else_hides_it
     a.on_key(key(KeyCode::Backspace), Instant::now());
     a.on_key(key(KeyCode::Backspace), Instant::now());
     assert_eq!(a.ghost().as_deref(), Some("push the branch"), "an empty box shows it again");
-    // A typed message replaces the offer once sent.
     typed(&mut a, "something else");
     a.on_key(key(KeyCode::Enter), Instant::now());
     assert_eq!(a.suggestion, None);

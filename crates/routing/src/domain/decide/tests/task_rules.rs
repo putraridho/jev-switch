@@ -37,10 +37,8 @@ fn no_signals_stays_on_the_current_model_if_usable() {
     let mut st = on("deepseek-flash");
     let d = f.run(&mut st, None, 3).unwrap();
     assert_eq!((d.spec.id, d.switched_provider, d.task), ("deepseek-flash", false, TaskType::Unclear));
-    // No current model: the Unclear chain's first choice.
     let d = f.run(&mut RoutingState::default(), None, 3).unwrap();
     assert_eq!(d.spec.id, "claude-sonnet-5-5");
-    // The current model is gone: move to a usable one.
     let f = Fixture::new(&[Codex]);
     let d = f.run(&mut on("deepseek-flash"), None, 3).unwrap();
     assert_eq!(d.spec.id, "gpt-6.1-terra");
@@ -49,10 +47,8 @@ fn no_signals_stays_on_the_current_model_if_usable() {
 
 #[test]
 fn dropped_tier_comes_from_the_pick() {
-    // Sonnet is what explaining needs, even though Grok 4.7 heads the chain.
     let f = Fixture::new(&[Claude]);
     assert!(!f.run(&mut RoutingState::default(), Some(&sig(TaskType::Explain)), 20).unwrap().dropped_tier);
-    // Only a light model left for an explanation: a real drop.
     let f = Fixture::new(&[Gemini]);
     assert!(f.run(&mut RoutingState::default(), Some(&sig(TaskType::Explain)), 20).unwrap().dropped_tier);
 }

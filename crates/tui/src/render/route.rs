@@ -219,19 +219,15 @@ mod tests {
             route_line(&facts("claude", "sonnet-5-5", "task: explain (0.91) → claude sonnet-5-5; first turn"), OFF),
             "→ claude · sonnet-5-5   explain · first turn"
         );
-        // no reason at all: just the model
         assert_eq!(route_line(&facts("grok", "grok-5", ""), OFF), "→ grok · grok-5");
-        // the task field is used when the reason has none
         let mut f = facts("codex", "gpt", "everyday");
         f.task = "explain".into();
         f.switched_provider = true;
         f.dropped_tier = true;
         assert_eq!(route_line(&f, OFF), "→ codex · gpt   explain · everyday · switched provider · lower tier");
-        // a reason that already says "switched" is not repeated
         let mut f = facts("codex", "gpt", "task: feature (0.9) → codex gpt; switched from claude (x)");
         f.switched_provider = true;
         assert_eq!(route_line(&f, OFF), "→ codex · gpt   feature · switched from claude");
-        // provider only
         assert_eq!(route_line(&facts("codex", "", ""), OFF), "→ codex");
     }
 

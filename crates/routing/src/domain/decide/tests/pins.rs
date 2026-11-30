@@ -4,14 +4,12 @@ use super::*;
 
 #[test]
 fn pin_is_honored_or_an_error_never_swapped() {
-    // (pin, providers, task, expected model or None for an error)
     let cases: Vec<(Pin, Vec<ProviderId>, TaskType, Option<&str>)> = vec![
         (Pin::Model(DeepSeek, "deepseek-flash".into()), vec![Claude, DeepSeek], TaskType::HardDebug, Some("deepseek-flash")),
         (Pin::Model(DeepSeek, "deepseek-flash".into()), vec![Claude], TaskType::Explain, None),
         (Pin::Model(Claude, "nope".into()), vec![Claude], TaskType::Explain, None),
         (Pin::Provider(Codex), vec![Claude, Codex], TaskType::Feature, Some("gpt-6.1-terra")),
         (Pin::Provider(Codex), vec![Claude], TaskType::Feature, None),
-        // Pinned to a vendor the Security rule bars: reported, not rerouted.
         (Pin::Provider(Grok), vec![Claude, Grok], TaskType::Security, None),
     ];
     for (pin, provs, task, want) in cases {

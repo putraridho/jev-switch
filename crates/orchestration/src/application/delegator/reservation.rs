@@ -74,8 +74,6 @@ impl Drop for Reservation<'_> {
             s.cancelled = true;
             s.path.take()
         };
-        // Drop cannot await, and the disk work must not run on whichever thread dropped
-        // the future: a plain thread, which takes its turn among the record writers.
         let (worktrees, records, gate, id) = (d.worktrees.clone(), d.records.clone(), d.gate.clone(), self.id.clone());
         std::thread::spawn(move || {
             let _turn = gate.blocking_lock();

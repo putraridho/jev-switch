@@ -58,7 +58,6 @@ mod tests {
         assert_eq!(p.rule_count(), 1);
         assert_eq!(errors.len(), 1, "the project's `redact off` is refused");
         assert!(errors[0].0.ends_with(".jev/privacy.rules"));
-        // Neither file: the default.
         let (none, errs) = load(&SystemHost, None, &temp("empty"));
         assert_eq!(none, Policy::default());
         assert!(errs.is_empty());

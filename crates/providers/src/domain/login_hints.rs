@@ -9,7 +9,6 @@ pub const DEFAULT_ENV_PATH: &str = "~/.jev-router.env";
 /// How to install the CLI behind `provider`: the one source of install hints.
 pub fn install_hint(provider: ProviderId) -> &'static str {
     match provider {
-        // DeepSeek is the claude CLI pointed at another API.
         ProviderId::Claude | ProviderId::DeepSeek => "Install Claude Code: https://code.claude.com/docs/en/quickstart",
         ProviderId::Codex => "npm i -g @openai/codex (or see the vendor's install page)",
         ProviderId::Gemini => "Install Antigravity (`agy`): see Google's Antigravity page (Gemini CLI's own login is retired)",
@@ -27,7 +26,6 @@ pub fn login_command(provider: ProviderId) -> Option<&'static str> {
     match provider {
         ProviderId::Claude => Some("claude auth login"),
         ProviderId::Codex => Some("codex login"),
-        // Running the CLI starts its own sign-in flow. `agy` is the CLI jev-code runs for Gemini.
         ProviderId::Gemini => Some("agy"),
         ProviderId::Grok => Some("grok"),
         ProviderId::DeepSeek => None,

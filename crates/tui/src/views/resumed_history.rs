@@ -37,7 +37,6 @@ pub fn history_block(turns: &[TurnRecord], style: Style, width: usize) -> String
         let reply = t.reply.trim();
         if !reply.is_empty() {
             let laid_out = answer_text(reply, style, body);
-            // Colour off leaves the answer as written; it still has to fit beside the gutter.
             let lines = if style.enabled { laid_out.split('\n').map(str::to_string).collect() } else { wrapped(&laid_out, body) };
             said.extend(lines);
         }

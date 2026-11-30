@@ -55,19 +55,16 @@ pub fn head(run: &ShellRun, width: usize, lk: &Look) -> String {
         (None, Some(code)) => (format!("✗ exit {code} · {took}"), false),
         (None, None) => (format!("✗ stopped by a signal · {took}"), false),
     };
-    // The status keeps its room; the command gives way first.
     let status = truncate_to_width(&status, width.saturating_sub(4).max(1));
     let command = truncate_to_width(&crate::render::clean(&run.command), width.saturating_sub(display_width(&status) + 5).max(1));
     let fill = width.saturating_sub(display_width(&command) + 2 + display_width(&status) + 2).max(1);
     let edge = if ok { lk.rule_ink(&"┄".repeat(fill)) } else { lk.rule_ink(&rule(fill)) };
     let row = format!("{} {} {edge} {}", lk.faint("$"), lk.ink(&command), paint_status(&status, ok, lk));
-    // On the raised band, like the commands the model runs.
     lk.band(&row, width, lk.palette.raised)
 }
 
 /// One line of the command's output: indented, secondary, its failure words in alert.
 pub fn output_line(line: &str, lk: &Look) -> String {
-    // A command's output is untrusted (`ls --color`, a hostile file name): cleaned first.
     let line = crate::render::clean(line);
     let line: &str = &line;
     let mut out = String::from(INDENT);

@@ -25,7 +25,6 @@ pub fn install(host: &dyn Host, user: &Path, source: &Path) -> Result<Installed,
     if manifest.files.is_empty() {
         return fail(format!("{} ships no files", manifest.name));
     }
-    // Verify everything before touching the installed copy.
     let mut bodies = Vec::new();
     for (rel, expected) in &manifest.files {
         let rel_path = checked_path(rel)?;
@@ -40,14 +39,10 @@ pub fn install(host: &dyn Host, user: &Path, source: &Path) -> Result<Installed,
     let target = extensions_dir(user).join(&manifest.name);
     let mut registry = load_registry(user);
     let replaced = registry.extensions.iter().find(|r| r.name == manifest.name).map(|r| r.version.clone());
-    // A registry entry identifies a managed copy. Without one, only a pristine copy with
-    // the expected manifest can be safely replaced after a lost or unreadable registry.
     let installed_by_jev = replaced.is_some() || is_pristine_copy(&target, &manifest.name);
     if target.exists() && !installed_by_jev {
         return fail(format!("{} exists and was not installed from a package; remove or rename it first", target.display()));
     }
-    // Write the new copy beside the installed one and swap them, so a failed write (disk full,
-    // permissions) leaves the installed extension as it was.
     let stage = extensions_dir(user).join(format!(".{}.new", manifest.name));
     let backup = extensions_dir(user).join(format!(".{}.old", manifest.name));
     let _ = std::fs::remove_dir_all(&stage);

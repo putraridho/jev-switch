@@ -152,7 +152,6 @@ mod tests {
             (status_line("m", Duration::from_secs(3), Some("a"), 40, ON), status_line("m", Duration::from_secs(3), Some("a"), 40, OFF)),
         ];
         for (styled, plain) in pairs {
-            // Meters are the one exception: with colour off their empty dots turn to `○`.
             assert_eq!(strip_ansi(&styled), plain.replace('○', "●"));
         }
     }

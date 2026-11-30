@@ -140,7 +140,6 @@ mod tests {
         assert_eq!(wrap_to_width("", 10), vec![""]);
         assert_eq!(wrap_to_width("a\n\nb", 10), vec!["a", "", "b"]);
         assert_eq!(wrap_to_width("  aaa bbb ccc", 9), vec!["  aaa bbb", "  ccc"]);
-        // a deep indent that leaves no room is dropped rather than wrapping forever
         assert!(wrap_to_width(&format!("{}x y z", " ".repeat(30)), 10).iter().all(|l| display_width(l) <= 10));
     }
 

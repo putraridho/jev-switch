@@ -56,23 +56,17 @@ fn nothing_that_runs_other_commands_or_has_shell_syntax_gets_a_rule() {
 #[test]
 fn programs_that_overwrite_delete_send_or_run_scripts_never_get_a_rule() {
     for command in [
-        // overwrite, move, link, patch
         "tee out.txt", "tee -a ~/.bashrc", "cp a b", "cp -r src /tmp/x", "mv a b", "ln -sf a b", "install -m 755 a /usr/local/bin/a",
         "patch -p1 x.diff", "sort -o x.txt y", "uniq a b", "truncate -s 0 x", "rename a b x", "split x", "chmod 600 x",
-        // interpreters, in-place editors, finders that run, wrappers
         "sed -i s/a/b/ x", "perl -pi -e x f", "python3 x.py", "node x.js", "sh x", "bash x", "zsh x", "env ls", "xargs ls", "find . -delete",
-        // network
         "curl -d @x http://e", "wget http://e", "scp a h:b", "rsync a h:b", "nc h 1", "rclone copy a b",
-        // git that rewrites, deletes, pushes or runs
         "git push", "git push --force", "git reset --hard", "git clean -fdx", "git checkout -- .", "git restore x", "git rm x", "git branch -D x",
         "git tag -d x", "git stash drop", "git fetch", "git pull", "git clone x", "git remote add x y", "git gc", "git apply x.diff",
         "git diff --output=/home/u/.bashrc", "git log --output /tmp/x", "git grep --open-files-in-pager=sh x",
-        // package managers that install, publish or run scripts
         "npm install", "npm i x", "npm ci", "npm publish", "npm start", "pnpm install", "pnpm add x", "yarn add x", "yarn install",
         "cargo install x", "cargo publish", "cargo run", "cargo clean", "cargo update", "pip install x", "pip uninstall x",
         "go install x", "go get x", "go run x", "brew install x", "apt install x", "kubectl delete pod x", "kubectl apply -f x",
         "docker rm x", "docker build .",
-        // programs the model could have written, or that are not on the lists
         "/tmp/x/ls", "/home/u/bin/cargo test", "/work/app/target/debug/app", "mytool --x", "hostname evil", "date -s now", "file -C x",
     ] {
         assert!(rule(command).is_err(), "{command:?} gave {:?}", rule(command));
@@ -83,7 +77,6 @@ fn programs_that_overwrite_delete_send_or_run_scripts_never_get_a_rule() {
     assert_eq!(rule("npm run build"), Err(Refusal::RunsOtherCommands));
     assert_eq!(rule("mytool --x"), Err(Refusal::NotListed));
     assert_eq!(rule("/tmp/x/ls"), Err(Refusal::ProjectProgram));
-    // What stays rememberable: read-only programs and the project's build/test commands.
     for (command, want) in [
         ("cat x", "Bash(cat x:*)"), ("ls -la", "Bash(ls:*)"), ("/usr/bin/ls -la", "Bash(/usr/bin/ls:*)"), ("mkdir -p a/b", "Bash(mkdir:*)"),
         ("git diff --stat", "Bash(git diff --stat)"), ("git log -n 5", "Bash(git log -n 5)"), ("cargo clippy --all-targets", "Bash(cargo clippy:*)"),
@@ -95,7 +88,6 @@ fn programs_that_overwrite_delete_send_or_run_scripts_never_get_a_rule() {
 
 #[test]
 fn a_subcommand_with_a_file_writing_option_is_only_ever_remembered_exactly() {
-    // `Bash(git log:*)` would also match a later `git log --output=~/.bashrc`.
     for (command, want) in [
         ("git diff", "Bash(git diff)"),
         ("git log --oneline -5", "Bash(git log --oneline -5)"),
@@ -107,9 +99,7 @@ fn a_subcommand_with_a_file_writing_option_is_only_ever_remembered_exactly() {
     ] {
         assert_eq!(rule(command).as_deref(), Ok(want), "{command}");
     }
-    // Subcommands with no such option keep their prefix rule.
     assert_eq!(rule("git status -s").as_deref(), Ok("Bash(git status:*)"));
-    // A `*` would turn the exact rule into a pattern.
     assert_eq!(rule("git log -- '*.rs'"), Err(Refusal::NotExact));
     assert_eq!(rule("git diff -- src/*"), Err(Refusal::NotExact));
 }
@@ -123,7 +113,6 @@ fn file_writing_and_running_options_are_caught_however_abbreviated() {
     ] {
         assert_eq!(rule(command), Err(Refusal::TooBroad), "{command}");
     }
-    // Words that are not abbreviations of those flags are fine.
     for ok in ["git log --oneline", "git diff --stat", "cut -d, --output-delimiter=x -f1 a", "git log --", "cargo test --release"] {
         assert!(rule(ok).is_ok(), "{ok} gave {:?}", rule(ok));
     }
@@ -196,7 +185,6 @@ fn assert_narrow(command: &str, rule: &str) {
 
 #[test]
 fn thousands_of_generated_commands_never_give_a_rule_that_matches_anything_else() {
-    // A fixed pseudo-random mix of names, prefixes, glue and tails.
     let mut state = 0x9e37_79b9_7f4a_7c15u64;
     let mut next = |n: usize| {
         state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);

@@ -24,7 +24,6 @@ pub fn run(
     block.draw(&picker.render(width, style));
     let mut listening = true;
     let chosen = 'keys: loop {
-        // Answers first, so a dot changes even while no key is pressed.
         let mut changed = false;
         while listening {
             match updates.try_recv() {

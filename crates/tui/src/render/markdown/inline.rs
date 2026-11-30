@@ -93,7 +93,6 @@ pub(super) fn parse_inline(s: &str, base: Span) -> Vec<Tok> {
                 let code: String = chars[i + run..j].iter().collect();
                 if !code.trim().is_empty() {
                     push_tok(&mut out, &std::mem::take(&mut buf), base);
-                    // A file path in backticks reads as something to open, not as code.
                     let span = if looks_like_path(code.trim()) || looks_like_url(code.trim()) { Span::Link } else { Span::Code };
                     push_tok(&mut out, code.trim(), span);
                     i = j + run;

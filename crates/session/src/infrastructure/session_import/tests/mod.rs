@@ -50,7 +50,6 @@ fn claude_code_history_becomes_turns_with_tools_and_the_final_answer() {
     assert_eq!(turns[1].tools, ["Bash cargo test"]);
     assert_eq!(turns[1].reply, "Tests pass.");
     assert!(turns.iter().all(|t| t.provider == ProviderId::Claude && t.ok));
-    // Tools in jev's format are understood by the hand-off.
     assert_eq!(tool_trail::files_touched(&turns[0].tools), ["/p/src/parser.rs"]);
     assert_eq!(tool_trail::commands_run(&turns[1].tools), ["cargo test"]);
 }
@@ -98,6 +97,5 @@ fn an_empty_history_is_an_error_and_a_loaded_one_resumes() {
     assert!(load(&found).is_err());
     let saved = to_saved(claude_turns(CLAUDE), &dir, 5);
     assert_eq!(saved.sessions.turns(), 2);
-    // Nobody has lived these turns, so the first provider to run is handed them.
     assert_eq!(saved.sessions.missed_turns(ProviderId::Gemini), 2);
 }

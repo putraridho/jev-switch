@@ -106,7 +106,6 @@ async fn main() -> Result<()> {
     for (lo, hi) in [(0.9, 1.01), (0.8, 0.9), (0.7, 0.8), (0.6, 0.7), (0.5, 0.6)] {
         let band: Vec<_> = scored.iter().filter(|(j, _)| trigger_score(j) >= lo && trigger_score(j) < hi).collect();
         eprintln!("\n[{lo:.1}, {:.1}) — {} prompts", hi.min(1.0), band.len());
-        // Spread the examples across the band rather than taking its top.
         let step = (band.len() / EXAMPLES_PER_BAND).max(1);
         for (j, prompt) in band.iter().step_by(step).take(EXAMPLES_PER_BAND) {
             eprintln!("  {}  {}", columns(j), prompt.replace('\n', " ").chars().take(150).collect::<String>());

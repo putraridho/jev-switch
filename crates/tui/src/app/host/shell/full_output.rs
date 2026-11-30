@@ -142,7 +142,6 @@ impl Keeper {
     /// this write, or delete, somewhere else.
     fn open(&self, command: &str) -> Option<(std::io::BufWriter<std::fs::File>, PathBuf)> {
         real_dir(&self.project, &[".jev", "outputs"]).ok()?;
-        // `create_new` never follows a symlink, dangling or not, at the final name.
         let _ = new_private_file(&self.dir.join(".gitignore")).and_then(|mut f| f.write_all(b"*\n"));
         prune(&self.dir);
         let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
@@ -195,7 +194,6 @@ fn prune(dir: &Path) {
     let now = std::time::SystemTime::now();
     for e in entries.flatten() {
         let ours = e.file_name().to_str().is_some_and(our_output);
-        // `DirEntry::metadata` does not follow a symlink.
         let old = e.metadata().ok().filter(std::fs::Metadata::is_file).and_then(|m| m.modified().ok()).and_then(|t| now.duration_since(t).ok()).is_some_and(|age| age > KEEP_FOR);
         if ours && old {
             let _ = std::fs::remove_file(e.path());
@@ -292,7 +290,6 @@ mod tests {
         assert!(old.exists(), "nothing deleted in the folder it points to");
         assert!(!victim.join("dangling").exists(), "nothing created through a dangling symlink");
         assert_eq!(std::fs::read_dir(&victim).unwrap().count(), 2);
-        // A symlinked `.jev` is refused the same way.
         let dir2 = scratch("symlinked-jev");
         std::os::unix::fs::symlink(&victim, dir2.join(".jev")).unwrap();
         let mut k = Keeper::new(&dir2);

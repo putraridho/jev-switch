@@ -42,7 +42,6 @@ fn choice_rows(choices: &[Choice], width: usize, lk: &Look) -> Vec<String> {
         format!("{mark}{} {label}", lk.keycap(c.key))
     };
     let pieces: Vec<String> = choices.iter().map(piece).collect();
-    // Wide apart as the design sets them; closer when that does not fit.
     for gap in [CHOICE_GAP, "  "] {
         let one = format!("{INDENT}{}", pieces.join(gap));
         if display_width(&one) <= width {
@@ -79,7 +78,6 @@ pub(super) fn approval_card(a: &crate::app::screen_state::Approval, w: usize, bu
 
 fn approval_rows(a: &crate::app::screen_state::Approval, w: usize, t: Tight, lk: &Look) -> Vec<String> {
     let shell = a.tool == "Bash";
-    // Two columns of indent, and two more for `$ ` (or its continuation).
     let inner = w.saturating_sub(4).max(1);
     let mut rows = vec![decide_rule(&approval_title(&a.tool, None), "", w, lk)];
     if t.spaced {

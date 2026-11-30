@@ -10,7 +10,6 @@ use crate::views::status_facts::startup::human_ago;
 /// amber: what was typed is what the person is deciding on. Plain text with colour off.
 pub fn mark_hits(text: &str, words: &[String], lk: &Look, base: Role) -> String {
     let lower = text.to_lowercase();
-    // Lowering that changes lengths would shift the offsets: leave such text unmarked.
     if words.is_empty() || lower.len() != text.len() {
         return lk.paint(base, text);
     }

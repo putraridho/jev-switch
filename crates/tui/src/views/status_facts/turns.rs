@@ -47,7 +47,6 @@ pub fn summary_facts(report: &TurnReport, elapsed_ms: u64, rt: &Runtime) -> Summ
             let (added, removed) = c.totals();
             (c.files.len(), added, removed)
         }),
-        // The console counts the thoughts it left out of the chat.
         thoughts: 0,
     }
 }

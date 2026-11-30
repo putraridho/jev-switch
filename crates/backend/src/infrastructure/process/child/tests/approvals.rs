@@ -49,7 +49,6 @@ impl Backend for Asking {
             Some(("TEXT", t)) => vec![Event::Text(t.into())],
             Some(("TOOL", t)) => vec![Event::Tool(t.into())],
             Some(("FIN", text)) => vec![Event::Finished(Finish { text: text.into(), session_id: None, usage: Usage::default() })],
-            // How Gemini and Antigravity end an empty answer: their own failure, not a result.
             Some(("FAIL", message)) => vec![Event::Failed { message: message.into() }],
             _ => vec![],
         }
@@ -150,11 +149,9 @@ async fn a_denial_carries_its_reason_to_the_cli() {
 
 #[tokio::test]
 async fn the_idle_watchdog_does_not_run_while_the_person_decides() {
-    // The question takes four times the idle timeout to answer; the turn must not be cut off.
     let approver = Scripted::new(800, Decision::Allow);
     let (r, _) = run_asking(ASK_AND_REPORT, &approver, 200).await;
     assert_eq!(r.unwrap().text, "ran");
-    // And it still guards the CLI's own silence afterwards.
     let (r, _) = run_asking(r#"read p; echo "ASK:Bash:x"; read a; exec sleep 30"#, &Scripted::new(0, Decision::Allow), 300).await;
     assert_eq!(r.unwrap_err().kind, ErrorKind::Stalled);
 }
@@ -175,10 +172,8 @@ async fn an_empty_answer_after_a_denial_nobody_could_answer_ends_the_turn_instea
     let err = run_turn(&Asking(script.into()), &req(), Duration::from_secs(5), &mut on_event).await.unwrap_err();
     assert_eq!(err.kind, ErrorKind::Other, "{}", err.message);
     assert!(err.message.contains("Bash was denied") && err.message.contains("CODE_ALLOWED_TOOLS"), "{}", err.message);
-    // The person said no: an empty answer then is still the model's, and the next one may do better.
     let (r, _) = run_asking(script, &Scripted::new(0, Decision::Deny { reason: "no".into() }), 5000).await;
     assert_eq!(r.unwrap_err().kind, ErrorKind::Empty);
-    // The same when the CLI reports the empty answer as its own failure (Antigravity does).
     let failing = r#"read prompt; echo "ASK:Bash:x"; read ans; echo "FAIL:empty response""#;
     let err = run_turn(&Asking(failing.into()), &req(), Duration::from_secs(5), &mut on_event).await.unwrap_err();
     assert_eq!(err.kind, ErrorKind::Other, "{}", err.message);
@@ -190,7 +185,6 @@ async fn stdin_stays_open_for_answers_and_closes_once_the_turn_has_finished() {
     let dir = scratch_dir("interactive-close");
     std::fs::create_dir_all(&dir).unwrap();
     let marker = dir.join("exited");
-    // After its answer the "CLI" reads until stdin closes, then leaves a marker.
     let script = format!(
         r#"read prompt; echo "ASK:Bash:x"; read ans; echo "FIN:ok"; cat > /dev/null; touch {}"#,
         marker.display()
@@ -228,4 +222,3 @@ async fn a_turn_dropped_while_a_question_waits_kills_the_cli() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-// ----------------------------------------------- reading on while a question waits

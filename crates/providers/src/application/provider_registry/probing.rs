@@ -101,7 +101,6 @@ impl Runtime {
     pub(super) fn apply_probe(&mut self, avail: Vec<Availability>) {
         self.avail = avail;
         self.fundings = self.host.fundings();
-        // Re-read under the backend now in force: a window is filed under who reported it.
         self.windows.absorb(self.host.reported_windows());
         self.probed_ms = self.host.now_ms();
         self.rekey();
@@ -130,7 +129,6 @@ impl Runtime {
     {
         let providers = availability::retry::retry_candidates(&self.avail);
         if providers.is_empty() {
-            // A background refresh may be running; the caller still wants to hear what it finds.
             if let Some(late) = self.late.as_mut() {
                 late.on_ready = Box::new(on_ready);
             }

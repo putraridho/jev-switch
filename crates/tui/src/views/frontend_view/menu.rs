@@ -57,7 +57,6 @@ pub(super) fn menu_rows(m: &Menu, w: usize, budget: usize, th: &Theme) -> Vec<St
 fn menu_rows_in(m: &Menu, w: usize, t: Tight, lk: &Look) -> Vec<String> {
     let shown = MENU_ROWS.min(t.body).max(1);
     let first = m.selected.saturating_sub(shown - 1);
-    // How to open it on the top rule, as the design has it; how many match on the keys row.
     let count = match m.items.len() {
         1 => "1 match".to_string(),
         n if m.title.eq_ignore_ascii_case("commands") => format!("{n} commands"),
@@ -71,7 +70,6 @@ fn menu_rows_in(m: &Menu, w: usize, t: Tight, lk: &Look) -> Vec<String> {
     let s = Sheet {
         title: &m.title,
         right: if m.title.eq_ignore_ascii_case("commands") { "ctrl p · or / in the box".to_string() } else { String::new() },
-        // The menu sits right over the input line, which is its `›` filter: no second one.
         groups: grouped_rows(rows),
         detail: about,
         keys: if t.keys { KEYS.to_vec() } else { Vec::new() },

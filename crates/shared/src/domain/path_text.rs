@@ -8,8 +8,6 @@ pub fn mentioned_paths(root: &Path, prompt: &str, home: Option<&str>) -> Vec<Str
     prompt
         .split_whitespace()
         .flat_map(|raw| {
-            // Quotes and locations nest either way (`` `a.env`:3 ``, `"a.env:3"`), so both are
-            // taken off until nothing changes.
             let mut unwrapped = raw.trim_start_matches(|c| wrapper(c) || c == '@');
             loop {
                 let next = strip_location_suffixes(unwrapped.trim_end_matches(|c| wrapper(c) || c == '.'));

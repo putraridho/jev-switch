@@ -28,8 +28,6 @@ impl Engine {
         base: &RoutingState,
     ) -> Outcome {
         let tool_ready = self.orch_setup.as_ref().is_some_and(|s| s.bin.is_some());
-        // Plan mode changes nothing, and the planner's `merge` would change the working
-        // tree: no planner then (`/review`, `/compact` and a team limit of plan rely on it).
         let enabled = self.orchestrate && self.mode != Mode::Plan;
         let mcp = if enabled { self.mcp_providers() } else { Vec::new() };
         let gate = self.gate();
@@ -41,8 +39,6 @@ impl Engine {
             tool_ready,
             &mcp,
             |keep| {
-                // Only top models of the providers that can take the tool: the planner is
-                // always a top model, even when the turn itself routed to an everyday one.
                 let restricted = input.usable.filter(|p, id| keep.contains(&p) && catalog::find(p, id).is_some_and(|s| s.tier == Tier::Top));
                 let mut state = base.clone();
                 routing::decide(&mut state, &RouteInput { usable: &restricted, ..*input })

@@ -11,7 +11,6 @@ impl Repl {
 
     /// `text` with the waiting notes in front of it.
     pub(in crate::repl) fn with_carry(&self, text: &str) -> String {
-        // Project memory starts a session: it goes with the first message.
         let memory = if self.log.is_empty() { self.memory_note() } else { None };
         let notes: Vec<&str> = memory.iter().chain(self.carry.iter()).map(String::as_str).collect();
         if notes.is_empty() {

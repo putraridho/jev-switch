@@ -157,7 +157,6 @@ fn why_line(reason: &str) -> Option<String> {
 /// THIS TURN: the running turn, or where the last one went, why, and what it cost.
 fn this_turn(app: &App, now: Instant, lk: &Look) -> Vec<String> {
     let mut rows = vec![section("this turn", "", PANEL, lk)];
-    // A card waits for the person: they decide, so the panel says so in amber.
     if let Some(since) = app.waiting_since() {
         if let Some(work) = app.working.as_ref().filter(|w| w.label != "thinking") {
             rows.push(lk.ink(&who(&work.label)));
@@ -171,7 +170,6 @@ fn this_turn(app: &App, now: Instant, lk: &Look) -> Vec<String> {
         rows.push(format!("{} {}", lk.ink("●"), lk.ink(&label)));
         rows.push(super::activity::doing_row(work.activity.as_deref(), lk));
         rows.push(String::new());
-        // Whole seconds, like the working row: a millisecond clock would redraw the row every frame.
         rows.push(fact("time", &working_time(now.duration_since(work.started)), lk));
         return rows;
     }
@@ -209,7 +207,6 @@ fn costs(t: &SummaryFacts, lk: &Look) -> Vec<String> {
         let pct = (t.cached_tokens.min(t.in_tokens) * 100 + t.in_tokens / 2) / t.in_tokens;
         rows.push(fact("cache", &format!("{pct}% read"), lk));
     }
-    // The turn's share of its plan window when known (`+2% of codex 5h`), else how full it is.
     if let Some(added) = crate::render::summary::plan_added_text(t) {
         rows.push(fact("plan", &added, lk));
     } else if let Some((who, used)) = &t.plan {
@@ -224,7 +221,6 @@ fn costs(t: &SummaryFacts, lk: &Look) -> Vec<String> {
 fn team(app: &App, now: Instant, budget: usize, lk: &Look) -> Vec<String> {
     let most = app.workers.len().min(WORKER_ROWS);
     let tries = std::iter::once((most, true)).chain((0..=most).rev().map(|n| (n, false)));
-    // Nothing fits: list no worker, so the most of what follows shows.
     tries.map(|(n, doing)| team_rows(app, now, n, doing, lk)).find(|rows| rows.len() <= budget).unwrap_or_else(|| team_rows(app, now, 0, false, lk))
 }
 
@@ -235,7 +231,6 @@ fn team_rows(app: &App, now: Instant, listed: usize, doing: bool, lk: &Look) -> 
     let boss = planner(app);
     if let Some(name) = &app.session_name {
         rows.push(lk.strong(name));
-        // A failed attempt's part is carried on by another worker (or by nobody): not a part.
         let n = app.workers.iter().filter(|w| w.status() != WorkerState::Failed).count();
         let noun = if app.workers.iter().any(|w| !w.part.title.is_empty()) { "part" } else { "worker" };
         rows.push(lk.faint(&format!("{boss} · {n} {noun}{}", if n == 1 { "" } else { "s" })));
@@ -252,7 +247,6 @@ fn team_rows(app: &App, now: Instant, listed: usize, doing: bool, lk: &Look) -> 
         Some(w) => (lk.ink("●"), clock(now.duration_since(w.started).as_millis() as u64)),
         None => (lk.ink("✓"), String::new()),
     };
-    // The role, then whom it runs on: `✓ planner  claude`.
     rows.push(line(mark, "planner", &planner_provider(app).unwrap_or_default(), &time, &|s| lk.ink(s)));
     let under = |text: &str| format!("  {}", lk.faint(&format!("└ {text}")));
     for wk in app.workers.iter().take(listed) {
@@ -263,7 +257,6 @@ fn team_rows(app: &App, now: Instant, listed: usize, doing: bool, lk: &Look) -> 
         match state {
             WorkerState::Running => {
                 rows.push(line(mark, &name, wk.role(), &clock(wk.age_ms), &|s| lk.ink(s)));
-                // Whom it took the part over from says more than its latest step.
                 if doing {
                     if let Some(t) = team::took_over_line(wk) {
                         rows.push(under(&t));
@@ -279,11 +272,9 @@ fn team_rows(app: &App, now: Instant, listed: usize, doing: bool, lk: &Look) -> 
                 }
             }
             WorkerState::Done => rows.push(line(mark, &name, wk.role(), "done", &|s| lk.decide(s))),
-            // Struck through: another worker carries its part on, or nobody does.
             WorkerState::Failed => rows.push(line(mark, &name, "failed", &clock(wk.age_ms), &|s| lk.alert(&lk.style.strike(s)))),
             WorkerState::Stopped => rows.push(line(mark, &name, wk.role(), "stopped", &|s| lk.alert(s))),
         }
-        // A worker that joined or changed moves for a moment; one ready to review blinks its mark.
         for row in &mut rows[first..] {
             *row = super::arrive::worker_row(app, &wk.id, row, now, lk);
         }
@@ -292,7 +283,6 @@ fn team_rows(app: &App, now: Instant, listed: usize, doing: bool, lk: &Look) -> 
     if app.workers.len() > listed {
         rows.push(lk.faint(&format!("  … and {} more", app.workers.len() - listed)));
     }
-    // Two finished workers changed one file: the planner can merge only one of them cleanly.
     for c in team::shared_files(&app.workers) {
         rows.push(String::new());
         rows.push(lk.decide(&format!("◆ {} both changed", c.workers.join(" and "))));
@@ -305,8 +295,6 @@ fn team_rows(app: &App, now: Instant, listed: usize, doing: bool, lk: &Look) -> 
 /// its credit; `None` when nothing is known.
 fn plan_value(p: &crate::app::screen_state::ProviderChip, name_w: usize, shown: usize, lk: &Look) -> Option<String> {
     match (&p.cooling, p.used, &p.credit) {
-        // Its window is spent: a full meter in alert and when it comes back, the `in` left
-        // off when the row would not fit the panel.
         (Some(left), _, _) => {
             let meter = dots(10, 10, Role::Alert, lk);
             let room = PANEL - name_w - 11;
@@ -382,12 +370,10 @@ pub(super) fn team_strip(app: &App, now: Instant, w: usize, lk: &Look) -> Vec<St
         };
         parts.push(super::arrive::worker_row(app, &wk.id, &part, now, lk));
     }
-    // Ctrl-T opens the worker view (full screen, where the strip is drawn).
     let key = crate::render::look::keys(&[("ctrl t", "watch")], w, lk);
     let room = w.saturating_sub(display_width(&key) + 3);
     let row = if room >= 20 { super::layout::spread(&strip(&parts, room), &key, w) } else { strip(&parts, w) };
     let mut rows = vec![row, crate::render::look::dashed(w, lk)];
-    // The strip inks in as the team appears.
     if let Some(since) = app.moved("section:team", now) {
         rows = rows.iter().map(|r| app.motion.ink_row(r, since, lk)).collect();
     }
@@ -423,7 +409,6 @@ fn strip(parts: &[String], w: usize) -> String {
     const SEP: usize = 3;
     let widths: Vec<usize> = parts.iter().map(|p| display_width(p)).collect();
     let more = |shown: usize| if shown < parts.len() { format!("+{}", parts.len() - shown) } else { String::new() };
-    // How many pieces fit with room left for the count of the rest.
     let mut shown = 0;
     let mut used = 0;
     while shown < parts.len() {

@@ -35,7 +35,6 @@ impl Engine {
         }
         let mut done = Vec::new();
         while self.change_history.len() >= number {
-            // The newest checkpoint is the one `undo_last` works on.
             self.last_changes = self.change_history.last().cloned();
             match self.undo_last() {
                 Ok(r) => done.push(r),
@@ -55,7 +54,6 @@ impl Engine {
         let Some(now) = tree.snapshot(&self.dir) else { return false };
         let Some(newest) = self.change_history.last_mut() else { return false };
         newest.after = now.tree.clone();
-        // Untracked files the turn added: follow their new look, drop the ones now gone.
         newest.added_stamps = newest.added_stamps.keys().filter_map(|k| now.untracked.get(k).map(|s| (k.clone(), *s))).collect();
         if self.last_changes.is_some() {
             self.last_changes = Some(newest.clone());
@@ -81,7 +79,6 @@ impl Engine {
         let report = undo(tree.as_ref(), &self.dir, &summary)?;
         self.last_changes = None;
         self.change_history.pop();
-        // The person took the turn's work back: a redo of it is rework, and it was not accepted.
         if let Some(prior) = &mut self.quality.prior {
             prior.reverted = true;
         }

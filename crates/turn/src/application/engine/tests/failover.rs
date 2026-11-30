@@ -36,7 +36,6 @@ async fn quota_cools_the_provider_reruns_the_same_prompt_and_skips_it_next_turn(
     assert!(s[1].prompt.contains("FAILED") && s[1].prompt.contains("usage limit reached"));
     assert!(r.engine.runtime.cooldowns.active(a, NOW).is_some());
     assert!(r.ui.notes.iter().any(|n| n.contains("hit its limit") && n.contains("trying the next model")));
-    // The failed attempt's output is never the answer.
     assert!(r.ui.texts.iter().all(|t| t == "the answer"));
 
     let again = r.turn("and add a test", want(TaskType::Feature)).await;
@@ -74,7 +73,6 @@ async fn empty_and_stalled_exclude_for_this_turn_only() {
         assert_eq!(report.status, TurnStatus::Answered, "{script}");
         assert_ne!(report.provider, Some(a));
         assert!(r.ui.notes.iter().any(|n| n.contains(expect) || n.contains("empty")), "{:?}", r.ui.notes);
-        // Nothing lasting: no cooldown, no refused model, and A can serve the next turn.
         assert!(r.engine.runtime.cooldowns.active(a, NOW).is_none());
         assert!(r.engine.runtime.unusable_models.is_empty());
         r.script(a, OK);
@@ -108,8 +106,6 @@ async fn auth_failure_blocks_the_provider_for_the_session_and_names_the_tool_to_
     r.script(a, AUTH);
     let report = r.turn("add a retry to the client", want(TaskType::Feature)).await;
     assert_eq!(report.status, TurnStatus::Answered);
-    // A login problem is not a usage limit: it is kept out of the persisted cooldowns,
-    // blocked for this session, and cleared by `/providers refresh`.
     assert!(r.engine.runtime.cooldowns.active(a, NOW).is_none());
     assert_eq!(r.engine.runtime.blocked.get(&a), Some(&jev_providers::application::provider_registry::BlockReason::Auth));
     assert!(r.ui.notes.iter().any(|n| n.contains("log in to") && n.contains(jev_providers::domain::login_hints::login_target(a))), "{:?}", r.ui.notes);
@@ -132,11 +128,9 @@ async fn a_directory_refusal_fails_over_blocks_the_provider_and_new_session_lift
     assert!(r.engine.runtime.cooldowns.active(a, NOW).is_none(), "not a usage limit");
     assert!(r.ui.notes.iter().any(|n| n.contains("trying the next model") && n.contains(&a.to_string())), "{:?}", r.ui.notes);
 
-    // Blocked for the rest of the session, even after a probe ...
     r.engine.runtime.avail = ready.iter().map(|p| availability(*p, State::Ready)).collect();
     r.turn(LONG, new_task(TaskType::Feature)).await;
     assert_eq!(r.started().iter().filter(|x| x.provider == a).count(), 1, "never started again");
-    // ... until /new.
     r.engine.new_session();
     assert!(r.engine.runtime.blocked.is_empty());
     r.script(a, OK);
@@ -156,7 +150,6 @@ async fn a_failed_attempts_text_never_reaches_the_ui_and_the_note_says_so() {
     assert_eq!(report.status, TurnStatus::Answered);
     assert!(r.ui.texts.iter().all(|t| t == "the answer"), "{:?}", r.ui.texts);
     assert!(r.ui.notes.iter().any(|n| n.contains("(output of the failed attempt discarded)")), "{:?}", r.ui.notes);
-    // The failed attempt's tool call was progress and stays visible, ahead of the failover.
     let tool = r.ui.seen.iter().position(|s| s == "tool:Read a.rs").expect("tool shown");
     let note = r.ui.seen.iter().position(|s| s == "note:").expect("failover note");
     assert!(tool < note);
@@ -245,7 +238,6 @@ async fn a_successful_attempts_text_arrives_in_order_after_its_tools_which_strea
     r.script(Claude, TALKS_THEN_ANSWERS);
     let report = r.turn("add a retry to the client", want(TaskType::Feature)).await;
     assert_eq!(report.status, TurnStatus::Answered);
-    // The tool came through while the attempt ran, ahead of text that was said before it.
     assert_eq!(
         &r.ui.seen[1..],
         ["tool:Edit b.rs", "text:first", "text:second", "text:final"],
@@ -253,7 +245,6 @@ async fn a_successful_attempts_text_arrives_in_order_after_its_tools_which_strea
         r.ui.seen
     );
 
-    // An answer already among the texts is not shown a second time.
     r.script(Claude, ANSWER_ALREADY_SAID);
     r.ui = Recorder::default();
     r.turn("and add a test", want(TaskType::Feature)).await;
@@ -273,7 +264,6 @@ async fn at_most_six_models_are_tried() {
     for p in all {
         r.script(p, EMPTY);
     }
-    // A very hard debug turn has seven models in its chain: more than the cap.
     let hard = ProviderWant { very_hard_p: 0.95, ..want(TaskType::HardDebug) };
     let report = r.turn("find why the build hangs", hard).await;
     assert_eq!(report.status, TurnStatus::Failed);
@@ -298,7 +288,6 @@ async fn time_comes_from_the_injected_clock() {
     r.script(a, QUOTA);
     r.turn("add a retry to the client", want(TaskType::Feature)).await;
     assert!(r.engine.runtime.cooldowns.active(a, NOW + 1).is_some());
-    // Past the longest possible cooldown the provider is back, with no real waiting.
     r.clock.store(NOW + 9 * 24 * 3_600_000, Ordering::SeqCst);
     r.script(a, OK);
     let report = r.turn(LONG, new_task(TaskType::Feature)).await;

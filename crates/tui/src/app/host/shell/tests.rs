@@ -7,7 +7,6 @@ fn a_shell_command_runs_in_the_project_and_reports_its_exit() {
     let ok = run_shell("echo out; echo err >&2", &dir, &mut |l| seen.push(l.to_string()));
     assert_eq!((ok.output.as_str(), ok.code), ("out\nerr", Some(0)));
     assert_eq!(seen, ["out", "err"], "each line is passed on as it comes");
-    // A job left in the background holds the pipe open; the command still returns.
     let started = std::time::Instant::now();
     let bg = run_shell("sleep 30 & echo started", &dir, &mut |_| {});
     assert!(started.elapsed() < std::time::Duration::from_secs(5), "waited for a background job: {:?}", started.elapsed());
@@ -92,7 +91,6 @@ fn pieces_are_lines_or_bounded_cuts_on_character_starts() {
     assert_eq!(pieces(b"a\nbc\nd", 10), ["a\n", "bc\n", "d"]);
     assert_eq!(pieces(b"abcdefgh\n", 3), ["abc", "def", "gh\n"]);
     assert_eq!(pieces(b"ab\r\n", 3), ["ab", "\r\n"]);
-    // `é` is two bytes: a cut never splits it.
     assert_eq!(pieces("aéé".as_bytes(), 2), ["a", "é", "é"]);
     assert!(pieces(b"", 4).is_empty());
 }
@@ -122,7 +120,6 @@ fn shell_does_not_add_an_empty_line_after_a_cap_sized_line() {
     assert_eq!(run.code, Some(0));
     assert_eq!((run.output.as_str(), run.truncated), (keep_tail(&full).0.as_str(), true));
     assert!(!run.output.contains("\n\n"));
-    // The live view shows no empty row the model's tail does not have either.
     assert!(!seen.iter().any(String::is_empty), "{:?}", seen.iter().map(String::len).collect::<Vec<_>>());
     assert_eq!(seen.last().map(String::as_str), Some("end"));
 }
@@ -168,7 +165,6 @@ fn every_line_of_a_burst_is_read_after_the_command_exits() {
     let mut last = String::new();
     let run = run_shell("seq 1 200000", Path::new("."), &mut |line| {
         seen += 1;
-        // A slow screen: the reader must not give up on the pipe while lines wait their turn.
         if seen.is_multiple_of(20_000) {
             std::thread::sleep(std::time::Duration::from_millis(300));
         }

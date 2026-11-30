@@ -8,7 +8,6 @@ use crate::views::interactive::ViewBox;
 impl App {
     pub(super) fn open_view(&mut self, view: ViewBox) {
         if self.fullscreen {
-            // One thing to look at: the view goes over a sheet that was open.
             self.sheet = None;
             self.view = Some((view, Instant::now()));
         }

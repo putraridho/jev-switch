@@ -37,8 +37,6 @@ pub async fn run(policy_for: PolicyFor) -> Result<()> {
         None => std::env::current_dir()?,
     };
     let lazy = Arc::new(Lazy { dir, planner, cell: OnceCell::new(), policy_for });
-    // Workers an earlier run left behind are cleaned up at startup, but providers are only
-    // probed for that when there is something to clean: a session that never delegates stays free.
     if log::state_dir().is_some_and(|s| has_leftovers(&s)) {
         let warm = lazy.clone();
         tokio::spawn(async move {
@@ -47,7 +45,6 @@ pub async fn run(policy_for: PolicyFor) -> Result<()> {
     }
     let server = Server { api: lazy };
 
-    // Replies go through one writer task so concurrent calls never interleave their lines.
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
     let writer = tokio::spawn(async move {
         let mut out = tokio::io::stdout();
@@ -58,7 +55,6 @@ pub async fn run(policy_for: PolicyFor) -> Result<()> {
         }
     });
 
-    // One task per request, so a long `delegate` does not block the next one.
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut in_flight = JoinSet::new();
     while let Some(line) = lines.next_line().await? {
@@ -72,8 +68,6 @@ pub async fn run(policy_for: PolicyFor) -> Result<()> {
             }
         });
     }
-    // stdin closed: answer what is still running, then stop. (A client that is really gone
-    // also kills this process, and the worker CLIs die with it: they are killed on drop.)
     while in_flight.join_next().await.is_some() {}
     drop(tx);
     let _ = writer.await;

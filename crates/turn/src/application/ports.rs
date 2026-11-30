@@ -27,9 +27,6 @@ pub trait Ui: Send {
     /// Anything else the user should know: failover, errors, "nothing is usable".
     fn note(&mut self, line: &str);
 
-    // The structured callbacks below carry the facts behind a line, so a UI can word and
-    // style it itself. Each one defaults to the plain-text callback above, so a UI that
-    // only prints strings keeps working unchanged.
 
     /// The routing decision with its parts. Called instead of [`Ui::route`] by the engine.
     fn route_facts(&mut self, facts: &RouteFacts) {

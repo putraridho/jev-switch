@@ -106,7 +106,6 @@ impl Guards {
         let estimate = Estimate::of(model, prompt_tokens, &self.prices);
         match &self.shared {
             Some(account) => account.hold(&self.budget, &self.prices, self.meter.fundings(), provider, model, estimate),
-            // No ledger: this process's own meter is the whole truth and nothing is reserved.
             None => {
                 let (own, none) = (self.meter.clone(), crate::domain::usage_ledger::Reserved::default());
                 let standing = crate::domain::admission::Standing { session: &own, session_reserved: &none, day: &own, day_reserved: &none };
@@ -324,10 +323,8 @@ mod tests {
         assert!(!has(&r.usable, ProviderId::DeepSeek) && has(&r.usable, ProviderId::Claude));
         assert_eq!(r.blocked.len(), 1);
         assert_eq!(r.blocked[0].0, ProviderId::DeepSeek);
-        // Everything refused: a sentence, not an empty set.
         let g = guards("local-only on");
         assert!(g.restrict(&all(), &facts("x", 0)).unwrap_err().contains("local-only"));
-        // Nothing usable to begin with is the normal "nothing usable" path, not a refusal.
         assert!(g.restrict(&Usable::default(), &facts("x", 0)).unwrap().usable.is_empty());
     }
 
@@ -338,7 +335,6 @@ mod tests {
         g.meter.record(ProviderId::DeepSeek, "deepseek-v4-pro", &usage, &g.prices);
         let r = g.restrict(&all(), &facts("x", 0)).unwrap();
         assert!(!has(&r.usable, ProviderId::DeepSeek) && has(&r.usable, ProviderId::Claude));
-        // Only paid models left: refused with the reason.
         let err = g.restrict(&Usable::all_of([ProviderId::DeepSeek]), &facts("x", 0)).unwrap_err();
         assert!(err.contains("budget cap is reached"), "{err}");
     }
@@ -377,7 +373,6 @@ mod tests {
     fn user_rules_apply_after_policy_and_a_pin_skips_them() {
         let (rules, _) = Rules::parse("only codex");
         let g = Guards { rules, ..guards("block x/** from codex") };
-        // Policy removed codex from this prompt, then `only codex` cannot be met.
         let err = g.restrict(&all(), &facts("see x/a", 0)).unwrap_err();
         assert!(err.contains("only codex"), "{err}");
         let r = g.restrict(&all(), &facts("hello", 0)).unwrap();
@@ -390,19 +385,16 @@ mod tests {
     #[test]
     fn a_path_named_in_an_earlier_turn_still_holds_a_provider_back() {
         let g = guards("block secrets/** from codex");
-        // The new prompt names nothing, but the catch-up Codex would get does.
         let behind = [(ProviderId::Codex, "look at secrets/prod.yml\nit sets the key".to_string())];
         let later = TurnFacts { catch_ups: &behind, ..facts("continue", 0) };
         let r = g.restrict(&all(), &later).unwrap();
         assert!(!has(&r.usable, ProviderId::Codex) && has(&r.usable, ProviderId::Claude));
-        // Without that catch-up nothing is held back.
         assert!(has(&g.restrict(&all(), &facts("continue", 0)).unwrap().usable, ProviderId::Codex));
     }
 
     #[test]
     fn a_catch_up_only_holds_back_the_provider_it_goes_to() {
         let g = guards("only claude for secrets/**");
-        // Gemini is behind and its catch-up (git status included) names the path; Codex is current.
         let behind = [(ProviderId::Gemini, "git status:\n M secrets/prod.yml".to_string())];
         let r = g.restrict(&all(), &TurnFacts { catch_ups: &behind, ..facts("continue", 0) }).unwrap();
         assert!(!has(&r.usable, ProviderId::Gemini), "the catch-up names a covered path");

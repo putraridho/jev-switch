@@ -121,7 +121,6 @@ impl Repl {
             ExtCmd::Profile(Some(wanted)) => {
                 let (cap, readable) = self.cap_or_locked(true);
                 if !readable {
-                    // Held to plan, and nothing saved: the person's choice waits for the fix.
                     self.engine.set_mode(Profile::Locked.mode());
                     self.warn("fix it before changing the profile");
                     return Flow::Continue;
@@ -171,7 +170,6 @@ impl Repl {
         }
     }
 
-    // ------------------------------------------------------------------ team
 
     fn team(&self) -> Result<Team, team::TeamError> {
         Team::load(self.engine.dir())
@@ -192,7 +190,6 @@ impl Repl {
     /// The mode held to the repo's limit, and whether the limit could be read. A limit that
     /// cannot be read must not lift itself: the mode is held to plan until the file is fixed.
     fn held_to_limit(&self, mode: Mode) -> (Mode, bool) {
-        // Said once: either the file is unreadable, or the mode is above the limit it sets.
         let (cap, readable) = self.cap_or_locked(mode != Mode::Plan);
         let allowed = Profile::of_mode(mode).capped_by(cap).mode();
         if readable && allowed != mode {
@@ -229,15 +226,11 @@ impl Repl {
         }
         let Ok(team) = self.team() else { return false };
         let Some(pin) = team.pin_for(prompt).cloned() else { return false };
-        // The rule comes with the repository; the person's own routing rules (`avoid`,
-        // `only`) win over it. The engine applies them to a team pin once the turn's task is
-        // known and routes automatically if they exclude it; the route's reason says which.
         self.console.err(&format!("  {}", self.console.err_style().dim(&format!("{}: asks for {pin} (your routing rules still apply)", team::FILE))));
         self.engine.set_team_pin(pin);
         true
     }
 
-    // ------------------------------------------------------ audit and recovery
 
     fn audit_path(&self) -> Option<std::path::PathBuf> {
         self.state_dir.as_deref().map(audit::path_in)
@@ -266,8 +259,6 @@ impl Repl {
     pub fn adopt_mode(&mut self, mode: Mode) -> Mode {
         let (held, readable) = self.held_to_limit(mode);
         self.engine.set_mode(held);
-        // Plan forced by a broken file is not what the person picked: keep the old preference
-        // (but plan picked on purpose is kept).
         if readable || held == mode {
             self.remember_mode();
         }
@@ -348,7 +339,6 @@ mod tests {
         assert_eq!(r.repl.adopt_mode(jev_approval::domain::mode::Mode::Auto), jev_approval::domain::mode::Mode::Plan);
         let said = r.err.text()[seen..].to_string();
         assert!(said.matches("holding to plan mode").count() == 1 && !said.contains("above this repo's limit"), "one warning: {said}");
-        // A routing rule this version cannot read leaves the limit itself in force.
         std::fs::write(r.dir.join(".jev/team.json"), r#"{"routing":[{"contains":"x","pin":"nosuch:m"}],"max_profile":"careful"}"#).unwrap();
         assert_eq!(r.repl.adopt_mode(jev_approval::domain::mode::Mode::Auto), jev_approval::domain::mode::Mode::Ask);
     }

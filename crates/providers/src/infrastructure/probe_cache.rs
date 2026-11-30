@@ -130,7 +130,6 @@ pub fn save(path: &Path, now_ms: u64, fingerprint: u64, avail: &[Availability]) 
         .map(|a| Entry { provider: a.provider.as_str().to_string(), state: a.state.into(), plan: a.plan.clone(), models: a.models.clone(), detail: a.detail.clone(), verified: a.verified })
         .collect();
     let Ok(text) = serde_json::to_string(&CacheFile { saved_ms: now_ms, fingerprint, entries }) else { return };
-    // Owner-only, like every other file in the state folder.
     let _ = jev_shared::infrastructure::private_file::write_atomic(path, &text);
 }
 

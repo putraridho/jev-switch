@@ -34,6 +34,5 @@ async fn main() {
     jev_router::shared::infrastructure::platform::ensure_home();
     install_title_writer(Box::new(ClaudeTitles));
     let code = jev_router::tui::app::code::entry::run().await;
-    // Every guard is dropped by now. Leave without waiting for a thread blocked on stdin.
     std::process::exit(code);
 }

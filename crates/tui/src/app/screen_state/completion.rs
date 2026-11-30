@@ -54,8 +54,6 @@ impl App {
             KeyCode::Esc => {
                 let from = m.from;
                 self.menu = None;
-                // A box holding only the `/` that opened the command menu (typed, or put
-                // there by Ctrl-P) is emptied, so the next command is not sent as `//model`.
                 let text = self.editor.text();
                 if from == 0 && text == "/" {
                     self.editor.set("");
@@ -84,9 +82,6 @@ impl App {
         let Some(item) = m.current().cloned() else { return false };
         let typed = self.editor.before_cursor()[m.from..].to_string();
         let already = typed == item.replacement;
-        // Enter runs what was typed when it is complete already (`/permissions`, `/resume`),
-        // and never swaps in a different command found by scattered letters (`/provders` is
-        // sent as typed, to be told what was meant) unless the person picked it.
         if enter && (already || (!m.navigated && !item.replacement.to_lowercase().starts_with(&typed.to_lowercase()))) {
             return true;
         }
@@ -98,7 +93,6 @@ impl App {
         self.edited();
         match item.then {
             Then::Run => enter,
-            // A file path chosen with Enter is put in; Enter again on the same text sends.
             Then::Stay => enter && already,
             Then::Arguments => false,
         }

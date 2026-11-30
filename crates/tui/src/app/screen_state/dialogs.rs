@@ -37,8 +37,6 @@ impl App {
             KeyCode::Char('a' | 'A') => pick(AnswerKey::Always),
             KeyCode::Char('n' | 'N') | KeyCode::Esc => Some(AnswerKey::No),
             KeyCode::Char(c @ '1'..='9') => c.to_digit(10).and_then(|d| choices.get(d as usize - 1)).map(|(key, _)| *key),
-            // The choices sit in one row: ↑ and ↓ (reflexes for history) never move them, so
-            // they cannot land on "always" unseen.
             KeyCode::Up | KeyCode::Down => None,
             KeyCode::Left => {
                 a.selected = (a.selected + choices.len() - 1) % choices.len();

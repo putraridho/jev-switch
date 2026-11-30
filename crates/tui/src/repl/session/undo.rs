@@ -14,7 +14,6 @@ impl Repl {
             return;
         };
         if let Some(m) = &summary.outside.moved {
-            // The repository moved during the turn: refuse before listing anything to revert.
             let e = UndoError::RepoMoved(format!("the repository moved during the turn ({})", m.describe()));
             self.console.out(&uifmt::problem_block("Not undone", &[e.to_string()], &[], style));
             return;
@@ -46,7 +45,6 @@ impl Repl {
                 let mut parts: Vec<String> = Vec::new();
                 for (verb, list) in [("restored", &r.restored), ("removed", &r.removed), ("recreated", &r.recreated)] {
                     if !list.is_empty() {
-                        // Paths come from git as raw bytes: never print one unclean.
                         parts.push(format!("{verb} {}", jev_shared::domain::text::one_line(&list.join(", "))));
                     }
                 }

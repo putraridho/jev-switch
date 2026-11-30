@@ -68,7 +68,6 @@ fn concurrent_reservations_through_separate_handles_cannot_oversubscribe_the_cap
     let planner = account(&path, true, 100);
     let admitted = AtomicUsize::new(0);
     std::thread::scope(|scope| {
-        // Each thread is its own handle, as each process is; one is the planner's own.
         for n in 0..24 {
             let (path, budget, admitted) = (&path, &budget, &admitted);
             scope.spawn(move || {
@@ -106,7 +105,6 @@ fn a_reservation_of_a_dead_process_is_reaped_into_unreported_spend_when_the_next
     hold_of(&worker, &budget, 9_000).unwrap();
     assert!(hold_of(&planner, &budget, 2_000).is_err(), "the worker's 9000 is still reserved");
 
-    // The same planner session, now told that process 2 is gone.
     let live = Arc::new(KnownProcesses::new(1));
     live.die(2);
     let planner = UsageAccount::planner(Arc::new(FileUsageLedger), live, path.clone(), Path::new("/repo"), 1_000).with_clock(|| 1_000);

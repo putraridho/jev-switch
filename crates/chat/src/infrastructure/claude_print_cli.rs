@@ -56,15 +56,12 @@ impl Anthropic {
     ) -> Result<(String, Usage)> {
         let mut cmd = Command::new(&self.bin);
         cmd.args(["-p", "--model", model, "--output-format", "json"])
-            // Plain chat: no tools, no MCP, no user/project settings, no saved session.
             .args(["--tools", "", "--strict-mcp-config", "--setting-sources", ""])
             .arg("--no-session-persistence")
-            // Neutral cwd so no project CLAUDE.md leaks into the context.
             .current_dir(std::env::temp_dir())
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
-            // A caller that gives up (a title with a time limit) must not leave the CLI running.
             .kill_on_drop(true);
         if let Some(system) = system {
             cmd.args(["--system-prompt", system]);

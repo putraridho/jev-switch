@@ -163,7 +163,6 @@ pub fn parse(line: &str) -> Command {
     if let crate::input::shortcuts::Shortcut::Note(note) = crate::input::shortcuts::parse(line) {
         return Command::Note(note);
     }
-    // The rest of the line after the command word, for commands that take free text.
     let rest = || {
         let r = line[head.len()..].trim();
         (!r.is_empty()).then(|| r.to_string())
@@ -230,7 +229,6 @@ pub fn parse(line: &str) -> Command {
         "/sessions" => crate::repl::library_command::parse(&line[head.len()..]).map_or_else(|e| Command::Invalid(e.to_string()), Command::Sessions),
         "/project" => crate::repl::project_command::parse(&line[head.len()..]).map_or_else(Command::Invalid, Command::Project),
         "/diff" => {
-            // The rest of the line is one path, so a name with spaces works.
             let path = line[head.len()..].trim();
             Command::Diff((!path.is_empty()).then(|| path.to_string()))
         }
@@ -293,7 +291,6 @@ pub fn parse(line: &str) -> Command {
             }
             _ => invalid("usage: /mcp [list | login <server> | add [<name> <url | command…>]]"),
         },
-        // A typo'd command must not cost a model turn; a path like `/etc/hosts` is still a prompt.
         "/extensions" | "/recipe" | "/skill" | "/hooks" | "/settings" => {
             ext::parse_command(head, rest().as_deref()).map_or(Command::Empty, |r| r.map_or_else(Command::Invalid, Command::Ext))
         }

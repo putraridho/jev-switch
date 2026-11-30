@@ -171,7 +171,6 @@ mod tests {
     #[test]
     fn a_worker_attempt_and_a_planner_attempt_reserve_against_the_same_cap() {
         let ledger = Arc::new(MemoryUsageLedger::default());
-        // 20k per attempt (4k prompt + the 16k output allowance): two fit 50k, a third does not.
         let planner = sharing(&ledger, Cap::Tokens(50_000), true, 1);
         let worker = GuardedWorkers::new(sharing(&ledger, Cap::Tokens(50_000), false, 2));
         let main = planner.hold(FLASH.0, FLASH.1, 4_000).unwrap();
@@ -181,7 +180,6 @@ mod tests {
         assert!(refused.contains("reserved"), "{refused}");
         assert!(planner.hold(FLASH.0, FLASH.1, 4_000).is_err(), "the planner sees the worker's reservation too");
 
-        // The worker finishes with less than it reserved; the freed room is usable again.
         worker.settle(first, FLASH.0, FLASH.1, &Usage { input_tokens: 100, ..Usage::default() });
         assert!(planner.hold(FLASH.0, FLASH.1, 4_000).is_ok());
         let mut planner = planner;

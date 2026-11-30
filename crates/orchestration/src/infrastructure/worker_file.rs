@@ -226,7 +226,6 @@ pub fn open_workers_with(state_dir: &Path, repo: &Path, liveness: &dyn Liveness)
         .filter(|s| handoff_key(&s.repo) == key)
         .map(|s| {
             let (tools, activity) = store.activity(&s.worker_id).map_or((0, None), |(n, a)| (n, Some(a)));
-            // A record without an owner was written before owners were stamped: its server is gone.
             let owner_alive = s.owner.as_ref().is_some_and(|o| liveness.alive(o));
             let state = WorkerState::of_record(s.running, owner_alive, tools);
             OpenWorker { worker_id: s.worker_id, provider: s.provider, model: s.model, created_ms: s.created_ms, running: s.running, shown: s.shown.len(), merged: s.merged.len(), tools, activity, part: s.part, state }

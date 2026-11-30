@@ -199,7 +199,6 @@ impl Console {
     /// gives the terminal back to the prompt.
     pub async fn pager_closed(&self) {
         let mut rx = self.paging.subscribe();
-        // The sender lives as long as `self`, so the wait cannot fail.
         let _ = rx.wait_for(|open| !*open).await;
     }
 
@@ -407,7 +406,6 @@ impl Console {
         let mut g = self.lock();
         let (style, width) = (g.cfg.err_style, g.width());
         let lines_first = if g.front.is_some() {
-            // The thoughts the chat left out are counted on the closing row.
             let thoughts = if g.show_thinking { 0 } else { std::mem::take(&mut g.thoughts) };
             format!("\n{}", uifmt::turn_closing(&SummaryFacts { thoughts, ..summary.clone() }, style))
         } else {
@@ -418,7 +416,6 @@ impl Console {
             lines.push(uifmt::changes_block(files, style, width));
             lines.push(format!("  {}", style.dim("/diff to review, /undo to revert")));
         }
-        // The blank line after the last one keeps the next prompt apart from this turn.
         g.emit_err(&format!("{}\n\n", lines.join("\n")));
     }
 }

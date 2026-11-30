@@ -57,8 +57,6 @@ pub fn decide_flags(version: Option<&str>, help: Option<&str>, required: &[&str]
     };
     let version = if version.is_empty() { "version not printed" } else { version };
     let missing: Vec<&str> = required.iter().copied().filter(|flag| !help.contains(flag)).collect();
-    // Only a real help text can say a flag is gone: anything else (a wrapper, an error page, a
-    // fake) proves nothing, so it must not hold a provider.
     let lower = help.to_lowercase();
     if !missing.is_empty() && !lower.contains("usage:") && !lower.contains("options:") {
         return Check::Unverified("--help did not look like a help text".to_string());

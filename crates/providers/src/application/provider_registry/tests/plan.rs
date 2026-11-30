@@ -11,7 +11,6 @@ use jev_backend::PlanUsage;
         rt.note_plan(Claude, PlanUsage { window: "5h".into(), utilization: 0.7, resets_at: None });
         assert_eq!(rt.plan_utilization(Claude), Some(0.7));
         assert_eq!(rt.plan_utilization(Codex), None);
-        // A window that has already reset says nothing about now.
         rt.note_plan(Codex, PlanUsage { window: "5h".into(), utilization: 0.9, resets_at: Some(1) });
         assert_eq!(rt.plan_utilization(Codex), None);
     }
@@ -36,7 +35,6 @@ use jev_backend::PlanUsage;
         rt.plan_path = Some(path.clone());
         rt.note_plan(Claude, PlanUsage { window: "five_hour".into(), utilization: 0.4, resets_at: None });
         assert_eq!(crate::infrastructure::plan_store::load(&path).get(&Claude).map(|p| p.utilization), Some(0.4));
-        // The same reading again does not rewrite the file.
         std::fs::remove_file(&path).unwrap();
         rt.note_plan(Claude, PlanUsage { window: "five_hour".into(), utilization: 0.4, resets_at: None });
         assert!(!path.exists());

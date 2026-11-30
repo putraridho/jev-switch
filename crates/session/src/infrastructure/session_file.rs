@@ -106,7 +106,6 @@ pub fn load_latest(
     now_ms: u64,
     current: Option<&Path>,
 ) -> Result<(PathBuf, SavedSession), ResumeError> {
-    // Rows come newest first (equal times: the later key first).
     project_rows(state_dir, project_dir)?
         .into_iter()
         .filter(|r| Some(r.key.as_path()) != current && !r.saved.expired(now_ms))
@@ -129,7 +128,6 @@ pub fn list_sessions(state_dir: &Path, project_dir: &Path, _now_ms: u64, current
             SessionEntry { info: r.saved.info(), title, path: r.key }
         })
         .collect();
-    // Pinned sessions stay on top (the sort is stable, so each group keeps its order).
     found.sort_by_key(|e| !marks.is_pinned(&e.path));
     found
 }
@@ -188,7 +186,6 @@ pub fn summary(state_dir: &Path, key: &Path) -> Option<session_db::Summary> {
 pub fn prune(state_dir: &Path, project_dir: &Path, current: &Path) {
     let marks = super::session_meta::load(state_dir);
     let Ok(db) = session_db::open(state_dir) else { return };
-    // Pinned sessions are never deleted and do not count towards the cap.
     let keys: Vec<PathBuf> = session_db::of_project(&db, &project_key(project_dir))
         .unwrap_or_default()
         .into_iter()
@@ -196,7 +193,6 @@ pub fn prune(state_dir: &Path, project_dir: &Path, current: &Path) {
         .filter(|k| !marks.is_pinned(k))
         .collect();
     let surplus = keys.len().saturating_sub(SAVED_KEEP);
-    // Rows come newest first: delete the oldest, passing over the current session.
     for key in keys.iter().rev().filter(|k| k.as_path() != current).take(surplus) {
         let _ = session_db::delete(&db, key);
     }
@@ -329,7 +325,6 @@ mod tests {
         assert_eq!(info, SessionInfo { turns: 1, last_used_ms: NOW - 1000, providers: vec![ProviderId::Claude], current: back.current });
         assert_eq!(load_path(&project.0, &key).unwrap().saved_ms, NOW - 1000);
         assert_eq!(revision(&key), Some(1));
-        // Kept privately: the database is owner-only on unix, and no session file is written.
         assert!(!key.exists());
         #[cfg(unix)]
         {
@@ -407,7 +402,6 @@ mod tests {
     fn a_save_over_a_newer_revision_continues_under_a_new_key() {
         let (state, project) = (TempState::new("rev-state"), TempState::new("rev-proj"));
         let key = store(&state.0, &project.0, &saved_for(&project.0, NOW));
-        // Two programs both read revision 1; the second to save keeps its turns elsewhere.
         assert_eq!(save(&state.0, &key, &saved_for(&project.0, NOW + 1), Some(1)).unwrap(), SavedAt { key: key.clone(), rev: 2 });
         let late = save(&state.0, &key, &saved_for(&project.0, NOW + 2), Some(1)).unwrap();
         assert_ne!(late.key, key);
@@ -424,7 +418,6 @@ mod tests {
         let left = session_files(&state.0, &project.0);
         assert_eq!(left.len(), SAVED_KEEP);
         assert!(keys[..3].iter().all(|k| !left.contains(k)), "the three oldest are gone");
-        // The current session is spared even when it is the oldest.
         let oldest = store(&state.0, &project.0, &saved_for(&project.0, NOW - 10_000_000));
         prune(&state.0, &project.0, &oldest);
         let left = session_files(&state.0, &project.0);
@@ -438,13 +431,11 @@ mod tests {
         let state = TempState::new("iso-state");
         let (a, b) = (TempState::new("iso-a"), TempState::new("iso-b"));
         assert_ne!(project_sessions_dir(&state.0, &a.0), project_sessions_dir(&state.0, &b.0));
-        // A path spelled differently but the same folder keys the same sessions.
         let roundabout = a.0.join("..").join(a.0.file_name().unwrap());
         assert_eq!(project_sessions_dir(&state.0, &a.0), project_sessions_dir(&state.0, &roundabout));
         store(&state.0, &a.0, &saved_for(&a.0, NOW));
         assert!(saved_session_info_in(&state.0, &a.0, NOW).is_some());
         assert_eq!(saved_session_info_in(&state.0, &b.0, NOW), None);
-        // FNV-1a test vector, so the keys never drift between releases.
         assert_eq!(fnv1a(b""), 0xcbf2_9ce4_8422_2325);
         assert_eq!(fnv1a(b"a"), 0xaf63_dc4c_8601_ec8c);
     }

@@ -34,7 +34,6 @@ pub(super) async fn proxy(State(app): State<Arc<App>>, req: Request) -> Response
     match forward(&app, req).await {
         Ok(r) => r,
         Err(e) => {
-            // Anthropic-shaped error so Claude Code shows and retries it normally.
             let body = json!({"type": "error", "error": {"type": "api_error", "message": format!("jev-gateway: {e:#}")}});
             Response::builder()
                 .status(StatusCode::BAD_GATEWAY)
@@ -52,10 +51,8 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
     let started = Instant::now();
     let ts_ms = log::now_ms();
 
-    // Only real message requests are logged; token counting and the rest pass through.
     let mut tap = None;
     let mut for_haiku = false;
-    // The request as sent by the client, on the main model: retried if Haiku rejects it.
     let mut fallback: Option<Bytes> = None;
     let mut auxiliary_model = None;
     let mut auxiliary_cooldown = None;
@@ -97,8 +94,6 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
             }
         }
         let model = picked.as_ref().map(|p| p.model.to_string()).unwrap_or_else(|| requested.clone());
-        // The planner of the session's current turn when it is orchestrated: tags the main
-        // thread's and the workers' rows alike, so a task's cost can be summed from them.
         let orch_planner = app.sessions.lock().await.get(&meta.session).and_then(|s| s.orch_planner);
         if let Some(p) = &picked {
             if p.model == MODEL_CHEAP {
@@ -164,8 +159,6 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
         }
     }
     let fallback_available = auxiliary_cooldown.as_ref().is_none_or(|cooldown| cooldown.available(MODEL_MID, Instant::now()));
-    // Haiku has restrictions that can change without notice. Rather than lose a
-    // background request, retry it once as sent by the client, on the main model.
     if let (Some(retry), true) = (fallback, fallback_available && haiku_declined(resp.status().as_u16())) {
         let status = resp.status().as_u16();
         let body = resp.bytes().await.unwrap_or_default();
@@ -200,8 +193,6 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
             out = out.header(HeaderName::from_bytes(k.as_str().as_bytes())?, v.as_bytes());
         }
     }
-    // Stream the response through as it arrives (SSE pings included). The tap only
-    // reads the chunks; what the client receives is unchanged.
     if let Some(t) = &mut tap {
         t.start_response(resp.status().as_u16(), resp.headers());
     }

@@ -33,8 +33,6 @@ pub(super) fn kept_text(bytes: &[u8]) -> String {
         return String::from_utf8_lossy(bytes).into_owned();
     }
     let cut = &bytes[..STDERR_LIMIT];
-    // Drop only a character the cut split (an incomplete sequence at the end), not a bad byte
-    // the hook really wrote there.
     let end = match std::str::from_utf8(cut) {
         Err(e) if e.error_len().is_none() => e.valid_up_to(),
         _ => STDERR_LIMIT,
@@ -52,7 +50,6 @@ fn shell(script: &str) -> Command {
     {
         use std::os::windows::process::CommandExt;
         let mut cmd = Command::new("cmd");
-        // `/S` strips exactly the outer quotes, so the script reaches cmd as typed.
         cmd.args(["/D", "/S", "/C"]).raw_arg(format!("\"{script}\""));
         cmd
     }
@@ -93,26 +90,18 @@ pub(super) fn run_command(command: &str, dir: &Path, input: &str, event: Event, 
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
-    // Its own process group, as the backends' runner does: a timeout stops everything the hook
-    // started, not only `sh`; Ctrl-C at jev's prompt does not kill a guard hook halfway (which
-    // would read as a failure, not a refusal); and a hook cannot read the terminal under jev's
-    // own readers (its stdin is the event; a tty prompt stops it until the timeout).
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => return Ran::NotStarted(e.to_string()),
     };
-    // The input is written on its own thread: a hook that never reads it would otherwise block
-    // the write (past a pipe's worth of bytes) before the timeout is ever looked at. A hook that
-    // does not read its input closes the pipe early: not an error.
     if let Some(mut stdin) = child.stdin.take() {
         let input = input.to_string();
         std::thread::spawn(move || {
             let _ = stdin.write_all(input.as_bytes());
         });
     }
-    // Stderr is gathered as it arrives, so what was written is kept even if the pipe never closes.
     let written = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
     let (sent, received) = std::sync::mpsc::channel::<()>();
     if let Some(mut s) = child.stderr.take() {
@@ -126,7 +115,6 @@ pub(super) fn run_command(command: &str, dir: &Path, input: &str, event: Event, 
                     Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                     Err(_) => break,
                 };
-                // Kept to a bound: a background process may write to it for the whole session.
                 if let Ok(mut w) = written.lock() {
                     let room = (STDERR_LIMIT + 1).saturating_sub(w.len());
                     w.extend_from_slice(&chunk[..n.min(room)]);
@@ -151,8 +139,6 @@ pub(super) fn run_command(command: &str, dir: &Path, input: &str, event: Event, 
             Err(e) => return Ran::NotStarted(e.to_string()),
         }
     };
-    // A hook that left a background process holding stderr open would keep the reader waiting
-    // for as long as that process lives: take what was written so far, and go on without the rest.
     let _ = received.recv_timeout(Duration::from_millis(500));
     let stderr = written.lock().map(|w| kept_text(&w)).unwrap_or_default();
     Ran::Exited { code: status.code().unwrap_or(-1), stderr }

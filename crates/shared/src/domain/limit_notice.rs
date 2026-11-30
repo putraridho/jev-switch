@@ -21,7 +21,6 @@ pub fn is_limit_phrase(lower: &str) -> bool {
         || lower.contains("limit reached")
         || (lower.contains("hit your") && lower.contains("limit"))
         || after("reached your").is_some_and(|rest| rest.contains("limit"))
-        // "<x> limit ∙ resets <when>": the reset comes right after the limit, in the same breath.
         || after("limit").is_some_and(|rest| {
             rest.find("resets").is_some_and(|i| i <= RESETS_WITHIN && !rest[..i].contains(['.', ';']))
         })

@@ -23,7 +23,6 @@ fn non_git_folder_warns_with_the_reason_and_fix() {
 
 #[test]
 fn env_file_permission_table() {
-    // (mode, has_keys, expected severity or None when the check is left out)
     let table = [
         (Some(0o600), true, Some(Severity::Ok)),
         (Some(0o400), true, Some(Severity::Ok)),

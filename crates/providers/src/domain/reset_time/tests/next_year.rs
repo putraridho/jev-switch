@@ -18,9 +18,6 @@ fn like_date(seen: &RefCell<Vec<String>>) -> impl Fn(&str, Option<&str>) -> Opti
 
 #[test]
 fn a_date_without_a_year_that_has_passed_means_next_year() {
-    // Said on Dec 31: `date` reads "Jan 2 5pm" as Jan 2 of THIS year, 364 days ago.
-    // Before the fix that clamped to one minute and the provider was retried every
-    // minute for two days.
     let seen = RefCell::new(vec![]);
     let resolve = like_date(&seen);
     let want = 2 * DAY_MS + 5 * HOUR_MS; // Jan 2 17:00 minus Dec 31 12:00
@@ -33,13 +30,10 @@ fn a_date_without_a_year_that_has_passed_means_next_year() {
 #[test]
 fn next_year_is_taken_only_when_in_the_future_and_within_the_cap() {
     let seen = RefCell::new(vec![]);
-    // Still in the past next year too (a resolver that ignores the year): stale, one minute.
     let stale = fixed(NEW_YEARS_EVE / 1000 - 5, &seen);
     assert_eq!(cooldown_in(Some("Jan 2 5pm (UTC)"), NEW_YEARS_EVE, &stale), MIN_MS);
-    // Next year but months away: not a reset anyone meant, not taken.
     let far = |text: &str, _: Option<&str>| Some(if text.ends_with("2027") { NEW_YEARS_EVE / 1000 + 62 * 86_400 } else { 1_000 });
     assert_eq!(cooldown_in(Some("Mar 3 5pm (UTC)"), NEW_YEARS_EVE, &far), MIN_MS);
-    // Just inside the cap it is taken.
     let edge = |text: &str, _: Option<&str>| Some(if text.ends_with("2027") { NEW_YEARS_EVE / 1000 + 8 * 86_400 } else { 1_000 });
     assert_eq!(cooldown_in(Some("Jan 8 5pm (UTC)"), NEW_YEARS_EVE, &edge), MAX_MS);
 }
@@ -52,7 +46,6 @@ fn a_date_that_names_its_year_or_is_not_a_date_is_not_asked_twice() {
         assert_eq!(cooldown_in(Some(text), NEW_YEARS_EVE, &past), MIN_MS, "{text}");
     }
     assert_eq!(seen.borrow().len(), 3, "one resolve each");
-    // A bare time of day keeps its plus-one-day rule, never a year.
     assert_eq!(cooldown_in(Some("5pm (UTC)"), NEW_YEARS_EVE, &past), 23 * HOUR_MS);
     assert_eq!(seen.borrow().len(), 4);
 }

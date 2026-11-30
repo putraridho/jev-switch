@@ -193,12 +193,10 @@ fn path_of_header(header: &[String]) -> String {
     if let Some(p) = find("+++ ", "b/").or_else(|| find("--- ", "a/")) {
         return p;
     }
-    // A pure rename, a mode change or a binary file has no ---/+++ lines.
     if let Some(p) = header.iter().find_map(|l| l.strip_prefix("rename to ")) {
         return git_unquote(p);
     }
     let Some(rest) = header.first().and_then(|l| l.strip_prefix("diff --git ")) else { return String::new() };
-    // `diff --git "a/x" "b/y"`: the second name is the last quoted token.
     if rest.ends_with('"') {
         let mut at = rest;
         let mut last = None;
@@ -240,7 +238,6 @@ pub fn parse(text: &str) -> Vec<FileDiff> {
                 Some('-') => (LineKind::Removed, &raw[1..]),
                 Some('\\') => (LineKind::NoNewline, &raw[1..]),
                 Some(' ') => (LineKind::Context, &raw[1..]),
-                // An editor stripped the lone space of an empty context line.
                 None => (LineKind::Context, ""),
                 Some(_) => break,
             };
@@ -278,7 +275,6 @@ mod tests {
     fn quoted_paths_are_decoded() {
         let text = "diff --git \"a/na\\\"me.txt\" \"b/na\\\"me.txt\"\nindex 1..2 100644\n--- \"a/na\\\"me.txt\"\n+++ \"b/na\\\"me.txt\"\n@@ -1 +1 @@\n-a\n+b\n";
         assert_eq!(parse(text)[0].path, "na\"me.txt");
-        // No ---/+++ lines (a mode change), and a name ending in an escaped quote.
         let text = "diff --git \"a/x\\\"\" \"b/x\\\"\"\nold mode 100644\nnew mode 100755\n";
         assert_eq!(parse(text)[0].path, "x\"");
         let text = "diff --git \"a/old\\t1\" \"b/caf\\303\\251\"\nsimilarity index 100%\nrename from \"old\\t1\"\nrename to \"caf\\303\\251\"\n";

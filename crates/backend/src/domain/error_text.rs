@@ -17,7 +17,6 @@ pub fn has_token(hay: &str, needle: &str) -> bool {
 /// (Asia/Jakarta)"), or the epoch in the older "... limit reached|<epoch>" form. Kept
 /// as the CLI's own wording.
 pub fn resets_tail(message: &str) -> Option<String> {
-    // ASCII lowercasing keeps byte offsets identical to the original.
     let lower = message.to_ascii_lowercase();
     if let Some(i) = lower.find("resets") {
         let tail = message[i + "resets".len()..].lines().next().unwrap_or("");
@@ -145,15 +144,12 @@ mod tests {
     #[test]
     fn cannot_run_here_wording_is_unusable_here() {
         let here = |m: &str| classify_common(m) == Some(ErrorKind::UnusableHere);
-        // Codex outside a git repository.
         assert!(here("Not inside a trusted directory and --skip-git-repo-check was not specified."));
-        // Gemini CLI in an untrusted workspace.
         assert!(here(
             "Gemini CLI is not running in a trusted directory. To proceed, either use `--skip-trust`, set the \
              `GEMINI_CLI_TRUST_WORKSPACE=true` environment variable, or trust this directory in interactive mode."
         ));
         assert!(here("this is an untrusted workspace"));
-        // Quota and login wording still win over it.
         assert!(matches!(classify_common("usage limit, resets 5pm"), Some(ErrorKind::Quota { .. })));
         assert_eq!(classify_common("please log in"), Some(ErrorKind::Auth));
     }

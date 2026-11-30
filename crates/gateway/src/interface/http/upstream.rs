@@ -96,7 +96,6 @@ mod tests {
 
     #[tokio::test]
     async fn refused_connection_is_a_connect_error() {
-        // Nothing listens on port 1, so every attempt fails to connect.
         let client = reqwest::Client::new();
         let err = client.get("http://127.0.0.1:1/").send().await.unwrap_err();
         assert!(err.is_connect(), "a refused connection is a connect error: {err}");

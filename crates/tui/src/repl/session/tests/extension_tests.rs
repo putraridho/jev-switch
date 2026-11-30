@@ -17,7 +17,6 @@ async fn a_custom_command_runs_its_prompt_with_the_arguments() {
     assert_eq!(run(&mut r, "/shout the parser").await, Flow::Continue);
     assert!(r.out.text().contains("SHOUT about the parser now"), "{}", r.out.text());
     assert_eq!(r.repl.log().turns()[0].prompt, "/shout the parser");
-    // Still an unknown command when no file defines it.
     r.out.clear();
     run(&mut r, "/nothing-here").await;
     assert!(r.out.text().contains("unknown command /nothing-here"), "{}", r.out.text());

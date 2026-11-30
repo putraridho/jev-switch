@@ -29,7 +29,6 @@ impl CodexBackend {
     pub(super) fn fresh_args(&self, cmd: &mut Command, req: &TurnRequest) {
         cmd.args(["exec", "--json", "-C"]).arg(&req.dir).args(["-s", self.sandbox_for(req), "-m", &req.model]);
         cmd.args(self.mcp_overrides(req.mode)).args(self.effort_overrides()).args(self.network_overrides(req));
-        // `--image=<path>` in one argument, so the flag can never take the next one as a value.
         for image in req.images.iter().filter(|p| takes_image_flag(p)) {
             cmd.arg(format!("--image={}", image.display()));
         }
@@ -77,9 +76,6 @@ impl CodexBackend {
             format!("{key}.command={command}"),
             "-c".into(),
             format!("{key}.args=[{}]", args.join(",")),
-            // A `delegate` call runs a whole worker turn, so codex's default per-call
-            // timeout (60 s) would cancel it mid-run. The field name was checked with
-            // `codex exec --strict-config` (an invented field is rejected, this one is not).
             "-c".into(),
             format!("{key}.tool_timeout_sec={MCP_TOOL_TIMEOUT_SECS}"),
         ];
@@ -96,8 +92,6 @@ impl CodexBackend {
         let sandbox = format!("sandbox_mode=\"{}\"", self.sandbox_for(req));
         cmd.args(["exec", "resume", "--json", "-m", &req.model, "-c", &sandbox]);
         cmd.args(self.mcp_overrides(req.mode)).args(self.effort_overrides()).args(self.network_overrides(req));
-        // No `--image` here: a resumed turn names its images in the prompt (see
-        // `stdin_payload`), so the thread id is never taken for an image path.
         cmd.args([thread_id, "-"]);
     }
 }

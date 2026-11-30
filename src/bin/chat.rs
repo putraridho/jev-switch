@@ -54,7 +54,6 @@ async fn main() -> Result<()> {
         .and_then(|s| s.parse().ok())
         .unwrap_or(0.50); // calibrated: `tune` + 1000-prompt run
 
-    // Sonnet matched Opus on every sampled prompt below this; see docs/guide.md.
     let strong: f64 = std::env::var("STRONG_THRESHOLD")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -91,7 +90,6 @@ async fn main() -> Result<()> {
             _ => {}
         }
 
-        // Never end the session on an error: Jev down → Sonnet (the fallback tier).
         let (model, label) = match router.route_turn(prompt, &tx.recent_context(6), prev_model).await {
             Ok(d) => (d.model, format!("{} ({}, conf {:.2}) — {}", d.model, d.kind, d.confidence, d.reason)),
             Err(e) => (MODEL_MID, format!("{MODEL_MID} — jev unavailable ({e:#}), using the fallback")),
@@ -99,11 +97,9 @@ async fn main() -> Result<()> {
         eprintln!("  [route] {label}");
 
         tx.push_user(prompt);
-        // The full transcript goes to whichever model was chosen → memory intact.
         let (reply, usage) = match claude.complete(model, Some(&tx.system), &tx.messages, 1024).await {
             Ok(r) => r,
             Err(e) => {
-                // Drop the unanswered message so the transcript stays consistent; retry by resending.
                 tx.messages.pop();
                 eprintln!("  [error] {e:#}\n  (conversation kept; send the message again to retry)\n");
                 continue;

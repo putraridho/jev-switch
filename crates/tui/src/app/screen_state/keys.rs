@@ -14,7 +14,6 @@ impl App {
         if self.elicitation.as_ref().is_some_and(Elicitation::withdrawn) {
             self.elicitation = None;
         }
-        // A key ends a mouse selection (it was copied when the button came up).
         self.selection = None;
         if let Some(actions) = self.picker_key(&k) {
             return actions;
@@ -65,12 +64,10 @@ impl App {
             self.history.remember(&text);
             return actions;
         }
-        // Anything sent answers the last answer: its offer no longer stands.
         self.suggestion = None;
         self.history.remember(&text);
         if self.working.is_some() {
             self.queue.push_back(text.clone());
-            // The turn may take it in right away; it stays queued until the model has it.
             return vec![Action::Steer(text)];
         }
         vec![Action::Submit(text)]
@@ -104,7 +101,6 @@ impl App {
             }
         }
         match k.code {
-            // `?` on an empty box opens the key cheat sheet.
             KeyCode::Char('?') if self.editor.is_empty() && !busy && !ctrl(&k) => {
                 self.editor.set("/keys");
                 return self.submit();
@@ -112,7 +108,6 @@ impl App {
             KeyCode::Enter if k.modifiers.intersects(KeyModifiers::SHIFT | KeyModifiers::ALT) => self.newline(),
             KeyCode::Char('j') if ctrl(&k) => self.newline(),
             KeyCode::Enter => {
-                // A line ending in `\` continues on the next one, as in a shell.
                 if self.editor.before_cursor().ends_with('\\') && self.editor.cursor() == self.editor.text().len() {
                     self.editor.backspace();
                     self.newline();
@@ -121,7 +116,6 @@ impl App {
                 }
             }
             KeyCode::Char('c') if ctrl(&k) => return self.ctrl_c(now),
-            // While a team works, full screen, Esc asks what to stop first.
             KeyCode::Esc if busy && self.fullscreen && self.workers.iter().any(|w| w.running) => self.stop_menu = Some(0),
             KeyCode::Esc if busy => return self.stop_now(),
             KeyCode::Esc => {}
@@ -145,9 +139,6 @@ impl App {
                 }
             }
             KeyCode::Up if !self.editor.up() => {
-                // A message sent during the turn that is still queued comes back before
-                // history does: ↑ takes the newest one out of the queue. Only into an
-                // empty box, so a draft is never thrown away for it.
                 if self.editor.is_empty() {
                     if let Some(queued) = self.queue.pop_back() {
                         self.editor.set(&queued);
@@ -223,7 +214,6 @@ impl App {
             }
             _ => {}
         }
-        // Any key but Ctrl-C ends the "press again to exit" window.
         self.last_ctrl_c = None;
         Vec::new()
     }

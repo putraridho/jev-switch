@@ -33,19 +33,15 @@ async fn a_failed_attempt_leaves_the_catch_up_owed_and_a_success_settles_it() {
     r.turn("first request", new_task(TaskType::Feature)).await;
     assert_eq!(r.started().last().unwrap().provider, a);
 
-    // A stalls on the second turn, so B answers it: A has now missed that turn.
     r.script(a, STALL);
     r.turn("second request", new_task(TaskType::Feature)).await;
     assert_eq!(r.started().last().unwrap().provider, b);
 
-    // A is tried again and stalls again. It was handed the catch-up, but never
-    // answered, so it is still owed it.
     r.turn("third request", new_task(TaskType::Feature)).await;
     let failed_try = r.started().into_iter().rfind(|s| s.provider == a).unwrap();
     assert!(failed_try.prompt.contains("second request"), "{}", failed_try.prompt);
     assert_eq!(r.engine.sessions.missed_turns(a), 2, "the stalled attempt did not count as delivery");
 
-    // Routing stays with B for a while after a switch, so take B out of the turn.
     r.script(a, OK);
     r.script(b, STALL);
     r.turn("fourth request", new_task(TaskType::Feature)).await;
@@ -87,7 +83,6 @@ async fn a_shrunk_catch_up_points_at_the_missed_turns_in_full() {
     let mut r = rig_in(dir.clone(), &states_for(&ready), OK);
     let a = first_choice(TaskType::Feature, &ready);
     let b = if a == Claude { Codex } else { Claude };
-    // A prompt far over the catch-up's budget, so the catch-up cannot carry it whole.
     let long = format!("first request {} the end of it", "word ".repeat(12_000));
     r.turn(&long, want(TaskType::Feature)).await;
     r.script(a, QUOTA);

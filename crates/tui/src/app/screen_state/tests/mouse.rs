@@ -98,7 +98,6 @@ fn left_and_right_go_to_the_other_workers_when_the_box_is_empty() {
     a.on_key(key(KeyCode::Left), now);
     a.on_key(key(KeyCode::Left), now);
     assert_eq!(a.worker_view.as_ref().map(|v| v.id.as_str()), Some("w7-1"));
-    // With text in the box the arrows move the cursor instead.
     a.on_key(key(KeyCode::Char('x')), now);
     a.on_key(key(KeyCode::Left), now);
     assert_eq!(a.worker_view.as_ref().map(|v| v.id.as_str()), Some("w7-1"));

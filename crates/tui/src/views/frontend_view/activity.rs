@@ -68,15 +68,12 @@ pub fn working_line(work: &Working, elapsed: Duration, width: usize, style: Styl
     let lk = Look::new(style);
     let (verb, rest) = doing_parts(work.activity.as_deref());
     let what = match thought_of(work.activity.as_deref()) {
-        // The latest thought: `● thinking · I should read the parser first…`, faint italic.
         Some(thought) => format!("{} {}", lk.ink("thinking"), lk.faint(&format!("· {}", style.italic(thought)))),
         None if rest.is_empty() => lk.ink(&lower_first(&verb)),
         None => format!("{} {}", lk.ink(&lower_first(&verb)), lk.secondary(&rest)),
     };
-    // A long label gives way first: the meter and the time always stay on the row.
     let tail = format!("  {}  {}", working_meter(elapsed, &lk), lk.faint(&working_time(elapsed)));
     let room = width.saturating_sub(2 + display_width(&tail));
-    // While a step runs, its mark pulses.
     let mark = if work.activity.is_some() { lk.paint(Motion::for_style(style).pulse(elapsed), "●") } else { lk.ink("●") };
     truncate_to_width(&format!("{mark} {}{tail}", truncate_to_width(&what, room)), width)
 }
@@ -235,7 +232,6 @@ pub(super) fn workers_rows(app: &App, w: usize, now: Instant, style: Style) -> V
     let what_w = shown.iter().map(|c| display_width(c.role())).max().unwrap_or(0);
     for wk in shown {
         let ready = app.ready_since.get(&wk.id).filter(|_| !motion.is_still()).map(|t| now.saturating_duration_since(*t));
-        // A worker that joined or changed state moves for a moment.
         rows.extend(worker_rows(wk, WorkerMark::of(wk), (who_w, what_w), ready, w, motion, &lk).iter().map(|r| super::arrive::worker_row(app, &wk.id, r, now, &lk)));
     }
     if app.workers.len() > WORKER_ROWS {

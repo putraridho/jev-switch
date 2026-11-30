@@ -15,7 +15,6 @@ use jev_session::domain::session_log::{SessionLog, TurnRecord};
 /// A turn whose cache hit rate is below this (percent) counts as a miss.
 const MISS_BELOW_PERCENT: u64 = 50;
 
-// ------------------------------------------------------------------- per turn
 
 /// Why a turn read little from the cache.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,7 +72,6 @@ fn cause(prev: Option<&TurnRecord>, t: &TurnRecord) -> MissCause {
     if pm != tm {
         return MissCause::ModelSwitch;
     }
-    // The previous turn ended at `ended_ms`; this one started `elapsed_ms` before its own end.
     let gap = t.ended_ms.saturating_sub(t.elapsed_ms).saturating_sub(prev.ended_ms);
     match ttl_ms(*tp) {
         Some(ttl) if gap > ttl => MissCause::WindowExpired,
@@ -86,8 +84,6 @@ pub fn per_turn(log: &SessionLog) -> Vec<TurnCache> {
     let mut out = Vec::new();
     let mut prev: Option<&TurnRecord> = None;
     for (i, t) in log.turns().iter().enumerate() {
-        // A turn whose provider reported no input tokens (Antigravity over ACP) has no cache
-        // data: it is not a miss.
         let Some(u) = t.usage.filter(|u| t.route.is_some() && u.input_tokens > 0) else { continue };
         let read = u.cached_input_tokens.min(u.input_tokens);
         let rebuilt = u.input_tokens - read;
@@ -98,7 +94,6 @@ pub fn per_turn(log: &SessionLog) -> Vec<TurnCache> {
     out
 }
 
-// ---------------------------------------------------------------- per provider
 
 /// One provider's cache accounting over the session.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -195,7 +190,6 @@ mod tests {
             rec(ProviderId::Claude, "opus", 3000, 100, 6_000),
             rec(ProviderId::Codex, "gpt", 4000, 0, 8_000),
             rec(ProviderId::Codex, "gpt", 5000, 4000, 9_000),
-            // Eleven minutes of silence, then a miss on the same model.
             rec(ProviderId::Codex, "gpt", 6000, 0, 9_000 + 660_000 + 1000),
             rec(ProviderId::Codex, "gpt", 7000, 100, 700_000 + 2000),
         ]);

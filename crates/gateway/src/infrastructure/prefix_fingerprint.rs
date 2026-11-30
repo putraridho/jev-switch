@@ -138,16 +138,13 @@ mod tests {
         let mut step = |name: &str, session: &str, class: &str, text: &str| {
             out.push_str(&format!("=== {name}\n{}\n", observe_request(&watch, session, class, &parse(text))));
         };
-        // Two requests that differ only in where `cache_control` sits and in key order: intact.
         step("first_has_no_predecessor", "s1", "main", r#"{"system":"sys","tools":[{"name":"Bash","description":"d"}],"messages":[{"role":"user","content":[{"type":"text","text":"a","cache_control":{"type":"ephemeral"}}]}]}"#);
         step("cache_control_moved_and_keys_reordered", "s1", "main", r#"{"messages":[{"content":[{"text":"a","type":"text"}],"role":"user"},{"role":"user","content":[{"type":"text","text":"b","cache_control":{"type":"ephemeral"}}]}],"tools":[{"description":"d","name":"Bash"}],"system":"sys"}"#);
-        // Every optional part present: an earlier message edited, with a long text and a non-text block.
         let long = "x".repeat(100);
         let before = format!(r#"{{"system":"sys","tools":[],"messages":[{{"role":"user","content":[{{"type":"text","text":"{long}"}}]}},{{"role":"assistant","content":[{{"type":"tool_use","id":"t","name":"Bash","input":{{}}}}]}},{{"role":"user","content":"tail"}}]}}"#);
         let after = format!(r#"{{"system":"sys","tools":[],"messages":[{{"role":"user","content":[{{"type":"text","text":"{long}!"}}]}},{{"role":"assistant","content":[{{"type":"tool_use","id":"t","name":"Bash","input":{{}}}}]}},{{"role":"user","content":"tail"}},{{"role":"user","content":"new"}}]}}"#);
         step("edited_early_message_first", "s2", "subagent", &before);
         step("edited_early_message", "s2", "subagent", &after);
-        // System and tools changed, and the other class and session are separate chains.
         step("system_and_tools_changed", "s2", "subagent", r#"{"system":"sys2","tools":[{"name":"T"}],"messages":[]}"#);
         step("other_class_has_no_predecessor", "s2", "main", r#"{"system":"sys","messages":[]}"#);
         let actual = out;
@@ -189,7 +186,6 @@ mod tests {
         let d = observe_request(&w, "s", "main", &req("sys", vec![user("a"), user("b"), user("c")]));
         assert_eq!(d["intact"], false);
         assert_eq!(d["tail_only"], true);
-        // An edit further back is a real break.
         let w = PrefixWatch::new();
         observe_request(&w, "s", "main", &req("sys", vec![user("a"), user("b"), user("c")]));
         let d = observe_request(&w, "s", "main", &req("sys", vec![user("a2"), user("b"), user("c"), user("d")]));

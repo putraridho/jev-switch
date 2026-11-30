@@ -145,7 +145,6 @@ mod tests {
     #[test]
     fn a_turn_without_known_usage_teaches_nothing() {
         let mut ratios = Ratios::default();
-        // Cumulative consumption only: the per-request size is unknown, however big the total.
         assert!(!ratios.observe(Claude, 90_000, &usage(None)));
         let unreported = Usage {
             measurement: Measurement::Unavailable,
@@ -187,7 +186,6 @@ mod tests {
         assert_eq!(out.reserve(CharsPerToken::ASSUMED), 1_000 + fixed);
         let behind = Outgoing { catch_up: true, ..out };
         assert_eq!(behind.reserve(CharsPerToken::ASSUMED), 1_000 + HANDOFF_TOKENS + fixed);
-        // A provider whose tokens are smaller than four characters makes the same session bigger.
         let dense = CharsPerToken { milli: 2_000, samples: 3 };
         assert_eq!(out.reserve(dense), 100_000 + 2_000 + fixed);
     }

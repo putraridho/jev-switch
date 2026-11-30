@@ -7,18 +7,13 @@ use super::*;
             answer_text(t, ON, 80),
             format!("{}\n  {}\n    {}\n\n    {}\n    {}\n{}", ink("before"), lk().faint("text"), lk().secondary("fn main() {"), lk().secondary("    let x = 1;"), lk().secondary("}"), ink("after"))
         );
-        // no language, tilde fence, longer closing fence
         assert_eq!(answer_text("~~~\ncode\n~~~~", ON, 80), format!("    {}", lk().secondary("code")));
-        // markdown inside code is not interpreted and not wrapped
         let long = format!("```\n# not a heading **x** {}\n```", "word ".repeat(40));
         let out = answer_text(&long, ON, 30);
         assert!(strip_ansi(&out).contains("# not a heading **x**"));
         assert_eq!(out.matches('\n').count(), 0, "one code line, not wrapped");
-        // a fence shorter than the opening one does not close it
         assert_eq!(answer_text("````\n```\nstill code\n````\nprose", ON, 80), format!("    {}\n    {}\n{}", lk().secondary("```"), lk().secondary("still code"), ink("prose")));
-        // a closing fence cannot carry an info string
         assert_eq!(answer_text("```\n```rust\n```", ON, 80), format!("    {}", lk().secondary("```rust")));
-        // triple backticks inline are not a fence
         assert_eq!(answer_text("use ```x``` here", ON, 80), ink(&format!("use {} here", code("x"))));
     }
 
@@ -31,7 +26,6 @@ use super::*;
         assert_eq!(strip_ansi(&out), "  rust\n        let s = \"hi\";\n\n    fn f() {}");
         assert!(lines[1].contains(&lk().strong("let")) && lines[1].contains(&lk().secondary("\"hi\"")), "{out:?}");
         assert!(lines[3].contains(&lk().strong("fn")), "{out:?}");
-        // a long code line is still not wrapped
         let long = format!("```rust\nlet x = \"{}\";\n```", "word ".repeat(40));
         assert_eq!(answer_text(&long, ON, 30).matches('\n').count(), 1);
     }

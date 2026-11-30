@@ -52,7 +52,6 @@ impl App {
             return None;
         }
         match k.code {
-            // The command menu, as `/` on an empty box opens it.
             KeyCode::Char('p') if self.editor.is_empty() => {
                 self.editor.insert_char('/');
                 self.edited();

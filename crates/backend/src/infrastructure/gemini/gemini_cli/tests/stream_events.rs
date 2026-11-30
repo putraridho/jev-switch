@@ -20,7 +20,6 @@ fn consumption_requires_numeric_input_and_output_but_zero_is_reported() {
     #[test]
     fn gemini_turn_parses_to_narration_tool_and_rebuilt_answer() {
         let events = parse_all(&gemini(), GEMINI_TURN);
-        // Each written piece comes first, for the live screen; the whole text still follows.
         assert_eq!(events.len(), 7, "{events:?}");
         assert_eq!(events[0], Event::TextDelta("I'll read ".into()));
         assert_eq!(events[1], Event::TextDelta("the file.".into()));
@@ -29,7 +28,6 @@ fn consumption_requires_numeric_input_and_output_but_zero_is_reported() {
         assert_eq!(events[4], Event::TextDelta("It says ".into()));
         assert_eq!(events[5], Event::TextDelta("hello.".into()));
         let Event::Finished(f) = &events[6] else { panic!("{:?}", events[6]) };
-        // Only the text after the last tool call is the answer.
         assert_eq!(f.text, "It says hello.");
         assert_eq!(f.session_id.as_deref(), Some("6f1c2d3e-4a5b-4c6d-8e7f-0123456789ab"));
         assert_eq!(f.usage, Usage { input_tokens: 1200, cached_input_tokens: 800, output_tokens: 300, context_tokens: None, ..Usage::default() });

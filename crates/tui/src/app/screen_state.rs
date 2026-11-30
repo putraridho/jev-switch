@@ -469,7 +469,6 @@ impl App {
 
     /// [`App::show`] at `now`: while the screen moves, the new rows ink in.
     pub fn show_at(&mut self, text: &str, now: Instant) {
-        // The answer just shown as it was written lands as it was: no second ink-in.
         let seen = self.preview_dropped.take().is_some_and(|at| now.saturating_duration_since(at) < PREVIEW_HANDOVER);
         let arrives = if seen || self.motion.is_still() { None } else { Some(now) };
         let rows = self.transcript.push_text_at(text, arrives);
@@ -489,7 +488,6 @@ impl App {
     /// running workers' clocks change, once a second, and a slow timer is enough.
     pub fn animating(&self, now: Instant) -> bool {
         let blink = crate::render::motion::BLINK_HALF * 2 * crate::render::motion::REVIEW_BLINKS;
-        // A motion that has just ended still needs its last frame, at the frame rate.
         self.moments.busy()
             || self.working.is_some()
             || self.notice.is_some()

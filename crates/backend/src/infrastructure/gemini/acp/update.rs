@@ -16,7 +16,6 @@ impl Acp {
             Some("agent_message_chunk") if update["content"]["type"] == "text" => {
                 let text = update["content"]["text"].as_str().unwrap_or("");
                 self.text.push_str(text);
-                // The answer as it is written; the finished turn still reports the whole.
                 if !text.is_empty() {
                     return vec![Event::TextDelta(text.to_string())];
                 }
@@ -29,8 +28,6 @@ impl Acp {
                         call[k] = v.clone();
                     }
                 }
-                // Antigravity's first message about a call often has only its name; what it
-                // runs comes in an update. The row waits for that, or for the call to end.
                 if !self.announced.contains(id) {
                     let ended = matches!(call["status"].as_str(), Some("completed" | "failed"));
                     let name = call["name"].as_str().or(call["title"].as_str()).unwrap_or("tool").to_string();
@@ -44,7 +41,6 @@ impl Acp {
                 if let Some(used) = update["used"].as_u64() {
                     self.usage.context_tokens = Some(used);
                 }
-                // The protocol's `size` is the agent's own context window.
                 if let Some(size) = update["size"].as_u64() {
                     self.usage.window_tokens = crate::Usage::narrow(Some(size));
                 }

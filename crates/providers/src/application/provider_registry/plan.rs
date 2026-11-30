@@ -72,7 +72,6 @@ impl Runtime {
             ProviderId::Codex => self.refresh_codex_plan(),
             ProviderId::DeepSeek => self.refresh_balance(),
             ProviderId::Gemini => {
-                // Keep (and save) what an earlier fetch found, then ask again.
                 if let Some(plan) = self.gemini_plan.reading() {
                     self.note_plan(ProviderId::Gemini, plan);
                 }
@@ -110,7 +109,6 @@ impl Runtime {
     /// window has not reset since.
     pub fn plan_usage(&self, p: ProviderId) -> Option<PlanUsage> {
         let now_s = self.host.now_ms() / 1000;
-        // A fresh background answer beats the saved reading before a turn has stored it.
         let fresh = if p == ProviderId::Gemini { self.gemini_plan.reading() } else { None };
         fresh.or_else(|| self.plan.get(&p).cloned()).filter(|u| self.host.plan_is_current(u, now_s))
     }

@@ -53,7 +53,6 @@ pub(super) fn named_secrets(text: &str, urls: &[Finding]) -> Vec<Finding> {
             }
             v += 1;
         }
-        // A quoted value runs to its closing quote on the same line, spaces and all.
         let quoted_end = if escaped_quote {
             text[v..].find("\\\"").filter(|e| !text[v..v + e].contains('\n')).map(|e| v + e)
         } else {
@@ -62,8 +61,6 @@ pub(super) fn named_secrets(text: &str, urls: &[Finding]) -> Vec<Finding> {
         let end = quoted_end.unwrap_or_else(|| text[v..].find(|ch: char| ch.is_whitespace() || matches!(ch, '"' | '\'' | ',' | ';' | ')' | '}')).map_or(text.len(), |e| v + e));
         let value = &text[v..end];
         let counter = lower.contains("token") && ["tokens", "count", "limit", "used", "total", "max", "budget", "len", "length"].iter().any(|w| lower.ends_with(w));
-        // A short value with a digit (`hunter2`, `123456`) is still a password; a short word
-        // without one (`String`, `string`) is a type name.
         let long_enough = value.len() >= MIN_SECRET_VALUE || value.len() >= SHORT_SECRET_VALUE && value.chars().any(|c| c.is_ascii_digit());
         if long_enough && looks_like_a_literal(value) && !(counter && value.chars().all(|c| c.is_ascii_digit())) {
             out.push(Finding { kind: SecretKind::NamedSecret, range: v..end });

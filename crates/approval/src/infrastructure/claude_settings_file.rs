@@ -117,7 +117,6 @@ fn remembered_with_local_trust(tool: &str, input: &crate::domain::tool_input::To
 /// everything was already there.
 pub fn save_always(project: &Path, always: &Always) -> Result<bool, SettingsError> {
     update(project, |settings| {
-        // Every rule is tried (no short-circuit), so all of them end up in the file.
         #[allow(clippy::unnecessary_fold)] // `any` would stop at the first rule already there.
         let rule_added = always.rules.iter().fold(false, |added, rule| settings.add(List::Allow, rule) || added);
         let folder_added = always.folder.as_deref().is_some_and(|dir| settings.add(List::Directories, &dir.to_string_lossy()));

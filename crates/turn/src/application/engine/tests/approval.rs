@@ -4,7 +4,6 @@ use super::*;
 use jev_approval::infrastructure::claude_settings_file;
 use jev_approval::domain::{always_plan, settings_document};
 
-// ------------------------------------------------------------ tool approvals
 
 /// An interactive "CLI": asks to run `cargo test --quiet` through Bash and reports the answer.
 struct AskFake(&'static str);
@@ -228,7 +227,6 @@ async fn the_rule_always_saves_is_not_a_change_of_the_turn_so_undo_keeps_it() {
 #[tokio::test]
 async fn always_that_cannot_be_saved_still_allows_once_and_says_so() {
     let (mut engine, dir) = ask_engine("always-blocked");
-    // `.claude` is a file, so the settings file cannot be created.
     std::fs::write(dir.join(".claude"), "x").unwrap();
     let mut ui = Asked { answers: [Some(Decision::AllowAlways)].into(), ..Asked::default() };
     let report = ask_turn(&mut engine, &mut ui).await;
@@ -311,11 +309,7 @@ impl Ui for OutlivedByTheAnswer {
 
 #[tokio::test]
 async fn ctrl_c_at_the_question_cancels_the_turn_even_when_the_cli_has_already_finished() {
-    // The CLI asks, then (once the question is up) finishes without waiting for the answer.
-    // By the time the person's Ctrl-C at the question is settled it has printed its answer and
-    // exited, so the turn's own end is ready as soon as the cancel is: the Ctrl-C must still win.
     let script = r#"read p; echo $$ > cli.pid; echo "ASK:Bash:cargo test --quiet"; while [ ! -e asked ]; do sleep 0.01; done; echo "FIN:finished anyway""#;
-    // Which of two ready ends a select takes first is not fixed, so try it more than once.
     for round in 0..8 {
         let (mut engine, dir) = ask_engine_running(&format!("interrupt-finished-{round}"), Box::new(move |_| Box::new(AskFake(script))));
         let mut ui = OutlivedByTheAnswer { asked: Asked { answers: [None].into(), ..Asked::default() }, dir: dir.clone() };
@@ -351,7 +345,6 @@ async fn code_allowed_tools_answers_a_cli_that_asks_the_host_even_with_nobody_to
     let report = ask_turn(&mut engine, &mut ui).await;
     assert_eq!((report.status, report.text.as_str()), (TurnStatus::Answered, "ran"));
     assert!(ui.hints.iter().any(|t| t.contains("allowed (CODE_ALLOWED_TOOLS)") && t.contains("cargo test")), "{:?}", ui.hints);
-    // Plan mode changes nothing, so the rules do not apply there: still denied.
     let mut plan = engine.with_allowed_tools("Bash(cargo test:*)");
     plan.set_mode(Mode::Plan);
     let report = ask_turn(&mut plan, &mut Mute::default()).await;

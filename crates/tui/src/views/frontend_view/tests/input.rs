@@ -13,7 +13,6 @@ fn the_idle_screen_is_the_header_the_prompt_on_its_underline_and_the_status_line
     assert_eq!(render(&a, 40, Instant::now(), OFF).rows[3], "EDIT   auto                   [⇧⇥] mode", "a hint that does not fit is left off whole");
     assert_eq!(f.rows.len(), 4, "nothing else is boxed or listed: {:?}", f.rows);
     assert_eq!(f.cursor, Some((1, 2)));
-    // With colour the placeholder is faint and the underline in the empty colour.
     let on = render(&a, 70, Instant::now(), ON);
     assert!(on.rows[1].ends_with(&format!("{FAINT}ask anything · / commands · @ files · ! shell{RESET}")), "{:?}", on.rows[1]);
     assert_eq!(on.rows[2], format!("{EMPTY}{}{RESET}", "─".repeat(69)));
@@ -69,7 +68,6 @@ fn typing_a_slash_opens_the_menu_above_the_box_with_names_and_descriptions() {
     assert!(f.rows[2..dashed].iter().all(|r| !r.contains('`') && display_width(r) <= 79), "short rows, no backticks: {s}");
     a.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), Instant::now());
     assert!(screen(&a, 80).contains("\n/provider auto|off\n"), "the detail follows the selection");
-    // With colour nothing is filled: the selected row is ink, marked with ▸.
     let on = render(&a, 80, Instant::now(), ON);
     let row = on.rows.iter().find(|r| strip_ansi(r).starts_with("▸ Route across providers or Claude only")).expect("the selected row");
     assert!(!row.contains("\x1b[48;"), "{row:?}");
@@ -86,7 +84,6 @@ fn a_long_message_wraps_above_the_underline_and_the_cursor_follows() {
     assert_eq!(f.rows[3], format!("  {}", "word ".repeat(6)));
     assert_eq!(f.rows[4], "─".repeat(39));
     assert_eq!(f.cursor, Some((3, 32)));
-    // Past INPUT_ROWS the text scrolls with the cursor and the status line counts the lines.
     typed(&mut a, &"word ".repeat(60));
     let f = render(&a, 40, Instant::now(), OFF);
     let under = f.rows.iter().position(|r| r.starts_with('─')).unwrap_or_default();

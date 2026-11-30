@@ -66,7 +66,6 @@ impl Memory {
         if self.notes.len() >= MAX_NOTES {
             return Err(MemoryError::Full);
         }
-        // The same note twice adds nothing.
         if !self.notes.contains(&note) {
             self.notes.push(note);
         }

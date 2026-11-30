@@ -132,7 +132,6 @@ mod tests {
         const GOLDEN: &str = golden!("judgment/jev_request.txt");
         let sent = |call: std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>, listener| body_sent(call, listener);
 
-        // Every optional part present: a state with nested values and two question kinds.
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let client = TypeSafe::with_url("k", &format!("http://{}/v1/systemone", listener.local_addr().unwrap()));
         let state = json!({ "request": "fix the \"login\" bug\n", "recent_context": "earlier text", "previous": { "ask": "a", "answer": "b" } });
@@ -142,7 +141,6 @@ mod tests {
         });
         let full = sent(Box::pin(async { client.ask_many(state, questions).await.unwrap(); }), listener).await;
 
-        // Everything optional absent: one solo question, an empty state.
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let client = TypeSafe::with_url("k", &format!("http://{}/v1/systemone", listener.local_addr().unwrap()));
         let solo = sent(Box::pin(async { client.ask_many(json!({ "request": "hi" }), json!({ "q": choice_question("pick", json!({ "a": "A" })) })).await.unwrap(); }), listener).await;

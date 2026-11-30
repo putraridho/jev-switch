@@ -17,7 +17,6 @@ use super::*;
         rt.cooldowns.start_in(Claude, None, NOW, &|_, _| None, &|_| false);
         assert!(!rt.usable(NOW + 1).contains(some_model(Claude)));
         assert!(rt.usable(NOW + 1).contains(some_model(Codex)));
-        // Default cooldown is an hour; after that the provider is back.
         assert!(rt.usable(NOW + 2 * 60 * MINUTE_MS).contains(some_model(Claude)));
     }
 

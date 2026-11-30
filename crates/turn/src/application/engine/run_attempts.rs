@@ -28,17 +28,13 @@ impl Engine {
     ) -> TurnReport {
         let signals = judged.signals(prompt);
         let jev = judged.log_signals();
-        // Legacy mode is the old single-provider path: one attempt, no failover.
         let max_attempts = if matches!(judged, Judged::Providers(_)) { self.guards.failover.max_attempts.min(MAX_ATTEMPTS) } else { 1 };
-        // Every attempt decides from the state the turn started with, so the hold
-        // counter advances once per user turn however many models fail.
         let base = self.routing.clone();
         let mut excluded: HashSet<(ProviderId, String)> = HashSet::new();
         let mut notes: Vec<String> = Vec::new();
         let mut last_failure: Option<Attempt> = None;
         let mut attempts = 0;
         let mut tool_calls = 0u32;
-        // What the person added while the turn ran, kept for a retry on another model.
         let mut steered: Vec<String> = Vec::new();
         loop {
             if cancel.is_cancelled() {
@@ -68,8 +64,6 @@ impl Engine {
                     return TurnReport { tool_calls, ..TurnReport::ended(TurnStatus::NoRoute, message, attempts) };
                 }
             };
-            // Reserve the budget for this attempt: a paid model that would pass a cap with what is
-            // spent and reserved is set aside, and another model is chosen.
             let prompt_tokens =
                 self.ratios.get(chosen.spec.provider).tokens (prompt.len()) + self.last_context_tokens;
             let hold = match self.guards.hold(chosen.spec.provider, chosen.spec.id, prompt_tokens) {
@@ -87,15 +81,11 @@ impl Engine {
             self.attempt_started_ms = (self.now)();
             self.runtime.begin_attempt(chosen.spec.provider,self.attempt_started_ms);
             if attempts == 1 {
-                // The state the first model starts from, so a failover's changes count too.
                 *before = self.snapshot_tree(cancel, true).await;
             }
             ui.route_facts(&chosen.facts);
-            // What was added during an earlier attempt goes to the next model only if the policy
-            // lets that model have it.
             let provider = chosen.spec.provider;
             let (allowed, kept_out): (Vec<String>, Vec<String>) = steered.iter().cloned().partition(|t| self.guards.text_permitted(&self.dir, t, provider));
-            // They left the queue when the first model took them: say what did not follow.
             for text in &kept_out {
                 let shown = text.lines().next().unwrap_or_default();
                 ui.note(&format!("not passed on to {provider} (your privacy rules), so this model does not have what you added during the turn: {shown}"));
@@ -108,8 +98,6 @@ impl Engine {
                 self.turn_activity.own.push(jev_approval::domain::settings_document::LOCAL_SETTINGS.to_string());
             }
             self.log_attempt(&attempt, &jev, attempts, &notes);
-            // Settle the reservation with what the attempt used, answered, failed or cancelled; a
-            // failure with no report is unknown consumption, never zero.
             let usage = match &attempt.result {
                 Ok(out) => out.usage,
                 Err(error) => error.usage.unwrap_or(Usage { measurement: Measurement::Unavailable, ..Usage::default() }),
@@ -133,8 +121,6 @@ impl Engine {
             }
             let err = match attempt.result.clone() {
                 Ok(out) => {
-                    // A model cannot come back by itself: say so when it left work running or
-                    // promised to report later.
                     if !attempt.background_noticed {
                         let running = jev_shared::domain::background::spawned(&attempt.tools) + attempt.background_results;
                         if let Some(notice) = jev_shared::domain::background::notice(running, jev_shared::domain::background::promises_update(&out.text)) {
@@ -148,8 +134,6 @@ impl Engine {
             };
             self.record_failed(&with_steered(prompt, &steered), &attempt, &err);
             let spec = attempt.chosen.spec;
-            // A fresh reading: the attempt may have run for minutes, and "resets in 3h20m"
-            // counts from when the error arrived, not from when the attempt began.
             let failed_at = (self.now)();
             let retry_note = if crate::domain::mcp_access::access_failure(&err.message) {
                 for model in jev_catalog::domain::model_table::models().iter().filter(|m| m.provider == spec.provider) {

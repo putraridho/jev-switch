@@ -136,7 +136,6 @@ fn task_lines(input: &ToolInput) -> Vec<String> {
 
 fn bash_review(input: &ToolInput) -> Review {
     let Some(command) = input.str_field("command") else { return Review { lines: all_fields(input), ..Review::default() } };
-    // Options such as `dangerouslyDisableSandbox` change what the command may do.
     let notes = input
         .fields()
         .filter(|(k, _)| !matches!(*k, "command" | "description" | "timeout"))

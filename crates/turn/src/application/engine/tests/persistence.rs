@@ -18,7 +18,6 @@ async fn new_session_forgets_the_conversation_but_not_the_pin_or_cooldowns() {
     assert_eq!(r.started().last().unwrap().session, None, "a fresh session resumes nothing");
 }
 
-// ------------------------------------------------------------------ saved sessions
 
 struct StateDir(PathBuf);
 
@@ -54,7 +53,6 @@ async fn a_session_is_saved_after_every_turn_and_resumed_by_a_new_engine() {
     assert!(file.starts_with(session_file::project_sessions_dir(&state.0, &repo.0)), "{file:?}");
     assert!(session_file::session_files(&state.0, &repo.0).contains(&file), "saved in the database");
 
-    // A fresh process: nothing in memory, same folder.
     let mut again = persisting(&repo, &state, &[Claude]);
     assert_eq!(again.engine.sessions.turns(), 0);
     let info = again.engine.resume().unwrap();
@@ -65,7 +63,6 @@ async fn a_session_is_saved_after_every_turn_and_resumed_by_a_new_engine() {
     assert_eq!(again.engine.sessions.recent_context(2, 50), r.engine.sessions.recent_context(2, 50));
     assert_eq!(session_file::saved_session_info_in(&state.0, &repo.0, NOW).unwrap().turns, 2);
 
-    // The CLI session is continued, not restarted.
     again.turn("third request", want(TaskType::Feature)).await;
     assert_eq!(again.started()[0].session.as_deref(), Some("sess-claude"));
     assert_eq!(again.engine.sessions.turns(), 3);
@@ -108,7 +105,6 @@ async fn new_session_starts_another_file_and_leaves_the_old_one_resumable() {
     let new = r.engine.session_path().unwrap().to_path_buf();
     assert_ne!(old, new);
     assert_eq!(r.engine.sessions.turns(), 1, "the new session starts empty");
-    // The old one is what /resume brings back.
     assert_eq!(r.engine.resume().unwrap().turns, 1);
     assert_eq!(r.engine.session_path(), Some(old.as_path()));
     assert!(r.engine.sessions.recent_context(1, 50).contains("hello"));
@@ -130,11 +126,9 @@ async fn a_new_sessions_first_turn_does_not_overwrite_the_previous_one() {
     let first = session_of(&repo, &state, &["one", "two", "three"], NOW).await;
     assert_eq!(session_file::saved_session_info_in(&state.0, &repo.0, NOW).unwrap().turns, 3);
 
-    // The startup offer was `previous session: 3 turns`; the user ignores it and types.
     let second = session_of(&repo, &state, &["a new topic"], NOW + 1000).await;
     assert_ne!(first.engine.session_path(), second.engine.session_path());
 
-    // The 3-turn conversation is intact: it is what is left after the newer one.
     let mut third = persisting(&repo, &state, &[Claude]);
     third.clock.store(NOW + 2000, Ordering::SeqCst);
     assert_eq!(third.engine.resume().unwrap().turns, 1, "the most recent session comes first");
@@ -156,7 +150,6 @@ async fn resuming_continues_the_resumed_file_and_a_further_resume_steps_back() {
     assert_eq!(session_file::session_files(&state.0, &repo.0).len(), 2, "no third session");
     assert_eq!(r.engine.resume().unwrap().turns, 2, "the older session is next; the running one is skipped");
     assert_ne!(r.engine.session_path(), Some(recent.as_path()));
-    // With only two sessions, the running one is always skipped, so it alternates.
     r.engine.resume().unwrap();
     assert_eq!(r.engine.session_path(), Some(recent.as_path()));
 }
@@ -171,11 +164,9 @@ async fn the_resume_list_is_newest_first_named_by_the_first_message_and_any_can_
     let list = r.engine.resumable().unwrap();
     let shown: Vec<_> = list.iter().map(|e| (e.title.as_str(), e.info.turns)).collect();
     assert_eq!(shown, vec![("rename the crate", 1), ("fix the parser", 2)]);
-    // The older one, not the newest, is taken; and it is continued in place.
     let info = r.engine.resume_from(&list[1].path).unwrap();
     assert_eq!(info.turns, 2);
     assert_eq!(r.engine.session_path(), Some(list[1].path.as_path()));
-    // The running session is not offered again.
     let after: Vec<_> = r.engine.resumable().unwrap().iter().map(|e| e.title.clone()).collect();
     assert_eq!(after, vec!["rename the crate".to_string()]);
 }
@@ -221,7 +212,6 @@ fn old_file(repo: &Repo, path: &Path, prompts: &[&str]) {
 #[tokio::test]
 async fn a_session_saved_by_an_older_version_in_one_file_is_still_resumed() {
     let (repo, state) = (Repo::new("persist-legacy", false), StateDir::new("persist-legacy"));
-    // Where the oldest versions kept it, before the database existed.
     let legacy = session_file::legacy_session_file(&state.0, &repo.0);
     old_file(&repo, &legacy, &["from before"]);
     assert_eq!(session_file::saved_session_info_in(&state.0, &repo.0, NOW).unwrap().turns, 1);
@@ -238,7 +228,6 @@ async fn two_programs_on_one_session_never_overwrite_each_other() {
     let (repo, state) = (Repo::new("persist-two", false), StateDir::new("persist-two"));
     let first = session_of(&repo, &state, &["shared start"], NOW).await;
     let key = first.engine.session_path().unwrap().to_path_buf();
-    // The terminal and the desktop both open it.
     let mut terminal = persisting(&repo, &state, &[Claude]);
     let mut desktop = persisting(&repo, &state, &[Claude]);
     terminal.engine.resume_from(&key).unwrap();
@@ -252,7 +241,6 @@ async fn two_programs_on_one_session_never_overwrite_each_other() {
     assert!(kept.sessions.recent_context(3, 80).contains("from the terminal"));
     let forked = session_file::load_path(&repo.0, &fork).unwrap();
     assert!(forked.sessions.recent_context(3, 80).contains("from the desktop"));
-    // Each keeps saving to its own from then on.
     desktop.turn("more", want(TaskType::Feature)).await;
     assert_eq!(desktop.engine.session_path(), Some(fork.as_path()));
 }
@@ -289,7 +277,6 @@ async fn a_damaged_old_file_is_left_out_and_a_new_session_saves_beside_it() {
 #[tokio::test]
 async fn a_save_that_cannot_be_written_never_fails_the_turn_but_save_now_says_why() {
     let repo = Repo::new("persist-ro", false);
-    // A regular file where the state directory should be.
     let blocker = std::env::temp_dir().join(format!("jev-turn-blocker-{}", std::process::id()));
     std::fs::write(&blocker, "x").unwrap();
     let mut r = rig_in(repo.0.clone(), &states_for(&[Claude]), OK);

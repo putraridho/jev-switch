@@ -39,28 +39,23 @@ async fn cancelling_a_running_turn_returns_quickly_without_retry_or_an_answer() 
     assert!(report.text.is_empty() && report.usage.is_none());
     assert!(report.message.contains("cancelled"));
 
-    // Nothing was retried on the other provider, and nothing else moved.
     assert_eq!(r.started().len(), 1);
     assert_eq!(r.engine.routing.current, routing_before);
     assert!(r.engine.runtime.cooldowns.active(a, NOW).is_none());
     assert!(r.engine.runtime.unusable_models.is_empty() && r.engine.runtime.blocked.is_empty());
-    // Half an answer was never shown as one; the tool progress was.
     assert!(r.ui.texts.is_empty(), "{:?}", r.ui.texts);
     assert!(r.ui.seen.contains(&"tool:Read a.rs".to_string()));
     assert!(r.engine.sessions.session_id(a).is_none(), "a cancelled turn gives no session id");
 
-    // The next catch-up tells the model the turn was cut short.
     let b = if a == Claude { Codex } else { Claude };
     let text = r.engine.sessions.catch_up(b, "", 10_000).expect("recorded");
     assert!(text.contains("add a retry to the client") && text.contains("FAILED"), "{text}");
     assert!(text.contains("interrupted by the user before it finished; files may be partly changed"), "{text}");
     assert!(!text.contains("half an answer"));
-    // The turn log row says so.
     let row: Value = serde_json::from_str(std::fs::read_to_string(&log).unwrap().lines().next().unwrap()).unwrap();
     assert_eq!((row["ok"].clone(), row["error_kind"].clone(), row["cancelled"].clone()), (json!(false), json!("cancelled"), json!(true)));
     let _ = std::fs::remove_file(&log);
 
-    // The session goes on: the same model takes the next turn.
     r.ui.cancel_on_tool = None;
     r.script(a, OK);
     let next = r.turn("try again", want(TaskType::Feature)).await;
@@ -96,7 +91,6 @@ async fn a_cancel_between_attempts_keeps_the_real_failure_and_adds_the_interrupt
     let a = first_choice(TaskType::Feature, &ready);
     r.script(a, QUOTA);
     let cancel = Cancel::new();
-    // The failover note is shown after the first attempt failed, before the second starts.
     r.ui.cancel_on_note = Some(cancel.clone());
     let judged = Judged::Providers(Some(want(TaskType::Feature)));
     let report = r.engine.run_judged_cancellable("add a retry", judged, &mut r.ui, &cancel).await;

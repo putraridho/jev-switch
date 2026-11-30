@@ -86,10 +86,8 @@ fn after_the_pause_one_trial_attempt_decides() {
     rt.begin_attempt(Gemini, later);
     assert!(!rt.usable(later + 1).has_provider(Gemini), "others wait for the trial");
     assert!(rt.render(later + 1).contains("being tried after a pause"));
-    // The trial fails: the breaker opens again, for longer.
     fail(&mut rt, Gemini, ErrorKind::Empty, 1, later + 2);
     assert_eq!(rt.paused_left(Gemini, later + 2), Some(2 * FIRST_PAUSE_MS));
-    // The next trial answers: closed.
     let again = later + 2 + 2 * FIRST_PAUSE_MS;
     rt.begin_attempt(Gemini, again);
     rt.note_success(Gemini, again + 1);

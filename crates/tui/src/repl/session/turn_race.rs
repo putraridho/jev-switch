@@ -40,7 +40,6 @@ impl SigInt {
 impl Interrupt for SigInt {
     fn wait(&mut self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
         Box::pin(async move {
-            // A closed stream never fires: it must not look like a Ctrl-C.
             if self.0.recv().await.is_none() {
                 std::future::pending::<()>().await;
             }
@@ -182,19 +181,15 @@ pub async fn run_turn(engine: &mut Engine, console: &Console, prompt: &str, inte
                 console.set_activity("stopping...");
                 tokio::select! {
                     report = &mut turn => Some(report),
-                    // Dropping `turn` at the end of this block kills what is still running.
                     _ = press_outside_pager(interrupt, console) => None,
                 }
             }
         }
     };
-    // A pager still open (its question was withdrawn) keeps the terminal until it is closed.
     console.pager_closed().await;
     if let Some(a) = ahead {
         a.finish();
     }
-    // Ctrl-C stops a turn as a signal, or as a key at an approval question (which reads keys
-    // raw): either way it is not Esc, and the queue goes.
     let cancelled = report.as_ref().is_some_and(|r| r.status == TurnStatus::Cancelled);
     if stopped_by == Some(StopKey::CtrlC) || (cancelled && stopped_by != Some(StopKey::Esc)) {
         drop_queue(console);

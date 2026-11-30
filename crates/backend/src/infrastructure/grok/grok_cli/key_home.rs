@@ -55,7 +55,6 @@ pub fn sync_mirror(real: &Path, mirror: &Path) -> io::Result<()> {
         if is_link && !wanted {
             std::fs::remove_file(&path)?;
         } else if !is_link && is_login_file(&name.to_string_lossy()) {
-            // A login written here (a `/login` inside a routed turn) would beat the key again.
             remove_any(&path)?;
         }
     }

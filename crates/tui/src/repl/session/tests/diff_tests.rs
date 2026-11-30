@@ -17,14 +17,12 @@ async fn diff_shows_the_turn_and_undo_asks_first_and_refuses_without_a_terminal(
     run(&mut r, "/diff nothing.txt").await;
     assert!(r.out.text().contains("No changes to show for nothing.txt") || r.out.text().contains("No differences"), "{}", r.out.text());
 
-    // No terminal: it lists what it would do and refuses.
     r.out.clear();
     run(&mut r, "/undo").await;
     let u = r.out.text();
     assert!(u.contains("Would revert 1 file") && u.contains("a.txt") && u.contains("Not undone: asking needs a terminal"), "{u}");
     assert_eq!(std::fs::read_to_string(r.dir.join("a.txt")).unwrap(), "one\ntwo\n", "nothing was touched");
 
-    // A "no" leaves it, a "yes" puts the file back.
     let asked = Arc::new(Mutex::new(Vec::new()));
     for (answer, expect_reverted) in [(false, false), (true, true)] {
         r.out.clear();

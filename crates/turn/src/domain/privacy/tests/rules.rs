@@ -10,10 +10,8 @@ fn a_blocked_path_in_the_prompt_refuses_those_providers_only() {
     let v = check(&p, "rotate \"deploy/a.pem\".");
     assert!(jev_shared::ALL_PROVIDERS.iter().all(|p| !v.permits(*p)));
     assert!(v.refusal_line().starts_with("privacy policy: deploy/a.pem"));
-    // Absolute paths, ./ and :line suffixes still hit.
     assert!(!check(&p, "see /work/app/secrets/x.rs:12").permits(ProviderId::Grok));
     assert!(!check(&p, "see ./secrets/x.rs").permits(ProviderId::Grok));
-    // A prompt that names nothing sensitive is open.
     assert_eq!(check(&p, "explain the parser"), Verdict::open());
 }
 

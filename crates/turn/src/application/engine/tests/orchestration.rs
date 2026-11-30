@@ -2,7 +2,6 @@
 
 use super::*;
 
-// ------------------------------------------------------------ orchestration
 
 /// A multi-part request: Jev's `multi_part` is above the cutoff.
 fn multi(task: TaskType) -> ProviderWant {
@@ -46,7 +45,6 @@ async fn a_multi_part_top_route_runs_on_a_planner_with_the_delegate_tool() {
 #[tokio::test]
 async fn a_multi_part_everyday_route_is_planned_by_a_top_model() {
     let mut r = orchestrating(rig(&[Claude, Codex]));
-    // Multi-part, and a Feature turn normally goes to an Everyday model: the planner is a top one.
     r.turn("add the endpoint, the page and the docs", multi(TaskType::Feature)).await;
     let started = r.started();
     assert!(find(started[0].provider, &started[0].model).is_some_and(|m| m.tier == catalog::Tier::Top), "{}", started[0].model);
@@ -59,16 +57,13 @@ async fn with_require_top_orchestration_needs_both_multi_part_and_a_top_route() 
     let mut r = orchestrating(rig(&[Claude, Codex]));
     let strict = Setup { bin: Some(PathBuf::from("/bin/delegate_mcp")), config_dir: std::env::temp_dir(), gate: GateSettings { cutoff: 0.7, require_top: true } };
     r.engine = r.engine.with_orch_setup(Some(strict));
-    // Multi-part, but a Feature turn normally goes to an Everyday model.
     r.turn("add the endpoint, the page and the docs", multi(TaskType::Feature)).await;
-    // A Top route, but not multi-part.
     r.turn("why does this deadlock", ProviderWant { continues_p: 0.1, ..want(TaskType::Review) }).await;
     assert!(r.attached.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
 async fn a_planner_is_never_a_provider_without_mcp_support() {
-    // Review's first choice is Codex, then Gemini; with Codex missing the normal route is Gemini Argon, which cannot take the tool.
     let mut r = orchestrating(rig(&[Gemini, Claude]));
     let report = r.turn("rebuild the whole importer", multi(TaskType::Review)).await;
     assert_eq!(report.status, TurnStatus::Answered);

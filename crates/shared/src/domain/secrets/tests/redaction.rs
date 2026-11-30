@@ -15,7 +15,6 @@ fn private_key_blocks_go_whole_even_when_cut_off() {
     assert_eq!(r.text, "before\n[REDACTED:private-key]\nafter");
     let cut = redact("x\n-----BEGIN PRIVATE KEY-----\nMIIEow");
     assert_eq!(cut.text, "x\n[REDACTED:private-key]");
-    // A public key or a certificate is not secret.
     assert!(redact("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----").is_clean());
 }
 
@@ -32,7 +31,6 @@ fn redaction_keeps_surrounding_text_and_reports_kinds() {
     let r = redact("a sk-ant-api03-abcdefghijklmnopqrstuvwx b DB_PASSWORD=hunter2hunter2 c");
     assert_eq!(r.text, "a [REDACTED:anthropic-key] b DB_PASSWORD=[REDACTED:named-secret] c");
     assert_eq!(r.kinds, vec![SecretKind::AnthropicKey, SecretKind::NamedSecret]);
-    // Redacting twice changes nothing more.
     assert!(redact(&r.text).is_clean());
 }
 

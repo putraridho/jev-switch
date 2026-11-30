@@ -20,7 +20,6 @@ fn colour_adds_escapes_but_never_changes_the_text() {
     let plain = render_diff(&parse(DIFF), &opts(80, Layout::Unified), OFF);
     let coloured = render_diff(&parse(DIFF), &opts(80, Layout::Unified), ON);
     assert!(coloured.contains('\x1b'));
-    // The tint runs past the text to a common edge; the text itself is the same.
     let trimmed: Vec<String> = strip_ansi(&coloured).lines().map(|l| l.trim_end().to_string()).collect();
     assert_eq!(trimmed.join("\n"), plain);
 }

@@ -171,7 +171,6 @@ impl<W: Write> Screen<W> {
         let mut buf = String::from(SYNC_ON);
         self.to_top(&mut buf);
         buf.push_str(CLEAR_DOWN);
-        // Raw mode: a line feed alone does not return to the first column.
         for line in crate::render::printable(text).split('\n') {
             buf.push_str(line);
             if self.styled {
@@ -224,7 +223,6 @@ impl<W: Write> Screen<W> {
             buf.push_str("\r\x1b[2K");
             buf.push_str(new);
         }
-        // Back to the cursor's place.
         match at.cmp(&self.cursor_row) {
             std::cmp::Ordering::Less => buf.push_str(&format!("\x1b[{}B", self.cursor_row - at)),
             std::cmp::Ordering::Greater => buf.push_str(&format!("\x1b[{}A", at - self.cursor_row)),
@@ -292,7 +290,6 @@ mod tests {
         let mut buf = String::new();
         push_skipping_blanks(&mut buf, "chat        \x1b[2m┊\x1b[0m side   ");
         assert_eq!(buf, "chat\x1b[8C\x1b[2m┊\x1b[0m side");
-        // Short runs stay spaces; spaces inside a style may paint a background, so they stay.
         let mut buf = String::new();
         push_skipping_blanks(&mut buf, "a  b\x1b[48;5;1m      x\x1b[m      y");
         assert_eq!(buf, "a  b\x1b[48;5;1m      x\x1b[m\x1b[6Cy");
@@ -329,9 +326,7 @@ mod tests {
         s.draw(&frame(&["work", "╭──╮", "│ › │", "╰──╯", "footer"], Some((2, 4))));
         s.draw(&frame(&["box"], None));
         let out = written(s);
-        // The first frame: rows, then up 2 from the footer to the text row, column 4.
         assert!(out.contains("work\r\n╭──╮\r\n│ › │\r\n╰──╯\r\nfooter\x1b[2A\r\x1b[4C\x1b[?25h"), "{out:?}");
-        // The second: up 2 rows (the cursor row) to the top, clear, draw.
         assert!(out.contains("\x1b[2A\r\x1b[J\x1b[?25lbox"), "{out:?}");
     }
 
@@ -354,7 +349,6 @@ mod tests {
         s.draw(&frame(&["⠙ work 1s", "╭──╮", "│ › │", "╰──╯", "footer"], Some((2, 4))));
         let out = String::from_utf8(s.into_inner()).unwrap_or_default();
         let tick = &out[before..];
-        // From the cursor row (2) up 2 to the working row, rewrite it, down 2, back to column 4.
         assert_eq!(tick, "\x1b[?2026h\x1b[?25l\x1b[2A\r\x1b[2K⠙ work 1s\x1b[2B\r\x1b[4C\x1b[?25h\x1b[?2026l");
     }
 
@@ -362,7 +356,6 @@ mod tests {
     fn a_resize_never_climbs_above_the_live_area() {
         let mut s = Screen::new(Vec::new(), true);
         s.draw(&frame(&["x".repeat(30).as_str(), "y".repeat(30).as_str(), "z"], Some((2, 0))));
-        // Narrowed twice before a redraw: still two rows up, to the live area's first row.
         s.resized();
         s.resized();
         s.erase();

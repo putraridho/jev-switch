@@ -131,7 +131,6 @@ fn temp_dir(tag: &str) -> PathBuf {
 impl FakeWorktrees {
     fn new() -> Arc<Self> {
         let base = temp_dir("fake");
-        // The "main tree", where a read-only worker runs in place.
         std::fs::create_dir_all(base.join("repo")).unwrap();
         Arc::new(Self { base, ..Self::default() })
     }
@@ -273,7 +272,6 @@ fn delegator_on(wt: &Arc<FakeWorktrees>, ready: &[ProviderId], task: TaskType, s
         .with_clock(Box::new(|| NOW))
         .with_idle_timeout(Duration::from_millis(500))
         .with_planner("claude:claude-opus-5-5".into())
-        // No test command known: work goes to review unless a test says otherwise.
         .with_checks(Box::new(FakeChecks { command: None, outcome: CheckRun::Passed, ran: Arc::default() }))
 }
 

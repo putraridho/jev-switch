@@ -125,7 +125,6 @@ fn save_image(bytes: &[u8], state: Option<&Path>) -> Result<String, String> {
         }
         let mut file = options.open(&path)?;
         file.write_all(bytes)?;
-        // A file URL handles spaces and quotes without depending on shell quoting.
         let path = path.canonicalize()?;
         let encoded = path
             .to_string_lossy()

@@ -76,10 +76,8 @@ pub(super) fn worker_chips(state_dir: Option<&std::path::Path>, project: &std::p
             files: Vec::new(),
         })
         .collect();
-    // Without a team start there is no team to have failed in.
     let since = since_ms.or_else(|| open.iter().map(|w| now.saturating_sub(w.age_ms)).min());
     let rows = since.map(|since| delegations_since(project, since)).unwrap_or_default();
-    // What each finished worker changed, for the files two of them share.
     for w in open.iter_mut().filter(|w| !w.running) {
         if let Some(d) = rows.iter().rev().find(|d| d.ok && d.worker_id.as_deref() == Some(w.id.as_str())) {
             w.files.clone_from(&d.files_changed);

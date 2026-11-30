@@ -20,7 +20,6 @@ impl Delegator {
             Verdict::Review(reason) => reason,
             Verdict::Passed { command } => match self.auto_apply(&result.worker_id, &patch, result.files_changed()).await {
                 Ok(()) => {
-                    // A worktree that will not go is reported by `forget` and cleaned by recovery later.
                     let _ = self.forget(&result.worker_id).await;
                     result.landing = Landing::AutoMerged { command };
                     return result;

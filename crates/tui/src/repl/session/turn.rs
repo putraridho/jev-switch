@@ -32,7 +32,6 @@ impl Repl {
     /// Run `sent` as a turn and keep it in the session's log under `label`. The waiting
     /// notes are dropped once a model was started (they went with it).
     pub async fn run_recorded(&mut self, sent: &str, label: &str, io: &mut Io<'_>) -> Flow {
-        // The marker names what the person asked, not the notes that went along with it.
         self.mark_turn_started(label);
         self.plan_before = views::turns::plan_readings(&self.engine.runtime);
         let started = Instant::now();
@@ -44,8 +43,6 @@ impl Repl {
                 Flow::Aborted
             }
             TurnEnd::Done(report, elapsed) => {
-                // The notes (a `/compact` summary, `!command` output) are kept until a model
-                // has answered with them: a failed or stopped turn must not lose them.
                 if report.status == TurnStatus::Answered {
                     self.carry.clear();
                 }
@@ -93,7 +90,6 @@ impl Repl {
             self.console.err(&format!("{}\n", uifmt::no_route_message(&task, &rows, style)));
         }
         if report.attempts == 0 && report.status != TurnStatus::Cancelled {
-            // Nothing was started, so there is no summary to give.
             self.console.err("");
             return;
         }
@@ -106,7 +102,6 @@ impl Repl {
         if bell_after(elapsed, jev_shared::infrastructure::env_file::lookup("JEV_BELL").as_deref()) {
             self.console.bell();
         }
-        // Changes other processes made during the turn: said apart from the turn's own files.
         let warning = report.changes.as_ref().and_then(|c| c.outside.warning());
         if let Some(w) = warning {
             self.console.err(&format!("  {} {}\n", Notice::NeedsYou.paint(self.console.err_style()), w));

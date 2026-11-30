@@ -47,7 +47,6 @@ pub(super) async fn handle(line: &str, server: &Server) -> Option<String> {
     }
     let id = msg.get("id").filter(|i| !i.is_null())?.clone();
     let Some(method) = msg["method"].as_str() else {
-        // A response to something we never sent, or junk with an id.
         return msg.get("result").is_none().then(|| rpc_error(&id, -32600, "invalid request: no method"));
     };
     let params = &msg["params"];

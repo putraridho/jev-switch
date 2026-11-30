@@ -46,7 +46,6 @@ pub fn process_alive(pid: u32) -> bool {
     #[cfg(unix)]
     {
         let Ok(pid) = i32::try_from(pid) else { return true };
-        // Signal 0 only checks; EPERM means it exists and belongs to someone else.
         unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
     }
     #[cfg(not(unix))]
@@ -60,7 +59,6 @@ pub fn process_alive(pid: u32) -> bool {
 /// then the pid belongs to a newer, unrelated process (the number was reused).
 #[cfg(any(test, unix))]
 fn started_after(elapsed_secs: u64, now_ms: u64, marker_started_ms: u64) -> bool {
-    // `ps` shows whole seconds, so allow a little slack.
     now_ms.saturating_sub(elapsed_secs.saturating_mul(1000)) > marker_started_ms.saturating_add(2000)
 }
 
@@ -160,7 +158,6 @@ mod tests {
         assert!(marker_path(&state, std::process::id()).exists());
         end(&state);
         assert!(!marker_path(&state, std::process::id()).exists());
-        // Our own marker, left behind and with its process "gone".
         begin(&state, Path::new("/p"), "fix the parser\nsecond", 5);
         let found = take_interrupted(&state, Path::new("/p"), &|_: &Marker| false);
         assert_eq!(found.len(), 1);
@@ -195,7 +192,6 @@ mod tests {
         assert_eq!(parse_etime("05:07"), Some(307));
         assert_eq!(parse_etime("1-02:03:04"), Some(86_400 + 7_384));
         assert_eq!(parse_etime("junk"), None);
-        // A marker written at t=10s; a process that has run 5s at t=1000s began long after it.
         assert!(started_after(5, 1_000_000, 10_000));
         assert!(!started_after(995, 1_000_000, 10_000));
         #[cfg(unix)]

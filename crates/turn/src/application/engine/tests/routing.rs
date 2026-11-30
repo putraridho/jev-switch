@@ -12,7 +12,6 @@ async fn a_provider_that_is_not_usable_is_never_started() {
     assert!(!calls.is_empty());
     assert!(calls.iter().all(|p| *p == Claude), "{calls:?}");
 
-    // A cooling provider is as unusable as one that is not installed.
     let mut r = rig(&[Claude, Codex]);
     r.engine.runtime.cool_down(Claude, None, NOW);
     for task in TaskType::ALL {
@@ -40,7 +39,6 @@ fn avoid_deepseek_when(task: &str) -> jev_routing::domain::user_rules::Rules {
 
 #[tokio::test]
 async fn a_team_pin_still_answers_to_the_persons_task_rules() {
-    // The repo pins deepseek; the person's rule forbids it for this turn's task.
     for task in [TaskType::Security, TaskType::Feature] {
         let mut r = rig(&[Claude, DeepSeek]);
         r.engine.guards.rules = avoid_deepseek_when(&task.to_string());
@@ -56,7 +54,6 @@ async fn a_team_pin_still_answers_to_the_persons_task_rules() {
 
 #[tokio::test]
 async fn a_team_pin_that_cannot_serve_the_task_routes_automatically_and_says_so() {
-    // No rules at all: deepseek is barred for security work by the catalog.
     let mut r = rig(&[Claude, DeepSeek]);
     r.engine.set_team_pin(Pin::Provider(DeepSeek));
     let report = r.turn("harden the auth flow", want(TaskType::Security)).await;
@@ -96,7 +93,6 @@ async fn a_team_pin_to_an_unusable_model_is_reported_not_swapped() {
 
 #[tokio::test]
 async fn a_team_pin_that_fails_during_the_turn_fails_over_to_automatic_routing() {
-    // A pinned model that gives an empty answer is skipped for the rest of the turn.
     let mut r = rig(&[Claude, DeepSeek]);
     r.engine.set_team_pin(Pin::Model(Claude, "claude-opus-5-5".into()));
     r.script(Claude, EMPTY);
@@ -105,7 +101,6 @@ async fn a_team_pin_that_fails_during_the_turn_fails_over_to_automatic_routing()
     assert_eq!(report.provider, Some(DeepSeek));
     assert!(r.ui.routes.iter().any(|s| s.contains("pin") && s.contains("skipped")), "{:?}", r.ui.routes);
 
-    // A pinned provider that hits its limit mid-turn is cooled down.
     let mut r = rig(&[Claude, DeepSeek]);
     r.engine.set_team_pin(Pin::Provider(Claude));
     r.script(Claude, QUOTA);
@@ -123,7 +118,6 @@ async fn a_person_pin_ignores_task_rules_but_a_team_pin_without_conflict_applies
     assert_eq!(report.provider, Some(DeepSeek));
     assert!(r.ui.routes[0].contains("pinned by .jev/team.json"), "{:?}", r.ui.routes);
 
-    // The person's own pin keeps its behaviour: rules step aside.
     let mut r = rig(&[Claude, DeepSeek]);
     r.engine.guards.rules = avoid_deepseek_when("feature");
     r.engine.set_pin(Pin::Provider(DeepSeek));
@@ -164,12 +158,10 @@ async fn routing_off_is_claude_only_with_one_attempt() {
     assert!(r.factory_calls.lock().unwrap().iter().all(|p| *p == Claude));
     assert!(r.ui.routes[0].contains("claude") && r.ui.routes[0].contains(MODEL_STRONG));
 
-    // An easier turn holds Opus (warm cache) instead of dropping at once.
     let easy = CodeWant { tier: 1, confident: true, reason: "everyday".into(), signals: Value::Null.into() };
     let report = r.engine.run_judged("thanks", Judged::Legacy(easy), &mut r.ui).await;
     assert_eq!(report.model.as_deref(), Some(MODEL_STRONG));
 
-    // A failure is reported; there is no failover in this mode.
     r.script(Claude, QUOTA);
     let again = CodeWant { tier: 1, confident: true, reason: "everyday".into(), signals: Value::Null.into() };
     let before = r.started().len();

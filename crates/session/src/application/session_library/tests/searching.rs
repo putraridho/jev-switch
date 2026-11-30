@@ -14,7 +14,6 @@ fn search_finds_words_in_replies_across_projects_and_shows_the_line() {
 
 #[test]
 fn a_line_whose_lowercase_is_longer_does_not_break_the_snippet() {
-    // U+0130 lowercases to three bytes, so an offset found in the copy is not one of the line.
     let state = temp("fold");
     let proj = state.join("proj");
     std::fs::create_dir_all(&proj).unwrap();
@@ -22,7 +21,6 @@ fn a_line_whose_lowercase_is_longer_does_not_break_the_snippet() {
     let hits = search(scan_all(&DbSessions, &state), &Query::parse("foo").unwrap(), NOW);
     assert_eq!(hits.len(), 1);
     assert!(hits[0].snippet.as_deref().unwrap().contains("foo"), "{:?}", hits[0].snippet);
-    // Longer than the lead-in, so a character count off by one per U+0130 would skip past it.
     let long = format!("{} foo {}", "\u{130}".repeat(40), "z".repeat(200));
     put(&state, &proj, 2, vec![turn(ProviderId::Claude, "ask", &long, &[])]);
     let hits = search(scan_all(&DbSessions, &state), &Query::parse("foo").unwrap(), NOW);
@@ -39,7 +37,6 @@ fn a_word_ending_in_capital_sigma_is_found_in_the_snippet() {
     let hits = search(scan_all(&DbSessions, &state), &Query::parse("ΟΔΟΣ").unwrap(), NOW);
     assert_eq!(hits.len(), 1);
     assert!(hits[0].snippet.as_deref().unwrap().contains("ΟΔΟΣ"), "{:?}", hits[0].snippet);
-    // Not final before an apostrophe and a letter (σ), so only the later one matches.
     let line = format!("ΟΔΟΣ'Α {} ΟΔΟΣ end", "a".repeat(100));
     put(&state, &proj, 2, vec![turn(ProviderId::Claude, "ask", &line, &[])]);
     let hits = search(scan_all(&DbSessions, &state), &Query::parse("ΟΔΟΣ").unwrap(), NOW);

@@ -253,7 +253,6 @@ impl Delegator {
         Self::off_thread(move || f(&*worktrees)).await?
     }
 
-    // ---- the registry
 
     /// Write the worker's record as the registry now has it: saved when it has a worktree,
     /// removed when it is gone, nothing while it is only a reserved slot. The registry

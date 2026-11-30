@@ -75,7 +75,6 @@ pub(in crate) fn remove_file_and_empty_parents(root: &Path, rel: &str) -> Result
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(io_err("could not look at", rel, e)),
     }
-    // Directories the turn created for this file go with it; a non-empty one stays.
     let mut dir = target.parent();
     while let Some(d) = dir.filter(|d| *d != root) {
         if std::fs::remove_dir(d).is_err() {

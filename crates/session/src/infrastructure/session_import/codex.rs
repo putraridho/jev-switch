@@ -26,7 +26,6 @@ pub(super) fn codex_rollouts(root: &Path) -> Vec<PathBuf> {
 
 
 pub(super) fn codex_cwd(path: &Path) -> Option<String> {
-    // Only the first line is wanted: do not read a multi-megabyte rollout to get it.
     let mut first = String::new();
     std::io::BufRead::read_line(&mut std::io::BufReader::new(std::fs::File::open(path).ok()?), &mut first).ok()?;
     serde_json::from_str::<CodexLine>(first.trim_end()).ok()?.payload?.cwd
@@ -83,7 +82,6 @@ impl CodexPayload {
         }
         match args.and_then(|a| a.command) {
             Some(CodexCommand::Line(c)) => Some(tool_summary("bash", Some(&c))),
-            // `["bash", "-lc", "cargo test"]`: the script is the last word.
             Some(CodexCommand::Argv(argv)) => Some(tool_summary("bash", argv.last().map(String::as_str))),
             None => Some(tool_summary(name, None)),
         }

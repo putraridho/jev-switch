@@ -179,7 +179,6 @@ pub fn display_width(s: &str) -> usize {
 /// dropped too. Untrusted text must go through [`clean`] before it is painted: this cannot
 /// tell its SGRs from ours. Width 0 gives an empty string.
 pub fn truncate_to_width(s: &str, width: usize) -> String {
-    // Plain text that fits, the common case: one measure, no copy work beyond the result.
     if !s.chars().any(char::is_control) && s.width() <= width {
         return s.to_string();
     }
@@ -215,7 +214,6 @@ pub fn wrap_styled(line: &str, width: usize) -> Vec<String> {
     let (text, sgrs) = scan(line, !NO_COLOUR_ANYWHERE.load(Ordering::Relaxed), false);
     let indent_len = text.len() - text.trim_start_matches(' ').len();
     let indent = if text[..indent_len].width() * 2 < width { &text[..indent_len] } else { "" };
-    // Byte ranges of `text`, one per row.
     let mut rows: Vec<(usize, usize)> = Vec::new();
     let mut start = 0;
     while start < text.len() {
@@ -236,7 +234,6 @@ pub fn wrap_styled(line: &str, width: usize) -> Vec<String> {
             }
             fit = i + g.len();
         }
-        // A break at the last space that fits, unless the row would hold nothing but indent.
         let end = match space.filter(|&s| s <= fit && !rest[..s].trim().is_empty()) {
             Some(s) => s,
             None => fit.max(rest.grapheme_indices(true).next().map_or(rest.len(), |(_, g)| g.len())),
@@ -253,7 +250,6 @@ pub fn wrap_styled(line: &str, width: usize) -> Vec<String> {
         if n > 0 {
             row.push_str(indent);
         }
-        // Styles opened on an earlier row, and any SGR that sat in the dropped spaces.
         while next_sgr < sgrs.len() && sgrs[next_sgr].0 < from {
             track(&mut active, sgrs[next_sgr].1);
             next_sgr += 1;
@@ -298,7 +294,6 @@ fn cut_at(text: &str, budget: usize) -> usize {
         }
         end = i + g.len();
     }
-    // Sums of clusters can disagree with the measure of the whole run; never overflow.
     while end > 0 && text[..end].width() > budget {
         end = text[..end].grapheme_indices(true).next_back().map_or(0, |(i, _)| i);
     }
@@ -363,7 +358,6 @@ mod tests {
         assert_eq!(rows.join(" "), notice, "nothing lost but the spaces at the breaks");
         assert_eq!(wrap_styled("fits", 10), ["fits"]);
         assert_eq!(wrap_styled("a abcdefghijklmnop b", 6), ["a", "abcdef", "ghijkl", "mnop b"]);
-        // A hanging indent keeps a block's shape.
         assert_eq!(wrap_styled("  Paid money (hard: a paid attempt is refused)", 20), ["  Paid money (hard:", "  a paid attempt is", "  refused)"]);
         for row in wrap_styled(&"word ".repeat(50), 17) {
             assert!(display_width(&row) <= 17, "{row:?}");
@@ -436,11 +430,9 @@ mod tests {
         assert_eq!(truncate_to_width("hello world", 8), "hello w…");
         assert_eq!(truncate_to_width("hello", 0), "");
         assert_eq!(truncate_to_width("hello", 1), "…");
-        // a wide char that would straddle the budget is left out
         assert_eq!(truncate_to_width("日本語", 4), "日…");
         assert_eq!(truncate_to_width("日本語", 5), "日本…");
         assert_eq!(truncate_to_width("日本語", 6), "日本語");
-        // style is kept and closed
         let cut = truncate_to_width("\x1b[2mhello world\x1b[0m", 6);
         assert_eq!(cut, "\x1b[2mhello…\x1b[0m");
         assert_eq!(display_width(&cut), 6);
@@ -473,7 +465,6 @@ mod tests {
 
     #[test]
     fn truncate_measures_after_cleaning_and_keeps_clusters_whole() {
-        // A dropped control used to split what joined once it was gone.
         for (s, w) in [("#8\u{c}\u{fe0f}\u{17b3d}|--", 7), ("8\x07\u{fe0f}", 1), ("8\x1b[2J\u{fe0f}", 1)] {
             let t = truncate_to_width(s, w);
             assert!(display_width(&t) <= w, "{s:?} at {w}: {t:?}");
@@ -487,7 +478,6 @@ mod tests {
 
     #[test]
     fn long_input_is_cut_in_one_pass() {
-        // Thousands of columns, styled and plain: each is measured once, not per character.
         let long = format!("\x1b[2m{}\x1b[0m", "word ".repeat(2000));
         let cut = truncate_to_width(&long, 80);
         assert_eq!(display_width(&cut), 80);
@@ -505,14 +495,12 @@ mod tests {
 
     #[test]
     fn emoji_sequences_measure_as_one_glyph() {
-        // The old hand-written tables counted these per code point (family 6, heart 1).
         for (s, w) in [("👍🏽", 2), ("👨\u{200d}👩\u{200d}👧", 2), ("🇯🇵", 2), ("❤\u{fe0f}", 2), ("a👍🏽b", 4)] {
             assert_eq!(display_width(s), w, "{s:?}");
         }
         assert_eq!(char_width('日'), 2);
         assert_eq!(char_width('\u{301}'), 0);
         assert_eq!(char_width('\n'), 0);
-        // truncation agrees with the measure, even across a sequence
         for s in ["👨\u{200d}👩\u{200d}👧 family", "❤\u{fe0f}❤\u{fe0f}❤\u{fe0f}", "👍🏽👍🏽👍🏽"] {
             for w in 0..14 {
                 assert!(display_width(&truncate_to_width(s, w)) <= w, "{s:?} at {w}");

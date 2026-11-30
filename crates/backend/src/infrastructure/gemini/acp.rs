@@ -109,8 +109,6 @@ impl Acp {
         let Some(id) = ev["id"].as_u64() else { return vec![] };
         let label = self.agent.label();
         if let Some(error) = ev.get("error") {
-            // Grok puts the reason in `data` ("Rate limited" / "subscription:free-usage-exhausted:
-            // You've used all the included free usage ..."): the classifier needs it.
             let message = error["message"].as_str().unwrap_or("request failed");
             let detail = error["data"].as_str().filter(|d| !d.trim().is_empty()).map(|d| format!(": {d}")).unwrap_or_default();
             return vec![Event::Failed { message: format!("{label}: {message}{detail}") }];
@@ -144,8 +142,6 @@ impl Acp {
                     self.outbound.push(rpc(3, "session/set_model", json!({"sessionId":self.session,"modelId":req.model})));
                     return vec![];
                 }
-                // Use only advertised modes. Auto decisions stay in jev-code, as with
-                // Claude: accept edits, then ask the host about shell commands.
                 let aliases: &[&str] = match req.mode {
                     Mode::Ask => &["default", "ask"],
                     Mode::Edit | Mode::Auto => &["accept-edits", "auto_edit", "autoEdit"],
@@ -162,7 +158,6 @@ impl Acp {
             }
             3 => self.outbound.push(rpc(4, "session/set_mode", json!({"sessionId":self.session,"modeId":self.mode}))),
             4 => {
-                // session/load replays history; none of it is this turn's answer.
                 self.active = true;
                 self.text.clear();
                 self.calls.clear();
@@ -180,8 +175,6 @@ impl Acp {
                         message: format!("{label} stopped: {}", result["stopReason"].as_str().unwrap_or("unknown reason")),
                     }];
                 }
-                // A command still reported as running when the turn ends was left in the
-                // background (Antigravity moves slow commands there): nothing will report on it.
                 let running = self.calls.values().filter(|c| c["kind"] == "execute" && c["status"] == "in_progress").count();
                 let mut out: Vec<Event> = jev_shared::domain::background::notice(running, false).filter(|_| running > 0).map(Event::Hint).into_iter().collect();
                 if let Some(usage) = prompt_usage::reported(&result["usage"], self.usage.context_tokens,

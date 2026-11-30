@@ -4,7 +4,6 @@ impl Inner {
     /// Columns right now: what the terminal reports, else the configured width.
     pub(super) fn width(&self) -> usize {
         let cols = self.screen.as_ref().and_then(|s| s.columns()).unwrap_or(self.cfg.width).max(1);
-        // The front end's chat pane may be narrower than the terminal.
         terminal::width_cap().map_or(cols, |cap| cols.min(cap)).max(1)
     }
 
@@ -26,9 +25,6 @@ impl Inner {
         if self.asking.is_some() || self.held.is_some() {
             return;
         }
-        // Each row is redrawn in place (`\r`, erase the row), which only works while it is ONE
-        // screen row: so it is cut by display width to one column short of the live width,
-        // since a full row wraps on terminals that wrap at the last column.
         let budget = self.width().saturating_sub(1);
         let style = self.cfg.err_style;
         let field = self.type_ahead.then(|| uifmt::input_row(&self.draft, self.queued.len(), budget, style));
@@ -40,7 +36,6 @@ impl Inner {
             terminal::note_cursor_hidden(true);
             frame.push_str(uifmt::hide_cursor());
         }
-        // The cursor is on the last row of what was drawn: go up to the first, then redraw.
         if l.rows > 1 {
             frame.push_str(uifmt::up_row());
         }
@@ -81,7 +76,6 @@ impl Inner {
         }
         self.disturb_question();
         self.erase();
-        // Last line of defence: only our colours reach the terminal (see `printable`).
         let text = &*uifmt::printable(text);
         let _ = self.err.write_all(text.as_bytes());
         if !text.ends_with('\n') {
@@ -102,9 +96,7 @@ impl Inner {
         }
         self.disturb_question();
         self.erase();
-        // The two streams share one screen: finish what is pending on stderr first.
         let _ = self.err.flush();
-        // Last line of defence: only our colours reach the terminal (see `printable`).
         let text = &*uifmt::printable(text);
         let _ = self.out.write_all(text.as_bytes());
         if !text.ends_with('\n') {
@@ -129,8 +121,6 @@ impl Inner {
         }
         self.live = Some(Live { label: "routing".into(), activity: None, started: Instant::now(), rows: 0 });
         if let Some(screen) = &self.screen {
-            // Remember what the terminal had, so `end` puts back exactly that: a person who
-            // runs with echo already off must not find it switched on.
             self.echo_before = screen.echo();
             if self.echo_before == Some(true) {
                 screen.set_echo(false);
@@ -140,7 +130,6 @@ impl Inner {
     }
 
     pub(super) fn end(&mut self) {
-        // A withdrawn question's key reader may still be restoring the terminal mode.
         settle_key_readers_from_async();
         self.erase();
         self.live = None;
@@ -188,7 +177,6 @@ impl Inner {
         let lk = uifmt::look::Look::new(style);
         for h in run {
             match uifmt::roles::shell::command_of(&h.summary) {
-                // A command whose result never came is still shown, with no status to claim.
                 Some(command) if h.folded.is_none() && !h.resolved => rows.push(uifmt::shell_row_unfinished(command, width, &lk)),
                 _ => rows.extend(h.rows),
             }
@@ -221,15 +209,11 @@ impl Inner {
 
     /// Print the held assistant text: as narration (a tool call followed it) or as the answer.
     pub(super) fn flush_text(&mut self, narration: bool) {
-        // Whatever was being written is finished (or was not the answer): the preview goes
-        // before the text is laid out below.
         self.discard_preview();
         let Some(text) = self.pending_text.take() else { return };
         self.flush_run();
         let (style, width) = (self.cfg.out_style, self.width());
         let shown = if narration && !show_narration() {
-            // Between tool calls only the calls show; what the model said lives on the
-            // working row for as long as it is the latest thing.
             let latest = uifmt::strip_ansi(&text).lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default().to_string();
             if !latest.is_empty() {
                 self.set_activity(&latest);
@@ -238,8 +222,6 @@ impl Inner {
         } else if narration {
             self.step(uifmt::narration(&text, style, width))
         } else {
-            // On the interactive screen the answer shares the margin of the rows around it,
-            // its speaker in the left column; `JEV_CODE_GUTTER=1` asks for the same column here.
             if self.front.is_some() || attribution_gutter_enabled() {
                 let speaker = self.last_route.as_ref().map_or(String::new(), |r| uifmt::roles::prose::speaker_name(&r.provider, &r.model));
                 uifmt::answer_panel(&uifmt::answer_text(&text, style, uifmt::look::turn_width(width).saturating_sub(uifmt::look::GUTTER)), &speaker, style, width)

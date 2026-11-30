@@ -56,7 +56,6 @@ pub async fn run() -> Result<()> {
     anyhow::ensure!(max_inflight > 0 && max_inflight <= Semaphore::MAX_PERMITS, "JEV_GATEWAY_MAX_INFLIGHT is out of range");
     let app = Arc::new(App {
         router: Router::new(TypeSafe::from_env()?, 1.0).with_jev_timeout_from(&jev_shared::infrastructure::system_host::SystemHost).with_strong_threshold(env_f64("CODE_STRONG_THRESHOLD", CODE_STRONG_THRESHOLD))
-            // Fable for the hardest Opus-bound turns; JEV_FABLE=off keeps tiers 0-2.
             .with_worker_cheap(std::env::var("WORKER_CHEAP_P").ok().and_then(|v| v.parse().ok()))
             .with_top_threshold(std::env::var("JEV_FABLE").map_or(true, |v| v != "off").then(|| env_f64("FABLE_THRESHOLD", TOP_THRESHOLD))),
         http: reqwest::Client::builder()
@@ -75,7 +74,6 @@ pub async fn run() -> Result<()> {
         orch: Orch {
             enabled: std::env::var("JEV_ORCH").map_or(true, |v| v != "off"),
             cutoff: env_f64("ORCH_TRIGGER_P", ORCH_TRIGGER_P),
-            // Leaked once at startup: routing hands out &'static model names.
             planner: Box::leak(std::env::var("ORCH_PLANNER").unwrap_or_else(|_| MODEL_STRONG.into()).into_boxed_str()),
             planner_pinned: std::env::var("ORCH_PLANNER").is_ok(),
             require_opus: std::env::var("ORCH_REQUIRE_OPUS").map_or(true, |v| v != "0" && v != "off"),

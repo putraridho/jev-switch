@@ -113,17 +113,9 @@ pub(super) fn plain_host(url: &str) -> Result<&str, Refusal> {
 pub fn rule_for(tool: &str, input: &ToolInput, blocked_path: Option<&str>, places: &Places) -> Result<String, Refusal> {
     match tool {
         "Bash" => bash_rule(input.str_field("command").ok_or(Refusal::NoRule)?),
-        // Claude Code checks every file-editing tool (Write, Edit, MultiEdit, NotebookEdit)
-        // against `Edit(path)` rules only; it accepts a `Write(path)` rule but never matches a
-        // write against it. Path anchors: `//path` is absolute, `~/path` the home folder,
-        // `/path` relative to the settings source (the project), `path` the current folder.
-        // https://code.claude.com/docs/en/permissions ("Read and Edit", and "`Write(path)`,
-        // `Glob(path)`, and `Grep(path)` rules don't match"). The rule is always `//absolute`,
-        // with a relative `file_path` resolved against the project the tool runs in.
         "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => {
             let key = if tool == "NotebookEdit" { "notebook_path" } else { "file_path" };
             let path = literal_path(input.str_field(key).or(blocked_path).ok_or(Refusal::NoRule)?)?;
-            // Collecting the components drops a `./` the path started with.
             let path: PathBuf = places.project.join(path).components().collect();
             grantable_file(&path, places)?;
             Ok(format!("Edit({})", abs_path_rule(&path)))
@@ -135,10 +127,6 @@ pub fn rule_for(tool: &str, input: &ToolInput, blocked_path: Option<&str>, place
             if target.starts_with(&places.project) {
                 return Ok(format!("Read({})", abs_path_rule(&target)));
             }
-            // Outside the project the whole folder is what the user is vouching for; a file
-            // read has its folder, a search or listing already names one. The folder is
-            // judged like any other permanent grant: reading `~/.bashrc` must not become
-            // "read everything in the home folder".
             let dir = if tool == "Read" { target.parent().ok_or(Refusal::FolderTooBroad)?.to_path_buf() } else { target };
             grantable_folder(&dir, places)?;
             Ok(format!("Read({}/**)", abs_path_rule(&dir)))

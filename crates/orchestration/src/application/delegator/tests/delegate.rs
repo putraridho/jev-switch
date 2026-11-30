@@ -27,7 +27,6 @@ async fn two_delegations_get_two_separate_directories() {
     assert_ne!(a.worker_id, b.worker_id);
     let dirs: HashSet<_> = r.started.lock().unwrap().iter().map(|s| s.2.clone()).collect();
     assert_eq!(dirs.len(), 2, "workers never share a directory");
-    // Run together, the second pick sees the first as live and goes to the other provider.
     let providers: HashSet<_> = r.started.lock().unwrap().iter().map(|s| s.0).collect();
     assert_eq!(providers.len(), 2, "parallel workers spread across providers");
 }
@@ -68,7 +67,6 @@ async fn an_unusable_provider_never_starts_and_no_worker_is_reported_plainly() {
     assert!(!res.ok);
     assert!(r.started.lock().unwrap().is_empty(), "nothing was started");
     assert!(res.error.unwrap().contains("no usable worker model"));
-    // And a worker only ever starts on a ready provider.
     let r = rig(&[Codex], TaskType::Feature);
     r.d.delegate(brief("x")).await;
     assert!(r.started.lock().unwrap().iter().all(|s| s.0 == Codex));
@@ -164,18 +162,14 @@ async fn failing_tests_send_the_work_to_review_with_their_output() {
 
 #[tokio::test]
 async fn every_other_reason_falls_back_to_review_without_touching_the_main_tree() {
-    // No test command known (the rig's default).
     let r = rig(&[Claude], TaskType::Feature);
     assert_eq!(r.d.delegate(brief("x")).await.landing, Landing::Review(ReviewReason::NoTestCommand));
-    // The planner asked to review: the tests do not even run.
     let (r, ran) = tested(rig(&[Claude], TaskType::Feature), CheckRun::Passed);
     assert_eq!(r.d.delegate(DelegateRequest { review: true, ..brief("x") }).await.landing, Landing::Review(ReviewReason::Asked));
     assert!(ran.lock().unwrap().is_empty());
-    // Auto-merge switched off.
     let (mut r, _) = tested(rig(&[Claude], TaskType::Feature), CheckRun::Passed);
     r.d = r.d.with_auto_merge(false);
     assert_eq!(r.d.delegate(brief("x")).await.landing, Landing::Review(ReviewReason::Off));
-    // Tests too slow, or not runnable.
     let (r, _) = tested(rig(&[Claude], TaskType::Feature), CheckRun::TimedOut { after: Duration::from_secs(900) });
     let res = r.d.delegate(brief("x")).await;
     assert!(res.render().contains("ran longer than 15 minutes"), "{}", res.render());
@@ -221,7 +215,6 @@ async fn a_read_only_worker_reads_the_main_tree_in_plan_mode_with_no_worktree() 
     assert!(lock(&r.d.live).is_empty(), "nothing to merge or discard");
     let text = res.render();
     assert!(text.contains("done (read-only)") && text.contains("did the piece") && !text.contains("merge(") && !text.contains("files changed"), "{text}");
-    // An editing worker still runs in the default mode.
     r.d.delegate(brief("x")).await;
     assert_eq!(r.modes.lock().unwrap()[1], Mode::default());
 }
@@ -235,7 +228,6 @@ async fn a_read_only_worker_on_a_cli_without_real_plan_mode_gets_a_throwaway_wor
     let id = &res.worker_id;
     assert_eq!(r.started.lock().unwrap()[0].2, r.wt.base.join(id), "not the user's folder");
     assert_eq!(*r.modes.lock().unwrap(), [Mode::Plan], "asked for plan mode anyway");
-    // The fake worker "changed" a file: it is reported and thrown away, never merged.
     assert_eq!(res.landing, Landing::Report { discarded: vec![format!("{id}.rs")] });
     assert_eq!(*r.wt.removed.lock().unwrap(), [r.wt.base.join(id)]);
     assert!(r.wt.applied.lock().unwrap().is_empty() && lock(&r.d.live).is_empty());
@@ -276,7 +268,6 @@ async fn each_attempt_is_logged_with_planner_worker_signals_and_files() {
 
 #[tokio::test]
 async fn parallel_delegations_claim_their_slot_before_the_worktree_exists() {
-    // Making a worktree takes a while, and all pickers run before any of them finishes.
     let r = rig_on(FakeWorktrees::slow(Duration::from_millis(100)), &[Claude, Codex, Gemini], TaskType::Feature);
     let (a, b, c) = tokio::join!(r.d.delegate(brief("one")), r.d.delegate(brief("two")), r.d.delegate(brief("three")));
     assert!(a.ok && b.ok && c.ok, "{:?} {:?} {:?}", a.error, b.error, c.error);
@@ -295,13 +286,10 @@ async fn a_reserved_slot_is_released_when_the_worktree_cannot_be_made() {
 
 #[tokio::test]
 async fn slow_git_work_of_parallel_workers_overlaps() {
-    // Each checkout waits until both are running at once: one after the other, the first
-    // would wait out its limit alone and the peak would stay 1.
     let r = rig_on(FakeWorktrees::meeting(Duration::from_millis(50), 2), &[Claude, Codex], TaskType::Feature);
     let (a, b) = tokio::join!(r.d.delegate(brief("one")), r.d.delegate(brief("two")));
     assert!(a.ok && b.ok, "{:?} {:?}", a.error, b.error);
     assert_eq!(r.wt.creating.peak(), 2, "the two checkouts ran one after the other");
-    // Merges touch the one main tree, its index and the rollback snapshot: one at a time.
     let (x, y) = tokio::join!(r.d.merge(&a.worker_id, None), r.d.merge(&b.worker_id, None));
     assert!(x.is_ok() && y.is_ok());
     assert_eq!(r.wt.applying.peak(), 1, "two merges overlapped on the main tree");

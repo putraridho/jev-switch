@@ -59,7 +59,6 @@ impl TerminalKey {
         let (send, answer) = tokio::sync::oneshot::channel();
         let flag = cancel.clone();
         let reader = std::thread::spawn(move || {
-            // A reader of a withdrawn question may still be restoring the terminal.
             settle_key_readers();
             if let Some(key) = lineedit::approval::read_answer(always, &flag) {
                 let _ = send.send(key);
@@ -73,7 +72,6 @@ impl Future for TerminalKey {
     type Output = AnswerKey;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<AnswerKey> {
-        // A reader that stopped without a key (it cannot, unless cancelled) counts as no.
         Pin::new(&mut self.answer).poll(cx).map(|key| key.unwrap_or(AnswerKey::No))
     }
 }
@@ -98,8 +96,6 @@ mod tests {
 
     #[test]
     fn dropping_a_terminal_key_wait_does_not_block_on_its_reader() {
-        // A reader that takes a while to notice the cancel (a slow poll): the drop returns at
-        // once and the reader is settled by whoever touches the terminal next.
         let cancel = Arc::new(AtomicBool::new(false));
         let flag = cancel.clone();
         let reader = std::thread::spawn(move || {

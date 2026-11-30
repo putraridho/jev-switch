@@ -33,7 +33,6 @@ pub(super) fn reject_links(source: &Path, rel: &Path, shown: &str) -> Result<(),
 
 pub(super) fn read_manifest(dir: &Path) -> Result<Manifest, MarketError> {
     let file = dir.join(MANIFEST);
-    // The manifest holds the checksums: it must be the package's own file.
     if std::fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink()) {
         return fail(format!("{} is a symbolic link; it must be a file of the package", file.display()));
     }
@@ -57,8 +56,6 @@ pub(super) fn walk(dir: &Path, base: &Path, out: &mut Vec<PathBuf>) {
     for entry in read.filter_map(Result::ok) {
         let path = entry.path();
         let Ok(kind) = entry.file_type() else { continue };
-        // `file_type` does not follow links. A link is never packed: it could lead back up
-        // (an endless walk) or out of the extension (a private file or folder in a package).
         if kind.is_symlink() {
             continue;
         }
@@ -79,7 +76,6 @@ pub fn pack(dir: &Path, name: &str, version: &str) -> Result<Manifest, MarketErr
     let mut files = Vec::new();
     for top in ALLOWED_DIRS {
         let folder = dir.join(top);
-        // A linked top folder is a link like any other.
         if std::fs::symlink_metadata(&folder).is_ok_and(|m| m.file_type().is_symlink()) {
             continue;
         }

@@ -177,7 +177,6 @@ fn whats_new_from(log: &str, current: &str, all: bool, style: Style, width: usiz
     let found = versions(log);
     let unreleased_first = found.first().is_some_and(|(v, _)| *v == "Unreleased");
     for (i, (version, items)) in found.iter().enumerate() {
-        // The newest entry, and the current version when entries not yet released sit above it.
         if !(all || i == 0 || (unreleased_first && *version == current)) {
             continue;
         }

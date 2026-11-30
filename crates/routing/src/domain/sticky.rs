@@ -39,7 +39,6 @@ impl Sticky {
             return (cur - 1, format!("downgrade after holding {MAX_HOLD} easier turns: {}", w.reason));
         }
         if !w.confident {
-            // Uncertain turn: keep the streak so one vague message doesn't erase progress.
             return (cur, format!("stay (warm cache): {}", w.reason));
         }
         self.lower_streak += 1;

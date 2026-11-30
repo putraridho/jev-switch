@@ -75,7 +75,6 @@ impl Delegator {
         };
         let deadline = timeout.map(|t| tokio::time::Instant::now() + t);
         for mut rx in receivers {
-            // An error means the task died: it counts as ended and is reported below.
             let ended = async move {
                 let _ = rx.wait_for(|done| *done).await;
             };

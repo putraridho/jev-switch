@@ -143,7 +143,6 @@ mod tests {
         let now = std::fs::read_to_string(dir.join("f.txt")).unwrap();
         assert!(now.contains("line 2\n") && now.contains("line TWENTY-EIGHT"), "{now}");
 
-        // The hunk no longer matches: refused, file untouched.
         let e = revert_hunk(&GitWorkingTree, &dir, &files[0], 0).unwrap_err();
         assert!(e.contains("f.txt changed since"), "{e}");
         assert_eq!(std::fs::read_to_string(dir.join("f.txt")).unwrap(), now);

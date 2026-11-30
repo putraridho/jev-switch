@@ -98,7 +98,6 @@ pub fn plan(facts: &Facts, running: &str) -> Plan {
         let to = facts.upstream_version.clone().unwrap_or_else(|| "?".into());
         Plan::Update { from: running.to_string(), to, pull: true, incoming: facts.incoming.clone(), behind: facts.behind, upstream }
     } else {
-        // Nothing to pull, but the checkout may be newer than what is installed (pulled by hand).
         match &facts.local_version {
             Some(local) if local != running => {
                 Plan::Update { from: running.to_string(), to: local.clone(), pull: false, incoming: Vec::new(), behind: 0, upstream }
@@ -106,8 +105,6 @@ pub fn plan(facts: &Facts, running: &str) -> Plan {
             _ => return Plan::UpToDate { version: running.to_string() },
         }
     };
-    // Changes to tracked files matter only when something would happen: a pull could clash
-    // with them, and a reinstall would build them.
     if !facts.changed.is_empty() {
         let shown: Vec<&str> = facts.changed.iter().take(5).map(String::as_str).collect();
         return Plan::Refused(format!(
@@ -174,12 +171,7 @@ pub fn check_with(dir: &Path, fetch_env: &[(&str, &str)]) -> Result<Facts, Strin
     let Some(up) = upstream.clone() else {
         return Ok(Facts { upstream: None, changed, ahead: 0, behind: 0, incoming: Vec::new(), upstream_version: None, local_version });
     };
-    // `origin/main` → fetch `origin`. No `--tags`: the check reads the branch, not tags, and
-    // `--tags` fails the whole fetch when a local tag differs from the remote one ("would
-    // clobber existing tag"). A plain fetch still follows new tags on the fetched history.
     let remote = up.split_once('/').map_or(up.as_str(), |(r, _)| r);
-    // Output is captured, so successful fetches remain quiet in the UI. Do not ask git to
-    // suppress diagnostics: a failed transport may otherwise leave only "failed" to show.
     git_env(dir, &["fetch", remote], fetch_env)?;
     let counts = git(dir, &["rev-list", "--left-right", "--count", "HEAD...@{upstream}"])?;
     let mut parts = counts.split_whitespace().map(|n| n.parse::<usize>().unwrap_or(0));
@@ -198,7 +190,6 @@ pub fn check_with(dir: &Path, fetch_env: &[(&str, &str)]) -> Result<Facts, Strin
 /// output line by line to `on_line`. Returns the version now installed.
 pub fn apply(dir: &Path, pull: bool, on_line: &mut dyn FnMut(&str)) -> Result<String, String> {
     if pull {
-        // `--ff-only`: if anything moved since the check, refuse rather than merge.
         git(dir, &["merge", "--ff-only", "--quiet", "@{upstream}"])?;
     }
     let run = crate::app::host::shell::run_shell(&format!("./{INSTALL_SCRIPT}"), dir, on_line);
@@ -413,7 +404,6 @@ mod tests {
     #[test]
     fn nothing_newer_is_up_to_date() {
         assert_eq!(plan(&facts(), "1.2.0"), Plan::UpToDate { version: "1.2.0".into() });
-        // Local commits not pushed yet, same version installed: nothing to do either.
         assert_eq!(plan(&Facts { ahead: 2, ..facts() }, "1.2.0"), Plan::UpToDate { version: "1.2.0".into() });
     }
 
@@ -483,7 +473,6 @@ mod tests {
         assert!(lines.contains(&"installing".to_string()) && clone.join("installed").exists(), "{lines:?}");
         assert_eq!(plan(&check(&clone).unwrap(), "1.1.0"), Plan::UpToDate { version: "1.1.0".into() });
 
-        // A tracked change in the checkout stops it before anything moves.
         std::fs::write(clone.join("Cargo.toml"), "[package]\nversion = \"9\"\n").unwrap();
         assert!(matches!(plan(&check(&clone).unwrap(), "1.1.0"), Plan::Refused(_)));
         let _ = std::fs::remove_dir_all(&root);

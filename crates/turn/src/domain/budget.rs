@@ -198,7 +198,6 @@ impl Cap {
         let t = text.trim().to_ascii_lowercase();
         let usage = "usage: usd <amount> | tokens <count> (like `usd 5` or `tokens 2m`)";
         let (unit, amount) = match t.split_once(char::is_whitespace) {
-            // `2m tokens`, `500k tokens`, `5 usd`: the unit may come last.
             Some((a, u)) if matches!(u.trim(), "tokens" | "usd") => (u.trim(), a.trim()),
             Some((u, a)) => (u.trim(), a.trim()),
             None => return t.strip_prefix('$').map(Self::usd).unwrap_or_else(|| Err(usage.into())),
@@ -282,8 +281,6 @@ impl Budget {
         if cap.is_some() && meter.unreported_paid_turns() > 0 {
             return Standing::Over;
         }
-        // A dollar cap cannot be checked against spend nobody priced (there is no built-in
-        // price table), so it fails closed instead of staying silently at zero.
         if matches!(cap, Some(Cap::Usd(_))) && meter.unpriced_paid_turns() > 0 {
             return Standing::Over;
         }
@@ -452,11 +449,9 @@ mod tests {
     #[test]
     fn cost_splits_cached_from_fresh_input() {
         let p = Price { input: 1.0, cached_input: 0.1, output: 4.0 };
-        // 600k fresh + 400k cached + 100k out = 0.6 + 0.04 + 0.4
         let c = p.cost(&usage(1_000_000, 400_000, 100_000));
         assert!((c - 1.04).abs() < 1e-9, "{c}");
         assert!((p.uncached_extra(1_000_000) - 0.9).abs() < 1e-9);
-        // cached above input cannot make fresh negative
         assert!(p.cost(&usage(10, 50, 0)) >= 0.0);
     }
 
@@ -470,7 +465,6 @@ mod tests {
         let (usd, tokens) = m.paid();
         assert!((usd - 2.0).abs() < 1e-9);
         assert_eq!(tokens, 1_250_000);
-        // A paid model with no price counts tokens and flags the turn.
         m.record(ProviderId::DeepSeek, "deepseek-flash", &usage(100, 0, 100), &t);
         assert_eq!(m.rows().find(|(_, id, _)| *id == "deepseek-flash").map(|(_, _, s)| s.unpriced_turns), Some(1));
         assert!(m.is_paid(ProviderId::Claude, "claude-fable-5-2"));
@@ -580,7 +574,6 @@ mod tests {
         assert_eq!(b.standing(&m), Standing::Over);
         assert!(!b.allows_paid(&m));
         assert!(meter_text(&m, &b, &[]).contains("cannot be checked"));
-        // A tokens cap needs no price.
         assert_eq!(Budget { cap: Some(Cap::Tokens(10_000_000)), ..Budget::default() }.standing(&m), Standing::Under);
     }
 

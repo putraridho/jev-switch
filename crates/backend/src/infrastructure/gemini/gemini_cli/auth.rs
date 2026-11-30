@@ -35,7 +35,6 @@ pub fn selected_auth_type(json: &str) -> Option<String> {
     let uncommented: String =
         json.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
     let settings: Value = serde_json::from_str(&uncommented).ok()?;
-    // `security.auth.selectedType` is current; `selectedAuthType` is the older top-level key.
     let named = settings["security"]["auth"]["selectedType"].as_str().or(settings["selectedAuthType"].as_str())?;
     (!named.trim().is_empty()).then(|| named.trim().to_string())
 }

@@ -68,7 +68,6 @@ fn the_console_saves_nothing_and_prints_the_answer_only_once_the_engine_has_sett
     assert_eq!(wait(c.ask_permission(&req, &offer)), Some(Decision::AllowAlways));
     assert!(!err.text().contains('\u{2713}'), "no answer line before the save: {}", err.text());
     assert!(!jev_approval::domain::settings_document::local_settings_path(&dir).exists(), "the console saves nothing itself");
-    // The engine could not write the file: the screen says so, never "always".
     c.permission_settled(&req, &Settled::NotSaved(settings_document::SettingsError("settings: cannot write it".into())));
     let e = err.text();
     assert!(e.contains("✓ allowed\n") && e.contains("nothing was saved") && !e.contains("always in this project:"), "{e}");

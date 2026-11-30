@@ -16,7 +16,6 @@ pub fn set_model(body: &Bytes, model: &str) -> Bytes {
         out.push_str(&text[i + needle.len()..]);
         return Bytes::from(out);
     }
-    // Unusual spacing: fall back to a JSON round-trip (same content, new whitespace).
     match serde_json::from_slice::<Value>(body) {
         Ok(mut v) => {
             v["model"] = Value::String(model.into());

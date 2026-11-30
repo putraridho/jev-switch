@@ -61,8 +61,6 @@ impl Repl {
             }
             None => all,
         };
-        // Only a number, or words that match one session, choose by themselves: a bare
-        // `/resume` always shows what it would switch to, so Esc can still keep this session.
         let chosen = if candidates.len() == 1 && query.is_some() {
             Some(0)
         } else if self.console.full_screen() {
@@ -114,7 +112,6 @@ impl Repl {
         match self.engine.resume_from(path) {
             Ok(info) => {
                 self.last_summary = None;
-                // The resumed turns are this session's history now: `/export` and `/copy` see them.
                 self.log = jev_session::domain::session_log::SessionLog::resumed(self.engine.sessions.records());
                 self.carry.clear();
                 let history = crate::views::resumed_history::history_block(self.engine.sessions.records(), style, terminal::width());

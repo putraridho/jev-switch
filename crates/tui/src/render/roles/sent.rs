@@ -20,7 +20,6 @@ pub fn sent_block(text: &str, first: bool, stamp: Option<&str>, style: Style, wi
     let row_w = clamp_width(width).saturating_sub(1);
     let text_w = look::turn_width(row_w);
     let stamp = stamp.filter(|_| style.enabled).unwrap_or("");
-    // Text wraps clear of the stamp: `  6:27 PM` after it.
     let right = if stamp.is_empty() { 0 } else { display_width(stamp) + 2 };
     let avail = text_w.saturating_sub(GUTTER + right).max(1);
     let mut lines: Vec<String> = Vec::new();

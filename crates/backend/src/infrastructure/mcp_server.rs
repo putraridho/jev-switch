@@ -95,7 +95,6 @@ impl McpServer {
 pub fn group(rows: &[McpRow]) -> Vec<McpServer> {
     let mut servers: Vec<McpServer> = Vec::new();
     for row in rows {
-        // Claude answers for its own and the project's servers, Codex for its own.
         let health = match row.scope {
             McpScope::Claude | McpScope::Codex | McpScope::Project => McpHealth::Checking,
             McpScope::Gemini | McpScope::Orchestrate => McpHealth::Unknown,

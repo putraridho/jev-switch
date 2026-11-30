@@ -156,7 +156,6 @@ impl Look {
         }
         let at = out.len();
         c.push_sgr(self.depth, out);
-        // A foreground `38;…` becomes the background `48;…`.
         out.replace_range(at..at + 1, "4");
         true
     }
@@ -489,7 +488,6 @@ pub fn keys(pairs: &[(&str, &str)], width: usize, lk: &Look) -> String {
     let mut used = 0;
     for (k, does) in pairs {
         let cap = if k.len() > 1 && k.starts_with('/') { lk.ink(k) } else { lk.keycap(k) };
-        // A keycap is the key with a space (or a bracket) each side.
         let cw = display_width(k) + if k.len() > 1 && k.starts_with('/') { 0 } else { 2 };
         let piece_w = cw + 1 + display_width(does) + if used == 0 { 0 } else { 3 };
         if used + piece_w > width {

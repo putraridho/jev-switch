@@ -112,7 +112,6 @@ impl Repl {
         };
         self.console.out(&format!("{} {}", lk.faint("→ log in"), lk.secondary(&format!("`{}` via `{bin} mcp login`…", crate::render::clean(server)))));
         let status = self.console.with_terminal(|| std::process::Command::new(&bin).args(["mcp", "login", server]).status());
-        // Whatever happened, the kept health answers may be wrong now.
         mcp_health_check::forget_checks();
         match status {
             Ok(s) if s.success() => self.console.out(&format!("{} {}", lk.added("✓"), lk.ink(&format!("Signed in to `{}`.", crate::render::clean(server))))),

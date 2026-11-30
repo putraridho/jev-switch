@@ -1,5 +1,3 @@
-// A file belongs to the bounded context named by its top-level folder under `src/`
-// (`src/approval/...` is `approval`). The map of which context may import which is EDGES.
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -495,7 +493,6 @@ fn front_door_names_resolve_to_the_layer_they_come_from() {
     assert_eq!(layer("backend", "Backend").as_deref(), Some("application"));
     assert_eq!(layer("backend", "run_turn").as_deref(), Some("infrastructure"));
     assert_eq!(layer("backend", "prompt_arg").as_deref(), Some("infrastructure"));
-    // taken from another context's front door, so the origin is followed
     assert_eq!(layer("backend", "ProviderId").as_deref(), Some("domain"));
     assert_eq!(layer("backend", "PermissionRequest").as_deref(), Some("domain"));
     assert_eq!(layer("shared", "ProviderId").as_deref(), Some("domain"));
@@ -529,10 +526,6 @@ fn architecture() {
             if target_context != context && !allowed.contains(&target_context) {
                 violations.entry(("T1".into(), context.into(), file_name.clone(), format!("crate::{target_context}"))).or_default().push(line);
             }
-            // T2: a domain file reaches only domain names, an application file only domain and
-            // application names, in its own context and in the others. A name taken from a
-            // context's front door (`crate::backend::TurnRequest`) counts as the layer it
-            // comes from.
             let target_layer = parts.get(1).and_then(|name| if layer_rank(name).is_some() { Some((*name).to_owned()) } else { door_layer(&doors, target_context, name, 0) });
             if let (Some(own), Some(layer)) = (module.get(1).and_then(|layer| layer_rank(layer)), target_layer) {
                 let rank = layer_rank(&layer).unwrap();
@@ -541,8 +534,6 @@ fn architecture() {
                 }
             }
         }
-        // T3: domain code is pure (DDD.md section 3): no serde, no files, environment, processes
-        // or network, and no `Path` method that asks the disk. Facts come in as arguments.
         if module.get(1).map(String::as_str) == Some("domain") {
             for (what, line) in impure_uses(&tokens) {
                 violations.entry(("T3".into(), context.into(), relative.to_string_lossy().into_owned(), what)).or_default().push(line);

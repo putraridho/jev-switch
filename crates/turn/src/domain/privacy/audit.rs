@@ -100,7 +100,6 @@ mod tests {
         assert_eq!(tail[0].to_string(), "kept from grok: local-only mode is on");
         #[cfg(unix)]
         assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(log.path()).unwrap().permissions()) & 0o777, 0o600);
-        // A missing log is an empty tail.
         assert!(AuditLog::new(dir.join("none.jsonl"), Arc::new(FilePrivacyAudit)).tail(5).is_empty());
     }
 }

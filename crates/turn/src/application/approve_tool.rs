@@ -56,14 +56,10 @@ impl EngineApprover<'_> {
             }
         }
         let places = &self.places;
-        // Every rule this call needs was saved before ("always"): not asked again, in any mode
-        // that asks at all. Plan mode never reaches here for writes (Claude Code refuses them).
         if self.rules.remembered(&req.tool, &req.input, req.blocked_path.as_deref(), places).is_some() {
             lock_ui(self.ui).event(&Event::Hint(permission_request::remembered_allowed(&req.summary)));
             return Decision::Allow;
         }
-        // What Claude Code is told with `--allowedTools`, for the CLIs that ask jev-code instead.
-        // Not in plan mode, where Claude Code would still refuse anything that changes things.
         if self.mode != Mode::Plan && permission_rule::allowed_by(self.allowed_tools, &req.tool, req.input.str_field("command")) {
             lock_ui(self.ui).event(&Event::Hint(permission_request::allowed_by_setting(&req.summary)));
             return Decision::Allow;
@@ -73,11 +69,8 @@ impl EngineApprover<'_> {
             return Decision::Allow;
         }
         let offer = always_plan::always_plan(&req.tool, &req.input, req.blocked_path.as_deref(), places);
-        // The question goes up under the lock; the wait for the person does not hold it, so
-        // the turn's own events can still be shown, and dropping this future ends the wait.
         let question = lock_ui(self.ui).ask_permission(req, &offer);
         let asked = question.await;
-        // A UI that cannot ask: nothing was answered, so there is nothing to settle.
         if let Some(Decision::Deny { reason }) = &asked {
             if reason == backend::NO_ONE_TO_ASK {
                 lock_ui(self.ui).event(&Event::Hint(permission_request::denied_without_asking(&req.tool)));

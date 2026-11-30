@@ -84,7 +84,6 @@ async fn probe_grok() -> Availability {
     decide_grok(GrokFacts {
         real_binary: installed_for_real("grok"),
         home_dir: home().is_some_and(|h| grok::session_dir_exists(&h)),
-        // The same rule the provider factory uses to pass the key on, so "ready" means it reaches the CLI.
         api_key: !grok::auth_env(&envfile::lookup).is_empty(),
     })
 }
@@ -104,7 +103,6 @@ impl ProviderHost for SystemProbes {
     }
 
     fn reported_windows(&self) -> crate::domain::window_book::WindowBook {
-        // Codex's model cache describes the backend Codex is configured for, so it is filed under that.
         let backend = self.fundings().identity(ProviderId::Codex);
         let windows =
         jev_backend::infrastructure::codex::codex_plan::codex_home().map(|home| super::codex_models::windows_in(&home.join("models_cache.json"))).unwrap_or_default();
@@ -168,7 +166,6 @@ impl ProviderHost for SystemProbes {
 
     fn fetch_gemini_plan(&self) -> BoxFuture<Option<PlanUsage>> {
         Box::pin(async {
-            // This crate's tests run on the real host: never start a real `agy` from them.
             if cfg!(test) {
                 return None;
             }

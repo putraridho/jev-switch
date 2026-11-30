@@ -17,7 +17,6 @@ async fn provider_want_decodes_every_answer_from_one_request() {
     assert_eq!(w.security_keywords, Security::None);
     assert_eq!(w.signals.to_json()["task"], "frontend");
     assert_eq!(w.signals.to_json()["security_p"], 0.33);
-    // exactly one request carried all seven questions and the previous exchange
     let seen = seen.lock().unwrap();
     assert_eq!(seen.len(), 1, "one HTTP request, not one per question");
     assert_eq!(seen[0]["questions"].as_object().unwrap().len(), 8);
@@ -63,7 +62,6 @@ async fn a_stalled_jev_gives_no_provider_want_within_the_timeout() {
 async fn a_jev_error_gives_no_provider_want() {
     let (url, _) = fake_jev(|_| (500, "boom".into())).await;
     assert!(router_at(&url, 2000).provider_want("anything", "", None, true).await.is_none());
-    // a well-formed reply with an unknown task name is no answer either
     let (url, _) = fake_jev(|_| {
         (200, json!({ "answers": { "task_type": { "choice": "astrology", "confidence": 1.0 } } }).to_string())
     })

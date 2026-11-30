@@ -22,7 +22,6 @@ fn normal_turn_parses_to_tool_text_finish() {
     let Event::Finished(f) = &events[2] else { panic!("{:?}", events[2]) };
     assert_eq!(f.text, "The file says hello.");
     assert_eq!(f.session_id.as_deref(), Some("0199c0de-7a3e-7c21-9b8f-3d5e6f7a8b9c"));
-    // 932 uncached + 1500 cache reads + 200 cache writes.
     assert_eq!(
         f.usage,
         Usage { input_tokens: 2632, cached_input_tokens: 1500, output_tokens: 54, context_tokens: None,

@@ -19,8 +19,6 @@ impl CodexBackend {
                 }
                 self.state().answer = text.to_string();
                 let mut events = vec![Event::Text(text.to_string())];
-                // The AI Controller says when it served a different model than asked; surface
-                // that as a fact (the text itself is still shown as part of the answer).
                 if let Some(swap) = super::controller_swap::parse_model_swap(text) {
                     events.push(Event::ModelSwap(crate::ModelSwap { served: swap.served, requested: swap.requested }));
                 }
@@ -94,8 +92,6 @@ pub(super) fn usage_of(u: &Value, last_request: Option<u64>, window: Option<u32>
         output_tokens: count(u, "output_tokens"),
         context_tokens: last_request,
         measurement: crate::infrastructure::usage_measurement::measurement_of(u),
-        // The rollout's `model_context_window` for the request that just ran; the stream
-        // itself does not carry one.
         window_tokens: window,
         ..Usage::default()
     }

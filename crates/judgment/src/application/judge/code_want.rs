@@ -36,7 +36,6 @@ impl Router {
         if want.tier != 2 {
             return want;
         }
-        // Only Opus-bound turns pay for the extra judgment. If Jev fails or is slow, stay on Opus.
         if let Ok(Ok(p)) = tokio::time::timeout(self.jev_timeout, self.very_hard(request, recent_context)).await {
             let mut signals = want.signals.to_json();
             match &mut signals {
@@ -106,8 +105,6 @@ impl Router {
         if security == Security::Weak && edit_p >= CODE_EDIT_P {
             return CodeWant { tier: 2, confident: true, reason: format!("changes auth/session code ({tag})"), signals };
         }
-        // Confident it isn't hard work: lets a session step back down from strong.
-        // Short replies ("thanks", "done") come back `unclear` but aren't edits.
         let confident = (matches!(ans.choice.as_str(), "simple" | "standard") && ans.confidence >= 0.5)
             || (ans.choice == "unclear" && edit_p < 0.2);
         CodeWant { tier: 1, confident, reason: format!("everyday ({tag})"), signals }

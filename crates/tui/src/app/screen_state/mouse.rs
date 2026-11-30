@@ -19,7 +19,6 @@ impl App {
         match m.kind {
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
                 let by = if m.kind == MouseEventKind::ScrollUp { WHEEL_LINES } else { -WHEEL_LINES };
-                // What is selected moves away with the text: the highlight goes.
                 self.selection = None;
                 if let Some((view, _)) = self.view.as_mut() {
                     let code = if by > 0 { KeyCode::Up } else { KeyCode::Down };
@@ -77,7 +76,6 @@ impl App {
     /// A click: a worker's id opens its view, a link opens in the browser.
     fn click(&mut self, (r, c): (usize, usize)) -> Vec<Action> {
         let Some(row) = self.screen_rows.get(r) else { return Vec::new() };
-        // The panel and strip show short ids (`w2` for `w7-2`): either opens the worker.
         let word = sel::word_text(row, c);
         if let Some(id) = word.and_then(|w| self.workers.iter().find(|x| x.id == w || x.short_id() == w).map(|x| x.id.clone())) {
             self.open_worker(&id);
@@ -133,7 +131,6 @@ impl App {
     /// the newest). The text is the whole line typed; `None` when it is not this command.
     pub(super) fn worker_command(&mut self, line: &str) -> Option<Vec<Action>> {
         let mut words = line.split_whitespace();
-        // Inline, the session prints the steps instead.
         if words.next() != Some("/worker") || !self.fullscreen {
             return None;
         }

@@ -103,7 +103,6 @@ pub fn complete(line: &str, ctx: &CompleteCtx) -> Vec<Candidate> {
     let (arg_index, prefix) = if typing_next { (words.len() - 1, "") } else { (words.len() - 2, words[words.len() - 1]) };
     let choices = match (arg_index, words[0], words.get(1).copied()) {
         (0, command, _) => arg_choices(command, ctx),
-        // `/mcp login <server>`: the second word is a configured server.
         (1, "/mcp", Some("login" | "auth")) => ctx.mcp_servers.clone(),
         _ => return Vec::new(),
     };
@@ -188,10 +187,8 @@ mod tests {
         assert_eq!(replacements("/prov"), vec!["/provider", "/providers"]);
         assert_eq!(replacements("/MO"), vec!["/mode", "/model"]);
         assert_eq!(replacements("/nope"), Vec::<String>::new());
-        // the menu line names the command and says what it does
         let c = &complete("/model", &ctx())[0];
         assert!(c.display.starts_with("/model") && c.display.contains("Pin a model"), "{}", c.display);
-        // every command is a candidate for its own full name
         for cmd in &COMMANDS {
             assert!(replacements(cmd.name).contains(&cmd.name.to_string()));
         }
@@ -222,15 +219,12 @@ mod tests {
         assert_eq!(replacements("/providers "), vec!["refresh"]);
         assert_eq!(replacements("/diff "), vec!["src/a.rs", "src/b.rs", "README.md"]);
         assert_eq!(replacements("/diff src/b"), vec!["src/b.rs"]);
-        // a second argument, commands without arguments, prose and unknown commands complete nothing
         for none in ["/model auto ", "/model auto x", "/new ", "/help x", "fix the bug", "fix /model ", "", " /model ", "/nope "] {
             assert_eq!(replacements(none), Vec::<String>::new(), "{none:?}");
         }
-        // duplicates collapse (a provider named like an alias)
         let dup = CompleteCtx { ready_providers: vec!["claude".into(), "claude".into()], ..Default::default() };
         let n = complete("/model cl", &dup).len();
         assert_eq!(n, 1);
-        // an empty context still offers the fixed choices
         let empty: Vec<String> = complete("/model ", &CompleteCtx::default()).into_iter().map(|c| c.replacement).collect();
         assert_eq!(empty, vec!["auto", "sonnet", "opus", "haiku"]);
     }
@@ -240,7 +234,6 @@ mod tests {
         for (line, at) in [("", 0), ("/mo", 0), ("/model ", 7), ("/model co", 7), ("/model  co", 8), ("/diff src/a", 6), ("/model\tx", 7), ("日本 語", 7)] {
             assert_eq!(completion_start(line), at, "{line:?}");
         }
-        // applying a candidate yields the full line
         let line = "/model co";
         let c = &complete(line, &ctx())[0];
         assert_eq!(format!("{}{}", &line[..completion_start(line)], c.replacement), "/model codex");

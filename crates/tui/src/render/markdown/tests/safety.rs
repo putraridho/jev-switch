@@ -60,7 +60,6 @@ use super::*;
         for t in weird {
             for w in [0, 1, 20, 80] {
                 let out = answer_text(t, ON, w);
-                // model text can never drive the terminal: only our own SGR sequences remain
                 let mut rest = out.as_str();
                 while let Some(i) = rest.find('\x1b') {
                     let after = &rest[i..];

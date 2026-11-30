@@ -27,7 +27,6 @@ pub(super) fn copy_index_with(real: &Path, tmp: &Path, copy: impl FnOnce(&Path, 
     let ok = copy(real, tmp).is_ok() && {
         let mtime = std::fs::metadata(real).and_then(|m| m.modified());
         let file = std::fs::OpenOptions::new().write(true).open(tmp);
-        // Without the original mtime the stat cache cannot be trusted.
         matches!((mtime, file), (Ok(mtime), Ok(file)) if file.set_modified(mtime).is_ok())
     };
     if !ok {

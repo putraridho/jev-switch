@@ -340,7 +340,6 @@ mod tests {
         assert_eq!(f.ttl(Claude), Ttl { ms: 119_999, basis: Basis::Observed });
         assert_eq!(f.ttl(Gemini).ms, 60_000, "already shorter than the miss: unchanged");
         assert_eq!(f.ttl(Gemini).basis, Basis::Assumed);
-        // A miss inside a gap that is already known to hit is a changed prefix, not expiry.
         f.observe(&usage(10_000, 9_000), Some(200_000), 2);
         f.observe(&usage(10_000, 0), Some(150_000), 3);
         assert_eq!(f.miss_after_ms, None, "contradicted by the longer hit");

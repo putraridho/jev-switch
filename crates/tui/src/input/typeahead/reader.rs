@@ -48,8 +48,6 @@ pub(super) fn read_loop(console: &Console, stop: &AtomicBool, esc: &tokio::sync:
     // SAFETY: termios is plain data; tcgetattr fills it or fails.
     let mut saved: libc::termios = unsafe { std::mem::zeroed() };
     {
-        // Read under the lock, so a question that took the terminal first (raw) is not
-        // mistaken for the turn's mode.
         let _owner = crate::input::line_editor::approval::STDIN_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if unsafe { libc::tcgetattr(fd, &mut saved) } != 0 {
             return;
@@ -57,7 +55,6 @@ pub(super) fn read_loop(console: &Console, stop: &AtomicBool, esc: &tokio::sync:
         *TURN_MODE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(saved);
     }
     let mut keys_mode = saved;
-    // Keys one at a time and not echoed; Ctrl-C stays a signal.
     keys_mode.c_lflag &= !(libc::ICANON | libc::ECHO);
     keys_mode.c_cc[libc::VMIN] = 0;
     keys_mode.c_cc[libc::VTIME] = 0;
@@ -66,18 +63,14 @@ pub(super) fn read_loop(console: &Console, stop: &AtomicBool, esc: &tokio::sync:
         console.set_draft(&draft.text);
     }
     let pause = Duration::from_millis(crate::input::line_editor::approval::KEY_POLL_MS as u64);
-    // The reader's mode is (re)applied before its next read: at the start, and after a
-    // pager put the turn's mode back.
     let mut apply_mode = true;
     while !stop.load(Ordering::Acquire) {
-        // A question reads its own key and a pager owns the keyboard: stay away from both.
         if console.is_paging() {
             apply_mode = true;
             std::thread::sleep(pause);
             continue;
         }
         if console.is_asking() {
-            // The question (and a pager it may open) can leave another mode behind.
             apply_mode = true;
             std::thread::sleep(pause);
             continue;
@@ -86,7 +79,6 @@ pub(super) fn read_loop(console: &Console, stop: &AtomicBool, esc: &tokio::sync:
             std::thread::sleep(pause);
             continue;
         };
-        // Checked again under the lock: a question may have begun meanwhile.
         if console.is_asking() || console.is_paging() {
             continue;
         }
@@ -103,7 +95,6 @@ pub(super) fn read_loop(console: &Console, stop: &AtomicBool, esc: &tokio::sync:
             esc.notify_one();
         }
     }
-    // What is still typed goes back to the prompt.
     console.keep_draft(&draft.text);
     let _owner = crate::input::line_editor::approval::STDIN_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     *TURN_MODE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
@@ -132,7 +123,6 @@ pub(super) fn read_loop(console: &Console, stop: &AtomicBool, esc: &tokio::sync:
             std::thread::sleep(pause);
             continue;
         };
-        // Checked again under the lock: a question may have begun meanwhile.
         if console.is_asking() || console.is_paging() {
             continue;
         }
@@ -146,7 +136,6 @@ pub(super) fn read_loop(console: &Console, stop: &AtomicBool, esc: &tokio::sync:
             Polled::Closed => break,
         }
     }
-    // What is still typed goes back to the prompt.
     console.keep_draft(&draft.text);
 }
 

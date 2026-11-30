@@ -124,7 +124,6 @@ fn step_lines(id: &str, steps: &[WorkerStep], width: usize, lk: &Look) -> Vec<St
     for step in steps {
         match step {
             WorkerStep::Tool(t) => out.push(step_row(t, width, lk)),
-            // Results, reasoning and replies come from another model CLI: cleaned first.
             WorkerStep::Result { ok, text } => {
                 let text = clean(text);
                 let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();

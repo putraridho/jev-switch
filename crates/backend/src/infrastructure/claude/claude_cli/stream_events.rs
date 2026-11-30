@@ -56,7 +56,6 @@ pub(super) fn assistant_events(ev: &Value) -> Vec<Event> {
             }
             Some("text") if !nested => {
                 let t = b["text"].as_str().unwrap_or("").trim();
-                // The limit notice is reported as an error by the runner, not shown as an answer.
                 if !t.is_empty() && !is_limit_message(t) {
                     out.push(Event::Text(t.to_string()));
                 }
@@ -132,7 +131,6 @@ pub(super) fn user_events(ev: &Value) -> Vec<Event> {
     if !ev["parent_tool_use_id"].is_null() {
         return Vec::new();
     }
-    // `--replay-user-messages`: a message from stdin, echoed when the model has it.
     if ev["isReplay"].as_bool() == Some(true) {
         let content = &ev["message"]["content"];
         let text = match content.as_str() {
@@ -147,7 +145,6 @@ pub(super) fn user_events(ev: &Value) -> Vec<Event> {
         .map(|b| {
             let text = without_error_markup(result_text(&b["content"]));
             let ok = b["is_error"].as_bool() != Some(true);
-            // A failing Bash call says how it exited on its first line: `Exit code 101`.
             let exit = if ok { None } else { exit_code_line(&text) };
             Event::ToolResult { ok, text, exit }
         })

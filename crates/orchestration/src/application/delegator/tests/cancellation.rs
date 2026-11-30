@@ -9,7 +9,6 @@ async fn a_delegation_dropped_while_its_worktree_is_made_leaves_nothing_behind()
     assert!(out.is_err(), "the call was dropped mid-flight");
     assert!(lock(&r.d.live).is_empty(), "no placeholder stays behind as a worker that is running forever");
     assert_eq!(running_on(&r.d, Claude), 0, "the provider's live load is back to zero");
-    // The checkout that finished after the drop is removed again, not leaked.
     eventually("the late checkout is removed", || {
         let made = wt.created.lock().unwrap().clone();
         made.len() == 1 && wt.removed.lock().unwrap().contains(&made[0]) && !made[0].exists()

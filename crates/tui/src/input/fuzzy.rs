@@ -32,7 +32,6 @@ pub fn score(query: &str, path: &str) -> Option<i64> {
         prev = Some(i);
         qi += 1;
     }
-    // Shorter paths win a tie: less of the match is spread over folders.
     (qi == q.len()).then_some(total * 100 - chars.len() as i64)
 }
 

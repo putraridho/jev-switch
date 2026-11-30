@@ -47,10 +47,8 @@ fn at_paths_complete_from_the_folder_and_tracked_files() {
 #[test]
 fn prose_and_a_cursor_in_the_middle_are_handled() {
     assert!(completions_for("fix the bug", 11, &ctx()).1.is_empty());
-    // The cursor sits after "/mo": the rest of the line is not part of the word.
     let (start, c) = completions_for("/model auto", 3, &ctx());
     assert_eq!(start, 0);
     assert!(c.iter().all(|p| p.replacement.starts_with("/mo")));
-    // A position past the end (or inside a multi-byte char) never panics.
     let _ = completions_for("é/mod", 99, &ctx());
 }

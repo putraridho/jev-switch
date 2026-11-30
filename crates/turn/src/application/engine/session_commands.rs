@@ -19,7 +19,6 @@ impl Engine {
         self.last_changes = None;
         self.change_history.clear();
         self.runtime.forget_unusable_here();
-        // The saved session stays (it can be resumed); the next save starts a new one.
         self.session_file = None;
         self.session_rev = None;
     }

@@ -7,25 +7,19 @@ use crate::domain::visible_text::is_invisible;
 /// allow rule for any of them allows every command. Matched on the program's basename, lower
 /// case, with a version suffix or extension dropped (`python3.12`, `node22`, `bash.exe`).
 pub(super) const RUNS_OTHER_COMMANDS: &[&str] = &[
-    // shells
     "sh", "bash", "zsh", "fish", "dash", "ksh", "csh", "tcsh", "ash", "rbash", "mksh", "yash", "nu", "pwsh", "powershell", "xonsh", "elvish",
     "busybox", "toybox", "rc", "es", "cmd",
-    // shell builtins and keywords that run text
     "eval", "exec", "source", ".", "command", "builtin", "trap", "coproc", "if", "for", "while", "until", "case", "select", "function",
     "then", "do", "else", "elif", "fi", "done", "esac", "alias", "wait",
-    // wrappers that run what follows
     "env", "sudo", "doas", "su", "pkexec", "runuser", "run0", "nohup", "nice", "ionice", "time", "timeout", "stdbuf", "setsid", "watch",
     "xargs", "parallel", "chroot", "unshare", "nsenter", "strace", "ltrace", "gdb", "lldb", "valgrind", "perf", "taskset", "chrt", "flock",
     "script", "screen", "tmux", "dtach", "at", "batch", "entr", "ssh", "mosh", "sshpass", "expect", "unbuffer", "firejail", "bwrap",
     "flatpak", "setpriv", "systemd-run", "cgexec", "faketime", "proot", "fakeroot", "caffeinate", "open", "xdg-open", "start",
-    // interpreters
     "python", "python2", "python3", "pypy", "pypy3", "ipython", "node", "nodejs", "deno", "bun", "perl", "ruby", "irb", "php", "lua",
     "luajit", "tclsh", "wish", "julia", "rscript", "r", "swift", "java", "jshell", "groovy", "scala", "kotlin", "kotlinc", "dotnet",
     "awk", "gawk", "mawk", "nawk", "sed", "ts-node", "tsx", "osascript", "cscript", "wscript", "mshta", "rundll32",
-    // package and build runners
     "npx", "bunx", "pnpx", "uvx", "pipx", "corepack", "make", "gmake", "bmake", "just", "rake", "task", "ninja", "ant", "gradle", "gradlew",
     "mvn", "mvnw", "bazel", "bazelisk", "buck", "scons", "cmake",
-    // tools with a command or a shell escape of their own
     "find", "fd", "rg", "tar", "zip", "less", "more", "man", "vi", "vim", "nvim", "view", "nano", "emacs", "ed", "ex", "code", "git-shell",
 ];
 
@@ -34,12 +28,9 @@ pub(super) const RUNS_OTHER_COMMANDS: &[&str] = &[
 /// `dd`), or change the system. (They would be refused by [`READ_ONLY`] anyway; this list is
 /// what gives the question the reason.)
 pub(super) const TOO_BROAD: &[&str] = &[
-    // network and exfiltration
     "curl", "wget", "aria2c", "lftp", "nc", "ncat", "netcat", "socat", "scp", "sftp", "ftp", "tftp", "telnet", "rsync", "rclone",
-    // delete, overwrite, move, link, patch
     "rm", "rmdir", "unlink", "shred", "dd", "truncate", "tee", "cp", "mv", "ln", "install", "patch", "rename", "trash", "sort", "uniq",
     "split", "csplit", "chmod", "chown", "chgrp", "setfacl", "chattr",
-    // disks and the system
     "mkfs", "fdisk", "parted", "mount", "umount", "kill", "killall", "pkill", "reboot", "shutdown", "halt", "poweroff", "systemctl",
     "service", "crontab", "passwd", "useradd", "userdel", "usermod", "visudo", "iptables", "nft", "ufw", "sysctl", "modprobe", "insmod",
     "rmmod",
@@ -55,7 +46,6 @@ pub(super) const READ_ONLY: &[&str] = &[
     "ls", "cat", "head", "tail", "grep", "egrep", "fgrep", "wc", "pwd", "echo", "printf", "stat", "du", "df", "which", "whoami", "id",
     "uname", "basename", "dirname", "realpath", "readlink", "diff", "cmp", "cut", "tr", "nl", "md5sum", "sha1sum", "sha256sum",
     "sha512sum", "b3sum", "true", "false", "sleep", "jq",
-    // create, never overwrite or delete
     "mkdir", "touch",
 ];
 
@@ -132,7 +122,6 @@ pub(super) fn name_forms(program: &str) -> Vec<String> {
 pub(super) fn classify(program: &str) -> Result<(), Refusal> {
     let forms = name_forms(program);
     let any = |list: &[&str]| forms.iter().any(|f| list.contains(&f.as_str()));
-    // `ld.so /bin/sh` runs any program.
     let loader = forms.iter().any(|f| f.starts_with("ld-") || f.starts_with("ld.so") || f.contains(".so"));
     if forms.is_empty() {
         Err(Refusal::NotPlainProgram)

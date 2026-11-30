@@ -6,8 +6,6 @@ use std::path::{Path, PathBuf};
 use super::manifest::{checked_path, hash_file, read_manifest};
 use super::{Manifest, MANIFEST};
 
-// Unlike `walk` used for packing, this must refuse links and unreadable entries: anything
-// hidden from inspection could be lost when an unregistered folder is replaced.
 pub(super) fn contains_only_manifest_files(dir: &Path, base: &Path, allowed: &BTreeSet<PathBuf>) -> bool {
     let Ok(entries) = std::fs::read_dir(dir) else { return false };
     for entry in entries {

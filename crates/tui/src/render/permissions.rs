@@ -89,7 +89,6 @@ fn choice_rows(always: Option<&str>, width: usize, lk: &Look) -> Vec<String> {
         items.push(("a", format!("Always for {}", one_line(label))));
     }
     items.push(("n", "No".to_string()));
-    // A keycap is three columns with colour (` y `) or without (`[y]`).
     let plain = |(k, label): &(&str, String)| format!("[{k}] {label}");
     let one: Vec<String> = items.iter().map(plain).collect();
     let paint = |(k, label): &(&str, String)| format!("{} {}", lk.keycap(k), lk.secondary(label));
@@ -117,14 +116,12 @@ pub fn permission_prompt(q: &Question) -> Prompt {
     let join = |parts: &[&[String]]| parts.iter().flat_map(|p| p.iter()).map(String::as_str).collect::<Vec<_>>().join("\n");
 
     let text_width = width.saturating_sub(2).max(1);
-    // An edit shows what it changes as a diff: removed and added lines, changed words marked.
     let painted = if is_edit(q.tool) { paint_edit_lines(lines, style) } else { vec![None; lines.len()] };
     let rows: Vec<String> = lines
         .iter()
         .zip(&painted)
         .flat_map(|(l, paint)| {
             let rows = wrap_hard(l, text_width);
-            // A line that fits keeps its word-level marks; a wrapped one is tinted row by row.
             let whole = paint.as_ref().filter(|_| rows.len() == 1);
             let lk = &lk;
             rows.into_iter().enumerate().map(move |(i, r)| {
@@ -309,7 +306,6 @@ mod tests {
     use crate::render::test_facts::*;
     use crate::render::{command_names, command_usage, complete, help_text, strip_ansi, CompleteCtx, MIN_WIDTH};
 
-    // ---------------------------------------------------------- permissions
 
     /// Lay out a question about `lines` with the defaults the tests share.
     fn ask(lines: &[&str], always: bool, style: Style, width: usize) -> Prompt {
@@ -345,8 +341,6 @@ mod tests {
 
     #[test]
     fn the_lines_are_printed_exactly_as_given_never_rewritten() {
-        // A command naming the project folder runs with that text, so it is shown with it:
-        // the prompt does not shorten paths (the review shortened only path fields).
         let command = "rm -rf /proj/build /proj && cat /proj/.env";
         assert_eq!(rows_of(&ask(&[command], false, OFF, 100))[1], format!("\u{2502} {command}"));
         let content = ["/w/x.txt (20 bytes)".to_string(), "  path=/proj/src/a.rs".to_string()];
@@ -396,7 +390,6 @@ mod tests {
         assert!(p.text.contains("more rows (40 lines in all): the pager above showed all of it"), "{}", p.text);
         assert!(p.text.lines().count() < 15 && p.text.contains("[y] Allow once") && !p.text.contains("line-30"), "{}", p.text);
         assert!(p.tail.contains("[y] Allow once") && !p.tail.contains("echo"), "{}", p.tail);
-        // Exactly at the limit nothing is held back.
         let twenty = many(MAX_INLINE_ROWS);
         let refs: Vec<&str> = twenty.iter().map(String::as_str).collect();
         let p = ask(&refs, true, OFF, 80);
@@ -507,7 +500,6 @@ mod tests {
         }
         let on = strip_ansi(&permissions_text(&listing(), "edit", ON, 80, Path::new("/proj")));
         let off = permissions_text(&listing(), "edit", OFF, 80, Path::new("/proj"));
-        // Only the keycaps differ: ` allow ` on a raised cell with colour, `[allow]` without.
         assert_eq!(on.lines().rev().skip(1).collect::<Vec<_>>(), off.lines().rev().skip(1).collect::<Vec<_>>());
     }
 

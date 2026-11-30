@@ -47,8 +47,6 @@ pub(super) fn tools_list() -> Value {
         {
             "name": "delegate",
             "description": DELEGATE_DESCRIPTION,
-            // Starting a worker changes nothing in the caller's tree: it edits only its own
-            // worktree, or reads in plan mode. Anything that lands does so in `wait`.
             "annotations": { "readOnlyHint": true, "destructiveHint": false, "openWorldHint": true },
             "inputSchema": {
                 "type": "object",
@@ -65,7 +63,6 @@ pub(super) fn tools_list() -> Value {
         {
             "name": "wait",
             "description": WAIT_DESCRIPTION,
-            // Auto-merges land here, in the caller's working tree.
             "annotations": { "readOnlyHint": false, "destructiveHint": false },
             "inputSchema": {
                 "type": "object",

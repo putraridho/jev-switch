@@ -28,7 +28,6 @@ pub(super) async fn orchestrate_check(State(app): State<Arc<App>>, Json(c): Json
     if !app.orch.enabled {
         return Json(json!({ "trigger": false, "enabled": false }));
     }
-    // Not typed by the user: no Jev call, no trigger (the mod skips these too).
     let words = if is_harness_message(&c.prompt) { None } else { user_words(&c.prompt) };
     let Some(words) = words else {
         return Json(json!({ "trigger": false, "enabled": true, "skipped": "not typed" }));
@@ -50,9 +49,6 @@ pub(super) async fn orchestrate_check(State(app): State<Arc<App>>, Json(c): Json
             None
         }
     };
-    // A prompt that clears the multi-part cutoff is also routed the normal way, which
-    // tells us whether Opus would have run it anyway, and which planner it needs: Fable
-    // when routing escalates it as very hard (and ORCH_PLANNER doesn't pin one).
     let mut route_tier = None;
     let mut hard_p = None;
     if judgment.as_ref().is_some_and(|j| jev_orchestration::domain::orchestration_gate::passes(j, app.orch.cutoff)) {
@@ -90,8 +86,6 @@ pub(super) async fn orchestrate_check(State(app): State<Arc<App>>, Json(c): Json
 /// `multi_part_p`, `sequential_p`, `vetoed`; `orch_report` and `orch_tune` read the raw
 /// values to see what the sequence veto held back) beside the gateway's own `rest`.
 fn check_record(judgment: Option<&Orchestration>, rest: Value) -> Value {
-    // All null when Jev gave no answer. The raw probabilities and the veto are all logged, so
-    // a report can say what a cutoff would have triggered and what the veto held back.
     let mut record = json!({
         "multi_part_p": judgment.map(|j| j.multi_part_p),
         "sequential_p": judgment.map(|j| j.sequential_p),
@@ -120,7 +114,6 @@ pub(super) async fn worker_check(State(app): State<Arc<App>>, Json(c): Json<Work
     if !app.orch.enabled {
         return Json(json!({ "model": null }));
     }
-    // Opus may work under a Fable planner only; the gateway knows which planner this turn has.
     let (planner, prompt_id) = {
         let mut sessions = app.sessions.lock().await;
         let st = sessions.get(&c.session);
@@ -148,8 +141,6 @@ mod tests {
 
     #[test]
     fn an_orchestrate_check_logs_the_raw_judgment_and_that_it_was_vetoed() {
-        // Multi-part 0.95 but a sequence: the veto refuses it at any cutoff, and the log
-        // still shows the raw 0.95 beside `vetoed`.
         let vetoed = Orchestration::new(0.95, 0.9);
         let record = check_record(Some(&vetoed), json!({ "trigger": false, "cutoff": 0.7 }));
         assert_eq!(record["multi_part_p"], 0.95);

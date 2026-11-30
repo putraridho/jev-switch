@@ -110,7 +110,6 @@ impl Turns {
         if g.sessions.get(session).is_none_or(|s| s.cwd.is_none()) {
             if let Some(c) = find_cwd() {
                 g.sessions.entry(session.to_string()).or_default().cwd = Some(c.clone());
-                // Turns opened before the cwd was known get it too.
                 for ((s, _), a) in g.open.iter_mut() {
                     if s == session && a.cwd.is_none() {
                         a.cwd = Some(c.clone());
@@ -162,7 +161,6 @@ impl Turns {
             closing: None,
         };
         g.open.insert((session.to_string(), pid.to_string()), agg);
-        // Anything else still open for this session ended without a clean finish.
         let stale: Vec<_> = g.open.keys().filter(|(s, p)| s == session && p != pid).cloned().collect();
         for k in stale {
             if let Some(a) = g.open.remove(&k) {
@@ -298,7 +296,6 @@ mod tests {
         let turns = Turns::new(None, Arc::new(jev_shared::infrastructure::system_host::SystemHost));
         let usage = Map::new();
         assert!(turns.observe("s", Some("p1"), "main", || None, "m", Some("hi"), 1).is_some());
-        // Tool-result requests of the same turn are not a new turn.
         assert!(turns.observe("s", Some("p1"), "main", || None, "m", None, 2).is_none());
         turns.finish_request(end("p1", &usage, "tool_use"));
         assert_eq!(turns.lock().open.len(), 1);

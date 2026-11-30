@@ -25,13 +25,11 @@ impl Ui for Console {
                 g.set_activity(&activity);
                 g.emit_err(&line);
             }
-            // Diagnostics, never part of the answer: stderr, in print mode too.
             Event::Hint(t) => {
                 let (style, width) = (g.cfg.err_style, g.width());
                 let text = hint_line(t, style, width);
                 g.emit_err(&text);
             }
-            // The whole reasoning, when asked for and nowhere else: it is not the answer.
             Event::Thinking(t) if g.show_thinking => {
                 let (style, width) = (g.cfg.err_style, g.width());
                 let block = g.step(uifmt::thinking_block(t, style, width));
@@ -42,7 +40,6 @@ impl Ui for Console {
                 let text = uifmt::answer_text(t, g.cfg.out_style, g.width());
                 g.emit_out(&format!("{text}\n"));
             }
-            // The model has it: it no longer waits for the next turn.
             Event::Steered(text) => {
                 if let Some(at) = g.queued.iter().position(|q| q == text) {
                     g.queued.remove(at);
@@ -61,7 +58,6 @@ impl Ui for Console {
         }
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         g.steer = Some(tx);
-        // A withdrawal only concerns messages offered to this attempt.
         g.withdrawn.clear();
         Some(rx)
     }
@@ -91,7 +87,6 @@ impl Ui for Console {
 
     fn failover(&mut self, f: &Failover) {
         let mut g = self.lock();
-        // A failed attempt's last words are not an answer.
         g.pending_text = None;
         g.discard_preview();
         g.flush_run();
@@ -106,11 +101,8 @@ impl Ui for Console {
             return;
         }
         let style = g.cfg.err_style;
-        // `claude · sonnet-5-5`, as the turn's header names them.
         let detail = format!("{} · {}: {}", f.provider, f.model, f.message.trim());
         let block = uifmt::error_block(f.kind, &detail, &uifmt::next_steps_for(f.kind, f.provider.as_str()), style);
-        // Indented like the rest of the turn's rows (`  ◆ claude`, `  → read`), so it reads as
-        // part of the turn and not as a message from outside it.
         g.emit_err(&indented(&block));
     }
 
@@ -133,7 +125,6 @@ impl Ui for Console {
 
     /// The `■ stopped` summary says it; no extra line.
     fn cancelled(&mut self, _text: &str) {
-        // The half-written answer is not one: it goes with the turn.
         self.lock().discard_preview();
     }
 

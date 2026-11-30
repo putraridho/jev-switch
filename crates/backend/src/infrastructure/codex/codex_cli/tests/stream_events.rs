@@ -37,7 +37,6 @@ fn consumption_requires_numeric_input_and_output_but_zero_is_reported() {
         assert!(matches!(&events[2], Event::Tool(s) if s.starts_with("shell printf ") && s.ends_with(">> a.txt")), "{:?}", events[2]);
         assert_eq!(events[3], Event::Text("hello".into()));
         let Event::Finished(f) = &events[4] else { panic!("{:?}", events[4]) };
-        // The LAST agent_message is the answer; the first one was only narration.
         assert_eq!(f.text, "hello");
         assert_eq!(f.session_id.as_deref(), Some("01a1e5a6-9f98-7c21-99f5-6468805d7543"));
         assert_eq!(
@@ -104,7 +103,6 @@ fn consumption_requires_numeric_input_and_output_but_zero_is_reported() {
     fn model_not_on_plan_fails_only_on_turn_failed() {
         let b = backend();
         let events = parse_all(&b, ERR_PLAN);
-        // The warning item and the top-level `error` line produce nothing.
         let message = "The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account.";
         assert_eq!(events, vec![Event::Failed { message: message.into() }]);
         assert_eq!(b.classify_error(message), ErrorKind::NotEntitled);

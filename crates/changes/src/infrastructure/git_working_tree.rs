@@ -84,8 +84,6 @@ pub(super) fn snapshot_with(dir: &Path, copy: impl FnOnce(&Path, &Path) -> std::
         .unwrap_or(0);
     let (root, real) = repo_paths(dir)?;
     let tmp = temp_index_path();
-    // Starting from a copy of the real index keeps git's stat cache, so only files that
-    // really changed are hashed again; without one it still works, just slower.
     let seeded = !real.is_file() || copy_index_with(&real, &tmp, copy) || seed_index_from_entries(&root, &tmp).is_some();
     let tree = seeded
         .then(|| git(&root, Some(&tmp), &["add", "-u"]))
@@ -145,7 +143,6 @@ fn relative_to_root(root: &Path, dir: &Path, raw: &str) -> Option<String> {
     let path = Path::new(raw);
     let abs = normalize_lexically(&if path.is_absolute() { path.to_path_buf() } else { dir.join(path) });
     let canon_root = std::fs::canonicalize(root).ok();
-    // The folder may be reached through a link: resolve the parent, keep the file name.
     let via_parent = abs.parent().and_then(|p| std::fs::canonicalize(p).ok()).zip(abs.file_name()).map(|(p, n)| p.join(n));
     [Some(abs), via_parent].into_iter().flatten().find_map(|candidate| {
         let bases = std::iter::once(root).chain(canon_root.as_deref());
@@ -157,13 +154,10 @@ fn relative_to_root(root: &Path, dir: &Path, raw: &str) -> Option<String> {
 pub fn summarize_turn(dir: &Path, before: &Snapshot, after: &Snapshot, activity: &TurnActivity) -> Option<ChangeSummary> {
     let mut summary = summarize(dir, before, after)?;
     let root = toplevel(dir)?;
-    // What jev-code wrote itself (a saved permission rule) is the person's choice, not the turn's work.
     let own: HashSet<String> = activity.own.iter().filter_map(|w| relative_to_root(&root, dir, w)).collect();
     summary.files.retain(|f| !own.contains(&f.path));
-    // A write outside the repository cannot be among the changed files: it is dropped.
     let written: HashSet<String> = activity.written.iter().filter_map(|w| relative_to_root(&root, dir, w)).collect();
     let moved = (before.repo != after.repo).then(|| RepoMove { from: before.repo.clone(), to: after.repo.clone() });
-    // No tool lines at all: the turn's edits (if any) went unreported, so treat it as opaque.
     let opaque = activity.opaque || !activity.reported;
     let (files, outside) = attribute(std::mem::take(&mut summary.files), &written, opaque, moved);
     summary.added_stamps.retain(|p, _| files.iter().any(|f| &f.path == p));
@@ -175,11 +169,8 @@ pub fn summarize_turn(dir: &Path, before: &Snapshot, after: &Snapshot, activity:
 /// `git diff before after [-- path]` as plain text (no colour; the UI colours it), with
 /// the untracked files the turn added shown as new files. `path` is repository-relative.
 pub fn diff_text(dir: &Path, summary: &ChangeSummary, path: Option<&str>) -> Option<String> {
-    // From the repository root, so `path` means the same as in the summary whatever
-    // folder the session was started in.
     let root = toplevel(dir)?;
     let mut args = vec!["--literal-pathspecs", "-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", &summary.before, &summary.after];
-    // Only what the turn is credited with: the trees also hold other processes' changes.
     let mut mine: Vec<&str> = summary.files.iter().flat_map(|f| std::iter::once(f.path.as_str()).chain(f.old_path.as_deref())).collect();
     mine.retain(|p| path.is_none_or(|want| want == *p));
     let mut text = if mine.is_empty() {

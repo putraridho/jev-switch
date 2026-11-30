@@ -14,8 +14,6 @@ pub(super) fn page_on_terminal(text: &str) -> bool {
     if !(std::io::stdin().is_terminal() && std::io::stderr().is_terminal()) {
         return false;
     }
-    // The pager owns the keyboard: the type-ahead reader stays off it, and the terminal is in
-    // the mode it had before the turn, which is what the pager expects to find and put back.
     let _owner = lineedit::approval::STDIN_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     crate::input::typeahead::restore_turn_mode();
     crate::repl::session::pager::page(text)
@@ -36,7 +34,6 @@ impl Inner {
             always,
             note,
             style: self.cfg.err_style,
-            // Two columns go to the indent every console line has.
             width: self.width().saturating_sub(2),
         })
     }
@@ -84,15 +81,12 @@ impl Console {
         };
         let console = self.clone();
         let Some(full) = full else {
-            // Short: on screen now, before the answer is first polled.
             console.show_question(&question, false);
             return Box::pin(async move { console.wait_for_key(keys, offered).await });
         };
         Box::pin(async move {
             let turn = console.pager_turn.clone().lock_owned().await;
             console.begin_paging();
-            // The guard goes with the pager, so paging ends when IT does, even if this
-            // answer was dropped (withdrawn) meanwhile.
             let guard = PagingGuard { console: console.clone(), _turn: turn };
             let shown = tokio::task::spawn_blocking(move || {
                 let _guard = guard;
@@ -108,11 +102,8 @@ impl Console {
     /// Print the question (the whole input in place unless `paged` showed it), and remember
     /// how many rows it takes while it is the last thing on screen.
     pub(super) fn show_question(&self, question: &PendingQuestion, paged: bool) {
-        // A type-ahead read that began before the question must end before it shows, so no
-        // key pressed in answer is taken as typing (it holds the lock one poll at most).
         crate::input::typeahead::wait_for_reader();
         let mut g = self.lock();
-        // The terminal may have been resized while the pager ran.
         let prompt = question.layout(&g);
         let text = match (&prompt.full, paged) {
             (Some(full), false) => format!("{full}\n{}", prompt.tail),
@@ -157,7 +148,6 @@ impl Console {
         })));
         let console = self.clone();
         Box::pin(async move {
-            // A front that went away without answering says no.
             let key = answer.await.unwrap_or(AnswerKey::No);
             console.lock().asking = None;
             decision_for(key, offered)

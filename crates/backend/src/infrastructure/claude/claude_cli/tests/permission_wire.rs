@@ -36,7 +36,6 @@ fn the_recorded_control_request_becomes_a_permission_request() {
     assert_eq!(r.summary, "touch /tmp/spike/outside.txt");
     assert_eq!(r.blocked_path.as_deref(), Some("/tmp/spike/outside.txt"));
     assert_eq!(r.input.str_field("command"), Some("touch /tmp/spike/outside.txt"));
-    // The whole recorded turn: the request, and the denial event that old headless runs got is absent.
     let events: Vec<Event> = ALLOW_TURN.lines().flat_map(|l| backend().parse_line(l)).collect();
     assert_eq!(events.iter().filter(|e| matches!(e, Event::PermissionRequest(_))).count(), 1);
     assert!(matches!(events.last(), Some(Event::Finished(_))), "{events:?}");
@@ -67,7 +66,6 @@ fn other_control_requests_and_malformed_ones_are_not_questions() {
 
 #[test]
 fn a_cancel_request_withdraws_its_request_id() {
-    // The shape the SDK control protocol documents; the CLI does not send it in the recorded turns.
     let line = json!({"type":"control_cancel_request","request_id":"2f318992-1d40-4a9f-afab-303ef045d9d6"}).to_string();
     assert_eq!(
         backend().parse_line(&line),

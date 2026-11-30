@@ -80,13 +80,11 @@ impl AnswerPreview {
         laid.catch_up(text);
         let lk = Look::new(style);
         let tail: Vec<Row> = laid.layout.open_tail(&text[laid.done.len()..]).iter().enumerate().map(|(i, l)| laid.row(laid.rows.len() + i, l, &lk)).collect();
-        // Trailing empty lines are not shown, but one line always is.
         let n = laid.rows.len();
         let shown = match tail.iter().rposition(|r| !r.empty) {
             Some(i) => n + i + 1,
             None => laid.rows.iter().rposition(|r| !r.empty).map_or(1, |i| i + 1),
         };
-        // The answer's blank first row, then its lines; only the newest `height` are kept.
         let total = shown + 1;
         let skip = total.saturating_sub(height);
         let mut out = Vec::with_capacity(total - skip);
@@ -129,8 +127,6 @@ mod tests {
             for width in [24, 60, 120] {
                 for height in [1, 3, 8, 200] {
                     let preview = AnswerPreview::default();
-                    // Every prefix, as deltas of a few bytes arrive: open fences, half tables,
-                    // trailing blank lines.
                     let mut end = 0;
                     while end < ANSWER.len() {
                         end = (end + 3).min(ANSWER.len());

@@ -58,8 +58,6 @@ fn only_paths_tagged_skip_worktree_are_picked() {
 
 #[test]
 fn the_fallback_keeps_a_skip_worktree_bit_set_by_hand() {
-    // No sparse-checkout patterns for `git add` to fall back on: only the bit says b.txt
-    // is not checked out (or edited locally on purpose).
     let s = repo();
     run_git(s.path(), &["update-index", "--skip-worktree", "b.txt"]);
     std::fs::remove_file(s.path().join("b.txt")).unwrap();

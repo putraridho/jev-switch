@@ -103,7 +103,6 @@ fn keep_bottom(frame: &mut Frame, height: usize) {
 /// The live area for `width` columns in at most `budget` rows (as far as squeezing goes).
 fn live(app: &App, width: usize, budget: usize, now: Instant, style: Style, place: Place) -> Frame {
     let th = Theme::new(style);
-    // One column short of the terminal, so a full row never wraps.
     let w = width.saturating_sub(1).max(20);
     let mut rows: Vec<String> = Vec::new();
     let mut cursor = None;
@@ -111,15 +110,12 @@ fn live(app: &App, width: usize, budget: usize, now: Instant, style: Style, plac
         rows.push(header_row(app, w, &th));
     }
 
-    // Inline, the run going on sits above the working row (full screen, under the chat).
     if place == Place::Inline && app.working.is_some() {
         rows.extend(app.run_rows.iter().map(|r| truncate_to_width(r, w)));
     }
-    // The working row steps aside while a question waits: one thing to look at.
     if let Some(work) = app.working.as_ref().filter(|_| app.approval.is_none() && app.elicitation.is_none()) {
         rows.push(working_row(work, now.duration_since(work.started), app.worker_view.is_some(), w, style));
     }
-    // Full screen, the team has its own place: the side panel, or the strip above the chat.
     if place == Place::Inline {
         rows.extend(workers_rows(app, w, now, style));
     }
@@ -132,10 +128,7 @@ fn live(app: &App, width: usize, budget: usize, now: Instant, style: Style, plac
         rows.push(th.muted(&format!("  … and {} more queued", app.queue.len() - 3)));
     }
 
-    // The card or menu gets the rows left under what is above it, and at least a few: what
-    // is above it gives way before the card does.
     let room = budget.saturating_sub(rows.len()).max(budget.min(CARD_FLOOR));
-    // A card or the menu opens: its top rule draws across and its rows ink in.
     let opening = app.reveal("card", now);
     let lk = th.look();
     let open = |mut card: Vec<String>, edge| {
@@ -172,20 +165,15 @@ pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: S
     let w = cols.saturating_sub(1).max(20);
     let lk = Look::new(style);
     let mut live = live(app, cols, height, now, style, Place::Full);
-    // A card or menu taller than the terminal has squeezed to fit; on a terminal shorter
-    // still, the bottom rows (the choices, the box and the keys) are kept.
     keep_bottom(&mut live, height);
-    // The header takes the top row once there is a row to spare for it.
     let header = usize::from(height > live.rows.len());
     let room = height - live.rows.len() - header;
     let wide = side_panel::has_panel(cols);
-    // The strips only take rows the chat can spare.
     let (mut team, mut plans) = if wide || room < STRIPS_MIN_CHAT {
         (Vec::new(), Vec::new())
     } else {
         (side_panel::team_strip(app, now, w, &lk), side_panel::plans_strip(app, now, w, &lk))
     };
-    // As the terminal crosses the panel's width, the panel folds into the strips or unfolds.
     arrive::strips(app, &mut team, now, &lk);
     arrive::strips(app, &mut plans, now, &lk);
     let fold = arrive::panel_fold(app, side_panel::PANEL, now);
@@ -215,8 +203,6 @@ pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: S
     let top = rows.len();
     rows.extend(live.rows);
     let mut cursor = live.cursor.map(|(r, c)| (r + top, c));
-    // An open sheet sits over all of it until Esc closes it.
-    // Only the topmost box opens; one under it stays as it was.
     let opening = app.reveal_sheet(now);
     let open = if app.picker.is_none() && app.view.is_none() { opening } else { crate::render::motion::Reveal::OPEN };
     if let Some(sheet) = &app.sheet {
@@ -228,14 +214,12 @@ pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: S
         overlay::draw_keyed(&mut rows, &crate::app::screen_state::OpenSheet::new(&text), &crate::views::agent_orch::stop::KEYS, w, &open, &lk);
         cursor = None;
     }
-    // A view a command opened sits over everything and has the keys.
     if let Some((view, _)) = &app.view {
         let (vw, vh) = overlay::view_room(w, rows.len());
         let drawn = view.0.draw(vw, vh, &lk);
         let open = if app.picker.is_none() { opening } else { crate::render::motion::Reveal::OPEN };
         cursor = overlay::draw_view(&mut rows, &drawn, w, &open, &lk);
     }
-    // So does an open picker.
     if let Some(picker) = &app.picker {
         let body = picker.rows(crate::render::sheet::sheet_width(w.saturating_sub(2)), overlay::picker_room(height), &lk);
         overlay::draw_rows(&mut rows, &body, w, &opening, &lk);

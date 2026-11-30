@@ -175,7 +175,6 @@ mod tests {
         assert_eq!((stats[1].added, stats[1].removed), (1, 1), "the +++ and --- header lines are not counted");
         assert!(stats[2].binary && stats[2].render() == "img.png (binary)");
         assert!(split_patch("").is_empty());
-        // A path that itself contains " b/" is read whole; a quoted header keeps its raw text, so it is still listed.
         assert_eq!(split_patch("diff --git a/x b/y b/x b/y\n")[0].path, "x b/y");
         assert_eq!(split_patch("diff --git \"a/caf\\303\\251\" \"b/caf\\303\\251\"\n")[0].path, "\"a/caf\\303\\251\" \"b/caf\\303\\251\"");
     }

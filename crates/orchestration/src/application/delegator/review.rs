@@ -24,7 +24,6 @@ impl Delegator {
             return Ok(format!("worker {id} has no changes left to show"));
         }
         let all: Vec<String> = parts.iter().map(|p| p.path.clone()).collect();
-        // The text to page, and where each file sits in it: (path, start, length) in characters.
         let (text, spans): (String, Vec<(String, usize, usize)>) = match file {
             Some(f) => {
                 let part = parts.iter().find(|p| p.path == f).ok_or_else(|| format!("worker {id} changed no file `{f}`; files: {}", all.join(", ")))?;

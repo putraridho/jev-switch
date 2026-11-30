@@ -68,7 +68,6 @@ impl Query {
 
 /// `7d` or `2w` in milliseconds.
 fn parse_days(text: &str) -> Option<u64> {
-    // Split before the last character, not the last byte: `7日` must be refused, not panic.
     let (at, unit) = text.char_indices().last()?;
     let n: u64 = text[..at].parse().ok()?;
     match unit {

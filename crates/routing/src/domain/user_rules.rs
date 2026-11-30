@@ -158,7 +158,6 @@ impl Rules {
 }
 
 fn strip_comment(line: &str) -> &str {
-    // A `#` inside a quoted phrase is part of the phrase.
     let mut in_quote = false;
     for (i, c) in line.char_indices() {
         match c {
@@ -239,9 +238,7 @@ mod tests {
         let a = r.apply(&usable(), &facts("write a migration for users", None)).unwrap();
         assert_eq!(providers(&a.usable), vec![ProviderId::Codex]);
         assert_eq!(a.notes, vec!["rule: prefer codex when prompt contains \"Migration\""]);
-        // No match: untouched.
         assert_eq!(providers(&r.apply(&usable(), &facts("fix a typo", None)).unwrap().usable).len(), 3);
-        // Preferred provider not usable: untouched, no note.
         let only_claude = Usable::all_of([ProviderId::Claude]);
         let a = r.apply(&only_claude, &facts("a migration", None)).unwrap();
         assert_eq!(providers(&a.usable), vec![ProviderId::Claude]);
@@ -254,7 +251,6 @@ mod tests {
         let a = r.apply(&usable(), &facts("x", Some(TaskType::Security))).unwrap();
         assert_eq!(providers(&a.usable), vec![ProviderId::Claude]);
         assert_eq!(providers(&r.apply(&usable(), &facts("x", Some(TaskType::Docs))).unwrap().usable).len(), 3);
-        // Without Jev's judgment the task condition does not hold.
         assert_eq!(providers(&r.apply(&usable(), &facts("x", None)).unwrap().usable).len(), 3);
         let left = Usable::all_of([ProviderId::DeepSeek]);
         assert_eq!(providers(&r.apply(&left, &facts("x", Some(TaskType::Security))).unwrap().usable), vec![ProviderId::DeepSeek]);
@@ -272,11 +268,9 @@ mod tests {
     #[test]
     fn path_conditions_and_order() {
         let r = rules("prefer codex,claude when path ui/**\navoid claude when words < 100\nprefer deepseek");
-        // ui path: narrow to codex+claude, then avoid claude, then prefer deepseek has none left: ignored.
         let a = r.apply(&usable(), &facts("fix @ui/button.tsx please", None)).unwrap();
         assert_eq!(providers(&a.usable), vec![ProviderId::Codex]);
         assert_eq!(a.notes.len(), 2);
-        // Without the path: avoid claude, then prefer deepseek.
         let a = r.apply(&usable(), &facts("fix it", None)).unwrap();
         assert_eq!(providers(&a.usable), vec![ProviderId::DeepSeek]);
     }

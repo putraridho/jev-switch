@@ -184,7 +184,6 @@ mod tests {
 
     #[test]
     fn golden_ask_line() {
-        // `bin/ask.rs` prints exactly `ask_json(..)` and a newline.
         let line = |provider: &str, model: &str, result: &Result<TurnOutcome, TurnError>, wall_ms: u64| format!("{}\n", ask_json(provider, model, result, wall_ms));
         let typical = TurnOutcome {
             text: "done".into(),

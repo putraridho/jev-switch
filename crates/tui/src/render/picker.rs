@@ -283,7 +283,6 @@ fn layout(p: &Picker, v: &PickView, from: usize, to: usize, blocks: bool, width:
     let mut keys = hints(p, v);
     let windowed = to - from < v.visible.len();
     let at = if windowed { format!("{}-{} of {}", from + 1, to, v.visible.len()) } else { String::new() };
-    // Esc and the picker's own keys stay; the moving keys give way first.
     let room = width.saturating_sub(if at.is_empty() { 0 } else { display_width(&at) + 2 });
     let row_w = |keys: &[(String, String)]| display_width(&look::keys(&keys.iter().map(|(k, d)| (k.as_str(), d.as_str())).collect::<Vec<_>>(), usize::MAX, lk));
     while keys.len() > 1 && row_w(&keys) > room {
@@ -311,7 +310,6 @@ fn layout(p: &Picker, v: &PickView, from: usize, to: usize, blocks: bool, width:
     };
     let mut out = sheet::sheet(&s, width, lk);
     if p.tabs.len() > 1 {
-        // Under the title and its blank row, as the tabs of a screen sit.
         let at = out.len().min(2);
         out.splice(at..at, tab_rows(p, v.tab, width, lk));
     }
@@ -335,7 +333,6 @@ pub fn interactive(p: &Picker, v: &PickView, width: usize, max_rows: usize, lk: 
         if rows.len() <= max_rows || size <= 1 {
             let mut rows = rows;
             if rows.len() > max_rows {
-                // Keep the top and the keys; drop from the middle.
                 let keys = rows.pop();
                 rows.truncate(max_rows.saturating_sub(1));
                 rows.extend(keys);

@@ -157,7 +157,6 @@ pub fn parse_codex_toml(content: &str) -> Vec<McpRow> {
         if line.starts_with('[') && line.ends_with(']') {
             let section = line[1..line.len() - 1].trim();
             if let Some(rest) = section.strip_prefix("mcp_servers.") {
-                // Ignore sub-tables like [mcp_servers.name.tools...]
                 if !rest.contains('.') {
                     flush(&mut out, &mut current_server, &mut current_url, &mut current_command, &mut current_args);
                     current_server = Some(rest.trim_matches('"').trim_matches('\'').to_string());
@@ -188,7 +187,6 @@ pub fn parse_codex_toml(content: &str) -> Vec<McpRow> {
 pub fn discover(project_dir: &Path, home: Option<&Path>, orchestrate_on: bool) -> Vec<McpRow> {
     let mut rows = Vec::new();
 
-    // 1. Orchestration delegate tool
     if orchestrate_on {
         rows.push(McpRow {
             name: "jev".to_string(),
@@ -198,7 +196,6 @@ pub fn discover(project_dir: &Path, home: Option<&Path>, orchestrate_on: bool) -
         });
     }
 
-    // 2. Project local .mcp.json
     let project_mcp_json = project_dir.join(".mcp.json");
     if let Ok(content) = std::fs::read_to_string(&project_mcp_json) {
         if let Ok(cfg) = serde_json::from_str::<McpConfigFile>(&content) {
@@ -213,7 +210,6 @@ pub fn discover(project_dir: &Path, home: Option<&Path>, orchestrate_on: bool) -
         }
     }
 
-    // 3. Claude Code: ~/.claude.json
     if let Some(home) = home {
         let claude_json = home.join(".claude.json");
         if let Ok(content) = std::fs::read_to_string(&claude_json) {
@@ -226,7 +222,6 @@ pub fn discover(project_dir: &Path, home: Option<&Path>, orchestrate_on: bool) -
                         target: entry.target(),
                     });
                 }
-                // Check project entry in ~/.claude.json
                 let project_key = project_dir.to_string_lossy();
                 if let Some(proj) = cfg.projects.get(project_key.as_ref()) {
                     for (name, entry) in &proj.mcp_servers {
@@ -243,13 +238,11 @@ pub fn discover(project_dir: &Path, home: Option<&Path>, orchestrate_on: bool) -
             }
         }
 
-        // 4. Codex: ~/.codex/config.toml
         let codex_toml = home.join(".codex/config.toml");
         if let Ok(content) = std::fs::read_to_string(&codex_toml) {
             rows.extend(parse_codex_toml(&content));
         }
 
-        // 5. Gemini / Antigravity: ~/.gemini/config/mcp_config.json
         let gemini_json = home.join(".gemini/config/mcp_config.json");
         if let Ok(content) = std::fs::read_to_string(&gemini_json) {
             if let Ok(cfg) = serde_json::from_str::<McpConfigFile>(&content) {

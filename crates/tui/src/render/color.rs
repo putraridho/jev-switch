@@ -118,7 +118,6 @@ impl Rgb {
     /// The nearest of the 256-colour palette's 6x6x6 cube and its 24-step grey ramp
     /// (232-255, `8 + 10 * i`), so near-greys stay grey instead of turning olive or black.
     fn to_256(self) -> u8 {
-        // The 6x6x6 cube's levels are not evenly spaced: 0, 95, 135, 175, 215, 255.
         const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
         let level = |c: u8| LEVELS.iter().enumerate().min_by_key(|(_, l)| i32::from(c).abs_diff(i32::from(**l))).map_or(0, |(i, _)| i);
         let (r, g, b) = (level(self.0), level(self.1), level(self.2));
@@ -127,8 +126,6 @@ impl Rgb {
         let step = (mean.saturating_sub(8) + 5) / 10;
         let step = step.min(23) as u8;
         let grey = Self(8 + 10 * step, 8 + 10 * step, 8 + 10 * step);
-        // Only a near-grey may take the ramp: a colour keeps a hue even where a grey is nearer
-        // (the light theme's green would otherwise turn grey).
         let spread = self.0.max(self.1).max(self.2) - self.0.min(self.1).min(self.2);
         if spread <= NEAR_GREY_SPREAD && self.distance(grey) < self.distance(cube) {
             232 + step

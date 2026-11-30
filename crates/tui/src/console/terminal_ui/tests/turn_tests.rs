@@ -22,7 +22,6 @@ fn answers_do_not_stream_in_print_mode_but_hints_still_reach_stderr() {
     c.event(&Event::Hint("✗ denied Bash".into()));
     assert_eq!(out.text(), "");
     assert!(err.text().contains("denied Bash"));
-    // A hint is never answer text, whatever it starts with; answer text never goes to stderr.
     let (mut s, out, err) = console(false, Style::off(), true);
     s.event(&Event::Hint("denied Bash".into()));
     s.event(&Event::Text("✗ is a fine way to start an answer".into()));
@@ -36,7 +35,6 @@ fn the_answer_is_laid_out_for_the_terminal_when_styled() {
     c.event(&Event::Text("# Title\n\nuse `cargo test`".into()));
     let o = out.text();
     use crate::render::look_tests::sgr::{INK, ON_RAISED};
-    // Inline code is ink on the raised colour: told apart from prose by its background.
     assert!(o.contains("\x1b[1mTitle") && o.contains(&format!("{ON_RAISED}{INK}cargo")), "{o:?}");
 }
 
@@ -53,7 +51,6 @@ fn a_live_console_draws_the_status_line_and_keeps_lines_from_interleaving_with_i
     c.tick_at(Duration::from_millis(2500));
     c.event(&Event::Tool("Bash cargo test".into()));
     let e = err.text();
-    // Every printed line is preceded by an erase, and followed by a redraw of the status.
     let erase = uifmt::clear_line();
     let route_at = e.find("→ codex · gpt-6").expect("route line");
     assert!(e[..route_at].ends_with(&format!("{erase}  ")), "the status line is erased before the route line: {e:?}");
@@ -71,7 +68,6 @@ fn ending_a_turn_erases_the_status_line_and_shows_the_cursor() {
     err.clear();
     c.end_turn();
     assert_eq!(err.text(), format!("{}{}", uifmt::clear_line(), uifmt::show_cursor()));
-    // After it, ticking draws nothing.
     err.clear();
     c.tick();
     assert_eq!(err.text(), "");

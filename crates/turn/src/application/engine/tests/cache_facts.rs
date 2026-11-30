@@ -76,7 +76,6 @@ async fn a_window_the_cli_reports_replaces_the_catalogs_only_on_that_backend() {
     let ran = catalog::find(Claude, &ran).unwrap();
     assert_eq!(r.engine.runtime.window_of(ran), 321_000);
     assert_ne!(ran.context_tokens, 321_000);
-    // The same model behind another backend does not inherit it.
     r.engine.runtime.fundings = jev_providers::domain::funding::Fundings
         ::default()
         .with(Claude, jev_providers::domain::funding::Funding::Custom);

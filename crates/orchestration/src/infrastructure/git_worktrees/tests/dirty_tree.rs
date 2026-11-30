@@ -11,7 +11,6 @@ fn merge_works_on_top_of_the_planners_unstaged_edit_to_the_same_file() {
     let w = wt.create("w1").unwrap();
     replace_line(&w.join("big.txt"), 3, "from-worker");
     let patch = wt.diff(&w).unwrap();
-    // The planner edits another part of the same file and has NOT staged it.
     replace_line(&repo.join("big.txt"), 27, "from-planner");
     wt.apply(&patch).unwrap();
     let merged = std::fs::read_to_string(repo.join("big.txt")).unwrap();

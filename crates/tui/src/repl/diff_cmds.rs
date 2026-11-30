@@ -69,7 +69,6 @@ impl Repl {
         let history = self.engine.change_history();
         let turns = if args.scope == diffcmd::Scope::All && history.len() > 1 { diff_args::turn_rows(history) } else { Vec::new() };
         if self.console.full_screen() {
-            // Full screen, the changes open in the viewer; Esc puts the screen back.
             let viewer = crate::views::diff_viewer::DiffViewer::new(&scope, files, turns, opts.layout);
             self.console.view(viewer);
             return;
@@ -101,7 +100,6 @@ impl Repl {
         let opts = DiffOpts { fold: Fold::Open, ..*opts };
         let (mut kept, mut reverted) = (0, 0);
         for file in files {
-            // Reverting a hunk does not move the others: git finds them by their context.
             for index in 0..file.hunks.len() {
                 let Some(view) = uifmt::render_hunk(file, index, &opts, style) else { continue };
                 self.console.out(&view);
@@ -123,8 +121,6 @@ impl Repl {
         }
         self.console.out(&format!("{} review done: {kept} kept, {reverted} reverted", Look::new(style).added("✓")));
         if reverted > 0 {
-            // The newest turn now ends where the tree is, so /undo and /rewind carry on. An
-            // older turn's hunk is not covered: that turn's end no longer matches the files.
             let adopted = self.engine.adopt_working_tree();
             if !adopted || !newest_only {
                 self.say_dim("A file you reverted hunks of no longer matches how an earlier turn left it, so /undo and /rewind may refuse it.");

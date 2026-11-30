@@ -73,7 +73,6 @@ async fn dropping_the_turn_kills_the_cli_and_its_children() {
         _ = turn => panic!("the turn cannot end by itself"),
         pids = pids => pids,
     };
-    // The select dropped the turn: the shell and the sleep it started must both go.
     assert!(all_dead(&[shell, child]).await, "shell alive: {}, grandchild alive: {}", alive(shell), alive(child));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -142,7 +141,6 @@ async fn a_clean_finish_leaves_background_work_the_agent_started_alone() {
 
 #[tokio::test]
 async fn a_cli_that_lingers_after_its_answer_does_not_hold_the_turn_for_the_watchdog() {
-    // The answer, then a CLI that keeps stdout open and stays silent (a background monitor).
     let request = req();
     let started = std::time::Instant::now();
     let r = run_turn(&Owned("echo FIN:ok; sleep 30".into()), &request, Duration::from_secs(60), &mut |_| {}).await;

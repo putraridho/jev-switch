@@ -67,7 +67,6 @@ fn parse_chord(text: &str) -> Option<Chord> {
         c if c.chars().count() == 1 => KeyCode::Char(c.chars().next()?),
         _ => return None,
     };
-    // A BackTab arrives with SHIFT set by terminals; a plain char with SHIFT is the capital.
     Some(Chord { code, modifiers })
 }
 
@@ -100,7 +99,6 @@ impl Keymap {
 
     /// The action this key press is bound to.
     pub fn action(&self, k: &KeyEvent) -> Option<UserAction> {
-        // Shift on a letter only makes the capital, which the character already says.
         let modifiers = if matches!(k.code, KeyCode::Char(_)) { k.modifiers - KeyModifiers::SHIFT } else { k.modifiers };
         let code = match k.code {
             KeyCode::Char(c) => KeyCode::Char(c.to_ascii_lowercase()),

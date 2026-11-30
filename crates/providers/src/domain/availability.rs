@@ -83,7 +83,6 @@ fn avail(provider: ProviderId, state: State, detail: impl Into<String>) -> Avail
     Availability { provider, state, plan: None, models: None, detail: detail.into(), verified: is_verified(provider) }
 }
 
-// ---------------------------------------------------------------- public API
 
 /// Probe all five providers concurrently, each capped at [`PROBE_CAP`]. `probe` is the one
 /// provider's uncapped probe: it gathers the facts, so it lives outside the domain.

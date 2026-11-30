@@ -69,7 +69,6 @@ fn build_backend(provider: ProviderId, session: bool) -> Box<dyn Backend> {
             Flavor::GeminiCli => GeminiBackend::gemini_cli().with_env(gemini_env(&envfile::lookup)),
             Flavor::Antigravity => GeminiBackend::antigravity().with_env(gemini_env(&envfile::lookup)),
         }),
-        // No key means the caller never routes here; an empty key just fails the turn.
         ProviderId::DeepSeek => {
             let key = envfile::lookup("DEEPSEEK_API_KEY").unwrap_or_default();
             claude_code(ClaudeBackend::with_profile(ProviderId::DeepSeek, deepseek_env(&key)))
@@ -94,7 +93,6 @@ pub(super) fn agy_bin_in_use() -> Option<String> {
 fn detect_gemini_flavor() -> Flavor {
     let settings = std::env::var_os("HOME")
         .and_then(|h| std::fs::read_to_string(PathBuf::from(h).join(".gemini/settings.json")).ok());
-    // The same rule the availability probe uses, so "ready" and "which CLI" agree.
     let configured = jev_backend::infrastructure::gemini::gemini_cli::auth::is_configured(settings.as_deref(), |n| envfile::lookup(n).is_some());
     let installed = crate::infrastructure::probe_host::installed_for_real;
     choose_gemini_flavor(installed(&GeminiBackend::antigravity().bin), installed(&GeminiBackend::gemini_cli().bin), configured)
@@ -110,13 +108,11 @@ mod tests {
         let req = jev_backend::TurnRequest { dir: "/tmp".into(), model: "m".into(), prompt: "hi".into(), images: vec![], session_id: None, mode: Default::default(), trust_project_settings: false };
         let args = |b: &dyn Backend| -> Vec<String> { b.command(&req).as_std().get_args().map(|a| a.to_string_lossy().into_owned()).collect() };
         for provider in [Claude, DeepSeek] {
-            // `-p` or piped input: plain `claude -p`, allowed tools and permission mode decide.
             let plain = run_backends(false)(provider);
             let a = args(&*plain);
             assert!(!plain.interactive(), "{provider}");
             assert!(!a.iter().any(|x| x == "--permission-prompt-tool" || x == jev_backend::infrastructure::claude::claude_cli::SESSION_NOTE), "{provider}: {a:?}");
             assert!(a.iter().any(|x| x == "--permission-mode"), "{provider}: {a:?}");
-            // A session on a terminal asks the person.
             let asking = run_backends(true)(provider);
             let a = args(&*asking);
             assert!(asking.interactive(), "{provider}");
@@ -139,13 +135,11 @@ mod tests {
 
     #[test]
     fn agy_wins_whenever_installed_and_gemini_cli_needs_both_binary_and_auth() {
-        // agy installed: always agy, whatever the old Gemini CLI has.
         for gemini in [true, false] {
             for configured in [true, false] {
                 assert_eq!(choose_gemini_flavor(true, gemini, configured), Flavor::Antigravity, "gemini {gemini}, configured {configured}");
             }
         }
-        // No agy: the Gemini CLI only with its binary and auth.
         assert_eq!(choose_gemini_flavor(false, true, true), Flavor::GeminiCli);
         assert_eq!(choose_gemini_flavor(false, true, false), Flavor::Antigravity);
         assert_eq!(choose_gemini_flavor(false, false, true), Flavor::Antigravity);

@@ -79,7 +79,6 @@ mod tests {
         assert_eq!(restore_cursor(), "\x1b8");
         assert_eq!(hide_cursor(), "\x1b[?25l");
         assert_eq!(show_cursor(), "\x1b[?25h");
-        // they take no columns
         assert_eq!(display_width(&format!("{}x{}", save_cursor(), restore_cursor())), 1);
         assert_eq!(display_width(&format!("{}x{}", hide_cursor(), show_cursor())), 1);
     }
@@ -91,7 +90,6 @@ mod tests {
         assert_eq!(rows, [format!("{red}one{RESET}"), format!("{red}two{RESET}"), format!("{red}three{RESET} after"), "plain".to_string()]);
         assert_eq!(split_styled_lines("a\nb"), ["a", "b"]);
         assert_eq!(split_styled_lines(""), [""]);
-        // Nested colours both carry over.
         let bold = "\x1b[1m";
         assert_eq!(split_styled_lines(&format!("{bold}{red}x\ny{RESET}"))[1], format!("{bold}{red}y{RESET}"));
     }

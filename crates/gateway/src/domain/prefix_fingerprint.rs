@@ -106,24 +106,17 @@ impl PrefixWatch {
         let mut all = self.recent.lock().unwrap();
         let list = all.entry(key).or_default();
 
-        // Closest predecessor: same system and tools first, then longest shared message prefix.
         let common = |p: &Fp| p.msgs.iter().zip(&fp.msgs).take_while(|(a, b)| a == b).count();
         let best = list.iter().enumerate().max_by_key(|(i, p)| ((p.system == fp.system) as u8 + (p.tools == fp.tools) as u8, common(p), *i));
         let out = best.map(|(_, p)| {
             let n = common(p);
             let (sys, tools) = (p.system != fp.system, p.tools != fp.tools);
-            // The prefix is intact when the earlier request is wholly contained in this one.
             let intact = !sys && !tools && n == p.msgs.len();
             let diverged = if !intact && !sys && !tools {
-                // `n` is where the shared prefix ends: the earlier message there was edited
-                // (or the conversation was rewound or compacted and it no longer exists).
                 describe_message(messages.get_mut(n).and_then(Option::take), p.blocks.get(n))
             } else {
                 None
             };
-            // Only the earlier request's last message changed (Claude Code rewrites the
-            // trailing message, e.g. its reminders). On 291 logged main requests this
-            // cost ~6k cache tokens each, against 45k-725k for a real break, so count it apart.
             let tail_only = !intact && !sys && !tools && n + 1 == p.msgs.len();
             PrefixDiff {
                 intact,
