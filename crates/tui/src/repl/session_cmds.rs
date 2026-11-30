@@ -16,7 +16,7 @@ mod setup;
 pub(super) const INIT_PROMPT: &str = "Write the project instructions file for coding agents. Look at this repository first: its \
 purpose, layout, languages, how to build, run, lint and test it, the conventions the code follows, and anything a new \
 contributor would trip over. Then create AGENTS.md at the project root (or update it if it exists, keeping what is still \
-true), short and concrete: commands in code blocks, no generic advice. Different coding CLIs read different files, so \
+true), short and concrete: commands in code blocks, no generic advice. Add a short 'Workflow' section to AGENTS.md: when you are corrected, add a deterministic check (a lint, test or script) or make the mistake impossible, and use prose only if neither works; for a UI change, show the run's output as proof. Also create docs/features.md (or update it): a table of the project's user-facing features, how a user reaches each, and how to prove each works (a command, a test, or `—` for unproven). Different coding CLIs read different files, so \
 make each one point at AGENTS.md: if CLAUDE.md does not exist, create it with the single line `@AGENTS.md`; if GEMINI.md \
 does not exist, create it with the single line `@AGENTS.md`. Do not change any existing CLAUDE.md or GEMINI.md beyond \
 adding that line when it is missing. Finish with a two-line summary of what you wrote.";
