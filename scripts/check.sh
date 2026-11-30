@@ -57,6 +57,7 @@ python3 -I scripts/test_provider_eval.py
 echo '==> Feature map'
 python3 -I scripts/feature_map.py
 echo '==> Comment policy'
+python3 -I scripts/comment_policy.py --max "$(cat scripts/comment_baseline.txt)"
 python3 -I scripts/test_comment_policy.py
 
 if [ -f scripts/budget.py ]; then

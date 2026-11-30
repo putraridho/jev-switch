@@ -9,7 +9,10 @@ justification fails, so the ban cannot drift.
 Allowed: `// SAFETY:` (Rust's required unsafe justification). Everything else must be a
 doc comment or removed.
 
-Run:  python3 -I scripts/comment_policy.py [root]
+Run:  python3 -I scripts/comment_policy.py [--count | --max N] [root]
+
+`--count` prints the number of violations; `--max N` fails only when there are more than
+`N`, so the gate can hold the count at a baseline while old comments are cleaned up.
 """
 
 import re
@@ -38,16 +41,49 @@ def violations(root):
 
 
 def main(argv):
-    root = Path(argv[1]) if len(argv) > 1 else ROOT
+    root = ROOT
+    count_only = False
+    max_count = None
+    args = argv[1:]
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--count":
+            count_only = True
+        elif arg == "--max":
+            i += 1
+            max_count = int(args[i])
+        elif arg == "--help":
+            print("usage: comment_policy.py [--count | --max N] [root]")
+            return 0
+        else:
+            root = Path(arg)
+        i += 1
+
     bad = violations(root)
+    total = len(bad)
+
+    if count_only:
+        print(total)
+        return 0
+
+    if max_count is not None:
+        if total <= max_count:
+            print("no new non-doc `//` comments (%d total, %d allowed)" % (total, max_count))
+            return 0
+        print("%d new non-doc `//` comment(s): %d total, %d allowed"
+              % (total - max_count, total, max_count))
+        print("run `python3 -I scripts/comment_policy.py` to list them")
+        return 1
+
     if not bad:
         print("no non-doc `//` comments under %s" % ", ".join(DIRS))
         return 0
-    print("%d non-doc `//` comment(s):" % len(bad))
+    print("%d non-doc `//` comment(s):" % total)
     for line in bad[:50]:
         print("  " + line)
-    if len(bad) > 50:
-        print("  ... and %d more" % (len(bad) - 50))
+    if total > 50:
+        print("  ... and %d more" % (total - 50))
     print("Remove them, or make them `///` doc comments (`// SAFETY:` is allowed).")
     return 1
 
