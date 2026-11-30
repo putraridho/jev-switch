@@ -97,6 +97,7 @@ pub(super) fn text_width(app: &App) -> usize {
 fn frame(app: &mut App, style: Style) -> view::Frame {
     let (cols, rows) = size();
     let now = Instant::now();
+    app.cols = cols;
     // What changed since the last frame starts its motion.
     app.observe(now);
     if app.fullscreen {

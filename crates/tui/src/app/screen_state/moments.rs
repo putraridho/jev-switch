@@ -133,7 +133,7 @@ fn lasting(appeared: bool, lasts: Duration) -> Duration {
 
 impl App {
     /// Note what the screen shows at `now`, before it is drawn: a box that opened, a card, a
-    /// side-panel section, a worker that joined or changed, a plan that moved or hit its limit,
+    /// side-panel section, the header's rules, the panel folding, a worker that joined or changed, a plan that moved or hit its limit,
     /// the mode. Each change starts its motion; a still screen notes nothing and never moves.
     pub fn observe(&mut self, now: Instant) {
         if self.motion.is_still() {
@@ -171,6 +171,19 @@ impl App {
             let key = format!("plan:{}", p.name);
             let from = m.marks.get(&key).and_then(|mk| mk.shows.parse::<usize>().ok()).unwrap_or(0);
             m.note(&key, &dots.to_string(), motion::fill_time(from.abs_diff(dots)), now);
+        }
+
+        if self.fullscreen {
+            // The header's rules draw in on the full screen's first frames.
+            m.note("header", "1", motion::RULE_DRAW, now);
+            // The side panel folds into its strips (or unfolds) as the terminal crosses its
+            // width; the width the session starts at is not a change.
+            if self.cols > 0 {
+                let wide = crate::views::frontend_view::has_panel(self.cols);
+                let (shows, lasts) = if wide { ("wide", motion::FOLD_TIME) } else { ("narrow", motion::FOLD_INTO_STRIP) };
+                m.seed("panel", shows, now);
+                m.note("panel", shows, lasts, now);
+            }
         }
 
         // The mode the session starts in is not a change.

@@ -1,14 +1,16 @@
 //! How the team and the plans move when they change (see [`crate::render::motion`]): a new
 //! worker's row flashes once and inks in, a row whose state changed inks in again, a worker ready
 //! to review blinks its mark twice, a plan that hits its limit blinks three times, a plan meter
-//! moves a dot at a time, and a side-panel section draws its rule as it appears. The painters
+//! moves a dot at a time, a side-panel section draws its rule as it appears, the side panel
+//! folds into its strips (or unfolds) as the terminal crosses its width, and the header's rules
+//! draw in on the full screen's first frames. The painters
 //! draw the final state; these only say how it shows a moment after the change.
 
 use std::time::Instant;
 
 use crate::app::screen_state::App;
 use crate::render::look::Look;
-use crate::render::motion::{mask_cells, Edge, LIMIT_BLINKS, REVIEW_BLINKS, FLASH};
+use crate::render::motion::{mask_cells, mask_chars, Edge, FLASH, FOLD_TIME, LIMIT_BLINKS, REVIEW_BLINKS};
 use crate::render::strip_ansi;
 
 /// Worker `id`'s painted `row` as it shows at `now`: in reverse video for a moment when the
@@ -59,4 +61,38 @@ pub(super) fn plan_dots(app: &App, name: &str, to: usize, now: Instant) -> usize
 /// out from the label and its rows ink in.
 pub(super) fn section(app: &App, name: &str, rows: &mut [String], width: usize, now: Instant, lk: &Look) {
     app.reveal(&format!("section:{name}"), now).rows(rows, width, Edge::Left, lk);
+}
+
+/// The painted header `row` (`width` columns) as it shows at `now`: on the full screen's first
+/// frames its rules draw in from the left a group of cells at a time; its words show at once.
+pub(super) fn header(app: &App, row: String, width: usize, now: Instant) -> String {
+    let Some(since) = app.moved("header", now) else { return row };
+    let shown = app.motion.rule_cells(since, width);
+    if shown >= width {
+        return row;
+    }
+    let rule = crate::render::look::rule(1).chars().next().unwrap_or('─');
+    mask_chars(&row, |c, _, end| c != rule || end <= shown)
+}
+
+/// How many of the side panel's `width` columns show at `now` while it folds into its strips
+/// or unfolds; `None` once it has settled.
+pub(super) fn panel_fold(app: &App, width: usize, now: Instant) -> Option<usize> {
+    let since = app.moved("panel", now).filter(|since| *since < FOLD_TIME)?;
+    Some(app.motion.fold_cols(since, width, folding(app)))
+}
+
+/// The panel's last change was a fold (wide to narrow), not an unfold.
+fn folding(app: &App) -> bool {
+    app.moments.before("panel") == "wide"
+}
+
+/// The narrow terminal's `strip` rows as they show at `now`: blank while the panel folds into
+/// them (their rows kept, so the chat does not move), then inking in.
+pub(super) fn strips(app: &App, strip: &mut [String], now: Instant, lk: &Look) {
+    let Some(since) = app.moved("panel", now).filter(|_| folding(app)) else { return };
+    match since.checked_sub(FOLD_TIME) {
+        None => strip.iter_mut().for_each(String::clear),
+        Some(since) => strip.iter_mut().for_each(|r| *r = app.motion.ink_row(r, since, lk)),
+    }
 }

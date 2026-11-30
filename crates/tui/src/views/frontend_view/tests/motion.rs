@@ -175,3 +175,73 @@ fn a_still_screen_shows_the_last_frame_at_once() {
     assert_eq!(Motion::for_style(OFF), Motion::STILL);
     assert!(render_full(&a, 140, 30, t0, OFF).0.rows.iter().all(|r| !r.contains('\x1b')));
 }
+
+#[test]
+fn the_header_rules_draw_in_from_the_left_on_the_first_frames() {
+    let mut a = full_app();
+    a.motion = Motion::MOVING;
+    let t0 = Instant::now();
+    a.observe(t0);
+    let settled = still(&mut a, t0)[0].clone();
+    let whole = strip_ansi(&settled);
+    let header = |t: Instant| plain(&a, t)[0].clone();
+    let rules = |t: Instant| header(t).matches('─').count();
+    assert_eq!(rules(t0), 0, "no rule yet: {:?}", header(t0));
+    assert!(header(t0).starts_with("JEV ") && header(t0).contains("main ±3"), "the words show at once: {:?}", header(t0));
+    let mid = header(t0 + motion::RULE_DRAW / 2);
+    assert!(mid.starts_with("JEV ── ") && rules(t0 + motion::RULE_DRAW / 2) < whole.matches('─').count(), "part drawn, from the left: {mid:?}");
+    let drawn: Vec<usize> = (0..=180).step_by(15).map(|t| rules(t0 + ms(t))).collect();
+    assert!(drawn.windows(2).all(|p| p[0] <= p[1]), "it only grows: {drawn:?}");
+    assert_eq!(render_full(&a, 140, 30, t0 + motion::RULE_DRAW, ON).0.rows[0], settled, "it lands on the still header");
+}
+
+#[test]
+fn the_panel_folds_in_four_steps_into_the_strips_and_unfolds_as_the_terminal_widens() {
+    let mut a = full_app();
+    a.motion = Motion::MOVING;
+    let t0 = Instant::now() - Duration::from_secs(5);
+    a.cols = 140;
+    a.observe(t0);
+    a.cols = 100;
+    let t1 = t0 + Duration::from_secs(1);
+    a.observe(t1);
+    let at = |a: &App, t: Instant| render_full(a, 100, 30, t, ON).0.rows.iter().map(|r| strip_ansi(r)).collect::<Vec<_>>();
+    // How many panel columns show behind the dashed rule.
+    let panel = |rows: &[String]| rows.iter().find_map(|r| r.find(" ┊ ").map(|i| 99 - r[..i].chars().count() - 3));
+    let steps: Vec<Option<usize>> = (0..5).map(|s| panel(&at(&a, t1 + motion::FOLD_STEP * s + ms(5)))).collect();
+    assert_eq!(steps, [Some(34), Some(26), Some(17), Some(9), None], "four steps to nothing");
+    let plans = |rows: &[String]| rows.iter().any(|r| r == "codex 71%");
+    let folding = at(&a, t1 + ms(5));
+    assert!(!plans(&folding), "the strips wait for the fold: {folding:#?}");
+    assert!(folding.iter().any(|r| r.contains(" ┊ PLANS ──")), "{folding:#?}");
+    assert_eq!(at(&a, t1 + ms(5)).len(), 30);
+    let lk = Look::new(ON);
+    let strip = |t: Instant| render_full(&a, 100, 30, t, ON).0.rows.into_iter().find(|r| strip_ansi(r) == "codex 71%").expect("the plans strip");
+    assert_eq!(strip(t1 + motion::FOLD_TIME), lk.empty("codex 71%"), "then the strip inks in");
+    let done = render_full(&a, 100, 30, t1 + motion::FOLD_INTO_STRIP, ON).0.rows;
+    a.motion = Motion::STILL;
+    assert_eq!(done, render_full(&a, 100, 30, t1, ON).0.rows, "it lands on the still narrow screen");
+    a.motion = Motion::MOVING;
+    // Wider again: the panel grows back in four steps, and the strips go at once.
+    a.cols = 140;
+    let t2 = t1 + Duration::from_secs(1);
+    a.observe(t2);
+    let wide = |t: Instant| render_full(&a, 140, 30, t, ON).0.rows.iter().map(|r| strip_ansi(r)).collect::<Vec<_>>();
+    let shown = |rows: &[String]| rows.iter().find_map(|r| r.find(" ┊ ").map(|i| 139 - r[..i].chars().count() - 3));
+    let grows: Vec<Option<usize>> = (0..5).map(|s| shown(&wide(t2 + motion::FOLD_STEP * s + ms(5)))).collect();
+    assert_eq!(grows, [Some(0), Some(9), Some(17), Some(26), Some(34)]);
+    assert_eq!(render_full(&a, 140, 30, t2 + motion::FOLD_TIME, ON).0.rows, still(&mut a, t2 + motion::FOLD_TIME));
+}
+
+#[test]
+fn a_still_screen_neither_folds_nor_draws_its_header() {
+    let mut a = full_app();
+    let t0 = Instant::now();
+    a.cols = 140;
+    a.observe(t0);
+    a.cols = 100;
+    a.observe(t0);
+    assert!(!a.needs_ticks(), "reduced motion or no colour: no frames");
+    let rows = render_full(&a, 100, 30, t0, ON).0.rows;
+    assert!(rows.iter().any(|r| strip_ansi(r) == "codex 71%") && strip_ansi(&rows[0]).contains("──"), "{rows:#?}");
+}

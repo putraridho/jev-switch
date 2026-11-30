@@ -30,7 +30,7 @@ const NAME: (usize, usize) = (8, 10);
 const WORKER_ROWS: usize = 6;
 
 /// Whether a terminal `cols` wide has room for the panel.
-pub(super) fn has_panel(cols: usize) -> bool {
+pub fn has_panel(cols: usize) -> bool {
     cols >= MIN_COLS
 }
 
@@ -62,6 +62,15 @@ pub(super) fn beside(chat: Vec<String>, panel: &[String], cw: usize, lk: &Look) 
             row
         })
         .collect()
+}
+
+/// `chat` rows (`w` columns) with the panel beside them while it folds or unfolds: only its
+/// first `shown` columns, behind the dashed rule, at the right edge. The chat keeps its place
+/// and is only cut where the panel covers it, so nothing shifts sideways.
+pub(super) fn folding(chat: Vec<String>, panel: &[String], shown: usize, w: usize, lk: &Look) -> Vec<String> {
+    let shown = shown.min(w.saturating_sub(GAP));
+    let panel: Vec<String> = panel.iter().map(|r| truncate_to_width(r, shown)).collect();
+    beside(chat, &panel, w - shown - GAP, lk)
 }
 
 /// The panel's rows, each at most [`PANEL`] columns and at most `height` of them. When the

@@ -41,7 +41,7 @@ use theme::Theme;
 pub use activity::{doing, working_line};
 pub use chat::AnswerPreview;
 pub use worker_view::worker_log_text;
-pub use side_panel::chat_width;
+pub use side_panel::{chat_width, has_panel};
 pub use overlay::page as sheet_page;
 pub use overlay::sheet_room;
 use activity::{working_row, workers_rows};
@@ -165,7 +165,8 @@ fn live(app: &App, width: usize, budget: usize, now: Instant, style: Style, plac
 /// The whole terminal, `cols` by `height`: the header pinned on top, the chat under it, and
 /// the input box with its key hints at the bottom. From [`side_panel::MIN_COLS`] columns the
 /// side panel stands to the right of the chat; under that the team and the plans fold into
-/// one-line strips above the chat and above the input. Returns the frame (exactly `height`
+/// one-line strips above the chat and above the input, and as the terminal crosses that width
+/// the panel folds into them (or unfolds) in four steps. Returns the frame (exactly `height`
 /// rows) and how many rows the chat pane has.
 pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: Style) -> (Frame, usize) {
     let w = cols.saturating_sub(1).max(20);
@@ -179,26 +180,34 @@ pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: S
     let room = height - live.rows.len() - header;
     let wide = side_panel::has_panel(cols);
     // The strips only take rows the chat can spare.
-    let (team, plans) = if wide || room < STRIPS_MIN_CHAT {
+    let (mut team, mut plans) = if wide || room < STRIPS_MIN_CHAT {
         (Vec::new(), Vec::new())
     } else {
         (side_panel::team_strip(app, now, w, &lk), side_panel::plans_strip(app, now, w, &lk))
     };
+    // As the terminal crosses the panel's width, the panel folds into the strips or unfolds.
+    arrive::strips(app, &mut team, now, &lk);
+    arrive::strips(app, &mut plans, now, &lk);
+    let fold = arrive::panel_fold(app, side_panel::PANEL, now);
     let chat_h = room - team.len() - plans.len();
     let cw = side_panel::chat_width(cols);
     let mut rows = Vec::with_capacity(height);
     if header == 1 {
-        rows.push(header_row(app, w, &Theme::new(style)));
+        rows.push(arrive::header(app, header_row(app, w, &Theme::new(style)), w, now));
     }
     rows.extend(team);
     let chat = match &app.worker_view {
         Some(view) => worker_view::worker_rows(app, view, cw, chat_h, style),
         None => chat_rows(app, cw, chat_h, now, style),
     };
-    if wide {
+    if wide || fold.is_some() {
         let mut chat = chat;
         chat.resize(chat_h, String::new());
-        rows.extend(side_panel::beside(chat, &side_panel::panel_rows(app, now, chat_h, &lk), cw, &lk));
+        let panel = side_panel::panel_rows(app, now, chat_h, &lk);
+        rows.extend(match fold {
+            Some(shown) => side_panel::folding(chat, &panel, shown, w, &lk),
+            None => side_panel::beside(chat, &panel, cw, &lk),
+        });
     } else {
         rows.extend(chat);
     }

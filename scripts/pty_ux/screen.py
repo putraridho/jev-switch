@@ -474,6 +474,39 @@ def a_sheet_opens_with_its_rule_drawn_a_few_cells_at_a_time(w):
 
 
 @scenario
+def the_header_draws_in_and_the_panel_folds_as_the_terminal_narrows(w):
+    """Full screen, the header's rules draw in over the first frames (its words at once) and
+    settle whole. Narrowed below 110 columns, the side panel shrinks over a few frames (its
+    dashed rule moves right) and is gone, leaving the strips."""
+    p = Pty(w, [w.repo], "fold-motion", env=w.env(JEV_INLINE=None), cols=130, rows=30)
+    try:
+        p.expect("ask anything", 15, "the input")
+        p.settle(0.6)
+        header = [t for r, t in row_writes(p.raw) if r == 1 and "JEV" in t]
+        if not header:
+            raise Fail(f"the header row was never written:\n{p.tail()}")
+        last = len(RULE_GLYPHS.findall(header[-1]))
+        if not any(len(RULE_GLYPHS.findall(t)) < last for t in header[:-1]):
+            raise Fail("the header's rules should draw in over several frames, got:\n" + "\n".join(repr(t) for t in header))
+        if any(not t.startswith("JEV") for t in header):
+            raise Fail(f"the header's words show at once: {header!r}")
+        mark = len(p.raw)
+        p.resize(100)
+        p.settle(0.8)
+        writes = row_writes(p.raw[mark:])
+        bars = {t.index("┊") for _, t in writes if "┊" in t}
+        if len(bars) < 2:
+            raise Fail(f"the panel should fold over several frames, its rule seen at columns {sorted(bars)}:\n{p.screen_tail()}")
+        settled = dict(writes)
+        if any("┊" in t for t in settled.values()):
+            raise Fail("once folded, the panel is gone:\n" + "\n".join(f"      | {settled[r]}" for r in sorted(settled)))
+        p.send("\x04")
+        p.wait_exit(10)
+    finally:
+        p.close()
+
+
+@scenario
 def a_picker_opens_over_the_full_screen_and_enter_applies_the_choice(w):
     """Full screen, a bare `/model` opens the model picker: a filter line, `▸` on the current
     choice; ↓ then ⏎ pins the next model through the same `/model <target>` typing it runs.

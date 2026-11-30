@@ -65,9 +65,12 @@ fn each_motion_ends_within_its_time() {
             motion::blink_time(motion::LIMIT_BLINKS),
         ),
         ("mode", Box::new(|a: &mut App| a.mode = Mode::Plan), motion::swap_time(4, 4)),
+        ("panel folds", Box::new(|a: &mut App| a.cols = 100), motion::FOLD_INTO_STRIP),
+        ("panel unfolds", Box::new(|a: &mut App| a.cols = 140), motion::FOLD_TIME),
     ];
     for (name, change, lasts) in cases {
         let mut a = moving();
+        a.cols = if name == "panel unfolds" { 100 } else { 140 };
         let t0 = a_now();
         frames_until_idle(&mut a, t0).expect("settles");
         change(&mut a);
@@ -82,6 +85,23 @@ fn a_now() -> Instant {
 }
 
 #[test]
+fn the_header_rules_draw_in_once_on_the_full_screen_only() {
+    let mut a = moving();
+    let t0 = Instant::now();
+    a.observe(t0);
+    assert!(a.moments.since("header", t0).is_some() && a.animating(t0), "the full screen's first frame draws the header in");
+    let took = frames_until_idle(&mut a, t0).expect("it ends");
+    assert!(took >= motion::RULE_DRAW && took <= motion::BLOCK_TIME + motion::FRAME * 2, "{took:?}");
+    let t1 = t0 + Duration::from_secs(1);
+    a.observe(t1);
+    assert!(!a.needs_ticks(), "only once");
+    let mut inline = app();
+    inline.motion = Motion::MOVING;
+    inline.observe(t0);
+    assert!(inline.moments.since("header", t0).is_none(), "inline, the header rides on the live area and keeps still");
+}
+
+#[test]
 fn a_still_screen_never_asks_for_frames() {
     let mut a = app();
     assert!(a.motion.is_still(), "the app keeps still until the loop says it may move");
@@ -90,6 +110,9 @@ fn a_still_screen_never_asks_for_frames() {
     a.on_front(FrontMsg::Sheet("━━ COST ──\nmodel".into()));
     a.show_at("an answer", t0);
     a.mode = Mode::Plan;
+    a.cols = 140;
+    a.observe(t0);
+    a.cols = 100;
     a.observe(t0);
     assert!(!a.needs_ticks() && !a.animating(t0), "reduced motion, a pipe, -p or NO_COLOR: the final state at once");
 }
