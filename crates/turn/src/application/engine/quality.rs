@@ -20,7 +20,7 @@ use super::Engine;
 
 /// What the engine keeps to check, judge and learn from turns.
 pub(super) struct QualityState {
-    /// `/verify`: off until asked for, because a check takes time and runs on the person's machine.
+    /// `/verify`: auto by default, so a turn that changed files is checked; `off` turns it off.
     pub(super) verify: VerifyMode,
     /// Runs the check; `None` verifies nothing.
     pub(super) checks: Option<Arc<dyn Checks>>,
@@ -46,7 +46,7 @@ pub(super) struct QualityState {
 impl Default for QualityState {
     fn default() -> Self {
         Self {
-            verify: VerifyMode::Off,
+            verify: VerifyMode::Auto,
             checks: None,
             quick: None,
             learn: true,

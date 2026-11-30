@@ -3,11 +3,11 @@
 /// How a turn that changed files is checked.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum VerifyMode {
-    /// Never run a check (the default: a check costs time and CPU).
-    #[default]
+    /// Never run a check; `JEV_VERIFY=off` or `/verify off`.
     Off,
     /// Run the project's cheapest check (`cargo check`, `npm test`, `pytest -x`), found from
-    /// its manifests, after a turn that changed files.
+    /// its manifests, after a turn that changed files. The default.
+    #[default]
     Auto,
     /// Run this command in the project folder after a turn that changed files.
     Command(String),
@@ -26,7 +26,8 @@ impl VerifyMode {
         }
     }
 
-    /// The environment's choice; unset or empty is off.
+    /// The environment's choice; unset or empty is `auto`, so a turn that changed files is
+    /// checked unless `JEV_VERIFY=off` (or `/verify off`) says otherwise.
     pub fn from_env(value: Option<&str>) -> Self {
         value.and_then(|v| Self::parse(v).ok()).unwrap_or_default()
     }
@@ -71,9 +72,10 @@ mod tests {
     }
 
     #[test]
-    fn the_environment_defaults_to_off() {
-        assert_eq!(VerifyMode::from_env(None), VerifyMode::Off);
-        assert_eq!(VerifyMode::from_env(Some("")), VerifyMode::Off);
+    fn the_environment_defaults_to_auto() {
+        assert_eq!(VerifyMode::from_env(None), VerifyMode::Auto);
+        assert_eq!(VerifyMode::from_env(Some("")), VerifyMode::Auto);
+        assert_eq!(VerifyMode::from_env(Some("off")), VerifyMode::Off);
         assert_eq!(VerifyMode::from_env(Some("auto")), VerifyMode::Auto);
         assert_eq!(VerifyMode::Command("x y".into()).label(), "command: x y");
     }

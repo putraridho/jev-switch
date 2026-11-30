@@ -985,7 +985,7 @@ text.
   files. **Unverified** for everything else: an answer that changed nothing, a turn that was
   not checked, a check that timed out or could not start, a turn that did not answer. Failed
   tool calls are recorded but never decide on their own.
-- `/verify off|auto|<command>` (or `JEV_VERIFY`) chooses the check. `off` is the default. `auto`
+- `/verify off|auto|<command>` (or `JEV_VERIFY`) chooses the check. `auto` is the default. `auto`
   runs the project's cheapest check only after a turn that changed files: `cargo check`, an
   `npm`/`pnpm`/`yarn` `test` script, `python3 -m pytest -x -q`, or `go build ./...`, found from the
   manifests. A command is run as written in the project folder. It never runs in plan mode or

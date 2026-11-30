@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **`/verify` now defaults to `auto`.** A turn that changed files is checked with the project's cheapest command (`cargo check`, `npm test`, `pytest -x`) without asking, so work is verified by default; `/verify off` (or `JEV_VERIFY=off`) turns it back off.
+
 ## 1.20.0
 
 Every session setting carries over between launches, and tests and builds run faster.
