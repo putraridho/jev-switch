@@ -20,6 +20,7 @@
   import DetailRows from "./DetailRows.svelte";
   import type { DetailRow } from "./display";
   import Meter from "./Meter.svelte";
+  import MeterFrame from "./MeterFrame.svelte";
   import MeterLabel from "./MeterLabel.svelte";
   import StaleRow from "./StaleRow.svelte";
 
@@ -30,8 +31,11 @@
     observedAt: number;
     /** The provider's name on the label line, when no heading above says it. */
     heading?: string;
-    /** `medium` for secondary windows and narrow layouts (S15). */
-    size?: "large" | "medium";
+    /** `medium` for secondary windows and narrow layouts (S15); `fluid` follows the
+     * container's `--waffle-pitch`. */
+    size?: "large" | "medium" | "fluid";
+    /** Where the parts go (MeterFrame); by default stacked, beside for `medium`. */
+    layout?: "stack" | "beside" | "inline";
     /** The latest read failed: this is the last good value (S27). */
     stale?: boolean;
   }
@@ -42,6 +46,7 @@
     observedAt,
     heading,
     size = "large",
+    layout = size === "medium" ? "beside" : "stack",
     stale = false,
   }: Props = $props();
 
@@ -67,13 +72,17 @@
       ? `${meterValueText(meter, clock.now, hour, observedAt)}, stale, ${lastRead.toLowerCase()}`
       : meterValueText(meter, clock.now, hour, observedAt),
   );
+  // A countdown or a time never splits across lines ("3d 6h", "9:00 AM").
+  const keep = (text: string): string => text.replaceAll(" ", "\u00a0");
   const quiet = $derived.by(() => {
     if (meter.resets_at === null) return "Reset time unknown";
+    const at = keep(absolute(meter.resets_at, clock.now, hour));
     if (elapsed || left === null) {
-      return `Reset ${absolute(meter.resets_at, clock.now, hour)} · waiting for your next request`;
+      return `Reset ${at} · waiting for your next request`;
     }
-    if (raised) return `Past the ${String(warnAt)}% mark. Resets in ${left}`;
-    return `Resets in ${left} · ${absolute(meter.resets_at, clock.now, hour)}`;
+    if (raised)
+      return `Past the ${String(warnAt)}% mark. Resets in ${keep(left)}`;
+    return `Resets in ${keep(left)} · ${at}`;
   });
   const detail: DetailRow[] = $derived([
     {
@@ -112,8 +121,46 @@
   }
 </script>
 
-<div
-  class="row {size}"
+{#snippet labelLine()}
+  <MeterLabel
+    name={heading}
+    window={name}
+    status={raised ? "near_limit" : undefined}
+  />
+{/snippet}
+{#snippet waffle()}
+  <Meter
+    usedBp={meter.used_bp}
+    severity={meter.severity}
+    {label}
+    {valueText}
+    {size}
+    {stale}
+    warnAtPct={warnAt}
+    criticalAtPct={criticalAt}
+    focusable
+    dotTooltip
+  />
+{/snippet}
+{#snippet reading()}
+  <BigNumber
+    value={elapsed ? "—" : percent(meter.used_bp)}
+    unit={elapsed ? undefined : "used"}
+    alert={raised}
+  />
+  {#if stale}
+    <StaleRow text={lastRead} />
+  {:else}
+    <p class="quiet">{quiet}</p>
+  {/if}
+{/snippet}
+
+<MeterFrame
+  {layout}
+  class={size}
+  label={labelLine}
+  {waffle}
+  {reading}
   role="presentation"
   onpointerenter={() => {
     hovered = true;
@@ -125,7 +172,7 @@
   onfocusin={() => {
     focused = true;
   }}
-  onfocusout={(event) => {
+  onfocusout={(event: FocusEvent & { currentTarget: HTMLDivElement }) => {
     if (
       !(event.relatedTarget instanceof Node) ||
       !event.currentTarget.contains(event.relatedTarget)
@@ -135,82 +182,23 @@
     }
   }}
 >
-  <div class="label">
-    <MeterLabel
-      name={heading}
-      window={name}
-      status={raised ? "near_limit" : undefined}
-    />
-  </div>
-  <div class="waffle-slot">
-    <Meter
-      usedBp={meter.used_bp}
-      severity={meter.severity}
-      {label}
-      {valueText}
-      {size}
-      {stale}
-      warnAtPct={warnAt}
-      criticalAtPct={criticalAt}
-      focusable
-      dotTooltip
-    />
-  </div>
-  <div class="reading">
-    <BigNumber
-      value={elapsed ? "—" : percent(meter.used_bp)}
-      unit={elapsed ? undefined : "used"}
-      alert={raised}
-    />
-    {#if stale}
-      <StaleRow text={lastRead} />
-    {:else}
-      <p class="quiet">{quiet}</p>
-    {/if}
-  </div>
   {#if open}
     <!-- Opened by the keyboard alone, it skips the hover-intent wait. -->
     <div class="detail" class:instant={focused && !hovered} aria-hidden="true">
       <DetailRows rows={detail} floating />
     </div>
   {/if}
-</div>
+</MeterFrame>
 
 <style>
-  /* S22: a 256 column — label, 16, waffle, 24, number, 4, caption. */
-  .row {
-    position: relative;
-    display: grid;
-    align-content: start;
+  /* S22: the fixed sizes keep their 256 column; a fluid meter fills its grid cell. */
+  :global(.frame.large) {
     inline-size: 16rem;
     max-inline-size: 100%;
     padding-block: var(--space-3);
   }
-  /* A status badge must not push one column's waffle below its neighbours'. */
-  .label {
-    min-block-size: var(--space-6);
-  }
-  .waffle-slot {
-    margin-block-start: var(--space-4);
-  }
-  .reading {
-    display: grid;
-    gap: var(--space-1);
-    margin-block-start: var(--space-6);
-  }
-
-  /* S15: with the medium waffle the number sits beside it, never inside. */
-  .row.medium {
-    grid-template-columns: max-content minmax(0, 1fr);
-    column-gap: var(--space-4);
-    inline-size: 100%;
-  }
-  .medium .label {
-    grid-column: 1 / -1;
-  }
-  .medium .reading {
-    align-self: center;
-    margin-block-start: var(--space-4);
+  :global(.frame.medium) {
+    padding-block: var(--space-3);
   }
 
   .quiet {

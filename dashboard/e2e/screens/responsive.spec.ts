@@ -18,18 +18,49 @@ const WIDTHS: number[] = [];
 for (let width = 320; width <= 1920; width += 40) WIDTHS.push(width);
 const HEIGHTS: readonly number[] = [480, 800];
 
-type Screen = { key: string; url: string; scope: string };
+type Screen = {
+  key: string;
+  url: string;
+  scope: string;
+  /** The mock script; `mixed` when absent. */
+  fixture?: FixtureName;
+};
 
 const screens: readonly Screen[] = [
   { key: "overview", url: "/#view=overview", scope: "body" },
   { key: "provider", url: "/#view=provider&provider=claude", scope: "body" },
+  // The Usage screens in their other states (long names, empty slots, failed history).
+  {
+    key: "overview-full",
+    url: "/#view=overview",
+    scope: "body",
+    fixture: "full",
+  },
+  {
+    key: "overview-unavailable",
+    url: "/#view=overview",
+    scope: "body",
+    fixture: "unavailable",
+  },
+  {
+    key: "provider-history-failed",
+    url: "/#view=provider&provider=claude",
+    scope: "body",
+    fixture: "history_failed",
+  },
+  {
+    key: "first-run",
+    url: "/#view=overview",
+    scope: "body",
+    fixture: "first_run",
+  },
   { key: "chat", url: "/#view=chat", scope: "body" },
   { key: "settings", url: "/#view=settings", scope: "body" },
   // The tray's path form opens the same views (UI-03).
   { key: "settings-path", url: "/#/settings", scope: "body" },
 ];
 
-const fixture: FixtureName = "mixed";
+const defaultFixture: FixtureName = "mixed";
 
 /**
  * TODO(screen redesign), one line per screen that still overflows. Later agents: fix the
@@ -119,7 +150,12 @@ async function sweep(
   return failures;
 }
 
-async function load(page: Page, url: string, height: number): Promise<void> {
+async function load(
+  page: Page,
+  url: string,
+  height: number,
+  fixture: FixtureName = defaultFixture,
+): Promise<void> {
   await page.setViewportSize({ width: WIDTHS[0] ?? 320, height });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.clock.setFixedTime(FIXTURE_NOW_MS);
@@ -134,7 +170,7 @@ for (const height of HEIGHTS) {
       const known = KNOWN_FAILING[screen.key];
       test.fail(known !== undefined, known);
       test.setTimeout(120_000);
-      await load(page, screen.url, height);
+      await load(page, screen.url, height, screen.fixture);
       const failures = await sweep(page, height, () =>
         overflow(page, screen.scope),
       );
@@ -144,7 +180,7 @@ for (const height of HEIGHTS) {
     // The header must hold on every screen now, including the ones still expected to fail.
     test(`header ${screen.key} at ${String(height)} high`, async ({ page }) => {
       test.setTimeout(120_000);
-      await load(page, screen.url, height);
+      await load(page, screen.url, height, screen.fixture);
       const failures = await sweep(page, height, async () => {
         // The document's own width is the screen's business (see the sweep above).
         const lines = (await overflow(page, "header.bar")).filter(

@@ -492,6 +492,17 @@
   --elev-menu: 0 12px 32px #26262a0f;
 }
 
+/* Usage screens (CHANGES-usage, "Fluid rules"): the page padding grows from 16 to 72 and
+   the content stops at 1296 px, centred. On those screens the header follows the same
+   edges (a page marks itself with `.usage-page`). */
+:root {
+  --usage-x: clamp(1rem, 7.2vw - 1.625rem, 4.5rem);
+  --usage-max: 81rem;
+}
+body:has(.usage-page) {
+  --header-x: var(--usage-x);
+  --header-max: calc(var(--usage-max) + 2 * var(--usage-x));
+}
 /* Per-class adjustments (breakpoints.ts). Compact first, so a short window wins. */
 @media (--compact) {
   :root {

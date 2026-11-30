@@ -30,6 +30,9 @@ export function frameFor(width: number): Frame {
   };
 }
 
+/** Below this drawing width the axes carry fewer words (usage-provider-compact.png). */
+export const NARROW_CHART_PX = 520;
+
 /** A horizontal threshold line with its word. */
 export type ThresholdLine = {
   y: number;
@@ -199,7 +202,9 @@ export function buildChart(
     }
   }
 
-  const steps = 4;
+  // A narrow chart (compact) keeps three times and three levels so its words never crowd.
+  const narrow = frame.width < NARROW_CHART_PX;
+  const steps = narrow ? 2 : 4;
   const yTicks: Tick[] = [];
   for (let i = 0; i <= steps; i += 1) {
     const value = (top / steps) * i;
@@ -210,8 +215,9 @@ export function buildChart(
   }
 
   const xTicks: Tick[] = [];
-  for (let i = 0; i <= 3; i += 1) {
-    const seconds = series.from + (span / 3) * i;
+  const times = narrow ? 2 : 3;
+  for (let i = 0; i <= times; i += 1) {
+    const seconds = series.from + (span / times) * i;
     xTicks.push({
       at: x(seconds),
       label: momentLabel(Math.round(seconds), range, hour, nowMs),

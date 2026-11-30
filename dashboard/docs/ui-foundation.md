@@ -20,8 +20,7 @@ compact < 32.5rem (520), medium 520–899, wide 900–1279, wide+ ≥ 80rem (128
   use it only when the markup changes with the class.
 - `src/lib/design/design-rules.test.ts` fails on a raw `min-width`/`max-width` query.
   Its `RAW_MEDIA_ALLOWED` lists the screens that still have their own (TODO for the
-  screen redesigns): `Chat.svelte`, `ChatTurn.svelte`, `Overview.svelte`,
-  `ProviderDetail.svelte` (all 40rem/48rem/60rem/75rem rules).
+  screen redesigns): `Chat.svelte`, `ChatTurn.svelte` (40rem/48rem/60rem/75rem rules).
 
 ## Tokens (`src/lib/design/tokens.css`)
 

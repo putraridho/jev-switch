@@ -1,7 +1,11 @@
 <script lang="ts">
   import { pushEscape } from "../../escape";
   import type { Severity } from "../../ipc/bindings/Severity";
-  import type { WaffleSize } from "./display";
+  import {
+    DOT_TOOLTIP_MIN_WIDTH,
+    WAFFLE_BOX,
+    type WaffleSize,
+  } from "./display";
 
   interface Props {
     /** Usage in basis points, 0..=10000. */
@@ -23,8 +27,11 @@
     criticalAtPct?: number;
     /** A picture beside text that already says the figure: no meter role. */
     decorative?: boolean;
-    /** Names a dot on hover or focus, "Dot N of 100" (S37); large and medium only. */
+    /** Names a dot on hover or focus, "Dot N of 100" (S37); large, medium and a fluid
+     * waffle at a pitch of 12 px or more. */
     dotTooltip?: boolean;
+    /** Draws the warning and critical triangles (off for an empty slot). */
+    markers?: boolean;
   }
 
   const {
@@ -39,6 +46,7 @@
     criticalAtPct = 95,
     decorative = false,
     dotTooltip = false,
+    markers = true,
   }: Props = $props();
 
   // The waffle is a 10x10 grid: 100 cells, row-major from the top-left. Below the warning
@@ -85,28 +93,54 @@
     return `M242 ${String(y)} L252 ${String(y - 6)} L252 ${String(y + 6)} Z`;
   }
   const criticalY = $derived(
-    !stale && valueNow >= criticalAtPct ? markerY(criticalAtPct) : null,
+    markers && !stale && valueNow >= criticalAtPct
+      ? markerY(criticalAtPct)
+      : null,
   );
   const warnY = $derived(
-    markerY(warnAtPct) === criticalY ? null : markerY(warnAtPct),
+    !markers || markerY(warnAtPct) === criticalY ? null : markerY(warnAtPct),
   );
 
+  // A fluid waffle has no size of its own: its CSS follows `--waffle-pitch`, and the
+  // attributes are only the box it starts from.
   const px = {
-    large: { width: 256, height: 240 },
+    large: WAFFLE_BOX,
     medium: { width: 128, height: 120 },
     small: { width: 64, height: 60 },
     mini: { width: 24, height: 24 },
+    fluid: WAFFLE_BOX,
   } as const;
+  const fluid = $derived(size === "fluid");
+  /** The fluid waffle's drawn width in screen px, measured. */
+  let drawnWidth = $state<number>(WAFFLE_BOX.width);
+  function measure(node: SVGSVGElement, on: boolean) {
+    if (!on || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      drawnWidth = node.getBoundingClientRect().width || WAFFLE_BOX.width;
+    });
+    observer.observe(node);
+    return {
+      destroy: () => {
+        observer.disconnect();
+      },
+    };
+  }
   // The dot tooltip (S37): 300 ms to open, instant between dots, closed at once by
   // leaving, `Esc` or scroll. It is a picture of what `aria-valuetext` already says.
   const TIP_DELAY_MS = 300;
   /** Tooltip size and gap in screen pixels, and the room it needs above its dot. */
   const TIP = { width: 100, height: 28, gap: 8, radius: 6 } as const;
   const named = $derived(
-    dotTooltip && !decorative && (size === "large" || size === "medium"),
+    dotTooltip &&
+      !decorative &&
+      (size === "large" ||
+        size === "medium" ||
+        (fluid && drawnWidth >= DOT_TOOLTIP_MIN_WIDTH)),
   );
   /** Grid units per screen pixel: the medium waffle is drawn at half size. */
-  const unit = $derived(size === "medium" ? 2 : 1);
+  const unit = $derived(
+    size === "medium" ? 2 : fluid ? WAFFLE_BOX.width / drawnWidth : 1,
+  );
   let tip = $state<{ dot: number; below: boolean } | null>(null);
   let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -199,6 +233,7 @@
     viewBox={mini ? "0 0 240 240" : "0 0 256 240"}
     width={px[size].width}
     height={px[size].height}
+    use:measure={fluid}
     aria-hidden="true"
     role="presentation"
     onpointerover={named ? overDot : undefined}
@@ -219,10 +254,10 @@
     {/each}
     {#if !mini}
       {#if warnY !== null}
-        <path class="warn-mark" d={triangle(warnY)} />
+        <path class="mark warn-mark" d={triangle(warnY)} />
       {/if}
       {#if criticalY !== null}
-        <path class="critical-mark" d={triangle(criticalY)} />
+        <path class="mark critical-mark" d={triangle(criticalY)} />
       {/if}
     {/if}
     {#if tip !== null}
@@ -328,6 +363,21 @@
   }
   .medium {
     margin-inline-start: calc(var(--space-1) / -2);
+  }
+  /* Fluid (CHANGES-usage "Fluid rules"): ten cells of --waffle-pitch plus the marker
+     column. Outlines keep at least one device pixel at a small pitch, and the triangles go
+     where the container says the pitch is too small for them (--waffle-marks: none). */
+  .fluid {
+    width: calc(var(--waffle-pitch) * 256 / 24);
+    height: calc(var(--waffle-pitch) * 10);
+    margin-inline-start: calc(var(--waffle-pitch) / -6);
+  }
+  .fluid circle {
+    vector-effect: non-scaling-stroke;
+    stroke-width: max(1px, calc(var(--waffle-pitch) / 16));
+  }
+  .fluid .mark {
+    display: var(--waffle-marks, inline);
   }
 
   .warn-mark {

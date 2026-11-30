@@ -33,8 +33,6 @@ const sources = files(root).map((path) => ({
 const RAW_MEDIA_ALLOWED: readonly string[] = [
   "src/lib/components/chat/ChatTurn.svelte",
   "src/screens/Chat.svelte",
-  "src/screens/Overview.svelte",
-  "src/screens/ProviderDetail.svelte",
 ];
 
 describe("design rules", () => {

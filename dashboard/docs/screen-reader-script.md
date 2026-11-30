@@ -22,9 +22,9 @@ Every difference is a finding and goes to the lead. v1 is not done until none is
 | #    | Keys                                               | Orca must say                                                                     | Said instead |
 | ---- | -------------------------------------------------- | --------------------------------------------------------------------------------- | ------------ |
 | 1.1  | Launch                                             | Window title "Flashboard: Overview"                                               | [ ]          |
-| 1.2  | `Tab` (first stop)                                 | "Flashboard", a button, current page                                              | [ ]          |
-| 1.3  | `Tab`                                              | "Settings", a button                                                              | [ ]          |
-| 1.4  | `Tab` twice more                                   | "Refresh", then the card header: "Claude Max 5x" (the visible words, in order)    | [ ]          |
+| 1.2  | `Tab` (first stop)                                 | "Usage", a button, current page (then "Chat", "Settings")                         | [ ]          |
+| 1.3  | `Tab` past the views                               | "Refresh", a button (in the header from 520 px; in the title line below that)     | [ ]          |
+| 1.4  | `Tab`                                              | The card header: "Claude Max 5x" (the visible words, in order)                    | [ ]          |
 | 1.5  | `Tab` through the meters                           | Each meter: provider and window name, then the full detail (as 0.2)               | [ ]          |
 | 1.6  | `Tab` order                                        | Matches the reading order top to bottom; no stop is skipped or repeated           | [ ]          |
 | 1.7  | `R` (focus not in a field)                         | "Updated <time>" once                                                             | [ ]          |
@@ -50,7 +50,7 @@ Every difference is a finding and goes to the lead. v1 is not done until none is
 | 2.2 | `Tab` to the range, then to "Inspect history"            | The range group "Range" with the chosen range; then a slider named "Inspect history"      | [ ]          |
 | 2.3 | Left and Right, Home, End on the slider                  | Each press says the time and the percent ("9:40 AM, 72 percent"); not read twice          | [ ]          |
 | 2.4 | `Esc`                                                    | Back on Overview, focus on the card header you came from, which is read                   | [ ]          |
-| 2.5 | `1` to `6`                                               | Opens the provider in the fixed order; a hidden one does nothing                          | [ ]          |
+| 2.5 | `1` to `5`                                               | Opens the provider in the fixed order; a hidden one does nothing                          | [ ]          |
 | 2.6 | Browse to the chart image                                | One description: "5-hour usage over the last day: peak 72% at 9:40 AM, now 50%, 4 resets" | [ ]          |
 | 2.7 | Browse into the data table after the chart               | A caption (the same sentence) and a Time and a Value for each point                       | [ ]          |
 | 2.8 | `Tab` to "Meter" (a provider with two meters), change it | The new meter's history replaces the chart; its description names the meter               | [ ]          |

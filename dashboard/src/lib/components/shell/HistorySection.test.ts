@@ -136,6 +136,13 @@ describe("HistorySection", () => {
     expect(
       await screen.findByText("History isn't available right now."),
     ).toBeTruthy();
+    expect(
+      screen.getByText(
+        /^The readings above are current\. Flashboard couldn't read its history file/,
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy details" })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => {
       expect(calls()).toBe(2);

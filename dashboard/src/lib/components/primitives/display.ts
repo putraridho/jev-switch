@@ -1,8 +1,15 @@
 // Types and pure helpers of the data-display primitives. They live outside the .svelte
 // files so that tsc and the type-checked lint rules can see them.
 
-/** S15: one meter, four sizes. `mini` is solid dots only, no outline, no marker. */
-export type WaffleSize = "large" | "medium" | "small" | "mini";
+/** S15: one meter, four sizes. `mini` is solid dots only, no outline, no marker. `fluid`
+ * is sized by its container's `--waffle-pitch` (the Usage screens' fluid rules). */
+export type WaffleSize = "large" | "medium" | "small" | "mini" | "fluid";
+
+/** The waffle's drawing box in grid units: ten 24-unit cells plus 16 for the marker. */
+export const WAFFLE_BOX = { width: 256, height: 240 } as const;
+
+/** The narrowest fluid waffle (screen px) that still names its dots on hover: 12 px pitch. */
+export const DOT_TOOLTIP_MIN_WIDTH = 128;
 
 /** S41: a word with an icon, flat. Alert only past the mark; amber only for stale. */
 export type StatusKind = "near_limit" | "stale" | "healthy" | "no_source";

@@ -10,6 +10,7 @@ import {
   summary,
   valueLabel,
   yMax,
+  NARROW_CHART_PX,
 } from "./chart";
 import { FIXTURE_NOW_MS, fixtures } from "./ipc/fixtures";
 import type { HistorySeries } from "./ipc/bindings/HistorySeries";
@@ -76,9 +77,22 @@ describe("chart geometry", () => {
       "warn",
     ]);
     expect(model.thresholds[0]?.label).toBe("critical 95%");
-    expect(model.yTicks).toHaveLength(5);
-    expect(model.xTicks).toHaveLength(4);
+    expect(model.yTicks).toHaveLength(3);
+    expect(model.xTicks).toHaveLength(3);
+    expect(build(series, 640).yTicks).toHaveLength(5);
+    expect(build(series, 640).xTicks).toHaveLength(4);
     expect(model.points).toHaveLength(series.points.length);
+  });
+
+  it("keeps three times and three levels on a narrow chart", () => {
+    const model = build(series, NARROW_CHART_PX - 1);
+    expect(model.xTicks).toHaveLength(3);
+    expect(model.yTicks.map((tick) => tick.label)).toEqual([
+      "0%",
+      "50%",
+      "100%",
+    ]);
+    expect(build(series, NARROW_CHART_PX).xTicks).toHaveLength(4);
   });
 
   it("draws a band when a rollup point has a spread", () => {

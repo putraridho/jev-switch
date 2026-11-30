@@ -3,6 +3,7 @@
 // then the next step. No error codes, no "Something went wrong".
 
 import { absolute, age, percent, windowName } from "./format";
+import type { CommandError } from "./ipc/bindings/CommandError";
 import type { HourCycle } from "./ipc/bindings/HourCycle";
 import type { LimitStatus } from "./ipc/bindings/LimitStatus";
 import type { MeterView } from "./ipc/bindings/MeterView";
@@ -76,13 +77,15 @@ export function unavailableCopy(
       return {
         text: `${name} asked us to slow down. It will try again later.`,
       };
-    case "unauthorized":
+    case "unauthorized": {
+      // DeepSeek has no login: the key to check is the variable it was read from.
+      const command =
+        provider === "deepseek" ? "DEEPSEEK_API_KEY" : loginCommand[provider];
       return {
         text: `${name} didn't accept the saved credentials.`,
-        ...(loginCommand[provider] === undefined
-          ? {}
-          : { command: loginCommand[provider] }),
+        ...(command === undefined ? {} : { command }),
       };
+    }
     case "server_error":
       return { text: `${name} had a problem on its side. It will try again.` };
     case "protocol":
@@ -206,15 +209,6 @@ export function staleNote(
     : `Last seen ${seen} · updates when ${providerName[provider]} is used`;
 }
 
-/** The sentence for the providers that have no usage source, as one quiet line. */
-export function unsupportedLine(providers: readonly ProviderKey[]): string {
-  const names = providers.map((provider) => providerName[provider]);
-  const last = names.pop();
-  if (last === undefined) return "";
-  const list = names.length === 0 ? last : `${names.join(", ")} and ${last}`;
-  return `${list} ${providers.length === 1 ? "has" : "have"} no usage source yet.`;
-}
-
 /** Where a provider's numbers come from, in one quiet line (DESIGN 9.4). */
 export function sourceLine(provider: ProviderKey): string {
   switch (provider) {
@@ -231,8 +225,13 @@ export function sourceLine(provider: ProviderKey): string {
   }
 }
 
-/** Can a failed check be tried again by pressing a button? */
-export function retryable(reason: Unavailable): boolean {
+/** Can a failed check be tried again by pressing a button? Antigravity answers the same
+ * blank way before its first use as when signed out, so asking again can help there. */
+export function retryable(
+  reason: Unavailable,
+  provider?: ProviderKey,
+): boolean {
+  if (provider === "antigravity" && reason === "not_logged_in") return true;
   return !(
     reason === "not_installed" ||
     reason === "not_logged_in" ||
@@ -240,38 +239,79 @@ export function retryable(reason: Unavailable): boolean {
   );
 }
 
-/** One provider's line on the first-run screen: a glyph (decoration) and the words. */
+/**
+ * One provider's row on the first-run screen (usage-firstrun-*.png): a glyph (decoration),
+ * where it stands in two or three words, and what to do next in one sentence.
+ */
 export function firstRunLine(
   provider: ProviderKey,
   usage: UsageView,
-): { glyph: string; text: string } {
-  const name = providerName[provider];
+): { glyph: string; status: string; next: string } {
   switch (usage.state) {
     case "known":
     case "stale":
-      return { glyph: "✓", text: `${name} · found` };
+      return { glyph: "✓", status: "found", next: providerHint[provider] };
     case "pending":
-      return { glyph: "…", text: `${name} · checking` };
+      return { glyph: "…", status: "checking", next: providerHint[provider] };
     case "not_configured":
       return {
-        glyph: "○",
-        text:
+        glyph: "–",
+        status: "not set up",
+        next:
           usage.setup === "add_deepseek_key"
-            ? `${name} · add a key`
-            : `${name} · run jev-claude once`,
+            ? "Add a DEEPSEEK_API_KEY to see your balance."
+            : "Run jev-claude once and it appears here.",
       };
-    case "unavailable":
+    case "unavailable": {
+      const command = loginCommand[provider];
+      const signedOut =
+        usage.reason === "not_logged_in" || usage.reason === "unauthorized";
       return {
         glyph: "▲",
-        text:
+        status:
           usage.reason === "not_installed"
-            ? `${name} · not installed`
-            : usage.reason === "not_logged_in" ||
-                usage.reason === "unauthorized"
-              ? `${name} · not signed in`
-              : `${name} · can't reach it yet`,
+            ? "not installed"
+            : signedOut
+              ? "not signed in"
+              : "can't reach it yet",
+        next:
+          signedOut && command !== undefined
+            ? `Sign in with ${command}.`
+            : unavailableCopy(usage.reason, provider).text,
       };
+    }
     case "unsupported":
-      return { glyph: "○", text: `${name} · no usage source yet` };
+      return {
+        glyph: "–",
+        status: "no source yet",
+        next: "Flashboard shows no number rather than a guess.",
+      };
   }
+}
+
+/** Why the history could not be drawn, as the clause of a sentence. */
+const historyCause: Record<CommandError["code"], string> = {
+  io: "Flashboard couldn't read its history file",
+  store_unavailable: "The history store isn't open",
+  busy: "The history store is busy",
+  not_enabled: "History is switched off",
+  invalid_argument: "Flashboard asked for a range it can't draw",
+  internal: "Flashboard couldn't load the history",
+};
+
+/**
+ * The words of a failed history load (usage-provider-historyfailed-*.png): the heading, the
+ * explanation (the readings `where` are still live; the controls keep their values), and
+ * the line "Copy details" puts on the clipboard.
+ */
+export function historyFailure(
+  error: CommandError,
+  where: "above" | "on the left",
+  asked: { provider: ProviderKey; meter: string; range: string },
+): { title: string; body: string; details: string } {
+  return {
+    title: "History isn't available right now.",
+    body: `The readings ${where} are current. ${historyCause[error.code]}, so there is nothing to draw. Range and meter keep your choice.`,
+    details: `History for ${providerName[asked.provider]} ${asked.meter}, ${asked.range}: ${error.code}`,
+  };
 }
