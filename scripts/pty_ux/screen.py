@@ -421,6 +421,58 @@ def a_sheet_opens_over_the_full_screen_and_esc_or_q_closes_it(w):
         raise Fail(f"piped sheets are printed whole, with no key hint:\n{r.stdout}")
 
 
+ROW_WRITE = re.compile(r"\x1b\[(\d+);1H\x1b\[2K")
+RULE_GLYPHS = re.compile(r"[─━]")
+
+
+def row_writes(raw):
+    """Each full-screen row write in `raw` bytes, in order: (row, its text without escapes)."""
+    text = raw.decode("utf-8", "replace")
+    starts = list(ROW_WRITE.finditer(text))
+    ends = [m.start() for m in starts[1:]] + [len(text)]
+    return [(int(m.group(1)), strip_known_escapes(text[m.end():end])) for m, end in zip(starts, ends)]
+
+
+@scenario
+def a_sheet_opens_with_its_rule_drawn_a_few_cells_at_a_time(w):
+    """Full screen, a sheet does not just appear: the screen behind dims, then its top rule is
+    drawn out from the centre over a few frames while its rows ink in, and it settles on the
+    whole sheet. Two frames of the rule's row are compared: an early one part drawn, the last
+    one whole. Closing is instant: the box is gone in the next frame."""
+    p = Pty(w, [w.repo], "sheet-motion", env=w.env(JEV_INLINE=None), cols=120, rows=30)
+    try:
+        p.expect("ask anything", 15, "the input")
+        p.settle(0.5)
+        mark = len(p.raw)
+        p.send("/cost\r")
+        p.expect("COST THIS SESSION", 10, "the /cost sheet")
+        p.settle(0.6)
+        writes = row_writes(p.raw[mark:])
+        rows = [r for r, t in writes if "COST THIS SESSION" in t]
+        if not rows:
+            raise Fail(f"the sheet's rule row was never written:\n{p.tail()}")
+        rule_row = rows[-1]
+        frames = [t for r, t in writes if r == rule_row]
+        last = len(RULE_GLYPHS.findall(frames[-1]))
+        partial = [t for t in frames[:-1] if 0 < len(RULE_GLYPHS.findall(t)) < last]
+        if not partial:
+            raise Fail(f"the rule should be drawn over several frames, got {len(frames)} writes of its row:\n" + "\n".join(repr(f) for f in frames))
+        if "COST THIS SESSION" in partial[0] and len(partial) == 1:
+            raise Fail(f"the rule's first frames should show only part of it: {partial!r}")
+        p.settle(CARD_GRACE)
+        mark = len(p.raw)
+        p.send("\x1b")
+        wait_until(p, lambda p: "ask anything" in p.printed_since(mark), 5)
+        p.settle(0.4)
+        after = row_writes(p.raw[mark:])
+        if any("COST THIS SESSION" in t for _, t in after):
+            raise Fail(f"closing is instant, with no frames of the sheet:\n{after!r}")
+        p.send("\x04")
+        p.wait_exit(10)
+    finally:
+        p.close()
+
+
 @scenario
 def a_picker_opens_over_the_full_screen_and_enter_applies_the_choice(w):
     """Full screen, a bare `/model` opens the model picker: a filter line, `▸` on the current
@@ -488,12 +540,15 @@ def diff_opens_a_full_screen_viewer_that_esc_closes(w):
         p.send("edit a file quick\r")
         p.expect("/diff to review", 20, "the review hint")
         p.settle(0.5)
+        opened = len(p.raw)
         p.send("/diff\r")
         p.expect("CHANGES", 10, "the viewer's header")
 
+        # The viewer opens over a few frames (its rule draws while its rows ink in): look at
+        # everything drawn since it was asked for, not only after the header's last frame.
         def viewer_drawn(p):
-            shown = p.printed().split("CHANGES")[-1]
-            return "new.txt" in shown and ESC_CLOSE.search(shown)
+            shown = p.printed_since(opened)
+            return "CHANGES" in shown and "new.txt" in shown and ESC_CLOSE.search(shown)
 
         if not wait_until(p, viewer_drawn, 5):
             raise Fail(f"the viewer should list new.txt and offer [esc] close:\n{p.tail()}")

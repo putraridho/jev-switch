@@ -7,7 +7,7 @@ use crate::app::screen_state::{App, WorkerChip, Working};
 use crate::render::look::{section, Look, Role};
 use crate::render::motion::{Motion, REVIEW_BLINKS};
 use crate::render::status::{working_meter, working_time};
-use crate::render::{display_width, strip_ansi, truncate_to_width, Style};
+use crate::render::{display_width, truncate_to_width, Style};
 
 /// What the model is doing, said as an action: `Bash cargo test` → `Running cargo test`.
 pub fn doing(activity: Option<&str>) -> String {
@@ -53,7 +53,9 @@ pub fn working_line(work: &Working, elapsed: Duration, width: usize, style: Styl
     // A long label gives way first: the meter and the time always stay on the row.
     let tail = format!("  {}  {}", working_meter(elapsed, &lk), lk.faint(&working_time(elapsed)));
     let room = width.saturating_sub(2 + display_width(&tail));
-    truncate_to_width(&format!("{} {}{tail}", lk.ink("●"), truncate_to_width(&what, room)), width)
+    // While a step runs, its mark pulses.
+    let mark = if work.activity.is_some() { lk.paint(Motion::for_style(style).pulse(elapsed), "●") } else { lk.ink("●") };
+    truncate_to_width(&format!("{mark} {}{tail}", truncate_to_width(&what, room)), width)
 }
 
 /// The key that stops the turn, as a keycap: `[esc] stop`. While a worker is watched Esc
@@ -160,7 +162,7 @@ fn step_words(activity: &str) -> String {
 
 /// One worker's row and, while it runs, the step it is on under it:
 /// `▶ w1 codex   tests  0:42` then `  └ cargo test importer`. `who_w` and `what_w` line the
-/// columns up. A new row inks in; a review mark blinks as it appears (`ready`).
+/// columns up. A review mark blinks as it appears (`ready`).
 fn worker_rows(wk: &WorkerChip, mark: WorkerMark, cols: (usize, usize), ready: Option<Duration>, w: usize, motion: Motion, lk: &Look) -> Vec<String> {
     let (who_w, what_w) = cols;
     let who = format!("{} {}", wk.id, wk.provider);
@@ -179,12 +181,6 @@ fn worker_rows(wk: &WorkerChip, mark: WorkerMark, cols: (usize, usize), ready: O
     if let Some(doing) = wk.activity.as_deref().filter(|_| mark == WorkerMark::Running) {
         rows.push(format!("    {}", lk.faint(&format!("└ {}", step_words(doing)))));
     }
-    // A row that just appeared inks in: the whole row steps up to its colours.
-    let since = Duration::from_millis(wk.age_ms);
-    if motion.ink_in(since, Role::Ink) != Role::Ink {
-        let step = motion.ink_in(since, Role::Ink);
-        rows = rows.iter().map(|r| lk.paint(step, &strip_ansi(r))).collect();
-    }
     rows.into_iter().map(|r| truncate_to_width(&r, w)).collect()
 }
 
@@ -196,7 +192,7 @@ pub(super) fn workers_rows(app: &App, w: usize, now: Instant, style: Style) -> V
         return Vec::new();
     }
     let lk = Look::new(style);
-    let motion = Motion::for_style(style);
+    let motion = app.motion;
     let running = app.workers.iter().filter(|x| x.running).count();
     let waiting = app.workers.iter().filter(|x| WorkerMark::of(x) == WorkerMark::Review).count();
     let mut counts = Vec::new();
@@ -215,7 +211,9 @@ pub(super) fn workers_rows(app: &App, w: usize, now: Instant, style: Style) -> V
     let who_w = shown.iter().map(|c| display_width(&c.id) + 1 + display_width(&c.provider)).max().unwrap_or(0);
     let what_w = shown.iter().map(|c| display_width(c.role())).max().unwrap_or(0);
     for wk in shown {
-        rows.extend(worker_rows(wk, WorkerMark::of(wk), (who_w, what_w), app.ready_since.get(&wk.id).filter(|_| !motion.is_still()).map(|t| now.saturating_duration_since(*t)), w, motion, &lk));
+        let ready = app.ready_since.get(&wk.id).filter(|_| !motion.is_still()).map(|t| now.saturating_duration_since(*t));
+        // A worker that joined or changed state moves for a moment.
+        rows.extend(worker_rows(wk, WorkerMark::of(wk), (who_w, what_w), ready, w, motion, &lk).iter().map(|r| super::arrive::worker_row(app, &wk.id, r, now, &lk)));
     }
     if app.workers.len() > WORKER_ROWS {
         rows.push(truncate_to_width(&format!("    {}", lk.faint(&format!("… and {} more", app.workers.len() - WORKER_ROWS))), w));
@@ -228,6 +226,7 @@ use crate::render::text::elapsed_clock as clock;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::strip_ansi;
     use crate::render::ColorDepth;
 
     fn chip(id: &str, running: bool, age_ms: u64) -> WorkerChip {
@@ -261,14 +260,10 @@ mod tests {
     }
 
     #[test]
-    fn a_new_row_inks_in_and_a_review_mark_blinks_twice() {
+    fn a_review_mark_blinks_twice() {
         let lk = Look::with(Style::on(), ColorDepth::TrueColor, crate::render::look::DARK);
-        let fresh = worker_rows(&chip("w1", true, 50), WorkerMark::Running, (8, 5), None, 80, Motion::MOVING, &lk);
-        assert_eq!(fresh[0], lk.faint("  ▶ w1 codex  tests  0:00"), "50ms in: the whole row is faint");
-        let settled = worker_rows(&chip("w1", true, 500), WorkerMark::Running, (8, 5), None, 80, Motion::MOVING, &lk);
-        assert!(settled[0].contains(&lk.ink("▶")));
         let blink = |ms: u64| worker_rows(&chip("w2", false, 9000), WorkerMark::Review, (8, 5), Some(Duration::from_millis(ms)), 80, Motion::MOVING, &lk)[0].clone();
-        let seen: Vec<bool> = [0, 100, 170, 250, 400].iter().map(|t| strip_ansi(&blink(*t)).contains('◆')).collect();
+        let seen: Vec<bool> = [0, 120, 230, 340, 450].iter().map(|t| strip_ansi(&blink(*t)).contains('◆')).collect();
         assert_eq!(seen, [false, true, false, true, true]);
         let still = worker_rows(&chip("w2", false, 0), WorkerMark::Review, (8, 5), Some(Duration::ZERO), 80, Motion::STILL, &lk);
         assert!(strip_ansi(&still[0]).contains('◆'), "a still screen shows the mark at once");

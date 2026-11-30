@@ -1,0 +1,177 @@
+//! How the screen moves a moment after a change, and that it lands exactly on the still screen.
+
+use super::full::full_app;
+use super::*;
+use crate::render::look::Look;
+use crate::render::motion::{self, Motion};
+use std::time::Duration;
+
+fn ms(n: u64) -> Duration {
+    Duration::from_millis(n)
+}
+
+/// `a` drawn full screen at `t`, as plain text.
+fn plain(a: &App, t: Instant) -> Vec<String> {
+    render_full(a, 140, 30, t, ON).0.rows.iter().map(|r| strip_ansi(r)).collect()
+}
+
+/// The same app kept still: what every motion must land on.
+fn still(a: &mut App, t: Instant) -> Vec<String> {
+    a.motion = Motion::STILL;
+    let rows = render_full(a, 140, 30, t, ON).0.rows;
+    a.motion = Motion::MOVING;
+    rows
+}
+
+#[test]
+fn a_sheet_dims_the_screen_draws_its_rule_from_the_centre_then_lands_on_the_still_sheet() {
+    let mut a = full_app();
+    a.motion = Motion::MOVING;
+    let t0 = Instant::now();
+    a.observe(t0);
+    a.on_front(FrontMsg::Sheet(format!("{}\nmodel   turns\nopus    3", crate::render::look::menu_top("cost", "1 turn", 60, &Look::new(ON)))));
+    a.observe(t0);
+    let rule_at = still(&mut a, t0).iter().position(|r| strip_ansi(r).contains("━━ COST")).expect("the sheet");
+    let early = plain(&a, t0 + ms(20));
+    assert!(!early.iter().any(|r| r.contains("COST") || r.contains("turns")), "the screen dims first: {early:#?}");
+    let mid = plain(&a, t0 + motion::SCRIM_STEP * 2 + ms(60));
+    let drawn = mid[rule_at].matches(['━', '─']).count();
+    let whole = strip_ansi(&still(&mut a, t0)[rule_at]).matches(['━', '─']).count();
+    assert!(drawn > 0 && drawn < whole, "the rule is part drawn: {:?}", mid[rule_at]);
+    assert!(!mid[rule_at].trim_start().starts_with('━'), "from the centre, not the left: {:?}", mid[rule_at]);
+    let done = render_full(&a, 140, 30, t0 + motion::OPEN_TIME, ON).0.rows;
+    assert_eq!(done, still(&mut a, t0 + motion::OPEN_TIME), "it lands on the still sheet");
+}
+
+#[test]
+fn a_new_chat_row_inks_in_through_the_steps_then_shows_as_painted() {
+    let mut a = full_app();
+    a.motion = Motion::MOVING;
+    let t0 = Instant::now();
+    let lk = Look::new(ON);
+    a.show_at(&lk.ink("a new answer"), t0);
+    let row = |t: Instant| render_full(&a, 140, 30, t, ON).0.rows.into_iter().find(|r| strip_ansi(r).contains("a new answer")).expect("the row");
+    assert!(row(t0).contains(&lk.empty("a new answer")), "it lands empty: {:?}", row(t0));
+    assert!(row(t0 + ms(50)).contains(&lk.faint("a new answer")));
+    assert!(row(t0 + ms(90)).contains(&lk.secondary("a new answer")));
+    assert!(row(t0 + motion::BLOCK_TIME).contains(&lk.ink("a new answer")));
+    // The rows above, already there, do not move.
+    assert!(render_full(&a, 140, 30, t0, ON).0.rows.iter().any(|r| strip_ansi(r).starts_with("three ")));
+}
+
+#[test]
+fn the_rows_of_a_block_ink_in_one_after_another() {
+    let mut a = full_app();
+    a.motion = Motion::MOVING;
+    let t0 = Instant::now();
+    let lk = Look::new(ON);
+    a.show_at(&lk.ink("first\nsecond\nthird"), t0);
+    let at = |t: Instant, text: &str| render_full(&a, 140, 30, t, ON).0.rows.into_iter().find(|r| strip_ansi(r).starts_with(text)).unwrap_or_default();
+    let t = t0 + ms(45);
+    assert!(at(t, "first").contains(&lk.faint("first")) && at(t, "third").contains(&lk.empty("third")), "the first leads");
+}
+
+#[test]
+fn an_answer_already_shown_as_it_was_written_does_not_ink_in_again() {
+    let mut a = full_app();
+    a.motion = Motion::MOVING;
+    a.on_front(FrontMsg::AnswerDelta("the answer".into()));
+    a.on_front(FrontMsg::AnswerReset);
+    let t0 = Instant::now();
+    a.show_at("the answer", t0);
+    assert_eq!(a.transcript.ages(30, t0).iter().flatten().count(), 0);
+}
+
+#[test]
+fn a_card_draws_its_rule_from_the_left_and_inks_in() {
+    let mut a = app();
+    a.motion = Motion::MOVING;
+    let t0 = Instant::now();
+    a.observe(t0);
+    a.on_front(FrontMsg::Confirm { question: "Undo the last turn?".into(), reply: std::sync::mpsc::channel().0 });
+    a.observe(t0);
+    let card = |t: Instant| render(&a, 80, t, ON).rows.iter().map(|r| strip_ansi(r)).collect::<Vec<_>>();
+    let rule = card(t0 + ms(60)).into_iter().find(|r| r.starts_with("──")).expect("the rule starts at the left");
+    assert!(rule.trim_end().chars().count() < 40, "a third drawn: {rule:?}");
+    let done = render(&a, 80, t0 + motion::BLOCK_TIME, ON).rows;
+    a.motion = Motion::STILL;
+    assert_eq!(done, render(&a, 80, t0 + motion::BLOCK_TIME, ON).rows);
+}
+
+/// A team app whose `w0` just became ready to review and whose claude plan just hit its limit.
+fn team_moving(t0: Instant) -> App {
+    use crate::app::screen_state::{ProviderChip, WorkerChip};
+    let mut a = full_app();
+    a.motion = Motion::MOVING;
+    let wk = |id: &str, running: bool| WorkerChip { id: id.into(), provider: "codex".into(), running, age_ms: 9_000, ..Default::default() };
+    a.providers = vec![ProviderChip { name: "claude".into(), used: Some(40), cooling: None, via: None, credit: None }];
+    a.set_workers(vec![wk("w1", true), wk("w0", true)], t0 - Duration::from_secs(5));
+    a.observe(t0 - Duration::from_secs(5));
+    a.set_workers(vec![wk("w1", true), wk("w0", false)], t0);
+    a.providers[0].cooling = Some("1h 12m".into());
+    a.observe(t0);
+    a
+}
+
+#[test]
+fn a_worker_ready_to_review_blinks_twice_and_a_plan_at_its_limit_three_times() {
+    let t0 = Instant::now();
+    let a = team_moving(t0);
+    let panel = |t: Instant| plain(&a, t).iter().filter_map(|r| r.split_once(" ┊ ").map(|(_, p)| p.to_string())).collect::<Vec<_>>();
+    let mark = |t: Instant| panel(t).iter().any(|r| r.starts_with("◆ w0"));
+    let limit = |t: Instant| panel(t).iter().any(|r| r.contains("cools in 1h 12m"));
+    let half = motion::BLINK_HALF;
+    let marks: Vec<bool> = (0..6).map(|h| mark(t0 + half * h + ms(5))).collect();
+    assert_eq!(marks, [false, true, false, true, true, true], "off and on twice, then it stays");
+    let limits: Vec<bool> = (0..8).map(|h| limit(t0 + half * h + ms(5))).collect();
+    assert_eq!(limits, [false, true, false, true, false, true, true, true], "three times for a limit");
+}
+
+#[test]
+fn a_new_worker_flashes_then_inks_in_on_the_strip_and_in_the_panel() {
+    use crate::app::screen_state::WorkerChip;
+    let mut a = full_app();
+    a.motion = Motion::MOVING;
+    let t0 = Instant::now();
+    let wk = |id: &str| WorkerChip { id: id.into(), provider: "codex".into(), running: true, age_ms: 9_000, ..Default::default() };
+    // The team is already there: only the new worker moves.
+    a.set_workers(vec![wk("w0")], t0 - Duration::from_secs(5));
+    a.observe(t0 - Duration::from_secs(5));
+    a.set_workers(vec![wk("w0"), wk("w1")], t0);
+    a.observe(t0);
+    let rows = render_full(&a, 140, 30, t0 + ms(10), ON).0.rows;
+    assert!(rows.iter().any(|r| r.contains("\x1b[7m") && strip_ansi(r).contains("▶ w1")), "reverse video for a moment");
+    let later = render_full(&a, 140, 30, t0 + motion::FLASH + ms(10), ON).0.rows;
+    assert!(!later.iter().any(|r| r.contains("\x1b[7m▶")), "then it inks in");
+    let narrow = render_full(&a, 100, 30, t0 + ms(10), ON).0.rows;
+    assert!(narrow.iter().any(|r| r.contains("\x1b[7m") && strip_ansi(r).contains("▶ w1")), "the strip flashes too: {narrow:#?}");
+}
+
+#[test]
+fn the_mode_word_is_erased_and_typed_in_the_footer() {
+    let mut a = app();
+    a.motion = Motion::MOVING;
+    let t0 = Instant::now();
+    a.observe(t0);
+    a.mode = jev_approval::domain::mode::Mode::Plan;
+    a.observe(t0);
+    let footer = |t: Instant| strip_ansi(render(&a, 80, t, ON).rows.last().unwrap());
+    assert!(footer(t0 + ms(17)).starts_with("ED "), "{:?}", footer(t0 + ms(17)));
+    assert!(footer(t0 + ms(52)).starts_with("PL "), "{:?}", footer(t0 + ms(52)));
+    assert!(footer(t0 + motion::swap_time(4, 4)).starts_with("PLAN "));
+}
+
+#[test]
+fn a_still_screen_shows_the_last_frame_at_once() {
+    let t0 = Instant::now();
+    let mut a = team_moving(t0);
+    a.on_front(FrontMsg::Sheet("━━ COST ──\nmodel".into()));
+    a.show_at("a new answer", t0);
+    a.observe(t0);
+    let settled = render_full(&a, 140, 30, t0 + Duration::from_secs(2), ON).0.rows;
+    a.motion = Motion::STILL;
+    assert_eq!(render_full(&a, 140, 30, t0, ON).0.rows, settled, "reduced motion: the final state, at once");
+    // With colour off (a pipe, -p, NO_COLOR) the screen keeps still and carries no escapes.
+    assert_eq!(Motion::for_style(OFF), Motion::STILL);
+    assert!(render_full(&a, 140, 30, t0, OFF).0.rows.iter().all(|r| !r.contains('\x1b')));
+}

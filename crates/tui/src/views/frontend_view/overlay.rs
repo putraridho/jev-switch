@@ -10,6 +10,7 @@
 //! ```
 
 use crate::app::screen_state::OpenSheet;
+use crate::render::motion::{Edge, Reveal};
 use crate::render::look::{self, Look};
 use crate::render::width::{pad_to_width, spread};
 use crate::render::{char_width, display_width, strip_ansi, truncate_to_width};
@@ -55,23 +56,23 @@ fn columns(plain: &str, from: usize, to: usize) -> String {
     out
 }
 
-/// A screen row out of sight behind the box.
-fn dim(plain: &str, lk: &Look) -> String {
+/// A screen row out of sight behind the box, dimmed as far as the box's opening has gone.
+fn dim(plain: &str, open: &Reveal, lk: &Look) -> String {
     if lk.style.enabled {
-        lk.empty(plain)
+        lk.paint(open.scrim(), plain)
     } else {
         " ".repeat(display_width(plain))
     }
 }
 
 /// Draw `sheet` over `rows` (the whole screen, each row at most `width` columns).
-pub fn draw(rows: &mut [String], sheet: &OpenSheet, width: usize, lk: &Look) {
-    draw_keyed(rows, sheet, &[("esc", "close")], width, lk);
+pub fn draw(rows: &mut [String], sheet: &OpenSheet, width: usize, open: &Reveal, lk: &Look) {
+    draw_keyed(rows, sheet, &[("esc", "close")], width, open, lk);
 }
 
 /// [`draw`] with the sheet's own keys on its last row instead of `esc close` (a menu whose
 /// keys do something else).
-pub fn draw_keyed(rows: &mut [String], sheet: &OpenSheet, own: &[(&str, &str)], width: usize, lk: &Look) {
+pub fn draw_keyed(rows: &mut [String], sheet: &OpenSheet, own: &[(&str, &str)], width: usize, open: &Reveal, lk: &Look) {
     let height = rows.len();
     let shown = page(sheet, height);
     let scroll = sheet.scroll.min(sheet.rows.len().saturating_sub(shown));
@@ -91,7 +92,7 @@ pub fn draw_keyed(rows: &mut [String], sheet: &OpenSheet, own: &[(&str, &str)], 
     }
     body.extend(sheet.rows.iter().skip(scroll).take(shown).cloned());
     body.push(spread(&look::keys(&keys, inner, lk), &at, inner));
-    draw_box(rows, &body, inner, width, lk);
+    draw_box(rows, &body, inner, width, open, lk);
 }
 
 /// The widest a sheet's rows can be and still show whole in the box on a screen `cols`
@@ -111,10 +112,10 @@ pub fn picker_room(height: usize) -> usize {
 
 /// Draw `body`, rows already laid out with their own keys (an open picker), as the centred
 /// box over `rows`.
-pub fn draw_rows(rows: &mut [String], body: &[String], width: usize, lk: &Look) {
+pub fn draw_rows(rows: &mut [String], body: &[String], width: usize, open: &Reveal, lk: &Look) {
     let widest = body.iter().map(|r| display_width(r)).max().unwrap_or(0);
     let inner = widest.max(MIN_INNER).min(width.saturating_sub(2)).max(1);
-    draw_box(rows, body, inner, width, lk);
+    draw_box(rows, body, inner, width, open, lk);
 }
 
 /// The room an interactive view gets on a screen `width` by `height`: inside the box's
@@ -127,31 +128,34 @@ pub fn view_room(width: usize, height: usize) -> (usize, usize) {
 /// Draw an interactive view over `rows` (the whole screen): the same box as a sheet, as
 /// wide as the view's widest row. Returns where the text cursor goes on the screen, if the
 /// view has one.
-pub fn draw_view(rows: &mut [String], view: &crate::views::interactive::Drawn, width: usize, lk: &Look) -> Option<(usize, usize)> {
+pub fn draw_view(rows: &mut [String], view: &crate::views::interactive::Drawn, width: usize, open: &Reveal, lk: &Look) -> Option<(usize, usize)> {
     let room = width.saturating_sub(2).max(1);
     let inner = view.rows.iter().map(|r| display_width(r)).max().unwrap_or(0).clamp(MIN_INNER.min(room), room);
-    let (top, left) = draw_box(rows, &view.rows, inner, width, lk);
+    let (top, left) = draw_box(rows, &view.rows, inner, width, open, lk);
     view.cursor.filter(|(r, _)| *r < rows.len().saturating_sub(top)).map(|(r, c)| (top + r, left + 1 + c.min(inner)))
 }
 
 /// Draw `body` (rows at most `inner` wide) in a centred box on the panel colour over `rows`,
-/// the rest of the screen dimmed. Returns the box's top row and left column.
-fn draw_box(rows: &mut [String], body: &[String], inner: usize, width: usize, lk: &Look) -> (usize, usize) {
+/// the rest of the screen dimmed. While it opens (`open`), the screen dims in steps, the top
+/// rule draws out from the centre and the rows ink in. Returns the box's top row and left column.
+fn draw_box(rows: &mut [String], body: &[String], inner: usize, width: usize, open: &Reveal, lk: &Look) -> (usize, usize) {
     let height = rows.len();
     let boxw = (inner + 2).min(width);
-    let body = &body[..body.len().min(height)];
+    let mut body = body[..body.len().min(height)].to_vec();
+    open.rows(&mut body, inner, Edge::Centre, lk);
+    let body = &body;
     let top = (height - body.len()) / 2;
     let left = (width - boxw) / 2;
     for (i, row) in rows.iter_mut().enumerate() {
         let plain = strip_ansi(row);
         let Some(line) = i.checked_sub(top).and_then(|j| body.get(j)) else {
-            *row = dim(&columns(&plain, 0, width), lk);
+            *row = dim(&columns(&plain, 0, width), open, lk);
             continue;
         };
         let inside = pad_to_width(&truncate_to_width(line, inner), inner);
         let boxed = lk.on_panel(&truncate_to_width(&format!(" {inside} "), boxw));
         let right = columns(&plain, left + boxw, width);
-        *row = format!("{}{boxed}{}", dim(&pad_to_width(&columns(&plain, 0, left), left), lk), dim(right.trim_end(), lk));
+        *row = format!("{}{boxed}{}", dim(&pad_to_width(&columns(&plain, 0, left), left), open, lk), dim(right.trim_end(), open, lk));
     }
     (top, left)
 }
@@ -173,7 +177,7 @@ mod tests {
             let room = sheet_room(cols);
             let top = look::menu_top("cost this session", "1 turn · 250ms", room, &lk);
             let mut rows = vec![String::new(); 10];
-            draw(&mut rows, &sheet(&[top.as_str(), "x"]), w, &lk);
+            draw(&mut rows, &sheet(&[top.as_str(), "x"]), w, &Reveal::OPEN, &lk);
             let shown = rows.iter().find(|r| r.contains("COST")).unwrap();
             assert!(shown.contains("1 turn · 250ms"), "{cols}: the meta is cut: {shown:?}");
         }
@@ -190,7 +194,7 @@ mod tests {
     fn the_box_is_centred_with_its_keys_and_the_screen_blanked_with_colour_off() {
         let lk = Look::new(Style::off());
         let mut rows: Vec<String> = (0..10).map(|i| format!("chat row {i} {}", "x".repeat(50))).collect();
-        draw(&mut rows, &sheet(&["━━ COST ───────────────────", "model   turns", "┄┄┄┄"]), 60, &lk);
+        draw(&mut rows, &sheet(&["━━ COST ───────────────────", "model   turns", "┄┄┄┄"]), 60, &Reveal::OPEN, &lk);
         let at = rows.iter().position(|r| r.contains("━━ COST")).expect("the sheet is drawn");
         assert_eq!(at, 3, "centred: {rows:#?}");
         assert!(rows[at + 3].trim().starts_with("[esc] close"), "{rows:#?}");
@@ -204,7 +208,7 @@ mod tests {
     fn with_colour_the_screen_behind_is_dimmed_not_lost() {
         let lk = Look::with(Style::on(), crate::render::ColorDepth::TrueColor, look::DARK);
         let mut rows: Vec<String> = (0..12).map(|i| format!("chat row {i}")).collect();
-        draw(&mut rows, &sheet(&["━━ WHY ────", "routed to codex"]), 80, &lk);
+        draw(&mut rows, &sheet(&["━━ WHY ────", "routed to codex"]), 80, &Reveal::OPEN, &lk);
         assert_eq!(rows[0], lk.empty("chat row 0"));
         assert!(rows.iter().any(|r| strip_ansi(r).contains("routed to codex")));
         assert!(rows.iter().any(|r| r.contains("\x1b[48;")), "the box is on the panel colour");
@@ -219,7 +223,7 @@ mod tests {
         assert_eq!(s.page, 8, "12 rows less a margin above and below, the rule and the keys");
         s.scroll_by(100);
         let mut rows = vec![String::new(); 12];
-        draw(&mut rows, &s, 60, &lk);
+        draw(&mut rows, &s, 60, &Reveal::OPEN, &lk);
         assert!(rows[1].trim().starts_with("━━━━"), "{rows:#?}");
         assert!(rows.iter().any(|r| r.contains("line 39")), "scrolled to the end: {rows:#?}");
         assert!(!rows.iter().any(|r| r.contains("line 31 ")));
@@ -230,7 +234,7 @@ mod tests {
     fn a_tiny_screen_still_shows_the_top_of_the_sheet() {
         let lk = Look::new(Style::off());
         let mut rows = vec![String::new(); 3];
-        draw(&mut rows, &sheet(&["━━ CONFIG ──", "a", "b", "c", "d"]), 30, &lk);
+        draw(&mut rows, &sheet(&["━━ CONFIG ──", "a", "b", "c", "d"]), 30, &Reveal::OPEN, &lk);
         assert!(rows[0].contains("CONFIG"), "{rows:#?}");
         assert!(rows[2].contains("[esc] close"), "{rows:#?}");
     }

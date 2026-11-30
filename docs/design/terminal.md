@@ -48,7 +48,15 @@ are in `/home/claude/terminal-design/v2/*.png` (main screens) and `/home/claude/
   `○` off, not checked or a note.
 - **Motion**: under a third of a second, only on change, whole cells only (colour steps empty → faint →
   secondary → final, rules drawn a group of cells at a time). Review blink ×2 and limit blink ×3 are the only
-  attention motions. Off under reduced motion, in a pipe, with `-p`, and with `NO_COLOR`.
+  attention motions. Off under reduced motion, in a pipe, with `-p`, and with `NO_COLOR`. Timings
+  (`render::motion`): ink-in 3 × 40 ms; rows of one block start 18 ms apart (the last by 130 ms); a rule draws
+  in 12 steps over 180 ms (from the left for cards and sections, from the centre for sheets and menus); a sheet
+  first dims the screen in two 40 ms steps (secondary, faint, then empty); a new team row flashes in reverse
+  video for 70 ms; blinks are 110 ms off, 110 ms on; a plan meter moves a dot per 45 ms; the mode word erases at
+  8 ms and types at 10 ms a letter; the working meter fills a dot per 90 ms, empties and loops; a running step's
+  `●` pulses ink/faint every 110 ms. Closing is instant. Frames are capped at 30 a second and asked for only
+  while a motion plays (`App::observe` notes changes before each draw, `Moments` says when the last one ends);
+  a late frame skips ahead. Inline, only the live area moves; the scrollback is never redrawn.
 
 ## Palette
 

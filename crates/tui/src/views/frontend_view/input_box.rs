@@ -14,8 +14,7 @@ const PROMPT_W: usize = 2;
 
 /// The text starts with `!` (and not `!!`): a shell command, shown after an amber `$`.
 fn shell(app: &App) -> bool {
-    let t = app.editor.text();
-    t.starts_with('!') && !t.starts_with("!!")
+    app.shell_line()
 }
 
 /// The input rows and where the cursor is in them: `› text` (more rows for longer text,
@@ -69,6 +68,14 @@ pub(super) fn footer(app: &App, w: usize, now: Instant, th: &Theme) -> String {
     let lk = th.look();
     let shell = shell(app);
     let word = if shell { look::mode_word("shell", &lk) } else { th.mode(app.mode) };
+    // A new mode erases the old word and types itself in.
+    let word = match app.moved("mode", now) {
+        Some(since) => {
+            let last = app.mode_word();
+            word.replace(&last, &app.motion.swap(app.moments.before("mode"), &last, since))
+        }
+        None => word,
+    };
     if let Some((text, _)) = app.notice.as_ref().filter(|(_, at)| now.duration_since(*at) < crate::app::screen_state::NOTICE_FOR) {
         // A copy notice sits flush right, where the keys were; any other notice follows the mode.
         if let Some(copied) = crate::views::screen_selection::paint_copy_notice(text, &lk) {

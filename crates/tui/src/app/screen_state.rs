@@ -35,6 +35,9 @@ mod sheet;
 pub use sheet::OpenSheet;
 mod view;
 mod stop_menu;
+mod moments;
+pub use moments::Moments;
+use crate::render::motion::Motion;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -302,6 +305,14 @@ pub struct App {
     pub stop_menu: Option<usize>,
     /// A picker open over the full screen (`/model`, `/mode`, …); Esc closes it.
     pub picker: Option<crate::input::picker::PickerState>,
+    /// Whether the screen moves ([`Motion::STILL`] until the loop says otherwise, so a test
+    /// sees every final state at once).
+    pub motion: Motion,
+    /// When each thing on the screen appeared or changed, for the motions that play then.
+    pub moments: Moments,
+    /// When the answer being written was last dropped from the preview: the finished answer
+    /// that follows at once is already on screen and lands without an ink-in.
+    preview_dropped: Option<Instant>,
 }
 
 /// One subscription on the router row: its name, how much of its plan window is used, or how
@@ -319,6 +330,9 @@ pub struct ProviderChip {
 
 /// How long a footer notice stays.
 pub const NOTICE_FOR: Duration = Duration::from_secs(3);
+
+/// The finished answer arrives this soon after its preview is dropped.
+const PREVIEW_HANDOVER: Duration = Duration::from_millis(250);
 
 fn ctrl(k: &KeyEvent) -> bool {
     k.modifiers.contains(KeyModifiers::CONTROL)
@@ -400,6 +414,9 @@ impl App {
             turn_started_ms: None,
             stop_menu: None,
             picker: None,
+            motion: Motion::STILL,
+            moments: Moments::default(),
+            preview_dropped: None,
         }
     }
 
@@ -439,12 +456,24 @@ impl App {
 
     /// Add finished output to the conversation (full-screen layout).
     pub fn show(&mut self, text: &str) {
-        self.transcript.push_text(text);
+        self.show_at(text, Instant::now());
+    }
+
+    /// [`App::show`] at `now`: while the screen moves, the new rows ink in.
+    pub fn show_at(&mut self, text: &str, now: Instant) {
+        // The answer just shown as it was written lands as it was: no second ink-in.
+        let seen = self.preview_dropped.take().is_some_and(|at| now.saturating_duration_since(at) < PREVIEW_HANDOVER);
+        let arrives = if seen || self.motion.is_still() { None } else { Some(now) };
+        let rows = self.transcript.push_text_at(text, arrives);
+        if arrives.is_some() {
+            self.moments.hold(now + crate::render::motion::Motion::stagger(rows) + crate::render::motion::INK_TIME, now);
+        }
     }
 
     /// Something to animate or expire: the loop redraws on its timer only then.
     pub fn needs_ticks(&self) -> bool {
-        self.working.is_some() || self.notice.is_some() || self.scroll_pending != 0 || self.workers.iter().any(|w| w.running) || self.worker_view.is_some()
+        self.moments.busy()
+            || self.working.is_some() || self.notice.is_some() || self.scroll_pending != 0 || self.workers.iter().any(|w| w.running) || self.worker_view.is_some()
     }
 
     /// Something moves between frames at `now` (a turn's meter, a notice, an eased scroll, a
@@ -452,7 +481,9 @@ impl App {
     /// running workers' clocks change, once a second, and a slow timer is enough.
     pub fn animating(&self, now: Instant) -> bool {
         let blink = crate::render::motion::BLINK_HALF * 2 * crate::render::motion::REVIEW_BLINKS;
-        self.working.is_some()
+        // A motion that has just ended still needs its last frame, at the frame rate.
+        self.moments.busy()
+            || self.working.is_some()
             || self.notice.is_some()
             || self.scroll_pending != 0
             || self.worker_view.is_some()
@@ -461,6 +492,7 @@ impl App {
 
     /// Drop a notice that has been up long enough.
     pub fn expire(&mut self, now: Instant) {
+        self.moments.expire(now);
         if self.notice.as_ref().is_some_and(|(_, at)| now.duration_since(*at) >= NOTICE_FOR) {
             self.notice = None;
         }

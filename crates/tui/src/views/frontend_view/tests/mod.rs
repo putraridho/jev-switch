@@ -10,6 +10,7 @@ mod full;
 mod header;
 mod input;
 mod live;
+mod motion;
 
 pub(super) const OFF: Style = Style { enabled: false, terminal: false };
 pub(super) const ON: Style = Style { enabled: true, terminal: true };

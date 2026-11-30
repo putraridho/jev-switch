@@ -18,7 +18,6 @@ use crate::input::history::History;
 use crate::tty::frontend_screen::Screen;
 use crate::tty::title::{title_sequence, Activity};
 use crate::views::frontend_view as view;
-use crate::console::terminal_ui::FRAME_TICK;
 
 use crate::console::front::FrontMsg;
 use crate::input::line_editor as lineedit;
@@ -125,6 +124,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
     let tracked = lineedit::completion::tracked_files(&project);
     let mut app = App::new(project.clone(), History::load(opts.history.as_deref()), repl.engine.mode(), route_label(&repl), tracked);
     app.fullscreen = FULLSCREEN.load(std::sync::atomic::Ordering::SeqCst);
+    app.motion = crate::render::motion::Motion::for_style(style);
     refresh(&mut app, &repl);
     app.last_session = last_session(&repl);
     let (keymap, problems) = crate::input::keymap::load();
@@ -139,7 +139,8 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
     let mut idle: Option<(Repl, Stops)> = Some((repl, Stops(stop_rx)));
     let mut task: Option<JoinHandle<Done>> = None;
     let mut mode_picked_during_turn = false;
-    let mut tick = timer(term_env().tick(FRAME_TICK));
+    // While something moves the screen redraws at most 30 times a second.
+    let mut tick = timer(term_env().tick(crate::render::motion::FRAME));
     let mut slow_tick = timer(SLOW_TICK);
     let mut last_width = width();
     // The answer the suggestion was last made from: a line that brings no new answer (a

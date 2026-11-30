@@ -5,18 +5,39 @@
 /// The most lines kept; the oldest go first.
 const MAX_LINES: usize = 20_000;
 
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
 #[derive(Debug, Default)]
 pub struct Transcript {
     lines: Vec<String>,
     /// How many lines the view is above the newest (0 follows the end).
     scroll: usize,
+    /// Lines dropped off the top so far, so a line's number stays the same.
+    dropped: usize,
+    /// The latest pieces that arrived while the screen moves: the number of their first line
+    /// and when, oldest first. Only the last few are kept; older ones have long inked in.
+    arrivals: VecDeque<(usize, Option<Instant>)>,
 }
+
+/// How many recent arrivals are remembered for their ink-in.
+const ARRIVALS: usize = 16;
 
 impl Transcript {
     /// Add finished output, each row closing its own colour. While scrolled back the view
     /// stays on what is being read.
     pub fn push_text(&mut self, text: &str) {
+        self.push_text_at(text, None);
+    }
+
+    /// [`Transcript::push_text`], noting that the text arrived at `at` (when it is to ink in).
+    /// Returns how many lines it added.
+    pub fn push_text_at(&mut self, text: &str, at: Option<Instant>) -> usize {
         let before = self.lines.len();
+        self.arrivals.push_back((self.dropped + before, at));
+        if self.arrivals.len() > ARRIVALS {
+            self.arrivals.pop_front();
+        }
         self.lines.extend(crate::render::ansi::split_styled_lines(text));
         let added = self.lines.len() - before;
         if self.scroll > 0 {
@@ -25,11 +46,15 @@ impl Transcript {
         if self.lines.len() > MAX_LINES {
             let drop = self.lines.len() - MAX_LINES;
             self.lines.drain(..drop);
+            self.dropped += drop;
             self.scroll = self.scroll.saturating_sub(drop);
         }
+        added
     }
 
     pub fn clear(&mut self) {
+        self.arrivals.clear();
+        self.dropped += self.lines.len();
         self.lines.clear();
         self.scroll = 0;
     }
@@ -65,12 +90,36 @@ impl Transcript {
     /// Exactly `height` rows: the newest lines (or the stretch scrolled to), the rest blank
     /// above when the conversation is shorter than the pane.
     pub fn window(&self, height: usize) -> Vec<String> {
-        let end = self.lines.len().saturating_sub(self.scroll.min(self.lines.len().saturating_sub(height)));
-        let start = end.saturating_sub(height);
+        let (start, end) = self.span(height);
         let mut rows: Vec<String> = Vec::with_capacity(height);
         rows.resize(height.saturating_sub(end - start), String::new());
         rows.extend(self.lines[start..end].iter().cloned());
         rows
+    }
+
+    /// The lines [`Transcript::window`] shows, as `start..end`.
+    fn span(&self, height: usize) -> (usize, usize) {
+        let end = self.lines.len().saturating_sub(self.scroll.min(self.lines.len().saturating_sub(height)));
+        (end.saturating_sub(height), end)
+    }
+
+    /// For each row [`Transcript::window`] gives, how long it has been inking in at `now`: its
+    /// piece arrived, then each row starts a short stagger after the one above it (a row whose
+    /// turn has not come is at zero, still empty). `None` for a blank row, a row that arrived
+    /// with no ink-in, or one that has long finished.
+    pub fn ages(&self, height: usize, now: Instant) -> Vec<Option<Duration>> {
+        let (start, end) = self.span(height);
+        let mut ages = vec![None; height.saturating_sub(end - start)];
+        ages.extend((start..end).map(|i| {
+            let n = self.dropped + i;
+            let &(first, at) = self.arrivals.iter().rev().find(|(first, _)| *first <= n)?;
+            let since = now.saturating_duration_since(at?);
+            if since >= crate::render::motion::BLOCK_TIME {
+                return None;
+            }
+            Some(since.saturating_sub(crate::render::motion::Motion::stagger(n - first)))
+        }));
+        ages
     }
 }
 
@@ -117,6 +166,20 @@ mod tests {
         let mut t = Transcript::default();
         t.push_text("\x1b[31mfailed one\nfailed two\x1b[0m");
         assert_eq!(t.window(2), ["\x1b[31mfailed one\x1b[0m", "\x1b[31mfailed two\x1b[0m"]);
+    }
+
+    #[test]
+    fn only_rows_that_just_arrived_ink_in_each_a_little_after_the_one_above() {
+        use crate::render::motion::{Motion, BLOCK_TIME};
+        let mut t = lines(2);
+        let t0 = Instant::now();
+        assert_eq!(t.push_text_at("a\nb", Some(t0)), 2);
+        t.push_text_at("quiet", None);
+        let ms = Duration::from_millis;
+        assert_eq!(t.ages(6, t0 + ms(50)), [None, None, None, Some(ms(50)), Some(ms(50) - Motion::stagger(1)), None]);
+        assert!(t.ages(6, t0 + BLOCK_TIME).iter().all(Option::is_none), "and then never again");
+        t.clear();
+        assert!(t.ages(3, t0).iter().all(Option::is_none));
     }
 
     #[test]

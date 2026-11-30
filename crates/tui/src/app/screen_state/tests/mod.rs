@@ -6,6 +6,7 @@ mod elicitation;
 mod ghost;
 mod keys;
 mod menu;
+mod motion;
 mod mouse;
 mod picker;
 mod sheet;
