@@ -4,6 +4,13 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.21.0
+
+Remove and reload MCP servers from inside jev-code.
+
+- **`/mcp remove <server>`** takes a server out of the project's `.mcp.json`, or runs `claude mcp remove` / `codex mcp remove` for one in their own config. A server configured in several places needs the place or `all`.
+- **`/mcp reload`** reads the MCP configs again and checks every server afresh, instead of showing an answer up to a minute old.
+
 ## 1.20.0
 
 Every session setting carries over between launches, and tests and builds run faster.

@@ -26,6 +26,10 @@ pub enum McpCmd {
     /// `/mcp add`: the form on the full screen; `/mcp add <name> <url | command…>` adds it
     /// straight away anywhere.
     Add(Option<(String, String)>),
+    /// `/mcp remove <server> [place]`: without a place, only a server configured in one.
+    Remove { server: String, place: Option<String> },
+    /// `/mcp reload`: read the configs again and check every server afresh.
+    Reload,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -283,6 +287,7 @@ pub fn parse(line: &str) -> Command {
             }
             (None, _) | (Some("login" | "auth"), false) => Command::Mcp(McpCmd::Browse),
             (Some("list"), false) => Command::Mcp(McpCmd::List),
+            (Some("reload"), false) => Command::Mcp(McpCmd::Reload),
             (Some("login" | "auth"), true) => {
                 let rest_words: Vec<&str> = line[head.len()..].split_whitespace().collect();
                 if rest_words.len() == 2 {
@@ -291,7 +296,17 @@ pub fn parse(line: &str) -> Command {
                     invalid("usage: /mcp login <server>")
                 }
             }
-            _ => invalid("usage: /mcp [list | login <server> | add [<name> <url | command…>]]"),
+            (Some("remove" | "rm"), _) => {
+                let words: Vec<&str> = line[head.len()..].split_whitespace().skip(1).collect();
+                match words.as_slice() {
+                    [server] => Command::Mcp(McpCmd::Remove { server: server.to_string(), place: None }),
+                    [server, place @ ("project" | "claude" | "codex" | "all")] => {
+                        Command::Mcp(McpCmd::Remove { server: server.to_string(), place: Some(place.to_string()) })
+                    }
+                    _ => invalid("usage: /mcp remove <server> [project | claude | codex | all]"),
+                }
+            }
+            _ => invalid("usage: /mcp [list | login <server> | add [<name> <url | command…>] | remove <server> | reload]"),
         },
         // A typo'd command must not cost a model turn; a path like `/etc/hosts` is still a prompt.
         "/extensions" | "/recipe" | "/skill" | "/hooks" | "/settings" => {
