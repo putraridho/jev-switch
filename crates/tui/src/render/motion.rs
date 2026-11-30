@@ -3,7 +3,8 @@
 //! change. A row inks in (empty → faint → secondary → its own colour), a rule is drawn a group
 //! of cells at a time, a sheet opens over a screen that dims in two steps, a review mark blinks
 //! twice and a limit mark three times, a plan meter fills a dot at a time, the mode word is
-//! erased and typed again, and the working meter fills in a loop while a turn runs.
+//! erased and typed again, the working meter fills in a loop while a turn runs, and the side
+//! panel folds in four steps as the terminal narrows past its width (and unfolds as it widens).
 //!
 //! Every motion has a final state, and a [`Motion`] that is still (reduced motion, or colour
 //! off: a pipe, `-p`, `--no-color`, `NO_COLOR`) answers with it at once, so a still screen is
@@ -49,11 +50,19 @@ pub const DOT_STEP: Duration = Duration::from_millis(45);
 pub const ERASE_CHAR: Duration = Duration::from_millis(8);
 /// ...and the new one typed a character this often.
 pub const TYPE_CHAR: Duration = Duration::from_millis(10);
+/// The side panel folds (or unfolds) in this many steps as the terminal crosses its width...
+pub const FOLD_STEPS: u32 = 4;
+/// ...each this long.
+pub const FOLD_STEP: Duration = Duration::from_millis(40);
+/// A whole fold, the panel to nothing (or back).
+pub const FOLD_TIME: Duration = Duration::from_millis(FOLD_STEP.as_millis() as u64 * FOLD_STEPS as u64);
 
 /// A block of rows (a chat block, a card, a section) is fully in after this long.
 pub const BLOCK_TIME: Duration = Duration::from_millis(STAGGER_MAX.as_millis() as u64 + INK_TIME.as_millis() as u64);
 /// A sheet, picker or menu over the full screen is fully open after this long.
 pub const OPEN_TIME: Duration = Duration::from_millis(2 * SCRIM_STEP.as_millis() as u64 + BLOCK_TIME.as_millis() as u64);
+/// A panel folding into its strips: the fold, then the strips ink in.
+pub const FOLD_INTO_STRIP: Duration = Duration::from_millis(FOLD_TIME.as_millis() as u64 + INK_TIME.as_millis() as u64);
 /// A new worker row: its flash, then its ink-in.
 pub const ARRIVE_TIME: Duration = Duration::from_millis(FLASH.as_millis() as u64 + INK_TIME.as_millis() as u64);
 
@@ -161,6 +170,15 @@ impl Motion {
             }
         };
         mask_columns(row, from, to)
+    }
+
+    /// How many of a side panel's `width` columns show `since` it started to fold (`folding`)
+    /// or unfold: a quarter fewer (or more) each [`FOLD_STEP`], so it shrinks in four steps
+    /// from whole to nothing, or grows from nothing to whole, by [`FOLD_TIME`].
+    pub fn fold_cols(self, since: Duration, width: usize, folding: bool) -> usize {
+        let steps = if self.still { FOLD_STEPS } else { (since.as_millis() / FOLD_STEP.as_millis()).min(u128::from(FOLD_STEPS)) as u32 };
+        let quarters = if folding { FOLD_STEPS - steps } else { steps };
+        (width * quarters as usize).div_ceil(FOLD_STEPS as usize)
     }
 
     /// Whether a mark that started blinking `since` ago shows: off, on, `n` times, then on.
@@ -303,6 +321,12 @@ pub fn mask_columns(row: &str, from: usize, to: usize) -> String {
 /// `row` with only the characters `keep` wants showing (given the columns each one starts and
 /// ends at); escapes are all kept, the rest become spaces as wide as they were.
 pub fn mask_cells(row: &str, keep: impl Fn(usize, usize) -> bool) -> String {
+    mask_chars(row, |_, from, to| keep(from, to))
+}
+
+/// `row` with only the characters `keep` wants showing (given each character and the columns
+/// it starts and ends at); escapes are all kept, the rest become spaces as wide as they were.
+pub fn mask_chars(row: &str, keep: impl Fn(char, usize, usize) -> bool) -> String {
     let mut out = String::with_capacity(row.len());
     let mut at = 0;
     let mut chars = row.chars().peekable();
@@ -337,7 +361,7 @@ pub fn mask_cells(row: &str, keep: impl Fn(usize, usize) -> bool) -> String {
             continue;
         }
         let w = char_width(c);
-        if keep(at, at + w) {
+        if keep(c, at, at + w) {
             out.push(c);
         } else {
             out.extend(std::iter::repeat_n(' ', w));
@@ -444,7 +468,22 @@ mod tests {
     }
 
     #[test]
+    fn the_panel_folds_in_four_steps_and_unfolds_the_same_way() {
+        let m = Motion::MOVING;
+        let fold: Vec<usize> = (0..6).map(|s| m.fold_cols(FOLD_STEP * s, 34, true)).collect();
+        assert_eq!(fold, [34, 26, 17, 9, 0, 0], "whole, three quarters, half, a quarter, gone");
+        let unfold: Vec<usize> = (0..6).map(|s| m.fold_cols(FOLD_STEP * s, 34, false)).collect();
+        assert_eq!(unfold, [0, 9, 17, 26, 34, 34]);
+        assert_eq!(m.fold_cols(FOLD_TIME, 34, true), 0, "it ends folded");
+        assert_eq!(FOLD_TIME, ms(160), "as designed");
+        assert!(FOLD_INTO_STRIP <= ms(333), "{FOLD_INTO_STRIP:?}");
+        assert_eq!(Motion::STILL.fold_cols(ms(0), 34, true), 0);
+        assert_eq!(Motion::STILL.fold_cols(ms(0), 34, false), 34);
+    }
+
+    #[test]
     fn masking_keeps_escapes_and_widths() {
+        assert_eq!(mask_chars("a─b─", |c, from, _| c != '─' || from < 2), "a─b ");
         assert_eq!(mask_columns("a日b", 1, 3), " 日 ");
         assert_eq!(mask_columns("\x1b[1mab\x1b[0m", 1, 2), "\x1b[1m b\x1b[0m");
         assert_eq!(mask_cells("a日bc", |from, _| from != 1), "a  bc");

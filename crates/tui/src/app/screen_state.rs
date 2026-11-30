@@ -276,6 +276,9 @@ pub struct App {
     pub scroll_pending: isize,
     /// Rows of the chat pane at the last draw, for how far a page scrolls.
     pub pane_rows: usize,
+    /// Terminal columns at the last draw (0 before the first), so the side panel folds or
+    /// unfolds as the terminal crosses its width.
+    pub cols: usize,
     /// The answer as it is being written, for the live preview in the full-screen layout.
     /// Never part of the conversation: the finished answer arrives as a `Print`.
     pub live_answer: Option<String>,
@@ -402,6 +405,7 @@ impl App {
             transcript: crate::views::transcript::Transcript::default(),
             scroll_pending: 0,
             pane_rows: 20,
+            cols: 0,
             live_answer: None,
             run_rows: Vec::new(),
             answer_preview: Default::default(),

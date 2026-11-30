@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **The side panel folds and the header draws in.** When the terminal narrows below 110 columns the side panel shrinks in four steps over 160 ms and its strips ink in above the chat; widened again, it grows back the same way. On the full screen's first frames the header's rules draw in from the left a group of cells at a time. Both stay still under reduced motion, with colour off, in a pipe and with `-p`.
+
 ## 1.19.0
 
 A calmer chat that reads at a glance, and motion on the full screen.
