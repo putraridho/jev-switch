@@ -1,6 +1,6 @@
 //! The model chosen for one attempt, and one started attempt with what came of it.
 
-use jev_backend::{McpAttachment, TurnError, TurnOutcome};
+use jev_backend::{McpAttachment, ModelSwap, TurnError, TurnOutcome};
 use jev_catalog::domain::model_table::ModelSpec;
 use jev_routing::domain::decide::RoutingState;
 use crate::domain::route_facts::RouteFacts;
@@ -43,4 +43,6 @@ pub(super) struct Attempt {
     pub(super) background_results: usize,
     /// The backend already said that work was left running.
     pub(super) background_noticed: bool,
+    /// The backend served a different model than requested (the AI Controller's swap notice).
+    pub(super) swap: Option<ModelSwap>,
 }

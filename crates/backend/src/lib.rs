@@ -17,7 +17,7 @@ pub use domain::effort::Effort;
 pub use domain::elicitation::*;
 pub use domain::error_kind::ErrorKind;
 pub use domain::error_text::*;
-pub use domain::event::{Event, Finish};
+pub use domain::event::{Event, Finish, ModelSwap};
 pub use domain::mcp_attachment::McpAttachment;
 pub use domain::plan_usage::PlanUsage;
 pub use domain::prompt_arg::*;

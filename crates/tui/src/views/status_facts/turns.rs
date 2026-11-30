@@ -36,6 +36,7 @@ pub fn summary_facts(report: &TurnReport, elapsed_ms: u64, rt: &Runtime) -> Summ
         cancelled: report.status == TurnStatus::Cancelled,
         provider: report.provider.map(|p| p.to_string()).unwrap_or_default(),
         model: report.model.clone().unwrap_or_default(),
+        requested_model: report.requested_model.clone(),
         elapsed_ms,
         in_tokens: usage.input_tokens,
         cached_tokens: usage.cached_input_tokens,

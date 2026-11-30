@@ -69,6 +69,15 @@ impl Engine {
             if let Some((p, why)) = pinned.and_then(|p| Some((p, self.runtime.exclusion(p, now)?))) {
                 return Err(NoRoute::PinUnusable { what: format!("pinned provider {p} cannot be used: {why}") });
             }
+            // A pin to a provider whose backend just served a different model than asked is
+            // reported, not silently rerouted again: the person pinned it to get that model.
+            if let Some(steered) = base.steered_off.filter(|p| pinned == Some(*p)) {
+                return Err(NoRoute::PinUnusable {
+                    what: format!(
+                        "pinned {steered} was rerouted by its backend last turn (the AI Controller served a different model); use /model auto or pick another provider"
+                    ),
+                });
+            }
         }
         // A team pin that can take turns at all (provider logged in, not cooling down, not
         // failed over; a pinned model known and still usable); one that cannot is reported

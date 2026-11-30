@@ -133,6 +133,10 @@ pub struct RoutingState {
     held: u32,
     /// What the last answering provider has cached; leaving it costs a rebuild.
     pub warm: Option<WarmCache>,
+    /// A provider whose backend served a different model than asked last turn; automatic
+    /// routing stays away from it until the session ends (or `/new`). Pins to it are
+    /// reported, never silently swapped.
+    pub steered_off: Option<ProviderId>,
 }
 
 impl RoutingState {

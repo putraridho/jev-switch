@@ -18,7 +18,13 @@ impl CodexBackend {
                     return vec![];
                 }
                 self.state().answer = text.to_string();
-                vec![Event::Text(text.to_string())]
+                let mut events = vec![Event::Text(text.to_string())];
+                // The AI Controller says when it served a different model than asked; surface
+                // that as a fact (the text itself is still shown as part of the answer).
+                if let Some(swap) = super::controller_swap::parse_model_swap(text) {
+                    events.push(Event::ModelSwap(crate::ModelSwap { served: swap.served, requested: swap.requested }));
+                }
+                events
             }
             Some("file_change") => file_change_events(item),
             Some("reasoning") => {

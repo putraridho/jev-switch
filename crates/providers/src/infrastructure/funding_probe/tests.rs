@@ -58,13 +58,13 @@ fn codex_on_a_chatgpt_login_is_a_login() {
     assert_eq!(detect_one(&f, Codex), Funding::Login);
 }
 
-/// The reproduction from the inspection report: the login probe says "logged in with ChatGPT"
-/// while the configuration selects another model provider.
+/// The sign-in mode is the whole funding story for Codex: a configured `model_provider` does
+/// not make its own plan a custom, paid backend.
 #[test]
-fn codex_with_a_custom_model_provider_is_custom_whatever_the_login_says() {
-    let toml = "model_provider = \"jitera\"\n[model_providers.jitera]\nbase_url = \"https://controller.example.com/v1\"\n";
+fn codex_funding_ignores_the_configured_model_provider() {
+    let toml = "model_provider = \"proxy\"\n[model_providers.proxy]\nbase_url = \"https://proxy.example/v1\"\n";
     let f = Fake::default().file(".codex/auth.json", CHATGPT).file(".codex/config.toml", toml);
-    assert_eq!(detect_one(&f, Codex), Funding::Custom);
+    assert_eq!(detect_one(&f, Codex), Funding::Login);
 }
 
 #[test]

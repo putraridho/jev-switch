@@ -15,6 +15,8 @@ pub struct TurnReport {
     /// The provider and model that answered, or that failed last.
     pub provider: Option<ProviderId>,
     pub model: Option<String>,
+    /// The model jev-code asked for, when the provider served a different one (`model`).
+    pub requested_model: Option<String>,
     pub usage: Option<Usage>,
     /// Models started for this turn.
     pub attempts: u32,
@@ -33,6 +35,6 @@ pub struct TurnReport {
 
 impl TurnReport {
     pub(super) fn ended(status: TurnStatus, message: String, attempts: u32) -> Self {
-        Self { status, text: String::new(), message, provider: None, model: None, usage: None, attempts, tool_calls: 0, changes: None, verification: None, quality: Quality::default() }
+        Self { status, text: String::new(), message, provider: None, model: None, requested_model: None, usage: None, attempts, tool_calls: 0, changes: None, verification: None, quality: Quality::default() }
     }
 }
