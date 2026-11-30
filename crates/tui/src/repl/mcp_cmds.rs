@@ -8,9 +8,8 @@ use std::path::Path;
 
 use jev_backend::infrastructure::mcp_discovery::{self, McpRow, McpScope};
 use jev_backend::infrastructure::mcp_project_file::{self, McpSpec};
-use jev_backend::infrastructure::{mcp_health_check, mcp_server};
+use jev_backend::infrastructure::{mcp_health_check, mcp_provider_cli, mcp_server};
 use crate::views::mcp_add_form::McpAddForm;
-use jev_shared::infrastructure::env_file as envfile;
 use crate::command::McpCmd;
 use crate::render as uifmt;
 use crate::render::look::Look;
@@ -83,31 +82,12 @@ impl Repl {
     fn mcp_remove_from(&mut self, server: &str, scope: McpScope) {
         let lk = Look::new(self.out_style());
         let shown = crate::render::clean(server);
-        let result = match scope {
-            McpScope::Project => mcp_project_file::remove(self.engine.dir(), server).map(drop),
-            McpScope::Claude => self.mcp_remove_with("CLAUDE_BIN", "claude", server),
-            McpScope::Codex => self.mcp_remove_with("CODEX_BIN", "codex", server),
-            McpScope::Gemini => Err("edit ~/.gemini/config/mcp_config.json: gemini has no remove command".into()),
-            McpScope::Orchestrate => Err("it is built in: /orchestrate off turns it off".into()),
-        };
+        let dir = self.engine.dir().to_path_buf();
+        let console = &mut self.console;
+        let result = mcp_provider_cli::remove(&dir, server, scope, |cmd| console.with_terminal(|| cmd.status()));
         match result {
             Ok(()) => self.console.out(&format!("{} {} {}", lk.added("✓"), lk.ink(&format!("removed {shown}")), lk.faint(&format!("· from {scope}")))),
             Err(e) => self.console.out(&format!("{} {}", lk.alert("✗"), lk.secondary(&format!("not removed from {scope}: {e}")))),
-        }
-    }
-
-    /// Run `<provider> mcp remove <server>` in the project folder, where its local servers are.
-    fn mcp_remove_with(&mut self, env: &str, default: &str, server: &str) -> Result<(), String> {
-        let bin = envfile::lookup(env).unwrap_or_else(|| default.into());
-        if server.starts_with('-') {
-            return Err(format!("`{bin}` cannot take a name starting with `-`"));
-        }
-        let dir = self.engine.dir().to_path_buf();
-        let status = self.console.with_terminal(|| std::process::Command::new(&bin).args(["mcp", "remove", server]).current_dir(dir).status());
-        match status {
-            Ok(s) if s.success() => Ok(()),
-            Ok(s) => Err(format!("`{bin} mcp remove` exited with {:?}", s.code())),
-            Err(e) => Err(format!("failed to run `{bin}`: {e}")),
         }
     }
 
@@ -178,21 +158,17 @@ impl Repl {
     /// Run `<provider> mcp login <server>` in the terminal.
     fn mcp_login_with(&mut self, server: &str, scope: McpScope) {
         let lk = Look::new(self.out_style());
-        let bin = match scope {
-            McpScope::Claude => envfile::lookup("CLAUDE_BIN").unwrap_or_else(|| "claude".into()),
-            McpScope::Codex => envfile::lookup("CODEX_BIN").unwrap_or_else(|| "codex".into()),
-            other => {
-                self.console.out(&format!("  {}", lk.faint(&format!("{other} has no MCP login command."))));
-                return;
-            }
+        let mut cmd = match mcp_provider_cli::login_command(scope, server) {
+            Ok(cmd) => cmd,
+            Err(why) => return self.console.out(&format!("  {}", lk.faint(&why))),
         };
+        let bin = cmd.get_program().to_string_lossy().into_owned();
         self.console.out(&format!("{} {}", lk.faint("→ log in"), lk.secondary(&format!("`{}` via `{bin} mcp login`…", crate::render::clean(server)))));
-        let status = self.console.with_terminal(|| std::process::Command::new(&bin).args(["mcp", "login", server]).status());
+        let status = self.console.with_terminal(|| cmd.status());
         mcp_health_check::forget_checks();
-        match status {
-            Ok(s) if s.success() => self.console.out(&format!("{} {}", lk.added("✓"), lk.ink(&format!("Signed in to `{}`.", crate::render::clean(server))))),
-            Ok(s) => self.console.out(&format!("{} {}", lk.alert("✗"), lk.secondary(&format!("Login failed with exit code: {:?}", s.code())))),
-            Err(e) => self.console.out(&format!("{} {}", lk.alert("✗"), lk.secondary(&format!("Failed to run `{bin}`: {e}")))),
+        match mcp_provider_cli::command_result(&cmd, "login", status) {
+            Ok(()) => self.console.out(&format!("{} {}", lk.added("✓"), lk.ink(&format!("Signed in to `{}`.", crate::render::clean(server))))),
+            Err(e) => self.console.out(&format!("{} {}", lk.alert("✗"), lk.secondary(&format!("Login failed: {e}")))),
         }
     }
 }

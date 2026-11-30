@@ -100,11 +100,11 @@ case $abs_dest in
     *'
 '*) fail 'the destination must not contain a newline' ;;
 esac
-exec_quoted=$(printf '%s' "$abs_dest/jev-dashboard" | sed -e 's/[\\"`$]/\\&/g' -e 's/%/%%/g')
+exec_quoted=$(printf '%s' "$abs_dest/jev-dashboard" | sed -e 's/\\/\\\\\\\\/g' -e 's/["`$]/\\&/g' -e 's/%/%%/g')
 entry=$data/applications/dev.jev.flashboard.desktop
 while IFS= read -r line || [ -n "$line" ]; do
     case $line in
-        Exec=*) printf 'Exec="%s" --hidden\n' "$exec_quoted" ;;
+        Exec=*) printf 'Exec="%s"\n' "$exec_quoted" ;;
         *) printf '%s\n' "$line" ;;
     esac
 done < "$script_dir/../packaging/dev.jev.flashboard.desktop" > "$entry" || fail 'cannot write the desktop entry'

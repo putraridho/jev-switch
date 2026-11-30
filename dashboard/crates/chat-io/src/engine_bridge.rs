@@ -1,10 +1,10 @@
-//! Engine boundary for the coding-agent chat tab: the ONLY file in `jev-chat-io`
-//! that imports the engine facade.
+//! Engine boundary for the coding-agent chat tab: with `workspace.rs` (Settings ›
+//! Workspace) the only files in `jev-chat-io` that import the engine facade.
 
 use jev_chat_core::ipc::{
     ChatCatalogModel, ChatDecision, ChatEdit, ChatEvent, ChatHistoryEntry, ChatHistoryPage,
     ChatMessage, ChatMode, ChatPermissionPrompt, ChatPin, ChatProviderStatus, ChatRole,
-    ChatRouteInfo, ChatToolCall, ChatTurnStatus, ChatUsage,
+    ChatRouteInfo, ChatSessionMark, ChatToolCall, ChatTurnStatus, ChatUsage,
 };
 use jev_engine as engine;
 use jev_usage_core::ipc::CommandError;
@@ -132,6 +132,8 @@ fn to_entry(c: engine::SavedChat, current: Option<&Path>) -> ChatHistoryEntry {
         turns: u32::try_from(c.turns).unwrap_or(u32::MAX),
         providers: c.providers.into_iter().map(to_provider_key).collect(),
         pinned: c.pinned,
+        tags: c.tags,
+        archived: c.archived,
     }
 }
 
@@ -156,6 +158,26 @@ pub fn history_page(
             .collect(),
         next_cursor: page.next,
     }
+}
+
+/// The archived sessions, newest first, marking `current`.
+pub fn archived_history(current: Option<&Path>, limit: usize) -> ChatHistoryPage {
+    let page = engine::archived_page(limit);
+    ChatHistoryPage {
+        entries: page.chats.into_iter().map(|c| to_entry(c, current)).collect(),
+        next_cursor: None,
+    }
+}
+
+/// Pins, archives or tags the saved session `key` in the session store the terminal shares.
+pub fn mark_session(key: &Path, mark: &ChatSessionMark) -> Result<(), String> {
+    let mark = match mark {
+        ChatSessionMark::Pin { on } => engine::Mark::Pin(*on),
+        ChatSessionMark::Archive { on } => engine::Mark::Archive(*on),
+        ChatSessionMark::Tag { tag } => engine::Mark::Tag(tag.clone()),
+        ChatSessionMark::Untag { tag } => engine::Mark::Untag(tag.clone()),
+    };
+    engine::mark_chat(key, &mark)
 }
 
 /// The history entry of the session saved under `key`.

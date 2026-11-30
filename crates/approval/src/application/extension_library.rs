@@ -212,40 +212,117 @@ fn safe_skill_path(skill_dir: &Path, rel: &str) -> Option<PathBuf> {
     Some(out)
 }
 
+/// Where a new skill goes: this project, or the person's own (every project).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkillTarget {
+    /// `<project>/.jev/skills/`.
+    Project,
+    /// `<config>/skills/` (`~/.config/jev-code/skills/`).
+    User,
+}
+
+/// The folder new skills of `target` are written to; `None` for `User` without a home.
+pub fn skills_dir(places: &Places, target: SkillTarget) -> Option<PathBuf> {
+    match target {
+        SkillTarget::Project => Some(places.project.join(".jev").join(Kind::Skill.dir())),
+        SkillTarget::User => places.user.as_ref().map(|u| u.join(Kind::Skill.dir())),
+    }
+}
+
 /// Install a skill's files from the skills.sh registry into the project's `.jev/skills/<slug>/`
 /// folder, where [`Library::discover`] finds them next time. `files` are `(path, contents)`
 /// from the registry's detail endpoint; every path must stay inside the skill's folder.
 /// Never overwrites a file that is there. Returns the skill folder.
 pub fn install_skill_files(project: &Path, slug: &str, files: &[(String, String)]) -> Result<PathBuf, String> {
+    install_skill_files_in(&project.join(".jev").join(Kind::Skill.dir()), slug, files)
+}
+
+/// [`install_skill_files`] into any skills folder (see [`skills_dir`]).
+pub fn install_skill_files_in(skills_dir: &Path, slug: &str, files: &[(String, String)]) -> Result<PathBuf, String> {
     if !valid_name(slug) {
         return Err(format!("`{slug}` is not a usable skill name (lowercase letters, digits, - and _)"));
     }
     if files.is_empty() {
         return Err("the skill has no files to install".to_string());
     }
-    let dir = project.join(".jev").join("skills").join(slug);
-    if dir.join("SKILL.md").exists() {
-        return Err(format!("{} is already a skill in this project", slug));
+    let dir = skills_dir.join(slug);
+    if dir.exists() {
+        return Err(format!("{} is already a skill there", slug));
     }
-    let mut written = false;
-    for (rel, contents) in files {
+    let mut paths = Vec::with_capacity(files.len());
+    for (rel, _) in files {
         let Some(path) = safe_skill_path(&dir, rel) else {
             return Err(format!("{slug}: `{rel}` is not a safe file path"));
         };
-        let parent = path.parent().expect("a skill file has a parent folder");
-        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-        std::fs::write(&path, contents).map_err(|e| format!("{}: {e}", path.display()))?;
-        written = true;
+        paths.push(path);
     }
-    if !written {
-        return Err("the skill had no files to write".to_string());
+    if !files.iter().any(|(rel, _)| rel == "SKILL.md") {
+        return Err(format!("{slug}: there is no SKILL.md"));
+    }
+    for (path, (_, contents)) in paths.iter().zip(files) {
+        let parent = path.parent().expect("a skill file has a parent folder");
+        let written = std::fs::create_dir_all(parent).and_then(|()| std::fs::write(path, contents));
+        if let Err(e) = written {
+            // On failure nothing stays behind.
+            let _ = std::fs::remove_dir_all(&dir);
+            return Err(format!("{}: {e}", path.display()));
+        }
     }
     Ok(dir)
+}
+
+/// Delete a skill the person added (a project or user skill): its whole folder. A skill an
+/// extension brought cannot be removed, only turned off. Returns the folder removed.
+pub fn remove_skill(places: &Places, entry: &Entry) -> Result<PathBuf, String> {
+    if entry.kind != Kind::Skill {
+        return Err(format!("/{} is a {}, not a skill", entry.name, entry.kind.noun()));
+    }
+    if let Origin::Extension(ext) = &entry.origin {
+        return Err(format!("/{} comes with the extension {ext}: turn it off instead", entry.name));
+    }
+    let folder = entry.path.parent().ok_or_else(|| format!("{} has no folder", entry.path.display()))?;
+    let inside_a_root = roots(places, Kind::Skill).iter().any(|root| root.origin == entry.origin && folder.parent() == Some(root.dir.as_path()));
+    if !inside_a_root {
+        return Err(format!("{} is not in a skills folder", folder.display()));
+    }
+    std::fs::remove_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    Ok(folder.to_path_buf())
+}
+
+/// The file that lists the skills the person turned off, one name a line.
+const DISABLED_FILE: &str = "skills-disabled";
+
+/// The names of the skills turned off ([`set_skill_enabled`]); none without a config folder.
+pub fn disabled_skills(places: &Places) -> std::collections::BTreeSet<String> {
+    let Some(user) = &places.user else { return Default::default() };
+    std::fs::read_to_string(user.join(DISABLED_FILE))
+        .map(|text| text.lines().map(str::trim).filter(|l| valid_name(l)).map(String::from).collect())
+        .unwrap_or_default()
+}
+
+/// Turn a skill on or off for every project: an off skill is left out of
+/// [`Library::entries`] (it is in [`Library::disabled`]), so no session can call it.
+pub fn set_skill_enabled(places: &Places, name: &str, on: bool) -> Result<(), String> {
+    if !valid_name(name) {
+        return Err(format!("`{name}` is not a skill name"));
+    }
+    let user = places.user.as_ref().ok_or("there is no config folder to remember it in")?;
+    let mut off = disabled_skills(places);
+    let changed = if on { off.remove(name) } else { off.insert(name.to_string()) };
+    if !changed {
+        return Ok(());
+    }
+    let path = user.join(DISABLED_FILE);
+    let text: String = off.iter().map(|n| format!("{n}\n")).collect();
+    std::fs::create_dir_all(user).map_err(|e| format!("{}: {e}", user.display()))?;
+    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct Library {
     pub entries: Vec<Entry>,
+    /// Skills the person turned off ([`set_skill_enabled`]): found, but never run.
+    pub disabled: Vec<Entry>,
     /// Files that were skipped and why, one line each.
     pub problems: Vec<String>,
 }
@@ -308,6 +385,10 @@ impl Library {
                 }
             }
         }
+        let off = disabled_skills(places);
+        let (disabled, entries) = std::mem::take(&mut lib.entries).into_iter().partition(|e| e.kind == Kind::Skill && off.contains(&e.name));
+        lib.entries = entries;
+        lib.disabled = disabled;
         lib
     }
 
@@ -375,6 +456,36 @@ mod tests {
     fn write(path: &Path, text: &str) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn skills_are_installed_turned_off_and_removed_in_their_own_folder() {
+        let root = temp("skill-admin");
+        let places = Places { project: root.join("proj"), user: Some(root.join("cfg")) };
+        let files = vec![("SKILL.md".to_string(), "---\ndescription: Review\n---\nReview it.".to_string()), ("ref/notes.md".to_string(), "n".to_string())];
+        let user_dir = skills_dir(&places, SkillTarget::User).unwrap();
+        let dir = install_skill_files_in(&user_dir, "review", &files).unwrap();
+        assert!(dir.join("ref/notes.md").is_file());
+        assert!(install_skill_files_in(&user_dir, "review", &files).unwrap_err().contains("already"));
+        assert!(install_skill_files_in(&user_dir, "x", &[("../evil".into(), "e".into()), ("SKILL.md".into(), "b".into())]).is_err());
+        assert!(!user_dir.join("x").exists(), "a refused install writes nothing");
+        assert!(install_skill_files_in(&user_dir, "y", &[("a.md".into(), "b".into())]).unwrap_err().contains("SKILL.md"));
+
+        set_skill_enabled(&places, "review", false).unwrap();
+        let lib = Library::discover(&places, BUILTIN);
+        assert!(lib.find("review").is_none(), "an off skill cannot run");
+        assert_eq!(lib.disabled.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["review"]);
+        set_skill_enabled(&places, "review", true).unwrap();
+        let lib = Library::discover(&places, BUILTIN);
+        let entry = lib.find("review").unwrap().clone();
+        assert!(lib.disabled.is_empty());
+
+        let removed = remove_skill(&places, &entry).unwrap();
+        assert_eq!(removed, dir);
+        assert!(!dir.exists());
+        let ext = Entry { origin: Origin::Extension("pack".into()), ..entry };
+        assert!(remove_skill(&places, &ext).unwrap_err().contains("turn it off"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

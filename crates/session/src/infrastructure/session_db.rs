@@ -332,6 +332,10 @@ pub struct Summary {
     /// Providers that answered, in the order they first did (`claude`, `codex`, …).
     pub providers: Vec<String>,
     pub pinned: bool,
+    /// The session's tags (`/sessions tag`), sorted.
+    pub tags: Vec<String>,
+    /// Archived (`/sessions archive`): left out of the lists, shown by [`archived`].
+    pub archived: bool,
 }
 
 /// Where a page of the list ends: the last session shown, by time then key.
@@ -341,7 +345,8 @@ pub struct Cursor {
     pub key: PathBuf,
 }
 
-const SUMMARY_COLUMNS: &str = "s.key, s.project, s.title, s.saved_ms, s.turns, s.providers, coalesce(m.pinned, 0)";
+const SUMMARY_COLUMNS: &str =
+    "s.key, s.project, s.title, s.saved_ms, s.turns, s.providers, coalesce(m.pinned, 0), coalesce(m.tags, '[]'), coalesce(m.archived, 0)";
 const WITH_MARKS: &str = "FROM sessions s LEFT JOIN marks m ON m.key = s.mark_key";
 
 fn summary_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Summary> {
@@ -354,6 +359,8 @@ fn summary_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Summary> {
         turns: to_u64(r.get(4)?),
         providers: providers.split(',').filter(|p| !p.is_empty()).map(String::from).collect(),
         pinned: r.get(6)?,
+        tags: serde_json::from_str(&r.get::<_, String>(7)?).unwrap_or_default(),
+        archived: r.get(8)?,
     })
 }
 
@@ -368,6 +375,15 @@ fn summaries_where(conn: &Connection, filter: &str, args: &[&dyn rusqlite::ToSql
 /// the pages.
 pub fn pinned(conn: &Connection) -> std::io::Result<Vec<Summary>> {
     summaries_where(conn, "AND m.pinned = 1 ORDER BY s.saved_ms DESC, s.key DESC", &[])
+}
+
+/// The archived sessions (never empty ones), newest first, at most `limit`.
+pub fn archived(conn: &Connection, limit: usize) -> std::io::Result<Vec<Summary>> {
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let sql = format!("SELECT {SUMMARY_COLUMNS} {WITH_MARKS} WHERE s.turns > 0 AND m.archived = 1 ORDER BY s.saved_ms DESC, s.key DESC LIMIT ?1");
+    let mut stmt = conn.prepare(&sql).map_err(io)?;
+    let found = stmt.query_map(params![limit], summary_row).map_err(io)?.filter_map(Result::ok).collect();
+    Ok(found)
 }
 
 /// One page of the other sessions, newest first: up to `limit` after `after` (from the
@@ -623,6 +639,12 @@ mod tests {
         let next = page(&db, Some(&Cursor { saved_ms: last.saved_ms, key: last.key.clone() }), 10).unwrap();
         assert_eq!(next.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["task 2", "task 1", "task 0"]);
         assert_eq!(summary(&db, &keys[5]).unwrap().unwrap().title, "task 5", "an archived one can still be looked up");
+        let shelved = archived(&db, 10).unwrap();
+        assert_eq!(shelved.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["task 5"]);
+        assert!(shelved[0].archived && !shelved[0].pinned);
+        marks_now.update(&keys[4], |m| m.tags = vec!["parser".into()]);
+        save_marks(&mut db, &marks_now).unwrap();
+        assert_eq!(summary(&db, &keys[4]).unwrap().unwrap().tags, ["parser"], "a summary carries the tags");
     }
 
     #[test]

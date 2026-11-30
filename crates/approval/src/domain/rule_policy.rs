@@ -82,6 +82,44 @@ fn posix_form(path: &Path) -> String {
     out
 }
 
+/// What a person asks to allow from a form (Flashboard's "New rule"), not from a tool call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RuleRequest {
+    /// A shell command: with any arguments after it (`Bash(npm test:*)`) or exactly it.
+    Command { command: String, any_args: bool },
+    /// Edits anywhere inside an absolute folder (`Edit(//home/a/src/**)`).
+    EditsIn(String),
+    /// Reading anywhere inside an absolute folder (`Read(//home/a/notes/**)`).
+    ReadsIn(String),
+    /// A rule as typed, in Claude Code's syntax.
+    Typed(String),
+}
+
+/// The allow rule for `request`, checked with [`validate_rule`](super::permission_rule::validate_rule).
+/// A folder must be absolute and literal; a command one line without parentheses.
+pub fn compose_rule(request: &RuleRequest) -> Result<String, String> {
+    let rule = match request {
+        RuleRequest::Command { command, any_args } => {
+            let command = command.split_whitespace().collect::<Vec<_>>().join(" ");
+            if command.is_empty() || command.contains(['(', ')']) {
+                return Err("type a command, without parentheses".into());
+            }
+            if *any_args { format!("Bash({command}:*)") } else { format!("Bash({command})") }
+        }
+        RuleRequest::EditsIn(folder) | RuleRequest::ReadsIn(folder) => {
+            let tool = if matches!(request, RuleRequest::EditsIn(_)) { "Edit" } else { "Read" };
+            let path = literal_path(folder.trim()).map_err(|_| format!("`{folder}` is not a plain folder path"))?;
+            if !path.has_root() {
+                return Err(format!("`{folder}` is not an absolute folder"));
+            }
+            let base = abs_path_rule(path);
+            format!("{tool}({}/**)", base.trim_end_matches('/'))
+        }
+        RuleRequest::Typed(rule) => rule.clone(),
+    };
+    super::permission_rule::validate_rule(&rule)
+}
+
 /// `path` as long as it names one place: no wildcards, `..`, parentheses or control characters.
 pub(super) fn literal_path(path: &str) -> Result<&Path, Refusal> {
     let odd = |c: char| c.is_control() || is_invisible(c) || matches!(c, '*' | '?' | '[' | ']' | '{' | '}' | '(' | ')');

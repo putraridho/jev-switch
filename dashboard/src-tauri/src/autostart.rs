@@ -1,5 +1,4 @@
 //! The XDG autostart entry: the one file written outside the state directory (DESIGN 9.13).
-//! T15 writes the bodies.
 
 use std::path::Path;
 
@@ -20,10 +19,13 @@ pub fn desktop_entry(exec: &str) -> String {
     quoted.push('"');
     for c in exec.chars() {
         match c {
-            '"' | '`' | '$' | '\\' => {
+            '"' | '`' | '$' => {
                 quoted.push('\\');
                 quoted.push(c);
             }
+            // The spec unescapes the string first, then the quoted argument: a literal
+            // backslash is written as four.
+            '\\' => quoted.push_str("\\\\\\\\"),
             '%' => quoted.push_str("%%"),
             _ => quoted.push(c),
         }
@@ -54,7 +56,9 @@ pub fn reconcile(enabled: bool, exec: &Path, config_home: &Path) -> Result<(), A
         return Err(AutostartError::InvalidExec);
     }
     let text = desktop_entry(exec_str);
-    if jev_usage_io::fsutil::ensure_private_dir(&dir).is_err() {
+    // The autostart folder is shared with other apps: create it when missing, but never
+    // change the mode of one that is there.
+    if !dir.is_dir() && jev_usage_io::fsutil::ensure_private_dir(&dir).is_err() {
         return Err(AutostartError::Write);
     }
     match jev_usage_io::fsutil::write_private_atomic(&path, text.as_bytes()) {

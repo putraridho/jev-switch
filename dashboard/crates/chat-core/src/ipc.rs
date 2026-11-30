@@ -211,10 +211,54 @@ pub struct ChatHistoryEntry {
     pub turns: u32,
     /// Providers that answered, in the order they first did.
     pub providers: Vec<ProviderKey>,
-    /// Pinned in the terminal (`/sessions pin`): listed first.
+    /// Pinned (here or with `/sessions pin` in the terminal): listed first.
     pub pinned: bool,
+    /// Its tags, sorted (one lowercase word each).
+    pub tags: Vec<String>,
+    /// Archived: left out of the default list (`chat_history` with `archived` lists them).
+    pub archived: bool,
     /// The session open in the chat now.
     pub current: bool,
+}
+
+/// A change to a saved session's marks, shared with the terminal's `/sessions`.
+#[derive(Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ChatSessionMark {
+    /// Pin or unpin: pinned sessions are listed first and never pruned.
+    Pin {
+        /// Pinned after the change.
+        on: bool,
+    },
+    /// Archive or restore.
+    Archive {
+        /// Archived after the change.
+        on: bool,
+    },
+    /// Add a tag (one word of letters, digits, `-`, `_`, `.`; at most 32; `#` is dropped).
+    Tag {
+        /// The tag.
+        tag: String,
+    },
+    /// Remove a tag.
+    Untag {
+        /// The tag.
+        tag: String,
+    },
+}
+
+/// A message sent while a turn was running: it runs after that turn, in order.
+#[derive(Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+pub struct ChatQueuedMessage {
+    /// Its id (pass it to `chat_unqueue`).
+    #[cfg_attr(feature = "bindings", ts(type = "number"))]
+    pub id: u64,
+    /// What was typed.
+    pub prompt: String,
+    /// The files that go with it.
+    pub attachments: Vec<ChatAttachment>,
 }
 
 /// One page of the chat history.
@@ -364,10 +408,40 @@ pub struct ChatSessionState {
     pub pending_permission: Option<ChatPermissionPrompt>,
     /// Completed transcript entries.
     pub messages: Vec<ChatMessage>,
+    /// Messages sent during the running turn, run after it in order.
+    pub queued: Vec<ChatQueuedMessage>,
     /// Live provider readiness list.
     pub providers: Vec<ChatProviderStatus>,
     /// Catalog models available for pinning.
     pub models: Vec<ChatCatalogModel>,
+}
+
+impl ChatSessionState {
+    /// A new chat in `workspace`: Edit mode, routed automatically, nothing said yet.
+    pub fn fresh(workspace: String, models: Vec<ChatCatalogModel>) -> Self {
+        Self {
+            workspace,
+            mode: ChatMode::Edit,
+            pin: ChatPin::Auto,
+            routing_enabled: true,
+            orchestrate: false,
+            settings_pending: false,
+            jev_key_present: false,
+            title: None,
+            session_path: None,
+            busy: false,
+            active_route: None,
+            streaming_text: String::new(),
+            streaming_thinking: String::new(),
+            streaming_tools: Vec::new(),
+            notes: Vec::new(),
+            pending_permission: None,
+            messages: Vec::new(),
+            queued: Vec::new(),
+            providers: Vec::new(),
+            models,
+        }
+    }
 }
 
 /// Live events emitted from Rust to the chat UI over `"chat_event"`.

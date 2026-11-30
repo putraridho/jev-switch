@@ -313,6 +313,7 @@ mod tests {
         let lib = Library {
             entries: vec![Entry { name: "ship".into(), kind: Kind::Recipe, origin: Origin::User, meta: Meta { description: "Ship".into(), hint: "[tag]".into(), mode: None }, steps: vec![], path: PathBuf::new() }],
             problems: vec!["x.md: no body".into()],
+            ..Library::default()
         };
         let text = library_text(&lib, Style::off(), W);
         assert!(text.starts_with("━━ EXTENSIONS ─"), "{text}");
@@ -340,7 +341,7 @@ mod tests {
 
     #[test]
     fn skills_line_up_and_explain_how_to_use_them() {
-        let lib = Library { entries: vec![skill("db", "Query the db", "[table]"), skill("review-pr", "", "")], problems: vec!["a/SKILL.md: no body".into(), "b.md: other".into()] };
+        let lib = Library { entries: vec![skill("db", "Query the db", "[table]"), skill("review-pr", "", "")], problems: vec!["a/SKILL.md: no body".into(), "b.md: other".into()], ..Library::default() };
         let text = skills_text(&lib, Style::off(), 100);
         let lines: Vec<&str> = text.lines().collect();
         assert!(lines[0].starts_with("━━ SKILLS ─") && lines[0].ends_with(" 2 found"), "{text}");

@@ -5,6 +5,7 @@ import type { ChatMode } from "./ChatMode";
 import type { ChatPermissionPrompt } from "./ChatPermissionPrompt";
 import type { ChatPin } from "./ChatPin";
 import type { ChatProviderStatus } from "./ChatProviderStatus";
+import type { ChatQueuedMessage } from "./ChatQueuedMessage";
 import type { ChatRouteInfo } from "./ChatRouteInfo";
 import type { ChatToolCall } from "./ChatToolCall";
 
@@ -83,6 +84,10 @@ export type ChatSessionState = {
    * Completed transcript entries.
    */
   messages: ChatMessage[];
+  /**
+   * Messages sent during the running turn, run after it in order.
+   */
+  queued: ChatQueuedMessage[];
   /**
    * Live provider readiness list.
    */
