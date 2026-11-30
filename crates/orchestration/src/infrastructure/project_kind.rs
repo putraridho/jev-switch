@@ -33,6 +33,8 @@ pub enum Check {
     Test,
     Lint,
     Build,
+    FeatureMap,
+    Comments,
 }
 
 impl Check {
@@ -41,6 +43,8 @@ impl Check {
             "test" | "tests" => Some(Self::Test),
             "lint" => Some(Self::Lint),
             "build" => Some(Self::Build),
+            "feature_map" | "features" | "featuremap" => Some(Self::FeatureMap),
+            "comments" | "comment" => Some(Self::Comments),
             _ => None,
         }
     }
@@ -52,6 +56,8 @@ impl fmt::Display for Check {
             Self::Test => "test",
             Self::Lint => "lint",
             Self::Build => "build",
+            Self::FeatureMap => "feature_map",
+            Self::Comments => "comments",
         })
     }
 }
@@ -66,6 +72,10 @@ pub struct Project {
     /// The cheapest command that still catches a broken change: a compile check or a fast,
     /// fail-early test run. `None` when the project has no such command.
     pub quick: Option<String>,
+    /// `python3 -I scripts/feature_map.py` when the project keeps a feature map.
+    pub feature_map: Option<String>,
+    /// `python3 -I scripts/comment_policy.py` when the project bans non-doc `//` comments.
+    pub comments: Option<String>,
 }
 
 impl Project {
@@ -74,6 +84,8 @@ impl Project {
             Check::Test => &self.test,
             Check::Lint => &self.lint,
             Check::Build => &self.build,
+            Check::FeatureMap => &self.feature_map,
+            Check::Comments => &self.comments,
         }
         .as_deref()
     }
@@ -89,8 +101,13 @@ fn read(dir: &Path, name: &str) -> Option<String> {
     std::fs::read_to_string(dir.join(name)).ok()
 }
 
-fn cargo() -> Project {
-    Project { kind: Kind::Cargo, test: Some("cargo test".into()), lint: Some("cargo clippy --all-targets".into()), build: Some("cargo build --all-targets".into()), quick: Some("cargo check".into()) }
+/// A Python check script in the project's `scripts/` folder, when present.
+fn script_check(dir: &Path, name: &str) -> Option<String> {
+    dir.join(name).is_file().then(|| format!("python3 -I {name}"))
+}
+
+fn cargo(dir: &Path) -> Project {
+    Project { kind: Kind::Cargo, test: Some("cargo test".into()), lint: Some("cargo clippy --all-targets".into()), build: Some("cargo build --all-targets".into()), quick: Some("cargo check".into()), feature_map: script_check(dir, "scripts/feature_map.py"), comments: script_check(dir, "scripts/comment_policy.py") }
 }
 
 fn npm(dir: &Path) -> Project {
@@ -105,17 +122,17 @@ fn npm(dir: &Path) -> Project {
     let script = |name: &str| {
         scripts.contains_key(name).then(|| if name == "test" && runner == "npm" { "npm test".to_string() } else { format!("{runner} run {name}") })
     };
-    Project { kind: Kind::Npm, test: script("test"), lint: script("lint"), build: script("build"), quick: script("test") }
+    Project { kind: Kind::Npm, test: script("test"), lint: script("lint"), build: script("build"), quick: script("test"), feature_map: script_check(dir, "scripts/feature_map.py"), comments: None }
 }
 
 fn python(dir: &Path) -> Project {
     let pyproject = read(dir, "pyproject.toml").unwrap_or_default();
     let ruff = pyproject.contains("[tool.ruff") || dir.join("ruff.toml").is_file() || dir.join(".ruff.toml").is_file();
-    Project { kind: Kind::Python, test: Some("python3 -m pytest -q".into()), lint: ruff.then(|| "ruff check .".to_string()), build: None, quick: Some("python3 -m pytest -x -q".into()) }
+    Project { kind: Kind::Python, test: Some("python3 -m pytest -q".into()), lint: ruff.then(|| "ruff check .".to_string()), build: None, quick: Some("python3 -m pytest -x -q".into()), feature_map: script_check(dir, "scripts/feature_map.py"), comments: None }
 }
 
-fn go() -> Project {
-    Project { kind: Kind::Go, test: Some("go test ./...".into()), lint: Some("go vet ./...".into()), build: Some("go build ./...".into()), quick: Some("go build ./...".into()) }
+fn go(dir: &Path) -> Project {
+    Project { kind: Kind::Go, test: Some("go test ./...".into()), lint: Some("go vet ./...".into()), build: Some("go build ./...".into()), quick: Some("go build ./...".into()), feature_map: script_check(dir, "scripts/feature_map.py"), comments: None }
 }
 
 /// Every kind of project `dir` is, the first being the main one. A folder can be several
@@ -124,7 +141,7 @@ pub fn detect(dir: &Path) -> Vec<Project> {
     let has = |name: &str| dir.join(name).is_file();
     let mut found = Vec::new();
     if has("Cargo.toml") {
-        found.push(cargo());
+        found.push(cargo(dir));
     }
     if has("package.json") {
         found.push(npm(dir));
@@ -133,7 +150,7 @@ pub fn detect(dir: &Path) -> Vec<Project> {
         found.push(python(dir));
     }
     if has("go.mod") {
-        found.push(go());
+        found.push(go(dir));
     }
     found
 }
@@ -186,9 +203,29 @@ mod tests {
     }
 
     #[test]
+    fn feature_map_and_comment_scripts_are_detected_when_present() {
+        let d = Dir::new();
+        d.write("Cargo.toml", "");
+        std::fs::create_dir_all(d.path().join("scripts")).unwrap();
+        std::fs::write(d.path().join("scripts").join("feature_map.py"), "").unwrap();
+        std::fs::write(d.path().join("scripts").join("comment_policy.py"), "").unwrap();
+        let p = &detect(d.path())[0];
+        assert_eq!(p.command(Check::FeatureMap), Some("python3 -I scripts/feature_map.py"));
+        assert_eq!(p.command(Check::Comments), Some("python3 -I scripts/comment_policy.py"));
+    }
+
+    #[test]
+    fn the_comment_check_is_rust_only() {
+        let py = dir_with(&[("pyproject.toml", "[tool.ruff]\n")]);
+        assert_eq!(detect(py.path())[0].command(Check::Comments), None);
+    }
+
+    #[test]
     fn an_empty_folder_is_no_project_and_checks_parse() {
         assert!(detect(dir_with(&[]).path()).is_empty());
         assert_eq!(Check::parse("tests"), Some(Check::Test));
+        assert_eq!(Check::parse("feature_map"), Some(Check::FeatureMap));
+        assert_eq!(Check::parse("comments"), Some(Check::Comments));
         assert_eq!(Check::parse("deploy"), None);
     }
 }

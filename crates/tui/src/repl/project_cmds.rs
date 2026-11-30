@@ -68,14 +68,14 @@ impl Repl {
         }
         for p in &found {
             lines.push(lk.ink(&p.kind.to_string()));
-            for check in [Check::Test, Check::Lint, Check::Build] {
+            for check in [Check::Test, Check::Lint, Check::Build, Check::FeatureMap, Check::Comments] {
                 if let Some(command) = p.command(check) {
-                    lines.push(format!("  {}{}", lk.faint(&format!("{check:<7}")), lk.secondary(command)));
+                    lines.push(format!("  {}{}", lk.faint(&format!("{check:<11}")), lk.secondary(command)));
                 }
             }
         }
         lines.push(dashed(width, &lk));
-        lines.push(lk.faint("/project map · /project check [test|lint|build] [fix] · /project note <text>"));
+        lines.push(lk.faint("/project map · /project check [test|lint|build|feature_map|comments] [fix] · /project note <text>"));
         lines.join("\n")
     }
 

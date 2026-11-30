@@ -5,6 +5,7 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 ## Unreleased
 
 - **`/verify` now defaults to `auto`.** A turn that changed files is checked with the project's cheapest command (`cargo check`, `npm test`, `pytest -x`) without asking, so work is verified by default; `/verify off` (or `JEV_VERIFY=off`) turns it back off.
+- **`/project check` learns `feature_map` and `comments`.** A project that keeps a `scripts/feature_map.py` or `scripts/comment_policy.py` (scaffolded by `/init`) now has them as first-class checks alongside `test`, `lint` and `build`, with the same fix-and-rerun loop.
 
 ## 1.20.0
 

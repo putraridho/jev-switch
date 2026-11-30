@@ -17,7 +17,7 @@ pub enum ProjectCmd {
     Forget(usize),
 }
 
-const USAGE: &str = "usage: /project [map [words] | check [test|lint|build] [fix] | note <text> | notes | forget <number>]";
+const USAGE: &str = "usage: /project [map [words] | check [test|lint|build|feature_map|comments] [fix] | note <text> | notes | forget <number>]";
 
 pub fn parse(args: &str) -> Result<ProjectCmd, String> {
     let args = args.trim();
@@ -57,6 +57,8 @@ mod tests {
         assert_eq!(parse("map router  ui"), Ok(ProjectCmd::Map(vec!["router".into(), "ui".into()])));
         assert_eq!(parse("check"), Ok(ProjectCmd::Check { check: Check::Test, fix: false }));
         assert_eq!(parse("check lint fix"), Ok(ProjectCmd::Check { check: Check::Lint, fix: true }));
+        assert_eq!(parse("check feature_map"), Ok(ProjectCmd::Check { check: Check::FeatureMap, fix: false }));
+        assert_eq!(parse("check comments fix"), Ok(ProjectCmd::Check { check: Check::Comments, fix: true }));
         assert_eq!(parse("check fix"), Ok(ProjectCmd::Check { check: Check::Test, fix: true }));
         assert_eq!(parse("note use tabs"), Ok(ProjectCmd::Note("use tabs".into())));
         assert_eq!(parse("forget 2"), Ok(ProjectCmd::Forget(2)));
