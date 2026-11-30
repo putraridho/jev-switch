@@ -1833,6 +1833,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "rustls",
+ "rustls-native-certs",
  "tokio",
  "tokio-rustls",
  "tower-service",
@@ -2096,7 +2097,7 @@ dependencies = [
 
 [[package]]
 name = "jev-approval"
-version = "1.17.0"
+version = "1.17.1"
 dependencies = [
  "jev-shared",
  "jev-testkit",
@@ -2108,7 +2109,7 @@ dependencies = [
 
 [[package]]
 name = "jev-backend"
-version = "1.17.0"
+version = "1.17.1"
 dependencies = [
  "jev-approval",
  "jev-shared",
@@ -2121,7 +2122,7 @@ dependencies = [
 
 [[package]]
 name = "jev-calibration"
-version = "1.17.0"
+version = "1.17.1"
 dependencies = [
  "jev-testkit",
  "tokio",
@@ -2129,7 +2130,7 @@ dependencies = [
 
 [[package]]
 name = "jev-catalog"
-version = "1.17.0"
+version = "1.17.1"
 dependencies = [
  "jev-shared",
  "jev-testkit",
@@ -2139,7 +2140,7 @@ dependencies = [
 
 [[package]]
 name = "jev-changes"
-version = "1.17.0"
+version = "1.17.1"
 dependencies = [
  "jev-shared",
  "jev-testkit",
@@ -2148,7 +2149,7 @@ dependencies = [
 
 [[package]]
 name = "jev-chat"
-version = "1.17.0"
+version = "1.17.1"
 dependencies = [
  "anyhow",
  "jev-catalog",
@@ -2201,7 +2202,7 @@ dependencies = [
 
 [[package]]
 name = "jev-doctor"
-version = "1.17.0"
+version = "1.17.1"
 dependencies = [
  "jev-judgment",
  "jev-providers",
@@ -2213,7 +2214,7 @@ dependencies = [
 
 [[package]]
 name = "jev-embed"
-version = "1.17.0"
+version = "1.17.1"
 dependencies = [
  "jev-approval",
  "jev-backend",
@@ -2226,7 +2227,7 @@ dependencies = [
 
 [[package]]
 name = "jev-gateway"
-version = "1.17.0"
+version = "1.17.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -2245,7 +2246,7 @@ dependencies = [
 
 [[package]]
 name = "jev-judgment"
-version = "1.17.0"
+version = "1.17.1"
 dependencies = [
  "anyhow",
  "jev-catalog",
@@ -2259,7 +2260,7 @@ dependencies = [
 
 [[package]]
 name = "jev-orchestration"
-version = "1.17.0"
+version = "1.17.1"
 dependencies = [
  "anyhow",
  "jev-backend",
@@ -2276,7 +2277,7 @@ dependencies = [
 
 [[package]]
 name = "jev-providers"
-version = "1.17.0"
+version = "1.17.1"
 dependencies = [
  "jev-backend",
  "jev-catalog",
@@ -2290,7 +2291,7 @@ dependencies = [
 
 [[package]]
 name = "jev-router"
-version = "1.17.0"
+version = "1.17.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -2324,7 +2325,7 @@ dependencies = [
 
 [[package]]
 name = "jev-routing"
-version = "1.17.0"
+version = "1.17.1"
 dependencies = [
  "jev-catalog",
  "jev-judgment",
@@ -2335,7 +2336,7 @@ dependencies = [
 
 [[package]]
 name = "jev-session"
-version = "1.17.0"
+version = "1.17.1"
 dependencies = [
  "jev-backend",
  "jev-shared",
@@ -2348,7 +2349,7 @@ dependencies = [
 
 [[package]]
 name = "jev-shared"
-version = "1.17.0"
+version = "1.17.1"
 dependencies = [
  "jev-testkit",
  "libc",
@@ -2359,7 +2360,7 @@ dependencies = [
 
 [[package]]
 name = "jev-testkit"
-version = "1.17.0"
+version = "1.17.1"
 dependencies = [
  "serde_json",
  "tokio",
@@ -2367,7 +2368,7 @@ dependencies = [
 
 [[package]]
 name = "jev-tui"
-version = "1.17.0"
+version = "1.17.1"
 dependencies = [
  "crossterm",
  "futures-util",
@@ -2395,7 +2396,7 @@ dependencies = [
 
 [[package]]
 name = "jev-turn"
-version = "1.17.0"
+version = "1.17.1"
 dependencies = [
  "jev-approval",
  "jev-backend",
@@ -3184,6 +3185,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "openssl-probe"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
+
+[[package]]
 name = "option-ext"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3779,6 +3786,7 @@ dependencies = [
  "pin-project-lite",
  "quinn",
  "rustls",
+ "rustls-native-certs",
  "rustls-pki-types",
  "serde",
  "serde_json",
@@ -3913,6 +3921,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustls-native-certs"
+version = "0.8.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a073f5dc7469f984c52ad2752b63b0807745133b6de880b7b64c1ac4c48aec4"
+dependencies = [
+ "openssl-probe",
+ "rustls-pki-types",
+ "schannel",
+ "security-framework",
+]
+
+[[package]]
 name = "rustls-pki-types"
 version = "1.15.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3989,6 +4009,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "schannel"
+version = "0.1.30"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9cb23c424d8ee841bb4d813677ca237e2a610067d594fec130f87d6093495ab5"
+dependencies = [
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "schemars"
 version = "0.8.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4044,6 +4073,29 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "security-framework"
+version = "3.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b7f4bc775c73d9a02cde8bf7b2ec4c9d12743edf609006c7facc23998404cd1d"
+dependencies = [
+ "bitflags 2.13.2",
+ "core-foundation",
+ "core-foundation-sys",
+ "libc",
+ "security-framework-sys",
+]
+
+[[package]]
+name = "security-framework-sys"
+version = "2.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ce2691df843ecc5d231c0b14ece2acc3efb62c0a398c7e1d875f3983ce020e3"
+dependencies = [
+ "core-foundation-sys",
+ "libc",
+]
 
 [[package]]
 name = "selectors"

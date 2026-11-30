@@ -71,6 +71,14 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **The side panel draws faster and writes less**: each chat row is measured once and blank stretches are skipped, about halving a full repaint.
 - **Less work while idle.** The first frame after a pause no longer replays missed frames, an open worker no longer redraws 60 times a second, and the worker list is read at most twice a second between turns.
 
+## 1.17.1
+
+TLS-inspecting proxy support and a reproducible Linux development environment.
+
+- **Develop in Docker.** `compose.yaml` and `docker/Dockerfile` provide a Linux development environment matching the repository's toolchains (Rust 1.95, Node 22, pnpm 10), mounting `~/.jev-router.env` read-only for API access.
+- **`jev-claude` works behind TLS-inspecting proxies.** The local gateway's HTTPS clients now trust the operating system's native certificate store, so Netskope and similar proxies no longer fail certificate verification.
+- **`jev-code` keeps startup fast with native certificates.** Its optional Jev HTTP client waits until the first request to load operating-system certificate roots.
+
 ## 1.17.0
 
 Orchestration that actually fires, mouse selection and live workers on the full screen, and long outputs kept whole.
