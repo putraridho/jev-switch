@@ -54,6 +54,8 @@ echo '==> Task type accuracy tests'
 python3 -I scripts/test_task_type_accuracy.py
 echo '==> Provider evaluation tests'
 python3 -I scripts/test_provider_eval.py
+echo '==> Feature map'
+python3 -I scripts/feature_map.py
 
 if [ -f scripts/budget.py ]; then
     echo '==> Budget report'
