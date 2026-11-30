@@ -237,7 +237,8 @@ pub fn install_skill_files(project: &Path, slug: &str, files: &[(String, String)
     install_skill_files_in(&project.join(".jev").join(Kind::Skill.dir()), slug, files)
 }
 
-/// [`install_skill_files`] into any skills folder (see [`skills_dir`]).
+/// [`install_skill_files`] into any skills folder (see [`skills_dir`]). On failure nothing
+/// stays behind.
 pub fn install_skill_files_in(skills_dir: &Path, slug: &str, files: &[(String, String)]) -> Result<PathBuf, String> {
     if !valid_name(slug) {
         return Err(format!("`{slug}` is not a usable skill name (lowercase letters, digits, - and _)"));
@@ -263,7 +264,6 @@ pub fn install_skill_files_in(skills_dir: &Path, slug: &str, files: &[(String, S
         let parent = path.parent().expect("a skill file has a parent folder");
         let written = std::fs::create_dir_all(parent).and_then(|()| std::fs::write(path, contents));
         if let Err(e) = written {
-            // On failure nothing stays behind.
             let _ = std::fs::remove_dir_all(&dir);
             return Err(format!("{}: {e}", path.display()));
         }

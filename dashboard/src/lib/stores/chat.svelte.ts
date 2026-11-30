@@ -29,6 +29,7 @@ const emptyState: ChatSessionState = {
   notes: [],
   pending_permission: null,
   messages: [],
+  queued: [],
   providers: [],
   models: [],
 };

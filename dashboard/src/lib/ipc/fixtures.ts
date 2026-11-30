@@ -100,6 +100,8 @@ function sampleChatHistory(): ChatHistoryEntry[] {
     turns: 2 + i,
     providers: [provider],
     pinned: false,
+    tags: [],
+    archived: false,
     current: false,
   }));
 }
@@ -123,6 +125,7 @@ function sampleChatState(): ChatSessionState {
     notes: [],
     pending_permission: null,
     messages: [],
+    queued: [],
     providers: [
       { provider: "claude", ready: true, detail: "Max 5x", plan: "max_5x" },
       { provider: "codex", ready: true, detail: "Plus", plan: "plus" },

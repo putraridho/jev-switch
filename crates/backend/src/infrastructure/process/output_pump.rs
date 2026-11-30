@@ -232,7 +232,10 @@ impl Pump<'_> {
 
     /// Decide `req` while reading on. Its answer is written once, when the decision
     /// completes. A withdrawal of `req`, the result, a failure or the end of the stream
-    /// drops the decision instead and tells the approver; nothing is written then.
+    /// drops the decision instead and tells the approver; nothing is written then. The wait
+    /// is biased toward the decision, so the approver is always asked (its future polled once)
+    /// before anything else the CLI printed is read: a CLI that asks and exits at once would
+    /// otherwise have its question withdrawn without ever being asked.
     async fn ask(&mut self, req: Question) -> Asked {
         let approver = self.approver;
         let mut decision = req.ask(approver);
@@ -242,6 +245,7 @@ impl Pump<'_> {
             let Self { reader, raw, steer, .. } = &mut *self;
             let steer = steer.as_mut().map(|s| &mut s.rx);
             let line = tokio::select! {
+                biased;
                 d = &mut decision => break Some(d),
                 read = reader.read_until(b'\n', raw) => self.take_line(read),
                 typed = next_steer(steer) => {

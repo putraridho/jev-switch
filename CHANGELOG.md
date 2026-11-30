@@ -4,6 +4,9 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- Skills turned off in Flashboard (listed in `~/.config/jev-code/skills-disabled`) are not offered or run by jev-code either.
+- A CLI that asks for approval and exits at once no longer withdraws a question that was never shown.
+
 ## 1.24.0
 
 `/skill` lists the popular skills on skills.sh next to your own, ready to install.

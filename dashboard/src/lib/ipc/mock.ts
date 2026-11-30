@@ -104,6 +104,8 @@ export function createMockClient(script: MockScript): MockIpcClient {
         turns,
         providers: ["claude"],
         pinned: false,
+        tags: [],
+        archived: false,
         current: true,
       },
       ...savedChats.filter((e) => e.path !== path),

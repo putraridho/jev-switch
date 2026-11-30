@@ -343,6 +343,8 @@ describe("Chat screen", () => {
         turns: 1,
         providers: ["claude"],
         pinned: false,
+        tags: [],
+        archived: false,
         current: false,
       });
     }

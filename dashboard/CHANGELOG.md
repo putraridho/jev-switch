@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+- Flashboard now lives in the tray. The tray menu lists each provider's limits, Open
+  dashboard, Open chat, Refresh now, a Notifications switch and Quit, and shows "Chat ·
+  Claude is waiting for you" while a turn waits for your approval. The tray icon shows your
+  usage (a ring in 5 % steps, a centre dot past the warning mark, filled when critical).
+- Closing the window keeps Flashboard running in the tray when "Keep running in the tray"
+  is on (the first time it says so); otherwise it quits. Quitting while a chat turn runs
+  asks first. Launching Flashboard again, from the app menu or the terminal, brings the
+  window forward. The app-menu entry now opens the window; only the login entry starts
+  hidden.
+- A window opened from the tray or a notification lands on the view asked for (Chat, a
+  provider) in your theme, on the monitor it was last on (or the one under the pointer).
+- New setting "Tell me when Chat is waiting for me": while the window is hidden, a desktop
+  notification says which provider waits and for what; clicking it opens Chat.
+- Messages sent while a turn runs are queued and run after it, in order, as in jev-code.
+  A queued message can be taken back before it runs.
+- Saved sessions can be pinned, tagged and archived from Flashboard, with the same marks as
+  the terminal's `/sessions`; archived sessions have their own list.
+- Settings can manage the folder's MCP servers (list with health and source, add to
+  `.mcp.json`, remove, check again, sign in), skills (list, add from a folder, a SKILL.md, a
+  git URL or skills.sh with a preview first, remove, turn on or off) and permission rules
+  (list with their file, add from a form, remove with undo). They use jev-code's own code,
+  so both sides always agree.
+- Less work in the background: Flashboard polls at the slower hidden rate while the window
+  is hidden, skips providers you have hidden, prunes its history database at every start
+  and daily, and no longer leaks a thread each time the gateway log changes. Refresh,
+  history and settings answer at once even while a slow check runs. Claude usage keeps
+  updating after the gateway log is rotated or recreated, and starts updating once the
+  gateway first runs. Polling recovers at once after the clock is set back.
+- A development build keeps its own state folder and never rewrites the login entry.
+
 - Changing the chat's mode, model or Orchestrate while the engine is starting up or a turn
   is running now always takes effect. Before, the change could be dropped: the tab showed
   Plan or Ask while turns kept running with edits allowed, or on the old model. A change
