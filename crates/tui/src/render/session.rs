@@ -518,7 +518,7 @@ pub fn mcp_text(servers: &[jev_backend::infrastructure::mcp_discovery::McpRow], 
         lines.push(truncate_to_width(&row, width));
     }
     lines.push(look::dashed(width, &lk));
-    let more = format!("{} {}   {} {}", lk.ink("/mcp login <server>"), lk.faint("signs in"), lk.ink("/mcp add"), lk.faint("adds a server"));
+    let more = format!("{} {}   {} {}   {} {}", lk.ink("/mcp login <server>"), lk.faint("signs in"), lk.ink("/mcp add"), lk.faint("adds a server"), lk.ink("/mcp remove <server>"), lk.faint("removes one"));
     lines.push(truncate_to_width(&more, width));
     lines.join("\n")
 }

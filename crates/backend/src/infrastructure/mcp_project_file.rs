@@ -116,6 +116,21 @@ pub fn add(project_dir: &Path, name: &str, spec: &McpSpec) -> Result<PathBuf, St
     Ok(file)
 }
 
+/// Take `name` out of the project's `.mcp.json`, keeping what else the file holds. Refuses a
+/// name that is not in the file; on failure nothing changes.
+pub fn remove(project_dir: &Path, name: &str) -> Result<PathBuf, String> {
+    let file = path(project_dir);
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("could not read {}: {e}", file.display()))?;
+    let mut root = serde_json::from_str::<serde_json::Value>(&text).map_err(|e| format!("{} is not valid JSON: {e}", file.display()))?;
+    let removed = root.get_mut("mcpServers").and_then(|s| s.as_object_mut()).and_then(|s| s.remove(name));
+    if removed.is_none() {
+        return Err(format!("`{name}` is not in {}", file.display()));
+    }
+    let text = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())? + "\n";
+    std::fs::write(&file, text).map_err(|e| format!("could not write {}: {e}", file.display()))?;
+    Ok(file)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,6 +167,12 @@ mod tests {
         assert!(rows.iter().any(|r| r.name == "linear"), "the discovery lists it: {rows:?}");
         assert!(add(&dir, "linear", &spec).unwrap_err().contains("already"));
         assert!(add(&dir, "bad name", &spec).is_err());
+        remove(&dir, "linear").expect("removed");
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path(&dir)).unwrap()).unwrap();
+        assert_eq!(v["other"], 1);
+        assert_eq!(v["mcpServers"]["old"]["command"], "x");
+        assert!(v["mcpServers"].get("linear").is_none());
+        assert!(remove(&dir, "linear").unwrap_err().contains("not in"));
         std::fs::write(path(&dir), "[1]").unwrap();
         assert!(add(&dir, "x", &spec).is_err());
         assert_eq!(std::fs::read_to_string(path(&dir)).unwrap(), "[1]", "nothing changes on failure");

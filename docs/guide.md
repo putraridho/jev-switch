@@ -422,6 +422,12 @@ print what they always did):
 - `/mcp add`: a form with the URL or command, the name (filled in from what you paste) and
   `KEY=value` environment; Tab moves between fields, Enter saves the server to the project's
   `.mcp.json`, Esc cancels. `/mcp add <name> <url | command…>` does the same in one line anywhere.
+- `/mcp remove <server>` (or `rm`): takes the server out of `.mcp.json`, or runs
+  `claude mcp remove` / `codex mcp remove` for one in their own config. A server configured in
+  several places needs the place (`/mcp remove <server> project|claude|codex`) or `all`. A gemini
+  server is removed by editing `~/.gemini/config/mcp_config.json`.
+- `/mcp reload`: reads the configs again and checks every server afresh, for after you edit a
+  config or start a server. The next turn connects with the new configuration.
 - `/skill`: the skill library, with a filter, tabs by where each skill comes from (←/→) and the
   selected skill's detail beside it; Enter runs it.
 - `/resume`: the session list with a preview of the selected session (turns per provider and the
@@ -489,7 +495,7 @@ spends a little of the Claude plan, and a `/rename` always wins; `JEV_TITLE=off`
 | `/cost`                       | tokens and time of this session by model, and how full each plan window is (also `/usage`)                                                                                                                         |
 | `/config`                     | the effective settings and the files they live in (keys show only as set / not set)                                                                                                                                |
 | `/providers [refresh\|probe]` | what was detected and why each provider can or cannot run, with the readiness rung each has reached; `refresh` probes again, `probe` runs the capability check (no prompt, no quota)                               |
-| `/mcp [list\|login <srv>\|add]` | show configured MCP servers across ready providers, log in (`/mcp login <server>`), or add one to `.mcp.json` (`/mcp add`)                                                                                         |
+| `/mcp [list\|login <srv>\|add\|remove <srv>\|reload]` | show configured MCP servers across ready providers, log in (`/mcp login <server>`), add one to `.mcp.json` (`/mcp add`), remove one (`/mcp remove <server>`), or check them all again (`/mcp reload`)                                                                                         |
 | `/doctor`                     | the setup check, inside the session                                                                                                                                                                                |
 | `/update`                     | update jev-code: a downloaded release fetches the newest GitHub release, verifies it and replaces the programs; a build from a checkout fast-forwards the checkout and runs `scripts/install.sh`; `jev-code update [--yes]` from the shell         |
 | `/terminal-setup [install]`   | make Shift-Enter insert a new line: shows the line for your terminal (kitty, Ghostty, Alacritty, foot, WezTerm, VS Code); `install` adds it, with a backup                                                         |

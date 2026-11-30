@@ -27,6 +27,12 @@ fn simple_commands() {
     assert_eq!(parse("/mcp add"), Command::Mcp(McpCmd::Add(None)));
     assert_eq!(parse("/mcp add linear npx -y @linear/mcp-server"), Command::Mcp(McpCmd::Add(Some(("linear".into(), "npx -y @linear/mcp-server".into())))));
     assert!(matches!(parse("/mcp add linear"), Command::Invalid(_)));
+    assert_eq!(parse("/mcp remove linear"), Command::Mcp(McpCmd::Remove { server: "linear".into(), place: None }));
+    assert_eq!(parse("/mcp rm linear codex"), Command::Mcp(McpCmd::Remove { server: "linear".into(), place: Some("codex".into()) }));
+    assert!(matches!(parse("/mcp remove"), Command::Invalid(_)));
+    assert_eq!(parse("/mcp reload"), Command::Mcp(McpCmd::Reload));
+    assert!(matches!(parse("/mcp reload now"), Command::Invalid(_)));
+    assert!(matches!(parse("/mcp remove linear nowhere"), Command::Invalid(_)));
 }
 
 #[test]
