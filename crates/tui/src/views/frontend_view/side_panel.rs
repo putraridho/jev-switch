@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use crate::app::screen_state::App;
 use crate::views::team;
-use crate::render::look::{meter, section, Look};
+use crate::render::look::{dots, meter, section, Look, Role};
 use crate::render::width::pad_to_width;
 use crate::render::status::working_time;
 use crate::render::{display_width, human_count, human_duration, short_reason, truncate_to_width, SummaryFacts};
@@ -23,6 +23,9 @@ pub(super) const MIN_COLS: usize = 110;
 const GAP: usize = 3;
 /// The label column of the THIS TURN facts (`tokens  41k in`).
 const LABEL: usize = 8;
+/// The narrowest and widest name column of a PLANS row (`claude  ●●●●○○○○○○  42%`): the
+/// longest name and two spaces, within these.
+const NAME: (usize, usize) = (8, 10);
 /// The most workers listed in the panel; the rest are counted.
 const WORKER_ROWS: usize = 6;
 
@@ -106,6 +109,12 @@ pub(super) fn planner(app: &App) -> String {
     running.map(|l| l.rsplit(" · ").next().unwrap_or(l).to_string()).or(routed).unwrap_or_else(|| "planner".to_string())
 }
 
+/// The provider the planner runs on (`claude`): the running turn's, else the last one's.
+fn planner_provider(app: &App) -> Option<String> {
+    let running = app.working.as_ref().map(|w| w.label.as_str()).filter(|l| *l != "thinking" && !l.is_empty());
+    running.map(|l| l.split(" · ").next().unwrap_or(l).to_string()).or_else(|| app.last_route.as_ref().map(|r| r.provider.clone())).filter(|p| !p.is_empty())
+}
+
 /// A fact row: `tokens  41k in · 1.2k out`.
 fn fact(label: &str, value: &str, lk: &Look) -> String {
     format!("{}{}", lk.faint(&pad_to_width(label, LABEL)), lk.ink(value))
@@ -140,6 +149,15 @@ fn why_line(reason: &str) -> Option<String> {
 /// THIS TURN: the running turn, or where the last one went, why, and what it cost.
 fn this_turn(app: &App, now: Instant, lk: &Look) -> Vec<String> {
     let mut rows = vec![section("this turn", "", PANEL, lk)];
+    // A card waits for the person: they decide, so the panel says so in amber.
+    if let Some(since) = app.waiting_since() {
+        if let Some(work) = app.working.as_ref().filter(|w| w.label != "thinking") {
+            rows.push(lk.ink(&who(&work.label)));
+            rows.push(String::new());
+        }
+        rows.push(lk.decide(&format!("◆ waiting for you · {}", clock(now.saturating_duration_since(since).as_millis() as u64))));
+        return rows;
+    }
     if let Some(work) = &app.working {
         let label = if work.label == "thinking" { "thinking".to_string() } else { who(&work.label) };
         rows.push(format!("{} {}", lk.ink("●"), lk.ink(&label)));
@@ -183,7 +201,10 @@ fn costs(t: &SummaryFacts, lk: &Look) -> Vec<String> {
         let pct = (t.cached_tokens.min(t.in_tokens) * 100 + t.in_tokens / 2) / t.in_tokens;
         rows.push(fact("cache", &format!("{pct}% read"), lk));
     }
-    if let Some((who, used)) = &t.plan {
+    // The turn's share of its plan window when known (`+2% of codex 5h`), else how full it is.
+    if let Some(added) = crate::render::summary::plan_added_text(t) {
+        rows.push(fact("plan", &added, lk));
+    } else if let Some((who, used)) = &t.plan {
         rows.push(fact("plan", &format!("{}% of {who}", (used.clamp(0.0, 1.0) * 100.0).round() as u32), lk));
     }
     rows
@@ -223,7 +244,8 @@ fn team_rows(app: &App, now: Instant, listed: usize, doing: bool, lk: &Look) -> 
         Some(w) => (lk.ink("●"), clock(now.duration_since(w.started).as_millis() as u64)),
         None => (lk.ink("✓"), String::new()),
     };
-    rows.push(line(mark, &boss, "planner", &time, &|s| lk.ink(s)));
+    // The role, then whom it runs on: `✓ planner  claude`.
+    rows.push(line(mark, "planner", &planner_provider(app).unwrap_or_default(), &time, &|s| lk.ink(s)));
     let under = |text: &str| format!("  {}", lk.faint(&format!("└ {text}")));
     for wk in app.workers.iter().take(listed) {
         let name = team::who(wk);
@@ -232,11 +254,12 @@ fn team_rows(app: &App, now: Instant, listed: usize, doing: bool, lk: &Look) -> 
         match state {
             WorkerState::Running => {
                 rows.push(line(mark, &name, wk.role(), &clock(wk.age_ms), &|s| lk.ink(s)));
+                // Whom it took the part over from says more than its latest step.
                 if doing {
-                    if let Some(what) = wk.activity.as_deref() {
-                        rows.push(under(what));
-                    } else if let Some(t) = team::took_over_line(wk) {
+                    if let Some(t) = team::took_over_line(wk) {
                         rows.push(under(&t));
+                    } else if let Some(what) = wk.activity.as_deref() {
+                        rows.push(under(what));
                     }
                 }
             }
@@ -266,9 +289,16 @@ fn team_rows(app: &App, now: Instant, listed: usize, doing: bool, lk: &Look) -> 
 
 /// What a subscription has left, as a meter and a percentage, the time left on a cooldown, or
 /// its credit; `None` when nothing is known.
-fn plan_value(p: &crate::app::screen_state::ProviderChip, lk: &Look) -> Option<String> {
+fn plan_value(p: &crate::app::screen_state::ProviderChip, name_w: usize, lk: &Look) -> Option<String> {
     match (&p.cooling, p.used, &p.credit) {
-        (Some(left), _, _) => Some(lk.alert(&format!("■ cooling {left}"))),
+        // Its window is spent: a full meter in alert and when it comes back, the `in` left
+        // off when the row would not fit the panel.
+        (Some(left), _, _) => {
+            let meter = dots(10, 10, Role::Alert, lk);
+            let room = PANEL - name_w - 11;
+            let says = [format!("cools in {left}"), format!("cools {left}")].into_iter().find(|t| display_width(t) <= room).unwrap_or_else(|| format!("cools {left}"));
+            Some(format!("{meter} {}", lk.alert(&says)))
+        }
         (None, Some(u), _) => Some(format!("{} {}", meter(u, lk), lk.secondary(&format!("{:>4}", format!("{u}%"))))),
         (None, None, Some(c)) => Some(lk.secondary(c)),
         _ => None,
@@ -277,10 +307,12 @@ fn plan_value(p: &crate::app::screen_state::ProviderChip, lk: &Look) -> Option<S
 
 /// PLANS: each subscription's plan window as a dot meter, `claude ●●●●○○○○○○  42%`.
 fn plans(app: &App, lk: &Look) -> Vec<String> {
+    let longest = app.providers.iter().map(|p| display_width(&p.name)).max().unwrap_or(0);
+    let name_w = (longest + 2).clamp(NAME.0, NAME.1);
     let known: Vec<String> = app
         .providers
         .iter()
-        .filter_map(|p| plan_value(p, lk).map(|v| format!("{}{v}", lk.ink(&pad_to_width(&truncate_to_width(&p.name, 9), 10)))))
+        .filter_map(|p| plan_value(p, name_w, lk).map(|v| format!("{}{v}", lk.ink(&pad_to_width(&truncate_to_width(&p.name, name_w - 1), name_w)))))
         .collect();
     if known.is_empty() {
         return Vec::new();
@@ -343,7 +375,7 @@ pub(super) fn plans_strip(app: &App, w: usize, lk: &Look) -> Vec<String> {
         .iter()
         .filter_map(|p| {
             let v = match (&p.cooling, p.used, &p.credit) {
-                (Some(left), _, _) => lk.alert(&format!("■ {left}")),
+                (Some(left), _, _) => lk.alert(&format!("■ cools in {left}")),
                 (None, Some(u), _) => lk.secondary(&format!("{u}%")),
                 (None, None, Some(c)) => lk.secondary(c),
                 _ => return None,

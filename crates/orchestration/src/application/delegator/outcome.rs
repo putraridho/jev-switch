@@ -51,11 +51,14 @@ impl Finished {
         result.ok.then_some(result.provider).flatten()
     }
 
-    pub(super) fn with_retries(mut self, retries: Vec<String>) -> Self {
-        match &mut self {
-            Self::Done(result) => result.retries = retries,
-            Self::Pending(pending) => pending.result.retries = retries,
-        }
+    /// The attempts before this one, and the worker this one took the part over from.
+    pub(super) fn with_retries(mut self, retries: Vec<String>, took_over: Option<crate::domain::worker_part::TakeOver>) -> Self {
+        let result = match &mut self {
+            Self::Done(result) => result,
+            Self::Pending(pending) => &mut pending.result,
+        };
+        result.retries = retries;
+        result.took_over = took_over;
         self
     }
 }

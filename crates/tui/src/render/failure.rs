@@ -51,10 +51,19 @@ fn unsupported_hint(provider: &str) -> String {
     }
 }
 
+/// When a provider comes back: `back at 5pm` for a time, `back Nov 24` for a day.
+fn back_at(when: &str) -> String {
+    if when.starts_with(|c: char| c.is_ascii_digit()) {
+        format!("back at {when}")
+    } else {
+        format!("back {when}")
+    }
+}
+
 fn quota_text(resets_at: Option<&str>, provider: &str) -> KindText {
     let when = reset_label(resets_at);
     let inline = match &when {
-        Some(w) => format!("{provider} hit its limit · resets {w}"),
+        Some(w) => format!("{provider} hit its limit · {}", back_at(w)),
         None => format!("{provider} hit its limit"),
     };
     let wait = match &when {
@@ -192,7 +201,7 @@ fn with_code(text: &str, lk: &Look, rest: impl Fn(&str) -> String) -> String {
 }
 
 /// The note for a model that failed while the turn moves on, in one line:
-/// `■ claude hit its limit · resets 5pm → trying codex · gpt-6.1-sol`, or, with nothing to
+/// `■ claude hit its limit · back at 5pm → trying codex · gpt-6.1-sol`, or, with nothing to
 /// move to (`to` is `None`), just the problem and what to do:
 /// `◌ codex needs a login: run `codex login``. `discarded` adds
 /// `(partial output discarded)` for an attempt that had already shown output. The screen
@@ -224,8 +233,9 @@ pub fn failover_note(
 
 /// A model that failed while the turn moves on, as a block under the empty speaker gutter:
 /// the problem set into a rule, both in rust (amber for a login),
-/// `       ■ claude hit its limit · resets 5pm ──────────────`, and under it in secondary what
-/// to do and where the turn goes on: `         continuing on codex gpt-6.1-sol`. Nothing is
+/// `       ■ claude hit its limit · back at 5pm ─────────────`, and under it in
+/// secondary what to do and where the turn goes on:
+/// `         continuing on codex gpt-6.1-sol with everything claude read`. Nothing is
 /// filled.
 pub fn failover_block(
     from_provider: &str,
@@ -254,19 +264,25 @@ pub(crate) fn failover_block_in(
     let fill = width.saturating_sub(GUTTER + display_width(&head) + 1);
     let top = format!("{}{} {}", " ".repeat(GUTTER), kind_paint(kind, &head, lk), kind_paint(kind, &rule(fill), lk));
     let mut rows = vec![truncate_to_width(top.trim_end(), width)];
-    let mut said: Vec<String> = Vec::new();
-    if let Some(h) = &k.hint {
-        said.push(with_code(h, lk, |t| lk.secondary(t)));
-    }
-    if let Some((p, m)) = to {
-        said.push(lk.secondary(format!("continuing on {p} {m}").trim_end()));
-    }
-    if discarded {
-        said.push(lk.faint("partial output discarded"));
-    }
-    if !said.is_empty() {
-        let sep = lk.secondary(" · ");
-        rows.push(truncate_to_width(&format!("{}{}", " ".repeat(GUTTER + 2), said.join(&sep)), width));
+    // The transcript goes with the turn, so the next model has all the last one read: said
+    // when the row has room for it.
+    let said = |full: bool| {
+        let mut said: Vec<String> = Vec::new();
+        if let Some(h) = &k.hint {
+            said.push(with_code(h, lk, |t| lk.secondary(t)));
+        }
+        if let Some((p, m)) = to {
+            let on = format!("continuing on {p} {m}").trim_end().to_string();
+            said.push(lk.secondary(&if full { format!("{on} with everything {from_provider} read") } else { on }));
+        }
+        if discarded {
+            said.push(lk.faint("partial output discarded"));
+        }
+        format!("{}{}", " ".repeat(GUTTER + 2), said.join(&lk.secondary(" · ")))
+    };
+    let next = Some(said(true)).filter(|r| display_width(r) <= width).unwrap_or_else(|| said(false));
+    if display_width(&next) > GUTTER + 2 {
+        rows.push(truncate_to_width(&next, width));
     }
     rows.join("\n")
 }
@@ -405,7 +421,7 @@ mod tests {
     fn failover_notes_per_kind() {
         let to = Some(("codex", "gpt-6.1-sol"));
         let cases: Vec<Case> = vec![
-            (quota(), "claude", "opus", to, false, "■ claude hit its limit · resets 5pm → trying codex · gpt-6.1-sol"),
+            (quota(), "claude", "opus", to, false, "■ claude hit its limit · back at 5pm → trying codex · gpt-6.1-sol"),
             (ErrorKind::Quota { resets_at: None }, "claude", "opus", to, false, "■ claude hit its limit → trying codex · gpt-6.1-sol"),
             // an epoch number is not a time anyone can read
             (ErrorKind::Quota { resets_at: Some("1794853451".into()) }, "claude", "opus", None, false, "■ claude hit its limit"),
@@ -418,7 +434,7 @@ mod tests {
             (ErrorKind::UnusableHere, "codex", "gpt", Some(("claude", "sonnet")), false, "✗ codex can't run in this directory: it needs a git repository here (run `git init`, or work in a repo) → trying claude · sonnet"),
             (ErrorKind::UnusableHere, "gemini", "x", None, false, "✗ gemini can't run in this directory: it needs a trusted folder (run `agy` here once and trust it)"),
             (ErrorKind::Other, "grok", "g5", Some(("claude", "sonnet")), false, "✗ grok:g5 failed → trying claude · sonnet"),
-            (quota(), "claude", "opus", to, true, "■ claude hit its limit · resets 5pm → trying codex · gpt-6.1-sol (partial output discarded)"),
+            (quota(), "claude", "opus", to, true, "■ claude hit its limit · back at 5pm → trying codex · gpt-6.1-sol (partial output discarded)"),
         ];
         for (kind, from, model, to, discarded, want) in cases {
             assert_eq!(failover_note(from, model, &kind, to, discarded, OFF), want, "{kind:?}");
@@ -443,12 +459,13 @@ mod tests {
     #[test]
     fn a_failover_block_is_the_problem_set_into_a_rust_rule_and_what_next_under_it() {
         let to = Some(("codex", "gpt-6.1-sol"));
-        let s = failover_block("claude", "opus", &quota(), to, false, OFF, 60);
+        let s = failover_block("claude", "opus", &quota(), to, false, OFF, 80);
         let rows = lines(&s);
-        assert_eq!(rows[0], format!("       ■ claude hit its limit · resets 5pm {}", "─".repeat(60 - 43)));
-        assert_eq!(rows[1], "         continuing on codex gpt-6.1-sol");
+        assert_eq!(rows[0], format!("       ■ claude hit its limit · back at 5pm {}", "─".repeat(80 - 44)));
+        assert_eq!(rows[1], "         continuing on codex gpt-6.1-sol with everything claude read");
         assert_eq!(rows.len(), 2);
-        assert_eq!(display_width(rows[0]), 60);
+        assert_eq!(display_width(rows[0]), 80);
+        assert_eq!(lines(&failover_block("claude", "opus", &quota(), to, false, OFF, 60))[1], "         continuing on codex gpt-6.1-sol", "the rest is left off when it does not fit");
         let s = failover_block("codex", "gpt", &ErrorKind::Auth, None, true, OFF, 80);
         assert_eq!(lines(&s)[1], "         run `codex login` · partial output discarded");
         assert!(lines(&s)[0].starts_with("       ◌ codex needs a login ─"));

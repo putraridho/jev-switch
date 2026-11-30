@@ -63,11 +63,14 @@ pub struct Repl {
     pub state_dir: Option<std::path::PathBuf>,
     /// The last `/sessions` listing, which its numbers refer to.
     pub library: library_cmds::LibraryState,
+    /// Each provider's plan window as read before the running turn, so the turn's own share
+    /// of it can be told (`+2% of codex 5h`).
+    pub plan_before: Vec<(jev_backend::ProviderId, f64)>,
 }
 
 impl Repl {
     pub fn new(engine: Engine, console: Console, home: Option<String>, paging: bool) -> Self {
-        Self { engine, console, home, paging, last_summary: None, log: SessionLog::default(), carry: Vec::new(), state_dir: None, library: Default::default() }
+        Self { engine, console, home, paging, last_summary: None, log: SessionLog::default(), carry: Vec::new(), state_dir: None, library: Default::default(), plan_before: Vec::new() }
     }
 
     /// Keep the mode the person just chose for the next session. Only their choices come

@@ -20,7 +20,14 @@ are in `/home/claude/terminal-design/v2/*.png` (main screens) and `/home/claude/
     below a dashed rule `┄┄┄`.
 - **Speakers sit in a left column** (7 columns): `you`, `opus`, `codex`, `w1`. No bar, no shaded band behind
   your message. Tool steps and hand-offs sit under an empty gutter: `→ read   src/importer.rs`,
-  `⇉ tests for the empty case   w1 codex`.
+  `⇉ tests for the empty case`, and the worker that carried it under it (`w1 codex · done`, with
+  `· took over from w2 agy` on a retry). Where the turn went is a step too: `→ route  claude · sonnet-5-5   explain`.
+  Answer prose is painted in ink, never the terminal's own foreground.
+- **A `!command`** prints as one block once it ends: `$ cmd ┄┄┄ ✓ exit 0 · 0.1s` (or a solid rule and an alert
+  `✗ exit 101 · 48s`), `⋮ N lines above` when only the tail is kept, the output, then what goes with the next
+  message. No `you` row repeats it; while it runs its newest line is the working row's activity.
+- **The `/` menu** rows are a few words (at most 40 columns, no backticks) with the command flush right; the
+  input line under it is the filter, the key row ends with the live count (`61 commands`).
 - **Input** is a `›` prompt on an underline (empty colour), not a box. Shell input uses an amber `$`.
 - **Status line**: the mode word in spaced capitals (`EDIT`; `ASK`/`AUTO`/`SHELL` amber), what's happening,
   and keycaps on the right: `[⇧⇥] mode   [/] commands   [?] keys` (`[esc] stop` while a turn runs).
@@ -32,10 +39,13 @@ are in `/home/claude/terminal-design/v2/*.png` (main screens) and `/home/claude/
   room). Esc or `q` closes it and the screen is as it was. Inline, in pipes and with `-p` they are printed.
 - **Meters are dots**: `●●●●●●○○○○` style (filled in ink, the rest in the empty colour).
 - **Side panel** (full screen, ≥110 columns): 34 columns behind a dashed rule, sections THIS TURN / TEAM /
-  PLANS / CONTEXT. Under 110 columns it folds into one-line strips above and below the chat.
-- **Marks** (never colour alone): `→` step, `⇉` handed to a worker, `●` working, `▶` worker running,
-  `◆` ready to review / needs you, `✓` done, `✗` failed, `■` limit/stopped, `↻` retrying, `◌` needs login,
-  `○` off.
+  PLANS / CONTEXT. Under 110 columns it folds into one-line strips above and below the chat. While a card
+  waits THIS TURN reads `◆ waiting for you · 0:06` (amber); the planner row is `● planner  claude` (`✓` once
+  its turn ended); a provider cooling down is a full alert meter with `cools in 1h 12m`; the plan row is the
+  turn's share (`+2% of codex 5h`) when a reading from before the turn exists.
+- **Marks** (never colour alone): `→` step (`→ route` for where a turn went), `⇉` handed to a worker, `●` working, `▶` worker running,
+  `◆` ready to review / needs you (`◆ waiting for you`), `✓` done, `✗` failed, `■` limit/stopped, `↻` retrying, `◌` needs login,
+  `○` off, not checked or a note.
 - **Motion**: under a third of a second, only on change, whole cells only (colour steps empty → faint →
   secondary → final, rules drawn a group of cells at a time). Review blink ×2 and limit blink ×3 are the only
   attention motions. Off under reduced motion, in a pipe, with `-p`, and with `NO_COLOR`.

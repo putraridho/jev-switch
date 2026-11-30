@@ -17,6 +17,11 @@ pub struct Elicitation {
 }
 
 impl Elicitation {
+    /// When the card appeared.
+    pub fn shown_at(&self) -> Instant {
+        self.shown_at
+    }
+
     pub(super) fn new(request: ElicitationRequest, reply: oneshot::Sender<ElicitationAnswer>, now: Instant) -> Self {
         let values = match &request.kind {
             ElicitationKind::Form(fields) => fields.iter().map(|f| f.default.clone()).collect(),

@@ -103,9 +103,15 @@ impl Runtime {
     /// Fraction of the plan window used (as the CLI reported it), if a reading exists and
     /// its window has not reset since.
     pub fn plan_utilization(&self, p: ProviderId) -> Option<f64> {
+        self.plan_usage(p).map(|u| u.utilization)
+    }
+
+    /// The plan window's reading (which window, how much is used), if one exists and its
+    /// window has not reset since.
+    pub fn plan_usage(&self, p: ProviderId) -> Option<PlanUsage> {
         let now_s = self.host.now_ms() / 1000;
         // A fresh background answer beats the saved reading before a turn has stored it.
         let fresh = if p == ProviderId::Gemini { self.gemini_plan.reading() } else { None };
-        fresh.as_ref().or_else(|| self.plan.get(&p)).filter(|u| self.host.plan_is_current(u, now_s)).map(|u| u.utilization)
+        fresh.or_else(|| self.plan.get(&p).cloned()).filter(|u| self.host.plan_is_current(u, now_s))
     }
 }

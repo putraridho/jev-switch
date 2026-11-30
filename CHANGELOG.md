@@ -17,6 +17,9 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **`--help` lists `JEV_THEME`, `JEV_REDUCED_MOTION` and `JEV_INLINE`**, and the guide describes the new screen, the light theme, colour-off output and the screen-reader-friendly inline layout.
 - **The light theme keeps its green on 256-colour terminals** (`TERM=*256color` without `COLORTERM`): added lines and other green marks no longer turn grey.
 - **Inline code reads on 16-colour terminals**: where no background tint is available it is underlined instead of looking like prose.
+- **Answers are painted in the palette's ink** instead of the terminal's own foreground, so prose reads the same as the rest of the screen on every theme.
+- **Where a turn went is a step**: the route row reads `→ route  claude · sonnet-5-5   explain` instead of `⇄ …`; doctor notes are marked `○` instead of `ⓘ`, and an MCP server not checked yet `○` instead of `–`.
+- **A limit hit says when the provider is back and what moves with the turn**: `■ claude hit its limit · back at 5pm`, then `continuing on codex gpt-6.1-sol with everything claude read` when the row has room.
 
 ### Full screen
 
@@ -30,6 +33,11 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **Esc on the command menu takes back its `/`.** Opening the menu with `/` or Ctrl-P and closing it with Esc leaves an empty box, so the next command is not sent to the model as `//model`.
 - **One key, one meaning while watching a worker.** During a turn the working row offers `[ctrl c] stop` while a worker view is open, since Esc there goes back to the chat.
 - **Problems stay on screen.** A bad keybinding line, a failed clipboard copy or paste, a paste cut at 256 KiB and a link that cannot open are written into the conversation as `✗` lines, not only shown in the status line for three seconds.
+- **The welcome's `/resume` row names your last session** of the folder and how long ago it was used (`/resume   fix flaky watch test · 2h ago`).
+- **THIS TURN says `◆ waiting for you · 0:06`** in amber while an approval, a question or a yes/no card waits for your answer.
+- **PLANS shows a provider cooling down as a full alert meter with `cools in 1h 12m`**, and the turn's own share of its plan window as `+2% of codex 5h` (in THIS TURN and on the closing row) when a reading from before the turn exists.
+- **The `/` menu is shorter**: each row is a few words without backticks (the whole sentence stays under the dashed rule), the input line is its filter, and `61 commands` (the live count) sits on the key row; Tab still completes.
+- **Approval cards breathe**: the choices sit further apart and the keys read `[←→] choose   [⏎] confirm   [esc] no`. A suggested next prompt shows `→ to accept` right after it, and `✓ copied …` sits flush right on the status line.
 
 ### Commands
 
@@ -40,6 +48,9 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **`/resume` always asks first and previews.** A bare `/resume` shows the list even with one other session, so Esc keeps the current one; on the full screen it previews each session (turns per provider, the last exchanges), and Ctrl-P pins, Ctrl-T tags and Delete archives the selected one. `/export` and `/copy` include the turns of a resumed session.
 - **A `!command` can be stopped, and loses no output.** While it runs the working row shows `running <command>  [esc] stop`; Esc or Ctrl-C ends it and everything it started (`/project check` too). A command that prints a burst and exits at once has every line kept.
 - **`jev-code doctor` ends with its verdict** (`✓ All good` or `✗ 1 problem · 2 warnings`), so `jev-code doctor | tail -1` answers.
+- **A `!command` reads as one block when it ends**: the head carries how it went (`$ git status ┄┄┄ ✓ exit 0 · 0.1s`, `$ cargo test ─── ✗ exit 101 · 48s`), a long output shows its tail under `⋮ 4,912 lines above`, and no `you !git status` row repeats it. While it runs, its newest line shows on the working row.
+- **`/model` names each plan's tier** in its group (`CLAUDE · MAX 5X`) when the probe found it.
+- **A `/resume` search shows where the selected session says it**: a line of its conversation under the row, the searched words in amber.
 - **`/budget daily 3` works** as `/help` shows it (a bare amount is dollars), and a mistyped `/budget` lists every subcommand.
 - **`jev-code doctor` wraps its routing note** to the terminal's width instead of running past it on a narrow window.
 - **`/cost` keeps its columns with a long model name**: the name is cut with `…` so turns, tokens, cache and time stay, and the cache share never reads over 100%.
@@ -52,6 +63,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **Two finished workers on one file are flagged** in the side panel before the planner merges them.
 - **`✓ TEAM DONE` after a team's turn**: each part, who did it (a retry marked) and how long it took, then the turn's time and files.
 - **Esc while a team works asks first.** A STOP menu offers to stop everything or keep going; Esc again stops everything.
+- **The planner row reads `● planner  claude`** (role, then provider; `✓` once its turn ended) instead of a cut model id or `planner planner`.
+- **A worker's result names it as the team does**: `w1 codex · done · 2 files`, and a worker that took a failed part over says `w3 claude · took over from w2 agy`; the side panel puts `└ try 2 · took over from w2 agy` under it before its latest step.
 
 ### Safety
 

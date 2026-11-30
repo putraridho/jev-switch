@@ -159,6 +159,7 @@ impl Delegator {
             ok: true,
             error: None,
             retries: vec![],
+            took_over: None,
             landing,
         };
         if in_place {

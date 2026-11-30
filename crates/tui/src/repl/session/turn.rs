@@ -34,6 +34,7 @@ impl Repl {
     pub async fn run_recorded(&mut self, sent: &str, label: &str, io: &mut Io<'_>) -> Flow {
         // The marker names what the person asked, not the notes that went along with it.
         self.mark_turn_started(label);
+        self.plan_before = views::turns::plan_readings(&self.engine.runtime);
         let started = Instant::now();
         let end = run_turn(&mut self.engine, &self.console, sent, io.interrupt).await;
         self.mark_turn_ended();
@@ -96,7 +97,8 @@ impl Repl {
             self.console.err("");
             return;
         }
-        let facts = views::turns::summary_facts(report, elapsed.as_millis() as u64, &self.engine.runtime);
+        let mut facts = views::turns::summary_facts(report, elapsed.as_millis() as u64, &self.engine.runtime);
+        facts.plan_added = views::turns::plan_added(report, &self.engine.runtime, &std::mem::take(&mut self.plan_before));
         let files = report.changes.as_ref().map(views::turns::file_changes).unwrap_or_default();
         self.console.turn_end(&facts, &files);
         let outcome = if report.status == TurnStatus::Answered { "answered" } else { "failed" };

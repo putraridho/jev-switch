@@ -111,6 +111,11 @@ impl Approval {
         Self { tool: ask.tool, notes: ask.notes, lines: ask.lines, always: ask.always, note: ask.note, reply: Some(ask.reply), selected: 0, scroll: 0, shown_at: now }
     }
 
+    /// When the card appeared.
+    pub fn shown_at(&self) -> Instant {
+        self.shown_at
+    }
+
     /// The choices, in order, with their answers.
     pub fn choices(&self) -> Vec<(AnswerKey, String)> {
         let mut v = vec![(AnswerKey::Yes, "Yes".to_string())];
@@ -140,6 +145,8 @@ pub struct Confirm {
     reply: Option<std_mpsc::Sender<bool>>,
     /// 0 is yes, 1 is no; no is the default, as `[y/N]` was.
     pub selected: usize,
+    /// When the card appeared.
+    pub shown_at: Instant,
 }
 
 impl Confirm {
@@ -191,14 +198,7 @@ impl WorkerChip {
     }
 }
 
-/// `w7-2` → `w2`: the run tag is left out (every worker of one run shares it); any other
-/// id is kept whole.
-pub fn short_worker_id(id: &str) -> String {
-    match id.strip_prefix('w').and_then(|r| r.split_once('-')) {
-        Some((tag, n)) if !tag.is_empty() && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) => format!("w{n}"),
-        _ => id.to_string(),
-    }
-}
+pub use crate::render::text::short_worker_id;
 
 /// The working row while a turn runs.
 #[derive(Debug, Clone)]
@@ -241,6 +241,9 @@ pub struct App {
     pub context: Option<u8>,
     /// The session's name (`/rename`).
     pub session_name: Option<String>,
+    /// The folder's last saved session, for the welcome's `/resume` row: its title and how
+    /// long ago it was used (`fix flaky watch test`, `2h ago`). `None` when there is none.
+    pub last_session: Option<(String, String)>,
     /// The subscriptions the router can use right now, for the router row.
     pub providers: Vec<ProviderChip>,
     /// A planner may hand pieces to workers (`/orchestrate`).
@@ -321,6 +324,14 @@ fn alt(k: &KeyEvent) -> bool {
 }
 
 impl App {
+    /// When the card the turn waits on (an approval, a question, a yes/no) appeared; `None`
+    /// when nothing waits for the person.
+    pub fn waiting_since(&self) -> Option<Instant> {
+        let approval = self.approval.as_ref().map(Approval::shown_at);
+        let question = self.elicitation.as_ref().map(elicitation::Elicitation::shown_at);
+        approval.or(question).or(self.confirm.as_ref().map(|c| c.shown_at))
+    }
+
     /// Take the workers as read at `now`, noting when each became ready to review. Workers
     /// that are gone or running again are forgotten, so a later change blinks again.
     pub fn set_workers(&mut self, workers: Vec<WorkerChip>, now: Instant) {
@@ -356,6 +367,7 @@ impl App {
             git: None,
             context: None,
             session_name: None,
+            last_session: None,
             providers: Vec::new(),
             orchestrate: false,
             workers: Vec::new(),

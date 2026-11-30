@@ -118,8 +118,42 @@ impl ResumeView {
             // The search line becomes the tag being typed.
             picker_rows[2] = truncate_to_width(&format!("{} {}", lk.decide("tag ›"), crate::render::clean(editor.text())), width);
             picker_rows[3] = lk.decide(&look::rule(width));
+        } else if let Some(snippet) = self.snippet(width, lk) {
+            // Under the selected session: where its conversation says what was searched.
+            if let Some(at) = picker_rows.iter().position(|r| crate::render::strip_ansi(r).starts_with(look::marker(true))) {
+                picker_rows.insert(at + 1, snippet);
+            }
         }
         picker_rows
+    }
+
+    /// `    …the first watch event can land after…`: the selected session's first message or
+    /// answer holding every searched word, around the first of them, the words in amber.
+    /// Only the selected session's conversation is read; `None` with no search or no hit.
+    fn snippet(&self, width: usize, lk: &Look) -> Option<String> {
+        let words: Vec<String> = self.picker.filter().split_whitespace().map(str::to_lowercase).collect();
+        let e = self.selected()?;
+        let first = words.first()?;
+        let mut read = self.read.borrow_mut();
+        let turns = read.entry(e.path.clone()).or_insert_with(|| (self.previews)(&e.path));
+        let text = turns.iter().flat_map(|t| [one_line(&t.prompt), one_line(&t.reply)]).find(|t| {
+            let lower = t.to_lowercase();
+            lower.len() == t.len() && words.iter().all(|w| lower.contains(w.as_str()))
+        })?;
+        let text = crate::render::clean(&text);
+        let at = text.to_lowercase().find(first.as_str())?;
+        // A few words of what comes before the hit, then as much after as fits.
+        let mut start = text[..at].char_indices().rev().filter(|(_, c)| *c == ' ').nth(3).map_or(0, |(i, _)| i + 1);
+        while !text.is_char_boundary(start) {
+            start -= 1;
+        }
+        let lead = if start > 0 { "…" } else { "" };
+        let room = width.saturating_sub(SNIPPET_INDENT + 1);
+        let shown = format!("{lead}{}", &text[start..]);
+        let cut = truncate_to_width(&shown, room);
+        let cut = if cut != shown && !cut.ends_with('…') { format!("{cut}…") } else { cut };
+        let marked = crate::views::session_hits::mark_hits(&cut, &words, lk, look::Role::Secondary);
+        Some(truncate_to_width(&format!("{}{marked}", " ".repeat(SNIPPET_INDENT)), width))
     }
 
     /// The selected session: title, turns per provider, then the last exchanges.
@@ -166,6 +200,9 @@ impl ResumeView {
         keys(&[("↑↓", "move"), ("⏎", "continue"), ("ctrl p", "pin"), ("ctrl t", "tag"), ("del", "archive"), ("esc", "close")], width, lk)
     }
 }
+
+/// How far a search snippet sits in under its session's title.
+const SNIPPET_INDENT: usize = 4;
 
 /// A message as one line, `…` where it was cut.
 fn one_line(text: &str) -> String {
@@ -307,6 +344,22 @@ mod tests {
         assert!(rows.iter().all(|r| display_width(r) <= 110));
         let narrow = view().draw(70, 30, &lk()).rows;
         assert!(narrow.iter().any(|r| r.starts_with("┄┄┄")) && narrow.iter().all(|r| display_width(r) <= 70), "{narrow:#?}");
+    }
+
+    #[test]
+    fn a_search_shows_where_the_selected_sessions_conversation_says_it() {
+        let typed = |words: &str| {
+            let mut v = view();
+            let keys: Vec<KeyEvent> = words.chars().map(|c| plain(KeyCode::Char(c))).collect();
+            press_all(&mut v, &keys);
+            v.draw(120, 30, &lk()).rows
+        };
+        let rows = typed("watch");
+        let at = rows.iter().position(|r| r.starts_with("▸ watch test")).expect("the selected session");
+        assert!(rows[at + 1].starts_with("    why does the watch test flake?"), "{rows:#?}");
+        let rows = typed("debounce");
+        let at = rows.iter().position(|r| r.starts_with("▸ debounce")).expect("the selected session");
+        assert!(rows[at + 1].split('┊').next().unwrap_or_default().trim().is_empty(), "nothing in its conversation says it: {rows:#?}");
     }
 
     #[test]

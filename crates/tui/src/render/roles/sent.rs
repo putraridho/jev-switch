@@ -3,7 +3,7 @@
 use crate::render::look::{self, Look, GUTTER};
 use crate::render::route::{short_reason, RouteFacts};
 use crate::render::style::Style;
-use crate::render::width::{clamp_width, display_width, truncate_to_width};
+use crate::render::width::{clamp_width, display_width};
 use crate::render::wrap::wrap_to_width;
 
 /// The speaker column's word for what you sent.
@@ -41,16 +41,18 @@ pub fn sent_block(text: &str, first: bool, stamp: Option<&str>, style: Style, wi
     out.join("\n")
 }
 
-/// Where a turn went, one quiet faint row under an empty speaker column:
-/// `       ⇄ claude · sonnet-5-5   feature · switched from codex`. The provider is named, not
-/// coloured; `⇄` is the router's mark wherever it shows.
+/// Where a turn went, as a step under an empty speaker column:
+/// `       → route  claude · sonnet-5-5   feature · switched from codex`. The provider is
+/// named, not coloured.
 pub fn route_row(f: &RouteFacts, style: Style, width: usize) -> String {
     let lk = Look::new(style);
     let who = if f.model.is_empty() { f.provider.clone() } else { format!("{} · {}", f.provider, f.model) };
     let why = short_reason(&f.reason);
     let why = if why.is_empty() { f.task.clone() } else { why };
     let (who, why) = (jev_shared::domain::text::one_line(&who), jev_shared::domain::text::one_line(&why));
-    let line = if why.is_empty() { format!("⇄ {who}") } else { format!("⇄ {who}   {why}") };
-    let width = clamp_width(width);
-    truncate_to_width(&format!("{}{}", " ".repeat(GUTTER), lk.faint(&line)), width)
+    let line = if why.is_empty() { who } else { format!("{who}   {why}") };
+    super::tool::step_line(&lk.secondary("→"), &lk.secondary(&format!("{}{line}", super::tool::verb_cell(ROUTE))), width)
 }
+
+/// The route row's verb.
+pub const ROUTE: &str = "route";

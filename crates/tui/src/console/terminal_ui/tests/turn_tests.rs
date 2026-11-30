@@ -104,8 +104,8 @@ fn a_failover_waits_for_the_next_route_and_names_it() {
     assert_eq!(err.text(), "", "nothing yet: the next model is not known");
     c.route_facts(&facts("codex", "gpt-6"));
     let e = err.text();
-    let note_at = e.find("■ claude hit its limit · resets 5pm ─").expect(&e);
-    assert!(e.contains("\n         continuing on codex gpt-6\n"), "what happens next sits under it: {e}");
+    let note_at = e.find("■ claude hit its limit · back at 5pm ─").expect(&e);
+    assert!(e.contains("\n         continuing on codex gpt-6"), "what happens next sits under it: {e}");
     assert!(note_at < e.find("→ codex · gpt-6   ").unwrap(), "the note comes before the route line: {e}");
 }
 
@@ -124,7 +124,7 @@ fn a_failover_that_ends_the_turn_is_flushed_without_a_next_model() {
     });
     c.end_turn();
     let e = err.text();
-    assert!(e.contains("■ claude hit its limit · resets 5pm ─") && e.contains("\n         partial output discarded") && !e.contains("continuing"), "{e}");
+    assert!(e.contains("■ claude hit its limit · back at 5pm ─") && e.contains("\n         partial output discarded") && !e.contains("continuing"), "{e}");
 }
 
 #[test]

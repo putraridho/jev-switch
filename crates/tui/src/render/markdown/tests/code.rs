@@ -5,7 +5,7 @@ use super::*;
         let t = "before\n```text\nfn main() {\n\n    let x = 1;\n}\n```\nafter";
         assert_eq!(
             answer_text(t, ON, 80),
-            format!("before\n  {}\n    {}\n\n    {}\n    {}\nafter", lk().faint("text"), lk().secondary("fn main() {"), lk().secondary("    let x = 1;"), lk().secondary("}"))
+            format!("{}\n  {}\n    {}\n\n    {}\n    {}\n{}", ink("before"), lk().faint("text"), lk().secondary("fn main() {"), lk().secondary("    let x = 1;"), lk().secondary("}"), ink("after"))
         );
         // no language, tilde fence, longer closing fence
         assert_eq!(answer_text("~~~\ncode\n~~~~", ON, 80), format!("    {}", lk().secondary("code")));
@@ -15,11 +15,11 @@ use super::*;
         assert!(strip_ansi(&out).contains("# not a heading **x**"));
         assert_eq!(out.matches('\n').count(), 0, "one code line, not wrapped");
         // a fence shorter than the opening one does not close it
-        assert_eq!(answer_text("````\n```\nstill code\n````\nprose", ON, 80), format!("    {}\n    {}\nprose", lk().secondary("```"), lk().secondary("still code")));
+        assert_eq!(answer_text("````\n```\nstill code\n````\nprose", ON, 80), format!("    {}\n    {}\n{}", lk().secondary("```"), lk().secondary("still code"), ink("prose")));
         // a closing fence cannot carry an info string
         assert_eq!(answer_text("```\n```rust\n```", ON, 80), format!("    {}", lk().secondary("```rust")));
         // triple backticks inline are not a fence
-        assert_eq!(answer_text("use ```x``` here", ON, 80), format!("use {} here", code("x")));
+        assert_eq!(answer_text("use ```x``` here", ON, 80), ink(&format!("use {} here", code("x"))));
     }
 
     #[test]

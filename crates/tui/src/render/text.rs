@@ -78,6 +78,15 @@ pub(super) fn capitalised(s: &str) -> String {
     c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 }
 
+/// `w7-2` → `w2`: the run tag is left out (every worker of one run shares it); any other
+/// id is kept whole.
+pub fn short_worker_id(id: &str) -> String {
+    match id.strip_prefix('w').and_then(|r| r.split_once('-')) {
+        Some((tag, n)) if !tag.is_empty() && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) => format!("w{n}"),
+        _ => id.to_string(),
+    }
+}
+
 /// A count with thousands set apart: `41203` → `41,203`.
 pub fn grouped(n: u64) -> String {
     let digits = n.to_string();

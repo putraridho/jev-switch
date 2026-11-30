@@ -17,8 +17,9 @@ pub fn tool_failed(tool: &str, ok: bool, text: &str) -> bool {
 }
 
 /// A worker's result, from the delegate tool's first lines: `worker w1 (gemini argon): done`
-/// and `files changed (2):` become `worker w1 · gemini argon · done · 2 files`, in secondary
-/// with `done` in green and any other outcome in rust. Providers are named, not coloured.
+/// and `files changed (2):` become `w1 gemini · done · 2 files` (the worker as the team
+/// lists it, `· took over from w2 agy` when it carries on a failed worker's part), in secondary with
+/// `done` in green and any other outcome in rust. Providers are named, not coloured.
 pub(super) fn worker_result(ok: bool, text: &str, lk: &Look) -> String {
     let first = text.lines().next().unwrap_or("").trim();
     let parsed = first.strip_prefix("worker ").and_then(|r| {
@@ -39,7 +40,12 @@ pub(super) fn worker_result(ok: bool, text: &str, lk: &Look) -> String {
     });
     let done = outcome.trim() == "done" && ok;
     let state = if done { lk.added("done") } else { lk.alert(outcome.trim()) };
-    let mut s = format!("{} {state}", lk.secondary(&format!("worker {id} · {who} ·")));
+    let provider = who.split_whitespace().next().unwrap_or(who);
+    let worker = format!("{} {provider}", crate::render::text::short_worker_id(id));
+    // A worker that took the part over says from whom: `took over from: w7-2 agy`.
+    let from = text.lines().find_map(|l| l.trim().strip_prefix("took over from: ")).and_then(|r| r.split_once(' '));
+    let attempt = from.map(|(id, p)| format!(" · took over from {} {}", crate::render::text::short_worker_id(id), p.trim())).unwrap_or_default();
+    let mut s = format!("{} {state}", lk.secondary(&format!("{worker}{attempt} ·")));
     if let Some(f) = files {
         s.push_str(&lk.secondary(&format!(" · {f}")));
     }

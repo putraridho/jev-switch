@@ -188,7 +188,7 @@ fn the_side_panel_shows_the_last_turn_its_plans_and_context() {
         "plan    71% of codex",
         "",
         "PLANS ────────────────────────────",
-        "codex     ●●●●●●●○○○  71%",
+        "codex   ●●●●●●●○○○  71%",
         "",
         "CONTEXT ────────────────────── 21%",
         "●●○○○○○○○○",
@@ -211,14 +211,14 @@ fn the_side_panel_shows_the_team_while_workers_are_open() {
         "opus · 3 workers",
         "",
         "TEAM ────────────────────── 2 LIVE",
-        "● opus        planner   0:00",
+        "● planner     claude    0:00",
         "▶ w1 codex              0:42",
         "  └ cargo test importer",
         "▶ w2 agy                0:38",
         "◆ w0 codex              done",
         "",
         "PLANS ────────────────────────────",
-        "claude    ●●●●○○○○○○  42%",
+        "claude  ●●●●○○○○○○  42%",
     ];
     assert_eq!(&panel[..expected.len()], &expected, "{panel:#?}");
     assert!(panel.contains(&"CONTEXT ────────────────────── 21%".to_string()) && panel.contains(&"41,203 tokens".to_string()), "{panel:#?}");
@@ -506,7 +506,7 @@ fn the_team_names_each_workers_part_and_state() {
         "opus · 3 parts",
         "",
         "TEAM ────────────────────── 3 LIVE",
-        "● opus        planner   0:00",
+        "● planner     claude    0:00",
         "▶ w1 codex    tests     1:30",
         "  └ cargo test importer",
         "✗ w2 agy      failed    0:41",
@@ -552,4 +552,31 @@ fn the_stop_menu_sits_over_the_screen_with_its_own_keys() {
     assert!(text.contains("STOP") && text.contains("▸ stop everything") && text.contains("3 workers lose unsaved work"), "{text}");
     assert!(text.contains("[esc] esc again stops everything") && !text.contains("[esc] close"), "{text}");
     assert!(f.cursor.is_none());
+}
+
+#[test]
+fn a_provider_cooling_down_shows_a_full_alert_meter_and_when_it_cools() {
+    let mut a = full_app();
+    a.providers = vec![
+        crate::app::screen_state::ProviderChip { name: "claude".into(), used: None, cooling: Some("1h 12m".into()), via: None, credit: None },
+        crate::app::screen_state::ProviderChip { name: "codex".into(), used: Some(27), cooling: None, via: None, credit: None },
+    ];
+    let panel = panel_of(&render_full(&a, 140, 30, Instant::now(), OFF).0);
+    assert!(panel.contains(&"claude  ●●●●●●●●●● cools in 1h 12m".to_string()) && panel.contains(&"codex   ●●●○○○○○○○  27%".to_string()), "{panel:#?}");
+    let (on, _) = render_full(&a, 140, 30, Instant::now(), ON);
+    let lk = crate::render::look::Look::new(ON);
+    assert!(on.rows.iter().any(|r| r.contains(&lk.alert("cools in 1h 12m"))), "in alert");
+}
+
+#[test]
+fn this_turn_says_it_waits_for_you_while_a_card_is_up() {
+    let mut a = full_app();
+    a.on_front(FrontMsg::TurnStarted);
+    a.on_front(FrontMsg::Label("claude · sonnet-5-5".into()));
+    huge_approval(&mut a);
+    let panel = panel_of(&render_full(&a, 140, 40, Instant::now(), OFF).0);
+    assert_eq!(&panel[1..5], ["THIS TURN ────────────────────────", "claude sonnet-5-5", "", "◆ waiting for you · 0:00"], "{panel:#?}");
+    let (on, _) = render_full(&a, 140, 40, Instant::now(), ON);
+    let lk = crate::render::look::Look::new(ON);
+    assert!(on.rows.iter().any(|r| r.contains(&lk.decide("◆ waiting for you · 0:00"))), "amber: the person decides");
 }

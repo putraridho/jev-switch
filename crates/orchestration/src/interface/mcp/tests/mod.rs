@@ -45,6 +45,7 @@ fn canned_result() -> DelegateResult {
         ok: true,
         error: None,
         retries: vec![],
+        took_over: None,
         landing: Landing::Review(ReviewReason::NoTestCommand),
     }
 }

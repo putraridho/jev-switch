@@ -34,31 +34,47 @@ impl Repl {
         found.text
     }
 
-    /// `!command`: run it, show its output as it comes, keep it for the next message.
+    /// `!command`: run it with its latest line on the working row, then show the block (the
+    /// head says how it ended) and keep the output for the next message.
     pub(in crate::repl) async fn shell(&mut self, command: &str, io: &mut Io<'_>) {
         let lk = crate::render::look::Look::new(self.out_style());
         let width = self.console.width();
-        self.console.out(&host::shell::view::head(command, width, &lk));
-        let run = self.run_stoppable(command, move |line| host::shell::view::output_line(line, &lk), io).await;
+        let run = self.run_with_activity(command, io).await;
         self.carry.push(host::shell::shell_note(&run));
-        for row in host::shell::view::end(&run, width, &lk) {
-            self.console.out(&row);
-        }
+        self.console.out(&host::shell::view::block(&run, width, &lk).join("\n"));
         self.console.out("");
+    }
+
+    /// Run `command` as [`Repl::run_stoppable`] does, its newest line shown as the working
+    /// row's activity (at most every tenth of a second) instead of printed.
+    async fn run_with_activity(&self, command: &str, io: &mut Io<'_>) -> host::shell::ShellRun {
+        let console = self.console.clone();
+        let mut shown: Option<std::time::Instant> = None;
+        self.run_job_shell(command, io, move |line| {
+            let line = crate::render::clean(line);
+            if !line.trim().is_empty() && shown.is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(100)) {
+                shown = Some(std::time::Instant::now());
+                console.set_activity(line.trim());
+            }
+        })
+        .await
     }
 
     /// Run `command` in the project as [`host::shell::run_shell_with`] does, each line shown as
     /// `row` paints it, with the working row up: Esc or Ctrl-C stops it and all it started.
     pub(in crate::repl) async fn run_stoppable(&self, command: &str, row: impl Fn(&str) -> String + Send + 'static, io: &mut Io<'_>) -> host::shell::ShellRun {
         let console = self.console.clone();
+        self.run_job_shell(command, io, move |line| console.out(&row(line))).await
+    }
+
+    /// Run `command` in the project with the working row up (`running <command>`), each line
+    /// handed to `on_line`: Esc or Ctrl-C stops it and all it started.
+    async fn run_job_shell(&self, command: &str, io: &mut Io<'_>, mut on_line: impl FnMut(&str) + Send + 'static) -> host::shell::ShellRun {
         let dir = self.engine.dir().to_path_buf();
         let keep = host::shell::keep_dir(&dir).map(std::path::Path::to_path_buf);
         let owned = command.to_string();
         let label = format!("running {command}");
-        crate::repl::session::turn_race::run_job(&self.console, &label, io.interrupt, move |stop| {
-            host::shell::run_shell_with(&owned, &dir, keep.as_deref(), stop, &mut |line| console.out(&row(line)))
-        })
-        .await
+        crate::repl::session::turn_race::run_job(&self.console, &label, io.interrupt, move |stop| host::shell::run_shell_with(&owned, &dir, keep.as_deref(), stop, &mut on_line)).await
     }
 
     /// `#note`: append it to the project's AGENTS.md.
