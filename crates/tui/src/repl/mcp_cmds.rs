@@ -1,6 +1,7 @@
 //! `/mcp`: the MCP servers the providers are configured with. Interactive by default (the
 //! list of [`crate::views::mcp_picker`]), the plain table with `/mcp list` or without
-//! a terminal, and `/mcp login <server>` to sign in with the provider's own CLI.
+//! a terminal, `/mcp login <server>` to sign in with the provider's own CLI, and `/mcp add`
+//! and `/mcp remove` to change what is configured.
 
 use std::io::IsTerminal;
 use std::path::Path;
@@ -17,7 +18,7 @@ use crate::repl::session::Repl;
 use crate::tty::terminal_guard as terminal;
 
 impl Repl {
-    /// `/mcp [list | login [<server>]]`.
+    /// `/mcp [list | login [<server>] | add … | remove <server> | reload]`.
     pub(super) fn mcp(&mut self, cmd: McpCmd) {
         let interactive = self.paging && std::io::stdin().is_terminal();
         match cmd {
@@ -32,6 +33,81 @@ impl Repl {
                 None => self.say_dim("usage: /mcp add <name> <url | command…>"),
             },
             McpCmd::Add(None) => self.mcp_add_form(),
+            McpCmd::Remove { server, place } => self.mcp_remove(&server, place.as_deref()),
+            McpCmd::Reload => self.mcp_reload(),
+        }
+    }
+
+    /// `/mcp reload`: each turn starts its provider afresh, so only the kept health answers
+    /// can be stale. Drop them and show the servers as the configs now have them.
+    fn mcp_reload(&mut self) {
+        mcp_health_check::forget_checks();
+        let count = mcp_server::group(&self.mcp_rows()).len();
+        let servers = crate::render::text::plural(count, "server", "servers");
+        self.say_dim(&format!("Reloaded {servers}; the next turn connects with this configuration."));
+        self.mcp(McpCmd::Browse);
+    }
+
+    /// `/mcp remove <server> [place]`: from the one place it is configured, or the named one.
+    /// A server in several places is only removed from all of them when `all` says so.
+    fn mcp_remove(&mut self, server: &str, place: Option<&str>) {
+        let lk = Look::new(self.out_style());
+        let scopes: Vec<McpScope> = mcp_server::group(&self.mcp_rows())
+            .into_iter()
+            .find(|s| s.name == server)
+            .map(|s| s.presences.iter().map(|p| p.scope).collect())
+            .unwrap_or_default();
+        let shown = crate::render::clean(server);
+        let found: Vec<String> = scopes.iter().map(ToString::to_string).collect();
+        let found = found.join(", ");
+        let chosen: Vec<McpScope> = scopes.iter().copied().filter(|s| place.is_none_or(|p| p == "all" || p == s.to_string())).collect();
+        let why = if scopes.is_empty() {
+            Some(format!("Server `{shown}` is not configured in any provider."))
+        } else if chosen.is_empty() {
+            Some(format!("`{shown}` is not configured under {}, only under {found}.", place.unwrap_or_default()))
+        } else if place.is_none() && chosen.len() > 1 {
+            Some(format!("`{shown}` is configured under {found}: say which, as in `/mcp remove {shown} {}`, or `all`.", chosen[0]))
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            return self.console.out(&format!("{} {}", lk.alert("✗"), lk.secondary(&why)));
+        }
+        for scope in chosen {
+            self.mcp_remove_from(server, scope);
+        }
+        mcp_health_check::forget_checks();
+    }
+
+    /// The project file is edited here; Claude and Codex remove from their own config.
+    fn mcp_remove_from(&mut self, server: &str, scope: McpScope) {
+        let lk = Look::new(self.out_style());
+        let shown = crate::render::clean(server);
+        let result = match scope {
+            McpScope::Project => mcp_project_file::remove(self.engine.dir(), server).map(drop),
+            McpScope::Claude => self.mcp_remove_with("CLAUDE_BIN", "claude", server),
+            McpScope::Codex => self.mcp_remove_with("CODEX_BIN", "codex", server),
+            McpScope::Gemini => Err("edit ~/.gemini/config/mcp_config.json: gemini has no remove command".into()),
+            McpScope::Orchestrate => Err("it is built in: /orchestrate off turns it off".into()),
+        };
+        match result {
+            Ok(()) => self.console.out(&format!("{} {} {}", lk.added("✓"), lk.ink(&format!("removed {shown}")), lk.faint(&format!("· from {scope}")))),
+            Err(e) => self.console.out(&format!("{} {}", lk.alert("✗"), lk.secondary(&format!("not removed from {scope}: {e}")))),
+        }
+    }
+
+    /// Run `<provider> mcp remove <server>` in the project folder, where its local servers are.
+    fn mcp_remove_with(&mut self, env: &str, default: &str, server: &str) -> Result<(), String> {
+        let bin = envfile::lookup(env).unwrap_or_else(|| default.into());
+        if server.starts_with('-') {
+            return Err(format!("`{bin}` cannot take a name starting with `-`"));
+        }
+        let dir = self.engine.dir().to_path_buf();
+        let status = self.console.with_terminal(|| std::process::Command::new(&bin).args(["mcp", "remove", server]).current_dir(dir).status());
+        match status {
+            Ok(s) if s.success() => Ok(()),
+            Ok(s) => Err(format!("`{bin} mcp remove` exited with {:?}", s.code())),
+            Err(e) => Err(format!("failed to run `{bin}`: {e}")),
         }
     }
 

@@ -27,6 +27,22 @@ async fn settings_commands_change_the_engine_and_say_so() {
 }
 
 #[tokio::test]
+async fn a_pin_routing_off_cannot_use_is_said_when_it_is_set() {
+    let mut r = rig("pin-routing-off", ANSWER);
+    run(&mut r, "/provider off").await;
+    run(&mut r, "/model sonnet").await;
+    assert!(!r.out.text().contains("is not used"), "a Claude pin works with routing off: {}", r.out.text());
+    run(&mut r, "/model codex").await;
+    let o = r.out.text();
+    assert!(o.contains("model: codex") && o.contains("routing is off (Claude only), so codex is not used: /provider auto"), "{o}");
+    let mut r = rig("pin-then-routing-off", ANSWER);
+    run(&mut r, "/model codex:gpt-6.1-sol").await;
+    assert!(!r.out.text().contains("is not used"), "{}", r.out.text());
+    run(&mut r, "/provider off").await;
+    assert!(r.out.text().contains("so codex is not used"), "{}", r.out.text());
+}
+
+#[tokio::test]
 async fn new_and_resume_without_a_saved_session_say_so_plainly() {
     let mut r = rig("resume", ANSWER);
     run(&mut r, "/resume").await;

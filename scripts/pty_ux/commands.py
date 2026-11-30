@@ -384,3 +384,86 @@ def orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session(w):
         path = os.path.join(w.state, "jev-router", name)
         if not os.path.isfile(path) or open(path).read() != want or os.stat(path).st_mode & 0o777 != 0o600:
             raise Fail(f"{path} should hold {want!r} and be private")
+
+
+def model_asked(w, args_file):
+    """The model a fake CLI was started with (`--model` for claude, `-m` for codex)."""
+    path = os.path.join(w.pids, args_file)
+    if not os.path.isfile(path):
+        return None
+    with open(path) as f:
+        args = f.read().split("\n")
+    for flag in ("--model", "-m"):
+        if flag in args:
+            return args[args.index(flag) + 1]
+    return None
+
+
+def turn_on(p, w, text, args_file, answer):
+    """Run one turn and return the model the fake CLI behind `args_file` was asked for."""
+    path = os.path.join(w.pids, args_file)
+    if os.path.exists(path):
+        os.remove(path)
+    ask(p, text, answer)
+    return model_asked(w, args_file)
+
+
+@scenario
+def model_switches_reach_the_next_turn_even_after_a_backend_rerouted_one(w):
+    """Every way of switching `/model` changes the model the next turn's CLI is started with.
+    When Codex's backend (the AI Controller) serves another model than the pinned one, the
+    next turn is refused and says so; choosing codex again with `/model` is the answer, and
+    the turn after it runs on codex with the chosen model."""
+    w.add_codex()
+    p = Pty(w, [w.repo], "model-switch")
+    try:
+        prompt_ready(p)
+        p.send("/model codex:gpt-6.1-sol\r")
+        p.expect("model: codex:gpt-6.1-sol", 10, "/model confirms")
+        got = turn_on(p, w, "explain reroute please", "codex-args.txt", "FAKE CODEX ANSWER")
+        if got != "gpt-6.1-sol":
+            raise Fail(f"the pinned codex turn should ask for gpt-6.1-sol, codex got {got!r}")
+        os.remove(os.path.join(w.pids, "codex-args.txt"))
+        p.send("explain again\r")
+        p.expect("rerouted by its backend", 10, "the pin the backend ignored is reported")
+        wait_prompt(p, 10, "the prompt after the refusal")
+        if model_asked(w, "codex-args.txt") is not None:
+            raise Fail("a refused turn must not start codex")
+        p.send("/model codex:gpt-6-luna\r")
+        p.expect("model: codex:gpt-6-luna", 10, "/model confirms")
+        got = turn_on(p, w, "explain third", "codex-args.txt", "FAKE CODEX ANSWER")
+        if got != "gpt-6-luna":
+            raise Fail(f"choosing codex again should run the next turn on it, codex got {got!r}:\n{p.tail()}")
+        p.send("/model sonnet\r")
+        p.expect("model: claude:claude-sonnet-5-5", 10, "/model sonnet confirms")
+        got = turn_on(p, w, "explain fourth", "args.txt", ANSWER)
+        if got != "claude-sonnet-5-5":
+            raise Fail(f"/model sonnet should reach claude, it got {got!r}")
+        quit_with_ctrl_d(p)
+    finally:
+        p.close()
+    # The full screen's picker runs the same `/model`: filter, Enter, and the next turn has it.
+    # The choice is kept: the next launch starts on it.
+    q = Pty(w, [w.repo], "model-picker", env=w.env(JEV_INLINE=None), cols=130, rows=34)
+    try:
+        q.expect("ask anything", 15, "the input")
+        q.send("/model\r")
+        q.expect("now claude:claude-sonnet-5-5", 10, "the picker marks the kept choice")
+        q.send("opus")
+        q.settle(0.4)
+        q.send("\r")
+        q.expect("model: claude:claude-opus-5-5", 10, "Enter in the picker runs /model")
+        os.remove(os.path.join(w.pids, "args.txt"))
+        q.send("explain fifth\r")
+        q.expect(ANSWER, 20, "the answer")
+        q.settle(0.5)
+        if model_asked(w, "args.txt") != "claude-opus-5-5":
+            raise Fail(f"the model chosen in the picker should reach claude, it got {model_asked(w, 'args.txt')!r}")
+        q.send("\x04")
+        if q.wait_exit(10) != 0:
+            raise Fail("Ctrl-D should exit with 0")
+    finally:
+        q.close()
+    with open(os.path.join(w.jev_state, "model")) as f:
+        if f.read() != "claude:claude-opus-5-5":
+            raise Fail("the model chosen last should be kept for the next session")

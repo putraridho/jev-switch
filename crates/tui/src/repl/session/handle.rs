@@ -38,6 +38,7 @@ impl Repl {
                 self.remember_flag(crate::app::preferences::Flag::Routing, on, "routing");
                 let text = if on { "on".to_string() } else { format!("off {}", style.dim("(Claude only)")) };
                 self.console.out(&format!("  routing: {text}"));
+                self.say_if_pin_ignored();
             }
             Command::SetOrchestrate(on) => {
                 self.engine.set_orchestrate(on);
@@ -150,6 +151,15 @@ impl Repl {
         self.console.out(&format!("  model: {pin}"));
         self.engine.set_pin(pin);
         self.remember_pref("the model", |dir| crate::app::preferences::save_pin(dir, self.engine.pin()));
+        self.say_if_pin_ignored();
+    }
+
+    /// With routing off every turn goes to Claude: a pin to another provider is kept but not
+    /// used, and saying only `model: codex` would leave the person wondering why nothing changed.
+    fn say_if_pin_ignored(&self) {
+        let Some(p) = self.engine.pin().provider().filter(|p| !self.engine.enabled() && *p != jev_shared::ProviderId::Claude) else { return };
+        let text = format!("routing is off (Claude only), so {p} is not used: /provider auto to route turns to it");
+        self.console.out(&format!("  {}", crate::render::notice(Notice::NeedsYou, &text, self.out_style())));
     }
 }
 

@@ -39,7 +39,7 @@ impl Engine {
         });
         self.routing = chosen.state;
         routing::record_turn(&mut self.routing, spec);
-        let swapped = swap.filter(|s| s.served != spec.id);
+        let swapped = swap.filter(|s| !s.serves(spec.id));
         if swapped.is_some() {
             self.routing.steered_off = Some(spec.provider);
         }

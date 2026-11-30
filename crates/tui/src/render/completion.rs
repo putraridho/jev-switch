@@ -59,7 +59,7 @@ fn arg_choices(command: &str, ctx: &CompleteCtx) -> Vec<String> {
         "/mode" => vec!["ask", "edit", "plan", "auto"],
         "/effort" => vec!["default", "auto", "low", "medium", "high"],
         "/providers" => vec!["refresh"],
-        "/mcp" => vec!["list", "login", "add"],
+        "/mcp" => vec!["list", "login", "add", "remove", "reload"],
         "/terminal-setup" => vec!["install"],
         "/permissions" => vec!["allow", "remove", "dir", "list"],
         "/model" => ["auto"]
@@ -103,7 +103,7 @@ pub fn complete(line: &str, ctx: &CompleteCtx) -> Vec<Candidate> {
     let (arg_index, prefix) = if typing_next { (words.len() - 1, "") } else { (words.len() - 2, words[words.len() - 1]) };
     let choices = match (arg_index, words[0], words.get(1).copied()) {
         (0, command, _) => arg_choices(command, ctx),
-        (1, "/mcp", Some("login" | "auth")) => ctx.mcp_servers.clone(),
+        (1, "/mcp", Some("login" | "auth" | "remove" | "rm")) => ctx.mcp_servers.clone(),
         _ => return Vec::new(),
     };
     choices
@@ -180,7 +180,8 @@ mod tests {
         let mut every: Vec<&str> = COMMANDS.iter().map(|c| c.name).collect();
         every.sort_unstable();
         assert_eq!(replacements("/"), every);
-        assert_eq!(replacements("/mcp "), vec!["list", "login", "add"]);
+        assert_eq!(replacements("/mcp "), vec!["list", "login", "add", "remove", "reload"]);
+        assert_eq!(replacements("/mcp remove p"), ["posthog"]);
         assert_eq!(replacements("/terminal-setup "), vec!["install"]);
         assert_eq!(replacements("/mo"), vec!["/mode", "/model"]);
         assert_eq!(replacements("/model"), vec!["/model"]);

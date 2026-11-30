@@ -62,8 +62,14 @@ impl Engine {
         self.enabled
     }
 
-    /// The person's own pin: routing rules step aside for it.
+    /// The person's own pin: routing rules step aside for it. Choosing a provider whose
+    /// backend rerouted an earlier turn is the person's answer to that report, so the next
+    /// turn runs on it again (and is reported again if the backend reroutes it again);
+    /// automatic routing keeps away from it until then.
     pub fn set_pin(&mut self, pin: Pin) {
+        if pin.provider().is_some() && pin.provider() == self.routing.steered_off {
+            self.routing.steered_off = None;
+        }
         self.pin = pin;
         self.pin_origin = PinOrigin::User;
     }

@@ -117,7 +117,7 @@ fn commands(typed: &str) -> Vec<Item> {
 /// Whether a command's argument choice completes the line (`/mode plan`) or needs more after
 /// it (`/permissions allow ...`).
 fn choice_runs(command: &str, choice: &str) -> bool {
-    !matches!((command, choice), ("/permissions", "allow" | "remove" | "dir") | ("/mcp", "login"))
+    !matches!((command, choice), ("/permissions", "allow" | "remove" | "dir") | ("/mcp", "login" | "remove"))
 }
 
 /// `/skill `: its three words and every skill with its description; `/skill show `: the skills.

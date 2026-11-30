@@ -57,17 +57,15 @@ impl Engine {
                 required.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ")) });
         }
         if self.pin_origin == PinOrigin::User {
-            let pinned = match &self.pin {
-                Pin::Provider(p) | Pin::Model(p, _) => Some(*p),
-                Pin::Auto => None,
-            };
+            let pinned = self.pin.provider();
             if let Some((p, why)) = pinned.and_then(|p| Some((p, self.runtime.exclusion(p, now)?))) {
                 return Err(NoRoute::PinUnusable { what: format!("pinned provider {p} cannot be used: {why}") });
             }
             if let Some(steered) = base.steered_off.filter(|p| pinned == Some(*p)) {
                 return Err(NoRoute::PinUnusable {
                     what: format!(
-                        "pinned {steered} was rerouted by its backend last turn (the AI Controller served a different model); use /model auto or pick another provider"
+                        "pinned {steered} was rerouted by its backend (the AI Controller served a different model); /model {} again to retry it, or use /model auto or pick another provider",
+                        self.pin
                     ),
                 });
             }

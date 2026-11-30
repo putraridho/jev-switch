@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Manual runs (Actions → ci → Run workflow) also run the Windows unit tests.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -69,6 +71,8 @@ jobs:
     # Advisory: the unit tests were written on Unix and some still run `sh`. A failure here is
     # a to-do, not a broken build; see docs/platforms.md. Flashboard's IO crate and Tauri shell
     # are Linux only (dashboard/README.md), so they are left out here.
+    # Off on pushes and pull requests (slow, and many tests still assume Unix); run it by hand.
+    if: github.event_name == 'workflow_dispatch'
     name: unit tests (windows, advisory)
     runs-on: windows-latest
     continue-on-error: true

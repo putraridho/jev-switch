@@ -52,6 +52,14 @@ pub enum PinOrigin {
 }
 
 impl Pin {
+    /// The provider the pin holds turns to; `None` for `auto`.
+    pub fn provider(&self) -> Option<ProviderId> {
+        match self {
+            Self::Auto => None,
+            Self::Provider(p) | Self::Model(p, _) => Some(*p),
+        }
+    }
+
     /// Read the argument of `/model`: `auto`, a provider (`codex`), one model
     /// (`codex:gpt-6.1-sol`), or the old Claude aliases `sonnet|opus|haiku`. The one
     /// place the syntax lives; a model id must exist in the catalog, so a typo is

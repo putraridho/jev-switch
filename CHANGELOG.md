@@ -8,6 +8,14 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **`/project check` learns `feature_map` and `comments`.** A project that keeps a `scripts/feature_map.py` or `scripts/comment_policy.py` (scaffolded by `/init`) now has them as first-class checks alongside `test`, `lint` and `build`, with the same fix-and-rerun loop.
 - **`/init` scaffolds the workflow.** It now copies the deterministic check scripts (`scripts/comment_policy.py`, `scripts/feature_map.py`) into the project, and has the agent write a starter `docs/features.md` plus a "Workflow" section in `AGENTS.md`: when corrected, add a deterministic check; for a UI change, show the run's output.
 - **`/project check … fix` makes the correction permanent.** When a fix makes the check pass, the agent is now asked to add a regression check (a test, a lint rule, or a tightened existing check) that would have caught the failure, so it cannot recur.
+- **Switching `/model` back to a rerouted provider works again.** Once Codex's backend (the AI Controller) served a different model than the one asked for, every later pin to codex was refused for the rest of the session. That included one you had just picked with `/model` or in the picker, and the refusal claimed it happened "last turn". Now the turn after a reroute still says so and names the `/model` to run to retry. Choosing that provider again with `/model` runs the next turn on it, while automatic routing keeps away from it as before. A notice that names the requested model with another case or a vendor prefix (`openai/gpt-6.1-sol`) no longer counts as a reroute. With routing off (`/provider off`, which is kept between launches), `/model codex` now says that codex is not used until `/provider auto`, where before it said only `model: codex` and kept running Claude.
+
+## 1.21.0
+
+Remove and reload MCP servers from inside jev-code.
+
+- **`/mcp remove <server>`** takes a server out of the project's `.mcp.json`, or runs `claude mcp remove` / `codex mcp remove` for one in their own config. A server configured in several places needs the place or `all`.
+- **`/mcp reload`** reads the MCP configs again and checks every server afresh, instead of showing an answer up to a minute old.
 
 ## 1.20.0
 

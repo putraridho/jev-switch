@@ -267,3 +267,57 @@ async fn a_held_provider_is_left_out_and_a_pin_to_it_is_told_which_rung_failed()
     assert!(report.message.contains("held at the protocol-compatible rung") && report.message.contains("Update the CLI"), "{}", report.message);
     assert!(r.started().is_empty());
 }
+
+/// Codex's backend (the AI Controller) answers with another model than the one asked for.
+const SWAPPED: &str = "printf 'SWAP:gpt-6-luna|gpt-6.1-sol\\nFIN:the answer\\n'";
+
+#[tokio::test]
+async fn choosing_a_rerouted_provider_again_with_model_is_honoured() {
+    let mut r = rig(&[Claude, Codex]);
+    r.engine.set_pin(Pin::Model(Codex, "gpt-6.1-sol".into()));
+    r.script(Codex, SWAPPED);
+    let report = r.turn("add a retry to the client", want(TaskType::Feature)).await;
+    assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
+    assert_eq!(report.model.as_deref(), Some("gpt-6-luna"), "the summary names the model that answered");
+
+    let before = r.started().len();
+    let report = r.turn("and the tests", want(TaskType::Feature)).await;
+    assert_eq!(report.status, TurnStatus::NoRoute, "{}", report.message);
+    assert!(report.message.contains("rerouted by its backend"), "{}", report.message);
+    assert!(report.message.contains("/model codex:gpt-6.1-sol"), "the report says how to try it again: {}", report.message);
+    assert_eq!(r.started().len(), before);
+
+    r.script(Codex, OK);
+    for pin in [Pin::Model(Codex, "gpt-6-luna".into()), Pin::Provider(Codex), Pin::Model(Codex, "gpt-6.1-sol".into())] {
+        r.engine.set_pin(pin.clone());
+        let report = r.turn("and the tests", want(TaskType::Feature)).await;
+        assert_eq!(report.status, TurnStatus::Answered, "{pin}: {}", report.message);
+        assert_eq!(report.provider, Some(Codex), "{pin}");
+        assert_eq!(r.started().last().unwrap().provider, Codex, "{pin}");
+    }
+    assert_eq!(r.started().last().unwrap().model, "gpt-6.1-sol");
+}
+
+#[tokio::test]
+async fn automatic_routing_keeps_away_from_a_rerouted_provider_after_another_pin() {
+    let mut r = rig(&[Claude, Codex]);
+    r.engine.set_pin(Pin::Model(Codex, "gpt-6.1-sol".into()));
+    r.script(Codex, SWAPPED);
+    r.turn("add a retry to the client", want(TaskType::Feature)).await;
+    r.engine.set_pin(Pin::Provider(Claude));
+    r.engine.set_pin(Pin::Auto);
+    r.turn(LONG, new_task(TaskType::Feature)).await;
+    assert_eq!(r.started().last().unwrap().provider, Claude, "{:?}", r.ui.routes);
+}
+
+#[tokio::test]
+async fn a_backend_naming_the_asked_model_differently_is_no_swap() {
+    let mut r = rig(&[Claude, Codex]);
+    r.engine.set_pin(Pin::Model(Codex, "gpt-6.1-sol".into()));
+    r.script(Codex, "printf 'SWAP:openai/GPT-6.1-Sol|gpt-6.1-sol\\nFIN:the answer\\n'");
+    let report = r.turn("add a retry to the client", want(TaskType::Feature)).await;
+    assert_eq!(report.model.as_deref(), Some("gpt-6.1-sol"));
+    let report = r.turn("and the tests", want(TaskType::Feature)).await;
+    assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
+    assert_eq!(report.provider, Some(Codex));
+}
