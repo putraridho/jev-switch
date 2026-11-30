@@ -12,7 +12,7 @@ event per line, and reports the metrics the workflow should move:
 
 Usage:
   bench.py                  print the current metrics
-  bench.py snap [name]      save them to target/bench/<name-or-now>.json
+  bench.py snap [name]      save them to bench/<name-or-now>.json
   bench.py diff <file>      print the change from a snapshot to now
   bench.py diff <a> <b>     print the change from snapshot a to b
 
@@ -108,7 +108,7 @@ def snap(name):
     if m is None:
         print("no audit log at %s" % audit_path(), file=sys.stderr)
         return 1
-    out = ROOT / "target" / "bench"
+    out = ROOT / "bench"
     out.mkdir(parents=True, exist_ok=True)
     if name is None:
         name = time.strftime("%Y-%m-%d-%H%M%S")

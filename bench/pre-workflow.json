@@ -1,0 +1,14 @@
+{
+  "turns": 788,
+  "verified": 0,
+  "passed": 0,
+  "failed": 0,
+  "accepted": 0,
+  "rejected_check": 0,
+  "rejected_reverted": 0,
+  "unverified": 788,
+  "rework": 0,
+  "spent": 42254642,
+  "in_tokens": 1550736806,
+  "out_tokens": 7132193
+}
