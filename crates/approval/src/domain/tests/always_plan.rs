@@ -1,9 +1,11 @@
 use super::*;
 
+#[cfg(unix)]
 const BLOCKED_FIXTURE: &str = fixture!("claude/permission_allow.jsonl");
 
 /// The recorded request: Claude Code asked about a `touch` because `/tmp/spike/outside.txt`
 /// is outside the allowed folders.
+#[cfg(unix)]
 fn recorded() -> (Value, String) {
     let ev: Value = BLOCKED_FIXTURE.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find(|v| v["type"] == "control_request").unwrap();
     (ev["request"]["input"].clone(), ev["request"]["blocked_path"].as_str().unwrap().to_string())
