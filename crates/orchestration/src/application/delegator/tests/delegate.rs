@@ -295,16 +295,14 @@ async fn a_reserved_slot_is_released_when_the_worktree_cannot_be_made() {
 
 #[tokio::test]
 async fn slow_git_work_of_parallel_workers_overlaps() {
-    let r = rig_on(FakeWorktrees::slow(Duration::from_millis(200)), &[Claude, Codex], TaskType::Feature);
-    let started = Instant::now();
+    // Each checkout waits until both are running at once: one after the other, the first
+    // would wait out its limit alone and the peak would stay 1.
+    let r = rig_on(FakeWorktrees::meeting(Duration::from_millis(50), 2), &[Claude, Codex], TaskType::Feature);
     let (a, b) = tokio::join!(r.d.delegate(brief("one")), r.d.delegate(brief("two")));
-    assert!(a.ok && b.ok);
-    let took = started.elapsed();
-    assert!(took < Duration::from_millis(350), "two 200 ms checkouts took {took:?}: they ran one after the other");
+    assert!(a.ok && b.ok, "{:?} {:?}", a.error, b.error);
+    assert_eq!(r.wt.creating.peak(), 2, "the two checkouts ran one after the other");
     // Merges touch the one main tree, its index and the rollback snapshot: one at a time.
-    let started = Instant::now();
     let (x, y) = tokio::join!(r.d.merge(&a.worker_id, None), r.d.merge(&b.worker_id, None));
     assert!(x.is_ok() && y.is_ok());
-    let took = started.elapsed();
-    assert!(took >= Duration::from_millis(400), "two 200 ms merges took {took:?}: they overlapped on the main tree");
+    assert_eq!(r.wt.applying.peak(), 1, "two merges overlapped on the main tree");
 }

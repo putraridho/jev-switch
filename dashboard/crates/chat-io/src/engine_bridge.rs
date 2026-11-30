@@ -443,6 +443,7 @@ impl engine::Ui for DesktopChatUi {
             }
             engine::Event::Text(_)
             | engine::Event::Steered(_)
+            | engine::Event::ModelSwap(_)
             | engine::Event::PermissionRequest(_)
             | engine::Event::ElicitationRequest(_)
             | engine::Event::PermissionWithdrawn { .. } => {}

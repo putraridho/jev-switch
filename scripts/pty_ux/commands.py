@@ -196,6 +196,8 @@ def workflows_shows_orchestration_and_is_in_the_menu(w):
         p.settle(0.2)
         p.send("/workflows\r")
         p.expect("RECENT DELEGATIONS", 10, "the workflows screen")
+        # The screen is printed row by row: wait for its last row before reading it.
+        p.expect("none in this project yet", 10, "the end of the workflows screen")
         shown = p.printed()
         for part in ("ORCHESTRATION", "/orchestrate off", "OPEN WORKERS", "none: nothing is running or waiting for review", "none in this project yet"):
             if part not in shown:

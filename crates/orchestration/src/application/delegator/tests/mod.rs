@@ -83,8 +83,45 @@ struct FakeWorktrees {
     create_fails: bool,
     /// Every `create` and `apply` takes this long, like a big checkout would.
     delay: Duration,
+    /// How many `create`s and `apply`s are running now, and the most that ever ran at once.
+    creating: InFlight,
+    applying: InFlight,
+    /// A `create` waits (up to a few seconds) until this many have been running at once, so a
+    /// test can prove checkouts overlap without timing them.
+    meet: usize,
     /// What `diff` returns for every worker; by default a one-file patch named after it.
     patch: Mutex<Option<String>>,
+}
+
+/// A count of calls running now and the most seen at once.
+#[derive(Default)]
+struct InFlight(Mutex<(usize, usize)>);
+
+impl InFlight {
+    fn enter(&self) -> InFlightGuard<'_> {
+        let mut n = self.0.lock().unwrap();
+        n.0 += 1;
+        n.1 = n.1.max(n.0);
+        InFlightGuard(self)
+    }
+    fn peak(&self) -> usize {
+        self.0.lock().unwrap().1
+    }
+    /// Waits until `n` calls have run at once, or `limit` passes.
+    fn wait_for_peak(&self, n: usize, limit: Duration) {
+        let until = Instant::now() + limit;
+        while self.peak() < n && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+struct InFlightGuard<'a>(&'a InFlight);
+
+impl Drop for InFlightGuard<'_> {
+    fn drop(&mut self) {
+        self.0 .0.lock().unwrap().0 -= 1;
+    }
 }
 
 fn temp_dir(tag: &str) -> PathBuf {
@@ -103,6 +140,11 @@ impl FakeWorktrees {
         Arc::new(Self { base: temp_dir("slow"), delay, ..Self::default() })
     }
 
+    /// Slow like `slow`, and each `create` waits for `n` creates to be running at once.
+    fn meeting(delay: Duration, n: usize) -> Arc<Self> {
+        Arc::new(Self { base: temp_dir("slow"), delay, meet: n, ..Self::default() })
+    }
+
     fn with_patch(self: Arc<Self>, patch: String) -> Arc<Self> {
         *self.patch.lock().unwrap() = Some(patch);
         self
@@ -117,7 +159,9 @@ impl Worktrees for Arc<FakeWorktrees> {
         self.base.clone()
     }
     fn create(&self, id: &str) -> Result<PathBuf> {
+        let _running = self.creating.enter();
         std::thread::sleep(self.delay);
+        self.creating.wait_for_peak(self.meet, Duration::from_secs(10));
         if self.create_fails {
             bail!("disk full");
         }
@@ -134,6 +178,7 @@ impl Worktrees for Arc<FakeWorktrees> {
         Ok(file_patch(&format!("{name}.rs"), "a", &["b"]))
     }
     fn apply(&self, patch: &str) -> Result<()> {
+        let _running = self.applying.enter();
         std::thread::sleep(self.delay);
         if self.apply_fails {
             bail!("conflict");

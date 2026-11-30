@@ -301,7 +301,7 @@ def agents_and_orchestration_views_show_recorded_workers(w):
         prompt_ready(p)
         p.send("/agents\r")
         p.expect("codex gpt-x", 10, "the recorded worker in /agents")
-        if "running" not in p.visible():
+        if not wait_until(p, lambda p: "running" in p.visible(), 5):
             raise Fail(f"/agents should name the worker's state in words:\n{p.tail(1500)}")
         wait_prompt(p, 5, "the prompt")
         p.send("/orchestration\r")

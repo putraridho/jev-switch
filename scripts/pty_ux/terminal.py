@@ -283,6 +283,10 @@ class Pty:
                 raise Fail(f"{what or 'expected'} {needle!r} within {timeout}s, got:\n{self.tail()}")
             self.pump(0.1)
 
+    def printed_since(self, mark):
+        """What `printed` holds past byte `mark` of the raw output (a `len(p.raw)` taken earlier)."""
+        return strip_known_escapes(self.raw[mark:].decode("utf-8", "replace"))
+
     def settle(self, seconds=0.4):
         end = time.time() + seconds
         while time.time() < end:
@@ -349,6 +353,11 @@ STOP_KEY = re.compile(r"esc\]? +stop")
 # The working row's dot meter and clock: `●●●○○  12s` (with colour on, every dot is ● and the
 # empty ones are told apart by colour).
 WORKING_METER = re.compile(r"[●○]{5}  \d+(?:m \d+)?s")
+
+
+# A card or a full-screen view drops keys pressed in its first moments (`CARD_GRACE` in
+# crates/tui/src/app/screen_state.rs, 250 ms): a test waits this long after it is drawn.
+CARD_GRACE = 0.4
 
 
 def wait_until(p, pred, timeout=5.0):

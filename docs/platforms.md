@@ -36,3 +36,4 @@ Known gaps:
 - Whether each provider CLI (`claude`, `codex`, `grok`, `gemini`) behaves the same on Windows is
   not verified. Run `jev-code doctor` first.
 - The PTY test suite does not run on Windows.
+- Flashboard (`dashboard/`) is Linux only; its IO crate and Tauri shell are not built for Windows.

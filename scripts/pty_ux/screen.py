@@ -386,13 +386,14 @@ def a_sheet_opens_over_the_full_screen_and_esc_or_q_closes_it(w):
         for command, title, close in (("/cost", "COST THIS SESSION", "\x1b"), ("/why", "WHY", "q")):
             p.send(command + "\r")
             p.expect(title, 10, f"the {command} sheet over the screen")
-            p.settle(0.6)
-            if not ESC_CLOSE.search(p.printed().split(title)[-1]):
+            if not wait_until(p, lambda p: ESC_CLOSE.search(p.printed().split(title)[-1]), 5):
                 raise Fail(f"the {command} sheet over the screen should offer [esc] close:\n{p.tail()}")
+            p.settle(CARD_GRACE)
             mark = len(p.raw)
             p.send(close)
-            p.settle(0.8)
-            after = strip_known_escapes(p.raw[mark:].decode("utf-8", "replace"))
+            wait_until(p, lambda p: "ask anything" in p.printed_since(mark), 5)
+            p.settle(0.3)
+            after = p.printed_since(mark)
             if "ask anything" not in after:
                 raise Fail(f"{close!r} should close the {command} sheet and draw the box again:\n{after[-1500:]}")
             if title in after or ESC_CLOSE.search(after):
@@ -431,9 +432,9 @@ def a_picker_opens_over_the_full_screen_and_enter_applies_the_choice(w):
         p.expect("ask anything", 15, "the input")
         p.send("/model\r")
         p.expect("type to filter", 10, "the model picker's filter line")
-        p.settle(0.6)
-        if "▸ auto" not in p.printed().split("type to filter")[-1]:
+        if not wait_until(p, lambda p: "▸ auto" in p.printed().split("type to filter")[-1], 5):
             raise Fail(f"the picker should open on the current choice (auto):\n{p.tail()}")
+        p.settle(CARD_GRACE)
         p.send("\x1b[B")
         p.settle(0.4)
         p.send("\r")
@@ -442,13 +443,14 @@ def a_picker_opens_over_the_full_screen_and_enter_applies_the_choice(w):
         mark = len(p.raw)
         p.send("/mode\r")
         p.expect("shift-tab cycles", 10, "the mode picker")
-        p.settle(0.6)
-        if not re.search(r"esc\]? +keep", strip_known_escapes(p.raw[mark:].decode("utf-8", "replace"))):
+        if not wait_until(p, lambda p: re.search(r"esc\]? +keep", p.printed_since(mark)), 5):
             raise Fail(f"the mode picker should offer esc keep:\n{p.tail()}")
+        p.settle(CARD_GRACE)
         mark = len(p.raw)
         p.send("\x1b")
-        p.settle(0.8)
-        after = strip_known_escapes(p.raw[mark:].decode("utf-8", "replace"))
+        wait_until(p, lambda p: "ask anything" in p.printed_since(mark), 5)
+        p.settle(0.3)
+        after = p.printed_since(mark)
         if "ask anything" not in after or "shift-tab cycles" in after:
             raise Fail(f"Esc should close the picker and draw the box again:\n{after[-1500:]}")
         if "mode: " in after:
@@ -488,16 +490,21 @@ def diff_opens_a_full_screen_viewer_that_esc_closes(w):
         p.settle(0.5)
         p.send("/diff\r")
         p.expect("CHANGES", 10, "the viewer's header")
-        p.settle(0.6)
-        shown = p.printed().split("CHANGES")[-1]
-        if "new.txt" not in shown or not ESC_CLOSE.search(shown):
+
+        def viewer_drawn(p):
+            shown = p.printed().split("CHANGES")[-1]
+            return "new.txt" in shown and ESC_CLOSE.search(shown)
+
+        if not wait_until(p, viewer_drawn, 5):
             raise Fail(f"the viewer should list new.txt and offer [esc] close:\n{p.tail()}")
+        p.settle(CARD_GRACE)
         mark = len(p.raw)
         p.send("j")
         p.settle(0.4)
         p.send("\x1b")
-        p.settle(0.8)
-        after = strip_known_escapes(p.raw[mark:].decode("utf-8", "replace"))
+        wait_until(p, lambda p: "ask anything" in p.printed_since(mark), 5)
+        p.settle(0.3)
+        after = p.printed_since(mark)
         if "ask anything" not in after:
             raise Fail(f"Esc should close the viewer and draw the box again:\n{after[-1500:]}")
         if "[j" in after.split("ask anything")[-1]:
@@ -523,10 +530,14 @@ def commit_proposes_a_message_in_a_card_and_esc_commits_nothing(w):
         before = subprocess.run(["git", "rev-list", "--count", "--all"], cwd=w.repo, capture_output=True, text=True).stdout.strip()
         p.send("/commit\r")
         p.expect("edit message", 25, "the commit card")
-        p.settle(0.6)
-        card = p.printed().split("COMMIT")[-1]
-        if ANSWER not in card or "new.txt" not in card:
+
+        def card_drawn(p):
+            card = p.printed().split("COMMIT")[-1]
+            return ANSWER in card and "new.txt" in card
+
+        if not wait_until(p, card_drawn, 5):
             raise Fail(f"the card should carry the proposed message and the file:\n{p.tail()}")
+        p.settle(CARD_GRACE)
         p.send("\x1b")
         p.expect("commit cancelled", 10, "the cancel notice")
         after = subprocess.run(["git", "rev-list", "--count", "--all"], cwd=w.repo, capture_output=True, text=True).stdout.strip()
@@ -575,8 +586,7 @@ def the_side_panel_names_each_workers_part_and_the_worker_view_switches_with_arr
         p.expect("ask anything", 15, "the input")
         p.expect("tests", 10, "the running worker's part in the panel")
         p.expect("done", 10, "the finished worker's state in the panel")
-        p.settle(0.5)
-        if "w1 codex" not in p.printed() or "w2 codex" not in p.printed():
+        if not wait_until(p, lambda p: "w1 codex" in p.printed() and "w2 codex" in p.printed(), 5):
             raise Fail(f"the panel should name the workers by their short ids:\n{p.screen_tail()}")
         p.send("/worker w1\r")
         p.expect("running 0:", 10, "the worker view's status")

@@ -267,6 +267,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn long_output(k: &mut Keeper) {
         for i in 0..(SHELL_KEEP_LINES + 10) {
             k.push(&format!("line {i}\n"), "grep -r x");
