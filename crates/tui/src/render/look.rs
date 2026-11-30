@@ -520,8 +520,12 @@ pub const OPEN_DOT: &str = "○";
 
 /// A percentage as a ten-dot meter.
 pub fn meter(pct: u8, lk: &Look) -> String {
-    let filled = (usize::from(pct.min(100)) + 5) / 10;
-    dots(filled, 10, Role::Ink, lk)
+    dots(meter_dots(pct), 10, Role::Ink, lk)
+}
+
+/// How many of a ten-dot meter's dots a percentage fills.
+pub fn meter_dots(pct: u8) -> usize {
+    (usize::from(pct.min(100)) + 5) / 10
 }
 
 /// The mode word in spaced capitals: `EDIT`. Ask, auto and shell are amber (the person

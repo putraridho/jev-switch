@@ -96,10 +96,13 @@ pub(super) fn text_width(app: &App) -> usize {
 /// What the screen shows now.
 fn frame(app: &mut App, style: Style) -> view::Frame {
     let (cols, rows) = size();
+    let now = Instant::now();
+    // What changed since the last frame starts its motion.
+    app.observe(now);
     if app.fullscreen {
         // Command output is laid out no wider than a sheet's box, so an open sheet is never cut.
         crate::tty::terminal_guard::set_width_cap(Some(text_width(app).min(view::sheet_room(cols))));
-        let (mut frame, pane) = view::render_full(app, cols, rows, Instant::now(), style);
+        let (mut frame, pane) = view::render_full(app, cols, rows, now, style);
         app.pane_rows = pane;
         if let Some(sheet) = app.sheet.as_mut() {
             sheet.page = view::sheet_page(sheet, rows);
@@ -111,7 +114,7 @@ fn frame(app: &mut App, style: Style) -> view::Frame {
         }
         frame
     } else {
-        view::render_within(app, cols, rows, Instant::now(), style)
+        view::render_within(app, cols, rows, now, style)
     }
 }
 
@@ -131,7 +134,7 @@ pub(super) fn show(screen: &mut Screen<std::io::Stdout>, app: &mut App, text: &s
     let width = text_width(app);
     let text = &text.split('\n').flat_map(|line| crate::render::wrap_styled(line, width)).collect::<Vec<_>>().join("\n");
     if app.fullscreen {
-        app.show(text);
+        app.show_at(text, Instant::now());
     } else {
         let f = frame(app, style);
         screen.print_above(text, &f);

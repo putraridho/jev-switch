@@ -130,7 +130,8 @@ mod tests {
         let step = crate::render::motion::LOOP_STEP;
         assert_eq!(working_meter(step * 2, &lk), format!("{ink}●●●\x1b[0m{empty}●●\x1b[0m"), "the meter moves");
         assert_eq!(working_meter(step * (WORKING_DOTS as u32 - 1), &lk), format!("{ink}●●●●●\x1b[0m"), "then fills");
-        assert_eq!(working_meter(Duration::ZERO, &lk), working_meter(step * WORKING_DOTS as u32, &lk), "the loop starts again");
+        assert_eq!(working_meter(Duration::ZERO, &lk), working_meter(step * (WORKING_DOTS as u32 + 1), &lk), "the loop empties, then starts again");
+        assert_eq!(working_meter(step * WORKING_DOTS as u32, &lk), format!("{empty}●●●●●\x1b[0m"), "empty for a step");
         let plain = Look::with(crate::render::Style::off(), crate::render::ColorDepth::TrueColor, crate::render::look::DARK);
         for t in [Duration::ZERO, step * 2, step * 7] {
             assert_eq!(working_meter(t, &plain), "●●●○○", "with colour off the meter keeps still and reads without colour");

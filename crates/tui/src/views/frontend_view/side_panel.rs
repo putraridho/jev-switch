@@ -69,7 +69,8 @@ pub(super) fn beside(chat: Vec<String>, panel: &[String], cw: usize, lk: &Look) 
 /// `… and N more`) so PLANS and CONTEXT stay; what still does not fit ends in `…`.
 pub(super) fn panel_rows(app: &App, now: Instant, height: usize, lk: &Look) -> Vec<String> {
     let mut below = Vec::new();
-    for block in [plans(app, lk), context(app, lk)] {
+    for (name, mut block) in [("plans", plans(app, now, lk)), ("context", context(app, lk))] {
+        super::arrive::section(app, name, &mut block, PANEL, now, lk);
         if !block.is_empty() {
             below.push(String::new());
             below.extend(block);
@@ -80,11 +81,9 @@ pub(super) fn panel_rows(app: &App, now: Instant, height: usize, lk: &Look) -> V
         below.push(lk.faint("/why for the whole decision"));
     }
     let mut rows = vec![String::new()];
-    if app.workers.is_empty() {
-        rows.extend(this_turn(app, now, lk));
-    } else {
-        rows.extend(team(app, now, height.saturating_sub(1 + below.len()), lk));
-    }
+    let (name, mut block) = if app.workers.is_empty() { ("this turn", this_turn(app, now, lk)) } else { ("team", team(app, now, height.saturating_sub(1 + below.len()), lk)) };
+    super::arrive::section(app, name, &mut block, PANEL, now, lk);
+    rows.extend(block);
     rows.extend(below);
     if rows.len() > height {
         rows.truncate(height.saturating_sub(1));
@@ -248,6 +247,7 @@ fn team_rows(app: &App, now: Instant, listed: usize, doing: bool, lk: &Look) -> 
     rows.push(line(mark, "planner", &planner_provider(app).unwrap_or_default(), &time, &|s| lk.ink(s)));
     let under = |text: &str| format!("  {}", lk.faint(&format!("└ {text}")));
     for wk in app.workers.iter().take(listed) {
+        let first = rows.len();
         let name = team::who(wk);
         let state = wk.status();
         let mark = team::mark(state, lk);
@@ -274,6 +274,11 @@ fn team_rows(app: &App, now: Instant, listed: usize, doing: bool, lk: &Look) -> 
             WorkerState::Failed => rows.push(line(mark, &name, "failed", &clock(wk.age_ms), &|s| lk.alert(&lk.style.strike(s)))),
             WorkerState::Stopped => rows.push(line(mark, &name, wk.role(), "stopped", &|s| lk.alert(s))),
         }
+        // A worker that joined or changed moves for a moment; one ready to review blinks its mark.
+        for row in &mut rows[first..] {
+            *row = super::arrive::worker_row(app, &wk.id, row, now, lk);
+        }
+        rows[first] = super::arrive::blink_mark(&rows[first], 0, state != WorkerState::Done || super::arrive::review_mark_shown(app, &wk.id, now));
     }
     if app.workers.len() > listed {
         rows.push(lk.faint(&format!("  … and {} more", app.workers.len() - listed)));
@@ -289,7 +294,7 @@ fn team_rows(app: &App, now: Instant, listed: usize, doing: bool, lk: &Look) -> 
 
 /// What a subscription has left, as a meter and a percentage, the time left on a cooldown, or
 /// its credit; `None` when nothing is known.
-fn plan_value(p: &crate::app::screen_state::ProviderChip, name_w: usize, lk: &Look) -> Option<String> {
+fn plan_value(p: &crate::app::screen_state::ProviderChip, name_w: usize, shown: usize, lk: &Look) -> Option<String> {
     match (&p.cooling, p.used, &p.credit) {
         // Its window is spent: a full meter in alert and when it comes back, the `in` left
         // off when the row would not fit the panel.
@@ -299,20 +304,26 @@ fn plan_value(p: &crate::app::screen_state::ProviderChip, name_w: usize, lk: &Lo
             let says = [format!("cools in {left}"), format!("cools {left}")].into_iter().find(|t| display_width(t) <= room).unwrap_or_else(|| format!("cools {left}"));
             Some(format!("{meter} {}", lk.alert(&says)))
         }
-        (None, Some(u), _) => Some(format!("{} {}", meter(u, lk), lk.secondary(&format!("{:>4}", format!("{u}%"))))),
+        (None, Some(u), _) => Some(format!("{} {}", dots(shown, 10, Role::Ink, lk), lk.secondary(&format!("{:>4}", format!("{u}%"))))),
         (None, None, Some(c)) => Some(lk.secondary(c)),
         _ => None,
     }
 }
 
 /// PLANS: each subscription's plan window as a dot meter, `claude ●●●●○○○○○○  42%`.
-fn plans(app: &App, lk: &Look) -> Vec<String> {
+/// A plan that just hit its limit blinks it three times; a meter that moved fills a dot at a time.
+fn plans(app: &App, now: Instant, lk: &Look) -> Vec<String> {
     let longest = app.providers.iter().map(|p| display_width(&p.name)).max().unwrap_or(0);
     let name_w = (longest + 2).clamp(NAME.0, NAME.1);
     let known: Vec<String> = app
         .providers
         .iter()
-        .filter_map(|p| plan_value(p, name_w, lk).map(|v| format!("{}{v}", lk.ink(&pad_to_width(&truncate_to_width(&p.name, name_w - 1), name_w)))))
+        .filter_map(|p| {
+            let shown = super::arrive::plan_dots(app, &p.name, p.used.map_or(0, crate::render::look::meter_dots), now);
+            let value = plan_value(p, name_w, shown, lk)?;
+            let value = if super::arrive::limit_shown(app, &p.name, now) { value } else { " ".repeat(display_width(&value)) };
+            Some(format!("{}{value}", lk.ink(&pad_to_width(&truncate_to_width(&p.name, name_w - 1), name_w))))
+        })
         .collect();
     if known.is_empty() {
         return Vec::new();
@@ -352,29 +363,37 @@ pub(super) fn team_strip(app: &App, now: Instant, w: usize, lk: &Look) -> Vec<St
         let state = wk.status();
         let id = wk.short_id();
         let mark = team::mark(state, lk);
-        parts.push(match state {
+        let mark = super::arrive::blink_mark(&mark, 0, state != WorkerState::Done || super::arrive::review_mark_shown(app, &wk.id, now));
+        let part = match state {
             WorkerState::Running => format!("{mark} {}", lk.secondary(&format!("{id} {}", clock(wk.age_ms)))),
             WorkerState::Starting => format!("{mark} {}", lk.faint(&id)),
             WorkerState::Done => format!("{mark} {}", lk.decide(&id)),
             WorkerState::Failed => format!("{mark} {}", lk.alert(&lk.style.strike(&id))),
             WorkerState::Stopped => format!("{mark} {}", lk.alert(&id)),
-        });
+        };
+        parts.push(super::arrive::worker_row(app, &wk.id, &part, now, lk));
     }
     // Ctrl-T opens the worker view (full screen, where the strip is drawn).
     let key = crate::render::look::keys(&[("ctrl t", "watch")], w, lk);
     let room = w.saturating_sub(display_width(&key) + 3);
     let row = if room >= 20 { super::layout::spread(&strip(&parts, room), &key, w) } else { strip(&parts, w) };
-    vec![row, crate::render::look::dashed(w, lk)]
+    let mut rows = vec![row, crate::render::look::dashed(w, lk)];
+    // The strip inks in as the team appears.
+    if let Some(since) = app.moved("section:team", now) {
+        rows = rows.iter().map(|r| app.motion.ink_row(r, since, lk)).collect();
+    }
+    rows
 }
 
 /// The plans strip above the input on a narrow terminal, `claude 42%   codex 18%   agy 7%`,
 /// under a dashed rule. Nothing when no plan is known.
-pub(super) fn plans_strip(app: &App, w: usize, lk: &Look) -> Vec<String> {
+pub(super) fn plans_strip(app: &App, now: Instant, w: usize, lk: &Look) -> Vec<String> {
     let parts: Vec<String> = app
         .providers
         .iter()
         .filter_map(|p| {
             let v = match (&p.cooling, p.used, &p.credit) {
+                (Some(left), _, _) if !super::arrive::limit_shown(app, &p.name, now) => " ".repeat(display_width(&format!("■ cools in {left}"))),
                 (Some(left), _, _) => lk.alert(&format!("■ cools in {left}")),
                 (None, Some(u), _) => lk.secondary(&format!("{u}%")),
                 (None, None, Some(c)) => lk.secondary(c),

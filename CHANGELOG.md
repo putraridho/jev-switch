@@ -10,6 +10,10 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **Paths and links are italic and underlined**, in ink, wherever they appear: in answers (links and file paths in backticks), step rows, the changed-files list, the side panel, the startup line and a `!command`'s log file. In answers, list numbers are bold.
 - **Prose wraps at 100 columns on wide screens.** Answers, your messages and thoughts stay readable, and step rows end their status in the same place; the chat column keeps its width.
 - **A `!command`'s head sits on the raised band**, with a faint `$`, `✓ exit 0` in green and a failure in bold rust. The `✓` on a turn's closing row is green.
+- **The full screen moves now, briefly and only on a change.** New chat rows (your message, a step, an answer, a notice) ink in through three colour steps, a block's rows one after another; a sheet, picker or view dims the screen in two steps, draws its bright top rule out from the centre and inks its rows in; approval, confirm and question cards and the `/` menu draw their rule across and ink in. Closing is instant. Everything lands within a third of a second.
+- **The side panel and the team strip move with the team.** A section draws its rule as it appears, a worker that joins flashes once and inks in, a worker that changes state inks in again, a worker ready to review blinks its `◆` twice, a plan that hits its limit blinks three times, and a plan meter moves a dot at a time when its usage changes.
+- **The working meter follows the design.** Its five dots fill one every 90 ms, empty, and start again, and the `●` of a running step pulses; the mode word in the status line is erased and typed again when the mode changes.
+- **Motion costs nothing when nothing moves.** The screen redraws at most 30 times a second and only while a motion plays, then stops; it stays off under `JEV_REDUCED_MOTION`/`REDUCE_MOTION`, with colour off (`NO_COLOR`, `--no-color`), in a pipe and with `-p`. Inline, only the live area moves (the meter, cards, the mode word, the team rows); the scrollback never changes.
 
 ## 1.18.0
 

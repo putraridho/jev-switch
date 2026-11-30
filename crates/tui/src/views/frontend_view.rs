@@ -11,6 +11,7 @@
 
 mod activity;
 mod approval;
+mod arrive;
 mod elicitation;
 mod chat;
 mod header;
@@ -29,6 +30,7 @@ use std::time::Instant;
 
 use crate::app::screen_state::App;
 use crate::render::look::Look;
+use crate::render::motion::Edge;
 use crate::render::{truncate_to_width, Style};
 use approval::{approval_card, confirm_rows};
 use chat::chat_rows;
@@ -133,18 +135,25 @@ fn live(app: &App, width: usize, budget: usize, now: Instant, style: Style, plac
     // The card or menu gets the rows left under what is above it, and at least a few: what
     // is above it gives way before the card does.
     let room = budget.saturating_sub(rows.len()).max(budget.min(CARD_FLOOR));
+    // A card or the menu opens: its top rule draws across and its rows ink in.
+    let opening = app.reveal("card", now);
+    let lk = th.look();
+    let open = |mut card: Vec<String>, edge| {
+        opening.rows(&mut card, w, edge, &lk);
+        card
+    };
     if let Some(e) = &app.elicitation {
         let (card, at) = elicitation::card(e, w, room, &th);
         cursor = at.map(|(r, c)| (rows.len() + r, c));
-        rows.extend(card);
+        rows.extend(open(card, Edge::Left));
     } else if let Some(c) = &app.confirm {
-        rows.extend(confirm_rows(&c.question, c.selected, w, room, &th));
+        rows.extend(open(confirm_rows(&c.question, c.selected, w, room, &th), Edge::Left));
     } else if let Some(a) = &app.approval {
-        rows.extend(approval_card(a, w, room, &th));
+        rows.extend(open(approval_card(a, w, room, &th), Edge::Left));
     } else {
         let (box_rows, at) = input_box(app, w, &th);
         if let Some(m) = &app.menu {
-            rows.extend(menu_rows(m, w, room.saturating_sub(box_rows.len() + 1), &th));
+            rows.extend(open(menu_rows(m, w, room.saturating_sub(box_rows.len() + 1), &th), Edge::Centre));
         }
         cursor = Some((rows.len() + at.0, at.1));
         rows.extend(box_rows);
@@ -173,7 +182,7 @@ pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: S
     let (team, plans) = if wide || room < STRIPS_MIN_CHAT {
         (Vec::new(), Vec::new())
     } else {
-        (side_panel::team_strip(app, now, w, &lk), side_panel::plans_strip(app, w, &lk))
+        (side_panel::team_strip(app, now, w, &lk), side_panel::plans_strip(app, now, w, &lk))
     };
     let chat_h = room - team.len() - plans.len();
     let cw = side_panel::chat_width(cols);
@@ -184,7 +193,7 @@ pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: S
     rows.extend(team);
     let chat = match &app.worker_view {
         Some(view) => worker_view::worker_rows(app, view, cw, chat_h, style),
-        None => chat_rows(app, cw, chat_h, style),
+        None => chat_rows(app, cw, chat_h, now, style),
     };
     if wide {
         let mut chat = chat;
@@ -198,25 +207,29 @@ pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: S
     rows.extend(live.rows);
     let mut cursor = live.cursor.map(|(r, c)| (r + top, c));
     // An open sheet sits over all of it until Esc closes it.
+    // Only the topmost box opens; one under it stays as it was.
+    let opening = app.reveal_sheet(now);
+    let open = if app.picker.is_none() && app.view.is_none() { opening } else { crate::render::motion::Reveal::OPEN };
     if let Some(sheet) = &app.sheet {
-        overlay::draw(&mut rows, sheet, w, &lk);
+        overlay::draw(&mut rows, sheet, w, &open, &lk);
         cursor = None;
     } else if let Some(selected) = app.stop_menu {
         let running = app.workers.iter().filter(|wk| wk.running).count();
         let text = crate::views::agent_orch::stop::stop_menu_text(selected, &side_panel::planner(app), running, w, style);
-        overlay::draw_keyed(&mut rows, &crate::app::screen_state::OpenSheet::new(&text), &crate::views::agent_orch::stop::KEYS, w, &lk);
+        overlay::draw_keyed(&mut rows, &crate::app::screen_state::OpenSheet::new(&text), &crate::views::agent_orch::stop::KEYS, w, &open, &lk);
         cursor = None;
     }
     // A view a command opened sits over everything and has the keys.
     if let Some((view, _)) = &app.view {
         let (vw, vh) = overlay::view_room(w, rows.len());
         let drawn = view.0.draw(vw, vh, &lk);
-        cursor = overlay::draw_view(&mut rows, &drawn, w, &lk);
+        let open = if app.picker.is_none() { opening } else { crate::render::motion::Reveal::OPEN };
+        cursor = overlay::draw_view(&mut rows, &drawn, w, &open, &lk);
     }
     // So does an open picker.
     if let Some(picker) = &app.picker {
         let body = picker.rows(crate::render::sheet::sheet_width(w.saturating_sub(2)), overlay::picker_room(height), &lk);
-        overlay::draw_rows(&mut rows, &body, w, &lk);
+        overlay::draw_rows(&mut rows, &body, w, &opening, &lk);
         cursor = None;
     }
     (Frame { rows, cursor }, chat_h)

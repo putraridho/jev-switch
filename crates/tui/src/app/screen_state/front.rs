@@ -69,7 +69,11 @@ impl App {
                 Some(live) => live.push_str(&text),
                 None => self.live_answer = Some(text),
             },
-            FrontMsg::AnswerReset => self.live_answer = None,
+            FrontMsg::AnswerReset => {
+                if self.live_answer.take().is_some_and(|t| !t.trim().is_empty()) {
+                    self.preview_dropped = Some(Instant::now());
+                }
+            }
             FrontMsg::View(view) => self.open_view(view),
             FrontMsg::Steered(text) => {
                 if let Some(at) = self.queue.iter().position(|q| *q == text) {
