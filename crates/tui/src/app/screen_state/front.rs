@@ -72,6 +72,7 @@ impl App {
                     self.queue.remove(at);
                 }
             }
+            FrontMsg::SessionTitle(title) => return vec![Action::SetTitle(title)],
         }
         Vec::new()
     }

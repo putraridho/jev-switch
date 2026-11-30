@@ -17,6 +17,7 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **`--help` lists `JEV_THEME`, `JEV_REDUCED_MOTION` and `JEV_INLINE`**, and the guide describes the new screen, the light theme, colour-off output and the screen-reader-friendly inline layout.
 - **The light theme keeps its green on 256-colour terminals** (`TERM=*256color` without `COLORTERM`): added lines and other green marks no longer turn grey.
 - **Inline code reads on 16-colour terminals**: where no background tint is available it is underlined instead of looking like prose.
+- **The tab says what the session is about.** After the first reply, a small model names the session in a few words from the first prompt and what the reply did, replacing the copy of the first line in the terminal tab and the header. It is one isolated call through the user's `claude` CLI (no tools, settings, memory or saved session); a `/rename` wins, `JEV_TITLE=off` turns it off, and if the call fails the first-message name stays.
 
 ### Full screen
 

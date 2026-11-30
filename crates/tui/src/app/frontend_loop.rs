@@ -27,6 +27,7 @@ use crate::render::Style;
 
 mod actions;
 mod status;
+mod title;
 mod tty_io;
 mod turn;
 #[cfg(test)]
@@ -140,6 +141,8 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
     // The tab title follows what the agent is doing, so a background tab says when it needs you.
     let mut title: Option<String> = None;
     let mut was_working = false;
+    // The model-written session title is asked for once, after the first answer.
+    let mut title_asked = false;
     let code = loop {
         // Idle: catch up with the session, then run the next queued message, if any.
         if let Some((repl, _)) = idle.as_mut() {
@@ -243,7 +246,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
             done = finished(&mut task) => {
                 let mut after = Vec::new();
                 match done {
-                    Some((repl, stops, flow)) => {
+                    Some((mut repl, stops, flow)) => {
                         let flow_code = match flow {
                             Flow::Continue => None,
                             Flow::Quit => Some(0),
@@ -253,6 +256,13 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                             mode_picked_during_turn = false;
                         } else {
                             app.mode = repl.engine.mode();
+                        }
+                        // A title that arrived while this turn ran takes effect now, unless
+                        // the person renamed the session in the meantime.
+                        if let Some(generated) = app.pending_title.take() {
+                            if title::still_auto_named(&repl) {
+                                repl.engine.sessions.set_name(Some(&generated));
+                            }
                         }
                         refresh(&mut app, &repl);
                         // The line may have opened or closed workers: read the registry now.
@@ -268,6 +278,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                             app.suggestion = answer.and_then(crate::input::suggest::next_prompt);
                             answer_seen = answer.map(String::from);
                         }
+                        title::ask_once(&repl, &mut title_asked);
                         idle = Some((repl, stops));
                         if let Some(c) = flow_code {
                             break c;

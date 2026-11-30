@@ -78,6 +78,9 @@ pub enum FrontMsg {
     /// An interactive view over the full screen (`/diff`, `/commit`, …); its answer goes back
     /// through the view itself. Inline the front drops it and the command hears nothing.
     View(crate::views::interactive::ViewBox),
+    /// A short title a small model wrote from the first prompt and reply, for the tab and
+    /// the header in place of the first message.
+    SessionTitle(String),
 }
 
 /// The full-screen layout is on (set once by the front before the session starts): commands
