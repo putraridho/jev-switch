@@ -45,6 +45,7 @@ const SENSITIVE_FOLDERS: &[&str] = &["keyrings", "keychains", "secrets", "creden
 /// of them or inside one (`HOME=/etc/x`, `TMPDIR=/usr/bin`).
 const SYSTEM_TOP: &[&str] = &[
     "bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "libx32", "proc", "sbin", "sys", "usr", "System", "Library", "Applications",
+    "Windows", "Program Files", "Program Files (x86)", "ProgramData",
 ];
 
 /// Top-level folders that hold other people's or the system's things: fine to be inside
@@ -52,9 +53,11 @@ const SYSTEM_TOP: &[&str] = &[
 /// `/tmp` itself is the usual temp folder and is allowed.
 const SHARED_TOP: &[&str] = &["home", "Users", "var", "private", "opt", "srv", "mnt", "media", "run", "root", "Volumes"];
 
-/// Absolute, and made of plain names only (no `.` or `..`).
+/// Absolute, and made of plain names only (no `.` or `..`) after its root (`/`, or a drive
+/// and `\` on Windows).
 fn is_plain_absolute(path: &Path) -> bool {
-    path.is_absolute() && path.components().skip(1).all(|c| matches!(c, Component::Normal(_)))
+    let mut parts = path.components().skip_while(|c| matches!(c, Component::Prefix(_)));
+    path.is_absolute() && matches!(parts.next(), Some(Component::RootDir)) && parts.all(|c| matches!(c, Component::Normal(_)))
 }
 
 /// The plain names of a path, as text.

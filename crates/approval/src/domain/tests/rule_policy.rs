@@ -1,5 +1,8 @@
 use super::*;
 
+// Unix folder layouts as data (`/home/u`, `/etc`, `/tmp`): on Windows a path without a drive is
+// not absolute, so these cases mean nothing there (the Windows spelling has its own test).
+#[cfg(unix)]
 #[test]
 fn file_rules_use_the_absolute_path_spelling_and_the_right_field() {
     let rule = |tool: &str, input: Value, blocked: Option<&str>| allow_rule(tool, &tool_input_from_json(&input), blocked, &places());
@@ -20,6 +23,9 @@ fn file_rules_use_the_absolute_path_spelling_and_the_right_field() {
     assert_eq!(rule("Read", json!({"file_path": "x"}), Some("/home/u/data/f.txt")).as_deref(), Some("Read(//home/u/data/**)"));
 }
 
+// Unix folder layouts as data (`/home/u`, `/etc`, `/tmp`): on Windows a path without a drive is
+// not absolute, so these cases mean nothing there (the Windows spelling has its own test).
+#[cfg(unix)]
 #[test]
 fn a_write_rule_is_only_for_a_plain_project_file_or_a_grantable_folder() {
     let rule = |tool: &str, path: &str| rule_for(tool, &tool_input_from_json(&json!({"file_path": path})), None, &places());
@@ -48,6 +54,27 @@ fn a_write_rule_is_only_for_a_plain_project_file_or_a_grantable_folder() {
     }
     assert_eq!(rule("Write", "/home/u/notes/todo.md").as_deref(), Ok("Edit(//home/u/notes/todo.md)"));
     assert_eq!(rule("Write", "/tmp/build/out.txt").as_deref(), Ok("Edit(//tmp/build/out.txt)"));
+}
+
+#[cfg(windows)]
+#[test]
+fn on_windows_a_rule_spells_the_path_as_claude_code_compares_it() {
+    let places = Places { project: PathBuf::from(r"C:\work\app"), home: Some(PathBuf::from(r"C:\Users\u")), temp: PathBuf::from(r"C:\Temp"), disk: crate::domain::grantable::Disk(std::sync::Arc::new(crate::infrastructure::path_facts::SystemPathFacts)) };
+    let rule = |tool: &str, path: &str| rule_for(tool, &tool_input_from_json(&json!({"file_path": path})), None, &places);
+    assert_eq!(rule("Write", r"C:\work\app\src\a.rs").as_deref(), Ok("Edit(//c/work/app/src/a.rs)"));
+    assert_eq!(rule("Write", r"src\b.rs").as_deref(), Ok("Edit(//c/work/app/src/b.rs)"));
+    assert_eq!(rule("Read", r"C:\Users\u\notes\todo.md").as_deref(), Ok("Read(//c/Users/u/notes/**)"));
+    assert_eq!(rule("Write", r"C:\Temp\build\out.txt").as_deref(), Ok("Edit(//c/Temp/build/out.txt)"));
+    for (path, want) in [
+        (r"C:\work\app\.claude\settings.local.json", Refusal::SensitiveFile),
+        (r"C:\Users\u\.ssh\config", Refusal::FolderTooBroad),
+        (r"C:\Users\u\notes.txt", Refusal::FolderTooBroad),
+        (r"C:\Windows\System32\x.dll", Refusal::FolderTooBroad),
+        (r"D:\other\a.rs", Refusal::FolderTooBroad),
+        ("/tmp/x.txt", Refusal::FolderTooBroad),
+    ] {
+        assert_eq!(rule("Write", path), Err(want), "{path}");
+    }
 }
 
 #[cfg(unix)]

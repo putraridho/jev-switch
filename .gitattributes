@@ -1,0 +1,3 @@
+# Check text files out with LF everywhere: tests compare against fixtures and golden files byte
+# for byte, and a Windows checkout would otherwise turn them into CRLF.
+* text=auto eol=lf

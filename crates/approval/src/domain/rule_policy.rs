@@ -49,9 +49,37 @@ pub fn local_settings_trusted(origin: LocalSettingsOrigin, written_by_jev: impl 
     }
 }
 
-/// Claude Code's spelling of an absolute path in a rule: `//` and the path.
+/// Claude Code's spelling of an absolute path in a rule: `//` and the path. On Windows
+/// Claude Code matches paths in their POSIX form (`C:\Users\a` is `/c/Users/a`), so the rule
+/// for it is `//c/Users/a`.
 pub(super) fn abs_path_rule(path: &Path) -> String {
-    format!("/{}", path.display())
+    format!("/{}", posix_form(path))
+}
+
+/// `path` as Claude Code compares it: unchanged on Unix; on Windows the drive as a lower-case
+/// first folder and `/` between names.
+fn posix_form(path: &Path) -> String {
+    if !cfg!(windows) {
+        return path.display().to_string();
+    }
+    let mut out = String::new();
+    for part in path.components() {
+        match part {
+            Component::Prefix(p) => match p.kind() {
+                std::path::Prefix::Disk(d) | std::path::Prefix::VerbatimDisk(d) => out.push_str(&format!("/{}", (d as char).to_ascii_lowercase())),
+                _ => out.push_str(&p.as_os_str().to_string_lossy().replace('\\', "/")),
+            },
+            Component::RootDir => {}
+            other => {
+                out.push('/');
+                out.push_str(&other.as_os_str().to_string_lossy());
+            }
+        }
+    }
+    if out.is_empty() {
+        out.push('/');
+    }
+    out
 }
 
 /// `path` as long as it names one place: no wildcards, `..`, parentheses or control characters.

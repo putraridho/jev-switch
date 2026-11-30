@@ -1,5 +1,8 @@
 use super::*;
 
+// Unix folder layouts as data (`/home/u`, `/etc`, `/tmp`): on Windows a path without a drive is
+// not absolute, so these cases mean nothing there (the Windows spelling has its own test).
+#[cfg(unix)]
 #[test]
 fn unsafe_home_or_temp_folders_make_nothing_grantable_through_them() {
     let with = |home: Option<&str>, temp: &str| Places { project: project().to_path_buf(), home: home.map(PathBuf::from), temp: PathBuf::from(temp), disk: crate::domain::grantable::Disk(std::sync::Arc::new(crate::infrastructure::path_facts::SystemPathFacts)) };

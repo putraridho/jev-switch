@@ -9,6 +9,9 @@ fn recorded() -> (Value, String) {
     (ev["request"]["input"].clone(), ev["request"]["blocked_path"].as_str().unwrap().to_string())
 }
 
+// Unix folder layouts as data (`/home/u`, `/etc`, `/tmp`): on Windows a path without a drive is
+// not absolute, so these cases mean nothing there (the Windows spelling has its own test).
+#[cfg(unix)]
 #[test]
 fn a_path_blocked_bash_call_gets_its_folder_and_a_command_rule() {
     let (input, blocked) = recorded();
@@ -17,6 +20,9 @@ fn a_path_blocked_bash_call_gets_its_folder_and_a_command_rule() {
     assert_eq!(plan.label(), "Bash(touch:*) and folder /tmp/spike");
 }
 
+// Unix folder layouts as data (`/home/u`, `/etc`, `/tmp`): on Windows a path without a drive is
+// not absolute, so these cases mean nothing there (the Windows spelling has its own test).
+#[cfg(unix)]
 #[test]
 fn without_a_safe_command_rule_the_folder_is_still_remembered_alone() {
     let (_, blocked) = recorded();
@@ -39,6 +45,9 @@ fn a_folder_that_is_a_folder_is_allowed_as_itself_and_a_file_by_its_parent() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// Unix folder layouts as data (`/home/u`, `/etc`, `/tmp`): on Windows a path without a drive is
+// not absolute, so these cases mean nothing there (the Windows spelling has its own test).
+#[cfg(unix)]
 #[test]
 fn only_folders_inside_home_or_temp_that_hold_no_secrets_are_granted_for_good() {
     let places = places();
@@ -88,6 +97,9 @@ fn a_symbolic_link_inside_home_cannot_lead_a_grant_out_of_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// Unix folder layouts as data (`/home/u`, `/etc`, `/tmp`): on Windows a path without a drive is
+// not absolute, so these cases mean nothing there (the Windows spelling has its own test).
+#[cfg(unix)]
 #[test]
 fn other_blocked_tools_keep_their_rules_and_add_no_folder() {
     let plan = always_plan("Read", &tool_input_from_json(&json!({"file_path": "x"})), Some("/home/u/data/f.txt"), &places()).unwrap();
