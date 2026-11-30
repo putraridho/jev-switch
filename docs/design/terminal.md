@@ -7,25 +7,49 @@ are in `/home/claude/terminal-design/v2/*.png` (main screens) and `/home/claude/
 
 ## Rules
 
-- **Ink is the only accent.** Nothing is filled: no filled rows, no filled badges. A selected row gets `▸ `
+- **Ink is the only accent.** Nothing is filled except two faint bands in the chat (your message on
+  `panel`, a shell command on `raised`): no filled badges. A selected row gets `▸ `
   and full ink; the rest stay secondary.
-- **Colour means one thing each.** Rust (`alert`) = stopped or failed. Amber (`decide`) = the person decides
-  (approval, review, log in, `ASK`/`AUTO`/`SHELL` modes). Green (`added`) = added lines and passes. Nothing
-  else is coloured. Providers are named, never coloured.
+- **Colour marks status only.** Rust (`alert`) = stopped or failed. Amber (`decide`) = the person decides or
+  waits (approval, review, log in, limits, `ASK`/`AUTO`/`SHELL` modes). Green (`added`) = done: added lines,
+  passes, `✓ exit 0`. Nothing else is coloured; structure comes from weight (bold verbs and speakers),
+  italic-underlined paths and the `panel`/`raised` bands. Providers are named, never coloured.
 - **Rules carry structure.**
   - Header: `JEV ── ~/folder ── branch ───────────── 14:02`.
   - Section titles are spaced capitals set into a faint rule: `TEAM ──────────── 2 LIVE`.
   - A menu or sheet opens with a short bright edge, then its title (strong) set into a faint rule with faint
     meta: `━━ MODEL ──────── now opus` (not a heavy rule across the width), details
     below a dashed rule `┄┄┄`.
-- **Speakers sit in a left column** (7 columns): `you`, `opus`, `codex`, `w1`. No bar, no shaded band behind
-  your message. Tool steps and hand-offs sit under an empty gutter: `→ read   src/importer.rs`,
-  `⇉ tests for the empty case`, and the worker that carried it under it (`w1 codex · done`, with
-  `· took over from w2 agy` on a retry). Where the turn went is a step too: `→ route  claude · sonnet-5-5   explain`.
-  Answer prose is painted in ink, never the terminal's own foreground.
-- **A `!command`** prints as one block once it ends: `$ cmd ┄┄┄ ✓ exit 0 · 0.1s` (or a solid rule and an alert
-  `✗ exit 101 · 48s`), `⋮ N lines above` when only the tail is kept, the output, then what goes with the next
-  message. No `you` row repeats it; while it runs its newest line is the working row's activity.
+- **Speakers sit in a left column** (7 columns), in bold ink: `you`, `opus`, `codex`, `w1`. Your message row
+  sits on a faint `panel` band across the whole chat width (only where a background can be painted: none at
+  16 colours or with colour off), with the time it was sent faint and flush right.
+- **Step rows** sit under an empty gutter: a faint `→`, the verb in bold ink in a 7-column verb column, the
+  detail in ink and meta faint: `→ route  codex · gpt-6.1-sol   review · first turn`. A run of tool calls
+  prints as one row (`→ read   9 files · searched 1 · ran 1 command`) with its status flush right where the
+  prose ends: `● reading 1` (faint) while calls are out, then `✓ all exit 0` (added) when commands ran, or
+  `· 1 failed` (alert) when a call failed. While it runs the row is drawn under the chat (inline: above the
+  working row) and enters the transcript once the run is over. Hand-offs are `⇉ tests for the empty case`
+  with the worker under them (`w1 codex · done`, `· took over from w2 agy` on a retry).
+- **Shell commands the model runs.** Commands that only look (`sed`, `nl`, `cat`, `head`, `tail`, `wc`, `rg`,
+  `grep`, `find`, `ls`, `git show/diff/log/status`, `gh pr view/diff`, …, every part of a pipe or `&&` chain)
+  are counted in the run's row. Any other command is one row on the `raised` band across the chat width:
+  `$ cargo test -p watch   ✗ exit 101 · 2.3s`, a faint `$`, the command in ink cut to fit, the real exit status
+  right (`✓ exit 0 · 0.1s` added; `✗ exit N · time` bold alert, only when the command as a whole exited
+  non-zero). No output in the chat; it goes to the model.
+- **Thoughts** stay out of the transcript: the latest shows faint italic on the working row
+  (`● thinking · …`), and the closing row counts them: `Worked for 3m 04s · ✓ codex · 8 thoughts in /thinking`.
+  `/thinking on` prints them in full instead.
+- **Paths and links** are italic and underlined, in ink (no colour): in answers (markdown links, bare
+  `https://` links, backticked words that look like files), step rows, the changed-files list, the side
+  panel and the startup line.
+- **Answers**: headings, `**labels**` and list numbers bold; code spans keep the raised tint. Prose, your
+  messages and thoughts wrap at `min(width, 100)` columns (`look::PROSE_MAX`; `look::turn_width` adds the
+  gutter); the chat column keeps its width. Answer prose is painted in ink, never the terminal's own
+  foreground.
+- **A `!command`** prints as one block once it ends: its head on the raised band, `$ cmd ┄┄┄ ✓ exit 0 · 0.1s`
+  (or a solid rule and a bold alert `✗ exit 101 · 48s`), `⋮ N lines above` when only the tail is kept, the
+  output, then what goes with the next message (the log file as a link). No `you` row repeats it; while it
+  runs its newest line is the working row's activity.
 - **The `/` menu** rows are a few words (at most 40 columns, no backticks) with the command flush right; the
   input line under it is the filter, the key row ends with the live count (`61 commands`).
 - **Input** is a `›` prompt on an underline (empty colour), not a box. Shell input uses an amber `$`.
@@ -64,7 +88,10 @@ keycaps in reverse video.
 Use these, don't re-implement them:
 
 - `Look::new(style)`, with painters: `ink`, `secondary`, `faint`, `empty`, `rule_ink`, `alert`, `decide`,
-  `added`, `strong`, `keycap`, `on_raised`, `on_panel`, `del_line`, `add_line`.
+  `added`, `strong`, `strong_alert`, `link` (italic underline), `keycap`, `on_raised`, `on_panel`,
+  `band(row, width, bg)` (a row on a tint across the width), `del_line`, `add_line`.
+- `PROSE_MAX`, `turn_width(width)`.
+- Turn rows: `render::roles` (`sent`, `tool`, `group`, `shell`, `prose`, `result`).
 - `header(brand, parts, right, width, lk)`.
 - `section(label, right, width, lk)`.
 - `gutter(speaker, lines, width, lk)`, `GUTTER`.
@@ -79,7 +106,8 @@ All are width-safe (cut to `width`, never wrap) and plain text with colour off.
 
 ## Must keep
 
-- No escape bytes under pipes, `-p`, `--no-color`, `NO_COLOR`; respect `JEV_THEME` (light/dark/mono).
+- No escape bytes under pipes, `-p`, `--no-color`, `NO_COLOR` (bold, italic and underline are SGR too: they
+  go with colour); respect `JEV_THEME` (light/dark/mono). Inline matches the full screen.
 - Every row cut to the width given; nothing wraps.
 - Keyboard shortcuts never take keys the input box uses (Ctrl-A, B, C, D, E, F, H, J, K, L, R, U, W) or keys
   terminals send as others (Ctrl-M = Enter, Ctrl-I = Tab).

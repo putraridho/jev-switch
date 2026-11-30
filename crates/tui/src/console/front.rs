@@ -53,6 +53,10 @@ pub enum FrontMsg {
     TurnEnded,
     /// The model the turn runs on, `provider · model`.
     Label(String),
+    /// The run of tool calls going on now, laid out for the chat (its row with `● reading 1`,
+    /// and the rows of commands that are done): drawn under the conversation until the run
+    /// ends and prints for good. Empty: no run is going on.
+    Run(Vec<String>),
     /// What the model is doing right now (the last tool call, "stopping...").
     Activity(String),
     /// A tool call waits for the person.

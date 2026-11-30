@@ -401,7 +401,7 @@ impl engine::Ui for DesktopChatUi {
                     },
                 });
             }
-            engine::Event::ToolResult { ok, text } => {
+            engine::Event::ToolResult { ok, text, .. } => {
                 let preview: String = text.chars().take(240).collect();
                 self.sink.emit(ChatEvent::ToolActivity {
                     tool: ChatToolCall {
@@ -633,6 +633,7 @@ mod tests {
         ui.event(&engine::Event::ToolResult {
             ok: true,
             text: "done".to_owned(),
+            exit: Some(0),
         });
         ui.note("line 1\n\nline 2");
 

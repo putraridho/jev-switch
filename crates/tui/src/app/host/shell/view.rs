@@ -6,6 +6,7 @@
 //! code builds is cut to the width (the command's own output lines are left whole).
 
 use crate::render::grouped;
+use crate::render::roles::shell::paint_status;
 use super::ShellRun;
 use crate::render::look::{rule, Look};
 use crate::render::wrap::wrap_to_width;
@@ -41,8 +42,9 @@ fn lines_above(run: &ShellRun) -> Option<String> {
     })
 }
 
-/// The block's head: `$ git status --short ┄┄┄┄ ✓ exit 0 · 0.1s` (dashed, the exit secondary)
-/// on success; a solid rule and `✗ exit 101 · 48s` in alert when it failed, `■ stopped · 3.0s`
+/// The block's head on the raised band: a faint `$`, the command in ink, then
+/// `┄┄┄┄ ✓ exit 0 · 0.1s` (dashed, the exit in added) on success; a solid rule and
+/// `✗ exit 101 · 48s` in bold alert when it failed, `■ stopped · 3.0s`
 /// when the person stopped it, `✗ could not start: …` when it never ran.
 pub fn head(run: &ShellRun, width: usize, lk: &Look) -> String {
     let took = took_label(run.took);
@@ -55,14 +57,12 @@ pub fn head(run: &ShellRun, width: usize, lk: &Look) -> String {
     };
     // The status keeps its room; the command gives way first.
     let status = truncate_to_width(&status, width.saturating_sub(4).max(1));
-    let shown = truncate_to_width(&format!("$ {}", crate::render::clean(&run.command)), width.saturating_sub(display_width(&status) + 3).max(1));
-    let fill = width.saturating_sub(display_width(&shown) + display_width(&status) + 2).max(1);
-    let row = if ok {
-        format!("{} {} {}", lk.ink(&shown), lk.rule_ink(&"┄".repeat(fill)), lk.secondary(&status))
-    } else {
-        format!("{} {} {}", lk.ink(&shown), lk.rule_ink(&rule(fill)), lk.alert(&status))
-    };
-    truncate_to_width(&row, width)
+    let command = truncate_to_width(&crate::render::clean(&run.command), width.saturating_sub(display_width(&status) + 5).max(1));
+    let fill = width.saturating_sub(display_width(&command) + 2 + display_width(&status) + 2).max(1);
+    let edge = if ok { lk.rule_ink(&"┄".repeat(fill)) } else { lk.rule_ink(&rule(fill)) };
+    let row = format!("{} {} {edge} {}", lk.faint("$"), lk.ink(&command), paint_status(&status, ok, lk));
+    // On the raised band, like the commands the model runs.
+    lk.band(&row, width, lk.palette.raised)
 }
 
 /// One line of the command's output: indented, secondary, its failure words in alert.
@@ -113,7 +113,7 @@ pub fn goes_with_next(run: &ShellRun, width: usize, lk: &Look) -> Vec<String> {
         return vec![truncate_to_width(&lk.faint("the output goes with your next message"), width)];
     };
     let capped = if full.capped { " (cut at 50 MB)" } else { "" };
-    let mut rows = vec![truncate_to_width(&format!("{}{}{}", lk.secondary(&format!("All {} lines are in ", grouped(full.lines as u64))), lk.ink(&full.path), lk.faint(capped)), width)];
+    let mut rows = vec![truncate_to_width(&format!("{}{}{}", lk.secondary(&format!("All {} lines are in ", grouped(full.lines as u64))), lk.link(&full.path), lk.faint(capped)), width)];
     let kept = run.output.lines().count();
     let errors = match full.notable_total {
         0 => String::new(),
@@ -125,16 +125,7 @@ pub fn goes_with_next(run: &ShellRun, width: usize, lk: &Look) -> Vec<String> {
     rows
 }
 
-/// How long it ran: `0.1s` under ten seconds, then `48s`, `2m05s`.
-pub fn took_label(took: std::time::Duration) -> String {
-    let ms = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
-    if ms < 10_000 {
-        format!("{:.1}s", ms as f64 / 1000.0)
-    } else {
-        jev_shared::domain::wording::human_duration(ms)
-    }
-}
-
+pub use crate::render::took_label;
 
 #[cfg(test)]
 mod tests {
@@ -179,9 +170,10 @@ mod tests {
         let alert = lk.alert("x").replace("x\x1b[0m", "");
         let secondary = lk.secondary("x").replace("x\x1b[0m", "");
         let failed = head(&run(Some(101), 48_000), 40, &lk);
-        assert!(failed.contains(&lk.alert("✗ exit 101 · 48s")) && !failed.contains(&secondary), "{failed:?}");
+        assert!(failed.contains(&lk.strong_alert("✗ exit 101 · 48s")) && !failed.contains(&secondary), "{failed:?}");
         let ok = head(&run(Some(0), 100), 40, &lk);
-        assert!(!ok.contains(&alert) && ok.contains(&secondary), "{ok:?}");
+        assert!(!ok.contains(&alert) && ok.contains(&lk.added("✓ exit 0 · 0.1s")) && ok.contains(&lk.faint("$")), "{ok:?}");
+        assert!(ok.contains("\x1b[48;2;38;37;41m") && strip_ansi(&ok).chars().count() == 40, "on the raised band across the width: {ok:?}");
         let line = output_line("test result: FAILED. 213 passed; 1 failed", &lk);
         assert!(line.contains(&lk.alert("FAILED")), "{line:?}");
         assert!(!line.contains(&lk.alert("failed")), "only the shouted word: {line:?}");
@@ -189,7 +181,7 @@ mod tests {
     }
 
     #[test]
-    fn a_long_output_names_its_file_with_the_path_in_ink() {
+    fn a_long_output_names_its_file_with_the_path_as_a_link() {
         let full = FullOutput { path: ".jev/outputs/1795952-cargo-test-workspace.log".into(), lines: 5031, bytes: 1, capped: false, notable: vec!["e".into(); 3], notable_total: 3, head: Vec::new() };
         let r = ShellRun { output: (0..200).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n"), truncated: true, full: Some(full), ..run(Some(101), 48_000) };
         let rows = goes_with_next(&r, 80, &plain());
@@ -203,7 +195,7 @@ mod tests {
         );
         assert_eq!(block(&r, 80, &plain())[1], "  ⋮ 4,831 lines above", "only the tail shows");
         let lk = colour();
-        assert!(goes_with_next(&r, 80, &lk)[0].contains(&lk.ink(".jev/outputs/1795952-cargo-test-workspace.log")));
+        assert!(goes_with_next(&r, 80, &lk)[0].contains(&lk.link(".jev/outputs/1795952-cargo-test-workspace.log")));
         assert!(goes_with_next(&r, 20, &lk).iter().all(|row| display_width(row) <= 20));
     }
 

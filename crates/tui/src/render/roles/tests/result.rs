@@ -11,14 +11,14 @@ use crate::render::ColorDepth;
     #[test]
     fn a_failed_call_under_the_run_says_what_and_how_it_failed() {
         let out = "running 4 tests\ntest empty ... FAILED\n\ntest result: FAILED. 3 passed; 1 failed";
-        let rows = tool_failure_rows("Bash cargo test parser", true, out, Path::new("/p"), OFF, 80);
+        let rows = tool_failure_rows("Bash cargo test parser", false, out, Path::new("/p"), OFF, 80);
         assert_eq!(
             rows,
             vec![
                 "       ✗ bash   cargo test parser",
-                "                test result: FAILED. 3 passed; 1 failed  (+2 lines)",
                 "                running 4 tests",
                 "                test empty ... FAILED",
+                "                test result: FAILED. 3 passed; 1 failed",
             ]
         );
         let rows = tool_failure_rows_in("Read /p/a.rs", false, "no such file", Path::new("/p"), &truecolor(), 80);
@@ -40,8 +40,8 @@ use crate::render::ColorDepth;
         assert_eq!(r("Edit", true, "The file was updated"), None, "the diff above says it");
         let quiet = tool_result_row_in("Read", true, "a", &truecolor(), 80).unwrap_or_default();
         assert!(quiet.contains("38;2;138;132;120"), "a result that went well is faint: {quiet:?}");
-        let failing = tool_result_row_in("Bash", true, "test empty ... FAILED\ntest result: FAILED. 3 passed; 1 failed", &truecolor(), 80).unwrap_or_default();
-        assert!(failing.contains(&format!("\x1b[{ALERT}mtest result: FAILED")) && strip_ansi(&failing).contains("✗ test result"), "a failing test run is a failure, not a quiet line: {failing:?}");
+        let logged = tool_result_row_in("Bash", true, "test empty ... FAILED\ntest result: FAILED. 3 passed; 1 failed", &truecolor(), 80).unwrap_or_default();
+        assert!(!logged.contains(ALERT) && !strip_ansi(&logged).contains('✗'), "only the exit status says a command failed: {logged:?}");
         assert!(tool_result_row_in("Bash", false, "boom", &truecolor(), 80).is_some_and(|s| s.contains(&format!("\x1b[{ALERT}mboom"))));
         let styled = tool_result_row("Bash", false, "boom", ON, 80).unwrap_or_default();
         assert_eq!(strip_ansi(&styled), under("✗ boom"));

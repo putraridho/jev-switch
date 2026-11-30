@@ -126,7 +126,7 @@ def a_typed_prompt_runs_a_turn_with_tools_answer_and_summary(w):
         prompt_ready(p)
         p.send("explain the code quick\r")
         p.expect("you    explain the code quick", 15, "the sent message, kept in the scrollback")
-        p.expect("→ explored 1 file", 15, "the run of tool calls as one row")
+        p.expect("→ read   1 file", 15, "the run of tool calls as one row")
         p.expect(ANSWER, 15, "the answer")
         p.expect("✓ claude", 15, "the turn summary")
         summary = wait_prompt(p, 15, "the next prompt")

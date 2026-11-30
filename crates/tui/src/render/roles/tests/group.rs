@@ -10,25 +10,33 @@ use crate::render::ColorDepth;
             g.call(t);
         }
         g.edit("/p/src/parser.rs", 4, 12);
-        assert_eq!(tool_group_row(&g, OFF, 140), "       → edited parser.rs, explored 1 directory, 2 files, 1 search, 1 fetch, ran 2 commands, called 1 tool   +12 −4");
+        assert_eq!(
+            tool_group_row(&g, OFF, 200),
+            "       → edit   parser.rs · read 2 files · listed 1 folder · searched 1 · fetched 1 page · ran 2 commands · called 1 tool   +12 −4  ✓ all exit 0"
+        );
         let mut new = ToolGroup::default();
         new.call("Write");
         new.edit("README.md", 0, 3);
         new.call("Bash");
         new.failed();
-        assert_eq!(tool_group_row(&new, OFF, 80), "       → created README.md, ran 1 command   +3 · 1 failed", "file names keep their case");
-        let on = tool_group_row_in(&new, &Look::with(ON, ColorDepth::TrueColor, crate::render::look::DARK), 80);
-        assert!(on.contains("\x1b[38;2;179;172;160mcreated") && on.contains("\x1b[38;2;156;203;138m+3") && on.contains("\x1b[38;2;239;125;97m· 1 failed"), "{on:?}");
+        let row = tool_group_row(&new, OFF, 80);
+        assert!(row.starts_with("       → create README.md · ran 1 command   +3") && row.ends_with("· 1 failed"), "file names keep their case: {row:?}");
+        let lk = Look::with(ON, ColorDepth::TrueColor, crate::render::look::DARK);
+        let on = tool_group_row_in(&new, None, &lk, 80);
+        assert!(on.contains(&lk.strong("create")) && on.contains(&lk.faint("→")) && on.contains(&lk.added("+3")) && on.contains(&lk.alert("· 1 failed")), "{on:?}");
         assert_eq!(strip_ansi(&tool_group_row(&new, ON, 80)), tool_group_row(&new, OFF, 80));
         let mut reads = ToolGroup::default();
         reads.call("Read");
-        assert_eq!(tool_group_row(&reads, OFF, 80), "       → explored 1 file");
+        assert_eq!(tool_group_row(&reads, OFF, 80), "       → read   1 file", "no commands, nothing to say on the right");
+        let live = tool_group_live_row(&reads, Some((ToolKind::File, 1)), OFF, 200);
+        assert!(live.ends_with("● reading 1") && crate::render::display_width(&live) == 107, "flush right where the prose ends: {live:?}");
         let mut many = ToolGroup::default();
         for f in ["a.rs", "b.rs", "c.rs"] {
             many.call("Edit");
             many.edit(f, 1, 1);
         }
-        assert_eq!(tool_group_row(&many, OFF, 80), "       → edited 3 files   +3 −3");
+        assert_eq!(tool_group_row(&many, OFF, 80), "       → edit   3 files   +3 −3");
         assert!(crate::render::display_width(&tool_group_row(&g, OFF, 30)) <= 30);
-        assert!(tool_failed("Bash", true, "test result: FAILED. 1 failed") && tool_failed("Read", false, "") && !tool_failed("Read", true, "FAILED"));
+        assert!(tool_failed("Read", false, "") && !tool_failed("Read", true, "FAILED"));
+        assert!(!tool_failed("Bash", true, "test result: FAILED. 1 failed"), "only the exit status says a command failed");
     }

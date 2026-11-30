@@ -42,7 +42,7 @@ impl Delegator {
                 }
                 step(WorkerStep::Tool(summary.clone()));
             }
-            Event::ToolResult { ok, text } => step(WorkerStep::Result { ok: *ok, text: text.clone() }),
+            Event::ToolResult { ok, text, .. } => step(WorkerStep::Result { ok: *ok, text: text.clone() }),
             Event::Text(text) if !text.trim().is_empty() => step(WorkerStep::Said(text.clone())),
             Event::Thinking(text) if !text.trim().is_empty() => step(WorkerStep::Thought(text.clone())),
             Event::Plan(plan) => lock(&self.runtime).note_plan(spec.provider, plan.clone()),

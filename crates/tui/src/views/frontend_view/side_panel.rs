@@ -161,7 +161,7 @@ fn this_turn(app: &App, now: Instant, lk: &Look) -> Vec<String> {
     if let Some(work) = &app.working {
         let label = if work.label == "thinking" { "thinking".to_string() } else { who(&work.label) };
         rows.push(format!("{} {}", lk.ink("●"), lk.ink(&label)));
-        rows.push(lk.secondary(&super::doing(work.activity.as_deref())));
+        rows.push(super::activity::doing_row(work.activity.as_deref(), lk));
         rows.push(String::new());
         // Whole seconds, like the working row: a millisecond clock would redraw the row every frame.
         rows.push(fact("time", &working_time(now.duration_since(work.started)), lk));

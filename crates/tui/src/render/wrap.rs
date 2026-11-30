@@ -15,6 +15,8 @@ pub(super) enum Span {
     Code,
     /// The target of a link: dimmed, and never broken across rows.
     Dim,
+    /// A link or a file path: italic and underlined in ink, never broken across rows.
+    Link,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,7 +70,7 @@ pub(super) fn wrap_words(words: &[Word], avail: usize) -> Vec<Vec<Word>> {
     let avail = avail.max(1);
     let (mut lines, mut cur, mut cw): (Vec<Vec<Word>>, Vec<Word>, usize) = (Vec::new(), Vec::new(), 0);
     for word in words {
-        let pieces = if word_width(word) > avail && !is_url(&word_text(word)) && !word.iter().all(|t| t.span == Span::Dim) {
+        let pieces = if word_width(word) > avail && !is_url(&word_text(word)) && !word.iter().all(|t| matches!(t.span, Span::Dim | Span::Link)) {
             split_word(word, avail)
         } else {
             vec![word.clone()]

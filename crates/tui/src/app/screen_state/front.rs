@@ -12,10 +12,12 @@ impl App {
             FrontMsg::TurnStarted => {
                 self.live_answer = None;
                 self.turn_started_ms = Some(jev_shared::infrastructure::jsonl_log::now_ms());
+                self.run_rows.clear();
                 self.working = Some(Working { label: "thinking".into(), activity: None, started: Instant::now() });
             }
             FrontMsg::TurnEnded => {
                 self.live_answer = None;
+                self.run_rows.clear();
                 self.working = None;
                 self.stop_menu = None;
                 self.approval = None;
@@ -27,6 +29,7 @@ impl App {
                     w.activity = None;
                 }
             }
+            FrontMsg::Run(rows) => self.run_rows = rows,
             FrontMsg::Activity(text) => {
                 if let Some(w) = self.working.as_mut() {
                     w.activity = Some(text);
@@ -57,6 +60,7 @@ impl App {
             }
             FrontMsg::ClearScreen => {
                 self.live_answer = None;
+                self.run_rows.clear();
                 self.sheet = None;
                 return vec![Action::ClearScreen];
             }

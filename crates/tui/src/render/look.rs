@@ -205,6 +205,46 @@ impl Look {
         format!("\x1b[1m{}", self.ink(s))
     }
 
+    /// Alert and bold: a failure that must be read (`✗ exit 101 · 2.3s`).
+    pub fn strong_alert(&self, s: &str) -> String {
+        if !self.style.enabled || s.is_empty() {
+            return s.to_string();
+        }
+        format!("\x1b[1m{}", self.alert(s))
+    }
+
+    /// A file path or a link: ink, italic and underlined, so it reads as something to open
+    /// without a colour of its own. Plain with colour off.
+    pub fn link(&self, s: &str) -> String {
+        if !self.style.enabled || s.is_empty() {
+            return s.to_string();
+        }
+        let mut out = String::with_capacity(s.len() + 32);
+        out.push_str("\x1b[3;4;");
+        self.push_code(Role::Ink, &mut out);
+        out.push('m');
+        let open = out.len();
+        enclose(out, open, s, "")
+    }
+
+    /// A row on a band of `bg` across `width` columns: the row (already painted) is cut to
+    /// the width and padded with spaces, so the tint runs the whole row. Where there is no
+    /// background to paint (colour off, 16 colours) it is the row as it is, trailing spaces
+    /// trimmed.
+    pub fn band(&self, row: &str, width: usize, bg: Rgb) -> String {
+        let row = truncate_to_width(row, width);
+        if !self.style.enabled || self.depth == ColorDepth::Ansi16 {
+            return row.trim_end().to_string();
+        }
+        let pad = width.saturating_sub(display_width(&row));
+        self.on(bg, &format!("{row}{}", " ".repeat(pad)))
+    }
+
+    /// Whether [`Look::band`] paints a background here.
+    pub fn has_bands(&self) -> bool {
+        self.style.enabled && self.depth != ColorDepth::Ansi16
+    }
+
     /// `s` on a background colour; plain (or reverse for `keycap`) on 16-colour terminals.
     fn on(&self, bg: Rgb, s: &str) -> String {
         if !self.style.enabled || s.is_empty() {
@@ -389,7 +429,18 @@ pub fn header(brand: &str, parts: &[&str], right: &str, width: usize, lk: &Look)
 /// The speaker column's width: wide enough for `codex`, `sonnet`, `w12`.
 pub const GUTTER: usize = 7;
 
-/// A block with its speaker in the left column: `you    add retries…`. The speaker is faint;
+/// The widest a run of prose gets, in columns: answers, thoughts and your messages wrap here
+/// on a wide screen, so a line stays readable (the chat column keeps its width).
+pub const PROSE_MAX: usize = 100;
+
+/// The width a turn's rows are laid out to on a screen `width` columns wide: the speaker
+/// column and at most [`PROSE_MAX`] columns of text. A step row's status sits flush right
+/// here, under the end of the prose.
+pub fn turn_width(width: usize) -> usize {
+    width.min(GUTTER + PROSE_MAX)
+}
+
+/// A block with its speaker in the left column: `you    add retries…`. The speaker is bold ink;
 /// `lines` are already painted and are cut to fit; continuation rows get an empty gutter.
 pub fn gutter(speaker: &str, lines: &[String], width: usize, lk: &Look) -> Vec<String> {
     lines.iter().enumerate().map(|(i, l)| gutter_row(if i == 0 { speaker } else { "" }, l, width, lk)).collect()
@@ -400,7 +451,7 @@ pub fn gutter(speaker: &str, lines: &[String], width: usize, lk: &Look) -> Vec<S
 pub fn gutter_row(speaker: &str, line: &str, width: usize, lk: &Look) -> String {
     let who = truncate_to_width(speaker, GUTTER - 1);
     let pad = GUTTER - display_width(&who);
-    format!("{}{}{}", lk.faint(&who), " ".repeat(pad), truncate_to_width(line, width.saturating_sub(GUTTER)))
+    format!("{}{}{}", lk.strong(&who), " ".repeat(pad), truncate_to_width(line, width.saturating_sub(GUTTER)))
 }
 
 /// A menu or sheet's top: a short bright edge, then the title (strong) set into a faint rule

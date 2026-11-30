@@ -16,7 +16,8 @@ use block::{code_line, fence_of, heading_text, list_marker, sanitize_answer_line
 use inline::{draw_wrapped, parse_inline, to_words};
 use table::render_table;
 
-/// Assistant text with LIGHT markdown for a styled terminal: `#` headings bold,
+/// Assistant text with LIGHT markdown for a styled terminal: `#` headings and list numbers bold,
+/// links and backticked file paths italic and underlined,
 /// `**bold**`, inline `code` in ink on the raised colour, fenced code blocks secondary and
 /// indented under their faint language, list items kept with a hanging indent, quotes, and prose word-wrapped to
 /// `width`. Code blocks, table rows and URLs are never wrapped or broken; any other
@@ -98,7 +99,9 @@ impl AnswerLayout {
             out.extend(prose(draw_wrapped(&words, width, "", "", lk), lk));
         } else if let Some((indent, marker, rest)) = list_marker(&line) {
             let indent = if indent * 2 >= width { 0 } else { indent };
-            let first = format!("{}{marker} ", " ".repeat(indent));
+            // A list number is bold, so the items read as steps.
+            let shown = if marker.starts_with(|c: char| c.is_ascii_digit()) { lk.style.bold(marker) } else { marker.to_string() };
+            let first = format!("{}{shown} ", " ".repeat(indent));
             let hang = " ".repeat(display_width(&first));
             let words = to_words(&parse_inline(rest, Span::Plain));
             out.extend(prose(draw_wrapped(&words, width.saturating_sub(display_width(&first)), &first, &hang, lk), lk));

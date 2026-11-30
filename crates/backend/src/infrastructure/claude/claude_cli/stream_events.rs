@@ -144,7 +144,13 @@ pub(super) fn user_events(ev: &Value) -> Vec<Event> {
     let blocks = ev["message"]["content"].as_array().into_iter().flatten();
     blocks
         .filter(|b| b["type"] == "tool_result")
-        .map(|b| Event::ToolResult { ok: b["is_error"].as_bool() != Some(true), text: without_error_markup(result_text(&b["content"])) })
+        .map(|b| {
+            let text = without_error_markup(result_text(&b["content"]));
+            let ok = b["is_error"].as_bool() != Some(true);
+            // A failing Bash call says how it exited on its first line: `Exit code 101`.
+            let exit = if ok { None } else { exit_code_line(&text) };
+            Event::ToolResult { ok, text, exit }
+        })
         .collect()
 }
 
@@ -170,4 +176,12 @@ pub(super) fn plan_of(ev: &Value) -> Option<PlanUsage> {
         utilization: w["utilization"].as_f64()?,
         resets_at: w["resetsAt"].as_u64(),
     })
+}
+
+/// The exit code a failed command's result names on its first line (`Exit code 101`, or
+/// `Error: Exit code 101`), as Claude Code reports a failing Bash call.
+fn exit_code_line(text: &str) -> Option<i32> {
+    let first = text.lines().find(|l| !l.trim().is_empty())?.trim();
+    let rest = first.strip_prefix("Error: ").unwrap_or(first);
+    rest.strip_prefix("Exit code ")?.split_whitespace().next()?.parse().ok()
 }

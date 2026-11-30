@@ -2,18 +2,17 @@
 
 use std::path::Path;
 
-use super::group::{tool_kind, ToolKind};
-use super::tool::{is_delegate, plural, step_line, step_verb, tool_name, under_detail, verb_cell};
+use super::tool::{is_delegate, plural, step_body, step_line, step_verb, tool_name, under_detail};
 use crate::render::width::clean;
 use crate::render::changes::relativize_paths;
 use crate::render::look::Look;
 use crate::render::style::Style;
 use crate::render::text::one_line;
 
-/// Whether a call went wrong: it failed, or it is a command whose output reports a failure.
-pub fn tool_failed(tool: &str, ok: bool, text: &str) -> bool {
-    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
-    !ok || (tool_kind(tool) == ToolKind::Command && reports_failure(&lines))
+/// Whether a call went wrong: the tool says it failed (for a command: it exited non-zero).
+/// What a command prints is not judged: a log line that says `error` is not a failed command.
+pub fn tool_failed(_tool: &str, ok: bool, _text: &str) -> bool {
+    !ok
 }
 
 /// A worker's result, from the delegate tool's first lines: `worker w1 (gemini argon): done`
@@ -77,7 +76,7 @@ pub(crate) fn tool_failure_rows_in(summary: &str, ok: bool, text: &str, project:
     let tool = tool_name(summary);
     let body = relativize_paths(&one_line(summary), project);
     let (verb, detail) = body.split_once(' ').unwrap_or((&body, ""));
-    let mut rows = vec![step_line(&lk.alert("✗"), &lk.secondary(&format!("{}{detail}", verb_cell(&step_verb(verb)))), width)];
+    let mut rows = vec![step_line(&lk.alert("✗"), &step_body(&step_verb(verb), detail, lk), width)];
     if let Some(said) = result_said(tool, ok, text, lk) {
         rows.push(under_detail(&said.text, width));
     }
@@ -95,8 +94,7 @@ pub(super) struct Said {
 pub(super) fn result_said(tool: &str, ok: bool, text: &str, lk: &Look) -> Option<Said> {
     let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
     let tool_lc = tool.to_ascii_lowercase();
-    let shell = matches!(tool_lc.as_str(), "bash" | "shell");
-    let failed = !ok || (shell && reports_failure(&lines));
+    let failed = !ok;
     let more = |n: usize| if n > 1 { format!("  (+{} lines)", n - 1) } else { String::new() };
     let words = if is_delegate(&tool_lc) {
         return Some(Said { text: worker_result(ok, text, lk), failed: !ok });
@@ -109,8 +107,7 @@ pub(super) fn result_said(tool: &str, ok: bool, text: &str, lk: &Look) -> Option
             "grep" => if lines.is_empty() { "no matches".to_string() } else { plural(lines.len(), "match", "matches") },
             "glob" | "ls" => if lines.is_empty() { "nothing found".to_string() } else { plural(lines.len(), "path", "paths") },
             _ if lines.is_empty() => "done, no output".to_string(),
-            // A command says how it went at the end (`test result: ok. 12 passed`); output
-            // that reports a failure is not a quiet success, whatever the exit code.
+            // A command says how it went at the end (`test result: ok. 12 passed`).
             "bash" | "shell" => format!("{}{}", one_line(lines.last().map_or("", |l| l.trim())), more(lines.len())),
             _ => format!("{}{}", one_line(lines.first().map_or("", |l| l.trim())), more(lines.len())),
         }
@@ -122,7 +119,7 @@ pub(super) fn result_said(tool: &str, ok: bool, text: &str, lk: &Look) -> Option
 /// How many lines of a failing command's output show before the fold.
 pub const FOLD_KEEP: usize = 4;
 
-/// The output of a failed tool, or a command whose output reports a failure, folded to its
+/// The output of a failed tool folded to its
 /// first [`FOLD_KEEP`] lines under the step's detail, in faint, with a note counting the rest.
 /// `None` for output that went well or is one line (the result row already says it).
 pub fn tool_output_fold(tool: &str, ok: bool, text: &str, style: Style, width: usize) -> Option<String> {
@@ -132,24 +129,13 @@ pub fn tool_output_fold(tool: &str, ok: bool, text: &str, style: Style, width: u
 pub(crate) fn tool_output_fold_in(tool: &str, ok: bool, text: &str, lk: &Look, width: usize) -> Option<String> {
     let lines: Vec<String> = clean(text).lines().filter(|l| !l.trim().is_empty()).map(|l| l.trim_end().to_string()).collect();
     let tool_lc = tool.to_ascii_lowercase();
-    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
-    let shell = matches!(tool_lc.as_str(), "bash" | "shell");
-    if lines.len() < 2 || is_delegate(&tool_lc) || !(!ok || (shell && reports_failure(&refs))) {
+    if lines.len() < 2 || is_delegate(&tool_lc) || ok {
         return None;
     }
     // The result row above already quotes one line (a command's last, an error's first): don't
     // print it a second time under itself.
-    let rest: Vec<String> = if ok { lines[..lines.len() - 1].to_vec() } else { lines[1..].to_vec() };
+    let rest: Vec<String> = lines[1..].to_vec();
     let folded = crate::render::collapse::fold(&rest, FOLD_KEEP, "output cut");
     let rows: Vec<String> = folded.iter().map(|l| under_detail(&lk.faint(l), width)).collect();
     Some(rows.join("\n"))
-}
-
-/// Whether a command's output says something failed: a test run with failures, a compiler
-/// error, a panic.
-pub(super) fn reports_failure(lines: &[&str]) -> bool {
-    lines.iter().any(|l| {
-        let l = l.trim_start();
-        l.contains("FAILED") || l.starts_with("error") || l.starts_with("Error") || l.contains("panicked at") || l.starts_with("FAIL ")
-    })
 }

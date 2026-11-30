@@ -34,6 +34,24 @@ fn doing_parts(activity: Option<&str>) -> (String, String) {
     (verb.to_string(), rest.to_string())
 }
 
+/// What the model is doing, for the side panel: `reading src/importer.rs`, the verb in
+/// secondary and a path in it italic and underlined; `thinking` while it thinks.
+pub(super) fn doing_row(activity: Option<&str>, lk: &Look) -> String {
+    if thought_of(activity).is_some() {
+        return lk.secondary("thinking");
+    }
+    let (verb, rest) = doing_parts(activity);
+    if rest.is_empty() {
+        return lk.secondary(&lower_first(&verb));
+    }
+    format!("{} {}", lk.secondary(&lower_first(&verb)), crate::render::roles::tool::ink_with_paths(&rest, lk))
+}
+
+/// The thought an activity carries (`Thinking · I should read…`), if it is one.
+fn thought_of(activity: Option<&str>) -> Option<&str> {
+    activity?.trim().strip_prefix("Thinking · ").map(str::trim).filter(|t| !t.is_empty())
+}
+
 /// `Running` → `running`: the working row speaks in lower case, like the design's `● planning`.
 fn lower_first(s: &str) -> String {
     let mut c = s.chars();
@@ -44,12 +62,17 @@ fn lower_first(s: &str) -> String {
 }
 
 /// The working row: `● running cargo test  ●●●○○  1m 12s`. The mark and the verb in ink, what
-/// it acts on in secondary, then the loop meter (a steady one when the screen keeps still) and
+/// it acts on in secondary (the latest thought faint italic: `● thinking · …`), then the loop meter (a steady one when the screen keeps still) and
 /// how long, faint.
 pub fn working_line(work: &Working, elapsed: Duration, width: usize, style: Style) -> String {
     let lk = Look::new(style);
     let (verb, rest) = doing_parts(work.activity.as_deref());
-    let what = if rest.is_empty() { lk.ink(&lower_first(&verb)) } else { format!("{} {}", lk.ink(&lower_first(&verb)), lk.secondary(&rest)) };
+    let what = match thought_of(work.activity.as_deref()) {
+        // The latest thought: `● thinking · I should read the parser first…`, faint italic.
+        Some(thought) => format!("{} {}", lk.ink("thinking"), lk.faint(&format!("· {}", style.italic(thought)))),
+        None if rest.is_empty() => lk.ink(&lower_first(&verb)),
+        None => format!("{} {}", lk.ink(&lower_first(&verb)), lk.secondary(&rest)),
+    };
     // A long label gives way first: the meter and the time always stay on the row.
     let tail = format!("  {}  {}", working_meter(elapsed, &lk), lk.faint(&working_time(elapsed)));
     let room = width.saturating_sub(2 + display_width(&tail));

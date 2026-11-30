@@ -32,25 +32,26 @@ impl CodexBackend {
                 if text.is_empty() { vec![] } else { vec![Event::Thinking(text.to_string())] }
             }
             Some("command_execution") => {
-                let ok = item["exit_code"].as_i64().is_none_or(|c| c == 0) && item["status"] != "failed";
+                let exit = item["exit_code"].as_i64().and_then(|c| i32::try_from(c).ok());
+                let ok = exit.is_none_or(|c| c == 0) && item["status"] != "failed";
                 let text = item["aggregated_output"].as_str().unwrap_or("").to_string();
                 let hint = (!ok && !self.network && blocked_by_sandbox(&text) && !std::mem::replace(&mut self.state().sandbox_hinted, true)).then(|| Event::Hint(SANDBOX_HINT.into()));
-                std::iter::once(Event::ToolResult { ok, text }).chain(hint).collect()
+                std::iter::once(Event::ToolResult { ok, text, exit }).chain(hint).collect()
             }
             Some("mcp_tool_call" | "tool_call" | "custom_tool_call") => {
                 let ok = item["status"] != "failed" && item["error"].is_null();
                 let text = item["result"].as_str().or(item["output"].as_str()).unwrap_or("").to_string();
-                vec![Event::ToolResult { ok, text }]
+                vec![Event::ToolResult { ok, text, exit: None }]
             }
             Some("web_search") => {
                 let ok = item["status"] != "failed";
                 let text = item["result"].as_str().unwrap_or("").to_string();
-                vec![Event::ToolResult { ok, text }]
+                vec![Event::ToolResult { ok, text, exit: None }]
             }
             Some("spawn_agent" | "subagent") => {
                 let ok = item["status"] != "failed";
                 let text = item["result"].as_str().or(item["output"].as_str()).unwrap_or("").to_string();
-                vec![Event::ToolResult { ok, text }]
+                vec![Event::ToolResult { ok, text, exit: None }]
             }
             _ => vec![],
         }

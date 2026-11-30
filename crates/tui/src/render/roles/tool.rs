@@ -49,6 +49,37 @@ pub(crate) fn step_line(mark: &str, rest: &str, width: usize) -> String {
     truncate_to_width(format!("{}{mark} {rest}", " ".repeat(GUTTER)).trim_end(), clamp_width(width))
 }
 
+/// A step's verb and what it acted on, painted the way step rows are: the verb in bold ink
+/// padded to the verb column, the detail in ink with any path or link in it italic and
+/// underlined.
+pub(crate) fn step_body(verb: &str, detail: &str, lk: &Look) -> String {
+    let cell = verb_cell(verb);
+    format!("{}{}{}", lk.strong(verb), &cell[verb.len()..], ink_with_paths(detail, lk))
+}
+
+/// `text` in ink, each word that looks like a path or a link drawn as one
+/// ([`Look::link`]).
+pub(crate) fn ink_with_paths(text: &str, lk: &Look) -> String {
+    if !lk.style.enabled {
+        return text.to_string();
+    }
+    let mut out = String::new();
+    let mut plain = String::new();
+    for (i, word) in text.split(' ').enumerate() {
+        if i > 0 {
+            plain.push(' ');
+        }
+        if crate::render::text::looks_like_path(word) || crate::render::text::looks_like_url(word) {
+            out.push_str(&lk.ink(&std::mem::take(&mut plain)));
+            out.push_str(&lk.link(word));
+        } else {
+            plain.push_str(word);
+        }
+    }
+    out.push_str(&lk.ink(&plain));
+    out
+}
+
 /// A row under a step's detail, at [`DETAIL_COLUMN`]; `text` is already painted.
 pub(crate) fn under_detail(text: &str, width: usize) -> String {
     truncate_to_width(&format!("{}{text}", " ".repeat(DETAIL_COLUMN)), clamp_width(width))
@@ -59,8 +90,9 @@ pub(crate) fn step_verb(tool: &str) -> String {
     display_tool(tool).to_lowercase()
 }
 
-/// One tool call as a step: `       → read   src/importer.rs`, in secondary under an empty
-/// gutter, paths inside the project relative. A piece handed to a worker is
+/// One tool call as a step: `       → read   src/importer.rs` under an empty gutter, a faint
+/// arrow, the verb in bold ink, the detail in ink (paths italic and underlined, inside the
+/// project relative). A piece handed to a worker is
 /// `       ⇉ write the parser tests` in ink: orchestration has its own mark.
 pub fn tool_row(summary: &str, project: &Path, style: Style, width: usize) -> String {
     tool_row_in(summary, project, &Look::new(style), width)
@@ -73,7 +105,7 @@ pub(crate) fn tool_row_in(summary: &str, project: &Path, lk: &Look, width: usize
         let brief = if detail.is_empty() { "delegate" } else { detail };
         return step_line(&lk.ink("⇉"), &lk.ink(brief), width);
     }
-    step_line(&lk.secondary("→"), &lk.secondary(&format!("{}{detail}", verb_cell(&step_verb(verb)))), width)
+    step_line(&lk.faint("→"), &step_body(&step_verb(verb), detail, lk), width)
 }
 
 /// The tool's name: the first word of its summary (`Bash cargo test` → `Bash`).

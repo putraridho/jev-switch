@@ -164,6 +164,8 @@ struct Inner {
     /// Whether the model's whole reasoning is printed. `/thinking` sets it; the
     /// `JEV_SHOW_THINKING` environment variable seeds it.
     show_thinking: bool,
+    /// With a front: the thoughts of this turn the chat left out, for the closing row.
+    thoughts: usize,
 }
 
 /// The terminal output. Cheap to clone; every clone writes through the same lock.
@@ -181,13 +183,18 @@ pub struct Console {
     type_ahead: bool,
 }
 
-/// A tool call held back while the run it belongs to is still going. Only a failed call
-/// prints rows of its own (under the run's row); the rest are counted.
+/// A tool call held back while the run it belongs to is still going. A shell command that
+/// changes or tests something prints its own row (`$ cargo test   ✓ exit 0 · 48s`), and so
+/// does a failed call that is not a command; the rest are counted in the run's row.
 struct HeldCall {
     tool: String,
     /// The call as the CLI described it: `Bash cargo test`.
     summary: String,
-    /// What it prints under the run's row: set when it failed.
+    /// How it counts in the run's row; `None` for a shell command with a row of its own.
+    folded: Option<uifmt::ToolKind>,
+    /// When it was called, for how long a command ran.
+    started: Instant,
+    /// What it prints under the run's row: a shell command's row, or a failed call's rows.
     rows: Vec<String>,
     resolved: bool,
     failed: bool,

@@ -28,8 +28,9 @@ pub enum Event {
     /// The model's reasoning before it acts (extended thinking), never part of the answer.
     Thinking(String),
     /// What a tool call returned, as the CLI reported it (the text may be long; the screen
-    /// shows a line of it). `ok` is false when the tool failed.
-    ToolResult { ok: bool, text: String },
+    /// shows a line of it). `ok` is false when the tool failed. `exit` is a command's exit
+    /// code, when the CLI reports one.
+    ToolResult { ok: bool, text: String, exit: Option<i32> },
     /// The change an edit tool is about to make: the file, the lines it takes out and the
     /// lines it puts in (a whole new file has nothing taken out).
     Edit { path: String, removed: Vec<String>, added: Vec<String> },

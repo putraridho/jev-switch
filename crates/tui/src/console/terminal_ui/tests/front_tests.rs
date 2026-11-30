@@ -13,19 +13,50 @@ fn printed(heard: &mut tokio::sync::mpsc::UnboundedReceiver<FrontMsg>) -> String
 }
 
 #[test]
-fn a_run_of_calls_prints_as_one_row_and_a_failed_call_keeps_its_own() {
+fn a_run_of_calls_prints_as_one_row_and_a_command_that_tests_something_has_its_own() {
     let (c, _, _) = console(false, Style::off(), true);
     let (front, mut heard) = Front::channel();
     let mut c = c.with_front(front);
-    for i in 0..9 {
-        c.event(&Event::Tool(format!("Bash cmd{i}")));
-        c.event(&Event::ToolResult { ok: i != 7, text: format!("out{i}") });
+    for (call, ok, exit) in [("Bash rg retry src", true, Some(0)), ("Bash cat src/a.rs", true, Some(0)), ("Bash sed -n '1,5p' b.rs | nl", false, Some(1)), ("Read c.rs", true, None)] {
+        c.event(&Event::Tool(call.into()));
+        c.event(&Event::ToolResult { ok, text: "out".into(), exit });
     }
+    c.event(&Event::Tool("Bash cargo test -p watch".into()));
+    c.event(&Event::ToolResult { ok: false, text: "test watch ... FAILED\nerror: 1 failed".into(), exit: Some(101) });
+    c.event(&Event::Tool("Bash git status --short".into()));
+    c.event(&Event::ToolResult { ok: true, text: "M a.rs".into(), exit: Some(0) });
     c.event(&Event::Text("done".into()));
     c.end_turn();
     let e = printed(&mut heard);
-    assert!(e.contains("       → ran    9 commands   · 1 failed\n       ✗ bash   cmd7\n                out7\n"), "{e}");
-    assert!(!e.contains("cmd0") && !e.contains("cmd8"), "calls that went well are counted, not listed: {e}");
+    let rows: Vec<&str> = e.lines().collect();
+    let run = rows.iter().position(|r| r.starts_with("       → read   3 files · searched 1")).unwrap_or_else(|| panic!("the run's row: {e}"));
+    assert!(rows[run].trim_end().ends_with("· 1 failed"), "a command that only looked and failed is counted: {e}");
+    assert!(rows[run + 1].starts_with("       $ cargo test -p watch") && rows[run + 1].contains("✗ exit 101 · "), "its own row with the exit status: {e}");
+    assert!(rows[run + 2].starts_with("       → run    1 command") && rows[run + 2].ends_with("✓ all exit 0"), "{e}");
+    assert!(!e.contains("FAILED") && !e.contains("M a.rs"), "no output in the chat: {e}");
+}
+
+#[test]
+fn thoughts_stay_out_of_the_chat_and_the_closing_row_counts_them() {
+    let (c, _, _) = console(false, Style::off(), true);
+    let (front, mut heard) = Front::channel();
+    let mut c = c.with_front(front);
+    c.begin_turn();
+    c.event(&Event::Thinking("first I read the parser".into()));
+    c.event(&Event::Thinking("then the callers".into()));
+    let mut activity = String::new();
+    while let Ok(msg) = heard.try_recv() {
+        if let FrontMsg::Activity(a) = msg {
+            activity = a;
+        }
+    }
+    assert_eq!(activity, "Thinking · then the callers", "the latest thought is on the working row");
+    c.event(&Event::Text("done".into()));
+    c.end_turn();
+    c.turn_end(&SummaryFacts { ok: true, provider: "codex".into(), elapsed_ms: 2_000, ..Default::default() }, &[]);
+    let e = printed(&mut heard);
+    assert!(!e.contains("parser") && !e.contains("thought ·"), "{e}");
+    assert!(e.contains("Worked for 2s · ✓ codex · 2 thoughts in /thinking"), "{e}");
 }
 
 #[test]
@@ -35,16 +66,16 @@ fn edits_join_the_run_with_their_lines_and_a_worker_call_stands_alone() {
     let mut c = c.with_front(front);
     for i in 0..3 {
         c.event(&Event::Tool(format!("Read f{i}")));
-        c.event(&Event::ToolResult { ok: true, text: "ok".into() });
+        c.event(&Event::ToolResult { ok: true, text: "ok".into(), exit: None });
     }
     c.event(&Event::Tool("Edit src/a.rs".into()));
     c.event(&Event::Edit { path: "/p/src/a.rs".into(), removed: vec!["x".into()], added: vec!["y".into(), "z".into()] });
-    c.event(&Event::ToolResult { ok: true, text: "updated".into() });
+    c.event(&Event::ToolResult { ok: true, text: "updated".into(), exit: None });
     c.event(&Event::Tool("mcp__jev__delegate write the tests".into()));
     c.event(&Event::Text("done".into()));
     c.end_turn();
     let e = printed(&mut heard);
-    assert!(e.contains("       → edited a.rs, explored 3 files   +2 −1\n       ⇉ write the tests\n"), "the run ends where the worker call starts: {e}");
+    assert!(e.contains("       → edit   a.rs · read 3 files   +2 −1\n       ⇉ write the tests\n"), "the run ends where the worker call starts: {e}");
     assert!(!e.contains("read   f0"), "{e}");
 }
 

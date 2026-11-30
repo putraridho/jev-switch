@@ -29,7 +29,7 @@ fn consumption_requires_numeric_input_and_output_but_zero_is_reported() {
     #[test]
     fn first_turn_parses_to_tools_text_and_finish() {
         let all = parse_all(&backend(), TURN1);
-        assert!(all.contains(&Event::ToolResult { ok: true, text: "hello\n".into() }), "a command's output is reported: {all:?}");
+        assert!(all.contains(&Event::ToolResult { ok: true, text: "hello\n".into(), exit: Some(0) }), "a command's output is reported: {all:?}");
         let events: Vec<Event> = all.into_iter().filter(|e| !matches!(e, Event::ToolResult { .. })).collect();
         assert_eq!(events.len(), 5, "{events:?}");
         assert_eq!(events[0], Event::Text("I\u{2019}ll read `a.txt`, then append `world` on a new line.".into()));
@@ -155,17 +155,17 @@ fn consumption_requires_numeric_input_and_output_but_zero_is_reported() {
         let mcp_start = r#"{"type":"item.started","item":{"type":"mcp_tool_call","tool":"delegate","arguments":{"brief":"write parser"}}}"#;
         assert_eq!(b.parse_line(mcp_start), vec![Event::Tool("delegate write parser".into())]);
         let mcp_done = r#"{"type":"item.completed","item":{"type":"mcp_tool_call","tool":"delegate","status":"completed","result":"worker w1: done"}}"#;
-        assert_eq!(b.parse_line(mcp_done), vec![Event::ToolResult { ok: true, text: "worker w1: done".into() }]);
+        assert_eq!(b.parse_line(mcp_done), vec![Event::ToolResult { ok: true, text: "worker w1: done".into(), exit: None }]);
 
         let search_start = r#"{"type":"item.started","item":{"type":"web_search","query":"rust 1.83 release"}}"#;
         assert_eq!(b.parse_line(search_start), vec![Event::Tool("web_search rust 1.83 release".into())]);
         let search_done = r#"{"type":"item.completed","item":{"type":"web_search","status":"completed","result":"found"}}"#;
-        assert_eq!(b.parse_line(search_done), vec![Event::ToolResult { ok: true, text: "found".into() }]);
+        assert_eq!(b.parse_line(search_done), vec![Event::ToolResult { ok: true, text: "found".into(), exit: None }]);
 
         let agent_start = r#"{"type":"item.started","item":{"type":"spawn_agent","description":"test worker"}}"#;
         assert_eq!(b.parse_line(agent_start), vec![Event::Tool("spawn_agent test worker".into())]);
         let agent_done = r#"{"type":"item.completed","item":{"type":"spawn_agent","status":"completed","result":"done"}}"#;
-        assert_eq!(b.parse_line(agent_done), vec![Event::ToolResult { ok: true, text: "done".into() }]);
+        assert_eq!(b.parse_line(agent_done), vec![Event::ToolResult { ok: true, text: "done".into(), exit: None }]);
     }
 
     #[test]
@@ -176,7 +176,7 @@ fn consumption_requires_numeric_input_and_output_but_zero_is_reported() {
 
         let closed = backend();
         let first = closed.parse_line(&blocked);
-        assert!(matches!(first[0], Event::ToolResult { ok: false, .. }), "{first:?}");
+        assert!(matches!(first[0], Event::ToolResult { ok: false, exit: Some(1), .. }), "the exit code is carried: {first:?}");
         assert_eq!(hints(&first), 1, "{first:?}");
         assert_eq!(hints(&closed.parse_line(&blocked)), 0, "said once per turn");
         assert_eq!(hints(&backend().parse_line(&line("chmod: x: Operation not permitted"))), 0, "no network word");

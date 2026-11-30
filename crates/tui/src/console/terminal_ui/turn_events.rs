@@ -18,8 +18,12 @@ impl Inner {
                     self.emit_err(&row);
                 } else {
                     // The working row says what runs now; the run prints as one row when it ends.
-                    self.group.call(&name);
-                    self.run.push(HeldCall { tool: name, summary: summary.clone(), rows: Vec::new(), resolved: false, failed: false });
+                    let folded = uifmt::folded_kind(summary);
+                    if let Some(kind) = folded {
+                        self.group.count(kind);
+                    }
+                    self.run.push(HeldCall { tool: name, summary: summary.clone(), folded, started: Instant::now(), rows: Vec::new(), resolved: false, failed: false });
+                    self.show_run();
                 }
             }
             Event::Thinking(t) => {
@@ -31,22 +35,18 @@ impl Inner {
                     self.emit_err(&block);
                 } else {
                     // The reasoning is noise once it is over, and the scrollback cannot be
-                    // taken back: it lives on the working row (its latest line) and is gone
-                    // with the turn.
+                    // taken back: it lives on the working row (its latest line) and the
+                    // closing row counts it (`8 thoughts in /thinking`).
                     let latest = uifmt::strip_ansi(t).lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default().to_string();
                     self.set_activity(&if latest.is_empty() { "Thinking".to_string() } else { format!("Thinking · {latest}") });
-                    // A one-line trace stays behind, so the scrollback shows that it thought.
-                    if !latest.is_empty() {
-                        let row = uifmt::thought_row(&latest, style, width);
-                        self.fresh_turn = false;
-                        self.emit_err(&row);
-                    }
+                    self.thoughts += 1;
                 }
             }
             Event::Edit { path, removed, added } if group_tool_runs() => {
-                // Counted into the run's row (`Edited a.rs +3 −1`); `/diff` has the lines.
+                // Counted into the run's row (`edit a.rs +3 −1`); `/diff` has the lines.
                 self.discard_preview();
                 self.group.edit(path, removed.len(), added.len());
+                self.show_run();
             }
             Event::Edit { path, removed, added } => {
                 self.discard_preview();
@@ -55,17 +55,32 @@ impl Inner {
                 let preview = uifmt::edit_preview_at(removed, added, start, style, width);
                 self.emit_err(&preview);
             }
-            Event::ToolResult { ok, text } => {
+            Event::ToolResult { ok, text, exit } => {
                 self.discard_preview();
                 let tool = self.tools_waiting.pop_front().unwrap_or_default();
                 let rows: Vec<String> = [uifmt::tool_result_row(&tool, *ok, text, style, width), uifmt::tool_output_fold(&tool, *ok, text, style, width)].into_iter().flatten().collect();
+                let ok = *ok && exit.is_none_or(|c| c == 0);
                 // A held call takes its own result; any other prints at once.
+                let project = self.cfg.project.clone();
                 match self.run.iter_mut().find(|h| !h.resolved && h.tool == tool) {
                     Some(held) => {
                         held.resolved = true;
-                        held.failed = uifmt::tool_failed(&tool, *ok, text);
-                        if held.failed {
-                            held.rows = uifmt::tool_failure_rows(&held.summary, *ok, text, &self.cfg.project, style, width);
+                        held.failed = uifmt::tool_failed(&tool, ok, text);
+                        match (held.folded, uifmt::roles::shell::command_of(&held.summary)) {
+                            // A command that changes or tests something: one row with how it
+                            // exited. Its output went to the model; it is not dumped here.
+                            (None, Some(command)) => held.rows = vec![uifmt::shell_row(command, ok, *exit, held.started.elapsed(), width, &uifmt::look::Look::new(style))],
+                            // Any other call that failed shows what went wrong under the run's row.
+                            (_, None) if held.failed => held.rows = uifmt::tool_failure_rows(&held.summary, ok, text, &project, style, width),
+                            // A command that only looked is counted, failed or not.
+                            _ => {}
+                        }
+                        // Once every call is back, a command's row goes into the chat.
+                        let shell_done = held.folded.is_none();
+                        if shell_done && self.run.iter().all(|h| h.resolved) {
+                            self.flush_run();
+                        } else {
+                            self.show_run();
                         }
                     }
                     None => {

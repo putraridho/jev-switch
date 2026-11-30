@@ -7,13 +7,14 @@ use crate::render::ColorDepth;
     }
 
     #[test]
-    fn tool_rows_are_steps_in_secondary_under_an_empty_gutter_with_paths_relative() {
+    fn tool_rows_are_steps_with_a_bold_verb_under_an_empty_gutter_with_paths_relative() {
         let row = tool_row("Read /p/src/a.rs", Path::new("/p"), OFF, 80);
         assert_eq!(row, "       → read   src/a.rs");
         assert_eq!(tool_row("Bash cargo test watch", Path::new("/p"), OFF, 80), "       → bash   cargo test watch");
         assert_eq!(tool_row("TodoWrite", Path::new("/p"), OFF, 80), "       → todowrite", "a long verb gets one space and no detail adds none");
         let styled = tool_row_in("Read /p/src/a.rs", Path::new("/p"), &truecolor(), 80);
-        assert!(styled.contains("38;2;179;172;160"), "secondary: {styled:?}");
+        let lk = truecolor();
+        assert!(styled.contains(&lk.faint("→")) && styled.contains(&lk.strong("read")) && styled.contains(&lk.link("src/a.rs")), "faint arrow, bold verb, the path as a link: {styled:?}");
         assert_eq!(strip_ansi(&styled), row);
         assert!(crate::render::display_width(&tool_row(&"x".repeat(300), Path::new("/p"), OFF, 40)) <= 40);
     }

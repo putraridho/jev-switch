@@ -109,6 +109,10 @@ fn live(app: &App, width: usize, budget: usize, now: Instant, style: Style, plac
         rows.push(header_row(app, w, &th));
     }
 
+    // Inline, the run going on sits above the working row (full screen, under the chat).
+    if place == Place::Inline && app.working.is_some() {
+        rows.extend(app.run_rows.iter().map(|r| truncate_to_width(r, w)));
+    }
     // The working row steps aside while a question waits: one thing to look at.
     if let Some(work) = app.working.as_ref().filter(|_| app.approval.is_none() && app.elicitation.is_none()) {
         rows.push(working_row(work, now.duration_since(work.started), app.worker_view.is_some(), w, style));

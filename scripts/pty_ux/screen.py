@@ -200,7 +200,7 @@ def expect_one_row_status_then_nothing_left(p, label):
     left = working_rows(p.vt)
     if left:
         raise Fail(f"{label}: fragments of the status line are left on screen after the turn:\n" + "\n".join(f"      | {r}" for r in left))
-    tool_rows = [r for r in p.vt.screen() if "→ ran    1 command" in r]
+    tool_rows = [r for r in p.vt.screen() if "→ list   1 folder" in r]
     if len(tool_rows) != 1:
         raise Fail(f"{label}: the run with the long tool call should print as ONE row, found {len(tool_rows)}: {tool_rows}")
     if any("[31m" in r or "\x07" in r for r in p.vt.screen()):

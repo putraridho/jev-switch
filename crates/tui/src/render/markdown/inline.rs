@@ -1,15 +1,18 @@
 //! Inline spans (`code`, `**bold**`, links), words and wrapped drawing.
 
 use crate::render::look::Look;
+use crate::render::text::{looks_like_path, looks_like_url};
 use crate::render::wrap::{push_char, wrap_words, Span, Tok, Word};
 
-/// `s` painted the way `span` is drawn: code as [`Look::code`] draws it, links faint.
+/// `s` painted the way `span` is drawn: code as [`Look::code`] draws it, a link's target faint,
+/// links and paths italic and underlined.
 pub(super) fn paint_span(lk: &Look, span: Span, s: &str) -> String {
     match span {
         Span::Plain => s.to_string(),
         Span::Bold => lk.style.bold(s),
         Span::Code => lk.code(s),
         Span::Dim => lk.faint(s),
+        Span::Link => lk.link(s),
     }
 }
 
@@ -64,14 +67,15 @@ fn find_link(chars: &[char], at: usize) -> Option<(usize, usize)> {
     (chars[end] == ')' && end > close + 2).then_some((close, end))
 }
 
-/// `text (url)` with the url faint, or just the url when the text is the url.
+/// `text (url)` with the text drawn as a link and the url faint, or just the url (as a link)
+/// when the text is the url.
 fn push_link(out: &mut Vec<Tok>, text: &str, url: &str, base: Span) {
     if text == url {
-        push_tok(out, url, Span::Dim);
+        push_tok(out, url, Span::Link);
         return;
     }
     for t in parse_inline(text, base) {
-        push_tok(out, &t.text, t.span);
+        push_tok(out, &t.text, if t.span == Span::Code { Span::Code } else { Span::Link });
     }
     push_tok(out, " ", base);
     push_tok(out, &format!("({url})"), Span::Dim);
@@ -89,7 +93,9 @@ pub(super) fn parse_inline(s: &str, base: Span) -> Vec<Tok> {
                 let code: String = chars[i + run..j].iter().collect();
                 if !code.trim().is_empty() {
                     push_tok(&mut out, &std::mem::take(&mut buf), base);
-                    push_tok(&mut out, code.trim(), Span::Code);
+                    // A file path in backticks reads as something to open, not as code.
+                    let span = if looks_like_path(code.trim()) || looks_like_url(code.trim()) { Span::Link } else { Span::Code };
+                    push_tok(&mut out, code.trim(), span);
                     i = j + run;
                     continue;
                 }
@@ -129,7 +135,7 @@ pub(super) fn to_words(toks: &[Tok]) -> Vec<Word> {
         for c in t.text.chars() {
             if c.is_whitespace() {
                 if !cur.is_empty() {
-                    words.push(std::mem::take(&mut cur));
+                    words.push(bare_link(std::mem::take(&mut cur)));
                 }
             } else {
                 push_char(&mut cur, c, t.span);
@@ -137,9 +143,26 @@ pub(super) fn to_words(toks: &[Tok]) -> Vec<Word> {
         }
     }
     if !cur.is_empty() {
-        words.push(cur);
+        words.push(bare_link(cur));
     }
     words
+}
+
+/// A plain word that is a web link (`https://…`) drawn as one; trailing punctuation stays plain.
+fn bare_link(word: Word) -> Word {
+    if word.len() != 1 || word[0].span != Span::Plain {
+        return word;
+    }
+    let text = &word[0].text;
+    let core = text.trim_end_matches(['.', ',', ';', ':', ')', '!', '?']);
+    if !looks_like_url(core) {
+        return word;
+    }
+    let mut out = vec![Tok { text: core.to_string(), span: Span::Link }];
+    if core.len() < text.len() {
+        out.push(Tok { text: text[core.len()..].to_string(), span: Span::Plain });
+    }
+    out
 }
 
 pub(super) fn render_words(row: &[Word], lk: &Look) -> String {

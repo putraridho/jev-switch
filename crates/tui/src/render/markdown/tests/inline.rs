@@ -25,8 +25,10 @@ use super::*;
 
     #[test]
     fn links_show_the_text_then_a_faint_url() {
-        assert_eq!(answer_text("see [docs](https://a.io/x) now", ON, 80), ink(&format!("see docs {} now", lk().faint("(https://a.io/x)"))));
-        assert_eq!(answer_text("[https://a.io](https://a.io)", ON, 80), ink(&lk().faint("https://a.io")));
+        assert_eq!(answer_text("see [docs](https://a.io/x) now", ON, 80), ink(&format!("see {} {} now", lk().link("docs"), lk().faint("(https://a.io/x)"))));
+        assert_eq!(answer_text("[https://a.io](https://a.io)", ON, 80), ink(&lk().link("https://a.io")));
+        assert_eq!(answer_text("at https://a.io/pull/2.", ON, 80), ink(&format!("at {}.", lk().link("https://a.io/pull/2"))), "a bare link, its full stop plain");
+        assert_eq!(answer_text("in `src/lib.rs` and `NiceModal.show`", ON, 80), ink(&format!("in {} and {}", lk().link("src/lib.rs"), code("NiceModal.show"))), "a path in backticks is a link, a method stays code");
         assert_eq!(strip_ansi(&answer_text("**[b](http://u)**.", ON, 80)), "b (http://u).");
         // not links: no target, spaces in the target, empty parts, nested brackets
         for t in ["[a] (b)", "[a](b c)", "[](x)", "[a]()", "[a [b](c)", "[a](b"] {

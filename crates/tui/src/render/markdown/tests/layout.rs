@@ -3,12 +3,12 @@ use super::*;
     #[test]
     fn answer_lists_keep_markers_and_hang() {
         assert_eq!(answer_text("- one\n* two\n+ three", ON, 80), ink("- one\n* two\n+ three"));
-        assert_eq!(answer_text("1. first\n12) second", ON, 80), ink("1. first\n12) second"));
+        assert_eq!(answer_text("1. first\n12) second", ON, 80), ink("\x1b[1m1.\x1b[0m first\n\x1b[1m12)\x1b[0m second"), "list numbers are bold");
         assert_eq!(answer_text("  - nested **b**", ON, 80), ink("  - nested \x1b[1mb\x1b[0m"));
         let out = answer_text("- alpha beta gamma delta epsilon zeta", ON, 20);
         assert_eq!(out, ink("- alpha beta gamma\n  delta epsilon zeta"));
         let out = answer_text("10. alpha beta gamma delta", ON, 20);
-        assert_eq!(out, ink("10. alpha beta gamma\n    delta"));
+        assert_eq!(out, ink("\x1b[1m10.\x1b[0m alpha beta gamma\n    delta"));
         // a bold line starting with ** is not a bullet
         assert_eq!(answer_text("**Note** here", ON, 80), ink("\x1b[1mNote\x1b[0m here"));
         // "-5 degrees" is prose

@@ -9,22 +9,25 @@ use crate::render::wrap::wrap_to_width;
 /// The speaker column's word for what you sent.
 pub const YOU: &str = "you";
 
-/// The message you sent, as it stays in the scrollback: `you` in the speaker column and your
-/// text beside it in ink, with no band or bar behind it; with colour, the time it was sent
-/// (`stamp`, `6:27 PM`) faint and flush right. A blank row sets it apart from the turn above;
-/// `first` leaves that out.
+/// The message you sent, as it stays in the scrollback: `you` in bold ink in the speaker
+/// column and your text beside it in ink (links and paths italic and underlined), on a faint
+/// `panel` band across the whole chat width where a background can be painted; with colour,
+/// the time it was sent (`stamp`, `6:27 PM`) faint and flush right where a turn's rows end.
+/// The text wraps at [`look::PROSE_MAX`] columns at most. A blank row sets it apart from the
+/// turn above; `first` leaves that out.
 pub fn sent_block(text: &str, first: bool, stamp: Option<&str>, style: Style, width: usize) -> String {
     let lk = Look::new(style);
     let row_w = clamp_width(width).saturating_sub(1);
+    let text_w = look::turn_width(row_w);
     let stamp = stamp.filter(|_| style.enabled).unwrap_or("");
     // Text wraps clear of the stamp: `  6:27 PM` after it.
     let right = if stamp.is_empty() { 0 } else { display_width(stamp) + 2 };
-    let avail = row_w.saturating_sub(GUTTER + right).max(1);
+    let avail = text_w.saturating_sub(GUTTER + right).max(1);
     let mut lines: Vec<String> = Vec::new();
     let text = crate::render::clean(text);
     for line in text.split('\n') {
         for part in wrap_to_width(line, avail) {
-            let mut row = lk.ink(&part);
+            let mut row = super::tool::ink_with_paths(&part, &lk);
             if lines.is_empty() && !stamp.is_empty() {
                 let fill = avail.saturating_sub(display_width(&part)) + 2;
                 row = format!("{row}{}{}", " ".repeat(fill), lk.faint(stamp));
@@ -36,22 +39,25 @@ pub fn sent_block(text: &str, first: bool, stamp: Option<&str>, style: Style, wi
     if !first {
         out.push(String::new());
     }
-    out.extend(look::gutter(YOU, &lines, row_w, &lk).into_iter().map(|r| r.trim_end().to_string()));
+    out.extend(look::gutter(YOU, &lines, row_w, &lk).into_iter().map(|r| lk.band(r.trim_end(), row_w, lk.palette.panel)));
     out.push(String::new());
     out.join("\n")
 }
 
 /// Where a turn went, as a step under an empty speaker column:
-/// `       → route  claude · sonnet-5-5   feature · switched from codex`. The provider is
-/// named, not coloured.
+/// `       → route  claude · sonnet-5-5   feature · switched from codex`: a faint arrow, the
+/// verb in bold ink, who in ink and why faint. The provider is named, not coloured.
 pub fn route_row(f: &RouteFacts, style: Style, width: usize) -> String {
     let lk = Look::new(style);
     let who = if f.model.is_empty() { f.provider.clone() } else { format!("{} · {}", f.provider, f.model) };
     let why = short_reason(&f.reason);
     let why = if why.is_empty() { f.task.clone() } else { why };
     let (who, why) = (jev_shared::domain::text::one_line(&who), jev_shared::domain::text::one_line(&why));
-    let line = if why.is_empty() { who } else { format!("{who}   {why}") };
-    super::tool::step_line(&lk.secondary("→"), &lk.secondary(&format!("{}{line}", super::tool::verb_cell(ROUTE))), width)
+    let mut body = super::tool::step_body(ROUTE, &who, &lk);
+    if !why.is_empty() {
+        body.push_str(&format!("   {}", lk.faint(&why)));
+    }
+    super::tool::step_line(&lk.faint("→"), &body, width)
 }
 
 /// The route row's verb.

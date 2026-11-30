@@ -24,15 +24,18 @@ pub struct SummaryFacts {
     pub plan_added: Option<(f64, String)>,
     /// (files, lines added, lines removed)
     pub files_changed: Option<(usize, u32, u32)>,
+    /// The model's thoughts this turn that the chat left out (they are on `/thinking`);
+    /// 0 when there were none or they were shown in full.
+    pub thoughts: usize,
 }
 
-/// The turn's mark: `✓` answered stays faint like the rest of the row; `✗` failed and `■`
-/// stopped are in alert, the only colour a summary carries.
+/// The turn's mark: `✓` answered in added (done); `✗` failed and `■` stopped in alert. The
+/// marks are the only colour a summary carries.
 fn outcome_mark(f: &SummaryFacts, lk: &Look) -> String {
     if f.cancelled {
         lk.alert("■")
     } else if f.ok {
-        lk.faint("✓")
+        lk.added("✓")
     } else {
         lk.alert("✗")
     }
@@ -91,7 +94,7 @@ fn turn_summary_in(f: &SummaryFacts, lk: &Look) -> String {
 
 /// The turn's closing row on the interactive screen: one quiet faint row with only what a
 /// person looks for, so the next prompt stands out: `  Worked for 14s · ✓ codex · 3 files
-/// +12 −4`; `  ■ Stopped after 3s` when cancelled. The model is on the route row that led the
+/// +12 −4 · 8 thoughts in /thinking`; `  ■ Stopped after 3s` when cancelled. The model is on the route row that led the
 /// turn; token counts live in `/cost`; the plan window shows only once it is 80% used or more.
 pub fn turn_closing(f: &SummaryFacts, style: Style) -> String {
     turn_closing_in(f, &Look::new(style))
@@ -118,6 +121,9 @@ fn turn_closing_in(f: &SummaryFacts, lk: &Look) -> String {
     }
     if let Some(files) = files_text(f) {
         parts.push(lk.faint(&files));
+    }
+    if f.thoughts > 0 {
+        parts.push(lk.faint(&format!("{} in /thinking", plural(f.thoughts, "thought", "thoughts"))));
     }
     format!("{}{}", " ".repeat(GUTTER), parts.join(&lk.faint(" · ")))
 }
@@ -196,6 +202,8 @@ mod tests {
     #[test]
     fn the_closing_row_says_how_long_it_worked_and_who() {
         assert_eq!(turn_closing(&facts(), OFF), "       Worked for 14s · ✓ codex");
+        assert_eq!(turn_closing(&SummaryFacts { thoughts: 8, ..facts() }, OFF), "       Worked for 14s · ✓ codex · 8 thoughts in /thinking");
+        assert_eq!(turn_closing(&SummaryFacts { thoughts: 1, ..facts() }, OFF), "       Worked for 14s · ✓ codex · 1 thought in /thinking");
         let busy = SummaryFacts { plan: Some(("claude".into(), 0.91)), files_changed: Some((2, 5, 1)), ..facts() };
         assert_eq!(turn_closing(&busy, OFF), "       Worked for 14s · ✓ codex · claude plan 91% · 2 files +5 −1");
         let share = SummaryFacts { plan: Some(("codex".into(), 0.2)), plan_added: Some((0.02, "5h".into())), ..facts() };
@@ -208,7 +216,7 @@ mod tests {
         assert_eq!(turn_closing(&SummaryFacts { cancelled: true, elapsed_ms: 3_000, ..facts() }, OFF), "       ■ Stopped after 3s");
         let lk = truecolor();
         let on = turn_closing_in(&facts(), &lk);
-        assert!(on.contains(&lk.faint("Worked for 14s")) && on.contains(&lk.faint("✓")), "{on:?}");
+        assert!(on.contains(&lk.faint("Worked for 14s")) && on.contains(&lk.added("✓")), "{on:?}");
         assert_eq!(strip_ansi(&turn_closing(&busy, ON)), turn_closing(&busy, OFF));
         let hot = turn_closing_in(&busy, &lk);
         assert!(hot.contains(&lk.secondary("claude plan 91%")), "{hot:?}");
@@ -223,7 +231,7 @@ mod tests {
     fn turn_summary_colours() {
         let lk = truecolor();
         let s = turn_summary_in(&facts(), &lk);
-        assert!(s.starts_with(&format!("{} ", lk.faint("✓"))), "a quiet row: {s:?}");
+        assert!(s.starts_with(&format!("{} ", lk.added("✓"))), "a quiet row, the mark says done: {s:?}");
         assert!(s.contains(&lk.faint("codex · gpt-6-luna")), "providers are named, never coloured: {s:?}");
         assert!(!s.contains("\x1b[32m") && !s.contains("38;5;"), "{s:?}");
         assert_eq!(strip_ansi(&s), turn_summary(&facts(), OFF));

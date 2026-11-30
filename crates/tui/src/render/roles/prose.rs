@@ -8,8 +8,7 @@ use super::tool::plural;
 use crate::render::width::clean;
 use crate::render::look::{self, Look, GUTTER};
 use crate::render::style::Style;
-use crate::render::text::one_line;
-use crate::render::width::{clamp_width, display_width};
+use crate::render::width::clamp_width;
 use crate::render::wrap::wrap_to_width;
 
 /// The name a model speaks under in the left column: the Claude family (`opus`, `sonnet`,
@@ -40,7 +39,7 @@ pub fn speaker_from_label(label: &str) -> String {
 /// What the model says between tool calls: faint, under an empty speaker column, so the
 /// answer that follows is what stands out.
 pub fn narration(text: &str, style: Style, width: usize) -> String {
-    let width = clamp_width(width);
+    let width = look::turn_width(clamp_width(width));
     let lk = Look::new(style);
     let mut rows = Vec::new();
     for line in clean(text).trim().lines() {
@@ -57,35 +56,11 @@ pub const THINKING_LINES: usize = 3;
 /// The word reasoning is shown under.
 const THOUGHT: &str = "thought";
 
-/// The trace reasoning leaves in the scrollback: `       thought · its latest line`, faint,
-/// under an empty speaker column. The line is wrapped under its first word, never cut.
-pub fn thought_row(latest: &str, style: Style, width: usize) -> String {
-    let lk = Look::new(style);
-    let latest = one_line(latest);
-    if latest.is_empty() {
-        return look::gutter("", &[lk.faint(THOUGHT)], clamp_width(width), &lk).join("\n");
-    }
-    let lead = display_width(THOUGHT) + 3; // "thought · "
-    let parts = wrap_to_width(&latest, clamp_width(width).saturating_sub(GUTTER + lead).max(10));
-    let rows: Vec<String> = parts
-        .iter()
-        .enumerate()
-        .map(|(i, part)| {
-            if i == 0 {
-                format!("{}{}", lk.faint(&format!("{THOUGHT} · ")), lk.faint(&style.italic(part)))
-            } else {
-                format!("{}{}", " ".repeat(lead), lk.faint(&style.italic(part)))
-            }
-        })
-        .collect();
-    // Rows are already wrapped to fit; the gutter only adds the column.
-    look::gutter("", &rows, usize::MAX / 2, &lk).join("\n")
-}
-
-/// The model's reasoning, when asked for in full: `thought` under an empty speaker column,
+/// The model's reasoning, when asked for in full (`/thinking on`; otherwise its latest line
+/// is on the working row and the turn's closing row counts it): `thought` under an empty speaker column,
 /// then its first lines faint italic under it, the rest counted.
 pub fn thinking_block(text: &str, style: Style, width: usize) -> String {
-    let width = clamp_width(width);
+    let width = look::turn_width(clamp_width(width));
     let lk = Look::new(style);
     let mut lines: Vec<String> = Vec::new();
     for line in clean(text).trim().lines().filter(|l| !l.trim().is_empty()) {

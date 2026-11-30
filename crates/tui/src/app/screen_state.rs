@@ -276,6 +276,9 @@ pub struct App {
     /// The answer as it is being written, for the live preview in the full-screen layout.
     /// Never part of the conversation: the finished answer arrives as a `Print`.
     pub live_answer: Option<String>,
+    /// The run of tool calls going on now, as the session laid it out (see
+    /// [`FrontMsg::Run`]); drawn under the conversation, never kept in it.
+    pub run_rows: Vec<String>,
     /// The rows of `live_answer` already laid out, so a frame lays out only what is new.
     pub answer_preview: crate::views::frontend_view::AnswerPreview,
     /// The rows drawn last, without the highlight: what the mouse selects from.
@@ -386,6 +389,7 @@ impl App {
             scroll_pending: 0,
             pane_rows: 20,
             live_answer: None,
+            run_rows: Vec::new(),
             answer_preview: Default::default(),
             screen_rows: Vec::new(),
             selection: None,

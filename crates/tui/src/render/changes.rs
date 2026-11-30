@@ -29,7 +29,7 @@ pub fn line_counts(added: usize, removed: usize, lk: &Look) -> String {
     [plus, minus].into_iter().flatten().collect::<Vec<_>>().join(" ")
 }
 
-/// The compact per-file list under the summary: faint status letter, path in secondary
+/// The compact per-file list under the summary: faint status letter, path italic and underlined
 /// (cut from the left to fit), a dashed leader, then `+n −n` in green and alert, the
 /// counts aligned. At most [`MAX_CHANGE_ROWS`] files, then `… and N more`. Empty string for
 /// no files. No line is wider than `width`.
@@ -57,7 +57,7 @@ pub fn changes_block(files: &[FileChange], style: Style, width: usize) -> String
     let path_w = paths.iter().map(|p| display_width(p)).max().unwrap_or(0);
     let mut lines: Vec<String> = Vec::new();
     for ((f, path), (plus, minus)) in shown.iter().zip(&paths).zip(&plain) {
-        let mut line = format!("  {} {}", lk.faint(&f.status.to_string()), lk.secondary(path));
+        let mut line = format!("  {} {}", lk.faint(&f.status.to_string()), lk.link(path));
         if !plus.is_empty() || !minus.is_empty() {
             let leader = 2 + path_w - display_width(path);
             let pad_plus = " ".repeat(plus_w - display_width(plus));
@@ -199,7 +199,7 @@ mod tests {
         for letter in ["A", "M", "D", "?", "R"] {
             assert!(s.contains(&lk.faint(letter)), "status {letter} is faint: {s:?}");
         }
-        assert!(s.contains(&lk.secondary("a")), "paths are secondary: {s:?}");
+        assert!(s.contains(&lk.link("a")), "paths are italic and underlined: {s:?}");
         assert!(s.contains(&lk.added("+1")) && s.contains(&lk.alert("−1")), "{s:?}");
         assert!(!s.contains("−0"), "a zero side is left out: {s:?}");
         assert_eq!(strip_ansi(&s), changes_block(&files, OFF, 60));

@@ -38,7 +38,7 @@ pub fn banner(dir: &Path, home: Option<&str>, routing_on: bool, rows: &[AvailRow
     // What can run comes before the folder: a long path is what gets cut, never the providers.
     let head = format!("{brand} {sep} {providers}{routing} {sep} ");
     let room = width.saturating_sub(uifmt::display_width(&head));
-    uifmt::truncate_to_width(&format!("{head}{}", lk.faint(&keep_tail(&display_path(dir, home), room))), width)
+    uifmt::truncate_to_width(&format!("{head}{}", lk.link(&keep_tail(&display_path(dir, home), room))), width)
 }
 
 /// `path` cut from the front to `width` columns, `…/project/src`: the end of a path is the part

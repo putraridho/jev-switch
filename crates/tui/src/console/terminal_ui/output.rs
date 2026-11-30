@@ -118,6 +118,7 @@ impl Inner {
         self.fresh_turn = true;
         self.discard_preview();
         self.run.clear();
+        self.thoughts = 0;
         self.group = uifmt::ToolGroup::default();
         if let Some(front) = &self.front {
             front.send(FrontMsg::TurnStarted);
@@ -170,8 +171,9 @@ impl Inner {
     }
 
     /// The run of tool calls is over: print it as one row that reads as a sentence
-    /// (`→ edited parser.rs, explored 3 files, ran 2 commands   +12 −4`), then the calls among
-    /// it that failed, in full, so what went wrong is never folded away.
+    /// (`→ read   9 files · searched 1 · ran 1 command   ✓ all exit 0`), then, in the order
+    /// they ran, the rows of the calls that have their own: a shell command that changes or
+    /// tests something, and a call that failed, in full, so what went wrong is never folded away.
     pub(super) fn flush_run(&mut self) {
         let mut group = std::mem::take(&mut self.group);
         let run = std::mem::take(&mut self.run);
@@ -179,15 +181,42 @@ impl Inner {
             return;
         }
         let (style, width) = (self.cfg.err_style, self.width());
-        for _ in run.iter().filter(|h| h.failed) {
+        for _ in run.iter().filter(|h| h.failed && h.folded.is_some()) {
             group.failed();
         }
         let mut rows = vec![uifmt::tool_group_row(&group, style, width)];
-        rows.extend(run.into_iter().filter(|h| h.failed).flat_map(|h| h.rows));
+        let lk = uifmt::look::Look::new(style);
+        for h in run {
+            match uifmt::roles::shell::command_of(&h.summary) {
+                // A command whose result never came is still shown, with no status to claim.
+                Some(command) if h.folded.is_none() && !h.resolved => rows.push(uifmt::shell_row_unfinished(command, width, &lk)),
+                _ => rows.extend(h.rows),
+            }
+        }
         rows.retain(|r| !r.is_empty());
+        if let Some(front) = &self.front {
+            front.send(FrontMsg::Run(Vec::new()));
+        }
         if !rows.is_empty() {
             self.emit_err(&rows.join("\n"));
         }
+    }
+
+    /// The run so far, for the live area while it goes on: its row with the calls not back yet
+    /// flush right (`● reading 1`), and the rows of the calls that have their own and are done.
+    pub(super) fn show_run(&self) {
+        let Some(front) = &self.front else { return };
+        let (style, width) = (self.cfg.err_style, self.width());
+        let mut group = self.group.clone();
+        for _ in self.run.iter().filter(|h| h.resolved && h.failed && h.folded.is_some()) {
+            group.failed();
+        }
+        let waiting: Vec<uifmt::ToolKind> = self.run.iter().filter(|h| !h.resolved).filter_map(|h| h.folded).collect();
+        let running = waiting.first().map(|k| (*k, waiting.len()));
+        let mut rows = vec![uifmt::tool_group_live_row(&group, running, style, width)];
+        rows.extend(self.run.iter().filter(|h| h.resolved).flat_map(|h| h.rows.iter().cloned()));
+        rows.retain(|r| !r.is_empty());
+        front.send(FrontMsg::Run(rows));
     }
 
     /// Print the held assistant text: as narration (a tool call followed it) or as the answer.
@@ -213,7 +242,7 @@ impl Inner {
             // its speaker in the left column; `JEV_CODE_GUTTER=1` asks for the same column here.
             if self.front.is_some() || attribution_gutter_enabled() {
                 let speaker = self.last_route.as_ref().map_or(String::new(), |r| uifmt::roles::prose::speaker_name(&r.provider, &r.model));
-                uifmt::answer_panel(&uifmt::answer_text(&text, style, width.saturating_sub(uifmt::look::GUTTER)), &speaker, style, width)
+                uifmt::answer_panel(&uifmt::answer_text(&text, style, uifmt::look::turn_width(width).saturating_sub(uifmt::look::GUTTER)), &speaker, style, width)
             } else {
                 uifmt::answer_block(&uifmt::answer_text(&text, style, width), 0)
             }

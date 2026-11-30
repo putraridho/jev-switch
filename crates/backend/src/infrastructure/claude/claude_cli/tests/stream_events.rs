@@ -23,7 +23,7 @@ fn consumption_requires_numeric_input_and_output_but_zero_is_reported() {
 #[test]
 fn recorded_turn_parses_to_tool_plan_text_finish() {
     let all = parse_all(&backend());
-    assert!(all.contains(&Event::ToolResult { ok: true, text: "1\thello\n2\t\n3\tworld\n4\t".into() }), "{all:?}");
+    assert!(all.contains(&Event::ToolResult { ok: true, text: "1\thello\n2\t\n3\tworld\n4\t".into(), exit: None }), "{all:?}");
     let events: Vec<Event> = all.into_iter().filter(|e| !matches!(e, Event::ToolResult { .. })).collect();
     assert_eq!(events.len(), 4, "{events:?}");
     assert!(matches!(&events[0], Event::Tool(s) if s.starts_with("Read ") && s.ends_with("/spike/a.txt")));
@@ -137,11 +137,13 @@ fn junk_and_init_lines_are_ignored() {
 fn tool_results_and_edits_of_the_main_conversation_are_reported() {
     let b = backend();
     let ok = json!({"type":"user","parent_tool_use_id":null,"message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"line one\nline two"}]}});
-    assert_eq!(b.parse_line(&ok.to_string()), vec![Event::ToolResult { ok: true, text: "line one\nline two".into() }]);
+    assert_eq!(b.parse_line(&ok.to_string()), vec![Event::ToolResult { ok: true, text: "line one\nline two".into(), exit: None }]);
     let failed = json!({"type":"user","message":{"content":[{"type":"tool_result","is_error":true,"content":[{"type":"text","text":"no such file"}]}]}});
-    assert_eq!(b.parse_line(&failed.to_string()), vec![Event::ToolResult { ok: false, text: "no such file".into() }]);
+    assert_eq!(b.parse_line(&failed.to_string()), vec![Event::ToolResult { ok: false, text: "no such file".into(), exit: None }]);
+    let exited = json!({"type":"user","message":{"content":[{"type":"tool_result","is_error":true,"content":"Exit code 101\ntest watch ... FAILED"}]}});
+    assert_eq!(b.parse_line(&exited.to_string()), vec![Event::ToolResult { ok: false, text: "Exit code 101\ntest watch ... FAILED".into(), exit: Some(101) }], "a failing command's exit code");
     let wrapped = json!({"type":"user","message":{"content":[{"type":"tool_result","is_error":true,"content":"<tool_use_error>Error: No such tool available: Grep</tool_use_error>"}]}});
-    assert_eq!(user_events(&wrapped), vec![Event::ToolResult { ok: false, text: "Error: No such tool available: Grep".into() }]);
+    assert_eq!(user_events(&wrapped), vec![Event::ToolResult { ok: false, text: "Error: No such tool available: Grep".into(), exit: None }]);
     let nested = json!({"type":"user","parent_tool_use_id":"agent","message":{"content":[{"type":"tool_result","content":"x"}]}});
     assert!(b.parse_line(&nested.to_string()).is_empty(), "a sub-agent's results stay inside it");
     let edit = json!({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"src/a.rs","old_string":"let a = 1;","new_string":"let a = 2;\nlet b = 3;"}}]}});

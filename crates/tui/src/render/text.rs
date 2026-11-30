@@ -100,6 +100,48 @@ pub fn grouped(n: u64) -> String {
     out
 }
 
+/// File extensions that make a bare word read as a file name (`importer.rs`, `README.md`),
+/// rather than a method call (`NiceModal.show`).
+const FILE_EXTENSIONS: &[&str] = &[
+    "rs", "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "go", "rb", "java", "kt", "kts", "swift", "c", "h", "cc", "cpp", "hpp", "cs", "m", "mm", "php", "lua", "ex", "exs", "erl", "zig",
+    "dart", "scala", "clj", "hs", "ml", "vue", "svelte", "css", "scss", "sass", "less", "html", "htm", "xml", "svg", "png", "jpg", "jpeg", "gif", "webp", "pdf", "md", "mdx", "txt", "rst",
+    "json", "jsonl", "toml", "yaml", "yml", "ini", "cfg", "conf", "env", "lock", "sh", "bash", "zsh", "fish", "ps1", "sql", "proto", "graphql", "gql", "csv", "tsv", "log", "diff",
+    "patch", "gradle", "tf", "nix", "dockerfile", "mk", "cmake", "plist", "ipynb",
+];
+
+/// Whether `s` looks like a file path or a file name: one word, and either a path with a
+/// slash (`src/lib.rs`, `~/Playground/app`, `target/`) or a name with a known extension
+/// (`importer.rs`); a trailing `:12` or `:12:5` line number is allowed. Used to show paths
+/// as something to open (italic and underlined).
+pub fn looks_like_path(s: &str) -> bool {
+    let s = s.trim();
+    if s.is_empty() || s.chars().any(|c| c.is_whitespace() || matches!(c, '(' | ')' | '{' | '}' | '<' | '>' | '=' | ',' | '"' | '\'' | '`' | '*' | '$' | '|' | ';')) {
+        return false;
+    }
+    if s.contains("://") || s.starts_with('-') {
+        return false;
+    }
+    let bare = s.trim_end_matches(|c: char| c.is_ascii_digit() || c == ':');
+    let bare = if bare.len() < s.len() && s[bare.len()..].starts_with(':') { bare } else { s };
+    if bare.contains('/') {
+        // `a/b` reads as a path when a part of it does: not `and/or`, but `src/x`, `./x`, `~/x`, `x/`.
+        let parts: Vec<&str> = bare.split('/').collect();
+        return bare.starts_with(['/', '.', '~']) || bare.ends_with('/') || parts.len() > 2 || parts.last().is_some_and(|l| has_file_extension(l));
+    }
+    has_file_extension(bare)
+}
+
+fn has_file_extension(name: &str) -> bool {
+    let Some((stem, ext)) = name.rsplit_once('.') else { return false };
+    (!stem.is_empty() || name.starts_with('.')) && FILE_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str())
+}
+
+/// Whether `s` is a web link (`https://…`).
+pub fn looks_like_url(s: &str) -> bool {
+    let s = s.trim();
+    (s.starts_with("https://") || s.starts_with("http://")) && !s.contains(char::is_whitespace)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
