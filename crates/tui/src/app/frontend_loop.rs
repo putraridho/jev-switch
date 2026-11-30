@@ -27,7 +27,7 @@ use crate::render::Style;
 
 mod actions;
 mod status;
-mod title;
+pub mod title;
 mod tty_io;
 mod turn;
 #[cfg(test)]
