@@ -456,6 +456,11 @@ terminal's own scrollback. `JEV_CODE_GUTTER=1` puts the speaker (`opus`, `codex`
 column beside answers printed outside the interactive screen too. Providers are named, never
 coloured.
 
+A session with no name is named after its first reply: one small, isolated `claude` call reads
+the first message and the start of the answer and returns a few words for the terminal tab, the
+header and `/resume`. It runs in the background with no tools, settings, memory or saved session,
+spends a little of the Claude plan, and a `/rename` always wins; `JEV_TITLE=off` turns it off.
+
 | command                       | what it does                                                                                                                                                                                                       |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `/model [target]`             | pin a model or provider, or `auto` to let the router choose. `target` is `auto`, `<provider>`, `<provider>:<model>` or `sonnet`/`opus`/`haiku`; with no argument, show the pin. Pins are never silently overridden |

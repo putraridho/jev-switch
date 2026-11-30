@@ -343,6 +343,8 @@ class World:
             "CLAUDE_BIN": self.claude,
             "FAKE_PIDS": self.pids,
             "JEV_TIMEOUT_MS": "3000",
+            # The fake CLI speaks turns, not titles; a title call would rewrite its pid and args files.
+            "JEV_TITLE": "off",
             # These scenarios test the inline layout; the full-screen one has its own.
             "JEV_INLINE": "1",
         }

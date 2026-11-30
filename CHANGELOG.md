@@ -20,6 +20,7 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **Answers are painted in the palette's ink** instead of the terminal's own foreground, so prose reads the same as the rest of the screen on every theme.
 - **Where a turn went is a step**: the route row reads `→ route  claude · sonnet-5-5   explain` instead of `⇄ …`; doctor notes are marked `○` instead of `ⓘ`, and an MCP server not checked yet `○` instead of `–`.
 - **A limit hit says when the provider is back and what moves with the turn**: `■ claude hit its limit · back at 5pm`, then `continuing on codex gpt-6.1-sol with everything claude read` when the row has room.
+- **The tab says what the session is about.** After the first reply, a small model names the session in a few words from the first prompt and what the reply did, replacing the copy of the first line in the terminal tab and the header. It is one isolated call through the user's `claude` CLI (no tools, settings, memory or saved session); a `/rename` wins, `JEV_TITLE=off` turns it off, and if the call fails the first-message name stays.
 
 ### Full screen
 

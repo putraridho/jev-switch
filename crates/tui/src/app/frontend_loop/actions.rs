@@ -60,6 +60,20 @@ pub(super) fn carry_out(
                     *mode_picked_during_turn = true;
                 }
             }
+            Action::SetTitle(generated) => {
+                if let Some((repl, _)) = idle.as_mut() {
+                    // A `/rename` since the title was asked for wins.
+                    if super::title::still_auto_named(repl) {
+                        repl.engine.sessions.set_name(Some(&generated));
+                        app.session_name = Some(generated);
+                    }
+                } else {
+                    // A turn is running: apply it when the session is back, unless it was
+                    // renamed in the meantime.
+                    app.session_name = Some(generated.clone());
+                    app.pending_title = Some(generated);
+                }
+            }
             Action::ClearScreen => {
                 if app.fullscreen {
                     app.transcript.clear();
