@@ -28,7 +28,7 @@ fn json(rel: &str) -> Value {
 }
 
 #[test]
-fn capabilities_are_exactly_the_event_listeners_and_six_commands() {
+fn capabilities_are_exactly_the_event_listeners_and_the_commands() {
     let main = json("capabilities/main.json");
     assert_eq!(main["identifier"], "main");
     assert_eq!(main["windows"], serde_json::json!(["main"]));
@@ -65,6 +65,25 @@ fn capabilities_are_exactly_the_event_listeners_and_six_commands() {
             "allow-chat-attach-text",
             "allow-chat-history",
             "allow-chat-open",
+            "allow-chat-unqueue",
+            "allow-chat-mark-session",
+            "allow-app-quit",
+            "allow-mcp-list",
+            "allow-mcp-reload",
+            "allow-mcp-preview",
+            "allow-mcp-add",
+            "allow-mcp-remove",
+            "allow-mcp-login",
+            "allow-skills-list",
+            "allow-skills-preview",
+            "allow-skills-add",
+            "allow-skills-remove",
+            "allow-skills-set-enabled",
+            "allow-skills-search",
+            "allow-permissions-list",
+            "allow-permissions-preview",
+            "allow-permissions-add",
+            "allow-permissions-remove",
         ]
     );
     let files: Vec<_> = std::fs::read_dir(root().join("capabilities"))

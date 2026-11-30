@@ -269,8 +269,56 @@ fn watch_signals_on_modification_and_recreation_but_not_on_strangers() {
         Some(SourceId::ClaudeGatewayLog)
     );
 
+    // Appends to the new file are seen too: the file watch followed the new inode (QA F08).
+    std::thread::sleep(Duration::from_millis(200));
+    while rx.try_recv().is_ok() {}
+    append(&path, "after rotation\n");
+    assert_eq!(
+        rt.block_on(next_signal(&mut rx, Duration::from_secs(5))),
+        Some(SourceId::ClaudeGatewayLog)
+    );
+
+    // And after a delete and recreate.
+    fs::remove_file(&path).unwrap();
+    fs::write(&path, "recreated\n").unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    while rx.try_recv().is_ok() {}
+    append(&path, "after recreation\n");
+    assert_eq!(
+        rt.block_on(next_signal(&mut rx, Duration::from_secs(5))),
+        Some(SourceId::ClaudeGatewayLog)
+    );
+
     drop(guard);
     // Wake the blocking thread so it sees the stop flag, then discard the runtime.
+    append(&path, "wake\n");
+    rt.shutdown_background();
+}
+
+#[test]
+fn watch_of_a_missing_folder_arms_once_it_appears_and_sees_appends() {
+    let rt = runtime();
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let path = state.join("usage.jsonl");
+    let (tx, mut rx) = tokio::sync::mpsc::channel(8);
+    let guard = watch_file(&path, SourceId::ClaudeGatewayLog, tx, fast(), rt.handle());
+    std::thread::sleep(Duration::from_millis(100));
+    fs::create_dir(&state).unwrap();
+    fs::write(&path, "first\n").unwrap();
+    // Armed on a retry: it signals once armed (appends may have been missed meanwhile).
+    assert_eq!(
+        rt.block_on(next_signal(&mut rx, Duration::from_secs(5))),
+        Some(SourceId::ClaudeGatewayLog)
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    while rx.try_recv().is_ok() {}
+    append(&path, "second\n");
+    assert_eq!(
+        rt.block_on(next_signal(&mut rx, Duration::from_secs(5))),
+        Some(SourceId::ClaudeGatewayLog)
+    );
+    drop(guard);
     append(&path, "wake\n");
     rt.shutdown_background();
 }

@@ -18,6 +18,8 @@ function entry(
     turns: 2,
     providers: ["claude"],
     pinned: false,
+    tags: [],
+    archived: false,
     current: false,
     ...over,
   };

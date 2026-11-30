@@ -24,5 +24,38 @@ pub use jev_turn::infrastructure::desktop_engine::{
     build_desktop_engine, catalog_models, provider_readiness, DesktopEngine, ProviderReadiness,
 };
 pub use jev_turn::infrastructure::desktop_history::{
-    chat_page, name_session, saved_chat, saved_turns, search_page, ChatPage, SavedChat, SavedTurn,
+    archived_page, chat_page, mark_chat, name_session, saved_chat, saved_turns, search_page,
+    ChatPage, SavedChat, SavedTurn,
 };
+pub use jev_session::application::session_library::marks::Mark;
+
+/// What the agents in a folder may use, as jev-code's `/mcp`, `/skill` and `/permissions`
+/// read and change it: Flashboard's Settings › Workspace calls the same code.
+pub mod workspace {
+    pub use jev_approval::application::extension_library::{
+        disabled_skills, install_skill_files_in, remove_skill, set_skill_enabled, skills_dir,
+        Entry as LibraryEntry, Kind as LibraryKind, Library, Origin as LibraryOrigin, SkillTarget,
+    };
+    pub use jev_approval::application::extensions::Places;
+    pub use jev_approval::domain::listing::Listing as PermissionListing;
+    pub use jev_approval::domain::rule_policy::{compose_rule, RuleRequest};
+    pub use jev_approval::infrastructure::claude_settings_file::{
+        add_allow_rule, add_directory, listing as permission_listing, remove_allow_rule,
+        remove_directory, resolve_dir,
+    };
+    pub use jev_approval::infrastructure::skill_source::{self, FoundSkill};
+    pub use jev_backend::infrastructure::mcp_discovery::{
+        discover as mcp_discover, McpRow, McpScope, McpTransport,
+    };
+    pub use jev_backend::infrastructure::mcp_health_check::{
+        check_in_background_in as mcp_check_in_background, forget_checks as mcp_forget_checks,
+    };
+    pub use jev_backend::infrastructure::mcp_project_file::{
+        self as mcp_project_file, parse_env as mcp_parse_env, McpSpec,
+    };
+    pub use jev_backend::infrastructure::mcp_provider_cli;
+    pub use jev_backend::infrastructure::mcp_server::{
+        group as mcp_group, McpHealth, McpPresence, McpServer,
+    };
+    pub use jev_backend::infrastructure::skills_registry;
+}

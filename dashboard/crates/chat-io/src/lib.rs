@@ -6,3 +6,4 @@ pub mod engine_bridge;
 pub mod service;
 pub mod settings;
 pub mod title;
+pub mod workspace;

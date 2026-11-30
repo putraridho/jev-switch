@@ -1093,6 +1093,8 @@ fn apply_sets_every_field_and_rejects_invalid_combinations() {
         claude_live_check: Some(true),
         first_run_seen: Some(true),
         hidden_providers: Some(vec![ProviderKey::Grok]),
+        notify_chat_waiting: Some(false),
+        close_hint_seen: Some(true),
     };
     let next = base.apply(patch).unwrap();
     assert_eq!(
@@ -1113,6 +1115,8 @@ fn apply_sets_every_field_and_rejects_invalid_combinations() {
             claude_live_check: true,
             first_run_seen: true,
             hidden_providers: vec![ProviderKey::Grok],
+            notify_chat_waiting: false,
+            close_hint_seen: true,
         }
     );
     assert_eq!(base.apply(SettingsPatch::default()).unwrap(), base);

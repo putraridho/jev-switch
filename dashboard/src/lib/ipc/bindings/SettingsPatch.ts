@@ -62,4 +62,12 @@ first_run_seen?: boolean,
 /**
  * See [`Settings::hidden_providers`].
  */
-hidden_providers?: Array<ProviderKey>, };
+hidden_providers?: Array<ProviderKey>, 
+/**
+ * See [`Settings::notify_chat_waiting`].
+ */
+notify_chat_waiting?: boolean, 
+/**
+ * See [`Settings::close_hint_seen`].
+ */
+close_hint_seen?: boolean, };

@@ -22,6 +22,8 @@ const initial: Settings = {
   claude_live_check: false,
   first_run_seen: false,
   hidden_providers: [],
+  notify_chat_waiting: true,
+  close_hint_seen: false,
 };
 
 let value = $state<Settings>(initial);

@@ -172,6 +172,11 @@ pub fn history_page(state_dir: &Path, after: Option<&session_db::Cursor>, limit:
     Ok((pinned, session_db::page(&db, after, limit)?))
 }
 
+/// The archived sessions, newest first, at most `limit`.
+pub fn archived_page(state_dir: &Path, limit: usize) -> std::io::Result<Vec<session_db::Summary>> {
+    session_db::archived(&session_db::open(state_dir)?, limit)
+}
+
 /// One page of the sessions whose text matches `query`, best first.
 pub fn search_page(state_dir: &Path, query: &str, offset: usize, limit: usize) -> std::io::Result<Vec<session_db::Summary>> {
     session_db::search_page(&session_db::open(state_dir)?, query, offset, limit)

@@ -2,15 +2,16 @@
 
 use crate::attachments::{self, MAX_PER_MESSAGE};
 use crate::engine_bridge::{
-    build_engine, catalog_models, history_entry, history_page, name_session, provider_statuses,
+    archived_history, build_engine, catalog_models, history_entry, history_page, mark_session,
+    name_session, provider_statuses,
     resolve_permission, resume_session, run_turn, session_path, transcript, CancelToken, ChatSink,
     DesktopChatUi, EngineHandle, PermissionMap, TOOL_EDIT, TOOL_RESULT,
 };
 use crate::settings::PendingSettings;
 use jev_chat_core::ipc::{
-    ChatAttachResult, ChatAttachment, ChatDirListing, ChatEvent, ChatHistoryPage, ChatMessage,
-    ChatMode, ChatPermissionReply, ChatPin, ChatRole, ChatSessionState, ChatToolCall,
-    ChatTurnStatus,
+    ChatAttachResult, ChatAttachment, ChatDirListing, ChatEvent, ChatHistoryEntry, ChatHistoryPage,
+    ChatMessage, ChatMode, ChatPermissionReply, ChatPin, ChatQueuedMessage, ChatRole,
+    ChatSessionMark, ChatSessionState, ChatToolCall, ChatTurnStatus,
 };
 use jev_usage_core::ipc::CommandError;
 use jev_usage_core::port::SourceId;
@@ -22,6 +23,8 @@ use tokio::sync::{broadcast, mpsc, Mutex as AsyncMutex, MutexGuard as AsyncMutex
 
 /// The most sessions one history page carries.
 pub const HISTORY_PAGE_MAX: usize = 200;
+/// The most messages that can wait for the running turn.
+pub const QUEUE_MAX: usize = 20;
 
 /// The folder the chat opens in. A launch from Finder or the Dock starts in `/`, which is
 /// never a project, so that (or no folder at all) falls back to the home folder. Inside a git
@@ -124,27 +127,8 @@ impl ChatServiceHandle {
         usage_signal: Option<mpsc::Sender<SourceId>>,
         rt: tokio::runtime::Handle,
     ) -> Self {
-        let initial = ChatSessionState {
-            workspace: workspace.to_string_lossy().into_owned(),
-            mode: ChatMode::Edit,
-            pin: ChatPin::Auto,
-            routing_enabled: true,
-            orchestrate: false,
-            settings_pending: false,
-            jev_key_present: false,
-            title: None,
-            session_path: None,
-            busy: false,
-            active_route: None,
-            streaming_text: String::new(),
-            streaming_thinking: String::new(),
-            streaming_tools: Vec::new(),
-            notes: Vec::new(),
-            pending_permission: None,
-            messages: Vec::new(),
-            providers: Vec::new(),
-            models: catalog_models(),
-        };
+        let initial =
+            ChatSessionState::fresh(workspace.to_string_lossy().into_owned(), catalog_models());
         let state = Arc::new(Mutex::new(initial));
         let (events, _) = broadcast::channel::<ChatEvent>(256);
         let sink = Arc::new(SharedSink {
@@ -236,6 +220,13 @@ impl ChatServiceHandle {
                 }
             }
         });
+    }
+
+    /// The folder Settings › Workspace applies to, and whether Orchestrate (whose built-in MCP
+    /// server it lists) is on.
+    pub fn workspace_scope(&self) -> (PathBuf, bool) {
+        let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        (PathBuf::from(&st.workspace), st.orchestrate)
     }
 
     /// Subscribes to live `ChatEvent` stream.
@@ -385,13 +376,80 @@ impl ChatServiceHandle {
         if trimmed.is_empty() && attached.is_empty() {
             return Err(CommandError::InvalidArgument);
         }
-        let (engine_prompt, images) = attachments::compose(&trimmed, &attached);
         {
             let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             if st.busy {
-                return Err(CommandError::Busy);
+                // Sent while a turn runs: it runs after that turn, in order (as in jev-code).
+                if st.queued.len() >= QUEUE_MAX {
+                    return Err(CommandError::Busy);
+                }
+                let id = self.next_id();
+                st.queued.push(ChatQueuedMessage {
+                    id,
+                    prompt: trimmed,
+                    attachments: attached,
+                });
+                drop(st);
+                self.emit_full_state();
+                return Ok(self.state());
             }
             st.busy = true;
+        }
+        self.start_turn(trimmed, attached);
+        Ok(self.state())
+    }
+
+    /// Removes a queued message before it runs (to edit it, or drop it).
+    pub fn unqueue(&self, id: u64) -> Result<ChatSessionState, CommandError> {
+        {
+            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let before = st.queued.len();
+            st.queued.retain(|m| m.id != id);
+            if st.queued.len() == before {
+                return Err(CommandError::InvalidArgument);
+            }
+        }
+        self.emit_full_state();
+        Ok(self.state())
+    }
+
+    /// Runs the next queued message, if any, once a turn has ended. True when one started.
+    fn run_next_queued(&self) -> bool {
+        let next = {
+            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if st.busy || st.queued.is_empty() {
+                return false;
+            }
+            st.busy = true;
+            st.queued.remove(0)
+        };
+        // Checked again: a file can change while it waits in the queue.
+        let rechecked: Vec<ChatAttachment> = next
+            .attachments
+            .iter()
+            .filter_map(|a| match attachments::check_path(Path::new(&a.path)) {
+                ChatAttachResult::Ready { attachment } => Some(attachment),
+                ChatAttachResult::Refused { .. } => None,
+            })
+            .collect();
+        let dropped = rechecked.len() != next.attachments.len();
+        self.start_turn(next.prompt, rechecked);
+        if dropped {
+            self.sink.emit(ChatEvent::Note {
+                line: String::from(
+                    "A file queued with this message changed or went away, so it was left out.",
+                ),
+            });
+        }
+        true
+    }
+
+    /// Starts the turn for a message whose `busy` flag the caller has just set. Returns at
+    /// once; progress arrives over `chat_event`.
+    fn start_turn(&self, trimmed: String, attached: Vec<ChatAttachment>) {
+        let (engine_prompt, images) = attachments::compose(&trimmed, &attached);
+        {
+            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             st.active_route = None;
             st.streaming_text.clear();
             st.streaming_thinking.clear();
@@ -429,6 +487,9 @@ impl ChatServiceHandle {
             let Some(eng) = eng_guard.as_mut() else {
                 let mut st = service.state.lock().unwrap_or_else(PoisonError::into_inner);
                 st.busy = false;
+                // No engine: the queued messages cannot run either.
+                st.queued.clear();
+                drop(st);
                 service.emit_full_state();
                 return;
             };
@@ -505,9 +566,8 @@ impl ChatServiceHandle {
                 let _ = tx.try_send(SourceId::ClaudeGatewayLog);
             }
             service.emit_full_state();
+            service.run_next_queued();
         });
-
-        Ok(self.state())
     }
 
     /// Cancels the active turn if one is running.
@@ -594,10 +654,14 @@ impl ChatServiceHandle {
         query: Option<String>,
         cursor: Option<String>,
         limit: usize,
+        archived: bool,
     ) -> ChatHistoryPage {
         let current = self.state().session_path.map(PathBuf::from);
         let limit = limit.clamp(1, HISTORY_PAGE_MAX);
         tokio::task::spawn_blocking(move || {
+            if archived {
+                return archived_history(current.as_deref(), limit);
+            }
             history_page(
                 current.as_deref(),
                 query.as_deref(),
@@ -610,6 +674,25 @@ impl ChatServiceHandle {
             entries: Vec::new(),
             next_cursor: None,
         })
+    }
+
+    /// Pins, archives or tags the saved session at `path` (one of [`Self::history`]), in the
+    /// session store the terminal's `/sessions` shares. Returns the entry as it is now.
+    pub async fn mark_session(
+        &self,
+        path: String,
+        mark: ChatSessionMark,
+    ) -> Result<ChatHistoryEntry, String> {
+        let current = self.state().session_path;
+        tokio::task::spawn_blocking(move || {
+            let key = PathBuf::from(&path);
+            mark_session(&key, &mark)?;
+            let mut entry = history_entry(&key).ok_or("the session is gone")?;
+            entry.current = current.as_deref() == Some(path.as_str());
+            Ok(entry)
+        })
+        .await
+        .unwrap_or_else(|_| Err(String::from("could not change the session")))
     }
 
     /// Opens the saved session at `path` (one of [`Self::history`]): moves to its folder when
@@ -942,6 +1025,35 @@ mod tests {
                 engine_settings(eng.as_ref().unwrap()),
                 wanted(ChatMode::Plan, &codex(), true)
             );
+        });
+    }
+
+    #[test]
+    fn a_message_sent_during_a_turn_is_queued_in_order_and_can_be_taken_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let handle = ChatServiceHandle::start(tmp.path().to_path_buf(), None, rt.handle().clone());
+        rt.block_on(async {
+            // A running turn.
+            handle.state.lock().unwrap().busy = true;
+            handle.send_prompt("first".into(), Vec::new()).await.unwrap();
+            let st = handle.send_prompt("  second ".into(), Vec::new()).await.unwrap();
+            let queued: Vec<&str> = st.queued.iter().map(|m| m.prompt.as_str()).collect();
+            assert_eq!(queued, ["first", "second"]);
+            assert!(st.messages.is_empty(), "nothing was sent yet");
+            assert!(handle.send_prompt("   ".into(), Vec::new()).await.is_err());
+            let first = st.queued[0].id;
+            let st = handle.unqueue(first).unwrap();
+            assert_eq!(st.queued.len(), 1);
+            assert!(handle.unqueue(first).is_err(), "already gone");
+            // While busy nothing starts; once free the next one does.
+            assert!(!handle.run_next_queued());
+            handle.state.lock().unwrap().busy = false;
+            assert!(handle.run_next_queued());
+            let st = handle.state();
+            assert!(st.busy && st.queued.is_empty());
+            assert_eq!(st.messages[0].content, "second");
+            handle.cancel_turn();
         });
     }
 

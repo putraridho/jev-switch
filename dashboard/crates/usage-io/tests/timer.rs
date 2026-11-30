@@ -66,3 +66,57 @@ async fn system_timer_fires_at_a_short_deadline_and_at_once_for_the_past() {
     let soon = timer.sleep_until(UnixMillis(now + 50)).await;
     assert_eq!(soon, Wake::Due);
 }
+
+/// The threads of this process, from `/proc/self/status`.
+#[cfg(target_os = "linux")]
+fn threads() -> usize {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    status
+        .lines()
+        .find_map(|l| l.strip_prefix("Threads:"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap()
+}
+
+/// A wait that loses a `select!` (a command or a log signal woke the loop) gives its thread
+/// back at once: many abandoned waits do not pile up parked threads (QA F02).
+#[cfg(target_os = "linux")]
+#[test]
+fn abandoned_waits_do_not_park_threads() {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let timer = SystemTimer::new();
+        // Far in the future: a leaked wait would hold its thread for an hour.
+        let far = UnixMillis(
+            u64::try_from(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_millis(),
+            )
+            .unwrap()
+                + 3_600_000,
+        );
+        // Warm the blocking pool once.
+        let _ = tokio::time::timeout(Duration::from_millis(20), timer.sleep_until(far)).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let before = threads();
+        for _ in 0..40 {
+            let _ = tokio::time::timeout(Duration::from_millis(5), timer.sleep_until(far)).await;
+            // Give the woken thread a moment to return to the pool.
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let after = threads();
+        assert!(
+            after <= before + 3,
+            "threads grew from {before} to {after}: abandoned waits park their threads"
+        );
+    });
+}

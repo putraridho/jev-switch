@@ -294,7 +294,7 @@ impl ProcRunner {
             command.env(key, value);
         }
         let mut child = command.spawn().map_err(|_| Unavailable::NotInstalled)?;
-        let mut guard = GroupGuard(
+        let guard = GroupGuard(
             child
                 .id()
                 .and_then(|id| i32::try_from(id).ok())
@@ -364,12 +364,12 @@ impl ProcRunner {
                 })
                 .map_err(|_| Unavailable::Protocol)
         };
+        // The guard stays armed after a clean exit too: helpers the CLI forked into its
+        // process group (`agy`, `codex app-server` children) end with it (F30).
         let result = tokio::time::timeout(spec.deadline, operation)
             .await
             .map_err(|_| Unavailable::Timeout)?;
-        if result.is_ok() {
-            guard.0 = None;
-        }
+        drop(guard);
         result
     }
 }

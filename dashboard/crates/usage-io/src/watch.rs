@@ -1,5 +1,4 @@
-//! The file watch that signals the gateway-log source (DESIGN 7.2). The types are frozen;
-//! T03 writes the body.
+//! The file watch that signals the gateway-log source (DESIGN 7.2).
 
 use jev_usage_core::port::SourceId;
 use std::ffi::OsString;
@@ -47,7 +46,8 @@ impl Default for WatchOptions {
 }
 
 /// inotify: `MODIFY` on the file, and `CREATE | MOVED_TO | MOVED_FROM | DELETE` on the parent
-/// directory filtered to the file name. The read is a blocking `read` on a blocking thread
+/// directory filtered to the file name. Any of those directory events (a rotation, a delete
+/// and recreate) re-arms the file watch at once, so the new file's appends are seen. The read is a blocking `read` on a blocking thread
 /// (tokio's `AsyncFd` is unsound/deprecated in the pinned tokio, so no stream adapter is
 /// used). Throttled: the first event arms `coalesce`, the signal is sent when it fires.
 /// Never fails: when the directory is missing or the watch is lost it re-arms itself at
@@ -75,6 +75,18 @@ pub fn watch_file(
     }
 }
 
+/// What ended one armed watch.
+#[cfg(target_os = "linux")]
+enum Rearm {
+    /// The file was created, moved, rotated or deleted: arm again at once, so the new file's
+    /// appends are seen (the old `MODIFY` watch follows the old inode).
+    Now,
+    /// The watch could not be set up or was lost: arm again after the backoff.
+    Later,
+    /// The receiver is gone or the guard was dropped.
+    Stop,
+}
+
 #[cfg(target_os = "linux")]
 fn watch_blocking(
     path: &Path,
@@ -84,67 +96,105 @@ fn watch_blocking(
     opts: WatchOptions,
     stop: &AtomicBool,
 ) {
-    use inotify::{EventMask, Inotify, WatchMask};
-
-    let mut buffer = [0_u8; 4096];
     let mut rearm = opts.rearm_first;
+    // Set after a lost or failed arm: the next successful one signals, since appends may
+    // have been missed meanwhile.
+    let mut missed = false;
     loop {
         if stop.load(Ordering::SeqCst) {
             return;
         }
-        let Ok(mut inotify) = Inotify::init() else {
-            std::thread::sleep(rearm);
-            rearm = next_rearm(rearm, opts);
-            continue;
-        };
-        let file_wd = inotify.watches().add(path, WatchMask::MODIFY).ok();
-        let _dir_wd = path.parent().and_then(|parent| {
-            inotify
-                .watches()
-                .add(
-                    parent,
-                    WatchMask::CREATE
-                        | WatchMask::MOVED_TO
-                        | WatchMask::MOVED_FROM
-                        | WatchMask::DELETE,
-                )
-                .ok()
-        });
-
-        loop {
-            if stop.load(Ordering::SeqCst) {
-                return;
-            }
-            let Ok(events) = inotify.read_events_blocking(&mut buffer) else {
-                break;
-            };
-            let mut hit = false;
-            for event in events {
-                if event.mask.contains(EventMask::Q_OVERFLOW) {
-                    if tx.blocking_send(id).is_err() {
-                        return;
-                    }
-                    continue;
-                }
-                let matches = match event.name {
-                    Some(name) => Some(name) == file_name,
-                    None => file_wd.as_ref().is_some_and(|wd| event.wd == *wd),
-                };
-                if matches {
-                    hit = true;
-                }
-            }
-            if hit {
-                std::thread::sleep(opts.coalesce);
-                if tx.blocking_send(id).is_err() {
-                    return;
-                }
+        match watch_armed(path, file_name, id, tx, opts, stop, &mut missed) {
+            Rearm::Stop => return,
+            Rearm::Now => rearm = opts.rearm_first,
+            Rearm::Later => {
+                missed = true;
+                std::thread::sleep(rearm);
+                rearm = next_rearm(rearm, opts);
             }
         }
+    }
+}
 
-        // Watch lost: re-arm with backoff.
-        std::thread::sleep(rearm);
-        rearm = next_rearm(rearm, opts);
+/// Arms the watches once and reads events until the file is replaced or the watch is lost.
+/// A directory that does not exist (yet) is `Later`, never a read that blocks forever.
+#[cfg(target_os = "linux")]
+fn watch_armed(
+    path: &Path,
+    file_name: Option<&std::ffi::OsStr>,
+    id: SourceId,
+    tx: &mpsc::Sender<SourceId>,
+    opts: WatchOptions,
+    stop: &AtomicBool,
+    missed: &mut bool,
+) -> Rearm {
+    use inotify::{EventMask, Inotify, WatchMask};
+
+    let Ok(mut inotify) = Inotify::init() else {
+        return Rearm::Later;
+    };
+    let dir_wd = path.parent().and_then(|parent| {
+        inotify
+            .watches()
+            .add(
+                parent,
+                WatchMask::CREATE
+                    | WatchMask::MOVED_TO
+                    | WatchMask::MOVED_FROM
+                    | WatchMask::DELETE
+                    | WatchMask::DELETE_SELF
+                    | WatchMask::MOVE_SELF,
+            )
+            .ok()
+    });
+    if dir_wd.is_none() {
+        return Rearm::Later;
+    }
+    let file_wd = inotify.watches().add(path, WatchMask::MODIFY).ok();
+    if std::mem::take(missed) && tx.blocking_send(id).is_err() {
+        return Rearm::Stop;
+    }
+    let mut buffer = [0_u8; 4096];
+    loop {
+        if stop.load(Ordering::SeqCst) {
+            return Rearm::Stop;
+        }
+        let Ok(events) = inotify.read_events_blocking(&mut buffer) else {
+            return Rearm::Later;
+        };
+        let (mut hit, mut replaced, mut lost) = (false, false, false);
+        for event in events {
+            if event.mask.contains(EventMask::Q_OVERFLOW) {
+                hit = true;
+                continue;
+            }
+            let on_dir = dir_wd.as_ref().is_some_and(|wd| event.wd == *wd);
+            if on_dir && event.mask.intersects(EventMask::DELETE_SELF | EventMask::MOVE_SELF) {
+                lost = true;
+                continue;
+            }
+            let on_file = file_wd.as_ref().is_some_and(|wd| event.wd == *wd);
+            if on_file {
+                hit |= event.mask.contains(EventMask::MODIFY);
+                // The file's inode went away (deleted or rotated): follow the new one.
+                replaced |= event.mask.contains(EventMask::IGNORED);
+            } else if on_dir && event.name.is_some() && event.name == file_name {
+                hit = true;
+                replaced = true;
+            }
+        }
+        if hit || replaced || lost {
+            std::thread::sleep(opts.coalesce);
+            if tx.blocking_send(id).is_err() {
+                return Rearm::Stop;
+            }
+        }
+        if lost {
+            return Rearm::Later;
+        }
+        if replaced {
+            return Rearm::Now;
+        }
     }
 }
 

@@ -192,6 +192,11 @@ pub fn add_directory(project: &Path, dir: &Path) -> Result<bool, SettingsError> 
     update(project, |s| s.add(List::Directories, &dir.to_string_lossy()))
 }
 
+/// Remove an additional directory. False when it was not there.
+pub fn remove_directory(project: &Path, dir: &str) -> Result<bool, SettingsError> {
+    update(project, |s| s.remove(List::Directories, dir))
+}
+
 /// The folder a `/permissions dir` argument names: `~` and a relative path resolved, and it
 /// has to exist as a folder, so a typo is not saved as a rule that never matches.
 pub fn resolve_dir(arg: &str, project: &Path, home: Option<&Path>) -> Result<PathBuf, String> {

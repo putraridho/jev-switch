@@ -5,7 +5,9 @@
 use std::path::{Path, PathBuf};
 
 use jev_session::infrastructure::session_db::{Cursor, Summary};
-use jev_session::infrastructure::session_file;
+use jev_session::application::session_library::marks::{self, Mark};
+use jev_session::domain::session_meta::clean_tag;
+use jev_session::infrastructure::session_file::{self, DbSessions};
 use jev_shared::infrastructure::jsonl_log as log;
 use jev_shared::ProviderId;
 
@@ -28,6 +30,10 @@ pub struct SavedChat {
     pub providers: Vec<ProviderId>,
     /// Pinned with `/sessions pin`.
     pub pinned: bool,
+    /// Tagged with `/sessions tag`, sorted.
+    pub tags: Vec<String>,
+    /// Archived with `/sessions archive`.
+    pub archived: bool,
 }
 
 /// One logged turn of a resumed session.
@@ -62,6 +68,8 @@ impl From<Summary> for SavedChat {
             turns: usize::try_from(s.turns).unwrap_or(usize::MAX),
             providers: s.providers.iter().filter_map(|p| p.parse().ok()).collect(),
             pinned: s.pinned,
+            tags: s.tags,
+            archived: s.archived,
         }
     }
 }
@@ -104,6 +112,37 @@ pub fn search_page_in(state_dir: &Path, query: &str, cursor: Option<&str>, limit
     let found = session_file::search_page(state_dir, query, offset, limit).unwrap_or_default();
     let next = (found.len() == limit).then(|| (offset + limit).to_string());
     ChatPage { chats: found.into_iter().map(SavedChat::from).collect(), next }
+}
+
+/// The archived sessions in the default state folder, newest first, at most `limit`.
+pub fn archived_page(limit: usize) -> ChatPage {
+    state().map_or(ChatPage { chats: Vec::new(), next: None }, |s| archived_page_in(&s, limit))
+}
+
+/// [`archived_page`] for `state_dir`.
+pub fn archived_page_in(state_dir: &Path, limit: usize) -> ChatPage {
+    let found = session_file::archived_page(state_dir, limit).unwrap_or_default();
+    ChatPage { chats: found.into_iter().map(SavedChat::from).collect(), next: None }
+}
+
+/// Pins, archives or tags the session saved under `key` in the default state folder: the same
+/// marks `/sessions` sets in the terminal. A tag is checked first (one short word).
+pub fn mark_chat(key: &Path, mark: &Mark) -> Result<(), String> {
+    let state = state().ok_or("there is no state folder")?;
+    mark_chat_in(&state, key, mark)
+}
+
+/// [`mark_chat`] for `state_dir`.
+pub fn mark_chat_in(state_dir: &Path, key: &Path, mark: &Mark) -> Result<(), String> {
+    if session_file::summary(state_dir, key).is_none() {
+        return Err("no saved session has that key".into());
+    }
+    let mark = match mark {
+        Mark::Tag(raw) => Mark::Tag(clean_tag(raw).ok_or_else(|| format!("\"{raw}\" is not a tag (one word, at most 32 letters)"))?),
+        Mark::Untag(raw) => Mark::Untag(clean_tag(raw).unwrap_or_else(|| raw.clone())),
+        other => other.clone(),
+    };
+    marks::mark(&DbSessions, state_dir, key, &mark).map_err(|e| e.to_string())
 }
 
 /// The history entry of the session saved under `key`, if there is one.
@@ -177,4 +216,25 @@ mod tests {
         assert_eq!(hits.next, None);
     }
 
+    #[test]
+    fn marks_pin_tag_and_archive_a_session_in_the_shared_store() {
+        let state = jev_testkit::temp_folder::Dir::new();
+        let project = jev_testkit::temp_folder::Dir::new();
+        let key = save(state.path(), project.path(), "Port the gateway", 1_000);
+        mark_chat_in(state.path(), &key, &Mark::Pin(true)).unwrap();
+        mark_chat_in(state.path(), &key, &Mark::Tag("#Gateway".into())).unwrap();
+        let chat = chat_page_in(state.path(), None, 10).chats.remove(0);
+        assert!(chat.pinned);
+        assert_eq!(chat.tags, ["gateway"]);
+        assert!(mark_chat_in(state.path(), &key, &Mark::Tag("two words".into())).is_err());
+        assert!(mark_chat_in(state.path(), Path::new("/nope.json"), &Mark::Pin(true)).is_err());
+        mark_chat_in(state.path(), &key, &Mark::Archive(true)).unwrap();
+        assert!(chat_page_in(state.path(), None, 10).chats.is_empty(), "archived ones leave the list");
+        let shelved = archived_page_in(state.path(), 10).chats;
+        assert_eq!(shelved.len(), 1);
+        assert!(shelved[0].archived);
+        mark_chat_in(state.path(), &key, &Mark::Archive(false)).unwrap();
+        mark_chat_in(state.path(), &key, &Mark::Untag("gateway".into())).unwrap();
+        assert!(chat_page_in(state.path(), None, 10).chats[0].tags.is_empty());
+    }
 }

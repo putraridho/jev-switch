@@ -18,7 +18,8 @@ dashboard/scripts/install.sh --uninstall [dest]
 `install.sh` uses no `sudo` and no network. It writes only:
 
 - `<dest>/jev-dashboard` (replaced by rename, so a running instance is never half-replaced);
-- `$XDG_DATA_HOME/applications/dev.jev.flashboard.desktop` with an absolute `Exec`;
+- `$XDG_DATA_HOME/applications/dev.jev.flashboard.desktop` with an absolute `Exec` (it opens
+  the window; launching again while Flashboard runs brings the window forward);
 - hicolor icons `dev.jev.flashboard.png` (16, 32, 48, 64, 128, 256 px) under `$XDG_DATA_HOME/icons`.
 
 `XDG_DATA_HOME` defaults to `~/.local/share`. `--uninstall` removes those files and the
@@ -78,8 +79,11 @@ their own vendors with your login; the guarantees cover this app, not those prog
 - **No tray icon:** the app notes it in diagnostics and then behaves as a normal window.
 - **Window never appears at login:** that is `--hidden`; open it from the tray or the
   launcher entry.
+- **Closing quits instead of hiding:** "Keep running in the tray" is off, or no tray host
+  is running (Settings, Startup & tray says so).
 
 ## Tests
 
-`scripts/ci.sh` runs every stage; `scripts/ci.sh --release` also fails on a skipped or
-not-run stage. The screen-reader pass is manual: see `docs/screen-reader-script.md`.
+The repository gate (`scripts/check.sh`) runs clippy and the tests of every dashboard crate,
+checks the generated IPC bindings, and runs `pnpm check`, `lint` and `test` when pnpm is
+installed. The screen-reader pass is manual: see `docs/screen-reader-script.md`.

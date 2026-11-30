@@ -68,6 +68,18 @@ pub struct Settings {
     pub first_run_seen: bool,
     /// Providers the user has hidden.
     pub hidden_providers: Vec<ProviderKey>,
+    /// Notify when a chat turn waits for an approval while the window is hidden ("Tell me
+    /// when Chat is waiting for me"). Under the `notifications` master switch.
+    #[serde(default = "default_true")]
+    pub notify_chat_waiting: bool,
+    /// The "still running in the tray" note has been shown (on the first close to the tray).
+    #[serde(default)]
+    pub close_hint_seen: bool,
+}
+
+/// Serde's default for a switch added after the first release that starts on.
+fn default_true() -> bool {
+    true
 }
 
 /// A change to some settings: an absent key means "unchanged". There is no `version`.
@@ -130,6 +142,14 @@ pub struct SettingsPatch {
     #[serde(default)]
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub hidden_providers: Option<Vec<ProviderKey>>,
+    /// See [`Settings::notify_chat_waiting`].
+    #[serde(default)]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub notify_chat_waiting: Option<bool>,
+    /// See [`Settings::close_hint_seen`].
+    #[serde(default)]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub close_hint_seen: Option<bool>,
 }
 
 impl Settings {
@@ -151,6 +171,8 @@ impl Settings {
             claude_live_check: false,
             first_run_seen: false,
             hidden_providers: Vec::new(),
+            notify_chat_waiting: true,
+            close_hint_seen: false,
         }
     }
 
@@ -191,7 +213,9 @@ impl Settings {
             shortcuts,
             claude_live_check,
             first_run_seen,
-            hidden_providers
+            hidden_providers,
+            notify_chat_waiting,
+            close_hint_seen
         );
         if !(5_000..=10_000).contains(&result.warn_bp)
             || !(5_000..=10_000).contains(&result.critical_bp)
@@ -252,11 +276,25 @@ mod tests {
                 r#"{"version":1,"warn_bp":8000,"critical_bp":9500,"notifications":true,"notify_warn":true,"#,
                 r#""notify_critical":true,"theme":"system","hour_cycle":"auto","zoom_pct":100,"close_to_tray":true,"#,
                 r#""autostart":true,"shortcuts":true,"claude_live_check":false,"first_run_seen":false,"#,
-                r#""hidden_providers":[]}"#
+                r#""hidden_providers":[],"notify_chat_waiting":true,"close_hint_seen":false}"#
             )
         );
         assert_eq!(
             serde_json::from_str::<Settings>(&json).unwrap(),
+            Settings::defaults()
+        );
+    }
+
+    #[test]
+    fn a_settings_file_from_before_the_chat_switches_still_loads() {
+        let old = concat!(
+            r#"{"version":1,"warn_bp":8000,"critical_bp":9500,"notifications":true,"notify_warn":true,"#,
+            r#""notify_critical":true,"theme":"system","hour_cycle":"auto","zoom_pct":100,"close_to_tray":true,"#,
+            r#""autostart":true,"shortcuts":true,"claude_live_check":false,"first_run_seen":false,"#,
+            r#""hidden_providers":[]}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<Settings>(old).unwrap(),
             Settings::defaults()
         );
     }

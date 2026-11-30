@@ -40,7 +40,8 @@ pub struct TrayRow {
     pub text: String,
 }
 
-fn provider_name(p: ProviderKey) -> &'static str {
+/// The provider as people name it ("Claude", "DeepSeek").
+pub fn provider_name(p: ProviderKey) -> &'static str {
     match p {
         ProviderKey::Claude => "Claude",
         ProviderKey::Codex => "Codex",

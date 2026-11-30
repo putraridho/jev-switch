@@ -30,9 +30,17 @@ export type ChatHistoryEntry = {
    */
   providers: ProviderKey[];
   /**
-   * Pinned in the terminal (`/sessions pin`): listed first.
+   * Pinned (here or with `/sessions pin` in the terminal): listed first.
    */
   pinned: boolean;
+  /**
+   * Its tags, sorted (one lowercase word each).
+   */
+  tags: string[];
+  /**
+   * Archived: left out of the default list (`chat_history` with `archived` lists them).
+   */
+  archived: boolean;
   /**
    * The session open in the chat now.
    */

@@ -131,3 +131,20 @@ fn outside_a_repository_only_a_file_jev_wrote_is_trusted() {
     assert!(local_settings_trusted(local_settings_origin(Some(128), not_git), || true));
     assert!(!local_settings_trusted(LocalSettingsOrigin::Tracked, || panic!("not asked for a committed file")));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_rule_from_the_form_is_composed_and_checked() {
+    let cmd = |c: &str, any: bool| compose_rule(&RuleRequest::Command { command: c.into(), any_args: any });
+    assert_eq!(cmd("  npm   test ", true).as_deref(), Ok("Bash(npm test:*)"));
+    assert_eq!(cmd("git log --oneline -5", false).as_deref(), Ok("Bash(git log --oneline -5)"));
+    assert!(cmd("", true).is_err());
+    assert!(cmd("echo (x)", true).is_err());
+    assert_eq!(compose_rule(&RuleRequest::EditsIn("/home/a/src/".into())).as_deref(), Ok("Edit(//home/a/src/**)"));
+    assert_eq!(compose_rule(&RuleRequest::ReadsIn("/home/a/notes".into())).as_deref(), Ok("Read(//home/a/notes/**)"));
+    assert!(compose_rule(&RuleRequest::EditsIn("src".into())).unwrap_err().contains("absolute"));
+    assert!(compose_rule(&RuleRequest::ReadsIn("/a/../b".into())).is_err());
+    assert!(compose_rule(&RuleRequest::ReadsIn("/a/*".into())).is_err());
+    assert_eq!(compose_rule(&RuleRequest::Typed("WebFetch(domain:docs.rs)".into())).as_deref(), Ok("WebFetch(domain:docs.rs)"));
+    assert!(compose_rule(&RuleRequest::Typed("everything".into())).is_err());
+}

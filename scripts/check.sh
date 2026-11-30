@@ -38,6 +38,42 @@ else
     cargo test
 fi
 
+# Flashboard (dashboard/) is in the workspace but not in its default members, so the steps
+# above do not build it: its crates and its UI are checked here.
+echo '==> Flashboard crates: clippy and tests'
+dashboard_crates="-p jev-usage-core -p jev-usage-io -p jev-chat-core -p jev-chat-io"
+if pkg-config --exists webkit2gtk-4.1 2>/dev/null; then
+    dashboard_crates="$dashboard_crates -p jev-dashboard"
+else
+    echo 'Skipping the Tauri shell (jev-dashboard): webkit2gtk-4.1 development files are not installed.'
+fi
+# shellcheck disable=SC2086 # the crate list is words on purpose
+cargo clippy $dashboard_crates --all-targets -- -D warnings
+if command -v cargo-nextest >/dev/null 2>&1; then
+    # shellcheck disable=SC2086
+    cargo nextest run $dashboard_crates
+else
+    # shellcheck disable=SC2086
+    cargo test $dashboard_crates
+fi
+echo '==> Flashboard IPC bindings are up to date'
+cargo test -p jev-chat-core --features bindings --test bindings
+cargo test -p jev-usage-core --features bindings --test ipc_types export_bindings
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    git diff --exit-code -- dashboard/src/lib/ipc/bindings \
+        || { echo 'The usage bindings changed: commit the regenerated files.' >&2; exit 1; }
+fi
+
+echo '==> Flashboard UI: types, lint and unit tests'
+if command -v pnpm >/dev/null 2>&1; then
+    pnpm --dir dashboard install --frozen-lockfile
+    pnpm --dir dashboard check
+    pnpm --dir dashboard lint
+    pnpm --dir dashboard test
+else
+    echo 'Skipping the Flashboard UI checks: pnpm is not installed (CI installs it).'
+fi
+
 if [ "$fast" -eq 1 ]; then
     echo 'Gate passed (fast).'
     exit 0

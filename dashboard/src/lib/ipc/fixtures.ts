@@ -100,6 +100,8 @@ function sampleChatHistory(): ChatHistoryEntry[] {
     turns: 2 + i,
     providers: [provider],
     pinned: false,
+    tags: [],
+    archived: false,
     current: false,
   }));
 }
@@ -123,6 +125,7 @@ function sampleChatState(): ChatSessionState {
     notes: [],
     pending_permission: null,
     messages: [],
+    queued: [],
     providers: [
       { provider: "claude", ready: true, detail: "Max 5x", plan: "max_5x" },
       { provider: "codex", ready: true, detail: "Plus", plan: "plus" },
@@ -189,6 +192,8 @@ const empty: MockScript = {
     claude_live_check: false,
     first_run_seen: false,
     hidden_providers: [],
+    notify_chat_waiting: true,
+    close_hint_seen: false,
   },
   history: sampleHistory(),
   chat: sampleChatState(),

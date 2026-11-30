@@ -211,10 +211,10 @@ fn claude_list_dir(has_project_servers: bool, project_trusted: bool, neutral: &P
     (has_project_servers && !project_trusted).then(|| neutral.to_path_buf())
 }
 
-/// Whether the person trusted the project in the current folder with `/hooks trust`.
-fn current_project_trusted() -> bool {
+/// Whether the person trusted the project in `dir` with `/hooks trust`.
+fn project_trusted(dir: &Path) -> bool {
     use jev_approval::application::{extension_hooks::trust, extensions::Places};
-    std::env::current_dir().is_ok_and(|dir| Places::from_env(&dir).user.is_some_and(|user| trust::is_trusted(&user, &dir)))
+    Places::from_env(dir).user.is_some_and(|user| trust::is_trusted(&user, dir))
 }
 
 /// Drop the kept answers, so the next check asks again (after a login, say).
@@ -231,11 +231,24 @@ pub type Answer = (String, McpScope, McpHealth);
 /// every check has. A failed check marks all of that provider's servers failed with its
 /// reason; a server the CLI did not mention becomes [`McpHealth::Unknown`].
 pub fn check_in_background(servers: &[McpServer]) -> std::sync::mpsc::Receiver<Answer> {
+    match std::env::current_dir() {
+        Ok(dir) => check_in_background_in(servers, &dir),
+        Err(_) => check_in_background_in(servers, &std::env::temp_dir()),
+    }
+}
+
+/// [`check_in_background`] for the project in `project_dir` (the desktop app's chat folder,
+/// which is not its working folder): its trust decides where Claude's list is asked, and the
+/// checks run there.
+pub fn check_in_background_in(servers: &[McpServer], project_dir: &Path) -> std::sync::mpsc::Receiver<Answer> {
     let (tx, rx) = std::sync::mpsc::channel::<Answer>();
     let has_project = servers.iter().any(|s| s.presences.iter().any(|p| p.scope == McpScope::Project));
-    let claude_dir = claude_list_dir(has_project, has_project && current_project_trusted(), &std::env::temp_dir());
-    let checks: [(McpScope, &[McpScope], Option<PathBuf>); 2] =
-        [(McpScope::Claude, &[McpScope::Claude, McpScope::Project], claude_dir), (McpScope::Codex, &[McpScope::Codex], None)];
+    let claude_dir = claude_list_dir(has_project, has_project && project_trusted(project_dir), &std::env::temp_dir())
+        .or_else(|| Some(project_dir.to_path_buf()));
+    let checks: [(McpScope, &[McpScope], Option<PathBuf>); 2] = [
+        (McpScope::Claude, &[McpScope::Claude, McpScope::Project], claude_dir),
+        (McpScope::Codex, &[McpScope::Codex], Some(project_dir.to_path_buf())),
+    ];
     for (cli, covers, dir) in checks {
         let wanted: Vec<(String, McpScope)> =
             servers.iter().flat_map(|s| s.presences.iter().filter(|p| covers.contains(&p.scope)).map(|p| (s.name.clone(), p.scope))).collect();
