@@ -53,7 +53,7 @@ use std::time::Duration;
         for p in ["src/lib.rs", "owner-team-model-section.tsx", "~/Playground/app", "target/", "./run.sh", "a/b/c", "src/a.rs:12", ".env"] {
             assert!(looks_like_path(p), "{p}");
         }
-        for p in ["NiceModal.show", "and/or", "x", "foo(bar)", "--flag", "https://a.io", "a b.rs", "v1.2"] {
+        for p in ["NiceModal.show", "and/or", "x", "foo(bar)", "--flag", "https://a.io", "a b.rs", "v1.2", "/diff", "/commit", "/model"] {
             assert!(!looks_like_path(p), "{p}");
         }
         assert!(looks_like_url("https://github.com/a/b/pull/2598") && !looks_like_url("github.com"));

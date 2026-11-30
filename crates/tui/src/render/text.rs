@@ -126,6 +126,10 @@ pub fn looks_like_path(s: &str) -> bool {
     if bare.contains('/') {
         // `a/b` reads as a path when a part of it does: not `and/or`, but `src/x`, `./x`, `~/x`, `x/`.
         let parts: Vec<&str> = bare.split('/').collect();
+        // `/diff`, `/model`: a slash command, not a path (one word after the slash, no extension).
+        if bare.starts_with('/') && parts.len() == 2 && !has_file_extension(parts[1]) {
+            return false;
+        }
         return bare.starts_with(['/', '.', '~']) || bare.ends_with('/') || parts.len() > 2 || parts.last().is_some_and(|l| has_file_extension(l));
     }
     has_file_extension(bare)
