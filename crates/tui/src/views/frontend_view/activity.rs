@@ -56,17 +56,18 @@ pub fn working_line(work: &Working, elapsed: Duration, width: usize, style: Styl
     truncate_to_width(&format!("{} {}{tail}", lk.ink("●"), truncate_to_width(&what, room)), width)
 }
 
-/// The key that stops the turn, as a keycap: `[esc] stop`.
-fn stop_hint(lk: &Look) -> String {
-    format!("{} {}", lk.keycap("esc"), lk.faint("stop"))
+/// The key that stops the turn, as a keycap: `[esc] stop`. While a worker is watched Esc
+/// goes back to the chat, so the row offers Ctrl-C instead: one key, one meaning.
+fn stop_hint(watching: bool, lk: &Look) -> String {
+    format!("{} {}", lk.keycap(if watching { "ctrl c" } else { "esc" }), lk.faint("stop"))
 }
 
 /// The working row across the live area: [`working_line`] on the left; who is working and the
 /// stop keycap on the right. Who goes first when the row is short: what runs and how to stop it
 /// stay.
-pub(super) fn working_row(work: &Working, elapsed: Duration, w: usize, style: Style) -> String {
+pub(super) fn working_row(work: &Working, elapsed: Duration, watching: bool, w: usize, style: Style) -> String {
     let lk = Look::new(style);
-    let hint = stop_hint(&lk);
+    let hint = stop_hint(watching, &lk);
     let who = if work.label == "thinking" { String::new() } else { format!("{}   ", lk.faint(&work.label)) };
     let full = display_width(&working_line(work, elapsed, usize::MAX, style)) + 2;
     let right = if full + display_width(&who) + display_width(&hint) + 2 <= w { format!("{who}{hint}") } else { hint };

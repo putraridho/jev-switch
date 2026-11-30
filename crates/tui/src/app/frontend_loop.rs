@@ -120,11 +120,11 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
     refresh(&mut app, &repl);
     let (keymap, problems) = crate::input::keymap::load();
     app.keymap = keymap;
-    if let Some(problem) = problems.first() {
-        app.notice = Some((problem.clone(), Instant::now()));
-    }
 
     let mut screen = Screen::new(std::io::stdout(), style.enabled);
+    for problem in &problems {
+        report_problem(&mut screen, &mut app, problem, style);
+    }
     let mut events = Some(EventStream::new());
     let (stop_tx, stop_rx) = mpsc::unbounded_channel();
     let mut idle: Option<(Repl, Stops)> = Some((repl, Stops(stop_rx)));
@@ -190,19 +190,19 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                     && app.approval.is_none() && app.confirm.is_none()
                     && app.keymap.action(&k).is_none() => {
                     match crate::app::host::clipboard::paste_from_clipboard(state_dir.as_deref()).await {
-                        Ok(text) => app.on_paste(&text),
-                        Err(error) => app.notice = Some((error, Instant::now())),
+                        Ok(text) => { app.on_paste(&text); Vec::new() }
+                        Err(error) => vec![problem_action(&mut app, &error, style)],
                     }
-                    Vec::new()
                 }
                 Some(Ok(Event::Key(k))) => key_after_updates(&mut app, &mut rx, k, Instant::now()),
                 Some(Ok(Event::Paste(text))) => {
                     let pasted = crate::tty::terminal_environment::sanitize_paste(&text);
                     app.on_paste(&pasted.text);
                     if pasted.truncated {
-                        app.notice = Some(("the paste was too long: only the first 256 KiB was kept".to_string(), Instant::now()));
+                        vec![problem_action(&mut app, "the paste was too long: only the first 256 KiB was kept", style)]
+                    } else {
+                        Vec::new()
                     }
-                    Vec::new()
                 }
                 // A resize to 0 columns (a window being dragged shut, some multiplexers
                 // while detaching) says nothing about the real width.
@@ -318,4 +318,19 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
         }
     }
     code
+}
+
+/// A problem the person must not miss (a keybinding line, the clipboard, a cut paste, a link
+/// that cannot open): the footer says it for a moment and the conversation keeps it, so a
+/// slow reader or a screen reader still finds it.
+pub(super) fn problem_action(app: &mut App, text: &str, style: Style) -> Action {
+    app.notice = Some((text.to_string(), Instant::now()));
+    Action::Print(crate::render::notice::notice(crate::render::notice::Notice::Failed, &crate::render::clean(text), style))
+}
+
+/// [`problem_action`], shown at once.
+pub(super) fn report_problem(screen: &mut Screen<std::io::Stdout>, app: &mut App, text: &str, style: Style) {
+    if let Action::Print(line) = problem_action(app, text, style) {
+        tty_io::show(screen, app, &line, style);
+    }
 }

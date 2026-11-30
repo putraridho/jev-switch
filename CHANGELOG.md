@@ -15,6 +15,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **Motion is short and optional.** Motion stops under `JEV_REDUCED_MOTION=1`, in pipes and with colour off, and reduced motion also makes PageUp, PageDown and the wheel jump at once.
 - **Text fits the window.** Long lines break between words with their indent kept; piped output is 80 columns wide (or `COLUMNS`) instead of 4,096; `/status`, `/mcp` and empty sheets are cut or wrapped to the width; a multi-line coloured block keeps its colour on every row and no longer bleeds into the next.
 - **`--help` lists `JEV_THEME`, `JEV_REDUCED_MOTION` and `JEV_INLINE`**, and the guide describes the new screen, the light theme, colour-off output and the screen-reader-friendly inline layout.
+- **The light theme keeps its green on 256-colour terminals** (`TERM=*256color` without `COLORTERM`): added lines and other green marks no longer turn grey.
+- **Inline code reads on 16-colour terminals**: where no background tint is available it is underlined instead of looking like prose.
 
 ### Full screen
 
@@ -24,6 +26,10 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **Ctrl-P, Ctrl-N and Ctrl-T.** Ctrl-P opens the command menu (the status line shows `[ctrl p] commands`), Ctrl-N starts a new session, and Ctrl-T watches the newest worker and goes back. Inside a picker or list Ctrl-P and Ctrl-N move the cursor instead.
 - **Approvals choose with ←/→.** The card reads `ALLOW THIS COMMAND?` with `[y] Allow once  [a] Always for …  [n] No, and say why`; ←/→ or Tab and Enter choose, `y`, `a`, `n` and the number keys answer at once, and ↑/↓ never move the choice (so ↓ then Enter cannot save an "always" rule unseen). Approval and confirm cards end with an amber `ASK  waiting for your answer`.
 - **Cards and screens fit the terminal.** A card or menu taller than the screen keeps its title, the start of what it asks and its choices; inline (`JEV_INLINE=1`) the input area and cards never outgrow the terminal, narrowing the window no longer erases the conversation, and an empty worker view wraps its note.
+- **Sheets show whole below 110 columns.** `/cost`, `/context` and the other sheets are laid out to fit their box, so the right end of a title rule (`1 turn · 250ms`) is no longer cut to `…`.
+- **Esc on the command menu takes back its `/`.** Opening the menu with `/` or Ctrl-P and closing it with Esc leaves an empty box, so the next command is not sent to the model as `//model`.
+- **One key, one meaning while watching a worker.** During a turn the working row offers `[ctrl c] stop` while a worker view is open, since Esc there goes back to the chat.
+- **Problems stay on screen.** A bad keybinding line, a failed clipboard copy or paste, a paste cut at 256 KiB and a link that cannot open are written into the conversation as `✗` lines, not only shown in the status line for three seconds.
 
 ### Commands
 
@@ -35,6 +41,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **A `!command` can be stopped, and loses no output.** While it runs the working row shows `running <command>  [esc] stop`; Esc or Ctrl-C ends it and everything it started (`/project check` too). A command that prints a burst and exits at once has every line kept.
 - **`jev-code doctor` ends with its verdict** (`✓ All good` or `✗ 1 problem · 2 warnings`), so `jev-code doctor | tail -1` answers.
 - **`/budget daily 3` works** as `/help` shows it (a bare amount is dollars), and a mistyped `/budget` lists every subcommand.
+- **`jev-code doctor` wraps its routing note** to the terminal's width instead of running past it on a narrow window.
+- **`/cost` keeps its columns with a long model name**: the name is cut with `…` so turns, tokens, cache and time stay, and the cache share never reads over 100%.
 
 ### Orchestration
 
@@ -44,9 +52,6 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **Two finished workers on one file are flagged** in the side panel before the planner merges them.
 - **`✓ TEAM DONE` after a team's turn**: each part, who did it (a retry marked) and how long it took, then the turn's time and files.
 - **Esc while a team works asks first.** A STOP menu offers to stop everything or keep going; Esc again stops everything.
-- **Ctrl-C at an approval question always stops the turn**, even when the CLI finishes at the same moment; before, the turn could end as an answer.
-- **The light theme keeps its green on 256-colour terminals** (`TERM=*256color` without `COLORTERM`): added lines and other green marks no longer turn grey.
-- **`jev-code doctor` wraps its routing note** to the terminal's width instead of running past it on a narrow window.
 
 ### Safety
 
@@ -58,6 +63,7 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **`/mcp` no longer starts an untrusted project's MCP servers**: in a project not trusted with `/hooks trust`, the health check runs outside it.
 - **Secrets are masked in the prompt history file** (`[REDACTED]`, as in the audit log).
 - **An internal error now ends jev-code** with exit code 101 after restoring the terminal, instead of drawing on a terminal it had handed back. On Windows each function key sends its own sequence.
+- **Ctrl-C at an approval question always stops the turn**, even when the CLI finishes at the same moment; before, the turn could end as an answer.
 
 ### Performance
 

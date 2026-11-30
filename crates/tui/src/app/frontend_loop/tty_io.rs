@@ -97,7 +97,8 @@ pub(super) fn text_width(app: &App) -> usize {
 fn frame(app: &mut App, style: Style) -> view::Frame {
     let (cols, rows) = size();
     if app.fullscreen {
-        crate::tty::terminal_guard::set_width_cap(Some(text_width(app)));
+        // Command output is laid out no wider than a sheet's box, so an open sheet is never cut.
+        crate::tty::terminal_guard::set_width_cap(Some(text_width(app).min(view::sheet_room(cols))));
         let (mut frame, pane) = view::render_full(app, cols, rows, Instant::now(), style);
         app.pane_rows = pane;
         if let Some(sheet) = app.sheet.as_mut() {

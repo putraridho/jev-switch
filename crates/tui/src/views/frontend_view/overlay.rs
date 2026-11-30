@@ -94,6 +94,12 @@ pub fn draw_keyed(rows: &mut [String], sheet: &OpenSheet, own: &[(&str, &str)], 
     draw_box(rows, &body, inner, width, lk);
 }
 
+/// The widest a sheet's rows can be and still show whole in the box on a screen `cols`
+/// wide: the frame's columns less the box's padding. Sheets are laid out at most this wide.
+pub fn sheet_room(cols: usize) -> usize {
+    cols.saturating_sub(1).max(20).saturating_sub(2).max(1)
+}
+
 /// The rows an open picker may take on a screen `height` rows tall: all but a margin.
 pub fn picker_room(height: usize) -> usize {
     if height > 2 * MARGIN + 4 {
@@ -157,6 +163,20 @@ mod tests {
 
     fn sheet(rows: &[&str]) -> OpenSheet {
         OpenSheet::new(&rows.join("\n"))
+    }
+
+    #[test]
+    fn a_sheet_laid_out_at_the_sheet_room_shows_whole_in_the_box() {
+        let lk = Look::new(Style::off());
+        for cols in [60usize, 80, 100, 109] {
+            let w = cols - 1;
+            let room = sheet_room(cols);
+            let top = look::menu_top("cost this session", "1 turn · 250ms", room, &lk);
+            let mut rows = vec![String::new(); 10];
+            draw(&mut rows, &sheet(&[top.as_str(), "x"]), w, &lk);
+            let shown = rows.iter().find(|r| r.contains("COST")).unwrap();
+            assert!(shown.contains("1 turn · 250ms"), "{cols}: the meta is cut: {shown:?}");
+        }
     }
 
     #[test]

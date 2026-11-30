@@ -72,7 +72,14 @@ pub(super) fn carry_out(
             Action::Copy(text) => {
                 let chars = text.chars().count();
                 let copied = crate::app::host::clipboard::copy_to_clipboard(&text, true).map(|_| chars);
-                app.notice = Some((crate::views::screen_selection::copy_notice(copied), std::time::Instant::now()));
+                let failed = copied.is_err();
+                let notice = crate::views::screen_selection::copy_notice(copied);
+                if failed {
+                    // The footer keeps the painted `✗` notice; the conversation gets the same line.
+                    let text = notice.trim_start_matches(['✗', ' ']).to_string();
+                    super::report_problem(screen, app, &text, style);
+                }
+                app.notice = Some((notice, std::time::Instant::now()));
             }
             Action::Open(url) => {
                 let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
@@ -85,7 +92,7 @@ pub(super) fn carry_out(
                 if let Ok(mut child) = spawned {
                     std::thread::spawn(move || child.wait());
                 } else {
-                    app.notice = Some((format!("could not open {url}: {opener} is missing"), std::time::Instant::now()));
+                    super::report_problem(screen, app, &format!("could not open {url}: {opener} is missing"), style);
                 }
             }
             Action::Suspend(ack) => {

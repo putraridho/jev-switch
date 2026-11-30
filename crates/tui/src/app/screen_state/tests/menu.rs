@@ -40,6 +40,25 @@ fn esc_closes_the_menu_until_the_text_changes() {
 }
 
 #[test]
+fn esc_on_the_menu_a_bare_slash_opened_empties_the_box_so_the_next_command_is_not_doubled() {
+    let mut a = app();
+    typed(&mut a, "/");
+    assert!(a.menu.is_some());
+    a.on_key(key(KeyCode::Esc), Instant::now());
+    assert!(a.menu.is_none());
+    assert_eq!(a.editor.text(), "", "the `/` that opened the menu goes with it");
+    typed(&mut a, "/model");
+    assert_eq!(a.editor.text(), "/model");
+    let mut ctrl_p = key(KeyCode::Char('p'));
+    ctrl_p.modifiers = crossterm::event::KeyModifiers::CONTROL;
+    let mut b = app();
+    b.on_key(ctrl_p, Instant::now());
+    assert!(b.menu.is_some(), "Ctrl-P opens the menu");
+    b.on_key(key(KeyCode::Esc), Instant::now());
+    assert_eq!(b.editor.text(), "", "Esc takes back the `/` Ctrl-P put in");
+}
+
+#[test]
 fn enter_never_swaps_in_a_command_found_by_scattered_letters() {
     let mut a = app();
     typed(&mut a, "/provders");

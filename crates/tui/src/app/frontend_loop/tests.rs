@@ -30,3 +30,14 @@ fn ctrl_c_withdraws_each_waiting_message_before_stopping() {
     assert!(app.queue.is_empty());
     assert!(matches!(actions.as_slice(), [Action::Unsteer(first), Action::Unsteer(second), Action::Stop, Action::Print(_)] if first == "waiting" && second == "waiting"));
 }
+
+#[test]
+fn a_problem_stays_in_the_conversation_as_well_as_the_footer() {
+    let mut app = App::new(PathBuf::from("/nonexistent"), History::default(), Mode::Edit, "auto".into(), Vec::new());
+    let action = problem_action(&mut app, "line 3: unknown key \x1b]0;x\x07`hyper-q`", Style::off());
+    assert!(app.notice.as_ref().is_some_and(|(n, _)| n.contains("unknown key")), "the footer says it for a moment");
+    match action {
+        Action::Print(line) => assert_eq!(line, "\u{2717} line 3: unknown key `hyper-q`", "kept, marked and cleaned"),
+        _ => panic!("the problem is printed"),
+    }
+}

@@ -330,6 +330,18 @@ fn the_worker_view_keeps_working_beside_the_panel() {
 }
 
 #[test]
+fn while_a_worker_is_watched_the_working_row_offers_ctrl_c_since_esc_goes_back() {
+    let mut a = team_app();
+    a.working = Some(crate::app::screen_state::Working { label: "claude · opus".into(), activity: None, started: Instant::now() });
+    let joined = |a: &App| render_full(a, 100, 30, Instant::now(), OFF).0.rows.join("\n");
+    assert!(joined(&a).contains("[esc] stop"));
+    a.worker_view = Some(crate::app::screen_state::WorkerView { id: "w1".into(), steps: Vec::new(), scroll: 0 });
+    let f = joined(&a);
+    assert!(f.contains("[ctrl c] stop") && !f.contains("[esc] stop"), "{f}");
+    assert!(f.contains("[esc] back"), "{f}");
+}
+
+#[test]
 fn an_open_sheet_is_a_centred_box_over_the_screen_and_closing_it_puts_the_screen_back() {
     let mut a = full_app();
     let before = render_full(&a, 100, 30, Instant::now(), OFF).0;

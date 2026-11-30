@@ -3,12 +3,12 @@
 use crate::render::look::Look;
 use crate::render::wrap::{push_char, wrap_words, Span, Tok, Word};
 
-/// `s` painted the way `span` is drawn: code in ink on the raised colour, links faint.
+/// `s` painted the way `span` is drawn: code as [`Look::code`] draws it, links faint.
 pub(super) fn paint_span(lk: &Look, span: Span, s: &str) -> String {
     match span {
         Span::Plain => s.to_string(),
         Span::Bold => lk.style.bold(s),
-        Span::Code => lk.on_raised(&lk.ink(s)),
+        Span::Code => lk.code(s),
         Span::Dim => lk.faint(s),
     }
 }

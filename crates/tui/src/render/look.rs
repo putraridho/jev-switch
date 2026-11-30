@@ -220,6 +220,14 @@ impl Look {
         let close = out.clone();
         enclose(out, open, s, &close)
     }
+    /// Inline code: ink on the raised colour; at 16 colours, where there is no tint to tell
+    /// it from prose, underlined instead.
+    pub fn code(&self, s: &str) -> String {
+        if self.style.enabled && self.depth == ColorDepth::Ansi16 && !s.is_empty() {
+            return format!("\x1b[4m{}{RESET}", s.replace(RESET, &format!("{RESET}\x1b[4m")));
+        }
+        self.on_raised(&self.ink(s))
+    }
     pub fn on_raised(&self, s: &str) -> String {
         self.on(self.palette.raised, s)
     }
@@ -587,6 +595,15 @@ mod tests {
                 assert!(c.contrast(p.bg) >= 4.5, "{name} {:.2}", c.contrast(p.bg));
             }
         }
+    }
+
+    #[test]
+    fn inline_code_is_underlined_at_sixteen_colours_and_tinted_above() {
+        let on = Style { enabled: true, terminal: true };
+        assert_eq!(Look::with(on, ColorDepth::Ansi16, DARK).code("x"), "\x1b[4mx\x1b[0m");
+        let tc = Look::with(on, ColorDepth::TrueColor, DARK);
+        assert_eq!(tc.code("x"), tc.on_raised(&tc.ink("x")));
+        assert_eq!(Look::with(Style::off(), ColorDepth::Ansi16, DARK).code("x"), "x");
     }
 
     #[test]

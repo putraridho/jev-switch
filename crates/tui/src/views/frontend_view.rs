@@ -41,6 +41,7 @@ pub use chat::AnswerPreview;
 pub use worker_view::worker_log_text;
 pub use side_panel::chat_width;
 pub use overlay::page as sheet_page;
+pub use overlay::sheet_room;
 use activity::{working_row, workers_rows};
 
 /// The most rows of typed text the box shows; longer text scrolls with the cursor.
@@ -110,7 +111,7 @@ fn live(app: &App, width: usize, budget: usize, now: Instant, style: Style, plac
 
     // The working row steps aside while a question waits: one thing to look at.
     if let Some(work) = app.working.as_ref().filter(|_| app.approval.is_none() && app.elicitation.is_none()) {
-        rows.push(working_row(work, now.duration_since(work.started), w, style));
+        rows.push(working_row(work, now.duration_since(work.started), app.worker_view.is_some(), w, style));
     }
     // Full screen, the team has its own place: the side panel, or the strip above the chat.
     if place == Place::Inline {

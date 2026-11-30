@@ -52,8 +52,18 @@ impl App {
             KeyCode::Char('p') if ctrl(k) => m.up(),
             KeyCode::Char('n') if ctrl(k) => m.down(),
             KeyCode::Esc => {
+                let from = m.from;
                 self.menu = None;
-                self.menu_closed_for = Some(self.editor.text().to_string());
+                // A box holding only the `/` that opened the command menu (typed, or put
+                // there by Ctrl-P) is emptied, so the next command is not sent as `//model`.
+                let text = self.editor.text();
+                if from == 0 && text == "/" {
+                    self.editor.set("");
+                    self.history.reset();
+                    self.menu_closed_for = None;
+                } else {
+                    self.menu_closed_for = Some(text.to_string());
+                }
             }
             KeyCode::Tab => {
                 self.accept(false);

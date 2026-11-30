@@ -52,12 +52,28 @@ fn same_sheet(current: &str, width: usize, lk: &Look) -> Vec<String> {
 /// A plain aligned table: the header row faint, cells padded to their column, the columns
 /// flagged in `right` aligned right. Cells may be painted.
 pub fn table(header: &[&str], rows: &[Vec<String>], right: &[bool], width: usize, lk: &Look) -> Vec<String> {
-    let cols: Vec<usize> = (0..header.len())
+    let mut cols: Vec<usize> = (0..header.len())
         .map(|c| rows.iter().filter_map(|r| r.get(c)).map(|s| display_width(s)).chain([display_width(header[c])]).max().unwrap_or(0))
         .collect();
+    // One long name must not push every other column off the row: the first column takes
+    // what the others leave, never under 40% of the width; longer cells are cut with `…`.
+    if let Some((first, rest)) = cols.split_first() {
+        let others: usize = rest.iter().sum::<usize>() + GAP * rest.len();
+        let room = width.saturating_sub(others).max(width * 2 / 5).max(1);
+        if *first > room {
+            cols[0] = room;
+        }
+    }
     let draw = |cells: Vec<String>| {
         let mut line = String::new();
         for (c, cell) in cells.iter().enumerate() {
+            let cut;
+            let cell = if c == 0 && display_width(cell) > cols[0] {
+                cut = truncate_to_width(cell, cols[0]);
+                &cut
+            } else {
+                cell
+            };
             let pad = " ".repeat(cols[c].saturating_sub(display_width(cell)));
             if c > 0 {
                 line.push_str(&" ".repeat(GAP));
@@ -112,7 +128,7 @@ pub fn cost_text(rows: &[CostRow], total: &CostRow, plans: &[(String, f64)], ext
         }
     };
     let cells = |r: &CostRow, name: String| {
-        let cache = if r.unreported_turns == r.turns || r.in_tokens == 0 { "–".to_string() } else { format!("{}%", r.cached_tokens * 100 / r.in_tokens) };
+        let cache = if r.unreported_turns == r.turns || r.in_tokens == 0 { "–".to_string() } else { format!("{}%", r.cached_tokens.min(r.in_tokens) * 100 / r.in_tokens) };
         vec![name, r.turns.to_string(), format!("{} / {}", count(r, r.in_tokens), count(r, r.out_tokens)), cache, human_duration(r.elapsed_ms)]
     };
     let mut body: Vec<Vec<String>> = rows.iter().map(|r| cells(r, r.model.clone())).collect();
@@ -520,6 +536,19 @@ mod tests {
         for l in text.lines() {
             assert!(display_width(l) <= width, "{l:?} is wider than {width}");
         }
+    }
+
+    #[test]
+    fn a_long_first_cell_is_cut_so_the_other_columns_stay_and_the_cache_never_passes_100() {
+        let lk = Look::new(Style::off());
+        let rows = vec![vec!["m".repeat(500), "1".into(), "33%".into()]];
+        let out = table(&["model", "turns", "cache"], &rows, &[false, true, true], 60, &lk);
+        assert!(out.iter().all(|l| display_width(l) <= 60), "{out:?}");
+        assert!(out[1].contains('…') && out[1].ends_with("33%"), "the numbers stay: {:?}", out[1]);
+        assert!(out[0].ends_with("cache"), "{:?}", out[0]);
+        let row = CostRow { model: "claude".into(), turns: 1, in_tokens: 41_000, cached_tokens: 50_000, out_tokens: 3, elapsed_ms: 10, unreported_turns: 0 };
+        let text = cost_text(std::slice::from_ref(&row), &row, &[], &[], 80, Style::off());
+        assert!(text.contains("100%") && !text.contains("121%"), "{text}");
     }
 
     #[test]
