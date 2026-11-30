@@ -105,6 +105,7 @@ impl Engine {
         let mut tools: Vec<String> = Vec::new();
         let mut tool_errors = 0u32;
         let mut steered: Vec<String> = Vec::new();
+        let mut swap: Option<backend::ModelSwap> = None;
         let (mut background_results, mut background_noticed) = (0usize, false);
         let steer_rx = if backend.steerable() { ui.steering() } else { None };
         let steer_wanted = if steer_rx.is_some() { ui.steer_wanted() } else { None };
@@ -148,6 +149,9 @@ impl Engine {
                         streamed_any = true;
                     }
                 }
+                // A backend that served a different model than asked is a fact to react to,
+                // not UI content: record it, show nothing extra here.
+                Event::ModelSwap(swapped) => swap = Some(swapped.clone()),
                 other => {
                     lock_ui(&shared_ui).event(other);
                     match other {
@@ -212,6 +216,6 @@ impl Engine {
                 ui.event(&Event::Text(answer.to_string()));
             }
         }
-        Attempt { chosen, tools, tool_errors, steered, wall_ms: started.elapsed().as_millis() as u64, result, discarded, cancelled, background_results, background_noticed, saved_rule }
+        Attempt { chosen, tools, tool_errors, steered, wall_ms: started.elapsed().as_millis() as u64, result, discarded, cancelled, background_results, background_noticed, saved_rule, swap }
     }
 }

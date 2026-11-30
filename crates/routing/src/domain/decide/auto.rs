@@ -1,4 +1,5 @@
-//! Automatic routing: the chain's best pick, steered off a nearly spent Claude plan.
+//! Automatic routing: the chain's best pick, steered off a nearly spent Claude plan or a
+//! provider whose backend served the wrong model last turn.
 
 use super::pinned::can_serve;
 use super::stickiness::{stay, sticky};
@@ -20,8 +21,8 @@ pub(super) fn auto_choice(
     chain: &[&'static ModelSpec],
 ) -> Result<Choice, NoRoute> {
     let current = state.current_spec().filter(|c| can_serve(c, task, input));
-    let steer = plan_steered(chain, task, input);
-    let steering_current = steer.chain.is_some() && current.is_some_and(|cur| cur.provider == ProviderId::Claude);
+    let steer = steered(chain, task, input, state.steered_off);
+    let steering_current = steer.excluded.iter().any(|p| current.is_some_and(|c| c.provider == *p));
     // No judgment means no evidence the work changed: stay on a model that works.
     if let (TaskSource::NoSignals, Some(cur), false) = (source, current, steering_current) {
         return Ok(stay(cur, "Jev unavailable, keeping the current model".into(), false));
@@ -36,11 +37,12 @@ pub(super) fn auto_choice(
     let evidence_note = (best.spec != static_best.spec).then(|| "preferred on accepted work so far".to_string());
     let mut choice = if steering_current {
         state.held = 0;
-        stay(best.spec, "leaving claude for an eligible alternative".into(), best.dropped_tier)
+        let who = steer.excluded.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(", ");
+        stay(best.spec, format!("leaving {who} for an eligible alternative"), best.dropped_tier)
     } else {
         sticky(state, input, task, source, chain, best, current)
     };
-    if let Some(note) = steer.note.filter(|_| choice.spec.provider != ProviderId::Claude) {
+    if let Some(note) = steer.note.filter(|_| !steer.excluded.contains(&choice.spec.provider)) {
         choice.why = format!("{}; {note}", choice.why);
     }
     if let Some(note) = evidence_note.filter(|_| choice.spec == best.spec) {
@@ -49,22 +51,33 @@ pub(super) fn auto_choice(
     Ok(choice)
 }
 
-/// The chain minus Claude, when Claude's plan is nearly used up and the work can go
-/// elsewhere. If nothing else can serve, `chain` is `None` and Claude still serves,
-/// so a nearly-empty plan never leaves the user without an answer.
+/// The chain minus the providers the session is steering away from, and why. Two reasons
+/// steer: Claude's plan nearly used up, and a provider whose backend just served a different
+/// model than asked. If nothing else can serve, `chain` is `None` and the steering is dropped,
+/// so it never leaves the user without an answer.
 struct Steer {
     chain: Option<Vec<&'static ModelSpec>>,
+    excluded: Vec<ProviderId>,
     note: Option<String>,
 }
 
-fn plan_steered(chain: &[&'static ModelSpec], task: TaskType, input: &RouteInput) -> Steer {
-    let none = Steer { chain: None, note: None };
-    let Some(used) = (input.plan_utilization)(ProviderId::Claude).filter(|u| *u >= PLAN_STEER_AT) else {
-        return none;
-    };
-    let others: Vec<_> = chain.iter().copied().filter(|s| s.provider != ProviderId::Claude).collect();
-    if pick(&others, task, input.usable, input.allow, input.context_tokens).is_none() {
-        return none;
+fn steered(chain: &[&'static ModelSpec], task: TaskType, input: &RouteInput, steered_off: Option<ProviderId>) -> Steer {
+    let mut excluded: Vec<ProviderId> = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
+    if let Some(used) = (input.plan_utilization)(ProviderId::Claude).filter(|u| *u >= PLAN_STEER_AT) {
+        excluded.push(ProviderId::Claude);
+        notes.push(format!("steered off claude (plan {:.0}% used)", used * 100.0));
     }
-    Steer { chain: Some(others), note: Some(format!("steered off claude (plan {:.0}% used)", used * 100.0)) }
+    if let Some(p) = steered_off {
+        excluded.push(p);
+        notes.push(format!("steered off {p} (served the wrong model last turn)"));
+    }
+    if excluded.is_empty() {
+        return Steer { chain: None, excluded: vec![], note: None };
+    }
+    let others: Vec<_> = chain.iter().copied().filter(|s| !excluded.contains(&s.provider)).collect();
+    if pick(&others, task, input.usable, input.allow, input.context_tokens).is_none() {
+        return Steer { chain: None, excluded: vec![], note: None };
+    }
+    Steer { chain: Some(others), excluded, note: Some(notes.join("; ")) }
 }

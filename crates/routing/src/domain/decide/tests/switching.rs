@@ -369,6 +369,23 @@ fn a_cache_of_another_model_or_one_that_rarely_hits_does_not_hold_the_provider()
 }
 
 #[test]
+fn a_provider_that_served_the_wrong_model_is_steered_away_from() {
+    let f = Fixture::new(&[Claude, Codex]);
+    let s = sig(TaskType::Feature);
+    // The session is on Codex, whose backend just served a different model than asked.
+    let mut state = on("gpt-6.1-terra");
+    state.steered_off = Some(Codex);
+    let d = f.run(&mut state, Some(&s), NEW_TASK_WORDS).unwrap();
+    assert_eq!(d.spec.provider, Claude, "{}", d.reason);
+    assert!(d.switched_provider);
+    assert!(d.reason.contains("served the wrong model"), "{}", d.reason);
+    // Codex is the only usable provider: steering never leaves the user without an answer.
+    let only = Fixture::new(&[Codex]);
+    let d = only.run(&mut on("gpt-6.1-terra"), Some(&s), NEW_TASK_WORDS).unwrap();
+    assert_eq!(d.spec.provider, Codex, "{}", d.reason);
+}
+
+#[test]
 fn a_provider_with_no_documented_window_is_not_held_for_ever() {
     use crate::domain::cache_facts::CacheKey;
     let usage = jev_shared::Usage {

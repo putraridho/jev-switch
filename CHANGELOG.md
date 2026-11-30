@@ -79,6 +79,8 @@ TLS-inspecting proxy support and a reproducible Linux development environment.
 - **Develop in Docker.** `compose.yaml` and `docker/Dockerfile` provide a Linux development environment matching the repository's toolchains (Rust 1.95, Node 22, pnpm 10), mounting `~/.jev-router.env` read-only for API access.
 - **`jev-claude` works behind TLS-inspecting proxies.** The local gateway's HTTPS clients now trust the operating system's native certificate store, so Netskope and similar proxies no longer fail certificate verification.
 - **`jev-code` keeps startup fast with native certificates.** Its optional Jev HTTP client waits until the first request to load operating-system certificate roots.
+- **Codex funding follows the sign-in mode alone.** A custom `model_provider` or base URL in `~/.codex/config.toml` (such as the Jitera AI Controller) no longer makes Codex a custom, paid backend: a ChatGPT login is a plan login again, so `/providers` and `/budget` stop counting it against the paid cap.
+- **jev-code notices when a provider serves a different model than asked.** The AI Controller's `switched to … (requested …)` notice is read from Codex's reply, the turn summary names the model that really answered (`codex · gpt-6-luna (requested gpt-6.1-sol)`), and later turns steer to another provider instead of asking that backend again. A `/model` pin to the rerouted provider is reported rather than silently swapped.
 
 ## 1.17.0
 

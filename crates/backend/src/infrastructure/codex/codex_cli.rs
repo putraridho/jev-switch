@@ -16,6 +16,7 @@ use tokio::process::Command;
 use crate::{Backend, ErrorKind, Event, Finish, McpAttachment, ProviderId, TurnRequest, Usage};
 
 mod command;
+mod controller_swap;
 mod errors;
 pub mod models;
 mod stream_events;

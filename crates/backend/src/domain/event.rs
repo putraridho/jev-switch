@@ -12,6 +12,14 @@ pub struct Finish {
     pub usage: Usage,
 }
 
+/// A provider served a different model than the one requested (the AI Controller's switch
+/// notice). Carried as an event so the engine can show the real model and steer away.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelSwap {
+    pub served: String,
+    pub requested: String,
+}
+
 /// One thing a backend found in one stdout line.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -35,6 +43,8 @@ pub enum Event {
     Hint(String),
     Finished(Finish),
     Failed { message: String },
+    /// The provider said it served a different model than requested; see [`ModelSwap`].
+    ModelSwap(ModelSwap),
     Plan(PlanUsage),
     /// The CLI is waiting for the host to say whether it may run a tool. Only backends
     /// that are [`Backend::interactive`] produce it; [`run_turn_with`] answers it through

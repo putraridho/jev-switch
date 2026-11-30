@@ -20,7 +20,7 @@ use crate::application::ports::AttemptRow;
 
 impl Engine {
     pub(super) fn finish(&mut self, prompt: &str, attempt: Attempt, out: TurnOutcome, attempts: u32) -> TurnReport {
-        let Attempt { chosen, tools, tool_errors, .. } = attempt;
+        let Attempt { chosen, tools, tool_errors, swap, .. } = attempt;
         self.quality.tool_errors = tool_errors;
         let tool_calls = tools.len() as u32;
         let spec = chosen.spec;
@@ -41,18 +41,30 @@ impl Engine {
         });
         self.routing = chosen.state;
         routing::record_turn(&mut self.routing, spec);
+        // The backend served a different model than asked: show what really answered and, on
+        // later turns, steer automatic routing away from a backend that ignores the model it
+        // is given.
+        let swapped = swap.filter(|s| s.served != spec.id);
+        if swapped.is_some() {
+            self.routing.steered_off = Some(spec.provider);
+        }
         self.learn_from(spec, sent_chars, had_it_all, &out.usage);
         if let Some(tier) = chosen.legacy_tier {
             self.sticky.tier = Some(tier);
         }
         self.previous = Some((prompt.to_string(), out.text.clone()));
         self.last_context_tokens = out.usage.context_tokens.unwrap_or(0);
+        let (model, requested_model) = match swapped {
+            Some(s) => (Some(s.served), Some(s.requested)),
+            None => (Some(spec.id.to_string()), None),
+        };
         TurnReport {
             status: TurnStatus::Answered,
             text: out.text,
             message: String::new(),
             provider: Some(spec.provider),
-            model: Some(spec.id.to_string()),
+            model,
+            requested_model,
             usage: Some(out.usage),
             attempts,
             tool_calls,

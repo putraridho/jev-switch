@@ -47,9 +47,8 @@ fn claude(facts: &dyn AccountFacts) -> Access {
 
 fn codex(facts: &dyn AccountFacts) -> Access {
     let home = facts.codex_home();
-    let config = home.as_ref().and_then(|h| facts.read_text(&h.join("config.toml")));
     let auth = home.as_ref().and_then(|h| facts.read_text(&h.join("auth.json"))).map_or(CodexAuth::Missing, |t| codex_auth(&t));
-    codex_access(config.as_deref(), auth)
+    codex_access(auth)
 }
 
 /// The sign-in kind from `auth.json`: its `auth_mode`, else which credential it holds.

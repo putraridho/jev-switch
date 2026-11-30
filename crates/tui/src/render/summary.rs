@@ -11,6 +11,8 @@ pub struct SummaryFacts {
     pub cancelled: bool,
     pub provider: String,
     pub model: String,
+    /// The model that was asked for, when the provider served a different one (`model`).
+    pub requested_model: Option<String>,
     pub elapsed_ms: u64,
     pub in_tokens: u64,
     pub cached_tokens: u64,
@@ -64,6 +66,8 @@ fn turn_summary_in(f: &SummaryFacts, lk: &Look) -> String {
         }
     } else if f.model.is_empty() {
         parts.push(lk.faint(&f.provider));
+    } else if let Some(requested) = &f.requested_model {
+        parts.push(lk.faint(&format!("{} · {} (requested {requested})", f.provider, f.model)));
     } else {
         parts.push(lk.faint(&format!("{} · {}", f.provider, f.model)));
     }
@@ -161,6 +165,15 @@ mod tests {
         assert_eq!(turn_summary(&nothing, OFF), "✗ failed · 2s");
         let no_model = SummaryFacts { model: String::new(), ..facts() };
         assert!(turn_summary(&no_model, OFF).starts_with("✓ codex · 14s"));
+    }
+
+    #[test]
+    fn a_served_model_notes_what_was_requested() {
+        let f = SummaryFacts { requested_model: Some("gpt-6.1-sol".into()), ..facts() };
+        assert_eq!(
+            turn_summary(&f, OFF),
+            "✓ codex · gpt-6-luna (requested gpt-6.1-sol) · 14s · in 45K (cached 40K) · out 189 · claude plan 32%"
+        );
     }
 
     #[test]
