@@ -1,4 +1,4 @@
-import { SvelteURLSearchParams } from "svelte/reactivity";
+import { hashParams } from "./hash";
 import type { ProviderKey } from "./ipc/bindings/ProviderKey";
 import type { Route } from "./ipc/bindings/Route";
 import type { IpcClient } from "./ipc/client";
@@ -14,9 +14,12 @@ const providers: readonly ProviderKey[] = [
 /** One step back: where to go, and the control that opened the view being left. */
 type Entry = { route: Route; trigger: HTMLElement | null };
 
-/** The view a URL fragment names (DESIGN 7.3): `view`, and `provider` for a provider. */
+/**
+ * The view a URL fragment names (DESIGN 7.3): `view`, and `provider` for a provider. Both
+ * `#view=chat` and the shell's `#/chat` (`#/provider/codex`) spellings work (`hash.ts`).
+ */
 export function routeFromHash(hash: string): Route {
-  const params = new SvelteURLSearchParams(hash.replace(/^#/, ""));
+  const params = hashParams(hash);
   if (params.get("view") === "chat") return { name: "chat" };
   if (params.get("view") === "settings") return { name: "settings" };
   if (params.get("view") === "provider") {

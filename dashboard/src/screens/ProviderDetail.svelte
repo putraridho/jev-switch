@@ -185,7 +185,7 @@
     }
   }
 
-  @media (min-width: 56.25rem) {
+  @media (--wide-up) {
     .detail {
       max-width: 64rem;
     }

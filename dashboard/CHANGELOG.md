@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- The Theme setting (System, Light, Dark) now changes the app's colours. Before, only a
+  test URL could switch them.
+- Opening Chat, Settings or a provider from the tray on a fresh window now lands on that
+  view instead of the overview.
+- The header stays on one row at every window width. In a narrow window it shows the
+  wordmark and Usage · Chat · Settings as a segmented control, and the "Updated … ago"
+  time and Refresh move to the top of the Usage page.
+- A refresh that fails, or a setting that could not be saved, now says so on screen in a
+  notification with Retry, instead of only telling screen readers. Chat errors are
+  announced too.
+- Grey labels in Chat (session group headings, "Working in", "Providers") are darker, so
+  they meet the 4.5:1 contrast minimum in both themes.
+- Big numbers and titles scale smoothly with the window (a 62% reads 40 px in a tray-sized
+  window and 64 px on a wide one), and page padding grows with the window the same way.
+- Confirmation dialogs in a narrow window use the full width with stacked buttons, primary
+  on top, and focus returns to the control that opened them.
+
 - Changing the chat's mode, model or Orchestrate while the engine is starting up or a turn
   is running now always takes effect. Before, the change could be dropped: the tab showed
   Plan or Ask while turns kept running with edits allowed, or on the old model. A change

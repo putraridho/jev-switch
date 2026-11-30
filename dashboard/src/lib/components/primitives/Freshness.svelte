@@ -10,16 +10,23 @@
 
   const { atMs }: Props = $props();
   const age = $derived(freshness(atMs, clock.now));
+  // "Updated" is its own span, so a tight header can drop it ("1 min ago").
+  const lead = "Updated ";
+  const rest = $derived(
+    age.text.startsWith(lead) ? age.text.slice(lead.length) : age.text,
+  );
 </script>
 
 {#if age.stale}
   <StatusBadge kind="stale" label={age.text} />
 {:else}
-  <span>{age.text}</span>
+  <span class="freshness"
+    >{#if rest !== age.text}<span class="lead">{lead}</span>{/if}{rest}</span
+  >
 {/if}
 
 <style>
-  span {
+  .freshness {
     font-size: var(--text-sm);
     line-height: var(--text-sm-line);
     color: var(--color-muted);

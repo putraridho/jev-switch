@@ -166,7 +166,7 @@
     transform: rotate(180deg);
   }
   /* Five columns on a 320 px window: tighter gutters and wrapping, never a side scroll. */
-  @media (max-width: 30rem) {
+  @media (--compact) {
     th,
     td {
       padding-inline-end: var(--space-2);

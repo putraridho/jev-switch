@@ -27,6 +27,7 @@
   import { settings } from "../lib/stores/settings.svelte";
   import { usage } from "../lib/stores/usage.svelte";
   import { viewport } from "../lib/viewport.svelte";
+  import UsageStatus from "../lib/components/shell/UsageStatus.svelte";
 
   const arranged = $derived(
     usage.snapshot === null ? null : arrange(usage.snapshot),
@@ -157,7 +158,11 @@
 {/snippet}
 
 <section class="overview" aria-label="Overview" bind:this={section}>
-  <h1 id="view-title" tabindex="-1">Usage at a glance</h1>
+  <!-- At compact the header has no room for freshness and Refresh: they sit here. -->
+  <div class="top-line">
+    <h1 id="view-title" tabindex="-1">Usage at a glance</h1>
+    <span class="compact-status"><UsageStatus /></span>
+  </div>
   {#if arranged === null}
     <LoadingWaffle {size} />
   {:else if arranged.cards.length === 0 && arranged.unsupported.length === 0}
@@ -206,8 +211,25 @@
     color: var(--color-text);
     font-family: var(--font-sans);
   }
-  h1 {
+  .top-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
     margin: 0 0 var(--space-6);
+  }
+  .compact-status {
+    display: none;
+    min-width: 0;
+  }
+  @media (--compact) {
+    .compact-status {
+      display: inline-flex;
+    }
+  }
+  h1 {
+    margin: 0;
     font-size: var(--text-md);
     line-height: var(--text-md-line);
     font-weight: var(--text-md-weight-strong);
@@ -324,7 +346,7 @@
   }
 
   /* S50: 256 columns side by side, one per window. */
-  @media (min-width: 56.25rem) {
+  @media (--wide-up) {
     .waffles > article {
       flex: 0 0 auto;
     }
@@ -336,7 +358,7 @@
     }
   }
 
-  @media (min-width: 80rem) {
+  @media (--wideplus) {
     .overview {
       padding-inline: var(--space-18);
     }

@@ -55,7 +55,7 @@ const themes: readonly { name: string; colors: Palette }[] = [
   { name: "light", colors: light },
   { name: "dark", colors: dark },
 ];
-const surfaces = ["color-paper", "color-chip"] as const;
+const surfaces = ["color-paper", "color-chip", "color-desk"] as const;
 
 function colour(colors: Palette, name: string): string {
   const value = colors[name];
@@ -74,7 +74,12 @@ describe("token contrast", () => {
           7,
         );
       });
-      for (const text of ["color-muted", "color-alert", "color-stale"]) {
+      for (const text of [
+        "color-muted",
+        "color-alert",
+        "color-stale",
+        "color-added",
+      ]) {
         it(`${name}: ${text} is 4.5:1 on ${surface}`, () => {
           expect(ratio(colour(colors, text), bg)).toBeGreaterThanOrEqual(4.5);
         });
@@ -121,7 +126,11 @@ describe("token contrast", () => {
         ratio(colour(theme.colors, "color-paper"), ink),
       ).toBeGreaterThanOrEqual(7);
     });
-    for (const text of ["color-on-ink-muted", "color-on-ink-alert"]) {
+    for (const text of [
+      "color-on-ink-muted",
+      "color-on-ink-alert",
+      "color-on-ink-added",
+    ]) {
       it(`${theme.name}: ${text} is 4.5:1 on the ink surface`, () => {
         expect(ratio(colour(theme.colors, text), ink)).toBeGreaterThanOrEqual(
           4.5,
@@ -129,6 +138,22 @@ describe("token contrast", () => {
       });
     }
   }
+
+  // A search match (Settings v3): ink stays primary-text contrast on the mark.
+  for (const theme of themes) {
+    it(`${theme.name}: ink is 7:1 on the search mark`, () => {
+      expect(
+        ratio(
+          colour(theme.colors, "color-ink"),
+          colour(theme.colors, "color-mark"),
+        ),
+      ).toBeGreaterThanOrEqual(7);
+    });
+  }
+
+  it("the light theme scope repeats the root palette", () => {
+    expect(palette('[data-theme-scope="light"] {')).toEqual(light);
+  });
 
   it("the system-dark block repeats the explicit dark theme", () => {
     const media = palette(':root:not([data-theme="light"])');

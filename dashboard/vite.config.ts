@@ -1,5 +1,6 @@
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig } from "vite";
+import { customMedia } from "./src/lib/design/custom-media.ts";
 
 // Svelte's options are passed inline: there is no svelte.config file (DESIGN 10).
 export default defineConfig({
@@ -9,6 +10,8 @@ export default defineConfig({
       compilerOptions: { runes: true },
     }),
   ],
+  // `@media (--compact)` and friends: the breakpoints live in src/lib/design/breakpoints.ts.
+  css: { postcss: { plugins: [customMedia()] } },
   clearScreen: false,
   server: {
     port: 1420,

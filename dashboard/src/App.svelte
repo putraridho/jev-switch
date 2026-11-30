@@ -6,6 +6,8 @@
   import { providerName, providerOrder } from "./lib/copy";
   import { closeTopmost } from "./lib/escape";
   import { refreshAll } from "./lib/actions";
+  import { syncTheme } from "./lib/boot";
+  import ToastHost from "./lib/ui/ToastHost.svelte";
   import { router } from "./lib/router.svelte";
   import { handleKey, zoomNext, type KeyEnv } from "./lib/shortcuts";
   import { settings } from "./lib/stores/settings.svelte";
@@ -52,6 +54,11 @@
     const target = document.getElementById(id);
     if (target instanceof HTMLElement) target.focus();
   }
+
+  // Settings › Theme applies to the document (UI-04).
+  $effect(() => {
+    syncTheme(settings.value.theme, settings.loaded);
+  });
 
   // One document title per view (WCAG 2.4.2), and focus follows navigation (2.4.3): to the
   // control that opened the view when going back, to a named section when asked, else to
@@ -103,6 +110,7 @@
   {/if}
 </main>
 <LiveRegion />
+<ToastHost />
 
 <style>
   main {

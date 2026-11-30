@@ -38,7 +38,7 @@
     border-radius: var(--radius-control);
   }
 
-  @media (max-width: 30rem) {
+  @media (--compact) {
     code {
       white-space: normal;
       overflow-wrap: anywhere;

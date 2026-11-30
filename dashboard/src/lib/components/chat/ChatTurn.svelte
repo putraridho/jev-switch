@@ -71,7 +71,7 @@
     overflow-wrap: anywhere;
   }
   .time {
-    color: var(--color-faint);
+    color: var(--color-muted);
     font-size: var(--text-micro);
     line-height: var(--text-micro-line);
     font-variant-numeric: tabular-nums;

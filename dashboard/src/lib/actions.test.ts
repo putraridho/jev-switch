@@ -3,6 +3,7 @@ import { checkClaudeNow, copyText, refreshAll, retryProvider } from "./actions";
 import { fixtures } from "./ipc/fixtures";
 import { createMockClient } from "./ipc/mock";
 import { announce, initStores } from "./stores";
+import { toasts } from "./ui/toasts.svelte";
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -54,6 +55,10 @@ describe("actions", () => {
     await refreshAll();
     vi.advanceTimersByTime(2_100);
     expect(announce.current).toContain("Couldn't start the check");
-    expect(announce.current).toContain("Refresh failed");
+    const shown = toasts.items.at(-1);
+    expect(shown?.tone).toBe("error");
+    expect(shown?.message).toMatch(/^Refresh failed\. Showing readings from /);
+    expect(shown?.action?.label).toBe("Retry");
+    toasts.clear();
   });
 });

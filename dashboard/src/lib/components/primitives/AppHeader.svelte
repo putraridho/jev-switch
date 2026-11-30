@@ -50,7 +50,7 @@
     line-height: var(--text-md-line);
   }
 
-  @media (max-width: 50rem) {
+  @media (--below-wide) {
     .group {
       gap: var(--space-4);
     }

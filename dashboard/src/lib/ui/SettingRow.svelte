@@ -1,0 +1,118 @@
+<!-- A setting row (Settings v3 3): label (14/500) and helper (13, muted) on the left, an
+     optional meta line (12) for status, the control on the right. At least 56 tall (48 for
+     a dependent row, which is indented 22 under its master and dims to 45 % while the
+     master is off). Rows in a run are divided by hairlines.
+
+     The control snippet gets the ids to wire: `aria-labelledby={labelId}` and
+     `aria-describedby={helperId}` (helperId is undefined without a helper).
+     `stack` puts the control under the text at compact (segmented controls, full-width
+     fields); otherwise it stays on the right and the text wraps. -->
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import type { RowIds } from "./types";
+
+  interface Props {
+    label: string;
+    helper?: string;
+    /** A small status line under the helper ("✓ Connected · Updated 1 min ago"). */
+    meta?: Snippet;
+    /** Indented under a master switch. */
+    dependent?: boolean;
+    /** Dimmed (the master is off). The control should also be disabled. */
+    dimmed?: boolean;
+    /** At compact, the control goes under the text, full width. */
+    stack?: boolean;
+    control?: Snippet<[RowIds]>;
+  }
+
+  const {
+    label,
+    helper,
+    meta,
+    dependent = false,
+    dimmed = false,
+    stack = false,
+    control,
+  }: Props = $props();
+
+  const uid = $props.id();
+  const ids = $derived<RowIds>({
+    labelId: `${uid}-label`,
+    helperId: helper === undefined ? undefined : `${uid}-helper`,
+  });
+</script>
+
+<div class="row fb-setting-row" class:dependent class:dimmed class:stack>
+  <div class="text">
+    <span class="label" id={ids.labelId}>{label}</span>
+    {#if helper !== undefined}<span class="helper" id={ids.helperId}
+        >{helper}</span
+      >{/if}
+    {#if meta}<span class="meta">{@render meta()}</span>{/if}
+  </div>
+  {#if control}<div class="control">{@render control(ids)}</div>{/if}
+</div>
+
+<style>
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+    min-height: var(--row-min-h);
+    padding-block: var(--space-3);
+  }
+
+  /* Rows in a run (siblings, even from other components) are divided by hairlines. */
+  :global(.fb-setting-row + .fb-setting-row) {
+    border-top: var(--rule) solid var(--color-rule);
+  }
+
+  .dependent {
+    min-height: var(--row-dependent-min-h);
+    margin-inline-start: var(--row-indent);
+  }
+
+  .dimmed {
+    opacity: var(--dim-opacity);
+  }
+
+  .text {
+    display: flex;
+    flex: 1 1 14rem;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+
+  .label {
+    font-size: var(--text-md);
+    font-weight: var(--text-sm-weight-strong);
+    line-height: var(--text-md-line);
+  }
+
+  .helper {
+    color: var(--color-muted);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm-line);
+    overflow-wrap: anywhere;
+  }
+
+  .meta {
+    color: var(--color-muted);
+    font-size: var(--text-micro);
+    line-height: var(--text-micro-line);
+  }
+
+  .control {
+    flex-shrink: 0;
+    max-width: 100%;
+  }
+
+  @media (--compact) {
+    .stack .control {
+      flex: 1 1 100%;
+    }
+  }
+</style>

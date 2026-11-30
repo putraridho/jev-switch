@@ -14,7 +14,7 @@
   import type { ProviderKey } from "../../ipc/bindings/ProviderKey";
   import type { ProviderView } from "../../ipc/bindings/ProviderView";
   import type { UsageView } from "../../ipc/bindings/UsageView";
-  import { announce } from "../../stores/announce.svelte";
+  import { settingNotSaved } from "../../actions";
   import { settings } from "../../stores/settings.svelte";
   import { usage } from "../../stores/usage.svelte";
   import CommandLine from "../primitives/CommandLine.svelte";
@@ -60,14 +60,14 @@
     const result = await settings.update({ autostart: on });
     if (result.status === "error") {
       input.checked = settings.value.autostart;
-      announce.say("Couldn't change the start at login setting");
+      settingNotSaved("Couldn't change the start at login setting.");
     }
   }
 
   async function proceed(): Promise<void> {
     const result = await settings.update({ first_run_seen: true });
     if (result.status === "error") {
-      announce.say("Couldn't save that. Try again");
+      settingNotSaved("Couldn't save that.", () => void proceed());
       return;
     }
     await tick();

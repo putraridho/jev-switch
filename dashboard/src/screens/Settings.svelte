@@ -13,6 +13,7 @@
   import type { ProviderKey } from "../lib/ipc/bindings/ProviderKey";
   import type { SettingsPatch } from "../lib/ipc/bindings/SettingsPatch";
   import type { Theme } from "../lib/ipc/bindings/Theme";
+  import { settingNotSaved } from "../lib/actions";
   import { behaviourId } from "../lib/shortcuts";
   import { announce } from "../lib/stores/announce.svelte";
   import { queries } from "../lib/stores/queries";
@@ -54,7 +55,10 @@
   async function update(patch: SettingsPatch): Promise<boolean> {
     const result = await settings.update(patch);
     if (result.status === "error") {
-      announce.say("Could not save settings");
+      // Shown, not only announced (UI-10); the toast host speaks it.
+      settingNotSaved(
+        "Couldn't save that setting. It's back to what was saved.",
+      );
       return false;
     }
     announce.say("Saved");
@@ -346,7 +350,7 @@
     align-items: flex-start;
   }
 
-  @media (min-width: 34rem) {
+  @media (--medium-up) {
     .providers :global(.words) {
       flex-direction: row;
       align-items: baseline;

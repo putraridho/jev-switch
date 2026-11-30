@@ -3,18 +3,55 @@
 
 import { timeOfDay } from "./format";
 import type { ProviderKey } from "./ipc/bindings/ProviderKey";
+import type { Snapshot } from "./ipc/bindings/Snapshot";
+import { toasts } from "./ui/toasts.svelte";
 import { announce } from "./stores/announce.svelte";
 import { settings } from "./stores/settings.svelte";
 import { usage } from "./stores/usage.svelte";
 
-/** Refreshes every provider and says how it went. */
+/** When the newest known or stale reading was taken (epoch ms), or `null`. */
+export function newestReadingAt(snapshot: Snapshot | null): number | null {
+  let at: number | null = null;
+  for (const item of snapshot?.providers ?? []) {
+    if (item.usage.state !== "known" && item.usage.state !== "stale") continue;
+    at = Math.max(at ?? 0, item.usage.reading.observed_at);
+  }
+  return at;
+}
+
+/**
+ * Refreshes every provider and says how it went. A failure is also shown, not only
+ * announced (UI-10): an error toast with Retry, which the toast host speaks.
+ */
 export async function refreshAll(): Promise<void> {
   const result = await usage.refresh();
-  announce.say(
-    result.status === "ok"
-      ? `Updated ${timeOfDay(Date.now(), settings.value.hour_cycle)}`
-      : "Refresh failed",
-  );
+  if (result.status === "ok") {
+    announce.say(`Updated ${timeOfDay(Date.now(), settings.value.hour_cycle)}`);
+    return;
+  }
+  const at = newestReadingAt(usage.snapshot);
+  toasts.show({
+    tone: "error",
+    message:
+      at === null
+        ? "Refresh failed."
+        : `Refresh failed. Showing readings from ${timeOfDay(at, settings.value.hour_cycle)}.`,
+    action: {
+      label: "Retry",
+      run: () => {
+        void refreshAll();
+      },
+    },
+  });
+}
+
+/** Says that a setting could not be saved, on screen and to screen readers (UI-10). */
+export function settingNotSaved(message: string, retry?: () => void): void {
+  toasts.show({
+    tone: "error",
+    message,
+    ...(retry === undefined ? {} : { action: { label: "Retry", run: retry } }),
+  });
 }
 
 /** Copies `text` to the clipboard and says so (or says it could not). */

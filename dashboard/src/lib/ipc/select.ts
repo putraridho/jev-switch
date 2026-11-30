@@ -3,6 +3,7 @@
 // backend to ask, so the app runs on a named mock script from the URL fragment
 // (`#fixture=mixed`, default `pending`). The mock never makes a request of any kind.
 
+import { hashParams } from "../hash";
 import { fixtureNames, fixtures, type FixtureName } from "./fixtures";
 import type { IpcClient } from "./client";
 import { createMockClient } from "./mock";
@@ -10,7 +11,7 @@ import { createTauriClient } from "./tauri";
 
 /** The fixture the fragment names, or `pending`. */
 export function fixtureFromHash(hash: string): FixtureName {
-  const wanted = new URLSearchParams(hash.replace(/^#/, "")).get("fixture");
+  const wanted = hashParams(hash).get("fixture");
   return fixtureNames.find((name) => name === wanted) ?? "pending";
 }
 

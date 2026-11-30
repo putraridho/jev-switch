@@ -1,6 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const port = 4173;
+/** A local Chrome to run instead of Playwright's pinned build (e.g. /usr/bin/google-chrome). */
+const chrome = process.env["FLASHBOARD_CHROME"];
 const galleryPort = 4174;
 
 // Screen tests run against the BUILT UI (`pnpm build` first), served with the production
@@ -19,6 +21,9 @@ export default defineConfig({
     // The fixtures are written for Asia/Jakarta, 12:33 on Monday 14 Dec 2026.
     timezoneId: "Asia/Jakarta",
     locale: "en-US",
+    ...(chrome === undefined
+      ? {}
+      : { launchOptions: { executablePath: chrome } }),
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: [

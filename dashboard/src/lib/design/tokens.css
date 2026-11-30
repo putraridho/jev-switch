@@ -25,11 +25,22 @@
   --text-md-line: 1.25rem;
   --text-md-weight: 400;
   --text-md-weight-strong: 600;
-  --num-xl: 4rem; /* 64 / 64 big number (Instrument Serif) */
-  --num-xl-line: 4rem;
+  /* Fluid type (system sheet 6): linear from 320 to 1280 px,
+     clamp(min, min - slope*20rem + slope*100vw, max) with slope = (max - min) / 60rem.
+     Sizes are rem, so they follow the Zoom setting. md, sm and micro stay fixed. */
+  --num-xl: clamp(
+    2.5rem,
+    2rem + 2.5vw,
+    4rem
+  ); /* 40 -> 64 big number (Instrument Serif) */
+  --num-xl-line: 1;
   --num-xl-weight: 400;
-  --title-xl: 3rem; /* 48 / 56 section title (Instrument Serif) */
-  --title-xl-line: 3.5rem;
+  --title-xl: clamp(
+    2rem,
+    1.6667rem + 1.6667vw,
+    3rem
+  ); /* 32 -> 48 page title (serif) */
+  --title-xl-line: 1.15;
   --title-xl-weight: 400;
 
   /* Space, 4 px base (S08). */
@@ -43,12 +54,51 @@
   --space-14: 3.5rem; /* 56 */
   --space-18: 4.5rem; /* 72 */
 
+  /* Fluid page spacing (system sheet 6). Rows (40) and controls (32) stay fixed. */
+  --page-x: clamp(1rem, 0.3333rem + 3.3333vw, 3rem); /* 16 -> 48 */
+  --page-top: clamp(1rem, 0.6667rem + 1.6667vw, 2rem); /* 16 -> 32 */
+  --gutter: clamp(0.75rem, 0.5rem + 1.25vw, 1.5rem); /* 12 -> 24 */
+  --section-gap: clamp(1.5rem, 1rem + 2.5vw, 3rem); /* 24 -> 48 */
+  --settings-pad: clamp(1.5rem, 1.3333rem + 0.8333vw, 2rem); /* 24 -> 32 */
+
+  /* Containers (system sheet 6, Settings v3 2). Widths only ever cap, never force. */
+  --container-app: 90rem; /* app content and header contents, centred */
+  --settings-index-w: 11rem; /* wide: sticky section index */
+  --settings-nav-w: 14.5rem; /* v3 left nav, 232 */
+  --settings-column: 40rem;
+  --settings-content-max: 47.5rem; /* v3 page content, 760 */
+  --meter-col-max: 20rem; /* Usage: at most 4 meters, each column at most 20rem */
+  --chat-text-max: 47.5rem; /* about 75 ch */
+  --drawer-w: 26.25rem; /* 420: detail drawer and side panel */
+  --toast-max: 26.25rem; /* 420 */
+
+  /* Header bar (system sheet 3): 48 tall, 44 at compact, 40 in a short window. */
+  --header-bar-h: 3rem;
+
+  /* Panels and rows (Settings v3 3). Paper panels on the desk tone, no shadow. */
+  --panel-pad: 1.25rem; /* 20, 14 at compact */
+  --panel-gap: 1.5rem; /* 24, 16 at compact */
+  --row-min-h: 3.5rem; /* 56: a setting row */
+  --row-dependent-min-h: 3rem; /* 48: a row under a master switch */
+  --row-indent: 1.375rem; /* 22: a dependent row's indent */
+  --dim-opacity: 0.45; /* dependent rows while their master is off */
+  --keycap-h: 1.5rem; /* 24 */
+  --keycap-edge: 2px; /* the keycap's heavier bottom rule */
+  --sheet-handle-w: 2.25rem; /* 36 */
+  --sheet-handle-h: 4px;
+  --sheet-max-h: 85vh;
+  --dialog-inset: var(--space-2); /* compact dialogs: full width minus 16 */
+  --bar-selected: 3px; /* a selected row's ink bar */
+
   /* Radius (S09). */
   --radius-small: 4px; /* checkbox and menu item (S35, S38) */
   --radius-control: 6px;
   --radius-switch: 12px; /* half of the 24 px switch track (S35) */
   --radius-dialog: 8px; /* S39 */
   --radius-pill: 14px;
+  --radius-panel: 10px; /* panels and dialogs (v3) */
+  --radius-tile: 8px; /* menus, sheets and preview tiles (v3) */
+  --radius-keycap: 5px;
   --radius-full: 50%;
 
   /* Borders and focus (S09). */
@@ -73,8 +123,12 @@
 
   /* Dialog (S39). */
   --dialog-w: 25rem; /* 400 */
-  --text-title: 1.5rem; /* 24 / 32 dialog title (Instrument Serif) */
-  --text-title-line: 2rem;
+  --text-title: clamp(
+    1.25rem,
+    1.1667rem + 0.4167vw,
+    1.5rem
+  ); /* 20 -> 24 dialog title (serif) */
+  --text-title-line: 1.333;
   --text-title-weight: 400;
 
   /* Small button (S33), checkbox and radio (S35), menu (S38), tabs (S36), header (S25). */
@@ -91,12 +145,24 @@
   --text-wordmark-weight: 600;
 
   /* Chat (C1): reading text, the session title, speaker names in the serif. */
-  --text-lg: 1rem; /* 16 / 26 replies and prompts */
-  --text-lg-line: 1.625rem;
-  --title-lg: 2.5rem; /* 40 / 44 session title (Instrument Serif) */
-  --title-lg-line: 2.75rem;
-  --name-serif: 1.75rem; /* 28 / 30 a provider's name beside its reply */
-  --name-serif-line: 1.875rem;
+  --text-lg: clamp(
+    0.9375rem,
+    0.9167rem + 0.1042vw,
+    1rem
+  ); /* 15 -> 16 replies and prompts */
+  --text-lg-line: 1.625;
+  --title-lg: clamp(
+    1.75rem,
+    1.5rem + 1.25vw,
+    2.5rem
+  ); /* 28 -> 40 session title */
+  --title-lg-line: 1.1;
+  --name-serif: clamp(
+    1.375rem,
+    1.25rem + 0.625vw,
+    1.75rem
+  ); /* 22 -> 28 a provider's name */
+  --name-serif-line: 1.1;
   --chat-sessions-w: 15.5rem; /* 248 */
   --chat-rail-w: 20rem; /* 320 */
   --chat-gutter: 8.5rem; /* 136: the speaker column */
@@ -304,8 +370,20 @@
      which are the ones made to read on ink. */
   --color-on-ink-muted: #a29b90;
   --color-on-ink-alert: #e56e52;
+  --color-on-ink-added: #9ccb8a;
+  /* Settings v3 4: the desk behind panels, success (+N, Connected, Saved), search marks. */
+  --color-desk: #f1eee7;
+  --color-added: #2f6b27;
+  --color-mark: #f2e2a9;
+  /* Only popovers, menus and a condensed sticky header get a shadow; panels never do. */
+  --elev-menu: 0 12px 32px #26262a0f;
+}
 
-  /* Aliases so the shell/scaffold's token names keep working. */
+/* Aliases, declared wherever a palette is (the root and a theme scope), so they resolve
+   against that palette. */
+:root,
+[data-theme-scope] {
+  --color-panel: var(--color-paper);
   --color-bg: var(--color-paper);
   --color-surface: var(--color-paper);
   --color-surface-2: var(--color-chip);
@@ -318,11 +396,13 @@
   --color-warn: var(--color-alert);
   --color-critical: var(--color-alert);
   --color-unknown: var(--color-faint);
-
-  /* Waffle anatomy (S13–S18). */
-  --waffle-pitch: 1.5rem; /* 24 px cell pitch */
   --waffle-fill: var(--color-ink); /* below the 80% warning mark */
   --waffle-empty: var(--color-faint);
+}
+
+:root {
+  /* Waffle anatomy (S13–S18). */
+  --waffle-pitch: 1.5rem; /* 24 px cell pitch */
   --waffle-empty-stroke: 1.5px;
   --waffle-filled-d: 16px; /* filled dot diameter */
   --waffle-empty-d: 14.5px; /* outline dot diameter */
@@ -350,10 +430,16 @@
     --color-selected: #343436;
     --color-on-ink-muted: #625d54;
     --color-on-ink-alert: #b3391c;
+    --color-on-ink-added: #2f6b27;
+    --color-desk: #141416;
+    --color-added: #9ccb8a;
+    --color-mark: #5b4a1a;
+    --elev-menu: 0 12px 32px #00000040;
   }
 }
 
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+[data-theme-scope="dark"] {
   color-scheme: dark;
   --color-paper: #1b1b1e;
   --color-ink: #ece9e2;
@@ -372,6 +458,58 @@
   --color-selected: #343436;
   --color-on-ink-muted: #625d54;
   --color-on-ink-alert: #b3391c;
+  --color-on-ink-added: #2f6b27;
+  --color-desk: #141416;
+  --color-added: #9ccb8a;
+  --color-mark: #5b4a1a;
+  --elev-menu: 0 12px 32px #00000040;
+}
+
+/* A light island inside a dark page (a theme preview tile). The same values as :root. */
+[data-theme-scope="light"] {
+  color-scheme: light;
+  --color-paper: #faf8f4;
+  --color-ink: #26262a;
+  --color-muted: #625d54;
+  --color-faint: #8a8377;
+  --color-rule: #ddd8cd;
+  --color-chip: #efebe3;
+  --color-alert: #b3391c;
+  --color-critical-fill: #d9573a;
+  --color-stale: #8a5a00;
+  --color-ink-hover: #3f3f45;
+  --color-ink-pressed: #121214;
+  --color-scrim: #26262a3d;
+  --color-hover: #f2f0ec;
+  --color-pressed: #e9e7e4;
+  --color-selected: #e1dfdc;
+  --color-on-ink-muted: #a29b90;
+  --color-on-ink-alert: #e56e52;
+  --color-on-ink-added: #9ccb8a;
+  --color-desk: #f1eee7;
+  --color-added: #2f6b27;
+  --color-mark: #f2e2a9;
+  --elev-menu: 0 12px 32px #26262a0f;
+}
+
+/* Per-class adjustments (breakpoints.ts). Compact first, so a short window wins. */
+@media (--compact) {
+  :root {
+    --header-bar-h: 2.75rem;
+    --panel-pad: 0.875rem;
+    --panel-gap: 1rem;
+  }
+}
+
+/* Short windows (system sheet 6): the big number keeps its 320 size and page titles drop
+   to the title size. */
+@media (--short) {
+  :root {
+    --header-bar-h: 2.5rem;
+    --num-xl: 2.5rem;
+    --title-xl: var(--text-title);
+    --title-xl-line: var(--text-title-line);
+  }
 }
 
 /* Reduced motion (S12): every duration is zero. */

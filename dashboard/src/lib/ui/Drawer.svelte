@@ -1,0 +1,176 @@
+<!-- A side drawer (Settings v3 2, motion spec): the medium/wide home of a detail panel
+     (from the right, 420 wide, spring-heavy) or the sessions list (from the left,
+     spring-firm). Over a scrim; Esc or a tap on the scrim closes it. At compact it covers
+     the window. Leaves in 100 ms. `onclose` asks the caller to set `open` to false; focus
+     moves in and returns to the opener on close. -->
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import IconButton from "../components/primitives/IconButton.svelte";
+  import { openModal } from "./modal";
+  import { Presence } from "./presence.svelte";
+
+  interface Props {
+    open?: boolean;
+    /** The accessible name and the drawn title. */
+    label: string;
+    edge?: "left" | "right";
+    onclose: () => void;
+    /** Extra controls beside the title, before ✕. */
+    actions?: Snippet;
+    children: Snippet;
+  }
+
+  const {
+    open = true,
+    label,
+    edge = "right",
+    onclose,
+    actions,
+    children,
+  }: Props = $props();
+
+  const uid = $props.id();
+  let dialog = $state<HTMLDialogElement | null>(null);
+  let panel = $state<HTMLElement | null>(null);
+  const presence = new Presence(
+    () => open,
+    () => panel,
+  );
+
+  $effect(() => {
+    if (dialog === null) return;
+    return openModal(dialog, { onclose });
+  });
+</script>
+
+{#if presence.mounted}
+  <dialog
+    class="layer"
+    class:leaving={presence.leaving}
+    bind:this={dialog}
+    aria-labelledby="{uid}-title"
+  >
+    <div class="scrim" role="presentation" onclick={onclose}></div>
+    <div class="drawer" class:left={edge === "left"} bind:this={panel}>
+      <header>
+        <h2 id="{uid}-title">{label}</h2>
+        {#if actions}{@render actions()}{/if}
+        <IconButton label="Close" icon="close" quiet onclick={onclose} />
+      </header>
+      <div class="body">{@render children()}</div>
+    </div>
+  </dialog>
+{/if}
+
+<style>
+  .layer {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    color: var(--color-text);
+    background: transparent;
+    border: 0;
+    overflow: hidden;
+  }
+
+  .layer::backdrop {
+    background: transparent;
+  }
+
+  .scrim {
+    position: absolute;
+    inset: 0;
+    background: var(--color-scrim);
+    animation-name: fb-fade-in;
+    animation-duration: var(--duration-base);
+    animation-timing-function: var(--ease);
+  }
+
+  .drawer {
+    animation-name: fb-slide-in-right;
+    animation-duration: var(--duration-spring-heavy);
+    animation-timing-function: var(--ease-spring-heavy);
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    background: var(--color-paper);
+  }
+
+  .drawer.left {
+    inset-inline: 0 auto;
+    animation-name: fb-slide-in-left;
+    animation-duration: var(--duration-spring-firm);
+    animation-timing-function: var(--ease-spring-firm);
+  }
+
+  .leaving .scrim,
+  .leaving .drawer {
+    animation-name: fb-fade-out;
+    animation-duration: var(--duration-exit);
+    animation-timing-function: var(--ease-in);
+    animation-fill-mode: forwards;
+  }
+
+  .leaving .drawer {
+    animation-name: fb-slide-out-right;
+  }
+
+  .leaving .drawer.left {
+    animation-name: fb-slide-out-left;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--header-bar-h);
+    padding-inline: var(--panel-pad) var(--space-2);
+    border-bottom: var(--rule) solid var(--color-rule);
+  }
+
+  h2 {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--text-md);
+    font-weight: var(--text-md-weight-strong);
+    line-height: var(--text-md-line);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .body {
+    flex: 1;
+    min-height: 0;
+    padding: var(--panel-pad);
+    overflow-y: auto;
+  }
+
+  @media (--medium-up) {
+    .drawer {
+      width: min(var(--drawer-w), calc(100vw - var(--space-14)));
+      border-inline-start: var(--rule) solid var(--color-rule);
+    }
+    .drawer.left {
+      border-inline-start: 0;
+      border-inline-end: var(--rule) solid var(--color-rule);
+    }
+  }
+
+  @media (forced-colors: active) {
+    .scrim {
+      background: transparent;
+    }
+    .drawer {
+      border: var(--rule) solid CanvasText;
+    }
+  }
+</style>

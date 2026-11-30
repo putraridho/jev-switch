@@ -571,7 +571,7 @@
         >
       </div>
       {#if pickerError}
-        <p class="error-line">{pickerError}</p>
+        <p class="error-line" role="alert">{pickerError}</p>
       {/if}
       {#if listing}
         <div class="dirs">
@@ -1052,7 +1052,7 @@
         </form>
       {/if}
       {#if errorText}
-        <p class="error-line">{errorText}</p>
+        <p class="error-line" role="alert">{errorText}</p>
       {/if}
       {#if chat.loaded && !chat.state.jev_key_present}
         <p class="key-note">
@@ -1126,7 +1126,7 @@
   .group {
     margin: 0;
     padding: var(--space-3) var(--space-2) var(--space-1);
-    color: var(--color-faint);
+    color: var(--color-muted);
     font-size: var(--text-micro);
     font-weight: var(--text-sm-weight-strong);
     line-height: var(--text-micro-line);
@@ -1302,7 +1302,7 @@
     font-weight: var(--text-md-weight);
   }
   .suggestions span {
-    color: var(--color-faint);
+    color: var(--color-muted);
   }
 
   .msg-body {

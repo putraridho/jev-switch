@@ -37,6 +37,8 @@
   import Toast from "../lib/components/primitives/Toast.svelte";
   import Tooltip from "../lib/components/primitives/Tooltip.svelte";
   import WarningLegend from "../lib/components/primitives/WarningLegend.svelte";
+  import ToastHost from "../lib/ui/ToastHost.svelte";
+  import FoundationSection from "./FoundationSection.svelte";
   import type {
     SortDirection,
     TableCell,
@@ -69,6 +71,9 @@
     "hover",
     "pressed",
     "selected",
+    "desk",
+    "added",
+    "mark",
   ];
 
   const spaces: readonly number[] = [1, 2, 3, 4, 6, 8, 12, 14, 18];
@@ -638,7 +643,9 @@
       />
     </div>
   </section>
+  <FoundationSection />
 </main>
+<ToastHost />
 
 <style>
   main {

@@ -72,6 +72,8 @@ test.describe("level 1", () => {
 });
 
 test.describe("keyboard", () => {
+  // At compact (360) the header holds only the views; freshness and Refresh sit in the
+  // Usage screen's top line (usage-header-compact.png).
   test("the first tab stops are the header, Refresh, then the cards", async ({
     page,
   }) => {
@@ -88,10 +90,10 @@ test.describe("keyboard", () => {
       );
     }
     expect(stops).toEqual([
-      "Refresh",
       "Usage",
       "Chat",
       "Settings",
+      "Refresh",
       "Claude Max 5x",
     ]);
   });
@@ -132,7 +134,7 @@ test.describe("keyboard", () => {
       "R",
       ",",
       "?",
-      "1 to 6",
+      "1 to 5",
       "Esc",
       "Ctrl and +",
       "Ctrl and -",

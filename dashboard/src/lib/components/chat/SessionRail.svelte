@@ -185,7 +185,7 @@
   }
   .label {
     margin: 0;
-    color: var(--color-faint);
+    color: var(--color-muted);
     font-size: var(--text-micro);
     font-weight: var(--text-sm-weight-strong);
     line-height: var(--text-micro-line);
@@ -226,7 +226,7 @@
     background: var(--color-chip);
   }
   .provider.off {
-    color: var(--color-faint);
+    color: var(--color-muted);
   }
   .who {
     display: flex;
@@ -262,7 +262,7 @@
     height: auto;
   }
   .legend {
-    color: var(--color-faint);
+    color: var(--color-muted);
     font-size: var(--text-micro);
   }
   .pct {

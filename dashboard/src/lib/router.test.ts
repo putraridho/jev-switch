@@ -63,3 +63,16 @@ describe("router", () => {
     expect(router.takeSection()).toBeNull();
   });
 });
+
+describe("routeFromHash, the shell's path form", () => {
+  it("opens the view the tray asked for", () => {
+    expect(routeFromHash("#/chat")).toEqual({ name: "chat" });
+    expect(routeFromHash("#/settings")).toEqual({ name: "settings" });
+    expect(routeFromHash("#/overview")).toEqual({ name: "overview" });
+    expect(routeFromHash("#/provider/deepseek")).toEqual({
+      name: "provider",
+      provider: "deepseek",
+    });
+    expect(routeFromHash("#/provider")).toEqual({ name: "overview" });
+  });
+});

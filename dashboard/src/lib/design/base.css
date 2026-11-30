@@ -36,7 +36,8 @@ p {
   overflow-wrap: anywhere;
 }
 
-/* One focus ring everywhere (WCAG 2.4.7, 2.4.11): 2 px accent, 2 px offset. */
+/* One focus ring everywhere (WCAG 2.4.7, 2.4.11): 2 px ink, outside a 2 px gap of the
+   surface behind it (states-interaction). Rows use `.focus-inset` or `.list-row`. */
 :focus-visible {
   outline: var(--focus-ring) solid var(--color-accent);
   outline-offset: 2px;
@@ -144,6 +145,73 @@ button:disabled {
   background: var(--color-rule);
   border-color: var(--color-rule);
   cursor: default;
+}
+
+/* The danger kind (states-interaction): outlined in alert red, for Remove… and Reset… */
+button.danger {
+  color: var(--color-alert);
+  border-color: var(--color-alert);
+}
+
+button.danger:hover:not(:disabled) {
+  border-color: var(--color-alert);
+}
+
+button.danger:disabled {
+  color: var(--color-text-2);
+  background: transparent;
+  border-color: var(--color-rule);
+}
+
+/* A selectable list row (sessions, servers, skills; states-interaction): hover and pressed
+   tints, the selected fill with a 3 px ink bar, and the focus ring drawn inside so a
+   scrolling list never clips it. Mark the selected row with aria-current or
+   aria-selected. */
+.list-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  min-height: var(--row-min-h);
+  padding-inline: var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  font-size: var(--text-md);
+  font-weight: var(--text-md-weight);
+  text-align: start;
+}
+
+.list-row:hover:not(:disabled) {
+  background: var(--color-hover);
+}
+
+.list-row:active:not(:disabled) {
+  background: var(--color-pressed);
+  scale: 1;
+  translate: none;
+}
+
+.list-row:is(
+  [aria-current="true"],
+  [aria-current="page"],
+  [aria-selected="true"]
+) {
+  background: var(--color-selected);
+  box-shadow: inset var(--bar-selected) 0 0 var(--color-ink);
+}
+
+/* Focus drawn inside the element (rows in a scroller, segments in a track). */
+.list-row:focus-visible,
+.focus-inset:focus-visible {
+  outline-offset: calc(-1 * var(--focus-ring));
+}
+
+.list-row:disabled {
+  color: var(--color-text-2);
+  background: transparent;
+  opacity: var(--dim-opacity);
 }
 
 /* Text fields and the native select (S34). */

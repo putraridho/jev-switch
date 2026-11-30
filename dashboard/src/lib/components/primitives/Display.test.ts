@@ -154,7 +154,14 @@ describe("display primitives", () => {
     render(Freshness, { atMs: 0 });
     expect(screen.getByText(/Updated \d+ h ago/)).toBeTruthy();
     render(Freshness, { atMs: Date.now() });
-    expect(screen.getByText(/Updated 0/)).toBeTruthy();
+    // "Updated" is its own span (a tight header drops it), so match the whole line.
+    expect(
+      screen.getByText(
+        (_, node) =>
+          node?.classList.contains("freshness") === true &&
+          node.textContent.startsWith("Updated 0"),
+      ),
+    ).toBeTruthy();
     render(WarningLegend, { warnAtPct: 75 });
     expect(screen.getByText("75% warning mark")).toBeTruthy();
   });

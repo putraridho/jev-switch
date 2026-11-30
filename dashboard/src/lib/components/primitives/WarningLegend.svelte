@@ -7,7 +7,7 @@
   const { warnAtPct = 80 }: Props = $props();
 </script>
 
-<!-- S17, S25: the header's key to the triangle. Below 800 px only the glyph shows; the
+<!-- S17, S25: the header's key to the triangle. Below wide (900) only the glyph shows; the
      words stay for screen readers. -->
 <span class="legend">
   <svg viewBox="0 0 10 12" width="10" height="12" aria-hidden="true">
@@ -30,7 +30,7 @@
   path {
     fill: currentColor;
   }
-  @media (max-width: 50rem) {
+  @media (--below-wide) {
     .words {
       position: absolute;
       width: 1px;

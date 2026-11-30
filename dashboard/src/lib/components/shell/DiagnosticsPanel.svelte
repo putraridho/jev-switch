@@ -124,7 +124,7 @@
     margin-top: var(--space-3);
   }
 
-  @media (min-width: 34rem) {
+  @media (--medium-up) {
     li {
       grid-template-columns: 12rem 1fr;
       gap: var(--space-4);
