@@ -9,7 +9,8 @@ use jev_chat_core::workspace::{
     PermissionRequest, PermissionRuleView, SkillList, SkillPreview, SkillRegistryEntry,
     SkillScope, SkillSource, SkillTarget, SkillView,
 };
-use jev_engine::workspace as ws;
+use crate::engine_bridge::workspace as ws;
+pub use ws::FoundSkill;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -358,7 +359,7 @@ pub fn read_skill(source: &SkillSource) -> Result<ws::FoundSkill, String> {
 
 /// A private, empty folder for a clone.
 fn scratch_dir() -> Result<PathBuf, String> {
-    let base = jev_engine::state_dir().ok_or("there is no state folder")?;
+    let base = crate::engine_bridge::state_dir().ok_or("there is no state folder")?;
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());

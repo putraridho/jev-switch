@@ -1,5 +1,5 @@
-//! The wiring (DESIGN 8.8, TASKS T11): the service, the tray, the signal listener and the
-//! window lifecycle.
+//! The wiring (DESIGN 8.8): the service, the tray, the signal listener and the window
+//! lifecycle.
 
 use crate::{cli, commands, hardening, tray, window};
 use jev_usage_core::ipc::Route;
@@ -16,20 +16,29 @@ pub const PRODUCT_NAME: &str = "Flashboard";
 /// Builds the service dependencies and starts the service; returns the usage signal sender
 /// when set up so the chat service can notify usage refresh on completed turns.
 fn start_service(app: &tauri::AppHandle) -> Option<tokio::sync::mpsc::Sender<SourceId>> {
-    let state_dir = jev_usage_io::engine_bridge::state_dir();
-    let dashboard_dir = state_dir
-        .as_deref()
-        .map(|d| d.join("dashboard"))
-        .or_else(|| Some(std::env::temp_dir().join("jev-dashboard")));
-
-    let dashboard_dir = dashboard_dir?;
-    let _ = jev_usage_io::fsutil::ensure_private_dir(&dashboard_dir);
+    // `dashboard-dev` in a debug build, so a development run never shares the installed
+    // app's files (F09). Without a home, the per-user runtime folder, never a shared /tmp
+    // path another user could create first (F29).
+    let dashboard_dir = jev_usage_io::engine_bridge::dashboard_dir().or_else(|| {
+        std::env::var_os("XDG_RUNTIME_DIR")
+            .filter(|d| !d.is_empty())
+            .map(|d| PathBuf::from(d).join("jev-dashboard"))
+    })?;
+    if jev_usage_io::fsutil::ensure_private_dir(&dashboard_dir).is_err() {
+        jev_usage_io::diag::emit(jev_usage_io::diag::DiagEvent::StoreFailed {
+            error: jev_usage_core::port::StoreError::Unavailable,
+        });
+        return None;
+    }
 
     let store_path = dashboard_dir.join("history.db");
     let settings_path = dashboard_dir.join("settings.json");
     let usage_log = jev_usage_io::engine_bridge::usage_log_path();
 
     let Ok(store) = jev_usage_io::store::SqliteStore::open(&store_path) else {
+        jev_usage_io::diag::emit(jev_usage_io::diag::DiagEvent::StoreFailed {
+            error: jev_usage_core::port::StoreError::Unavailable,
+        });
         return None;
     };
     let store = Arc::new(store);
@@ -43,7 +52,8 @@ fn start_service(app: &tauri::AppHandle) -> Option<tokio::sync::mpsc::Sender<Sou
     let jitter: Arc<dyn jev_usage_io::service::Jitter> =
         Arc::new(jev_usage_io::service::SystemJitter);
 
-    let workdir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+    // The usage CLIs run in the app's own private folder, never wherever it was started (F28).
+    let workdir = dashboard_dir.clone();
     let runner = Arc::new(jev_usage_io::proc::ProcRunner::system(workdir));
     let probe: Arc<dyn jev_usage_io::probe::LoginProbe> =
         Arc::new(jev_usage_io::probe::CliProbe::new(Arc::clone(&runner)));
@@ -139,17 +149,37 @@ fn exit_on_sigterm(handle: tauri::AppHandle) {
     });
 }
 
+/// Starts the parts that follow the service and the chat: the tray's model and the
+/// "waiting for you" watch.
+fn follow_state(app: &tauri::AppHandle) {
+    let Some(chat) = app.try_state::<jev_chat_io::service::ChatServiceHandle>() else {
+        return;
+    };
+    let waiting = crate::chat_watch::spawn(
+        app.clone(),
+        chat.subscribe(),
+        std::sync::Arc::new(crate::notifier::NotifyRustSink),
+    );
+    if let Some(svc) = app.try_state::<jev_usage_io::service::ServiceHandle>() {
+        tray::follow(
+            app.clone(),
+            svc.subscribe(),
+            svc.subscribe_settings(),
+            waiting,
+        );
+    }
+}
+
 /// Runs the app until it exits.
 pub fn run() {
     hardening::apply();
     let args = cli::parse(std::env::args().skip(1));
     let built = tauri::Builder::default()
         // Registered first: a second process ends here, before anything else is created.
-        // Its arguments and working directory are dropped, never stored or logged.
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if !args.iter().any(|a| a == "--hidden") {
-                window::open(app, Route::Overview);
-            }
+        // Its arguments and working directory are dropped, never stored or logged. A second
+        // launch, with `--hidden` or without, brings the running window forward.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            window::show(app);
         }))
         .invoke_handler(tauri::generate_handler![
             commands::get_snapshot,
@@ -171,15 +201,54 @@ pub fn run() {
             commands::chat_attach_data,
             commands::chat_attach_text,
             commands::chat_history,
-            commands::chat_open
+            commands::chat_open,
+            commands::chat_unqueue,
+            commands::chat_mark_session,
+            commands::app_quit,
+            commands::mcp_list,
+            commands::mcp_reload,
+            commands::mcp_preview,
+            commands::mcp_add,
+            commands::mcp_remove,
+            commands::mcp_login,
+            commands::skills_list,
+            commands::skills_preview,
+            commands::skills_add,
+            commands::skills_remove,
+            commands::skills_set_enabled,
+            commands::skills_search,
+            commands::permissions_list,
+            commands::permissions_preview,
+            commands::permissions_add,
+            commands::permissions_remove
         ])
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
+                api.prevent_close();
+                window::close_requested(window.app_handle(), &crate::bus::SessionBusTrayHost);
+            }
+            tauri::WindowEvent::Destroyed => {
+                if let Some(svc) = window
+                    .app_handle()
+                    .try_state::<jev_usage_io::service::ServiceHandle>()
+                {
+                    svc.set_visible(false);
+                }
+            }
+            _ => {}
+        })
         .setup(move |app| {
             let usage_signal = start_service(app.handle());
             start_chat_service(app.handle(), usage_signal);
             if let Some(svc) = app.try_state::<jev_usage_io::service::ServiceHandle>() {
-                crate::autostart::apply(svc.settings().autostart);
+                // A development build never rewrites the installed app's login entry (F09).
+                if !cfg!(debug_assertions) {
+                    crate::autostart::apply(svc.settings().autostart);
+                }
+                svc.set_visible(!args.hidden);
             }
             let _ = tray::install(app.handle());
+            follow_state(app.handle());
             if !args.hidden {
                 window::open(app.handle(), Route::Overview);
             }
@@ -191,12 +260,21 @@ pub fn run() {
     let Ok(app) = built else {
         std::process::exit(1);
     };
-    app.run(|handle, event| {
-        if matches!(event, tauri::RunEvent::Exit) {
+    app.run(|handle, event| match event {
+        // The last window went away (hidden to the tray, then destroyed): keep running. An
+        // explicit exit (Quit, SIGTERM) carries a code and goes through.
+        tauri::RunEvent::ExitRequested { code: None, api, .. } if tray::installed(handle) => {
+            api.prevent_exit();
+        }
+        tauri::RunEvent::Exit => {
             jev_usage_io::diag::emit(jev_usage_io::diag::DiagEvent::Stopping);
+            if let Some(chat) = handle.try_state::<jev_chat_io::service::ChatServiceHandle>() {
+                chat.cancel_turn();
+            }
             if let Some(svc) = handle.try_state::<jev_usage_io::service::ServiceHandle>() {
                 tauri::async_runtime::block_on(svc.shutdown());
             }
         }
+        _ => {}
     });
 }

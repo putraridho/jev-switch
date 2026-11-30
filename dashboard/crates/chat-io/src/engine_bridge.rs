@@ -1,5 +1,5 @@
-//! Engine boundary for the coding-agent chat tab: with `workspace.rs` (Settings ›
-//! Workspace) the only files in `jev-chat-io` that import the engine facade.
+//! Engine boundary for the coding-agent chat tab: the ONLY file in `jev-chat-io`
+//! that imports the engine facade (`workspace.rs` reaches it through here).
 
 use jev_chat_core::ipc::{
     ChatCatalogModel, ChatDecision, ChatEdit, ChatEvent, ChatHistoryEntry, ChatHistoryPage,
@@ -7,6 +7,9 @@ use jev_chat_core::ipc::{
     ChatRouteInfo, ChatSessionMark, ChatToolCall, ChatTurnStatus, ChatUsage,
 };
 use jev_engine as engine;
+
+/// The engine's Settings › Workspace surface (MCP, skills, permissions), for `workspace.rs`.
+pub use engine::workspace;
 use jev_usage_core::ipc::CommandError;
 use jev_usage_core::port::SourceId;
 use jev_usage_core::provider::ProviderKey;
