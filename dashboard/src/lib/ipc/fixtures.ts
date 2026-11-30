@@ -189,6 +189,8 @@ const empty: MockScript = {
     claude_live_check: false,
     first_run_seen: false,
     hidden_providers: [],
+    notify_chat_waiting: true,
+    close_hint_seen: false,
   },
   history: sampleHistory(),
   chat: sampleChatState(),

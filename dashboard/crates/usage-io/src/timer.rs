@@ -1,5 +1,4 @@
-//! The one place that waits for a wall-clock instant (DESIGN 7.1). The types are frozen;
-//! T08 writes the bodies of `SystemTimer` and `FakeTimer`.
+//! The one place that waits for a wall-clock instant (DESIGN 7.1).
 
 use jev_usage_core::time::UnixMillis;
 use std::future::Future;
@@ -24,8 +23,9 @@ pub trait WallTimer: Send + Sync {
 }
 
 /// The real timer: an absolute `CLOCK_REALTIME` timerfd with cancel-on-set, waited on a
-/// blocking thread (tokio's `AsyncFd` is unsound/deprecated in the pinned tokio, so the
-/// timerfd is read with a plain blocking `read`).
+/// blocking thread (tokio's `AsyncFd` is unsound/deprecated in the pinned tokio). The thread
+/// polls the timerfd beside an eventfd that the future signals when it is dropped, so a wait
+/// that loses a `select!` frees its thread at once instead of parking it until the deadline.
 #[derive(Debug, Default)]
 pub struct SystemTimer {
     _private: (),
@@ -38,48 +38,92 @@ impl SystemTimer {
     }
 }
 
+/// Signals the waiting thread when the wait's future is dropped.
+#[cfg(target_os = "linux")]
+struct CancelOnDrop(std::sync::Arc<rustix::fd::OwnedFd>);
+
+#[cfg(target_os = "linux")]
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        let _ = rustix::io::write(&*self.0, &1_u64.to_ne_bytes());
+    }
+}
+
+/// Waits on `timer` until it fires, the clock is set, or `cancel` is signalled.
+#[cfg(target_os = "linux")]
+fn wait_blocking(timer: &rustix::fd::OwnedFd, cancel: &rustix::fd::OwnedFd) -> Wake {
+    use rustix::event::{poll, PollFd, PollFlags};
+    loop {
+        let mut fds = [
+            PollFd::new(timer, PollFlags::IN),
+            PollFd::new(cancel, PollFlags::IN),
+        ];
+        match poll(&mut fds, None) {
+            Ok(_) => {}
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(_) => return Wake::ClockChanged,
+        }
+        let [timer_ready, cancel_ready] = fds;
+        if !cancel_ready.revents().is_empty() {
+            // The future is gone: nobody reads the answer.
+            return Wake::Due;
+        }
+        if timer_ready.revents().is_empty() {
+            continue;
+        }
+        let mut buf = [0_u8; 8];
+        return match rustix::io::read(timer, &mut buf) {
+            Ok(_) => Wake::Due,
+            Err(rustix::io::Errno::AGAIN | rustix::io::Errno::INTR) => continue,
+            Err(_) => Wake::ClockChanged,
+        };
+    }
+}
+
 impl WallTimer for SystemTimer {
     #[cfg(target_os = "linux")]
     fn sleep_until(&self, deadline: UnixMillis) -> TimerFuture<'_> {
+        use rustix::event::{eventfd, EventfdFlags};
+        use rustix::time::{
+            timerfd_create, timerfd_settime, Itimerspec, TimerfdClockId, TimerfdFlags,
+            TimerfdTimerFlags, Timespec,
+        };
         let secs = i64::try_from(deadline.0 / 1000).unwrap_or(i64::MAX);
         let nanos = i64::try_from((deadline.0 % 1000).saturating_mul(1_000_000)).unwrap_or(0);
         Box::pin(async move {
-            tokio::task::spawn_blocking(move || {
-                use rustix::time::{
-                    timerfd_create, timerfd_settime, Itimerspec, TimerfdClockId, TimerfdFlags,
-                    TimerfdTimerFlags, Timespec,
-                };
-                let Ok(fd) = timerfd_create(TimerfdClockId::Realtime, TimerfdFlags::CLOEXEC) else {
-                    return Wake::ClockChanged;
-                };
-                let spec = Itimerspec {
-                    it_interval: Timespec {
-                        tv_sec: 0,
-                        tv_nsec: 0,
-                    },
-                    it_value: Timespec {
-                        tv_sec: secs,
-                        tv_nsec: nanos,
-                    },
-                };
-                if timerfd_settime(
-                    &fd,
-                    TimerfdTimerFlags::ABSTIME | TimerfdTimerFlags::CANCEL_ON_SET,
-                    &spec,
-                )
-                .is_err()
-                {
-                    return Wake::ClockChanged;
-                }
-                let mut buf = [0_u8; 8];
-                match rustix::io::read(&fd, &mut buf) {
-                    Ok(_) => Wake::Due,
-                    Err(e) if e == rustix::io::Errno::CANCELED => Wake::ClockChanged,
-                    Err(_) => Wake::ClockChanged,
-                }
-            })
-            .await
-            .unwrap_or(Wake::ClockChanged)
+            let Ok(fd) = timerfd_create(
+                TimerfdClockId::Realtime,
+                TimerfdFlags::CLOEXEC | TimerfdFlags::NONBLOCK,
+            ) else {
+                return Wake::ClockChanged;
+            };
+            let spec = Itimerspec {
+                it_interval: Timespec {
+                    tv_sec: 0,
+                    tv_nsec: 0,
+                },
+                it_value: Timespec {
+                    tv_sec: secs,
+                    tv_nsec: nanos,
+                },
+            };
+            if timerfd_settime(
+                &fd,
+                TimerfdTimerFlags::ABSTIME | TimerfdTimerFlags::CANCEL_ON_SET,
+                &spec,
+            )
+            .is_err()
+            {
+                return Wake::ClockChanged;
+            }
+            let Ok(cancel) = eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK) else {
+                return Wake::ClockChanged;
+            };
+            let cancel = std::sync::Arc::new(cancel);
+            let _guard = CancelOnDrop(std::sync::Arc::clone(&cancel));
+            tokio::task::spawn_blocking(move || wait_blocking(&fd, &cancel))
+                .await
+                .unwrap_or(Wake::ClockChanged)
         })
     }
 

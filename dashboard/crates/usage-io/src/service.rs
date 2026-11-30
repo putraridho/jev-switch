@@ -1,5 +1,4 @@
-//! The usage service: one task that owns all mutable state (DESIGN 7.1, 7.2). The types
-//! are frozen; T08 writes the bodies.
+//! The usage service: one task that owns all mutable state (DESIGN 7.1, 7.2).
 
 use crate::probe::{FactsCell, LoginProbe};
 use crate::timer::WallTimer;
@@ -212,6 +211,8 @@ struct SourceMeta {
     next_due: UnixMillis,
     in_flight: bool,
     last_ok_at: Option<UnixMillis>,
+    /// When the last fetch ended, for rescheduling on a visibility change.
+    last_attempt_at: Option<UnixMillis>,
     last_error: Option<Unavailable>,
     signal_pending: bool,
 }
@@ -262,6 +263,56 @@ pub fn spawn(deps: ServiceDeps, rt: &tokio::runtime::Handle) -> ServiceHandle {
     handle
 }
 
+/// What a background job of the loop reports when it ends.
+enum Job {
+    /// One source's fetch, by index.
+    Fetch(usize, Result<Reading, SourceError>),
+    /// The login probe finished and merged its answers into the facts.
+    Probe,
+    /// The first-run backfill finished.
+    Backfill,
+    /// A prune of the history store finished.
+    Pruned,
+}
+
+/// How often the history store is pruned (raw samples rolled up, old rows dropped): once at
+/// start-up (after the first-run backfill) and then daily, for an app that runs for weeks.
+const PRUNE_EVERY_MS: u64 = 24 * 3_600_000;
+/// How often the login probe runs again.
+const PROBE_EVERY_MS: u64 = 6 * 3_600_000;
+/// The longest a failed source waits (the backoff's cap), used when the clock is set.
+const BACKOFF_CAP_MS: u64 = 60 * 60_000;
+
+/// The loop's state that the background-job bookkeeping touches.
+struct Gates {
+    /// The first probe has not answered yet: login-gated sources wait for it.
+    first_probe: bool,
+    /// A probe is running.
+    probing: bool,
+    /// The provider whose backfill is still running: its sources wait for it.
+    backfilling: Option<ProviderKey>,
+    /// A prune is running.
+    pruning: bool,
+    /// When the next prune is due (`u64::MAX` while the backfill runs).
+    next_prune: UnixMillis,
+    /// When the last probe started.
+    last_probe_at: UnixMillis,
+}
+
+impl Gates {
+    /// Whether `meta` may be fetched now: not hidden, and not waiting for the first probe or
+    /// for its provider's backfill. A source that may not is left out of the deadline too, or
+    /// an overdue one would make the loop spin.
+    fn allows(&self, meta: &SourceMeta, settings: &Settings) -> bool {
+        !settings.hidden_providers.contains(&meta.provider)
+            && (!self.first_probe || !meta.needs_login)
+            && self.backfilling != Some(meta.provider)
+    }
+}
+
+/// The loop: every wait is one `select!` over the timer, the push signals, the commands and
+/// the background jobs (fetches, probe, backfill, prune), so a command is answered at once
+/// even while a slow fetch runs (DESIGN 7.2).
 async fn run(deps: ServiceDeps, mut cmd_rx: mpsc::Receiver<Command>, handle: ServiceHandle) {
     let ServiceDeps {
         clock,
@@ -282,7 +333,7 @@ async fn run(deps: ServiceDeps, mut cmd_rx: mpsc::Receiver<Command>, handle: Ser
         .load_alerts()
         .unwrap_or_else(|_| AlertMemory::default());
     let mut visible = true;
-    let mut last_probe_at = clock.now();
+    let mut signals_open = true;
 
     let mut metas: Vec<SourceMeta> = sources
         .iter()
@@ -300,6 +351,7 @@ async fn run(deps: ServiceDeps, mut cmd_rx: mpsc::Receiver<Command>, handle: Ser
                 next_due: clock.now(),
                 in_flight: false,
                 last_ok_at: None,
+                last_attempt_at: None,
                 last_error: None,
                 signal_pending: false,
             }
@@ -336,54 +388,147 @@ async fn run(deps: ServiceDeps, mut cmd_rx: mpsc::Receiver<Command>, handle: Ser
     }
     recompute_live_check(&metas, &mut providers, &settings);
 
-    // First-run backfill before any live fetch.
+    let mut jobs: tokio::task::JoinSet<Job> = tokio::task::JoinSet::new();
+    let mut gates = Gates {
+        first_probe: true,
+        probing: true,
+        backfilling: None,
+        pruning: false,
+        next_prune: clock.now(),
+        last_probe_at: clock.now(),
+    };
+    // The first-run backfill runs beside everything else; only its provider waits for it.
     if let Some(backfill) = backfill {
-        let store = Arc::clone(&store);
-        let _ = tokio::task::spawn_blocking(move || (backfill.run)()).await;
-        let prune_now = UnixSeconds(clock.now().0 / 1000);
-        let _ = tokio::task::spawn_blocking(move || store.prune(prune_now)).await;
+        gates.backfilling = Some(backfill.provider);
+        gates.next_prune = UnixMillis(u64::MAX);
+        jobs.spawn(async move {
+            let _ = tokio::task::spawn_blocking(move || (backfill.run)()).await;
+            Job::Backfill
+        });
     }
-
-    // Initial probe before any gated source is fetched.
-    run_probe(&probe, &facts, &settings, &metas).await;
+    jobs.spawn(probe_job(
+        Arc::clone(&probe),
+        Arc::clone(&facts),
+        probe_wanted(&settings, &metas),
+    ));
 
     loop {
         recompute_live_check(&metas, &mut providers, &settings);
+        spawn_due_fetches(&sources, &mut metas, &mut providers, &settings, &gates, &clock, &mut jobs);
         let now = clock.now();
-        let deadline = next_deadline(&metas, &providers, now);
+        if !gates.pruning && now >= gates.next_prune {
+            gates.pruning = true;
+            gates.next_prune = UnixMillis(now.0.saturating_add(PRUNE_EVERY_MS));
+            let store = Arc::clone(&store);
+            let at = UnixSeconds(now.0 / 1000);
+            jobs.spawn(async move {
+                let _ = tokio::task::spawn_blocking(move || store.prune(at)).await;
+                Job::Pruned
+            });
+        }
+        let probe_due = UnixMillis(gates.last_probe_at.0.saturating_add(PROBE_EVERY_MS));
+        if !gates.probing && now >= probe_due {
+            gates.probing = true;
+            gates.last_probe_at = now;
+            jobs.spawn(probe_job(
+                Arc::clone(&probe),
+                Arc::clone(&facts),
+                probe_wanted(&settings, &metas),
+            ));
+        }
+        emit_snapshot(&handle, &providers, &settings, now);
+
+        let mut deadline = next_deadline(&metas, &providers, now, |m| gates.allows(m, &settings));
+        if !gates.pruning {
+            deadline = UnixMillis(deadline.0.min(gates.next_prune.0.max(now.0)));
+        }
+        if !gates.probing {
+            let probe_due = gates.last_probe_at.0.saturating_add(PROBE_EVERY_MS);
+            deadline = UnixMillis(deadline.0.min(probe_due.max(now.0)));
+        }
 
         tokio::select! {
-            () = wait_until(&timer, deadline) => (),
-            signal = signals.recv() => {
-                if let Some(id) = signal {
-                    for meta in &mut metas {
-                        if meta.id == id {
-                            meta.signal_pending = true;
+            wake = timer.sleep_until(deadline) => {
+                if wake == crate::timer::Wake::ClockChanged {
+                    rebase_after_clock_change(&mut metas, clock.now(), visible);
+                }
+            }
+            signal = signals.recv(), if signals_open => {
+                match signal {
+                    Some(id) => {
+                        for meta in &mut metas {
+                            if meta.id == id {
+                                meta.signal_pending = true;
+                            }
                         }
+                    }
+                    None => signals_open = false,
+                }
+            }
+            Some(done) = jobs.join_next(), if !jobs.is_empty() => {
+                match done {
+                    Ok(Job::Fetch(i, result)) => {
+                        let ctx = FetchContext {
+                            store: &store,
+                            settings: &settings,
+                            clock: &clock,
+                            jitter: &*jitter,
+                            visible,
+                        };
+                        let alerts = apply_fetch(
+                            i, result, &mut metas, &mut providers, &mut alert_memory, &ctx,
+                        ).await;
+                        if !alerts.is_empty() {
+                            let memory = alert_memory.clone();
+                            let store = Arc::clone(&store);
+                            let _ = tokio::task::spawn_blocking(move || store.save_alerts(&memory)).await;
+                            for alert in &alerts {
+                                notifier.notify(alert, settings.hour_cycle);
+                            }
+                        }
+                    }
+                    Ok(Job::Probe) => {
+                        gates.first_probe = false;
+                        gates.probing = false;
+                    }
+                    Ok(Job::Backfill) => {
+                        gates.backfilling = None;
+                        gates.next_prune = clock.now();
+                    }
+                    Ok(Job::Pruned) => gates.pruning = false,
+                    // A job that panicked: reopen every gate it could hold, and free the
+                    // sources it could have been fetching.
+                    Err(_) => {
+                        gates.first_probe = false;
+                        gates.probing = false;
+                        gates.backfilling = None;
+                        gates.pruning = false;
+                        release_lost_fetches(&jobs, &mut metas, &mut providers, &clock, visible);
                     }
                 }
             }
             cmd = cmd_rx.recv() => {
                 match cmd {
                     Some(Command::Refresh(target, reply)) => {
-                        let result = handle_refresh(&clock, &settings, target, &mut metas).await;
+                        let result = handle_refresh(&clock, &settings, target, &mut metas);
                         let _ = reply.send(result);
                     }
                     Some(Command::History(q, reply)) => {
-                        let result = handle_history(&store, &q, now).await;
-                        let _ = reply.send(result);
+                        // Answered by its own task: a long series read never holds the loop.
+                        let store = Arc::clone(&store);
+                        tokio::spawn(async move {
+                            let _ = reply.send(handle_history(&store, &q, now).await);
+                        });
                     }
                     Some(Command::UpdateSettings(patch, reply)) => {
                         let result = match settings.apply(patch) {
                             Ok(next) => {
-                                settings = next;
-                                let to_save = settings.clone();
+                                let to_save = next.clone();
                                 let store = Arc::clone(&settings_store);
                                 let saved = tokio::task::spawn_blocking(move || store.save(&to_save)).await;
                                 if saved.is_ok() {
+                                    settings = next;
                                     let _ = handle.settings.send(settings.clone());
-                                    recompute_live_check(&metas, &mut providers, &settings);
-                                    emit_snapshot(&handle, &providers, &settings, clock.now());
                                     Ok(settings.clone())
                                 } else {
                                     Err(CommandError::Io)
@@ -394,174 +539,258 @@ async fn run(deps: ServiceDeps, mut cmd_rx: mpsc::Receiver<Command>, handle: Ser
                         let _ = reply.send(result);
                     }
                     Some(Command::SetVisible(v)) => {
-                        if v && !visible {
-                            for meta in &mut metas {
-                                if matches!(meta.trigger, Trigger::OnSignal) {
-                                    meta.next_due = clock.now();
-                                }
-                            }
+                        if v != visible {
+                            visible = v;
+                            reschedule_for_visibility(&mut metas, clock.now(), visible);
                         }
-                        visible = v;
                     }
                     Some(Command::Diagnostics(shell, reply)) => {
-                        let diags = handle_diagnostics(&store, &shell, &metas).await;
-                        let _ = reply.send(diags);
+                        let sources = source_diags(&metas);
+                        let store = Arc::clone(&store);
+                        tokio::spawn(async move {
+                            let _ = reply.send(handle_diagnostics(&store, &shell, sources).await);
+                        });
                     }
                     Some(Command::Shutdown) | None => break,
                 }
             }
+            () = handle.stop.notified() => break,
         }
+    }
+    // Cancel every fetch; dropping each one kills its process group.
+    jobs.abort_all();
+    while jobs.join_next().await.is_some() {}
+}
 
-        // Fetch every due source concurrently.
-        let mut set = tokio::task::JoinSet::new();
-        for (i, meta) in metas.iter_mut().enumerate() {
-            if meta.in_flight || (meta.next_due.0 > clock.now().0 && !meta.signal_pending) {
-                continue;
-            }
-            let Some(source) = sources.get(i) else {
-                continue;
+/// The providers the login probe asks about: every needs-login source's, unless hidden.
+fn probe_wanted(settings: &Settings, metas: &[SourceMeta]) -> Vec<ProviderKey> {
+    let mut wanted: Vec<ProviderKey> = metas
+        .iter()
+        .filter(|m| m.needs_login && !settings.hidden_providers.contains(&m.provider))
+        .map(|m| m.provider)
+        .collect();
+    wanted.sort_by_key(|p| *p);
+    wanted.dedup();
+    wanted
+}
+
+/// Asks the probe about `wanted` and merges the answers into the facts the sources read.
+async fn probe_job(probe: Arc<dyn LoginProbe>, facts: Arc<FactsCell>, wanted: Vec<ProviderKey>) -> Job {
+    if !wanted.is_empty() {
+        let answers = probe.probe(wanted.clone()).await;
+        let mut merged = facts.get();
+        for p in wanted {
+            merged = merged.with(p, answers.readiness(p), answers.plan(p));
+        }
+        facts.set(merged);
+    }
+    Job::Probe
+}
+
+/// Starts a fetch for every source that is due (or has a pending signal) and allowed.
+fn spawn_due_fetches(
+    sources: &[Arc<dyn UsageSource>],
+    metas: &mut [SourceMeta],
+    providers: &mut [ProviderState],
+    settings: &Settings,
+    gates: &Gates,
+    clock: &Arc<dyn Clock>,
+    jobs: &mut tokio::task::JoinSet<Job>,
+) {
+    let now = clock.now();
+    for (i, meta) in metas.iter_mut().enumerate() {
+        if meta.in_flight || (meta.next_due.0 > now.0 && !meta.signal_pending) {
+            continue;
+        }
+        if !gates.allows(meta, settings) {
+            continue;
+        }
+        let Some(source) = sources.get(i) else {
+            continue;
+        };
+        meta.in_flight = true;
+        meta.signal_pending = false;
+        if let Some(provider) = providers.get_mut(slot_of(meta.provider)) {
+            provider.refresh.in_flight = true;
+        }
+        let timeout = meta.timeout;
+        let source = Arc::clone(source);
+        let source_id = meta.id;
+        jobs.spawn(async move {
+            let began = std::time::Instant::now();
+            let mut task = AbortOnDrop(tokio::spawn(async move { source.fetch().await }));
+            let result = match tokio::time::timeout(timeout, &mut task.0).await {
+                Ok(Ok(r)) => r,
+                Ok(Err(_)) => Err(SourceError::Unavailable(Unavailable::Internal)),
+                Err(_) => Err(SourceError::Unavailable(Unavailable::Timeout)),
             };
-            meta.in_flight = true;
-            meta.signal_pending = false;
-            let provider_key = meta.provider;
-            if let Some(provider) = providers.get_mut(slot_of(provider_key)) {
-                provider.refresh.in_flight = true;
-            }
-            let timeout = meta.timeout;
-            let source = Arc::clone(source);
-            let source_id = meta.id;
-            set.spawn(async move {
-                let began = std::time::Instant::now();
-                let mut task = AbortOnDrop(tokio::spawn(async move { source.fetch().await }));
-                let result = match tokio::time::timeout(timeout, &mut task.0).await {
-                    Ok(Ok(r)) => r,
-                    Ok(Err(_)) => Err(SourceError::Unavailable(Unavailable::Internal)),
-                    Err(_) => Err(SourceError::Unavailable(Unavailable::Timeout)),
-                };
-                match &result {
-                    Ok(_) => crate::diag::emit(crate::diag::DiagEvent::SourceOk {
+            match &result {
+                Ok(_) => crate::diag::emit(crate::diag::DiagEvent::SourceOk {
+                    source: source_id,
+                    took_ms: u32::try_from(began.elapsed().as_millis()).unwrap_or(u32::MAX),
+                }),
+                Err(SourceError::Unavailable(reason)) => {
+                    crate::diag::emit(crate::diag::DiagEvent::SourceFailed {
                         source: source_id,
-                        took_ms: u32::try_from(began.elapsed().as_millis()).unwrap_or(u32::MAX),
-                    }),
-                    Err(SourceError::Unavailable(reason)) => {
-                        crate::diag::emit(crate::diag::DiagEvent::SourceFailed {
-                            source: source_id,
-                            reason: *reason,
-                        });
-                    }
-                    Err(_) => {}
+                        reason: *reason,
+                    });
                 }
-                (i, result)
-            });
-        }
-
-        let mut results: Vec<(usize, Result<Reading, SourceError>)> = Vec::new();
-        let mut stopping = false;
-        while !set.is_empty() {
-            tokio::select! {
-                outcome = set.join_next() => {
-                    if let Some(Ok(pair)) = outcome {
-                        results.push(pair);
-                    }
-                }
-                () = handle.stop.notified() => {
-                    // Cancel every fetch; dropping each one kills its process group.
-                    set.abort_all();
-                    while set.join_next().await.is_some() {}
-                    stopping = true;
-                }
+                Err(_) => {}
             }
-        }
-        if stopping {
-            break;
-        }
+            Job::Fetch(i, result)
+        });
+    }
+}
 
-        let mut alerts = Vec::new();
-        for (i, result) in results {
-            let Some(meta) = metas.get_mut(i) else {
-                continue;
-            };
-            meta.in_flight = false;
-            let slot = slot_of(meta.provider);
-            let Some(provider) = providers.get_mut(slot) else {
-                continue;
-            };
+/// After a job panicked: when no job is left, no fetch can still be running, so every source
+/// marked in flight is freed and tried again after a minute.
+fn release_lost_fetches(
+    jobs: &tokio::task::JoinSet<Job>,
+    metas: &mut [SourceMeta],
+    providers: &mut [ProviderState],
+    clock: &Arc<dyn Clock>,
+    visible: bool,
+) {
+    if !jobs.is_empty() {
+        return;
+    }
+    let now = clock.now();
+    for meta in metas.iter_mut().filter(|m| m.in_flight) {
+        meta.in_flight = false;
+        meta.next_due = match meta.trigger {
+            Trigger::Interval { .. } => UnixMillis(now.0.saturating_add(60_000)),
+            _ => schedule_next(meta.trigger, now, visible),
+        };
+        if let Some(provider) = providers.get_mut(slot_of(meta.provider)) {
             provider.refresh.in_flight = false;
-            let now = clock.now();
-            provider.refresh.last_attempt_at = Some(now.0);
+        }
+    }
+}
 
-            match result {
-                Ok(mut reading) => {
-                    meta.failures = 0;
-                    meta.last_ok_at = Some(now);
-                    meta.last_error = None;
+/// What folding a fetch result reads besides the state it changes.
+#[derive(Clone, Copy)]
+struct FetchContext<'a> {
+    store: &'a Arc<dyn HistoryStore>,
+    settings: &'a Settings,
+    clock: &'a Arc<dyn Clock>,
+    jitter: &'a dyn Jitter,
+    visible: bool,
+}
+
+/// Folds one fetch's result into the source and its provider; returns the alerts it raised.
+async fn apply_fetch(
+    i: usize,
+    result: Result<Reading, SourceError>,
+    metas: &mut [SourceMeta],
+    providers: &mut [ProviderState],
+    alert_memory: &mut AlertMemory,
+    ctx: &FetchContext<'_>,
+) -> Vec<jev_usage_core::alerts::Alert> {
+    let FetchContext {
+        store,
+        settings,
+        clock,
+        jitter,
+        visible,
+    } = *ctx;
+    let mut alerts = Vec::new();
+    let Some(meta) = metas.get_mut(i) else {
+        return alerts;
+    };
+    meta.in_flight = false;
+    let slot = slot_of(meta.provider);
+    let Some(provider) = providers.get_mut(slot) else {
+        return alerts;
+    };
+    provider.refresh.in_flight = false;
+    let now = clock.now();
+    provider.refresh.last_attempt_at = Some(now.0);
+    meta.last_attempt_at = Some(now);
+
+    match result {
+        Ok(mut reading) => {
+            meta.failures = 0;
+            meta.last_ok_at = Some(now);
+            meta.last_error = None;
+            meta.next_due = schedule_next(meta.trigger, now, visible);
+            if reading.observed_at.0 > now.0 {
+                reading.observed_at = now;
+            }
+            provider.state.attempted = true;
+            merge_reading(&mut provider.state, &reading);
+            let store = Arc::clone(store);
+            let record_provider = meta.provider;
+            let r = reading.clone();
+            let _ = tokio::task::spawn_blocking(move || store.record(record_provider, &r)).await;
+            let (next_memory, mut step_alerts) =
+                jev_usage_core::alerts::step(alert_memory, meta.provider, &reading, now, settings);
+            *alert_memory = next_memory;
+            alerts.append(&mut step_alerts);
+        }
+        Err(err) => {
+            provider.state.attempted = true;
+            match err {
+                SourceError::NotConfigured(setup) => {
+                    provider.state.last_failure = Some((now, SourceError::NotConfigured(setup)));
                     meta.next_due = schedule_next(meta.trigger, now, visible);
-                    if reading.observed_at.0 > now.0 {
-                        reading.observed_at = now;
-                    }
-                    provider.state.attempted = true;
-                    merge_reading(&mut provider.state, &reading);
-                    let store = Arc::clone(&store);
-                    let record_provider = meta.provider;
-                    let r = reading.clone();
-                    let _ = tokio::task::spawn_blocking(move || store.record(record_provider, &r))
-                        .await;
-                    let (next_memory, mut step_alerts) = jev_usage_core::alerts::step(
-                        &alert_memory,
-                        meta.provider,
-                        &reading,
-                        now,
-                        &settings,
-                    );
-                    alert_memory = next_memory;
-                    alerts.append(&mut step_alerts);
                 }
-                Err(err) => {
-                    provider.state.attempted = true;
-                    match err {
-                        SourceError::NotConfigured(setup) => {
-                            provider.state.last_failure =
-                                Some((now, SourceError::NotConfigured(setup)));
-                            meta.next_due = schedule_next(meta.trigger, now, visible);
-                        }
-                        SourceError::Unsupported => {
-                            provider.state.last_failure = Some((now, SourceError::Unsupported));
-                            meta.next_due = schedule_next(meta.trigger, now, visible);
-                        }
-                        SourceError::Unavailable(reason) => {
-                            meta.failures = meta.failures.saturating_add(1);
-                            meta.last_error = Some(reason);
-                            provider.state.last_failure =
-                                Some((now, SourceError::Unavailable(reason)));
-                            let delay = Backoff::next_delay(meta.failures, reason, jitter.next());
-                            meta.next_due = UnixMillis(now.0.saturating_add(delay_millis(delay)));
-                            if matches!(meta.trigger, Trigger::Manual)
-                                && provider.state.last_good.is_some()
-                            {
-                                provider.refresh.live_check_error = Some(reason);
-                            }
-                        }
+                SourceError::Unsupported => {
+                    provider.state.last_failure = Some((now, SourceError::Unsupported));
+                    meta.next_due = schedule_next(meta.trigger, now, visible);
+                }
+                SourceError::Unavailable(reason) => {
+                    meta.failures = meta.failures.saturating_add(1);
+                    meta.last_error = Some(reason);
+                    provider.state.last_failure = Some((now, SourceError::Unavailable(reason)));
+                    let delay = Backoff::next_delay(meta.failures, reason, jitter.next());
+                    meta.next_due = UnixMillis(now.0.saturating_add(delay_millis(delay)));
+                    if matches!(meta.trigger, Trigger::Manual) && provider.state.last_good.is_some()
+                    {
+                        provider.refresh.live_check_error = Some(reason);
                     }
                 }
             }
         }
+    }
+    alerts
+}
 
-        if !alerts.is_empty() {
-            let memory = alert_memory.clone();
-            let store = Arc::clone(&store);
-            let _ = tokio::task::spawn_blocking(move || store.save_alerts(&memory)).await;
-            for alert in &alerts {
-                notifier.notify(alert, settings.hour_cycle);
+/// The window was shown or hidden: interval sources move to the new cadence from their last
+/// attempt (sooner when shown, later when hidden), and on show the push sources read again.
+fn reschedule_for_visibility(metas: &mut [SourceMeta], now: UnixMillis, visible: bool) {
+    for meta in metas.iter_mut().filter(|m| !m.in_flight) {
+        match meta.trigger {
+            Trigger::OnSignal if visible => meta.next_due = now,
+            Trigger::Interval { .. } if meta.failures == 0 => {
+                if let Some(last) = meta.last_attempt_at {
+                    meta.next_due = schedule_next(meta.trigger, last, visible);
+                }
             }
+            _ => {}
         }
+    }
+}
 
-        emit_snapshot(&handle, &providers, &settings, clock.now());
-
-        // Probe refresh: at most once per 6 hours when a needs_login source is due.
-        let now = clock.now();
-        if now.0.saturating_sub(last_probe_at.0) >= 6 * 3_600_000 {
-            run_probe(&probe, &facts, &settings, &metas).await;
-            last_probe_at = now;
+/// The wall clock was set: a deadline computed from the old clock is pulled in to at most
+/// one interval (or the backoff's cap) from now, so a backward jump does not delay polling by
+/// the size of the jump (QA F12).
+fn rebase_after_clock_change(metas: &mut [SourceMeta], now: UnixMillis, visible: bool) {
+    for meta in metas.iter_mut().filter(|m| !m.in_flight) {
+        let cap = match meta.trigger {
+            _ if meta.failures > 0 => BACKOFF_CAP_MS,
+            Trigger::Interval { visible: v, hidden } => {
+                delay_millis(if visible { v } else { hidden })
+            }
+            Trigger::OnSignal | Trigger::Manual => continue,
+        };
+        let latest = now.0.saturating_add(cap);
+        if meta.next_due.0 > latest {
+            meta.next_due = UnixMillis(latest);
+        }
+        if let Some(last) = meta.last_attempt_at {
+            if last.0 > now.0 {
+                meta.last_attempt_at = Some(now);
+            }
         }
     }
 }
@@ -579,30 +808,6 @@ fn recompute_live_check(
                 meta.cost == Cost::SpendsQuota && settings.claude_live_check;
         }
     }
-}
-
-async fn run_probe(
-    probe: &Arc<dyn LoginProbe>,
-    facts: &Arc<FactsCell>,
-    settings: &Settings,
-    metas: &[SourceMeta],
-) {
-    let mut wanted: Vec<ProviderKey> = metas
-        .iter()
-        .filter(|m| m.needs_login && !settings.hidden_providers.contains(&m.provider))
-        .map(|m| m.provider)
-        .collect();
-    wanted.sort_by_key(|p| *p);
-    wanted.dedup();
-    if wanted.is_empty() {
-        return;
-    }
-    let answers = probe.probe(wanted.clone()).await;
-    let mut merged = facts.get();
-    for p in wanted {
-        merged = merged.with(p, answers.readiness(p), answers.plan(p));
-    }
-    facts.set(merged);
 }
 
 fn merge_reading(state: &mut SourceState, reading: &Reading) {
@@ -628,10 +833,15 @@ fn schedule_next(trigger: Trigger, now: UnixMillis, visible: bool) -> UnixMillis
     }
 }
 
-fn next_deadline(metas: &[SourceMeta], providers: &[ProviderState], now: UnixMillis) -> UnixMillis {
+fn next_deadline(
+    metas: &[SourceMeta],
+    providers: &[ProviderState],
+    now: UnixMillis,
+    allowed: impl Fn(&SourceMeta) -> bool,
+) -> UnixMillis {
     let mut next = u64::MAX;
     for m in metas {
-        if !m.in_flight {
+        if !m.in_flight && allowed(m) {
             next = next.min(m.next_due.0);
         }
     }
@@ -653,11 +863,7 @@ fn next_deadline(metas: &[SourceMeta], providers: &[ProviderState], now: UnixMil
     UnixMillis(if next > now.0 { next } else { now.0 })
 }
 
-async fn wait_until(timer: &Arc<dyn WallTimer>, deadline: UnixMillis) {
-    let _ = timer.sleep_until(deadline).await;
-}
-
-async fn handle_refresh(
+fn handle_refresh(
     clock: &Arc<dyn Clock>,
     settings: &Settings,
     target: RefreshTarget,
@@ -754,10 +960,24 @@ async fn handle_history(
     })
 }
 
+/// Each source's diagnostics, as the loop knows them now.
+fn source_diags(metas: &[SourceMeta]) -> Vec<SourceDiag> {
+    metas
+        .iter()
+        .map(|m| SourceDiag {
+            source: m.id,
+            provider: m.provider,
+            last_ok_at: m.last_ok_at.map(|t| t.0),
+            last_error: m.last_error,
+            failures: m.failures,
+        })
+        .collect()
+}
+
 async fn handle_diagnostics(
     store: &Arc<dyn HistoryStore>,
     shell: &ShellFacts,
-    metas: &[SourceMeta],
+    sources: Vec<SourceDiag>,
 ) -> Diagnostics {
     let store = Arc::clone(store);
     let stats = tokio::task::spawn_blocking(move || store.stats())
@@ -767,16 +987,7 @@ async fn handle_diagnostics(
     let (history_bytes, history_samples) = stats.map_or((0, 0), |s| (s.bytes, s.samples));
     Diagnostics {
         app_version: shell.app_version,
-        sources: metas
-            .iter()
-            .map(|m| SourceDiag {
-                source: m.id,
-                provider: m.provider,
-                last_ok_at: m.last_ok_at.map(|t| t.0),
-                last_error: m.last_error,
-                failures: m.failures,
-            })
-            .collect(),
+        sources,
         history_bytes,
         history_samples,
         tray_available: shell.tray_available,

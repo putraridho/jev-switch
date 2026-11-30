@@ -2,6 +2,7 @@ app_version
 autostart
 cause
 claude_live_check
+close_hint_seen
 close_to_tray
 code
 critical_bp
@@ -37,6 +38,7 @@ minutes
 name
 next_at
 notifications
+notify_chat_waiting
 notify_critical
 notify_warn
 observed_at

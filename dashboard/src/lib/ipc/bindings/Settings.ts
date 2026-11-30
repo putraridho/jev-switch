@@ -66,4 +66,13 @@ first_run_seen: boolean,
 /**
  * Providers the user has hidden.
  */
-hidden_providers: Array<ProviderKey>, };
+hidden_providers: Array<ProviderKey>, 
+/**
+ * Notify when a chat turn waits for an approval while the window is hidden ("Tell me
+ * when Chat is waiting for me"). Under the `notifications` master switch.
+ */
+notify_chat_waiting: boolean, 
+/**
+ * The "still running in the tray" note has been shown (on the first close to the tray).
+ */
+close_hint_seen: boolean, };
