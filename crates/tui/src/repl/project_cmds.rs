@@ -31,6 +31,14 @@ without weakening or deleting the check. I will run it again when you are done."
     )
 }
 
+/// What the model is asked after a fix made the check pass: make the correction permanent.
+pub(super) fn persist_prompt(check: Check, command: &str) -> String {
+    format!(
+        "The {check} check (`{command}`) failed and your fix made it pass. Now make the correction permanent: add a regression \
+check that would have caught this failure (a test, a lint rule, or a tightened existing check) so it cannot recur."
+    )
+}
+
 impl Repl {
     pub(super) async fn project(&mut self, cmd: ProjectCmd, io: &mut Io<'_>) -> Flow {
         match cmd {
@@ -132,6 +140,12 @@ impl Repl {
             let run = self.run_stoppable(command, move |line| format!("    {}", lk.faint(&crate::render::clean(line))), io).await;
             if run.failed.is_none() && run.code == Some(0) {
                 self.console.out(&format!("{} {}", lk.added("✓"), lk.ink(&format!("{check} passed"))));
+                if fix && round > 1 {
+                    let answered = self.prompt(&persist_prompt(check, command), io).await;
+                    if !matches!(answered, Flow::Continue) {
+                        return answered;
+                    }
+                }
                 return Flow::Continue;
             }
             self.carry.push(host::shell::shell_note(&run));

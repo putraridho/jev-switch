@@ -155,8 +155,9 @@ async fn the_fix_loop_asks_the_model_then_reruns_until_the_check_passes() {
     r.repl.run_check_command(Check::Test, "test -f fixed", true, &mut io).await;
     let o = r.out.text();
     assert!(o.contains("✓ test passed"), "{o}");
-    assert_eq!(r.repl.log().turns().len(), 1, "one fix round was enough");
+    assert_eq!(r.repl.log().turns().len(), 2, "the fix and the permanent check are two turns");
     assert!(r.repl.log().turns()[0].prompt.contains("test check (`test -f fixed`) failed"));
+    assert!(r.repl.log().turns()[1].prompt.contains("make the correction permanent"));
     assert!(r.repl.carry.is_empty(), "the failure output went with the fix request");
 }
 
