@@ -20,6 +20,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use jev_backend::infrastructure::skills_registry::Skill;
 
 use crate::input::editor::Editor;
+use crate::render::extension_view::compact;
 use crate::render::look::{self, keys, list_row, menu_top, Look};
 use crate::render::width::pad_to_width;
 use crate::render::{display_width, truncate_to_width};
@@ -27,17 +28,6 @@ use crate::views::interactive::{field_key, is_cancel, Drawn, Interactive, ListCu
 
 /// The widest the list is drawn.
 const FORM_MAX: usize = 88;
-
-/// How an install count reads in the list: `24.5k`, `1.2m`, `340`.
-fn installs(n: u64) -> String {
-    if n >= 1_000_000 {
-        format!("{:.1}m", n as f64 / 1_000_000.0)
-    } else if n >= 1_000 {
-        format!("{:.1}k", n as f64 / 1_000.0)
-    } else {
-        n.to_string()
-    }
-}
 
 /// The name a skill is shown and installed under: its display name, or its id when the
 /// registry sent no name.
@@ -129,7 +119,7 @@ impl Interactive for SkillRegistry {
         let page = height.saturating_sub(rows.len() + 5).max(1);
         for i in self.cursor.window(shown.len(), page) {
             let s = shown[i];
-            rows.push(list_row(i == self.cursor.selected, &line(label(s), &s.source, &installs(s.installs)), width, lk));
+            rows.push(list_row(i == self.cursor.selected, &line(label(s), &s.source, &compact(s.installs)), width, lk));
         }
         if let Some(s) = shown.get(self.cursor.selected) {
             rows.push(look::dashed(width, lk));

@@ -1,7 +1,8 @@
 //! `/skill` on the full screen: the skills this session can call, with a filter, tabs by
 //! where they come from, and the selected skill's detail beside the list (under it on a
 //! narrow screen). The detail shows the whole prompt the skill runs, so it can be read
-//! before it is trusted.
+//! before it is trusted. The popular skills on skills.sh that are not installed yet follow the
+//! local ones, under their own tab.
 //!
 //! ```text
 //! ━━ SKILL LIBRARY ──────────────────── 3 skills ┊ release
@@ -12,17 +13,19 @@
 //! ▸ release      project   /release [version]     ┊ runs in your current mode
 //!   db           yours     /db [table]            ┊ FILE ───────────────────
 //! [↑↓] move   [←→] tab   [⏎] run   [esc] close    ┊ .jev/skills/release/SKILL.md
-//! /skill add install                              ┊ ┆ 1. Read the version.
+//! /skill add search                               ┊ ┆ 1. Read the version.
 //! ```
 //!
-//! Typing narrows the list, ←→ change tab, Enter runs the selected skill (as `/skill <name>`),
-//! Esc clears the filter, then closes. `/skill add` opens the skills.sh registry to install
-//! more, `/skill new <name>` starts one here.
+//! Typing narrows the list, ←→ change tab, Enter runs the selected skill (as `/skill <name>`)
+//! or installs a skills.sh one, Esc clears the filter, then closes. `/skill add <search>`
+//! searches the whole registry, `/skill new <name>` starts one here.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use jev_approval::application::extension_library::{Entry, Origin};
+use jev_backend::infrastructure::skills_registry::Skill;
 
 use crate::input::editor::Editor;
+use crate::render::extension_view::compact;
 use crate::render::look::{self, keys, list_row, menu_top, section, Look};
 use crate::render::width::pad_to_width;
 use crate::render::{display_width, truncate_to_width};
@@ -39,6 +42,20 @@ pub struct SkillItem {
     pub mode: String,
     pub path: String,
     pub body: String,
+    /// Set for a skill that is only on skills.sh: choosing it installs it.
+    pub offer: Option<Skill>,
+}
+
+/// The origin of a skill that is not installed yet.
+const REGISTRY: &str = "skills.sh";
+
+/// What was chosen in the library.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Chosen {
+    /// Run the installed skill of this name.
+    Run(String),
+    /// Install this skill from skills.sh.
+    Install(Skill),
 }
 
 impl From<&Entry> for SkillItem {
@@ -49,11 +66,16 @@ impl From<&Entry> for SkillItem {
             Origin::Extension(name) => name.clone(),
         };
         let mode = e.meta.mode.map_or_else(|| "your mode".to_string(), |m| format!("{m} mode"));
-        Self { name: e.name.clone(), origin, usage: e.usage(), description: e.meta.description.clone(), mode, path: e.path.display().to_string(), body: e.steps.first().map(|s| s.body.clone()).unwrap_or_default() }
+        Self { name: e.name.clone(), origin, usage: e.usage(), description: e.meta.description.clone(), mode, path: e.path.display().to_string(), body: e.steps.first().map(|s| s.body.clone()).unwrap_or_default(), offer: None }
     }
 }
 
 impl SkillItem {
+    /// A skills.sh row: its install count stands where the usage would.
+    fn offered(s: Skill) -> Self {
+        Self { name: s.skill_id.clone(), origin: REGISTRY.into(), usage: format!("{} installs", compact(s.installs)), description: String::new(), mode: String::new(), path: s.source.clone(), body: String::new(), offer: Some(s) }
+    }
+
     /// The file shown from `dir` when it is inside it (`.jev/skills/release/SKILL.md`).
     pub fn relative_to(mut self, dir: &std::path::Path) -> Self {
         if let Ok(rel) = std::path::Path::new(&self.path).strip_prefix(dir) {
@@ -77,6 +99,8 @@ pub struct SkillLibrary {
     tab: usize,
     filter: Editor,
     cursor: ListCursor,
+    /// Why skills.sh could not be listed.
+    registry_error: Option<String>,
 }
 
 impl SkillLibrary {
@@ -87,7 +111,32 @@ impl SkillLibrary {
                 tabs.push(s.origin.clone());
             }
         }
-        Self { skills, tabs, tab: 0, filter: Editor::default(), cursor: ListCursor::default() }
+        Self { skills, tabs, tab: 0, filter: Editor::default(), cursor: ListCursor::default(), registry_error: None }
+    }
+
+    /// Add what skills.sh listed after the local skills, leaving out those already here; a
+    /// failed listing is shown as a line and the local skills stay.
+    pub fn with_registry(self, listed: Result<Vec<Skill>, String>) -> Self {
+        let mut skills = self.skills;
+        match listed {
+            Ok(found) => {
+                let new: Vec<SkillItem> = found.into_iter().filter(|f| !skills.iter().any(|s| s.name == f.skill_id)).map(SkillItem::offered).collect();
+                skills.extend(new);
+                Self::new(skills)
+            }
+            Err(e) => Self { registry_error: Some(e), ..Self::new(skills) },
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.skills.is_empty()
+    }
+
+    /// The key hints; Enter says what it does to the selected skill.
+    fn hints(&self, width: usize, lk: &Look) -> String {
+        let offered = self.visible().get(self.cursor.selected).is_some_and(|s| s.offer.is_some());
+        let enter = if offered { "install" } else { "run" };
+        keys(&[("↑↓", "move"), ("←→", "tab"), ("⏎", enter), ("esc", "close"), ("/skill add", "search")], width, lk)
     }
 
     /// The skills on the tab that match the filter: every word is in the name, the
@@ -112,7 +161,9 @@ impl SkillLibrary {
             .map(|(i, t)| {
                 let n = if i == 0 { self.skills.len() } else { self.skills.iter().filter(|s| &s.origin == t).count() };
                 let mut word = t.clone();
-                word[..1].make_ascii_uppercase();
+                if word != REGISTRY {
+                    word[..1].make_ascii_uppercase();
+                }
                 let text = format!("{word} {n}");
                 if i == self.tab {
                     lk.strong(&text)
@@ -133,6 +184,9 @@ impl SkillLibrary {
         let name_w = shown.iter().map(|s| display_width(&s.name)).max().unwrap_or(4).clamp(4, width / 3);
         let from_w = shown.iter().map(|s| display_width(&s.origin)).max().unwrap_or(4).clamp(4, 16);
         let line = |name: &str, from: &str, usage: &str| format!("{}  {}  {usage}", pad_to_width(&truncate_to_width(name, name_w), name_w), pad_to_width(&truncate_to_width(from, from_w), from_w));
+        if let Some(e) = &self.registry_error {
+            rows.push(truncate_to_width(&lk.alert(&format!("✗ {}", crate::render::clean(e))), width));
+        }
         if shown.is_empty() {
             rows.push(lk.faint("  No skill matches."));
         } else {
@@ -155,6 +209,14 @@ impl SkillLibrary {
             rows.extend(crate::render::wrap_to_width(&crate::render::clean(&s.description), width).iter().map(|l| lk.ink(l)));
             rows.push(String::new());
         }
+        if let Some(offer) = &s.offer {
+            rows.push(section("safety", "", width, lk));
+            rows.extend(crate::render::wrap_to_width("not installed: ⏎ saves it in .jev/skills; read it before you run it", width).iter().map(|l| lk.secondary(l)));
+            rows.push(String::new());
+            rows.push(section("source", "", width, lk));
+            rows.push(fit(lk.secondary(&crate::render::clean(&offer.source))));
+            return rows;
+        }
         rows.push(section("safety", "", width, lk));
         rows.push(fit(lk.secondary(&format!("runs in {}{}", s.mode, if s.mode == "your mode" { "" } else { " (never widens yours)" }))));
         rows.push(String::new());
@@ -174,8 +236,7 @@ impl SkillLibrary {
 }
 
 impl Interactive for SkillLibrary {
-    /// The skill to run.
-    type Out = Option<String>;
+    type Out = Option<Chosen>;
 
     fn key(&mut self, k: &KeyEvent) -> Step<Self::Out> {
         let len = self.visible().len();
@@ -191,7 +252,7 @@ impl Interactive for SkillLibrary {
             KeyCode::Enter => {
                 let shown = self.visible();
                 if let Some(s) = shown.get(self.cursor.selected) {
-                    return Step::Done(Some(s.name.clone()));
+                    return Step::Done(Some(s.offer.clone().map_or_else(|| Chosen::Run(s.name.clone()), Chosen::Install)));
                 }
             }
             KeyCode::Right | KeyCode::Tab => {
@@ -217,7 +278,7 @@ impl Interactive for SkillLibrary {
     }
 
     fn draw(&self, width: usize, height: usize, lk: &Look) -> Drawn {
-        let hints = keys(&[("↑↓", "move"), ("←→", "tab"), ("⏎", "run"), ("esc", "close"), ("/skill add", "install")], width, lk);
+        let hints = self.hints(width, lk);
         if width < SIDE_BY_SIDE {
             let (mut rows, cursor) = self.list(width, height.saturating_sub(8), lk);
             rows.push(look::dashed(width, lk));
@@ -233,7 +294,7 @@ impl Interactive for SkillLibrary {
         let body = height.saturating_sub(1).max(left.len());
         left.resize(body.saturating_sub(1), String::new());
         left.push(String::new());
-        left.push(keys(&[("↑↓", "move"), ("←→", "tab"), ("⏎", "run"), ("esc", "close"), ("/skill add", "install")], lw, lk));
+        left.push(self.hints(lw, lk));
         let right = self.detail(dw, lk);
         let rows = left
             .iter()
@@ -258,7 +319,7 @@ mod tests {
     }
 
     fn item(name: &str, origin: &str, description: &str) -> SkillItem {
-        SkillItem { name: name.into(), origin: origin.into(), usage: format!("/{name}"), description: description.into(), mode: "your mode".into(), path: format!(".jev/skills/{name}/SKILL.md"), body: "1. Read the version.\n2. Bump it.".into() }
+        SkillItem { name: name.into(), origin: origin.into(), usage: format!("/{name}"), description: description.into(), mode: "your mode".into(), path: format!(".jev/skills/{name}/SKILL.md"), body: "1. Read the version.\n2. Bump it.".into(), offer: None }
     }
 
     fn library() -> SkillLibrary {
@@ -285,12 +346,34 @@ mod tests {
             lib.key(&plain(KeyCode::Char(c)));
         }
         assert_eq!(lib.visible().len(), 1);
-        assert_eq!(press_all(&mut lib, &[plain(KeyCode::Enter)]), Some(Some("db".into())));
+        assert_eq!(press_all(&mut lib, &[plain(KeyCode::Enter)]), Some(Some(Chosen::Run("db".into()))));
         let mut lib = library();
         lib.key(&plain(KeyCode::Right));
         assert_eq!(lib.visible().iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["release", "review"]);
         lib.key(&plain(KeyCode::Down));
-        assert_eq!(press_all(&mut lib, &[plain(KeyCode::Enter)]), Some(Some("review".into())));
+        assert_eq!(press_all(&mut lib, &[plain(KeyCode::Enter)]), Some(Some(Chosen::Run("review".into()))));
+    }
+
+    fn offered(id: &str) -> Skill {
+        Skill { skill_id: id.into(), name: id.into(), source: "vercel-labs/skills".into(), installs: 24_500 }
+    }
+
+    #[test]
+    fn skills_sh_follows_the_local_skills_and_enter_installs_one() {
+        let mut lib = library().with_registry(Ok(vec![offered("db"), offered("find-skills")]));
+        let rows = lib.draw(100, 20, &lk()).rows;
+        assert!(rows[1].starts_with("All 4   Project 2   Yours 1   skills.sh 1"), "an installed one is not offered again: {rows:#?}");
+        assert!(rows.iter().any(|r| r.contains("find-skills  skills.sh  24.5k installs")), "{rows:#?}");
+        lib.key(&plain(KeyCode::Left));
+        let rows = lib.draw(100, 20, &lk()).rows;
+        assert!(rows[19].contains("[⏎] install") && rows.iter().any(|r| r.contains("vercel-labs/skills")), "{rows:#?}");
+        assert_eq!(press_all(&mut lib, &[plain(KeyCode::Enter)]), Some(Some(Chosen::Install(offered("find-skills")))));
+    }
+
+    #[test]
+    fn a_failed_listing_keeps_the_local_skills() {
+        let rows = library().with_registry(Err("could not reach skills.sh".into())).draw(100, 20, &lk()).rows;
+        assert!(rows.iter().any(|r| r.contains("✗ could not reach skills.sh")) && rows.iter().any(|r| r.starts_with("▸ release")), "{rows:#?}");
     }
 
     #[test]

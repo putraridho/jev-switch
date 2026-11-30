@@ -46,7 +46,7 @@ pub enum ExtCmd {
     Recipes,
     /// `/recipe <name> [arguments]`.
     RunRecipe { name: String, args: String },
-    /// `/skill`: the skills, with how to use them.
+    /// `/skill`: the skills, local and popular on skills.sh.
     Skills,
     /// `/skill <name> [arguments]`: run a skill.
     RunSkill { name: String, args: String },

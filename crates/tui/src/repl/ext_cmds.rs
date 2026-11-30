@@ -10,7 +10,7 @@ use jev_approval::application::extension_library as library;
 use jev_approval::application::extension_library::{Invocation, Kind, Library};
 use jev_approval::application::extension_market as market;
 use crate::render::extension_view as view;
-use crate::views::skill_library::{SkillItem, SkillLibrary};
+use crate::views::skill_library::{Chosen, SkillItem, SkillLibrary};
 use crate::views::skill_registry::SkillRegistry;
 use crate::render::look::{menu_top, Look};
 use jev_backend::infrastructure::skills_registry;
@@ -18,6 +18,9 @@ use jev_approval::application::extensions::{ExtCmd, Places};
 use crate::app::layered_settings as layers;
 use jev_approval::domain::profile::Profile;
 use jev_session::domain::turn_status::TurnStatus;
+
+/// How many skills.sh rows are printed under the local list without a terminal.
+const PRINTED_OFFERS: usize = 20;
 
 /// A command that could not do what was asked: the alert mark and its reason.
 fn failed(text: &str, lk: &Look) -> String {
@@ -84,19 +87,7 @@ impl Repl {
                     None => self.console.out(&failed(&format!("no recipe named {name}. {}", lk.faint("/recipe lists them")), &lk)),
                 }
             }
-            ExtCmd::Skills if self.console.full_screen() => {
-                let lib = Library::discover(&places, &crate::render::command_names());
-                let dir = self.engine.dir().to_path_buf();
-                let skills: Vec<SkillItem> = lib.of_kind(Kind::Skill).map(|e| SkillItem::from(e).relative_to(&dir)).collect();
-                if skills.is_empty() {
-                    self.page_out(&view::skills_text(&lib, style, width));
-                } else if let Some(name) = self.console.view(SkillLibrary::new(skills)).flatten() {
-                    if let Some(entry) = lib.find(&name) {
-                        return self.run_invocation(entry.invoke(""), io).await;
-                    }
-                }
-            }
-            ExtCmd::Skills => self.page_out(&view::skills_text(&Library::discover(&places, &crate::render::command_names()), style, width)),
+            ExtCmd::Skills => return self.list_skills(&places, io).await,
             ExtCmd::RunSkill { name, args } => {
                 let lib = Library::discover(&places, &crate::render::command_names());
                 match lib.find(&name).filter(|e| e.kind == Kind::Skill) {
@@ -131,48 +122,115 @@ impl Repl {
         Flow::Continue
     }
 
-    /// `/skill add <search>`: search the skills.sh registry on the full screen and install the
-    /// skill chosen, its files written to `.jev/skills/<name>`. Without a terminal it prints
-    /// the registry as a table. The fetch is the only impure part; the view and the write are
-    /// plain functions of their input.
-    async fn add_skill(&mut self, query: Option<String>) {
+    /// `/skill`: the local skills, then the popular ones on skills.sh. On the full screen Enter
+    /// runs a local skill or installs a skills.sh one; without a terminal both are printed.
+    async fn list_skills(&mut self, places: &Places, io: &mut Io<'_>) -> Flow {
         let style = self.out_style();
         let width = self.console.width();
-        let root = self.engine.dir().to_path_buf();
-        let lk = Look::new(style);
-        let Some(query) = query.filter(|q| q.chars().count() >= 2) else {
-            self.console.out(&format!("{} {}", lk.faint("usage:"), lk.ink("/skill add <search>")));
-            return;
-        };
+        let lib = Library::discover(places, &crate::render::command_names());
         let client = skills_registry::client();
+        let listed = match skills_registry::browsing_enabled() {
+            true => Some(self.popular_skills(&client).await),
+            false => None,
+        };
         if !self.console.full_screen() {
-            let text = match skills_registry::fetch_search(&client, &query).await {
-                Ok(skills) => view::registry_text(&skills, style, width),
-                Err(e) => format!("{} {e}", lk.alert("✗")),
-            };
-            self.page_out(&text);
+            self.page_out(&view::skills_text(&lib, style, width));
+            if let Some(listed) = listed {
+                self.print_registry(listed.map(|mut s| {
+                    s.truncate(PRINTED_OFFERS);
+                    s
+                }));
+            }
+            return Flow::Continue;
+        }
+        let dir = self.engine.dir().to_path_buf();
+        let skills: Vec<SkillItem> = lib.of_kind(Kind::Skill).map(|e| SkillItem::from(e).relative_to(&dir)).collect();
+        let mut screen = SkillLibrary::new(skills);
+        if let Some(listed) = listed {
+            screen = screen.with_registry(listed);
+        }
+        if screen.is_empty() {
+            self.page_out(&view::skills_text(&lib, style, width));
+            return Flow::Continue;
+        }
+        match self.console.view(screen).flatten() {
+            Some(Chosen::Run(name)) => {
+                if let Some(entry) = lib.find(&name) {
+                    return self.run_invocation(entry.invoke(""), io).await;
+                }
+            }
+            Some(Chosen::Install(skill)) => self.install_skill(&client, &skill).await,
+            None => {}
+        }
+        Flow::Continue
+    }
+
+    async fn popular_skills(&mut self, client: &skills_registry::Client) -> Result<Vec<skills_registry::Skill>, String> {
+        let lk = Look::new(self.out_style());
+        if self.console.full_screen() {
+            self.console.out(&lk.faint("→ reading skills.sh…"));
+        }
+        skills_registry::fetch_popular(client).await
+    }
+
+    fn print_registry(&mut self, listed: Result<Vec<skills_registry::Skill>, String>) {
+        let style = self.out_style();
+        let text = match listed {
+            Ok(skills) => view::registry_text(&skills, style, self.console.width()),
+            Err(e) => failed(&e, &Look::new(style)),
+        };
+        self.page_out(&text);
+    }
+
+    /// `/skill add [search]`: search the skills.sh registry (the popular skills without a
+    /// search) on the full screen and install the skill chosen. Without a terminal it prints
+    /// the registry as a table.
+    async fn add_skill(&mut self, query: Option<String>) {
+        let lk = Look::new(self.out_style());
+        if query.as_ref().is_some_and(|q| q.chars().count() < 2) {
+            self.console.out(&format!("{} {}", lk.faint("usage:"), lk.ink("/skill add [search of two or more letters]")));
             return;
         }
-        self.console.out(&format!("{} {}", lk.faint("→ searching skills.sh"), lk.secondary(&format!("· {query}…"))));
-        let (skills, error) = match skills_registry::fetch_search(&client, &query).await {
+        let client = skills_registry::client();
+        let listed = match &query {
+            Some(query) => {
+                if self.console.full_screen() {
+                    self.console.out(&format!("{} {}", lk.faint("→ searching skills.sh"), lk.secondary(&format!("· {query}…"))));
+                }
+                skills_registry::fetch_search(&client, query).await
+            }
+            None => self.popular_skills(&client).await,
+        };
+        if !self.console.full_screen() {
+            self.print_registry(listed);
+            return;
+        }
+        let (skills, error) = match listed {
             Ok(skills) => (skills, None),
             Err(e) => (Vec::new(), Some(e)),
         };
-        let Some(Some(skill)) = self.console.view(SkillRegistry::new(skills, error)) else {
-            return;
-        };
-        self.console.out(&format!("{} {}", lk.faint("→ installing"), lk.secondary(&skill.skill_id)));
-        match skills_registry::fetch_skill_files(&client, &skill).await {
+        if let Some(Some(skill)) = self.console.view(SkillRegistry::new(skills, error)) {
+            self.install_skill(&client, &skill).await;
+        }
+    }
+
+    /// Fetch a skills.sh skill's files and write them to `.jev/skills/<name>`.
+    async fn install_skill(&mut self, client: &skills_registry::Client, skill: &skills_registry::Skill) {
+        let lk = Look::new(self.out_style());
+        let root = self.engine.dir().to_path_buf();
+        self.console.out(&format!("{} {}", lk.faint("→ installing"), lk.secondary(&crate::render::clean(&skill.skill_id))));
+        let installed = match skills_registry::fetch_skill_files(client, skill).await {
             Ok(files) => {
                 let files: Vec<(String, String)> = files.into_iter().map(|f| (f.path, f.contents)).collect();
-                match library::install_skill_files(&root, &skill.skill_id, &files) {
-                    Ok(installed) => {
-                        let shown = installed.strip_prefix(&root).unwrap_or(&installed).display().to_string();
-                        self.console.out(&format!("{} {} {}", lk.added("✓"), lk.ink(&format!("installed /{}", crate::render::clean(&skill.skill_id))), lk.faint(&format!("· {shown}"))));
-                        self.console.out(&format!("  {} {}", lk.faint("run it:"), lk.ink(&format!("/skill {}", skill.skill_id))));
-                    }
-                    Err(e) => self.console.out(&failed(&e, &lk)),
-                }
+                library::install_skill_files(&root, &skill.skill_id, &files)
+            }
+            Err(e) => Err(e),
+        };
+        match installed {
+            Ok(path) => {
+                let shown = path.strip_prefix(&root).unwrap_or(&path).display().to_string();
+                self.console.out(&format!("{} {} {}", lk.added("✓"), lk.ink(&format!("installed /{}", crate::render::clean(&skill.skill_id))), lk.faint(&format!("· {shown}"))));
+                self.console.out(&format!("  {} {}", lk.faint("run it:"), lk.ink(&format!("/skill {}", crate::render::clean(&skill.skill_id)))));
             }
             Err(e) => self.console.out(&failed(&e, &lk)),
         }

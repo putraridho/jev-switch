@@ -430,8 +430,10 @@ print what they always did):
   config or start a server. The next turn connects with the new configuration.
 - `/skill`: the skill library, with a filter, tabs by where each skill comes from (←/→) and the
   selected skill's detail beside it (its usage and the whole prompt it runs); Enter runs it.
-- `/skill add <search>`: search the skills.sh registry on the full screen and install the skill
-  chosen into `.jev/skills/<name>/`, ready to run as `/<name>`.
+  The most installed skills on skills.sh follow your own (tab `skills.sh`); Enter installs one.
+  `JEV_SKILLS_REGISTRY=off` lists only local skills, without going online.
+- `/skill add [search]`: search the skills.sh registry (or browse the popular ones) and install the
+  skill chosen into `.jev/skills/<name>/`, ready to run as `/<name>`.
 - `/resume`: the session list with a preview of the selected session (turns per provider and the
   last exchanges). Ctrl-P pins or unpins it, Ctrl-T tags it, Delete archives it (`/sessions
   archived` finds it again).
@@ -605,9 +607,9 @@ branch switch, an agent's edit) turns the project's hooks off again until you tr
 Trusting a project also lets Claude Code load its committed `.claude/settings.json`; until then
 only your own settings and an untracked `.claude/settings.local.json` are read. Your own commands
 and extensions win over a project's command of the same name (`/extensions` says which one is
-hidden). `/skill` is the front door to skills: bare, it lists them; `/skill <name> [args]` runs one
+hidden). `/skill` is the front door to skills: bare, it lists them along with the popular ones on skills.sh; `/skill <name> [args]` runs one
 (as `/<name>` does); `/skill show <name>` prints it first; `/skill new <name> [what it is for]`
-writes a `.jev/skills/<name>/SKILL.md` to fill in; `/skill add <search>` installs one from the
+writes a `.jev/skills/<name>/SKILL.md` to fill in; `/skill add [search]` installs one from the
 skills.sh registry. A project's `.claude/skills/` is read too.
 `jev-code ext list|install|update|remove|pack`
 manages extension folders with a SHA-256 for every file (`jev-extension.json`).

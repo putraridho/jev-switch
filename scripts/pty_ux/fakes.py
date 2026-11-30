@@ -377,6 +377,8 @@ class World:
             "JEV_TIMEOUT_MS": "3000",
             # The fake CLI speaks turns, not titles; a title call would rewrite its pid and args files.
             "JEV_TITLE": "off",
+            # No network: `/skill` lists local skills only.
+            "JEV_SKILLS_REGISTRY": "off",
             # These scenarios test the inline layout; the full-screen one has its own.
             "JEV_INLINE": "1",
         }

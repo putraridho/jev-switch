@@ -4,6 +4,12 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.24.0
+
+`/skill` lists the popular skills on skills.sh next to your own, ready to install.
+
+- **`/skill` lists skills.sh.** The most installed skills on skills.sh now follow your own in `/skill` (tab `skills.sh`), and Enter installs one. `/skill add` without a search browses them. `JEV_SKILLS_REGISTRY=off` keeps the list offline.
+
 ## 1.23.0
 
 Skills are first-class: read the whole prompt before running it, and install new ones from skills.sh.

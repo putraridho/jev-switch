@@ -7,6 +7,8 @@
 //! * `GET https://skills.sh/api/search?q=…` — the public search, `{ skills: [{ id, source,
 //!   skillId, name, installs }] }`. `source` is `owner/repo`, `skillId` the folder a skill
 //!   installs under.
+//! * `GET https://skills.sh/api/skills/all-time/0` — the leaderboard the site itself reads (not
+//!   a documented endpoint): its first page, most installed first, in the same row shape.
 //! * The skill's files come from GitHub, not skills.sh (its detail endpoint needs a Vercel
 //!   token): the repo's git tree finds the `skills/<id>/` folder, then each file is read from
 //!   `raw.githubusercontent.com`. This is what `npx skills add` does under the hood.
@@ -57,6 +59,9 @@ struct TreeResponse {
 
 const BASE: &str = "https://skills.sh/api";
 
+/// What [`client`] builds, named so a caller need not depend on the HTTP library.
+pub type Client = reqwest::Client;
+
 /// A client for the registry and GitHub: a 15s timeout and an agent that names the caller
 /// (GitHub's API requires a User-Agent). Both calls here are unauthenticated.
 pub fn client() -> reqwest::Client {
@@ -74,8 +79,23 @@ pub fn parse_search(body: &str) -> Result<Vec<Skill>, String> {
 
 /// Search the registry for `query` (two or more characters).
 pub async fn fetch_search(client: &reqwest::Client, query: &str) -> Result<Vec<Skill>, String> {
-    let url = format!("{BASE}/search");
-    let resp = client.get(&url).query(&[("q", query)]).send().await.map_err(|e| format!("could not reach skills.sh: {e}"))?;
+    fetch_listing(client.get(format!("{BASE}/search")).query(&[("q", query)])).await
+}
+
+/// The most installed skills, for browsing without a search. Gives up sooner than the other
+/// calls, since the local skill list waits on it.
+pub async fn fetch_popular(client: &reqwest::Client) -> Result<Vec<Skill>, String> {
+    fetch_listing(client.get(format!("{BASE}/skills/all-time/0")).timeout(Duration::from_secs(5))).await
+}
+
+/// Whether the leaderboard may be listed: `JEV_SKILLS_REGISTRY=off` keeps `/skill` offline.
+pub fn browsing_enabled() -> bool {
+    std::env::var("JEV_SKILLS_REGISTRY").map_or(true, |v| v != "off")
+}
+
+/// Send a request that answers with `{ "skills": [ … ] }`.
+async fn fetch_listing(request: reqwest::RequestBuilder) -> Result<Vec<Skill>, String> {
+    let resp = request.send().await.map_err(|e| format!("could not reach skills.sh: {e}"))?;
     let status = resp.status();
     if !status.is_success() {
         return Err(format!("skills.sh answered {status}"));

@@ -139,7 +139,7 @@ pub fn skills_text(lib: &Library, style: Style, width: usize) -> String {
 }
 
 /// `n` as the registry shows it: `24.5k`, `1.2m`, `340`.
-fn compact(n: u64) -> String {
+pub(crate) fn compact(n: u64) -> String {
     if n >= 1_000_000 {
         format!("{:.1}m", n as f64 / 1_000_000.0)
     } else if n >= 1_000 {
@@ -149,7 +149,7 @@ fn compact(n: u64) -> String {
     }
 }
 
-/// `/skill add` without a terminal: the skills.sh registry as an aligned table.
+/// `/skill` and `/skill add` without a terminal: the skills.sh registry as an aligned table.
 pub fn registry_text(skills: &[Skill], style: Style, width: usize) -> String {
     let lk = Look::new(style);
     let mut lines = vec![menu_top("skill registry", &format!("{} skills", skills.len()), width, &lk)];
