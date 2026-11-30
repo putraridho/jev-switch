@@ -4,6 +4,11 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.25.0
+
+Flashboard's new foundation and backend: a working tray, MCP, skills and permissions shared with jev-code, and approvals that never drop a question.
+
+- **Flashboard** (built from source): a real tray menu that keeps the app running when the window closes, a header that fits any window, a Theme setting that works, queued chat messages, and the backend for MCP, skills, permissions and session pins. The redesigned screens follow in the next release. See `dashboard/CHANGELOG.md`.
 - Skills turned off in Flashboard (listed in `~/.config/jev-code/skills-disabled`) are not offered or run by jev-code either.
 - A CLI that asks for approval and exits at once no longer withdraws a question that was never shown.
 
