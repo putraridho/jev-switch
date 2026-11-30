@@ -1080,9 +1080,16 @@ docker compose up ui gallery         # http://localhost:691, http://localhost:69
 - `scripts/test_pty_ux.py` — hermetic end-to-end test of the terminal UX over a pseudo-terminal
   (fake model CLI, fake Jev, temp home): `cargo build --bin code && python3 -I scripts/test_pty_ux.py`.
 - `scripts/cached-test.sh` — runs tests and remembers passes: `scripts/cached-test.sh` (every
-  `cargo test`), `changed` (only the library test modules of the files changed since `HEAD`, a quick
+  test), `changed` (only the library test modules of the files changed since `HEAD`, a quick
   check), `pty [names]` (PTY scenarios), `clear`. A run whose inputs (sources, manifests, cargo
   config; for PTY the built binary and the script) are unchanged since it passed is skipped.
+  Tests run through `cargo nextest` when it is installed (one process per test, all cores, no
+  doc-test pass — much faster wall-clock) and fall back to `cargo test` otherwise.
+- `cargo nextest` is the fast test runner: `brew install cargo-nextest` (or `cargo install
+  cargo-nextest`). `sccache` shares compiled crates across `cargo clean`, fresh clones and the
+  orchestration workers' worktrees: `brew install sccache`, then `~/.cargo/config.toml` sets
+  `[build] rustc-wrapper = "sccache"` and `[env] CARGO_INCREMENTAL = "0"` (sccache does not cache
+  under incremental compilation). Both are machine-local and never committed.
 - Tests default to eight harness threads, and the 30-round Git regression uses at most four
   workers, avoiding file-descriptor exhaustion on terminals with a low open-file limit.
   Override the harness limit with `RUST_TEST_THREADS` or `cargo test -- --test-threads=N`.

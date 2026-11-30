@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run tests, skipping a run whose inputs have not changed since it last passed.
 #
-#   scripts/cached-test.sh                 every cargo test (lib, bins, tests/)
+#   scripts/cached-test.sh                 every test (lib, bins, tests/) via cargo-nextest
+#                                          (falls back to `cargo test` when nextest is absent)
 #   scripts/cached-test.sh changed         only the lib test modules of the files changed
 #                                          since HEAD, crate by crate (a quick check, not the gate)
 #   scripts/cached-test.sh pty [names...]  the PTY scenarios (all, or those matching names)
@@ -26,6 +27,17 @@ sources_hash() { # tracked and untracked (not ignored) inputs of the Rust build
   git ls-files -co --exclude-standard -- src crates tests Cargo.toml Cargo.lock .cargo | LC_ALL=C sort | hash_files
 }
 
+# Run tests with cargo-nextest when it is installed (one process per test, all cores,
+# no doc-test pass — much faster wall-clock than libtest), else with `cargo test`.
+# Arguments are the shared ones: package/test-target selection and `--` filters.
+run_tests() {
+  if command -v cargo-nextest >/dev/null 2>&1; then
+    cargo nextest run "$@"
+  else
+    cargo test -q "$@"
+  fi
+}
+
 cached_run() { # key description command...
   local key="$1" what="$2"; shift 2
   if [ "${JEV_TEST_CACHE:-on}" != off ] && [ -f "$cache/$key" ]; then
@@ -38,7 +50,7 @@ cached_run() { # key description command...
 
 case "$mode" in
   all)
-    cached_run "all-$(sources_hash)" "cargo test" cargo test -q
+    cached_run "all-$(sources_hash)" "cargo test" run_tests
     ;;
   changed)
     # crates/<ctx>/src/a/b.rs -> `-p jev-<ctx>` filtered to a::b (mod.rs -> its folder); a crate's
@@ -59,7 +71,7 @@ case "$mode" in
       esac
     done <<< "$files"
     if [ "$everything" = 1 ]; then
-      cached_run "all-$(sources_hash)" "cargo test" cargo test -q
+      cached_run "all-$(sources_hash)" "cargo test" run_tests
       exit 0
     fi
     for pkg in $(printf '%s' "$plan" | awk 'NF {print $1}' | sort -u); do
@@ -70,7 +82,7 @@ case "$mode" in
       key="changed-$(sources_hash)-$pkg-$(printf '%s\n' ${filters[@]+"${filters[@]}"} | shasum -a 256 | cut -c1-8)"
       echo "testing $pkg: ${filters[*]:-every test}"
       # The test harness takes several filters and runs every test matching any of them.
-      cached_run "$key" "$pkg" cargo test -q -p "$pkg" --lib -- ${filters[@]+"${filters[@]}"}
+      cached_run "$key" "$pkg" run_tests -p "$pkg" --lib -- ${filters[@]+"${filters[@]}"}
     done
     ;;
   pty)

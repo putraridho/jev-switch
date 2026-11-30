@@ -4,7 +4,13 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.20.0
+
+Every session setting carries over between launches, and tests and builds run faster.
+
+- **Every session setting carries over between launches.** Switching to `auto` mode (`/mode` or `Shift-Tab`) and setting `/model` (or picking a provider in `/providers`), `/effort` or `/verify` are now saved under `~/.local/state/jev-router/` and restored on the next `jev-code` launch, alongside `/orchestrate`, `/provider`, `/thinking`, `/budget` and `/failover`. `--mode` and `--model` still apply to their own session without replacing what was saved.
 - **The side panel folds and the header draws in.** When the terminal narrows below 110 columns the side panel shrinks in four steps over 160 ms and its strips ink in above the chat; widened again, it grows back the same way. On the full screen's first frames the header's rules draw in from the left a group of cells at a time. Both stay still under reduced motion, with colour off, in a pipe and with `-p`.
+- **Tests run through `cargo nextest`, and cold builds share a compiler cache.** `scripts/cached-test.sh` and the gate's `Rust tests` step use `cargo nextest run` when it is installed (one process per test, all cores, no doc-test pass) and fall back to `cargo test` otherwise. `sccache` (with `CARGO_INCREMENTAL=0`) reuses compiled crates across `cargo clean`, fresh clones and the orchestration workers' worktrees. Both are machine-local: `brew install cargo-nextest sccache`.
 
 ## 1.19.0
 

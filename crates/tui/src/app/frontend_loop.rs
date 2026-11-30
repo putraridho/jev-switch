@@ -333,6 +333,9 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
         keys_off();
     }
     if let Some((mut repl, _)) = idle {
+        if app.mode != repl.engine.mode() {
+            app.mode = repl.adopt_mode(app.mode);
+        }
         if let Err(e) = repl.engine.save_now() {
             eprintln!("  could not save the session: {e}");
         }

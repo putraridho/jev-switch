@@ -43,6 +43,15 @@ impl VerifyMode {
             Self::Command(c) => format!("command: {c}"),
         }
     }
+
+    /// The raw setting value as passed to `/verify` or `JEV_VERIFY` (round-trips through [`Self::parse`]).
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Off => "off",
+            Self::Auto => "auto",
+            Self::Command(c) => c,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -56,6 +65,9 @@ mod tests {
         assert_eq!(VerifyMode::parse("on"), Ok(VerifyMode::Auto));
         assert_eq!(VerifyMode::parse("make lint"), Ok(VerifyMode::Command("make lint".into())));
         assert!(VerifyMode::parse("  ").is_err());
+        for m in [VerifyMode::Off, VerifyMode::Auto, VerifyMode::Command("cargo check".into())] {
+            assert_eq!(VerifyMode::parse(m.as_str()), Ok(m));
+        }
     }
 
     #[test]

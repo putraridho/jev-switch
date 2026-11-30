@@ -199,3 +199,35 @@ async fn permissions_lists_adds_removes_and_adds_folders() {
     assert_eq!(std::fs::read_to_string(r.dir.join(".claude/settings.local.json")).unwrap(), "{ broken");
 }
 
+#[tokio::test]
+async fn session_configs_persist_across_commands() {
+    let mut r = rig("persist_cfg", ANSWER);
+    let state = std::env::temp_dir().join(format!("jev-session-cfg-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&state);
+    std::fs::create_dir_all(&state).unwrap();
+    r.repl = r.repl.with_state_dir(Some(state.clone()));
+
+    run(&mut r, "/mode auto").await;
+    run(&mut r, "/model codex").await;
+    run(&mut r, "/effort high").await;
+    run(&mut r, "/verify cargo check").await;
+    run(&mut r, "/orchestrate off").await;
+    run(&mut r, "/provider off").await;
+    run(&mut r, "/thinking on").await;
+
+    let saved = crate::app::preferences::Saved::load(&state);
+    assert_eq!(
+        saved,
+        crate::app::preferences::Saved {
+            mode: Some(jev_approval::domain::mode::Mode::Auto),
+            orchestrate: Some(false),
+            routing: Some(false),
+            thinking: Some(true),
+            pin: Some(jev_routing::domain::decide::Pin::Provider(jev_shared::ProviderId::Codex)),
+            effort: Some(jev_turn::domain::effort::EffortSetting::Fixed(jev_backend::Effort::High)),
+            verify: Some(jev_turn::domain::verify_mode::VerifyMode::Command("cargo check".into())),
+        }
+    );
+    let _ = std::fs::remove_dir_all(&state);
+}
+

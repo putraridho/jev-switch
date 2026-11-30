@@ -75,30 +75,28 @@ pub(super) async fn start_runtime(console: &Console, mode: ProbeMode) -> (Runtim
 /// Settings come from the environment or `~/.jev-router.env`, like every other setting.
 /// `can_ask`: the console can put an approval question to a person
 /// ([`Console::can_ask`]); otherwise the CLIs run without the host prompt protocol.
-/// `session`: what the last session left (`/mode`, `/orchestrate`, `/provider`) for an
-/// interactive session; a one-shot run nobody can answer passes `None` and starts from the
-/// flags and the environment alone.
+/// `session`: what the last session left (`/mode`, `/model`, `/effort`, `/verify`,
+/// `/orchestrate`, `/provider`, `/thinking`) for an interactive session; a one-shot run
+/// nobody can answer passes `None` and starts from the flags and the environment alone.
 pub(super) fn engine_for(args: &Args, runtime: Runtime, router: Router, dir: PathBuf, can_ask: bool, session: Option<Saved>) -> Engine {
+    let is_session = session.is_some();
     let saved = session.unwrap_or_default();
     let mut runtime = runtime;
     runtime.attach_project(&dir);
     let mode = mode::start(args.mode, saved.mode, envfile::lookup("CODE_PERMISSION_MODE").as_deref());
     let routing = saved.routing.unwrap_or_else(|| commands::typo::routing_enabled(envfile::lookup("JEV_PROVIDERS").as_deref()));
-    let orchestrate = orchestrate::start(saved.orchestrate, envfile::lookup("JEV_ORCHESTRATE").as_deref(), session.is_some());
+    let orchestrate = orchestrate::start(saved.orchestrate, envfile::lookup("JEV_ORCHESTRATE").as_deref(), is_session);
+    let verify = saved.verify.clone().unwrap_or_else(|| jev_turn::domain::verify_mode::VerifyMode::from_env(envfile::lookup("JEV_VERIFY").as_deref()));
     let hooks = std::sync::Arc::new(jev_approval::application::extension_hooks::Hooks::load(&jev_approval::application::extensions::Places::from_env(&dir)));
     // The check after a turn is a quick one, so it gets a short timeout.
     let checks = std::sync::Arc::new(jev_orchestration::infrastructure::worker_check::ProjectChecks { timeout: VERIFY_TIMEOUT });
-    let engine = Engine::new(runtime, router, dir, jev_turn::infrastructure::engine_adapters::real())
+    let mut engine = Engine::new(runtime, router, dir, jev_turn::infrastructure::engine_adapters::real())
         .with_working_tree(std::sync::Arc::new(jev_changes::infrastructure::git_tree::GitWorkingTree))
         .with_backend_factory(Box::new(jev_providers::infrastructure::backend_factory::run_backends(can_ask)))
         .with_enabled(routing)
         .with_mode(mode)
         .with_orchestrate(orchestrate)
-        .with_verify(
-            jev_turn::domain::verify_mode::VerifyMode::from_env(envfile::lookup("JEV_VERIFY").as_deref()),
-            Some(checks.clone()),
-            Some(checks),
-        )
+        .with_verify(verify, Some(checks.clone()), Some(checks))
         .with_outcomes(
             jev_turn::domain::outcomes::Outcomes::from_entries(&log::state_dir().map(|d| jev_turn::infrastructure::audit::read(&jev_turn::infrastructure::audit::path_in(&d))).unwrap_or_default()),
             jev_orchestration::domain::orchestration_gate::env_choice(envfile::lookup("JEV_LEARNED_ROUTING").as_deref()) != Some(false),
@@ -109,14 +107,13 @@ pub(super) fn engine_for(args: &Args, runtime: Runtime, router: Router, dir: Pat
         )
         .with_hooks(hooks)
         .with_downgrade_after(envfile::lookup_f64("DOWNGRADE_AFTER", 2.0) as u32);
-    match &args.pin {
-        Some(pin) => {
-            let mut engine = engine;
-            engine.set_pin(pin.clone());
-            engine
-        }
-        None => engine,
+    if let Some(pin) = args.pin.as_ref().or(saved.pin.as_ref()) {
+        engine.set_pin(pin.clone());
     }
+    if let Some(effort) = saved.effort {
+        engine.set_effort(effort);
+    }
+    engine
 }
 
 pub(super) fn router_for(ts: TypeSafe) -> Router {

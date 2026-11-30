@@ -81,11 +81,16 @@ impl Repl {
         }
     }
 
+    /// Keep a preference the person just chose in the state folder.
+    pub(in crate::repl) fn remember_pref(&self, what: &str, save: impl FnOnce(&std::path::Path) -> std::io::Result<()>) {
+        if let Some(dir) = &self.state_dir {
+            self.said_if_failed(save(dir), what);
+        }
+    }
+
     /// Keep an on/off setting the person just chose (`/orchestrate`, `/provider`).
     fn remember_flag(&self, flag: crate::app::preferences::Flag, on: bool, what: &str) {
-        if let Some(dir) = &self.state_dir {
-            self.said_if_failed(crate::app::preferences::save_flag(dir, flag, on), what);
-        }
+        self.remember_pref(what, |dir| crate::app::preferences::save_flag(dir, flag, on));
     }
 
     fn said_if_failed(&self, saved: std::io::Result<()>, what: &str) {

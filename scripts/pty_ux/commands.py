@@ -266,7 +266,7 @@ def the_permission_mode_carries_over_to_the_next_session(w):
             p.settle(0.1)
         return hint(p)
 
-    # /mode is kept: the next session starts in it, with no flag. `auto` lasts one session.
+    # /mode is kept: the next session starts in it, with no flag.
     p = start([], "mode-1")
     try:
         if hint(p) != "edit":
@@ -276,23 +276,11 @@ def the_permission_mode_carries_over_to_the_next_session(w):
         quit_with_ctrl_d(p)
     finally:
         p.close()
-    o = start([], "mode-1b")
-    try:
-        if hint(o) != "edit":
-            raise Fail(f"auto mode should not carry over to the next session:\n{o.tail()}")
-        o.send("/mode plan\r")
-        o.expect("mode: plan", 10, "/mode confirms")
-        quit_with_ctrl_d(o)
-    finally:
-        o.close()
-    # Shift-Tab is kept too, even when the line is thrown away: plan -> auto -> ask.
+    # Shift-Tab is kept too, even when the line is thrown away: auto -> ask.
     q = start([], "mode-2")
     try:
-        if hint(q) != "plan":
+        if hint(q) != "auto":
             raise Fail(f"the mode set with /mode should carry over:\n{q.tail()}")
-        q.send("\x1b[Z")
-        if wait_hint(q, "auto", 10) != "auto":
-            raise Fail(f"shift-tab moves to the next mode:\n{q.screen_tail()}")
         q.send("\x1b[Z")
         if wait_hint(q, "ask", 10) != "ask":
             raise Fail(f"shift-tab moves to the next mode:\n{q.screen_tail()}")
@@ -341,6 +329,12 @@ def orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session(w):
         p.expect("orchestrate: off", 10, "/orchestrate off confirms")
         p.send("/provider off\r")
         p.expect("routing: off", 10, "/provider off confirms")
+        p.send("/model codex\r")
+        p.expect("model: codex", 10, "/model codex confirms")
+        p.send("/effort high\r")
+        p.expect("effort: high", 10, "/effort high confirms")
+        p.send("/verify cargo check\r")
+        p.expect("verify: command: cargo check", 10, "/verify confirms")
         wait_prompt(p, 10, "the prompt")
         quit_with_ctrl_d(p)
     finally:
@@ -352,10 +346,24 @@ def orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session(w):
             raise Fail(f"/provider off should carry over:\n{q.tail()}")
         q.send("/orchestrate\r")
         q.expect("\u25b8 off ", 10, "/orchestrate off should carry over")
+        q.send("/model\r")
+        q.expect("now codex", 10, "/model codex should carry over")
+        q.send("\x1b")
+        q.send("/effort\r")
+        q.expect("effort: high", 10, "/effort high should carry over")
+        q.send("\x1b")
+        q.send("/verify\r")
+        q.expect("verify: command: cargo check", 10, "/verify should carry over")
         q.send("/orchestrate on\r")
         q.expect("orchestrate: on", 10, "/orchestrate on confirms")
         q.send("/provider auto\r")
         q.expect("routing: on", 10, "/provider auto confirms")
+        q.send("/model auto\r")
+        q.expect("model: auto", 10, "/model auto confirms")
+        q.send("/effort default\r")
+        q.expect("effort: default", 10, "/effort default confirms")
+        q.send("/verify off\r")
+        q.expect("verify: off", 10, "/verify off confirms")
         wait_prompt(q, 10, "the prompt")
         quit_with_ctrl_d(q)
     finally:
@@ -366,10 +374,13 @@ def orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session(w):
             raise Fail(f"/provider auto should carry over:\n{r.tail()}")
         r.send("/orchestrate\r")
         r.expect("\u25b8 on ", 10, "/orchestrate on should carry over")
+        r.send("\x1b")
+        r.send("/verify\r")
+        r.expect("verify: off", 10, "/verify off should carry over")
         quit_with_ctrl_d(r)
     finally:
         r.close()
-    for name, want in (("orchestrate", "on"), ("routing", "on")):
+    for name, want in (("orchestrate", "on"), ("routing", "on"), ("model", "auto"), ("effort", "default"), ("verify", "off")):
         path = os.path.join(w.state, "jev-router", name)
         if not os.path.isfile(path) or open(path).read() != want or os.stat(path).st_mode & 0o777 != 0o600:
             raise Fail(f"{path} should hold {want!r} and be private")

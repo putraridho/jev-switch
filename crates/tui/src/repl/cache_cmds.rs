@@ -35,6 +35,7 @@ impl Repl {
             return self.show_effort(&text);
         };
         self.engine.set_effort(s);
+        self.remember_pref("effort", |dir| crate::app::preferences::save_effort(dir, s));
         let text = effort::effort_text(self.engine.effort(), &self.ready_providers());
         self.page_out(&self.effort_sheet(&text));
     }

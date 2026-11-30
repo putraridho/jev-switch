@@ -32,7 +32,11 @@ else
 fi
 
 echo '==> Rust tests'
-cargo test
+if command -v cargo-nextest >/dev/null 2>&1; then
+    cargo nextest run
+else
+    cargo test
+fi
 
 if [ "$fast" -eq 1 ]; then
     echo 'Gate passed (fast).'

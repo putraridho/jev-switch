@@ -48,6 +48,7 @@ impl Repl {
             Command::Verify(None) => self.console.out(&format!("  verify: {}", self.engine.verify_mode().label())),
             Command::Verify(Some(mode)) => {
                 self.engine.set_verify_mode(mode);
+                self.remember_pref("verify", |dir| crate::app::preferences::save_verify(dir, self.engine.verify_mode()));
                 self.console.out(&format!("  verify: {}", self.engine.verify_mode().label()));
             }
             Command::SetThinking(on) => {
@@ -144,6 +145,7 @@ impl Repl {
     fn set_pin(&mut self, pin: ModelPin) {
         self.console.out(&format!("  model: {pin}"));
         self.engine.set_pin(pin);
+        self.remember_pref("the model", |dir| crate::app::preferences::save_pin(dir, self.engine.pin()));
     }
 }
 

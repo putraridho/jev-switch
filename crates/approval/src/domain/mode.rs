@@ -141,18 +141,10 @@ pub fn saved_path(state_dir: &Path) -> PathBuf {
     state_dir.join("mode")
 }
 
-/// Whether a session may leave `mode` for the next one. `auto` approves every request, so it
-/// lasts one session only: kept, it would carry into every later session in every folder,
-/// a freshly cloned and untrusted one included. The next session starts in the last mode
-/// that may be kept.
-pub fn carries_over(mode: Mode) -> bool {
-    mode != Mode::Auto
-}
-
 /// The mode an interactive session starts in: what was asked on the command line, else what
-/// the last session left (`/mode`, Shift-Tab) when it [`carries_over`], else [`initial`].
+/// the last session left (`/mode`, Shift-Tab), else [`initial`].
 pub fn start(flag: Option<Mode>, saved: Option<Mode>, env: Option<&str>) -> Mode {
-    flag.or(saved.filter(|m| carries_over(*m))).unwrap_or_else(|| initial(env))
+    flag.or(saved).unwrap_or_else(|| initial(env))
 }
 
 #[cfg(test)]
@@ -179,15 +171,6 @@ mod tests {
     }
 
     #[test]
-    fn auto_is_never_where_a_session_starts_unless_asked_for() {
-        assert_eq!(start(None, Some(Mode::Auto), None), Mode::Edit, "a saved auto (older versions kept it) is not taken");
-        assert_eq!(start(None, Some(Mode::Auto), Some("plan")), Mode::Plan);
-        assert_eq!(start(Some(Mode::Auto), Some(Mode::Ask), None), Mode::Auto, "asked for on the command line");
-        assert_eq!(start(None, Some(Mode::Plan), None), Mode::Plan);
-        assert!(Mode::ALL.iter().filter(|m| !carries_over(**m)).eq([Mode::Auto].iter()));
-    }
-
-    #[test]
     fn no_mode_maps_to_an_approve_everything_flag() {
         for m in Mode::ALL {
             assert!(matches!(m.claude_flag(), "default" | "acceptEdits" | "plan"), "{m}");
@@ -205,8 +188,8 @@ mod tests {
     #[test]
     fn the_flag_beats_the_kept_mode_which_beats_the_environment() {
         assert_eq!(start(Some(Mode::Plan), Some(Mode::Auto), Some("ask")), Mode::Plan);
+        assert_eq!(start(None, Some(Mode::Auto), Some("ask")), Mode::Auto);
         assert_eq!(start(None, Some(Mode::Plan), Some("ask")), Mode::Plan);
-        assert_eq!(start(None, Some(Mode::Auto), Some("ask")), Mode::Ask, "auto is not kept");
         assert_eq!(start(None, None, Some("ask")), Mode::Ask);
         assert_eq!(start(None, None, None), Mode::Edit);
     }
