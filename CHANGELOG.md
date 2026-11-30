@@ -4,6 +4,10 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.18.0
+
+A new terminal look, a full screen with a side panel and sheets, and safer, smoother output.
+
 ### Look
 
 - **A new terminal look.** jev-code now follows Flashboard's palette: a `JEV ── folder ── branch` header rule (filling the row) with the router's facts on the right, speakers in a left column (`you`, `opus`, `codex`, `w1`) instead of a shaded band, tool steps as `→ read   src/lib.rs` and hand-offs as `⇉`, a `›` prompt on an underline instead of a box, and a status line with the mode (`EDIT`; `ASK`, `AUTO` and `SHELL` in amber) and keycaps only for keys that work now. Menus and sheets open with a short bright edge and their title set into a faint rule (`━━ MODEL ──────── now opus`); `/providers` and `/status` open the same way. Rust means stopped or failed, amber means you decide, green means added lines and passes.
