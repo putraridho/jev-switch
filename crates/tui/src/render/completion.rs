@@ -68,7 +68,7 @@ fn arg_choices(command: &str, ctx: &CompleteCtx) -> Vec<String> {
             .chain(ctx.models.iter().map(String::as_str))
             .chain(["sonnet", "opus", "haiku"])
             .collect(),
-        "/skill" => ["list", "show", "new"].into_iter().chain(ctx.skills.iter().map(|s| s.name.as_str())).collect(),
+        "/skill" => ["list", "show", "add", "new"].into_iter().chain(ctx.skills.iter().map(|s| s.name.as_str())).collect(),
         "/diff" => ctx.changed_files.iter().map(String::as_str).filter(|f| !f.contains(char::is_whitespace)).collect(),
         _ => Vec::new(),
     };
@@ -167,7 +167,7 @@ mod tests {
 
     #[test]
     fn skill_completes_its_words_and_the_skills() {
-        assert_eq!(replacements("/skill "), ["list", "show", "new", "db"]);
+        assert_eq!(replacements("/skill "), ["list", "show", "add", "new", "db"]);
         assert_eq!(replacements("/skill d"), ["db"]);
     }
 

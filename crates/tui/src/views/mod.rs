@@ -19,6 +19,7 @@ pub mod session_hits;
 pub mod screen_selection;
 pub mod session_picker;
 pub mod skill_library;
+pub mod skill_registry;
 pub mod status_facts;
 pub mod team;
 pub mod transcript;

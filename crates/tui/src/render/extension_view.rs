@@ -7,6 +7,7 @@ use jev_approval::application::extension_hooks::{HookDef, Hooks};
 use jev_approval::application::extension_library::{Entry, Kind, Library};
 use jev_approval::application::extension_market::listing::{Listing, State};
 use jev_approval::domain::visible_text::visible;
+use jev_backend::infrastructure::skills_registry::Skill;
 use crate::render::look::{dashed, menu_top, section, Look};
 use crate::render::{display_width, fold_to_width, truncate_to_width, wrap_to_width, Style};
 
@@ -134,6 +135,38 @@ pub fn skills_text(lib: &Library, style: Style, width: usize) -> String {
         lines.push(truncate_to_width(&problem(p, &lk), width));
     }
     lines.extend(next_steps(&[("run", "/skill <name> [arguments]"), ("or", "/<name>"), ("read", "/skill show <name>"), ("start", "/skill new <name>")], width, &lk));
+    lines.join("\n")
+}
+
+/// `n` as the registry shows it: `24.5k`, `1.2m`, `340`.
+fn compact(n: u64) -> String {
+    if n >= 1_000_000 {
+        format!("{:.1}m", n as f64 / 1_000_000.0)
+    } else if n >= 1_000 {
+        format!("{:.1}k", n as f64 / 1_000.0)
+    } else {
+        n.to_string()
+    }
+}
+
+/// `/skill add` without a terminal: the skills.sh registry as an aligned table.
+pub fn registry_text(skills: &[Skill], style: Style, width: usize) -> String {
+    let lk = Look::new(style);
+    let mut lines = vec![menu_top("skill registry", &format!("{} skills", skills.len()), width, &lk)];
+    if skills.is_empty() {
+        lines.push(lk.faint("  nothing found — is skills.sh reachable?"));
+        lines.push(lk.faint("  /skill add [search] asks again"));
+        return lines.join("\n");
+    }
+    let name_w = skills.iter().map(|s| display_width(if s.name.is_empty() { &s.skill_id } else { &s.name })).max().unwrap_or(0).max(4);
+    let from_w = skills.iter().map(|s| display_width(&s.source)).max().unwrap_or(0).max(4);
+    lines.push(truncate_to_width(&lk.faint(&format!("  {}   {}   installs", pad("name", name_w), pad("source", from_w))), width));
+    for s in skills {
+        let name = if s.name.is_empty() { s.skill_id.clone() } else { s.name.clone() };
+        lines.push(truncate_to_width(&format!("  {}   {}   {}", lk.ink(&pad(&name, name_w)), lk.secondary(&pad(&s.source, from_w)), lk.secondary(&compact(s.installs))), width));
+    }
+    lines.push(dashed(width, &lk));
+    lines.push(truncate_to_width(&format!("{} {}", lk.faint("install"), lk.ink("/skill add <search>")), width));
     lines.join("\n")
 }
 

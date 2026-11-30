@@ -10,4 +10,5 @@ pub mod outcome_wire;
 pub mod plan_usage_file;
 pub mod process;
 pub mod select;
+pub mod skills_registry;
 mod usage_measurement;

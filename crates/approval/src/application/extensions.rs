@@ -52,6 +52,8 @@ pub enum ExtCmd {
     RunSkill { name: String, args: String },
     /// `/skill show <name>`: read a skill before running it.
     ShowSkill(String),
+    /// `/skill add [search]`: browse the skills.sh registry and install one.
+    AddSkill { query: Option<String> },
     /// `/skill new <name> [description]`: start a skill in this project.
     NewSkill { name: String, description: String },
     /// `/hooks`.
@@ -79,12 +81,13 @@ pub fn parse_command(head: &str, rest: Option<&str>) -> Option<Result<ExtCmd, St
             match (word, tail) {
                 ("show", name) if library::valid_name(name) => Ok(ExtCmd::ShowSkill(name.to_string())),
                 ("show", _) => Err("usage: /skill show <name>".into()),
+                ("add", query) => Ok(ExtCmd::AddSkill { query: (!query.is_empty()).then(|| query.to_string()) }),
                 ("new", t) => {
                     let (name, description) = t.split_once(char::is_whitespace).map_or((t, ""), |(n, d)| (n, d.trim()));
                     if library::valid_name(name) && !library::SKILL_WORDS.contains(&name) {
                         Ok(ExtCmd::NewSkill { name: name.to_string(), description: description.to_string() })
                     } else {
-                        Err("usage: /skill new <name> [what it is for] (name: lowercase letters, digits, - and _; not list, show or new)".into())
+                        Err("usage: /skill new <name> [what it is for] (name: lowercase letters, digits, - and _; not list, show, new or add)".into())
                     }
                 }
                 (name, args) => Ok(ExtCmd::RunSkill { name: name.to_string(), args: args.to_string() }),
@@ -120,6 +123,8 @@ mod tests {
         assert_eq!(parse_command("/skill", Some("list")), Some(Ok(ExtCmd::Skills)));
         assert_eq!(parse_command("/skill", Some("show db")), Some(Ok(ExtCmd::ShowSkill("db".into()))));
         assert!(matches!(parse_command("/skill", Some("show")), Some(Err(_))));
+        assert_eq!(parse_command("/skill", Some("add")), Some(Ok(ExtCmd::AddSkill { query: None })));
+        assert_eq!(parse_command("/skill", Some("add react native")), Some(Ok(ExtCmd::AddSkill { query: Some("react native".into()) })));
         assert_eq!(
             parse_command("/skill", Some("new db  query the db ")),
             Some(Ok(ExtCmd::NewSkill { name: "db".into(), description: "query the db".into() }))

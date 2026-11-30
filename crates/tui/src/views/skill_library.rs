@@ -1,20 +1,23 @@
 //! `/skill` on the full screen: the skills this session can call, with a filter, tabs by
 //! where they come from, and the selected skill's detail beside the list (under it on a
-//! narrow screen).
+//! narrow screen). The detail shows the whole prompt the skill runs, so it can be read
+//! before it is trusted.
 //!
 //! ```text
 //! ━━ SKILL LIBRARY ──────────────────── 3 skills ┊ release
 //! All 3   Project 2   Yours 1                     ┊ project · /release [version]
 //! › filter skills                                 ┊ Bump, changelog and release.
 //! ──────────────────────────────────────────────  ┊
-//!   name         from      runs in                ┊ SAFETY ─────────────────
-//! ▸ release      project   your mode              ┊ runs in your current mode
-//!   db           yours     plan mode              ┊ FILE ───────────────────
+//!   name         from      usage                  ┊ SAFETY ─────────────────
+//! ▸ release      project   /release [version]     ┊ runs in your current mode
+//!   db           yours     /db [table]            ┊ FILE ───────────────────
 //! [↑↓] move   [←→] tab   [⏎] run   [esc] close    ┊ .jev/skills/release/SKILL.md
+//! /skill add install                              ┊ ┆ 1. Read the version.
 //! ```
 //!
 //! Typing narrows the list, ←→ change tab, Enter runs the selected skill (as `/skill <name>`),
-//! Esc clears the filter, then closes.
+//! Esc clears the filter, then closes. `/skill add` opens the skills.sh registry to install
+//! more, `/skill new <name>` starts one here.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use jev_approval::application::extension_library::{Entry, Origin};
@@ -129,16 +132,16 @@ impl SkillLibrary {
         rows.extend(look::input_line("›", &crate::render::clean(self.filter.text()), "filter skills", width, false, lk));
         let name_w = shown.iter().map(|s| display_width(&s.name)).max().unwrap_or(4).clamp(4, width / 3);
         let from_w = shown.iter().map(|s| display_width(&s.origin)).max().unwrap_or(4).clamp(4, 16);
-        let line = |name: &str, from: &str, mode: &str| format!("{}  {}  {mode}", pad_to_width(&truncate_to_width(name, name_w), name_w), pad_to_width(&truncate_to_width(from, from_w), from_w));
+        let line = |name: &str, from: &str, usage: &str| format!("{}  {}  {usage}", pad_to_width(&truncate_to_width(name, name_w), name_w), pad_to_width(&truncate_to_width(from, from_w), from_w));
         if shown.is_empty() {
             rows.push(lk.faint("  No skill matches."));
         } else {
-            rows.push(truncate_to_width(&lk.faint(&format!("  {}", line("name", "from", "runs in"))), width));
+            rows.push(truncate_to_width(&lk.faint(&format!("  {}", line("name", "from", "usage"))), width));
         }
         let page = height.saturating_sub(rows.len() + 2).max(1);
         for i in self.cursor.window(shown.len(), page) {
             let s = shown[i];
-            rows.push(list_row(i == self.cursor.selected, &line(&s.name, &s.origin, &s.mode), width, lk));
+            rows.push(list_row(i == self.cursor.selected, &line(&s.name, &s.origin, &s.usage), width, lk));
         }
         (rows, cursor)
     }
@@ -157,10 +160,14 @@ impl SkillLibrary {
         rows.push(String::new());
         rows.push(section("file", "", width, lk));
         rows.push(fit(lk.secondary(&s.path)));
-        let body: Vec<&str> = s.body.lines().filter(|l| !l.trim().is_empty()).take(6).collect();
+        let body: Vec<String> = crate::render::wrap_to_width(&crate::render::clean(&s.body), width.saturating_sub(2))
+            .into_iter()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| fit(format!("{}{}", lk.rule_ink("┆ "), lk.faint(&l))))
+            .collect();
         if !body.is_empty() {
             rows.push(String::new());
-            rows.extend(body.iter().map(|l| fit(format!("{}{}", lk.rule_ink("┆ "), lk.faint(&crate::render::clean(l))))));
+            rows.extend(body);
         }
         rows
     }
@@ -210,7 +217,7 @@ impl Interactive for SkillLibrary {
     }
 
     fn draw(&self, width: usize, height: usize, lk: &Look) -> Drawn {
-        let hints = keys(&[("↑↓", "move"), ("←→", "tab"), ("⏎", "run"), ("esc", "close")], width, lk);
+        let hints = keys(&[("↑↓", "move"), ("←→", "tab"), ("⏎", "run"), ("esc", "close"), ("/skill add", "install")], width, lk);
         if width < SIDE_BY_SIDE {
             let (mut rows, cursor) = self.list(width, height.saturating_sub(8), lk);
             rows.push(look::dashed(width, lk));
@@ -226,7 +233,7 @@ impl Interactive for SkillLibrary {
         let body = height.saturating_sub(1).max(left.len());
         left.resize(body.saturating_sub(1), String::new());
         left.push(String::new());
-        left.push(keys(&[("↑↓", "move"), ("←→", "tab"), ("⏎", "run"), ("esc", "close")], lw, lk));
+        left.push(keys(&[("↑↓", "move"), ("←→", "tab"), ("⏎", "run"), ("esc", "close"), ("/skill add", "install")], lw, lk));
         let right = self.detail(dw, lk);
         let rows = left
             .iter()
@@ -264,8 +271,8 @@ mod tests {
         assert_eq!(rows.len(), 20);
         assert!(rows[0].starts_with("━━ SKILL LIBRARY ─") && rows[0].contains("3 skills ┊ release"), "{rows:#?}");
         assert!(rows[1].starts_with("All 3   Project 2   Yours 1") && rows[1].ends_with("project · /release"), "{rows:#?}");
-        assert!(rows[4].starts_with("  name     from     runs in"), "{rows:#?}");
-        assert!(rows[5].starts_with("▸ release  project  your mode"), "{rows:#?}");
+        assert!(rows[4].starts_with("  name     from     usage"), "{rows:#?}");
+        assert!(rows[5].starts_with("▸ release  project  /release"), "{rows:#?}");
         assert!(rows.iter().any(|r| r.contains("┊ SAFETY ─")) && rows.iter().any(|r| r.contains("┆ 1. Read the version.")), "{rows:#?}");
         assert!(rows[19].starts_with("[↑↓] move   [←→] tab   [⏎] run   [esc] close"), "{rows:#?}");
         assert!(rows.iter().all(|r| display_width(r) <= 100));

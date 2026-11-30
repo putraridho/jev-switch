@@ -167,7 +167,7 @@ fn recipe_steps(body: &str, name: &str) -> Vec<Step> {
 }
 
 /// Words `/skill` reads itself, so a skill cannot be created under them.
-pub const SKILL_WORDS: [&str; 3] = ["list", "show", "new"];
+pub const SKILL_WORDS: [&str; 4] = ["list", "show", "new", "add"];
 
 /// Where `/skill new <name>` puts the file.
 pub fn skill_path(places: &Places, name: &str) -> PathBuf {
@@ -194,6 +194,53 @@ pub fn create_skill(places: &Places, name: &str, description: &str) -> Result<Pa
 /// A name that can be typed after a slash: lowercase letters, digits, `-` and `_`.
 pub fn valid_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= 40 && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+}
+
+/// `rel` joined onto `skill_dir`, staying inside it: rejects absolute paths, `..` and the
+/// other spellings that would write outside the skill's folder. `None` is an unsafe path.
+fn safe_skill_path(skill_dir: &Path, rel: &str) -> Option<PathBuf> {
+    if rel.is_empty() || rel.starts_with('/') || rel.starts_with('\\') {
+        return None;
+    }
+    let mut out = skill_dir.to_path_buf();
+    for part in rel.split('/') {
+        if part.is_empty() || part == "." || part == ".." || part.contains('\\') || part.contains('\0') {
+            return None;
+        }
+        out.push(part);
+    }
+    Some(out)
+}
+
+/// Install a skill's files from the skills.sh registry into the project's `.jev/skills/<slug>/`
+/// folder, where [`Library::discover`] finds them next time. `files` are `(path, contents)`
+/// from the registry's detail endpoint; every path must stay inside the skill's folder.
+/// Never overwrites a file that is there. Returns the skill folder.
+pub fn install_skill_files(project: &Path, slug: &str, files: &[(String, String)]) -> Result<PathBuf, String> {
+    if !valid_name(slug) {
+        return Err(format!("`{slug}` is not a usable skill name (lowercase letters, digits, - and _)"));
+    }
+    if files.is_empty() {
+        return Err("the skill has no files to install".to_string());
+    }
+    let dir = project.join(".jev").join("skills").join(slug);
+    if dir.join("SKILL.md").exists() {
+        return Err(format!("{} is already a skill in this project", slug));
+    }
+    let mut written = false;
+    for (rel, contents) in files {
+        let Some(path) = safe_skill_path(&dir, rel) else {
+            return Err(format!("{slug}: `{rel}` is not a safe file path"));
+        };
+        let parent = path.parent().expect("a skill file has a parent folder");
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        std::fs::write(&path, contents).map_err(|e| format!("{}: {e}", path.display()))?;
+        written = true;
+    }
+    if !written {
+        return Err("the skill had no files to write".to_string());
+    }
+    Ok(dir)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -419,5 +466,33 @@ mod tests {
         let lib = Library::discover(&Places { project: root.join("proj"), user: None }, BUILTIN);
         assert_eq!(lib.find("a").unwrap().meta.description, "from claude");
         assert_eq!(lib.find("b").unwrap().steps[0].body, "from jev b");
+    }
+
+    #[test]
+    fn installing_a_skill_writes_its_files_and_is_discoverable() {
+        let root = temp("install-skill");
+        let files = vec![
+            ("SKILL.md".to_string(), "---\ndescription: Ship it\n---\nBump and release.".to_string()),
+            ("docs/example.md".to_string(), "# Example".to_string()),
+        ];
+        let dir = install_skill_files(&root, "ship", &files).unwrap();
+        assert_eq!(dir, root.join(".jev/skills/ship"));
+        let lib = Library::discover(&Places { project: root.clone(), user: None }, BUILTIN);
+        let skill = lib.find("ship").expect("the installed skill loads");
+        assert_eq!(skill.meta.description, "Ship it");
+        assert_eq!(std::fs::read_to_string(root.join(".jev/skills/ship/docs/example.md")).unwrap(), "# Example");
+    }
+
+    #[test]
+    fn installing_refuses_unsafe_paths_and_an_existing_skill() {
+        let root = temp("install-unsafe");
+        let ok = vec![("SKILL.md".to_string(), "body".to_string())];
+        install_skill_files(&root, "ship", &ok).unwrap();
+        assert!(install_skill_files(&root, "ship", &ok).unwrap_err().contains("already a skill"), "never overwrites");
+        assert!(install_skill_files(&root, "bad name", &ok).unwrap_err().contains("not a usable skill name"));
+        for evil in ["../escape.md", "/abs.md", "..", "a/../../x.md", "a\\win.md"] {
+            let files = vec![(evil.to_string(), "x".to_string())];
+            assert!(install_skill_files(&root, "evil", &files).unwrap_err().contains("not a safe file path"), "{evil}");
+        }
     }
 }

@@ -137,7 +137,7 @@ fn skill_menu(before: &str, ctx: &CompleteCtx, from: usize) -> Option<Menu> {
     let items: Vec<Item> = match (index, words.get(1).copied()) {
         (1, _) => {
             let word = |w: &str, about: &str, then| Item { label: w.to_string(), usage: String::new(), detail: about.to_string(), replacement: w.to_string(), then, group: None };
-            [word("list", "every skill, and how to use them", Then::Run), word("show", "read a skill before running it", Then::Arguments), word("new", "start a skill in this project", Then::Arguments)]
+            [word("list", "every skill, and how to use them", Then::Run), word("show", "read a skill before running it", Then::Arguments), word("add", "install a skill from skills.sh", Then::Arguments), word("new", "start a skill in this project", Then::Arguments)]
                 .into_iter()
                 .chain(ctx.skills.iter().map(|s| skill_item(s, true)))
                 .filter(|i| i.replacement.starts_with(&prefix.to_lowercase()))
@@ -258,11 +258,11 @@ mod tests {
     #[test]
     fn skill_offers_its_words_then_the_skills_with_their_descriptions() {
         let m = menu("/skill ").expect("choices");
-        assert_eq!(labels(&m), vec!["list", "show", "new", "db", "lint"]);
+        assert_eq!(labels(&m), vec!["list", "show", "add", "new", "db", "lint"]);
         assert_eq!(m.title, "skills");
-        assert_eq!((m.items[3].label.as_str(), m.items[3].usage.as_str(), m.items[3].detail.as_str(), m.items[3].then), ("db", "[table]", "Query the db", Then::Arguments));
+        assert_eq!((m.items[4].label.as_str(), m.items[4].usage.as_str(), m.items[4].detail.as_str(), m.items[4].then), ("db", "[table]", "Query the db", Then::Arguments));
         assert_eq!(menu("/skill show ").expect("skills").items[0].usage, "", "only a skill run now takes arguments");
-        assert_eq!(m.items[4].then, Then::Run, "a skill with no arguments runs at once");
+        assert_eq!(m.items[5].then, Then::Run, "a skill with no arguments runs at once");
         assert_eq!(labels(&menu("/skill l").unwrap()), vec!["list", "lint"]);
         let m = menu("/skill show ").expect("skills only");
         assert_eq!(labels(&m), vec!["db", "lint"]);

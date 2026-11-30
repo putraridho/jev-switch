@@ -4,6 +4,12 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.23.0
+
+Skills are first-class: read the whole prompt before running it, and install new ones from skills.sh.
+
+- **`/skill` shows the whole prompt and installs skills from skills.sh.** The skill library lists each skill's usage (the arguments it takes) and shows the full prompt beside the list, so a skill can be read before it is run. `/skill add <search>` searches the skills.sh registry on the full screen, then Enter installs the chosen skill into `.jev/skills/<name>/`, ready to run as `/<name>`.
+
 ## 1.22.0
 
 Every turn is verified by default, and a correction becomes a permanent check.
