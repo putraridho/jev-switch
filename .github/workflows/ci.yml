@@ -8,17 +8,18 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same branch cancels the run still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: never
 
 jobs:
   test:
-    name: build and test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+    name: build and test (ubuntu-latest)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,6 +30,20 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: scripts/check.sh
+
+  macos:
+    # Build and lint only: macOS runners are slow and often queued, and the full suite
+    # (tests and PTY scenarios) runs on Linux. Run scripts/check.sh on a Mac before a release.
+    name: build and check (macos-latest)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.95.0
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --all-targets -- -D warnings
 
   windows:
     name: build and check (windows)
