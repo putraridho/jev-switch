@@ -21,6 +21,25 @@ make each one point at AGENTS.md: if CLAUDE.md does not exist, create it with th
 does not exist, create it with the single line `@AGENTS.md`. Do not change any existing CLAUDE.md or GEMINI.md beyond \
 adding that line when it is missing. Finish with a two-line summary of what you wrote.";
 
+/// The deterministic checks `/init` copies into a project, shipped with the binary so they
+/// are identical everywhere rather than re-written by an agent.
+const COMMENT_POLICY: &str = include_str!("../../../../scripts/comment_policy.py");
+const FEATURE_MAP: &str = include_str!("../../../../scripts/feature_map.py");
+
+/// Copy the check scripts into `dir`, returning a summary of what was written.
+pub(super) fn scaffold_checks(dir: &Path) -> String {
+    let scripts = dir.join("scripts");
+    let mut written = Vec::new();
+    for (name, body) in [("comment_policy.py", COMMENT_POLICY), ("feature_map.py", FEATURE_MAP)] {
+        let path = scripts.join(name);
+        match std::fs::create_dir_all(&scripts).and_then(|_| std::fs::write(&path, body)) {
+            Ok(()) => written.push(format!("scripts/{name}")),
+            Err(e) => written.push(format!("scripts/{name} ({e})")),
+        }
+    }
+    written.join(", ")
+}
+
 /// `/review`: what the agent is asked to do, read-only.
 pub(super) fn review_prompt(focus: Option<&str>) -> String {
     let mut prompt = "Review the uncommitted changes in this repository (run `git status` and `git diff HEAD`, and read \
@@ -76,5 +95,18 @@ mod tests {
         assert_eq!(tilde(Path::new("/etc/x"), Some("/home/u")), "/etc/x");
         assert_eq!(clip("abcdef", 4), "abc…");
         assert_eq!(clip("abc", 4), "abc");
+    }
+
+    #[test]
+    fn scaffold_writes_the_two_check_scripts() {
+        let dir = std::env::temp_dir().join(format!("jev-scaffold-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let summary = scaffold_checks(&dir);
+        assert!(summary.contains("comment_policy.py") && summary.contains("feature_map.py"), "{summary}");
+        let cp = std::fs::read_to_string(dir.join("scripts").join("comment_policy.py")).unwrap();
+        let fm = std::fs::read_to_string(dir.join("scripts").join("feature_map.py")).unwrap();
+        assert!(cp.contains("comment_lines") && cp.contains("SAFETY"));
+        assert!(fm.contains("feature map") && fm.contains("def main"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

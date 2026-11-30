@@ -6,7 +6,7 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 - **`/verify` now defaults to `auto`.** A turn that changed files is checked with the project's cheapest command (`cargo check`, `npm test`, `pytest -x`) without asking, so work is verified by default; `/verify off` (or `JEV_VERIFY=off`) turns it back off.
 - **`/project check` learns `feature_map` and `comments`.** A project that keeps a `scripts/feature_map.py` or `scripts/comment_policy.py` (scaffolded by `/init`) now has them as first-class checks alongside `test`, `lint` and `build`, with the same fix-and-rerun loop.
-- **`/init` scaffolds the workflow.** The agent now also writes a starter `docs/features.md` (each feature and how to prove it) and adds a "Workflow" section to `AGENTS.md`: when corrected, add a deterministic check; for a UI change, show the run's output.
+- **`/init` scaffolds the workflow.** It now copies the deterministic check scripts (`scripts/comment_policy.py`, `scripts/feature_map.py`) into the project, and has the agent write a starter `docs/features.md` plus a "Workflow" section in `AGENTS.md`: when corrected, add a deterministic check; for a UI change, show the run's output.
 
 ## 1.20.0
 
