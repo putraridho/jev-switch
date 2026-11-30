@@ -45,7 +45,7 @@ impl App {
             FrontMsg::ElicitationGone => self.elicitation = None,
             FrontMsg::Confirm { question, reply } => {
                 self.sheet = None;
-                self.confirm = Some(Confirm { question, reply: Some(reply), selected: 1 });
+                self.confirm = Some(Confirm { question, reply: Some(reply), selected: 1, shown_at: Instant::now() });
             }
             FrontMsg::Suspend { ack } => {
                 self.suspended = true;

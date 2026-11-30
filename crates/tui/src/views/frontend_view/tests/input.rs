@@ -36,7 +36,7 @@ fn a_suggestion_takes_the_placeholders_place_and_ghost_text_follows_the_typed_te
     let mut a = app();
     a.suggestion = Some("commit this and tag v1.1.0".into());
     let f = render(&a, 70, Instant::now(), OFF);
-    assert!(f.rows[1].starts_with("› commit this and tag v1.1.0 ") && f.rows[1].ends_with(" → to use"), "{}", f.rows[1]);
+    assert!(f.rows[1].trim_end() == "› commit this and tag v1.1.0    → to accept", "{}", f.rows[1]);
     assert_eq!(f.cursor, Some((1, 2)), "the cursor sits before the suggestion");
 
     let mut typing = App::new(Path::new("/nonexistent").into(), History::from_entries(&["fix the parser"]), jev_approval::domain::mode::Mode::Edit, "auto".into(), Vec::new());
@@ -57,20 +57,21 @@ fn typing_a_slash_opens_the_menu_above_the_box_with_names_and_descriptions() {
     let box_top = f.rows.iter().rposition(|r| r.starts_with("› /")).unwrap_or(0);
     let selected = f.rows.iter().position(|r| r.starts_with("▸ Pin a model or provider") && r.ends_with(" /model")).unwrap_or(usize::MAX);
     assert!(selected < box_top, "the menu sits above the box, the first command selected: {s}");
-    assert!(f.rows[1].starts_with("━━ COMMANDS ─") && f.rows[1].ends_with(&format!(" 1/{}", crate::render::COMMANDS.len())), "the title set into a bright rule: {}", f.rows[1]);
+    assert!(f.rows[1].starts_with("━━ COMMANDS ─") && f.rows[1].ends_with(" ctrl p · or / in the box"), "the title set into a bright rule: {}", f.rows[1]);
     assert_eq!(f.rows[2], "MODEL & ROUTING", "rows sit under their group, no second filter row (the input shows what was typed): {s}");
     assert_eq!(f.rows.iter().filter(|r| r.starts_with("› ")).count(), 1, "one prompt only: {s}");
     assert!(!s.contains("/effort ["), "arguments stay out of the list: {s}");
     let dashed = f.rows.iter().position(|r| r.starts_with('┄')).expect("a dashed rule before the detail");
     assert_eq!(f.rows[2..dashed].iter().filter(|r| r.starts_with("▸ ") || r.starts_with("  ")).count(), MENU_ROWS);
     assert_eq!(f.rows[dashed + 1], "/model [target]", "the detail names the selected command with its arguments: {s}");
-    assert_eq!(f.rows[dashed + 2], "Pin a model or provider, or `auto` to let the router choose");
-    assert_eq!(f.rows[box_top - 1], "[↑↓] move   [tab] complete   [⏎] run   [esc] close", "keycaps close the menu: {s}");
+    assert_eq!(f.rows[dashed + 2], "Pin a model or provider, or auto to let the router choose", "the whole sentence, without backticks");
+    assert!(f.rows[box_top - 1].starts_with("[↑↓] move   [⏎] run   [esc] close") && f.rows[box_top - 1].ends_with(&format!(" {} commands", crate::render::COMMANDS.len())), "keycaps and the count close the menu: {s}");
+    assert!(f.rows[2..dashed].iter().all(|r| !r.contains('`') && display_width(r) <= 79), "short rows, no backticks: {s}");
     a.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), Instant::now());
     assert!(screen(&a, 80).contains("\n/provider auto|off\n"), "the detail follows the selection");
     // With colour nothing is filled: the selected row is ink, marked with ▸.
     let on = render(&a, 80, Instant::now(), ON);
-    let row = on.rows.iter().find(|r| strip_ansi(r).starts_with("▸ Route across providers")).expect("the selected row");
+    let row = on.rows.iter().find(|r| strip_ansi(r).starts_with("▸ Route across providers or Claude only")).expect("the selected row");
     assert!(!row.contains("\x1b[48;"), "{row:?}");
     assert!(on.rows.iter().all(|r| display_width(&strip_ansi(r)) <= 79), "{:?}", on.rows);
 }

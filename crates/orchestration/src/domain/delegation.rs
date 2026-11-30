@@ -108,6 +108,8 @@ pub struct DelegateResult {
     pub error: Option<String>,
     /// What happened to earlier attempts (a limit hit, a refused model).
     pub retries: Vec<String>,
+    /// The worker this one took the part over from, on a retry.
+    pub took_over: Option<super::worker_part::TakeOver>,
     /// Where the work went. Only meaningful when `ok`.
     pub landing: Landing,
 }
@@ -125,6 +127,7 @@ impl DelegateResult {
             ok: false,
             error: Some(error),
             retries,
+            took_over: None,
             landing: Landing::NoChanges,
         }
     }
@@ -147,6 +150,9 @@ impl DelegateResult {
             (true, Landing::Review(_)) => "done, waiting for your review",
         };
         let mut out = vec![format!("worker {} ({who}): {status}", self.worker_id)];
+        if let Some(t) = &self.took_over {
+            out.push(format!("took over from: {} {}", t.worker_id, t.provider));
+        }
         out.extend(self.retries.iter().map(|r| format!("retry: {r}")));
         if let Some(e) = &self.error {
             out.push(format!("error: {e}"));

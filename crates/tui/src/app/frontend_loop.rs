@@ -27,7 +27,7 @@ use crate::render::Style;
 
 mod actions;
 mod status;
-mod title;
+pub mod title;
 mod tty_io;
 mod turn;
 #[cfg(test)]
@@ -97,6 +97,13 @@ fn key_after_updates(app: &mut App, rx: &mut mpsc::UnboundedReceiver<FrontMsg>, 
     actions
 }
 
+/// The folder's last saved session, for the welcome: its title and how long ago it was used.
+fn last_session(repl: &Repl) -> Option<(String, String)> {
+    let last = repl.engine.resumable().ok()?.into_iter().next()?;
+    let ago = crate::views::status_facts::startup::human_ago(jev_shared::infrastructure::jsonl_log::now_ms().saturating_sub(last.info.last_used_ms));
+    Some((last.title, ago))
+}
+
 /// Run the interactive session until the person quits. Returns the exit code.
 pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Options) -> i32 {
     let style = opts.style;
@@ -119,6 +126,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
     let mut app = App::new(project.clone(), History::load(opts.history.as_deref()), repl.engine.mode(), route_label(&repl), tracked);
     app.fullscreen = FULLSCREEN.load(std::sync::atomic::Ordering::SeqCst);
     refresh(&mut app, &repl);
+    app.last_session = last_session(&repl);
     let (keymap, problems) = crate::input::keymap::load();
     app.keymap = keymap;
 

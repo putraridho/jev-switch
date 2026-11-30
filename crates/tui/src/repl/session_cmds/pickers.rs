@@ -50,6 +50,8 @@ pub(in crate::repl) struct ModelFacts {
 pub(in crate::repl) struct ProviderFacts {
     pub provider: ProviderId,
     pub plan_used: Option<f64>,
+    /// The subscription's tier as the probe found it (`max 5x`, `pro`), when known.
+    pub plan: Option<String>,
     pub models: Vec<ModelFacts>,
 }
 
@@ -90,7 +92,12 @@ pub(in crate::repl) fn model_picker(pin: &Pin, providers: &[ProviderFacts], lk: 
     let mut choices = vec![choice(Pin::Auto, "auto", "the router picks per turn".into())];
     for p in providers {
         let paid = p.models.iter().all(|m| m.spec.billing == Billing::PerToken);
-        let label = if paid { format!("{} · paid per token", p.provider) } else { p.provider.to_string() };
+        // The group names its plan tier when it is known: `CLAUDE · MAX 5X`.
+        let label = match (&p.plan, paid) {
+            (_, true) => format!("{} · paid per token", p.provider),
+            (Some(plan), false) => format!("{} · {plan}", p.provider),
+            (None, false) => p.provider.to_string(),
+        };
         for (i, m) in p.models.iter().enumerate() {
             let about = model_about(m.spec);
             let meter = p.plan_used.filter(|_| i == 0).map(|u| plan_meter((u * 100.0).round().clamp(0.0, 100.0) as u8, lk));
@@ -270,6 +277,7 @@ impl Repl {
             .map(|p| ProviderFacts {
                 provider: p,
                 plan_used: self.engine.runtime.plan_utilization(p),
+                plan: self.engine.runtime.avail.iter().find(|a| a.provider == p).and_then(|a| a.plan.clone()).filter(|t| !t.trim().is_empty()),
                 models: catalog::models().iter().filter(|m| m.provider == p).map(|m| ModelFacts { spec: m, usable: usable.contains(m) }).collect(),
             })
             .collect();
@@ -321,9 +329,10 @@ mod tests {
             ProviderFacts {
                 provider: ProviderId::Claude,
                 plan_used: Some(0.42),
+                plan: Some("max 5x".into()),
                 models: vec![ModelFacts { spec: spec("claude-opus-5-5"), usable: true }, ModelFacts { spec: spec("claude-sonnet-5-5"), usable: true }],
             },
-            ProviderFacts { provider: ProviderId::DeepSeek, plan_used: None, models: vec![ModelFacts { spec: spec("deepseek-v4-pro"), usable: false }] },
+            ProviderFacts { provider: ProviderId::DeepSeek, plan_used: None, plan: None, models: vec![ModelFacts { spec: spec("deepseek-v4-pro"), usable: false }] },
         ];
         let pin = Pin::Model(ProviderId::Claude, "claude-opus-5-5".into());
         let text = model_sheet(&pin, &providers, 90, &plain());
@@ -332,7 +341,7 @@ mod tests {
 
   auto               the router picks per turn
 
-CLAUDE
+CLAUDE · MAX 5X
 ▸ claude-opus-5-5    top · 1M       ●●●●○○○○○○   42%
   claude-sonnet-5-5  everyday · 1M
 
@@ -349,7 +358,7 @@ Every turn goes to claude-opus-5-5 (claude), context up to 1M.
     #[test]
     fn choosing_a_model_runs_the_command_typing_it_would_and_says_what_it_means() {
         use crate::render::picker::{PickAction, PickKey};
-        let providers = vec![ProviderFacts { provider: ProviderId::Claude, plan_used: None, models: vec![ModelFacts { spec: spec("claude-opus-5-5"), usable: true }] }];
+        let providers = vec![ProviderFacts { provider: ProviderId::Claude, plan_used: None, plan: None, models: vec![ModelFacts { spec: spec("claude-opus-5-5"), usable: true }] }];
         let p = model_picker(&Pin::Auto, &providers, &plain());
         assert!(p.choices[0].current && p.placeholder.is_some(), "auto is now, and the long list filters");
         assert_eq!(p.choices[1].action(PickKey::Enter), Some(&PickAction::Run("/model claude:claude-opus-5-5".into())));
@@ -360,7 +369,7 @@ Every turn goes to claude-opus-5-5 (claude), context up to 1M.
     #[test]
     fn model_sheet_paints_the_meter_and_fades_what_cannot_run() {
         let lk = Look::with(Style::on(), ColorDepth::TrueColor, crate::render::look::DARK);
-        let providers = vec![ProviderFacts { provider: ProviderId::Codex, plan_used: Some(0.18), models: vec![ModelFacts { spec: spec("gpt-6.1-sol"), usable: false }] }];
+        let providers = vec![ProviderFacts { provider: ProviderId::Codex, plan_used: Some(0.18), plan: None, models: vec![ModelFacts { spec: spec("gpt-6.1-sol"), usable: false }] }];
         let text = model_sheet(&Pin::Auto, &providers, 80, &lk);
         assert!(text.contains("\x1b[38;2;138;132;120m"), "faint row: {text:?}");
         assert!(strip_ansi(&text).contains("▸ auto"));

@@ -42,10 +42,34 @@ pub fn summary_facts(report: &TurnReport, elapsed_ms: u64, rt: &Runtime) -> Summ
         cached_tokens: usage.cached_input_tokens,
         out_tokens: usage.output_tokens,
         plan: report.provider.and_then(|p| Some((p.to_string(), rt.plan_utilization(p)?))),
+        plan_added: None,
         files_changed: report.changes.as_ref().map(|c| {
             let (added, removed) = c.totals();
             (c.files.len(), added, removed)
         }),
+    }
+}
+
+/// Every provider's plan window as read now: what a turn's share is measured from.
+pub fn plan_readings(rt: &Runtime) -> Vec<(jev_backend::ProviderId, f64)> {
+    jev_shared::ALL_PROVIDERS.iter().filter_map(|p| Some((*p, rt.plan_utilization(*p)?))).collect()
+}
+
+/// How much of the answering provider's plan window the turn used, from the reading
+/// `before` it, and the window's short name; `None` when either reading is missing.
+pub fn plan_added(report: &TurnReport, rt: &Runtime, before: &[(jev_backend::ProviderId, f64)]) -> Option<(f64, String)> {
+    let p = report.provider?;
+    let was = before.iter().find(|(q, _)| *q == p)?.1;
+    let now = rt.plan_usage(p)?;
+    Some(((now.utilization - was).max(0.0), window_name(&now.window)))
+}
+
+/// A plan window's short name: `five_hour` → `5h`, `seven_day` → `week`.
+pub fn window_name(window: &str) -> String {
+    match window {
+        "five_hour" => "5h".to_string(),
+        "seven_day" => "week".to_string(),
+        w => w.replace('_', " "),
     }
 }
 

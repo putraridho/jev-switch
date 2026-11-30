@@ -14,6 +14,8 @@ use crate::render::{display_width, truncate_to_width, wrap_to_width};
 
 /// How far the card's body sits in from the rule.
 const INDENT: &str = "  ";
+/// The gap between choices on one row (an unselected choice's empty marker adds two more).
+const CHOICE_GAP: &str = "    ";
 
 /// One choice in a vertical list (a form's answers): `▸ Send answer` in ink when selected,
 /// secondary otherwise.
@@ -40,9 +42,12 @@ fn choice_rows(choices: &[Choice], width: usize, lk: &Look) -> Vec<String> {
         format!("{mark}{} {label}", lk.keycap(c.key))
     };
     let pieces: Vec<String> = choices.iter().map(piece).collect();
-    let one = format!("{INDENT}{}", pieces.join("  "));
-    if display_width(&one) <= width {
-        return vec![truncate_to_width(&one, width)];
+    // Wide apart as the design sets them; closer when that does not fit.
+    for gap in [CHOICE_GAP, "  "] {
+        let one = format!("{INDENT}{}", pieces.join(gap));
+        if display_width(&one) <= width {
+            return vec![truncate_to_width(&one, width)];
+        }
     }
     pieces.iter().map(|p| truncate_to_width(&format!("{INDENT}{p}"), width)).collect()
 }
@@ -122,7 +127,7 @@ fn approval_rows(a: &crate::app::screen_state::Approval, w: usize, t: Tight, lk:
         rows.extend(t.aside(lines, w));
     }
     if t.keys {
-        rows.push(waiting_row(&[("←→", "choose"), ("enter", "confirm"), ("esc", "no"), ("ctrl c", "stop the turn")], w, lk));
+        rows.push(waiting_row(&[("←→", "choose"), ("⏎", "confirm"), ("esc", "no")], w, lk));
     }
     rows
 }
@@ -155,7 +160,7 @@ fn confirm_rows_in(question: &str, selected: usize, width: usize, t: Tight, lk: 
     ];
     rows.extend(choice_rows(&choices, width, lk));
     if t.keys {
-        rows.push(waiting_row(&[("←→", "choose"), ("enter", "confirm"), ("esc", "no")], width, lk));
+        rows.push(waiting_row(&[("←→", "choose"), ("⏎", "confirm"), ("esc", "no")], width, lk));
     }
     rows
 }
@@ -187,7 +192,7 @@ mod tests {
     fn choices_sit_on_one_row_or_stack_when_narrow() {
         let c = |key, label: &str, selected| Choice { key, label: label.into(), selected };
         let cs = [c("y", "Allow once", true), c("n", "No, and say why", false)];
-        assert_eq!(choice_rows(&cs, 80, &plain()), vec!["  ▸ [y] Allow once    [n] No, and say why".to_string()]);
+        assert_eq!(choice_rows(&cs, 80, &plain()), vec!["  ▸ [y] Allow once      [n] No, and say why".to_string()]);
         let narrow = choice_rows(&cs, 24, &plain());
         assert_eq!(narrow, vec!["  ▸ [y] Allow once".to_string(), "    [n] No, and say why".to_string()]);
     }
@@ -197,11 +202,11 @@ mod tests {
         let rows = confirm_rows_in("Discard the draft?", 1, 80, Tight::LOOSE, &plain());
         assert!(rows[0].starts_with("── CONFIRM ─"), "{rows:?}");
         assert_eq!(rows[2], "  Discard the draft?");
-        assert_eq!(rows[4], "    [y] Yes  ▸ [n] No");
-        assert!(rows[5].ends_with("[←→] choose   [enter] confirm   [esc] no"), "{rows:?}");
+        assert_eq!(rows[4], "    [y] Yes    ▸ [n] No");
+        assert!(rows[5].ends_with("[←→] choose   [⏎] confirm   [esc] no"), "{rows:?}");
         assert!(rows[5].starts_with("ASK   waiting for your answer"), "the status line says what waits: {rows:?}");
         let narrow = confirm_rows_in("Discard?", 1, 40, Tight::LOOSE, &plain());
-        assert_eq!(narrow.last().unwrap(), "[←→] choose   [enter] confirm   [esc] no", "keys first when narrow");
+        assert_eq!(narrow.last().unwrap(), "[←→] choose   [⏎] confirm   [esc] no", "keys first when narrow");
         for w in [1, 10, 30] {
             assert!(confirm_rows_in("Discard the draft?", 0, w, Tight::LOOSE, &plain()).iter().all(|r| display_width(r) <= w.max(1) || r.is_empty()));
         }

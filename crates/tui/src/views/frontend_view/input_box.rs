@@ -32,7 +32,8 @@ pub(super) fn input_box(app: &App, w: usize, th: &Theme) -> (Vec<String>, (usize
             None => "ask anything · / commands · @ files · ! shell".to_string(),
         };
         let [top, under] = look::input_line("›", "", &placeholder, w, false, &lk);
-        let top = if ghost.is_some() { spread(&top, &lk.faint("→ to use"), w) } else { top };
+        // How to take it sits right after it, as the design has it.
+        let top = if ghost.is_some() { truncate_to_width(&format!("{top}    {}", lk.faint("→ to accept")), w) } else { top };
         return (vec![top, under], (0, PROMPT_W));
     }
     let shell = shell(app);
@@ -69,8 +70,11 @@ pub(super) fn footer(app: &App, w: usize, now: Instant, th: &Theme) -> String {
     let shell = shell(app);
     let word = if shell { look::mode_word("shell", &lk) } else { th.mode(app.mode) };
     if let Some((text, _)) = app.notice.as_ref().filter(|(_, at)| now.duration_since(*at) < crate::app::screen_state::NOTICE_FOR) {
-        let painted = crate::views::screen_selection::paint_copy_notice(text, &lk).unwrap_or_else(|| th.warning(text));
-        return truncate_to_width(&format!("{word}   {painted}"), w);
+        // A copy notice sits flush right, where the keys were; any other notice follows the mode.
+        if let Some(copied) = crate::views::screen_selection::paint_copy_notice(text, &lk) {
+            return spread(&word, &copied, w);
+        }
+        return truncate_to_width(&format!("{word}   {}", th.warning(text)), w);
     }
     let keys: &[(&str, &str)] = if app.menu.is_some() {
         // The menu draws its own keys above the input.

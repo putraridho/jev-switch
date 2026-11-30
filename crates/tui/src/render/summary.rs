@@ -19,6 +19,9 @@ pub struct SummaryFacts {
     pub out_tokens: u64,
     /// (provider, fraction of its plan window used, 0..1)
     pub plan: Option<(String, f64)>,
+    /// How much of that window this turn used (0..1), when a reading from before the turn
+    /// exists, and the window's short name (`5h`, `week`).
+    pub plan_added: Option<(f64, String)>,
     /// (files, lines added, lines removed)
     pub files_changed: Option<(usize, u32, u32)>,
 }
@@ -106,6 +109,10 @@ fn turn_closing_in(f: &SummaryFacts, lk: &Look) -> String {
     } else if !f.ok {
         parts.push(format!("{mark} {}", lk.faint("failed")));
     }
+    // What the turn took of its plan window, when that is known (`+2% of codex 5h`).
+    if let Some(added) = plan_added_text(f) {
+        parts.push(lk.faint(&added));
+    }
     if let Some((p, pct)) = plan_pct(f).filter(|(_, pct)| *pct >= 80) {
         parts.push(plan_part(p, pct, lk));
     }
@@ -113,6 +120,16 @@ fn turn_closing_in(f: &SummaryFacts, lk: &Look) -> String {
         parts.push(lk.faint(&files));
     }
     format!("{}{}", " ".repeat(GUTTER), parts.join(&lk.faint(" · ")))
+}
+
+/// The turn's share of its plan window, `+2% of codex 5h` (`+<1%` under half a percent),
+/// when a reading from before the turn exists.
+pub fn plan_added_text(f: &SummaryFacts) -> Option<String> {
+    let (p, _) = f.plan.as_ref()?;
+    let (added, window) = f.plan_added.as_ref()?;
+    let pct = (added.clamp(0.0, 1.0) * 100.0).round() as u32;
+    let share = if pct == 0 { "<1".to_string() } else { pct.to_string() };
+    Some(format!("+{share}% of {p} {window}").trim_end().to_string())
 }
 
 /// The plan window's provider and how full it is, in whole percent (at most 100).
@@ -181,6 +198,10 @@ mod tests {
         assert_eq!(turn_closing(&facts(), OFF), "       Worked for 14s · ✓ codex");
         let busy = SummaryFacts { plan: Some(("claude".into(), 0.91)), files_changed: Some((2, 5, 1)), ..facts() };
         assert_eq!(turn_closing(&busy, OFF), "       Worked for 14s · ✓ codex · claude plan 91% · 2 files +5 −1");
+        let share = SummaryFacts { plan: Some(("codex".into(), 0.2)), plan_added: Some((0.02, "5h".into())), ..facts() };
+        assert_eq!(turn_closing(&share, OFF), "       Worked for 14s · ✓ codex · +2% of codex 5h", "the turn's share of its plan window");
+        let tiny = SummaryFacts { plan_added: Some((0.001, "week".into())), ..share };
+        assert_eq!(plan_added_text(&tiny).as_deref(), Some("+<1% of codex week"));
         let failed = SummaryFacts { ok: false, elapsed_ms: 850, ..facts() };
         assert_eq!(turn_closing(&failed, OFF), "       Worked for 850ms · ✗ codex");
         assert_eq!(turn_closing(&SummaryFacts { ok: false, elapsed_ms: 2_000, ..Default::default() }, OFF), "       Worked for 2s · ✗ failed");

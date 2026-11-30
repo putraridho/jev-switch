@@ -5,10 +5,10 @@
 //! settings or project memory, nothing saved. Any failure leaves the first-message name in
 //! place.
 
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::OnceLock;
 use std::time::Duration;
-
-use jev_chat::domain::message::Message;
-use jev_chat::infrastructure::claude_print_cli::{Anthropic, MODEL_CHEAP};
 
 use crate::console::front::FrontMsg;
 use crate::render::session_title::{auto_title, clean_title, title_request, TITLE_SYSTEM};
@@ -17,12 +17,29 @@ use crate::repl::session::Repl;
 /// The title call is abandoned after this long; the session keeps working meanwhile.
 const LIMIT: Duration = Duration::from_secs(45);
 
+/// The answer a [`TitleWriter`] gives: the model's raw reply, or `None` when it failed.
+pub type TitleAnswer = Pin<Box<dyn Future<Output = Option<String>> + Send>>;
+
+/// A port to the small model that writes session titles. jev-code's binary installs the
+/// adapter (the user's `claude` CLI, no tools); without one the first-message name stays.
+pub trait TitleWriter: Send + Sync {
+    /// Ask the model with `system` and one user `request`; the raw answer text.
+    fn write(&self, system: &'static str, request: String) -> TitleAnswer;
+}
+
+static WRITER: OnceLock<Box<dyn TitleWriter>> = OnceLock::new();
+
+/// Install the title writer once, at start-up. A second call is ignored.
+pub fn install_title_writer(writer: Box<dyn TitleWriter>) {
+    let _ = WRITER.set(writer);
+}
+
 /// Asks the cheap model for a title built from the first prompt and the start of the first
-/// reply. `None` on any failure: the CLI missing or logged out, a timeout, an unusable answer.
+/// reply. `None` on any failure: no writer installed, the CLI missing or logged out, a
+/// timeout, an unusable answer.
 pub(super) async fn generate(prompt: &str, reply: &str) -> Option<String> {
-    let client = Anthropic::from_env().ok()?;
-    let messages = [Message::user(title_request(prompt, reply))];
-    let (answer, _) = tokio::time::timeout(LIMIT, client.complete(MODEL_CHEAP, Some(TITLE_SYSTEM), &messages, 0)).await.ok()?.ok()?;
+    let writer = WRITER.get()?;
+    let answer = tokio::time::timeout(LIMIT, writer.write(TITLE_SYSTEM, title_request(prompt, reply))).await.ok()??;
     clean_title(&answer)
 }
 

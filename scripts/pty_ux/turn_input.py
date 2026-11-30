@@ -117,8 +117,11 @@ def backslash_enter_adds_a_line_and_bang_runs_a_shell_command(w):
             raise Fail(f"backslash then Enter must add a line, not send the message:\n{p.screen_tail()}")
         ask(p, "second line")
         p.send("!echo shell-says-hi\r")
-        p.expect("$ echo shell-says-hi ┄", 10, "the shell block's head")
-        p.expect("exit 0", 10, "the exit status")
+        p.expect("✓ exit 0", 10, "the shell block's head with its exit status")
+        if "$ echo shell-says-hi ┄" not in screen_text(p.vt):
+            raise Fail(f"the head should carry the command:\n{p.screen_tail()}")
+        if "you    !echo" in screen_text(p.vt):
+            raise Fail(f"no `you` row repeats the command:\n{p.screen_tail()}")
         wait_prompt(p, 10, "the next prompt")
         if not any(r.strip() == "shell-says-hi" for r in p.vt.screen()):
             raise Fail(f"the shell output should show as its own line:\n{p.screen_tail()}")
@@ -134,13 +137,14 @@ def a_bang_command_stops_on_esc_or_ctrl_c_and_the_session_stays(w):
         prompt_ready(p)
         for key, name in (("\x1b", "Esc"), ("\x03", "Ctrl-C")):
             p.send("!sleep 30\r")
-            p.expect("$ sleep 30 ┄", 10, "the shell block's head")
-            expect_stop_key(p, 10, f"the working row of the running command ({name})")
-            if "running sleep 30" not in screen_text(p.vt):
-                raise Fail(f"the working row should name the command:\n{p.screen_tail()}")
+            # The block prints when the command ends: until then the working row names it.
+            if not wait_until(p, lambda p: "running sleep 30" in screen_text(p.vt) and STOP_KEY.search(screen_text(p.vt)), 10):
+                raise Fail(f"the working row should name the command ({name}):\n{p.screen_tail()}")
             started = time.time()
             p.send(key)
             p.expect("■ stopped", 5, f"the command stopped by {name}")
+            if "$ sleep 30 ─" not in screen_text(p.vt):
+                raise Fail(f"the block's head should say it was stopped:\n{p.screen_tail()}")
             if time.time() - started > 4:
                 raise Fail(f"{name} took {time.time() - started:.1f}s to stop the command")
             wait_prompt(p, 10, f"the prompt after {name}")

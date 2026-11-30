@@ -34,6 +34,12 @@ pub fn answer_text(text: &str, style: Style, width: usize) -> String {
     out.join("\n")
 }
 
+/// Prose rows in the palette's ink rather than the terminal's own foreground; the spans
+/// inside (bold, code, a faint link) keep their own paint and the ink comes back after them.
+fn prose(rows: Vec<String>, lk: &Look) -> impl Iterator<Item = String> + '_ {
+    rows.into_iter().map(|r| if r.trim().is_empty() { r } else { lk.ink(&r) })
+}
+
 /// [`answer_text`] one source line at a time, for an answer that is still being written: the
 /// rows of the lines already finished never change, so a caller keeps them and lays out only
 /// what came after ([`AnswerLayout::open_tail`]). What a line carries to the next (an open code
@@ -89,19 +95,19 @@ impl AnswerLayout {
             out.push(String::new());
         } else if let Some(h) = heading_text(trimmed) {
             let words = to_words(&parse_inline(h, Span::Bold));
-            out.extend(draw_wrapped(&words, width, "", "", lk));
+            out.extend(prose(draw_wrapped(&words, width, "", "", lk), lk));
         } else if let Some((indent, marker, rest)) = list_marker(&line) {
             let indent = if indent * 2 >= width { 0 } else { indent };
             let first = format!("{}{marker} ", " ".repeat(indent));
             let hang = " ".repeat(display_width(&first));
             let words = to_words(&parse_inline(rest, Span::Plain));
-            out.extend(draw_wrapped(&words, width.saturating_sub(display_width(&first)), &first, &hang, lk));
+            out.extend(prose(draw_wrapped(&words, width.saturating_sub(display_width(&first)), &first, &hang, lk), lk));
         } else {
             let lead = line.len() - trimmed.len();
             let indent = if lead * 2 >= width { 0 } else { lead };
             let pad = " ".repeat(indent);
             let words = to_words(&parse_inline(trimmed, Span::Plain));
-            out.extend(draw_wrapped(&words, width - indent, &pad, &pad, lk));
+            out.extend(prose(draw_wrapped(&words, width - indent, &pad, &pad, lk), lk));
         }
     }
 

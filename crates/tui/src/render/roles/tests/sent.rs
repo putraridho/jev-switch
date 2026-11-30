@@ -21,9 +21,10 @@ use crate::render::look::Look;
 
 
     #[test]
-    fn a_route_row_is_a_quiet_faint_line_naming_the_provider_and_why() {
+    fn a_route_row_is_a_step_naming_the_provider_and_why() {
         let f = RouteFacts { provider: "codex".into(), model: "gpt-6.1-sol".into(), reason: "task: feature (0.9) → codex gpt-6.1-sol; first turn".into(), ..RouteFacts::default() };
-        assert_eq!(route_row(&f, OFF, 80), "       ⇄ codex · gpt-6.1-sol   feature · first turn");
+        assert_eq!(route_row(&f, OFF, 80), "       → route  codex · gpt-6.1-sol   feature · first turn");
         let on = route_row(&f, ON, 80);
-        assert_eq!(on, format!("       {}", Look::new(ON).faint("⇄ codex · gpt-6.1-sol   feature · first turn")), "faint, the provider not coloured");
+        let lk = Look::new(ON);
+        assert_eq!(on, format!("       {} {}", lk.secondary("→"), lk.secondary("route  codex · gpt-6.1-sol   feature · first turn")), "a step, the provider not coloured");
     }

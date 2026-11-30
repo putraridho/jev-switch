@@ -17,7 +17,7 @@ pub(super) fn chat_rows(app: &App, width: usize, height: usize, style: Style) ->
     let preview = app.live_answer.as_deref().filter(|t| !t.trim().is_empty()).filter(|_| app.transcript.scrolled() == 0);
     let Some(text) = preview else {
         let rows: Vec<String> = app.transcript.window(height).iter().map(|l| truncate_to_width(l, width)).collect();
-        return if app.sent == 0 && app.working.is_none() { welcome::over(rows, app.transcript.len(), width, style) } else { rows };
+        return if app.sent == 0 && app.working.is_none() { welcome::over(rows, app.transcript.len(), width, app.last_session.as_ref(), style) } else { rows };
     };
     let speaker = app.working.as_ref().map_or(String::new(), |w| speaker_from_label(&w.label));
     // A long answer keeps its newest rows, like the conversation below the fold.

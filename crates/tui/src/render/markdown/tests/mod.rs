@@ -17,6 +17,11 @@ fn code(s: &str) -> String {
     lk().on_raised(&lk().ink(s))
 }
 
+/// Prose as drawn: each row in the palette's ink (blank rows stay blank).
+fn ink(s: &str) -> String {
+    s.split('\n').map(|r| if r.trim().is_empty() { r.to_string() } else { lk().ink(r) }).collect::<Vec<_>>().join("\n")
+}
+
 mod code;
 mod inline;
 mod layout;

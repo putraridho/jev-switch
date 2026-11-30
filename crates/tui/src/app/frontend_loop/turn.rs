@@ -55,9 +55,16 @@ pub(super) fn start(idle: &mut Option<(Repl, Stops)>, line: &str, style: Style, 
     app.suggestion = None;
     let first = app.sent == 0;
     app.sent += 1;
-    let stamp = crate::render::local_clock();
-    let block = crate::render::sent_block(line, first, stamp.as_deref(), style, text_width(app));
-    show(screen, app, &block, style);
+    // A `!command` block opens with its own `$ command` head: no `you` row repeats it.
+    if matches!(commands::parse(line), commands::Command::Shell(_)) {
+        if !first {
+            show(screen, app, "", style);
+        }
+    } else {
+        let stamp = crate::render::local_clock();
+        let block = crate::render::sent_block(line, first, stamp.as_deref(), style, text_width(app));
+        show(screen, app, &block, style);
+    }
     // A thread with no name takes one from its first message, so the tab and header have a title.
     if repl.engine.sessions.name().is_none() {
         let title = crate::render::session_title::auto_title(line);

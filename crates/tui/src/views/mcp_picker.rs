@@ -138,8 +138,8 @@ impl McpPicker {
     }
 }
 
-/// A state's mark: `●` connected, `◌` needs login, `✗` failed, `○` off, `·` checking,
-/// `–` not checked. Never colour alone: the state word sits beside it in lists and cards.
+/// A state's mark: `●` connected, `◌` needs login, `✗` failed, `○` off or not checked,
+/// `·` checking. Never colour alone: the state word sits beside it in lists and cards.
 fn mark(health: &McpHealth) -> &'static str {
     match health {
         McpHealth::Connected => "●",
@@ -147,7 +147,7 @@ fn mark(health: &McpHealth) -> &'static str {
         McpHealth::Failed(_) => "✗",
         McpHealth::Checking => "·",
         McpHealth::Disabled => "○",
-        McpHealth::Unknown => "–",
+        McpHealth::Unknown => "○",
     }
 }
 

@@ -33,7 +33,7 @@ def an_answer_that_offers_a_next_step_suggests_it_and_right_takes_it(w):
         ask(p, "please offernext", answer="Want me to commit this and tag v9.9.9?")
         rows = p.vt.screen()
         box = [r for r in rows if r.startswith("› commit this and tag v9.9.9")]
-        if not box or not any("→ to use" in r for r in rows):
+        if not box or not any("→ to accept" in r for r in rows):
             raise Fail(f"the empty box should show the offered step and how to take it:\n{p.screen_tail()}")
         p.send("\x1b[C")  # Right
         p.settle(0.3)
@@ -41,7 +41,7 @@ def an_answer_that_offers_a_next_step_suggests_it_and_right_takes_it(w):
         p.expect("you    commit this and tag v9.9.9", 15, "the suggestion, sent as typed")
         p.expect(ANSWER, 15, "its answer")
         wait_prompt(p, 15, "the next prompt")
-        if any("→ to use" in r for r in p.vt.screen()):
+        if any("→ to accept" in r for r in p.vt.screen()):
             raise Fail(f"an answer without an offer leaves no suggestion:\n{p.screen_tail()}")
         # What is typed is completed from earlier messages, dim; Right takes the rest.
         p.send("please off")
@@ -60,7 +60,7 @@ def an_answer_that_offers_a_next_step_suggests_it_and_right_takes_it(w):
         p.expect("Want me to commit this and tag v9.9.9?", 15, "the answer with its offer")
         wait_prompt(p, 15, "the prompt after the queued command")
         p.settle(0.5)
-        if any("→ to use" in r for r in p.vt.screen()):
+        if any("→ to accept" in r for r in p.vt.screen()):
             raise Fail(f"a queued message that ran should clear the offer:\n{p.screen_tail()}")
         quit_with_ctrl_d(p)
     finally:
@@ -131,7 +131,7 @@ def a_typed_prompt_runs_a_turn_with_tools_answer_and_summary(w):
         p.expect("✓ claude", 15, "the turn summary")
         summary = wait_prompt(p, 15, "the next prompt")
         line = [l for l in summary.split("\n") if "✓ claude" in l][-1]
-        if "⇄ claude · claude-sonnet-5-5" not in summary:
+        if "→ route  claude · claude-sonnet-5-5" not in summary:
             raise Fail(f"the route row should lead the turn with the provider and model:\n{p.screen_tail()}")
         for part in ("in 15", "out 3"):
             if part in line:

@@ -167,12 +167,12 @@ pub struct DoctorItem {
     pub fix: Vec<String>,
 }
 
-/// The mark and the role of a finding's title: `✓` passed and `ⓘ` a note (secondary), `◆`
+/// The mark and the role of a finding's title: `✓` passed and `○` a note (secondary), `◆`
 /// worth a look (decide), `✗` to fix (alert, mark and title both).
 fn severity_mark(s: Severity, lk: &Look) -> (String, Role) {
     match s {
         Severity::Ok => (lk.secondary("✓"), Role::Secondary),
-        Severity::Info => (lk.faint("ⓘ"), Role::Secondary),
+        Severity::Info => (lk.faint("○"), Role::Secondary),
         Severity::Warn => (lk.decide("◆"), Role::Ink),
         Severity::Fail => (lk.alert("✗"), Role::Alert),
     }
@@ -387,13 +387,13 @@ mod tests {
         ];
         assert_eq!(
             doctor_report(&items, OFF, 80),
-            "✗ codex is not logged in   $ codex login\n  The probe could not see a login.\n  ⏎ /providers refresh\n◆ No Jev key\nⓘ Orchestration is off   ⏎ /orchestrate on\n✓ claude ready"
+            "✗ codex is not logged in   $ codex login\n  The probe could not see a login.\n  ⏎ /providers refresh\n◆ No Jev key\n○ Orchestration is off   ⏎ /orchestrate on\n✓ claude ready"
         );
         assert_eq!(doctor_report(&[], OFF, 80), "");
         let lk = truecolor();
         let styled = doctor_report_in(&items, &lk, 80);
         assert!(styled.contains(&lk.alert("✗")) && styled.contains(&lk.alert("codex is not logged in")), "to fix is in alert");
-        assert!(styled.contains(&lk.decide("◆")) && styled.contains(&lk.faint("ⓘ")) && styled.contains(&lk.secondary("✓")));
+        assert!(styled.contains(&lk.decide("◆")) && styled.contains(&lk.faint("○")) && styled.contains(&lk.secondary("✓")));
         assert!(styled.contains(&format!("{} {}", lk.decide("$"), lk.secondary("codex login"))), "shell input's amber $");
         assert!(styled.contains(&format!("{} {}", lk.faint("⏎"), lk.secondary("/providers refresh"))));
         assert!(styled.contains(&lk.faint("The probe could not see a login.")));

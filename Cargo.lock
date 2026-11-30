@@ -2376,7 +2376,6 @@ dependencies = [
  "jev-backend",
  "jev-catalog",
  "jev-changes",
- "jev-chat",
  "jev-doctor",
  "jev-judgment",
  "jev-orchestration",

@@ -53,7 +53,7 @@ impl Delegator {
                     if let Some(p) = finished.answered_by() {
                         lock(&self.runtime).note_success(p, (self.now)());
                     }
-                    return finished.with_retries(retries);
+                    return finished.with_retries(retries, part.took_over.clone());
                 }
                 Err(AttemptOutcome::Stop(message)) => return Finished::done(DelegateResult::failed(message, retries)),
                 Err(AttemptOutcome::Refused { spec, why }) => {
