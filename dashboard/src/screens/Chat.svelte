@@ -27,7 +27,12 @@
   import { filterHistory, folderName, groupHistory } from "../lib/chat/history";
   import { planUsage, turnSpend, usageByProvider } from "../lib/chat/quota";
   import { modelLabel, routeSentence } from "../lib/chat/route";
-  import { changedFiles, sessionTitle, tokensLine } from "../lib/chat/session";
+  import {
+    changedFiles,
+    controlsHelp,
+    sessionTitle,
+    tokensLine,
+  } from "../lib/chat/session";
   import { providerName } from "../lib/copy";
   import { pushEscape } from "../lib/escape";
   import { percent, timeOfDay, windowName } from "../lib/format";
@@ -93,6 +98,9 @@
   const title = $derived(sessionTitle(messages, chat.state.title));
   const mode = $derived(
     modes.find((m) => m.value === chat.state.mode) ?? modes[1],
+  );
+  const help = $derived(
+    controlsHelp(chat.state.settings_pending, tray.hasImage, mode?.help ?? ""),
   );
   const ready = $derived(
     chat.state.providers
@@ -982,10 +990,8 @@
                 >
               {/each}
             </div>
-            <span class="mode-help" class:note={tray.hasImage}
-              >{tray.hasImage
-                ? "Sent to a model that sees images"
-                : mode?.help}</span
+            <span class="mode-help" class:note={help.note} aria-live="polite"
+              >{help.text}</span
             >
             <label class="model">
               <span>Model</span>

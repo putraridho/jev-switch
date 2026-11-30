@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Changing the chat's mode, model or Orchestrate while the engine is starting up or a turn
+  is running now always takes effect. Before, the change could be dropped: the tab showed
+  Plan or Ask while turns kept running with edits allowed, or on the old model. A change
+  made during a turn applies from the next turn (the line beside the controls says
+  "Applies from the next turn" until then), and one made during start-up applies before
+  the first turn. Picking a provider whose backend rerouted an earlier turn runs the next
+  turn on it again, as `/model` does in the terminal.
 - Gemini is gone as a separate provider: Google's models are listed under Antigravity,
   which is how they are reached. A hidden-provider setting saved for Gemini now applies to
   Antigravity.

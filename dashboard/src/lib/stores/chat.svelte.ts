@@ -17,6 +17,7 @@ const emptyState: ChatSessionState = {
   pin: { kind: "auto" },
   routing_enabled: true,
   orchestrate: false,
+  settings_pending: false,
   jev_key_present: false,
   title: null,
   session_path: null,

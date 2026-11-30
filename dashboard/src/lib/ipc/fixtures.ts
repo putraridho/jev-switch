@@ -111,6 +111,7 @@ function sampleChatState(): ChatSessionState {
     pin: { kind: "auto" },
     routing_enabled: true,
     orchestrate: false,
+    settings_pending: false,
     jev_key_present: true,
     title: null,
     session_path: null,

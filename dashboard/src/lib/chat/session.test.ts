@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../ipc/chat-bindings/ChatMessage";
-import { changedFiles, sessionTitle, tokensLine } from "./session";
+import {
+  changedFiles,
+  controlsHelp,
+  sessionTitle,
+  tokensLine,
+} from "./session";
 
 function message(over: Partial<ChatMessage>): ChatMessage {
   return {
@@ -97,5 +102,22 @@ describe("session summary", () => {
         { input_tokens: 212, output_tokens: 12 },
       ]),
     ).toBe("4,212 in · 612 out");
+  });
+});
+
+describe("controlsHelp", () => {
+  it("says a change made while the engine was busy applies from the next turn", () => {
+    expect(controlsHelp(true, true, "Asks first")).toEqual({
+      text: "Applies from the next turn",
+      note: true,
+    });
+    expect(controlsHelp(false, true, "Asks first")).toEqual({
+      text: "Sent to a model that sees images",
+      note: true,
+    });
+    expect(controlsHelp(false, false, "Asks first")).toEqual({
+      text: "Asks first",
+      note: false,
+    });
   });
 });

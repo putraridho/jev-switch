@@ -67,3 +67,26 @@ export function tokensLine(
   }
   return any ? `${count.format(input)} in · ${count.format(output)} out` : "";
 }
+
+/** The line beside the composer's mode, model and orchestrate controls. */
+export interface ControlsHelp {
+  text: string;
+  /** Worth noticing (styled as a note rather than plain help). */
+  note: boolean;
+}
+
+/**
+ * What the line beside the controls says: that a change waits for the next turn when the
+ * engine was busy (a running turn keeps the settings it started with), else that the
+ * attached image picks a model that sees images, else what the mode does.
+ */
+export function controlsHelp(
+  settingsPending: boolean,
+  hasImage: boolean,
+  modeHelp: string,
+): ControlsHelp {
+  if (settingsPending)
+    return { text: "Applies from the next turn", note: true };
+  if (hasImage) return { text: "Sent to a model that sees images", note: true };
+  return { text: modeHelp, note: false };
+}

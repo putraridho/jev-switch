@@ -3,10 +3,10 @@
 use crate::attachments::{self, MAX_PER_MESSAGE};
 use crate::engine_bridge::{
     build_engine, catalog_models, history_entry, history_page, name_session, provider_statuses,
-    resolve_permission, resume_session, run_turn, session_path, to_engine_mode, to_engine_pin,
-    transcript, CancelToken, ChatSink, DesktopChatUi, EngineHandle, PermissionMap, TOOL_EDIT,
-    TOOL_RESULT,
+    resolve_permission, resume_session, run_turn, session_path, transcript, CancelToken, ChatSink,
+    DesktopChatUi, EngineHandle, PermissionMap, TOOL_EDIT, TOOL_RESULT,
 };
+use crate::settings::PendingSettings;
 use jev_chat_core::ipc::{
     ChatAttachResult, ChatAttachment, ChatDirListing, ChatEvent, ChatHistoryPage, ChatMessage,
     ChatMode, ChatPermissionReply, ChatPin, ChatRole, ChatSessionState, ChatToolCall,
@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use tokio::sync::{broadcast, mpsc, Mutex as AsyncMutex};
+use tokio::sync::{broadcast, mpsc, Mutex as AsyncMutex, MutexGuard as AsyncMutexGuard};
 
 /// The most sessions one history page carries.
 pub const HISTORY_PAGE_MAX: usize = 200;
@@ -98,6 +98,9 @@ fn merge_tool(tools: &mut Vec<ChatToolCall>, tool: &ChatToolCall) {
 pub struct ChatServiceHandle {
     state: Arc<Mutex<ChatSessionState>>,
     engine: Arc<AsyncMutex<Option<EngineHandle>>>,
+    /// Setting changes made while the engine was busy; it gets them when next free.
+    /// Locked after `state` when both are held.
+    pending: Arc<Mutex<PendingSettings>>,
     cancel: Arc<Mutex<Option<CancelToken>>>,
     pending_perms: PermissionMap,
     events: broadcast::Sender<ChatEvent>,
@@ -127,6 +130,7 @@ impl ChatServiceHandle {
             pin: ChatPin::Auto,
             routing_enabled: true,
             orchestrate: false,
+            settings_pending: false,
             jev_key_present: false,
             title: None,
             session_path: None,
@@ -151,6 +155,7 @@ impl ChatServiceHandle {
         let handle = Self {
             state,
             engine,
+            pending: Arc::new(Mutex::new(PendingSettings::default())),
             cancel: Arc::new(Mutex::new(None)),
             pending_perms: Arc::new(Mutex::new(HashMap::new())),
             events,
@@ -220,7 +225,7 @@ impl ChatServiceHandle {
             }
             service.emit_full_state();
             // Saved as the session's name, so the history (here and in the terminal) shows it.
-            let mut eng_guard = service.engine.lock().await;
+            let mut eng_guard = service.lock_engine().await;
             if service.session_gen.load(Ordering::SeqCst) == generation {
                 if let Some(eng) = eng_guard.as_mut() {
                     name_session(eng, &title);
@@ -262,24 +267,55 @@ impl ChatServiceHandle {
         });
     }
 
+    /// The engine, with every setting change it has not had yet applied: whoever takes the
+    /// engine (a turn above all) runs it with the settings the UI shows.
+    async fn lock_engine(&self) -> AsyncMutexGuard<'_, Option<EngineHandle>> {
+        let mut eng_guard = self.engine.lock().await;
+        self.apply_pending(&mut eng_guard);
+        eng_guard
+    }
+
+    /// Hands the kept setting changes to the engine held in `eng_guard`, if one is built.
+    fn apply_pending(&self, eng_guard: &mut Option<EngineHandle>) {
+        let Some(eng) = eng_guard.as_mut() else {
+            return;
+        };
+        let changes = {
+            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            st.settings_pending = false;
+            std::mem::take(&mut *self.pending.lock().unwrap_or_else(PoisonError::into_inner))
+        };
+        if !changes.is_empty() {
+            changes.apply_to(eng);
+            self.emit_full_state();
+        }
+    }
+
+    /// The settings a new engine is built with, from `st`: the engine will have every change
+    /// made so far, so none is kept for it.
+    fn settings_for_build(&self, st: &mut ChatSessionState) -> (ChatMode, bool, ChatPin, bool) {
+        st.settings_pending = false;
+        *self.pending.lock().unwrap_or_else(PoisonError::into_inner) = PendingSettings::default();
+        (st.mode, st.orchestrate, st.pin.clone(), st.routing_enabled)
+    }
+
     async fn ensure_engine(&self) -> Result<(), CommandError> {
         let mut eng_guard = self.engine.lock().await;
         if eng_guard.is_some() {
             return Ok(());
         }
-        let (dir, mode, orchestrate, pin, routing_enabled) = {
-            let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let (dir, (mode, orchestrate, pin, routing_enabled)) = {
+            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             (
                 PathBuf::from(&st.workspace),
-                st.mode,
-                st.orchestrate,
-                st.pin.clone(),
-                st.routing_enabled,
+                self.settings_for_build(&mut st),
             )
         };
         let built = build_engine(dir, mode, orchestrate, &pin, routing_enabled).await;
         let providers = provider_statuses(&built.engine);
         *eng_guard = Some(built.engine);
+        // Changes made while it booted.
+        self.apply_pending(&mut eng_guard);
         {
             let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             st.jev_key_present = built.jev_key_present;
@@ -389,7 +425,7 @@ impl ChatServiceHandle {
         let service = self.clone();
         self.rt.spawn(async move {
             let _ = service.ensure_engine().await;
-            let mut eng_guard = service.engine.lock().await;
+            let mut eng_guard = service.lock_engine().await;
             let Some(eng) = eng_guard.as_mut() else {
                 let mut st = service.state.lock().unwrap_or_else(PoisonError::into_inner);
                 st.busy = false;
@@ -526,7 +562,10 @@ impl ChatServiceHandle {
     }
 
     /// Starts a fresh engine in `dir` with the current settings and an empty conversation.
+    /// The engine is held while the new one is built, so a setting changed meanwhile is kept
+    /// for the new engine rather than given to the old one.
     async fn switch_workspace(&self, dir: PathBuf) {
+        let mut eng_guard = self.engine.lock().await;
         let (mode, orchestrate, pin, routing_enabled) = {
             let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             st.workspace = dir.to_string_lossy().into_owned();
@@ -535,14 +574,13 @@ impl ChatServiceHandle {
             st.session_path = None;
             st.notes.clear();
             st.active_route = None;
-            (st.mode, st.orchestrate, st.pin.clone(), st.routing_enabled)
+            self.settings_for_build(&mut st)
         };
         let built = build_engine(dir, mode, orchestrate, &pin, routing_enabled).await;
         let providers = provider_statuses(&built.engine);
-        {
-            let mut eng_guard = self.engine.lock().await;
-            *eng_guard = Some(built.engine);
-        }
+        *eng_guard = Some(built.engine);
+        self.apply_pending(&mut eng_guard);
+        drop(eng_guard);
         let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         st.jev_key_present = built.jev_key_present;
         st.providers = providers;
@@ -596,7 +634,7 @@ impl ChatServiceHandle {
         if Path::new(&self.state().workspace) != project.as_path() {
             self.switch_workspace(project).await;
         }
-        let mut eng_guard = self.engine.lock().await;
+        let mut eng_guard = self.lock_engine().await;
         let eng = eng_guard.as_mut().ok_or(CommandError::Internal)?;
         resume_session(eng, Path::new(&entry.path))?;
         let messages = transcript(eng, || self.next_id());
@@ -623,47 +661,50 @@ impl ChatServiceHandle {
 
     /// Updates permission mode (`Ask`, `Edit`, `Plan`, `Auto`).
     pub async fn set_mode(&self, mode: ChatMode) -> Result<ChatSessionState, CommandError> {
-        {
-            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(self.change_settings(|st, pending| {
             st.mode = mode;
-        }
-        if let Ok(mut eng_guard) = self.engine.try_lock() {
-            if let Some(eng) = eng_guard.as_mut() {
-                eng.set_mode(to_engine_mode(mode));
-            }
-        }
-        self.emit_full_state();
-        Ok(self.state())
+            pending.mode(mode);
+        }))
     }
 
-    /// Updates model routing pin (`Auto`, `Provider`, or `Model`).
+    /// Updates model routing pin (`Auto`, `Provider`, or `Model`). Pinning a provider whose
+    /// backend rerouted an earlier turn runs the next turn on it again (as `/model` does).
     pub async fn set_pin(&self, pin: ChatPin) -> Result<ChatSessionState, CommandError> {
-        {
-            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(self.change_settings(|st, pending| {
             st.pin = pin.clone();
-        }
-        if let Ok(mut eng_guard) = self.engine.try_lock() {
-            if let Some(eng) = eng_guard.as_mut() {
-                eng.set_pin(to_engine_pin(&pin));
-            }
-        }
-        self.emit_full_state();
-        Ok(self.state())
+            pending.pin(pin);
+        }))
     }
 
     /// Toggles `/orchestrate` delegation.
     pub async fn set_orchestrate(&self, on: bool) -> Result<ChatSessionState, CommandError> {
+        Ok(self.change_settings(|st, pending| {
+            st.orchestrate = on;
+            pending.orchestrate(on);
+        }))
+    }
+
+    /// Records a setting change and gives it to the engine now when the engine is free.
+    /// When it is busy (booting, or running a turn, which keeps the settings it started
+    /// with) the change is kept and applied before the next turn; the returned state says so
+    /// with `settings_pending`.
+    fn change_settings(
+        &self,
+        change: impl FnOnce(&mut ChatSessionState, &mut PendingSettings),
+    ) -> ChatSessionState {
         {
             let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-            st.orchestrate = on;
+            change(
+                &mut st,
+                &mut self.pending.lock().unwrap_or_else(PoisonError::into_inner),
+            );
+            st.settings_pending = true;
         }
         if let Ok(mut eng_guard) = self.engine.try_lock() {
-            if let Some(eng) = eng_guard.as_mut() {
-                eng.set_orchestrate(on);
-            }
+            self.apply_pending(&mut eng_guard);
         }
         self.emit_full_state();
-        Ok(self.state())
+        self.state()
     }
 
     /// Clears the current conversation (`/new`).
@@ -675,7 +716,7 @@ impl ChatServiceHandle {
             }
         }
         {
-            let mut eng_guard = self.engine.lock().await;
+            let mut eng_guard = self.lock_engine().await;
             if let Some(eng) = eng_guard.as_mut() {
                 eng.new_session();
             }
@@ -774,6 +815,134 @@ mod tests {
         assert_eq!(tools[0].edit.as_ref(), Some(&edit));
         merge_tool(&mut tools, &row(TOOL_RESULT, Some(false), None));
         assert_eq!((tools.len(), tools[0].ok), (1, Some(false)));
+    }
+
+    use crate::engine_bridge::{to_engine_mode, to_engine_pin};
+    use jev_usage_core::provider::ProviderKey;
+
+    fn codex() -> ChatPin {
+        ChatPin::Provider {
+            provider: ProviderKey::Codex,
+        }
+    }
+
+    /// The engine's own mode, pin and orchestrate, comparable with [`wanted`].
+    fn engine_settings(eng: &EngineHandle) -> String {
+        format!("{:?} {:?} {}", eng.mode(), eng.pin(), eng.orchestrate())
+    }
+
+    /// What the engine has once it runs with these UI settings.
+    fn wanted(mode: ChatMode, pin: &ChatPin, on: bool) -> String {
+        format!("{:?} {:?} {on}", to_engine_mode(mode), to_engine_pin(pin))
+    }
+
+    async fn change_all(handle: &ChatServiceHandle) -> ChatSessionState {
+        handle.set_mode(ChatMode::Plan).await.unwrap();
+        handle.set_pin(codex()).await.unwrap();
+        handle.set_orchestrate(true).await.unwrap()
+    }
+
+    #[test]
+    fn changes_made_during_a_turn_reach_the_next_turn() {
+        let tmp = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let handle = ChatServiceHandle::start(tmp.path().to_path_buf(), None, rt.handle().clone());
+        rt.block_on(async {
+            handle.ensure_engine().await.unwrap();
+            // A running turn holds the engine.
+            let turn = handle.engine.lock().await;
+            let st = change_all(&handle).await;
+            assert_eq!(
+                (st.mode, st.pin.clone(), st.orchestrate),
+                (ChatMode::Plan, codex(), true)
+            );
+            assert!(
+                st.settings_pending,
+                "the UI is told the change applies from the next turn"
+            );
+            let running = engine_settings(turn.as_ref().unwrap());
+            assert_eq!(
+                running,
+                wanted(ChatMode::Edit, &ChatPin::Auto, false),
+                "the running turn keeps its settings"
+            );
+            drop(turn);
+
+            // The next turn takes the engine the way `send_prompt` does.
+            let next = handle.lock_engine().await;
+            assert_eq!(
+                engine_settings(next.as_ref().unwrap()),
+                wanted(ChatMode::Plan, &codex(), true)
+            );
+            drop(next);
+            assert!(!handle.state().settings_pending);
+
+            // With the engine free, a change applies at once.
+            let st = handle.set_mode(ChatMode::Ask).await.unwrap();
+            assert!(!st.settings_pending);
+            let eng = handle.engine.lock().await;
+            assert_eq!(eng.as_ref().unwrap().mode(), to_engine_mode(ChatMode::Ask));
+        });
+    }
+
+    #[test]
+    fn changes_made_while_the_engine_boots_reach_the_first_turn() {
+        let tmp = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let handle = ChatServiceHandle::start(tmp.path().to_path_buf(), None, rt.handle().clone());
+        rt.block_on(async {
+            // Startup boot holds the engine lock with no engine built yet: wait until it does
+            // (or has finished), then change everything.
+            for _ in 0..1000 {
+                if handle.engine.try_lock().is_err() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+            let st = change_all(&handle).await;
+            assert_eq!(
+                (st.mode, st.pin, st.orchestrate),
+                (ChatMode::Plan, codex(), true)
+            );
+            handle.ensure_engine().await.unwrap();
+            // Checked under the bare lock: boot itself handed over the changes.
+            let eng = handle.engine.lock().await;
+            assert_eq!(
+                engine_settings(eng.as_ref().unwrap()),
+                wanted(ChatMode::Plan, &codex(), true)
+            );
+            drop(eng);
+            assert!(!handle.state().settings_pending);
+        });
+    }
+
+    #[test]
+    fn a_change_during_a_workspace_switch_reaches_the_new_engine() {
+        let tmp = tempfile::tempdir().unwrap();
+        let other = tmp.path().join("other");
+        std::fs::create_dir(&other).unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let handle = ChatServiceHandle::start(tmp.path().to_path_buf(), None, rt.handle().clone());
+        rt.block_on(async {
+            handle.ensure_engine().await.unwrap();
+            let switching = {
+                let h = handle.clone();
+                tokio::spawn(async move { h.switch_workspace(other).await })
+            };
+            for _ in 0..1000 {
+                if handle.state().workspace.ends_with("other") {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+            change_all(&handle).await;
+            switching.await.unwrap();
+            let eng = handle.engine.lock().await;
+            assert_eq!(
+                engine_settings(eng.as_ref().unwrap()),
+                wanted(ChatMode::Plan, &codex(), true)
+            );
+        });
     }
 
     #[test]

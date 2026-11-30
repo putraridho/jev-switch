@@ -337,6 +337,10 @@ pub struct ChatSessionState {
     pub routing_enabled: bool,
     /// Whether `/orchestrate` delegation is enabled.
     pub orchestrate: bool,
+    /// True while a mode, pin or orchestrate change above has not reached the engine yet
+    /// because it was busy (starting up, or running a turn, which keeps the settings it
+    /// started with). The change applies from the next turn.
+    pub settings_pending: bool,
     /// True when `JEV_API_KEY` or `TYPESAFE_API_KEY` is configured.
     pub jev_key_present: bool,
     /// A short title a model wrote for the session after its first reply; `None` until then

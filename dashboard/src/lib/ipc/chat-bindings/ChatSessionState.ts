@@ -33,6 +33,12 @@ export type ChatSessionState = {
    */
   orchestrate: boolean;
   /**
+   * True while a mode, pin or orchestrate change above has not reached the engine yet
+   * because it was busy (starting up, or running a turn, which keeps the settings it
+   * started with). The change applies from the next turn.
+   */
+  settings_pending: boolean;
+  /**
    * True when `JEV_API_KEY` or `TYPESAFE_API_KEY` is configured.
    */
   jev_key_present: boolean;
