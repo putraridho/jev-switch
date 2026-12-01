@@ -3,6 +3,7 @@
 // 12:33 in Asia/Jakarta, the instant the format vectors use; screen tests freeze the page
 // clock there so every figure and baseline is reproducible.
 
+import { workspaceFixture } from "../workspace/fixtures";
 import type { HistoryPoint } from "./bindings/HistoryPoint";
 import type { HistorySeries } from "./bindings/HistorySeries";
 import type { MeterView } from "./bindings/MeterView";
@@ -205,6 +206,7 @@ const empty: MockScript = {
   history: sampleHistory(),
   chat: sampleChatState(),
   chatHistory: sampleChatHistory(),
+  workspace: workspaceFixture("full"),
   diagnostics: {
     app_version: "0.1.0",
     sources: [
@@ -465,6 +467,7 @@ function codexFailing(): UsageView {
 function fixture(name: FixtureName): MockScript {
   return {
     ...empty,
+    workspace: workspaceFixture("full"),
     settings: { ...empty.settings, first_run_seen: name !== "first_run" },
     fail: name === "history_failed" ? { getHistory: { code: "io" } } : {},
     snapshot: {

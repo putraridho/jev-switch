@@ -14,10 +14,12 @@ import type { ChatDirListing } from "./chat-bindings/ChatDirListing";
 import type { ChatEvent } from "./chat-bindings/ChatEvent";
 import type { ChatSessionState } from "./chat-bindings/ChatSessionState";
 import type { IpcClient } from "./client";
+import { createTauriWorkspaceClient } from "../workspace/tauri";
 
 /** The client the real app uses. */
 export function createTauriClient(): IpcClient {
   return {
+    ...createTauriWorkspaceClient(),
     getSnapshot: () =>
       invoke<Outcome<Snapshot>>("get_snapshot").catch(() => ({
         status: "error",

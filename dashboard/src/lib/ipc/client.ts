@@ -22,9 +22,11 @@ import type { ChatMode } from "./chat-bindings/ChatMode";
 import type { ChatPermissionReply } from "./chat-bindings/ChatPermissionReply";
 import type { ChatPin } from "./chat-bindings/ChatPin";
 import type { ChatSessionState } from "./chat-bindings/ChatSessionState";
+import type { WorkspaceClient } from "../workspace/client";
 
-/** The usage and coding-agent chat commands and events. Every command resolves with `Outcome`. */
-export interface IpcClient {
+/** The usage, coding-agent chat and workspace (MCP, skills, permissions) commands and
+    events. Every command resolves with `Outcome` (workspace changes with `WorkspaceOutcome`). */
+export interface IpcClient extends WorkspaceClient {
   getSnapshot(): Promise<Outcome<Snapshot>>;
   refresh(target: RefreshTarget): Promise<Outcome<null>>;
   getHistory(query: HistoryQuery): Promise<Outcome<HistorySeries>>;

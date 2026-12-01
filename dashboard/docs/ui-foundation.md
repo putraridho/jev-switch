@@ -63,6 +63,8 @@ all go through it.
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Panel`                                                | Titled bordered group: title, purpose, action snippet. Stack with `gap: var(--panel-gap)` on `--color-desk`.                                                                                                                             |
 | `SettingRow`                                           | Label, helper, meta, control on the right; `dependent`, `dimmed`, `stack` (control under the text at compact). The `control` snippet gets `{ labelId, helperId }`.                                                                       |
+| `Toggle`                                               | A bare switch for a SettingRow control (`{...ids}` names it from the row). The control shows the stored value; the caller decides.                                                                                                       |
+| `Highlight`                                            | Text with search words marked in `--color-mark`; `SettingRow` takes `highlight` to mark its label and helper.                                                                                                                            |
 | `SegmentedControl`                                     | Radio group (default) or `kind="nav"` (aria-current). `tone` paper/ink, `stretch`, `mono`, `short` labels at compact.                                                                                                                    |
 | `PreviewTiles` + `ThemePreview`                        | Picture tiles over native radios; the theme previews.                                                                                                                                                                                    |
 | `Keycap`                                               | `<kbd>` cap; `spoken` for glyphs like ",".                                                                                                                                                                                               |
@@ -76,7 +78,7 @@ all go through it.
 | `modal.ts`                                             | What every modal shares: native `<dialog>` + showModal, Esc via `escape.ts`, focus in to `[data-autofocus]` and back to the opener.                                                                                                      |
 | `motion.ts`, `presence.svelte.ts`, `design/motion.css` | Keyframes driven by the spring tokens; `Presence` keeps a closing surface mounted until its exit animation ends. Svelte transitions and inline styles are banned by lint (CSP), so motion is CSS. Reduced motion makes every duration 0. |
 
-`base.css` adds `button.danger`, `.list-row` (hover, pressed, selected with a 3 px ink
+`base.css` adds `button.danger`, `button.danger-fill` (a destructive dialog's confirm), `.sr-only`, `.list-row` (hover, pressed, selected with a 3 px ink
 bar, inset focus) and `.focus-inset`.
 
 Each component has a vitest test (`src/lib/ui/*.test.ts`) and a gallery entry

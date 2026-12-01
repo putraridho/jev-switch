@@ -12,6 +12,8 @@ import type { ChatEvent } from "./chat-bindings/ChatEvent";
 import type { ChatHistoryEntry } from "./chat-bindings/ChatHistoryEntry";
 import type { ChatSessionState } from "./chat-bindings/ChatSessionState";
 import type { IpcClient } from "./client";
+import type { WorkspaceScript } from "../workspace/fixtures";
+import { createMockWorkspaceClient } from "../workspace/mock";
 
 /** Everything a mock client answers with. */
 export type MockScript = {
@@ -24,6 +26,8 @@ export type MockScript = {
   chatHistory: ChatHistoryEntry[];
   /** The engine never answers its first state: the agent is still starting. */
   holdChatState?: boolean;
+  /** The chat folder's MCP servers, skills and permission rules. */
+  workspace: WorkspaceScript;
   fail: Partial<
     Record<
       | "refresh"
@@ -74,8 +78,17 @@ export interface MockIpcClient extends IpcClient {
   readonly calls: readonly MockCall[];
 }
 
+/** How the mock behaves beyond its script. */
+export type MockOptions = {
+  /** How long a workspace reload or change takes (0 in unit tests). */
+  workspaceDelayMs?: number;
+};
+
 /** A mock client that answers from `script`. */
-export function createMockClient(script: MockScript): MockIpcClient {
+export function createMockClient(
+  script: MockScript,
+  options: MockOptions = {},
+): MockIpcClient {
   const calls: MockCall[] = [];
   const snapshots = new Set<(snapshot: Snapshot) => void>();
   const routes = new Set<(route: Route) => void>();
@@ -190,6 +203,12 @@ export function createMockClient(script: MockScript): MockIpcClient {
   }
 
   return {
+    ...createMockWorkspaceClient(
+      script.workspace,
+      options.workspaceDelayMs === undefined
+        ? {}
+        : { delayMs: options.workspaceDelayMs },
+    ),
     getSnapshot: () => {
       calls.push({ command: "getSnapshot" });
       return Promise.resolve({ status: "ok", value: currentSnapshot });

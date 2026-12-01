@@ -144,58 +144,6 @@ test.describe("copy and retry", () => {
   });
 });
 
-test.describe("settings", () => {
-  test("a warn level at critical is explained next to the field", async ({
-    page,
-  }) => {
-    await open(page, { name: "settings" });
-    const warn = page.getByLabel("Warning (%)");
-    await warn.fill("96");
-    await warn.blur();
-    const message = page.getByText("Warn must be below critical (95)");
-    await expect(message).toBeVisible();
-    await expect(warn).toHaveAttribute("aria-invalid", "true");
-    await expect(warn).toHaveValue("80");
-    await expectNoAxeViolations(page);
-    await expect(page).toHaveScreenshot("settings-invalid.png", {
-      fullPage: true,
-    });
-  });
-
-  test("the diagnostics open to the version, the sizes and each source", async ({
-    page,
-  }) => {
-    await open(page, { name: "settings" });
-    await page.getByText("About and diagnostics").click();
-    await expect(
-      page.getByText(/Flashboard 0\.1\.0 · history 1\.2 MB/),
-    ).toBeVisible();
-    await expect(page.getByText("Claude gateway log")).toBeVisible();
-    await expect(page.getByText(/last problem: offline/)).toBeVisible();
-    await expectNoAxeViolations(page);
-    await expect(page).toHaveScreenshot("settings-diagnostics.png", {
-      fullPage: true,
-    });
-  });
-
-  test("turning on the live check asks first, and Escape closes the question", async ({
-    page,
-  }) => {
-    await open(page, { name: "settings" });
-    await page.getByRole("switch", { name: /Claude live check/ }).check();
-    await expect(
-      page.getByRole("dialog", { name: "Turn on the Claude live check?" }),
-    ).toBeVisible();
-    await expectNoAxeViolations(page);
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog")).toBeHidden();
-    await expect(
-      page.getByRole("switch", { name: /Claude live check/ }),
-    ).not.toBeChecked();
-    await expect(page).toHaveTitle("Flashboard: Settings");
-  });
-});
-
 test.describe("first run", () => {
   for (const theme of themes) {
     test(`shows once, passes axe and Continue moves on (${theme})`, async ({

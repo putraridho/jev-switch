@@ -7,6 +7,7 @@ import { tray } from "./attachments.svelte";
 import { chat, initChat } from "./chat.svelte";
 import { initQueries } from "./queries";
 import { initSettings } from "./settings.svelte";
+import { initWorkspace } from "../workspace/store.svelte";
 import { initUsage } from "./usage.svelte";
 
 export { announce } from "./announce.svelte";
@@ -27,6 +28,7 @@ export async function initStores(
   seed: ChatSeed | null = null,
 ): Promise<() => void> {
   initQueries(client);
+  initWorkspace(client);
   const unsubscribeUsage = await initUsage(client);
   tray.init(client);
   if (seed !== null) applySeed(seed);

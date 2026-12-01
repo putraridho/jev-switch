@@ -9,7 +9,13 @@
   import { syncTheme } from "./lib/boot";
   import ToastHost from "./lib/ui/ToastHost.svelte";
   import { router } from "./lib/router.svelte";
-  import { handleKey, zoomNext, type KeyEnv } from "./lib/shortcuts";
+  import {
+    behaviourId,
+    handleKey,
+    zoomNext,
+    type KeyEnv,
+  } from "./lib/shortcuts";
+  import { settingsNav } from "./lib/settings/nav.svelte";
   import { settings } from "./lib/stores/settings.svelte";
   import { usage } from "./lib/stores/usage.svelte";
   import Overview from "./screens/Overview.svelte";
@@ -30,6 +36,8 @@
       void refreshAll();
     },
     openSettings: (target) => {
+      // `?` opens the list of keys: Settings › Keyboard.
+      if (target === behaviourId) settingsNav.go("keyboard");
       if (router.route.name !== "settings")
         router.go({ name: "settings" }, target);
       else void focusById(target);

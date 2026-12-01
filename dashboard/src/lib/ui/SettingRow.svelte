@@ -9,6 +9,7 @@
      fields); otherwise it stays on the right and the text wraps. -->
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import Highlight from "./Highlight.svelte";
   import type { RowIds } from "./types";
 
   interface Props {
@@ -23,6 +24,8 @@
     /** At compact, the control goes under the text, full width. */
     stack?: boolean;
     control?: Snippet<[RowIds]>;
+    /** Search words to mark in the label and helper. */
+    highlight?: string;
   }
 
   const {
@@ -33,6 +36,7 @@
     dimmed = false,
     stack = false,
     control,
+    highlight = "",
   }: Props = $props();
 
   const uid = $props.id();
@@ -44,9 +48,11 @@
 
 <div class="row fb-setting-row" class:dependent class:dimmed class:stack>
   <div class="text">
-    <span class="label" id={ids.labelId}>{label}</span>
+    <span class="label" id={ids.labelId}
+      ><Highlight text={label} query={highlight} /></span
+    >
     {#if helper !== undefined}<span class="helper" id={ids.helperId}
-        >{helper}</span
+        ><Highlight text={helper} query={highlight} /></span
       >{/if}
     {#if meta}<span class="meta">{@render meta()}</span>{/if}
   </div>

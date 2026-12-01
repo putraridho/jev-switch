@@ -72,6 +72,40 @@ const screens: readonly Screen[] = [
   { key: "settings", url: "/#view=settings", scope: "body" },
   // The tray's path form opens the same views (UI-03).
   { key: "settings-path", url: "/#/settings", scope: "body" },
+  { key: "settings-limits", url: "/#view=settings&page=limits", scope: "body" },
+  {
+    key: "settings-appearance",
+    url: "/#view=settings&page=appearance",
+    scope: "body",
+  },
+  {
+    key: "settings-startup",
+    url: "/#view=settings&page=startup",
+    scope: "body",
+  },
+  {
+    key: "settings-keyboard",
+    url: "/#view=settings&page=keyboard",
+    scope: "body",
+  },
+  {
+    key: "settings-diagnostics",
+    url: "/#view=settings&page=diagnostics",
+    scope: "body",
+  },
+  { key: "settings-mcp", url: "/#view=settings&page=mcp", scope: "body" },
+  {
+    key: "settings-mcp-add",
+    url: "/#view=settings&page=mcp&add=1",
+    scope: "body",
+  },
+  { key: "settings-skills", url: "/#view=settings&page=skills", scope: "body" },
+  {
+    key: "settings-permissions",
+    url: "/#view=settings&page=permissions",
+    scope: "body",
+  },
+  { key: "settings-search", url: "/#view=settings&q=tray", scope: "body" },
 ];
 
 const defaultFixture: FixtureName = "mixed";

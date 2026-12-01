@@ -53,6 +53,28 @@
   closing the folder picker; the conversation and long code blocks scroll from the
   keyboard; and a long paste that does not fit in a full tray stays in the message instead
   of being lost.
+- Settings is redesigned. Its pages sit in four groups: Usage (Providers, Limits & alerts),
+  App (Appearance, Startup & tray, Keyboard), Workspace for the chat's folder (MCP servers,
+  Skills, Permissions) and About (Diagnostics). A wide window shows a left nav, a medium one
+  a page picker, and a narrow one a list of pages you open one at a time. Every page is
+  made of titled panels, every change saves at once and says "✓ Saved" (or "Not saved",
+  and the control goes back), and four pages can be reset to their defaults after a
+  confirmation that lists what changes.
+- Providers shows each provider's live status and when it last updated, with Details and
+  Check all. Limits & alerts sets the warning and critical marks by dragging them along a
+  dot rail (or typing), with a live preview of a real meter, and explains a refused value
+  next to the field. Notifications gained "Tell me when Chat is waiting for me". Theme is
+  picked from preview tiles, zoom and clock from segmented controls (the zoom can no
+  longer be set to a value it does not support), and shortcuts are drawn as keycaps.
+- New: MCP servers, Skills and Permissions for the chat's folder, each grouped by where it
+  is set up and naming its file. Add a server (written to the project's `.mcp.json`), sign
+  in, reload, copy its command or remove it; add a skill from a folder, a git URL or
+  skills.sh, turn skills on or off, or remove them; add a rule or remove one with Undo.
+- Search settings with Ctrl F: matching rows appear with their live controls and the
+  matched words marked, along with matching servers, skills and rules.
+- Each "Saved" is spoken again, even twice in a minute, and Settings switches are named by
+  their label alone (the helper is their description).
+
 - The Theme setting (System, Light, Dark) now changes the app's colours. Before, only a
   test URL could switch them.
 - Opening Chat, Settings or a provider from the tray on a fresh window now lands on that
