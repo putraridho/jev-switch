@@ -1,28 +1,26 @@
+<!-- One provider with its History (usage-provider-*.png).
+
+     - compact: the header carries Back and the name; the windows stack, each waffle beside
+       its number; History below with the meter select and the range pills on one row.
+     - medium: the serif title with Back; two large waffles side by side; History below.
+     - wide and wide+: waffles on the left and History on the right, so the chart is above
+       the fold.
+     Padding and type follow the Usage fluid rules (CHANGES-usage). -->
 <script lang="ts">
-  import { retryProvider } from "../lib/actions";
   import BalanceFigure from "../lib/components/primitives/BalanceFigure.svelte";
-  import CommandLine from "../lib/components/primitives/CommandLine.svelte";
-  import ErrorState from "../lib/components/primitives/ErrorState.svelte";
   import IconButton from "../lib/components/primitives/IconButton.svelte";
   import LoadingWaffle from "../lib/components/primitives/LoadingWaffle.svelte";
+  import MeterPlaceholder from "../lib/components/primitives/MeterPlaceholder.svelte";
   import MeterRow from "../lib/components/primitives/MeterRow.svelte";
   import NoSource from "../lib/components/primitives/NoSource.svelte";
   import PlanTag from "../lib/components/primitives/PlanTag.svelte";
-  import StaleRow from "../lib/components/primitives/StaleRow.svelte";
   import HistorySection from "../lib/components/shell/HistorySection.svelte";
-  import {
-    retryable,
-    planName,
-    providerName,
-    setupCopy,
-    staleNote,
-    unavailableCopy,
-  } from "../lib/copy";
-  import { money } from "../lib/format";
-  import type { ProviderKey } from "../lib/ipc/bindings/ProviderKey";
+  import UsageStatus from "../lib/components/shell/UsageStatus.svelte";
+  import ProviderNotice from "../lib/components/usage/ProviderNotice.svelte";
+  import { planName, providerName } from "../lib/copy";
+  import { money, windowName } from "../lib/format";
+  import { placeholderWindows } from "../lib/overview";
   import { router } from "../lib/router.svelte";
-  import { clock } from "../lib/stores/clock.svelte";
-  import { settings } from "../lib/stores/settings.svelte";
   import { usage } from "../lib/stores/usage.svelte";
   import { viewport } from "../lib/viewport.svelte";
 
@@ -35,29 +33,19 @@
         )
       : undefined,
   );
-  const size = $derived(viewport.wide ? "large" : "medium");
-  const note = $derived(
-    provider === undefined
-      ? null
-      : staleNote(
-          provider.provider,
-          provider.usage,
-          clock.now,
-          settings.value.hour_cycle,
-        ),
-  );
-  const plan = $derived(
+  const reading = $derived(
     provider?.usage.state === "known" || provider?.usage.state === "stale"
-      ? provider.usage.reading.plan
+      ? provider.usage.reading
       : null,
   );
-
-  function retry(key: ProviderKey): void {
-    void retryProvider(key, providerName[key]);
-  }
+  const failing = $derived(
+    provider?.usage.state === "stale" &&
+      provider.usage.cause.kind === "failing",
+  );
+  const layout = $derived(viewport.cls === "compact" ? "beside" : "stack");
 </script>
 
-<section class="detail" aria-label="Provider detail">
+<section class="detail usage-page" aria-label="Provider detail">
   <div class="title">
     <IconButton
       label="Back"
@@ -69,128 +57,219 @@
     <h1 id="view-title" tabindex="-1">
       {provider ? providerName[provider.provider] : "Provider"}
     </h1>
-    {#if plan}<PlanTag plan={planName(plan)} />{/if}
+    {#if reading?.plan}<PlanTag plan={planName(reading.plan)} />{/if}
   </div>
+  <!-- At compact the header holds Back and the name; the freshness sits here. -->
+  <p class="compact-status"><UsageStatus refresh={false} /></p>
   {#if provider}
-    {@const state = provider.usage}
     {@const key = provider.provider}
-    {#if state.state === "known" || state.state === "stale"}
-      {@const reading = state.reading}
-      {@const failing =
-        state.state === "stale" && state.cause.kind === "failing"}
-      {#if note}
-        <div class="note-row">
-          <StaleRow text={note} />
-          {#if failing}
-            <button
-              type="button"
-              class="small"
-              onclick={() => {
-                retry(key);
-              }}>Retry</button
-            >
-          {/if}
-        </div>
-      {/if}
-      <div class="readings">
-        {#each reading.meters as meter (meter.id)}
-          {#if meter.kind === "window"}
-            <MeterRow
-              provider={key}
-              {meter}
-              observedAt={reading.observed_at}
-              {size}
-              stale={failing}
-            />
-          {:else}
-            <BalanceFigure
-              amount={money(meter.total_micros, meter.currency)}
-              caption={meter.usable ? "Available" : "Not usable"}
-              low={meter.severity === "warn" || meter.severity === "critical"}
-            />
-          {/if}
-        {/each}
-      </div>
-      <HistorySection provider={key} meters={reading.meters} />
-    {:else if state.state === "pending"}
-      <LoadingWaffle {size} announcement="Checking {providerName[key]}" />
-    {:else if state.state === "not_configured"}
-      {@const copy = setupCopy(state.setup, key)}
-      {#snippet command()}<CommandLine command={copy.command ?? ""} />{/snippet}
-      <ErrorState
-        message={copy.text}
-        {...copy.command === undefined ? {} : { command }}
-      />
-    {:else if state.state === "unavailable"}
-      {@const copy = unavailableCopy(state.reason, key)}
-      {#snippet command()}<CommandLine command={copy.command ?? ""} />{/snippet}
-      {#snippet action()}<button
-          type="button"
-          onclick={() => {
-            retry(key);
-          }}>Retry</button
-        >{/snippet}
-      <ErrorState
-        message={copy.text}
-        {...copy.command === undefined ? {} : { command }}
-        {...retryable(state.reason) ? { action } : {}}
-      />
-    {:else}
+    {@const state = provider.usage}
+    {#if state.state === "unsupported"}
       <NoSource names={[providerName[key]]} />
+    {:else}
+      <div class="body" class:with-history={reading !== null}>
+        <div class="meters">
+          <ProviderNotice {provider} />
+          <div class="windows">
+            {#if reading !== null}
+              {#each reading.meters as meter (meter.id)}
+                {#if meter.kind === "window"}
+                  <MeterRow
+                    provider={key}
+                    {meter}
+                    observedAt={reading.observed_at}
+                    size="fluid"
+                    {layout}
+                    stale={failing}
+                  />
+                {:else}
+                  <BalanceFigure
+                    amount={money(meter.total_micros, meter.currency)}
+                    caption={meter.usable ? "Available" : "Not usable"}
+                    low={meter.severity === "warn" ||
+                      meter.severity === "critical"}
+                  />
+                {/if}
+              {/each}
+            {:else if state.state === "pending" && placeholderWindows(key).length === 0}
+              <LoadingWaffle
+                size="fluid"
+                announcement="Checking {providerName[key]}"
+              />
+            {:else}
+              {#each placeholderWindows(key) as window, i (i)}
+                <MeterPlaceholder
+                  window={windowName(window)}
+                  pending={state.state === "pending"}
+                  announcement={i === 0 ? `Checking ${providerName[key]}` : ""}
+                  text={state.state === "pending"
+                    ? `Checking ${providerName[key]}…`
+                    : "No reading yet"}
+                  {layout}
+                />
+              {/each}
+            {/if}
+          </div>
+        </div>
+        {#if reading !== null}
+          <div class="history">
+            <HistorySection
+              provider={key}
+              meters={reading.meters}
+              readings={viewport.wide ? "on the left" : "above"}
+            />
+          </div>
+        {/if}
+      </div>
     {/if}
   {:else}
-    <LoadingWaffle {size} />
+    <LoadingWaffle size="fluid" />
   {/if}
 </section>
 
 <style>
   .detail {
+    --waffle-pitch: clamp(0.5rem, 2.5vw, 0.75rem);
+    --num-xl: clamp(2.5rem, 10vw + 0.5rem, 3.5rem);
+    --waffle-marks: inline;
+
     box-sizing: border-box;
-    max-width: 40rem;
+    max-width: calc(var(--usage-max) + 2 * var(--usage-x));
     margin-inline: auto;
-    padding: var(--space-6) var(--space-4) var(--space-8);
+    padding: var(--detail-top) var(--usage-x) var(--space-12);
     font-family: var(--font-sans);
     color: var(--color-text);
+
+    --detail-top: clamp(1rem, 5.15vw - 0.55rem, 3.5rem);
   }
+  @media (--medium) {
+    .detail {
+      --waffle-pitch: clamp(1rem, 4vw - 0.25rem, 1.5rem);
+      --num-xl: clamp(2.5rem, 12vw - 1.4rem, 4rem);
+    }
+  }
+  @media (--wide) {
+    .detail {
+      --waffle-pitch: clamp(1rem, 2vw - 0.5rem, 1.5rem);
+      --num-xl: clamp(3rem, 4.2vw + 0.625rem, 4rem);
+    }
+  }
+  @media (--wideplus) {
+    .detail {
+      --waffle-pitch: clamp(1.125rem, 1.5vw - 0.1rem, 1.5rem);
+      --num-xl: 4rem;
+    }
+  }
+  @media (--short) {
+    .detail {
+      --detail-top: var(--space-4);
+      --waffle-pitch: 0.625rem;
+      --num-xl: min(3rem, clamp(2.5rem, 10vw + 0.5rem, 3.5rem));
+    }
+  }
+
   .title {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-3);
-    margin-block-end: var(--space-6);
+    gap: var(--space-4);
+    min-width: 0;
+    margin-block-end: var(--page-top);
+  }
+  .title :global(.plan) {
+    align-self: flex-end;
+    padding-block-end: var(--space-3);
   }
   h1 {
+    min-width: 0;
     margin: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     font-family: var(--font-serif);
     font-size: var(--title-xl);
     line-height: var(--title-xl-line);
     font-weight: var(--title-xl-weight);
   }
-  .note-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
-    margin-block-end: var(--space-2);
+  .compact-status {
+    display: none;
   }
-  .readings {
+  /* Compact: the header shows Back and the name, so the page title is for screen readers
+     (and still the focus target of the view). */
+  @media (--compact) {
+    .title {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .compact-status {
+      display: flex;
+      margin-block-end: var(--space-6);
+    }
+  }
+
+  .body {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-4) var(--space-12);
+    gap: var(--space-8);
   }
-
-  @media (min-width: 40rem) {
-    .detail {
-      padding: var(--space-14) var(--space-6) var(--space-8);
+  .meters {
+    display: grid;
+    align-content: start;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .windows {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6);
+  }
+  .history {
+    min-width: 0;
+  }
+  /* History's own rule and label (Section) separate it at compact and medium. */
+  .history :global(section) {
+    margin-block-start: 0;
+  }
+  @media (--medium-up) {
+    .windows {
+      grid-template-columns: repeat(
+        auto-fill,
+        minmax(max(calc(var(--waffle-pitch) * 256 / 24), 11rem), 1fr)
+      );
+      column-gap: var(--meter-gap, var(--space-12));
     }
   }
-
+  @media (--medium) {
+    .windows {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  /* Wide: meters | rule | History. */
   @media (--wide-up) {
-    .detail {
-      max-width: 64rem;
+    .body.with-history {
+      grid-template-columns: max-content minmax(0, 1fr);
+      gap: 0;
     }
-    .readings {
-      grid-template-columns: repeat(auto-fill, 16rem);
+    .with-history .meters {
+      padding-inline-end: var(--space-8);
+    }
+    .with-history .windows {
+      grid-template-columns: repeat(
+        2,
+        max(calc(var(--waffle-pitch) * 256 / 24 + var(--space-4)), 11rem)
+      );
+      column-gap: var(--space-8);
+    }
+    .with-history .history {
+      padding-inline-start: var(--space-8);
+      border-inline-start: var(--rule) solid var(--color-rule);
+    }
+    .with-history .history :global(section) {
+      padding-block-start: 0;
+      border-block-start: none;
     }
   }
 </style>

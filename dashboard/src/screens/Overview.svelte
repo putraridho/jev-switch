@@ -1,59 +1,52 @@
+<!-- Usage at a glance (usage-overview-*.png, CHANGES-usage.md).
+
+     - compact (< 520): one card per plan provider, each window a row with a small waffle
+       beside the number; the other providers as a list.
+     - medium (520–899): the plan providers in two columns, each waffle beside its number.
+     - wide (900–1279) and wide+ (≥ 1280): all four meters in one row, label, waffle and
+       number stacked; the waffle reaches its full 24 px pitch at the top of wide.
+     Every provider keeps its place in every state (src/lib/overview.ts). Sizes follow the
+     fluid rules: page padding, waffle pitch, number size and gaps interpolate between the
+     classes, the content stops at 1296 px and centres, and short windows shrink the pitch
+     and the number so both providers fit. -->
 <script lang="ts">
-  import BalanceFigure from "../lib/components/primitives/BalanceFigure.svelte";
-  import CommandLine from "../lib/components/primitives/CommandLine.svelte";
   import EmptyState from "../lib/components/primitives/EmptyState.svelte";
-  import ErrorState from "../lib/components/primitives/ErrorState.svelte";
   import LoadingWaffle from "../lib/components/primitives/LoadingWaffle.svelte";
-  import MeterRow from "../lib/components/primitives/MeterRow.svelte";
-  import NoSource from "../lib/components/primitives/NoSource.svelte";
-  import PlanTag from "../lib/components/primitives/PlanTag.svelte";
-  import Section from "../lib/components/primitives/Section.svelte";
-  import StaleRow from "../lib/components/primitives/StaleRow.svelte";
-  import { retryProvider } from "../lib/actions";
-  import {
-    retryable,
-    planName,
-    providerName,
-    setupCopy,
-    staleNote,
-    unavailableCopy,
-  } from "../lib/copy";
-  import { money } from "../lib/format";
-  import type { ProviderKey } from "../lib/ipc/bindings/ProviderKey";
-  import type { ProviderView } from "../lib/ipc/bindings/ProviderView";
-  import { arrange, hasWaffle } from "../lib/overview";
+  import UsageStatus from "../lib/components/shell/UsageStatus.svelte";
+  import OtherProvider from "../lib/components/usage/OtherProvider.svelte";
+  import PlanProvider from "../lib/components/usage/PlanProvider.svelte";
+  import { arrange, isEmpty } from "../lib/overview";
   import { router } from "../lib/router.svelte";
-  import { clock } from "../lib/stores/clock.svelte";
-  import { settings } from "../lib/stores/settings.svelte";
   import { usage } from "../lib/stores/usage.svelte";
   import { viewport } from "../lib/viewport.svelte";
-  import UsageStatus from "../lib/components/shell/UsageStatus.svelte";
 
   const arranged = $derived(
     usage.snapshot === null ? null : arrange(usage.snapshot),
   );
-  const meters = $derived(arranged?.cards.filter(hasWaffle) ?? []);
-  const others = $derived(
-    arranged?.cards.filter((card) => !hasWaffle(card)) ?? [],
+  const layout = $derived(
+    viewport.cls === "compact"
+      ? "inline"
+      : viewport.cls === "medium"
+        ? "beside"
+        : "stack",
   );
-  const size = $derived(viewport.wide ? "large" : "medium");
 
-  function retry(provider: ProviderKey): void {
-    void retryProvider(provider, providerName[provider]);
-  }
-
-  // A card that moves must not take the keyboard focus with it: moving a DOM node drops
-  // focus in WebKit, so the screen puts it back (DESIGN 9.3). A card that changes group is
-  // drawn anew, so focus goes to that provider's heading.
+  // A card whose content changes must not drop the keyboard focus: when the focused
+  // control goes away (Retry after a successful check), focus moves to that provider's
+  // heading (DESIGN 9.3).
   let section = $state<HTMLElement | null>(null);
   let focused: HTMLElement | null = null;
   let focusedProvider: string | undefined;
-  const order = $derived(
-    [...meters, ...others].map((card) => card.provider).join() +
-      `|${String(meters.length)}`,
+  const signature = $derived(
+    usage.snapshot?.providers
+      .map(
+        (item) =>
+          `${item.provider}:${String(item.enabled)}:${item.usage.state}`,
+      )
+      .join() ?? "",
   );
   $effect.pre(() => {
-    if (order === "") return;
+    if (signature === "") return;
     const active = document.activeElement;
     focused =
       active instanceof HTMLElement && section?.contains(active) === true
@@ -64,108 +57,25 @@
       owner instanceof HTMLElement ? owner.dataset["provider"] : undefined;
   });
   $effect(() => {
-    if (order === "" || focused === null) return;
-    if (focused.isConnected) {
-      if (document.activeElement !== focused) focused.focus();
-    } else if (focusedProvider !== undefined) {
-      const heading = section?.querySelector(
-        `[data-provider="${focusedProvider}"] .provider-link`,
-      );
-      if (heading instanceof HTMLElement) heading.focus();
-    }
+    if (signature === "" || focused === null) return;
+    if (focused.isConnected) return;
+    if (focusedProvider === undefined) return;
+    const heading = section?.querySelector(
+      `[data-provider="${focusedProvider}"] .provider-link`,
+    );
+    if (heading instanceof HTMLElement) heading.focus();
   });
 </script>
 
-{#snippet card(provider: ProviderView, level: "h2" | "h3")}
-  {@const state = provider.usage}
-  {@const key = provider.provider}
-  {@const reading =
-    state.state === "known" || state.state === "stale" ? state.reading : null}
-  {@const note = staleNote(key, state, clock.now, settings.value.hour_cycle)}
-  {@const failing = state.state === "stale" && state.cause.kind === "failing"}
-  <article data-provider={key}>
-    <svelte:element this={level} class="heading">
-      <button
-        type="button"
-        class="provider-link text"
-        onclick={() => {
-          router.go({ name: "provider", provider: key });
-        }}
-      >
-        <span class="name">{providerName[key]}</span>
-        {#if reading?.plan}<PlanTag plan={planName(reading.plan)} />{/if}
-      </button>
-    </svelte:element>
-    {#if state.state === "pending"}
-      <LoadingWaffle {size} announcement="Checking {providerName[key]}" />
-    {:else if state.state === "unavailable"}
-      {@const copy = unavailableCopy(state.reason, key)}
-      {#snippet command()}<CommandLine command={copy.command ?? ""} />{/snippet}
-      {#snippet action()}<button
-          type="button"
-          onclick={() => {
-            retry(key);
-          }}>Retry</button
-        >{/snippet}
-      <ErrorState
-        message={copy.text}
-        {...copy.command === undefined ? {} : { command }}
-        {...retryable(state.reason) ? { action } : {}}
-      />
-    {:else if state.state === "not_configured"}
-      {@const copy = setupCopy(state.setup, key)}
-      {#snippet command()}<CommandLine command={copy.command ?? ""} />{/snippet}
-      <ErrorState
-        message={copy.text}
-        {...copy.command === undefined ? {} : { command }}
-      />
-    {:else if reading}
-      {#if note}
-        <div class="note-row">
-          <StaleRow text={note} />
-          {#if failing}
-            <button
-              type="button"
-              class="small"
-              onclick={() => {
-                retry(key);
-              }}>Retry</button
-            >
-          {/if}
-        </div>
-      {/if}
-      <div class="readings">
-        {#each reading.meters as meter (meter.id)}
-          {#if meter.kind === "window"}
-            <MeterRow
-              provider={key}
-              {meter}
-              observedAt={reading.observed_at}
-              {size}
-              stale={failing}
-            />
-          {:else}
-            <BalanceFigure
-              amount={money(meter.total_micros, meter.currency)}
-              caption={meter.usable ? "Available" : "Not usable"}
-              low={meter.severity === "warn" || meter.severity === "critical"}
-            />
-          {/if}
-        {/each}
-      </div>
-    {/if}
-  </article>
-{/snippet}
-
-<section class="overview" aria-label="Overview" bind:this={section}>
+<section class="overview usage-page" aria-label="Overview" bind:this={section}>
   <!-- At compact the header has no room for freshness and Refresh: they sit here. -->
   <div class="top-line">
     <h1 id="view-title" tabindex="-1">Usage at a glance</h1>
     <span class="compact-status"><UsageStatus /></span>
   </div>
   {#if arranged === null}
-    <LoadingWaffle {size} />
-  {:else if arranged.cards.length === 0 && arranged.unsupported.length === 0}
+    <div class="loading"><LoadingWaffle size="fluid" /></div>
+  {:else if isEmpty(arranged)}
     {#snippet openSettings()}<button
         type="button"
         onclick={() => {
@@ -178,46 +88,96 @@
       action={openSettings}
     />
   {:else}
-    {#if meters.length > 0}
-      <div class="waffles">
-        {#each meters as provider (provider.provider)}
-          {@render card(provider, "h2")}
+    {#if arranged.meters.length > 0}
+      <div class="plans">
+        {#each arranged.meters as provider (provider.provider)}
+          <PlanProvider {provider} {layout} />
         {/each}
       </div>
     {/if}
-    {#if others.length > 0 || arranged.unsupported.length > 0}
-      <Section label="Other providers" secondary={meters.length > 0}>
-        <div class="others">
-          {#each others as provider (provider.provider)}
-            {@render card(provider, "h3")}
+    {#if arranged.others.length > 0 || arranged.unsupported.length > 0}
+      <section
+        class="others"
+        class:alone={arranged.meters.length === 0}
+        aria-labelledby="others-title"
+      >
+        <h2 id="others-title">Other providers</h2>
+        <div class="others-grid">
+          {#each [...arranged.others, ...arranged.unsupported] as provider (provider.provider)}
+            <OtherProvider {provider} />
           {/each}
-          <NoSource
-            names={arranged.unsupported.map(
-              (item) => providerName[item.provider],
-            )}
-          />
         </div>
-      </Section>
+      </section>
     {/if}
   {/if}
 </section>
 
 <style>
+  /* The fluid rules (CHANGES-usage), per class. Pitch and number size are set here and
+     read by the fluid waffles (--waffle-pitch) and BigNumber (--num-xl). */
   .overview {
+    --waffle-pitch: clamp(0.375rem, 0.625vw + 0.25rem, 0.5rem);
+    --num-xl: clamp(2rem, 5vw + 1rem, 2.5rem);
+    --waffle-marks: none;
+    --meter-gap: clamp(2rem, 10vw - 6rem, 3rem);
+
     box-sizing: border-box;
-    max-width: 90rem;
+    max-width: calc(var(--usage-max) + 2 * var(--usage-x));
     margin-inline: auto;
-    padding: var(--space-6) var(--space-4) var(--space-8);
+    padding: var(--usage-top) var(--usage-x) var(--space-12);
     color: var(--color-text);
     font-family: var(--font-sans);
+
+    --usage-top: clamp(1rem, 5.15vw - 0.55rem, 3.5rem);
   }
+  /* The other providers' small waffles keep the compact pitch at every width. */
+  .others {
+    --waffle-pitch: clamp(0.375rem, 0.625vw + 0.25rem, 0.5rem);
+    --waffle-marks: none;
+  }
+  @media (--medium) {
+    .overview {
+      --waffle-pitch: clamp(0.5rem, 2vw - 0.15rem, 0.75rem);
+      --num-xl: clamp(2.5rem, 12vw - 1.4rem, 4rem);
+      --waffle-marks: inline;
+    }
+  }
+  @media (--wide) {
+    .overview {
+      --waffle-pitch: clamp(1rem, 2vw - 0.0875rem, 1.5rem);
+      --num-xl: clamp(3rem, 4.2vw + 0.625rem, 4rem);
+      --waffle-marks: inline;
+    }
+  }
+  @media (--wideplus) {
+    .overview {
+      --waffle-pitch: 1.5rem;
+      --num-xl: 4rem;
+      --waffle-marks: inline;
+    }
+  }
+  /* Short windows (720×480): 40 px header, pitch at most 10, number at most 48. */
+  @media (--short) {
+    .overview {
+      --usage-top: var(--space-4);
+      --waffle-pitch: min(0.625rem, clamp(0.375rem, 0.625vw + 0.25rem, 0.5rem));
+      --num-xl: min(3rem, clamp(2rem, 5vw + 1rem, 2.5rem));
+    }
+  }
+  @media (--short) and (--medium-up) {
+    .overview {
+      --waffle-pitch: 0.625rem;
+      --num-xl: 3rem;
+    }
+  }
+
   .top-line {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2) var(--space-4);
-    margin: 0 0 var(--space-6);
+    margin: 0 0 var(--page-top);
   }
   .compact-status {
     display: none;
@@ -234,86 +194,36 @@
     line-height: var(--text-md-line);
     font-weight: var(--text-md-weight-strong);
   }
-  .waffles {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: var(--space-8) var(--space-12);
-  }
-  .waffles > article {
-    flex: 1 1 100%;
-    min-width: 0;
-  }
-  .others {
+
+  .plans {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
-    align-items: start;
-    gap: var(--space-8) var(--space-12);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
   }
-  article {
-    display: grid;
-    align-content: start;
-    justify-items: start;
-    gap: var(--space-2);
-    min-width: 0;
+  @media (--medium-up) {
+    .plans {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: auto auto auto;
+      grid-auto-flow: column;
+      gap: 0 var(--meter-gap);
+    }
   }
-  .heading {
-    margin: 0;
-    font-size: var(--text-md);
-    line-height: var(--text-md-line);
-  }
-  .provider-link {
-    display: inline-flex;
-    gap: var(--space-2);
-    align-items: baseline;
-    padding-inline: 0;
-    border: none;
-    font-size: var(--text-md);
-    font-weight: var(--text-md-weight-strong);
-  }
-  /* The heading opens the detail view, so it reads as a link: on hover the name underlines
-     and an arrow slides in (its space is always kept, so nothing shifts). No tint box. */
-  .provider-link:hover:not(:disabled),
-  .provider-link:active:not(:disabled) {
-    background: none;
-  }
-  .name {
-    text-decoration: underline var(--rule) transparent;
-    text-underline-offset: var(--space-1);
-    transition: text-decoration-color var(--duration-fast) var(--ease);
-  }
-  .provider-link:hover .name {
-    text-decoration-color: currentColor;
-  }
-  /* Drawn in CSS with empty alt text, so the heading's text and accessible name are
-     unchanged ("Claude Max 5x"). */
-  .provider-link::after {
-    content: "→" / "";
-    opacity: 0;
-    translate: calc(var(--space-1) * -1.5) 0;
-    transition:
-      opacity var(--duration-exit) var(--ease-in),
-      translate var(--duration-exit) var(--ease-in);
-  }
-  .provider-link:hover::after,
-  .provider-link:focus-visible::after {
-    opacity: 1;
-    translate: 0 0;
-    transition:
-      opacity var(--duration-fast) var(--ease),
-      translate var(--duration-spring-firm) var(--ease-spring-firm);
+  @media (--short) {
+    .plans {
+      --plan-window-gap: var(--space-3);
+    }
   }
 
   /* Hovering one window of a provider brings it forward: its neighbours recede, a touch
      smaller, grey and lighter, after the same hover intent as the detail. */
-  .readings :global(.row) {
+  .plans :global(.row) {
     transform-origin: 50% 0;
     transition:
       opacity var(--duration-fast) var(--ease),
       scale var(--duration-fast) var(--ease),
       filter var(--duration-fast) var(--ease);
   }
-  .readings:has(:global(.row:hover)) :global(.row:not(:hover)) {
+  .plans :global(.windows:has(.row:hover) .row:not(:hover)) {
     opacity: var(--recede-opacity);
     scale: var(--recede-scale);
     filter: grayscale(1);
@@ -323,44 +233,62 @@
         var(--duration-intent),
       filter var(--duration-base) var(--ease) var(--duration-intent);
   }
-  .note-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
+
+  .others {
+    margin-block-start: var(--space-6);
   }
-  .readings {
+  .others h2 {
+    margin: 0 0 var(--space-3);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm-line);
+    font-weight: var(--text-sm-weight);
+    color: var(--color-muted);
+  }
+  .others-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    justify-self: stretch;
-    gap: var(--space-4) var(--space-12);
   }
-
-  @media (min-width: 40rem) {
-    .overview {
-      padding: var(--space-14) var(--space-6) var(--space-8);
+  /* Compact: a list divided by hairlines. */
+  .others-grid > :global(*) {
+    padding-block: var(--space-3);
+  }
+  .others-grid > :global(* + *) {
+    border-block-start: var(--rule) solid var(--color-rule);
+  }
+  .others-grid > :global(:first-child) {
+    padding-block-start: 0;
+  }
+  @media (--medium-up) {
+    .others {
+      margin-block-start: var(--section-gap);
+      padding-block-start: var(--space-8);
+      border-block-start: var(--rule) solid var(--color-rule);
     }
-    .waffles > article {
-      flex: 1 1 17rem;
+    .others.alone {
+      border-block-start: none;
+      padding-block-start: 0;
+    }
+    .others h2 {
+      margin-block-end: var(--space-6);
+    }
+    .others-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-8) var(--meter-gap);
+    }
+    .others-grid > :global(*),
+    .others-grid > :global(:first-child) {
+      padding-block: 0;
+      border-block-start: none;
     }
   }
-
-  /* S50: 256 columns side by side, one per window. */
-  @media (--wide-up) {
-    .waffles > article {
-      flex: 0 0 auto;
-    }
-    .readings {
-      grid-auto-flow: column;
-      grid-template-columns: none;
-      grid-auto-columns: 16rem;
-      justify-self: start;
+  @media (--wide) {
+    .others-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
-
   @media (--wideplus) {
-    .overview {
-      padding-inline: var(--space-18);
+    .others-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
     }
   }
 </style>

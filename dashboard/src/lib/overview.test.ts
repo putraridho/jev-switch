@@ -1,47 +1,39 @@
 import { describe, expect, it } from "vitest";
-import { fixtures } from "./ipc/fixtures";
+import { fixtures, fixtureNames } from "./ipc/fixtures";
 import type { ProviderView } from "./ipc/bindings/ProviderView";
 import type { Snapshot } from "./ipc/bindings/Snapshot";
-import { arrange, worstSeverity } from "./overview";
+import { arrange, isEmpty, placeFor, placeholderWindows } from "./overview";
 
-const names = (snapshot: Snapshot) =>
-  arrange(snapshot).cards.map((card) => card.provider);
+const keys = (list: readonly ProviderView[]) => list.map((p) => p.provider);
 
 describe("overview arrangement", () => {
-  it("keeps the fixed provider order when nothing is raised", () => {
-    expect(names(fixtures.known.snapshot)).toEqual([
-      "claude",
-      "codex",
-      "deepseek",
-    ]);
+  it("puts Claude and Codex at the top and the rest under Other providers", () => {
+    const arranged = arrange(fixtures.known.snapshot);
+    expect(keys(arranged.meters)).toEqual(["claude", "codex"]);
+    expect(keys(arranged.others)).toEqual(["deepseek"]);
+    expect(keys(arranged.unsupported)).toEqual(["antigravity", "grok"]);
   });
 
-  it("puts the most urgent card first, then the fixed order", () => {
+  it("keeps every provider in its place in every state", () => {
+    for (const name of fixtureNames) {
+      const arranged = arrange(fixtures[name].snapshot);
+      expect(keys(arranged.meters), name).toEqual(["claude", "codex"]);
+    }
+  });
+
+  it("keeps the fixed order even when a later provider is raised", () => {
     const base = fixtures.critical.snapshot;
-    const swapped: Snapshot = {
+    const reversed: Snapshot = {
       ...base,
       providers: [...base.providers].reverse(),
     };
-    expect(names(swapped)).toEqual(["claude", "codex", "deepseek"]);
-    expect(
-      names({
-        ...fixtures.known.snapshot,
-        providers: [
-          ...fixtures.warn.snapshot.providers.filter(
-            (p) => p.provider === "claude",
-          ),
-          ...fixtures.known.snapshot.providers.filter(
-            (p) => p.provider !== "claude",
-          ),
-        ],
-      })[0],
-    ).toBe("claude");
+    expect(keys(arrange(reversed).meters)).toEqual(["claude", "codex"]);
   });
 
-  it("splits the providers with no usage source into one quiet group", () => {
-    expect(
-      arrange(fixtures.known.snapshot).unsupported.map((p) => p.provider),
-    ).toEqual(["antigravity", "grok"]);
+  it("gives an unavailable Antigravity its own row, not the no-source block", () => {
+    const arranged = arrange(fixtures.full.snapshot);
+    expect(keys(arranged.others)).toEqual(["deepseek", "antigravity"]);
+    expect(keys(arranged.unsupported)).toEqual(["grok"]);
   });
 
   it("leaves hidden providers out", () => {
@@ -51,19 +43,24 @@ describe("overview arrangement", () => {
         p.provider === "claude" ? { ...p, enabled: false } : p,
       ),
     };
-    expect(names(hidden)).toEqual(["codex", "deepseek"]);
+    expect(keys(arrange(hidden).meters)).toEqual(["codex"]);
+    expect(
+      isEmpty(
+        arrange({
+          ...hidden,
+          providers: hidden.providers.map((p) => ({ ...p, enabled: false })),
+        }),
+      ),
+    ).toBe(true);
+    expect(isEmpty(arrange(hidden))).toBe(false);
   });
 
-  it("takes the worst level among a provider's meters", () => {
-    const claude = (name: "warn" | "critical" | "pending"): ProviderView => {
-      const found = fixtures[name].snapshot.providers.find(
-        (p) => p.provider === "claude",
-      );
-      if (found === undefined) throw new Error("fixture provider missing");
-      return found;
-    };
-    expect(worstSeverity(claude("critical"))).toBe("critical");
-    expect(worstSeverity(claude("warn"))).toBe("warn");
-    expect(worstSeverity(claude("pending"))).toBe("unknown");
+  it("draws two empty windows for a plan provider with no reading", () => {
+    expect(placeholderWindows("claude").map((w) => w.kind)).toEqual([
+      "five_hour",
+      "seven_day",
+    ]);
+    expect(placeholderWindows("deepseek")).toEqual([]);
+    expect(placeFor("antigravity")).toBe("others");
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   firstRunLine,
+  historyFailure,
   levelChange,
   planName,
   providerName,
@@ -13,7 +14,6 @@ import {
   statusName,
   unavailableCopy,
   unsupportedCopy,
-  unsupportedLine,
 } from "./copy";
 import type { MeterView } from "./ipc/bindings/MeterView";
 import type { ProviderKey } from "./ipc/bindings/ProviderKey";
@@ -68,7 +68,9 @@ describe("copy", () => {
     expect(
       unavailableCopy("not_logged_in", "deepseek").command,
     ).toBeUndefined();
-    expect(unavailableCopy("unauthorized", "deepseek").command).toBeUndefined();
+    expect(unavailableCopy("unauthorized", "deepseek").command).toBe(
+      "DEEPSEEK_API_KEY",
+    );
     expect(unavailableCopy("offline", "codex").command).toBeUndefined();
   });
 
@@ -82,11 +84,6 @@ describe("copy", () => {
 
   it("is honest about providers with no source", () => {
     expect(unsupportedCopy("grok")).toBe("Grok has no usage source yet.");
-    expect(unsupportedLine(["antigravity", "grok"])).toBe(
-      "Antigravity and Grok have no usage source yet.",
-    );
-    expect(unsupportedLine(["grok"])).toBe("Grok has no usage source yet.");
-    expect(unsupportedLine([])).toBe("");
   });
 
   it("turns plan labels into words", () => {
@@ -276,38 +273,69 @@ describe("detail-screen words", () => {
     ] as const) {
       expect(retryable(reason)).toBe(false);
     }
+    expect(retryable("not_logged_in", "antigravity")).toBe(true);
+    expect(retryable("not_logged_in", "codex")).toBe(false);
   });
 
-  it("writes the first-run line for every state", () => {
+  it("explains a failed history load and keeps the reason for Copy details", () => {
+    const words = historyFailure({ code: "io" }, "on the left", {
+      provider: "claude",
+      meter: "5-hour",
+      range: "Day",
+    });
+    expect(words.title).toBe("History isn't available right now.");
+    expect(words.body).toBe(
+      "The readings on the left are current. Flashboard couldn't read its history file, so there is nothing to draw. Range and meter keep your choice.",
+    );
+    expect(words.details).toBe("History for Claude 5-hour, Day: io");
+    expect(
+      historyFailure({ code: "busy" }, "above", {
+        provider: "codex",
+        meter: "7-day",
+        range: "Week",
+      }).body,
+    ).toMatch(/^The readings above are current\. The history store is busy,/);
+  });
+
+  it("writes the first-run row for every state", () => {
     const reading = { observed_at: 0, plan: null, meters: [] };
     const line = (
       usage: Parameters<typeof firstRunLine>[1],
-      provider: "claude" | "codex" | "deepseek" = "claude",
-    ) => firstRunLine(provider, usage).text;
-    expect(line({ state: "known", reading })).toBe("Claude · found");
+      provider: ProviderKey = "claude",
+    ) => {
+      const row = firstRunLine(provider, usage);
+      return `${row.status} / ${row.next}`;
+    };
+    expect(line({ state: "known", reading })).toBe(
+      "found / 5-hour and 7-day windows.",
+    );
     expect(
       line({ state: "stale", reading, since: 0, cause: { kind: "quiet" } }),
-    ).toBe("Claude · found");
-    expect(line({ state: "pending" })).toBe("Claude · checking");
+    ).toBe("found / 5-hour and 7-day windows.");
+    expect(line({ state: "pending" }, "antigravity")).toBe(
+      "checking / Gemini and Claude/GPT limits.",
+    );
     expect(
       line({ state: "not_configured", setup: "add_deepseek_key" }, "deepseek"),
-    ).toBe("DeepSeek · add a key");
+    ).toBe("not set up / Add a DEEPSEEK_API_KEY to see your balance.");
     expect(line({ state: "not_configured", setup: "use_gateway" })).toBe(
-      "Claude · run jev-claude once",
+      "not set up / Run jev-claude once and it appears here.",
     );
     expect(
       line({ state: "unavailable", reason: "not_installed" }, "codex"),
-    ).toBe("Codex · not installed");
+    ).toBe("not installed / Codex isn't installed on this computer.");
     expect(
       line({ state: "unavailable", reason: "not_logged_in" }, "codex"),
-    ).toBe("Codex · not signed in");
+    ).toBe("not signed in / Sign in with codex login.");
     expect(
-      line({ state: "unavailable", reason: "unauthorized" }, "codex"),
-    ).toBe("Codex · not signed in");
+      line({ state: "unavailable", reason: "unauthorized" }, "deepseek"),
+    ).toBe("not signed in / DeepSeek didn't accept the saved credentials.");
     expect(line({ state: "unavailable", reason: "offline" }, "codex")).toBe(
-      "Codex · can't reach it yet",
+      "can't reach it yet / Can't reach Codex. Check your connection.",
     );
-    expect(line({ state: "unsupported" })).toBe("Claude · no usage source yet");
+    expect(line({ state: "unsupported" }, "grok")).toBe(
+      "no source yet / Flashboard shows no number rather than a guess.",
+    );
     expect(firstRunLine("claude", { state: "known", reading }).glyph).toBe("✓");
   });
 });

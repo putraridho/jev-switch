@@ -22,20 +22,25 @@ afterEach(() => {
 });
 
 describe("FirstRun", () => {
-  it("says what was found in words, names the placeholders and starts with the heading", async () => {
+  it("says where each provider stands and what to do next, and starts on the heading", async () => {
     const client = createMockClient(script("mixed"));
     await initStores(client);
     render(FirstRun);
     expect(
       screen.getByRole("heading", { level: 1, name: "Usage, in one place." }),
     ).toBeTruthy();
-    expect(screen.getByText(/Claude · found/)).toBeTruthy();
-    expect(screen.getByText(/Codex · found/)).toBeTruthy();
-    expect(screen.getByText(/DeepSeek · add a key/)).toBeTruthy();
-    expect(
-      screen.getByText("Antigravity and Grok have no usage source yet."),
-    ).toBeTruthy();
+    const row = (name: string) =>
+      screen.getByText(name, { selector: "strong" }).closest("li");
+    expect(row("Claude")?.textContent).toMatch(/· found/);
+    expect(row("Codex")?.textContent).toMatch(/· found/);
+    expect(row("DeepSeek")?.textContent).toMatch(
+      /· not set up.*Add a DEEPSEEK_API_KEY to see your balance\./,
+    );
+    expect(row("Grok")?.textContent).toMatch(/· no source yet/);
     expect(screen.getByText(/waits in the tray/)).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { level: 1 }),
+    );
   });
 
   it("has a line for every state a provider can be in", async () => {
@@ -46,7 +51,10 @@ describe("FirstRun", () => {
     cleanup();
     await initStores(createMockClient(script("first_run")));
     render(FirstRun);
-    expect(screen.getByText(/Claude · checking/)).toBeTruthy();
+    expect(
+      screen.getByText("Claude", { selector: "strong" }).closest("li")
+        ?.textContent,
+    ).toMatch(/· checking/);
   });
 
   it("applies Start at login at once and puts it back when saving fails", async () => {

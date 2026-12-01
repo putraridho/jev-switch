@@ -26,7 +26,9 @@ export type FixtureName =
   | "first_run"
   | "mixed"
   | "warn"
-  | "critical";
+  | "critical"
+  | "full"
+  | "history_failed";
 
 /** The instant every fixture is written for: Monday 14 Dec 2026 12:33 (Asia/Jakarta). */
 export const FIXTURE_NOW_MS = Date.UTC(2026, 11, 14, 5, 33, 0);
@@ -289,6 +291,13 @@ const codexKnown: UsageView = {
     sevenDay(6150, "ok"),
   ]),
 };
+const claudeFull: UsageView = {
+  state: "known",
+  reading: reading("max_5x", [
+    fiveHour(6200, "ok"),
+    windowMeter("w:7d", { kind: "seven_day" }, 8400, 4_680, "warn"),
+  ]),
+};
 const deepseekKnown: UsageView = {
   state: "known",
   reading: reading(null, [
@@ -311,12 +320,13 @@ function perProvider(
   claude: UsageView,
   codex: UsageView,
   deepseek: UsageView,
+  antigravity: UsageView = unsupported,
 ): PerProvider {
   return {
     claude,
     codex,
     deepseek,
-    antigravity: unsupported,
+    antigravity,
     grok: unsupported,
   };
 }
@@ -412,6 +422,35 @@ const states: Record<FixtureName, PerProvider> = {
     codexKnown,
     deepseekKnown,
   ),
+  // Every place filled, as the Usage designs draw it: Claude past the mark on its 7-day,
+  // a dollar balance, Antigravity signed out and Grok without a source.
+  full: perProvider(
+    claudeFull,
+    {
+      state: "known",
+      reading: reading("plus", [
+        windowMeter("w:5h", { kind: "five_hour" }, 3100, 220, "ok"),
+        windowMeter("w:7d", { kind: "seven_day" }, 4700, 5_880, "ok"),
+      ]),
+    },
+    {
+      state: "known",
+      reading: reading(null, [
+        {
+          kind: "balance",
+          id: "b:usd",
+          currency: "usd",
+          total_micros: 18_400_000,
+          granted_micros: null,
+          topped_up_micros: null,
+          usable: true,
+          severity: "ok",
+        },
+      ]),
+    },
+    { state: "unavailable", reason: "not_logged_in" },
+  ),
+  history_failed: perProvider(claudeFull, codexKnown, deepseekKnown),
 };
 
 function codexFailing(): UsageView {
@@ -427,6 +466,7 @@ function fixture(name: FixtureName): MockScript {
   return {
     ...empty,
     settings: { ...empty.settings, first_run_seen: name !== "first_run" },
+    fail: name === "history_failed" ? { getHistory: { code: "io" } } : {},
     snapshot: {
       ...empty.snapshot,
       generated_at: FIXTURE_NOW_MS,
@@ -450,6 +490,8 @@ const names: readonly FixtureName[] = [
   "mixed",
   "warn",
   "critical",
+  "full",
+  "history_failed",
 ];
 
 /** Every fixture name, in a fixed order. */
@@ -467,4 +509,6 @@ export const fixtures: Record<FixtureName, MockScript> = {
   mixed: fixture("mixed"),
   warn: fixture("warn"),
   critical: fixture("critical"),
+  full: fixture("full"),
+  history_failed: fixture("history_failed"),
 };

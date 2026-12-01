@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { checkClaudeNow } from "../../actions";
+  import { checkClaudeNow, copyText } from "../../actions";
   import { rangeNames } from "../../chart";
-  import { sourceLine } from "../../copy";
+  import { historyFailure, sourceLine } from "../../copy";
   import { windowName } from "../../format";
+  import type { CommandError } from "../../ipc/bindings/CommandError";
   import type { HistoryRange } from "../../ipc/bindings/HistoryRange";
   import type { HistorySeries } from "../../ipc/bindings/HistorySeries";
   import type { MeterView } from "../../ipc/bindings/MeterView";
@@ -10,7 +11,6 @@
   import { queries } from "../../stores/queries";
   import { settings } from "../../stores/settings.svelte";
   import EmptyState from "../primitives/EmptyState.svelte";
-  import ErrorState from "../primitives/ErrorState.svelte";
   import HistoryChart from "../primitives/HistoryChart.svelte";
   import LoadingWaffle from "../primitives/LoadingWaffle.svelte";
   import RangePills from "../primitives/RangePills.svelte";
@@ -20,9 +20,11 @@
   interface Props {
     provider: ProviderKey;
     meters: readonly MeterView[];
+    /** Where the live readings are, for the failure's words. */
+    readings?: "above" | "on the left";
   }
 
-  const { provider, meters }: Props = $props();
+  const { provider, meters, readings = "above" }: Props = $props();
 
   const ranges: readonly HistoryRange[] = ["day", "week", "month", "quarter"];
   const uid = $props.id();
@@ -39,7 +41,7 @@
 
   type Loaded =
     | { state: "loading" }
-    | { state: "error" }
+    | { state: "error"; error: CommandError }
     | { state: "ready"; series: HistorySeries };
   let loaded = $state<Loaded>({ state: "loading" });
   let latest = 0;
@@ -58,7 +60,7 @@
     loaded =
       result.status === "ok"
         ? { state: "ready", series: result.value }
-        : { state: "error" };
+        : { state: "error", error: result.error };
   }
 
   $effect(() => {
@@ -106,13 +108,36 @@
     {#if loaded.state === "loading"}
       <LoadingWaffle size="medium" announcement="Loading history…" />
     {:else if loaded.state === "error"}
-      {#snippet again()}<button
-          type="button"
-          onclick={() => {
-            if (meter !== undefined) void load(meter.id, range);
-          }}>Retry</button
-        >{/snippet}
-      <ErrorState message="History isn't available right now." action={again} />
+      {@const words = historyFailure(loaded.error, readings, {
+        provider,
+        meter: meter === undefined ? "" : nameOf(meter),
+        range: rangeNames[range],
+      })}
+      <!-- usage-provider-historyfailed-*.png: the meters stay live, the controls keep
+           their values, and the reason can be copied for a bug report. -->
+      <div class="failed" role="alert">
+        <p class="failed-title">
+          <span aria-hidden="true">✗</span>
+          <span>{words.title}</span>
+        </p>
+        <p class="failed-body">{words.body}</p>
+        <div class="failed-actions">
+          <button
+            type="button"
+            class="small"
+            onclick={() => {
+              if (meter !== undefined) void load(meter.id, range);
+            }}>Retry</button
+          >
+          <button
+            type="button"
+            class="small text"
+            onclick={() => {
+              void copyText(words.details);
+            }}>Copy details</button
+          >
+        </div>
+      </div>
     {:else if loaded.series.points.length === 0}
       <EmptyState
         title="No history in this range yet."
@@ -139,12 +164,61 @@
 </Section>
 
 <style>
+  /* The meter select and the range pills share one row (usage-provider-*.png). The
+     select's "Meter" label sits beside it at medium and is left to screen readers where
+     the row is tight (compact) or the History title already says it (wide). */
   .controls {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
+    align-items: center;
     justify-content: space-between;
-    gap: var(--space-4);
+    gap: var(--space-3) var(--space-4);
+  }
+  .controls :global(.field) {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .controls :global(.field label) {
+    margin: 0;
+    font-weight: var(--text-sm-weight);
+    color: var(--color-muted);
+  }
+  @media (--compact), (--wide-up) {
+    .controls :global(.field label) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+
+  .failed {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-2);
+    padding: var(--space-6);
+    border: var(--rule) dashed var(--color-border-strong);
+    border-radius: var(--radius-tile);
+  }
+  .failed-title {
+    display: flex;
+    gap: var(--space-2);
+    color: var(--color-alert);
+    font-size: var(--text-md);
+    line-height: var(--text-md-line);
+    font-weight: var(--text-md-weight-strong);
+  }
+  .failed-body {
+    color: var(--color-text-2);
+  }
+  .failed-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+    margin-block-start: var(--space-2);
   }
 
   .plot {

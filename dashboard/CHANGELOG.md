@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- The Usage page is redesigned for every window size. In a narrow window each plan
+  provider is a card with a small waffle beside each big number, and the other providers
+  are a list; at medium width Claude and Codex sit side by side; from 900 px all four
+  meters share one row, with large waffles from 1280 px. Waffles, numbers, gaps and page
+  padding scale smoothly between sizes, the content stops at 1296 px and centres (the
+  header lines up with it), and short windows shrink the waffles so both providers fit.
+- A provider keeps its place in every state: one that can't be read, isn't set up or is
+  still being checked shows empty waffles with "No reading yet" (or "Checking …") where its
+  meters go, instead of moving under "Other providers".
+- Antigravity has its own row under Other providers, with Retry when it has nothing to
+  show yet, and a DeepSeek key that was refused offers DEEPSEEK_API_KEY to copy.
+- Long provider and plan names end in an ellipsis with the full name in a tooltip, and
+  times and countdowns ("3d 6h", "9:00 AM") no longer break across lines.
+- Provider detail: in a wide window the waffles sit on the left and History on the right,
+  so the chart is above the fold; in a narrow window the header shows Back and the
+  provider's name, and the meter choice and range share one row. A narrow chart shows
+  three times and 0/50/100 % so its labels don't crowd.
+- When History can't load, the page says why, that the readings are still current, and
+  offers Retry and Copy details; the meter and range keep your choice.
+- First run lists every provider with where it stands and what to do next, starts with
+  focus on its heading, and keeps Continue in view as a full-width footer in a narrow
+  window.
 - The Theme setting (System, Light, Dark) now changes the app's colours. Before, only a
   test URL could switch them.
 - Opening Chat, Settings or a provider from the tray on a fresh window now lands on that

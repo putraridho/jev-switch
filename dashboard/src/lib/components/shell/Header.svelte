@@ -3,15 +3,22 @@
 
      - compact (< 520, 44 tall): wordmark and the three views as a segmented control.
        Freshness and Refresh move into the Usage screen's top line (UsageStatus there);
-       the warning-mark legend is left to screen readers.
+       the warning-mark legend is left to screen readers. On a provider's detail the
+       wordmark gives way to Back and the provider's name (usage-provider-compact.png).
      - medium (520–899, 48): wordmark, ◀ alone (its words are its title and for screen
        readers), freshness, Refresh, the views as pills.
      - wide and wide+ (≥ 900, 48): the same with "◀ 80% warning mark" in words.
      - short windows: 40 tall.
      The contents follow the 90rem app container and the fluid page padding. -->
 <script lang="ts">
+  import { planName, providerName } from "../../copy";
   import { router } from "../../router.svelte";
   import { settings } from "../../stores/settings.svelte";
+  import { usage } from "../../stores/usage.svelte";
+  import { viewport } from "../../viewport.svelte";
+  import TruncatedText from "../../ui/TruncatedText.svelte";
+  import IconButton from "../primitives/IconButton.svelte";
+  import PlanTag from "../primitives/PlanTag.svelte";
   import SegmentedControl from "../../ui/SegmentedControl.svelte";
   import type { Choice } from "../../ui/types";
   import WarningLegend from "../primitives/WarningLegend.svelte";
@@ -34,11 +41,44 @@
   );
   const onChat = $derived(router.route.name === "chat");
   const warnAtPct = $derived(Math.round(settings.value.warn_bp / 100));
+
+  /** The provider whose detail is open at compact: its name replaces the wordmark. */
+  const detail = $derived.by(() => {
+    const route = router.route;
+    if (route.name !== "provider" || !viewport.compact) return null;
+    const view = usage.snapshot?.providers.find(
+      (item) => item.provider === route.provider,
+    );
+    const plan =
+      view?.usage.state === "known" || view?.usage.state === "stale"
+        ? view.usage.reading.plan
+        : null;
+    return { name: providerName[route.provider], plan };
+  });
 </script>
 
 <header class="bar">
   <div class="inner">
-    <span class="wordmark">Flashboard</span>
+    {#if detail !== null}
+      <span class="back">
+        <IconButton
+          label="Back"
+          icon="back"
+          onclick={() => {
+            router.back();
+          }}
+        />
+        <!-- The page's own title says the name to screen readers. -->
+        <span class="provider" aria-hidden="true"
+          ><TruncatedText text={detail.name} /></span
+        >
+        {#if detail.plan}<span class="plan-tag" aria-hidden="true"
+            ><PlanTag plan={planName(detail.plan)} /></span
+          >{/if}
+      </span>
+    {:else}
+      <span class="wordmark">Flashboard</span>
+    {/if}
     {#if !onChat}<span class="legend" title="{warnAtPct}% warning mark"
         ><WarningLegend {warnAtPct} /></span
       >{/if}
@@ -72,10 +112,10 @@
     flex-wrap: nowrap;
     align-items: center;
     gap: var(--space-3);
-    max-width: var(--container-app);
+    max-width: var(--header-max, var(--container-app));
     min-height: var(--header-bar-h);
     margin-inline: auto;
-    padding-inline: var(--page-x);
+    padding-inline: var(--header-x, var(--page-x));
   }
 
   .wordmark {
@@ -84,6 +124,28 @@
     font-weight: var(--text-wordmark-weight);
     line-height: var(--text-md-line);
     white-space: nowrap;
+  }
+
+  .back {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .back :global(button) {
+    flex-shrink: 0;
+  }
+  .provider {
+    display: inline-flex;
+    min-width: 0;
+    font-family: var(--font-serif);
+    font-size: var(--text-title);
+    line-height: var(--text-title-line);
+  }
+  .plan-tag {
+    display: inline-flex;
+    min-width: 0;
   }
 
   .legend {

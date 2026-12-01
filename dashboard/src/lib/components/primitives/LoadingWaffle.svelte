@@ -1,6 +1,7 @@
 <script lang="ts">
   interface Props {
-    size?: "large" | "medium";
+    /** `fluid` follows the container's `--waffle-pitch`, like a fluid Meter. */
+    size?: "large" | "medium" | "fluid";
     /** Heard once by a screen reader; give the others in a group an empty string. */
     announcement?: string;
   }
@@ -17,9 +18,10 @@
 
 <div role="status">
   <svg
+    class={size}
     viewBox="0 0 256 240"
-    width={size === "large" ? 256 : 128}
-    height={size === "large" ? 240 : 120}
+    width={size === "medium" ? 128 : 256}
+    height={size === "medium" ? 120 : 240}
     aria-hidden="true"
   >
     {#each dots as dot, i (i)}
@@ -38,6 +40,15 @@
     fill: none;
     stroke: var(--waffle-empty);
     stroke-width: 1.5;
+  }
+  .fluid {
+    width: calc(var(--waffle-pitch) * 256 / 24);
+    height: calc(var(--waffle-pitch) * 10);
+    margin-inline-start: calc(var(--waffle-pitch) / -6);
+  }
+  .fluid circle {
+    vector-effect: non-scaling-stroke;
+    stroke-width: max(1px, calc(var(--waffle-pitch) / 16));
   }
   .visually-hidden {
     position: absolute;
