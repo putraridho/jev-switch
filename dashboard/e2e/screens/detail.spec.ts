@@ -5,6 +5,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { openScreen } from "./_harness/index.ts";
 
 async function overview(page: Page, fixture: "mixed" | "known" = "mixed") {
+  // The detail unrolls on a spring; under load a hover could land on it mid-move, scroll
+  // the page and miss it. Reduced motion makes it appear in its final place at once.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await openScreen(page, {
     fixture,
     theme: "light",

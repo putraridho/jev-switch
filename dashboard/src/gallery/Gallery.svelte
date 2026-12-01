@@ -774,6 +774,15 @@
   .selected {
     background: var(--color-selected);
   }
+  .desk {
+    background: var(--color-desk);
+  }
+  .added {
+    background: var(--color-added);
+  }
+  .mark {
+    background: var(--color-mark);
+  }
 
   .spaces {
     display: grid;
