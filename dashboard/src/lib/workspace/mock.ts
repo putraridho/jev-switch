@@ -262,7 +262,6 @@ export function createMockWorkspaceClient(
           ),
         });
       }
-      if (script.hangReload) return never();
       mcp.servers = mcp.servers.map(check);
       mcp.checked = true;
       return later(

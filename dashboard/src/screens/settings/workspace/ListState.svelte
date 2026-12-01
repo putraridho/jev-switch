@@ -22,21 +22,21 @@
 
 <div class="state" role={state === "error" ? "alert" : undefined}>
   {#if state === "loading"}
-    <p class="muted">Reading {noun.toLowerCase()}…</p>
+    <p class="muted">Reading {noun}…</p>
   {:else}
     <Glyph {page} size={32} />
     {#if state === "empty"}
-      <h2>No {noun.toLowerCase()} yet</h2>
+      <h2>No {noun} yet</h2>
       <p class="muted">{about}</p>
       {#if actions}<div class="actions">{@render actions()}</div>{/if}
     {:else if state === "unsupported"}
       <h2>Not in this build yet</h2>
       <p class="muted">
-        This Flashboard can't read {noun.toLowerCase()} yet. The terminal's jev-code
-        lists them in the meantime.
+        This Flashboard can't read {noun} yet. The terminal's jev-code lists them
+        in the meantime.
       </p>
     {:else}
-      <h2>{noun} can't be read right now</h2>
+      <h2>Can't read the {noun} right now</h2>
       <p class="muted">
         Flashboard couldn't read this folder's settings. Nothing was changed.
         Try again.

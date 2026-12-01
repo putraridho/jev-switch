@@ -1,6 +1,7 @@
 <!-- MCP servers (Settings v3): the servers the agents in Chat can use in this folder,
      grouped by where they are set up, with status, sign-in, reload, add and remove. -->
 <script lang="ts">
+  import { untrack } from "svelte";
   import { copyText } from "../../../lib/actions";
   import type { MenuItem } from "../../../lib/components/primitives/display";
   import { settingsNav } from "../../../lib/settings/nav.svelte";
@@ -55,6 +56,13 @@
       : null,
   );
   const changed = $derived(area.result?.changed ?? []);
+
+  // Opening the page asks the providers for each server's health once.
+  $effect(() => {
+    untrack(() => {
+      void workspace.checkMcp();
+    });
+  });
 
   // Wide+ shows the first server's detail until one is picked (or the detail is closed).
   let autoPicked = false;
@@ -539,6 +547,11 @@
           <StatusChip kind="checking" label="" /> Reloading. Re-reading {list.project_file}
           and the Claude, Codex and Antigravity configs, then checking each server.
           Running turns keep their tools until they end.
+        </Banner>
+      {:else if area.checking}
+        <Banner>
+          <StatusChip kind="checking" label="" /> Asking Claude, Codex and Antigravity
+          how each server is doing. This can take up to a minute.
         </Banner>
       {:else if area.result !== null}
         <Banner tone={area.result.ok ? "added" : "alert"}>

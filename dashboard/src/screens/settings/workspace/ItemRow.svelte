@@ -87,6 +87,11 @@
   }
 
   /* Off or read only: the name steps back to muted (text keeps its contrast). */
+  /* Stale amber is under 4.5:1 on the selected fill: the selected row's reason is ink. */
+  .selected :global(.stale) {
+    color: var(--color-text);
+  }
+
   .dimmed .name {
     color: var(--color-muted);
   }

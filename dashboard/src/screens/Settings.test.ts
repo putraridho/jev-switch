@@ -15,18 +15,13 @@ import type { PageKey } from "../lib/settings/pages";
 import { announce, initStores, settings } from "../lib/stores";
 import { workspace } from "../lib/workspace/store.svelte";
 import { toasts } from "../lib/ui/toasts.svelte";
+import { stubResizeObserver } from "../lib/test-support";
 import Settings from "./Settings.svelte";
 import { diagnostics } from "./settings/status.svelte";
 
 // jsdom has no matchMedia: every width query is false, so Settings renders compact.
-class NoResize {
-  observe(): void {}
-  unobserve(): void {}
-  disconnect(): void {}
-}
-
 beforeEach(async () => {
-  vi.stubGlobal("ResizeObserver", NoResize);
+  stubResizeObserver();
   vi.useFakeTimers({ shouldAdvanceTime: true });
   diagnostics.reset();
   await initStores(createMockClient(structuredClone(fixtures.known)));
@@ -310,7 +305,7 @@ describe("Search", () => {
       "tray",
     );
     await waitFor(() => {
-      expect(document.querySelector("h1")?.textContent?.trim()).toBe(
+      expect(document.querySelector("h1")?.textContent.trim()).toBe(
         "3 settings match “tray”",
       );
     });

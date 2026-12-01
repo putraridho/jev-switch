@@ -19,20 +19,20 @@ Every difference is a finding and goes to the lead. v1 is not done until none is
 
 ## 1. Overview
 
-| #    | Keys                                               | Orca must say                                                                     | Said instead |
-| ---- | -------------------------------------------------- | --------------------------------------------------------------------------------- | ------------ |
-| 1.1  | Launch                                             | Window title "Flashboard: Overview"                                               | [ ]          |
-| 1.2  | `Tab` (first stop)                                 | "Flashboard", a button, current page                                              | [ ]          |
-| 1.3  | `Tab`                                              | "Settings", a button                                                              | [ ]          |
-| 1.4  | `Tab` twice more                                   | "Refresh", then the card header: "Claude Max 5x" (the visible words, in order)    | [ ]          |
-| 1.5  | `Tab` through the meters                           | Each meter: provider and window name, then the full detail (as 0.2)               | [ ]          |
-| 1.6  | `Tab` order                                        | Matches the reading order top to bottom; no stop is skipped or repeated           | [ ]          |
-| 1.7  | `R` (focus not in a field)                         | "Updated <time>" once                                                             | [ ]          |
-| 1.8  | Wait for 20 number updates                         | Nothing is announced while no level changes                                       | [ ]          |
-| 1.9  | Cause a level change                               | One sentence naming provider and new level, once                                  | [ ]          |
-| 1.10 | Tab to a meter, wait                               | Nothing extra is read: the detail is the meter's value text and is not read twice | [ ]          |
-| 1.11 | `Esc` on a focused meter                           | The detail closes; focus stays on the meter; the view does not change             | [ ]          |
-| 1.12 | Settings, uncheck "Single-key shortcuts", then `R` | Nothing happens; `Esc` still goes back                                            | [ ]          |
+| #    | Keys                                                          | Orca must say                                                                     | Said instead |
+| ---- | ------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------ |
+| 1.1  | Launch                                                        | Window title "Flashboard: Overview"                                               | [ ]          |
+| 1.2  | `Tab` (first stop)                                            | "Refresh", a button                                                               | [ ]          |
+| 1.3  | `Tab` three times                                             | "Usage", current page; "Chat"; "Settings" (the header's views, in order)          | [ ]          |
+| 1.4  | `Tab`                                                         | The card header: "Claude Max 5x" (the visible words, in order)                    | [ ]          |
+| 1.5  | `Tab` through the meters                                      | Each meter: provider and window name, then the full detail (as 0.2)               | [ ]          |
+| 1.6  | `Tab` order                                                   | Matches the reading order top to bottom; no stop is skipped or repeated           | [ ]          |
+| 1.7  | `R` (focus not in a field)                                    | "Updated <time>" once                                                             | [ ]          |
+| 1.8  | Wait for 20 number updates                                    | Nothing is announced while no level changes                                       | [ ]          |
+| 1.9  | Cause a level change                                          | One sentence naming provider and new level, once                                  | [ ]          |
+| 1.10 | Tab to a meter, wait                                          | Nothing extra is read: the detail is the meter's value text and is not read twice | [ ]          |
+| 1.11 | `Esc` on a focused meter                                      | The detail closes; focus stays on the meter; the view does not change             | [ ]          |
+| 1.12 | Settings › Keyboard, uncheck "Single-key shortcuts", then `R` | Nothing happens; `Esc` still goes back                                            | [ ]          |
 
 ### First run (a fresh state, `first_run_seen` false)
 
@@ -58,18 +58,25 @@ Every difference is a finding and goes to the lead. v1 is not done until none is
 
 ## 3. Settings
 
-| #    | Keys                                            | Orca must say                                                                                                                                   | Said instead |
-| ---- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| 3.1  | `,`                                             | Title "Flashboard: Settings"; the heading "Settings" is read                                                                                    | [ ]          |
-| 3.2  | `Tab` to the Warning field                      | Label "Warning (%)", its value, and its allowed range                                                                                           | [ ]          |
-| 3.3  | Type a value above Critical                     | An error read with the field: "Warn must be below critical (95)"; invalid                                                                       | [ ]          |
-| 3.4  | Correct it, `Tab` away                          | "Saved" once                                                                                                                                    | [ ]          |
-| 3.5  | `Tab` through the toggles                       | Each says its label and on or off                                                                                                               | [ ]          |
-| 3.6  | `?`                                             | Opens Settings; the heading "Behaviour" is read; Tab reads "Single-key shortcuts" and the list of keys                                          | [ ]          |
-| 3.7  | `Tab` to a login command's Copy button, `Enter` | "Copy codex login", then "Copied" once                                                                                                          | [ ]          |
-| 3.8  | `Esc`                                           | Back one view; with a dialog open, closes the dialog first                                                                                      | [ ]          |
-| 3.9  | `Tab` to "Claude live check", press Space       | A dialog "Turn on the Claude live check?" is announced; focus is on Cancel; `Tab` stays inside; `Esc` closes it and focus returns to the switch | [ ]          |
-| 3.10 | `Enter` on "About and diagnostics"              | It expands; the version and the history size are read, then each source with its last success and last problem                                  | [ ]          |
+Run at the default window size (compact: the index drills into pages) and once maximised
+(the left nav).
+
+| #    | Keys                                             | Orca must say                                                                                                                                   | Said instead |
+| ---- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| 3.1  | `,`                                              | Title "Flashboard: Settings"; the heading "Settings" (compact) or "Providers" (wide) is read                                                    | [ ]          |
+| 3.2  | Compact: `Tab` to "Limits & alerts", `Enter`     | The heading "Limits & alerts" is read; the first stop is "Settings", a button (back)                                                            | [ ]          |
+| 3.3  | `Tab` to the Warning marker                      | "Warning mark", a slider, "Warning at 80 percent"                                                                                               | [ ]          |
+| 3.4  | Right arrow                                      | "Warning at 81 percent", then "Saved" once (a second change says "Saved" again)                                                                 | [ ]          |
+| 3.5  | `Tab` to the Critical field, type 75, `Tab` away | The error read with the field: "Critical must be above warning (81%). Not saved; it goes back …"; invalid; then the field is back at 95         | [ ]          |
+| 3.6  | `Tab` through the switches                       | Each says only its label and on or off, then its helper as the description (never the helper as the name)                                       | [ ]          |
+| 3.7  | Uncheck "Send notifications"                     | The three alert switches below are read as dimmed (unavailable)                                                                                 | [ ]          |
+| 3.8  | `?`                                              | Opens Settings › Keyboard; focus on the list of single keys; each key and what it does is read                                                  | [ ]          |
+| 3.9  | `Ctrl F`, type "tray"                            | "3 results"; `Tab` reaches the live switches of the matches                                                                                     | [ ]          |
+| 3.10 | `Esc`                                            | Clears the search, else steps back (compact page → index → the view before Settings); with a dialog open, closes the dialog first               | [ ]          |
+| 3.11 | Providers: `Tab` to "Check Claude live", Space   | A dialog "Turn on the Claude live check?" is announced; focus is on Cancel; `Tab` stays inside; `Esc` closes it and focus returns to the switch | [ ]          |
+| 3.12 | Diagnostics                                      | The version, the history size and each source with when it was last read                                                                        | [ ]          |
+| 3.13 | MCP servers: `Tab` to a server row               | Its status ("Needs sign-in") and name, then its source and reason; ⋯ is "More actions for <name>", a menu button                                | [ ]          |
+| 3.14 | "Reset to defaults…" on Limits & alerts          | An alert dialog listing each value from → to, and what is not touched; focus on Cancel                                                          | [ ]          |
 
 ## 4. States
 

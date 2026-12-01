@@ -522,7 +522,7 @@
       <ListState
         page="skills"
         state="empty"
-        noun="Skills"
+        noun="skills"
         about="Skills are instructions an agent picks up when a task fits, such as how to review a pull request. Add one from a folder, a git URL or skills.sh."
       >
         {#snippet actions()}
@@ -624,11 +624,11 @@
     <ListState
       page="skills"
       state={area.current.unsupported ? "unsupported" : "error"}
-      noun="Skills"
+      noun="skills"
       onretry={() => void area.load()}
     />
   {:else}
-    <ListState page="skills" state="loading" noun="Skills" />
+    <ListState page="skills" state="loading" noun="skills" />
   {/if}
 </WorkspaceLayout>
 

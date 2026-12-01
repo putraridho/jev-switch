@@ -103,17 +103,18 @@ export const workspace = {
     return client !== null;
   },
   /** Loads every list that has not been loaded (for the counts and search). The MCP list
-      comes quick (from the configs), then its health is checked in the background. */
+      is the quick read (from the configs); its health is checked when its page opens. */
   ensure(): void {
     if (client === null) return;
-    if (mcp.current.state === "idle")
-      void mcp.load().then(() => workspace.checkMcp());
-    for (const area of [skills, permissions] as const) {
+    for (const area of [mcp, skills, permissions] as const) {
       if (area.current.state === "idle") void area.load();
     }
   },
-  /** Asks the providers for each server's health, once after the quick read. */
+  /** Asks the providers for each server's health (slow: tens of seconds), once after the
+      quick read. */
   async checkMcp(): Promise<void> {
+    if (mcp.current.state === "idle" || mcp.current.state === "loading")
+      await mcp.load();
     const list = mcp.value;
     if (list === null || list.checked || mcp.checking || mcp.reloading) return;
     mcp.checking = true;

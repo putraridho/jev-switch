@@ -221,6 +221,11 @@
     max-width: none;
   }
 
+  /* A switch stays beside its label down to 320 px (the label wraps instead). */
+  .settings :global(.fb-setting-row:not(.stack) > .text) {
+    flex-basis: 9rem;
+  }
+
   .compact-search {
     padding-bottom: var(--space-4);
   }

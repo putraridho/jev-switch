@@ -154,7 +154,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    padding-bottom: var(--space-5);
+    padding-bottom: var(--space-4);
   }
 
   .picker {

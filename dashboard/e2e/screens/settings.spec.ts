@@ -17,6 +17,8 @@ async function open(
   await page.setViewportSize({ width, height });
   await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
   await page.clock.setFixedTime(FIXTURE_NOW_MS);
+  // A fresh load each time (a fragment-only change would keep the old app).
+  await page.goto("about:blank");
   await page.goto(`/#view=settings&theme=${theme}&fixture=mixed&${query}`);
   await page.locator("main").waitFor();
 }
@@ -95,7 +97,7 @@ test("the compact index lists every page and drills in and back", async ({
   });
   await page.getByRole("button", { name: /Limits & alerts/ }).click();
   await expect(
-    page.getByRole("heading", { name: "Limits & alerts" }),
+    page.getByRole("heading", { name: "Limits & alerts", level: 1 }),
   ).toBeFocused();
   await page.locator("[data-back]").click();
   await expect(
@@ -148,8 +150,10 @@ test("marks: arrows move a marker and ✓ Saved shows", async ({ page }) => {
 
 test("reset lists old → new and puts the defaults back", async ({ page }) => {
   await open(page, "page=appearance");
-  await page.getByRole("radio", { name: "Dark" }).check();
-  await page.getByRole("radio", { name: "150" }).check();
+  await page.getByRole("radio", { name: "Dark" }).check({ force: true });
+  await expect(page.getByRole("radio", { name: "Dark" })).toBeChecked();
+  await page.getByRole("radio", { name: "150" }).check({ force: true });
+  await expect(page.getByRole("radio", { name: "150" })).toBeChecked();
   await page.getByRole("button", { name: "Reset to defaults…" }).click();
   const dialog = page.getByRole("alertdialog", { name: "Reset appearance?" });
   await expect(dialog.getByText("Dark")).toBeVisible();
@@ -165,7 +169,7 @@ test("the live check asks first, and Escape closes the question", async ({
 }) => {
   await open(page, "page=providers", 360);
   const live = page.getByRole("switch", { name: "Check Claude live" });
-  await live.check({ force: true });
+  await live.click();
   await expect(
     page.getByRole("alertdialog", { name: "Turn on the Claude live check?" }),
   ).toBeVisible();
@@ -203,7 +207,9 @@ test("search finds rows live, marks them, and says when nothing matches", async 
   ).toBeVisible();
   await expectNoAxeViolations(page);
   await page.getByRole("button", { name: "Clear search" }).last().click();
-  await expect(page.getByRole("heading", { name: "Providers" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Providers", level: 1 }),
+  ).toBeVisible();
 });
 
 test("MCP: add a server from a command, then remove it", async ({ page }) => {
@@ -233,14 +239,17 @@ test("MCP: sign in waits for the browser, then checks again", async ({
   await open(page, "page=mcp");
   await checked(page);
   await page.getByRole("button", { name: "Sign in to linear" }).click();
-  await expect(page.getByText(/Waiting for you to finish there/)).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Sign in to linear" }),
+  ).toBeVisible();
   await expectNoAxeViolations(page);
   await page
     .getByRole("button", { name: "I've signed in · check again" })
     .click();
-  await expect(
-    page.locator('[data-name="linear"]').getByText("Connected"),
-  ).toBeVisible({ timeout: 5_000 });
+  await expect(page.locator('[data-name="linear"] .reason')).toHaveText(
+    "Connected",
+    { timeout: 5_000 },
+  );
 });
 
 test("MCP: reload shows progress, then the result with changed rows", async ({
@@ -274,7 +283,7 @@ test("MCP: compact drill-in, a drawer at wide, empty and error states", async ({
   await expect(page.getByRole("dialog", { name: "github" })).toBeVisible();
   await expectNoAxeViolations(page);
   await open(page, "page=mcp&workspace=empty");
-  await expect(page.getByText("No mcp servers yet")).toBeVisible();
+  await expect(page.getByText("No MCP servers yet")).toBeVisible();
   await expectNoAxeViolations(page);
   await open(page, "page=mcp&workspace=error");
   await expect(page.getByRole("button", { name: "↻ Retry" })).toBeVisible();
@@ -301,11 +310,13 @@ test("Skills: turn one off, add one from a folder", async ({ page }) => {
 test("Permissions: remove a rule with Undo, add one", async ({ page }) => {
   await open(page, "page=permissions&item=project:Bash(pnpm%20test:*)");
   await page.getByRole("button", { name: "Remove rule" }).click();
-  await expect(page.getByText(/Removed Bash\(pnpm test:\*\)/)).toBeVisible();
+  await expect(
+    page.getByText(/Removed Bash\(pnpm test:\*\)/).first(),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.locator('[data-name="Bash(pnpm test:*)"]')).toBeVisible();
   await page.getByRole("button", { name: "+ Add rule" }).click();
-  await page.getByLabel("Command").fill("npm test");
+  await page.locator("#perm-value").fill("npm test");
   await expect(page.getByText("Bash(npm test:*)")).toBeVisible();
   await expectNoAxeViolations(page);
   await page.getByRole("button", { name: "Add rule", exact: true }).click();

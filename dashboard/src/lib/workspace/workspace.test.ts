@@ -279,7 +279,8 @@ describe("workspace store", () => {
     initWorkspace(createMockWorkspaceClient(full()));
     workspace.follow("/workspace/project");
     await settle();
-    await settle();
+    expect(workspace.mcp.value?.checked).toBe(false);
+    await workspace.checkMcp();
     expect(workspace.mcp.value?.checked).toBe(true);
     expect(workspace.skills.value?.skills).toHaveLength(6);
     await workspace.reloadMcp();

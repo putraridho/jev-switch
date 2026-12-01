@@ -338,7 +338,7 @@
       <ListState
         page="permissions"
         state="empty"
-        noun="Rules"
+        noun="rules"
         about="When you choose Always allow in Chat, the rule lands here. You can also add one yourself: a command, or a folder agents may edit or read."
       >
         {#snippet actions()}
@@ -409,11 +409,11 @@
     <ListState
       page="permissions"
       state={area.current.unsupported ? "unsupported" : "error"}
-      noun="Rules"
+      noun="rules"
       onretry={() => void area.load()}
     />
   {:else}
-    <ListState page="permissions" state="loading" noun="Rules" />
+    <ListState page="permissions" state="loading" noun="rules" />
   {/if}
 </WorkspaceLayout>
 
