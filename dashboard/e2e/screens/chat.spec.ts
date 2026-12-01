@@ -1,0 +1,222 @@
+// Chat: every chat state at the three design widths in both themes has no axe violation of
+// any impact, the main states are captured as reviewed baselines, and the keyboard paths the
+// QA pass found broken (UI-01, UI-02, UI-06, UI-09, UI-11, UI-12) are walked in a real
+// browser. Chat states come from the mock (`&chat=<state>`, src/lib/ipc/chat-fixtures.ts).
+
+import { expect, test, type Page } from "@playwright/test";
+import { FIXTURE_NOW_MS } from "../../src/lib/ipc/fixtures";
+import {
+  chatScenarios,
+  type ChatScenario,
+} from "../../src/lib/ipc/chat-fixtures";
+import {
+  expectNoAxeViolations,
+  themes,
+  type ThemeName,
+} from "./_harness/index.ts";
+
+const widths = [360, 720, 1024, 1440] as const;
+
+async function openChat(
+  page: Page,
+  scenario: ChatScenario,
+  theme: ThemeName,
+  width: number,
+  height = 800,
+): Promise<void> {
+  await page.setViewportSize({ width, height });
+  await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+  await page.clock.setFixedTime(FIXTURE_NOW_MS);
+  // A fresh document each time: a new chat state needs a new mock client.
+  await page.goto("about:blank");
+  await page.goto(`/#view=chat&theme=${theme}&fixture=mixed&chat=${scenario}`);
+  await page.locator("main").waitFor();
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+}
+
+/** The states captured as baselines, with the widths they are captured at. */
+const captured: Partial<Record<ChatScenario, readonly number[]>> = {
+  empty: [360, 1440],
+  conversation: [360, 720, 1024, 1440],
+  streaming: [1440],
+  longturn: [360],
+  approval_long: [1024],
+  approval_edit: [360],
+  attach_errors: [360],
+  failed: [1024],
+  stopped: [360],
+  queued: [1440],
+  limit: [1440],
+  team: [1440],
+};
+
+for (const scenario of chatScenarios) {
+  for (const theme of themes) {
+    for (const width of widths) {
+      test(`axe: chat ${scenario} ${theme} ${String(width)}`, async ({
+        page,
+      }) => {
+        await openChat(page, scenario, theme, width);
+        await expectNoAxeViolations(page);
+        if (theme === "light" && captured[scenario]?.includes(width)) {
+          await expect(page).toHaveScreenshot(
+            `chat-${scenario}-${String(width)}.png`,
+          );
+        }
+      });
+    }
+  }
+}
+
+test("the dark conversation at compact and wide+ matches its baseline", async ({
+  page,
+}) => {
+  for (const width of [360, 1440]) {
+    await openChat(page, "conversation", "dark", width);
+    await expect(page).toHaveScreenshot(
+      `chat-conversation-${String(width)}-dark.png`,
+    );
+  }
+});
+
+test("sessions are reachable below 1280 px: drawer at compact, icon column at wide (UI-02)", async ({
+  page,
+}) => {
+  await openChat(page, "conversation", "light", 360);
+  await page
+    .getByRole("button", { name: "Sessions" })
+    .filter({ visible: true })
+    .click();
+  const drawer = page.getByRole("dialog", { name: "Sessions" });
+  await expect(
+    drawer.getByRole("button", { name: "New session" }),
+  ).toBeVisible();
+  await expect(
+    drawer.getByRole("searchbox", { name: "Search sessions" }),
+  ).toBeVisible();
+  await expectNoAxeViolations(page);
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+
+  await openChat(page, "conversation", "light", 1024);
+  await page.getByRole("button", { name: "Search sessions" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Sessions" }).getByRole("searchbox"),
+  ).toBeFocused();
+});
+
+test("usage opens as a bottom sheet at compact and an overlay at medium", async ({
+  page,
+}) => {
+  await openChat(page, "conversation", "light", 360);
+  await page
+    .getByRole("button", { name: /^Usage and this session/ })
+    .filter({ visible: true })
+    .click();
+  await expect(page.getByRole("dialog", { name: "Usage" })).toBeVisible();
+  await expectNoAxeViolations(page);
+  await page.keyboard.press("Escape");
+
+  await openChat(page, "conversation", "light", 720);
+  await page
+    .getByRole("button", { name: /^Usage and this session/ })
+    .filter({ visible: true })
+    .click();
+  await expect(
+    page.getByRole("dialog", { name: "This session" }),
+  ).toBeVisible();
+});
+
+test("the composer never overflows and keeps Send in reach at every width (UI-01)", async ({
+  page,
+}) => {
+  await openChat(page, "attach_errors", "light", 320, 480);
+  for (let width = 320; width <= 1920; width += 40) {
+    await page.setViewportSize({ width, height: 480 });
+    const send = page.getByRole("button", { name: /^Send/ });
+    const box = await send.boundingBox();
+    const form = await page
+      .getByRole("form", { name: "Message" })
+      .boundingBox();
+    expect(box, `Send at ${String(width)}`).not.toBeNull();
+    expect(form).not.toBeNull();
+    if (box && form) {
+      expect(
+        box.x + box.width,
+        `Send inside at ${String(width)}`,
+      ).toBeLessThanOrEqual(form.x + form.width + 1);
+    }
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  }
+  // Refused attachments never hold Send.
+  await expect(page.getByRole("button", { name: /^Send/ })).toBeEnabled();
+});
+
+test("the mode and model sheet opens from the compact composer", async ({
+  page,
+}) => {
+  await openChat(page, "conversation", "light", 360);
+  await page.getByRole("button", { name: /Change mode and model/ }).click();
+  const sheet = page.getByRole("dialog", { name: "Mode and model" });
+  await expect(sheet.getByRole("radio", { name: /Plan/ })).toBeVisible();
+  await expect(
+    sheet.getByRole("button", { name: "Set up Grok" }),
+  ).toBeVisible();
+  await expectNoAxeViolations(page);
+});
+
+test("the transcript and long code scroll from the keyboard (UI-06)", async ({
+  page,
+}) => {
+  await openChat(page, "longturn", "light", 1024, 600);
+  const log = page.getByRole("log", { name: "Conversation" });
+  await expect(log).toHaveAttribute("tabindex", "0");
+  await log.focus();
+  await log.evaluate((node) => {
+    node.scrollTop = 0;
+  });
+  await page.keyboard.press("PageDown");
+  await expect
+    .poll(() => log.evaluate((node) => node.scrollTop))
+    .toBeGreaterThan(0);
+  await expect(page.locator("pre.md-code")).toHaveAttribute("tabindex", "0");
+});
+
+test("an approval starts safe: the heading, or Deny outside the folder (UI-12)", async ({
+  page,
+}) => {
+  await openChat(page, "approval", "light", 1024);
+  await expect(
+    page.getByRole("heading", { name: /wants to run a command/ }),
+  ).toBeFocused();
+  await openChat(page, "approval_long", "dark", 360);
+  await expect(page.getByRole("button", { name: "Deny" })).toBeFocused();
+  await expect(page.getByRole("button", { name: /Always allow/ })).toHaveCount(
+    0,
+  );
+  await expectNoAxeViolations(page);
+});
+
+test("Enter queues during a turn and the queue shows it (decision 3)", async ({
+  page,
+}) => {
+  await openChat(page, "streaming", "light", 1440);
+  const box = page.getByRole("textbox", { name: "Prompt" });
+  await box.fill("Also check the tray window");
+  await box.press("Enter");
+  await expect(
+    page.getByRole("region", { name: "Queued messages" }),
+  ).toContainText("Also check the tray window");
+  await expect(box).toHaveValue("");
+});
+
+test("New session leaves focus in the prompt (UI-11)", async ({ page }) => {
+  await openChat(page, "conversation", "light", 1440);
+  await page
+    .getByRole("complementary", { name: "Sessions" })
+    .getByRole("button", { name: "New session" })
+    .click();
+  await expect(page.getByRole("textbox", { name: "Prompt" })).toBeFocused();
+});

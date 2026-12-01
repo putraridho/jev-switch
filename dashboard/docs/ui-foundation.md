@@ -20,8 +20,9 @@ compact < 32.5rem (520), medium 520–899, wide 900–1279, wide+ ≥ 80rem (128
   use it only when the markup changes with the class.
 - `src/lib/design/design-rules.test.ts` fails on a raw `min-width`/`max-width` query.
   Its `RAW_MEDIA_ALLOWED` lists the screens that still have their own (TODO for the
-  screen redesigns): `Chat.svelte`, `ChatTurn.svelte`, `Overview.svelte`,
-  `ProviderDetail.svelte` (all 40rem/48rem/60rem/75rem rules).
+  screen redesigns): `Overview.svelte`, `ProviderDetail.svelte` (40rem/48rem/60rem/75rem
+  rules). Chat lays out by width class and, inside the reading column and the composer,
+  by container queries (`@container transcript`, `@container composer`).
 
 ## Tokens (`src/lib/design/tokens.css`)
 
@@ -92,7 +93,7 @@ lines are `role="alert"`.
 `e2e/screens/responsive.spec.ts`: every screen at 320 → 1920 px in 40 px steps, 480 and
 800 high: no horizontal scroll, nothing past the viewport edge. The header and the
 gallery's Foundation section must pass on every screen. `KNOWN_FAILING` lists screens
-still waiting for their redesign (today: Chat, UI-01); remove the entry when the screen
+still waiting for their redesign (none today); remove the entry when the screen
 passes (a passing expected failure fails the run).
 
 Run the screen suites with a local Chrome: `pnpm build && FLASHBOARD_CHROME=/usr/bin/google-chrome pnpm test:screens`.

@@ -17,6 +17,8 @@
     onclose: () => void;
     /** Extra controls beside the title, before ✕. */
     actions?: Snippet;
+    /** Where focus goes on close, when not back to the opener. */
+    returnFocus?: () => HTMLElement | null;
     children: Snippet;
   }
 
@@ -27,6 +29,7 @@
     onclose,
     actions,
     children,
+    returnFocus,
   }: Props = $props();
 
   const uid = $props.id();
@@ -39,7 +42,10 @@
 
   $effect(() => {
     if (dialog === null) return;
-    return openModal(dialog, { onclose });
+    return openModal(dialog, {
+      onclose,
+      ...(returnFocus ? { returnFocus } : {}),
+    });
   });
 </script>
 

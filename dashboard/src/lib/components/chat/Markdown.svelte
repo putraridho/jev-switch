@@ -4,6 +4,7 @@
      not clickable: a click would navigate the app's own webview. -->
 <script lang="ts">
   import { parseMarkdown, type Block, type Inline } from "../../markdown";
+  import { keyboardScroll } from "./scroll";
 
   let { text }: { text: string } = $props();
 
@@ -39,7 +40,8 @@
         {@render inlines(block.children)}
       </p>
     {:else if block.kind === "code"}
-      <pre class="md-code" data-lang={block.lang}><code>{block.text}</code
+      <pre class="md-code" data-lang={block.lang} use:keyboardScroll><code
+          >{block.text}</code
         ></pre>
     {:else if block.kind === "list"}
       {#if block.ordered}
@@ -116,8 +118,17 @@
     border-left: var(--focus-ring) solid var(--color-rule);
     color: var(--color-muted);
   }
+  /* Paths and links: italic and underlined (the calm style). */
   .md-link {
+    font-style: italic;
     text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .md-list li::marker {
+    font-weight: var(--text-md-weight-strong);
+  }
+  .md-code:focus-visible {
+    outline: var(--focus-ring) solid var(--color-accent);
   }
   .md-href {
     color: var(--color-muted);

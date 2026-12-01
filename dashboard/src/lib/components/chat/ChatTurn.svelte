@@ -1,16 +1,18 @@
-<!-- One turn of the chat (C1): the speaker in a gutter, the turn's content beside it, no
-     bubble. A provider's name is set in the serif; "You" stays plain. -->
+<!-- One turn of the chat, in the calm style of the jev-code terminal. Your message sits on a
+     chip band with a bold "You"; a reply sets the provider's name in the serif. In a reading
+     column of 640 px or more the speaker takes a gutter beside the turn; narrower, the
+     speaker line goes above it (a container query on the transcript, not the window). -->
 <script lang="ts">
   import type { Snippet } from "svelte";
 
   interface Props {
     role: "user" | "assistant";
     who: string;
-    /** The answering model, under the name. */
+    /** The answering model, beside or under the name. */
     model?: string | null;
     /** When the turn arrived, "2:18 PM"; omitted when unknown. */
     time?: string | null;
-    /** Still being written: rises in and stays open. */
+    /** Still being written. */
     live?: boolean;
     children: Snippet;
   }
@@ -28,32 +30,43 @@
 <article class="msg" class:live data-role={role}>
   <header class="who">
     <span class="name" class:serif={role === "assistant"}>{who}</span>
-    {#if model}<span class="model">{model}</span>{/if}
-    {#if time}<span class="time">{time}</span>{/if}
+    {#if model !== null || time !== null}
+      <span class="meta"
+        >{#if model}<span class="model">{model}</span
+          >{/if}{#if model && time}<span class="dot" aria-hidden="true">·</span
+          >{/if}{#if time}<span class="time">{time}</span>{/if}</span
+      >
+    {/if}
   </header>
-  <div class="body">{@render children()}</div>
+  <div class="body" dir="auto">{@render children()}</div>
 </article>
 
 <style>
   .msg {
-    display: grid;
-    grid-template-columns: var(--chat-gutter) minmax(0, 1fr);
-    gap: var(--space-6);
-    padding-block: var(--space-6);
-    border-top: var(--rule) solid var(--color-rule);
-    animation: rise var(--duration-spring-firm) var(--ease-spring-firm) both;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+    animation: fb-rise-in var(--duration-spring-firm) var(--ease-spring-firm)
+      both;
+  }
+  .msg[data-role="user"] {
+    gap: var(--space-1);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-tile);
+    background: var(--color-chip);
   }
   .who {
     display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-2);
     min-width: 0;
   }
   .name {
     font-size: var(--text-sm);
     font-weight: var(--text-md-weight-strong);
     line-height: var(--text-sm-line);
-    overflow-wrap: anywhere;
   }
   .name.serif {
     font-family: var(--font-serif);
@@ -61,54 +74,67 @@
     font-weight: var(--title-xl-weight);
     line-height: var(--name-serif-line);
   }
-  .model {
+  .meta {
+    min-width: 0;
     color: var(--color-muted);
     font-size: var(--text-micro);
-    font-weight: var(--text-sm-weight-strong);
     line-height: var(--text-micro-line);
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
     overflow-wrap: anywhere;
   }
+  [data-role="user"] .meta {
+    margin-inline-start: auto;
+  }
+  .model {
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .dot {
+    margin-inline: 0.35em;
+  }
   .time {
-    color: var(--color-muted);
-    font-size: var(--text-micro);
-    line-height: var(--text-micro-line);
     font-variant-numeric: tabular-nums;
   }
   .body {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: var(--space-3);
     min-width: 0;
     color: var(--color-ink);
     font-size: var(--text-lg);
     line-height: var(--text-lg-line);
   }
-  /* base.css styles every <p> as a muted caption; a turn's text is reading text. Kept at
-     zero specificity for the <p> so a caller's own classes (route lines) still win. */
+  /* base.css styles every <p> as a muted caption; a turn's text is reading text. */
   .body :global(:where(p)) {
     color: var(--color-ink);
     font-size: var(--text-lg);
     line-height: var(--text-lg-line);
   }
 
-  @keyframes rise {
-    from {
-      opacity: 0;
-      translate: 0 var(--space-2);
-    }
-    to {
-      opacity: 1;
-      translate: 0 0;
-    }
-  }
-
-  /* Narrow windows: the speaker goes above the turn. */
-  @media (max-width: 47.99rem) {
+  /* A reading column of 640 px or more: the speaker takes a gutter. */
+  @container transcript (width >= 40rem) {
     .msg {
-      grid-template-columns: minmax(0, 1fr);
-      gap: var(--space-2);
+      display: grid;
+      grid-template-columns: var(--chat-gutter) minmax(0, 1fr);
+      gap: var(--space-4);
+    }
+    .msg[data-role="user"] {
+      gap: var(--space-4);
+    }
+    .who {
+      flex-direction: column;
+      flex-wrap: nowrap;
+      align-items: flex-start;
+      gap: var(--space-1);
+    }
+    [data-role="user"] .meta {
+      margin-inline-start: 0;
+    }
+    .meta {
+      display: flex;
+      flex-direction: column;
+    }
+    .dot {
+      display: none;
     }
   }
 </style>

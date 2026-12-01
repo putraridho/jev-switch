@@ -6,7 +6,9 @@ import type { ChatHistoryPage } from "../ipc/chat-bindings/ChatHistoryPage";
 import type { ChatMode } from "../ipc/chat-bindings/ChatMode";
 import type { ChatPermissionReply } from "../ipc/chat-bindings/ChatPermissionReply";
 import type { ChatPin } from "../ipc/chat-bindings/ChatPin";
+import type { ChatSessionMark } from "../ipc/chat-bindings/ChatSessionMark";
 import type { ChatSessionState } from "../ipc/chat-bindings/ChatSessionState";
+import type { WorkspaceOutcome } from "../ipc/chat-bindings/WorkspaceOutcome";
 import type { ChatToolCall } from "../ipc/chat-bindings/ChatToolCall";
 import type { IpcClient } from "../ipc/client";
 import { announce } from "./announce.svelte";
@@ -46,18 +48,36 @@ let history = $state<ChatHistoryEntry[]>([]);
 let historyNext = $state<string | null>(null);
 let historyLoaded = $state(false);
 let historyLoading = false;
+// Archived sessions, listed on their own (one page, newest first).
+let archived = $state<ChatHistoryEntry[]>([]);
+// The shell asked to quit while a turn runs; the Chat screen confirms.
+let quitRequested = $state(false);
+// Called each time a running turn ends (the queue sends its next message then).
+let turnEndListeners: (() => void)[] = [];
+
+/** Takes a new state; a turn that was running and is not any more has ended. */
+function adopt(next: ChatSessionState): void {
+  const ended = state.busy && !next.busy;
+  state = next;
+  if (ended) {
+    for (const listener of turnEndListeners) listener();
+  }
+}
 
 /** Reloads the history from the start, as far as was loaded (at least one page). */
 async function refreshHistory(): Promise<void> {
   const ipc = client;
   if (ipc === null) return;
-  const want = Math.min(200, Math.max(HISTORY_PAGE, history.length));
+  // As many as are loaded, so a refresh never cuts a scrolled list back (UI-07).
+  const want = Math.max(HISTORY_PAGE, history.length);
   const result = await ipc.chatHistory(null, null, want);
   if (result.status === "ok") {
     history = result.value.entries;
     historyNext = result.value.next_cursor;
     historyLoaded = true;
   }
+  const old = await ipc.chatHistory(null, null, HISTORY_PAGE, true);
+  if (old.status === "ok") archived = old.value.entries;
 }
 
 /** Loads the next page of the history onto the end. */
@@ -109,7 +129,7 @@ function applyEvent(event: ChatEvent): void {
     case "state": {
       const wasBusy = state.busy;
       const before = state;
-      state = event.state;
+      adopt(event.state);
       if (
         (wasBusy && !event.state.busy) ||
         before.session_path !== event.state.session_path ||
@@ -174,6 +194,9 @@ export async function initChat(ipc: IpcClient): Promise<() => void> {
   const unsubscribe = await ipc.onChatEvent((event) => {
     if (active) applyEvent(event);
   });
+  const unsubscribeQuit = await ipc.onQuitRequested(() => {
+    if (active) quitRequested = true;
+  });
   const result = await ipc.chatGetState();
   if (result.status === "ok") {
     state = result.value;
@@ -183,6 +206,7 @@ export async function initChat(ipc: IpcClient): Promise<() => void> {
   return () => {
     active = false;
     unsubscribe();
+    unsubscribeQuit();
   };
 }
 
@@ -200,12 +224,56 @@ export const chat = {
   get historyLoaded(): boolean {
     return historyLoaded;
   },
+  /** Archived sessions (left out of `history`). */
+  get archived(): readonly ChatHistoryEntry[] {
+    return archived;
+  },
+  /** Pins, archives or tags a saved session; the lists reload to show it. */
+  async markSession(
+    path: string,
+    mark: ChatSessionMark,
+  ): Promise<WorkspaceOutcome<ChatHistoryEntry>> {
+    if (client === null) return { status: "refused", reason: "Not connected." };
+    const result = await client.chatMarkSession(path, mark);
+    if (result.status === "ok") await refreshHistory();
+    return result;
+  },
+  /** Takes a queued message out before it runs. */
+  async unqueue(id: number): Promise<Outcome<ChatSessionState>> {
+    if (client === null)
+      return { status: "error", error: { code: "internal" } };
+    const result = await client.chatUnqueue(id);
+    if (result.status === "ok") adopt(result.value);
+    return result;
+  },
+  /** The shell asked to quit while a turn runs. */
+  get quitRequested(): boolean {
+    return quitRequested;
+  },
+  /** Keeps running: the quit is called off. */
+  cancelQuit(): void {
+    quitRequested = false;
+  },
+  /** "Stop and quit": stops the turn (what streamed is kept) and quits. */
+  async quit(): Promise<Outcome<null>> {
+    quitRequested = false;
+    if (client === null)
+      return { status: "error", error: { code: "internal" } };
+    return client.appQuit();
+  },
   /** Whether there are older sessions to load. */
   get historyHasMore(): boolean {
     return historyNext !== null;
   },
   refreshHistory,
   loadMoreHistory,
+  /** Calls `listener` each time a running turn ends; returns the function that stops it. */
+  onTurnEnd(listener: () => void): () => void {
+    turnEndListeners = [...turnEndListeners, listener];
+    return () => {
+      turnEndListeners = turnEndListeners.filter((l) => l !== listener);
+    };
+  },
   /** One page of the saved sessions whose words match `query`, best match first. */
   async searchHistory(
     query: string,
@@ -241,7 +309,7 @@ export const chat = {
       return { status: "error", error: { code: "internal" } };
     const result = await client.chatSend(prompt, attachments);
     if (result.status === "ok") {
-      state = result.value;
+      adopt(result.value);
       loaded = true;
     }
     return result;
@@ -250,7 +318,7 @@ export const chat = {
     if (client === null)
       return { status: "error", error: { code: "internal" } };
     const result = await client.chatCancel();
-    if (result.status === "ok") state = result.value;
+    if (result.status === "ok") adopt(result.value);
     return result;
   },
   async setWorkspace(path: string): Promise<Outcome<ChatSessionState>> {

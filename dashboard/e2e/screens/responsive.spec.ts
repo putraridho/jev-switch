@@ -35,9 +35,7 @@ const fixture: FixtureName = "mixed";
  * TODO(screen redesign), one line per screen that still overflows. Later agents: fix the
  * screen, then delete its entry here.
  */
-const KNOWN_FAILING: Readonly<Record<string, string>> = {
-  chat: "composer toolbar does not wrap: Model, Orchestrate and Send overflow below about 560 px (UI-01)",
-};
+const KNOWN_FAILING: Readonly<Record<string, string>> = {};
 
 /** What overflows at the current size, as readable lines (empty when nothing does). */
 function overflow(page: Page, scope: string): Promise<string[]> {

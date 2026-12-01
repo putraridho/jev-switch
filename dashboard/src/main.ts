@@ -8,5 +8,6 @@ import { initStores } from "./lib/stores";
 import { mount } from "svelte";
 import App from "./App.svelte";
 
-void initStores(createClient());
+const chosen = createClient();
+void initStores(chosen.client, chosen.seed);
 mount(App, { target: document.body });

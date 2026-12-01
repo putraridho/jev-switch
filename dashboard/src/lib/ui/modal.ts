@@ -15,6 +15,8 @@ export type ModalOptions = {
   onclose: () => void;
   /** The element to focus first. */
   initial?: HTMLElement | null;
+  /** Where focus goes on close, when not back to the opener (asked at close time). */
+  returnFocus?: () => HTMLElement | null;
 };
 
 function focusTarget(
@@ -52,6 +54,7 @@ export function openModal(
     dialog.removeEventListener("cancel", cancel);
     if (typeof dialog.close === "function" && dialog.open) dialog.close();
     else dialog.removeAttribute("open");
-    if (before?.isConnected === true) before.focus();
+    const target = options.returnFocus?.() ?? before;
+    if (target?.isConnected === true) target.focus();
   };
 }

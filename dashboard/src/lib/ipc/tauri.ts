@@ -7,7 +7,9 @@ import type { Route } from "./bindings/Route";
 import type { Settings } from "./bindings/Settings";
 import type { Snapshot } from "./bindings/Snapshot";
 import type { ChatAttachResult } from "./chat-bindings/ChatAttachResult";
+import type { ChatHistoryEntry } from "./chat-bindings/ChatHistoryEntry";
 import type { ChatHistoryPage } from "./chat-bindings/ChatHistoryPage";
+import type { WorkspaceOutcome } from "./chat-bindings/WorkspaceOutcome";
 import type { ChatDirListing } from "./chat-bindings/ChatDirListing";
 import type { ChatEvent } from "./chat-bindings/ChatEvent";
 import type { ChatSessionState } from "./chat-bindings/ChatSessionState";
@@ -76,15 +78,38 @@ export function createTauriClient(): IpcClient {
         status: "error",
         error: { code: "internal" },
       })),
-    chatHistory: (query, cursor, limit) =>
+    chatHistory: (query, cursor, limit, archived = false) =>
       invoke<Outcome<ChatHistoryPage>>("chat_history", {
         query,
         cursor,
         limit,
+        archived,
       }).catch(() => ({
         status: "error",
         error: { code: "internal" },
       })),
+    chatUnqueue: (id) =>
+      invoke<Outcome<ChatSessionState>>("chat_unqueue", { id }).catch(() => ({
+        status: "error",
+        error: { code: "internal" },
+      })),
+    chatMarkSession: (path, mark) =>
+      invoke<WorkspaceOutcome<ChatHistoryEntry>>("chat_mark_session", {
+        path,
+        mark,
+      }).catch(() => ({
+        status: "refused",
+        reason: "The app could not save that.",
+      })),
+    appQuit: () =>
+      invoke<Outcome<null>>("app_quit").catch(() => ({
+        status: "error",
+        error: { code: "internal" },
+      })),
+    onQuitRequested: (cb) =>
+      listen("quit_requested", () => {
+        cb();
+      }),
     chatOpen: (path) =>
       invoke<Outcome<ChatSessionState>>("chat_open", { path }).catch(() => ({
         status: "error",
