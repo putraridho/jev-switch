@@ -4,6 +4,14 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.26.0
+
+Flashboard's redesign: every screen fits any window, from a tray-sized 320 px to a 4K display.
+
+- **Flashboard** (built from source; full list in `dashboard/CHANGELOG.md`):
+  - **Usage**: provider cards with small dot meters on narrow windows, all four meters in one row on a laptop, providers keep their place when they are unavailable, and a provider page with its history.
+  - **Chat**: a sessions drawer and icon top bar on small windows, a message box that never overflows and queues while a turn runs, turns in the same calm style as jev-code, pin, tag and archive for sessions, and safer approvals.
+  - **Settings**: grouped into Usage, App, Workspace and About, with draggable limit markers, theme previews, search, autosave and a reset per page; MCP servers, Skills and Permissions can be added, removed and reloaded from here.
 ## 1.25.0
 
 Flashboard's new foundation and backend: a working tray, MCP, skills and permissions shared with jev-code, and approvals that never drop a question.

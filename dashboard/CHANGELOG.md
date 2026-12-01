@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.26.0
+
 - The Usage page is redesigned for every window size. In a narrow window each plan
   provider is a card with a small waffle beside each big number, and the other providers
   are a list; at medium width Claude and Codex sit side by side; from 900 px all four
