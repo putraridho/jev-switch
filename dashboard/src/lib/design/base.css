@@ -163,6 +163,15 @@ button.danger:disabled {
   border-color: var(--color-rule);
 }
 
+/* The filled danger kind: the confirm button of a destructive dialog (Remove, Reset). */
+button.danger-fill,
+button.danger-fill:hover:not(:disabled),
+button.danger-fill:active:not(:disabled) {
+  color: var(--color-paper);
+  background: var(--color-alert);
+  border-color: var(--color-alert);
+}
+
 /* A selectable list row (sessions, servers, skills; states-interaction): hover and pressed
    tints, the selected fill with a 3 px ink bar, and the focus ring drawn inside so a
    scrolling list never clips it. Mark the selected row with aria-current or
@@ -285,4 +294,14 @@ svg {
   button:active:not(:disabled) {
     scale: 1;
   }
+}
+
+/* Text for screen readers only (a mark's meaning, a count's noun). */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

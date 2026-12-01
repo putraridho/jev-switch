@@ -8,16 +8,16 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("the Theme setting applies to the document", async ({ page }) => {
-  await page.goto("/#view=settings&fixture=known");
+  await page.goto("/#view=settings&page=appearance&fixture=known");
   await page.locator("main").waitFor();
   const theme = () =>
     page.evaluate(() => document.documentElement.dataset["theme"] ?? "system");
   expect(await theme()).toBe("system");
-  await page.getByLabel("Theme").selectOption("dark");
+  await page.getByRole("radio", { name: "Dark" }).check();
   await expect.poll(theme).toBe("dark");
-  await page.getByLabel("Theme").selectOption("light");
+  await page.getByRole("radio", { name: "Light" }).check();
   await expect.poll(theme).toBe("light");
-  await page.getByLabel("Theme").selectOption("system");
+  await page.getByRole("radio", { name: "System" }).check();
   await expect.poll(theme).toBe("system");
 });
 

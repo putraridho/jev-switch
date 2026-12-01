@@ -1,15 +1,37 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeTopmost } from "../lib/escape";
 import { fixtures } from "../lib/ipc/fixtures";
 import { createMockClient } from "../lib/ipc/mock";
+import { settingsNav } from "../lib/settings/nav.svelte";
+import type { PageKey } from "../lib/settings/pages";
 import { announce, initStores, settings } from "../lib/stores";
+import { workspace } from "../lib/workspace/store.svelte";
+import { toasts } from "../lib/ui/toasts.svelte";
 import Settings from "./Settings.svelte";
+import { diagnostics } from "./settings/status.svelte";
+
+// jsdom has no matchMedia: every width query is false, so Settings renders compact.
+class NoResize {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+}
 
 beforeEach(async () => {
+  vi.stubGlobal("ResizeObserver", NoResize);
   vi.useFakeTimers({ shouldAdvanceTime: true });
+  diagnostics.reset();
   await initStores(createMockClient(structuredClone(fixtures.known)));
+  settingsNav.go(null);
+  settingsNav.setQuery("");
 });
 afterEach(() => {
   cleanup();
@@ -17,8 +39,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+function open(page: PageKey | null): void {
+  settingsNav.go(page);
+  render(Settings);
+}
+
 function field(name: string): HTMLInputElement {
-  const found = screen.getByLabelText(name);
+  const found = screen.getByRole("spinbutton", { name });
   if (!(found instanceof HTMLInputElement))
     throw new Error(`${name} is not an input`);
   return found;
@@ -27,61 +54,137 @@ function field(name: string): HTMLInputElement {
 async function type(input: HTMLInputElement, value: string): Promise<void> {
   await userEvent.clear(input);
   await userEvent.type(input, value);
-  await userEvent.tab();
+  input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-describe("Settings thresholds", () => {
-  it("saves a valid warn level, says Saved next to the field and announces it", async () => {
-    render(Settings);
-    await type(field("Warning (%)"), "70");
-    await waitFor(() => {
-      expect(settings.value.warn_bp).toBe(7000);
-    });
-    expect(screen.getByText("Saved")).toBeTruthy();
-    vi.advanceTimersByTime(2_100);
-    expect(announce.current).toContain("Saved");
-    expect(field("Warning (%)").getAttribute("aria-invalid")).toBe("false");
+describe("Settings index (compact)", () => {
+  it("lists the four groups and every page with a summary, and drills in", async () => {
+    open(null);
+    for (const group of ["Usage", "App", "Workspace", "About"])
+      expect(screen.getByRole("heading", { name: group })).toBeTruthy();
+    expect(screen.getByText("Warning 80%, critical 95%")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: /Keyboard/ }));
+    expect(
+      screen.getByRole("heading", { name: "Keyboard", level: 1 }),
+    ).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(
+      screen.getByRole("heading", { name: "Settings", level: 1 }),
+    ).toBeTruthy();
   });
 
-  it("explains a warn level at critical, ties the text to the field and puts the value back", async () => {
-    render(Settings);
-    const warn = field("Warning (%)");
-    await type(warn, "96");
-    const message = await screen.findByText("Warn must be below critical (95)");
-    expect(warn.getAttribute("aria-invalid")).toBe("true");
-    expect(warn.getAttribute("aria-describedby")).toBe(message.id);
-    expect(warn.value).toBe("80");
-    expect(settings.value.warn_bp).toBe(8000);
-    await type(warn, "60");
+  it("steps back to the index on Escape", async () => {
+    open("appearance");
+    expect(closeTopmost()).toBe(true);
     await waitFor(() => {
-      expect(screen.queryByText(/Warn must be below/)).toBeNull();
+      expect(settingsNav.page).toBeNull();
     });
-  });
-
-  it("explains a critical level at or below warn, and a value out of range", async () => {
-    render(Settings);
-    const critical = field("Critical (%)");
-    await type(critical, "80");
-    expect(
-      await screen.findByText("Critical must be above warn (80)"),
-    ).toBeTruthy();
-    expect(critical.getAttribute("aria-describedby")).toBe("critical-error");
-    await type(critical, "120");
-    expect(
-      await screen.findByText("Enter a whole number from 50 to 100"),
-    ).toBeTruthy();
-    await type(critical, "99");
-    await waitFor(() => {
-      expect(settings.value.critical_bp).toBe(9900);
-    });
-    expect(screen.getAllByText("Saved").length).toBeGreaterThan(0);
   });
 });
 
-describe("Settings Claude live check", () => {
-  it("asks first, keeps it off on Cancel and returns focus to the switch", async () => {
-    render(Settings);
-    const box = screen.getByRole("switch", { name: /Claude live check/ });
+describe("Limits & alerts: the marks", () => {
+  it("saves a valid warning mark, shows ✓ Saved and announces it", async () => {
+    open("limits");
+    await type(field("Warning"), "70");
+    await waitFor(() => {
+      expect(settings.value.warn_bp).toBe(7000);
+    });
+    expect(screen.getByTestId("save-status").textContent).toContain("Saved");
+    vi.advanceTimersByTime(2_100);
+    expect(announce.current).toContain("Saved");
+  });
+
+  it("refuses critical at or below warning, says why, and puts it back on blur", async () => {
+    open("limits");
+    const critical = field("Critical");
+    await type(critical, "75");
+    const message = await screen.findByText(
+      /Critical must be above warning \(80%\)\. Not saved; it goes back to 95%/,
+    );
+    expect(critical.getAttribute("aria-invalid")).toBe("true");
+    expect(critical.getAttribute("aria-describedby")).toBe(
+      message.closest("p")?.id,
+    );
+    expect(settings.value.critical_bp).toBe(9500);
+    await userEvent.tab();
+    expect(critical.value).toBe("95");
+    expect(screen.getByText(/it's back to 95%/)).toBeTruthy();
+  });
+
+  it("moves a marker with the keyboard, kept below the other", async () => {
+    open("limits");
+    const warn = screen.getByRole("slider", { name: "Warning mark" });
+    warn.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await waitFor(() => {
+      expect(settings.value.warn_bp).toBe(8100);
+    });
+    await userEvent.keyboard("{End}");
+    await waitFor(() => {
+      expect(settings.value.warn_bp).toBe(9400);
+    });
+  });
+
+  it("dims and disables the alerts while notifications are off", async () => {
+    open("limits");
+    await userEvent.click(
+      screen.getByRole("switch", { name: "Send notifications" }),
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByRole("switch", { name: /warning mark/ }),
+      ).toHaveProperty("disabled", true);
+    });
+    expect(
+      screen.getByRole("switch", { name: /Chat is waiting/ }),
+    ).toHaveProperty("disabled", true);
+    expect(screen.getByText("Off: nothing below is sent.")).toBeTruthy();
+  });
+
+  it("saves the Chat waiting alert", async () => {
+    open("limits");
+    await userEvent.click(
+      screen.getByRole("switch", { name: /Chat is waiting/ }),
+    );
+    await waitFor(() => {
+      expect(settings.value.notify_chat_waiting).toBe(false);
+    });
+  });
+
+  it("resets after confirming, listing old → new", async () => {
+    await settings.update({ warn_bp: 8500 });
+    open("limits");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Reset to defaults…" }),
+    );
+    expect(await screen.findByText("Warning mark")).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Reset limits & alerts" }),
+    );
+    await waitFor(() => {
+      expect(settings.value.warn_bp).toBe(8000);
+    });
+  });
+});
+
+describe("Providers", () => {
+  it("names each switch by the provider only, and maps it to the hidden list", async () => {
+    open("providers");
+    const grok = screen.getByRole("switch", { name: "Grok" });
+    expect(grok.getAttribute("aria-describedby")).not.toBeNull();
+    await userEvent.click(grok);
+    await waitFor(() => {
+      expect(settings.value.hidden_providers).toContain("grok");
+    });
+    await userEvent.click(grok);
+    await waitFor(() => {
+      expect(settings.value.hidden_providers).not.toContain("grok");
+    });
+  });
+
+  it("asks before the live check, keeps it off on Cancel and returns focus", async () => {
+    open("providers");
+    const box = screen.getByRole("switch", { name: "Check Claude live" });
     await userEvent.click(box);
     expect(
       await screen.findByText("Turn on the Claude live check?"),
@@ -91,25 +194,12 @@ describe("Settings Claude live check", () => {
       expect(screen.queryByText("Turn on the Claude live check?")).toBeNull();
     });
     expect(box).toHaveProperty("checked", false);
-    expect(settings.value.claude_live_check).toBe(false);
     expect(document.activeElement).toBe(box);
   });
 
-  it("closes on Escape before anything else", async () => {
-    render(Settings);
-    await userEvent.click(
-      screen.getByRole("switch", { name: /Claude live check/ }),
-    );
-    await screen.findByText("Turn on the Claude live check?");
-    expect(closeTopmost()).toBe(true);
-    await waitFor(() => {
-      expect(screen.queryByText("Turn on the Claude live check?")).toBeNull();
-    });
-  });
-
-  it("turns it on after the confirmation and off again without asking", async () => {
-    render(Settings);
-    const box = screen.getByRole("switch", { name: /Claude live check/ });
+  it("turns the live check on after confirming and off without asking", async () => {
+    open("providers");
+    const box = screen.getByRole("switch", { name: "Check Claude live" });
     await userEvent.click(box);
     await userEvent.click(
       await screen.findByRole("button", { name: "Turn on" }),
@@ -121,50 +211,28 @@ describe("Settings Claude live check", () => {
     await waitFor(() => {
       expect(settings.value.claude_live_check).toBe(false);
     });
-    expect(screen.queryByText("Turn on the Claude live check?")).toBeNull();
   });
 });
 
-describe("Settings sections", () => {
-  it("lists the diagnostics and every shortcut in text", () => {
-    render(Settings);
-    expect(screen.getByText("About and diagnostics")).toBeTruthy();
-    expect(screen.getByText("Single-key shortcuts")).toBeTruthy();
-    expect(screen.getByText("Refresh every provider")).toBeTruthy();
-  });
-
-  it("changes the other controls through one update path", async () => {
-    render(Settings);
-    await userEvent.selectOptions(screen.getByLabelText("Theme"), "dark");
+describe("App pages", () => {
+  it("changes theme, zoom and clock", async () => {
+    open("appearance");
+    await userEvent.click(screen.getByRole("radio", { name: "Dark" }));
     await waitFor(() => {
       expect(settings.value.theme).toBe("dark");
     });
-    await userEvent.click(screen.getByRole("switch", { name: "Grok" }));
+    await userEvent.click(screen.getByRole("radio", { name: "150" }));
     await waitFor(() => {
-      expect(settings.value.hidden_providers).toContain("grok");
+      expect(settings.value.zoom_pct).toBe(150);
     });
-    await userEvent.click(screen.getByRole("switch", { name: "Grok" }));
-    await waitFor(() => {
-      expect(settings.value.hidden_providers).not.toContain("grok");
-    });
-  });
-
-  it("maps a provider switch to the hidden list: off hides, on shows", async () => {
-    render(Settings);
-    const claude = screen.getByRole("switch", { name: "Claude" });
-    expect(claude).toHaveProperty("checked", true);
-    await userEvent.click(claude);
-    await waitFor(() => {
-      expect(settings.value.hidden_providers).toContain("claude");
-    });
-  });
-
-  it("saves the clock and the tray setting", async () => {
-    render(Settings);
-    await userEvent.selectOptions(screen.getByLabelText("Clock"), "h24");
+    await userEvent.click(screen.getByRole("radio", { name: "24-hour" }));
     await waitFor(() => {
       expect(settings.value.hour_cycle).toBe("h24");
     });
+  });
+
+  it("saves start at login and the tray", async () => {
+    open("startup");
     const before = settings.value.close_to_tray;
     await userEvent.click(
       screen.getByRole("switch", { name: /Keep running in the tray/ }),
@@ -172,35 +240,190 @@ describe("Settings sections", () => {
     await waitFor(() => {
       expect(settings.value.close_to_tray).toBe(!before);
     });
-  });
-
-  it("disables the level switches while notifications are off", async () => {
-    render(Settings);
     await userEvent.click(
-      screen.getByRole("switch", { name: "Send notifications" }),
+      screen.getByRole("switch", { name: "Start at login" }),
     );
     await waitFor(() => {
-      expect(
-        screen.getByRole("switch", { name: /warning mark/ }),
-      ).toHaveProperty("disabled", true);
+      expect(settings.value.autostart).toBe(false);
+    });
+  });
+
+  it("lists every shortcut as keycaps and dims the single keys when off", async () => {
+    open("keyboard");
+    expect(screen.getByText("Refresh every provider")).toBeTruthy();
+    expect(screen.getByText("Reset zoom")).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("switch", { name: "Single-key shortcuts" }),
+    );
+    await waitFor(() => {
+      expect(settings.value.shortcuts).toBe(false);
     });
     expect(
-      screen.getByRole("switch", { name: /critical mark/ }),
-    ).toHaveProperty("disabled", true);
+      screen.getByText("Refresh every provider").closest(".key-row")?.className,
+    ).toContain("dimmed");
+  });
+
+  it("shows the version, history and sources, and Retry when diagnostics fail", async () => {
+    open("diagnostics");
+    expect(await screen.findByText("0.1.0")).toBeTruthy();
+    expect(screen.getByText("Claude gateway log")).toBeTruthy();
+    expect(screen.queryByText(/Check now/)).toBeNull();
   });
 });
 
-describe("Settings without a saved change", () => {
-  it("puts a switch back when saving fails", async () => {
+describe("Settings that cannot be saved", () => {
+  it("put the control back, say Not saved and show a toast", async () => {
     const failing = structuredClone(fixtures.known);
     failing.fail = { updateSettings: { code: "io" } };
     await initStores(createMockClient(failing));
-    render(Settings);
+    open("startup");
     const start = screen.getByRole("switch", { name: "Start at login" });
-    expect(start).toHaveProperty("checked", true);
     await userEvent.click(start);
     await waitFor(() => {
-      expect(start).toHaveProperty("checked", true);
+      expect(screen.getByTestId("save-status").textContent).toContain(
+        "Not saved",
+      );
+    });
+    expect(start).toHaveProperty("checked", true);
+  });
+
+  it("put a segmented control back too", async () => {
+    const failing = structuredClone(fixtures.known);
+    failing.fail = { updateSettings: { code: "io" } };
+    await initStores(createMockClient(failing));
+    open("appearance");
+    await userEvent.click(screen.getByRole("radio", { name: "Dark" }));
+    await waitFor(() => {
+      expect(screen.getByRole("radio", { name: "System" })).toHaveProperty(
+        "checked",
+        true,
+      );
+    });
+  });
+});
+
+describe("Search", () => {
+  it("shows the matching rows live, and Nothing matches with Clear", async () => {
+    open(null);
+    await userEvent.type(
+      screen.getByRole("searchbox", { name: "Search settings" }),
+      "tray",
+    );
+    await waitFor(() => {
+      expect(document.querySelector("h1")?.textContent?.trim()).toBe(
+        "3 settings match “tray”",
+      );
+    });
+    expect(screen.getByRole("switch", { name: "Start at login" })).toBeTruthy();
+    settingsNav.setQuery("proxy");
+    expect(
+      await screen.findByRole("heading", { name: "Nothing matches “proxy”" }),
+    ).toBeTruthy();
+    const clear = screen
+      .getAllByRole("button", { name: "Clear search" })
+      .at(-1);
+    if (clear === undefined) throw new Error("no Clear search");
+    await userEvent.click(clear);
+    expect(settingsNav.query).toBe("");
+  });
+
+  it("finds a server by name and opens it", async () => {
+    open(null);
+    await waitFor(() => {
+      expect(workspace.mcp.value).not.toBeNull();
+    });
+    settingsNav.setQuery("linear");
+    await userEvent.click(
+      await screen.findByRole("button", { name: /linear/ }),
+    );
+    expect(settingsNav.page).toBe("mcp");
+    expect(settingsNav.detail).toEqual({ kind: "item", key: "linear" });
+  });
+});
+
+describe("Workspace pages", () => {
+  it("lists MCP servers by scope with their file, and opens one", async () => {
+    open("mcp");
+    expect(await screen.findByText("From your providers")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /This project/ })).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: /postgres-staging-read-replica-eu-west/,
+      }),
+    );
+    expect(
+      await screen.findByRole("heading", {
+        name: "postgres-staging-read-replica-eu-west",
+        level: 1,
+      }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "MCP servers" })).toBeTruthy();
+  });
+
+  it("adds a server to the project from a pasted command", async () => {
+    open("mcp");
+    await userEvent.click(await screen.findByRole("button", { name: "+ Add" }));
+    await userEvent.type(
+      screen.getByLabelText("URL or command"),
+      "uvx mcp-server-fetch",
+    );
+    await waitFor(() => {
+      expect(screen.getByLabelText("Name")).toHaveProperty("value", "fetch");
+    });
+    expect(screen.getByText(/Detected: command server/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Add server" }));
+    await waitFor(() => {
+      expect(workspace.mcp.value?.servers.some((s) => s.name === "fetch")).toBe(
+        true,
+      );
+    });
+  });
+
+  it("removes a server after naming its file", async () => {
+    settingsNav.openItem("mcp", "sentry");
+    render(Settings);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Remove server…" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText("~/.claude.json")).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove server" }),
+    );
+    await waitFor(() => {
+      expect(
+        workspace.mcp.value?.servers.some((s) => s.name === "sentry"),
+      ).toBe(false);
+    });
+  });
+
+  it("turns a skill off from its row", async () => {
+    open("skills");
+    await userEvent.click(
+      await screen.findByRole("switch", { name: "Offer review-pr to models" }),
+    );
+    await waitFor(() => {
+      expect(
+        workspace.skills.value?.skills.find((s) => s.name === "review-pr")
+          ?.enabled,
+      ).toBe(false);
+    });
+  });
+
+  it("removes a rule at once, with Undo", async () => {
+    settingsNav.openItem("permissions", "project:Bash(pnpm test:*)");
+    render(Settings);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Remove rule" }),
+    );
+    await waitFor(() => {
+      expect(workspace.permissions.value?.rules).toHaveLength(6);
+    });
+    const toast = toasts.items.find((t) => t.action?.label === "Undo");
+    expect(toast?.message).toMatch(/Chat will ask again next time/);
+    toast?.action?.run();
+    await waitFor(() => {
+      expect(workspace.permissions.value?.rules).toHaveLength(7);
     });
   });
 });

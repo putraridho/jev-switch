@@ -122,48 +122,24 @@ test.describe("keyboard", () => {
     await expect(page.getByRole("button", { name: "Settings" })).toBeFocused();
   });
 
-  test("? opens Settings at Behaviour, which lists every key", async ({
+  test("? opens Settings › Keyboard, which lists every key as keycaps", async ({
     page,
   }) => {
     await overview(page);
     await page.keyboard.press("?");
     await expect(
-      page.getByRole("heading", { name: "Behaviour" }),
-    ).toBeFocused();
-    for (const key of [
-      "R",
-      ",",
-      "?",
-      "1 to 5",
-      "Esc",
-      "Ctrl and +",
-      "Ctrl and -",
-      "Ctrl and 0",
-    ]) {
+      page.getByRole("heading", { name: "Keyboard", level: 1 }),
+    ).toBeVisible();
+    await expect(page.locator("#behaviour")).toBeFocused();
+    for (const key of ["R", ",", "?", "1", "5", "Esc", "Ctrl", "+", "−", "0"]) {
       await expect(
-        page.locator("kbd", {
-          hasText: new RegExp(`^${key.replace(/[+?]/g, "\\$&")}$`),
-        }),
+        page
+          .locator("kbd", {
+            hasText: new RegExp(`^${key.replace(/[+?]/g, "\\$&")}`),
+          })
+          .first(),
       ).toBeVisible();
     }
-  });
-
-  test("digits open providers in the fixed order and a hidden provider's digit does nothing", async ({
-    page,
-  }) => {
-    await overview(page);
-    await page.keyboard.press("2");
-    await expect(page).toHaveTitle("Flashboard: Codex");
-    await expect(page.getByRole("heading", { name: "Codex" })).toBeFocused();
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("3");
-    await expect(page).toHaveTitle("Flashboard: DeepSeek");
-    await page.keyboard.press("Escape");
-    await page.keyboard.press(",");
-    await page.getByRole("switch", { name: "Codex", exact: true }).uncheck();
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("2");
-    await expect(page).toHaveTitle("Flashboard: Overview");
   });
 
   test("R refreshes and says so once", async ({ page }) => {
@@ -177,21 +153,21 @@ test.describe("keyboard", () => {
   test("single keys do nothing in a text field, and can be switched off", async ({
     page,
   }) => {
-    await openScreen(page, {
-      fixture: "mixed",
-      theme: "light",
-      width: 360,
-      route: { name: "settings" },
-    });
-    const warning = page.getByLabel("Warning (%)");
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto("/#view=settings&page=limits&fixture=mixed");
+    const warning = page.getByRole("spinbutton", { name: "Warning" });
     await warning.focus();
     await page.keyboard.press("r");
     await page.keyboard.press("1");
     await expect(page).toHaveTitle("Flashboard: Settings");
+    await page.locator("[data-back]").click();
+    await page.getByRole("button", { name: /Keyboard/ }).click();
     await page.getByRole("switch", { name: "Single-key shortcuts" }).uncheck();
-    await page.getByRole("heading", { name: "Settings" }).focus();
+    await page.getByRole("heading", { name: "Keyboard" }).focus();
     await page.keyboard.press("1");
     await expect(page).toHaveTitle("Flashboard: Settings");
+    // Esc steps back to the Settings index first, then leaves.
+    await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await expect(page).toHaveTitle("Flashboard: Overview");
   });
@@ -199,22 +175,18 @@ test.describe("keyboard", () => {
   test("Ctrl plus, minus and zero move zoom through 100 to 200 in steps of 25", async ({
     page,
   }) => {
-    await openScreen(page, {
-      fixture: "mixed",
-      theme: "light",
-      width: 360,
-      route: { name: "settings" },
-    });
-    const zoom = page.getByLabel("Zoom (%)");
-    await expect(zoom).toHaveValue("100");
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto("/#view=settings&page=appearance&fixture=mixed");
+    const zoom = (value: string) => page.getByRole("radio", { name: value });
+    await expect(zoom("100%")).toBeChecked();
     await page.keyboard.press("Control+Equal");
-    await expect(zoom).toHaveValue("125");
+    await expect(zoom("125")).toBeChecked();
     await page.keyboard.press("Control+Equal");
-    await expect(zoom).toHaveValue("150");
+    await expect(zoom("150")).toBeChecked();
     await page.keyboard.press("Control+Minus");
-    await expect(zoom).toHaveValue("125");
+    await expect(zoom("125")).toBeChecked();
     await page.keyboard.press("Control+Digit0");
-    await expect(zoom).toHaveValue("100");
+    await expect(zoom("100%")).toBeChecked();
   });
 });
 

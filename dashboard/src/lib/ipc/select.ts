@@ -8,6 +8,17 @@ import { fixtureNames, fixtures, type FixtureName } from "./fixtures";
 import type { IpcClient } from "./client";
 import { createMockClient } from "./mock";
 import { createTauriClient } from "./tauri";
+import {
+  workspaceFixture,
+  workspaceFixtureNames,
+  type WorkspaceFixtureName,
+} from "../workspace/fixtures";
+
+/** The workspace state the fragment names (`#workspace=empty`), or `full`. */
+export function workspaceFixtureFromHash(hash: string): WorkspaceFixtureName {
+  const wanted = hashParams(hash).get("workspace");
+  return workspaceFixtureNames.find((name) => name === wanted) ?? "full";
+}
 
 /** The fixture the fragment names, or `pending`. */
 export function fixtureFromHash(hash: string): FixtureName {
@@ -24,5 +35,13 @@ function insideTauri(): boolean {
 export function createClient(): IpcClient {
   return insideTauri()
     ? createTauriClient()
-    : createMockClient(fixtures[fixtureFromHash(window.location.hash)]);
+    : createMockClient(
+        {
+          ...fixtures[fixtureFromHash(window.location.hash)],
+          workspace: workspaceFixture(
+            workspaceFixtureFromHash(window.location.hash),
+          ),
+        },
+        { workspaceDelayMs: 700 },
+      );
 }
