@@ -65,14 +65,19 @@ function sampleHistory(): HistorySeries {
 function sampleChatHistory(): ChatHistoryEntry[] {
   const now = Date.now();
   const hour = 3_600_000;
+  // Keep each sample in its day group whatever the clock says: "today" stays after local
+  // midnight and "yesterday" stays inside yesterday.
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  const today = Math.min(3 * hour, (now - midnight) / 2);
+  const yesterday = now - midnight + 2 * hour;
   const rows: [string, string, number, ProviderKey][] = [
     [
       "Why is Antigravity cold-starting?",
       "/workspace/project",
-      3 * hour,
+      today,
       "antigravity",
     ],
-    ["Router weights for refactors", "/workspace/project", 26 * hour, "codex"],
+    ["Router weights for refactors", "/workspace/project", yesterday, "codex"],
     [
       "Fix flaky watch test on macOS",
       "/workspace/project",
