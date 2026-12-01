@@ -57,3 +57,26 @@ export function modelLabel(
     )
     .join(" ");
 }
+
+/** The Route step row: "Claude · Sonnet 5.5" and its faint meta ("feature task · 88% sure"). */
+export function routeRow(
+  provider: ProviderKey | null,
+  model: string | null,
+  reason: string | null,
+): { detail: string; meta: string } | null {
+  const parsed = reason === null ? null : parseRouteNote(reason);
+  const who = provider ?? parsed?.provider ?? null;
+  const which = model ?? parsed?.model ?? null;
+  if (who === null && reason === null) return null;
+  const detail =
+    who === null
+      ? ""
+      : which === null || which === ""
+        ? providerName[who]
+        : `${providerName[who]} · ${modelLabel(who, which)}`;
+  if (parsed !== null) {
+    const sure = Math.round(Math.min(1, Math.max(0, parsed.confidence)) * 100);
+    return { detail, meta: `${parsed.task} task · ${String(sure)}% sure` };
+  }
+  return { detail, meta: reason ?? "" };
+}

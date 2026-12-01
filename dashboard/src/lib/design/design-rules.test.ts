@@ -29,11 +29,8 @@ const sources = files(root).map((path) => ({
   text: readFileSync(path, "utf8"),
 }));
 
-/** TODO(screen redesign): these screens still use their own breakpoints. */
-const RAW_MEDIA_ALLOWED: readonly string[] = [
-  "src/lib/components/chat/ChatTurn.svelte",
-  "src/screens/Chat.svelte",
-];
+/** Screens that still use their own breakpoints (none: every screen is redone). */
+const RAW_MEDIA_ALLOWED: readonly string[] = [];
 
 describe("design rules", () => {
   it("never sets reading text in the faint grey", () => {

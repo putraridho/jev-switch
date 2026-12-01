@@ -12,7 +12,10 @@ import type { Settings } from "./bindings/Settings";
 import type { SettingsPatch } from "./bindings/SettingsPatch";
 import type { Snapshot } from "./bindings/Snapshot";
 import type { ChatAttachResult } from "./chat-bindings/ChatAttachResult";
+import type { ChatHistoryEntry } from "./chat-bindings/ChatHistoryEntry";
 import type { ChatHistoryPage } from "./chat-bindings/ChatHistoryPage";
+import type { ChatSessionMark } from "./chat-bindings/ChatSessionMark";
+import type { WorkspaceOutcome } from "./chat-bindings/WorkspaceOutcome";
 import type { ChatDirListing } from "./chat-bindings/ChatDirListing";
 import type { ChatEvent } from "./chat-bindings/ChatEvent";
 import type { ChatMode } from "./chat-bindings/ChatMode";
@@ -44,12 +47,25 @@ export interface IpcClient {
   ): Promise<Outcome<ChatAttachResult>>;
   /** One page of the saved chat sessions of every folder: newest first (pinned ones on the
       first page), or with `query`, the sessions whose words (title, prompts, replies, tools)
-      match it, best match first. `cursor` is the previous page's `next_cursor`. */
+      match it, best match first. `cursor` is the previous page's `next_cursor`. With
+      `archived`, the archived sessions instead (newest first, one page). */
   chatHistory(
     query: string | null,
     cursor: string | null,
     limit: number,
+    archived?: boolean,
   ): Promise<Outcome<ChatHistoryPage>>;
+  /** Takes a queued message out before it runs (to edit it or drop it). */
+  chatUnqueue(id: number): Promise<Outcome<ChatSessionState>>;
+  /** Pins, archives or tags a saved session (shared with the terminal's `/sessions`). */
+  chatMarkSession(
+    path: string,
+    mark: ChatSessionMark,
+  ): Promise<WorkspaceOutcome<ChatHistoryEntry>>;
+  /** "Stop and quit": stops a running turn (what streamed is kept) and quits the app. */
+  appQuit(): Promise<Outcome<null>>;
+  /** The shell asks to quit while a turn runs: the UI confirms, then calls `appQuit`. */
+  onQuitRequested(cb: () => void): Promise<() => void>;
   /** Opens a saved session from the history and carries on from it. */
   chatOpen(path: string): Promise<Outcome<ChatSessionState>>;
   /** Keeps long pasted text as an attachment. */

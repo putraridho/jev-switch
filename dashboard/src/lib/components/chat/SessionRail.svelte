@@ -11,12 +11,13 @@
   import type { Snapshot } from "../../ipc/bindings/Snapshot";
   import type { ChatProviderStatus } from "../../ipc/chat-bindings/ChatProviderStatus";
   import type { ChangedFile } from "../../chat/session";
+  import DiffCount from "../../ui/DiffCount.svelte";
 
   interface Props {
     workspace: string;
-    folderLabel: string;
     folderDisabled?: boolean;
-    onchangefolder: () => void;
+    /** Opens the folder picker; `opener` gets focus back when it closes. */
+    onchangefolder: (opener: HTMLElement) => void;
     /** The folder picker, shown under the folder while it's open. */
     picker?: Snippet;
     providers: readonly ChatProviderStatus[];
@@ -29,11 +30,16 @@
     tokens?: string;
     /** Where the meters' warning mark sits, for the legend. */
     warnPct?: number;
+    /** The running turn: how long, what it has done, what it drew from the plan. */
+    turn?: { time: string; steps: string; plan: string } | null;
+    /** The time a limited provider is back, by provider ("4:10 PM"). */
+    limits?: Partial<Record<ProviderKey, string>>;
+    /** Inside a sheet or drawer: no padding or border of its own. */
+    embedded?: boolean;
   }
 
   const {
     workspace,
-    folderLabel,
     folderDisabled = false,
     onchangefolder,
     picker,
@@ -44,6 +50,9 @@
     changed,
     tokens = "",
     warnPct = 80,
+    turn = null,
+    limits = {},
+    embedded = false,
   }: Props = $props();
 
   const rows = $derived(
@@ -64,35 +73,59 @@
         if (status.plan) parts.push(planName(status.plan));
         if (usage) parts.push(windowName(usage.meter.window));
         if (resets) parts.push(`Resets in ${resets}`);
+        const back = limits[status.provider];
         return {
           key: status.provider,
           ready: status.ready,
           usage,
-          line: !status.ready
-            ? "Not set up"
-            : parts.length > 0
-              ? parts.join(" · ")
-              : status.detail,
+          limited: back !== undefined,
+          line:
+            back !== undefined
+              ? `Limit · back at ${back}`
+              : !status.ready
+                ? "Not set up"
+                : parts.length > 0
+                  ? parts.join(" · ")
+                  : status.detail,
         };
       }),
   );
 </script>
 
-<aside class="rail" aria-label="This session">
+<aside class="rail" class:embedded aria-label="This session">
   <section class="block">
     <h2 class="label">Working in</h2>
     <button
       type="button"
       class="folder text"
-      aria-label={folderLabel}
       disabled={folderDisabled}
-      onclick={onchangefolder}
+      onclick={(event) => {
+        onchangefolder(event.currentTarget);
+      }}
     >
       <span class="path">{workspace === "" ? "." : workspace}</span>
-      <span class="change" aria-hidden="true">Change</span>
+      <span class="change"
+        ><span aria-hidden="true">Change</span><span class="visually-hidden"
+          >Change working folder</span
+        ></span
+      >
     </button>
     {#if picker}{@render picker()}{/if}
   </section>
+
+  {#if turn}
+    <section class="block">
+      <h2 class="label">This turn</h2>
+      <dl class="turn">
+        <dt>Time</dt>
+        <dd>{turn.time}</dd>
+        {#if turn.steps}<dt>Steps</dt>
+          <dd>{turn.steps}</dd>{/if}
+        {#if turn.plan}<dt>Plan</dt>
+          <dd>{turn.plan}</dd>{/if}
+      </dl>
+    </section>
+  {/if}
 
   <section class="block">
     <div class="label-row">
@@ -135,7 +168,7 @@
                   · answering</span
                 >{/if}</span
             >
-            <span class="line">{row.line}</span>
+            <span class="line" class:limited={row.limited}>{row.line}</span>
           </div>
           {#if row.usage}
             <span
@@ -158,7 +191,7 @@
           <li>
             <span class="file">{file.path}</span>
             <span class="delta"
-              >+{file.added} <span class="removed">−{file.removed}</span></span
+              ><DiffCount added={file.added} removed={file.removed} /></span
             >
           </li>
         {/each}
@@ -178,6 +211,12 @@
     padding: var(--space-6);
     border-inline-start: var(--rule) solid var(--color-rule);
   }
+  .rail.embedded {
+    gap: var(--space-6);
+    padding: 0;
+    border: 0;
+    overflow: visible;
+  }
   .block {
     display: flex;
     flex-direction: column;
@@ -193,14 +232,21 @@
     text-transform: uppercase;
   }
   .folder {
+    gap: var(--space-3);
+    min-width: 0;
     justify-content: space-between;
     margin-inline: calc(var(--space-2) * -1);
     font-weight: var(--text-md-weight);
   }
   .path {
+    min-width: 0;
+    overflow: hidden;
     font-family: var(--font-mono);
-    overflow-wrap: anywhere;
+    font-style: italic;
+    text-decoration: underline;
     text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .change {
     color: var(--color-muted);
@@ -239,6 +285,7 @@
     line-height: var(--text-sm-line);
   }
   .now {
+    margin-inline-start: var(--space-1);
     font-size: var(--text-micro);
     font-weight: var(--text-sm-weight-strong);
   }
@@ -284,14 +331,41 @@
   }
   .file {
     min-width: 0;
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    font-style: italic;
+    text-decoration: underline;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .line.limited {
+    color: var(--color-alert);
+  }
+  .turn {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--space-1) var(--space-4);
+    margin: 0;
+    font-size: var(--text-sm);
+    line-height: var(--text-sm-line);
+  }
+  .turn dt {
+    color: var(--color-muted);
+  }
+  .turn dd {
+    margin: 0;
+    min-width: 0;
+  }
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .delta {
     flex: none;
     color: var(--color-muted);
-  }
-  .removed {
-    color: var(--color-alert);
   }
   .tokens {
     font-size: var(--text-micro);

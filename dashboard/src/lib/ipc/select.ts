@@ -4,6 +4,11 @@
 // (`#fixture=mixed`, default `pending`). The mock never makes a request of any kind.
 
 import { hashParams } from "../hash";
+import {
+  chatScenarioFrom,
+  withChatScenario,
+  type ChatSeed,
+} from "./chat-fixtures";
 import { fixtureNames, fixtures, type FixtureName } from "./fixtures";
 import type { IpcClient } from "./client";
 import { createMockClient } from "./mock";
@@ -20,9 +25,13 @@ function insideTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
-/** The client for this page. */
-export function createClient(): IpcClient {
-  return insideTauri()
-    ? createTauriClient()
-    : createMockClient(fixtures[fixtureFromHash(window.location.hash)]);
+/** The client for this page, and (outside Tauri) what the chat state seeds into the UI. */
+export function createClient(): { client: IpcClient; seed: ChatSeed | null } {
+  if (insideTauri()) return { client: createTauriClient(), seed: null };
+  const hash = window.location.hash;
+  const base = fixtures[fixtureFromHash(hash)];
+  const scenario = chatScenarioFrom(hashParams(hash).get("chat"));
+  if (scenario === null) return { client: createMockClient(base), seed: null };
+  const laid = withChatScenario(base, scenario);
+  return { client: createMockClient(laid.script), seed: laid.seed };
 }

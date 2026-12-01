@@ -90,3 +90,15 @@ export function controlsHelp(
   if (hasImage) return { text: "Sent to a model that sees images", note: true };
   return { text: modeHelp, note: false };
 }
+
+/** The last prompt you sent before entry `index` (the turn a reply answers), or `null`. */
+export function askedBefore(
+  messages: readonly ChatMessage[],
+  index: number,
+): ChatMessage | null {
+  for (let i = Math.min(index, messages.length) - 1; i >= 0; i -= 1) {
+    const m = messages[i];
+    if (m?.role === "user") return m;
+  }
+  return null;
+}

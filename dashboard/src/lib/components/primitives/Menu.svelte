@@ -10,9 +10,13 @@
     /** The button's visible word. */
     label: string;
     items: readonly MenuItem[];
+    /** Drawn in place of the word (e.g. "⋯"); the word stays the accessible name. */
+    glyph?: string;
+    /** Which edge the list lines up with. */
+    align?: "start" | "end";
   }
 
-  const { label, items }: Props = $props();
+  const { label, items, glyph, align = "start" }: Props = $props();
 
   const uid = $props.id();
   let open = $state(false);
@@ -83,14 +87,21 @@
     aria-haspopup="menu"
     aria-expanded={open}
     aria-controls={open ? uid : undefined}
+    aria-label={glyph === undefined ? undefined : label}
+    title={glyph === undefined ? undefined : label}
+    class:glyph={glyph !== undefined}
     onclick={() => {
       if (open) close();
       else void show();
-    }}>{label}</button
+    }}
+    >{#if glyph === undefined}{label}{:else}<span aria-hidden="true"
+        >{glyph}</span
+      >{/if}</button
   >
   {#if open}
     <div
       class="box"
+      class:end={align === "end"}
       role="menu"
       id={uid}
       aria-label={label}
@@ -136,6 +147,17 @@
     background: var(--color-paper);
     border: var(--outline) solid var(--color-border-strong);
     border-radius: var(--radius-dialog);
+  }
+
+  .box.end {
+    right: 0;
+    left: auto;
+  }
+
+  .glyph {
+    min-width: var(--hit-min);
+    padding-inline: 0;
+    border-color: transparent;
   }
 
   .box button {

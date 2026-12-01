@@ -2,11 +2,14 @@ import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ChatHistoryEntry } from "../lib/ipc/chat-bindings/ChatHistoryEntry";
+import { groupHistory } from "../lib/chat/history";
+import { withChatScenario, type ChatScenario } from "../lib/ipc/chat-fixtures";
 import { fixtures } from "../lib/ipc/fixtures";
 import { createMockClient } from "../lib/ipc/mock";
 import { closeTopmost } from "../lib/escape";
 import { tray } from "../lib/stores/attachments.svelte";
 import { chat, initChat } from "../lib/stores/chat.svelte";
+import { initUsage } from "../lib/stores/usage.svelte";
 import Chat from "./Chat.svelte";
 
 afterEach(() => {
@@ -26,7 +29,9 @@ describe("Chat screen", () => {
     ).toBeTruthy();
 
     // Open folder picker and select another folder.
-    await userEvent.click(screen.getByRole("button", { name: /Folder:/ }));
+    await userEvent.click(
+      screen.getByRole("button", { name: /Change\s+working folder/ }),
+    );
     expect(
       screen.getByRole("region", { name: "Choose workspace folder" }),
     ).toBeTruthy();
@@ -34,7 +39,11 @@ describe("Chat screen", () => {
     await userEvent.clear(pathInput);
     await userEvent.type(pathInput, "/workspace/demo");
     await userEvent.click(screen.getByRole("button", { name: "Use folder" }));
-    expect(screen.getByRole("button", { name: "Folder: demo" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: /^\/workspace\/demo\s+Change\s+working folder$/,
+      }),
+    ).toBeTruthy();
 
     // Send a prompt.
     const box = screen.getByRole("textbox", { name: "Prompt" });
@@ -60,7 +69,7 @@ describe("Chat screen", () => {
     const approval = await screen.findByRole("alertdialog", {
       name: "Tool approval required",
     });
-    expect(approval.textContent).toContain("wants to use Bash");
+    expect(approval.textContent).toContain("wants to run a command");
     expect(approval.textContent).toContain("git status");
     await userEvent.click(screen.getByRole("button", { name: "Allow once" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -72,7 +81,9 @@ describe("Chat screen", () => {
     const client = createMockClient(fixtures.mixed);
     const stop = await initChat(client);
     const first = render(Chat);
-    await userEvent.click(screen.getByRole("button", { name: /Folder:/ }));
+    await userEvent.click(
+      screen.getByRole("button", { name: /Change\s+working folder/ }),
+    );
     expect(closeTopmost()).toBe(true);
     await Promise.resolve();
     expect(
@@ -133,7 +144,7 @@ describe("Chat screen", () => {
     stop();
   });
 
-  it("sets the mode from the composer and writes the router's note as a sentence", async () => {
+  it("sets the mode from the composer and writes the router's note on the Route row", async () => {
     const client = createMockClient(fixtures.mixed);
     const stop = await initChat(client);
     render(Chat);
@@ -147,9 +158,10 @@ describe("Chat screen", () => {
       "Explain the router",
     );
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(
-      await screen.findByText(/A feature task, so Claude · 88% sure/),
-    ).toBeTruthy();
+    expect(await screen.findByText("feature task · 88% sure")).toBeTruthy();
+    expect(screen.getAllByText("Claude · Sonnet 5.5").length).toBeGreaterThan(
+      0,
+    );
     expect(screen.queryByText(/task: feature \(0\.88\)/)).toBeNull();
     stop();
   });
@@ -206,7 +218,7 @@ describe("Chat screen", () => {
     stop();
   });
 
-  it("refuses a file over 20 MB in its chip and holds Send until it's removed", async () => {
+  it("refuses a file over 20 MB in its chip, says it will be left out, and keeps Send working", async () => {
     const client = createMockClient(fixtures.mixed);
     const stop = await initChat(client);
     tray.init(client);
@@ -225,11 +237,9 @@ describe("Chat screen", () => {
       screen.getByRole("textbox", { name: "Prompt" }),
       "Look at this",
     );
-    expect(
-      screen.getByRole("button", { name: /^Send/ }).hasAttribute("disabled"),
-    ).toBe(true);
-    await userEvent.click(
-      screen.getByRole("button", { name: "Remove screen-recording.mov" }),
+    // A refused file never holds Send (UI-18): it is left out, and a line says so.
+    expect(screen.getByRole("status").textContent).toContain(
+      "1 file can't be sent and will be left out.",
     );
     expect(
       screen.getByRole("button", { name: /^Send/ }).hasAttribute("disabled"),
@@ -237,6 +247,9 @@ describe("Chat screen", () => {
     expect(client.calls.some((c) => c.command === "chatAttachData")).toBe(
       false,
     );
+    await userEvent.click(screen.getByRole("button", { name: /^Send/ }));
+    expect(client.calls.some((c) => c.command === "chatSend")).toBe(true);
+    expect(chat.state.messages[0]?.attachments).toEqual([]);
     stop();
   });
 
@@ -264,14 +277,15 @@ describe("Chat screen", () => {
     render(Chat);
 
     const saved = screen.getByRole("navigation", { name: "Saved sessions" });
-    expect(saved.textContent).toContain("Today");
-    expect(saved.textContent).toContain("Yesterday");
-    expect(saved.textContent).toContain("Previous 7 days");
+    // The headings depend on the time of day the test runs: ask the grouping itself.
+    for (const group of groupHistory(chat.history, Date.now())) {
+      expect(saved.textContent).toContain(group.label);
+    }
     expect(saved.textContent).toContain("Explain the usage-io crate");
     expect(saved.textContent).toContain("usage-io");
 
     await userEvent.click(
-      screen.getByRole("button", { name: /Explain the usage-io crate/ }),
+      screen.getByRole("button", { name: /^Explain the usage-io crate/ }),
     );
     expect(client.calls.some((c) => c.command === "chatOpen")).toBe(true);
     expect(chat.state.workspace).toBe("/workspace/usage-io");
@@ -286,7 +300,7 @@ describe("Chat screen", () => {
     ).toBeTruthy();
     expect(
       screen
-        .getByRole("button", { name: /Explain the usage-io crate/ })
+        .getByRole("button", { name: /^Explain the usage-io crate/ })
         .getAttribute("aria-current"),
     ).toBe("true");
     stop();
@@ -304,7 +318,7 @@ describe("Chat screen", () => {
     await waitFor(() => {
       expect(chat.history[0]?.title).toBe("Add a dark-mode toggle");
     });
-    const row = screen.getByRole("button", { name: /Add a dark-mode toggle/ });
+    const row = screen.getByRole("button", { name: /^Add a dark-mode toggle/ });
     expect(row.getAttribute("aria-current")).toBe("true");
     stop();
   });
@@ -361,6 +375,267 @@ describe("Chat screen", () => {
     expect(chat.history).toHaveLength(62);
     expect(saved.textContent).toContain("Session number 61");
     expect(screen.queryByRole("button", { name: "Older sessions" })).toBeNull();
+    stop();
+  });
+});
+
+describe("Chat screen: turns, queue, approvals and sessions", () => {
+  async function open(scenario: ChatScenario): Promise<{
+    client: ReturnType<typeof createMockClient>;
+    stop: () => void;
+  }> {
+    const laid = withChatScenario(structuredClone(fixtures.mixed), scenario);
+    const client = createMockClient(laid.script);
+    const stopUsage = await initUsage(client);
+    const stopChat = await initChat(client);
+    const stop = (): void => {
+      stopChat();
+      stopUsage();
+    };
+    if (laid.seed.draft !== undefined) chat.draft = laid.seed.draft;
+    render(Chat);
+    return { client, stop };
+  }
+
+  it("groups read-only steps, gives each changing command its exit status and folds the thoughts", async () => {
+    const stop = (await open("longturn")).stop;
+    expect(
+      screen.getByText("9 files · searched 1 · ran 1 command"),
+    ).toBeTruthy();
+    expect(screen.getByText("pnpm tsc --noEmit -p tsconfig.json")).toBeTruthy();
+    expect(screen.getByText("exit 2")).toBeTruthy();
+    const thoughts = screen.getByRole("button", { name: /8 thoughts/ });
+    expect(thoughts.getAttribute("aria-expanded")).toBe("false");
+    await userEvent.click(thoughts);
+    expect(thoughts.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText(/Thought 8:/)).toBeTruthy();
+    stop();
+  });
+
+  it("keeps the box usable during a turn: Enter queues, Edit takes it back, Stop sends the next", async () => {
+    const opened = await open("queued");
+    const client = opened.client;
+    const stop = opened.stop;
+    const queued = screen.getByRole("region", { name: "Queued messages" });
+    expect(queued.textContent).toContain("Queued · 2");
+    const box = screen.getByRole("textbox", { name: "Prompt" });
+    expect(box.hasAttribute("disabled")).toBe(false);
+    await userEvent.click(box);
+    await userEvent.keyboard("{Enter}");
+    // The engine queues what is sent while a turn runs.
+    expect(client.calls.filter((c) => c.command === "chatSend")).toHaveLength(
+      1,
+    );
+    expect(chat.state.queued.map((m) => m.prompt)).toContain(
+      "Use the same toggle in the tray window",
+    );
+    expect(chat.draft).toBe("");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /Edit\s+queued message 1/ }),
+    );
+    expect(client.calls.some((c) => c.command === "chatUnqueue")).toBe(true);
+    expect(chat.draft).toBe(
+      "Also make the toggle remember System when the OS changes",
+    );
+    expect(document.activeElement).toBe(
+      screen.getByRole("textbox", { name: "Prompt" }),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => {
+      expect(chat.state.busy).toBe(false);
+    });
+    // The first queued message ran once the turn stopped.
+    expect(
+      chat.state.messages.some(
+        (m) => m.content === "Then update the screenshot in the README",
+      ),
+    ).toBe(true);
+    stop();
+  });
+
+  it("starts an approval on its heading and ignores Enter in the first quarter second", async () => {
+    const opened = await open("approval");
+    const client = opened.client;
+    const stop = opened.stop;
+    const heading = await screen.findByRole("heading", {
+      name: /wants to run a command/,
+    });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(heading);
+    });
+    // Typed ahead: ignored.
+    await userEvent.keyboard("{Enter}");
+    expect(client.calls.some((c) => c.command === "chatAnswerPermission")).toBe(
+      false,
+    );
+    expect(
+      screen.getByRole("button", { name: "Always allow pnpm test" }),
+    ).toBeTruthy();
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 300);
+    });
+    await userEvent.keyboard("{Enter}");
+    expect(client.calls.some((c) => c.command === "chatAnswerPermission")).toBe(
+      true,
+    );
+    // Answered: focus goes back to the box, not to <body> (UI-11).
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        screen.getByRole("textbox", { name: "Prompt" }),
+      );
+    });
+    stop();
+  });
+
+  it("starts on Deny and offers no Always allow when the call reaches outside the folder", async () => {
+    const stop = (await open("approval_long")).stop;
+    const deny = await screen.findByRole("button", { name: "Deny" });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(deny);
+    });
+    expect(screen.queryByRole("button", { name: /Always allow/ })).toBeNull();
+    expect(
+      screen.getByText(/42 lines · scroll or PgDn to read all/),
+    ).toBeTruthy();
+    expect(screen.getByText(/Outside your working folder:/)).toBeTruthy();
+    stop();
+  });
+
+  it("puts a failed turn's message back in the box and offers Retry and another provider", async () => {
+    const opened = await open("failed");
+    const client = opened.client;
+    const stop = opened.stop;
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Failed.");
+    expect(chat.draft).toContain("dark-mode toggle");
+    expect(screen.getByRole("button", { name: "Retry on Codex" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(client.calls.some((c) => c.command === "chatSend")).toBe(true);
+    expect(chat.draft).toBe("");
+    stop();
+  });
+
+  it("offers Continue on a stopped turn and says the partial reply is kept", async () => {
+    const opened = await open("stopped");
+    const client = opened.client;
+    const stop = opened.stop;
+    expect(screen.getByText(/The partial reply is kept/)).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Continue from here" }),
+    );
+    expect(client.calls.some((c) => c.command === "chatSend")).toBe(true);
+    stop();
+  });
+
+  it("says when a provider is at its limit and where Auto sends turns", async () => {
+    const stop = (await open("limit")).stop;
+    expect(
+      screen.getByText(
+        /Claude is at its limit until .+\. Auto sends turns to Codex and Antigravity\./,
+      ),
+    ).toBeTruthy();
+    stop();
+  });
+
+  it("announces a send error and keeps the draft", async () => {
+    const script = structuredClone(fixtures.mixed);
+    script.fail = { chatSend: { code: "internal" } };
+    const client = createMockClient(script);
+    const stop = await initChat(client);
+    render(Chat);
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Prompt" }),
+      "Check status{Enter}",
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Could not send message.",
+    );
+    expect(chat.draft).toBe("Check status");
+    stop();
+  });
+
+  it("moves focus to the prompt after New session", async () => {
+    const stop = (await open("conversation")).stop;
+    const newButton = screen.getAllByRole("button", { name: /^New/ })[0];
+    if (newButton === undefined) throw new Error("no New button");
+    await userEvent.click(newButton);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        screen.getByRole("textbox", { name: "Prompt" }),
+      );
+    });
+    expect(
+      screen.getByRole("heading", { name: "What should we work on?" }),
+    ).toBeTruthy();
+    stop();
+  });
+
+  it("returns focus to Change when Esc closes the folder picker", async () => {
+    const stop = (await open("empty")).stop;
+    const change = screen.getByRole("button", {
+      name: /Change\s+working folder/,
+    });
+    await userEvent.click(change);
+    expect(closeTopmost()).toBe(true);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(change);
+    });
+    stop();
+  });
+
+  it("pins and archives a saved session through the engine", async () => {
+    const opened = await open("manysessions");
+    const client = opened.client;
+    const stop = opened.stop;
+    const saved = screen.getByRole("navigation", { name: "Saved sessions" });
+    expect(saved.textContent).toContain("Pinned");
+    expect(saved.textContent).toContain("Archived · 14");
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Actions for Strict review of PR 2598",
+      }),
+    );
+    await userEvent.click(screen.getByRole("menuitem", { name: "Pin" }));
+    await waitFor(() => {
+      expect(client.calls.some((c) => c.command === "chatMarkSession")).toBe(
+        true,
+      );
+    });
+    await waitFor(() => {
+      expect(
+        chat.history.find((e) => e.title === "Strict review of PR 2598")
+          ?.pinned,
+      ).toBe(true);
+    });
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Actions for Strict review of PR 2598",
+      }),
+    );
+    await userEvent.click(screen.getByRole("menuitem", { name: "Archive" }));
+    await waitFor(() => {
+      expect(
+        chat.archived.some((e) => e.title === "Strict review of PR 2598"),
+      ).toBe(true);
+    });
+    stop();
+  });
+
+  it("asks before quitting while a turn runs, then quits", async () => {
+    const opened = await open("streaming");
+    const client = opened.client;
+    const stop = opened.stop;
+    client.requestQuit();
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Quit while a turn is running?",
+    });
+    expect(dialog).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Stop and quit" }),
+    );
+    expect(client.calls.some((c) => c.command === "appQuit")).toBe(true);
     stop();
   });
 });

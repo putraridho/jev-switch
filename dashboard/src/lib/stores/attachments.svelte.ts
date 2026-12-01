@@ -28,6 +28,11 @@ export type TrayItem =
       reason: string;
     };
 
+/** A chip to seed the tray with. */
+export type SeedChip =
+  | { kind: "ready"; attachment: ChatAttachment }
+  | { kind: "refused"; name: string; bytes: number | null; reason: string };
+
 let items = $state<TrayItem[]>([]);
 let nextId = 1;
 let client: IpcClient | null = null;
@@ -58,6 +63,7 @@ function settle(
       bytes,
       reason: "couldn't attach",
     });
+    announce.say(`${name} couldn't be attached`);
     return null;
   }
   const value = result.value;
@@ -127,13 +133,22 @@ export const tray = {
   get items(): readonly TrayItem[] {
     return items;
   },
-  /** Every chip is ready (none reading, none refused) and there's at least one. */
+  /** At least one chip is ready to go. */
   get ready(): boolean {
-    return items.length > 0 && items.every((it) => it.status === "ready");
+    return items.some((it) => it.status === "ready");
   },
-  /** Nothing in the tray stops a send (an empty tray doesn't). */
+  /** Nothing in the tray stops a send: no chip is still being read. A refused chip does
+      not hold Send; it is left out, and the composer says so (UI-18, decision 8). */
   get clear(): boolean {
-    return items.every((it) => it.status === "ready");
+    return items.every((it) => it.status !== "reading");
+  },
+  /** Whether another chip fits (ten at a time). */
+  get hasRoom(): boolean {
+    return room() > 0;
+  },
+  /** How many chips were refused and will be left out. */
+  get refused(): number {
+    return items.filter((it) => it.status === "refused").length;
   },
   get hasImage(): boolean {
     return items.some(
@@ -186,6 +201,20 @@ export const tray = {
   /** Empties the tray after a send; previews stay for the transcript. */
   clearAll(): void {
     items = [];
+  },
+  /** Puts chips in the tray as they are (the browser mock's chat states). */
+  seed(seeded: readonly SeedChip[]): void {
+    items = seeded.map((chip) =>
+      chip.kind === "ready"
+        ? { id: nextId++, status: "ready", attachment: chip.attachment }
+        : {
+            id: nextId++,
+            status: "refused",
+            name: chip.name,
+            bytes: chip.bytes,
+            reason: chip.reason,
+          },
+    );
   },
   /** Puts sent attachments back after a send fails. */
   restore(attachments: readonly ChatAttachment[]): void {

@@ -22,6 +22,8 @@ export type MockScript = {
   chat: ChatSessionState;
   /** Saved sessions the chat history lists. */
   chatHistory: ChatHistoryEntry[];
+  /** The engine never answers its first state: the agent is still starting. */
+  holdChatState?: boolean;
   fail: Partial<
     Record<
       | "refresh"
@@ -56,7 +58,10 @@ export type MockCall = {
     | "chatNewSession"
     | "chatHistory"
     | "chatOpen"
-    | "chatListDirs";
+    | "chatListDirs"
+    | "chatUnqueue"
+    | "chatMarkSession"
+    | "appQuit";
 };
 
 /** A client a test can drive: push snapshots, chat events, send routes, read the calls made. */
@@ -64,6 +69,8 @@ export interface MockIpcClient extends IpcClient {
   push(s: Snapshot): void;
   pushChat(e: ChatEvent): void;
   navigate(r: Route): void;
+  /** The shell asks to quit (a turn is running). */
+  requestQuit(): void;
   readonly calls: readonly MockCall[];
 }
 
@@ -73,6 +80,7 @@ export function createMockClient(script: MockScript): MockIpcClient {
   const snapshots = new Set<(snapshot: Snapshot) => void>();
   const routes = new Set<(route: Route) => void>();
   const chatEvents = new Set<(event: ChatEvent) => void>();
+  const quitListeners = new Set<() => void>();
   let currentSnapshot = script.snapshot;
   let currentSettings = { ...script.settings };
   let currentChat: ChatSessionState = {
@@ -95,6 +103,7 @@ export function createMockClient(script: MockScript): MockIpcClient {
     const turns = currentChat.messages.filter(
       (m) => m.role === "assistant",
     ).length;
+    const known = savedChats.find((e) => e.path === path);
     savedChats = [
       {
         path,
@@ -103,9 +112,9 @@ export function createMockClient(script: MockScript): MockIpcClient {
         saved_ms: Date.now(),
         turns,
         providers: ["claude"],
-        pinned: false,
-        tags: [],
-        archived: false,
+        pinned: known?.pinned ?? false,
+        tags: known?.tags ?? [],
+        archived: known?.archived ?? false,
         current: true,
       },
       ...savedChats.filter((e) => e.path !== path),
@@ -118,6 +127,61 @@ export function createMockClient(script: MockScript): MockIpcClient {
     staged.set(attachment.path, attachment);
     return { status: "ready", attachment };
   }
+
+  /** A whole turn at once: the prompt, a reply, and the session saved. */
+  function runTurn(trimmed: string, attachments: ChatAttachment[]): void {
+    const nextId = currentChat.messages.length + 1;
+    currentChat = {
+      ...currentChat,
+      messages: [
+        ...currentChat.messages,
+        {
+          id: nextId,
+          role: "user",
+          content: trimmed,
+          provider: null,
+          model: null,
+          route_reason: null,
+          tool_calls: [],
+          thinking: null,
+          changed_files: [],
+          status: "answered",
+          usage: null,
+          attachments,
+        },
+        {
+          id: nextId + 1,
+          role: "assistant",
+          content: `Mock reply in ${currentChat.workspace} (${currentChat.mode} mode).`,
+          provider: "claude",
+          model: "claude-sonnet-5-5",
+          route_reason: "task: feature (0.88) -> claude claude-sonnet-5-5",
+          tool_calls: [],
+          thinking: null,
+          changed_files: [],
+          status: "answered",
+          usage: {
+            input_tokens: 420,
+            output_tokens: 64,
+            cache_read_tokens: 0,
+          },
+          attachments: [],
+        },
+      ],
+    };
+    saveCurrent(
+      currentChat.messages.find((m) => m.role === "user")?.content ?? trimmed,
+    );
+  }
+
+  /** After a turn ends, the next queued message runs (the engine's run_next_queued). */
+  function runNextQueued(): void {
+    const next = currentChat.queued[0];
+    if (next === undefined) return;
+    currentChat = { ...currentChat, queued: currentChat.queued.slice(1) };
+    runTurn(next.prompt, next.attachments);
+  }
+  let queueId = Math.max(0, ...script.chat.queued.map((m) => m.id));
 
   function emitChat(event: ChatEvent): void {
     chatEvents.forEach((cb) => {
@@ -176,6 +240,7 @@ export function createMockClient(script: MockScript): MockIpcClient {
 
     chatGetState: () => {
       calls.push({ command: "chatGetState" });
+      if (script.holdChatState === true) return new Promise(() => undefined);
       return Promise.resolve({ status: "ok", value: currentChat });
     },
     chatAttachData: (name, data) => {
@@ -230,56 +295,27 @@ export function createMockClient(script: MockScript): MockIpcClient {
           error: { code: "invalid_argument" },
         });
       }
-      const nextId = currentChat.messages.length + 1;
-      currentChat = {
-        ...currentChat,
-        messages: [
-          ...currentChat.messages,
-          {
-            id: nextId,
-            role: "user",
-            content: trimmed,
-            provider: null,
-            model: null,
-            route_reason: null,
-            tool_calls: [],
-            thinking: null,
-            changed_files: [],
-            status: "answered",
-            usage: null,
-            attachments,
-          },
-          {
-            id: nextId + 1,
-            role: "assistant",
-            content: `Mock reply in ${currentChat.workspace} (${currentChat.mode} mode).`,
-            provider: "claude",
-            model: "claude-sonnet-5-5",
-            route_reason: "task: feature (0.88) -> claude claude-sonnet-5-5",
-            tool_calls: [],
-            thinking: null,
-            changed_files: [],
-            status: "answered",
-            usage: {
-              input_tokens: 420,
-              output_tokens: 64,
-              cache_read_tokens: 0,
-            },
-            attachments: [],
-          },
-        ],
-      };
-      saveCurrent(
-        currentChat.messages.find((m) => m.role === "user")?.content ?? trimmed,
-      );
+      // While a turn runs the engine queues the message (it runs after, in order).
+      if (currentChat.busy) {
+        currentChat = {
+          ...currentChat,
+          queued: [
+            ...currentChat.queued,
+            { id: ++queueId, prompt: trimmed, attachments },
+          ],
+        };
+      } else {
+        runTurn(trimmed, attachments);
+      }
       emitChat({ kind: "state", state: currentChat });
       return Promise.resolve({ status: "ok", value: currentChat });
     },
-    chatHistory: (query, cursor, limit) => {
+    chatHistory: (query, cursor, limit, archived = false) => {
       calls.push({ command: "chatHistory" });
       // Stands in for the database's word search: every word in the title or folder.
       const words = (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
       const matching = savedChats.filter((e) => {
+        if (e.archived !== archived) return false;
         const hay = `${e.title} ${e.project}`.toLowerCase();
         return words.every((w) => hay.includes(w));
       });
@@ -356,6 +392,7 @@ export function createMockClient(script: MockScript): MockIpcClient {
     chatCancel: () => {
       calls.push({ command: "chatCancel" });
       currentChat = { ...currentChat, busy: false, pending_permission: null };
+      runNextQueued();
       emitChat({ kind: "state", state: currentChat });
       return Promise.resolve({ status: "ok", value: currentChat });
     },
@@ -424,6 +461,52 @@ export function createMockClient(script: MockScript): MockIpcClient {
         },
       });
     },
+    chatUnqueue: (id) => {
+      calls.push({ command: "chatUnqueue" });
+      if (!currentChat.queued.some((m) => m.id === id)) {
+        return Promise.resolve({
+          status: "error",
+          error: { code: "invalid_argument" },
+        });
+      }
+      currentChat = {
+        ...currentChat,
+        queued: currentChat.queued.filter((m) => m.id !== id),
+      };
+      emitChat({ kind: "state", state: currentChat });
+      return Promise.resolve({ status: "ok", value: currentChat });
+    },
+    chatMarkSession: (path, mark) => {
+      calls.push({ command: "chatMarkSession" });
+      const entry = savedChats.find((e) => e.path === path);
+      if (entry === undefined) {
+        return Promise.resolve({
+          status: "refused",
+          reason: "That session is not saved yet.",
+        });
+      }
+      const tags = new Set(entry.tags);
+      if (mark.kind === "tag") tags.add(mark.tag);
+      if (mark.kind === "untag") tags.delete(mark.tag);
+      const next: ChatHistoryEntry = {
+        ...entry,
+        pinned: mark.kind === "pin" ? mark.on : entry.pinned,
+        archived: mark.kind === "archive" ? mark.on : entry.archived,
+        tags: [...tags].sort(),
+      };
+      savedChats = savedChats.map((e) => (e.path === path ? next : e));
+      return Promise.resolve({ status: "ok", value: next });
+    },
+    appQuit: () => {
+      calls.push({ command: "appQuit" });
+      return Promise.resolve({ status: "ok", value: null });
+    },
+    onQuitRequested: (cb) => {
+      quitListeners.add(cb);
+      return Promise.resolve(() => {
+        quitListeners.delete(cb);
+      });
+    },
     onChatEvent: (cb) => {
       chatEvents.add(cb);
       return Promise.resolve(() => {
@@ -440,6 +523,11 @@ export function createMockClient(script: MockScript): MockIpcClient {
     pushChat: (event) => {
       if (event.kind === "state") currentChat = event.state;
       emitChat(event);
+    },
+    requestQuit: () => {
+      quitListeners.forEach((cb) => {
+        cb();
+      });
     },
     navigate: (route) => {
       routes.forEach((cb) => {

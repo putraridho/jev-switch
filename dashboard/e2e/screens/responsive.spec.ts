@@ -55,6 +55,20 @@ const screens: readonly Screen[] = [
     fixture: "first_run",
   },
   { key: "chat", url: "/#view=chat", scope: "body" },
+  // The chat states that put the most in a narrow column.
+  { key: "chat-longturn", url: "/#view=chat&chat=longturn", scope: "body" },
+  { key: "chat-queued", url: "/#view=chat&chat=queued", scope: "body" },
+  { key: "chat-team", url: "/#view=chat&chat=team", scope: "body" },
+  {
+    key: "chat-approval_long",
+    url: "/#view=chat&chat=approval_long",
+    scope: "body",
+  },
+  {
+    key: "chat-attach_errors",
+    url: "/#view=chat&chat=attach_errors",
+    scope: "body",
+  },
   { key: "settings", url: "/#view=settings", scope: "body" },
   // The tray's path form opens the same views (UI-03).
   { key: "settings-path", url: "/#/settings", scope: "body" },
@@ -66,9 +80,7 @@ const defaultFixture: FixtureName = "mixed";
  * TODO(screen redesign), one line per screen that still overflows. Later agents: fix the
  * screen, then delete its entry here.
  */
-const KNOWN_FAILING: Readonly<Record<string, string>> = {
-  chat: "composer toolbar does not wrap: Model, Orchestrate and Send overflow below about 560 px (UI-01)",
-};
+const KNOWN_FAILING: Readonly<Record<string, string>> = {};
 
 /** What overflows at the current size, as readable lines (empty when nothing does). */
 function overflow(page: Page, scope: string): Promise<string[]> {
