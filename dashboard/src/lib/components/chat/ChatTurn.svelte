@@ -89,7 +89,7 @@
     text-transform: uppercase;
   }
   .dot {
-    margin-inline: 0.35em;
+    margin-inline: var(--space-1);
   }
   .time {
     font-variant-numeric: tabular-nums;

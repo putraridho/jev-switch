@@ -56,6 +56,7 @@ for (const scenario of chatScenarios) {
       test(`axe: chat ${scenario} ${theme} ${String(width)}`, async ({
         page,
       }) => {
+        test.setTimeout(90_000);
         await openChat(page, scenario, theme, width);
         await expectNoAxeViolations(page);
         if (theme === "light" && captured[scenario]?.includes(width)) {

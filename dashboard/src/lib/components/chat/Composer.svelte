@@ -522,6 +522,12 @@
     font-size: var(--text-lg);
     line-height: var(--text-lg-line);
   }
+  /* Short windows: a one-line box. */
+  @media (--short) {
+    textarea {
+      block-size: calc(1lh + var(--space-4));
+    }
+  }
   textarea:focus-visible {
     outline: none;
   }

@@ -987,7 +987,7 @@
           {:else}
             <ChatTurn
               role="assistant"
-              who={msg.provider ? providerName[msg.provider] : "Assistant"}
+              who={msg.provider ? providerName[msg.provider] : "Router"}
               model={msg.model ? modelLabel(msg.provider, msg.model) : null}
               time={timeOf(msg.id)}
             >

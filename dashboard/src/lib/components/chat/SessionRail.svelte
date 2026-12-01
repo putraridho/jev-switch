@@ -285,7 +285,7 @@
     line-height: var(--text-sm-line);
   }
   .now {
-    margin-inline-start: 0.35em;
+    margin-inline-start: var(--space-1);
     font-size: var(--text-micro);
     font-weight: var(--text-sm-weight-strong);
   }

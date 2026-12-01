@@ -56,7 +56,7 @@
     line-height: var(--text-micro-line);
   }
   .sep {
-    margin-inline: 0.35em;
+    margin-inline: var(--space-1);
   }
   .thoughts {
     display: inline;

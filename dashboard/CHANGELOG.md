@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+- Chat is redesigned for every window size. In a narrow window a top bar holds Sessions,
+  the session title and Usage; sessions open in a drawer and usage in a bottom sheet. At
+  medium width a slim usage strip opens the session panel as an overlay, at wide an icon
+  column (Sessions, New, Search) keeps sessions one click away, and from 1280 px all three
+  columns show. Sessions are reachable at every width, and the conversation stops at a
+  760 px reading width.
+- The composer never runs off the screen: in a narrow window it uses two rows, with Mode,
+  Model and Orchestrate in one sheet. + opens the file picker directly, and a refused
+  attachment no longer disables Send; it is left out, and the composer says so.
+- You can keep typing while a turn runs: Enter queues the message, the queue shows above
+  the box with Edit and ×, and the next message runs when the turn ends (Esc stops the
+  turn).
+- Turns read like the jev-code terminal: your message on its own band, read-only work
+  grouped into one row ("Read 9 files · searched 1 · ran 1 command ✓ all exit 0"), one row
+  per command that changes or tests something with its real exit status, edits with
+  coloured +N −M, and thoughts folded into "N thoughts" until you open them.
+- Failed, stopped and unrouted turns say what happened and offer Retry, Retry on another
+  provider, Continue from here or Copy details; a failed turn puts your message back in
+  the box. A provider at its limit shows a note above the composer.
+- Sessions can be pinned, tagged and archived from the list (shared with the terminal's
+  /sessions); archived ones fold into "Archived · N".
+- Tool approvals are safer: focus starts on the heading and Enter is ignored for the first
+  quarter second, and a command that reaches outside your folder starts on Deny with no
+  "Always allow". Long commands show eight lines and scroll.
+- Quitting while a turn runs now asks first: Keep running, or Stop and quit.
+- Chat keeps focus where you are after New session, after answering an approval and after
+  closing the folder picker; the conversation and long code blocks scroll from the
+  keyboard; and a long paste that does not fit in a full tray stays in the message instead
+  of being lost.
+
 - The Theme setting (System, Light, Dark) now changes the app's colours. Before, only a
   test URL could switch them.
 - Opening Chat, Settings or a provider from the tray on a fresh window now lands on that

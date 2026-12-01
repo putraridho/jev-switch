@@ -24,6 +24,20 @@ const screens: readonly Screen[] = [
   { key: "overview", url: "/#view=overview", scope: "body" },
   { key: "provider", url: "/#view=provider&provider=claude", scope: "body" },
   { key: "chat", url: "/#view=chat", scope: "body" },
+  // The chat states that put the most in a narrow column.
+  { key: "chat-longturn", url: "/#view=chat&chat=longturn", scope: "body" },
+  { key: "chat-queued", url: "/#view=chat&chat=queued", scope: "body" },
+  { key: "chat-team", url: "/#view=chat&chat=team", scope: "body" },
+  {
+    key: "chat-approval_long",
+    url: "/#view=chat&chat=approval_long",
+    scope: "body",
+  },
+  {
+    key: "chat-attach_errors",
+    url: "/#view=chat&chat=attach_errors",
+    scope: "body",
+  },
   { key: "settings", url: "/#view=settings", scope: "body" },
   // The tray's path form opens the same views (UI-03).
   { key: "settings-path", url: "/#/settings", scope: "body" },

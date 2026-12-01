@@ -241,7 +241,7 @@
     white-space: nowrap;
   }
   .meta {
-    margin-inline-start: 0.5em;
+    margin-inline-start: var(--space-2);
     color: var(--color-muted);
   }
   .path {
