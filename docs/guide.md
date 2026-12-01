@@ -100,6 +100,10 @@ starts `jev-claude` without it.
 - A routing judgment takes about 0.5 s. If Jev doesn't answer within
   `JEV_TIMEOUT_MS` (default 3000), the turn goes ahead on its current model.
 - Picking Sonnet or Opus in `/model` bypasses routing for that session.
+- With **Jev Code** selected, naming a Claude model in a message ("use opus", "don't use
+  opus") applies to that turn only (see
+  [Asking in your message](#asking-in-your-message)). The gateway only answers with Claude;
+  asking for another provider changes nothing here.
 - Logs are in `~/.local/state/jev-router/` (see [Usage log](#usage-log)); gateway
   output is in `gateway.out`. Stop it with `pkill jev-gateway`; `jev-claude` restarts it.
 - Claude Code prints an "unrecognized model" note for `jev-code`; it is harmless.
@@ -504,6 +508,29 @@ spends a little of the Claude plan, and a `/rename` always wins; `JEV_TITLE=off`
 | `/update`                     | update jev-code: a downloaded release fetches the newest GitHub release, verifies it and replaces the programs; a build from a checkout fast-forwards the checkout and runs `scripts/install.sh`; `jev-code update [--yes]` from the shell         |
 | `/terminal-setup [install]`   | make Shift-Enter insert a new line: shows the line for your terminal (kitty, Ghostty, Alacritty, foot, WezTerm, VS Code); `install` adds it, with a backup                                                         |
 | `!command`                    | run a shell command in the project; its output is shown and goes with your next message. A long output keeps its last 200 lines in the message and is saved whole to `<project>/.jev/outputs/`; the message names the file and lists the lines that look like errors or warnings from anywhere in it and its first lines (`JEV_DIGEST=off` keeps only the end, as before) |
+
+#### Asking in your message
+
+Name a model or provider in a message and that one turn follows it. `/model` keeps its value.
+
+| you write                                        | the turn                                                  |
+| ------------------------------------------------ | --------------------------------------------------------- |
+| `use claude to fix the retry`                    | runs on Claude, with its best model for the task          |
+| `review this with opus`, `ask codex about it`    | runs on that model or provider                            |
+| `don't use codex`, `avoid opus`                  | routes as usual without it, failover included             |
+| `use claude, not codex`                          | both                                                      |
+
+- A name counts only in an instruction that starts a clause (`use …`, `ask …`, `route to …`,
+  `with opus: …`) or ends a sentence (`… using codex`, `… with opus`). `fix the codex adapter`
+  is only a mention. Quotes, code, pasted text and `>` lines are not read. English only.
+- Claude's models go by family (`opus`, `sonnet`, `haiku`, `fable`); others need their provider
+  (`gpt sol`, `gemini neon`) or the full id (`gpt-6.1-sol`).
+- It overrides a `/model` pin and the team file for that turn. If what you asked for cannot
+  run, the turn says why and starts nothing. Privacy, budget and security limits still apply.
+- Naming two different targets takes neither, and says so.
+- A turn that rules something out is not orchestrated, since workers choose their own providers.
+- The route line says `your message asks for …`. A later turn may stay on that model while its
+  cache is warm, as after any switch. `JEV_PROMPT_ROUTE=off` turns this off.
 
 A mistyped command (`/provders`) is never sent to the model: it says so and suggests the closest one.
 

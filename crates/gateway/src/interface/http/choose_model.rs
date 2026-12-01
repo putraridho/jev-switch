@@ -6,11 +6,13 @@ use serde_json::{json, Value};
 use jev_catalog::domain::model_table::{MODEL_CHEAP, MODEL_MID, MODEL_STRONG, MODEL_TOP};
 use crate::application::app_state::App;
 use crate::application::session_state::SessionState;
-use crate::domain::model_choice::{ALIAS, TIERS};
+use crate::domain::model_choice::{allowed_tier, asked_tier, ALIAS, TIERS};
 use crate::domain::orchestration_brief::strip_orchestrate_block;
 use crate::domain::prompt_text::{is_harness_message, user_words};
 use crate::infrastructure::orchestration_brief::is_orchestrated;
 use crate::infrastructure::prompt_text::{last_user_prompt, recent_context};
+use jev_routing::domain::prompt_route::PromptRoute;
+use jev_shared::infrastructure::env_file;
 use jev_shared::infrastructure::jsonl_log as log;
 
 use super::proxy_handler::header;
@@ -83,6 +85,21 @@ pub(super) async fn choose_model(app: &App, meta: &Meta, req: &Value) -> Option<
         return Some(same_turn(st));
     };
     let orch_check = st.orch_check.take();
+    let asked = if PromptRoute::enabled(env_file::lookup("JEV_PROMPT_ROUTE").as_deref()) {
+        PromptRoute::read(&strip_orchestrate_block(&words))
+    } else {
+        PromptRoute::default()
+    };
+    if let Some(tier) = asked_tier(&asked) {
+        let model = TIERS[tier];
+        st.prompt_id = prompt_id.clone();
+        st.orch_planner = is_orchestrated(req).then_some(model);
+        st.model = Some(model);
+        let decision = json!({ "tier": tier, "reason": asked.describe(), "confident": true, "asked": true, "orchestrated": st.orch_planner.is_some(), "orchestrate": orch_check });
+        st.decision = Some(decision.clone());
+        log_decision(app, &session_id, prompt_id.as_deref(), model, &decision, &strip_orchestrate_block(&prompt));
+        return Some(Picked { model, auxiliary_one_shot: false, new_turn: true, decision: Some(decision) });
+    }
     if is_orchestrated(req) {
         let planner = orch_check
             .as_ref()
@@ -112,6 +129,12 @@ pub(super) async fn choose_model(app: &App, meta: &Meta, req: &Value) -> Option<
     let st = sessions.entry(&session_id, &app.turns_path);
     let (tier, reason) = st.sticky.decide(&want, app.downgrade_after);
     st.sticky.tier = Some(tier);
+    let allowed = allowed_tier(&asked, tier);
+    let reason = match asked.describe().filter(|_| allowed != tier) {
+        Some(asked) => format!("{reason}; {asked}"),
+        None => reason,
+    };
+    let tier = allowed;
     st.prompt_id = prompt_id.clone();
     st.orch_planner = None;
     st.model = Some(TIERS[tier]);

@@ -61,3 +61,25 @@ fn allowed_for_blocks_security_on_deepseek_and_grok_for_every_task() {
         }
     }
 }
+
+#[test]
+fn all_five_providers_have_verified_models_in_catalog_and_chains() {
+    for (p, id) in [
+        (Claude, "claude-opus-5-5"),
+        (Codex, "gpt-6.2-sol"),
+        (Gemini, "gemini-4-neon-high"),
+        (Gemini, "gemini-4-hydrogen-low"),
+        (Gemini, "gemini-pro-orchestrator"),
+        (Gemini, "claude-opus-5-5-high"),
+        (DeepSeek, "deepseek-v4-pro"),
+        (Grok, "grok-4.7"),
+        (Grok, "grok-4.6"),
+        (Grok, "grok-4.5"),
+    ] {
+        assert!(find(p, id).is_some(), "missing {p}:{id}");
+        assert!(
+            TaskType::ALL.iter().any(|&t| default_chain(t, false).iter().any(|s| s.provider == p && s.id == id)),
+            "{p}:{id} is not reachable in any default chain"
+        );
+    }
+}

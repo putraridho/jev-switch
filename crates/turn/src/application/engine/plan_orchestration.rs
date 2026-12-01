@@ -16,6 +16,13 @@ impl Engine {
         jev_shared::ALL_PROVIDERS.into_iter().filter(|p| (self.backend_factory)(*p).supports_mcp()).collect()
     }
 
+    /// Whether this turn may have a planner at all. Plan mode changes nothing, and the
+    /// planner's `merge` would change the working tree. A message that rules a provider out
+    /// gets none either: the workers choose their providers apart from this turn.
+    fn may_orchestrate(&self) -> bool {
+        self.orchestrate && self.mode != Mode::Plan && self.asked.avoid.is_empty()
+    }
+
     /// Should this turn have a planner? The decision is [`orchestrate::choose_planner`];
     /// this supplies what it reads. The planner is the normal route's model when its CLI
     /// can take the tool, else the best Top model among the providers that can (the same
@@ -28,7 +35,7 @@ impl Engine {
         base: &RoutingState,
     ) -> Outcome {
         let tool_ready = self.orch_setup.as_ref().is_some_and(|s| s.bin.is_some());
-        let enabled = self.orchestrate && self.mode != Mode::Plan;
+        let enabled = self.may_orchestrate();
         let mcp = if enabled { self.mcp_providers() } else { Vec::new() };
         let gate = self.gate();
         orchestrate::choose_planner(
@@ -51,7 +58,7 @@ impl Engine {
 
     /// How the gate scored this turn, for `/why`.
     pub(super) fn team_score(&self, signals: Option<&Signals>, normal: &RouteDecision, outcome: &Outcome) -> Option<orchestrate::TeamScore> {
-        let enabled = self.orchestrate && self.mode != Mode::Plan;
+        let enabled = self.may_orchestrate();
         orchestrate::team_score(enabled, signals.map(|s| &s.orchestration), self.gate(), normal.spec, outcome)
     }
 

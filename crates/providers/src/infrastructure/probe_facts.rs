@@ -11,12 +11,12 @@ use jev_backend::{PlanUsage, ProviderId};
 use crate::application::ports::{BoxFuture, ProviderHost};
 use crate::domain::availability::claude::decide_claude;
 use crate::domain::availability::codex::{decide_codex, parse_codex_login};
-use super::probe_wire::{codex_plan_from_auth, parse_claude_login};
+use super::probe_host::{home, home_path_exists, installed_for_real, probe_command, read_home_file, run_capture};
+use super::probe_wire::{codex_plan_from_auth, parse_agy_acp_models, parse_claude_login, parse_grok_models};
 use crate::domain::availability::deepseek::decide_deepseek;
 use crate::domain::availability::gemini::{decide_gemini, GeminiFacts};
 use crate::domain::availability::grok::{decide_grok, GrokFacts};
-use super::probe_host::{home, home_path_exists, read_home_file, run_capture, installed_for_real};
-use crate::domain::availability::Availability;
+use crate::domain::availability::{Availability, State};
 use jev_shared::application::host::Host;
 use jev_shared::infrastructure::env_file as envfile;
 use jev_shared::infrastructure::system_host::SystemHost;
@@ -70,22 +70,93 @@ fn dir_has_entries(path: &Path) -> bool {
 async fn probe_gemini() -> Availability {
     let settings = read_home_file(".gemini/settings.json");
     let (api_key_env, settings_auth) = gemini_login_facts(settings.as_deref(), |n| envfile::lookup(n).is_some());
-    decide_gemini(GeminiFacts {
+    let facts = GeminiFacts {
         gemini_installed: installed_for_real("gemini"),
         agy_installed: installed_for_real("agy"),
         api_key_env,
         settings_auth,
         oauth_creds: home_path_exists(".gemini/oauth_creds.json"),
         agy_creds: home().is_some_and(|h| dir_has_entries(&h.join(".gemini/antigravity-cli"))),
-    })
+    };
+    let mut avail = decide_gemini(facts);
+    if avail.state == State::Ready && facts.agy_installed && !cfg!(test) {
+        let env = jev_backend::infrastructure::select::gemini_env(&envfile::lookup);
+        avail.models = probe_agy_models(&env).await;
+    }
+    avail
 }
 
 async fn probe_grok() -> Availability {
-    decide_grok(GrokFacts {
+    let mut avail = decide_grok(GrokFacts {
         real_binary: installed_for_real("grok"),
         home_dir: home().is_some_and(|h| grok::session_dir_exists(&h)),
         api_key: !grok::auth_env(&envfile::lookup).is_empty(),
-    })
+    });
+    if avail.state == State::Ready && !cfg!(test) {
+        let env = grok::key_home::with_key_home(grok::auth_env(&envfile::lookup), &envfile::lookup);
+        avail.models = probe_grok_models(&env).await;
+    }
+    avail
+}
+
+async fn probe_grok_models(env: &[(String, String)]) -> Option<Vec<String>> {
+    let mut cmd = probe_command("grok", &["models"]);
+    cmd.envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    let out = tokio::time::timeout(std::time::Duration::from_secs(3), cmd.output()).await.ok()?.ok()?;
+    let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    parse_grok_models(&text)
+}
+
+async fn probe_agy_models(env: &[(String, String)]) -> Option<Vec<String>> {
+    use std::process::Stdio;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    let mut cmd = probe_command("agy", &["acp"]);
+    cmd.envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = cmd.spawn().ok()?;
+    let mut stdin = child.stdin.take()?;
+    let stdout = child.stdout.take()?;
+    let mut lines = BufReader::new(stdout).lines();
+    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let new_session = format!(
+        "{}\n",
+        serde_json::json!({"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":cwd,"mcpServers":[]}})
+    );
+
+    let fetch = async {
+        stdin.write_all(jev_backend::infrastructure::gemini::acp::initialize_request().as_bytes()).await.ok()?;
+        stdin.flush().await.ok()?;
+        while let Ok(Some(line)) = lines.next_line().await {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) {
+                if v["id"].as_u64() == Some(1) {
+                    break;
+                }
+            }
+        }
+        stdin.write_all(new_session.as_bytes()).await.ok()?;
+        stdin.flush().await.ok()?;
+        while let Ok(Some(line)) = lines.next_line().await {
+            if let Some(models) = parse_agy_acp_models(&line) {
+                return Some(models);
+            }
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) {
+                if v["id"].as_u64() == Some(2) {
+                    return None;
+                }
+            }
+        }
+        None
+    };
+
+    let models = tokio::time::timeout(std::time::Duration::from_secs(4), fetch).await.ok().flatten();
+    drop(stdin);
+    drop(lines);
+    let _ = child.kill().await;
+    let _ = child.wait().await;
+    models
 }
 
 /// The real machine: the probes above, the probe cache and plan files, Codex's session files

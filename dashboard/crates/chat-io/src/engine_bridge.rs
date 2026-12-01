@@ -340,6 +340,7 @@ pub async fn run_turn(
     ui: &mut DesktopChatUi,
     cancel: &CancelToken,
 ) -> TurnSummary {
+    eng.read_prompt_route(prompt);
     let report = eng.run_cancellable(prompt, ui, cancel).await;
     summarize_report(&report)
 }

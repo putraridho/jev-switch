@@ -19,6 +19,7 @@ impl Repl {
             return flow;
         }
         let typed = self.take_attachments(text);
+        self.engine.read_prompt_route(&typed);
         let sent = self.with_carry(&typed);
         let before = self.engine.pin().clone();
         let routed = self.apply_team_route(&typed);
@@ -113,6 +114,7 @@ impl Repl {
     /// one), everything else on stderr. The process exit code.
     pub async fn one_shot(&mut self, prompt: &str, interrupt: &mut dyn Interrupt) -> i32 {
         let prompt = self.take_attachments(prompt);
+        self.engine.read_prompt_route(&prompt);
         match run_turn(&mut self.engine, &self.console, &prompt, interrupt).await {
             TurnEnd::Aborted => 130,
             TurnEnd::Done(report, elapsed) => {

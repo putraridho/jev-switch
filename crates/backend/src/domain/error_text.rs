@@ -68,6 +68,12 @@ fn is_unusable_here_text(lower: &str) -> bool {
         .any(|p| lower.contains(p))
 }
 
+/// Whether a provider rejected the requested model identifier.
+pub fn is_unknown_model(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    has_any(&lower, &["unknown model", "unknown_model", "model not found", "model_not_found", "invalid model id", "invalid model identifier", "no such model"])
+}
+
 /// Phrases every CLI uses for the errors callers act on. Backends call this first
 /// so quota, plan, login and "cannot run here" failures read the same whichever
 /// CLI said them.
@@ -75,7 +81,7 @@ pub fn classify_common(message: &str) -> Option<ErrorKind> {
     let lower = message.to_lowercase().replace('\u{2019}', "'");
     if is_quota_text(&lower) {
         Some(ErrorKind::Quota { resets_at: resets_tail(message) })
-    } else if is_entitlement_text(&lower) {
+    } else if is_unknown_model(message) || is_entitlement_text(&lower) {
         Some(ErrorKind::NotEntitled)
     } else if is_auth_text(&lower) {
         Some(ErrorKind::Auth)

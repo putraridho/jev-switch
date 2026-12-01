@@ -4,6 +4,14 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.27.0
+
+One-turn routing in your message, verified provider model lists, and unknown-model fallback.
+
+- **Name a model in your message.** "use claude", "review this with opus" or "don't use codex" now steers that one turn, and `/model` keeps its value. It works in `jev-code` and the dashboard chat; `jev-claude` follows requests for Claude models. A name that is only mentioned ("fix the codex adapter"), quoted or pasted changes nothing. `JEV_PROMPT_ROUTE=off` turns it off.
+- **Unknown-model fallback.** When a provider rejects a model ID as unknown, retry with another available model while keeping `/model` unchanged.
+- **Verified provider model lists.** Refresh the model catalog with verified models for Claude, Codex, Grok, DeepSeek and Antigravity, and probe Antigravity (`agy acp`) and Grok (`grok models`) for the models available to the active login or key.
+
 ## 1.26.0
 
 Flashboard's redesign: every screen fits any window, from a tray-sized 320 px to a 4K display.

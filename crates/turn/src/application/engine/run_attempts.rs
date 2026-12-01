@@ -34,6 +34,7 @@ impl Engine {
         let mut notes: Vec<String> = Vec::new();
         let mut last_failure: Option<Attempt> = None;
         let mut attempts = 0;
+        let mut unknown_model_fallback = false;
         let mut tool_calls = 0u32;
         let mut steered: Vec<String> = Vec::new();
         loop {
@@ -49,6 +50,7 @@ impl Engine {
                 base: &base,
                 excluded: &excluded,
                 attempts,
+                unknown_model_fallback,
                 now,
             }) {
                 Ok(c) => c,
@@ -135,7 +137,12 @@ impl Engine {
             self.record_failed(&with_steered(prompt, &steered), &attempt, &err);
             let spec = attempt.chosen.spec;
             let failed_at = (self.now)();
-            let retry_note = if crate::domain::mcp_access::access_failure(&err.message) {
+            let retry_note = if jev_backend::is_unknown_model(&err.message) {
+                self.runtime.mark_unusable(spec.provider, spec.id);
+                excluded.insert((spec.provider, spec.id.to_string()));
+                unknown_model_fallback = true;
+                Some(format!("{}:{} is unknown to the provider; trying another model", spec.provider, spec.id))
+            } else if crate::domain::mcp_access::access_failure(&err.message) {
                 for model in jev_catalog::domain::model_table::models().iter().filter(|m| m.provider == spec.provider) {
                     excluded.insert((model.provider, model.id.to_string()));
                 }

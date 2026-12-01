@@ -28,19 +28,45 @@ use Billing::{Credits, PerToken, Subscription};
 use ProviderId::{Claude, Codex, DeepSeek, Gemini, Grok};
 use Tier::{Everyday, Light, Top};
 
-/// Facts verified from the vendors' own pages on 2026-11-21. Ids are unique across
-/// providers, which lets the chain tables below name a model by id alone.
-/// DeepSeek Flash also serves Light work; it is listed once and Light-task chains
+/// Facts verified against the provider CLIs, caches and API endpoints on 2026-12-01.
+/// Ids are unique across providers, which lets the chain tables below name a model by id
+/// alone. DeepSeek Flash also serves Light work; it is listed once and Light-task chains
 /// simply include it.
-static MODELS: [ModelSpec; 17] = [
+static MODELS: &[ModelSpec] = &[
     spec(Claude, "claude-opus-5-5", Top, Subscription, M, false),
     spec(Claude, "claude-sonnet-5-5", Everyday, Subscription, M, false),
     spec(Claude, "claude-haiku-5-5", Light, Subscription, M, false),
     spec(Claude, "claude-fable-5-2", Top, Credits, M, true),
-    spec(Codex, "gpt-6-astra", Top, Subscription, 500 * K, true),
+    spec(Codex, "gpt-6.2-astra", Top, Subscription, 272 * K, true),
+    spec(Codex, "gpt-6.2-sol", Top, Subscription, 500 * K, false),
     spec(Codex, "gpt-6.1-sol", Top, Subscription, 500 * K, false),
     spec(Codex, "gpt-6.1-terra", Everyday, Subscription, 500 * K, false),
-    spec(Codex, "gpt-6-luna", Light, Subscription, 500 * K, false),
+    spec(Codex, "gpt-6-astra", Top, Subscription, 272 * K, true),
+    spec(Codex, "gpt-6-sol", Top, Subscription, 272 * K, false),
+    spec(Codex, "gpt-6-luna", Light, Subscription, 272 * K, false),
+    spec(Codex, "gpt-5.6-sol", Top, Subscription, 272 * K, false),
+    spec(Codex, "gpt-5.6-terra", Everyday, Subscription, 272 * K, false),
+    spec(Codex, "gpt-5.6-luna", Light, Subscription, 272 * K, false),
+    spec(Gemini, "gemini-4-carbon-high", Top, Subscription, M, true),
+    spec(Gemini, "gemini-4-carbon-medium", Top, Subscription, M, true),
+    spec(Gemini, "gemini-4-carbon-low", Top, Subscription, M, true),
+    spec(Gemini, "gemini-4-neon-high", Top, Subscription, M, false),
+    spec(Gemini, "gemini-4-neon-xhigh", Top, Subscription, M, false),
+    spec(Gemini, "gemini-4-neon-medium", Top, Subscription, M, false),
+    spec(Gemini, "gemini-4-neon-low", Top, Subscription, M, false),
+    spec(Gemini, "gemini-4-hydrogen-high", Everyday, Subscription, M, false),
+    spec(Gemini, "gemini-4-hydrogen-xhigh", Everyday, Subscription, M, false),
+    spec(Gemini, "gemini-4-hydrogen-medium", Everyday, Subscription, M, false),
+    spec(Gemini, "gemini-4-hydrogen-low", Everyday, Subscription, M, false),
+    spec(Gemini, "gemini-pro-orchestrator", Top, Subscription, M, false),
+    spec(Gemini, "gemini-pro-orchestrator-neon", Top, Subscription, M, false),
+    spec(Gemini, "gemini-pro-orchestrator-argon", Top, Subscription, M, false),
+    spec(Gemini, "claude-opus-5-5-high", Top, Subscription, M, false),
+    spec(Gemini, "claude-opus-5-5-medium", Top, Subscription, M, false),
+    spec(Gemini, "claude-opus-5-5-low", Top, Subscription, M, false),
+    spec(Gemini, "claude-sonnet-5-5-high", Everyday, Subscription, M, false),
+    spec(Gemini, "claude-sonnet-5-5-medium", Everyday, Subscription, M, false),
+    spec(Gemini, "claude-sonnet-5-5-low", Everyday, Subscription, M, false),
     spec(Gemini, "gemini-4-carbon", Top, Subscription, M, true),
     spec(Gemini, "gemini-4-neon", Top, Subscription, M, false),
     spec(Gemini, "gemini-4-argon", Top, Subscription, M, false),
@@ -49,12 +75,13 @@ static MODELS: [ModelSpec; 17] = [
     spec(DeepSeek, "deepseek-v4-pro", Top, PerToken, M, false),
     spec(DeepSeek, "deepseek-flash", Everyday, PerToken, M, false),
     spec(Grok, "grok-4.7", Top, Subscription, 500 * K, false),
-    spec(Grok, "grok-build-0.1", Everyday, Subscription, 256 * K, false),
+    spec(Grok, "grok-4.6", Top, Subscription, 500 * K, false),
+    spec(Grok, "grok-4.5", Everyday, Subscription, 500 * K, false),
 ];
 
 /// Every known model.
 pub fn models() -> &'static [ModelSpec] {
-    &MODELS
+    MODELS
 }
 
 /// Look a model up by its provider and id.

@@ -43,6 +43,7 @@ impl Engine {
             router,
             pin: Pin::Auto,
             pin_origin: PinOrigin::User,
+            asked: Default::default(),
             hooks: Arc::new(Hooks::none(&dir)),
             dir,
             enabled: true,

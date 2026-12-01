@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use jev_routing::domain::prompt_route::PromptRoute;
 use jev_routing::domain::warm_cache::WarmCache;
 use crate::domain::effort::EffortSetting;
 use jev_approval::application::extension_hooks::Hooks;
@@ -72,6 +73,14 @@ impl Engine {
         }
         self.pin = pin;
         self.pin_origin = PinOrigin::User;
+    }
+
+    /// Read what the person's own words (never carried notes or command output) ask of
+    /// routing: "use claude", "don't use codex". The next turn follows it; the pin stays as
+    /// it is. `JEV_PROMPT_ROUTE=off` turns this off.
+    pub fn read_prompt_route(&mut self, typed: &str) {
+        let on = PromptRoute::enabled(self.host.env("JEV_PROMPT_ROUTE").as_deref());
+        self.asked = if on { PromptRoute::read(typed) } else { Default::default() };
     }
 
     /// A pin that came from the repo's team file: the person's routing rules still apply.

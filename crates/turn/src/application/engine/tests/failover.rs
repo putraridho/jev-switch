@@ -63,6 +63,27 @@ async fn not_entitled_marks_the_model_unusable_and_never_retries_it() {
 }
 
 #[tokio::test]
+async fn unknown_model_falls_back_even_when_requested_and_keeps_the_pin() {
+    let mut r = rig(&[Claude, Codex]);
+    r.engine.set_pin(Pin::Provider(Claude));
+    r.engine.read_prompt_route("use codex and don't use claude");
+    r.script(Codex, "printf 'FAIL:unknown model id\n'");
+    let report = r.turn("use codex and don't use claude", want(TaskType::Feature)).await;
+    assert_ne!(report.status, TurnStatus::Answered);
+    assert!(r.started().iter().all(|s| s.provider == Codex));
+    assert_eq!(*r.engine.pin(), Pin::Provider(Claude));
+
+    let mut r = rig(&[Claude, Codex]);
+    r.engine.set_pin(Pin::Provider(Codex));
+    r.script(Codex, "printf 'FAIL:unknown model id\n'");
+    let report = r.turn("add a retry", want(TaskType::Feature)).await;
+    assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
+    assert!(report.attempts > 1);
+    assert_ne!(r.started()[0].model, r.started()[1].model);
+    assert_eq!(*r.engine.pin(), Pin::Provider(Codex));
+}
+
+#[tokio::test]
 async fn empty_and_stalled_exclude_for_this_turn_only() {
     for (script, expect) in [(EMPTY, "empty answer"), (STALL, "stopped answering")] {
         let ready = [Claude, Codex];

@@ -65,6 +65,8 @@ pub struct Engine {
     router: Router,
     pin: Pin,
     pin_origin: PinOrigin,
+    /// What the message of the next turn asks of routing; holds for that turn only.
+    asked: jev_routing::domain::prompt_route::PromptRoute,
     dir: PathBuf,
     enabled: bool,
     backend_factory: BackendFactory,

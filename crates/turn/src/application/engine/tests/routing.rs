@@ -3,6 +3,55 @@
 use super::*;
 
 #[tokio::test]
+async fn a_message_can_ask_for_a_provider_for_one_turn_without_moving_the_pin() {
+    let mut r = rig(&[Claude, Codex]);
+    r.engine.read_prompt_route("use codex to add a retry to the client");
+    let report = r.turn("use codex to add a retry to the client", want(TaskType::Feature)).await;
+    assert_eq!(report.provider, Some(Codex), "{}", report.message);
+    assert!(r.ui.routes[0].contains("your message asks for codex"), "{:?}", r.ui.routes);
+    assert_eq!(*r.engine.pin(), Pin::Auto);
+
+    r.engine.set_pin(Pin::Provider(Claude));
+    r.engine.read_prompt_route("use codex");
+    assert_eq!(r.turn("use codex", want(TaskType::Feature)).await.provider, Some(Codex));
+    assert_eq!(r.turn("add a retry", want(TaskType::Feature)).await.provider, Some(Claude));
+    assert_eq!(*r.engine.pin(), Pin::Provider(Claude));
+}
+
+#[tokio::test]
+async fn a_message_can_rule_a_provider_out_even_a_pinned_one() {
+    for pin in [Pin::Auto, Pin::Provider(Codex)] {
+        let mut r = rig(&[Claude, Codex]);
+        r.engine.set_pin(pin.clone());
+        r.engine.read_prompt_route("don't use codex");
+        let report = r.turn("don't use codex", want(TaskType::Feature)).await;
+        assert_eq!(report.provider, Some(Claude), "{pin}: {}", report.message);
+        assert!(r.started().iter().all(|s| s.provider != Codex), "{pin}");
+        assert_eq!(*r.engine.pin(), pin);
+    }
+}
+
+#[tokio::test]
+async fn a_failover_never_goes_to_a_provider_the_message_ruled_out() {
+    let mut r = rig(&[Claude, Codex]);
+    r.script(Claude, QUOTA);
+    r.engine.read_prompt_route("don't use codex");
+    let report = r.turn("don't use codex", want(TaskType::Feature)).await;
+    assert_ne!(report.status, TurnStatus::Answered);
+    assert!(r.started().iter().all(|s| s.provider == Claude), "{}", report.message);
+}
+
+#[tokio::test]
+async fn an_asked_for_provider_that_cannot_run_is_reported_not_swapped() {
+    let mut r = rig(&[Claude]);
+    r.engine.read_prompt_route("use codex");
+    let report = r.turn("use codex", want(TaskType::Feature)).await;
+    assert_eq!(report.status, TurnStatus::NoRoute);
+    assert!(r.started().is_empty());
+    assert!(report.message.contains("your message asks for codex"), "{}", report.message);
+}
+
+#[tokio::test]
 async fn a_provider_that_is_not_usable_is_never_started() {
     let mut r = rig(&[Claude]);
     for task in TaskType::ALL {

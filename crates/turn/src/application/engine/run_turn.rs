@@ -28,6 +28,7 @@ impl Engine {
             j = self.judge(prompt, ui) => j,
             _ = cancel.cancelled() => {
                 self.images.clear();
+                self.asked = Default::default();
                 return self.cancelled_report(prompt, None, 0, ui);
             }
         };
@@ -78,6 +79,9 @@ impl Engine {
     /// [`Engine::run_judged`] that `cancel` can stop. Around the turn proper it takes
     /// the working-tree snapshots (for [`TurnReport::changes`]) and saves the session.
     pub async fn run_judged_cancellable(&mut self, prompt: &str, judged: Judged, ui: &mut dyn Ui, cancel: &Cancel) -> TurnReport {
+        if let Some(ignored) = self.asked.describe().filter(|_| !self.asked.unclear.is_empty()) {
+            ui.note(&format!("[route] {ignored}"));
+        }
         let mut before: Option<Snapshot> = None;
         self.turn_activity = TurnActivity::default();
         self.quality.begin_turn();
@@ -93,6 +97,7 @@ impl Engine {
             self.change_history.extend(report.changes.clone());
             self.save_quietly();
         }
+        self.asked = Default::default();
         report
     }
 

@@ -27,13 +27,32 @@ pub(super) struct ChooseInput<'a> {
     pub(super) base: &'a RoutingState,
     pub(super) excluded: &'a HashSet<(ProviderId, String)>,
     pub(super) attempts: u32,
+    pub(super) unknown_model_fallback: bool,
     pub(super) now: u64,
 }
 
 impl Engine {
+    /// The model for one attempt. A refusal caused by what the message asked says so.
     pub(super) fn choose(&mut self, input: ChooseInput<'_>) -> Result<Chosen, NoRoute> {
-        let ChooseInput { judged, signals, prompt, base, excluded, attempts, now } = input;
+        self.choose_asked(input).map_err(|e| match (e, self.asked.describe()) {
+            (NoRoute::PinUnusable { what }, Some(asked)) if self.asked.want.is_some() => {
+                NoRoute::Refused { why: format!("{asked}, which cannot take this turn: {what}") }
+            }
+            (NoRoute::NothingUsable { task }, Some(asked)) if !self.asked.avoid.is_empty() => {
+                NoRoute::Refused { why: format!("{asked}, and that leaves no usable model for {task} work") }
+            }
+            (e, _) => e,
+        })
+    }
+
+    fn choose_asked(&mut self, input: ChooseInput<'_>) -> Result<Chosen, NoRoute> {
+        let ChooseInput { judged, signals, prompt, base, excluded, attempts, unknown_model_fallback, now } = input;
         self.git_snapshot = None;
+        let (pin, pin_origin) = match self.asked.replaces(&self.pin) {
+            Some(asked) => (asked, PinOrigin::User),
+            None => (self.pin.clone(), self.pin_origin),
+        };
+        let (pin, pin_origin) = if unknown_model_fallback { (Pin::Auto, PinOrigin::User) } else { (pin, pin_origin) };
         if let Judged::Legacy(want) = judged {
             let claude_only = catalog::Usable::all_of([ProviderId::Claude]);
             let catch_ups = self.privacy_catch_ups(&claude_only);
@@ -47,17 +66,17 @@ impl Engine {
                 attempts,
             };
             self.guards.privacy_allows(ProviderId::Claude, &turn, now).map_err(|why| NoRoute::Refused { why })?;
-            return Ok(self.legacy_choice(want, base));
+            return self.legacy_choice(want, base, &pin, pin_origin);
         }
         let required: Vec<_> = (self.mcp_discovery)(&self.dir).into_iter().filter(|s| s.mentioned(prompt)).collect();
         let usable = self.runtime.usable(now).without(excluded)
-            .filter(|provider, _| required.iter().all(|s| s.providers.contains(&provider)));
+            .filter(|provider, model| !self.asked.rules_out(provider, model) && required.iter().all(|s| s.providers.contains(&provider)));
         if usable.is_empty() && !required.is_empty() {
             return Err(NoRoute::Refused { why: format!("no available provider is configured for the required MCP server(s): {} (see /mcp)",
                 required.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ")) });
         }
-        if self.pin_origin == PinOrigin::User {
-            let pinned = self.pin.provider();
+        if pin_origin == PinOrigin::User {
+            let pinned = pin.provider();
             if let Some((p, why)) = pinned.and_then(|p| Some((p, self.runtime.exclusion(p, now)?))) {
                 return Err(NoRoute::PinUnusable { what: format!("pinned provider {p} cannot be used: {why}") });
             }
@@ -65,19 +84,19 @@ impl Engine {
                 return Err(NoRoute::PinUnusable {
                     what: format!(
                         "pinned {steered} was rerouted by its backend (the AI Controller served a different model); /model {} again to retry it, or use /model auto or pick another provider",
-                        self.pin
+                        pin
                     ),
                 });
             }
         }
-        let team_pin_reachable = match (&self.pin, self.pin_origin) {
+        let team_pin_reachable = match (&pin, pin_origin) {
             (Pin::Provider(p), PinOrigin::Team) => usable.has_provider(*p).then_some(*p),
             (Pin::Model(p, id), PinOrigin::Team) => {
                 catalog::find(*p, id).is_some_and(|spec| usable.contains(spec)).then_some(*p)
             }
             _ => None,
         };
-        let team_pin_failed = attempts > 0 && team_pin_reachable.is_none() && self.pin_origin == PinOrigin::Team && !matches!(self.pin, Pin::Auto);
+        let team_pin_failed = attempts > 0 && team_pin_reachable.is_none() && pin_origin == PinOrigin::Team && !matches!(pin, Pin::Auto);
         let catch_ups = self.privacy_catch_ups(&usable);
         let turn = TurnFacts {
             root: &self.dir,
@@ -85,7 +104,7 @@ impl Engine {
             catch_ups: &catch_ups,
             task: signals.map(|s| s.task),
             attached: &self.images,
-            pinned: !matches!(self.pin, Pin::Auto) && self.pin_origin == PinOrigin::User,
+            pinned: !matches!(pin, Pin::Auto) && pin_origin == PinOrigin::User,
             attempts,
         };
         self.guards.set_fundings(self.runtime.fundings.clone());
@@ -101,7 +120,7 @@ impl Engine {
         let input = RouteInput {
             signals,
             prompt_words: prompt.split_whitespace().count(),
-            pin: &self.pin,
+            pin: &pin,
             usable: &usable,
             allow: &self.runtime.allow,
             overrides: &self.runtime.overrides,
@@ -120,7 +139,7 @@ impl Engine {
         }
         let (decision, input, team_note) = match team_pin_reachable {
             Some(p) if !usable.has_provider(p) => {
-                let note = format!("{} pin to {} skipped: your routing rules exclude {p}", crate::application::team_rules::FILE, self.pin);
+                let note = format!("{} pin to {pin} skipped: your routing rules exclude {p}", crate::application::team_rules::FILE);
                 let auto = RouteInput { pin: &Pin::Auto, ..input };
                 (routing::decide(&mut state, &auto)?, auto, Some(note))
             }
@@ -133,7 +152,7 @@ impl Engine {
                 decided => (decided?, input, Some(format!("pinned by {}", crate::application::team_rules::FILE))),
             },
             None if team_pin_failed => {
-                let note = format!("{} pin to {} skipped: it failed this turn", crate::application::team_rules::FILE, self.pin);
+                let note = format!("{} pin to {pin} skipped: it failed this turn", crate::application::team_rules::FILE);
                 let auto = RouteInput { pin: &Pin::Auto, ..input };
                 (routing::decide(&mut state, &auto)?, auto, Some(note))
             }
@@ -143,7 +162,7 @@ impl Engine {
         let team = self.team_score(signals, &decision, &outcome);
         let (spec, reason, mcp) = self.apply_orchestration(outcome, &decision);
         let mcp_note = (!required.is_empty()).then(|| format!("MCP: {}", required.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ")));
-        let notes: Vec<String> = team_note.into_iter().chain(rule_notes).chain(mcp_note).collect();
+        let notes: Vec<String> = self.asked.describe().into_iter().chain(team_note).chain(rule_notes).chain(mcp_note).collect();
         let reason = if notes.is_empty() { reason } else { format!("{reason}; {}", notes.join("; ")) };
         let facts = RouteFacts {
             provider: spec.provider.to_string(),
@@ -204,19 +223,20 @@ impl Engine {
     /// Routing off: Claude only, a `/model` pin of a Claude model or else the
     /// upgrade-now, downgrade-slowly tier rule. Availability is not consulted; this is
     /// the old behaviour on purpose.
-    fn legacy_choice(&mut self, want: &CodeWant, base: &RoutingState) -> Chosen {
-        let ignored = match &self.pin {
+    fn legacy_choice(&mut self, want: &CodeWant, base: &RoutingState, pin: &Pin, origin: PinOrigin) -> Result<Chosen, NoRoute> {
+        let ignored = match pin {
             Pin::Provider(p) | Pin::Model(p, _) if *p != ProviderId::Claude => {
-                format!(" (pin {} ignored: routing is off, claude only)", self.pin)
+                format!(" (pin {pin} ignored: routing is off, claude only)")
             }
             _ => String::new(),
         };
-        let pinned = match &self.pin {
+        let pinned = match pin {
             Pin::Model(ProviderId::Claude, id) => find(ProviderId::Claude, id),
             _ => None,
         };
         let (spec, why) = match pinned {
-            Some(spec) => match self.pin_origin {
+            Some(spec) => match origin {
+                PinOrigin::User if self.asked.want.is_some() => (spec, "asked for in your message".to_string()),
                 PinOrigin::User => (spec, "pinned with /model".to_string()),
                 PinOrigin::Team => (spec, format!("pinned by {}", crate::application::team_rules::FILE)),
             },
@@ -225,15 +245,25 @@ impl Engine {
                 (legacy_spec(tier), why)
             }
         };
+        let spec = if self.asked.rules_out(spec.provider, spec.id) {
+            (0..LEGACY_TIERS.len())
+                .rev()
+                .map(legacy_spec)
+                .find(|s| !self.asked.rules_out(s.provider, s.id))
+                .ok_or_else(|| NoRoute::Refused { why: "your message rules out claude, and routing is off (claude only)".into() })?
+        } else {
+            spec
+        };
         let legacy_tier = LEGACY_TIERS.iter().position(|id| *id == spec.id);
-        let reason = format!("{} {} — {why}{ignored}", spec.provider, spec.id);
+        let asked = self.asked.describe().map(|a| format!("; {a}")).unwrap_or_default();
+        let reason = format!("{} {} — {why}{ignored}{asked}", spec.provider, spec.id);
         let facts = RouteFacts {
             provider: spec.provider.to_string(),
             model: spec.id.to_string(),
             reason: reason.clone(),
             ..RouteFacts::default()
         };
-        Chosen { spec, reason, facts, state: base.clone(), legacy_tier, mcp: None }
+        Ok(Chosen { spec, reason, facts, state: base.clone(), legacy_tier, mcp: None })
     }
 
 }
