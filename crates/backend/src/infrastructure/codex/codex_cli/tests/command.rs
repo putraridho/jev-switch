@@ -157,3 +157,58 @@ use super::*;
         }
         assert!(!has(&args(&CodexBackend::new("codex", "read-only").with_network(true), &req(None))), "a read-only sandbox stays closed");
     }
+
+    /// A throwaway repository with one commit and a worktree, removed on drop.
+    struct Repo {
+        root: std::path::PathBuf,
+    }
+
+    impl Repo {
+        fn new(name: &str) -> Self {
+            let root = std::env::temp_dir().join(format!("jev-codex-git-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(root.join("main")).unwrap_or_default();
+            let repo = Self { root };
+            repo.git(&["init", "-q"]);
+            repo.git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
+            repo.git(&["worktree", "add", "-q", &repo.root.join("wt").to_string_lossy()]);
+            repo
+        }
+
+        fn git(&self, args: &[&str]) {
+            let ok = std::process::Command::new("git").arg("-C").arg(self.root.join("main")).args(args).status().is_ok_and(|s| s.success());
+            assert!(ok, "git {args:?}");
+        }
+    }
+
+    impl Drop for Repo {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[test]
+    fn git_write_names_the_git_folders_only_when_asked_and_only_in_workspace_write() {
+        let repo = Repo::new("roots");
+        let main = repo.root.join("main");
+        let canon = |p: std::path::PathBuf| std::fs::canonicalize(&p).unwrap_or(p);
+        let roots_of = |b: &CodexBackend, request: &TurnRequest| -> Option<String> {
+            args(&b.command(request)).into_iter().find(|a| a.starts_with("sandbox_workspace_write.writable_roots="))
+        };
+        let at = |dir: &std::path::Path, session: Option<&str>| TurnRequest { dir: dir.into(), ..req(session) };
+        let on = backend().with_git_write(true);
+        let main_git = canon(main.join(".git")).to_string_lossy().into_owned();
+
+        for session in [None, Some("thread")] {
+            assert_eq!(roots_of(&backend(), &at(&main, session)), None, "off by default");
+            let roots = roots_of(&on, &at(&main, session)).unwrap_or_default();
+            assert_eq!(roots, format!("sandbox_workspace_write.writable_roots=[{main_git:?}]"), "new and resumed turns name the repository's git folder once");
+            let mut plan = at(&main, session);
+            plan.mode = jev_approval::domain::mode::Mode::Plan;
+            assert_eq!(roots_of(&on, &plan), None, "plan mode stays read-only");
+        }
+        let wt = roots_of(&on, &at(&repo.root.join("wt"), None)).unwrap_or_default();
+        assert!(wt.contains(&format!("{main_git:?}")) && wt.contains("/.git/worktrees/wt"), "a worktree names its own and the shared git folder: {wt}");
+        assert_eq!(roots_of(&CodexBackend::new("codex", "read-only").with_git_write(true), &at(&main, None)), None, "a read-only sandbox stays read-only");
+        assert_eq!(roots_of(&on, &at(&repo.root, None)), None, "outside a repository there is nothing to open");
+    }

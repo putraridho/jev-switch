@@ -255,6 +255,8 @@ ENVIRONMENT (each may also be a KEY=VALUE line in ~/.jev-router.env):
   CODE_PERMISSION_MODE       starting mode: ask|edit|plan|auto, or default|acceptEdits (default edit)
   CODE_ALLOWED_TOOLS         extra tools Claude Code may use, e.g. \"Bash(cargo test) Bash(git status)\"
   CLAUDE_BIN, CODEX_BIN, GROK_BIN, CODEX_SANDBOX   binary paths and the Codex sandbox
+  CODEX_NETWORK              off: no network or local ports for Codex commands (default on)
+  CODEX_GIT_WRITE            on: Codex may write .git, so it can commit (also opens git hooks)
   CODE_STRONG_THRESHOLD      with routing off: Jev reasoning confidence for Opus (default 0.85)
   DOWNGRADE_AFTER            with routing off: easier turns before stepping back to Sonnet (default 2)
   PAGER                      what /diff pipes long output through (default: less -R)

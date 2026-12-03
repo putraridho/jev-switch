@@ -4,6 +4,13 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.28.0
+
+Codex is blocked less often: network on by default, and an opt-in to let it commit.
+
+- **Codex commands can use the network by default.** `vitest`, dev servers, local test servers, `npm`, `gh` and `git push` failed inside Codex's sandbox with `listen EPERM` or "Operation not permitted" unless you had set `CODEX_NETWORK=on`. The network and local ports are now open unless you set `CODEX_NETWORK=off`. File writes stay confined to the workspace, and plan mode stays read-only and closed.
+- **`CODEX_GIT_WRITE=on` lets Codex commit.** Codex keeps `.git` read-only, so `git add` and `git commit` failed with `index.lock: Read-only file system`, in worktrees too. The setting adds the repository's git folder (and a worktree's shared one) as writable. It is off by default because it also lets Codex change git hooks, which run outside the sandbox. A commit blocked while it is off now shows a hint naming the setting.
+
 ## 1.27.1
 
 Replies are shown in full.

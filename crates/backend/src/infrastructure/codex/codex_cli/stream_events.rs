@@ -33,7 +33,9 @@ impl CodexBackend {
                 let exit = item["exit_code"].as_i64().and_then(|c| i32::try_from(c).ok());
                 let ok = exit.is_none_or(|c| c == 0) && item["status"] != "failed";
                 let text = item["aggregated_output"].as_str().unwrap_or("").to_string();
-                let hint = (!ok && !self.network && blocked_by_sandbox(&text) && !std::mem::replace(&mut self.state().sandbox_hinted, true)).then(|| Event::Hint(SANDBOX_HINT.into()));
+                let hint = if ok { None } else { self.sandbox_hint(&text) }
+                    .filter(|_| !std::mem::replace(&mut self.state().sandbox_hinted, true))
+                    .map(|h| Event::Hint(h.into()));
                 std::iter::once(Event::ToolResult { ok, text, exit }).chain(hint).collect()
             }
             Some("mcp_tool_call" | "tool_call" | "custom_tool_call") => {
@@ -56,8 +58,32 @@ impl CodexBackend {
     }
 }
 
+impl CodexBackend {
+    /// The hint for a failed command whose output looks like a sandbox wall this backend
+    /// keeps closed: the network, or the git folder.
+    fn sandbox_hint(&self, output: &str) -> Option<&'static str> {
+        if !self.network && blocked_by_sandbox(output) {
+            Some(SANDBOX_HINT)
+        } else if !self.git_write && git_folder_blocked(output) {
+            Some(GIT_WRITE_HINT)
+        } else {
+            None
+        }
+    }
+}
+
 /// Said once per turn when a command seems to have hit the Codex sandbox's network wall.
 const SANDBOX_HINT: &str = "codex's sandbox blocks the network and local ports, so this command may have failed because of it; set CODEX_NETWORK=on in ~/.jev-router.env to allow them, or use another model for this";
+
+/// Said once per turn when a command seems to have hit Codex's read-only `.git`.
+const GIT_WRITE_HINT: &str = "codex's sandbox keeps the git folder read-only, so git add and git commit fail; set CODEX_GIT_WRITE=on in ~/.jev-router.env to allow them (this also lets codex change git hooks, which run outside the sandbox), or use another model for this";
+
+/// Whether a failed command's output looks like Codex refusing a write to the git folder
+/// (seen as `fatal: Unable to create '.../.git/index.lock': Read-only file system`).
+fn git_folder_blocked(output: &str) -> bool {
+    let lower = output.to_lowercase();
+    lower.contains("read-only file system") && (lower.contains(".git/") || lower.contains("index.lock"))
+}
 
 /// Whether a failed command's output looks like the sandbox refusing the network or a local
 /// port (seen as `listen EPERM: operation not permitted 127.0.0.1` from vitest on

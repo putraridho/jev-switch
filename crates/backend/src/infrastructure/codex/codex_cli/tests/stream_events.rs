@@ -181,3 +181,15 @@ fn consumption_requires_numeric_input_and_output_but_zero_is_reported() {
         assert_eq!(hints(&backend().parse_line(&line("assertion failed"))), 0);
         assert_eq!(hints(&backend().with_network(true).parse_line(&blocked)), 0, "network is open, so not the sandbox");
     }
+
+    #[test]
+    fn a_commit_the_read_only_git_folder_blocked_gets_the_git_write_hint_while_it_is_off() {
+        let line = |out: &str| format!(r#"{{"type":"item.completed","item":{{"type":"command_execution","status":"failed","exit_code":128,"aggregated_output":{out:?}}}}}"#);
+        let blocked = line("fatal: Unable to create '/home/me/repo/.git/index.lock': Read-only file system");
+        let hint = |events: &[Event]| events.iter().find_map(|e| if let Event::Hint(h) = e { Some(h.clone()) } else { None });
+
+        let said = hint(&backend().parse_line(&blocked)).unwrap_or_default();
+        assert!(said.contains("CODEX_GIT_WRITE=on") && said.contains("hooks"), "{said}");
+        assert_eq!(hint(&backend().with_git_write(true).parse_line(&blocked)), None, "git writes are on, so not the sandbox");
+        assert_eq!(hint(&backend().parse_line(&line("touch: /etc/x: Read-only file system"))), None, "not the git folder");
+    }

@@ -28,7 +28,7 @@ impl CodexBackend {
     /// New turn: `-C` and `-s` are only accepted by plain `exec`.
     pub(super) fn fresh_args(&self, cmd: &mut Command, req: &TurnRequest) {
         cmd.args(["exec", "--json", "-C"]).arg(&req.dir).args(["-s", self.sandbox_for(req), "-m", &req.model]);
-        cmd.args(self.mcp_overrides(req.mode)).args(self.effort_overrides()).args(self.network_overrides(req));
+        cmd.args(self.mcp_overrides(req.mode)).args(self.effort_overrides()).args(self.network_overrides(req)).args(self.git_write_overrides(req));
         for image in req.images.iter().filter(|p| takes_image_flag(p)) {
             cmd.arg(format!("--image={}", image.display()));
         }
@@ -46,6 +46,26 @@ impl CodexBackend {
         } else {
             vec![]
         }
+    }
+
+    /// `-c sandbox_workspace_write.writable_roots=[...]` naming the repository's git folders
+    /// when `CODEX_GIT_WRITE` is on and the turn runs in `workspace-write`. Codex keeps `.git`
+    /// read-only inside the workspace, so `git add` and `git commit` fail with
+    /// "index.lock: Read-only file system". A worktree needs both its own git folder and the
+    /// shared one. VERIFIED with `codex sandbox` (codex 0.173.0, 2026-12-03): a commit fails
+    /// by default and works with these roots, in a repository and in a worktree. This also
+    /// opens `.git/hooks` and `.git/config`, which run outside the sandbox at the next
+    /// `git commit`, hence opt-in. Never in `read-only`.
+    pub(super) fn git_write_overrides(&self, req: &TurnRequest) -> Vec<String> {
+        if !self.git_write || self.sandbox_for(req) != "workspace-write" {
+            return vec![];
+        }
+        let dirs = git_dirs(&req.dir);
+        if dirs.is_empty() {
+            return vec![];
+        }
+        let quoted: Vec<String> = dirs.iter().map(|d| serde_json::to_string(&d.to_string_lossy()).unwrap_or_default()).collect();
+        vec!["-c".into(), format!("sandbox_workspace_write.writable_roots=[{}]", quoted.join(","))]
     }
 
     /// The sandbox of this turn: read-only in plan mode (so `/review` and `/compact` cannot
@@ -91,9 +111,30 @@ impl CodexBackend {
     pub(super) fn resume_args(&self, cmd: &mut Command, req: &TurnRequest, thread_id: &str) {
         let sandbox = format!("sandbox_mode=\"{}\"", self.sandbox_for(req));
         cmd.args(["exec", "resume", "--json", "-m", &req.model, "-c", &sandbox]);
-        cmd.args(self.mcp_overrides(req.mode)).args(self.effort_overrides()).args(self.network_overrides(req));
+        cmd.args(self.mcp_overrides(req.mode)).args(self.effort_overrides()).args(self.network_overrides(req)).args(self.git_write_overrides(req));
         cmd.args([thread_id, "-"]);
     }
+}
+
+/// The absolute git folder of `dir` and, for a worktree, the shared one it belongs to.
+/// Empty outside a repository or when git cannot be run.
+pub(super) fn git_dirs(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output();
+    let Some(out) = out.ok().filter(|o| o.status.success()) else { return vec![] };
+    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+    for line in String::from_utf8_lossy(&out.stdout).lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let path = std::path::PathBuf::from(line);
+        if !dirs.contains(&path) {
+            dirs.push(path);
+        }
+    }
+    dirs
 }
 
 /// Whether an image goes as `--image=`: Codex splits that flag's value on commas, so a path
