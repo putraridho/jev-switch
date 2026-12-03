@@ -18,6 +18,16 @@ fn a_worker_runs_read_only_and_project_commands_inside_its_folder() {
         "wc -l src/lib.rs",
         "git log --oneline HEAD~3",
         "git diff origin/main..HEAD",
+        "rg -n \"strip_ansi|CLAUDE_BIN\" src/",
+        "rg -n \"mcp_tool_called|mcp_session\" .",
+        "rg --files -g '*Preview*' docs/",
+        "rg -n \"^## \" docs/a.md && rg -n x src | head -20",
+        "find dashboard -maxdepth 4 -not -path '*/node_modules/*'",
+        "find dashboard -maxdepth 4 | head -50",
+        "fd -e rs src",
+        "git status && find . -name '*.rs'",
+        "node --version",
+        "cargo --version",
     ] {
         assert!(worker_may_run(command), "{command}");
     }
@@ -40,6 +50,20 @@ fn a_worker_never_commits_uses_the_network_or_runs_what_a_person_must_allow() {
         "find . -delete",
         "echo $HOME",
         "cat a > b",
+        "find . -name x -exec rm {} ;",
+        "find . -execdir sh -c x {} +",
+        "find . -fprint out",
+        "rg --pre ./x foo",
+        "rg --pre=./x foo",
+        "rg --hostname-bin ./x foo",
+        "fd -x rm",
+        "fd -HX rm",
+        "fd --exec rm",
+        "./build --version",
+        "node x.js",
+        "node --version x",
+        "git status && git commit -m x",
+        "rg foo && git add .",
     ] {
         assert!(!worker_may_run(command), "{command}");
     }
@@ -61,6 +85,10 @@ fn a_worker_stays_inside_its_worktree() {
         "head -n5 x/../../y",
         "cat ~root/x",
         "ls ..",
+        "rg key /etc",
+        "find / -name id_rsa",
+        "find ~ -name x",
+        "fd x ..",
     ] {
         assert!(!worker_may_run(command), "{command}");
     }

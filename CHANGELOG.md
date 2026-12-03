@@ -4,6 +4,12 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.28.1
+
+Antigravity (Gemini) workers can search the project.
+
+- **Delegated Antigravity workers stop failing on searches.** A worker with nobody to ask may now run `rg`, `find` and `fd`, unless a flag in the command runs or deletes something (`-exec`, `-delete`, `--pre`, `fd -x`), and `<program> --version`. Before, these commands were refused, and most delegated Antigravity workers stopped without an answer. Commands still may not reach outside the worker's folder, commit, or use the network.
+
 ## 1.28.0
 
 Codex is blocked less often: network on by default, and an opt-in to let it commit.
