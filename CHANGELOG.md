@@ -4,6 +4,13 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.29.0
+
+Tables in terminal replies and dashboard chat.
+
+- **Dashboard chat renders Markdown tables.** Tables support column alignment, inline formatting and horizontal scrolling for wide content.
+- **Terminal tables accept optional outer pipes.** Headers and rows can omit their outer pipes, pipes inside inline code stay in their cells, and ordinary text containing pipes keeps its formatting.
+
 ## 1.28.1
 
 Antigravity (Gemini) workers can search the project.

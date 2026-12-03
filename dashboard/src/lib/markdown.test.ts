@@ -167,6 +167,110 @@ describe("parseMarkdown", () => {
     ]);
   });
 
+  it("parses a pipe table with alignment", () => {
+    expect(
+      parseMarkdown("| name | n |\n|:--|--:|\n| alpha | 1 |\n| beta | 100 |"),
+    ).toEqual([
+      {
+        kind: "table",
+        aligns: ["left", "right"],
+        header: [
+          [{ kind: "text", text: "name" }],
+          [{ kind: "text", text: "n" }],
+        ],
+        rows: [
+          [[{ kind: "text", text: "alpha" }], [{ kind: "text", text: "1" }]],
+          [[{ kind: "text", text: "beta" }], [{ kind: "text", text: "100" }]],
+        ],
+      },
+    ]);
+  });
+
+  it("parses a table without outer pipes", () => {
+    expect(parseMarkdown("name | n\n--|--\nalpha | 1")).toEqual([
+      {
+        kind: "table",
+        aligns: ["left", "left"],
+        header: [
+          [{ kind: "text", text: "name" }],
+          [{ kind: "text", text: "n" }],
+        ],
+        rows: [
+          [[{ kind: "text", text: "alpha" }], [{ kind: "text", text: "1" }]],
+        ],
+      },
+    ]);
+  });
+
+  it("keeps an escaped pipe inside a cell", () => {
+    expect(parseMarkdown("| a | b |\n|---|---|\n| x \\| y | z |")).toEqual([
+      {
+        kind: "table",
+        aligns: ["left", "left"],
+        header: [[{ kind: "text", text: "a" }], [{ kind: "text", text: "b" }]],
+        rows: [
+          [[{ kind: "text", text: "x | y" }], [{ kind: "text", text: "z" }]],
+        ],
+      },
+    ]);
+  });
+
+  it("does not split on a pipe inside inline code", () => {
+    expect(parseMarkdown("| a | b |\n|---|---|\n| `x|y` | z |")).toEqual([
+      {
+        kind: "table",
+        aligns: ["left", "left"],
+        header: [[{ kind: "text", text: "a" }], [{ kind: "text", text: "b" }]],
+        rows: [
+          [[{ kind: "code", text: "x|y" }], [{ kind: "text", text: "z" }]],
+        ],
+      },
+    ]);
+  });
+
+  it("parses inline marks inside cells", () => {
+    expect(parseMarkdown("| a |\n|---|\n| **b** `c` |")).toEqual([
+      {
+        kind: "table",
+        aligns: ["left"],
+        header: [[{ kind: "text", text: "a" }]],
+        rows: [
+          [
+            [
+              { kind: "strong", children: [{ kind: "text", text: "b" }] },
+              { kind: "text", text: " " },
+              { kind: "code", text: "c" },
+            ],
+          ],
+        ],
+      },
+    ]);
+  });
+
+  it("leaves a malformed table as a paragraph", () => {
+    expect(parseMarkdown("| a | b |\n| 1 | 2 |")).toEqual([
+      {
+        kind: "paragraph",
+        children: [{ kind: "text", text: "| a | b |\n| 1 | 2 |" }],
+      },
+    ]);
+  });
+
+  it("breaks a paragraph before a table and resumes after a blank line", () => {
+    expect(
+      parseMarkdown("intro\n| a | b |\n|---|---|\n| 1 | 2 |\n\nafter"),
+    ).toEqual([
+      { kind: "paragraph", children: [{ kind: "text", text: "intro" }] },
+      {
+        kind: "table",
+        aligns: ["left", "left"],
+        header: [[{ kind: "text", text: "a" }], [{ kind: "text", text: "b" }]],
+        rows: [[[{ kind: "text", text: "1" }], [{ kind: "text", text: "2" }]]],
+      },
+      { kind: "paragraph", children: [{ kind: "text", text: "after" }] },
+    ]);
+  });
+
   it("parses a 100 KB run of unmatched link openers quickly", () => {
     const source = "[".repeat(100_000);
     const started = performance.now();

@@ -15,22 +15,54 @@ enum Align {
     Center,
 }
 
-/// The cells of a `| a | b |` row, trimmed. A `\|` is part of a cell.
+/// The cells of a `| a | b |` row, trimmed. A `\|` is part of a cell, and a `|` inside a
+/// backtick code span is too, so `` `a|b` `` stays one cell.
 fn split_row(line: &str) -> Vec<String> {
     let t = line.trim();
     let t = t.strip_prefix('|').unwrap_or(t);
     let t = if t.ends_with("\\|") { t } else { t.strip_suffix('|').unwrap_or(t) };
+    let chars: Vec<char> = t.chars().collect();
     let (mut cells, mut cur, mut escaped) = (Vec::new(), String::new(), false);
-    for c in t.chars() {
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '`' {
+            if let Some(end) = code_span_end(&chars, i) {
+                cur.extend(&chars[i..end]);
+                i = end;
+                escaped = false;
+                continue;
+            }
+        }
+        let c = chars[i];
         if c == '|' && !escaped {
             cells.push(std::mem::take(&mut cur).trim().to_string());
         } else {
             cur.push(c);
         }
         escaped = c == '\\' && !escaped;
+        i += 1;
     }
     cells.push(cur.trim().to_string());
     cells
+}
+
+/// One past the closing backtick run that matches the run opening at `at`, or `None` when it
+/// is unclosed.
+fn code_span_end(chars: &[char], at: usize) -> Option<usize> {
+    let run = chars[at..].iter().take_while(|c| **c == '`').count();
+    let mut j = at + run;
+    while j < chars.len() {
+        if chars[j] == '`' {
+            let m = chars[j..].iter().take_while(|c| **c == '`').count();
+            if m == run {
+                return Some(j + m);
+            }
+            j += m;
+        } else {
+            j += 1;
+        }
+    }
+    None
 }
 
 /// The alignment a separator cell (`---`, `:--`, `--:`, `:-:`) asks for.
@@ -114,17 +146,16 @@ fn stacked(header: &[Vec<Word>], rows: &[Vec<Vec<Word>>], lk: &Look, width: usiz
 
 /// A GitHub pipe table (header, separator, rows) drawn as aligned columns with a faint
 /// rule under the header. In a narrow window cells wrap inside their columns, with a rule
-/// between rows, and a table with too many columns for that is stacked. Anything that is
-/// not a table is returned as the lines were written.
-pub(super) fn render_table(lines: &[String], lk: &Look, width: usize) -> Vec<String> {
+/// between rows, and a table with too many columns for that is stacked. `None` when the
+/// lines are not a table (no separator, or a header/body row whose cells do not line up), so
+/// the caller can lay them out as ordinary prose instead.
+pub(super) fn render_table(lines: &[String], lk: &Look, width: usize) -> Option<Vec<String>> {
     let as_written = || lines.iter().map(|l| l.trim_end().to_string()).collect();
     let rows: Vec<Vec<String>> = lines.iter().map(|l| split_row(l)).collect();
-    let Some(aligns) = rows.get(1).and_then(|r| r.iter().map(|c| parse_align(c)).collect::<Option<Vec<Align>>>()) else {
-        return as_written();
-    };
+    let aligns = rows.get(1).and_then(|r| r.iter().map(|c| parse_align(c)).collect::<Option<Vec<Align>>>())?;
     let columns = aligns.len();
     if rows[0].len() != columns || rows.iter().skip(2).any(|r| r.len() > columns) {
-        return as_written();
+        return None;
     }
     let words = |row: &[String], base: Span| -> Vec<Vec<Word>> {
         row.iter().map(|c| to_words(&parse_inline(&c.replace("\\|", "|"), base))).collect()
@@ -135,7 +166,7 @@ pub(super) fn render_table(lines: &[String], lk: &Look, width: usize) -> Vec<Str
         .map(|i| std::iter::once(&header).chain(&body).filter_map(|r| r.get(i)).map(|c| line_width(c)).max().unwrap_or(0).max(1))
         .collect();
     let Some(widths) = fit_widths(natural.clone(), width) else {
-        return if body.is_empty() { as_written() } else { stacked(&header, &body, lk, width) };
+        return Some(if body.is_empty() { as_written() } else { stacked(&header, &body, lk, width) });
     };
     let rule = lk.rule_ink(&widths.iter().map(|w| "─".repeat(*w)).collect::<Vec<_>>().join("  "));
     let mut out = draw_row(&header, &widths, &aligns, lk);
@@ -146,5 +177,5 @@ pub(super) fn render_table(lines: &[String], lk: &Look, width: usize) -> Vec<Str
         }
         out.extend(draw_row(row, &widths, &aligns, lk));
     }
-    out
+    Some(out)
 }

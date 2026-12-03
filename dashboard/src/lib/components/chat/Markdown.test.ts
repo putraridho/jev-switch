@@ -36,6 +36,20 @@ describe("Markdown", () => {
     expect(view.container.textContent).toContain("docs (https://example.test)");
   });
 
+  it("renders a table as a scrollable real table with alignment", () => {
+    const view = render(Markdown, {
+      text: "| a | n |\n|:--|--:|\n| x | 1 |",
+    });
+    expect(view.container.querySelector(".md-table-scroll")).not.toBeNull();
+    expect(view.container.querySelector("table.md-table")).not.toBeNull();
+    const ths = view.container.querySelectorAll("th");
+    expect(ths).toHaveLength(2);
+    expect(ths[0]?.getAttribute("data-align")).toBe("left");
+    expect(ths[1]?.getAttribute("data-align")).toBe("right");
+    expect(view.container.querySelectorAll("tbody td")).toHaveLength(2);
+    expect(view.container.querySelector("tbody td")?.textContent).toBe("x");
+  });
+
   it("never turns text into markup", () => {
     const view = render(Markdown, {
       text: "<img src=x onerror=alert(1)> **<b>x</b>**",

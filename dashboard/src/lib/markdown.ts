@@ -5,12 +5,20 @@ export type Inline =
   | { kind: "em"; children: Inline[] }
   | { kind: "link"; children: Inline[]; href: string };
 
+export type TableAlign = "left" | "center" | "right";
+
 export type Block =
   | { kind: "paragraph"; children: Inline[] }
   | { kind: "heading"; level: 1 | 2 | 3 | 4 | 5 | 6; children: Inline[] }
   | { kind: "code"; lang: string; text: string }
   | { kind: "list"; ordered: boolean; start: number; items: Inline[][] }
   | { kind: "quote"; children: Block[] }
+  | {
+      kind: "table";
+      aligns: TableAlign[];
+      header: Inline[][];
+      rows: Inline[][][];
+    }
   | { kind: "rule" };
 
 type CodeSpan = { contentStart: number; closeStart: number; end: number };
@@ -445,6 +453,102 @@ function isBlockStart(line: string): boolean {
   );
 }
 
+// The cells of a `| a | b |` row, trimmed of its outer pipes. A `\|` stays part of a cell, and
+// a `|` inside a backtick code span never splits one, so `` `a|b` `` is a single cell.
+function splitTableRow(line: string): string[] {
+  let text = line.trim();
+  if (text.startsWith("|")) text = text.slice(1);
+  if (text.endsWith("|") && !text.endsWith("\\|")) text = text.slice(0, -1);
+
+  const codeSpans = findCodeSpans(text);
+  const cells: string[] = [];
+  let current = "";
+  let escaped = false;
+  let index = 0;
+  while (index < text.length) {
+    const span = codeSpans.get(index);
+    if (span !== undefined) {
+      current += text.slice(index, span.end);
+      index = span.end;
+      escaped = false;
+      continue;
+    }
+    const character = text[index];
+    if (character === "|" && !escaped) {
+      cells.push(current.trim());
+      current = "";
+    } else {
+      current += character ?? "";
+    }
+    escaped = character === "\\" && !escaped;
+    index += 1;
+  }
+  cells.push(current.trim());
+  return cells.map((cell) => cell.replaceAll("\\|", "|"));
+}
+
+// The alignment a separator cell (`---`, `:--`, `--:`, `:-:`) asks for.
+function parseTableAlign(cell: string): TableAlign | undefined {
+  const dashes = cell.replace(/^:+/, "").replace(/:+$/, "");
+  if (dashes.length === 0 || /[^-]/.test(dashes)) return undefined;
+  if (cell.startsWith(":") && cell.endsWith(":")) return "center";
+  if (cell.endsWith(":")) return "right";
+  return "left";
+}
+
+// The per-column alignments a separator row asks for, or undefined when any cell is not
+// a dash/colon run (so the row is not a table separator).
+function parseTableAligns(cells: string[]): TableAlign[] | undefined {
+  const aligns: TableAlign[] = [];
+  for (const cell of cells) {
+    const align = parseTableAlign(cell);
+    if (align === undefined) return undefined;
+    aligns.push(align);
+  }
+  return aligns;
+}
+
+// A GitHub pipe table (header, separator, rows) starting at `start`, or undefined when the
+// lines there are not a table. The header may omit its outer pipes; a body row with more cells
+// than the header, or a separator that is not all dashes/colons, is not a table.
+function readTable(
+  lines: string[],
+  start: number,
+): { block: Block; end: number } | undefined {
+  const first = lines[start];
+  const second = lines[start + 1];
+  if (first === undefined || second === undefined) return undefined;
+  if (!first.includes("|") || !second.includes("|")) return undefined;
+
+  const header = splitTableRow(first);
+  const separator = splitTableRow(second);
+  const aligns = parseTableAligns(separator);
+  if (aligns === undefined) return undefined;
+  if (header.length !== aligns.length) return undefined;
+
+  const rows: Inline[][][] = [];
+  let end = start + 2;
+  while (end < lines.length) {
+    const line = lines[end];
+    if (line === undefined || isBlank(line) || !line.includes("|")) break;
+    const cells = splitTableRow(line);
+    if (cells.length > aligns.length) return undefined;
+    while (cells.length < aligns.length) cells.push("");
+    rows.push(cells.map((cell) => parseInline(cell)));
+    end += 1;
+  }
+
+  return {
+    block: {
+      kind: "table",
+      aligns,
+      header: header.map((cell) => parseInline(cell)),
+      rows,
+    },
+    end,
+  };
+}
+
 export function parseMarkdown(source: string): Block[] {
   const lines = source.split(/\r\n|\n|\r/);
   const blocks: Block[] = [];
@@ -537,11 +641,23 @@ export function parseMarkdown(source: string): Block[] {
       continue;
     }
 
+    const table = readTable(lines, index);
+    if (table !== undefined) {
+      blocks.push(table.block);
+      index = table.end;
+      continue;
+    }
+
     const paragraph = [line];
     index += 1;
     while (index < lines.length) {
       const nextLine = lines[index];
-      if (nextLine === undefined || isBlank(nextLine) || isBlockStart(nextLine))
+      if (
+        nextLine === undefined ||
+        isBlank(nextLine) ||
+        isBlockStart(nextLine) ||
+        readTable(lines, index) !== undefined
+      )
         break;
       paragraph.push(nextLine);
       index += 1;

@@ -34,8 +34,29 @@ use super::*;
     }
 
     #[test]
-    fn malformed_tables_are_left_alone() {
+    fn a_pipe_inside_inline_code_stays_in_its_cell() {
+        let t = "| cmd | out |\n|---|---|\n| `a|b` | ok |\n| x \\| y | z |";
+        let out = strip_ansi(&answer_text(t, ON, 80));
+        assert_eq!(out, "cmd    out\n─────  ───\na|b    ok\nx | y  z");
+    }
+
+    #[test]
+    fn a_table_without_outer_pipes_matches_the_piped_form() {
+        let piped = "| name | n |\n|---|---|\n| alpha | 1 |\n| beta | 100 |";
+        let bare = "name | n\n--|--\nalpha | 1\nbeta | 100";
+        assert_eq!(answer_text(bare, ON, 80), answer_text(piped, ON, 80));
+    }
+
+    #[test]
+    fn a_pipe_in_prose_keeps_inline_code_styled() {
+        let out = answer_text("run `a|b` now", ON, 80);
+        assert!(!out.contains('`'), "the code span should be painted, not literal: {out:?}");
+        assert_eq!(strip_ansi(&out), "run a|b now");
+    }
+
+    #[test]
+    fn malformed_tables_fall_back_to_prose() {
         for t in ["| a | b |", "| a | b |\n| 1 | 2 |", "| a | b |\n|---|\n| 1 | 2 |", "| a |\n|---|\n| 1 | 2 | 3 |", "|\n|"] {
-            assert_eq!(answer_text(t, ON, 80), t, "{t:?}");
+            assert_eq!(strip_ansi(&answer_text(t, ON, 80)), t, "{t:?}");
         }
     }

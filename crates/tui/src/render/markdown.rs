@@ -66,23 +66,47 @@ impl AnswerLayout {
             out.push(if self.style.terminal { sanitize_answer_line(raw) } else { raw.to_string() });
             return;
         }
-        let (lk, width) = (&self.lk, self.width);
         let line = sanitize_answer_line(raw);
         if let Some(open) = self.fence.as_mut() {
             match fence_of(&line) {
                 Some((c, n, info)) if c == open.ch && n >= open.len && info.is_empty() => self.fence = None,
                 _ if line.trim().is_empty() => out.push(String::new()),
-                _ => out.extend(wrap_styled(&code_line(&line, open, lk), width)),
+                _ => out.extend(wrap_styled(&code_line(&line, open, &self.lk), self.width)),
             }
             return;
         }
-        let trimmed = line.trim_start();
-        if trimmed.starts_with('|') {
+        // A row may omit its outer pipes, so any line holding a `|` is a candidate table row:
+        // hold it back and decide once the run ends (a non-row line, or the end of the text).
+        if line.contains('|') {
             self.table.push(line);
             return;
         }
-        out.extend(render_table(&std::mem::take(&mut self.table), lk, width).iter().flat_map(|row| wrap_styled(row, width)));
-        if let Some((c, n, info)) = fence_of(&line) {
+        self.flush_table(out);
+        self.render_block_line(&line, out);
+    }
+
+    /// Lay out the held-back table rows: as a table when they form one, otherwise as ordinary
+    /// lines (a `|` in prose must not drop its inline styling).
+    fn flush_table(&mut self, out: &mut Vec<String>) {
+        let buffered = std::mem::take(&mut self.table);
+        if buffered.is_empty() {
+            return;
+        }
+        match render_table(&buffered, &self.lk, self.width) {
+            Some(rows) => out.extend(rows.into_iter().flat_map(|row| wrap_styled(&row, self.width))),
+            None => {
+                for line in &buffered {
+                    self.render_block_line(line, out);
+                }
+            }
+        }
+    }
+
+    /// Lay out one line that is neither a table row nor inside a code fence: a fence opener, a
+    /// blank line, a heading, a list item, or prose.
+    fn render_block_line(&mut self, line: &str, out: &mut Vec<String>) {
+        let (lk, width) = (&self.lk, self.width);
+        if let Some((c, n, info)) = fence_of(line) {
             let lang = info.split_whitespace().next();
             self.fence = Some(Fence { ch: c, len: n, lang: lang.and_then(Lang::from_info), state: LineState::Normal });
             if let Some(lang) = lang {
@@ -90,12 +114,13 @@ impl AnswerLayout {
             }
             return;
         }
+        let trimmed = line.trim_start();
         if trimmed.is_empty() {
             out.push(String::new());
         } else if let Some(h) = heading_text(trimmed) {
             let words = to_words(&parse_inline(h, Span::Bold));
             out.extend(prose(draw_wrapped(&words, width, "", "", lk), lk));
-        } else if let Some((indent, marker, rest)) = list_marker(&line) {
+        } else if let Some((indent, marker, rest)) = list_marker(line) {
             let indent = if indent * 2 >= width { 0 } else { indent };
             let shown = if marker.starts_with(|c: char| c.is_ascii_digit()) { lk.style.bold(marker) } else { marker.to_string() };
             let first = format!("{}{shown} ", " ".repeat(indent));
@@ -114,8 +139,7 @@ impl AnswerLayout {
     /// The end of the text: a table still open is laid out.
     pub fn finish(&mut self, out: &mut Vec<String>) {
         if self.style.enabled {
-            let rows = render_table(&std::mem::take(&mut self.table), &self.lk, self.width);
-            out.extend(rows.iter().flat_map(|row| wrap_styled(row, self.width)));
+            self.flush_table(out);
         }
     }
 

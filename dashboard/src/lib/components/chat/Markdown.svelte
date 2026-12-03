@@ -61,6 +61,31 @@
       <blockquote class="md-quote">
         {@render blockList(block.children)}
       </blockquote>
+    {:else if block.kind === "table"}
+      <div class="md-table-scroll" use:keyboardScroll>
+        <table class="md-table">
+          <thead>
+            <tr>
+              {#each block.header as cell, i (i)}
+                <th data-align={block.aligns[i] ?? "left"}>
+                  {@render inlines(cell)}
+                </th>
+              {/each}
+            </tr>
+          </thead>
+          <tbody>
+            {#each block.rows as row, j (j)}
+              <tr>
+                {#each row as cell, k (k)}
+                  <td data-align={block.aligns[k] ?? "left"}>
+                    {@render inlines(cell)}
+                  </td>
+                {/each}
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
     {:else}
       <hr class="md-rule" />
     {/if}
@@ -129,6 +154,37 @@
   }
   .md-code:focus-visible {
     outline: var(--focus-ring) solid var(--color-accent);
+  }
+  /* A real table: one rule per cell, a chip header, columns aligned from the markdown.
+     The wrapper scrolls sideways (and is a keyboard stop) when the table is wider than the
+     column, with a fade hinting more columns to the right. */
+  .md-table-scroll {
+    overflow-x: auto;
+    position: relative;
+  }
+  .md-table {
+    border-collapse: collapse;
+    font-size: var(--text-sm);
+  }
+  .md-table th,
+  .md-table td {
+    padding: var(--space-2);
+    border: var(--rule) solid var(--color-rule);
+    text-align: left;
+    white-space: nowrap;
+  }
+  .md-table th {
+    font-weight: var(--text-md-weight-strong);
+    background: var(--color-chip);
+  }
+  .md-table td {
+    font-variant-numeric: tabular-nums;
+  }
+  .md-table [data-align="center"] {
+    text-align: center;
+  }
+  .md-table [data-align="right"] {
+    text-align: right;
   }
   .md-href {
     color: var(--color-muted);
