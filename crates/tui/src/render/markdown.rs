@@ -75,8 +75,6 @@ impl AnswerLayout {
             }
             return;
         }
-        // A row may omit its outer pipes, so any line holding a `|` is a candidate table row:
-        // hold it back and decide once the run ends (a non-row line, or the end of the text).
         if line.contains('|') {
             self.table.push(line);
             return;
