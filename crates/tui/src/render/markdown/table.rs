@@ -1,7 +1,11 @@
 //! GitHub pipe tables drawn as aligned columns.
 
 use crate::render::look::Look;
-use crate::render::width::display_width;
+use crate::render::markdown::inline::{parse_inline, render_words, to_words};
+use crate::render::wrap::{word_width, wrap_words, Span, Word};
+
+/// The narrowest a column is squeezed to before the table is stacked instead.
+const MIN_COLUMN: usize = 8;
 
 /// How a table column is aligned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,28 +46,76 @@ fn parse_align(cell: &str) -> Option<Align> {
     })
 }
 
-/// `cell` padded with spaces to `width` columns by `align`, painted by `paint`.
-fn pad_cell(cell: &str, width: usize, align: Align, paint: impl Fn(&str) -> String) -> String {
-    let gap = width.saturating_sub(display_width(cell));
+/// The columns `words` take on one line.
+fn line_width(words: &[Word]) -> usize {
+    words.iter().map(word_width).sum::<usize>() + words.len().saturating_sub(1)
+}
+
+/// One drawn line of a cell padded with spaces to `width` columns by `align`.
+fn pad_cell(line: &[Word], width: usize, align: Align, lk: &Look) -> String {
+    let gap = width.saturating_sub(line_width(line));
     let (left, right) = match align {
         Align::Left => (0, gap),
         Align::Right => (gap, 0),
         Align::Center => (gap / 2, gap - gap / 2),
     };
-    format!("{}{}{}", " ".repeat(left), paint(cell), " ".repeat(right))
+    format!("{}{}{}", " ".repeat(left), render_words(line, lk), " ".repeat(right))
 }
 
-/// A table row's cells drawn in columns, with no trailing spaces.
-fn draw_row(cells: &[String], widths: &[usize], aligns: &[Align], paint: impl Fn(&str) -> String) -> String {
-    let empty = String::new();
-    let drawn: Vec<String> =
-        (0..widths.len()).map(|i| pad_cell(cells.get(i).unwrap_or(&empty), widths[i], aligns[i], &paint)).collect();
-    drawn.join("  ").trim_end().to_string()
+/// A table row drawn in columns, each cell wrapped to its column, with no trailing spaces.
+fn draw_row(cells: &[Vec<Word>], widths: &[usize], aligns: &[Align], lk: &Look) -> Vec<String> {
+    let wrapped: Vec<Vec<Vec<Word>>> =
+        widths.iter().enumerate().map(|(i, w)| cells.get(i).map_or_else(Vec::new, |c| wrap_words(c, *w))).collect();
+    let height = wrapped.iter().map(Vec::len).max().unwrap_or(0).max(1);
+    (0..height)
+        .map(|n| {
+            let drawn: Vec<String> = (0..widths.len())
+                .map(|i| pad_cell(wrapped[i].get(n).map_or(&[][..], Vec::as_slice), widths[i], aligns[i], lk))
+                .collect();
+            drawn.join("  ").trim_end().to_string()
+        })
+        .collect()
+}
+
+/// Narrow the widest columns, one at a time, until the table fits in `width`. `None` when
+/// that would squeeze a column below [`MIN_COLUMN`].
+fn fit_widths(mut widths: Vec<usize>, width: usize) -> Option<Vec<usize>> {
+    let room = width.saturating_sub(2 * widths.len().saturating_sub(1));
+    let mut total: usize = widths.iter().sum();
+    while total > room {
+        let (i, widest) = widths.iter().copied().enumerate().max_by_key(|(_, w)| *w)?;
+        if widest <= MIN_COLUMN {
+            return None;
+        }
+        widths[i] -= 1;
+        total -= 1;
+    }
+    Some(widths)
+}
+
+/// A table too narrow for columns: each row as `header: value` lines, a blank line between.
+fn stacked(header: &[Vec<Word>], rows: &[Vec<Vec<Word>>], lk: &Look, width: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for (n, row) in rows.iter().enumerate() {
+        if n > 0 {
+            out.push(String::new());
+        }
+        for (name, cell) in header.iter().zip(row) {
+            let mut words = name.clone();
+            if let Some(tok) = words.last_mut().and_then(|w| w.last_mut()) {
+                tok.text.push(':');
+            }
+            words.extend(cell.iter().cloned());
+            out.extend(wrap_words(&words, width).iter().map(|l| render_words(l, lk)));
+        }
+    }
+    out
 }
 
 /// A GitHub pipe table (header, separator, rows) drawn as aligned columns with a faint
-/// rule under the header. Anything that is not a table, or is wider than `width`, is
-/// returned as the lines were written.
+/// rule under the header. In a narrow window cells wrap inside their columns, with a rule
+/// between rows, and a table with too many columns for that is stacked. Anything that is
+/// not a table is returned as the lines were written.
 pub(super) fn render_table(lines: &[String], lk: &Look, width: usize) -> Vec<String> {
     let as_written = || lines.iter().map(|l| l.trim_end().to_string()).collect();
     let rows: Vec<Vec<String>> = lines.iter().map(|l| split_row(l)).collect();
@@ -71,17 +123,28 @@ pub(super) fn render_table(lines: &[String], lk: &Look, width: usize) -> Vec<Str
         return as_written();
     };
     let columns = aligns.len();
-    let body: Vec<&Vec<String>> = rows.iter().enumerate().filter(|(i, _)| *i != 1).map(|(_, r)| r).collect();
-    if rows[0].len() != columns || body.iter().any(|r| r.len() > columns) {
+    if rows[0].len() != columns || rows.iter().skip(2).any(|r| r.len() > columns) {
         return as_written();
     }
-    let widths: Vec<usize> =
-        (0..columns).map(|i| body.iter().filter_map(|r| r.get(i)).map(|c| display_width(c)).max().unwrap_or(0).max(1)).collect();
-    if widths.iter().sum::<usize>() + 2 * (columns - 1) > width {
-        return as_written();
+    let words = |row: &[String], base: Span| -> Vec<Vec<Word>> {
+        row.iter().map(|c| to_words(&parse_inline(&c.replace("\\|", "|"), base))).collect()
+    };
+    let header = words(&rows[0], Span::Bold);
+    let body: Vec<Vec<Vec<Word>>> = rows.iter().skip(2).map(|r| words(r, Span::Plain)).collect();
+    let natural: Vec<usize> = (0..columns)
+        .map(|i| std::iter::once(&header).chain(&body).filter_map(|r| r.get(i)).map(|c| line_width(c)).max().unwrap_or(0).max(1))
+        .collect();
+    let Some(widths) = fit_widths(natural.clone(), width) else {
+        return if body.is_empty() { as_written() } else { stacked(&header, &body, lk, width) };
+    };
+    let rule = lk.rule_ink(&widths.iter().map(|w| "─".repeat(*w)).collect::<Vec<_>>().join("  "));
+    let mut out = draw_row(&header, &widths, &aligns, lk);
+    out.push(rule.clone());
+    for (n, row) in body.iter().enumerate() {
+        if n > 0 && widths != natural {
+            out.push(rule.clone());
+        }
+        out.extend(draw_row(row, &widths, &aligns, lk));
     }
-    let rule = widths.iter().map(|w| "─".repeat(*w)).collect::<Vec<_>>().join("  ");
-    let mut out = vec![draw_row(&rows[0], &widths, &aligns, |c| lk.style.bold(c)), lk.rule_ink(&rule)];
-    out.extend(body.iter().skip(1).map(|r| draw_row(r, &widths, &aligns, |c| c.to_string())));
     out
 }

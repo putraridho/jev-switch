@@ -4,6 +4,12 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.27.1
+
+Replies are shown in full.
+
+- **Replies are no longer cut off.** A table wider than the window now wraps inside its columns (or lists each row when there are too many columns), and long code lines wrap, where both used to end in `…`.
+
 ## 1.27.0
 
 One-turn routing in your message, verified provider model lists, and unknown-model fallback.

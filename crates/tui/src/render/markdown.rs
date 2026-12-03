@@ -3,7 +3,7 @@
 use crate::render::highlight::{Lang, LineState};
 use crate::render::look::Look;
 use crate::render::style::Style;
-use crate::render::width::{clamp_width, display_width};
+use crate::render::width::{clamp_width, display_width, wrap_styled};
 use crate::render::wrap::Span;
 
 mod block;
@@ -20,9 +20,9 @@ use table::render_table;
 /// links and backticked file paths italic and underlined,
 /// `**bold**`, inline `code` in ink on the raised colour, fenced code blocks secondary and
 /// indented under their faint language, list items kept with a hanging indent, quotes, and prose word-wrapped to
-/// `width`. Code blocks, table rows and URLs are never wrapped or broken; any other
-/// word wider than the line is split by column. An unclosed fence treats the rest as
-/// code. Escape sequences and control characters in the text are removed. With a
+/// `width`. URLs are never broken; long code lines and table cells wrap so nothing is cut
+/// off, and any other word wider than the line is split by column. An unclosed fence treats
+/// the rest as code. Escape sequences and control characters in the text are removed. With a
 /// disabled style the markdown is left as written: on a terminal each line is cleaned (tabs
 /// become spaces), and pipes and logs get the text UNCHANGED.
 pub fn answer_text(text: &str, style: Style, width: usize) -> String {
@@ -72,7 +72,7 @@ impl AnswerLayout {
             match fence_of(&line) {
                 Some((c, n, info)) if c == open.ch && n >= open.len && info.is_empty() => self.fence = None,
                 _ if line.trim().is_empty() => out.push(String::new()),
-                _ => out.push(code_line(&line, open, lk)),
+                _ => out.extend(wrap_styled(&code_line(&line, open, lk), width)),
             }
             return;
         }
@@ -81,7 +81,7 @@ impl AnswerLayout {
             self.table.push(line);
             return;
         }
-        out.extend(render_table(&std::mem::take(&mut self.table), lk, width));
+        out.extend(render_table(&std::mem::take(&mut self.table), lk, width).iter().flat_map(|row| wrap_styled(row, width)));
         if let Some((c, n, info)) = fence_of(&line) {
             let lang = info.split_whitespace().next();
             self.fence = Some(Fence { ch: c, len: n, lang: lang.and_then(Lang::from_info), state: LineState::Normal });
@@ -114,7 +114,8 @@ impl AnswerLayout {
     /// The end of the text: a table still open is laid out.
     pub fn finish(&mut self, out: &mut Vec<String>) {
         if self.style.enabled {
-            out.extend(render_table(&std::mem::take(&mut self.table), &self.lk, self.width));
+            let rows = render_table(&std::mem::take(&mut self.table), &self.lk, self.width);
+            out.extend(rows.iter().flat_map(|row| wrap_styled(row, self.width)));
         }
     }
 

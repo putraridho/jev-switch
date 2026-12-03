@@ -11,7 +11,7 @@ use super::*;
         let long = format!("```\n# not a heading **x** {}\n```", "word ".repeat(40));
         let out = answer_text(&long, ON, 30);
         assert!(strip_ansi(&out).contains("# not a heading **x**"));
-        assert_eq!(out.matches('\n').count(), 0, "one code line, not wrapped");
+        assert!(out.split('\n').count() > 1 && out.split('\n').all(|l| display_width(l) <= 30), "a long code line wraps: {out:?}");
         assert_eq!(answer_text("````\n```\nstill code\n````\nprose", ON, 80), format!("    {}\n    {}\n{}", lk().secondary("```"), lk().secondary("still code"), ink("prose")));
         assert_eq!(answer_text("```\n```rust\n```", ON, 80), format!("    {}", lk().secondary("```rust")));
         assert_eq!(answer_text("use ```x``` here", ON, 80), ink(&format!("use {} here", code("x"))));
@@ -27,7 +27,7 @@ use super::*;
         assert!(lines[1].contains(&lk().strong("let")) && lines[1].contains(&lk().secondary("\"hi\"")), "{out:?}");
         assert!(lines[3].contains(&lk().strong("fn")), "{out:?}");
         let long = format!("```rust\nlet x = \"{}\";\n```", "word ".repeat(40));
-        assert_eq!(answer_text(&long, ON, 30).matches('\n').count(), 1);
+        assert!(answer_text(&long, ON, 30).split('\n').all(|l| display_width(l) <= 30));
     }
 
     #[test]
