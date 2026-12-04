@@ -4,6 +4,7 @@ use jev_backend::{McpAttachment, ModelSwap, TurnError, TurnOutcome};
 use jev_catalog::domain::model_table::ModelSpec;
 use jev_routing::domain::decide::RoutingState;
 use crate::domain::route_facts::RouteFacts;
+use crate::domain::turn_check::ToolStep;
 
 /// The model chosen for one attempt.
 pub(super) struct Chosen {
@@ -29,6 +30,9 @@ pub(super) fn with_steered(prompt: &str, steered: &[String]) -> String {
 pub(super) struct Attempt {
     pub(super) chosen: Chosen,
     pub(super) tools: Vec<String>,
+    /// The tool calls and their results in the order they came, to tell whether the turn
+    /// already ran the check.
+    pub(super) steps: Vec<ToolStep>,
     /// How many of those tool calls failed.
     pub(super) tool_errors: u32,
     /// Messages the person typed during the attempt that the model took into the turn.

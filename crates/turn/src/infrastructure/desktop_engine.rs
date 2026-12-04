@@ -106,6 +106,7 @@ pub async fn build_desktop_engine(
             Some(checks.clone()),
             Some(checks),
         )
+        .with_verify_reuse(orchestration_gate::env_choice(envfile::lookup("JEV_VERIFY_REUSE").as_deref()) == Some(true))
         .with_outcomes(Outcomes::from_entries(&entries), learn)
         .with_orch_setup(orch_setup)
         .with_hooks(hooks)

@@ -152,6 +152,13 @@ impl Engine {
         self
     }
 
+    /// Whether a check the turn already ran and passed after its last change is taken
+    /// instead of running it again (the binary reads `JEV_VERIFY_REUSE`).
+    pub fn with_verify_reuse(mut self, on: bool) -> Self {
+        self.quality.reuse_turn_check = on;
+        self
+    }
+
     /// What past turns came to (from the audit log), and whether accepted outcomes may
     /// reorder equal-tier models (the binary reads `JEV_LEARNED_ROUTING`).
     pub fn with_outcomes(mut self, outcomes: Outcomes, learn: bool) -> Self {

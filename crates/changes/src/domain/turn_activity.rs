@@ -25,7 +25,12 @@ const READ_TOOLS: &[&str] = &[
     "search_file_content", "read_many_files", "web_fetch", "google_web_search", "web_search",
 ];
 /// `tool_summary` cuts the telling field at this many characters; a path that long is cut.
-const TOOL_FIELD_LIMIT: usize = 100;
+pub const TOOL_FIELD_LIMIT: usize = 100;
+
+/// Whether the tool line (`Read /p/a.rs`, `Grep foo`) is a call of a tool known not to change files.
+pub fn reads_only(line: &str) -> bool {
+    READ_TOOLS.contains(&line.split(' ').next().unwrap_or_default())
+}
 
 impl TurnActivity {
     /// Classify tool lines such as `Edit /p/a.rs`, `edit /p/b.rs`, `Bash cargo test`, `Grep foo`.
@@ -39,7 +44,7 @@ impl TurnActivity {
         for line in tools {
             self.reported = true;
             let (name, rest) = line.split_once(' ').map_or((line.as_str(), ""), |(n, r)| (n, r.trim()));
-            if READ_TOOLS.contains(&name) {
+            if reads_only(line) {
                 continue;
             }
             if WRITE_TOOLS.contains(&name) && !rest.is_empty() && rest.chars().count() < TOOL_FIELD_LIMIT {

@@ -140,6 +140,48 @@ async fn auto_runs_the_cheap_check_the_project_has_and_says_when_it_has_none() {
     assert!(r.ui.notes.iter().any(|n| n.contains("no cheap check")), "{:?}", r.ui.notes);
 }
 
+/// Edits `a.txt`, then runs `command` as a shell tool call that returns `result`.
+fn edits_then_runs(command: &str, result: &str) -> &'static str {
+    Box::leak(format!("echo more >> a.txt; printf 'TOOL:Edit a.txt\\nRESULT:ok\\nTOOL:Bash {command}\\nRESULT:{result}\\nFIN:edited\\n'").into_boxed_str())
+}
+
+#[tokio::test]
+async fn a_check_the_turn_already_passed_after_its_last_change_is_not_run_again() {
+    let repo = Repo::new("reuse", true);
+    let checks = FakeChecks::new(vec![failing()], Some("cargo check"));
+    let mut r = rig_with_checks(&repo, VerifyMode::Auto, &checks);
+    r.engine = r.engine.with_verify_reuse(true);
+    r.script(Claude, edits_then_runs("cargo test", "ok"));
+    let report = r.turn("edit a", want(TaskType::Feature)).await;
+    assert!(checks.ran().is_empty(), "{:?}", checks.ran());
+    assert_eq!((report.quality.acceptance, report.quality.verify_ms), (Acceptance::Accepted, 0));
+    assert!(r.ui.notes.iter().any(|n| n.contains("`cargo test` passed in the turn") && n.contains("not run again")), "{:?}", r.ui.notes);
+}
+
+#[tokio::test]
+async fn the_check_still_runs_when_the_turn_did_not_settle_it() {
+    for (command, result) in [("cargo check", "failed"), ("cargo check | tail -5", "ok"), ("cargo check -p one", "ok")] {
+        let repo = Repo::new("rerun", true);
+        let checks = FakeChecks::new(vec![CheckRun::Passed], Some("cargo check"));
+        let mut r = rig_with_checks(&repo, VerifyMode::Auto, &checks);
+        r.script(Claude, edits_then_runs(command, result));
+        r.turn("edit a", want(TaskType::Feature)).await;
+        assert_eq!(checks.ran(), ["cargo check"], "{command} {result}");
+    }
+}
+
+#[tokio::test]
+async fn reuse_off_always_runs_the_check() {
+    let repo = Repo::new("reuse-off", true);
+    let checks = FakeChecks::new(vec![failing()], Some("cargo check"));
+    let mut r = rig_with_checks(&repo, VerifyMode::Auto, &checks);
+    r.engine = r.engine.with_verify_reuse(false);
+    r.script(Claude, edits_then_runs("cargo check", "ok"));
+    let report = r.turn("edit a", want(TaskType::Feature)).await;
+    assert_eq!(checks.ran(), ["cargo check"]);
+    assert_eq!(report.quality.acceptance, Acceptance::Rejected(Rejection::VerificationFailed));
+}
+
 #[tokio::test]
 async fn a_check_that_did_not_decide_accepts_nothing() {
     let repo = Repo::new("timeout", true);

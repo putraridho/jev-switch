@@ -14,6 +14,7 @@ use crate::application::ports::Ui;
 use crate::application::turn_report::TurnReport;
 use crate::application::verify::verify;
 use crate::domain::outcomes::{spent_tokens, Outcomes};
+use crate::domain::turn_check::{ran_check, ToolStep};
 use crate::domain::verification::{failure_context, Verification};
 use crate::domain::verify_mode::VerifyMode;
 use super::Engine;
@@ -41,6 +42,11 @@ pub(super) struct QualityState {
     pub(super) spent: u64,
     pub(super) task: String,
     pub(super) tool_errors: u32,
+    /// The tool calls and results of the attempt that answered.
+    pub(super) steps: Vec<ToolStep>,
+    /// A check the turn already ran and passed after its last change is not run again
+    /// (`JEV_VERIFY_REUSE`, off by default).
+    pub(super) reuse_turn_check: bool,
 }
 
 impl Default for QualityState {
@@ -57,6 +63,8 @@ impl Default for QualityState {
             spent: 0,
             task: String::new(),
             tool_errors: 0,
+            steps: Vec::new(),
+            reuse_turn_check: false,
         }
     }
 }
@@ -66,6 +74,7 @@ impl QualityState {
         self.spent = 0;
         self.task.clear();
         self.tool_errors = 0;
+        self.steps.clear();
     }
 
     pub(super) fn add_spend(&mut self, usage: &Usage) {
@@ -122,19 +131,32 @@ impl Engine {
                 return 0;
             }
         };
+        if self.quality.reuse_turn_check {
+            if let Some(ran) = ran_check(&self.quality.steps, &command, &self.dir) {
+                ui.note(&format!("[verify] `{ran}` passed in the turn after its last change; not run again"));
+                self.settle(report, &command, Verification::Passed);
+                return 0;
+            }
+        }
         ui.note(&format!("[verify] running `{command}`"));
         let started = (self.now)();
         let verification = verify(checks, &self.dir, &command, cancel).await;
         let took = (self.now)().saturating_sub(started);
         ui.note(&verification.summary());
+        self.settle(report, &command, verification);
+        took
+    }
+
+    /// Count the verdict against the provider that answered, keep a failure to tell the next
+    /// turn, and put the verdict in the report.
+    fn settle(&mut self, report: &mut TurnReport, command: &str, verification: Verification) {
         if let Some(provider) = report.provider {
             self.guards.scoreboard.record_verification(provider, &verification);
         }
         if let Verification::Failed { output } = &verification {
-            self.quality.pending_failure = Some(failure_context(&command, output));
+            self.quality.pending_failure = Some(failure_context(command, output));
         }
         report.verification = Some(verification);
-        took
     }
 
     /// Judge the finished turn from what was observed, and remember it: in the report (for the

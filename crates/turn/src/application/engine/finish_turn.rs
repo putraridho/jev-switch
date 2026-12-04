@@ -20,8 +20,9 @@ use crate::application::ports::AttemptRow;
 
 impl Engine {
     pub(super) fn finish(&mut self, prompt: &str, attempt: Attempt, out: TurnOutcome, attempts: u32) -> TurnReport {
-        let Attempt { chosen, tools, tool_errors, swap, .. } = attempt;
+        let Attempt { chosen, tools, steps, tool_errors, swap, .. } = attempt;
         self.quality.tool_errors = tool_errors;
+        self.quality.steps = steps;
         let tool_calls = tools.len() as u32;
         let spec = chosen.spec;
         if let Some(id) = out.session_id.clone() {

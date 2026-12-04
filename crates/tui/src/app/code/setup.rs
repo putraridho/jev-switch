@@ -95,6 +95,7 @@ pub(super) fn engine_for(args: &Args, runtime: Runtime, router: Router, dir: Pat
         .with_mode(mode)
         .with_orchestrate(orchestrate)
         .with_verify(verify, Some(checks.clone()), Some(checks))
+        .with_verify_reuse(jev_orchestration::domain::orchestration_gate::env_choice(envfile::lookup("JEV_VERIFY_REUSE").as_deref()) == Some(true))
         .with_outcomes(
             jev_turn::domain::outcomes::Outcomes::from_entries(&log::state_dir().map(|d| jev_turn::infrastructure::audit::read(&jev_turn::infrastructure::audit::path_in(&d))).unwrap_or_default()),
             jev_orchestration::domain::orchestration_gate::env_choice(envfile::lookup("JEV_LEARNED_ROUTING").as_deref()) != Some(false),

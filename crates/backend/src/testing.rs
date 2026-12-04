@@ -1,7 +1,8 @@
 //! The scripted fake backend: a "CLI" that is a shell script printing canned lines, so the
 //! runner, the turn engine, the delegator and the REPL are tested without any real CLI.
 //!
-//! Line grammar: `FIN:text` (finish), `FAIL:message`, `TOOL:summary`, `TEXT:text`,
+//! Line grammar: `FIN:text` (finish), `FAIL:message`, `TOOL:summary`, `RESULT:ok` or
+//! `RESULT:failed` (what the last tool call returned), `TEXT:text`,
 //! `SWAP:served|requested` (the backend served another model than asked); any other line is
 //! ignored. What differs between tests is set on the [`ScriptedCli`] itself.
 
@@ -130,6 +131,7 @@ impl Backend for ScriptedCli {
                 Event::Failed { message: m.into() }
             }
             Some(("TOOL", t)) => Event::Tool(t.into()),
+            Some(("RESULT", t)) => Event::ToolResult { ok: t != "failed", text: String::new(), exit: None },
             Some(("TEXT", t)) => Event::Text(t.into()),
             Some(("SWAP", t)) => match t.split_once('|') {
                 Some((served, requested)) => Event::ModelSwap(crate::ModelSwap { served: served.into(), requested: requested.into() }),

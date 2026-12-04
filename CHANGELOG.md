@@ -4,6 +4,13 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.31.0
+
+Experimental opt-in reuse of checks a turn already passed.
+
+- **Experimental check reuse (`JEV_VERIFY_REUSE=on`).** When enabled, `/verify` skips re-running a check that the turn already ran and passed after its last file change. It is off by default because tool calls and results are not correlated across concurrent or background tool calls, which can lead to an incorrect pass.
+- **Documentation defaults.** Updated `--help` and `.jev-router.env.example` to show that `JEV_VERIFY` defaults to `auto` (since 1.22.0).
+
 ## 1.30.0
 
 Grok follows `/effort`, and the older Claude models can be picked.

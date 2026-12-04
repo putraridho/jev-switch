@@ -13,6 +13,7 @@ use jev_orchestration::domain::orchestration_gate as orchestrate;
 use crate::application::approve_tool::{lock_ui, EngineApprover, SharedUi};
 use crate::application::cancel::Cancel;
 use crate::application::ports::Ui;
+use crate::domain::turn_check::ToolStep;
 use super::attempt::{Attempt, Chosen};
 use super::{Engine, CATCH_UP_TOKENS};
 
@@ -98,6 +99,7 @@ impl Engine {
             trust_project_settings: hooks::trust::project_settings_trusted(&self.dir),
         };
         let mut tools: Vec<String> = Vec::new();
+        let mut steps: Vec<ToolStep> = Vec::new();
         let mut tool_errors = 0u32;
         let mut steered: Vec<String> = Vec::new();
         let mut swap: Option<backend::ModelSwap> = None;
@@ -140,6 +142,11 @@ impl Engine {
                 Event::ModelSwap(swapped) => swap = Some(swapped.clone()),
                 other => {
                     lock_ui(&shared_ui).event(other);
+                    match other {
+                        Event::Tool(summary) => steps.push(ToolStep::Call(summary.clone())),
+                        Event::ToolResult { ok, .. } => steps.push(ToolStep::Result { ok: *ok }),
+                        _ => {}
+                    }
                     match other {
                         Event::Tool(summary) => {
                             tools.push(summary.clone());
@@ -198,6 +205,6 @@ impl Engine {
                 ui.event(&Event::Text(answer.to_string()));
             }
         }
-        Attempt { chosen, tools, tool_errors, steered, wall_ms: started.elapsed().as_millis() as u64, result, discarded, cancelled, background_results, background_noticed, saved_rule, swap }
+        Attempt { chosen, tools, steps, tool_errors, steered, wall_ms: started.elapsed().as_millis() as u64, result, discarded, cancelled, background_results, background_noticed, saved_rule, swap }
     }
 }

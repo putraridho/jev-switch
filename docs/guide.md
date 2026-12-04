@@ -1037,6 +1037,9 @@ text.
   `npm`/`pnpm`/`yarn` `test` script, `python3 -m pytest -x -q`, or `go build ./...`, found from the
   manifests. A command is run as written in the project folder. It never runs in plan mode or
   after a turn that changed nothing, stops after 5 minutes, and only the end of its output is kept.
+- Experimental `JEV_VERIFY_REUSE=on` can reuse a check reported by the model. It is off by
+  default: tool calls and results are not reliably correlated, so concurrent or background
+  tools can lead to an incorrect pass.
 - A failed check is shown, counted in `/health`, and put in front of your next prompt as
   "[verification failed] ...", once, so the next model starts from what broke.
 - The audit log records, per turn, the task type, the acceptance, how long the check took,
