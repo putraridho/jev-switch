@@ -589,23 +589,25 @@ mod tests {
     fn mcp_servers_are_added_listed_and_removed_in_the_project_file() {
         let dir = tempfile::tempdir().unwrap();
         let ws = dir.path();
-        let preview = mcp_preview(ws, false, "npx -y @linear/mcp-server").unwrap();
-        assert_eq!(preview.suggested_name, "linear");
+        let name = format!("jev-test-{}", std::process::id());
+        let target = format!("npx -y @{name}/mcp-server");
+        let preview = mcp_preview(ws, false, &target).unwrap();
+        assert_eq!(preview.suggested_name, name);
         assert_eq!(preview.transport, McpTransport::Stdio);
         assert!(!preview.name_taken);
         let req = McpAddRequest {
-            name: "linear".into(),
-            target: "npx -y @linear/mcp-server".into(),
+            name: name.clone(),
+            target: target.clone(),
             env: vec![McpEnvVar {
                 key: "LINEAR_KEY".into(),
                 value: "k".into(),
             }],
         };
         let list = mcp_add(ws, true, &req).unwrap();
-        let linear = list.servers.iter().find(|s| s.name == "linear").unwrap();
-        assert_eq!(linear.group, McpGroup::Project);
-        assert_eq!(linear.removable_from, [McpScope::Project]);
-        assert!(linear.login_scopes.is_empty(), "a local server has no sign-in");
+        let server = list.servers.iter().find(|s| s.name == name).unwrap();
+        assert_eq!(server.group, McpGroup::Project);
+        assert_eq!(server.removable_from, [McpScope::Project]);
+        assert!(server.login_scopes.is_empty(), "a local server has no sign-in");
         let builtin = list.servers.iter().find(|s| s.name == "jev").unwrap();
         assert_eq!(builtin.group, McpGroup::BuiltIn);
         assert!(mcp_add(ws, false, &req).unwrap_err().contains("already"));
@@ -618,11 +620,11 @@ mod tests {
             ..req.clone()
         };
         assert!(mcp_add(ws, false, &bad_env).is_err());
-        assert!(mcp_preview(ws, false, "npx -y @linear/mcp-server").unwrap().name_taken);
-        assert!(mcp_login(ws, false, "linear", None).is_err());
-        let list = mcp_remove(ws, false, "linear", None).unwrap();
-        assert!(list.servers.iter().all(|s| s.name != "linear"));
-        assert!(mcp_remove(ws, false, "linear", None).is_err());
+        assert!(mcp_preview(ws, false, &target).unwrap().name_taken);
+        assert!(mcp_login(ws, false, &name, None).is_err());
+        let list = mcp_remove(ws, false, &name, None).unwrap();
+        assert!(list.servers.iter().all(|s| s.name != name));
+        assert!(mcp_remove(ws, false, &name, None).is_err());
     }
 
     #[test]

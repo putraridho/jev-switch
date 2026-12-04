@@ -100,15 +100,15 @@ impl Delegator {
         hold: Held<'_>,
     ) -> Result<Finished, AttemptOutcome> {
         let in_place = req.read_only && plan_mode_enforced(spec.provider);
-        let path = if in_place {
-            self.worktrees.repo()
+        let (path, dependency_note) = if in_place {
+            (self.worktrees.repo(), None)
         } else {
             let made = self.blocking({
                 let (id, slot) = (id.clone(), reservation.slot());
                 move |w| create_unless_cancelled(w, &id, &slot)
             });
             match made.await {
-                Ok(path) => path,
+                Ok(created) => (created.path, created.dependency_note),
                 Err(e) => {
                     self.take(&id).await;
                     hold.release();
@@ -121,7 +121,11 @@ impl Delegator {
         }
         let started = Instant::now();
         let started_ms = (self.now)();
-        let prompt = self.policy.outgoing(&worker_prompt(&req.brief, &req.files, req.read_only), spec.provider, spec.id, (self.now)());
+        let base = worker_prompt(&req.brief, &req.files, req.read_only);
+        let prompt = match dependency_note {
+            Some(note) => self.policy.outgoing(&format!("{note}\n\n{base}"), spec.provider, spec.id, (self.now)()),
+            None => self.policy.outgoing(&base, spec.provider, spec.id, (self.now)()),
+        };
         let (result, tools) = self.run_worker(&id, spec, &path, prompt, req.read_only, hold).await;
         self.update(&id, |w| w.running = false).await;
         let wall_ms = started.elapsed().as_millis() as u64;

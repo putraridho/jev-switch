@@ -17,9 +17,11 @@ unset GOOGLE_GENAI_USE_VERTEXAI GOOGLE_GENAI_USE_GCA CARGO_TARGET_DIR
 for name in ${!ANTHROPIC_@}; do
     unset "$name"
 done
-JEV_ROUTER_ENV=$(mktemp)
-trap 'rm -f "$JEV_ROUTER_ENV"' EXIT
-export JEV_ROUTER_ENV
+jev_check_tmp=$(mktemp -d)
+trap 'rm -rf -- "$jev_check_tmp"' EXIT
+export JEV_ROUTER_ENV="$jev_check_tmp/router.env"
+export XDG_STATE_HOME="$jev_check_tmp/state"
+touch "$JEV_ROUTER_ENV"
 # No test may ask a real `agy` for its usage.
 export JEV_GEMINI_USAGE=off
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1

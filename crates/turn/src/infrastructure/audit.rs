@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use jev_shared::domain::acceptance::Quality;
-use jev_shared::domain::audit::{preview, Entry, Event, Outcome};
+use jev_shared::domain::audit::{preview, reason, Entry, Event, Outcome};
 use jev_shared::infrastructure::audit_wire::EntryWire;
 use jev_shared::Measurement;
 use jev_session::domain::session_log::TurnRecord;
@@ -26,11 +26,14 @@ fn outcome_of(s: TurnStatus) -> Outcome {
 
 /// The log entry for a finished turn, with nothing recorded about its quality.
 pub fn turn_entry(ts_ms: u64, project: &str, t: &TurnRecord) -> Entry {
-    turn_entry_with(ts_ms, project, t, Quality::default())
+    turn_entry_with(ts_ms, project, t, Quality::default(), "")
 }
 
-/// The log entry for a finished turn and how its work fared.
-pub fn turn_entry_with(ts_ms: u64, project: &str, t: &TurnRecord, quality: Quality) -> Entry {
+/// The log entry for a finished turn, how its work fared, and `message`: what the user was
+/// told, kept as the entry's `why` when the turn failed or found no route.
+pub fn turn_entry_with(ts_ms: u64, project: &str, t: &TurnRecord, quality: Quality, message: &str) -> Entry {
+    let failed = matches!(t.status, TurnStatus::Failed | TurnStatus::NoRoute);
+    let why = (failed && !message.trim().is_empty()).then(|| reason(message));
     let usage = t.usage.unwrap_or_default();
     let measurement = t.usage.map(|usage| usage.measurement).unwrap_or(Measurement::Unavailable);
     Entry {
@@ -49,6 +52,7 @@ pub fn turn_entry_with(ts_ms: u64, project: &str, t: &TurnRecord, quality: Quali
             tool_calls: t.tool_calls,
             verdict: t.verdict,
             quality,
+            why,
         },
     }
 }
@@ -96,6 +100,23 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("jev-audit-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir.join(FILE)
+    }
+
+    #[test]
+    fn a_turn_that_did_not_answer_keeps_why_redacted_and_an_answered_one_does_not() {
+        let message = "[error] Nothing usable for explain.\nReady providers: none. XAI_API_KEY=hunter2hunter2";
+        let e = turn_entry_with(1, "/p", &record("x", "", TurnStatus::NoRoute), Quality::default(), message);
+        let value = serde_json::to_value(EntryWire::from(&e)).unwrap();
+        let why = value["why"].as_str().unwrap();
+        assert!(why.starts_with("[error] Nothing usable for explain. Ready providers: none."), "{why}");
+        assert!(!why.contains("hunter2"), "{why}");
+        assert_eq!(Entry::from(serde_json::from_value::<EntryWire>(value).unwrap()), e);
+
+        let answered = turn_entry_with(1, "/p", &record("x", "m", TurnStatus::Answered), Quality::default(), message);
+        assert!(serde_json::to_value(EntryWire::from(&answered)).unwrap().get("why").is_none());
+        let long = turn_entry_with(1, "/p", &record("x", "m", TurnStatus::Failed), Quality::default(), &"e".repeat(500));
+        let Event::Turn { why: Some(why), .. } = long.event else { panic!() };
+        assert_eq!(why.chars().count(), jev_shared::domain::audit::REASON_CHARS + 1);
     }
 
     #[test]

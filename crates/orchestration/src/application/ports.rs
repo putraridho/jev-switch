@@ -20,6 +20,16 @@ use crate::domain::worker::{Owner, Saved};
 
 pub type BoxFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+/// A worktree [`Worktrees::create`] just made for a worker.
+pub struct Created {
+    /// The checkout the worker works in.
+    pub path: PathBuf,
+    /// What to tell the worker before its brief when the project's dependencies could not be
+    /// set up, so it does not claim to have run checks it could not run. `None` when there is
+    /// nothing to say.
+    pub dependency_note: Option<String>,
+}
+
 /// The only door to git. Real: [`GitWorktrees`]; tests use a fake. Every method blocks;
 /// the [`Delegator`] runs them off the async threads in one place.
 pub trait Worktrees: Send + Sync {
@@ -27,8 +37,9 @@ pub trait Worktrees: Send + Sync {
     fn repo(&self) -> PathBuf;
     /// The directory every worktree lives under.
     fn root(&self) -> PathBuf;
-    /// A fresh isolated working copy at the main tree's `HEAD`, named `id`.
-    fn create(&self, id: &str) -> Result<PathBuf>;
+    /// A fresh isolated working copy at the main tree's `HEAD`, named `id`, with the project's
+    /// dependencies set up for the worker.
+    fn create(&self, id: &str) -> Result<Created>;
     /// Everything the worker changed in `path` (new files included) as one patch.
     fn diff(&self, path: &Path) -> Result<String>;
     /// Apply `patch` to the MAIN working tree. On failure the tree is left as it was.

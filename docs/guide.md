@@ -924,8 +924,12 @@ collects the results, and anything that lands in the working tree lands there, n
 the planner may be editing. A piece the planner marks `read_only` runs in the project folder in plan
 mode and returns only a report (on Gemini and Grok, whose CLIs do not enforce plan mode, it
 runs in a throwaway worktree instead). An editing worker runs in its own git worktree
-(`<state dir>/worktrees/<id>`, detached at `HEAD`, so the planner's uncommitted edits are not
-visible to it). When it finishes, jev runs the project's test command in that worktree
+(`<state dir>/worktrees/<id>`, checked out from the last commit). Jev links installed
+JavaScript packages from the main checkout when it can; when there are none (a fresh
+checkout), it installs them from the lockfile offline, and tells the worker up front if that
+fails. Those package files are shared,
+so a worker should use them for checks and avoid installing packages or writing generated
+files into them. When it finishes, jev runs the project's test command in that worktree
 (`cargo test`, `npm test`, `go test ./...` or pytest; every kind the folder is, 15-minute
 limit). If the tests passed and the changes apply cleanly, `wait` **auto-merges** them into the
 working tree and the planner gets the report and the file list with +/- counts, not the diff;

@@ -99,6 +99,22 @@ fn a_model_the_plan_lacks_is_remembered_for_the_project_not_the_provider() {
 }
 
 #[test]
+fn a_model_the_provider_does_not_know_is_skipped_by_the_next_session_too() {
+    let dir = jev_testkit::scratch_dir::scratch_dir("readiness-runtime", "unknown-model");
+    let path = dir.join("provider-readiness.json");
+    let mut first = runtime();
+    first.readiness_path = Some(path.clone());
+    first.refuse_model(Gemini, "gemini-3.8-flash", NOW);
+    assert!(first.unusable_models.contains(&(Gemini, "gemini-3.8-flash".to_string())));
+
+    let mut second = runtime();
+    second.readiness = second.host.load_readiness(&path);
+    let (project, k) = second.scope(Gemini);
+    assert_eq!(second.readiness.record(Gemini, &project, &k).unwrap().refused, vec!["gemini-3.8-flash".to_string()]);
+    assert!(second.usable(NOW + 1).has_provider(Gemini), "only the model is skipped, not the provider");
+}
+
+#[test]
 fn the_handshake_proves_rungs_and_a_failed_check_holds() {
     let mut rt = runtime();
     rt.apply_handshake(Gemini, &Handshake { protocol: Check::Passed("answered ACP initialize".into()), project: Check::Unverified("no trust decision".into()) }, NOW);

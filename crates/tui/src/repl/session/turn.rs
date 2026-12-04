@@ -70,7 +70,7 @@ impl Repl {
             tool_calls: report.tool_calls,
             verdict: report.verification.as_ref().and_then(jev_turn::domain::verification::Verification::verdict),
         };
-        self.audit_turn(&record, &report.quality);
+        self.audit_turn(&record, &report.quality, &report.message);
         self.log.push(record);
     }
 

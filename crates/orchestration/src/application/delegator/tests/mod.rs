@@ -23,7 +23,7 @@ use jev_catalog::domain::model_table::models;
 use crate::application::delegator::background::task_number;
 use crate::domain::recovery::{Fate, Found};
 use crate::domain::worker_part::{Part, TakeOver};
-use crate::application::ports::AttemptLog;
+use crate::application::ports::{AttemptLog, Created};
 use crate::infrastructure::adapters;
 use crate::infrastructure::delegation_log::{handoff_key, recent_delegations};
 use crate::infrastructure::worker_file::Store;
@@ -91,6 +91,8 @@ struct FakeWorktrees {
     meet: usize,
     /// What `diff` returns for every worker; by default a one-file patch named after it.
     patch: Mutex<Option<String>>,
+    /// The dependency note `create` returns, set by a test to simulate a failed setup.
+    dependency_note: Mutex<Option<String>>,
 }
 
 /// A count of calls running now and the most seen at once.
@@ -157,7 +159,7 @@ impl Worktrees for Arc<FakeWorktrees> {
     fn root(&self) -> PathBuf {
         self.base.clone()
     }
-    fn create(&self, id: &str) -> Result<PathBuf> {
+    fn create(&self, id: &str) -> Result<Created> {
         let _running = self.creating.enter();
         std::thread::sleep(self.delay);
         self.creating.wait_for_peak(self.meet, Duration::from_secs(10));
@@ -167,7 +169,7 @@ impl Worktrees for Arc<FakeWorktrees> {
         let p = self.base.join(id);
         std::fs::create_dir_all(&p)?;
         self.created.lock().unwrap().push(p.clone());
-        Ok(p)
+        Ok(Created { path: p, dependency_note: self.dependency_note.lock().unwrap().clone() })
     }
     fn diff(&self, path: &Path) -> Result<String> {
         if let Some(p) = self.patch.lock().unwrap().clone() {

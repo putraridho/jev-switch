@@ -8,7 +8,7 @@ use crate::infrastructure::git_worktrees::GitWorktrees;
 fn merge_works_on_top_of_the_planners_unstaged_edit_to_the_same_file() {
     let repo = numbered_repo();
     let wt = GitWorktrees::new(&repo, temp_dir("wt-root")).unwrap();
-    let w = wt.create("w1").unwrap();
+    let w = wt.create("w1").unwrap().path;
     replace_line(&w.join("big.txt"), 3, "from-worker");
     let patch = wt.diff(&w).unwrap();
     replace_line(&repo.join("big.txt"), 27, "from-planner");
@@ -31,7 +31,7 @@ fn merge_works_on_top_of_the_planners_unstaged_edit_to_the_same_file() {
 fn an_overlapping_unstaged_edit_fails_cleanly_and_says_why() {
     let repo = numbered_repo();
     let wt = GitWorktrees::new(&repo, temp_dir("wt-root")).unwrap();
-    let w = wt.create("w1").unwrap();
+    let w = wt.create("w1").unwrap().path;
     replace_line(&w.join("big.txt"), 3, "from-worker");
     std::fs::write(w.join("new.txt"), "hello\n").unwrap();
     let patch = wt.diff(&w).unwrap();

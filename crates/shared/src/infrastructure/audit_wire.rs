@@ -181,6 +181,8 @@ enum EventWire {
         verdict: Option<VerdictWire>,
         #[serde(default, skip_serializing_if = "QualityWire::is_empty")]
         quality: QualityWire,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<String>,
     },
     Export { path: String },
     Profile { name: String },
@@ -189,7 +191,7 @@ enum EventWire {
 impl From<Event> for EventWire {
     fn from(value: Event) -> Self {
         match value {
-            Event::Turn { model, outcome, measurement, elapsed_ms, in_tokens, out_tokens, prompt, cached_tokens, context_tokens, tool_calls, verdict, quality } => {
+            Event::Turn { model, outcome, measurement, elapsed_ms, in_tokens, out_tokens, prompt, cached_tokens, context_tokens, tool_calls, verdict, quality, why } => {
                 let reported = measurement == Measurement::Reported;
                 Self::Turn {
                     model,
@@ -204,6 +206,7 @@ impl From<Event> for EventWire {
                     measurement: measurement.into(),
                     verdict: verdict.map(Into::into),
                     quality: quality.into(),
+                    why,
                 }
             }
             Event::Export { path } => Self::Export { path },
@@ -215,8 +218,8 @@ impl From<Event> for EventWire {
 impl From<EventWire> for Event {
     fn from(value: EventWire) -> Self {
         match value {
-            EventWire::Turn { model, outcome, measurement, elapsed_ms, in_tokens, out_tokens, prompt, cached_tokens, context_tokens, tool_calls, verdict, quality } =>
-                Self::Turn { model, outcome: outcome.into(), measurement: measurement.into(), elapsed_ms, in_tokens: in_tokens.unwrap_or_default(), out_tokens: out_tokens.unwrap_or_default(), prompt, cached_tokens: cached_tokens.unwrap_or_default(), context_tokens, tool_calls, verdict: verdict.map(Into::into), quality: quality.into() },
+            EventWire::Turn { model, outcome, measurement, elapsed_ms, in_tokens, out_tokens, prompt, cached_tokens, context_tokens, tool_calls, verdict, quality, why } =>
+                Self::Turn { model, outcome: outcome.into(), measurement: measurement.into(), elapsed_ms, in_tokens: in_tokens.unwrap_or_default(), out_tokens: out_tokens.unwrap_or_default(), prompt, cached_tokens: cached_tokens.unwrap_or_default(), context_tokens, tool_calls, verdict: verdict.map(Into::into), quality: quality.into(), why },
             EventWire::Export { path } => Self::Export { path },
             EventWire::Profile { name } => Self::Profile { name },
         }
@@ -252,7 +255,7 @@ mod tests {
         Entry {
             ts_ms: 1,
             project: "/p".into(),
-            event: Event::Turn { model: "m".into(), outcome: Outcome::Answered, measurement: Measurement::Reported, elapsed_ms: 5, in_tokens: 1, out_tokens: 1, prompt: "x".into(), cached_tokens: 0, context_tokens: 0, tool_calls: 0, verdict: None, quality },
+            event: Event::Turn { model: "m".into(), outcome: Outcome::Answered, measurement: Measurement::Reported, elapsed_ms: 5, in_tokens: 1, out_tokens: 1, prompt: "x".into(), cached_tokens: 0, context_tokens: 0, tool_calls: 0, verdict: None, quality, why: None },
         }
     }
 

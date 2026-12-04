@@ -6,9 +6,10 @@ use std::path::{ Path, PathBuf };
 
 use anyhow::{ Context, Result };
 
-use crate::application::ports::Worktrees;
+use crate::application::ports::{Created, Worktrees};
 
 mod apply;
+mod dependencies;
 mod inside;
 mod runner;
 mod snapshot;
@@ -50,19 +51,29 @@ impl Worktrees for GitWorktrees {
         self.root.clone()
     }
 
-    fn create(&self, id: &str) -> Result<PathBuf> {
+    /// The checkout, then the main tree's installed dependencies linked in (see
+    /// [`dependencies::setup`]) so the worker can run the project's checks.
+    fn create(&self, id: &str) -> Result<Created> {
         let path = self.root.join(id);
         std::fs
             ::create_dir_all(&self.root)
             .with_context(|| format!("create {}", self.root.display()))?;
         git(&self.repo, &["worktree", "add", "--detach", &path.to_string_lossy(), "HEAD"], None)?;
-        Ok(path)
+        let dependency_note = dependencies::setup(&self.repo, &path);
+        Ok(Created { path, dependency_note })
     }
 
-    /// `git add -A` first so files the worker created show up; `--binary` so the patch
-    /// applies for binary files too.
+    /// `git add -A` first so files the worker created show up, then the linked dependencies
+    /// back to `HEAD` in the index (`reset`, which never stages a deletion); `--binary` so the
+    /// patch applies for binary files too.
     fn diff(&self, path: &Path) -> Result<String> {
         git(path, &["add", "-A"], None)?;
+        let linked = dependencies::linked(path);
+        if !linked.is_empty() {
+            let mut reset = vec!["--literal-pathspecs", "reset", "-q", "HEAD", "--"];
+            reset.extend(linked.iter().map(String::as_str));
+            git(path, &reset, None)?;
+        }
         git(path, &["diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv", "HEAD"], None)
     }
 

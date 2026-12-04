@@ -15,8 +15,21 @@ use jev_chat_io::service::ChatServiceHandle;
 use jev_usage_core::provider::ProviderKey;
 use tokio::runtime::Runtime;
 
+/// Points the engine's state folder (`XDG_STATE_HOME`) at a scratch folder for this test
+/// binary, so engines started by tests never write into the user's real sessions, usage
+/// ledger or logs. Every test that starts an engine calls this first.
+fn isolate_state() {
+    static STATE: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    STATE.get_or_init(|| {
+        let dir = tempfile::tempdir().unwrap();
+        std::env::set_var("XDG_STATE_HOME", dir.path());
+        dir
+    });
+}
+
 #[test]
 fn chat_service_updates_mode_pin_workspace_and_lists_dirs() {
+    isolate_state();
     let tmp = tempfile::tempdir().unwrap();
     let sub = tmp.path().join("project-a");
     std::fs::create_dir(&sub).unwrap();
@@ -67,6 +80,7 @@ fn chat_service_updates_mode_pin_workspace_and_lists_dirs() {
 fn default_workspace_prefers_the_repository_root_and_never_root() {
     use jev_chat_io::service::default_workspace;
     let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir(tmp.path().join(".git")).unwrap();
     let home = tmp.path().join("home");
     let repo = home.join("repo");
     let sub = repo.join("a/b");

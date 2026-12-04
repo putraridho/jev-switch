@@ -145,10 +145,11 @@ async fn a_cancelled_turn_takes_the_cli_and_its_helpers_with_it() {
     let pid: i32 = std::fs::read_to_string(&pidfile).unwrap().trim().parse().unwrap();
     for _ in 0..200 {
         if !backend::process_alive(pid) {
-            break;
+            std::fs::remove_dir_all(&dir).ok();
+            return;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert!(!backend::process_alive(pid), "the helper process outlived the cancelled turn");
     std::fs::remove_dir_all(&dir).ok();
+    panic!("the helper process outlived the cancelled turn");
 }

@@ -5,11 +5,23 @@ use std::collections::HashSet;
 
 use jev_backend::{ErrorKind, ProviderId, TurnError};
 use jev_catalog::domain::model_table::models;
+use crate::domain::funding::Funding;
 use crate::domain::login_hints::{login_target, unsupported_hint, unusable_here_hint};
 
 use super::{BlockReason, Runtime};
 
 impl Runtime {
+    pub(super) fn grok_uses_api_key(&self, provider: ProviderId) -> bool {
+        provider == ProviderId::Grok && self.fundings.of(provider) == Funding::ApiKey
+    }
+
+    pub(super) fn auth_failure_hint(&self, provider: ProviderId) -> String {
+        if self.grok_uses_api_key(provider) {
+            return "configured for API key authentication. Check XAI_API_KEY, or unset it in the environment and jev-router env file to use your saved Grok login. Then run /providers refresh".into();
+        }
+        format!("not logged in or the login expired (log in to {} again, then /providers refresh)", login_target(provider))
+    }
+
     /// Apply what a failed attempt teaches the router and say what happens next. `Some`
     /// is the note for "try the next model"; `None` means the failure would likely recur
     /// on every provider, so the caller stops. Shared by a turn's failover
@@ -37,10 +49,7 @@ impl Runtime {
             }
             ErrorKind::Auth => {
                 self.blocked.insert(provider, BlockReason::Auth);
-                Some(format!(
-                    "{provider} is not logged in or its login expired (log in to {} again, then /providers refresh): trying the next model",
-                    login_target(provider)
-                ))
+                Some(format!("{provider}: {}. Trying the next model", self.auth_failure_hint(provider)))
             }
             ErrorKind::UnusableHere => {
                 self.blocked.insert(provider, BlockReason::UnusableHere);

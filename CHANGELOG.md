@@ -4,6 +4,17 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.29.1
+
+Workers get the project's dependencies, and failures explain themselves.
+
+- **Grok authentication errors explain which credential to check.** When jev-code is configured to use `XAI_API_KEY`, the error explains how to check the key or switch to a saved Grok login.
+- **Delegated workers can run the project's JavaScript tests, linter and type checker.** A worker's worktree now gets the main tree's installed packages (every `node_modules` folder), linked in rather than copied, so they take no extra space or time. Before, worktrees held only tracked files, and workers reported their work as unverified. When the project's own code imports a workspace package, it gets the worker's edited copy, not the main tree's. A workspace package that is only usable once built (its `dist` folder is git-ignored) has to be built in the worktree first. Folders tools write into, such as `.vite`, `.cache` and `.tmp`, start empty in each worktree. Installing packages or generating code into `node_modules` would still change the main tree's copy. The links never appear in a worker's changes. Python virtual environments are not linked, because an editable install would point at the main tree's code.
+- **Workers install missing packages offline, and are told when that fails.** When a worker's worktree has no installed packages to link (a fresh checkout), the lockfile's install command runs offline (`pnpm install --frozen-lockfile --offline`, or the yarn/npm equivalent), so the worker can still run the project's checks without the network. When that install fails, the worker is told up front that it cannot run the checks, instead of reporting its work as verified.
+- **A model the provider does not recognise is skipped in later sessions too.** When a provider rejects a model ID (for example Antigravity and `gemini-3.8-flash`), the rejection is saved for the project, not only for the running session, until the CLI or the login changes. Before, each new session tried the model again and lost an attempt.
+- **The audit log says why a turn failed.** Failed and no-route turns in `audit.jsonl` carry a `why` field: what you were told, redacted and cut to 300 characters. Before, a no-route turn said nothing about its cause.
+- **Flashboard keeps the startup workspace within your home directory when launched from there.** A repository above your home folder no longer takes over the workspace.
+
 ## 1.29.0
 
 Tables in terminal replies and dashboard chat.

@@ -37,7 +37,8 @@ pub fn default_workspace(cwd: Option<PathBuf>, home: Option<PathBuf>) -> PathBuf
     };
     start
         .ancestors()
-        .find(|dir| dir.join(".git").exists() && Some(*dir) != home.as_deref())
+        .take_while(|dir| Some(*dir) != home.as_deref())
+        .find(|dir| dir.parent().is_some() && dir.join(".git").exists())
         .map_or_else(|| start.clone(), Path::to_path_buf)
 }
 
@@ -871,6 +872,18 @@ mod tests {
     use super::*;
     use jev_chat_core::ipc::ChatEdit;
 
+    /// Points the engine's state folder (`XDG_STATE_HOME`) at a scratch folder for this test
+    /// binary, so engines started by tests never write into the user's real sessions, usage
+    /// ledger or logs. Every test that starts an engine calls this first.
+    fn isolate_state() {
+        static STATE: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+        STATE.get_or_init(|| {
+            let dir = tempfile::tempdir().unwrap();
+            std::env::set_var("XDG_STATE_HOME", dir.path());
+            dir
+        });
+    }
+
     fn row(summary: &str, ok: Option<bool>, edit: Option<ChatEdit>) -> ChatToolCall {
         ChatToolCall {
             summary: summary.to_owned(),
@@ -927,6 +940,7 @@ mod tests {
 
     #[test]
     fn changes_made_during_a_turn_reach_the_next_turn() {
+        isolate_state();
         let tmp = tempfile::tempdir().unwrap();
         let rt = tokio::runtime::Runtime::new().unwrap();
         let handle = ChatServiceHandle::start(tmp.path().to_path_buf(), None, rt.handle().clone());
@@ -970,6 +984,7 @@ mod tests {
 
     #[test]
     fn changes_made_while_the_engine_boots_reach_the_first_turn() {
+        isolate_state();
         let tmp = tempfile::tempdir().unwrap();
         let rt = tokio::runtime::Runtime::new().unwrap();
         let handle = ChatServiceHandle::start(tmp.path().to_path_buf(), None, rt.handle().clone());
@@ -1001,6 +1016,7 @@ mod tests {
 
     #[test]
     fn a_change_during_a_workspace_switch_reaches_the_new_engine() {
+        isolate_state();
         let tmp = tempfile::tempdir().unwrap();
         let other = tmp.path().join("other");
         std::fs::create_dir(&other).unwrap();
@@ -1030,6 +1046,7 @@ mod tests {
 
     #[test]
     fn a_message_sent_during_a_turn_is_queued_in_order_and_can_be_taken_back() {
+        isolate_state();
         let tmp = tempfile::tempdir().unwrap();
         let rt = tokio::runtime::Runtime::new().unwrap();
         let handle = ChatServiceHandle::start(tmp.path().to_path_buf(), None, rt.handle().clone());

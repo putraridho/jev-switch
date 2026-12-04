@@ -2,7 +2,7 @@
 
 use crate::domain::availability;
 use crate::domain::availability::State;
-use crate::domain::login_hints::{login_target, unsupported_hint, unusable_here_hint};
+use crate::domain::login_hints::{unsupported_hint, unusable_here_hint};
 use jev_shared::domain::duration_text::format_left;
 use jev_shared::ALL_PROVIDERS;
 
@@ -67,8 +67,8 @@ impl Runtime {
             .filter_map(|p| {
                 let line = match self.blocked.get(p)? {
                     BlockReason::Auth => format!(
-                        "{p} blocked this session: not logged in (log in to {}, then /providers refresh)",
-                        login_target(*p)
+                        "{p} blocked this session: {}",
+                        self.auth_failure_hint(*p)
                     ),
                     BlockReason::UnusableHere => {
                         format!("{p} blocked this session: {} (/new clears it)", unusable_here_hint(*p))

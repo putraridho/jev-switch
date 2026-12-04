@@ -80,6 +80,7 @@ fn it_reads_the_audit_entries() {
             tool_calls: 0,
             verdict: None,
             quality,
+            why: None,
         },
     };
     let entries = [turn(Outcome::Answered, q("feature", Acceptance::Accepted, 5)), turn(Outcome::Failed, q("feature", Acceptance::Unverified, 5)), Entry { ts_ms: 0, project: "/p".into(), event: Event::Profile { name: "x".into() } }];
@@ -92,7 +93,7 @@ fn an_old_line_with_only_a_verdict_still_counts() {
     let line = |verdict| Entry {
         ts_ms: 0,
         project: "/p".into(),
-        event: Event::Turn { model: M.into(), outcome: Outcome::Answered, measurement: jev_shared::Measurement::Reported, elapsed_ms: 1, in_tokens: 1, out_tokens: 1, prompt: String::new(), cached_tokens: 0, context_tokens: 0, tool_calls: 0, verdict, quality: Quality::default() },
+        event: Event::Turn { model: M.into(), outcome: Outcome::Answered, measurement: jev_shared::Measurement::Reported, elapsed_ms: 1, in_tokens: 1, out_tokens: 1, prompt: String::new(), cached_tokens: 0, context_tokens: 0, tool_calls: 0, verdict, quality: Quality::default(), why: None },
     };
     let t = Outcomes::from_entries(&[line(Some(Verdict::Passed)), line(Some(Verdict::Failed)), line(None)]).by_model()[M].clone();
     assert_eq!((t.accepted, t.rejected, t.unverified), (1, 1, 1));

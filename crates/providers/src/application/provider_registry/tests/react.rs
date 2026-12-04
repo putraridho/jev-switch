@@ -66,6 +66,20 @@ use crate::application::provider_registry::BlockReason;
     }
 
     #[test]
+    fn grok_key_failure_explains_how_to_use_the_saved_login() {
+        use crate::domain::funding::{Funding, Fundings};
+
+        let grok = ProviderId::Grok;
+        let mut rt = Runtime::for_tests(Vec::new());
+        rt.fundings = Fundings::default().with(grok, Funding::ApiKey);
+        let error = TurnError::new(ErrorKind::Auth, "401");
+        let note = rt.react(grok, "grok-4.6", &error, &mut HashSet::new(), 1_000).unwrap();
+        assert!(note.contains("XAI_API_KEY") && note.contains("saved Grok login"), "{note}");
+        assert!(rt.render(1_000).contains("Check XAI_API_KEY"));
+        assert!(rt.exclusion(grok, 1_000).unwrap().contains("Check XAI_API_KEY"));
+    }
+
+    #[test]
     fn a_second_empty_model_skips_the_whole_provider_for_the_turn() {
         let ready = |p| Availability { provider: p, state: State::Ready, plan: None, models: None, detail: String::new(), verified: true };
         let mut rt = Runtime::for_tests(vec![ready(ProviderId::Claude), ready(ProviderId::Gemini)]);

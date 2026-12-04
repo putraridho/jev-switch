@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{bail, Result};
 
-use crate::application::ports::Worktrees;
+use crate::application::ports::{Created, Worktrees};
 
 use super::{lock, Delegator};
 
@@ -22,16 +22,16 @@ pub(super) struct CreateSlot {
 /// `create`, then record the path in `slot`, all-or-nothing against a cancel: whichever of
 /// this and [`Reservation`]'s drop takes the slot lock second sees the other's work and
 /// removes the worktree, so none is ever left behind.
-pub(super) fn create_unless_cancelled(w: &dyn Worktrees, id: &str, slot: &Mutex<CreateSlot>) -> Result<PathBuf> {
-    let path = w.create(id)?;
+pub(super) fn create_unless_cancelled(w: &dyn Worktrees, id: &str, slot: &Mutex<CreateSlot>) -> Result<Created> {
+    let created = w.create(id)?;
     let mut s = lock(slot);
     if s.cancelled {
         drop(s);
-        let _ = w.remove(&path);
+        let _ = w.remove(&created.path);
         bail!("the delegation was cancelled");
     }
-    s.path = Some(path.clone());
-    Ok(path)
+    s.path = Some(created.path.clone());
+    Ok(created)
 }
 
 /// Owns a worker's reserved slot while its delegation runs. Dropped before [`disarm`] (the

@@ -8,7 +8,7 @@ use crate::infrastructure::git_worktrees::GitWorktrees;
 fn real_merge_applies_a_workers_diff_to_the_main_tree() {
     let repo = temp_repo();
     let wt = GitWorktrees::new(&repo, temp_dir("wt-root")).unwrap();
-    let w = wt.create("w1").unwrap();
+    let w = wt.create("w1").unwrap().path;
     std::fs::write(w.join("f.txt"), "a\nB-from-worker\nc\nd\ne\n").unwrap();
     std::fs::write(w.join("new.txt"), "hello\n").unwrap();
     std::fs::write(repo.join("f.txt"), "a\nb\nc\nd\nE-from-planner\n").unwrap();
@@ -25,7 +25,7 @@ fn real_merge_applies_a_workers_diff_to_the_main_tree() {
 fn real_undo_takes_a_merge_back_out_plain_or_three_way() {
     let repo = temp_repo();
     let wt = GitWorktrees::new(&repo, temp_dir("wt-root")).unwrap();
-    let w = wt.create("w1").unwrap();
+    let w = wt.create("w1").unwrap().path;
     std::fs::write(w.join("f.txt"), "a\nB-from-worker\nc\nd\ne\n").unwrap();
     std::fs::write(w.join("new.txt"), "hello\n").unwrap();
     let patch = wt.diff(&w).unwrap();
@@ -36,7 +36,7 @@ fn real_undo_takes_a_merge_back_out_plain_or_three_way() {
     assert_eq!(run_git(&repo, &["status", "--porcelain"]), "", "the tree is clean again");
     std::fs::write(repo.join("f.txt"), "a\nb\nc\nd\nE-from-planner\n").unwrap();
     run_git(&repo, &["add", "f.txt"]);
-    let w2 = wt.create("w2").unwrap();
+    let w2 = wt.create("w2").unwrap().path;
     std::fs::write(w2.join("f.txt"), "a\nB-from-worker\nc\nd\ne\n").unwrap();
     let patch = wt.diff(&w2).unwrap();
     wt.apply(&patch).unwrap();
@@ -61,7 +61,7 @@ fn real_undo_takes_a_merge_back_out_plain_or_three_way() {
 fn a_conflicting_merge_leaves_the_tree_untouched() {
     let repo = temp_repo();
     let wt = GitWorktrees::new(&repo, temp_dir("wt-root")).unwrap();
-    let w = wt.create("w1").unwrap();
+    let w = wt.create("w1").unwrap().path;
     std::fs::write(w.join("f.txt"), "a\nB-from-worker\nc\nd\ne\n").unwrap();
     std::fs::write(w.join("new.txt"), "hello\n").unwrap();
     let patch = wt.diff(&w).unwrap();

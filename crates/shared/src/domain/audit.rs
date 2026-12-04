@@ -16,6 +16,9 @@ use crate::domain::token_usage::Measurement;
 /// How much of a prompt the log keeps, in characters.
 pub const PREVIEW_CHARS: usize = 120;
 
+/// How much of the reason a turn did not answer is kept.
+pub const REASON_CHARS: usize = 300;
+
 /// How a turn ended, as written in the log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
@@ -53,6 +56,9 @@ pub enum Event {
         verdict: Option<Verdict>,
         /// Acceptance, rework, retries and spend of the turn. Older lines: the empty default.
         quality: Quality,
+        /// Why a failed or no-route turn ended that way (what the user was told), redacted and
+        /// cut to [`REASON_CHARS`]. `None` for other turns, and in older lines.
+        why: Option<String>,
     },
     Export { path: String },
     Profile { name: String },
@@ -68,12 +74,22 @@ pub struct Entry {
 
 /// The first line of a prompt, redacted and cut to [`PREVIEW_CHARS`].
 pub fn preview(prompt: &str) -> String {
-    let first = redact(prompt.lines().next().unwrap_or("").trim());
-    if first.chars().count() <= PREVIEW_CHARS {
-        return first;
+    cut(redact(prompt.lines().next().unwrap_or("").trim()), PREVIEW_CHARS)
+}
+
+/// `text` when it fits in `max` characters, else its first `max` and an ellipsis.
+fn cut(text: String, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text;
     }
-    let cut: String = first.chars().take(PREVIEW_CHARS).collect();
-    format!("{cut}…")
+    let kept: String = text.chars().take(max).collect();
+    format!("{kept}…")
+}
+
+/// A turn's failure or no-route message for the log: redacted, on one line, cut to
+/// [`REASON_CHARS`].
+pub fn reason(message: &str) -> String {
+    cut(redact(message).split_whitespace().collect::<Vec<_>>().join(" "), REASON_CHARS)
 }
 
 /// Tokens and turns of one UTC day.

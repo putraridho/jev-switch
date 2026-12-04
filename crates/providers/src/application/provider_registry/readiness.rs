@@ -88,6 +88,9 @@ impl Runtime {
     /// A pinned provider gets this text as its error.
     pub fn exclusion(&self, p: ProviderId, now_ms: u64) -> Option<String> {
         if let Some(f) = self.held(p, now_ms) {
+            if f.rung == Rung::Authenticated && self.grok_uses_api_key(p) {
+                return Some(self.auth_failure_hint(p));
+            }
             let first_fix = crate::domain::readiness::fix_steps(p, f.rung).into_iter().next().unwrap_or_default();
             return Some(format!(
                 "held at the {} rung: {} (until the CLI, login, backend or folder changes, or {}). {first_fix}",
@@ -128,7 +131,14 @@ impl Runtime {
         let Some(class) = classify(kind) else { return };
         let (project, key) = self.scope(p);
         let changed = match class.scope {
-            Scope::Provider => self.readiness.fail(p, &project, &key, class, failure_text(kind), now_ms),
+            Scope::Provider => {
+                let what = if *kind == ErrorKind::Auth && self.grok_uses_api_key(p) {
+                    "API key authentication failed"
+                } else {
+                    failure_text(kind)
+                };
+                self.readiness.fail(p, &project, &key, class, what, now_ms)
+            }
             Scope::Model => {
                 self.readiness.refuse_model(p, &project, &key, model, now_ms);
                 true
@@ -137,6 +147,14 @@ impl Runtime {
         if changed {
             self.save_readiness();
         }
+    }
+
+    /// The provider said it does not know `model`: it is not offered again in this session,
+    /// and the refusal is saved for this project, so the next session skips it too (until the
+    /// CLI or the login changes).
+    pub fn refuse_model(&mut self, p: ProviderId, model: &str, now_ms: u64) {
+        self.mark_unusable(p, model);
+        self.note_readiness_failure(p, model, &ErrorKind::NotEntitled, now_ms);
     }
 
     pub(super) fn note_readiness_success(&mut self, p: ProviderId, now_ms: u64) {

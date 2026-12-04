@@ -84,6 +84,26 @@ async fn unknown_model_falls_back_even_when_requested_and_keeps_the_pin() {
 }
 
 #[tokio::test]
+async fn failover_keeps_going_after_login_and_unknown_model_failures() {
+    let ready = [Claude, Codex, Gemini];
+    let mut r = rig(&ready);
+    let task = TaskType::Feature;
+    let first = first_choice(task, &ready);
+    let remaining: Vec<_> = ready.into_iter().filter(|&p| p != first).collect();
+    let second = first_choice(task, &remaining);
+    r.script(first, AUTH);
+    r.script(second, "printf 'FAIL:unknown model id\n'");
+
+    let report = r.turn("add a retry to the client", want(task)).await;
+    assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
+    let started = r.started();
+    assert_eq!((started[0].provider, started[1].provider), (first, second));
+    assert!(started[1..].iter().all(|attempt| attempt.provider != first));
+    assert!(r.engine.runtime.unusable_models.contains(&(second, started[1].model.clone())));
+    assert!(started.last().unwrap().prompt.contains("unknown model id"));
+}
+
+#[tokio::test]
 async fn empty_and_stalled_exclude_for_this_turn_only() {
     for (script, expect) in [(EMPTY, "empty answer"), (STALL, "stopped answering")] {
         let ready = [Claude, Codex];

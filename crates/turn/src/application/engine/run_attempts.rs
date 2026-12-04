@@ -138,7 +138,7 @@ impl Engine {
             let spec = attempt.chosen.spec;
             let failed_at = (self.now)();
             let retry_note = if jev_backend::is_unknown_model(&err.message) {
-                self.runtime.mark_unusable(spec.provider, spec.id);
+                self.runtime.refuse_model(spec.provider, spec.id, failed_at);
                 excluded.insert((spec.provider, spec.id.to_string()));
                 unknown_model_fallback = true;
                 Some(format!("{}:{} is unknown to the provider; trying another model", spec.provider, spec.id))

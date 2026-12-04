@@ -20,6 +20,20 @@ async fn a_worker_runs_in_its_own_worktree_and_reports_summary_and_diff() {
 }
 
 #[tokio::test]
+async fn a_worker_is_told_when_its_dependencies_were_not_set_up() {
+    let r = rig(&[Claude], TaskType::Feature);
+    *r.wt.dependency_note.lock().unwrap() = Some("your worktree has no installed dependencies".into());
+    let res = r.d.delegate(brief("add a retry")).await;
+    assert!(res.ok, "{:?}", res.error);
+    let started = r.started.lock().unwrap().clone();
+    assert!(
+        started[0].3.starts_with("your worktree has no installed dependencies") && started[0].3.contains("add a retry"),
+        "{:?}",
+        started[0].3
+    );
+}
+
+#[tokio::test]
 async fn two_delegations_get_two_separate_directories() {
     let r = rig(&[Claude, Codex], TaskType::Feature);
     let (a, b) = tokio::join!(r.d.delegate(brief("piece one")), r.d.delegate(brief("piece two")));
