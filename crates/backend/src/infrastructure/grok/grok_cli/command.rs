@@ -22,6 +22,9 @@ impl GrokBackend {
         cmd.args(["--model", &req.model, "--output-format", "streaming-messages-json"])
             .args(["--no-auto-update", "--no-alt-screen", "--permission-mode", PERMISSION_MODE])
             .current_dir(&req.dir);
+        if let Some(effort) = self.effort {
+            cmd.args(["--reasoning-effort", effort.name()]);
+        }
         if matches!(req.mode, Mode::Edit | Mode::Auto) {
             for tool in ALLOWED_TOOLS {
                 cmd.args(["--allow", tool]);

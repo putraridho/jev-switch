@@ -29,6 +29,40 @@ fn grok_takes_default_or_plan_without_advertising_modes() {
 }
 
 #[test]
+fn a_set_effort_becomes_the_grok_session_option_before_the_prompt() {
+    let mut acp = Acp::for_agent(Agent::Grok);
+    acp.set_effort(crate::Effort::Low);
+    let mut sent = grok_setup(&mut acp, Mode::Edit);
+    assert_eq!(sent[2]["method"], "session/set_config_option");
+    assert_eq!(sent[2]["params"]["configId"], "reasoning_effort");
+    assert_eq!(sent[2]["params"]["value"], "low");
+    assert_eq!(sent[2]["params"]["sessionId"], "s");
+    acp.parse(&json!({"id":6,"result":{}}));
+    sent.extend(acp.drain().iter().map(|l| serde_json::from_str::<Value>(l).unwrap()));
+    assert_eq!(sent[3]["method"], "session/prompt");
+    let again = grok_setup(&mut acp, Mode::Plan);
+    assert_eq!(again[2]["params"]["value"], "low", "the effort survives a new turn");
+}
+
+#[test]
+fn an_effort_grok_refuses_fails_the_turn_with_its_reason() {
+    let mut acp = Acp::for_agent(Agent::Grok);
+    acp.set_effort(crate::Effort::High);
+    grok_setup(&mut acp, Mode::Edit);
+    let ev = json!({"jsonrpc":"2.0","id":6,"error":{"code":-32602,"message":"Invalid params","data":"unknown reasoning_effort value"}});
+    let [Event::Failed { message }] = &acp.parse(&ev)[..] else { panic!() };
+    assert_eq!(message, "grok ACP: Invalid params: unknown reasoning_effort value");
+}
+
+/// `setup` asserts that the prompt, not an effort option, follows `set_mode`.
+#[test]
+fn antigravity_never_gets_an_effort_option() {
+    let mut acp = Acp::default();
+    acp.set_effort(crate::Effort::Low);
+    setup(&mut acp, Mode::Ask, None);
+}
+
+#[test]
 fn the_agent_survives_a_new_turn() {
     let mut acp = Acp::for_agent(Agent::Grok);
     grok_setup(&mut acp, Mode::Edit);

@@ -40,11 +40,14 @@ pub struct GrokBackend {
     /// `Some` when the turn runs over ACP (`grok agent stdio`, see [`GrokBackend::over_acp`]):
     /// its tool questions then reach the host's approver instead of being decided by the CLI.
     acp: Option<Mutex<Acp>>,
+    /// `--reasoning-effort` for a headless turn, when the person set one; over ACP the same
+    /// level is handed to [`Acp::set_effort`].
+    effort: Option<crate::Effort>,
 }
 
 impl GrokBackend {
     pub fn new(bin: impl Into<String>) -> Self {
-        Self { bin: bin.into(), prompts: PromptFiles::default(), extra_env: Vec::new(), acp: None }
+        Self { bin: bin.into(), prompts: PromptFiles::default(), extra_env: Vec::new(), acp: None, effort: None }
     }
 
     /// Run over ACP (`grok agent stdio`) instead of headless `--single`. Headless Grok decides
@@ -133,5 +136,12 @@ impl Backend for GrokBackend {
 
     fn classify_error(&self, message: &str) -> ErrorKind {
         errors::classify(message)
+    }
+
+    fn set_effort(&mut self, effort: crate::Effort) {
+        self.effort = Some(effort);
+        if let Some(mut acp) = self.acp() {
+            acp.set_effort(effort);
+        }
     }
 }

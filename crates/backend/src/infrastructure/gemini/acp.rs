@@ -54,6 +54,10 @@ pub(crate) struct Acp {
     permissions: HashMap<String, Value>,
     mode: String,
     active: bool,
+    /// Grok only: set as the session's `reasoning_effort` before the prompt. `grok agent stdio`
+    /// takes no `--reasoning-effort` flag and ignores the global one (checked against grok
+    /// 1.0.100 on 2026-12-04), so it travels as `session/set_config_option`.
+    effort: Option<crate::Effort>,
 }
 
 fn rpc(id: u64, method: &str, params: Value) -> String {
@@ -76,9 +80,15 @@ impl Acp {
         Self { agent, ..Self::default() }
     }
 
+    /// The effort later turns ask for; kept across [`Acp::start`] like the agent.
+    pub fn set_effort(&mut self, effort: crate::Effort) {
+        self.effort = Some(effort);
+    }
+
     pub fn start(&mut self, req: &TurnRequest) -> String {
         *self = Self {
             agent: self.agent,
+            effort: self.effort,
             request: Some(req.clone()),
             usage: Usage { measurement: Measurement::Unavailable, ..Usage::default() },
             ..Self::default()
@@ -157,17 +167,21 @@ impl Acp {
                 self.outbound.push(rpc(3, "session/set_model", json!({"sessionId":self.session,"modelId":req.model})));
             }
             3 => self.outbound.push(rpc(4, "session/set_mode", json!({"sessionId":self.session,"modeId":self.mode}))),
-            4 => {
+            4 if self.agent == Agent::Grok && self.effort.is_some() => {
+                let value = self.effort.map(crate::Effort::name);
+                self.outbound.push(rpc(
+                    6,
+                    "session/set_config_option",
+                    json!({"sessionId":self.session, "configId":"reasoning_effort", "value":value}),
+                ));
+            }
+            4 | 6 => {
+                let prompt = crate::prompt_with_images(req);
                 self.active = true;
                 self.text.clear();
                 self.calls.clear();
                 self.announced.clear();
-                self.outbound.push(rpc(
-                    5,
-                    "session/prompt",
-                    json!({"sessionId":self.session,
-                    "prompt":[{"type":"text","text":crate::prompt_with_images(req)}]}),
-                ));
+                self.outbound.push(rpc(5, "session/prompt", json!({"sessionId":self.session, "prompt":[{"type":"text","text":prompt}]})));
             }
             5 => {
                 if result["stopReason"] != "end_turn" {

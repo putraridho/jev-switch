@@ -1,9 +1,10 @@
 //! Reasoning effort: `/effort low|medium|high|auto`, and what each provider's CLI does with it.
 //! The levels and their CLI encoding are in [`jev_backend::domain::effort`].
 //!
-//! Gemini and Grok expose no such control through the
-//! way jev-code drives them, so for them the setting is accepted and has no effect (`/effort`
-//! says so). `auto` picks from the model tier that the router chose for the turn.
+//! Gemini exposes no such control through the way jev-code drives it, so for it the setting is
+//! accepted and has no effect (`/effort` says so). Grok takes `--reasoning-effort` headless and
+//! the `reasoning_effort` session option over ACP. `auto` picks from the model tier that the
+//! router chose for the turn.
 
 use std::fmt;
 use std::str::FromStr;
@@ -70,15 +71,15 @@ impl FromStr for EffortSetting {
 
 /// Whether the provider's CLI is driven with an effort control.
 pub fn supported(provider: ProviderId) -> bool {
-    matches!(provider, ProviderId::Claude | ProviderId::DeepSeek | ProviderId::Codex)
+    matches!(provider, ProviderId::Claude | ProviderId::DeepSeek | ProviderId::Codex | ProviderId::Grok)
 }
 
 /// What the effort becomes for one provider, in words for `/effort`.
 pub fn effect(provider: ProviderId, effort: Effort) -> String {
     match provider {
         ProviderId::Claude | ProviderId::DeepSeek => format!("thinking budget {} tokens", effort.thinking_tokens()),
-        ProviderId::Codex => format!("reasoning effort {}", effort.name()),
-        ProviderId::Gemini | ProviderId::Grok => "no effort control through this CLI".to_string(),
+        ProviderId::Codex | ProviderId::Grok => format!("reasoning effort {}", effort.name()),
+        ProviderId::Gemini => "no effort control through this CLI".to_string(),
     }
 }
 
@@ -148,10 +149,19 @@ mod tests {
 
     #[test]
     fn the_screen_says_what_each_provider_does() {
-        let text = effort_text(EffortSetting::Fixed(Effort::High), &[ProviderId::Claude, ProviderId::Codex, ProviderId::Grok]);
+        let text = effort_text(EffortSetting::Fixed(Effort::High), &[ProviderId::Claude, ProviderId::Codex, ProviderId::Gemini]);
         assert!(text.contains("effort: high") && text.contains("thinking budget 31999 tokens"), "{text}");
         assert!(text.contains("reasoning effort high") && text.contains("no effort control"), "{text}");
         let auto = effort_text(EffortSetting::Auto, &[ProviderId::Claude]);
         assert!(auto.contains("light 4K") && auto.contains("top 32K"), "{auto}");
+    }
+
+    #[test]
+    fn grok_follows_the_effort_and_gemini_does_not() {
+        assert!(supported(ProviderId::Grok) && !supported(ProviderId::Gemini));
+        let text = effort_text(EffortSetting::Fixed(Effort::Low), &[ProviderId::Grok]);
+        assert!(text.contains("reasoning effort low") && !text.contains("no effort control"), "{text}");
+        let auto = effort_text(EffortSetting::Auto, &[ProviderId::Grok]);
+        assert!(auto.contains("light low") && auto.contains("top high"), "{auto}");
     }
 }

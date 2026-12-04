@@ -30,6 +30,17 @@ fn command_is_headless_with_scoped_permissions() {
     }
 }
 
+#[test]
+fn a_set_effort_reaches_headless_grok_and_none_passes_nothing() {
+    assert!(!args(&backend().command(&req(None))).iter().any(|a| a == "--reasoning-effort"));
+    for effort in crate::Effort::ALL {
+        let mut b = backend();
+        b.set_effort(effort);
+        let a = args(&b.command(&req(None)));
+        let at = a.iter().position(|x| x == "--reasoning-effort").expect("flag passed");
+        assert_eq!(a[at + 1], effort.name());
+    }
+}
 
 #[test]
 fn command_never_bypasses_permissions() {
