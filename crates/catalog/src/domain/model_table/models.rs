@@ -30,13 +30,25 @@ use Tier::{Everyday, Light, Top};
 
 /// Facts verified against the provider CLIs, caches and API endpoints on 2026-12-01.
 /// Ids are unique across providers, which lets the chain tables below name a model by id
-/// alone. DeepSeek Flash also serves Light work; it is listed once and Light-task chains
+/// alone. The older Claude models (Fable 5.1 down to Haiku 4.5, from Anthropic's model list
+/// on 2026-12-04) come after the current ones and no chain names them: they can be picked
+/// with `/model` and are a last fallback, never the router's choice ahead of a current model.
+/// Mythos is left out because only verified organizations can use it. DeepSeek Flash also serves Light work; it is listed once and Light-task chains
 /// simply include it.
 static MODELS: &[ModelSpec] = &[
     spec(Claude, "claude-opus-5-5", Top, Subscription, M, false),
     spec(Claude, "claude-sonnet-5-5", Everyday, Subscription, M, false),
     spec(Claude, "claude-haiku-5-5", Light, Subscription, M, false),
     spec(Claude, "claude-fable-5-2", Top, Credits, M, true),
+    spec(Claude, "claude-fable-5-1", Top, Credits, M, true),
+    spec(Claude, "claude-fable-5", Top, Credits, M, true),
+    spec(Claude, "claude-opus-5", Top, Subscription, M, false),
+    spec(Claude, "claude-opus-4-8", Top, Subscription, M, false),
+    spec(Claude, "claude-opus-4-7", Top, Subscription, M, false),
+    spec(Claude, "claude-opus-4-6", Top, Subscription, M, false),
+    spec(Claude, "claude-sonnet-5", Everyday, Subscription, M, false),
+    spec(Claude, "claude-sonnet-4-6", Everyday, Subscription, M, false),
+    spec(Claude, "claude-haiku-4-5", Light, Subscription, 200 * K, false),
     spec(Codex, "gpt-6.2-astra", Top, Subscription, 272 * K, true),
     spec(Codex, "gpt-6.2-sol", Top, Subscription, 500 * K, false),
     spec(Codex, "gpt-6.1-sol", Top, Subscription, 500 * K, false),

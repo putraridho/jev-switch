@@ -28,6 +28,32 @@ fn gemini_neon_comes_before_argon_in_the_frontier_chains() {
 }
 
 #[test]
+fn older_claude_models_are_listed_after_the_current_ones_and_never_routed_by_default() {
+    const OLDER: [&str; 9] = [
+        "claude-fable-5-1",
+        "claude-fable-5",
+        "claude-opus-5",
+        "claude-opus-4-8",
+        "claude-opus-4-7",
+        "claude-opus-4-6",
+        "claude-sonnet-5",
+        "claude-sonnet-4-6",
+        "claude-haiku-4-5",
+    ];
+    let claude: Vec<_> = models().iter().filter(|m| m.provider == Claude).map(|m| m.id).collect();
+    for family in ["opus", "sonnet", "haiku", "fable"] {
+        let first = claude.iter().find(|id| id.split('-').any(|part| part == family)).unwrap();
+        assert!(!OLDER.contains(first), "`{family}` must resolve to the current model, got {first}");
+    }
+    for t in TaskType::ALL {
+        for vh in [false, true] {
+            assert!(default_chain(t, vh).iter().all(|s| !OLDER.contains(&s.id)), "{t} very_hard={vh}");
+        }
+    }
+    assert_eq!(find(Claude, "claude-haiku-4-5").map(|m| m.context_tokens), Some(200_000));
+}
+
+#[test]
 fn task_type_round_trips() {
     for t in TaskType::ALL {
         assert_eq!(t.as_str().parse::<TaskType>().unwrap(), t);
