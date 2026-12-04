@@ -4,6 +4,13 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.30.0
+
+Grok follows `/effort`, and the older Claude models can be picked.
+
+- **Grok turns follow `/effort`.** `low`, `medium` and `high` now reach Grok, both in your own turns and in delegated workers, and `auto` follows the model's tier. With `/effort default` nothing is passed and Grok keeps its own default. Before, the setting had no effect on Grok.
+- **The older Claude models are in `/model`.** Fable 5.1 and 5, Opus 5, 4.8, 4.7 and 4.6, Sonnet 5 and 4.6, and Haiku 4.5 can be pinned. Routing still prefers the current models; an older one is used only when you pin it or as a last fallback. Fable 5.1 and 5 are billed to credits, like Fable 5.2.
+
 ## 1.29.1
 
 Workers get the project's dependencies, and failures explain themselves.
