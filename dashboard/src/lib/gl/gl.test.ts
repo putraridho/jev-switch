@@ -12,7 +12,6 @@ import {
   warmth,
 } from "./backdrop";
 import {
-  SETTLED,
   YOU,
   arcLift,
   arcPoint,
@@ -22,7 +21,6 @@ import {
   ring,
   routeCounts,
   routingSummary,
-  spreadLabels,
   stars,
   type Star,
 } from "./constellation";
@@ -44,6 +42,10 @@ import {
   turn,
   type Vec3,
 } from "./math";
+import { SETTLED, placeTags, spreadLabels } from "./night";
+import { moonAt, orchestra, orchestraSummary, workers } from "./orchestra";
+import { stepAt, stepPath, trackAt } from "./steppath";
+import type { StepRow } from "../chat/steps";
 import type { Palette } from "./palette";
 
 const palette: Palette = {
@@ -54,6 +56,7 @@ const palette: Palette = {
   rule: [0.9, 0.9, 0.9],
   alert: [1, 0, 0],
   desk: [0.05, 0.05, 0.05],
+  added: [0, 0.6, 0],
 };
 
 const view = orbitView({ yaw: 0.4, pitch: 0.5, distance: 25 }, 1.2);
@@ -245,10 +248,10 @@ describe("routing constellation", () => {
     );
     const orb = orbsOf(off.picture)[1];
     expect(orb?.material.alpha).toBeLessThan(1);
-    expect(off.anchors[0]?.below).toBe(true);
+    expect(off.tags[0]?.below).toBe(true);
     const on = constellation([star()], [], null, palette, view, settled);
     expect(orbsOf(on.picture)[1]?.material.alpha).toBe(1);
-    expect(on.anchors[0]?.below).toBe(false);
+    expect(on.tags[0]?.below).toBe(false);
   });
 
   it("colours a raised provider with the alert colour", () => {
@@ -295,7 +298,7 @@ describe("routing constellation", () => {
     expect(softVertices(live.picture)).toBeGreaterThan(
       softVertices(idle.picture),
     );
-    expect(idle.anchors.map((a) => a.provider)).toEqual(["claude", "codex"]);
+    expect(idle.tags.map((a) => a.key)).toEqual(["claude", "codex"]);
   });
 
   it("moves overlapping labels apart and leaves the rest", () => {
@@ -369,5 +372,98 @@ describe("ambient backdrop", () => {
     expect(
       isDark({ ...palette, paper: [0.1, 0.1, 0.1], ink: [0.9, 0.9, 0.9] }),
     ).toBe(true);
+  });
+});
+
+const call = { summary: "x", ok: true, output_preview: null, edit: null };
+const handoff = (brief: string, state: StepRow["state"]): StepRow => ({
+  kind: "handoff",
+  brief,
+  state,
+  tool: call,
+});
+const readRow: StepRow = {
+  kind: "read",
+  files: 3,
+  searches: 1,
+  commands: 0,
+  state: "done",
+  failed: 0,
+  tools: [],
+};
+
+describe("planner and workers", () => {
+  it("takes one worker per hand-off, finished steps as done", () => {
+    const list = workers([
+      readRow,
+      handoff("a", "running"),
+      handoff("b", "plain"),
+      handoff("c", "failed"),
+    ]);
+    expect(list).toEqual([
+      { brief: "a", state: "running" },
+      { brief: "b", state: "done" },
+      { brief: "c", state: "failed" },
+    ]);
+  });
+
+  it("spaces moons evenly round the planner", () => {
+    const a = moonAt(0, 4, 0);
+    const b = moonAt(2, 4, 0);
+    const mid = a.map((v, i) => (v + (b[i] ?? 0)) / 2);
+    expect(mid[0]).toBeCloseTo(0);
+    expect(mid[2]).toBeCloseTo(0);
+  });
+
+  it("draws the planner, you and a moon per worker, each tagged", () => {
+    const list = workers([handoff("a", "running"), handoff("b", "done")]);
+    const scene = orchestra(list, palette, view, settled, 0);
+    expect(orbsOf(scene.picture).length).toBeGreaterThanOrEqual(4);
+    expect(scene.tags.map((t) => t.key).sort()).toEqual(
+      ["planner", "worker-0", "worker-1", "you"].sort(),
+    );
+  });
+
+  it("says who is planning with which workers", () => {
+    expect(
+      orchestraSummary("Claude", [
+        { brief: "a", state: "running" },
+        { brief: "b", state: "failed" },
+      ]),
+    ).toBe("Claude is planning with 2 workers: a, working; b, failed.");
+  });
+});
+
+describe("step path", () => {
+  it("runs the steps from the back toward you", () => {
+    expect(stepAt(0, 1)).toBe(1);
+    expect(stepAt(0, 5)).toBeLessThan(stepAt(4, 5));
+    expect(trackAt(1)[2]).toBeGreaterThan(trackAt(0)[2]);
+  });
+
+  it("tags every step and draws a bead for each", () => {
+    const rows = [readRow, handoff("a", "running"), handoff("b", "done")];
+    const scene = stepPath(rows, palette, view, settled);
+    expect(scene.tags.map((t) => t.key)).toEqual([
+      "step-0",
+      "step-1",
+      "step-2",
+    ]);
+    expect(orbsOf(scene.picture).length).toBeGreaterThanOrEqual(rows.length);
+    expect(softVertices(scene.picture)).toBeGreaterThan(0);
+  });
+});
+
+describe("tag placement", () => {
+  it("keeps a label near an edge whole inside the panel", () => {
+    const placed = placeTags(
+      [{ key: "k", at: [0, 0, 0], below: false }],
+      view,
+      100,
+      100,
+      () => 300,
+      10,
+    );
+    expect(placed[0]?.x).toBe(50);
   });
 });

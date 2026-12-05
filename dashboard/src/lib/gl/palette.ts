@@ -12,6 +12,8 @@ export type Palette = {
   alert: Vec3;
   /** The desk behind panels: the night panel's ground. */
   desk: Vec3;
+  /** Success: a worker or step that finished well. */
+  added: Vec3;
 };
 
 /** The token each palette entry follows. */
@@ -23,6 +25,7 @@ const TOKENS: Record<keyof Palette, string> = {
   rule: "--color-rule",
   alert: "--color-critical-fill",
   desk: "--color-desk",
+  added: "--color-added",
 };
 
 /** Light-theme values, for an engine that resolves no tokens. */
@@ -34,6 +37,7 @@ const FALLBACK: Palette = {
   rule: [0.867, 0.847, 0.804],
   alert: [0.851, 0.341, 0.227],
   desk: [0.945, 0.933, 0.906],
+  added: [0.184, 0.42, 0.153],
 };
 
 /** The palette as the tokens resolve on `root` now (an element in a theme scope reads
@@ -50,6 +54,7 @@ export function readPalette(root: HTMLElement): Palette {
     rule: read("rule"),
     alert: read("alert"),
     desk: read("desk"),
+    added: read("added"),
   };
 }
 

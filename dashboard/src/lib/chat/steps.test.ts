@@ -9,6 +9,7 @@ import {
   readLine,
   readStatus,
   stepCounts,
+  stepLabel,
 } from "./steps";
 
 const t = (
@@ -127,5 +128,53 @@ describe("turn steps", () => {
     const ran = groupSteps([t("Bash ls")])[0];
     if (ran?.kind !== "read") throw new Error("read row");
     expect(readLine(ran)).toEqual({ verb: "Ran", details: ["1 command"] });
+  });
+});
+
+describe("step labels", () => {
+  const tool = t("x");
+  it("names each step in a few words", () => {
+    expect(
+      stepLabel({
+        kind: "read",
+        files: 9,
+        searches: 0,
+        commands: 0,
+        state: "done",
+        failed: 0,
+        tools: [],
+      }),
+    ).toMatch(/^Read 9/);
+    expect(
+      stepLabel({
+        kind: "edit",
+        path: "src/lib/a.ts",
+        added: 4,
+        removed: 1,
+        state: "done",
+        tool,
+      }),
+    ).toBe("a.ts +4 −1");
+    expect(
+      stepLabel({
+        kind: "command",
+        command: "pnpm test",
+        state: "running",
+        exit: null,
+        tool,
+      }),
+    ).toBe("pnpm test");
+    expect(
+      stepLabel({ kind: "handoff", brief: "Write tests", state: "done", tool }),
+    ).toBe("Write tests");
+    expect(
+      stepLabel({
+        kind: "other",
+        verb: "Asked",
+        detail: "",
+        state: "plain",
+        tool,
+      }),
+    ).toBe("Asked");
   });
 });

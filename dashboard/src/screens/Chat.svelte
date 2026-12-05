@@ -273,6 +273,7 @@
           time: elapsed ?? "—",
           steps: stepCounts(liveRows),
           plan: "",
+          rows: liveRows,
         }
       : null,
   );

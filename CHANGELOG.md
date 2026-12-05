@@ -5,6 +5,7 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 ## Unreleased
 
 - **Flashboard gets GPU 3D.** Chat's right rail shows a 3D routing view in a small dark panel (glowing providers sized and ringed by plan use, a light filament per recent turn, a comet while a turn runs), and Usage has a soft bokeh backdrop that warms as your busiest plan fills. Both use plain WebGL, draw only when needed, and respect reduced motion. See `dashboard/CHANGELOG.md`.
+- **Flashboard shows planners and workers in 3D.** When a turn hands work to workers, the routing view shows the planner with a moon per worker and its state, and "This turn" draws the steps as a 3D path. See `dashboard/CHANGELOG.md`.
 
 ## 1.31.0
 

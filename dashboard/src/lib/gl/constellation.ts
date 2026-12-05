@@ -12,23 +12,28 @@ import type { ChatMessage } from "../ipc/chat-bindings/ChatMessage";
 import type { ChatProviderStatus } from "../ipc/chat-bindings/ChatProviderStatus";
 import {
   billboard,
-  floorRing,
   rgba,
   ribbon,
   softPass,
+  type Material,
   type Orb,
   type Picture,
 } from "./geometry";
+import { clamp, easeOut, mix, spring, type Vec3, type View } from "./math";
 import {
-  add,
-  clamp,
-  easeOut,
-  mix,
-  scale,
-  spring,
-  type Vec3,
-  type View,
-} from "./math";
+  FLOOR,
+  comet,
+  dial,
+  filament,
+  glow,
+  polarFloor,
+  starfield,
+  tones,
+  youMaterial,
+  type Motion,
+  type Tag,
+  type Tones,
+} from "./night";
 import type { Palette } from "./palette";
 
 /** One provider in the scene. */
@@ -93,9 +98,8 @@ export function routeCounts(
     .sort((a, b) => b.count - a.count);
 }
 
-/** The ring's radius and the floor's height. */
+/** The ring's radius. */
 const RADIUS = 7.2;
-const FLOOR = -0.9;
 /** Where you sit: a small orb at the centre, a little above the floor. */
 export const YOU: Vec3 = [0, 0.6, 0];
 /** Where the "you" label goes, under the floor at the centre. */
@@ -156,45 +160,9 @@ function arc(
   );
 }
 
-/** A point on a circle of `radius` around `centre`, in the screen plane: `a` radians
- * counterclockwise from the top. */
-function onDial(view: View, centre: Vec3, radius: number, a: number): Vec3 {
-  return add(
-    centre,
-    add(
-      scale(view.right, -Math.sin(a) * radius),
-      scale(view.up, Math.cos(a) * radius),
-    ),
-  );
-}
-
-/** Where a label goes, in scene units: above a provider's orb, or under it when the
- * provider isn't set up (its orb is glass and the arcs never reach it). */
-export type Anchor = { provider: ProviderKey; at: Vec3; below: boolean };
-
-/** What moves, at the moment drawn. */
-export type Motion = {
-  /** Seconds since the scene appeared: orbs spring in, gauges fill and the newest arc
-   * draws itself on over the first two. Pass `SETTLED` for the finished frame. */
-  intro: number;
-  /** How far along its arc the running turn's comet is, 0..1. */
-  pulse: number;
-  /** The live orb's breath, 0..1. */
-  breath: number;
-};
-
-export const SETTLED = 99;
-
-export type Scene = { picture: Picture; anchors: Anchor[] };
-
-/** A small field of stars around the scene, fixed. */
-const STARS: Vec3[] = [...Array<number>(140).keys()]
-  .map((i): Vec3 => [
-    (((i * 9301 + 49297) % 233280) / 233280 - 0.5) * 60,
-    -4 + (((i * 4721 + 1013) % 9973) / 9973) * 26,
-    (((i * 271) % 997) / 997 - 0.5) * 60,
-  ])
-  .filter((p) => Math.hypot(p[0], p[2]) >= 12);
+/** The picture and its labels: one per provider, keyed by the provider, above its orb or
+ * under it when the provider isn't set up (its orb is glass and no filament reaches it). */
+export type Scene = { picture: Picture; tags: Tag[] };
 
 /**
  * The night panel for these providers and routes, seen through `view`. Each provider is a
@@ -211,9 +179,7 @@ export function constellation(
   view: View,
   motion: Motion,
 ): Scene {
-  const ink = palette.ink;
-  const warm = mix(ink, palette.alert, 0.3);
-  const ground = palette.desk;
+  const t = tones(palette);
   const at = ring(list.length);
   const grown = (i: number): number => spring(motion.intro * 1.4 - i * 0.12);
   const radiusOf = (star: Star, i: number): number =>
@@ -223,14 +189,7 @@ export function constellation(
 
   // The floor: a polar grid, and stars beyond it.
   const grid = softPass("ribbon", false, true);
-  for (const r of [3, 5.2, RADIUS, 9.4])
-    floorRing(
-      grid.data,
-      [0, FLOOR, 0],
-      r,
-      0.025,
-      rgba(palette.faint, r === RADIUS ? 0.55 : 0.28),
-    );
+  polarFloor(grid, t, [3, 5.2, RADIUS, 9.4], RADIUS);
   for (let k = 0; k < 12; k++) {
     const a = (k / 12) * Math.PI * 2;
     ribbon(
@@ -241,19 +200,11 @@ export function constellation(
       ],
       view,
       () => 0.018,
-      (u) => rgba(palette.faint, 0.22 * (1 - u)),
+      (u) => rgba(t.faint, 0.22 * (1 - u)),
     );
   }
   const sky = softPass("dot", true, true);
-  STARS.forEach((p, i) => {
-    billboard(
-      sky.data,
-      p,
-      0.06 + (i % 5) * 0.025,
-      view,
-      rgba(mix(ink, warm, (i % 7) / 7), 0.35 + (i % 3) * 0.2),
-    );
-  });
+  starfield(sky, t, view);
   // Drop lines: where each orb stands over the floor.
   const drops = softPass("ribbon", false, true);
   list.forEach((star, i) => {
@@ -267,7 +218,7 @@ export function constellation(
       ],
       view,
       () => 0.02,
-      (u) => rgba(palette.faint, 0.3 * (1 - u * 0.6)),
+      (u) => rgba(t.faint, 0.3 * (1 - u * 0.6)),
     );
   });
 
@@ -276,97 +227,66 @@ export function constellation(
     {
       centre: YOU,
       radius: 0.42 * spring(motion.intro * 1.4),
-      material: {
-        base: mix(palette.muted, ink, 0.2),
-        spec: 0.5,
-        gloss: 40,
-        rim: 0.5,
-        rimColour: warm,
-        emission: 0.25,
-        ambient: 0.25,
-        alpha: 1,
-      },
+      material: youMaterial(t),
     },
   ];
   const halos = softPass("glow", true, true);
   const gauges = softPass("ribbon", false, false);
-  const anchors: Anchor[] = list.flatMap((star, i): Anchor[] => {
+  const tags: Tag[] = list.flatMap((star, i): Tag[] => {
     const p = at[i];
     if (p === undefined) return [];
     const r = radiusOf(star, i);
     const full = orbRadius(star.usedBp);
     if (!star.ready) {
       // Not set up: a glass ghost, barely there.
-      orbs.push({
-        centre: p,
-        radius: r,
-        material: {
-          base: palette.faint,
-          spec: 0.5,
-          gloss: 90,
-          rim: 0.9,
-          rimColour: palette.muted,
-          emission: 0,
-          ambient: 0.7,
-          alpha: 0.4,
-        },
-      });
+      orbs.push({ centre: p, radius: r, material: ghost(t) });
       return [
         {
-          provider: star.provider,
+          key: star.provider,
           at: [p[0], p[1] - full - 0.35, p[2]],
           below: true,
         },
       ];
     }
-    const tone = star.raised ? palette.alert : mix(ink, warm, 0.12);
+    const tone = star.raised ? t.alert : mix(t.ink, t.warm, 0.12);
     orbs.push({
       centre: p,
       radius: r,
-      material: {
-        base: tone,
-        spec: 0.7,
-        gloss: 64,
-        rim: 0.65,
-        rimColour: star.raised ? palette.alert : warm,
-        emission: star.raised ? 0.55 : 0.32,
-        ambient: 0.22,
-        alpha: 1,
-      },
+      material: glow(
+        tone,
+        star.raised ? t.alert : t.warm,
+        star.raised ? 0.92 : 0.35,
+      ),
     });
     billboard(
       halos.data,
       p,
       r * (star.raised ? 3.4 : 2.6),
       view,
-      rgba(star.raised ? palette.alert : warm, star.raised ? 0.32 : 0.14),
+      rgba(star.raised ? t.alert : t.warm, star.raised ? 0.32 : 0.14),
     );
     // The gauge: a faint track and the plan used, filled clockwise from the top.
     const R = r + 0.42;
     const used = clamp(star.usedBp ?? 0, 0, 10000) / 10000;
     const fill = used * easeOut(motion.intro * 1.1 - 0.3 - i * 0.1);
-    const dial = (to: number): Vec3[] =>
-      [...Array<number>(64).keys()].map((k) =>
-        onDial(view, p, R, -(k / 63) * to * Math.PI * 2),
-      );
     ribbon(
       gauges.data,
-      dial(1),
+      dial(view, p, R),
       view,
       () => 0.05,
-      () => rgba(palette.faint, 0.35),
+      () => rgba(t.faint, 0.35),
     );
     if (fill > 0.005)
       ribbon(
         gauges.data,
-        dial(fill),
+        dial(view, p, R, fill),
         view,
         () => 0.07,
-        () => rgba(star.raised ? palette.alert : ink, 0.95),
+        () => rgba(star.raised ? t.alert : t.ink, 0.95),
       );
     return [
       {
-        provider: star.provider,
+        key: star.provider,
         at: [p[0], p[1] + full + 0.95, p[2]],
         below: false,
       },
@@ -381,13 +301,12 @@ export function constellation(
       liveAt,
       orbRadius(liveStar.usedBp) * (2.8 + motion.breath * 0.8),
       view,
-      rgba(palette.alert, 0.3 * (0.6 + 0.4 * motion.breath)),
+      rgba(t.alert, 0.3 * (0.6 + 0.4 * motion.breath)),
     );
 
-  // Filaments: one per turn, tapered, older ones thinner and fainter, each with a wide
-  // faint glow; the newest draws itself on.
-  const filaments = softPass("ribbon", false, true);
-  const glow = softPass("ribbon", true, true);
+  // Filaments: one per turn, older ones thinner and fainter; the newest draws itself on.
+  const lines = softPass("ribbon", false, true);
+  const lineGlow = softPass("ribbon", true, true);
   routes.forEach((key, j) => {
     const i = indexOf(key);
     const to = at[i];
@@ -397,58 +316,34 @@ export function constellation(
     const reveal =
       j === routes.length - 1 ? easeOut(motion.intro * 1.3 - 0.5) : 1;
     if (reveal <= 0.01) return;
-    const colour = star.raised ? palette.alert : mix(ink, warm, 0.2);
-    const points = arc(to, arcLift(j), reveal);
-    const alpha = 0.18 + 0.55 * recency * recency;
-    const widest = 0.035 + 0.05 * recency;
-    ribbon(
-      filaments.data,
-      points,
+    filament(
+      lines,
+      lineGlow,
+      arc(to, arcLift(j), reveal),
       view,
-      (u) => widest * (0.35 + 0.65 * Math.sin(Math.PI * u)),
-      (u) => rgba(colour, alpha * (0.55 + 0.45 * u)),
-    );
-    ribbon(
-      glow.data,
-      points,
-      view,
-      (u) => widest * 4 * Math.sin(Math.PI * u),
-      () => rgba(colour, alpha * 0.18),
+      0.035 + 0.05 * recency,
+      star.raised ? t.alert : mix(t.ink, t.warm, 0.2),
+      0.18 + 0.55 * recency * recency,
     );
   });
 
-  // The comet: the running turn's pulse, a fading tail and a bloom at its head.
-  const comet = softPass("ribbon", true, true);
+  // The comet: the running turn's pulse.
+  const tail = softPass("ribbon", true, true);
   const bloom = softPass("glow", true, false);
-  if (liveAt !== undefined) {
-    const path = arc(liveAt, arcLift(routes.length), 1, 64);
-    const head = Math.round(clamp(motion.pulse, 0, 1) * 64);
-    const tail = path.slice(Math.max(0, head - 14), head + 1);
-    if (tail.length > 1)
-      ribbon(
-        comet.data,
-        tail,
-        view,
-        (k) => 0.03 + 0.09 * k,
-        (k) => rgba(palette.alert, k * k * 0.95),
-      );
-    const tip = path[head];
-    if (tip !== undefined) {
-      billboard(bloom.data, tip, 0.9, view, rgba(palette.alert, 0.55));
-      billboard(
-        bloom.data,
-        tip,
-        0.22,
-        view,
-        rgba(mix(palette.alert, [1, 1, 1], 0.6), 1),
-      );
-    }
-  }
+  if (liveAt !== undefined)
+    comet(
+      tail,
+      bloom,
+      arc(liveAt, arcLift(routes.length), 1, 64),
+      motion.pulse,
+      t.alert,
+      view,
+    );
 
   return {
     picture: {
-      ground,
-      fog: ground,
+      ground: t.ground,
+      fog: t.ground,
       passes: [
         grid,
         sky,
@@ -456,52 +351,28 @@ export function constellation(
         { kind: "orbs", orbs },
         halos,
         gauges,
-        glow,
-        filaments,
-        comet,
+        lineGlow,
+        lines,
+        tail,
         bloom,
       ],
     },
-    anchors,
+    tags,
   };
 }
 
-/** A label's box on the canvas, in CSS pixels: `x` is its centre, `top` its upper edge. */
-export type LabelBox = {
-  x: number;
-  top: number;
-  width: number;
-  height: number;
-};
-
-/** Moves overlapping labels apart: going down the canvas, a label that would cover one
- * above it is pushed just under it. Returns the new tops, in the order given. */
-export function spreadLabels(boxes: readonly LabelBox[]): number[] {
-  const order = [...boxes.keys()].sort(
-    (a, b) => (boxes[a]?.top ?? 0) - (boxes[b]?.top ?? 0),
-  );
-  const tops = boxes.map((b) => b.top);
-  const placed: number[] = [];
-  for (const i of order) {
-    const box = boxes[i];
-    if (box === undefined) continue;
-    let top = tops[i] ?? box.top;
-    for (const j of placed) {
-      const other = boxes[j];
-      const otherTop = tops[j];
-      if (other === undefined || otherTop === undefined) continue;
-      const apart = Math.abs(box.x - other.x) >= (box.width + other.width) / 2;
-      if (
-        !apart &&
-        top < otherTop + other.height &&
-        top + box.height > otherTop
-      )
-        top = otherTop + other.height + 1;
-    }
-    tops[i] = top;
-    placed.push(i);
-  }
-  return tops;
+/** A provider that isn't set up: a glass ghost, barely there. */
+function ghost(t: Tones): Material {
+  return {
+    base: t.faint,
+    spec: 0.5,
+    gloss: 90,
+    rim: 0.9,
+    rimColour: t.muted,
+    emission: 0,
+    ambient: 0.7,
+    alpha: 0.4,
+  };
 }
 
 /** What the scene says, for a screen reader. */

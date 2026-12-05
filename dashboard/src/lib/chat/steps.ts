@@ -357,6 +357,27 @@ export function commandStatus(
   return "";
 }
 
+/** A step in a few words, for a label on the 3D path: "Read 9 files", "auth.rs +9 −2",
+ * "cargo test", a hand-off's brief. */
+export function stepLabel(row: StepRow): string {
+  switch (row.kind) {
+    case "read": {
+      const line = readLine(row, true);
+      return `${line.verb} ${line.details[0] ?? ""}`.trim();
+    }
+    case "edit": {
+      const name = row.path.split("/").at(-1) ?? row.path;
+      return `${name} +${String(row.added)} −${String(row.removed)}`;
+    }
+    case "command":
+      return row.command;
+    case "handoff":
+      return row.brief;
+    case "other":
+      return `${row.verb} ${row.detail}`.trim();
+  }
+}
+
 /** Counts for the rail's "This turn" block: "read 9 · ran 3 · search 1". */
 export function stepCounts(rows: readonly StepRow[]): string {
   let read = 0;

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- When a turn hands work to workers, the routing view turns into the planner: the provider
+  planning sits in the middle with a moon for each worker, labelled with its brief and
+  whether it's working, done or failed, and a light runs out to each one still working.
+  Under it, "This turn" draws the turn's steps as a path of beads coming toward you, a
+  hand-off branching up to its worker and the running step glowing. Both draw on the GPU
+  only while something runs, and are left out without WebGL.
 - Chat's right rail opens with a 3D routing view, drawn on the GPU in a small dark panel:
   each provider floats around you as a glowing orb sized by how much of its plan you've
   used, ringed by a gauge filled to that amount (orange past the warning mark, faint glass
