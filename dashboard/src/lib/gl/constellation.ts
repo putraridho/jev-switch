@@ -1,5 +1,5 @@
 // The routing constellation's model (Chat's right rail): every provider floats in a ring
-// around you, as a block sized by how much of its plan is used; every recent turn is an arc
+// around you, as a sphere sized by how much of its plan is used; every recent turn is an arc
 // from you to the provider it routed to, newer arcs higher and darker; while a turn runs a
 // pulse travels its arc. Pure: the component feeds it state and draws what it returns.
 
@@ -10,10 +10,10 @@ import type { Snapshot } from "../ipc/bindings/Snapshot";
 import type { ChatMessage } from "../ipc/chat-bindings/ChatMessage";
 import type { ChatProviderStatus } from "../ipc/chat-bindings/ChatProviderStatus";
 import {
-  cube,
-  cubeEdges,
   emptyFrame,
   polyline,
+  sphere,
+  sphereRings,
   vertex,
   type Frame,
 } from "./geometry";
@@ -97,9 +97,9 @@ export function ring(n: number, radius: number = RADIUS): Vec3[] {
   });
 }
 
-/** A block's side: grows with the plan used. */
+/** A provider sphere's diameter: grows with the plan used. */
 export function blockSize(usedBp: number | null): number {
-  return 1.4 + (clamp(usedBp ?? 0, 0, 10000) / 10000) * 2.6;
+  return 1.6 + (clamp(usedBp ?? 0, 0, 10000) / 10000) * 2.8;
 }
 
 /** How high the `index`-th arc rises: newer turns arc higher, so they never hide. */
@@ -113,7 +113,7 @@ export function arcPoint(to: Vec3, lift: number, u: number): Vec3 {
   return [to[0] * u, 2 * k * u * lift + u * u * to[1], to[2] * u];
 }
 
-/** Where labels go, in scene units: above each block, and under you. */
+/** Where labels go, in scene units: above each sphere, and under you. */
 export type Anchor = { provider: ProviderKey; at: Vec3 };
 export const YOU_ANCHOR: Vec3 = [0, -2.1, 0];
 
@@ -135,14 +135,14 @@ export function constellation(
   const at = ring(list.length);
   const colourOf = (star: Star): Vec3 =>
     !star.ready ? palette.rule : star.raised ? palette.alert : palette.ink;
-  cube(frame.triangles, [0, 0, 0], 1.3, palette.muted);
+  sphere(frame.triangles, [0, 0, 0], 0.75, palette.muted);
   const anchors: Anchor[] = list.flatMap((star, i): Anchor[] => {
     const p = at[i];
     if (p === undefined) return [];
     const size = blockSize(star.usedBp);
-    // Not signed in: an outline only.
-    if (star.ready) cube(frame.triangles, p, size, colourOf(star));
-    else cubeEdges(frame.lines, p, size, palette.faint);
+    // Not signed in: rings only, no body.
+    if (star.ready) sphere(frame.triangles, p, size / 2, colourOf(star));
+    else sphereRings(frame.lines, p, size / 2, palette.faint);
     return [
       { provider: star.provider, at: [p[0], p[1] + size / 2 + 1.6, p[2]] },
     ];

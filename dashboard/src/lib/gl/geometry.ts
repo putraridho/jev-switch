@@ -39,137 +39,6 @@ export function vertex(
   out.push(...p, ...normal, ...colour);
 }
 
-/** Each face: its normal and its four corners on the unit cube, counter-clockwise. */
-const FACES: readonly (readonly [Vec3, readonly Vec3[]])[] = [
-  [
-    [1, 0, 0],
-    [
-      [1, 0, 0],
-      [1, 1, 0],
-      [1, 1, 1],
-      [1, 0, 1],
-    ],
-  ],
-  [
-    [-1, 0, 0],
-    [
-      [0, 0, 1],
-      [0, 1, 1],
-      [0, 1, 0],
-      [0, 0, 0],
-    ],
-  ],
-  [
-    [0, 1, 0],
-    [
-      [0, 1, 0],
-      [0, 1, 1],
-      [1, 1, 1],
-      [1, 1, 0],
-    ],
-  ],
-  [
-    [0, -1, 0],
-    [
-      [0, 0, 0],
-      [1, 0, 0],
-      [1, 0, 1],
-      [0, 0, 1],
-    ],
-  ],
-  [
-    [0, 0, 1],
-    [
-      [1, 0, 1],
-      [1, 1, 1],
-      [0, 1, 1],
-      [0, 0, 1],
-    ],
-  ],
-  [
-    [0, 0, -1],
-    [
-      [0, 0, 0],
-      [0, 1, 0],
-      [1, 1, 0],
-      [1, 0, 0],
-    ],
-  ],
-];
-const QUAD = [0, 1, 2, 0, 2, 3] as const;
-
-/** A solid cube of side `size` centred on `centre`: 36 vertices. */
-export function cube(
-  out: number[],
-  centre: Vec3,
-  size: number,
-  colour: Vec3,
-): void {
-  for (const face of FACES)
-    for (const i of QUAD) {
-      const normal = face[0];
-      const c = face[1][i];
-      if (c === undefined) continue;
-      vertex(
-        out,
-        [
-          centre[0] + (c[0] - 0.5) * size,
-          centre[1] + (c[1] - 0.5) * size,
-          centre[2] + (c[2] - 0.5) * size,
-        ],
-        colour,
-        normal,
-      );
-    }
-}
-
-const EDGES = [
-  [0, 1],
-  [1, 2],
-  [2, 3],
-  [3, 0],
-  [4, 5],
-  [5, 6],
-  [6, 7],
-  [7, 4],
-  [0, 4],
-  [1, 5],
-  [2, 6],
-  [3, 7],
-] as const;
-
-/** A cube's twelve edges as line pairs: 24 vertices. */
-export function cubeEdges(
-  out: number[],
-  centre: Vec3,
-  size: number,
-  colour: Vec3,
-): void {
-  const e = size / 2;
-  const corner = (dx: number, dy: number, dz: number): Vec3 => [
-    centre[0] + dx * e,
-    centre[1] + dy * e,
-    centre[2] + dz * e,
-  ];
-  const corners: readonly Vec3[] = [
-    corner(-1, -1, -1),
-    corner(1, -1, -1),
-    corner(1, 1, -1),
-    corner(-1, 1, -1),
-    corner(-1, -1, 1),
-    corner(1, -1, 1),
-    corner(1, 1, 1),
-    corner(-1, 1, 1),
-  ];
-  for (const edge of EDGES) {
-    const from = corners[edge[0]];
-    const to = corners[edge[1]];
-    if (from === undefined || to === undefined) continue;
-    vertex(out, from, colour);
-    vertex(out, to, colour);
-  }
-}
-
 /** A curve sampled at `segments` steps as line pairs. */
 export function polyline(
   out: number[],
@@ -181,4 +50,73 @@ export function polyline(
     vertex(out, at(s / segments), colour);
     vertex(out, at((s + 1) / segments), colour);
   }
+}
+
+/** Rings and segments of a sphere: smooth enough at rail size, small enough to rebuild. */
+const SPHERE_RINGS = 14;
+const SPHERE_SEGMENTS = 20;
+
+/** The point at latitude step `r` and longitude step `s` on the unit sphere. */
+function onSphere(r: number, s: number): Vec3 {
+  const lat = (r / SPHERE_RINGS) * Math.PI;
+  const lon = (s / SPHERE_SEGMENTS) * Math.PI * 2;
+  return [
+    Math.sin(lat) * Math.cos(lon),
+    Math.cos(lat),
+    Math.sin(lat) * Math.sin(lon),
+  ];
+}
+
+/** A smooth sphere of `radius` at `centre`: each vertex's normal is its direction, so it
+ * shades round. */
+export function sphere(
+  out: number[],
+  centre: Vec3,
+  radius: number,
+  colour: Vec3,
+): void {
+  const at = (n: Vec3): Vec3 => [
+    centre[0] + n[0] * radius,
+    centre[1] + n[1] * radius,
+    centre[2] + n[2] * radius,
+  ];
+  for (let r = 0; r < SPHERE_RINGS; r++)
+    for (let s = 0; s < SPHERE_SEGMENTS; s++) {
+      const a = onSphere(r, s);
+      const b = onSphere(r + 1, s);
+      const c = onSphere(r + 1, s + 1);
+      const d = onSphere(r, s + 1);
+      for (const n of [a, b, c, a, c, d]) vertex(out, at(n), colour, n);
+    }
+}
+
+/** Vertices one `sphere` call adds. */
+export const SPHERE_VERTICES = SPHERE_RINGS * SPHERE_SEGMENTS * 6;
+
+/** A sphere drawn as three rings (equator and two meridians), as line pairs. */
+export function sphereRings(
+  out: number[],
+  centre: Vec3,
+  radius: number,
+  colour: Vec3,
+): void {
+  const circles: readonly ((a: number) => Vec3)[] = [
+    (a) => [Math.cos(a), 0, Math.sin(a)],
+    (a) => [Math.cos(a), Math.sin(a), 0],
+    (a) => [0, Math.sin(a), Math.cos(a)],
+  ];
+  for (const circle of circles)
+    polyline(
+      out,
+      (u) => {
+        const n = circle(u * Math.PI * 2);
+        return [
+          centre[0] + n[0] * radius,
+          centre[1] + n[1] * radius,
+          centre[2] + n[2] * radius,
+        ];
+      },
+      SPHERE_SEGMENTS * 2,
+      colour,
+    );
 }

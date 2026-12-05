@@ -22,7 +22,7 @@ import {
   stars,
   type Star,
 } from "./constellation";
-import { STRIDE, cube, cubeEdges } from "./geometry";
+import { SPHERE_VERTICES, STRIDE, sphere, sphereRings } from "./geometry";
 import {
   PITCH,
   orbitCamera,
@@ -105,16 +105,22 @@ describe("3D math", () => {
 });
 
 describe("3D geometry", () => {
-  it("builds a cube from 36 vertices and its edges from 24", () => {
-    const solid: number[] = [];
-    cube(solid, [0, 0, 0], 2, [1, 0, 0]);
-    expect(solid.length / STRIDE).toBe(36);
-    const edges: number[] = [];
-    cubeEdges(edges, [0, 0, 0], 2, [1, 0, 0]);
-    expect(edges.length / STRIDE).toBe(24);
-    const xs = solid.filter((_, i) => i % STRIDE === 0);
-    expect(Math.min(...xs)).toBe(-1);
-    expect(Math.max(...xs)).toBe(1);
+  it("builds a round sphere: every vertex at the radius, its normal pointing out", () => {
+    const out: number[] = [];
+    sphere(out, [1, 2, 3], 2, [0, 0, 0]);
+    expect(out.length / STRIDE).toBe(SPHERE_VERTICES);
+    for (let i = 0; i < out.length; i += STRIDE) {
+      const x = (out[i] ?? 0) - 1;
+      const y = (out[i + 1] ?? 0) - 2;
+      const z = (out[i + 2] ?? 0) - 3;
+      expect(Math.hypot(x, y, z)).toBeCloseTo(2);
+      expect(
+        Math.hypot(out[i + 3] ?? 0, out[i + 4] ?? 0, out[i + 5] ?? 0),
+      ).toBeCloseTo(1);
+    }
+    const rings: number[] = [];
+    sphereRings(rings, [0, 0, 0], 1, [0, 0, 0]);
+    expect(rings.length % (2 * STRIDE)).toBe(0);
   });
 });
 
@@ -175,21 +181,22 @@ describe("routing constellation", () => {
     expect(arcPoint(to, 4, 0.5)[1]).toBeGreaterThan(to[1]);
   });
 
-  it("draws an outline for a provider that isn't signed in", () => {
+  it("draws rings only for a provider that isn't signed in", () => {
     const solid = constellation([star()], [], null, palette, 0);
     const off = constellation([star({ ready: false })], [], null, palette, 0);
     expect(off.frame.triangles.length).toBeLessThan(
       solid.frame.triangles.length,
     );
-    expect(off.frame.lines.length / STRIDE).toBe(24);
+    expect(off.frame.lines.length).toBeGreaterThan(0);
+    expect(solid.frame.lines).toHaveLength(0);
   });
 
   it("colours a raised provider with the alert colour", () => {
     const scene = constellation([star({ raised: true })], [], null, palette, 0);
-    // The second cube (after you) is the provider; its first vertex's colour.
+    // The second sphere (after you) is the provider; its first vertex's colour.
     const colour = scene.frame.triangles.slice(
-      36 * STRIDE + 6,
-      36 * STRIDE + 9,
+      SPHERE_VERTICES * STRIDE + 6,
+      SPHERE_VERTICES * STRIDE + 9,
     );
     expect(colour).toEqual([...palette.alert]);
   });

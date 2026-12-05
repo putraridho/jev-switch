@@ -8,7 +8,7 @@ import { normalize, type Mat4, type Vec3 } from "./math";
 const LIT_VERTEX = `attribute vec3 p,n,c;uniform mat4 m;varying vec3 vn,vc;
 void main(){gl_Position=m*vec4(p,1.);vn=n;vc=c;}`;
 const LIT_FRAGMENT = `precision mediump float;varying vec3 vn,vc;uniform vec3 light;
-void main(){float d=max(dot(normalize(vn),light),0.);gl_FragColor=vec4(vc*(.6+.4*d),1.);}`;
+void main(){float d=max(dot(normalize(vn),light),0.);gl_FragColor=vec4(vc*(.5+.5*d),1.);}`;
 const FLAT_VERTEX = `attribute vec3 p,n,c;uniform mat4 m;uniform float size;varying vec3 vc;
 void main(){gl_Position=m*vec4(p,1.);gl_PointSize=size;vc=c;}`;
 const FLAT_FRAGMENT = `precision mediump float;varying vec3 vc;uniform float round,alpha;

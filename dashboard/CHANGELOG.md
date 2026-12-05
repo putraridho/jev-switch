@@ -3,8 +3,8 @@
 ## Unreleased
 
 - Chat's right rail opens with a 3D routing view, drawn on the GPU: each provider floats
-  around you as a block sized by how much of its plan you've used (orange past the warning
-  mark, an outline when it isn't set up), and each of the last 12 turns is an arc to the
+  around you as a soft sphere sized by how much of its plan you've used (orange past the
+  warning mark, three faint rings when it isn't set up), and each of the last 12 turns is an arc to the
   provider it went to. While a turn runs, a pulse travels its arc. Drag it to turn it. It
   draws only when something changes, and without WebGL it is left out; the line of turn
   counts under it says the same thing in words.

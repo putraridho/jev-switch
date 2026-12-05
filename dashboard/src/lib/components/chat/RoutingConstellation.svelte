@@ -1,5 +1,5 @@
-<!-- The routing constellation (Lunagraph "Flashboard · 3D", C1 and C2): providers float in a
-     ring around you, sized by plan use; each recent turn is an arc to the provider it routed
+<!-- The routing constellation (Lunagraph "Flashboard · 3D", C1 and C2): providers float as
+     spheres in a ring around you, sized by plan use; each recent turn is an arc to the provider it routed
      to; while a turn runs a pulse travels its arc. Drawn with WebGL on the GPU.
 
      It draws only when something changes: a new turn, a drag, the theme. It moves only while
@@ -244,7 +244,7 @@
     margin-inline: calc(var(--space-2) * -1);
     overflow: hidden;
     border: var(--rule) solid var(--color-rule);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-panel);
   }
   canvas {
     display: block;
