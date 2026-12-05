@@ -12,6 +12,14 @@ export function sub(a: Vec3, b: Vec3): Vec3 {
   return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 }
 
+export function add(a: Vec3, b: Vec3): Vec3 {
+  return [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+}
+
+export function scale(a: Vec3, k: number): Vec3 {
+  return [a[0] * k, a[1] * k, a[2] * k];
+}
+
 export function cross(a: Vec3, b: Vec3): Vec3 {
   return [
     a[1] * b[2] - a[2] * b[1],
@@ -36,6 +44,18 @@ export function mix(a: Vec3, b: Vec3, t: number): Vec3 {
     a[1] + (b[1] - a[1]) * t,
     a[2] + (b[2] - a[2]) * t,
   ];
+}
+
+/** Eases a 0..1 progress out (fast start, soft landing). */
+export function easeOut(x: number): number {
+  return 1 - Math.pow(1 - clamp(x, 0, 1), 3);
+}
+
+/** A settling spring for an entrance: 0 at 0, one soft overshoot, 1 from 1.6 on. */
+export function spring(x: number): number {
+  if (x <= 0) return 0;
+  if (x >= 1.6) return 1;
+  return 1 - Math.exp(-5.5 * x) * Math.cos(8 * x);
 }
 
 /** A perspective projection; `fov` is the vertical field of view in radians. */
@@ -118,12 +138,34 @@ export function turn(orbit: Orbit, dYaw: number, dPitch: number): Orbit {
   };
 }
 
-/** The projection-times-view matrix for an orbit around `target`. */
-export function orbitCamera(
+/** A camera: its projection-times-view matrix, where it is, and its screen axes in the
+ * scene (billboards and ribbons face it along them). */
+export type View = { matrix: Mat4; eye: Vec3; right: Vec3; up: Vec3 };
+
+/** The camera at `eye` looking at `target`; `fov` is vertical, in radians. */
+export function viewFrom(
+  eye: Vec3,
+  target: Vec3,
+  aspect: number,
+  fov: number,
+): View {
+  const z = normalize(sub(eye, target));
+  const right = normalize(cross([0, 1, 0], z));
+  return {
+    matrix: multiply(perspective(fov, aspect, 0.5, 300), lookAt(eye, target)),
+    eye,
+    right,
+    up: cross(z, right),
+  };
+}
+
+/** The camera for an orbit around `target`. */
+export function orbitView(
   orbit: Orbit,
   aspect: number,
   target: Vec3 = [0, 0, 0],
-): Mat4 {
+  fov = 0.62,
+): View {
   const yaw = orbit.yaw;
   const pitch = orbit.pitch;
   const distance = orbit.distance;
@@ -132,7 +174,7 @@ export function orbitCamera(
     target[1] + distance * Math.sin(pitch),
     target[2] + distance * Math.cos(pitch) * Math.cos(yaw),
   ];
-  return multiply(perspective(0.7, aspect, 0.5, 300), lookAt(eye, target));
+  return viewFrom(eye, target, aspect, fov);
 }
 
 /** Where a point lands on a canvas `width` × `height` CSS pixels; null behind the camera. */

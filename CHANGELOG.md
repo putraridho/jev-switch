@@ -4,7 +4,7 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
-- **Flashboard gets GPU 3D.** Chat's right rail shows a 3D routing view (providers sized by plan use, an arc per recent turn, a pulse while a turn runs), and Usage has a slow particle backdrop that warms as your busiest plan fills. Both use plain WebGL, draw only when needed, and respect reduced motion. See `dashboard/CHANGELOG.md`.
+- **Flashboard gets GPU 3D.** Chat's right rail shows a 3D routing view in a small dark panel (glowing providers sized and ringed by plan use, a light filament per recent turn, a comet while a turn runs), and Usage has a soft bokeh backdrop that warms as your busiest plan fills. Both use plain WebGL, draw only when needed, and respect reduced motion. See `dashboard/CHANGELOG.md`.
 
 ## 1.31.0
 

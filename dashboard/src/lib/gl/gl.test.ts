@@ -4,6 +4,7 @@ import type { ChatMessage } from "../ipc/chat-bindings/ChatMessage";
 import type { ChatProviderStatus } from "../ipc/chat-bindings/ChatProviderStatus";
 import {
   backdrop,
+  backdropView,
   busiestBp,
   isDark,
   presence,
@@ -11,21 +12,33 @@ import {
   warmth,
 } from "./backdrop";
 import {
+  SETTLED,
+  YOU,
   arcLift,
   arcPoint,
-  blockSize,
   constellation,
+  orbRadius,
   recentRoutes,
   ring,
   routeCounts,
   routingSummary,
+  spreadLabels,
   stars,
   type Star,
 } from "./constellation";
-import { SPHERE_VERTICES, STRIDE, sphere, sphereRings } from "./geometry";
+import {
+  SOFT_STRIDE,
+  billboard,
+  ribbon,
+  sphereMesh,
+  type Pass,
+  type Picture,
+} from "./geometry";
 import {
   PITCH,
-  orbitCamera,
+  easeOut,
+  orbitView,
+  spring,
   parseColor,
   project,
   turn,
@@ -40,7 +53,21 @@ const palette: Palette = {
   faint: [0.5, 0.5, 0.5],
   rule: [0.9, 0.9, 0.9],
   alert: [1, 0, 0],
+  desk: [0.05, 0.05, 0.05],
 };
+
+const view = orbitView({ yaw: 0.4, pitch: 0.5, distance: 25 }, 1.2);
+const settled = { intro: SETTLED, pulse: 0.5, breath: 0.5 };
+
+/** The orbs a picture draws (after you, the first). */
+const orbsOf = (picture: Picture) =>
+  picture.passes.flatMap((p: Pass) => (p.kind === "orbs" ? p.orbs : []));
+/** Soft vertices a picture draws. */
+const softVertices = (picture: Picture): number =>
+  picture.passes.reduce(
+    (n, p) => n + (p.kind === "soft" ? p.data.length / SOFT_STRIDE : 0),
+    0,
+  );
 
 const status = (
   provider: ChatProviderStatus["provider"],
@@ -82,14 +109,14 @@ describe("3D math", () => {
   });
 
   it("projects the target to the middle of the canvas", () => {
-    const camera = orbitCamera({ yaw: 0.4, pitch: 0.6, distance: 20 }, 2);
+    const camera = orbitView({ yaw: 0.4, pitch: 0.6, distance: 20 }, 2).matrix;
     const p = project(camera, [0, 0, 0], 400, 200);
     expect(p?.x).toBeCloseTo(200);
     expect(p?.y).toBeCloseTo(100);
   });
 
   it("leaves out a point behind the camera", () => {
-    const camera = orbitCamera({ yaw: 0, pitch: 0.2, distance: 10 }, 1);
+    const camera = orbitView({ yaw: 0, pitch: 0.2, distance: 10 }, 1).matrix;
     expect(project(camera, [0, 0, 40], 100, 100)).toBeNull();
   });
 
@@ -105,22 +132,48 @@ describe("3D math", () => {
 });
 
 describe("3D geometry", () => {
-  it("builds a round sphere: every vertex at the radius, its normal pointing out", () => {
-    const out: number[] = [];
-    sphere(out, [1, 2, 3], 2, [0, 0, 0]);
-    expect(out.length / STRIDE).toBe(SPHERE_VERTICES);
-    for (let i = 0; i < out.length; i += STRIDE) {
-      const x = (out[i] ?? 0) - 1;
-      const y = (out[i + 1] ?? 0) - 2;
-      const z = (out[i + 2] ?? 0) - 3;
-      expect(Math.hypot(x, y, z)).toBeCloseTo(2);
+  it("builds a round unit sphere", () => {
+    const mesh = sphereMesh();
+    expect(mesh.length % 9).toBe(0);
+    for (let i = 0; i < mesh.length; i += 3)
       expect(
-        Math.hypot(out[i + 3] ?? 0, out[i + 4] ?? 0, out[i + 5] ?? 0),
+        Math.hypot(mesh[i] ?? 0, mesh[i + 1] ?? 0, mesh[i + 2] ?? 0),
       ).toBeCloseTo(1);
-    }
-    const rings: number[] = [];
-    sphereRings(rings, [0, 0, 0], 1, [0, 0, 0]);
-    expect(rings.length % (2 * STRIDE)).toBe(0);
+  });
+
+  it("faces a billboard to the camera and carries its colour", () => {
+    const out: number[] = [];
+    billboard(out, [0, 0, 0], 1, view, [1, 0.5, 0, 0.25]);
+    expect(out.length / SOFT_STRIDE).toBe(6);
+    expect(out.slice(5, 9)).toEqual([1, 0.5, 0, 0.25]);
+  });
+
+  it("builds a ribbon of two triangles per step, tapered as asked", () => {
+    const out: number[] = [];
+    const points: Vec3[] = [
+      [0, 0, 0],
+      [1, 0, 0],
+      [2, 0, 0],
+    ];
+    ribbon(
+      out,
+      points,
+      view,
+      (u) => u,
+      () => [0, 0, 0, 1],
+    );
+    expect(out.length / SOFT_STRIDE).toBe(12);
+    // Zero width at the start: both edges meet on the curve.
+    expect(out[0]).toBeCloseTo(0);
+    expect(out[9]).toBeCloseTo(0);
+  });
+
+  it("eases an entrance and settles", () => {
+    expect(easeOut(0)).toBe(0);
+    expect(easeOut(1)).toBe(1);
+    expect(spring(0)).toBe(0);
+    expect(spring(2)).toBe(1);
+    expect(Math.max(spring(0.3), spring(0.4), spring(0.5))).toBeGreaterThan(1);
   });
 });
 
@@ -168,46 +221,88 @@ describe("routing constellation", () => {
     for (const p of ring(5, 8)) expect(Math.hypot(p[0], p[2])).toBeCloseTo(8);
   });
 
-  it("grows a block with plan use and arcs newer turns higher", () => {
-    expect(blockSize(9000)).toBeGreaterThan(blockSize(1000));
-    expect(blockSize(null)).toBe(blockSize(0));
+  it("grows an orb with plan use and arcs newer turns higher", () => {
+    expect(orbRadius(9000)).toBeGreaterThan(orbRadius(1000));
+    expect(orbRadius(null)).toBe(orbRadius(0));
     expect(arcLift(3)).toBeGreaterThan(arcLift(2));
   });
 
   it("starts an arc at you and ends it on the provider", () => {
     const to: Vec3 = [5, 2, -3];
-    expect(arcPoint(to, 4, 0).map(Math.abs)).toEqual([0, 0, 0]);
+    expect(arcPoint(to, 4, 0).map((c) => c + 0)).toEqual([0, YOU[1], 0]);
     expect(arcPoint(to, 4, 1)).toEqual(to);
     expect(arcPoint(to, 4, 0.5)[1]).toBeGreaterThan(to[1]);
   });
 
-  it("draws rings only for a provider that isn't signed in", () => {
-    const solid = constellation([star()], [], null, palette, 0);
-    const off = constellation([star({ ready: false })], [], null, palette, 0);
-    expect(off.frame.triangles.length).toBeLessThan(
-      solid.frame.triangles.length,
+  it("draws a provider that isn't set up as glass, labelled under it", () => {
+    const off = constellation(
+      [star({ ready: false })],
+      [],
+      null,
+      palette,
+      view,
+      settled,
     );
-    expect(off.frame.lines.length).toBeGreaterThan(0);
-    expect(solid.frame.lines).toHaveLength(0);
+    const orb = orbsOf(off.picture)[1];
+    expect(orb?.material.alpha).toBeLessThan(1);
+    expect(off.anchors[0]?.below).toBe(true);
+    const on = constellation([star()], [], null, palette, view, settled);
+    expect(orbsOf(on.picture)[1]?.material.alpha).toBe(1);
+    expect(on.anchors[0]?.below).toBe(false);
   });
 
   it("colours a raised provider with the alert colour", () => {
-    const scene = constellation([star({ raised: true })], [], null, palette, 0);
-    // The second sphere (after you) is the provider; its first vertex's colour.
-    const colour = scene.frame.triangles.slice(
-      SPHERE_VERTICES * STRIDE + 6,
-      SPHERE_VERTICES * STRIDE + 9,
+    const scene = constellation(
+      [star({ raised: true })],
+      [],
+      null,
+      palette,
+      view,
+      settled,
     );
-    expect(colour).toEqual([...palette.alert]);
+    expect(orbsOf(scene.picture)[1]?.material.base).toEqual(palette.alert);
   });
 
-  it("draws one arc per turn and a pulse only while a turn runs", () => {
+  it("springs the orbs in from nothing", () => {
+    const start = constellation([star()], [], null, palette, view, {
+      ...settled,
+      intro: 0,
+    });
+    expect(orbsOf(start.picture)[1]?.radius).toBe(0);
+    const end = constellation([star()], [], null, palette, view, settled);
+    expect(orbsOf(end.picture)[1]?.radius).toBeCloseTo(orbRadius(6200));
+  });
+
+  it("draws on the night panel's ground and adds a comet only while a turn runs", () => {
     const list = [star(), star({ provider: "codex" })];
-    const idle = constellation(list, ["claude", "codex"], null, palette, 0);
-    expect(idle.frame.points).toHaveLength(0);
-    const live = constellation(list, ["claude"], "codex", palette, 0.5);
-    expect(live.frame.points.length / STRIDE).toBe(7);
+    const idle = constellation(
+      list,
+      ["claude", "codex"],
+      null,
+      palette,
+      view,
+      settled,
+    );
+    expect(idle.picture.ground).toEqual(palette.desk);
+    const live = constellation(
+      list,
+      ["claude", "codex"],
+      "codex",
+      palette,
+      view,
+      settled,
+    );
+    expect(softVertices(live.picture)).toBeGreaterThan(
+      softVertices(idle.picture),
+    );
     expect(idle.anchors.map((a) => a.provider)).toEqual(["claude", "codex"]);
+  });
+
+  it("moves overlapping labels apart and leaves the rest", () => {
+    const box = (x: number, top: number) => ({ x, top, width: 60, height: 16 });
+    expect(spreadLabels([box(100, 50), box(110, 55), box(300, 52)])).toEqual([
+      50, 67, 52,
+    ]);
   });
 
   it("says the routing in words", () => {
@@ -231,7 +326,7 @@ describe("ambient backdrop", () => {
   it("warms with usage, most at the top", () => {
     expect(warmth(0, 1)).toBe(0);
     expect(warmth(9500, 1)).toBeGreaterThan(warmth(5000, 1));
-    expect(warmth(9500, 1)).toBeGreaterThan(warmth(9500, 0.3));
+    expect(warmth(5000, 1)).toBeGreaterThan(warmth(5000, 0.3));
   });
 
   it("fades into the page toward the bottom", () => {
@@ -248,12 +343,25 @@ describe("ambient backdrop", () => {
       }
   });
 
-  it("draws one point per seed, larger on a dark ground", () => {
-    const field = seeds(20);
-    const light = backdrop(field, 5000, palette, 0, 2, false);
-    const dark = backdrop(field, 5000, palette, 0, 2, true);
-    expect(light.points.length / STRIDE).toBe(20);
-    expect(dark.pointSize).toBeGreaterThan(light.pointSize);
+  it("draws the field over the page, adding light on a dark one", () => {
+    const field = seeds(30);
+    const light = backdrop(field, 5000, palette, 8, backdropView(2), 2);
+    expect(light.ground).toBeNull();
+    expect(softVertices(light)).toBeGreaterThan(0);
+    const dark = backdrop(
+      field,
+      5000,
+      { ...palette, paper: [0.1, 0.1, 0.1], ink: [0.9, 0.9, 0.9] },
+      8,
+      backdropView(2),
+      2,
+    );
+    expect(dark.passes.every((p) => p.kind === "soft" && p.additive)).toBe(
+      true,
+    );
+    expect(light.passes.some((p) => p.kind === "soft" && p.additive)).toBe(
+      false,
+    );
   });
 
   it("tells a dark palette from a light one", () => {

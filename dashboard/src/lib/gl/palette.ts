@@ -10,6 +10,8 @@ export type Palette = {
   faint: Vec3;
   rule: Vec3;
   alert: Vec3;
+  /** The desk behind panels: the night panel's ground. */
+  desk: Vec3;
 };
 
 /** The token each palette entry follows. */
@@ -20,6 +22,7 @@ const TOKENS: Record<keyof Palette, string> = {
   faint: "--color-faint",
   rule: "--color-rule",
   alert: "--color-critical-fill",
+  desk: "--color-desk",
 };
 
 /** Light-theme values, for an engine that resolves no tokens. */
@@ -30,9 +33,11 @@ const FALLBACK: Palette = {
   faint: [0.541, 0.514, 0.467],
   rule: [0.867, 0.847, 0.804],
   alert: [0.851, 0.341, 0.227],
+  desk: [0.945, 0.933, 0.906],
 };
 
-/** The palette as the tokens resolve on `root` now. */
+/** The palette as the tokens resolve on `root` now (an element in a theme scope reads
+ * that scope's palette). */
 export function readPalette(root: HTMLElement): Palette {
   const style = getComputedStyle(root);
   const read = (key: keyof Palette): Vec3 =>
@@ -44,6 +49,7 @@ export function readPalette(root: HTMLElement): Palette {
     faint: read("faint"),
     rule: read("rule"),
     alert: read("alert"),
+    desk: read("desk"),
   };
 }
 

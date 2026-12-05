@@ -2,16 +2,18 @@
 
 ## Unreleased
 
-- Chat's right rail opens with a 3D routing view, drawn on the GPU: each provider floats
-  around you as a soft sphere sized by how much of its plan you've used (orange past the
-  warning mark, three faint rings when it isn't set up), and each of the last 12 turns is an arc to the
-  provider it went to. While a turn runs, a pulse travels its arc. Drag it to turn it. It
-  draws only when something changes, and without WebGL it is left out; the line of turn
-  counts under it says the same thing in words.
-- Usage has a slow field of particles behind the top of the page that warms toward orange
-  as your busiest plan fills up, and fades out before the meters. It runs at 30 fps only
-  while the window is shown, is a still picture under reduced motion, and is absent
-  without WebGL.
+- Chat's right rail opens with a 3D routing view, drawn on the GPU in a small dark panel:
+  each provider floats around you as a glowing orb sized by how much of its plan you've
+  used, ringed by a gauge filled to that amount (orange past the warning mark, faint glass
+  when it isn't set up). Each of the last 12 turns is a filament of light to the provider it
+  went to. While a turn runs, a comet travels its arc and the orb breathes. The orbs spring
+  in when it opens, and a drag turns it and settles. It draws only when something changes,
+  shows its settled picture under reduced motion, and is left out without WebGL; the line
+  of turn counts under it says the same thing in words.
+- Usage has a soft bokeh field behind the top of the page, out-of-focus discs drifting at
+  three depths, that warms toward orange as your busiest plan fills up and fades out before
+  the meters. It runs at 30 fps only while the window is shown, is a still picture under
+  reduced motion, and is absent without WebGL.
 
 ## 1.26.0
 

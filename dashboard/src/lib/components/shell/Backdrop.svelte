@@ -1,16 +1,16 @@
-<!-- The ambient backdrop (Lunagraph "Flashboard · 3D", D1 and D2): a slow GPU particle field
-     behind the top of a page. It warms toward the alert colour as the busiest plan fills
-     and fades out before the content under it. Decorative only: hidden from assistive tech
-     and from the pointer.
+<!-- The ambient backdrop (Lunagraph "Flashboard · 3D v2", Porcelain): a bokeh field behind
+     the top of a page, soft out-of-focus discs at three depths drifting slowly. It warms
+     toward the alert colour as the busiest plan fills and fades out before the content
+     under it. Decorative only: hidden from assistive tech and from the pointer.
 
      It moves at 30 fps and only while it is on screen and the window is shown; under
      reduced motion it is one still frame; without WebGL it is not there at all. -->
 <script lang="ts">
   import {
     FRAME_MS,
+    STILL_TIME,
     backdrop,
-    backdropCamera,
-    isDark,
+    backdropView,
     seeds,
   } from "../../gl/backdrop";
   import {
@@ -52,17 +52,14 @@
         return;
       }
       last = now;
-      const ratio = renderer.fit(node);
+      renderer.fit(node);
       const width = node.clientWidth;
       const height = node.clientHeight;
       if (width === 0 || height === 0) return;
-      const t = still ? 0 : (now - started) / 1000;
-      renderer.draw(
-        backdrop(field, heatBp, palette, t, width / height, isDark(palette)),
-        backdropCamera(width / height),
-        null,
-        ratio,
-      );
+      const t = STILL_TIME + (still ? 0 : Math.max(0, now - started) / 1000);
+      const aspect = width / height;
+      const view = backdropView(aspect);
+      renderer.draw(backdrop(field, heatBp, palette, t, view, aspect), view);
       if (moving()) raf = requestAnimationFrame(frame);
     };
     const request = (): void => {
@@ -124,11 +121,11 @@
     z-index: -1;
     display: block;
     width: 100%;
-    height: calc(var(--space-12) * 4.5);
+    height: calc(var(--space-12) * 6);
     pointer-events: none;
     mask-image: linear-gradient(
       to bottom,
-      var(--color-ink) 35%,
+      var(--color-ink) 40%,
       transparent 100%
     );
   }
