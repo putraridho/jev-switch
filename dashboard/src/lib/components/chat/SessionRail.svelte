@@ -12,6 +12,8 @@
   import type { ChatProviderStatus } from "../../ipc/chat-bindings/ChatProviderStatus";
   import type { ChangedFile } from "../../chat/session";
   import DiffCount from "../../ui/DiffCount.svelte";
+  import RoutingConstellation from "./RoutingConstellation.svelte";
+  import { stars } from "../../gl/constellation";
 
   interface Props {
     workspace: string;
@@ -36,6 +38,8 @@
     limits?: Partial<Record<ProviderKey, string>>;
     /** Inside a sheet or drawer: no padding or border of its own. */
     embedded?: boolean;
+    /** The providers this session's recent turns routed to, oldest first. */
+    routes?: readonly ProviderKey[];
   }
 
   const {
@@ -53,7 +57,10 @@
     turn = null,
     limits = {},
     embedded = false,
+    routes = [],
   }: Props = $props();
+
+  const constellation = $derived(stars(providers, snapshot));
 
   const rows = $derived(
     providerOrder
@@ -93,6 +100,9 @@
 </script>
 
 <aside class="rail" class:embedded aria-label="This session">
+  {#if constellation.length > 0}
+    <RoutingConstellation stars={constellation} {routes} live={answering} />
+  {/if}
   <section class="block">
     <h2 class="label">Working in</h2>
     <button

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Chat's right rail opens with a 3D routing view, drawn on the GPU: each provider floats
+  around you as a block sized by how much of its plan you've used (orange past the warning
+  mark, an outline when it isn't set up), and each of the last 12 turns is an arc to the
+  provider it went to. While a turn runs, a pulse travels its arc. Drag it to turn it. It
+  draws only when something changes, and without WebGL it is left out; the line of turn
+  counts under it says the same thing in words.
+- Usage has a slow field of particles behind the top of the page that warms toward orange
+  as your busiest plan fills up, and fades out before the meters. It runs at 30 fps only
+  while the window is shown, is a still picture under reduced motion, and is absent
+  without WebGL.
+
 ## 1.26.0
 
 - The Usage page is redesigned for every window size. In a narrow window each plan
