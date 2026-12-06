@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- When a turn hands work to workers, the routing view turns into the planner: the provider
+  planning sits in the middle with a moon for each worker, labelled with its brief and
+  whether it's working, done or failed, and a light runs out to each one still working.
+  Under it, "This turn" draws the turn's steps as a path of beads coming toward you, a
+  hand-off branching up to its worker and the running step glowing. Both draw on the GPU
+  only while something runs, and are left out without WebGL.
+- Chat's right rail opens with a 3D routing view, drawn on the GPU in a small dark panel:
+  each provider floats around you as a glowing orb sized by how much of its plan you've
+  used, ringed by a gauge filled to that amount (orange past the warning mark, faint glass
+  when it isn't set up). Each of the last 12 turns is a filament of light to the provider it
+  went to. While a turn runs, a comet travels its arc and the orb breathes. The orbs spring
+  in when it opens, and a drag turns it and settles. It draws only when something changes,
+  shows its settled picture under reduced motion, and is left out without WebGL; the line
+  of turn counts under it says the same thing in words.
+- Usage has a soft bokeh field behind the top of the page, out-of-focus discs drifting at
+  three depths, that warms toward orange as your busiest plan fills up and fades out before
+  the meters. It runs at 30 fps only while the window is shown, is a still picture under
+  reduced motion, and is absent without WebGL.
+
 ## 1.26.0
 
 - The Usage page is redesigned for every window size. In a narrow window each plan

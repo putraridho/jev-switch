@@ -66,6 +66,7 @@
   import { settings } from "../lib/stores/settings.svelte";
   import { usage } from "../lib/stores/usage.svelte";
   import { viewport } from "../lib/viewport.svelte";
+  import { recentRoutes } from "../lib/gl/constellation";
 
   const suggestions = [
     "Explain how the router picks a provider",
@@ -272,6 +273,7 @@
           time: elapsed ?? "—",
           steps: stepCounts(liveRows),
           plan: "",
+          rows: liveRows,
         }
       : null,
   );
@@ -734,6 +736,7 @@
     turn={turnInfo}
     {limits}
     {embedded}
+    routes={recentRoutes(messages)}
   />
 {/snippet}
 

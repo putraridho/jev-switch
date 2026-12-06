@@ -12,6 +12,11 @@
   import type { ChatProviderStatus } from "../../ipc/chat-bindings/ChatProviderStatus";
   import type { ChangedFile } from "../../chat/session";
   import DiffCount from "../../ui/DiffCount.svelte";
+  import RoutingConstellation from "./RoutingConstellation.svelte";
+  import TurnPath from "./TurnPath.svelte";
+  import { stars } from "../../gl/constellation";
+  import { workers } from "../../gl/orchestra";
+  import type { StepRow } from "../../chat/steps";
 
   interface Props {
     workspace: string;
@@ -30,12 +35,20 @@
     tokens?: string;
     /** Where the meters' warning mark sits, for the legend. */
     warnPct?: number;
-    /** The running turn: how long, what it has done, what it drew from the plan. */
-    turn?: { time: string; steps: string; plan: string } | null;
+    /** The running turn: how long, what it has done, what it drew from the plan, and its
+     * steps as rows. */
+    turn?: {
+      time: string;
+      steps: string;
+      plan: string;
+      rows: readonly StepRow[];
+    } | null;
     /** The time a limited provider is back, by provider ("4:10 PM"). */
     limits?: Partial<Record<ProviderKey, string>>;
     /** Inside a sheet or drawer: no padding or border of its own. */
     embedded?: boolean;
+    /** The providers this session's recent turns routed to, oldest first. */
+    routes?: readonly ProviderKey[];
   }
 
   const {
@@ -53,7 +66,10 @@
     turn = null,
     limits = {},
     embedded = false,
+    routes = [],
   }: Props = $props();
+
+  const constellation = $derived(stars(providers, snapshot));
 
   const rows = $derived(
     providerOrder
@@ -93,6 +109,14 @@
 </script>
 
 <aside class="rail" class:embedded aria-label="This session">
+  {#if constellation.length > 0}
+    <RoutingConstellation
+      stars={constellation}
+      {routes}
+      live={answering}
+      workers={workers(turn?.rows ?? [])}
+    />
+  {/if}
   <section class="block">
     <h2 class="label">Working in</h2>
     <button
@@ -116,6 +140,7 @@
   {#if turn}
     <section class="block">
       <h2 class="label">This turn</h2>
+      <TurnPath rows={turn.rows} />
       <dl class="turn">
         <dt>Time</dt>
         <dd>{turn.time}</dd>

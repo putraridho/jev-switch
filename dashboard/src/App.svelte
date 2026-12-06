@@ -19,6 +19,8 @@
   import { settings } from "./lib/stores/settings.svelte";
   import { usage } from "./lib/stores/usage.svelte";
   import Overview from "./screens/Overview.svelte";
+  import Backdrop from "./lib/components/shell/Backdrop.svelte";
+  import { busiestBp } from "./lib/gl/backdrop";
   import Chat from "./screens/Chat.svelte";
   import ProviderDetail from "./screens/ProviderDetail.svelte";
   import Settings from "./screens/Settings.svelte";
@@ -105,6 +107,10 @@
 
 <Header />
 <main>
+  {#if router.route.name === "overview"}
+    <!-- The ambient GPU backdrop behind the top of Usage (DESIGN: Flashboard · 3D, D). -->
+    <Backdrop heatBp={busiestBp(usage.snapshot)} />
+  {/if}
   {#if router.route.name === "overview" && settings.loaded && !settings.value.first_run_seen && usage.snapshot !== null}
     <FirstRun />
   {:else if router.route.name === "overview"}
@@ -122,6 +128,10 @@
 
 <style>
   main {
+    /* Its own stacking context, so the backdrop (z-index -1) sits over the background and
+       under everything else. */
+    position: relative;
+    isolation: isolate;
     min-height: calc(100vh - var(--space-12) - var(--rule));
     background: var(--color-bg);
   }
