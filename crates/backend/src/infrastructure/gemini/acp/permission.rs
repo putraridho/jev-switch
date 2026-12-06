@@ -25,7 +25,9 @@ impl Acp {
         let id = ev["id"].to_string();
         self.permissions.insert(id.clone(), ev.clone());
         let raw = &call["rawInput"];
-        let edited = (self.agent == super::Agent::Grok).then(|| edited_file(&call)).flatten();
+        let edited = (self.agent == super::Agent::Grok || self.agent == super::Agent::DeepSeek)
+            .then(|| edited_file(&call))
+            .flatten();
         let (tool, input) = match (shell_command(&call), edited) {
             (Some(command), _) => ("Bash".to_string(), json!({ "command": command })),
             (None, Some(path)) => ("Edit".to_string(), json!({ "file_path": path })),
@@ -76,21 +78,28 @@ fn foreign_tool_name(name: &str) -> String {
 /// for a plain command: the rules judge the command as run in the project.
 fn shell_command(call: &Value) -> Option<&str> {
     let raw = &call["rawInput"];
-    if call["kind"] != "execute" || ["Cwd", "cwd", "workdir"].iter().any(|k| raw[k].as_str().is_some_and(|d| !d.trim().is_empty())) {
+    let name = call["name"].as_str().or(call["title"].as_str()).unwrap_or("");
+    // Antigravity and Grok mark a shell call `kind: "execute"`; the DeepSeek Harness marks
+    // every tool `kind: "other"` and names its shell tool `tool:bash`.
+    let is_shell = call["kind"] == "execute" || name == "tool:bash";
+    if !is_shell || ["Cwd", "cwd", "workdir"].iter().any(|k| raw[k].as_str().is_some_and(|d| !d.trim().is_empty())) {
         return None;
     }
     raw["command"].as_str().or(raw["CommandLine"].as_str()).filter(|c| !c.trim().is_empty())
 }
 
-/// The one file an edit call changes (Grok asks about edits: it has no accept-edits mode).
-/// Taken only when the call is an edit and every place it names is the same single path:
-/// from `locations` and the raw input's `file_path`/`path`. Anything else (no path, two
-/// different ones) is not an `Edit` and stays a tool the approver does not know.
+/// The one file an edit call changes (Grok and the DeepSeek Harness ask about edits: neither
+/// has an accept-edits mode). Taken only when the call is an edit and every place it names is
+/// the same single path: from `locations` and the raw input's `file_path`/`path`. Anything else
+/// (no path, two different ones) is not an `Edit` and stays a tool the approver does not know.
 fn edited_file(call: &Value) -> Option<String> {
-    if call["kind"] != "edit" {
+    let raw = &call["rawInput"];
+    let name = call["name"].as_str().or(call["title"].as_str()).unwrap_or("");
+    let is_edit = call["kind"] == "edit"
+        || matches!(name, "tool:edit" | "tool:write" | "tool:apply_patch");
+    if !is_edit {
         return None;
     }
-    let raw = &call["rawInput"];
     let mut paths: Vec<&str> = call["locations"].as_array().into_iter().flatten().filter_map(|l| l["path"].as_str()).collect();
     paths.extend(["file_path", "path"].iter().filter_map(|k| raw[k].as_str()));
     let first = *paths.first()?;

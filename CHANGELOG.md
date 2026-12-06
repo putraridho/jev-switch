@@ -4,6 +4,13 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.34.0
+
+DeepSeek runs on its own harness, and can plan orchestrated turns.
+
+- **DeepSeek runs on its own harness (`dsh`).** When the DeepSeek Harness is installed, DeepSeek turns run `dsh --profile acp` instead of the `claude` CLI pointed at DeepSeek's API; the `claude` wiring is now only the fallback on a machine without `dsh`. DeepSeek no longer needs `claude`, and `/effort` maps to DeepSeek's native levels (`low`/`medium`/`high` become `low`/`high`/`max`). `/providers` shows which CLI is in use (`via: dsh` or `via: claude`).
+- **DeepSeek can plan orchestrated turns.** The delegate tool mounts over ACP, so DeepSeek joins Claude and Codex as a planner.
+
 ## 1.33.0
 
 Plan meters name their window, and the side panel shows both the 5-hour and weekly limits.

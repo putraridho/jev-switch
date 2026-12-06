@@ -2,8 +2,9 @@
 
 use std::str::FromStr;
 
-/// Which service answers a turn. Several ids can share one CLI (DeepSeek is
-/// `claude` pointed at another API), so this is not the same as the binary.
+/// Which service answers a turn. Several ids can share one CLI (DeepSeek runs `dsh`, or the
+/// `claude` CLI pointed at another API when `dsh` is not installed), so this is not the same
+/// as the binary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ProviderId {
     Claude,

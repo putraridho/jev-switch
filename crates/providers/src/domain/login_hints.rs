@@ -9,7 +9,8 @@ pub const DEFAULT_ENV_PATH: &str = "~/.jev-router.env";
 /// How to install the CLI behind `provider`: the one source of install hints.
 pub fn install_hint(provider: ProviderId) -> &'static str {
     match provider {
-        ProviderId::Claude | ProviderId::DeepSeek => "Install Claude Code: https://code.claude.com/docs/en/quickstart",
+        ProviderId::Claude => "Install Claude Code: https://code.claude.com/docs/en/quickstart",
+        ProviderId::DeepSeek => "Install the DeepSeek Harness (`dsh`): `npm i -g @deepseek-ai/dsh` (or the vendor's install page)",
         ProviderId::Codex => "npm i -g @openai/codex (or see the vendor's install page)",
         ProviderId::Gemini => "Install Antigravity (`agy`): see Google's Antigravity page (Gemini CLI's own login is retired)",
         ProviderId::Grok => {

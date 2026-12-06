@@ -15,7 +15,7 @@ mod tests;
 mod update;
 
 use super::gemini_cli::stream_events::finish_or_empty;
-use crate::{Event, Measurement, TurnRequest, Usage};
+use crate::{Event, Measurement, McpAttachment, TurnRequest, Usage};
 use jev_approval::domain::mode::Mode;
 
 /// Which CLI is on the other end. Only what genuinely differs branches on it.
@@ -29,6 +29,11 @@ pub enum Agent {
     /// With no accept-edits mode an edit is asked about too, so an edit request is passed on
     /// as `Edit` with its path, for the approver to judge.
     Grok,
+    /// DeepSeek Harness (`dsh --profile acp`). No `session/set_model` or `session/set_mode`:
+    /// the model and the reasoning effort travel as `session/set_config_option`, and a resumed
+    /// session is `session/resume` (checked against dsh 0.2.2-rc.5 on 2026-12-06). Every tool
+    /// call is `kind: "other"`, so its bash and edit tools are recognised by name.
+    DeepSeek,
 }
 
 impl Agent {
@@ -36,7 +41,18 @@ impl Agent {
         match self {
             Agent::Antigravity => "antigravity ACP",
             Agent::Grok => "grok ACP",
+            Agent::DeepSeek => "dsh ACP",
         }
+    }
+}
+
+/// The reasoning-effort spelling an agent's `session/set_config_option` takes. Grok uses the
+/// same `low`/`medium`/`high` as [`crate::Effort::name`]; DeepSeek's native levels are
+/// `off`/`low`/`high`/`max` (see [`crate::Effort::deepseek_name`]).
+fn effort_value(agent: Agent, effort: crate::Effort) -> &'static str {
+    match agent {
+        Agent::DeepSeek => effort.deepseek_name(),
+        _ => effort.name(),
     }
 }
 
@@ -58,6 +74,10 @@ pub(crate) struct Acp {
     /// takes no `--reasoning-effort` flag and ignores the global one (checked against grok
     /// 1.0.100 on 2026-12-04), so it travels as `session/set_config_option`.
     effort: Option<crate::Effort>,
+    /// MCP servers mounted with the session, as the standard ACP `McpServer` entries the
+    /// `session/new` (and `session/resume` / `session/load`) params carry. Empty for agents that
+    /// take no MCP (Antigravity, Grok); DeepSeek mounts the delegate tool here.
+    mcp_servers: Vec<Value>,
 }
 
 fn rpc(id: u64, method: &str, params: Value) -> String {
@@ -85,10 +105,22 @@ impl Acp {
         self.effort = Some(effort);
     }
 
+    /// Mount one MCP server for the session; kept across [`Acp::start`] like the agent. The
+    /// standard ACP stdio shape (`name`, absolute `command`, `args`) is what `dsh --profile acp`
+    /// reads; the other ACP agents never attach MCP and keep an empty list.
+    pub fn attach_mcp(&mut self, mcp: &McpAttachment) {
+        self.mcp_servers.push(json!({
+            "name": mcp.name,
+            "command": mcp.command,
+            "args": mcp.args,
+        }));
+    }
+
     pub fn start(&mut self, req: &TurnRequest) -> String {
         *self = Self {
             agent: self.agent,
             effort: self.effort,
+            mcp_servers: self.mcp_servers.clone(),
             request: Some(req.clone()),
             usage: Usage { measurement: Measurement::Unavailable, ..Usage::default() },
             ..Self::default()
@@ -123,14 +155,17 @@ impl Acp {
             let detail = error["data"].as_str().filter(|d| !d.trim().is_empty()).map(|d| format!(": {d}")).unwrap_or_default();
             return vec![Event::Failed { message: format!("{label}: {message}{detail}") }];
         }
-        let Some(req) = &self.request else { return vec![] };
+        let Some(req) = self.request.clone() else { return vec![] };
         let result = &ev["result"];
+        if self.agent == Agent::DeepSeek {
+            return self.parse_deepseek(&req, id, result);
+        }
         match id {
             1 => {
                 if result["protocolVersion"] != 1 {
                     return vec![Event::Failed { message: format!("{label} does not support protocol version 1") }];
                 }
-                let mut params = json!({"cwd":req.dir, "mcpServers":[]});
+                let mut params = json!({"cwd":req.dir, "mcpServers": self.mcp_servers.clone()});
                 let method = if let Some(session) = &req.session_id {
                     params["sessionId"] = json!(session);
                     self.session = Some(session.clone());
@@ -175,32 +210,85 @@ impl Acp {
                     json!({"sessionId":self.session, "configId":"reasoning_effort", "value":value}),
                 ));
             }
-            4 | 6 => {
-                let prompt = crate::prompt_with_images(req);
-                self.active = true;
-                self.text.clear();
-                self.calls.clear();
-                self.announced.clear();
-                self.outbound.push(rpc(5, "session/prompt", json!({"sessionId":self.session, "prompt":[{"type":"text","text":prompt}]})));
-            }
-            5 => {
-                if result["stopReason"] != "end_turn" {
-                    return vec![Event::Failed {
-                        message: format!("{label} stopped: {}", result["stopReason"].as_str().unwrap_or("unknown reason")),
-                    }];
-                }
-                let running = self.calls.values().filter(|c| c["kind"] == "execute" && c["status"] == "in_progress").count();
-                let mut out: Vec<Event> = jev_shared::domain::background::notice(running, false).filter(|_| running > 0).map(Event::Hint).into_iter().collect();
-                if let Some(usage) = prompt_usage::reported(&result["usage"], self.usage.context_tokens,
-                        self.usage.window_tokens) {
-                    self.usage = usage;
-                }
-                out.push(finish_or_empty(&self.text, self.session.clone(), self.usage, ""));
-                return out;
-            }
+            4 | 6 => self.send_prompt(&req, 5),
+            5 => return self.finish_prompt(result),
             _ => {}
         }
         vec![]
+    }
+
+    /// The DeepSeek Harness flow: after `session/new` (or `session/resume`) the model and the
+    /// reasoning effort are `session/set_config_option` requests, and only then the prompt.
+    fn parse_deepseek(&mut self, req: &TurnRequest, id: u64, result: &Value) -> Vec<Event> {
+        match id {
+            1 => {
+                if result["protocolVersion"] != 1 {
+                    return vec![Event::Failed { message: "dsh ACP does not support protocol version 1".into() }];
+                }
+                let (method, params) = match &req.session_id {
+                    Some(session) => {
+                        self.session = Some(session.clone());
+                        ("session/resume", json!({"cwd": req.dir, "mcpServers": self.mcp_servers.clone(), "sessionId": session}))
+                    }
+                    None => ("session/new", json!({"cwd": req.dir, "mcpServers": self.mcp_servers.clone()})),
+                };
+                self.outbound.push(rpc(2, method, params));
+            }
+            2 => {
+                // `session/new` echoes the id; `session/resume` does not, but the id was
+                // already recorded from the request.
+                if let Some(id) = result["sessionId"].as_str() {
+                    self.session = Some(id.into());
+                }
+                if self.session.is_none() {
+                    return vec![Event::Failed { message: "dsh ACP returned no session ID".into() }];
+                }
+                let value = format!("[\"deepseek-official\",\"{}\"]", req.model);
+                self.outbound.push(rpc(3, "session/set_config_option", json!({"sessionId": self.session, "configId": "model", "value": value})));
+            }
+            3 => match self.effort {
+                Some(effort) => self.outbound.push(rpc(
+                    4,
+                    "session/set_config_option",
+                    json!({"sessionId": self.session, "configId": "reasoning_effort", "value": effort_value(Agent::DeepSeek, effort)}),
+                )),
+                None => self.send_prompt(req, 5),
+            },
+            4 => self.send_prompt(req, 5),
+            5 => return self.finish_prompt(result),
+            _ => {}
+        }
+        vec![]
+    }
+
+    /// Open the turn: reset the answer so far and ask for the prompt. `id` is the request id of
+    /// the `session/prompt` call, which differs between agents (Antigravity/Grok use 5 after a
+    /// `session/set_mode`; DeepSeek uses 5 or 4 after its config options).
+    fn send_prompt(&mut self, req: &TurnRequest, id: u64) {
+        let prompt = crate::prompt_with_images(req);
+        self.active = true;
+        self.text.clear();
+        self.calls.clear();
+        self.announced.clear();
+        self.outbound.push(rpc(id, "session/prompt", json!({"sessionId":self.session, "prompt":[{"type":"text","text":prompt}]})));
+    }
+
+    /// The finished prompt: a non-`end_turn` stop is a failure; otherwise report the running
+    /// calls, the consumption, and the answer.
+    fn finish_prompt(&mut self, result: &Value) -> Vec<Event> {
+        if result["stopReason"] != "end_turn" {
+            return vec![Event::Failed {
+                message: format!("{} stopped: {}", self.agent.label(), result["stopReason"].as_str().unwrap_or("unknown reason")),
+            }];
+        }
+        let running = self.calls.values().filter(|c| c["kind"] == "execute" && c["status"] == "in_progress").count();
+        let mut out: Vec<Event> = jev_shared::domain::background::notice(running, false).filter(|_| running > 0).map(Event::Hint).into_iter().collect();
+        if let Some(usage) = prompt_usage::reported(&result["usage"], self.usage.context_tokens,
+                self.usage.window_tokens) {
+            self.usage = usage;
+        }
+        out.push(finish_or_empty(&self.text, self.session.clone(), self.usage, ""));
+        out
     }
 
 }

@@ -30,4 +30,15 @@ impl Effort {
             Self::High => 31_999,
         }
     }
+
+    /// The reasoning-effort level the DeepSeek Harness takes (`off`/`low`/`high`/`max`). Its
+    /// three levels map onto `low`/`high`/`max` because `high` is dsh's "default balance for
+    /// most tasks" (everyday) and `max` its "hardest quality-first" level.
+    pub fn deepseek_name(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "high",
+            Self::High => "max",
+        }
+    }
 }

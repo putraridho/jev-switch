@@ -21,6 +21,25 @@ pub fn deepseek_env(key: &str) -> Vec<(String, String)> {
     ]
 }
 
+/// Which CLI serves DeepSeek: the DeepSeek Harness (`dsh`) when installed, else the `claude`
+/// CLI pointed at DeepSeek's Anthropic-compatible API. Like Gemini, the newer harness wins and
+/// the older wiring is only a fallback on a machine without it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeepSeekFlavor {
+    Dsh,
+    Claude,
+}
+
+/// `dsh` whenever it is installed; `claude` otherwise. The `claude` wiring needs no extra
+/// check here: its availability probe already verifies both the binary and the key.
+pub fn choose_deepseek_flavor(dsh_installed: bool) -> DeepSeekFlavor {
+    if dsh_installed {
+        DeepSeekFlavor::Dsh
+    } else {
+        DeepSeekFlavor::Claude
+    }
+}
+
 /// Antigravity (`agy`) whenever it is installed: Google retired the Gemini CLI's own login, so
 /// `gemini` is only the fallback on a machine without `agy`, and only when it has auth (without
 /// auth it exits at once). With neither, Antigravity, so the error names the CLI to install.

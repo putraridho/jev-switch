@@ -18,10 +18,11 @@ use super::probe_host::{find_binary, home, installed_for_real, probe_command, ru
 /// How long one handshake command may take.
 const STEP_CAP: Duration = Duration::from_secs(8);
 
-/// The CLI a provider's turns run (DeepSeek is the claude CLI pointed at another API).
+/// The CLI a provider's turns run (DeepSeek is `dsh`, or the `claude` CLI on a machine without it).
 pub fn cli_bin(provider: ProviderId) -> String {
     match provider {
-        ProviderId::Claude | ProviderId::DeepSeek => "claude".to_string(),
+        ProviderId::Claude => "claude".to_string(),
+        ProviderId::DeepSeek => super::backend_factory::deepseek_via().to_string(),
         ProviderId::Codex => "codex".to_string(),
         ProviderId::Gemini => super::backend_factory::gemini_via().to_string(),
         ProviderId::Grok => "grok".to_string(),

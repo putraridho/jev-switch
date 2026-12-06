@@ -265,7 +265,7 @@ Main requests, tool-using auxiliary forks, subagents and explicit model requests
 ### Code mode (`jev-code`)
 
 A coding agent that uses whichever AI coding tools you already have (Claude Code, Codex,
-Gemini, Grok, and DeepSeek through Claude Code). Every turn runs one provider's CLI in your
+Gemini, Grok, and DeepSeek through its own harness `dsh`). Every turn runs one provider's CLI in your
 project with tools on. Jev says what kind of task the turn is (security, hard debugging,
 review, feature, frontend, docs, explain, current info, simple edit, unclear); a catalog maps
 that to an ordered list of models; the router takes the first one you can use right now, and
@@ -594,7 +594,7 @@ animation.
 #### Messages typed during a turn
 
 Enter during a turn queues the message and shows it under the working row. When the turn runs on
-Claude (or DeepSeek through Claude Code), the message is also sent to the running turn: Claude
+Claude, the message is also sent to the running turn: Claude
 Code has it at its next step (after the tool it is running), so the model can change course
 without waiting for the whole turn, and the line `↳ message (taken into the running turn)` shows
 when it did. The message stays in the queue until then. If the turn ends first, or the provider
@@ -686,7 +686,7 @@ What each needs, and how far to trust it:
 | codex    | `codex` installed and logged in (ChatGPT plan); it needs a git repository   | `codex login`       | your plan                                                                 | yes                                                                                         |
 | gemini   | `agy` (Antigravity) logged in; `gemini` with auth only when `agy` is absent | `agy` (sign in)     | your plan                                                                 | no, from documentation only                                                                 |
 | grok     | Grok Build installed (never executed by the probe)                          | `grok` (sign in)    | your plan                                                                 | no, from documentation only                                                                 |
-| deepseek | `claude` installed and `DEEPSEEK_API_KEY` in the env or `~/.jev-router.env` | add the key         | per token; setting the key is the opt-in                                  | key check yes; that it really bypasses your Claude login and reaches DeepSeek is unverified |
+| deepseek | `dsh` (DeepSeek Harness) and `DEEPSEEK_API_KEY` in the env or `~/.jev-router.env`; the `claude` CLI pointed at DeepSeek's API is the fallback when `dsh` is absent | add the key         | per token; setting the key is the opt-in                                  | key check yes; the `dsh` ACP wiring yes, the `claude` fallback is unverified |
 
 Provider IDs are the names of the CLIs jev-code drives. `gemini` runs Antigravity (`agy`) whenever it is installed, since Google retired Gemini CLI's own login; Gemini CLI is used only on a machine without `agy` where it has auth. The header row and `/providers` show which one is in use.
 
@@ -776,8 +776,8 @@ the task's quality floor, a hard rule, plan steering or a pin.
 - **Windows.** The catalog's size is the cold-start value. A window the machine's own backend
   reports replaces it for that backend only: Codex's model cache (`models_cache.json`) and
   the `model_context_window` in a thread's rollout, the `modelUsage` window Claude Code
-  (and DeepSeek through it) prints for a turn that ran one model, and the `usage_update`
-  size an ACP agent (Grok, Antigravity) sends. A zero or absurd
+  prints for a turn that ran one model, and the `usage_update`
+  size an ACP agent (Grok, Antigravity, DeepSeek) sends. A zero or absurd
   number is ignored. A window learned on a custom endpoint is not applied to the native login.
 - **What a request holds.** Models are filtered on the session's size plus what the request
   adds in the receiving provider's tokens: the new prompt, the catch-up text when the
@@ -813,7 +813,7 @@ request and does not save permission rules. No mode uses
 session without replacing it, and a one-shot `-p` never reads it. Without a kept mode,
 `CODE_PERMISSION_MODE` (`ask|edit|plan|auto`, or Claude Code's `default` and `acceptEdits`) sets
 the starting mode; any other value (`bypassPermissions` included) is ignored. Modes apply in full
-on Claude and DeepSeek (both run through Claude Code), in one-shot `-p` runs too. Gemini CLI and
+on Claude, in one-shot `-p` runs too. DeepSeek, Gemini CLI and
 Grok auto-accept edits only in `edit` and `auto`; in `ask` and `plan` they make no edits (they
 cannot ask). Codex is read-only in `plan` and keeps its workspace sandbox otherwise. Orchestration
 never runs in `plan`, and its `merge` tool is approved without asking only in `edit` and `auto`.
@@ -822,9 +822,9 @@ never runs in `plan`, and its `merge` tool is approved without asking only in `e
 
 Edits are auto-accepted on Claude in the default `edit` mode.
 In `ask` and `edit` modes, anything else that needs approval (a command, a read outside the project, a write to
-`.claude/settings.local.json`) is asked to you in the terminal on Claude and DeepSeek (both
-run through Claude Code, which `jev-code` starts with `--input-format stream-json
---permission-prompt-tool stdio`, so it asks its host instead of denying):
+`.claude/settings.local.json`) is asked to you in the terminal on Claude (which `jev-code` starts
+with `--input-format stream-json --permission-prompt-tool stdio`, so it asks its host instead of
+denying), and over ACP on DeepSeek, Grok and Antigravity:
 
     ── ALLOW THIS COMMAND? ──────────────────────────────────────────
 
@@ -877,7 +877,7 @@ it gets a hint naming the setting. Plan mode stays read-only and closed either w
 
 #### MCP elicitation
 
-On Claude and DeepSeek, an MCP server can pause a tool call to ask you a question through
+On Claude, an MCP server can pause a tool call to ask you a question through
 elicitation. jev-code shows the server's name, its message and a form in place of the input
 box. Tool permission rules and `auto` mode never answer these questions for you.
 
@@ -960,7 +960,7 @@ to DeepSeek or Grok, code-writing work never drops below Everyday (a brief the p
 read-only may use Light only if Jev agrees it does not edit), workers are spread across
 providers by plan usage and by workers already running, and a worker that hits a limit,
 a login or an entitlement failure is retried once on the next pick. Planners can be claude,
-deepseek (through claude) and codex: gemini and grok cannot take the tool yet, so they are
+deepseek and codex: gemini and grok cannot take the tool yet, so they are
 never chosen as planner; with no planner available the turn runs normally and the
 `[route]` line says why. Every worker attempt is a row in `<state dir>/orchestration.jsonl`
 (planner, worker, Jev's signals, ok, wall time, files changed, usage); `scripts/orch_report.py`

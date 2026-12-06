@@ -37,6 +37,9 @@ fn avail_row(a: &Availability, rt: &Runtime, now_ms: u64) -> AvailRow {
     if a.provider == ProviderId::Gemini {
         row.via = Some(jev_providers::infrastructure::backend_factory::gemini_via().to_string());
     }
+    if a.provider == ProviderId::DeepSeek {
+        row.via = Some(jev_providers::infrastructure::backend_factory::deepseek_via().to_string());
+    }
     match rt.blocked.get(&a.provider) {
         Some(BlockReason::Auth) => {
             row.status = ProviderStatus::NotLoggedIn;

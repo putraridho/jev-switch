@@ -6,9 +6,10 @@ use std::path::PathBuf;
 
 use jev_backend::infrastructure::claude::claude_cli::ClaudeBackend;
 use jev_backend::infrastructure::codex::codex_cli::CodexBackend;
+use jev_backend::infrastructure::deepseek::deepseek_cli::DeepSeekBackend;
 use jev_backend::infrastructure::gemini::gemini_cli::{Flavor, GeminiBackend};
 use jev_backend::infrastructure::grok::grok_cli::GrokBackend;
-use jev_backend::infrastructure::select::{choose_gemini_flavor, deepseek_env, gemini_env};
+use jev_backend::infrastructure::select::{choose_deepseek_flavor, choose_gemini_flavor, deepseek_env, gemini_env, DeepSeekFlavor};
 use jev_backend::{Backend, ProviderId};
 use jev_shared::infrastructure::env_file as envfile;
 
@@ -69,10 +70,13 @@ fn build_backend(provider: ProviderId, session: bool) -> Box<dyn Backend> {
             Flavor::GeminiCli => GeminiBackend::gemini_cli().with_env(gemini_env(&envfile::lookup)),
             Flavor::Antigravity => GeminiBackend::antigravity().with_env(gemini_env(&envfile::lookup)),
         }),
-        ProviderId::DeepSeek => {
-            let key = envfile::lookup("DEEPSEEK_API_KEY").unwrap_or_default();
-            claude_code(ClaudeBackend::with_profile(ProviderId::DeepSeek, deepseek_env(&key)))
-        }
+        ProviderId::DeepSeek => match detect_deepseek_flavor() {
+            DeepSeekFlavor::Dsh => Box::new(DeepSeekBackend::dsh().with_env(deepseek_auth_env())),
+            DeepSeekFlavor::Claude => {
+                let key = envfile::lookup("DEEPSEEK_API_KEY").unwrap_or_default();
+                claude_code(ClaudeBackend::with_profile(ProviderId::DeepSeek, deepseek_env(&key)))
+            }
+        },
     }
 }
 
@@ -98,26 +102,54 @@ fn detect_gemini_flavor() -> Flavor {
     choose_gemini_flavor(installed(&GeminiBackend::antigravity().bin), installed(&GeminiBackend::gemini_cli().bin), configured)
 }
 
+fn detect_deepseek_flavor() -> DeepSeekFlavor {
+    let installed = crate::infrastructure::probe_host::installed_for_real;
+    choose_deepseek_flavor(installed(&DeepSeekBackend::dsh().bin))
+}
+
+/// The `DEEPSEEK_API_KEY` from the environment or `~/.jev-router.env`, for `dsh`.
+fn deepseek_auth_env() -> Vec<(String, String)> {
+    jev_backend::infrastructure::deepseek::deepseek_cli::auth_env(&envfile::lookup)
+}
+
+/// The CLI behind `deepseek` right now, for display: `dsh` or `claude`.
+pub fn deepseek_via() -> &'static str {
+    match detect_deepseek_flavor() {
+        DeepSeekFlavor::Dsh => "dsh",
+        DeepSeekFlavor::Claude => "claude",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ProviderId::{Claude, DeepSeek};
+    use ProviderId::Claude;
 
     #[test]
     fn a_run_nobody_can_answer_never_uses_the_host_prompt_protocol() {
         let req = jev_backend::TurnRequest { dir: "/tmp".into(), model: "m".into(), prompt: "hi".into(), images: vec![], session_id: None, mode: Default::default(), trust_project_settings: false };
         let args = |b: &dyn Backend| -> Vec<String> { b.command(&req).as_std().get_args().map(|a| a.to_string_lossy().into_owned()).collect() };
-        for provider in [Claude, DeepSeek] {
-            let plain = run_backends(false)(provider);
-            let a = args(&*plain);
-            assert!(!plain.interactive(), "{provider}");
-            assert!(!a.iter().any(|x| x == "--permission-prompt-tool" || x == jev_backend::infrastructure::claude::claude_cli::SESSION_NOTE), "{provider}: {a:?}");
-            assert!(a.iter().any(|x| x == "--permission-mode"), "{provider}: {a:?}");
-            let asking = run_backends(true)(provider);
-            let a = args(&*asking);
-            assert!(asking.interactive(), "{provider}");
-            assert!(a.iter().any(|x| x == "--permission-prompt-tool") && a.iter().any(|x| x == jev_backend::infrastructure::claude::claude_cli::SESSION_NOTE), "{provider}: {a:?}");
-        }
+        let plain = run_backends(false)(Claude);
+        let a = args(&*plain);
+        assert!(!plain.interactive(), "{Claude}");
+        assert!(!a.iter().any(|x| x == "--permission-prompt-tool" || x == jev_backend::infrastructure::claude::claude_cli::SESSION_NOTE), "{Claude}: {a:?}");
+        assert!(a.iter().any(|x| x == "--permission-mode"), "{Claude}: {a:?}");
+        let asking = run_backends(true)(Claude);
+        let a = args(&*asking);
+        assert!(asking.interactive(), "{Claude}");
+        assert!(a.iter().any(|x| x == "--permission-prompt-tool") && a.iter().any(|x| x == jev_backend::infrastructure::claude::claude_cli::SESSION_NOTE), "{Claude}: {a:?}");
+    }
+
+    #[test]
+    fn deepseek_prefers_dsh_and_dsh_is_acp() {
+        assert_eq!(choose_deepseek_flavor(true), DeepSeekFlavor::Dsh);
+        assert_eq!(choose_deepseek_flavor(false), DeepSeekFlavor::Claude);
+        let req = jev_backend::TurnRequest { dir: "/tmp".into(), model: "deepseek-v4-pro".into(), prompt: "hi".into(), images: vec![], session_id: None, mode: Default::default(), trust_project_settings: false };
+        let backend = DeepSeekBackend::dsh();
+        let args: Vec<String> = backend.command(&req).as_std().get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert!(backend.interactive());
+        assert!(backend.supports_mcp(), "a dsh planner must be able to mount the delegate tool");
+        assert_eq!(args, ["--profile", "acp"]);
     }
 
     #[test]

@@ -21,10 +21,15 @@ fn claude_decisions() {
 
 #[test]
 fn deepseek_decisions() {
-    assert_eq!(decide_deepseek(false, true).state, State::NotInstalled);
-    assert_eq!(decide_deepseek(true, false).state, State::NoKey);
-    let a = decide_deepseek(true, true);
-    assert_eq!((a.state, a.plan.as_deref()), (State::Ready, Some("pay-per-token")));
+    assert_eq!(decide_deepseek(false, false, true).state, State::NotInstalled);
+    assert_eq!(decide_deepseek(true, false, false).state, State::NoKey);
+    assert_eq!(decide_deepseek(false, true, false).state, State::NoKey);
+    let dsh = decide_deepseek(true, false, true);
+    assert_eq!((dsh.state, dsh.plan.as_deref()), (State::Ready, Some("pay-per-token")));
+    assert!(dsh.detail.contains("dsh"), "{}", dsh.detail);
+    let claude = decide_deepseek(false, true, true);
+    assert_eq!((claude.state, claude.plan.as_deref()), (State::Ready, Some("pay-per-token")));
+    assert!(claude.detail.contains("claude"), "{}", claude.detail);
 }
 
 

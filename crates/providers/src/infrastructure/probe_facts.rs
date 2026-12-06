@@ -53,7 +53,11 @@ async fn probe_codex() -> Availability {
 }
 
 async fn probe_deepseek() -> Availability {
-    decide_deepseek(installed_for_real("claude"), envfile::lookup("DEEPSEEK_API_KEY").is_some())
+    decide_deepseek(
+        installed_for_real("dsh"),
+        installed_for_real("claude"),
+        envfile::lookup("DEEPSEEK_API_KEY").is_some(),
+    )
 }
 
 /// The two Gemini facts that come from the settings file and the environment,

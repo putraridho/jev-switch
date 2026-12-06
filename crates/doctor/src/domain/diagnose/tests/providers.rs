@@ -24,7 +24,7 @@ fn provider_state_table_gives_severity_and_exact_first_fix() {
         (Grok, NotInstalled, Severity::Info, "Install the Grok CLI"),
         (DeepSeek, Ready, Severity::Ok, ""),
         (DeepSeek, NoKey, Severity::Warn, "Add DEEPSEEK_API_KEY=<key> to ~/.jev-router.env (billed per token)"),
-        (DeepSeek, NotInstalled, Severity::Info, "Install Claude Code: https://code.claude.com/docs/en/quickstart"),
+        (DeepSeek, NotInstalled, Severity::Info, "Install the DeepSeek Harness (`dsh`)"),
     ];
     for (provider, state, severity, step) in table {
         let r = diagnose(&inputs(vec![av(*provider, *state)]));

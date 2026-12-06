@@ -77,7 +77,8 @@ pub fn supported(provider: ProviderId) -> bool {
 /// What the effort becomes for one provider, in words for `/effort`.
 pub fn effect(provider: ProviderId, effort: Effort) -> String {
     match provider {
-        ProviderId::Claude | ProviderId::DeepSeek => format!("thinking budget {} tokens", effort.thinking_tokens()),
+        ProviderId::Claude => format!("thinking budget {} tokens", effort.thinking_tokens()),
+        ProviderId::DeepSeek => format!("reasoning effort {}", effort.deepseek_name()),
         ProviderId::Codex | ProviderId::Grok => format!("reasoning effort {}", effort.name()),
         ProviderId::Gemini => "no effort control through this CLI".to_string(),
     }
@@ -116,7 +117,8 @@ fn tier_word(t: Tier) -> &'static str {
 
 fn effect_short(provider: ProviderId, effort: Effort) -> String {
     match provider {
-        ProviderId::Claude | ProviderId::DeepSeek => format!("{}K", effort.thinking_tokens().div_ceil(1000)),
+        ProviderId::Claude => format!("{}K", effort.thinking_tokens().div_ceil(1000)),
+        ProviderId::DeepSeek => effort.deepseek_name().to_string(),
         _ => effort.name().to_string(),
     }
 }

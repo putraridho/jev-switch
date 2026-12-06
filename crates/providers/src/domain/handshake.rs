@@ -31,7 +31,9 @@ impl Handshake {
 /// Empty for a CLI that is spoken to over ACP (see [`decide_acp`]).
 pub fn required_flags(provider: ProviderId, bin: &str) -> &'static [&'static str] {
     match (provider, bin) {
-        (ProviderId::Claude | ProviderId::DeepSeek, _) => &["--output-format", "--permission-mode"],
+        (ProviderId::Claude, _) => &["--output-format", "--permission-mode"],
+        (ProviderId::DeepSeek, "dsh") => &[],
+        (ProviderId::DeepSeek, _) => &["--output-format", "--permission-mode"],
         (ProviderId::Codex, _) => &["exec"],
         (ProviderId::Gemini, "agy") => &[],
         (ProviderId::Gemini, _) => &["--output-format", "--approval-mode"],
@@ -45,6 +47,7 @@ pub fn acp_args(provider: ProviderId, bin: &str) -> Option<&'static [&'static st
     match (provider, bin) {
         (ProviderId::Gemini, "agy") => Some(&["acp"]),
         (ProviderId::Grok, _) => Some(&["agent", "stdio"]),
+        (ProviderId::DeepSeek, "dsh") => Some(&["--profile", "acp"]),
         _ => None,
     }
 }
