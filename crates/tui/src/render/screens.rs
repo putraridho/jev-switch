@@ -60,6 +60,8 @@ pub struct ReadyProvider {
     pub plan: Option<String>,
     /// Fraction of its plan window used (0..1), when known.
     pub plan_used: Option<f64>,
+    /// The short name of that window (`5h`, `week`), when `plan_used` is known.
+    pub plan_window: Option<String>,
     /// Account credit left for a pay-per-token provider (`$12.34 left`), when known.
     pub credit: Option<String>,
 }
@@ -123,7 +125,8 @@ fn status_text_in(f: &StatusFacts, lk: &Look, width: usize) -> String {
         }
         if let Some(used) = p.plan_used {
             let pct = (used.clamp(0.0, 1.0) * 100.0).round() as u32;
-            let text = format!("plan {pct}% used");
+            let window = p.plan_window.as_deref().map(|w| format!("{w} ")).unwrap_or_default();
+            let text = format!("plan {window}{pct}% used");
             v.push_str(&format!("  {}", if pct >= 80 { lk.ink(&text) } else { lk.faint(&text) }));
         }
         if let Some(credit) = &p.credit {
@@ -337,9 +340,9 @@ mod tests {
             pin: "auto".into(),
             orchestrate: false,
             ready: vec![
-                ReadyProvider { provider: "claude".into(), plan: Some("max_5x".into()), plan_used: Some(0.32), credit: None },
-                ReadyProvider { provider: "codex".into(), plan: None, plan_used: None, credit: None },
-                ReadyProvider { provider: "deepseek".into(), plan: None, plan_used: None, credit: Some("$4.20 left".into()) },
+                ReadyProvider { provider: "claude".into(), plan: Some("max_5x".into()), plan_used: Some(0.32), plan_window: Some("5h".into()), credit: None },
+                ReadyProvider { provider: "codex".into(), plan: None, plan_used: None, plan_window: None, credit: None },
+                ReadyProvider { provider: "deepseek".into(), plan: None, plan_used: None, plan_window: None, credit: Some("$4.20 left".into()) },
             ],
             cooldowns: vec![("gemini".into(), "1h 5m".into())],
             last_turn: Some(SummaryFacts { ok: true, provider: "codex".into(), model: "g".into(), elapsed_ms: 2000, ..Default::default() }),
@@ -347,7 +350,7 @@ mod tests {
         };
         assert_eq!(
             status_text(&f, OFF, 200),
-            "━━ STATUS ──────────────────────────── 4 turns\n\n  Project      /home/me/proj\n  Routing      on\n  Model        auto\n  Orchestrate  off\n  Providers    ● claude  max_5x  plan 32% used\n               ● codex\n               ● deepseek  $4.20 left\n  Cooling down ■ gemini for 1h 5m\n  Last turn    ✓ codex · g · 2s"
+            "━━ STATUS ─────────────────────────────── 4 turns\n\n  Project      /home/me/proj\n  Routing      on\n  Model        auto\n  Orchestrate  off\n  Providers    ● claude  max_5x  plan 5h 32% used\n               ● codex\n               ● deepseek  $4.20 left\n  Cooling down ■ gemini for 1h 5m\n  Last turn    ✓ codex · g · 2s"
         );
         let bare = StatusFacts { project: "/p".into(), pin: "codex".into(), turns: 1, ..Default::default() };
         assert_eq!(
@@ -364,8 +367,8 @@ mod tests {
             }
         }
         let lk = truecolor();
-        let hot = StatusFacts { ready: vec![ReadyProvider { provider: "claude".into(), plan: None, plan_used: Some(0.9), credit: None }], ..Default::default() };
-        assert!(status_text_in(&hot, &lk, 200).contains(&lk.ink("plan 90% used")));
+        let hot = StatusFacts { ready: vec![ReadyProvider { provider: "claude".into(), plan: None, plan_used: Some(0.9), plan_window: Some("5h".into()), credit: None }], ..Default::default() };
+        assert!(status_text_in(&hot, &lk, 200).contains(&lk.ink("plan 5h 90% used")));
         let on = status_text_in(&f, &lk, 200);
         assert!(on.contains(&lk.ink("● claude")) && on.contains(&lk.alert("■")), "{on:?}");
         assert!(!on.contains("\x1b[32m"), "providers are named, never coloured: {on:?}");

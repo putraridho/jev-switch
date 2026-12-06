@@ -25,7 +25,8 @@ pub fn usage_json(u: &Usage) -> Value {
 }
 
 fn plan_json(p: &PlanUsage) -> Value {
-    json!({ "window": p.window, "utilization": p.utilization, "resets_at": p.resets_at })
+    let other = p.other.as_ref().map(|o| json!({ "window": o.window, "utilization": o.utilization, "resets_at": o.resets_at }));
+    json!({ "window": p.window, "utilization": p.utilization, "resets_at": p.resets_at, "other": other })
 }
 
 /// Build the row for one finished turn. Failed turns get the same keys as
@@ -154,7 +155,7 @@ mod tests {
             text: "done".into(),
             session_id: Some("s".into()),
             usage: Usage { input_tokens: 10, cached_input_tokens: 4, output_tokens: 2, context_tokens: Some(9), ..Usage::default() },
-            plan: Some(PlanUsage { window: "five_hour".into(), utilization: 0.5, resets_at: Some(7) }),
+            plan: Some(PlanUsage::single("five_hour", 0.5, Some(7))),
         };
         let row = turn_row(ProviderId::Claude, "m", Some("s"), "why", &json!({"a":1}), &Ok(out), 1234);
         assert_eq!(row["provider"], "claude");

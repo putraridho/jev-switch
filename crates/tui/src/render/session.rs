@@ -106,7 +106,7 @@ pub struct CostRow {
 /// `/cost`: a table by model, the total, how full each plan window is, then `extra`
 /// sections (a title and its already-drawn lines). The CLIs run on subscriptions, so the
 /// plan windows are the real cost; tokens show what used them.
-pub fn cost_text(rows: &[CostRow], total: &CostRow, plans: &[(String, f64)], extra: &[(String, String)], width: usize, style: Style) -> String {
+pub fn cost_text(rows: &[CostRow], total: &CostRow, plans: &[(String, String, f64)], extra: &[(String, String)], width: usize, style: Style) -> String {
     let lk = Look::new(style);
     if rows.is_empty() {
         let mut lines = vec![look::menu_top("cost this session", "", width, &lk), String::new()];
@@ -138,8 +138,8 @@ pub fn cost_text(rows: &[CostRow], total: &CostRow, plans: &[(String, f64)], ext
     if !plans.is_empty() {
         lines.push(String::new());
         lines.push(look::section("plan windows", "", width, &lk));
-        let col = plans.iter().map(|(p, _)| display_width(p)).max().unwrap_or(0) + 2;
-        for (provider, used) in plans {
+        let col = plans.iter().map(|(p, _, _)| display_width(p)).max().unwrap_or(0) + 2;
+        for (provider, window, used) in plans {
             let g = fuel_gauge(*used, 10);
             let pct = format!("{}% used", g.percent);
             let pct = match g.level {
@@ -147,7 +147,7 @@ pub fn cost_text(rows: &[CostRow], total: &CostRow, plans: &[(String, f64)], ext
                 crate::render::gauge::FuelLevel::Low => lk.decide(&format!("{pct} · ◆ low")),
                 crate::render::gauge::FuelLevel::Critical => lk.alert(&format!("{pct} · ■ near the limit")),
             };
-            lines.push(truncate_to_width(&format!("{}{}  {pct}", pad_to_width(provider, col), g.meter(&lk)), width));
+            lines.push(truncate_to_width(&format!("{}{}  {} {pct}", pad_to_width(provider, col), g.meter(&lk), lk.secondary(window)), width));
         }
     }
     for (title, text) in extra {
@@ -542,19 +542,19 @@ mod tests {
     #[test]
     fn cost_is_a_sheet_with_a_table_plan_meters_and_a_footer() {
         let rows = [cost_row("claude · sonnet", 2), cost_row("codex · luna", 1)];
-        let text = cost_text(&rows, &cost_row("total", 3), &[("claude".into(), 0.42), ("codex".into(), 0.85)], &[], 72, OFF);
+        let text = cost_text(&rows, &cost_row("total", 3), &[("claude".into(), "5h".into(), 0.42), ("codex".into(), "week".into(), 0.85)], &[], 72, OFF);
         let l = lines(&text);
         assert!(l[0].starts_with("━━ COST THIS SESSION ─") && l[0].ends_with(" 3 turns · 14s"), "{text}");
         assert_eq!(l[2], "model             turns   tokens in / out   cache   time");
         assert_eq!(l[3], "claude · sonnet       2         45K / 189     88%    14s");
         assert_eq!(l[5], "total                 3         45K / 189     88%    14s", "the total row lines up with the table: {text}");
-        assert!(text.contains("PLAN WINDOWS ─") && text.contains("claude  ●●●●○○○○○○  42% used") && text.contains("codex   ●●●●●●●●●○  85% used"), "{text}");
+        assert!(text.contains("PLAN WINDOWS ─") && text.contains("claude  ●●●●○○○○○○  5h 42% used") && text.contains("codex   ●●●●●●●●●○  week 85% used"), "{text}");
         assert!(text.contains("same sheet: /context /status /cache /budget /why /config") && !text.contains("[esc]"), "{text}");
         no_esc(&text);
         fits(&text, 72);
         assert!(cost_text(&rows[..1], &rows[0], &[], &[], 72, OFF).lines().all(|l| !l.starts_with("total")));
         assert!(cost_text(&[], &CostRow::default(), &[], &[], 72, OFF).contains("No turns"));
-        let painted = cost_text(&rows, &rows[0], &[("codex".into(), 0.85)], &[], 72, ON);
+        let painted = cost_text(&rows, &rows[0], &[("codex".into(), "week".into(), 0.85)], &[], 72, ON);
         let decide = crate::render::look_tests::sgr::DECIDE;
         assert!(painted.contains(&format!("{decide}85% used · ◆ low\x1b[0m")) && !painted.contains("85% used\n"), "the high plan is amber and says so: {painted:?}");
     }

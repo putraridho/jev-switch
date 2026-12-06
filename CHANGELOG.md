@@ -4,6 +4,13 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.33.0
+
+Plan meters name their window, and the side panel shows both the 5-hour and weekly limits.
+
+- **Every plan percentage names its window.** The header, side panel, `/status`, `/cost`, `/model` and the turn summary now say which limit each number counts against (`5h` or `week`), so `codex 38%` no longer reads as today's usage. Codex, Antigravity and Claude each report both their 5-hour and weekly windows, and the side panel shows both at once.
+- **The doctor and routing agree on extra-credit plans.** The doctor's "extra-credit models are skipped" note now recognises Ultra the same way routing does, so the two no longer contradict each other.
+
 ## 1.32.0
 
 Flashboard gets GPU 3D: a night routing panel with planners and workers, and a bokeh backdrop on Usage.

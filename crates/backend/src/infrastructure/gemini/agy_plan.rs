@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::Deserialize;
 use tokio::process::Command;
 
-use crate::PlanUsage;
+use crate::domain::plan_usage::{PlanUsage, PlanWindow};
 
 const DEADLINE: Duration = Duration::from_secs(45);
 /// How close a reset must be to "now plus the whole window" to count as a placeholder.
@@ -53,18 +53,21 @@ pub fn plan_from_usage(output: &str, now_s: u64) -> Option<PlanUsage> {
     }
     let buckets: Vec<Bucket> = output.command?.data?.groups.into_iter().flat_map(|g| g.buckets).collect();
     let mut evidence = false;
-    let mut busiest: Option<PlanUsage> = None;
+    let mut windows: Vec<PlanWindow> = Vec::new();
     for (id, window, length) in WINDOWS {
         let Some(bucket) = buckets.iter().find(|b| b.id == id && (0.0..=1.0).contains(&b.remaining_fraction)) else { continue };
         let resets_at = bucket.reset_time.as_deref().and_then(parse_utc).filter(|at| *at > 0);
         let untouched = bucket.remaining_fraction >= 1.0 && resets_at.is_none_or(|at| at.abs_diff(now_s.saturating_add(length)) <= BLANK_TOLERANCE_S);
         evidence |= !untouched;
-        let plan = PlanUsage { window: window.to_owned(), utilization: 1.0 - bucket.remaining_fraction, resets_at };
-        if busiest.as_ref().is_none_or(|b| plan.utilization > b.utilization) {
-            busiest = Some(plan);
-        }
+        windows.push(PlanWindow { window: window.to_owned(), utilization: 1.0 - bucket.remaining_fraction, resets_at });
     }
-    busiest.filter(|_| evidence)
+    if !evidence {
+        return None;
+    }
+    windows.sort_by(|a, b| b.utilization.total_cmp(&a.utilization));
+    let mut it = windows.into_iter();
+    let busy = it.next()?;
+    Some(PlanUsage { window: busy.window, utilization: busy.utilization, resets_at: busy.resets_at, other: it.next() })
 }
 
 /// Ask `agy` (the binary at `bin`) for its usage. `None` on any failure.
@@ -121,7 +124,12 @@ mod tests {
     fn the_busiest_gemini_window_wins_and_other_vendors_are_ignored() {
         let output = answer(&[("gemini-weekly", 0.75, "2026-12-01T05:44:11Z"), ("gemini-5h", 0.5, "2026-11-26T07:05:23.5Z"), ("3p-5h", 0.0, "2026-11-26T07:05:23Z")]);
         let plan = plan_from_usage(&output, NOW).unwrap();
-        assert_eq!(plan, PlanUsage { window: "five_hour".into(), utilization: 0.5, resets_at: Some(1_795_676_723) });
+        assert_eq!(plan.window, "five_hour");
+        assert_eq!(plan.utilization, 0.5);
+        assert_eq!(plan.resets_at, Some(1_795_676_723));
+        let other = plan.other.as_ref().unwrap();
+        assert_eq!(other.window, "seven_day");
+        assert_eq!(other.utilization, 0.25);
     }
 
     #[test]

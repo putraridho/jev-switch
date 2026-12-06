@@ -47,7 +47,7 @@ mod tests {
     use super::*;
 
     fn plan(u: f64, resets_at: Option<u64>) -> PlanUsage {
-        PlanUsage { window: "five_hour".into(), utilization: u, resets_at }
+        PlanUsage::single("five_hour", u, resets_at)
     }
 
     fn temp_file(name: &str) -> PathBuf {

@@ -56,7 +56,7 @@ use crate::render::*;
             in_tokens: 45_000,
             cached_tokens: 40_000,
             out_tokens: 189,
-            plan: Some(("claude".into(), 0.32)),
+            plan: Some(("claude".into(), "5h".into(), 0.32)),
             files_changed: None,
             ..Default::default()
         }

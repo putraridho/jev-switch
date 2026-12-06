@@ -48,10 +48,11 @@ fn router_text(app: &App, lk: &Look, room: usize) -> String {
     let mut facts = vec![Fact { text: app.route.clone(), drop: 0 }];
     for (i, p) in app.providers.iter().enumerate() {
         let via = p.via.as_deref().filter(|v| *v != p.name).map(|v| format!(" ({v})")).unwrap_or_default();
+        let window = p.window.as_deref().map(|w| format!(" {w}")).unwrap_or_default();
         let left = match (&p.cooling, p.used) {
             (Some(left), _) => format!(" cooling {left}"),
-            (None, Some(u)) if u >= 80 => format!(" {}", lk.decide(&format!("{u}%"))),
-            (None, Some(u)) => format!(" {u}%"),
+            (None, Some(u)) if u >= 80 => format!(" {}", lk.decide(&format!("{u}%{window}"))),
+            (None, Some(u)) => format!(" {u}%{window}"),
             (None, None) => p.credit.as_ref().map(|c| format!(" {c}")).unwrap_or_default(),
         };
         let drop = u8::try_from(i + 1).unwrap_or(u8::MAX).min(u8::MAX - 1);

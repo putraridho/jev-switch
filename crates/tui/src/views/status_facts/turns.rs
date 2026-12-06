@@ -6,6 +6,7 @@ use jev_changes::domain::file_change::ChangeStatus;
 use jev_providers::application::provider_registry::Runtime;
 use jev_turn::application::turn_report::TurnReport;
 use jev_session::domain::turn_status::TurnStatus;
+use crate::render::summary::window_name;
 use crate::render::{FileChange, SummaryFacts};
 
 fn change_letter(s: ChangeStatus) -> char {
@@ -41,7 +42,7 @@ pub fn summary_facts(report: &TurnReport, elapsed_ms: u64, rt: &Runtime) -> Summ
         in_tokens: usage.input_tokens,
         cached_tokens: usage.cached_input_tokens,
         out_tokens: usage.output_tokens,
-        plan: report.provider.and_then(|p| Some((p.to_string(), rt.plan_utilization(p)?))),
+        plan: report.provider.and_then(|p| rt.plan_usage(p).map(|u| (p.to_string(), window_name(&u.window), u.utilization))),
         plan_added: None,
         files_changed: report.changes.as_ref().map(|c| {
             let (added, removed) = c.totals();
@@ -63,15 +64,6 @@ pub fn plan_added(report: &TurnReport, rt: &Runtime, before: &[(jev_backend::Pro
     let was = before.iter().find(|(q, _)| *q == p)?.1;
     let now = rt.plan_usage(p)?;
     Some(((now.utilization - was).max(0.0), window_name(&now.window)))
-}
-
-/// A plan window's short name: `five_hour` → `5h`, `seven_day` → `week`.
-pub fn window_name(window: &str) -> String {
-    match window {
-        "five_hour" => "5h".to_string(),
-        "seven_day" => "week".to_string(),
-        w => w.replace('_', " "),
-    }
 }
 
 /// The process exit code of a one-shot turn: 0 answered, 130 stopped (the shell's

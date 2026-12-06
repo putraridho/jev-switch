@@ -5,10 +5,10 @@ fn the_header_shows_each_subscription_and_what_it_has_left() {
     use crate::app::screen_state::ProviderChip;
     let mut a = app();
     a.providers = vec![
-        ProviderChip { name: "claude".into(), used: Some(32), cooling: None, via: None, credit: None },
-        ProviderChip { name: "codex".into(), used: Some(85), cooling: None, via: None, credit: None },
-        ProviderChip { name: "gemini".into(), used: None, cooling: Some("1h20m".into()), via: Some("agy".into()), credit: None },
-        ProviderChip { name: "deepseek".into(), used: None, cooling: None, via: Some("deepseek".into()), credit: Some("$4.20 left".into()) },
+        ProviderChip { name: "claude".into(), used: Some(32), window: None, other: None, cooling: None, via: None, credit: None },
+        ProviderChip { name: "codex".into(), used: Some(85), window: None, other: None, cooling: None, via: None, credit: None },
+        ProviderChip { name: "gemini".into(), used: None, window: None, other: None, cooling: Some("1h20m".into()), via: Some("agy".into()), credit: None },
+        ProviderChip { name: "deepseek".into(), used: None, window: None, other: None, cooling: None, via: Some("deepseek".into()), credit: Some("$4.20 left".into()) },
     ];
     a.orchestrate = true;
     let header = render(&a, 160, Instant::now(), OFF).rows[0].clone();

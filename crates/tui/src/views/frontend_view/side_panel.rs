@@ -209,8 +209,8 @@ fn costs(t: &SummaryFacts, lk: &Look) -> Vec<String> {
     }
     if let Some(added) = crate::render::summary::plan_added_text(t) {
         rows.push(fact("plan", &added, lk));
-    } else if let Some((who, used)) = &t.plan {
-        rows.push(fact("plan", &format!("{}% of {who}", (used.clamp(0.0, 1.0) * 100.0).round() as u32), lk));
+    } else if let Some((who, window, used)) = &t.plan {
+        rows.push(fact("plan", &format!("{}% of {who} {window}", (used.clamp(0.0, 1.0) * 100.0).round() as u32), lk));
     }
     rows
 }
@@ -292,7 +292,7 @@ fn team_rows(app: &App, now: Instant, listed: usize, doing: bool, lk: &Look) -> 
 }
 
 /// What a subscription has left, as a meter and a percentage, the time left on a cooldown, or
-/// its credit; `None` when nothing is known.
+/// its credit; `None` when nothing is known. A plan percentage names its window (`42% 5h`).
 fn plan_value(p: &crate::app::screen_state::ProviderChip, name_w: usize, shown: usize, lk: &Look) -> Option<String> {
     match (&p.cooling, p.used, &p.credit) {
         (Some(left), _, _) => {
@@ -301,27 +301,32 @@ fn plan_value(p: &crate::app::screen_state::ProviderChip, name_w: usize, shown: 
             let says = [format!("cools in {left}"), format!("cools {left}")].into_iter().find(|t| display_width(t) <= room).unwrap_or_else(|| format!("cools {left}"));
             Some(format!("{meter} {}", lk.alert(&says)))
         }
-        (None, Some(u), _) => Some(format!("{} {}", dots(shown, 10, Role::Ink, lk), lk.secondary(&format!("{:>4}", format!("{u}%"))))),
+        (None, Some(u), _) => {
+            let window = p.window.as_deref().map(|w| format!(" {w}")).unwrap_or_default();
+            Some(format!("{} {}{}", dots(shown, 10, Role::Ink, lk), lk.secondary(&format!("{:>4}", format!("{u}%"))), lk.secondary(&window)))
+        }
         (None, None, Some(c)) => Some(lk.secondary(c)),
         _ => None,
     }
 }
 
-/// PLANS: each subscription's plan window as a dot meter, `claude ●●●●○○○○○○  42%`.
-/// A plan that just hit its limit blinks it three times; a meter that moved fills a dot at a time.
+/// PLANS: each subscription's plan window as a dot meter, `claude ●●●●○○○○○○  42% 5h`, and
+/// the second window on its own row when the CLI reported one. A plan that just hit its
+/// limit blinks it three times; a meter that moved fills a dot at a time.
 fn plans(app: &App, now: Instant, lk: &Look) -> Vec<String> {
     let longest = app.providers.iter().map(|p| display_width(&p.name)).max().unwrap_or(0);
     let name_w = (longest + 2).clamp(NAME.0, NAME.1);
-    let known: Vec<String> = app
-        .providers
-        .iter()
-        .filter_map(|p| {
-            let shown = super::arrive::plan_dots(app, &p.name, p.used.map_or(0, crate::render::look::meter_dots), now);
-            let value = plan_value(p, name_w, shown, lk)?;
-            let value = if super::arrive::limit_shown(app, &p.name, now) { value } else { " ".repeat(display_width(&value)) };
-            Some(format!("{}{value}", lk.ink(&pad_to_width(&truncate_to_width(&p.name, name_w - 1), name_w))))
-        })
-        .collect();
+    let mut known: Vec<String> = Vec::new();
+    for p in &app.providers {
+        let shown = super::arrive::plan_dots(app, &p.name, p.used.map_or(0, crate::render::look::meter_dots), now);
+        let Some(value) = plan_value(p, name_w, shown, lk) else { continue };
+        let value = if super::arrive::limit_shown(app, &p.name, now) { value } else { " ".repeat(display_width(&value)) };
+        known.push(format!("{}{value}", lk.ink(&pad_to_width(&truncate_to_width(&p.name, name_w - 1), name_w))));
+        if let Some((used, window)) = &p.other {
+            let meter = dots(crate::render::look::meter_dots(*used), 10, Role::Ink, lk);
+            known.push(format!("{}{} {}{}", " ".repeat(name_w), meter, lk.secondary(&format!("{:>4}", format!("{used}%"))), lk.secondary(&format!(" {window}"))));
+        }
+    }
     if known.is_empty() {
         return Vec::new();
     }
@@ -390,7 +395,11 @@ pub(super) fn plans_strip(app: &App, now: Instant, w: usize, lk: &Look) -> Vec<S
             let v = match (&p.cooling, p.used, &p.credit) {
                 (Some(left), _, _) if !super::arrive::limit_shown(app, &p.name, now) => " ".repeat(display_width(&format!("■ cools in {left}"))),
                 (Some(left), _, _) => lk.alert(&format!("■ cools in {left}")),
-                (None, Some(u), _) => lk.secondary(&format!("{u}%")),
+                (None, Some(u), _) => {
+                    let window = p.window.as_deref().map(|w| format!(" {w}")).unwrap_or_default();
+                    let other = p.other.as_ref().map(|(o, ow)| format!(" {o}% {ow}")).unwrap_or_default();
+                    lk.secondary(&format!("{u}%{window}{other}"))
+                }
                 (None, None, Some(c)) => lk.secondary(c),
                 _ => return None,
             };
@@ -460,5 +469,16 @@ mod tests {
         assert_eq!(chat_width(140), 139 - PANEL - GAP);
         assert_eq!(chat_width(109), 108);
         assert!(has_panel(110) && !has_panel(109));
+    }
+
+    #[test]
+    fn a_plan_percentage_names_its_window() {
+        use crate::app::screen_state::ProviderChip;
+        use crate::render::look::Look;
+        use crate::render::Style;
+        let lk = Look::new(Style::off());
+        let p = ProviderChip { name: "codex".into(), used: Some(71), window: Some("5h".into()), other: Some((35, "week".into())), cooling: None, via: None, credit: None };
+        let v = plan_value(&p, 10, 7, &lk).unwrap();
+        assert!(v.contains("71%") && v.contains("5h"), "{v:?}");
     }
 }

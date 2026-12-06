@@ -1,6 +1,7 @@
 //! Session-state checks: extra-credit models, cooldowns, blocked providers.
 
 use jev_providers::domain::availability::State;
+use jev_providers::domain::usability::plan_includes_extra_credits;
 use jev_shared::ProviderId;
 
 use super::{check, steps, Check, Inputs, Severity};
@@ -12,7 +13,7 @@ pub(super) fn credits_check(inputs: &Inputs) -> Option<Check> {
         return None;
     }
     let claude = inputs.avail.iter().find(|a| a.provider == ProviderId::Claude && a.state == State::Ready)?;
-    if claude.plan.as_deref().is_some_and(|p| p.to_ascii_lowercase().contains("max")) {
+    if claude.plan.as_deref().is_some_and(plan_includes_extra_credits) {
         return None;
     }
     Some(check(

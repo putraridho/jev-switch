@@ -9,7 +9,7 @@ use super::super::turns::{exit_code, file_changes, summary_facts};
 #[test]
 fn the_summary_comes_from_the_report() {
     let mut rt = runtime();
-    rt.note_plan(Claude, jev_backend::PlanUsage { window: "five_hour".into(), utilization: 0.32, resets_at: None });
+    rt.note_plan(Claude, jev_backend::PlanUsage::single("five_hour", 0.32, None));
     let report = TurnReport {
         status: TurnStatus::Answered,
         text: "x".into(),
@@ -34,7 +34,7 @@ fn the_summary_comes_from_the_report() {
     assert!(f.ok && !f.cancelled);
     assert_eq!((f.provider.as_str(), f.model.as_str()), ("claude", "claude-sonnet-5-5"));
     assert_eq!((f.in_tokens, f.cached_tokens, f.out_tokens), (45_000, 40_000, 189));
-    assert_eq!(f.plan, Some(("claude".to_string(), 0.32)));
+    assert_eq!(f.plan, Some(("claude".to_string(), "5h".to_string(), 0.32)));
     assert_eq!(f.files_changed, Some((1, 12, 4)));
 
     let stopped = TurnReport { status: TurnStatus::Cancelled, usage: None, changes: None, provider: None, model: None, ..report };

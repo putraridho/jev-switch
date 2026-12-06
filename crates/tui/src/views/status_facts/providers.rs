@@ -102,11 +102,15 @@ pub fn status_facts(engine: &Engine, last_turn: Option<&SummaryFacts>, home: Opt
     let ready = ALL_PROVIDERS
         .iter()
         .filter(|p| usable.iter().any(|(u, _)| u == *p))
-        .map(|p| ReadyProvider {
-            provider: p.to_string(),
-            plan: rt.avail.iter().find(|a| a.provider == *p).and_then(|a| a.plan.clone()),
-            plan_used: rt.plan_utilization(*p),
-            credit: rt.credit_left(*p),
+        .map(|p| {
+            let usage = rt.plan_usage(*p);
+            ReadyProvider {
+                provider: p.to_string(),
+                plan: rt.avail.iter().find(|a| a.provider == *p).and_then(|a| a.plan.clone()),
+                plan_used: usage.as_ref().map(|u| u.utilization),
+                plan_window: usage.as_ref().map(|u| crate::render::summary::window_name(&u.window)),
+                credit: rt.credit_left(*p),
+            }
         })
         .collect();
     let cooldowns = ALL_PROVIDERS

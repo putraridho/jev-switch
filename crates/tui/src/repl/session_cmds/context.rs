@@ -127,7 +127,7 @@ impl Repl {
         };
         let rows: Vec<CostRow> = rows.iter().map(to_row).collect();
         let facts = crate::views::status_facts::providers::status_facts(&self.engine, self.last_summary.as_ref(), self.home.as_deref(), self.now());
-        let plans: Vec<(String, f64)> = facts.ready.iter().filter_map(|r| r.plan_used.map(|u| (r.provider.clone(), u))).collect();
+        let plans: Vec<(String, String, f64)> = facts.ready.iter().filter_map(|r| r.plan_used.map(|u| (r.provider.clone(), r.plan_window.clone().unwrap_or_default(), u))).collect();
         let mut extra = Vec::new();
         if !self.engine.guards.meter.is_empty() {
             extra.push(("model attempts (includes failures)".to_string(),

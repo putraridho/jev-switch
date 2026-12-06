@@ -10,6 +10,8 @@ fn credits_note_appears_only_for_ready_non_max_claude_without_opt_in() {
     assert!(with(Some("pro"), State::Ready, false));
     assert!(with(None, State::Ready, false));
     assert!(!with(Some("max_5x"), State::Ready, false));
+    assert!(!with(Some("max_20x"), State::Ready, false));
+    assert!(!with(Some("Ultra"), State::Ready, false), "same plans as routing allows, so the note never contradicts it");
     assert!(!with(Some("pro"), State::Ready, true));
     assert!(!with(Some("pro"), State::NotLoggedIn, false));
     let mut i = inputs(vec![Availability { plan: Some("pro".into()), ..av(Claude, State::Ready) }]);

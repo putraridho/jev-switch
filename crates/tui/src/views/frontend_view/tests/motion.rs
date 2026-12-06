@@ -103,7 +103,7 @@ fn team_moving(t0: Instant) -> App {
     let mut a = full_app();
     a.motion = Motion::MOVING;
     let wk = |id: &str, running: bool| WorkerChip { id: id.into(), provider: "codex".into(), running, age_ms: 9_000, ..Default::default() };
-    a.providers = vec![ProviderChip { name: "claude".into(), used: Some(40), cooling: None, via: None, credit: None }];
+    a.providers = vec![ProviderChip { name: "claude".into(), used: Some(40), window: None, other: None, cooling: None, via: None, credit: None }];
     a.set_workers(vec![wk("w1", true), wk("w0", true)], t0 - Duration::from_secs(5));
     a.observe(t0 - Duration::from_secs(5));
     a.set_workers(vec![wk("w1", true), wk("w0", false)], t0);

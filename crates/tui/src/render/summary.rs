@@ -17,8 +17,8 @@ pub struct SummaryFacts {
     pub in_tokens: u64,
     pub cached_tokens: u64,
     pub out_tokens: u64,
-    /// (provider, fraction of its plan window used, 0..1)
-    pub plan: Option<(String, f64)>,
+    /// (provider, its busiest plan window's short name, fraction used 0..1)
+    pub plan: Option<(String, String, f64)>,
     /// How much of that window this turn used (0..1), when a reading from before the turn
     /// exists, and the window's short name (`5h`, `week`).
     pub plan_added: Option<(f64, String)>,
@@ -42,8 +42,8 @@ fn outcome_mark(f: &SummaryFacts, lk: &Look) -> String {
 }
 
 /// The plan window's text, brought up to secondary once it is 80% used or more.
-fn plan_part(provider: &str, pct: u32, lk: &Look) -> String {
-    let text = plan_text(provider, pct);
+fn plan_part(provider: &str, window: &str, pct: u32, lk: &Look) -> String {
+    let text = plan_text(provider, window, pct);
     if pct >= 80 {
         lk.secondary(&text)
     } else {
@@ -52,7 +52,7 @@ fn plan_part(provider: &str, pct: u32, lk: &Look) -> String {
 }
 
 /// The quiet faint row after a turn: `✓ codex · gpt-6-luna · 14s · in 45K (cached 40K) ·
-/// out 189 · claude plan 32% · 3 files +12 −4`; `■ stopped · 3s` when cancelled; `✗`
+/// out 189 · claude 5h 32% · 3 files +12 −4`; `■ stopped · 3s` when cancelled; `✗`
 /// when it failed. A plan window at 80% or more steps up to secondary. Providers are named,
 /// never coloured.
 pub fn turn_summary(f: &SummaryFacts, style: Style) -> String {
@@ -83,8 +83,8 @@ fn turn_summary_in(f: &SummaryFacts, lk: &Look) -> String {
         parts.push(lk.faint(&format!("in {}{cached}", human_count(f.in_tokens))));
         parts.push(lk.faint(&format!("out {}", human_count(f.out_tokens))));
     }
-    if let Some((p, pct)) = plan_pct(f) {
-        parts.push(plan_part(p, pct, lk));
+    if let Some((p, w, pct)) = plan_pct(f) {
+        parts.push(plan_part(p, w, pct, lk));
     }
     if let Some(files) = files_text(f) {
         parts.push(lk.faint(&files));
@@ -115,8 +115,8 @@ fn turn_closing_in(f: &SummaryFacts, lk: &Look) -> String {
     if let Some(added) = plan_added_text(f) {
         parts.push(lk.faint(&added));
     }
-    if let Some((p, pct)) = plan_pct(f).filter(|(_, pct)| *pct >= 80) {
-        parts.push(plan_part(p, pct, lk));
+    if let Some((p, w, pct)) = plan_pct(f).filter(|(_, _, pct)| *pct >= 80) {
+        parts.push(plan_part(p, w, pct, lk));
     }
     if let Some(files) = files_text(f) {
         parts.push(lk.faint(&files));
@@ -130,20 +130,30 @@ fn turn_closing_in(f: &SummaryFacts, lk: &Look) -> String {
 /// The turn's share of its plan window, `+2% of codex 5h` (`+<1%` under half a percent),
 /// when a reading from before the turn exists.
 pub fn plan_added_text(f: &SummaryFacts) -> Option<String> {
-    let (p, _) = f.plan.as_ref()?;
+    let (p, _, _) = f.plan.as_ref()?;
     let (added, window) = f.plan_added.as_ref()?;
     let pct = (added.clamp(0.0, 1.0) * 100.0).round() as u32;
     let share = if pct == 0 { "<1".to_string() } else { pct.to_string() };
     Some(format!("+{share}% of {p} {window}").trim_end().to_string())
 }
 
-/// The plan window's provider and how full it is, in whole percent (at most 100).
-fn plan_pct(f: &SummaryFacts) -> Option<(&str, u32)> {
-    f.plan.as_ref().map(|(p, used)| (p.as_str(), (used.clamp(0.0, 1.0) * 100.0).round() as u32))
+/// The plan window's provider, its short window name, and how full it is, in whole percent
+/// (at most 100).
+fn plan_pct(f: &SummaryFacts) -> Option<(&str, &str, u32)> {
+    f.plan.as_ref().map(|(p, w, used)| (p.as_str(), w.as_str(), (used.clamp(0.0, 1.0) * 100.0).round() as u32))
 }
 
-fn plan_text(provider: &str, pct: u32) -> String {
-    format!("{provider} plan {pct}%")
+fn plan_text(provider: &str, window: &str, pct: u32) -> String {
+    format!("{provider} {window} {pct}%")
+}
+
+/// A plan window's short name: `five_hour` → `5h`, `seven_day` → `week`.
+pub fn window_name(window: &str) -> String {
+    match window {
+        "five_hour" => "5h".to_string(),
+        "seven_day" => "week".to_string(),
+        w => w.replace('_', " "),
+    }
 }
 
 /// `3 files +12 −4`, or `None` when no file changed.
@@ -163,13 +173,13 @@ mod tests {
     fn turn_summaries() {
         assert_eq!(
             turn_summary(&facts(), OFF),
-            "✓ codex · gpt-6-luna · 14s · in 45K (cached 40K) · out 189 · claude plan 32%"
+            "✓ codex · gpt-6-luna · 14s · in 45K (cached 40K) · out 189 · claude 5h 32%"
         );
         let mut f = facts();
         f.files_changed = Some((3, 12, 4));
         assert_eq!(
             turn_summary(&f, OFF),
-            "✓ codex · gpt-6-luna · 14s · in 45K (cached 40K) · out 189 · claude plan 32% · 3 files +12 −4"
+            "✓ codex · gpt-6-luna · 14s · in 45K (cached 40K) · out 189 · claude 5h 32% · 3 files +12 −4"
         );
         f.files_changed = Some((1, 0, 0));
         f.plan = None;
@@ -194,7 +204,7 @@ mod tests {
         let f = SummaryFacts { requested_model: Some("gpt-6.1-sol".into()), ..facts() };
         assert_eq!(
             turn_summary(&f, OFF),
-            "✓ codex · gpt-6-luna (requested gpt-6.1-sol) · 14s · in 45K (cached 40K) · out 189 · claude plan 32%"
+            "✓ codex · gpt-6-luna (requested gpt-6.1-sol) · 14s · in 45K (cached 40K) · out 189 · claude 5h 32%"
         );
     }
 
@@ -203,9 +213,9 @@ mod tests {
         assert_eq!(turn_closing(&facts(), OFF), "       Worked for 14s · ✓ codex");
         assert_eq!(turn_closing(&SummaryFacts { thoughts: 8, ..facts() }, OFF), "       Worked for 14s · ✓ codex · 8 thoughts in /thinking");
         assert_eq!(turn_closing(&SummaryFacts { thoughts: 1, ..facts() }, OFF), "       Worked for 14s · ✓ codex · 1 thought in /thinking");
-        let busy = SummaryFacts { plan: Some(("claude".into(), 0.91)), files_changed: Some((2, 5, 1)), ..facts() };
-        assert_eq!(turn_closing(&busy, OFF), "       Worked for 14s · ✓ codex · claude plan 91% · 2 files +5 −1");
-        let share = SummaryFacts { plan: Some(("codex".into(), 0.2)), plan_added: Some((0.02, "5h".into())), ..facts() };
+        let busy = SummaryFacts { plan: Some(("claude".into(), "5h".into(), 0.91)), files_changed: Some((2, 5, 1)), ..facts() };
+        assert_eq!(turn_closing(&busy, OFF), "       Worked for 14s · ✓ codex · claude 5h 91% · 2 files +5 −1");
+        let share = SummaryFacts { plan: Some(("codex".into(), "5h".into(), 0.2)), plan_added: Some((0.02, "5h".into())), ..facts() };
         assert_eq!(turn_closing(&share, OFF), "       Worked for 14s · ✓ codex · +2% of codex 5h", "the turn's share of its plan window");
         let tiny = SummaryFacts { plan_added: Some((0.001, "week".into())), ..share };
         assert_eq!(plan_added_text(&tiny).as_deref(), Some("+<1% of codex week"));
@@ -218,7 +228,7 @@ mod tests {
         assert!(on.contains(&lk.faint("Worked for 14s")) && on.contains(&lk.added("✓")), "{on:?}");
         assert_eq!(strip_ansi(&turn_closing(&busy, ON)), turn_closing(&busy, OFF));
         let hot = turn_closing_in(&busy, &lk);
-        assert!(hot.contains(&lk.secondary("claude plan 91%")), "{hot:?}");
+        assert!(hot.contains(&lk.secondary("claude 5h 91%")), "{hot:?}");
         assert!(turn_closing_in(&failed, &lk).contains(&lk.alert("✗")));
     }
 
@@ -235,11 +245,11 @@ mod tests {
         assert!(!s.contains("\x1b[32m") && !s.contains("38;5;"), "{s:?}");
         assert_eq!(strip_ansi(&s), turn_summary(&facts(), OFF));
         assert_eq!(strip_ansi(&turn_summary(&facts(), ON)), turn_summary(&facts(), OFF));
-        let hot = SummaryFacts { plan: Some(("claude".into(), 0.93)), ..facts() };
-        assert!(turn_summary_in(&hot, &lk).contains(&lk.secondary("claude plan 93%")));
-        assert!(turn_summary(&hot, OFF).ends_with("claude plan 93%"));
-        let over = SummaryFacts { plan: Some(("claude".into(), 7.0)), ..facts() };
-        assert!(turn_summary(&over, OFF).ends_with("claude plan 100%"));
+        let hot = SummaryFacts { plan: Some(("claude".into(), "5h".into(), 0.93)), ..facts() };
+        assert!(turn_summary_in(&hot, &lk).contains(&lk.secondary("claude 5h 93%")));
+        assert!(turn_summary(&hot, OFF).ends_with("claude 5h 93%"));
+        let over = SummaryFacts { plan: Some(("claude".into(), "5h".into(), 7.0)), ..facts() };
+        assert!(turn_summary(&over, OFF).ends_with("claude 5h 100%"));
         let stopped = SummaryFacts { cancelled: true, ..facts() };
         assert!(turn_summary_in(&stopped, &lk).starts_with(&lk.alert("■")));
         let bad = SummaryFacts { ok: false, ..facts() };

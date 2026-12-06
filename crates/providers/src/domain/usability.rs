@@ -21,15 +21,20 @@ pub fn allowances_for(credits_env: Option<&str>, avail: &[Availability]) -> Allo
     }
 }
 
+/// Whether a plan label includes the extra-credit models (Max and Ultra do; Pro does not).
+/// The label comes from `claude auth status` (`planTier`, else `subscriptionType`), so it
+/// is re-read on every probe and follows a plan change.
+pub fn plan_includes_extra_credits(plan: &str) -> bool {
+    let plan = plan.to_ascii_lowercase();
+    plan.contains("max") || plan.contains("ultra")
+}
+
 /// Whether the logged-in Claude plan includes Fable (Max and Ultra do; Pro does not).
 fn claude_plan_includes_fable(avail: &[Availability]) -> bool {
     avail.iter().any(|a| {
         a.provider == ProviderId::Claude
             && a.state == State::Ready
-            && a.plan.as_deref().is_some_and(|p| {
-                let p = p.to_ascii_lowercase();
-                p.contains("max") || p.contains("ultra")
-            })
+            && a.plan.as_deref().is_some_and(plan_includes_extra_credits)
     })
 }
 
@@ -76,6 +81,16 @@ mod tests {
         assert!(!allowances_for(Some("0"), &[]).credits);
         assert!(!allowances_for(Some("yes"), &[]).credits);
         assert!(!allowances_for(Some(""), &[]).credits);
+    }
+
+    #[test]
+    fn plan_labels_are_matched_case_insensitively() {
+        for included in ["max_5x", "MAX_5X", "max_20x", "Max 5x", "Ultra", "ULTRA"] {
+            assert!(plan_includes_extra_credits(included), "{included}");
+        }
+        for excluded in ["pro", "Pro", "free", "Team-Premium 5x", ""] {
+            assert!(!plan_includes_extra_credits(excluded), "{excluded}");
+        }
     }
 
     #[test]

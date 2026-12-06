@@ -5,7 +5,7 @@ pub(super) fn full_app() -> App {
     let mut a = app();
     a.fullscreen = true;
     a.git = Some("main ±3".into());
-    a.providers = vec![crate::app::screen_state::ProviderChip { name: "codex".into(), used: Some(71), cooling: None, via: None, credit: None }];
+    a.providers = vec![crate::app::screen_state::ProviderChip { name: "codex".into(), used: Some(71), window: None, other: None, cooling: None, via: None, credit: None }];
     a.show("one\ntwo\nthree");
     a
 }
@@ -122,9 +122,9 @@ fn team_app() -> App {
     a.context = Some(21);
     a.context_tokens = Some(41_203);
     a.providers = vec![
-        ProviderChip { name: "claude".into(), used: Some(42), cooling: None, via: None, credit: None },
-        ProviderChip { name: "codex".into(), used: Some(18), cooling: None, via: None, credit: None },
-        ProviderChip { name: "agy".into(), used: Some(7), cooling: None, via: None, credit: None },
+        ProviderChip { name: "claude".into(), used: Some(42), window: None, other: None, cooling: None, via: None, credit: None },
+        ProviderChip { name: "codex".into(), used: Some(18), window: None, other: None, cooling: None, via: None, credit: None },
+        ProviderChip { name: "agy".into(), used: Some(7), window: None, other: None, cooling: None, via: None, credit: None },
     ];
     let wk = |id: &str, provider: &str, running: bool, age_ms: u64, activity: Option<&str>| WorkerChip {
         id: id.into(),
@@ -159,7 +159,7 @@ fn the_side_panel_shows_the_last_turn_its_plans_and_context() {
         in_tokens: 41_000,
         cached_tokens: 35_260,
         out_tokens: 1_200,
-        plan: Some(("codex".into(), 0.71)),
+        plan: Some(("codex".into(), "5h".into(), 0.71)),
         ..Default::default()
     });
     a.last_route = Some(crate::render::RouteFacts {
@@ -180,7 +180,7 @@ fn the_side_panel_shows_the_last_turn_its_plans_and_context() {
         "time    38s",
         "tokens  41K in · 1.2K out",
         "cache   86% read",
-        "plan    71% of codex",
+        "plan    71% of codex 5h",
         "",
         "PLANS ────────────────────────────",
         "codex   ●●●●●●●○○○  71%",
@@ -543,8 +543,8 @@ fn the_stop_menu_sits_over_the_screen_with_its_own_keys() {
 fn a_provider_cooling_down_shows_a_full_alert_meter_and_when_it_cools() {
     let mut a = full_app();
     a.providers = vec![
-        crate::app::screen_state::ProviderChip { name: "claude".into(), used: None, cooling: Some("1h 12m".into()), via: None, credit: None },
-        crate::app::screen_state::ProviderChip { name: "codex".into(), used: Some(27), cooling: None, via: None, credit: None },
+        crate::app::screen_state::ProviderChip { name: "claude".into(), used: None, window: None, other: None, cooling: Some("1h 12m".into()), via: None, credit: None },
+        crate::app::screen_state::ProviderChip { name: "codex".into(), used: Some(27), window: None, other: None, cooling: None, via: None, credit: None },
     ];
     let panel = panel_of(&render_full(&a, 140, 30, Instant::now(), OFF).0);
     assert!(panel.contains(&"claude  ●●●●●●●●●● cools in 1h 12m".to_string()) && panel.contains(&"codex   ●●●○○○○○○○  27%".to_string()), "{panel:#?}");

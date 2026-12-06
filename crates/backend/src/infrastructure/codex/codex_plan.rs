@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 use serde::Deserialize;
 
-use crate::PlanUsage;
+use crate::domain::plan_usage::{PlanUsage, PlanWindow};
 
 /// One rollout line: `{"type":"event_msg","payload":{"type":"token_count","rate_limits":{..}}}`.
 /// Only the fields read here; anything else (and any other line type) is ignored.
@@ -36,11 +36,11 @@ struct Window {
 
 impl Window {
     /// A window the CLI reported sensibly; a nonsense percentage is dropped, not clamped.
-    fn usage(&self) -> Option<PlanUsage> {
+    fn usage(&self) -> Option<PlanWindow> {
         if !(0.0..=100.0).contains(&self.used_percent) {
             return None;
         }
-        Some(PlanUsage {
+        Some(PlanWindow {
             window: match self.window_minutes {
                 300 => "five_hour".to_owned(),
                 10080 => "seven_day".to_owned(),
@@ -53,14 +53,24 @@ impl Window {
 }
 
 /// The busiest window (highest utilization) of a `token_count` line, as
-/// `claude::plan_of` picks Claude's. Invalid or missing windows do not hide a usable one.
+/// `claude::plan_of` picks Claude's, with the second window carried alongside so the UI
+/// can show both. Invalid or missing windows do not hide a usable one.
 pub fn plan_from_line(line: &str) -> Option<PlanUsage> {
     let limits = serde_json::from_str::<RolloutLine>(line).ok()?.payload?.rate_limits?;
-    [limits.primary, limits.secondary]
-        .iter()
+    let mut windows: Vec<PlanWindow> = [limits.primary, limits.secondary]
+        .into_iter()
         .flatten()
-        .filter_map(Window::usage)
-        .max_by(|a, b| a.utilization.total_cmp(&b.utilization))
+        .filter_map(|w| w.usage())
+        .collect();
+    windows.sort_by(|a, b| b.utilization.total_cmp(&a.utilization));
+    let mut it = windows.into_iter();
+    let busy = it.next()?;
+    Some(PlanUsage {
+        window: busy.window,
+        utilization: busy.utilization,
+        resets_at: busy.resets_at,
+        other: it.next(),
+    })
 }
 
 /// Read at most a few of the most recently modified rollouts. A recent session
@@ -139,6 +149,10 @@ mod tests {
         assert_eq!(plan.window, "seven_day");
         assert_eq!(plan.utilization, 0.21);
         assert_eq!(plan.resets_at, Some(1795508228));
+        let other = plan.other.as_ref().unwrap();
+        assert_eq!(other.window, "five_hour");
+        assert_eq!(other.utilization, 0.15);
+        assert_eq!(other.resets_at, Some(1795124089));
     }
 
     #[test]

@@ -327,6 +327,11 @@ pub struct App {
 pub struct ProviderChip {
     pub name: String,
     pub used: Option<u8>,
+    /// Short name of the window `used` is from (`5h`, `week`).
+    pub window: Option<String>,
+    /// The second plan window the CLI reported (percent, short name), so the panel can
+    /// show both numbers at once.
+    pub other: Option<(u8, String)>,
     pub cooling: Option<String>,
     /// The CLI behind it when the name does not say (see `AvailRow::via`).
     pub via: Option<String>,

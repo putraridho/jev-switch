@@ -97,7 +97,7 @@ mod render_cost {
         a.sent = 3;
         a.providers = ["claude", "codex", "gemini", "grok"]
             .iter()
-            .map(|n| ProviderChip { name: (*n).into(), used: Some(40), cooling: None, via: None, credit: None })
+            .map(|n| ProviderChip { name: (*n).into(), used: Some(40), window: None, other: None, cooling: None, via: None, credit: None })
             .collect();
         let line = format!("\x1b[38;2;242;239;232m{}\x1b[0m", "words in the conversation ".repeat(10));
         a.show(&vec![line.as_str(); 2_000].join("\n"));

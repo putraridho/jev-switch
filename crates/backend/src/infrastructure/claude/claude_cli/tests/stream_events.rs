@@ -29,6 +29,11 @@ fn recorded_turn_parses_to_tool_plan_text_finish() {
     assert!(matches!(&events[0], Event::Tool(s) if s.starts_with("Read ") && s.ends_with("/spike/a.txt")));
     assert!(matches!(&events[1], Event::Plan(p)
         if p.window == "seven_day" && (p.utilization - 0.29).abs() < 1e-9 && p.resets_at == Some(1795114800)));
+    let Event::Plan(p) = &events[1] else { panic!("{:?}", events[1]) };
+    let other = p.other.as_ref().unwrap();
+    assert_eq!(other.window, "five_hour");
+    assert!((other.utilization - 0.05).abs() < 1e-9);
+    assert_eq!(other.resets_at, Some(1794870000));
     assert_eq!(events[2], Event::Text("hello".into()));
     let Event::Finished(f) = &events[3] else { panic!("{:?}", events[3]) };
     assert_eq!(f.text, "hello");

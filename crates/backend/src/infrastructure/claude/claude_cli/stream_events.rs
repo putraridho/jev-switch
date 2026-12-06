@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use super::tool_summary::tool_summary;
 use crate::infrastructure::usage_measurement::measurement_of;
-use crate::{Event, Finish, PlanUsage, Usage};
+use crate::{Event, Finish, PlanUsage, PlanWindow, Usage};
 use jev_shared::domain::limit_notice::is_limit_message;
 
 fn count(v: &Value, key: &str) -> u64 {
@@ -160,19 +160,24 @@ pub(super) fn result_event(ev: &Value) -> Event {
     Event::Finished(Finish { text, session_id: ev["session_id"].as_str().map(String::from), usage: usage_of(ev) })
 }
 
-/// The busiest plan window (highest utilization) from a `rate_limit_event`.
+/// The busiest plan window (highest utilization) from a `rate_limit_event`, with the second
+/// window carried alongside so the UI can show both.
 pub(super) fn plan_of(ev: &Value) -> Option<PlanUsage> {
     let windows = ev["rate_limit_info"]["unifiedWindows"].as_object()?;
-    let (name, w) = windows
+    let mut windows: Vec<PlanWindow> = windows
         .iter()
-        .filter_map(|(k, w)| Some((k, w, w["utilization"].as_f64()?)))
-        .max_by(|a, b| a.2.total_cmp(&b.2))
-        .map(|(k, w, _)| (k, w))?;
-    Some(PlanUsage {
-        window: name.clone(),
-        utilization: w["utilization"].as_f64()?,
-        resets_at: w["resetsAt"].as_u64(),
-    })
+        .filter_map(|(k, w)| {
+            Some(PlanWindow {
+                window: k.clone(),
+                utilization: w["utilization"].as_f64()?,
+                resets_at: w["resetsAt"].as_u64(),
+            })
+        })
+        .collect();
+    windows.sort_by(|a, b| b.utilization.total_cmp(&a.utilization));
+    let mut it = windows.into_iter();
+    let busy = it.next()?;
+    Some(PlanUsage { window: busy.window, utilization: busy.utilization, resets_at: busy.resets_at, other: it.next() })
 }
 
 /// The exit code a failed command's result names on its first line (`Exit code 101`, or
