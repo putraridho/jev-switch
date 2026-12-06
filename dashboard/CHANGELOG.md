@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.32.0
+
 - When a turn hands work to workers, the routing view turns into the planner: the provider
   planning sits in the middle with a moon for each worker, labelled with its brief and
   whether it's working, done or failed, and a light runs out to each one still working.
