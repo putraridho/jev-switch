@@ -103,8 +103,51 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # Flashboard is a Linux-only Tauri app (dashboard/README.md) and is not part of the
+  # jev-code archives. Advisory: if this fails, the jev-code release still goes out.
+  dashboard:
+    name: build (flashboard linux-x86_64)
+    needs: prepare
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.95.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Flashboard system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: dashboard/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: dashboard/pnpm-lock.yaml
+      - name: Install the UI
+        run: pnpm --dir dashboard install --frozen-lockfile
+      - name: Build the UI and the shell
+        run: |
+          pnpm --dir dashboard build
+          pnpm --dir dashboard tauri build --no-bundle -- --profile dist --locked
+      - name: Package
+        run: dashboard/scripts/package-release.sh "${{ needs.prepare.outputs.tag }}" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jev-dashboard-linux-x86_64
+          path: dist/jev-dashboard-*
+          if-no-files-found: error
+
   publish:
-    needs: [prepare, build]
+    needs: [prepare, build, dashboard]
     runs-on: ubuntu-latest
     permissions:
       contents: write

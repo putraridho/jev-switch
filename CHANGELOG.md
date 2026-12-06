@@ -4,6 +4,12 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.34.1
+
+Flashboard ships a Linux release build.
+
+- **Flashboard has a Linux release download.** Every release now attaches `jev-dashboard-vX.Y.Z-linux-x86_64.tar.gz` next to the jev-code archives. Extract it and run the `install.sh` inside with no Rust, pnpm or source tree: it writes the binary to `~/.local/bin`, adds the launcher entry and icons, and takes `--uninstall`. The build is advisory, so a Flashboard failure never blocks a jev-code release.
+
 ## 1.34.0
 
 DeepSeek runs on its own harness, and can plan orchestrated turns.

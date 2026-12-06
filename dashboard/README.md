@@ -4,6 +4,23 @@ A small desktop instrument that shows how much of your coding-assistant plans an
 you have used: Claude, Codex, Antigravity and DeepSeek today. It is a Tauri app (Rust shell, Svelte UI)
 in the `jev-router` workspace. Linux only.
 
+## Install from a release
+
+Each [jev-code release](https://github.com/putraridho/jev-switch/releases) attaches the Linux
+build as `jev-dashboard-vX.Y.Z-linux-x86_64.tar.gz`, next to its `.sha256`:
+
+```sh
+base=https://github.com/putraridho/jev-switch/releases/download/vX.Y.Z
+curl -fLO "$base/jev-dashboard-vX.Y.Z-linux-x86_64.tar.gz"
+sha256sum -c jev-dashboard-vX.Y.Z-linux-x86_64.tar.gz.sha256
+tar -xzf jev-dashboard-vX.Y.Z-linux-x86_64.tar.gz
+./jev-dashboard-vX.Y.Z-linux-x86_64/install.sh          # into ~/.local/bin
+./jev-dashboard-vX.Y.Z-linux-x86_64/install.sh --uninstall
+```
+
+No Rust, pnpm or source tree is needed. The installer takes an optional destination as its
+last argument. Only Linux x86_64 is built; there is no macOS or Windows release of Flashboard.
+
 ## Build and install
 
 ```sh
