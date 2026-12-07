@@ -397,78 +397,170 @@ const harnessNotes = [
   `✓ auto-allowed ${SVELTE_CHECK}`,
 ];
 
-/** A big live turn of every kind of step, for the rail's star map (80 calls). */
+/** A big live turn of every kind of step in seven phases, each closed by a task-list
+ * update, for the rail's star map (81 calls, the design's reference turn: 32 runs, 20 rail
+ * marks). */
+const BIG_TURN_PHASES = [
+  "search search search search read search other search read web search read search task",
+  "search search read read search read search search read search search task",
+  "read read search search handoff task",
+  "new edit edit edit edit read edit other read edit edit task",
+  "search search search edit edit edit read search edit edit read search search task",
+  "command failed command read other read edit edit command task",
+  "search search read read edit search edit web other read command search running",
+];
+const BIG_TURN_READS = [
+  "store.ts",
+  "index.ts",
+  "types.ts",
+  "../../../routes/settings/+page.svelte",
+  "../../components/settings/Providers.svelte",
+  "../../components/settings/Routing.svelte",
+  "../persist.ts",
+  "../../api/settings.ts",
+  "defaults.ts",
+  "../../components/settings/Appearance.svelte",
+  "migrate.ts",
+  "../../../../tests/settings.store.test.ts",
+  "store.ts",
+  "../../chat/session.ts",
+  "routing.ts",
+  "providers.ts",
+  "appearance.ts",
+  "migrate.ts",
+  "../../../../CHANGELOG.md",
+];
+const BIG_TURN_SEARCHES = [
+  "settingsStore",
+  "useSettings(",
+  "stores/settings",
+  "routing.weights",
+  "persistKey",
+  "providers.order",
+  "subscribe(settings",
+  "$settings.",
+  "settings.update(",
+  "theme",
+  "migrateSettings",
+  "SETTINGS_VERSION",
+  "export const settings",
+  "derived(settings",
+  "apiKeys",
+  "settings.set(",
+  "routingDefaults",
+  "appearance.density",
+  "loadSettings",
+  "saveSettings",
+  "settingsSchema",
+  "notify",
+  "resetSettings",
+  "onSettingsChange",
+  "useSettings(",
+  "providers",
+  "useSettings(",
+];
+const BIG_TURN_EDITS: readonly [string, number, number][] = [
+  ["routing.ts", 48, 0],
+  ["providers.ts", 61, 0],
+  ["appearance.ts", 33, 0],
+  ["index.ts", 24, 96],
+  ["store.ts", 12, 40],
+  ["types.ts", 9, 3],
+  ["../persist.ts", 6, 2],
+  ["../../../routes/settings/+page.svelte", 4, 4],
+  ["../../components/settings/Providers.svelte", 3, 3],
+  ["../../components/settings/Routing.svelte", 3, 3],
+  ["../../components/settings/Appearance.svelte", 2, 2],
+  ["../../chat/session.ts", 2, 2],
+  ["../../api/settings.ts", 5, 1],
+  ["migrate.ts", 14, 2],
+  ["index.ts", 3, 1],
+  ["../../../../CHANGELOG.md", 4, 0],
+];
+const BIG_TURN_OTHERS = [
+  "LS src/lib/stores/settings/",
+  "mcp__ide__getDiagnostics src/lib/stores/settings",
+  "mcp__ide__getDiagnostics src/lib/stores/settings",
+  "AskUserQuestion Keep the old import path as a shim?",
+];
 const bigTurn = (): ChatToolCall[] => {
-  const files = [
-    "store.ts",
-    "sections/theme.ts",
-    "sections/limits.ts",
-    "sections/keys.ts",
-    "index.ts",
-  ];
-  const out: ChatToolCall[] = [];
-  range(80).forEach((i) => {
-    const file = `src/lib/stores/settings/${files[i % files.length] ?? "x.ts"}`;
-    switch (i % 10) {
-      case 0:
-      case 3:
-        out.push(tool(`Read ${file}`));
-        break;
-      case 1:
-        out.push(tool(`Grep settings.update.*${String(i)}`));
-        break;
-      case 2:
-        out.push({
-          summary: `Edit ${file}`,
-          ok: true,
-          output_preview: null,
-          edit: {
-            path: file,
-            removed: range(i % 7).map((k) => `old ${String(k)}`),
-            added: range((i * 7) % 40).map((k) => `new ${String(k)}`),
-          },
-        });
-        break;
-      case 4:
-        out.push(
-          tool(
-            i % 20 === 4 ? "Bash pnpm test settings" : "Bash pnpm tsc --noEmit",
-            i !== 24,
-            i === 24 ? "Exit code 2" : null,
-          ),
-        );
-        break;
-      case 5:
-        out.push(tool("TodoWrite"));
-        break;
-      case 6:
-        out.push(tool(`WebFetch https://svelte.dev/docs/runes#${String(i)}`));
-        break;
-      case 7:
-        out.push({
-          summary: `Write src/lib/stores/settings/part-${String(i)}.test.ts`,
-          ok: true,
-          output_preview: null,
-          edit: {
-            path: `src/lib/stores/settings/part-${String(i)}.test.ts`,
-            removed: [],
-            added: range(30 + i).map((k) => `line ${String(k)}`),
-          },
-        });
-        break;
-      case 8:
-        out.push(tool(`Glob src/lib/stores/**/*${String(i)}.ts`));
-        break;
-      default:
-        out.push(
-          i === 49
-            ? tool("mcp__jev__delegate Tests for the limits section · w2 Codex")
-            : tool(`mcp__github__get_pr ${String(2590 + i)}`),
-        );
-    }
+  const dir = "src/lib/stores/settings/";
+  const path = (p: string): string =>
+    p.startsWith("../")
+      ? new URL(p, `file:///${dir}`).pathname.slice(1)
+      : `${dir}${p}`;
+  const next = { read: 0, search: 0, edit: 0, other: 0, web: 0, command: 0 };
+  const edit = (
+    file: string,
+    added: number,
+    removed: number,
+  ): ChatToolCall => ({
+    summary: `Edit ${file}`,
+    ok: true,
+    output_preview: null,
+    edit: {
+      path: file,
+      removed: range(removed).map((k) => `old ${String(k)}`),
+      added: range(added).map((k) => `new ${String(k)}`),
+    },
   });
-  out.push(tool("Bash pnpm vitest run src/lib/stores", null));
-  return out;
+  const commands = [
+    "pnpm check",
+    "pnpm test settings",
+    "pnpm test settings",
+    "pnpm vitest run src/lib/stores/settings",
+  ];
+  return BIG_TURN_PHASES.flatMap((phase) =>
+    phase.split(" ").map((kind): ChatToolCall => {
+      switch (kind) {
+        case "task":
+          return tool("TodoWrite");
+        case "search":
+          return tool(`Grep ${BIG_TURN_SEARCHES[next.search++] ?? "settings"}`);
+        case "read":
+          return tool(
+            `Read ${path(BIG_TURN_READS[next.read++] ?? "store.ts")}`,
+          );
+        case "other":
+          return tool(BIG_TURN_OTHERS[next.other++] ?? "LS src/");
+        case "web":
+          return tool(
+            next.web++ === 0
+              ? "WebFetch https://svelte.dev/docs/svelte/stores"
+              : "WebFetch https://svelte.dev/docs/svelte/context",
+          );
+        case "new": {
+          const file = path("notify.ts");
+          return {
+            summary: `Write ${file}`,
+            ok: true,
+            output_preview: null,
+            edit: {
+              path: file,
+              removed: [],
+              added: range(18).map((k) => `line ${String(k)}`),
+            },
+          };
+        }
+        case "edit": {
+          const change = BIG_TURN_EDITS[next.edit++] ?? ["store.ts", 1, 1];
+          return edit(path(change[0]), change[1], change[2]);
+        }
+        case "handoff":
+          return tool("mcp__jev__delegate Tests for the split · w2 Codex");
+        case "command":
+          return tool(`Bash ${commands[next.command++] ?? "pnpm check"}`);
+        case "failed":
+          return tool(
+            "Bash pnpm test settings",
+            false,
+            "Exit code 1\n1 failing: migrate v2→v3",
+          );
+        default:
+          return tool("Grep settings in CHANGELOG.md", null);
+      }
+    }),
+  );
 };
 
 const LONG_COMMAND = [
@@ -1079,3 +1171,6 @@ export function withChatScenario(
     seed: layer.seed ?? {},
   };
 }
+
+/** The live turns behind `bigturn` and `agentturn`, for the star map's tests. */
+export const turnFixtures = { bigturn: bigTurn, agentturn: harnessLive };

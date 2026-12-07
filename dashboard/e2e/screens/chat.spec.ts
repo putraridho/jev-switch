@@ -92,30 +92,130 @@ test("the long Antigravity turn stays calm in the dark at compact and wide+", as
   }
 });
 
-test("the turn's stars: a card on hover, zoom with the wheel, a larger view with a legend", async ({
+/** The rail's turn map, once it has measured itself and drawn. */
+async function turnMap(page: Page) {
+  const map = page.getByRole("slider", { name: /^Turn map/ }).first();
+  await expect(map.locator(".mark").first()).toBeAttached();
+  return map;
+}
+
+test("the turn map: a card on hover, zoom, pan, rotate and reset, then the larger view", async ({
   page,
 }) => {
   await openChat(page, "bigturn", "light", 1440);
-  const stars = page.getByRole("group", { name: /This turn's 81 steps/ });
-  await expect(stars).toBeVisible();
-  await stars.locator('[data-star="22"]').hover({ force: true });
-  await expect(page.locator(".card")).toContainText("Edit");
-  const before = await stars.locator("svg > g").getAttribute("transform");
-  const box = await stars.boundingBox();
-  if (box === null) throw new Error("no frame");
+  const map = await turnMap(page);
+  await expect(map).toHaveAccessibleDescription(
+    /^This turn: 81 steps in 7 phases, now searching settings in CHANGELOG\.md, 1 failed command\b/,
+  );
+  await expect(map.locator(".mark")).toHaveCount(20);
+  // No stars, spikes or crosses: every mark is a circle, a square or a triangle.
+  await expect(map.locator(".mark polygon, .mark line")).toHaveCount(0);
+  const failed = map.locator('.mark[data-kind="failed"]');
+  const box = await failed.boundingBox();
+  if (box === null) throw new Error("no failed mark");
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.locator(".card")).toContainText("Command failed");
+  await expect(page.locator("section").filter({ has: map })).toHaveScreenshot(
+    "turnmap-rail-hover-light.png",
+  );
+
+  const where = () => failed.getAttribute("transform");
+  const before = await where();
+  const frame = await map.boundingBox();
+  if (frame === null) throw new Error("no map");
+  const mid = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
+  await page.mouse.move(mid.x, mid.y);
   await page.mouse.wheel(0, -300);
-  await expect
-    .poll(() => stars.locator("svg > g").getAttribute("transform"))
-    .not.toBe(before);
-  await page.getByRole("button", { name: "Expand" }).click();
+  await expect.poll(where).not.toBe(before);
+  const zoomed = await where();
+  await page.mouse.down();
+  await page.mouse.move(mid.x + 30, mid.y + 10, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(where).not.toBe(zoomed);
+  await map.dblclick({ position: { x: 4, y: 4 } });
+  await expect.poll(where).toBe(before);
+  await map.focus();
+  await page.keyboard.press("r");
+  await expect.poll(where).not.toBe(before);
+  await page.keyboard.press("0");
+  await expect.poll(where).toBe(before);
+  await page.keyboard.press("+");
+  await expect.poll(where).not.toBe(before);
+  await page.getByRole("button", { name: "Reset view" }).click();
+  await expect.poll(where).toBe(before);
+
+  await page.getByRole("button", { name: "Open turn map, 81 steps" }).click();
   const dialog = page.getByRole("dialog", { name: "This turn" });
   await expect(
-    dialog.getByRole("list", { name: "What the stars mean" }),
+    dialog.getByRole("list", { name: "What the marks mean" }),
   ).toBeVisible();
+  await expect(dialog.locator(".mark")).toHaveCount(32);
   await expectNoAxeViolations(page);
   await expect(page).toHaveScreenshot("chat-bigturn-expanded-1440.png");
 });
+
+test("the turn map walks its marks by keyboard and says each one", async ({
+  page,
+}) => {
+  await openChat(page, "bigturn", "dark", 1440);
+  await turnMap(page);
+  await page.getByRole("button", { name: "Open turn map, 81 steps" }).click();
+  const dialog = page.getByRole("dialog", { name: "This turn" });
+  const map = dialog.getByRole("slider", { name: "Turn map" });
+  await expect(map.locator(".mark").first()).toBeAttached();
+  await map.focus();
+  await page.keyboard.press("Home");
+  await expect(dialog.locator(".card")).toContainText("Look · 13 steps");
+  for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
+  await expect(dialog.locator(".card")).toContainText("Write · 5 steps");
+  await expect(map.locator(".phase")).toBeVisible();
+  await expect(dialog.locator("[aria-live=polite]")).toContainText(
+    "Write · 5 steps, steps 33–37 of 81",
+  );
+  await expect(dialog.locator(".stars")).toHaveScreenshot(
+    "turnmap-expanded-focus-dark.png",
+  );
+  await page.keyboard.press("End");
+  await expect(dialog.locator(".card")).toContainText("Running · search");
+  await expect(
+    dialog
+      .getByRole("list", { name: "Steps of this turn" })
+      .getByRole("listitem"),
+  ).toHaveCount(32);
+  await expectNoAxeViolations(page);
+});
+
+for (const scenario of ["bigturn", "agentturn"] as const) {
+  for (const theme of themes) {
+    test(`the turn map of ${scenario} in the ${theme} rail and larger view`, async ({
+      page,
+    }) => {
+      await openChat(page, scenario, theme, 1440);
+      const map = await turnMap(page);
+      await expect(map).toHaveScreenshot(
+        `turnmap-rail-${scenario}-${theme}.png`,
+      );
+      await map.focus();
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("dialog", { name: "This turn" });
+      const big = dialog.getByRole("slider", { name: "Turn map" });
+      await expect(big.locator(".mark").first()).toBeAttached();
+      await expect(big).toHaveScreenshot(
+        `turnmap-expanded-${scenario}-${theme}.png`,
+      );
+      if (scenario === "bigturn") {
+        const write = big.locator('.mark[data-mark="6"]');
+        const box = await write.boundingBox();
+        if (box === null) throw new Error("no mark");
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await expect(dialog.locator(".card")).toContainText("+184");
+        await expect(dialog.locator(".stars")).toHaveScreenshot(
+          `turnmap-hover-${theme}.png`,
+        );
+      }
+    });
+  }
+}
 
 test("sessions are reachable below 1280 px: drawer at compact, icon column at wide (UI-02)", async ({
   page,

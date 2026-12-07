@@ -44,9 +44,8 @@
       steps: string;
       plan: string;
       rows: readonly StepRow[];
-      /** The calls behind the rows, one star each, and what seeds their layout. */
+      /** The calls behind the rows, drawn as the turn's star map. */
       tools: readonly ChatToolCall[];
-      seed: string;
     } | null;
     /** The time a limited provider is back, by provider ("4:10 PM"). */
     limits?: Partial<Record<ProviderKey, string>>;
@@ -148,7 +147,7 @@
     <section class="block">
       <h2 class="label">This turn</h2>
       {#if turn.tools.length > 0}
-        <TurnStars tools={turn.tools} seed={turn.seed} live />
+        <TurnStars tools={turn.tools} time={turn.time} live />
       {/if}
       <dl class="turn">
         <dt>Time</dt>

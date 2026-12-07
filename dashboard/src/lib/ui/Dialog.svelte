@@ -19,6 +19,8 @@
     /** Defaults to true, so mounting it opens it; set false to close with its exit. */
     open?: boolean;
     title: string;
+    /** A quiet line beside the title ("81 steps · 4m 12s"). */
+    meta?: string;
     onclose: () => void;
     /** `alertdialog` for a confirmation that interrupts. */
     role?: "dialog" | "alertdialog";
@@ -31,6 +33,7 @@
   const {
     open = true,
     title,
+    meta,
     onclose,
     role = "dialog",
     children,
@@ -62,7 +65,10 @@
   >
     <div class="scrim" role="presentation" onclick={onclose}></div>
     <div class="box" bind:this={box}>
-      <h2 id="{uid}-title">{title}</h2>
+      {#if meta}<div class="head">
+          <h2 id="{uid}-title">{title}</h2>
+          <p class="meta">{meta}</p>
+        </div>{:else}<h2 id="{uid}-title">{title}</h2>{/if}
       {#if children}<div class="body" id="{uid}-body">
           {@render children()}
         </div>{/if}
@@ -141,6 +147,26 @@
     font-size: var(--text-title);
     font-weight: var(--text-title-weight);
     line-height: var(--text-title-line);
+  }
+
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-4);
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: var(--space-3);
+  }
+
+  .head h2 {
+    margin: 0;
+  }
+
+  .meta {
+    margin: 0;
+    color: var(--color-muted);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm-line);
   }
 
   .body {

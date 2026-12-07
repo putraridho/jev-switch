@@ -298,7 +298,6 @@
           plan: "",
           rows: liveRows,
           tools: chat.state.streaming_tools,
-          seed: `${chat.state.session_path ?? ""}#${String(messages.length)}`,
         }
       : null,
   );
