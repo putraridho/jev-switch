@@ -18,7 +18,7 @@
     stale: "◌",
     error: "✗",
     off: "○",
-    unchecked: "–",
+    unchecked: "·",
   };
 </script>
 
@@ -32,20 +32,22 @@
 </span>
 
 <style>
+  /* SettingsV3 Status: 13 regular, the mark bold, 5 between, on the text's baseline. */
   .chip {
     display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
+    align-items: baseline;
+    gap: var(--space-1-25);
     min-width: 0;
     max-width: 100%;
     color: var(--color-muted);
-    font-size: var(--text-micro);
-    font-weight: var(--text-sm-weight-strong);
+    font-size: var(--text-sm);
+    font-weight: var(--text-sm-weight);
     line-height: var(--text-micro-line);
   }
 
   .mark {
     flex-shrink: 0;
+    font-weight: var(--weight-bold);
   }
 
   .label {
@@ -71,13 +73,14 @@
   .dots {
     display: inline-flex;
     flex-shrink: 0;
-    gap: calc(var(--space-1) / 2);
+    align-self: center;
+    gap: var(--space-half);
   }
 
   .dots i {
-    width: 3px;
-    height: 3px;
-    background: currentColor;
+    width: 4px;
+    height: 4px;
+    background: var(--color-ink);
     border-radius: var(--radius-full);
     animation: pulse calc(3 * 110ms) steps(1) infinite;
   }
@@ -102,6 +105,12 @@
   @media (prefers-reduced-motion: reduce) {
     .dots i {
       animation: none;
+    }
+    .dots i:nth-child(2) {
+      opacity: 0.55;
+    }
+    .dots i:nth-child(3) {
+      opacity: 0.25;
     }
   }
 </style>

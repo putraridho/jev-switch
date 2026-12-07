@@ -50,13 +50,7 @@
     />
   </label>
   <div class="chips">
-    <SegmentedControl
-      legend="Show"
-      {options}
-      {value}
-      stretch={viewport.compact}
-      onchange={onfilter}
-    />
+    <SegmentedControl legend="Show" {options} {value} onchange={onfilter} />
   </div>
 </div>
 
@@ -65,8 +59,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-3);
-    padding-bottom: var(--space-4);
+    gap: var(--space-2-5);
+    padding-bottom: var(--space-3-5);
   }
 
   .filter {
@@ -76,7 +70,7 @@
     gap: var(--space-2);
     max-width: 17.5rem;
     height: var(--control-h);
-    padding-inline: var(--space-3);
+    padding-inline: var(--space-2-5);
     background: var(--color-paper);
     border: var(--outline) solid var(--color-border-strong);
     border-radius: var(--radius-control);
@@ -88,7 +82,9 @@
   }
 
   .icon {
-    color: var(--color-muted);
+    color: var(
+      --color-border-strong
+    ); /* a decorative glyph (aria-hidden), faint */
     font-size: var(--text-micro);
   }
 

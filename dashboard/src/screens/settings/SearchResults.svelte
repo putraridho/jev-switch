@@ -7,6 +7,7 @@
   import { resultTitle, type SearchResult } from "../../lib/settings/search";
   import Highlight from "../../lib/ui/Highlight.svelte";
   import Panel from "../../lib/ui/Panel.svelte";
+  import Glyph from "./Glyph.svelte";
   import SettingItem from "./SettingItem.svelte";
 
   interface Props {
@@ -74,7 +75,8 @@
           }}>Open ›</button
         >
       {/snippet}
-      <Panel title={pages[group.page].title} action={open}>
+      {#snippet glyph()}<Glyph page={group.page} />{/snippet}
+      <Panel title={pages[group.page].title} action={open} icon={glyph} ruled>
         {#each group.hits as hit, at (at)}
           {#if hit.kind === "setting"}
             <SettingItem id={hit.id} {query} />
@@ -108,18 +110,21 @@
     max-width: var(--settings-content-max);
   }
 
+  /* SettingsV3 search head: serif 34 (28 at compact), the note on its baseline, 16 above
+     the first group. */
   .head {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--space-2) var(--space-3);
+    gap: var(--space-2-5);
+    margin-bottom: calc(var(--space-4) - var(--panel-gap));
   }
 
   h1 {
     font-family: var(--font-serif);
-    font-size: var(--title-lg);
+    font-size: var(--text-34);
     font-weight: var(--title-xl-weight);
-    line-height: var(--title-lg-line);
+    line-height: var(--line-title);
   }
 
   h1:focus {
@@ -129,14 +134,15 @@
   .note {
     color: var(--color-muted);
     font-size: var(--text-sm);
+    line-height: var(--line-normal);
   }
 
   .empty {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: var(--space-3);
-    padding: var(--space-8) var(--panel-pad);
+    gap: var(--space-2-5);
+    padding: var(--space-10) var(--panel-pad);
     background: var(--color-panel);
     border: var(--rule) solid var(--color-rule);
     border-radius: var(--radius-panel);
@@ -145,13 +151,20 @@
   .empty h2 {
     margin: 0;
     font-family: var(--font-serif);
-    font-size: var(--text-title);
+    font-size: var(--text-30);
     font-weight: var(--title-xl-weight);
+    line-height: var(--line-title);
   }
 
   .empty p {
-    max-width: 28rem;
+    max-width: 27.5rem;
     color: var(--color-muted);
+  }
+
+  @media (--compact) {
+    h1 {
+      font-size: var(--text-28);
+    }
   }
 
   .suggestion {

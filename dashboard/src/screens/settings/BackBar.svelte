@@ -22,7 +22,7 @@
 <style>
   .bar {
     position: sticky;
-    top: 0;
+    top: var(--header-stuck, 0);
     z-index: 3;
     display: flex;
     align-items: center;

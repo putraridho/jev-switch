@@ -2,8 +2,7 @@
 // word, and when it last updated (or why not), from the same snapshot Usage shows.
 
 import { planName, providerName, setupCopy, unavailableCopy } from "../copy";
-import { age } from "../format";
-import type { HourCycle } from "../ipc/bindings/HourCycle";
+import { ago } from "../format";
 import type { ProviderKey } from "../ipc/bindings/ProviderKey";
 import type { ProviderView } from "../ipc/bindings/ProviderView";
 import type { StatusKind } from "../ui/types";
@@ -20,8 +19,8 @@ export type ProviderStatus = {
   plan: string | null;
 };
 
-function updated(at: number, now: number, hour: HourCycle): string {
-  const said = age(at, now, hour);
+function updated(at: number, now: number): string {
+  const said = ago(at, now);
   return said === "just now" ? "Updated just now" : `Updated ${said}`;
 }
 
@@ -30,7 +29,6 @@ export function providerStatus(
   provider: ProviderKey,
   view: ProviderView | undefined,
   now: number,
-  hour: HourCycle,
 ): ProviderStatus {
   const usage = view?.usage ?? { state: "pending" };
   const checking = view?.refresh.in_flight === true;
@@ -47,7 +45,7 @@ export function providerStatus(
       return {
         kind: checking ? "checking" : "ok",
         word: checking ? "Checking…" : "Connected",
-        when: updated(usage.reading.observed_at, now, hour),
+        when: updated(usage.reading.observed_at, now),
         alert: false,
         plan: usage.reading.plan === null ? null : planName(usage.reading.plan),
       };
@@ -59,7 +57,7 @@ export function providerStatus(
           : usage.cause.kind === "failing"
             ? "Can't reach"
             : "Quiet",
-        when: `Last data ${age(usage.reading.observed_at, now, hour)}`,
+        when: `Last data ${ago(usage.reading.observed_at, now)}`,
         alert: false,
         plan: usage.reading.plan === null ? null : planName(usage.reading.plan),
       };

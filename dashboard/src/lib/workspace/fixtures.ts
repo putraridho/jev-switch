@@ -5,6 +5,7 @@
 //   empty      nothing configured anywhere
 //   error      the lists cannot be read
 //   reloading  a reload (or a sign-in check) never finishes, to show "Checking…"
+//   changed    svelte-a11y's SKILL.md was edited on disk: a reload finds it changed
 
 import type {
   McpList,
@@ -14,13 +15,15 @@ import type {
 } from "./types";
 
 /** A named workspace state. */
-export type WorkspaceFixtureName = "full" | "empty" | "error" | "reloading";
+export type WorkspaceFixtureName =
+  "full" | "empty" | "error" | "reloading" | "changed";
 
 export const workspaceFixtureNames: readonly WorkspaceFixtureName[] = [
   "full",
   "empty",
   "error",
   "reloading",
+  "changed",
 ];
 
 /** Everything one mock answers from. */
@@ -32,6 +35,8 @@ export type WorkspaceScript = {
   failLists: boolean;
   /** Reload and the sign-in check never finish. */
   hangReload: boolean;
+  /** A skill whose description reads differently from the second read on. */
+  editedSkill: { name: string; description: string } | null;
 };
 
 const folder = "/workspace/project";
@@ -267,6 +272,14 @@ function script(name: WorkspaceFixtureName): WorkspaceScript {
       : structuredClone(permissions),
     failLists: name === "error",
     hangReload: name === "reloading",
+    editedSkill:
+      name === "changed"
+        ? {
+            name: "svelte-a11y",
+            description:
+              "Checks Svelte components against WCAG 2.2 AA and fixes what it can",
+          }
+        : null,
   };
 }
 

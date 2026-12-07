@@ -353,7 +353,17 @@ export function createMockWorkspaceClient(
       return Promise.resolve(ok(null));
     },
 
-    skillsList: () => listOutcome(skills),
+    skillsList: () => {
+      const outcome = listOutcome(skills);
+      const edited = script.editedSkill;
+      if (edited !== null)
+        skills.skills = skills.skills.map((skill) =>
+          skill.name === edited.name
+            ? { ...skill, description: edited.description }
+            : skill,
+        );
+      return outcome;
+    },
     skillsPreview: (source) => Promise.resolve(previewSkill(source)),
     skillsAdd: (source, target, name) => {
       const preview = previewSkill(source);

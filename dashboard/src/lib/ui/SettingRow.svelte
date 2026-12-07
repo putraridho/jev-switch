@@ -28,6 +28,14 @@
     control?: Snippet<[RowIds]>;
     /** Search words to mark in the label and helper. */
     highlight?: string;
+    /** A name rather than a setting (a provider): the label at 600. */
+    strong?: boolean;
+    /** At compact, the control sits level with the label instead of centred. */
+    top?: boolean;
+    /** Draws the helper (same words as `helper`, with parts styled), when not searching. */
+    helperView?: Snippet;
+    /** A fact row (48 tall: Version) or a source row (52 tall, the helper in mono 12). */
+    variant?: "setting" | "fact" | "source";
   }
 
   const {
@@ -40,6 +48,10 @@
     stack = false,
     control,
     highlight = "",
+    strong = false,
+    top = false,
+    helperView,
+    variant = "setting",
   }: Props = $props();
 
   const uid = $props.id();
@@ -49,7 +61,16 @@
   });
 </script>
 
-<div class="row fb-setting-row" class:dependent class:dimmed class:stack>
+<div
+  class="row fb-setting-row"
+  class:dependent
+  class:dimmed
+  class:stack
+  class:strong
+  class:top
+  class:fact={variant === "fact"}
+  class:source={variant === "source"}
+>
   <div class="text">
     {#if tag}
       <span class="label-line"
@@ -63,7 +84,10 @@
       >
     {/if}
     {#if helper !== undefined}<span class="helper" id={ids.helperId}
-        ><Highlight text={helper} query={highlight} /></span
+        >{#if helperView && highlight === ""}{@render helperView()}{:else}<Highlight
+            text={helper}
+            query={highlight}
+          />{/if}</span
       >{/if}
     {#if meta}<span class="meta">{@render meta()}</span>{/if}
   </div>
@@ -86,11 +110,6 @@
     border-top: var(--rule) solid var(--color-rule);
   }
 
-  /* The last row of a panel sits on the panel's own padding (Settings v3). */
-  .row:last-child {
-    padding-block-end: 0;
-  }
-
   .dependent {
     min-height: var(--row-dependent-min-h);
     margin-inline-start: var(--row-indent);
@@ -104,7 +123,7 @@
     display: flex;
     flex: 1 1 14rem;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: var(--space-half);
     min-width: 0;
   }
 
@@ -114,6 +133,28 @@
     line-height: var(--text-md-line);
   }
 
+  .fact {
+    min-height: var(--row-dependent-min-h);
+  }
+
+  .source {
+    flex-wrap: nowrap;
+    min-height: 3.25rem;
+  }
+
+  .row.source > .text {
+    flex-basis: 0;
+  }
+
+  .source .helper {
+    font-family: var(--font-mono);
+    font-size: var(--text-micro);
+  }
+
+  .strong .label {
+    font-weight: var(--text-md-weight-strong);
+  }
+
   .label-line {
     display: flex;
     flex-wrap: wrap;
@@ -121,17 +162,23 @@
     gap: var(--space-1) var(--space-2);
   }
 
+  .helper :global(.chip),
+  .helper :global(.chip .label) {
+    white-space: normal;
+  }
+
   .helper {
     color: var(--color-muted);
     font-size: var(--text-sm);
-    line-height: var(--text-sm-line);
+    line-height: var(--line-19); /* 19 */
     overflow-wrap: anywhere;
   }
 
   .meta {
+    margin-top: var(--space-half);
     color: var(--color-muted);
     font-size: var(--text-micro);
-    line-height: var(--text-micro-line);
+    line-height: var(--line-18); /* 18 */
   }
 
   .control {
@@ -140,6 +187,12 @@
   }
 
   @media (--compact) {
+    .top {
+      align-items: flex-start;
+    }
+    .stack {
+      row-gap: var(--space-2-5); /* 10 */
+    }
     .stack .control {
       flex: 1 1 100%;
     }

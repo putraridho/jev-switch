@@ -2,6 +2,7 @@
      and its menu, then the words. Without a tray the picture fades and says so. -->
 <script lang="ts">
   import StatusChip from "../../lib/ui/StatusChip.svelte";
+  import Glyph from "./Glyph.svelte";
 
   interface Props {
     available: boolean;
@@ -15,23 +16,7 @@
     <div class="panel">
       <span class="app"></span><span class="app"></span><span class="app"
       ></span>
-      <span class="icon"
-        ><svg width="12" height="12" viewBox="0 0 12 12"
-          ><circle cx="2" cy="2" r="1.2" /><circle
-            cx="6"
-            cy="2"
-            r="1.2"
-          /><circle cx="10" cy="2" r="1.2" /><circle
-            cx="2"
-            cy="6"
-            r="1.2"
-          /><circle cx="6" cy="6" r="1.2" /><circle
-            cx="2"
-            cy="10"
-            r="1.2"
-          /></svg
-        ></span
-      >
+      <span class="icon"><Glyph page="providers" size={12} /></span>
       <span class="time">9:41</span>
     </div>
     <div class="menu">
@@ -62,17 +47,16 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-4);
-    padding: var(--space-3) 0 var(--space-4);
+    padding: var(--space-3-5) 0 var(--space-4);
     border-bottom: var(--rule) solid var(--color-rule);
   }
 
   .picture {
     display: flex;
-    flex: 0 1 13.75rem;
+    flex: 0 0 13.75rem;
     flex-direction: column;
     gap: var(--space-2);
-    min-width: 11rem;
-    padding: var(--space-2);
+    padding: var(--space-2-5);
     background: var(--color-desk);
     border: var(--rule) solid var(--color-rule);
     border-radius: var(--radius-tile);
@@ -97,26 +81,29 @@
     width: 0.5rem;
     height: 0.5rem;
     background: var(--color-faint);
-    border-radius: var(--radius-small);
+    border-radius: var(--radius-2);
     opacity: 0.6;
   }
 
   .icon {
     display: flex;
-    padding: calc(var(--space-1) / 2);
-    border: 1.5px solid var(--color-ink);
+    padding: var(--space-half);
     border-radius: var(--radius-small);
-    fill: var(--color-ink);
+    box-shadow: 0 0 0 1.5px var(--color-ink);
+  }
+
+  .icon :global(.glyph) {
+    color: var(--color-ink);
   }
 
   .gone .icon {
-    border-color: var(--color-faint);
+    box-shadow: 0 0 0 1.5px var(--color-faint);
   }
 
   .time {
     color: var(--color-muted);
     font-family: var(--font-mono);
-    font-size: var(--text-micro);
+    font-size: var(--text-10);
   }
 
   .menu {
@@ -125,12 +112,12 @@
     gap: var(--space-1);
     align-self: flex-end;
     width: 7.5rem;
-    padding: var(--space-1) var(--space-2);
+    padding: var(--space-1-5) var(--space-2);
     background: var(--color-paper);
     border: var(--rule) solid var(--color-rule);
     border-radius: var(--radius-control);
-    font-size: var(--text-micro);
-    line-height: var(--text-micro-line);
+    font-size: var(--text-axis);
+    line-height: var(--line-normal);
   }
 
   .muted {
@@ -152,6 +139,17 @@
 
   .words p {
     color: var(--color-muted);
+    line-height: var(--text-sm-line);
+  }
+
+  @media (--compact) {
+    .art {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .picture {
+      flex-basis: auto;
+    }
   }
 
   .words :global(.chip) {

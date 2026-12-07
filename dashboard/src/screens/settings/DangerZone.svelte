@@ -38,6 +38,7 @@
 
 {#if confirming}
   <Dialog
+    v3
     title="{info.title}?"
     role="alertdialog"
     onclose={() => {
@@ -62,7 +63,7 @@
         {/each}
       </dl>
     {/if}
-    <p class="untouched">{info.untouched}</p>
+    <p>{info.untouched}</p>
     {#snippet actions()}
       <button
         type="button"
@@ -87,7 +88,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-3) var(--space-4);
-    padding: var(--space-4) var(--panel-pad);
+    padding: var(--panel-head-top) var(--panel-pad);
     border: var(--rule) dashed var(--color-border-strong);
     border-radius: var(--radius-panel);
   }
@@ -109,23 +110,24 @@
 
   .what {
     color: var(--color-muted);
+    line-height: var(--line-19);
   }
 
+  /* Old → new in aligned columns (SettingsV3: 1fr auto auto auto, 10 × 6). */
   .changes {
     display: grid;
-    gap: var(--space-1);
-    margin: var(--space-3) 0;
-    padding: var(--space-2) var(--space-3);
+    grid-template-columns: 1fr auto auto auto;
+    gap: var(--space-1-5) var(--space-2-5);
+    margin: 0;
+    padding: var(--space-2-5) var(--space-3);
     background: var(--color-desk);
     border-radius: var(--radius-tile);
     font-size: var(--text-sm);
+    line-height: var(--line-21);
   }
 
   .change {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: var(--space-2);
+    display: contents;
   }
 
   dt,
@@ -135,8 +137,7 @@
   }
 
   dd {
-    display: flex;
-    gap: var(--space-2);
+    display: contents;
   }
 
   .from {
@@ -151,11 +152,14 @@
     font-weight: var(--text-md-weight-strong);
   }
 
-  .untouched {
-    margin-top: var(--space-2);
-  }
-
   @media (--compact) {
+    .zone {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .text {
+      flex: none;
+    }
     .zone button {
       width: 100%;
     }

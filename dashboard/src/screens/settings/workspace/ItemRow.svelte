@@ -21,6 +21,8 @@
     /** Controls on the right (fix button, switch, ⋯). */
     actions?: Snippet;
     onopen: () => void;
+    /** Opens the row's menu (a long press or right click; compact has no ⋯). */
+    onmenu?: (() => void) | undefined;
   }
 
   const {
@@ -33,6 +35,7 @@
     sub,
     actions,
     onopen,
+    onmenu,
   }: Props = $props();
 
   const uid = $props.id();
@@ -40,19 +43,24 @@
 
 <li>
   <div class="item-row" class:selected class:dimmed data-name={name}>
+    {#if mark !== null}<span class="mark" id="{uid}-mark"
+        ><StatusMark
+          kind={mark}
+          {...markLabel === undefined ? {} : { label: markLabel }}
+        /></span
+      >{/if}
     <button
       type="button"
       class="open"
-      aria-describedby="{uid}-sub"
+      aria-describedby={mark !== null ? `${uid}-mark ${uid}-sub` : `${uid}-sub`}
       aria-current={selected ? "true" : undefined}
       onclick={onopen}
+      oncontextmenu={(event) => {
+        if (onmenu === undefined) return;
+        event.preventDefault();
+        onmenu();
+      }}
     >
-      {#if mark !== null}<span class="mark"
-          ><StatusMark
-            kind={mark}
-            {...markLabel === undefined ? {} : { label: markLabel }}
-          /></span
-        >{/if}
       <span class="name" class:mono title={name}>{name}</span>
     </button>
     <span class="sub" id="{uid}-sub">{@render sub()}</span>
@@ -136,11 +144,17 @@
     outline-offset: calc(-1 * var(--focus-ring));
   }
 
+  /* The mark sits in its own 14 px column, centred on both lines (SettingsV3 ListRow). */
+  .item-row:has(> .mark) {
+    grid-template-columns: 0.875rem minmax(0, 1fr) auto;
+    grid-template-areas: "mark open right" "mark sub right";
+  }
+
   .mark {
+    grid-area: mark;
     display: inline-flex;
     justify-content: center;
     width: 0.875rem;
-    flex-shrink: 0;
     font-size: var(--text-sm);
   }
 
@@ -162,16 +176,11 @@
     align-items: center;
     gap: var(--space-2);
     min-width: 0;
-    padding-inline-start: calc(0.875rem + var(--space-3));
     overflow: hidden;
     color: var(--color-muted);
     font-size: var(--text-micro);
     line-height: var(--text-sm-line);
     white-space: nowrap;
-  }
-
-  .item-row:not(:has(.mark)) .sub {
-    padding-inline-start: 0;
   }
 
   .right {
@@ -184,8 +193,11 @@
   }
 
   .chev {
-    color: var(--color-muted);
-    font-size: var(--text-title);
+    color: var(
+      --color-border-strong
+    ); /* a decorative glyph (aria-hidden), faint */
+    font-size: var(--text-18);
+    line-height: var(--line-1);
   }
 
   @media (--compact) {

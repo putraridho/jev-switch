@@ -216,6 +216,25 @@ export function age(
   return `${dateWords(at, now)} ${time}`;
 }
 
+/** A folder as Settings writes it: the home folder shortened to "~" (Settings v3 writes
+    "~/src/jev-switch"). Other paths are left as they are. */
+export function homeShort(path: string): string {
+  return path.replace(/^\/(?:home|Users)\/[^/]+(?=\/|$)/, "~");
+}
+
+/** How long ago, in words, as Settings writes it (Settings v3): "just now", "1 min ago",
+    "3 h ago", "2 days ago". */
+export function ago(atMs: number, nowMs: number): string {
+  const delta = nowMs - atMs;
+  if (delta < 60_000) return "just now";
+  const minutes = Math.floor(delta / 60_000);
+  if (minutes < 60) return `${String(minutes)} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${String(hours)} h ago`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "1 day ago" : `${String(days)} days ago`;
+}
+
 /** A balance: currency style with two decimals; `other` is a plain number. */
 export function money(micros: number, currency: Currency): string {
   const cents = Math.round(Math.abs(micros) / 10_000);

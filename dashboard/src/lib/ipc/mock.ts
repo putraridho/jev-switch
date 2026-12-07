@@ -36,7 +36,8 @@ export type MockScript = {
       | "getHistory"
       | "updateSettings"
       | "chatSend"
-      | "chatAttachData",
+      | "chatAttachData"
+      | "getDiagnostics",
       CommandError
     >
   >;
@@ -246,7 +247,12 @@ export function createMockClient(
     },
     getDiagnostics: () => {
       calls.push({ command: "getDiagnostics" });
-      return Promise.resolve({ status: "ok", value: script.diagnostics });
+      const error = script.fail.getDiagnostics;
+      return Promise.resolve(
+        error
+          ? { status: "error", error }
+          : { status: "ok", value: script.diagnostics },
+      );
     },
     checkUpdate: () => {
       calls.push({ command: "checkUpdate" });

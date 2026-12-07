@@ -49,8 +49,8 @@
   .head {
     display: flex;
     flex-direction: column;
-    gap: calc(var(--space-1) / 2);
-    padding: var(--space-4) var(--panel-pad) var(--space-3);
+    gap: var(--space-half);
+    padding: var(--panel-head-top) var(--panel-pad) var(--space-3-5);
   }
 
   .title {
@@ -61,7 +61,7 @@
     margin: 0;
     font-size: var(--text-wordmark);
     font-weight: var(--text-wordmark-weight);
-    line-height: var(--text-md-line);
+    line-height: var(--line-22);
   }
 
   .title > span:first-child {
@@ -77,8 +77,11 @@
   }
 
   .tag {
+    display: inline-flex;
     flex-shrink: 0;
-    padding-inline: var(--space-2);
+    align-items: center;
+    height: 1.25rem;
+    padding-inline: var(--space-1-75);
     color: var(--color-muted);
     background: var(--color-chip);
     border-radius: var(--radius-pill);
@@ -88,6 +91,8 @@
 
   .purpose {
     color: var(--color-muted);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm-line);
   }
 
   .rows {

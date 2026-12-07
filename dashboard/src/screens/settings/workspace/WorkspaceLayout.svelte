@@ -10,11 +10,13 @@
   import { SETTINGS_CONTENT_MIN } from "../../../lib/ui/splitter";
 
   interface Props {
+    /** The page head: above the list, so a wide+ detail starts level with the title. */
+    head?: Snippet;
     children: Snippet;
     detail?: Snippet | null;
   }
 
-  const { children, detail = null }: Props = $props();
+  const { head, children, detail = null }: Props = $props();
 
   // Wide+: the inline detail is resizable (it closes with its ✕, so it does not fold).
   const side = new ResizablePanel("settings_detail");
@@ -37,7 +39,10 @@
     bind:clientWidth={layoutWidth}
     use:cssVars={{ "--settings-detail-w": side.css }}
   >
-    <div class="list">{@render children()}</div>
+    <div class="list">
+      {#if head}{@render head()}{/if}
+      <div class="stack">{@render children()}</div>
+    </div>
     {#if split}
       <Splitter
         label="Detail panel"
@@ -72,9 +77,19 @@
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: var(--panel-gap);
     min-width: 0;
     max-width: var(--settings-content-max);
+  }
+
+  .split .list {
+    max-width: none;
+  }
+
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--panel-gap);
+    min-width: 0;
   }
 
   .side {
@@ -88,7 +103,7 @@
 
   .split .side {
     position: sticky;
-    top: var(--space-6);
+    top: calc(var(--header-stuck, 0px) + var(--space-7));
     display: block;
     flex: 0 0 var(--settings-detail-w, clamp(21.25rem, 38%, 26.25rem));
     min-width: 0;

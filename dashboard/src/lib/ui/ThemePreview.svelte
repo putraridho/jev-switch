@@ -1,7 +1,8 @@
-<!-- The picture on a theme tile (Settings v3): a tiny Usage screen in that theme, drawn
-     with the theme's own tokens through `data-theme-scope`, whatever the page's theme.
-     System is split: light on the left, dark on the right. Decorative (aria-hidden by the
-     tile). -->
+<!-- The picture on a theme tile (Settings v3 ThemeTile): a tiny Usage screen in that theme,
+     drawn with the theme's own tokens through `data-theme-scope`, whatever the page's
+     theme: a bar (wordmark, three view pills), a 3 × 12 waffle and "62%". System lays the
+     dark screen over the light one, clipped to its right half. 96 tall (70 at compact).
+     Decorative (aria-hidden by the tile). -->
 <script lang="ts">
   import type { Theme } from "../ipc/bindings/Theme";
 
@@ -12,104 +13,90 @@
   const { theme }: Props = $props();
 
   type Dot = "fill" | "alert" | "empty";
-  /** A waffle of 3 rows of 12 dots, as the v3 tiles draw it: the first row 5 filled, 2
-   * past the mark and 5 empty, the other rows filled. */
-  const grid: readonly Dot[][] = [0, 1, 2].map((row) =>
-    Array.from({ length: 12 }, (_, at): Dot => {
-      if (row > 0 || at < 5) return "fill";
-      return at < 7 ? "alert" : "empty";
-    }),
-  );
-  const halves = $derived<readonly ("light" | "dark")[]>(
+  /** 36 dots: the first row 5 filled, 2 past the mark and 5 empty, the others filled. */
+  const dots: readonly Dot[] = Array.from({ length: 36 }, (_, i): Dot => {
+    if (i >= 12) return "fill";
+    const col = i % 12;
+    return col < 5 ? "fill" : col < 7 ? "alert" : "empty";
+  });
+  const layers = $derived<readonly ("light" | "dark")[]>(
     theme === "system" ? ["light", "dark"] : [theme],
   );
-  /** The dots a half shows: all 12 columns, or its 6 when System splits the grid. */
-  function dotsOf(half: number): Dot[] {
-    if (halves.length === 1) return grid.flat();
-    return grid.flatMap((row) => row.slice(half * 6, half * 6 + 6));
-  }
 </script>
 
-<span class="preview" class:split={halves.length === 2}>
-  {#each halves as half, h (half)}
-    <span class="half" data-theme-scope={half}>
+<span class="preview">
+  {#each layers as layer, at (layer)}
+    <span class="screen" class:clipped={at === 1} data-theme-scope={layer}>
       <span class="bar"
-        >{#if h === 0}<span class="wordmark"></span>{/if}<span class="nav"
-          ><span></span><span></span><span></span></span
-        ></span
+        ><span class="wordmark"></span><span class="grow"></span><span
+          class="pill"
+        ></span><span class="pill"></span><span class="pill on"></span></span
       >
       <span class="dots">
-        {#each dotsOf(h) as dot, i (i)}<span class="dot {dot}"></span>{/each}
+        {#each dots as dot, i (i)}<span class="dot {dot}"></span>{/each}
       </span>
-      {#if h === 0}<span class="number">62%</span>{:else}<span
-          class="number"
-          aria-hidden="true">&nbsp;</span
-        >{/if}
+      <span class="number">62%</span>
     </span>
   {/each}
 </span>
 
 <style>
   .preview {
-    display: grid;
-    grid-template-columns: 1fr;
+    position: relative;
+    display: block;
+    height: 6rem;
   }
 
-  .split {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .half {
+  .screen {
+    position: absolute;
+    inset: 0;
     display: flex;
     flex-direction: column;
-    gap: calc(var(--space-1) * 1.5);
-    min-width: 0;
-    padding: var(--space-2) var(--space-3) var(--space-1);
+    gap: var(--space-1-75);
+    padding: var(--space-2-25) var(--space-3);
     overflow: hidden;
     background: var(--color-paper);
   }
 
+  .clipped {
+    clip-path: inset(0 0 0 50%);
+  }
+
   .bar {
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    min-height: 3px;
+    gap: var(--space-1);
+  }
+
+  .wordmark,
+  .pill {
+    display: block;
+    height: 4px;
+    border-radius: var(--radius-2);
   }
 
   .wordmark {
-    display: block;
-    width: var(--space-6);
-    height: 3px;
+    width: 1.375rem;
     background: var(--color-ink);
-    border-radius: var(--radius-small);
   }
 
-  .nav {
-    display: flex;
-    gap: calc(var(--space-1) * 0.75);
-    margin-inline-start: auto;
+  .grow {
+    flex: 1;
   }
 
-  .nav span {
-    display: block;
-    width: calc(var(--space-2) + 2px);
-    height: 3px;
+  .pill {
+    width: 0.625rem;
     background: var(--color-faint);
-    border-radius: var(--radius-small);
   }
 
-  .nav span:last-child {
+  .pill.on {
     background: var(--color-ink);
   }
 
   .dots {
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
-    gap: calc(var(--space-1) * 0.75);
-  }
-
-  .split .dots {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: var(--space-0-75);
   }
 
   .dot {
@@ -132,7 +119,23 @@
   .number {
     color: var(--color-ink);
     font-family: var(--font-serif);
-    font-size: var(--text-title);
-    line-height: var(--text-title-line);
+    font-size: var(--text-20);
+    line-height: var(--line-1);
+  }
+
+  @media (--compact) {
+    .preview {
+      height: 4.375rem;
+    }
+    .screen {
+      gap: var(--space-1-25);
+      padding: var(--space-1-75) var(--space-2);
+    }
+    .dots {
+      gap: var(--space-half);
+    }
+    .number {
+      font-size: var(--text-wordmark);
+    }
   }
 </style>

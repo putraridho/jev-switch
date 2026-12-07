@@ -28,6 +28,9 @@
     children?: Snippet;
     /** The buttons, Cancel first and the primary last. */
     actions?: Snippet;
+    /** The Settings v3 look: a bottom sheet with a handle at compact; 420 wide with a
+        rule edge and no lift from medium up. */
+    v3?: boolean;
   }
 
   const {
@@ -38,6 +41,7 @@
     role = "dialog",
     children,
     actions,
+    v3 = false,
   }: Props = $props();
 
   const uid = $props.id();
@@ -58,6 +62,7 @@
   <dialog
     class="layer"
     class:leaving={presence.leaving}
+    class:v3
     bind:this={dialog}
     {role}
     aria-labelledby="{uid}-title"
@@ -65,6 +70,7 @@
   >
     <div class="scrim" role="presentation" onclick={onclose}></div>
     <div class="box" bind:this={box}>
+      {#if v3}<span class="handle" aria-hidden="true"></span>{/if}
       {#if meta}<div class="head">
           <h2 id="{uid}-title">{title}</h2>
           <p class="meta">{meta}</p>
@@ -210,6 +216,82 @@
     .actions :global(button) {
       width: auto;
       min-height: var(--control-h);
+    }
+  }
+
+  /* Settings v3 (SettingsV3 Dialog): 420 wide, padding 24, a rule edge and no lift; the
+     title 24/30, the body 14/21 muted with 10 between blocks, 20 above the actions. At
+     compact a bottom sheet: radius 14 on top, a 36 × 4 handle, padding 10 16 20,
+     32 high buttons stacked with the primary on top. */
+  .handle {
+    display: none;
+  }
+
+  .v3 .box {
+    gap: var(--space-3);
+  }
+
+  .v3 h2 {
+    margin: 0;
+    font-size: var(--space-6);
+    line-height: var(--line-30);
+    overflow-wrap: anywhere;
+  }
+
+  .v3 .body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2-5);
+    color: var(--color-muted);
+    line-height: var(--line-21);
+  }
+
+  .v3 .body :global(p) {
+    line-height: var(--line-21);
+  }
+
+  .v3 .actions {
+    margin-top: var(--space-1);
+  }
+
+  .v3 .actions :global(button) {
+    min-height: var(--control-h);
+  }
+
+  @media (--compact) {
+    .v3 {
+      place-items: end stretch;
+    }
+    .v3 .box {
+      width: 100%;
+      max-height: calc(100vh - var(--space-6));
+      padding: var(--space-2-5) var(--space-4) var(--space-5);
+      border: 0;
+      border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+      box-shadow: none;
+      animation-name: fb-slide-in-bottom;
+    }
+    .v3.leaving .box {
+      animation-name: fb-fade-out;
+    }
+    .v3 .handle {
+      display: block;
+      align-self: center;
+      width: 2.25rem;
+      height: var(--space-1);
+      background: var(--color-rule);
+      border-radius: var(--space-half);
+    }
+  }
+
+  @media (--medium-up) {
+    .v3 .box {
+      width: min(26.25rem, calc(100vw - 2 * var(--space-4)));
+      border-color: var(--color-rule);
+      box-shadow: none;
+    }
+    .v3 .actions {
+      margin-top: var(--space-2);
     }
   }
 

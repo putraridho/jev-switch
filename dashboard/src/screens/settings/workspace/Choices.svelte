@@ -47,7 +47,7 @@
   }
 
   legend {
-    margin-bottom: var(--space-2);
+    margin-bottom: var(--space-1-5);
     padding: 0;
     font-size: var(--text-sm);
     font-weight: var(--text-md-weight-strong);
@@ -62,8 +62,8 @@
   .choice {
     display: flex;
     align-items: flex-start;
-    gap: var(--space-2);
-    padding: var(--space-2) var(--space-3);
+    gap: var(--space-2-5);
+    padding: var(--space-2-5) var(--space-3);
     cursor: pointer;
   }
 
@@ -75,23 +75,43 @@
     background: var(--color-hover);
   }
 
+  /* A 16 px radio: a 1.5 px faint ring, ink with an 8 px dot when chosen. */
   input {
     flex-shrink: 0;
-    width: var(--box);
-    height: var(--box);
-    margin: var(--rule) 0 0;
-    accent-color: var(--color-ink);
+    width: var(--space-4);
+    height: var(--space-4);
+    margin: var(--space-half) 0 0;
+    border: 1.5px solid var(--color-border-strong);
+    border-radius: var(--radius-full);
+    appearance: none;
+  }
+
+  input:checked {
+    border-color: var(--color-ink);
+    background: radial-gradient(
+      circle,
+      var(--color-ink) 0 0.25rem,
+      transparent 0.2813rem
+    );
+  }
+
+  @media (forced-colors: active) {
+    input {
+      appearance: auto;
+    }
   }
 
   .text {
     display: flex;
     flex-direction: column;
+    gap: var(--rule);
     min-width: 0;
   }
 
   .label {
     font-size: var(--text-sm);
     font-weight: var(--text-sm-weight-strong);
+    line-height: var(--line-normal);
   }
 
   .detail {
@@ -99,6 +119,7 @@
     color: var(--color-muted);
     font-family: var(--font-mono);
     font-size: var(--text-micro);
+    line-height: var(--line-normal);
     white-space: nowrap;
     text-overflow: ellipsis;
   }

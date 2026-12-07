@@ -14,12 +14,22 @@
     items: readonly MenuItem[];
     /** Shown in full (selected or hovered row), else faint until hover or focus. */
     strong?: boolean;
+    /** Draw the ⋯ button. Compact rows end in › instead and open the sheet on a long
+        press (the row's context menu); the drill-in page has the same actions. */
+    trigger?: boolean;
+    /** Whether the menu is open (bindable, so the row can open it). */
+    open?: boolean;
   }
 
-  const { name, items, strong = false }: Props = $props();
+  let {
+    name,
+    items,
+    strong = false,
+    trigger = true,
+    open = $bindable(false),
+  }: Props = $props();
 
   const uid = $props.id();
-  let open = $state(false);
   let button = $state<HTMLButtonElement | null>(null);
   let menu = $state<HTMLElement | null>(null);
 
@@ -85,7 +95,7 @@
   }
 </script>
 
-<span class="wrap">
+<span class="wrap" hidden={!trigger}>
   <button
     type="button"
     class="more text"
@@ -134,7 +144,7 @@
   {/if}
 </span>
 {#if open && viewport.compact}
-  <BottomSheet label={name} onclose={close}>
+  <BottomSheet v3 label={name} onclose={close}>
     <div class="sheet" role="menu" aria-label="Actions for {name}">
       {#each items as item, at (item.label)}
         <button
@@ -155,6 +165,10 @@
   .wrap {
     position: relative;
     display: inline-flex;
+  }
+
+  .wrap[hidden] {
+    display: none;
   }
 
   .more {

@@ -57,13 +57,13 @@
   .index {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: var(--space-4-5);
   }
 
   .group {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-1-5);
   }
 
   .head {
@@ -101,8 +101,8 @@
     justify-content: flex-start;
     gap: var(--space-3);
     width: 100%;
-    min-height: 3.625rem;
-    padding: var(--space-2) var(--space-3);
+    min-height: 4.625rem; /* 58 inside 8 + 8 */
+    padding: var(--space-2) var(--space-3-5);
     border: 0;
     border-radius: 0;
     font-weight: var(--text-md-weight);
@@ -137,7 +137,10 @@
   }
 
   .chev {
-    color: var(--color-muted);
-    font-size: var(--text-title);
+    color: var(
+      --color-border-strong
+    ); /* a decorative glyph (aria-hidden), faint */
+    font-size: var(--text-18);
+    line-height: var(--line-1);
   }
 </style>

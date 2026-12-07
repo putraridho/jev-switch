@@ -100,6 +100,9 @@
 
 <style>
   .bar {
+    position: var(--header-position, static);
+    top: 0;
+    z-index: var(--header-z, auto);
     border-bottom: var(--rule) solid var(--color-rule);
     background: var(--color-bg);
     color: var(--color-text);
@@ -113,9 +116,12 @@
     gap: var(--space-3);
     max-width: var(--header-max, var(--container-app));
     /* The bar is --header-bar-h tall including its rule (48 / 44 / 40). */
-    min-height: calc(var(--header-bar-h) - var(--rule));
+    min-height: calc(
+      var(--header-bar-h) - var(--rule) + var(--header-extra, 0px)
+    );
     margin-inline: auto;
-    padding-inline: var(--header-x, var(--page-x));
+    padding-inline: var(--header-x-start, var(--header-x, var(--page-x)))
+      var(--header-x, var(--page-x));
   }
 
   .wordmark {
@@ -189,7 +195,7 @@
       margin-inline-end: calc(var(--space-2) * -1);
     }
     .legend {
-      margin-inline-start: var(--space-8);
+      margin-inline-start: var(--header-legend-gap, var(--space-8));
     }
   }
 

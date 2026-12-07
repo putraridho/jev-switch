@@ -22,6 +22,9 @@
     chat?: boolean;
     onclose: () => void;
     children: Snippet;
+    /** The Settings v3 row menu (SettingsV3 Sheet): radius 14, the title in mono 13
+        muted, 48 tall rows of 15 under rules. */
+    v3?: boolean;
   }
 
   const {
@@ -31,6 +34,7 @@
     chat = false,
     onclose,
     children,
+    v3 = false,
   }: Props = $props();
 
   const uid = $props.id();
@@ -83,7 +87,7 @@
     aria-labelledby="{uid}-title"
   >
     <div class="scrim" role="presentation" onclick={onclose}></div>
-    <div class="sheet" class:chat data-pull={step} bind:this={panel}>
+    <div class="sheet" class:chat class:v3 data-pull={step} bind:this={panel}>
       <div
         class="handle"
         role="presentation"
@@ -258,6 +262,31 @@
     font-size: var(--name-serif);
     font-weight: var(--title-xl-weight);
     line-height: var(--name-serif-line);
+  }
+
+  .v3 {
+    padding-bottom: var(--space-4);
+    border-top: 0;
+    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  }
+
+  .v3 .handle {
+    padding-block: var(--space-2-5);
+  }
+
+  .v3 h2 {
+    overflow: hidden;
+    padding: 0 var(--space-3) var(--space-2);
+    color: var(--color-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    font-weight: var(--text-md-weight);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .v3 .body :global(:is(button, [role="menuitem"])) {
+    min-height: var(--space-12);
   }
 
   @media (forced-colors: active) {

@@ -16,6 +16,21 @@ const sourceNames: Record<SourceId, string> = {
   grok_none: "Grok (no source yet)",
 };
 
+/** What a source reads, as Diagnostics writes it under the provider's name (mono). */
+const sourceWheres: Record<SourceId, string> = {
+  claude_gateway_log: "jev-router usage.jsonl",
+  claude_live: "Claude live check",
+  codex_app_server: "codex app-server",
+  deepseek_balance: "DeepSeek balance API",
+  antigravity_cli: "agy",
+  grok_none: "—",
+};
+
+/** What a source reads ("codex app-server", "agy"). */
+export function sourceWhere(source: SourceId): string {
+  return sourceWheres[source];
+}
+
 /** The display name of a source. */
 export function sourceName(source: SourceId): string {
   return sourceNames[source];
@@ -38,6 +53,17 @@ const errorWords: Record<Unavailable, string> = {
   io: "could not read data",
   internal: "internal error",
 };
+
+/** A source's last failure as a status word: "signed out" for a missing login (as the
+    Providers page says it), else the short words. */
+export function failureWord(reason: Unavailable): string {
+  return reason === "not_logged_in" ? "signed out" : errorWords[reason];
+}
+
+/** "Signed out" from "signed out". */
+export function sentenceCase(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 /** The short words for the kind of the last failure. */
 export function errorWord(reason: Unavailable): string {

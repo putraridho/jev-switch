@@ -261,8 +261,8 @@ describe("App pages", () => {
   it("shows the version, history and sources, and Retry when diagnostics fail", async () => {
     open("diagnostics");
     expect(await screen.findByText("0.1.0")).toBeTruthy();
-    expect(screen.getByText("Claude gateway log")).toBeTruthy();
-    expect(screen.queryByText(/Check now/)).toBeNull();
+    expect(screen.getByText("jev-router usage.jsonl")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Check now" })).toBeTruthy();
   });
 });
 
