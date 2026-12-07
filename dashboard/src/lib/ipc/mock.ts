@@ -25,7 +25,8 @@ export type MockScript = {
   chat: ChatSessionState;
   /** Saved sessions the chat history lists. */
   chatHistory: ChatHistoryEntry[];
-  /** The engine never answers its first state: the agent is still starting. */
+  /** The engine never answers its first state (the agent is still starting), nor the
+   * saved sessions. */
   holdChatState?: boolean;
   /** The chat folder's MCP servers, skills and permission rules. */
   workspace: WorkspaceScript;
@@ -356,6 +357,8 @@ export function createMockClient(
     },
     chatHistory: (query, cursor, limit, archived = false) => {
       calls.push({ command: "chatHistory" });
+      // A held chat (the loading state) holds its saved sessions too.
+      if (script.holdChatState === true) return new Promise(() => undefined);
       // Stands in for the database's word search: every word in the title or folder.
       const words = (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
       const matching = savedChats.filter((e) => {

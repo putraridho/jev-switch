@@ -308,7 +308,7 @@ test("the mode and model sheet opens from the compact composer", async ({
 test("the transcript and long code scroll from the keyboard (UI-06)", async ({
   page,
 }) => {
-  await openChat(page, "longturn", "light", 1024, 600);
+  await openChat(page, "rich", "light", 1024, 600);
   const log = page.getByRole("log", { name: "Conversation" });
   await expect(log).toHaveAttribute("tabindex", "0");
   await log.focus();

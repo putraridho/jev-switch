@@ -39,6 +39,13 @@ export const providerOrder: readonly ProviderKey[] = [
   "grok",
 ];
 
+/** The providers whose models read pictures: an image narrows Auto to these. */
+export const seesImages: readonly ProviderKey[] = [
+  "claude",
+  "codex",
+  "antigravity",
+];
+
 /** The login commands: the same strings as `engine_bridge::login_command`. */
 const loginCommand: Record<ProviderKey, string | undefined> = {
   claude: "claude auth login",

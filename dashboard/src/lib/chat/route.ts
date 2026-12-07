@@ -43,6 +43,8 @@ export function modelLabel(
   model: string,
 ): string {
   let rest = model.trim();
+  // OpenAI's ids already read as names and the design writes them as given: gpt-6.1-sol.
+  if (/^gpt-/i.test(rest)) return rest.toLowerCase();
   if (provider !== null && rest.toLowerCase().startsWith(`${provider}-`)) {
     rest = rest.slice(provider.length + 1);
   }

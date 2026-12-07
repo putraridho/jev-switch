@@ -1,17 +1,19 @@
 <!-- The composer. It stays usable while a turn runs: Enter then queues the message (Queue ↵,
      with Stop beside it). It never overflows its column (UI-01): a container query on the
-     composer itself picks one of three layouts.
-       narrow (< 30rem):  the box, then + · mode ▾ · ⋯ · Send; Mode, Model and Orchestrate
-                          live in one bottom sheet.
-       middle (30–36rem): + · modes · help · Send on the first row, Model and Orchestrate on
-                          a second row.
-       wide (≥ 36rem):    one row; the help line gives way first.
+     composer itself picks one of four layouts (fb-design ChatFluid Composer).
+       menu (compact, or < 440): the box, then + · mode ▾ · ⋯ · Send; Mode, Model and
+                          Orchestrate live in one bottom sheet.
+       wrap (440–599):    + · modes · Send on the first row; Model, Orchestrate and "Drop or
+                          paste files" on a second.
+       inline (600–719):  one row: + · modes · Model · Orchestrate · Send.
+       full (≥ 720):      the same with the mode's help line after the modes.
      + opens the file picker directly. A refused attachment never disables Send: it is left
      out, and a line says so (UI-18, decision 8). -->
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
+  import { pushEscape } from "../../escape";
+  import { cssVars } from "../../ui/css-vars";
   import BottomSheet from "../../ui/BottomSheet.svelte";
-  import Keycap from "../../ui/Keycap.svelte";
   import AttachChip from "./AttachChip.svelte";
   import { chipMeta, isLongPaste, typeTag } from "../../chat/attachments";
   import { controlsHelp } from "../../chat/session";
@@ -21,7 +23,7 @@
     parsePinKey,
     pinProviders,
   } from "../../chat/controls";
-  import { providerName } from "../../copy";
+  import { providerName, seesImages } from "../../copy";
   import type { ChatSessionState } from "../../ipc/chat-bindings/ChatSessionState";
   import { router } from "../../router.svelte";
   import {
@@ -47,6 +49,8 @@
     compactPlaceholder?: boolean;
     /** Files being dragged over: how many (0 when unknown), or null when none. */
     dropCount?: number | null;
+    /** How many of the dragged files are pictures. */
+    dropImages?: number;
     onsubmit: () => void;
     onstop: () => void;
     box?: HTMLTextAreaElement | null;
@@ -60,6 +64,7 @@
     who = null,
     compactPlaceholder = false,
     dropCount = null,
+    dropImages = 0,
     onsubmit,
     onstop,
     box = $bindable(null),
@@ -67,12 +72,78 @@
   }: Props = $props();
 
   let sheetOpen = $state(false);
+  // The model popover (wide): opened from the Model button, closed by a choice, Esc or a
+  // click outside it.
+  let modelOpen = $state(false);
+  let modelButton = $state<HTMLButtonElement | null>(null);
+  let modelPop = $state<HTMLDivElement | null>(null);
+  let form = $state<HTMLFormElement | null>(null);
+  // Where the popover sits, in the top layer so the dock's scrolling never clips it: its
+  // right edge 60 in from the composer's, its foot 48 above the composer's foot.
+  let popAt = $state<Record<string, string>>({});
+  $effect(() => {
+    if (!modelOpen) return;
+    const box = untrack(() => form)?.getBoundingClientRect();
+    if (box)
+      popAt = {
+        "--pop-right": `${String(Math.round(window.innerWidth - box.right + 80))}px`,
+        "--pop-bottom": `${String(Math.round(window.innerHeight - box.bottom + 48))}px`,
+      };
+    void tick().then(() => {
+      untrack(() => modelPop?.showPopover());
+      untrack(() => {
+        const on = modelPop?.querySelector('[aria-checked="true"]');
+        if (on instanceof HTMLElement) on.focus();
+        else modelPop?.focus();
+      });
+    });
+    const outside = (event: PointerEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (modelPop?.contains(target) || modelButton?.contains(target)) return;
+      modelOpen = false;
+    };
+    document.addEventListener("pointerdown", outside, true);
+    const release = pushEscape("disclosure", () => {
+      modelOpen = false;
+      modelButton?.focus();
+      return true;
+    });
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      release();
+    };
+  });
+  /** The pin as the Model button says it: "Auto", "Claude", "Claude · claude-opus-5-5". */
+  const pinLabel = $derived(
+    session.pin.kind === "auto"
+      ? "Auto"
+      : session.pin.kind === "provider"
+        ? providerName[session.pin.provider]
+        : `${providerName[session.pin.provider]} · ${session.pin.model}`,
+  );
+  let width = $state(0);
+  /** Below 600 (or at compact) the placeholder is the short one: ChatFluid `tb`. */
+  const shortPlaceholder = $derived(
+    compactPlaceholder || (width > 0 && width < 600),
+  );
 
   const mode = $derived(
     modes.find((m) => m.value === session.mode) ?? modes[1],
   );
+  /** The ready providers whose models see pictures, for the tray's image note. */
+  const seeing = $derived(
+    session.providers
+      .filter((p) => p.ready && seesImages.includes(p.provider))
+      .map((p) => providerName[p.provider]),
+  );
   const help = $derived(
-    controlsHelp(session.settings_pending, tray.hasImage, mode?.help ?? ""),
+    controlsHelp(
+      session.settings_pending,
+      // With Auto the image note under the box says it; a pinned model keeps the hint.
+      tray.hasImage && (session.pin.kind !== "auto" || seeing.length === 0),
+      mode?.help ?? "",
+    ),
   );
   const key = $derived(pinKey(session.pin));
   const canSubmit = $derived(
@@ -83,7 +154,7 @@
       ? "Starting the agent…"
       : session.busy
         ? `${who ?? "The agent"} is working. You can write the next message.`
-        : compactPlaceholder
+        : shortPlaceholder
           ? "Ask, edit or run checks…"
           : "Ask, edit or run checks. Drop or paste files to attach.",
   );
@@ -170,11 +241,49 @@
   }
 </script>
 
+{#snippet modelRow(value: string, name: string, help: string, ready: boolean)}
+  <div class="pop-row" class:off={!ready}>
+    <button
+      type="button"
+      role="radio"
+      class="pop-choice"
+      aria-checked={key === value}
+      disabled={!ready}
+      onclick={() => {
+        void chat.setPin(parsePinKey(value));
+        modelOpen = false;
+        modelButton?.focus();
+      }}
+    >
+      <span class="mark" aria-hidden="true"
+        >{key === value ? "✓" : ready ? "" : "○"}</span
+      >
+      <span class="choice-text"
+        ><span class="choice-name">{name}</span><span class="choice-help"
+          >{help}</span
+        ></span
+      >
+    </button>
+    {#if !ready}
+      <button
+        type="button"
+        class="text small setup"
+        onclick={() => {
+          modelOpen = false;
+          router.go({ name: "settings" });
+        }}
+        ><span aria-hidden="true">Set up</span><span class="visually-hidden"
+          >Set up {name}</span
+        ></button
+      >
+    {/if}
+  </div>
+{/snippet}
+
 {#snippet sendButtons()}
   {#if session.busy}
     <button type="button" class="stop" onclick={onstop}
-      >Stop<span class="cap" aria-hidden="true"><Keycap key="Esc" /></span
-      ></button
+      >Stop<span class="kbd" aria-hidden="true">Esc</span></button
     >
   {/if}
   <!-- While a turn runs with nothing written, Stop stands alone (fb-design streaming);
@@ -182,8 +291,8 @@
   {#if !session.busy || canSubmit}
     <button type="submit" class="primary send" disabled={!canSubmit}
       >{session.busy ? "Queue" : "Send"}{#if canSubmit}<span
-          class="cap"
-          aria-hidden="true"><Keycap key="↵" spoken="Enter" /></span
+          class="kbd"
+          aria-hidden="true">↵</span
         >{/if}</button
     >
   {/if}
@@ -192,6 +301,8 @@
 <form
   class="composer"
   class:filled={chat.draft.length > 0 || tray.items.length > 0}
+  bind:clientWidth={width}
+  bind:this={form}
   aria-label="Message"
   onsubmit={(event) => {
     event.preventDefault();
@@ -237,11 +348,11 @@
     {onkeydown}
     {onpaste}
     disabled={starting}></textarea>
+  {#if tray.hasImage && session.pin.kind === "auto" && seeing.length > 0}
+    <p class="image-note">Images narrow Auto to {seeing.join(", ")}</p>
+  {/if}
   {#if dropCount !== null}
     <div class="drop-target" aria-hidden="true">
-      <svg class="drop-edge"
-        ><rect x="0" y="0" width="100%" height="100%" rx="8" /></svg
-      >
       <span class="drop-count"
         >{dropCount === 1
           ? "1 file"
@@ -249,7 +360,11 @@
             ? `${String(dropCount)} files`
             : "Files"}</span
       >
-      <span class="drop-hint">join this message</span>
+      <span class="drop-hint"
+        >join this message{dropImages > 0
+          ? ` · ${dropImages === 1 ? "1 image goes" : `${String(dropImages)} images go`} to a model that sees images`
+          : ""}</span
+      >
     </div>
   {/if}
   <div class="foot">
@@ -322,35 +437,21 @@
     >
     <span class="spacer"></span>
     <div class="wide-only settings">
-      <label class="model">
-        <span>Model</span>
-        <select
-          aria-label="Model routing"
-          value={key}
-          onchange={(event) => {
-            if (event.currentTarget instanceof HTMLSelectElement) {
-              void chat.setPin(parsePinKey(event.currentTarget.value));
-            }
-          }}
+      <!-- Model: a button that opens the model popover (chat-pickers-wide). -->
+      <span class="model">
+        <span aria-hidden="true">Model</span>
+        <button
+          type="button"
+          class="model-trigger"
+          aria-haspopup="dialog"
+          aria-expanded={modelOpen}
+          aria-label={`Model: ${pinLabel}. Change model`}
+          bind:this={modelButton}
+          onclick={() => {
+            modelOpen = !modelOpen;
+          }}>{pinLabel}<span aria-hidden="true" class="caret">▾</span></button
         >
-          <option value="auto">Auto</option>
-          <optgroup label="By provider">
-            {#each pinProviders as prov (prov)}
-              {@const s = providerStatus(prov)}
-              <option value={`provider:${prov}`}
-                >{providerName[prov]}{s.ready ? "" : " · not ready"}</option
-              >
-            {/each}
-          </optgroup>
-          <optgroup label="Specific model">
-            {#each session.models as model (model.id)}
-              <option value={`model:${model.provider}:${model.id}`}>
-                {providerName[model.provider]} · {model.id}
-              </option>
-            {/each}
-          </optgroup>
-        </select>
-      </label>
+      </span>
       <label class="orchestrate">
         <input
           type="checkbox"
@@ -365,11 +466,53 @@
         <span class="track" aria-hidden="true"></span>
         Orchestrate
       </label>
+      <span class="drop-note" aria-hidden="true">Drop or paste files</span>
     </div>
     <div class="actions">{@render sendButtons()}</div>
   </div>
+  {#if modelOpen}
+    <div
+      class="model-pop"
+      role="dialog"
+      aria-label="Model"
+      popover="manual"
+      bind:this={modelPop}
+      use:cssVars={popAt}
+    >
+      <p class="pop-label">Model</p>
+      <div class="pop-list" role="radiogroup" aria-label="Model">
+        {@render modelRow("auto", "Auto", "Router picks per turn", true)}
+        {#each pinProviders as prov (prov)}
+          {@const st = providerStatus(prov)}
+          {@render modelRow(
+            `provider:${prov}`,
+            providerName[prov],
+            st.line,
+            st.ready,
+          )}
+        {/each}
+      </div>
+      <label class="pop-switch">
+        <input
+          type="checkbox"
+          role="switch"
+          checked={session.orchestrate}
+          onchange={(event) => {
+            if (event.currentTarget instanceof HTMLInputElement) {
+              void chat.setOrchestrate(event.currentTarget.checked);
+            }
+          }}
+        />
+        <span class="sheet-switch" aria-hidden="true"></span>
+        <span class="choice-text"
+          ><span class="choice-name">Orchestrate</span><span class="choice-help"
+            >A planner may split big tasks across workers</span
+          ></span
+        >
+      </label>
+    </div>
+  {/if}
 </form>
-
 <BottomSheet
   open={sheetOpen}
   label="Mode and model"
@@ -393,6 +536,7 @@
               void chat.setMode(m.value);
             }}
           />
+          <span class="mark" aria-hidden="true"></span>
           <span class="choice-text"
             ><span class="choice-name">{m.name}</span><span class="choice-help"
               >{m.help}</span
@@ -413,6 +557,7 @@
             void chat.setPin({ kind: "auto" });
           }}
         />
+        <span class="mark" aria-hidden="true"></span>
         <span class="choice-text"
           ><span class="choice-name">Auto</span><span class="choice-help"
             >Router picks per turn</span
@@ -433,6 +578,7 @@
                 void chat.setPin({ kind: "provider", provider: prov });
               }}
             />
+            <span class="mark" aria-hidden="true"></span>
             <span class="choice-text"
               ><span class="choice-name">{providerName[prov]}</span><span
                 class="choice-help">{s.line}</span
@@ -466,6 +612,7 @@
           }
         }}
       />
+      <span class="sheet-switch" aria-hidden="true"></span>
       <span class="choice-text"
         ><span class="choice-name">Orchestrate</span><span class="choice-help"
           >A planner may split big tasks across workers</span
@@ -482,48 +629,79 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    border: var(--outline) solid var(--color-faint);
-    border-radius: var(--radius-panel);
+    border: var(--outline) solid var(--color-rule);
+    border-radius: var(--radius-tile);
     background: var(--color-paper);
-    transition: border-color var(--duration-fast) var(--ease);
+    transition:
+      border-color var(--duration-fast) var(--ease),
+      box-shadow var(--duration-fast) var(--ease);
   }
-  .composer:focus-within,
+  /* states-interaction: rest rule, hover and filled faint, focus ink with a 1 px ring. */
+  .composer:hover,
   .composer.filled {
+    border-color: var(--color-faint);
+  }
+  .composer:focus-within {
     border-color: var(--color-ink);
+    box-shadow: 0 0 0 var(--outline) var(--color-ink);
   }
   .tray {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
     margin: 0;
-    padding: var(--space-3) var(--space-3) 0;
+    padding: var(--space-2) var(--space-2) 0;
     list-style: none;
   }
   .tray > li {
     min-width: 0;
     max-width: 100%;
   }
-  .refused {
-    padding: var(--space-2) var(--space-4) 0;
-    color: var(--color-alert);
-    font-size: var(--text-sm);
-    line-height: var(--text-sm-line);
+  /* Compact: one chip per row, full width (CHANGES-chat.md). */
+  @media (--compact) {
+    .tray > li {
+      flex-basis: 100%;
+    }
   }
+  .refused {
+    padding: var(--space-2) var(--space-3-5) 0;
+    color: var(--color-alert);
+    font-size: var(--text-micro);
+    line-height: var(--line-normal);
+  }
+  /* A picture in the tray narrows Auto (ChatFluid Composer): one stale line. */
+  .image-note {
+    padding: 0 var(--space-3-5);
+    color: var(--color-stale);
+    font-size: var(--text-micro);
+    line-height: var(--line-normal);
+  }
+  /* The box: 12 / 14 / 4 padded, 24 line, at least 52 tall (44 at compact). */
   textarea {
     min-width: 0;
+    min-height: 4.25rem;
+    block-size: 4.25rem;
     resize: none;
-    padding: var(--space-3) var(--space-4) var(--space-1);
+    padding: var(--space-3) var(--space-3-5) var(--space-1);
     border: 0;
     background: transparent;
     color: var(--color-ink);
     font: inherit;
-    font-size: var(--text-lg);
-    line-height: var(--text-lg-line);
+    font-size: var(--chat-body);
+    line-height: var(--space-6);
   }
-  /* Short windows: a one-line box. */
+  @media (--compact) {
+    textarea {
+      min-height: 3.75rem;
+      block-size: 3.75rem;
+    }
+  }
+  /* Short windows: a one-line box, 8 above. */
   @media (--short) {
     textarea {
-      block-size: calc(1lh + var(--space-4));
+      min-height: var(--space-8);
+      block-size: var(--space-8);
+      padding-block: var(--space-2) 0;
     }
   }
   textarea:focus-visible {
@@ -536,9 +714,14 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-1-5);
     min-width: 0;
-    padding: var(--space-2);
+    padding: var(--space-1-5) var(--space-2) var(--space-2);
+  }
+  @media (--short) {
+    .foot {
+      padding-block: var(--space-1) var(--space-1-5);
+    }
   }
   .spacer {
     flex: 1 1 0;
@@ -561,6 +744,15 @@
     border-color: var(--color-rule);
     border-radius: var(--radius-full);
   }
+  .more {
+    color: var(--color-muted);
+  }
+  /* The composer dims as a whole while the agent starts; its controls keep their shape. */
+  .attach:disabled,
+  .more:disabled {
+    border-color: var(--color-rule);
+    background: transparent;
+  }
   .attach svg,
   .more svg {
     width: var(--space-4);
@@ -574,29 +766,45 @@
     stroke-width: 2.2;
   }
   .mode-trigger {
+    gap: var(--space-1-5);
     min-height: var(--hit-min);
-    padding-inline: var(--space-3);
+    padding-inline: var(--space-3) var(--space-2-5);
     border-color: transparent;
-    border-radius: var(--radius-pill);
+    border-radius: var(--segment-radius);
     background: var(--color-chip);
     font-size: var(--text-sm);
   }
   .caret {
-    margin-inline-start: var(--space-1);
-    font-size: var(--text-micro);
+    color: var(--color-muted);
+    font-size: var(--text-tiny);
   }
   .actions {
     display: flex;
     flex: none;
     gap: var(--space-2);
   }
+  /* Send / Queue / Stop: 32 tall, 12 a side; the key is plain 11 px text (ChatFluid Kbd). */
   .send,
   .stop {
     min-height: var(--hit-min);
+    padding-inline: var(--space-3);
   }
-  .cap {
-    display: inline-flex;
-    margin-inline-start: var(--space-2);
+  .stop {
+    border-color: var(--color-faint);
+  }
+  .send:disabled {
+    border-color: transparent;
+    background: var(--color-selected);
+    color: var(--color-muted);
+    font-size: var(--text-md);
+  }
+  .kbd {
+    color: var(--color-muted);
+    font-size: var(--text-axis);
+    font-weight: var(--text-sm-weight);
+  }
+  .send .kbd {
+    color: var(--color-on-ink-muted);
   }
   .file-input {
     position: absolute;
@@ -608,46 +816,82 @@
     pointer-events: none;
   }
 
-  /* Middle: every control shows; Model and Orchestrate take a second row. */
-  @container composer (width >= 30rem) {
-    .narrow-only {
-      display: none;
+  .drop-note {
+    display: none;
+  }
+  /* Wrap (440–599, never at compact): every control shows; Model, Orchestrate and the drop
+     note take a second row. */
+  @media (--medium-up) {
+    @container composer (width >= 27.5rem) {
+      .narrow-only {
+        display: none;
+      }
+      .wide-only {
+        display: flex;
+      }
+      .help {
+        display: none;
+      }
+      .foot {
+        gap: var(--space-2) var(--space-2-5);
+        padding: var(--space-2);
+      }
+      .settings {
+        order: 2;
+        flex-basis: 100%;
+        align-items: center;
+        gap: var(--space-4);
+        padding-inline-start: var(--space-1);
+      }
+      .drop-note {
+        display: block;
+        margin-inline-start: auto;
+        color: var(--color-muted);
+        font-size: var(--text-micro);
+      }
+      .settings .model-trigger,
+      .settings .orchestrate {
+        min-height: var(--space-5);
+      }
     }
-    .wide-only {
-      display: flex;
+    /* Inline (600+): one row; the help line gives way first. */
+    @container composer (width >= 37.5rem) {
+      .foot {
+        flex-wrap: nowrap;
+      }
+      .settings {
+        order: 0;
+        flex-basis: auto;
+        gap: var(--space-2-5);
+        padding-inline-start: 0;
+      }
+      .settings .model-trigger,
+      .settings .orchestrate {
+        min-height: var(--hit-min);
+      }
+      .drop-note {
+        display: none;
+      }
     }
-    .help {
-      display: block;
-      flex: 1 1 0;
-      min-width: 0;
-      overflow: hidden;
-      color: var(--color-muted);
-      font-size: var(--text-micro);
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .spacer {
-      display: none;
-    }
-    .settings {
-      order: 2;
-      flex-basis: 100%;
-      align-items: center;
-      justify-content: flex-end;
-      gap: var(--space-4);
-      padding-inline-end: var(--space-1);
+    /* Full (720+): the mode's help line after the modes. */
+    @container composer (width >= 45rem) {
+      .help {
+        display: block;
+        flex: 0 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        color: var(--color-muted);
+        font-size: var(--text-micro);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
     }
   }
-  /* Wide: one row. The help line shows only where it has room to say something. */
-  @container composer (width >= 36rem) {
-    .settings {
-      order: 0;
-      flex-basis: auto;
-    }
-  }
-  @container composer (width < 44rem) {
-    .help {
-      visibility: hidden;
+  @media (--short) and (--medium-up) {
+    @container composer (width >= 27.5rem) {
+      .foot {
+        padding-block: var(--space-1) var(--space-1-5);
+      }
     }
   }
   .help.note {
@@ -659,42 +903,139 @@
     border-radius: var(--segment-radius);
     background: var(--color-chip);
   }
+  /* The mode segments: 28 tall, 11 a side, 13 px (ChatFluid ModeSeg). */
   .modes button {
     min-width: auto;
     min-height: auto;
-    height: var(--space-6);
-    padding-inline: var(--space-3);
+    height: var(--control-sm-h);
+    padding-inline: var(--space-2-75);
     border-color: transparent;
     border-radius: var(--radius-pill);
     color: var(--color-muted);
-    font-size: var(--text-micro);
+    font-size: var(--text-sm);
+    font-weight: var(--text-sm-weight);
   }
   .modes button[aria-pressed="true"] {
     background: var(--color-paper);
     color: var(--color-ink);
+    font-weight: var(--text-sm-weight-strong);
   }
   .model {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-1-5);
+    color: var(--color-muted);
+    font-size: var(--text-sm);
+  }
+  .model-trigger {
+    gap: var(--space-1-5);
+    min-width: 0;
+    min-height: var(--hit-min);
+    max-width: 10rem;
+    padding-inline: var(--space-1);
+    overflow: hidden;
+    border-color: transparent;
+    color: var(--color-ink);
+    font-size: var(--text-sm);
+    font-weight: var(--text-sm-weight-strong);
+    white-space: nowrap;
+  }
+  .model-trigger .caret {
+    color: var(--color-ink);
+  }
+  /* The model popover: 320 wide, 12 / 8 padded, above the composer's right end. */
+  .model-pop {
+    position: fixed;
+    inset: auto var(--pop-right, var(--space-14)) var(--pop-bottom, 4rem) auto;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    width: min(20rem, calc(100vw - var(--space-8)));
+    padding: var(--space-3) var(--space-2);
+    color: var(--color-ink);
+    border: var(--rule) solid var(--color-rule);
+    border-radius: var(--radius-tile);
+    background: var(--color-paper);
+    box-shadow: var(--elev-menu);
+    animation: fb-rise-in var(--duration-spring-firm) var(--ease-spring-firm)
+      both;
+  }
+  .pop-label {
+    padding: 0 var(--space-2-5);
     color: var(--color-muted);
     font-size: var(--text-micro);
+    letter-spacing: 0.6px;
+    line-height: var(--text-micro-line);
+    text-transform: uppercase;
   }
-  .model select {
-    field-sizing: content;
-    width: auto;
-    max-width: 9rem;
-    min-height: var(--hit-min);
-    padding-inline: var(--space-1);
-    border-color: transparent;
-    background-color: transparent;
+  .pop-list {
+    display: flex;
+    flex-direction: column;
+  }
+  .pop-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .pop-choice {
+    flex: 1;
+    justify-content: flex-start;
+    gap: var(--space-3);
+    min-width: 0;
+    min-height: 2.25rem;
+    padding: var(--space-1) var(--space-2-5);
+    border: 0;
     color: var(--color-ink);
-    font-size: var(--text-micro);
-    font-weight: var(--text-sm-weight-strong);
+    font-weight: var(--text-md-weight);
+    text-align: start;
   }
-  .model select:hover:not(:disabled) {
-    border-color: transparent;
-    background-color: var(--color-hover);
+  .pop-choice:disabled {
+    background: transparent;
+    color: var(--color-muted);
+  }
+  .pop-choice[aria-checked="true"] {
+    background: var(--color-chip);
+  }
+  .pop-choice[aria-checked="true"] .choice-name {
+    font-weight: var(--text-md-weight-strong);
+  }
+  .pop-row.off .choice-name {
+    color: var(--color-muted);
+  }
+  .pop-switch {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2-5);
+    min-height: 2.75rem;
+    margin-block-start: var(--space-1);
+    padding: 0 var(--space-2-5);
+    border-top: var(--rule) solid var(--color-rule);
+    cursor: pointer;
+  }
+  .pop-switch .choice-help {
+    white-space: nowrap;
+  }
+  .pop-switch input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    opacity: 0;
+  }
+  .pop-switch:has(input:checked) .sheet-switch {
+    background: var(--color-ink);
+    box-shadow: none;
+  }
+  .pop-switch:has(input:checked) .sheet-switch::after {
+    inset-inline-start: auto;
+    inset-inline-end: var(--space-half);
+    background: var(--color-paper);
+  }
+  .pop-switch:has(input:focus-visible) .sheet-switch {
+    outline: var(--focus-ring) solid var(--color-accent);
+    outline-offset: var(--focus-ring);
   }
   /* Orchestrate: a small switch with a 32 px hit area (UI-22). */
   .orchestrate {
@@ -705,8 +1046,8 @@
     gap: var(--space-2);
     min-height: var(--hit-min);
     color: var(--color-ink);
-    font-size: var(--text-micro);
-    font-weight: var(--text-sm-weight-strong);
+    font-size: var(--text-sm);
+    font-weight: var(--text-sm-weight);
     cursor: pointer;
   }
   .orchestrate input {
@@ -716,21 +1057,22 @@
     opacity: 0;
     cursor: pointer;
   }
+  /* 28 × 16, a 1.5 faint edge and a 9 px knob 2 in from it (ChatFluid ModelOrch). */
   .track {
     position: relative;
-    width: var(--space-6);
+    width: var(--control-sm-h);
     height: var(--space-4);
-    border-radius: var(--radius-pill);
+    border-radius: var(--space-2);
     box-shadow: inset 0 0 0 var(--switch-border) var(--color-faint);
     transition: background-color var(--duration-fast) var(--ease);
   }
   .track::after {
     content: "";
     position: absolute;
-    inset-block-start: var(--space-1);
-    inset-inline-start: var(--space-1);
-    width: var(--space-2);
-    height: var(--space-2);
+    inset-block-start: 0.21875rem;
+    inset-inline-start: 0.21875rem;
+    width: 0.5625rem;
+    height: 0.5625rem;
     border-radius: var(--radius-full);
     background: var(--color-faint);
     transition:
@@ -743,90 +1085,133 @@
   }
   .orchestrate input:checked + .track::after {
     background: var(--color-paper);
-    translate: var(--space-2) 0;
+    translate: 0.75rem 0;
   }
   .orchestrate input:focus-visible + .track {
     outline: var(--focus-ring) solid var(--color-accent);
     outline-offset: var(--space-1);
   }
 
-  /* Dropping: the composer's edge becomes a run of dots that marches slowly. */
+  /* Dropping (ChatStates dragover): the composer's edge turns a 2 px dashed ink line and
+     a paper veil says how many files join the message. */
   .drop-target {
     position: absolute;
     inset: calc(var(--outline) * -1);
     z-index: 1;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: var(--space-3);
-    border-radius: var(--radius-panel);
-    background: var(--color-paper);
+    gap: var(--space-2-5);
+    padding: var(--space-2) var(--space-4);
+    border: var(--focus-ring) dashed var(--color-ink);
+    border-radius: var(--radius-tile);
+    background: color-mix(in srgb, var(--color-paper) 93%, transparent);
     pointer-events: none;
-  }
-  .drop-edge {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    overflow: visible;
-  }
-  .drop-edge rect {
-    fill: none;
-    stroke: var(--color-ink);
-    stroke-dasharray: 0 9;
-    stroke-linecap: round;
-    stroke-width: 2.6;
-    animation: march calc(var(--duration-slow) * 5) linear infinite;
+    text-align: center;
+    animation: fb-fade-in var(--duration-fast) var(--ease) both;
   }
   .drop-count {
-    font-size: var(--text-md);
-    font-weight: var(--text-md-weight-strong);
+    font-family: var(--font-serif);
+    font-size: var(--name-serif);
+    line-height: var(--line-normal);
+    white-space: nowrap;
   }
   .drop-hint {
     color: var(--color-muted);
-    font-size: var(--text-micro);
-  }
-  @keyframes march {
-    to {
-      stroke-dashoffset: -18;
-    }
+    font-size: var(--text-md);
+    line-height: var(--line-normal);
   }
 
-  /* The sheet: Mode, Model and Orchestrate, 40 px rows. */
+  /* The sheet (ChatStates pickers): Mode, Model and Orchestrate in 44 px rows; ✓ marks
+     the choice, ○ a provider that is not ready. */
   .sheet {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
-    padding-inline: var(--space-2);
+    gap: var(--space-2);
+  }
+  .choice input[type="radio"],
+  .switch-row input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    opacity: 0;
+  }
+  .mark {
+    flex: none;
+    width: var(--icon-sm);
+    font-size: var(--text-micro);
+  }
+  .choice:not(.switch-row):has(input:checked) .mark::before {
+    content: "✓";
+  }
+  .choice.off .mark::before {
+    content: "○";
+  }
+  .choice:has(input:focus-visible) {
+    outline: var(--focus-ring) solid var(--color-accent);
+    outline-offset: calc(var(--focus-ring) * -1);
+  }
+  .choice:not(.switch-row):has(input:checked) .choice-name {
+    font-weight: var(--text-md-weight-strong);
+  }
+  .sheet-switch {
+    position: relative;
+    flex: none;
+    width: var(--space-8);
+    height: 1.125rem;
+    border-radius: var(--radius-switch-sm);
+    box-shadow: inset 0 0 0 var(--switch-border) var(--color-faint);
+  }
+  .sheet-switch::after {
+    content: "";
+    position: absolute;
+    inset-block-start: var(--space-half);
+    inset-inline-start: var(--space-half);
+    width: var(--icon-sm);
+    height: var(--icon-sm);
+    border-radius: var(--radius-full);
+    background: var(--color-faint);
+  }
+  .switch-row:has(input:checked) .sheet-switch {
+    background: var(--color-ink);
+    box-shadow: none;
+  }
+  .switch-row:has(input:checked) .sheet-switch::after {
+    inset-inline-start: auto;
+    inset-inline-end: var(--space-half);
+    background: var(--color-paper);
   }
   fieldset {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: 0;
     margin: 0;
     padding: 0;
     border: 0;
   }
   legend {
-    padding: 0 0 var(--space-2);
+    padding: 0 0 var(--space-1-5);
     color: var(--color-muted);
     font-size: var(--text-micro);
-    font-weight: var(--text-sm-weight-strong);
-    letter-spacing: 0.06em;
+    font-weight: var(--text-micro-weight);
+    letter-spacing: 0.6px;
     text-transform: uppercase;
   }
   .choice {
+    position: relative;
     display: flex;
     flex: 1;
     align-items: center;
     gap: var(--space-3);
     min-width: 0;
-    min-height: var(--row-h);
-    padding: var(--space-1) var(--space-2);
+    min-height: 3.25rem;
+    padding: var(--space-1) var(--space-2-5);
     border-radius: var(--radius-control);
     cursor: pointer;
   }
-  .choice:has(input:checked) {
+  .choice:not(.switch-row):has(input:checked) {
     background: var(--color-chip);
   }
   .choice.off {
@@ -853,12 +1238,17 @@
     line-height: var(--text-micro-line);
   }
   .switch-row {
+    gap: var(--space-2-5);
+    margin-block-start: var(--space-1);
     border-top: var(--rule) solid var(--color-rule);
     border-radius: 0;
-    padding-block-start: var(--space-3);
   }
   .setup {
+    color: var(--color-ink);
+    font-size: var(--text-micro);
+    font-weight: var(--text-micro-weight);
     text-decoration: underline;
+    text-underline-offset: 2px;
   }
   .visually-hidden {
     position: absolute;
@@ -869,7 +1259,7 @@
     white-space: nowrap;
   }
   @media (prefers-reduced-motion: reduce) {
-    .drop-edge rect {
+    .drop-target {
       animation: none;
     }
   }

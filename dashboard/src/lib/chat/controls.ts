@@ -19,8 +19,8 @@ export const pinProviders: readonly ProviderKey[] = [
   "claude",
   "codex",
   "antigravity",
-  "grok",
   "deepseek",
+  "grok",
 ];
 
 /** The pin as one string: "auto", "provider:codex", "model:claude:claude-opus-5-5". */

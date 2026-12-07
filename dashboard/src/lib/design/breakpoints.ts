@@ -44,6 +44,8 @@ export const CUSTOM_MEDIA = {
   "compact-narrow": `(width < 22.5rem)`,
   /** The narrow end of medium (520–639): the header's freshness drops "Updated". */
   "medium-narrow": `(${String(m)}rem <= width < 40rem)`,
+  /** The roomy end of medium (720–899): Chat's header spells out the warning legend. */
+  "medium-roomy": `(45rem <= width < ${String(w)}rem)`,
   short: `(height <= ${String(SHORT_MAX_REM)}rem)`,
 } as const;
 

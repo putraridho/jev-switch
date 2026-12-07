@@ -84,6 +84,7 @@ mod tests {
             blocked_path: None,
             can_always: true,
             always_label: None,
+            edit: None,
         }
     }
 

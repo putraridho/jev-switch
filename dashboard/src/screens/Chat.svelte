@@ -48,6 +48,7 @@
     tokensLine,
   } from "../lib/chat/session";
   import { copyText } from "../lib/actions";
+  import { addressRuns } from "../lib/markdown";
   import { groupSteps, stepCounts } from "../lib/chat/steps";
   import {
     latestThought,
@@ -80,11 +81,31 @@
   ];
 
   let errorText = $state<string | null>(null);
+  // The error is a failed send, so Retry sends the message again.
+  let retryable = $state(false);
   let pickerOpen = $state(false);
   let pickerOpener: HTMLElement | null = null;
   let dirInput = $state("");
   let listing = $state<ChatDirListing | null>(null);
   let pickerError = $state<string | null>(null);
+  let pickerEl = $state<HTMLElement | null>(null);
+  // The popover's place: its right edge on Change's, 12 under it (system-folder-picker-wide).
+  let pickerAt = $state<Record<string, string>>({});
+  $effect(() => {
+    if (!pickerOpen || viewport.compact) return;
+    const box = untrack(() => pickerOpener)?.getBoundingClientRect();
+    if (box)
+      pickerAt = {
+        "--picker-top": `${String(Math.round(box.bottom + 12))}px`,
+        "--picker-right": `${String(Math.max(8, Math.round(window.innerWidth - box.right)))}px`,
+      };
+    void tick().then(() => {
+      untrack(() => {
+        pickerEl?.showPopover();
+        pickerEl?.querySelector("input")?.focus();
+      });
+    });
+  });
   let promptBox = $state<HTMLTextAreaElement | null>(null);
   let transcriptEl = $state<HTMLDivElement | null>(null);
   let fileInput = $state<HTMLInputElement | null>(null);
@@ -118,6 +139,7 @@
   let dragDepth = $state(0);
   const dropping = $derived(dragDepth > 0);
   let dragFiles = $state(0);
+  let dragImages = $state(0);
 
   const messages = $derived(chat.state.messages);
   const workspace = $derived(
@@ -267,6 +289,43 @@
     }
     return out;
   });
+  /** A limited provider's window ("5-hour") and when it is back, for the no-route card. */
+  function limitDetail(key: ProviderKey): {
+    window: string;
+    at: number | null;
+  } {
+    const plan = planUsage(usage.snapshot, key);
+    return {
+      window: plan ? windowName(plan.meter.window) : "plan",
+      at: plan?.meter.resets_at == null ? null : plan.meter.resets_at * 1000,
+    };
+  }
+  // No route: the turn's message sends by itself when the first limited provider is back
+  // (chat-noroute), unless that is switched off on the card.
+  let sendAtOff = $state<number | null>(null);
+  const noRouteWait = $derived.by(() => {
+    const last = messages.at(-1);
+    if (last?.role !== "assistant" || last.status !== "no_route") return null;
+    const back = providerOrder
+      .flatMap((key) => {
+        const at = limits[key] === undefined ? null : limitDetail(key).at;
+        return at === null ? [] : [{ key, at }];
+      })
+      .sort((x, y) => x.at - y.at)[0];
+    return back === undefined ? null : { id: last.id, ...back };
+  });
+  const sendAtOn = $derived(
+    noRouteWait !== null && sendAtOff !== noRouteWait.id,
+  );
+  $effect(() => {
+    const wait = noRouteWait;
+    if (wait === null || !sendAtOn || chat.state.busy) return;
+    if (clock.now < wait.at) return;
+    const m = messages.find((x) => x.id === wait.id);
+    sendAtOff = wait.id;
+    if (m) void untrack(() => retry(m));
+  });
+
   const limitBanner = $derived.by(() => {
     const key = providerOrder.find((k) => limits[k] !== undefined);
     const back = key === undefined ? undefined : limits[key];
@@ -315,6 +374,7 @@
     const text = chat.draft.trim();
     const attached: ChatAttachment[] = tray.attachments;
     errorText = null;
+    retryable = false;
     chat.draft = "";
     tray.clearAll();
     // During a turn, Enter queues: it runs after the turn, in order (decision 3).
@@ -345,12 +405,13 @@
       if (chat.draft === "") chat.draft = text;
       tray.restore(attached);
       sentUsage = null;
+      retryable = res.error.code !== "busy";
       errorText =
         res.error.code === "busy"
           ? "A turn is already running."
           : attached.length > 0
-            ? "Could not send. An attachment may have changed or moved."
-            : "Could not send message.";
+            ? "Couldn't send. An attachment changed or moved. Your message is still here."
+            : "Couldn't send. Your message is still here.";
     }
   }
 
@@ -363,7 +424,8 @@
     chat.onTurnEnd(() => {
       const last = chat.state.messages.at(-1);
       if (last?.role !== "assistant") return;
-      if (last.status !== "failed" && last.status !== "no_route") return;
+      // No route keeps the message on its card instead (chat-noroute).
+      if (last.status !== "failed") return;
       const asked = askedBefore(
         chat.state.messages,
         chat.state.messages.length,
@@ -432,8 +494,12 @@
     event.preventDefault();
     if (chat.state.pending_permission) return;
     if (dragDepth === 0) {
-      dragFiles = [...(event.dataTransfer?.items ?? [])].filter(
+      const files = [...(event.dataTransfer?.items ?? [])].filter(
         (item) => item.kind === "file",
+      );
+      dragFiles = files.length;
+      dragImages = files.filter((item) =>
+        item.type.startsWith("image/"),
       ).length;
     }
     dragDepth += 1;
@@ -535,6 +601,8 @@
   });
 
   async function openFolderPicker(opener: HTMLElement): Promise<void> {
+    // At compact the picker's sheet takes the usage sheet's place.
+    if (viewport.compact) usageOpen = false;
     pickerOpener = opener;
     pickerError = null;
     dirInput = chat.state.workspace;
@@ -689,13 +757,14 @@
     {:else if name === "search"}
       <circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" />
     {:else}
-      {#each [2, 5.5, 9, 12.5] as y (y)}
-        {#each [2, 5.5, 9, 12.5] as x (x)}
+      <!-- A 16 px waffle, 5 × 5, filled the way ChatFluid draws 64 %. -->
+      {#each [0, 1, 2, 3, 4] as row (row)}
+        {#each [0, 1, 2, 3, 4] as col (col)}
           <circle
-            cx={x + 0.75}
-            cy={y + 0.75}
-            r="1.1"
-            class:fill={y > 4 || x < 9}
+            cx={1.6 + col * 3.2}
+            cy={1.6 + row * 3.2}
+            r={row < 3 || (row === 3 && col === 0) ? 1.09 : 0.6}
+            class:fill={row < 3 || (row === 3 && col === 0)}
           />
         {/each}
       {/each}
@@ -703,44 +772,61 @@
   </svg>
 {/snippet}
 
-{#snippet picker()}
-  {#if pickerOpen}
-    <section class="picker" aria-label="Choose workspace folder">
-      <div class="picker-row">
-        <input type="text" aria-label="Workspace path" bind:value={dirInput} />
+{#snippet pickerBody()}
+  <div class="picker-row">
+    <input
+      type="text"
+      aria-label="Workspace path"
+      title={dirInput}
+      bind:value={dirInput}
+    />
+    <button
+      type="button"
+      class="primary"
+      onclick={() => {
+        void applyWorkspace(dirInput);
+      }}>Use folder</button
+    >
+  </div>
+  {#if pickerError}
+    <p class="error-line" role="alert">{pickerError}</p>
+  {/if}
+  {#if listing}
+    <div class="dirs">
+      {#if listing.parent}
         <button
           type="button"
-          class="small primary"
+          class="dir up text"
           onclick={() => {
-            void applyWorkspace(dirInput);
-          }}>Use folder</button
+            if (listing?.parent) void browseDir(listing.parent);
+          }}><span aria-hidden="true">↑</span> Up one folder</button
         >
-      </div>
-      {#if pickerError}
-        <p class="error-line" role="alert">{pickerError}</p>
       {/if}
-      {#if listing}
-        <div class="dirs">
-          {#if listing.parent}
-            <button
-              type="button"
-              class="dir text"
-              onclick={() => {
-                if (listing?.parent) void browseDir(listing.parent);
-              }}>Up one folder</button
-            >
-          {/if}
-          {#each listing.dirs as dir (dir)}
-            <button
-              type="button"
-              class="dir text"
-              onclick={() => {
-                void browseDir(dir);
-              }}>{folderName(dir)}/</button
-            >
-          {/each}
-        </div>
-      {/if}
+      {#each listing.dirs as dir (dir)}
+        <button
+          type="button"
+          class="dir text"
+          title={dir}
+          onclick={() => {
+            void browseDir(dir);
+          }}><span class="dir-name">{folderName(dir)}</span>/</button
+        >
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet picker()}
+  {#if pickerOpen && !viewport.compact}
+    <!-- Wide and medium: a 400 px popover under Change (system-folder-picker-wide). -->
+    <section
+      class="picker pop"
+      aria-label="Choose workspace folder"
+      popover="manual"
+      bind:this={pickerEl}
+      use:cssVars={pickerAt}
+    >
+      <div class="picker-main">{@render pickerBody()}</div>
       <div class="picker-foot">
         <span>Agents can only touch files inside this folder.</span>
         <button type="button" class="small text" onclick={closePicker}
@@ -758,7 +844,6 @@
     onchangefolder={(opener: HTMLElement) => {
       void openFolderPicker(opener);
     }}
-    {picker}
     providers={chat.state.providers}
     snapshot={usage.snapshot}
     now={clock.now}
@@ -773,6 +858,75 @@
   />
 {/snippet}
 
+{#snippet noRoute(m: ChatMessage)}
+  {@const latest = m === lastAssistant && !chat.state.busy}
+  {@const blocked = chat.state.providers.filter(
+    (p) => !p.ready || limits[p.provider] !== undefined,
+  )}
+  {@const setup = chat.state.providers.find((p) => !p.ready)}
+  <section
+    class="noroute"
+    aria-labelledby={`noroute-${String(m.id)}`}
+    role={latest ? "alert" : undefined}
+  >
+    <h2 class="noroute-head" id={`noroute-${String(m.id)}`}>
+      <span class="outcome-mark" aria-hidden="true">■</span>
+      No provider could take this turn
+    </h2>
+    <dl class="noroute-why">
+      {#each blocked as p (p.provider)}
+        {@const back = limits[p.provider]}
+        <dt>{providerName[p.provider]}</dt>
+        <dd>
+          {back !== undefined
+            ? `at its ${limitDetail(p.provider).window} limit · back at ${back}`
+            : p.detail}
+        </dd>
+      {/each}
+    </dl>
+    {#if latest}
+      {@const wait = noRouteWait}
+      <p class="noroute-note">
+        {#if wait !== null && sendAtOn}
+          Your message is kept. It sends by itself when {providerName[wait.key]} is
+          back, or you can try now.
+        {:else if wait !== null}
+          Your message is kept. Send it when {providerName[wait.key]} is back, or
+          try now.
+        {:else}
+          Your message is kept. Try again when a provider is free.
+        {/if}
+      </p>
+      <div class="noroute-actions">
+        {#if wait !== null}
+          <button
+            type="button"
+            class:primary={sendAtOn}
+            aria-pressed={sendAtOn}
+            onclick={() => {
+              sendAtOff = sendAtOn ? m.id : null;
+            }}>Send at {limits[wait.key]}</button
+          >
+        {/if}
+        <button
+          type="button"
+          onclick={() => {
+            void retry(m);
+          }}>Try again now</button
+        >
+        {#if setup}
+          <button
+            type="button"
+            onclick={() => {
+              router.go({ name: "settings" });
+            }}>Set up {providerName[setup.provider]}</button
+          >
+        {/if}
+      </div>
+    {/if}
+  </section>
+{/snippet}
+
 {#snippet outcome(m: ChatMessage)}
   {@const latest = m === lastAssistant && !chat.state.busy}
   <div
@@ -784,24 +938,29 @@
       <span class="outcome-mark" aria-hidden="true"
         >{m.status === "cancelled" ? "■" : "✗"}</span
       >
-      <strong>{outcomeLine[m.status]}</strong>
-      {#if m.status === "failed"}
-        {m.content || "The provider stopped answering."}
-        {#if latest && chat.draft.trim() !== ""}Your message is back in the box.{/if}
-      {:else if m.status === "cancelled"}
-        The partial reply is kept{m.changed_files.length > 0
-          ? `; ${m.changed_files.map(folderName).join(", ")} stays in your folder`
-          : ""}.
-      {:else}
-        {chat.state.providers
-          .filter((p) => !p.ready || limits[p.provider] !== undefined)
-          .map((p) =>
-            limits[p.provider] !== undefined
-              ? `${providerName[p.provider]} is at its limit until ${limits[p.provider] ?? ""}`
-              : `${providerName[p.provider]}: ${p.detail}`,
-          )
-          .join(" · ")}
-      {/if}
+      <span class="outcome-text"
+        ><strong>{outcomeLine[m.status]}</strong>
+        {#if m.status === "failed"}
+          {m.content || "The provider stopped answering."}
+          {#if latest && chat.draft.trim() !== ""}Your message is back in the
+            box.{/if}
+        {:else if m.status === "cancelled"}
+          The partial reply is kept.{m.changed_files.length === 1
+            ? ` The edit to ${folderName(m.changed_files[0] ?? "")} stays in your folder.`
+            : m.changed_files.length > 1
+              ? ` The edits to ${m.changed_files.map(folderName).join(", ")} stay in your folder.`
+              : ""}
+        {:else}
+          {chat.state.providers
+            .filter((p) => !p.ready || limits[p.provider] !== undefined)
+            .map((p) =>
+              limits[p.provider] !== undefined
+                ? `${providerName[p.provider]} is at its limit until ${limits[p.provider] ?? ""}`
+                : `${providerName[p.provider]}: ${p.detail}`,
+            )
+            .join(" · ")}
+        {/if}</span
+      >
     </p>
     {#if latest}
       {@const other = otherProvider(m)}
@@ -817,7 +976,7 @@
         {:else}
           <button
             type="button"
-            class="small"
+            class="small first"
             onclick={() => {
               void retry(m);
             }}>{m.status === "no_route" ? "Try again" : "Retry"}</button
@@ -859,7 +1018,7 @@
 <svelte:window onkeydown={onWindowKeydown} />
 
 <div
-  class="chat"
+  class="chat chat-page"
   class:sidebar-hidden={sidebarHidden}
   class:rail-hidden={railHidden}
   bind:clientWidth={chatWidth}
@@ -942,7 +1101,7 @@
     ondragleave={onDragLeave}
     ondrop={onDrop}
   >
-    <header class="chat-head" class:empty={!started}>
+    <header class="chat-head" class:empty={!started && chat.loaded}>
       <button
         type="button"
         class="icon-btn head-sessions"
@@ -989,11 +1148,16 @@
     >
       <div class="flow">
         {#if !chat.loaded}
+          <!-- ChatStates loading: a working line, four bars. -->
           <div class="skeleton" role="status" aria-busy="true">
-            <h1 id="view-title" tabindex="-1" class="visually-hidden">
+            <h1 id="view-title" tabindex="-1" class="loading-line">
+              <span class="dots" aria-hidden="true"
+                ><span></span><span></span><span></span></span
+              >
               Starting the agent
             </h1>
-            <span></span><span></span><span class="short"></span>
+            <span class="bar"></span><span class="bar"></span><span class="bar"
+            ></span><span class="bar"></span>
           </div>
         {:else if !started}
           <div class="empty">
@@ -1014,7 +1178,7 @@
                     class="text"
                     onclick={() => {
                       suggest(text);
-                    }}><span aria-hidden="true">→</span> {text}</button
+                    }}><span aria-hidden="true">→</span>{text}</button
                   >
                 </li>
               {/each}
@@ -1026,7 +1190,11 @@
           {#if msg.role === "user"}
             <ChatTurn role="user" who="You" time={timeOf(msg.id)}>
               {#if msg.content.length > 0}
-                <div class="msg-body">{msg.content}</div>
+                <div class="msg-body">
+                  {#each addressRuns(msg.content) as run, r (r)}{#if run.address}<span
+                        class="address">{run.text}</span
+                      >{:else}{run.text}{/if}{/each}
+                </div>
               {/if}
               {#if msg.attachments.length > 0}
                 <ul class="sent" aria-label="Attachments">
@@ -1044,6 +1212,8 @@
                 </ul>
               {/if}
             </ChatTurn>
+          {:else if msg.status === "no_route"}
+            {@render noRoute(msg)}
           {:else}
             <ChatTurn
               role="assistant"
@@ -1090,7 +1260,12 @@
                   chat.state.active_route.reason,
                 )}
                 live
-                waiting={chat.state.pending_permission?.summary ?? null}
+                waiting={chat.state.pending_permission
+                  ? {
+                      tool: chat.state.pending_permission.tool,
+                      summary: chat.state.pending_permission.summary,
+                    }
+                  : null}
               />
             {:else}
               <p class="choosing">
@@ -1137,7 +1312,7 @@
             void queue.take(id);
           }}
         />
-        {#if limitBanner}
+        {#if limitBanner && messages.at(-1)?.status !== "no_route"}
           <div class="banner">
             <span class="banner-mark" aria-hidden="true">■</span>
             <span class="banner-text">{limitBanner}</span>
@@ -1148,6 +1323,22 @@
                 router.go({ name: "overview" });
               }}>Usage</button
             >
+          </div>
+        {/if}
+        {#if errorText}
+          <!-- ChatStates send error: an alert banner above the box, Retry beside it. -->
+          <div class="banner alert" role="alert">
+            <span class="banner-mark" aria-hidden="true">✗</span>
+            <span class="banner-text">{errorText}</span>
+            {#if retryable}
+              <button
+                type="button"
+                class="small retry"
+                onclick={() => {
+                  void submitPrompt();
+                }}>Retry</button
+              >
+            {/if}
           </div>
         {/if}
         {#if chat.state.pending_permission}
@@ -1169,6 +1360,7 @@
             who={answeringName}
             compactPlaceholder={viewport.compact}
             dropCount={dropping ? dragFiles : null}
+            dropImages={dragImages}
             onsubmit={() => {
               void submitPrompt();
             }}
@@ -1177,9 +1369,7 @@
             bind:fileInput
           />
         {/if}
-        {#if errorText}
-          <p class="error-line" role="alert">{errorText}</p>
-        {/if}
+
         {#if chat.loaded && !chat.state.jev_key_present}
           <p class="key-note">
             No JEV_API_KEY: routing falls back to simple rules.
@@ -1187,14 +1377,6 @@
         {/if}
       </div>
     </div>
-    {#if dropping}
-      <div class="drop-veil" aria-hidden="true">
-        <p class="drop-title">Drop to attach</p>
-        <p class="drop-sub">
-          Images, text and code, PDFs · up to 20 MB each · 10 at a time
-        </p>
-      </div>
-    {/if}
   </div>
 
   <!-- Medium: the usage strip. -->
@@ -1213,7 +1395,7 @@
           usedBp={row.usage?.meter.used_bp ?? 0}
           severity={row.usage?.meter.severity ?? "unknown"}
           label={`${providerName[row.key]} plan usage`}
-          size="small"
+          size="rail"
           stale={row.usage?.stale ?? true}
           decorative
         />
@@ -1250,6 +1432,7 @@
 <Drawer
   open={sessionsOpen}
   label="Sessions"
+  chat
   edge="left"
   returnFocus={() => drawerReturn}
   onclose={() => {
@@ -1307,6 +1490,7 @@
   <BottomSheet
     open={usageOpen}
     label="Usage"
+    chat
     onclose={() => {
       usageOpen = false;
     }}
@@ -1317,12 +1501,35 @@
   <Drawer
     open={usageOpen}
     label="This session"
+    chat
     onclose={() => {
       usageOpen = false;
     }}
   >
     {@render rail(true)}
   </Drawer>
+{/if}
+
+{@render picker()}
+{#if viewport.compact}
+  <!-- Compact: the folder picker as a sheet (system-folder-picker-compact). -->
+  <BottomSheet
+    open={pickerOpen}
+    label="Working folder"
+    hideTitle
+    onclose={closePicker}
+  >
+    <section class="picker sheet" aria-label="Choose workspace folder">
+      <div class="picker-head">
+        <p class="picker-title">Working folder</p>
+        <button type="button" class="small text" onclick={closePicker}
+          >Close</button
+        >
+      </div>
+      {@render pickerBody()}
+      <p class="picker-note">Agents can only touch files inside this folder.</p>
+    </section>
+  </BottomSheet>
 {/if}
 
 <style>
@@ -1446,8 +1653,13 @@
     flex-direction: column;
     align-items: center;
     gap: var(--space-2);
-    padding-block: var(--space-6);
+    padding-block: var(--space-5);
     border-inline-end: var(--rule) solid var(--color-rule);
+  }
+  @media (--short) {
+    .iconrail {
+      padding-block: var(--space-2-5);
+    }
   }
   .iconrail .icon-btn {
     width: var(--hit-min);
@@ -1466,8 +1678,13 @@
   .sessions {
     min-height: 0;
     overflow-y: auto;
-    padding: var(--space-6) var(--space-4);
+    padding: var(--space-5) var(--space-4);
     border-inline-end: var(--rule) solid var(--color-rule);
+  }
+  @media (--short) {
+    .sessions {
+      padding-block: var(--space-3);
+    }
   }
 
   /* Medium: the usage strip. */
@@ -1478,7 +1695,7 @@
     min-width: 0;
     min-height: 0;
     height: 100%;
-    padding: var(--space-6) var(--space-1);
+    padding: var(--space-5) var(--space-1);
     border: 0;
     border-inline-start: var(--rule) solid var(--color-rule);
     border-radius: 0;
@@ -1489,19 +1706,30 @@
   .strip:hover {
     background: var(--color-hover);
   }
+  @media (--short) {
+    .strip {
+      gap: var(--space-2-5);
+      padding-block-start: var(--space-3);
+    }
+    .strip-name {
+      display: none;
+    }
+  }
+  /* A 32 px waffle, the percent (11 / 600) and the short name (10, muted), 3 apart. */
   .strip-item {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 0;
+    gap: var(--space-0-75);
+    line-height: var(--line-normal);
   }
   .strip-item :global(svg) {
     width: var(--hit-min);
     height: auto;
   }
   .strip-pct {
-    font-size: var(--text-micro);
-    font-weight: var(--text-sm-weight-strong);
+    font-size: var(--text-axis);
+    font-weight: var(--text-md-weight-strong);
   }
   .strip-pct.alert {
     color: var(--color-alert);
@@ -1509,8 +1737,11 @@
   .strip-name,
   .strip-more {
     color: var(--color-muted);
-    font-size: var(--text-micro);
+    font-size: var(--text-tiny);
     font-weight: var(--text-md-weight);
+  }
+  .strip-more {
+    color: var(--color-muted);
   }
 
   /* Conversation */
@@ -1528,11 +1759,12 @@
   .head-text {
     width: 100%;
   }
+  /* fb-design ChatFluid: 28 above the head (20 at medium, 12 short), 12 under it. */
   .chat-head {
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    padding: var(--space-6) var(--side) var(--space-4);
+    padding: var(--space-7) var(--side) var(--space-3);
   }
   .head-text {
     display: flex;
@@ -1546,7 +1778,7 @@
     overflow: hidden;
     color: var(--color-ink);
     font-family: var(--font-serif);
-    font-size: var(--title-lg);
+    font-size: var(--chat-title);
     font-weight: var(--title-xl-weight);
     line-height: var(--title-lg-line);
     text-overflow: ellipsis;
@@ -1575,7 +1807,7 @@
   /* Medium: Sessions icon and the serif title, no meta line. */
   @media (--medium) {
     .chat-head {
-      padding-block: var(--space-4);
+      padding-block-start: var(--space-5);
     }
     .chat-sub {
       display: none;
@@ -1587,7 +1819,7 @@
   /* Compact: a bar as tall as the header row: Sessions, the title on one line, Usage. */
   @media (--compact) {
     .chat-head {
-      gap: var(--space-2);
+      gap: var(--space-3);
       min-height: var(--header-bar-h);
       padding: var(--space-1) var(--space-3);
       border-bottom: var(--rule) solid var(--color-rule);
@@ -1616,13 +1848,20 @@
       display: none;
     }
   }
+  @media (--short) and (--medium-up) {
+    .chat-head {
+      padding-block: var(--space-3) var(--space-5);
+    }
+  }
 
+  /* Turns fade out under a 40 px band at the top (ChatFluid). */
   .transcript {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
     padding-inline: var(--side);
+    mask-image: linear-gradient(transparent, var(--color-ink) 2.5rem);
   }
   .transcript:focus-visible {
     outline: var(--focus-ring) solid var(--color-accent);
@@ -1635,7 +1874,17 @@
     flex-direction: column;
     gap: var(--space-6);
     min-height: 100%;
-    padding-block: var(--space-4);
+    padding-block: 0 var(--space-5);
+  }
+  /* Compact: 16 around the turns, 20 between them, 12 above the composer. */
+  @media (--compact) {
+    .transcript {
+      padding-inline: var(--space-4);
+    }
+    .flow {
+      gap: var(--space-5);
+      padding-block: var(--space-4) var(--space-3);
+    }
   }
   .flow > :global(:first-child) {
     margin-block-start: auto;
@@ -1644,16 +1893,44 @@
   .skeleton {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: var(--space-3-5);
+    padding-block-end: var(--space-5);
   }
-  .skeleton span {
-    height: var(--space-4);
+  .loading-line {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2-5);
+    margin: 0;
+    font-size: var(--text-md);
+    font-weight: var(--text-md-weight-strong);
+    line-height: var(--text-md-line);
+  }
+  .loading-line .dots {
+    gap: var(--space-0-75);
+  }
+  .loading-line .dots span:nth-child(2) {
+    opacity: 0.6;
+  }
+  .loading-line .dots span:nth-child(3) {
+    opacity: 0.3;
+  }
+  .skeleton .bar {
+    height: 0.875rem;
     border-radius: var(--radius-small);
     background: var(--color-chip);
     animation: pulse var(--duration-slow) var(--ease) infinite alternate;
   }
-  .skeleton .short {
-    width: 60%;
+  .skeleton .bar:nth-of-type(1) {
+    width: 92%;
+  }
+  .skeleton .bar:nth-of-type(2) {
+    width: 70%;
+  }
+  .skeleton .bar:nth-of-type(3) {
+    width: 84%;
+  }
+  .skeleton .bar:nth-of-type(4) {
+    width: 50%;
   }
 
   .empty {
@@ -1663,36 +1940,59 @@
     animation: fb-rise-in var(--duration-spring-firm) var(--ease-spring-firm)
       both;
   }
+  /* ChatFluid Welcome: the serif question at clamp(36, 0.04w + 18, 48) (30 short), the
+     lede in reading text at most 520 wide, suggestions 15 / 28 (14 at compact). */
   .empty h1 {
     margin: 0;
     font-family: var(--font-serif);
-    font-size: var(--num-xl);
+    font-size: clamp(2.25rem, 1.125rem + 4vw, 3rem);
     font-weight: var(--num-xl-weight);
-    line-height: var(--num-xl-line);
+    line-height: var(--line-tight);
     overflow-wrap: anywhere;
   }
-  .empty-lede {
-    max-width: 34rem;
-    font-size: var(--text-lg);
-    line-height: var(--text-lg-line);
+  .empty {
+    padding-block-end: var(--space-5);
+  }
+  .transcript .empty-lede {
+    max-width: 32.5rem;
+    color: var(--color-muted);
+    font-size: var(--chat-body);
+    line-height: var(--chat-body-line);
   }
   .suggestions {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    margin: var(--space-2) 0 0;
+    gap: var(--space-1);
+    margin: 0;
     padding: 0;
     list-style: none;
   }
   .suggestions button {
     justify-content: flex-start;
+    gap: var(--space-2-5);
+    min-height: 1.75rem;
     margin-inline-start: calc(var(--space-2) * -1);
-    font-size: var(--text-md);
+    font-size: var(--text-md-plus);
     font-weight: var(--text-md-weight);
+    line-height: var(--space-7);
     text-align: start;
   }
   .suggestions span {
     color: var(--color-muted);
+  }
+  @media (--compact) {
+    .suggestions button {
+      font-size: var(--text-md);
+    }
+  }
+  @media (--short) {
+    .empty {
+      gap: var(--space-2-5);
+    }
+    .empty h1 {
+      font-size: var(--text-serif-short);
+    }
   }
 
   .msg-body {
@@ -1701,6 +2001,11 @@
   }
   .msg-body.md {
     white-space: normal;
+  }
+  .address {
+    font-style: italic;
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
   .sent {
     display: flex;
@@ -1781,17 +2086,107 @@
     font-size: var(--text-sm);
     line-height: var(--text-sm-line);
   }
+  /* ChatStates no route: a ruled card, 16 padded (14 at compact), 10 between parts. */
+  .noroute {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2-5);
+    padding: var(--space-4);
+    border: var(--rule) solid var(--color-rule);
+    border-radius: var(--radius-tile);
+    font-size: var(--text-sm);
+    line-height: var(--line-normal);
+  }
+  .noroute-head {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    margin: 0;
+    font-size: var(--text-md-plus);
+    font-weight: var(--text-md-weight-strong);
+    line-height: var(--line-normal);
+  }
+  .noroute-why {
+    display: grid;
+    grid-template-columns: 5.25rem minmax(0, 1fr);
+    gap: var(--space-1) var(--space-3);
+    margin: 0;
+  }
+  .noroute-why dt {
+    font-weight: var(--text-sm-weight-strong);
+  }
+  .noroute-why dd {
+    margin: 0;
+    color: var(--color-muted);
+  }
+  .transcript .noroute-note {
+    color: var(--color-muted);
+    font-size: var(--text-sm);
+    line-height: var(--line-normal);
+  }
+  .noroute-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .noroute-actions button {
+    padding-inline: var(--space-3);
+  }
+  .noroute-actions button:not(.primary) {
+    border-color: var(--color-rule);
+  }
+  @media (--compact) {
+    .noroute {
+      padding: var(--space-3-5);
+    }
+    .noroute-actions {
+      flex-direction: column;
+    }
+    .noroute-actions button {
+      width: 100%;
+      min-height: var(--row-h);
+    }
+  }
+
+  /* ChatStates StatusRow: a bold mark, then the words; actions under them, 18 in. */
+  .outcome-line {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+  }
   .outcome-line strong {
     color: var(--color-ink);
     font-weight: var(--text-md-weight-strong);
   }
   .outcome-mark {
+    flex: none;
     color: var(--color-alert);
+    font-weight: var(--weight-bold);
+  }
+  .outcome-text {
+    flex: 1;
+    min-width: 0;
   }
   .outcome-actions {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
+    padding-inline-start: var(--space-4-5);
+  }
+  .outcome-actions button {
+    padding-inline: var(--space-3);
+    border-color: var(--color-rule);
+  }
+  .outcome-actions button.first {
+    border-color: var(--color-faint);
+  }
+  .outcome-actions button.text {
+    color: var(--color-muted);
+  }
+  @media (--compact) {
+    .outcome-actions button {
+      min-height: 2.25rem;
+    }
   }
 
   /* Dock: the composer, or an approval in its place, at the bottom of the column. */
@@ -1799,29 +2194,52 @@
     position: relative;
     z-index: 1;
     flex: none;
-    padding: var(--space-2) var(--side) var(--space-4);
+    padding: 0 var(--side) var(--space-4);
     background: var(--color-paper);
   }
   .dock-inner {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-2-5);
     max-height: calc(100dvh - var(--header-bar-h) * 2 - var(--space-8));
     overflow-y: auto;
   }
+  /* ChatStates Banner: 8 / 8 / 8 / 12 padded, 13 / 18, a bold mark, a quiet action. */
   .banner {
     display: flex;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--space-2-5);
     min-width: 0;
-    padding: var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
     border: var(--rule) solid var(--color-rule);
     border-radius: var(--radius-control);
     font-size: var(--text-sm);
-    line-height: var(--text-sm-line);
+    line-height: var(--cmd-line);
   }
   .banner-mark {
     color: var(--color-stale);
+    font-weight: var(--weight-bold);
+  }
+  .banner.alert {
+    border-color: var(--color-alert);
+  }
+  .banner.alert .banner-mark {
+    color: var(--color-alert);
+  }
+  .banner .retry {
+    min-height: var(--control-sm-h);
+    padding-inline: var(--space-3);
+    border-color: var(--color-faint);
+    color: var(--color-ink);
+    font-size: var(--text-sm);
+    font-weight: var(--text-sm-weight-strong);
+  }
+  .banner button:not(.retry) {
+    min-height: auto;
+    padding: 0 var(--space-1-5);
+    color: var(--color-muted);
+    font-size: var(--text-micro);
+    font-weight: var(--text-micro-weight);
   }
   .banner-text {
     flex: 1;
@@ -1836,57 +2254,44 @@
   }
   @media (--compact) {
     .dock {
-      padding: var(--space-2) var(--space-3) var(--space-3);
+      padding: 0 var(--space-3) var(--space-3);
+    }
+  }
+  @media (--short) and (--medium-up) {
+    .dock {
+      padding-block-end: var(--space-2);
     }
   }
 
-  .drop-veil {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-2);
-    padding: 0 var(--space-4) var(--space-18);
-    pointer-events: none;
-    animation: fb-fade-in var(--duration-fast) var(--ease) both;
-  }
-  .drop-veil::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: var(--color-paper);
-    opacity: 0.86;
-  }
-  .drop-title,
-  .drop-sub {
-    position: relative;
-    margin: 0;
-    text-align: center;
-  }
-  .drop-title {
-    color: var(--color-ink);
-    font-family: var(--font-serif);
-    font-size: var(--title-lg);
-    line-height: var(--title-lg-line);
-  }
-  .drop-sub {
-    color: var(--color-muted);
-    font-size: var(--text-sm);
-  }
-
-  /* Folder picker, under the folder in the rail */
+  /* The folder picker: a 400 px popover (wide, medium), a sheet (compact). Input and Use
+     folder in a row, the folders as 32 px rows (40 in the sheet), a ruled foot. */
   .picker {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
-    padding: var(--space-3);
+    color: var(--color-ink);
+  }
+  .picker.pop {
+    position: fixed;
+    inset: var(--picker-top, 8rem) var(--picker-right, var(--space-6)) auto auto;
+    width: min(25rem, calc(100vw - var(--space-4)));
+    max-height: calc(100vh - var(--picker-top, 8rem) - var(--space-4));
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
     border: var(--rule) solid var(--color-rule);
-    border-radius: var(--radius-dialog);
+    border-radius: var(--radius-panel);
     background: var(--color-paper);
+    box-shadow: var(--elev-menu);
     animation: fb-rise-in var(--duration-spring-heavy) var(--ease-spring-heavy)
       both;
+  }
+  .picker-main {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--space-4) var(--space-4) var(--space-2);
   }
   .picker-row {
     display: flex;
@@ -1896,23 +2301,81 @@
     flex: 1;
     min-width: 0;
     font-family: var(--font-mono);
+    font-size: var(--text-md);
   }
   .dirs {
     display: flex;
     flex-direction: column;
-    border-top: var(--rule) solid var(--color-rule);
-    padding-block-start: var(--space-1);
+    margin-inline: calc(var(--space-2) * -1);
   }
   .dir {
     justify-content: flex-start;
+    gap: 0;
+    min-height: var(--hit-min);
+    padding-inline: var(--space-2);
     font-family: var(--font-mono);
+    font-size: var(--text-md);
     font-weight: var(--text-md-weight);
+  }
+  .dir-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dir.up {
+    gap: var(--space-1);
+    color: var(--color-muted);
+    font-family: var(--font-sans);
   }
   .picker-foot {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+    border-top: var(--rule) solid var(--color-rule);
+    color: var(--color-muted);
+    font-size: var(--text-micro);
+  }
+  .picker-foot button {
+    color: var(--color-ink);
+    font-size: var(--text-md);
+  }
+  .picker.sheet {
+    gap: var(--space-3);
+    min-height: calc(var(--sheet-max-h) - var(--space-8) - var(--space-2));
+    padding: 0 var(--space-2);
+  }
+  .picker-row input,
+  .picker-row button {
+    min-height: var(--control-h);
+  }
+  .picker.sheet .dir.up {
+    min-height: 2.25rem;
+  }
+  .picker-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .picker-title {
+    color: var(--color-ink);
+    font-size: var(--text-md-plus);
+    font-weight: var(--text-md-weight-strong);
+  }
+  .picker.sheet .dirs {
+    margin-inline: calc(var(--space-2) * -1);
+  }
+  .picker.sheet .dir {
+    min-height: var(--row-h);
+    border-radius: 0;
+    border-bottom: var(--rule) solid var(--color-rule);
+  }
+  .picker-note {
+    margin-block-start: auto;
+    padding-block: var(--space-4) var(--space-2);
+    border-top: var(--rule) solid var(--color-rule);
     color: var(--color-muted);
     font-size: var(--text-micro);
   }
@@ -1925,7 +2388,7 @@
     white-space: nowrap;
   }
   .sheet-rail {
-    padding: 0 var(--space-2) var(--space-2);
+    display: contents;
   }
 
   @keyframes pulse {
@@ -1935,7 +2398,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .dots span,
-    .skeleton span {
+    .skeleton .bar {
       animation: none;
     }
   }

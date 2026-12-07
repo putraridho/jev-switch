@@ -319,6 +319,9 @@ pub struct ChatPermissionPrompt {
     pub can_always: bool,
     /// Label explaining what "Allow always" saves.
     pub always_label: Option<String>,
+    /// The change an edit or write would make, shown as a diff in the approval.
+    #[serde(default)]
+    pub edit: Option<ChatEdit>,
 }
 
 /// User response to a pending tool permission prompt.

@@ -80,9 +80,9 @@
     {:else}
       <span class="wordmark">Flashboard</span>
     {/if}
-    {#if !onChat}<span class="legend" title="{warnAtPct}% warning mark"
-        ><WarningLegend {warnAtPct} /></span
-      >{/if}
+    <span class="legend" title="{warnAtPct}% warning mark"
+      ><WarningLegend {warnAtPct} /></span
+    >
     <span class="spacer"></span>
     {#if !onChat}<span class="status"><UsageStatus /></span>{/if}
     <span class="views">
@@ -190,6 +190,30 @@
     }
     .legend {
       margin-inline-start: var(--space-8);
+    }
+  }
+
+  /* Chat (ChatFluid header): the legend sits 24 after the wordmark in regular weight, and
+     its words show from 720. */
+  @media (--medium-up) {
+    :global(body:has(.chat-page)) .legend {
+      margin-inline-start: calc(var(--space-6) - var(--space-3));
+    }
+    :global(body:has(.chat-page)) .legend :global(.legend) {
+      font-weight: var(--text-sm-weight);
+    }
+  }
+  @media (--wide-up) {
+    :global(body:has(.chat-page)) .legend {
+      margin-inline-start: calc(var(--space-6) - var(--space-4));
+    }
+  }
+  @media (--medium-roomy) {
+    :global(body:has(.chat-page)) .legend :global(.words) {
+      position: static;
+      width: auto;
+      height: auto;
+      clip-path: none;
     }
   }
 

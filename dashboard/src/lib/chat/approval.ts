@@ -10,6 +10,8 @@ export const KEY_GRACE_MS = 250;
 
 /** The lines of a long command shown before "scroll or PgDn to read all". */
 export const PREVIEW_LINES = 8;
+/** Diff lines an edit approval shows before "N more lines" (chat-approval-edit). */
+export const DIFF_PREVIEW_LINES = 6;
 
 /** Whether a key pressed `now` counts (the panel opened at `openedAt`). */
 export function keyCounts(openedAt: number, now: number): boolean {

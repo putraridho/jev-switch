@@ -19,6 +19,7 @@ const prompt = (
   blocked_path: blocked,
   can_always: canAlways,
   always_label: null,
+  edit: null,
 });
 
 describe("approval focus safety", () => {
