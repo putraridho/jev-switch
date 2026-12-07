@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Native installers for every platform.** Each jev-code release now attaches a `.deb` (Debian, Ubuntu) and `.rpm` (Fedora, RHEL) for Linux x86_64 and ARM64, a `.pkg` for Intel and Apple Silicon Macs, and an `.msi` for 64-bit and, new, 32-bit Windows, beside the archives, each with its `.sha256`; the release notes list which file to download for each system. `scripts/install-release.sh` and `install-release.ps1` now install the native package for your system (`--portable` / `-Portable` keeps the old per-user archive install). A copy installed from a package is updated by installing the new package: `/update` says so instead of overwriting files the package manager owns. Signing the macOS `.pkg` turns on when the release workflow has Apple signing secrets.
+
 ## 1.34.3
 
 Antigravity's edits name their file.

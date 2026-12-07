@@ -16,7 +16,7 @@ Download a native installer from the newest [Flashboard release](https://github.
 curl -fsSL https://raw.githubusercontent.com/putraridho/jev-switch/main/dashboard/scripts/install-flashboard.sh | sh
 ```
 
-- **Linux (x86_64):** the script installs the portable tarball into `~/.local/bin` with desktop entry and icons (`--uninstall` removes it). Native `.deb`, `.rpm`, and `.AppImage` packages are also attached to every Flashboard release.
+- **Linux (x86_64, ARM64):** the script installs the native package with `sudo`: the `.deb` on Debian/Ubuntu, the `.rpm` on Fedora/RHEL/openSUSE. With `--portable [dest]`, or when no package fits or `sudo` is missing, it installs the portable tarball into `~/.local/bin` with desktop entry and icons instead. `--uninstall` removes either. A `.AppImage` is also attached to every Flashboard release.
 - **macOS (Apple Silicon & Intel):** the script downloads the matching `.dmg`, verifies its SHA-256 checksum, and installs `Flashboard.app` into `/Applications` (or `~/Applications`). You can also open the `.dmg` manually and drag `Flashboard.app` to Applications.
 
 **Windows (PowerShell):**
@@ -25,7 +25,7 @@ curl -fsSL https://raw.githubusercontent.com/putraridho/jev-switch/main/dashboar
 irm https://raw.githubusercontent.com/putraridho/jev-switch/main/dashboard/scripts/install-flashboard.ps1 | iex
 ```
 
-Or download `Flashboard_<version>_x64-setup.exe` (NSIS, per-user, no admin required) or `Flashboard_<version>_x64_en-US.msi` directly from the release page.
+The script picks 64-bit or 32-bit Windows and runs the NSIS installer (per-user, no admin required); `-Msi` runs the per-machine `.msi` instead. Or download `Flashboard_<version>_<x64|x86>-setup.exe` or `Flashboard_<version>_<x64|x86>_en-US.msi` directly from the release page; both fetch Microsoft's WebView2 runtime if it is missing. The release notes list which file is for which system.
 
 No Rust, pnpm or source tree is needed.
 

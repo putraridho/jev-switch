@@ -283,14 +283,45 @@ $EDITOR ~/.jev-router.env     # put your Jev key on the JEV_API_KEY= line
 `jev-delegate-mcp` is the tool `/orchestrate` hands to a planner model; `jev-code` finds it next
 to itself (or at `JEV_DELEGATE_BIN`). Re-run `scripts/install.sh` after changing the code.
 
-To skip the build, install a release: `curl -fsSL https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.sh | sh`
-downloads the newest release for your platform (Linux or macOS, x86_64 or arm64; on Windows, `scripts/install-release.ps1`,
-experimental), checks its SHA-256 and installs the same programs and the orchestrate mod.
+To skip the build, install a release. Every release attaches, for each platform, a native installer
+and a portable archive, each with a `.sha256` (the release notes have a table of which file is for
+which system):
+
+| System | Installer | Installs to | Portable archive |
+| --- | --- | --- | --- |
+| Debian, Ubuntu (x86_64, ARM64) | `jev-code-vX.Y.Z-linux-<arch>.deb` | `/usr/bin` | `jev-code-vX.Y.Z-linux-<arch>.tar.gz` |
+| Fedora, RHEL, openSUSE (x86_64, ARM64) | `jev-code-vX.Y.Z-linux-<arch>.rpm` | `/usr/bin` | the same `.tar.gz` |
+| macOS (Intel `x86_64`, Apple Silicon `aarch64`) | `jev-code-vX.Y.Z-macos-<arch>.pkg` | `/usr/local/bin` | `jev-code-vX.Y.Z-macos-<arch>.tar.gz` |
+| Windows 10/11 (64-bit `x86_64`, 32-bit `i686`) | `jev-code-vX.Y.Z-windows-<arch>.msi` | `Program Files\jev-code`, added to `PATH` | `jev-code-vX.Y.Z-windows-<arch>.zip` |
+
+Each installer carries all six programs; the packages put the orchestrate mod in
+`<prefix>/share/jev-router/mods` (beside the programs on Windows), where `jev-claude` finds it when
+there is no copy in your own data folder. There is no AppImage: jev-code is a set of command-line
+programs that already run from any folder, so the `.tar.gz` is the portable option.
+
+The install scripts pick the right file for you:
+`curl -fsSL https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.sh | sh`
+(Linux, macOS) installs the `.deb`, `.rpm` or `.pkg` with `sudo`; `sh install-release.sh --portable [dest]`
+unpacks the archive into `dest` (default `~/.local/bin`) without root instead, which is also what
+happens when no package fits or `sudo` is missing. On Windows,
+`irm https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.ps1 | iex` runs the
+MSI for your Windows (asking for administrator approval); `-Portable` or `-Dest <folder>` unpacks the zip
+into `%USERPROFILE%\.local\bin` (or the folder) instead. Every download's SHA-256 is checked first.
+
+The macOS `.pkg` is unsigned unless the release workflow has signing secrets (see the top of
+`.github/workflows/release.yml`); for an unsigned one opened from Finder, allow it in System Settings ›
+Privacy & Security (the install script's `installer -pkg` is not affected). Uninstall a package with
+`sudo apt remove jev-code`, `sudo dnf remove jev-code`, Windows' Installed apps, or on macOS
+`sudo rm /usr/local/bin/jev-{code,ask,delegate-mcp,chat,gateway,claude}; sudo rm -r /usr/local/share/jev-router; sudo pkgutil --forget dev.jev.code`.
 
 To get a new version, run `/update` in a session (or `jev-code update [--yes]` in a shell; `jev-code -u`, `--update` and `--upgrade` do the same). What it
 updates depends on how jev-code was installed:
 
-- **A downloaded release** (the install script above, or a release binary) looks at the newest GitHub
+- **A native package** (`.deb`, `.rpm`, `.pkg`, `.msi`) belongs to the package manager, so `/update`
+  shows the new version and its page but leaves the programs alone: install the new package (running the
+  install script again does that). The package marks itself with `<prefix>/share/jev-router/package`
+  (`package` in the install folder on Windows).
+- **A downloaded archive** (the portable install, or a release binary) looks at the newest GitHub
   release, shows the version change, and after you confirm downloads the tarball for your platform,
   verifies its SHA-256, and replaces the programs. Everything is staged next to its final place before
   anything is replaced, so a failed download, a bad checksum or an unwritable folder changes nothing.
@@ -302,8 +333,9 @@ updates depends on how jev-code was installed:
   diverged from its upstream stop it, with what to do.
 
 Either way a running session keeps the old program until you restart it, and installing stops a running
-`jev-gateway`. A release is published by pushing a `vX.Y.Z` tag; the `release` workflow builds it for the
-five platforms and attaches `jev-code-vX.Y.Z-<platform>.tar.gz` with its `.sha256`.
+`jev-gateway`. A release is published by pushing a `vX.Y.Z` tag (or with the `release` workflow's button);
+it builds the six platforms above and attaches each archive and installer with its `.sha256`. Its
+`dry_run` option builds everything as workflow artifacts on any branch without tagging or publishing.
 
 You are also told when a version is waiting: an interactive session checks the same source in the
 background at most once a day (the answer is kept in `<state dir>/update-check`) and prints
