@@ -60,6 +60,8 @@ fn effort_value(agent: Agent, effort: crate::Effort) -> &'static str {
 pub(crate) struct Acp {
     agent: Agent,
     request: Option<TurnRequest>,
+    /// The session id: taken from `session/new`'s answer, or recorded from the request when
+    /// resuming, since `session/resume` does not echo it.
     session: Option<String>,
     text: String,
     usage: Usage,
@@ -249,8 +251,6 @@ impl Acp {
             }
             2 => {
                 self.resuming = false;
-                // `session/new` echoes the id; `session/resume` does not, but the id was
-                // already recorded from the request.
                 if let Some(id) = result["sessionId"].as_str() {
                     self.session = Some(id.into());
                 }

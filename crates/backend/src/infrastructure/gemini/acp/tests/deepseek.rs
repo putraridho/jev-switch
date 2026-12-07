@@ -80,7 +80,6 @@ fn a_resumed_session_uses_session_resume_and_keeps_its_id() {
     assert_eq!(sent[0]["method"], "session/resume");
     assert_eq!(sent[0]["params"]["sessionId"], "old-session");
     assert_eq!(sent[0]["params"]["cwd"], "/tmp");
-    // `session/resume` does not echo the id; the recorded one is used.
     acp.parse(&json!({"id":2,"result":{"configOptions":[]}}));
     let sent = drain(&mut acp);
     assert_eq!(sent[0]["method"], "session/set_config_option");
@@ -170,6 +169,8 @@ fn mcp_servers_also_ride_in_session_resume() {
 }
 
 #[test]
+/// dsh rejects a stale session id: ACP falls back to `session/new` with the same folder and
+/// MCP servers, and the turn ends with the fresh id.
 fn unresumable_session_falls_back_to_session_new() {
     let mut acp = Acp::for_agent(Agent::DeepSeek);
     acp.attach_mcp(&delegate());
@@ -178,7 +179,6 @@ fn unresumable_session_falls_back_to_session_new() {
     let sent = drain(&mut acp);
     assert_eq!(sent[0]["method"], "session/resume");
 
-    // dsh rejects the stale session id; ACP should fall back to session/new with the same cwd and MCP servers.
     let events = acp.parse(&json!({
         "id": 2,
         "error": {"code": -32602, "message": "Invalid params", "data": "session is not resumable: stale-claude-uuid"}
@@ -190,7 +190,6 @@ fn unresumable_session_falls_back_to_session_new() {
     assert_eq!(sent[0]["params"]["cwd"], "/tmp");
     assert_eq!(sent[0]["params"]["mcpServers"][0]["name"], "jev");
 
-    // session/new succeeds with a fresh id, and the turn finishes returning that new id.
     acp.parse(&json!({"id":2,"result":{"sessionId":"fresh-dsh-session"}}));
     let sent = drain(&mut acp);
     assert_eq!(sent[0]["method"], "session/set_config_option");
@@ -211,17 +210,16 @@ fn unresumable_session_falls_back_to_session_new() {
 }
 
 #[test]
+/// The first error on request 2 triggers `session/new`; a second error fails the turn.
 fn fallback_session_new_error_fails_instead_of_looping() {
     let mut acp = Acp::for_agent(Agent::DeepSeek);
     acp.start(&TurnRequest { session_id: Some("stale".into()), ..deepseek_request() });
     acp.parse(&json!({"id":1,"result":{"protocolVersion":1}}));
     let _ = drain(&mut acp);
 
-    // First error on id 2 triggers session/new.
     assert!(acp.parse(&json!({"id":2,"error":{"code":-32602,"message":"Invalid params","data":"session is not resumable: stale"}})).is_empty());
     assert_eq!(drain(&mut acp)[0]["method"], "session/new");
 
-    // Second error on id 2 must fail the turn.
     let [Event::Failed { message }] = &acp.parse(&json!({"id":2,"error":{"code":-32000,"message":"boom"}}))[..] else {
         panic!("expected Event::Failed on second id 2 error");
     };

@@ -75,12 +75,12 @@ fn foreign_tool_name(name: &str) -> String {
 
 /// The command of an execute call, from the field its raw input names it by (`command`, or
 /// Antigravity's `CommandLine`). A call that also names a directory to run in is not taken
-/// for a plain command: the rules judge the command as run in the project.
+/// for a plain command: the rules judge the command as run in the project. Antigravity and
+/// Grok mark a shell call `kind: "execute"`; the DeepSeek Harness marks every tool
+/// `kind: "other"` and names its shell tool `tool:bash`.
 fn shell_command(call: &Value) -> Option<&str> {
     let raw = &call["rawInput"];
     let name = call["name"].as_str().or(call["title"].as_str()).unwrap_or("");
-    // Antigravity and Grok mark a shell call `kind: "execute"`; the DeepSeek Harness marks
-    // every tool `kind: "other"` and names its shell tool `tool:bash`.
     let is_shell = call["kind"] == "execute" || name == "tool:bash";
     if !is_shell || ["Cwd", "cwd", "workdir"].iter().any(|k| raw[k].as_str().is_some_and(|d| !d.trim().is_empty())) {
         return None;
