@@ -14,10 +14,6 @@ export const MAX_PER_MESSAGE = 10;
 export const LONG_PASTE_LINES = 40;
 export const LONG_PASTE_CHARS = 2000;
 
-/** What is accepted, for the file picker and the drop hint. */
-export const ACCEPT =
-  "image/png,image/jpeg,image/gif,image/webp,application/pdf,text/*,.md,.json,.ts,.js,.svelte,.rs,.py,.go,.toml,.yaml,.yml,.css,.html,.sh,.sql,.csv,.log";
-
 /** "4 KB", "1.2 MB", "212 MB": one decimal only below 10. */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${String(bytes)} B`;

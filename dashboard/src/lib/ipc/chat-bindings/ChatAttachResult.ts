@@ -24,7 +24,7 @@ export type ChatAttachResult =
        */
       bytes: number | null;
       /**
-       * Why, in a few words: "over 20 MB", "not a file", "can't read this kind of file".
+       * Why, in a few words: "over 20 MB", "not a file", "not found".
        */
       reason: string;
     };

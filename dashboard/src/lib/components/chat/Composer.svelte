@@ -13,12 +13,7 @@
   import BottomSheet from "../../ui/BottomSheet.svelte";
   import Keycap from "../../ui/Keycap.svelte";
   import AttachChip from "./AttachChip.svelte";
-  import {
-    ACCEPT,
-    chipMeta,
-    isLongPaste,
-    typeTag,
-  } from "../../chat/attachments";
+  import { chipMeta, isLongPaste, typeTag } from "../../chat/attachments";
   import { controlsHelp } from "../../chat/session";
   import {
     modes,
@@ -258,7 +253,6 @@
       class="file-input"
       type="file"
       multiple
-      accept={ACCEPT}
       tabindex="-1"
       aria-hidden="true"
       bind:this={fileInput}

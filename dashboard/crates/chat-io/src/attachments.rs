@@ -6,7 +6,6 @@
 //! prompt for the model to open. Pasted content is written to a private staging folder first.
 
 use jev_chat_core::ipc::{ChatAttachResult, ChatAttachment, ChatAttachmentKind};
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -21,12 +20,6 @@ const STAGE_KEEP: Duration = Duration::from_hours(7 * 24);
 
 /// Extensions sent as images.
 const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
-
-/// Readable binary formats the model opens from a path.
-const DOCUMENT_EXTENSIONS: [&str; 1] = ["pdf"];
-
-/// How much of a file is read to tell text from binary.
-const SNIFF_BYTES: u64 = 8 * 1024;
 
 /// The prompt used when a message is only attachments.
 const ONLY_ATTACHMENTS: &str = "See the attached files.";
@@ -116,6 +109,8 @@ pub fn staging_dir(state: &Path) -> PathBuf {
     state.join("chat-attachments")
 }
 
+/// Checks a file before it is attached. Any kind of file is accepted: images go to the agent
+/// as images, everything else as a path it reads with its own tools.
 fn check(path: &Path, name: String, pasted_text: bool) -> ChatAttachResult {
     let Ok(meta) = std::fs::metadata(path) else {
         return refused(&name, None, "not found");
@@ -132,14 +127,8 @@ fn check(path: &Path, name: String, pasted_text: bool) -> ChatAttachResult {
         ChatAttachmentKind::Text
     } else if IMAGE_EXTENSIONS.contains(&ext.as_str()) {
         ChatAttachmentKind::Image
-    } else if DOCUMENT_EXTENSIONS.contains(&ext.as_str()) {
-        ChatAttachmentKind::File
     } else {
-        match looks_like_text(path) {
-            Some(true) => ChatAttachmentKind::File,
-            Some(false) => return refused(&name, Some(bytes), "can't read this kind of file"),
-            None => return refused(&name, Some(bytes), "couldn't read the file"),
-        }
+        ChatAttachmentKind::File
     };
     let lines = (kind == ChatAttachmentKind::Text)
         .then(|| count_lines(path))
@@ -175,14 +164,6 @@ fn extension(path: &Path) -> String {
     path.extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default()
-}
-
-/// Text has no NUL byte in its first few kilobytes; `None` when the file can't be read.
-fn looks_like_text(path: &Path) -> Option<bool> {
-    let file = std::fs::File::open(path).ok()?;
-    let mut head = Vec::new();
-    file.take(SNIFF_BYTES).read_to_end(&mut head).ok()?;
-    Some(!head.contains(&0))
 }
 
 fn count_lines(path: &Path) -> Option<u64> {
@@ -339,7 +320,7 @@ mod tests {
         assert_eq!(file.name, "tokens.css");
         assert_eq!(file.lines, None);
         assert_eq!(ready(check_path(&pdf)).kind, ChatAttachmentKind::File);
-        assert_eq!(reason(check_path(&bin)), "can't read this kind of file");
+        assert_eq!(ready(check_path(&bin)).kind, ChatAttachmentKind::File);
         assert_eq!(reason(check_path(dir.path())), "not a file");
         assert_eq!(
             reason(check_path(&dir.path().join("gone.txt"))),

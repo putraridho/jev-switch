@@ -189,7 +189,7 @@ pub enum ChatAttachResult {
         /// Size in bytes, when it could be read.
         #[cfg_attr(feature = "bindings", ts(type = "number | null"))]
         bytes: Option<u64>,
-        /// Why, in a few words: "over 20 MB", "not a file", "can't read this kind of file".
+        /// Why, in a few words: "over 20 MB", "not a file", "not found".
         reason: String,
     },
 }

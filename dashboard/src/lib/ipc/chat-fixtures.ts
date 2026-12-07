@@ -582,12 +582,6 @@ const layers: Record<ChatScenario, Layer> = {
         },
         {
           kind: "refused",
-          name: "Flashboard-setup.exe",
-          bytes: null,
-          reason: "can't read this kind of file",
-        },
-        {
-          kind: "refused",
           name: "build-artifacts",
           bytes: null,
           reason: "a folder · reference it by path instead",
