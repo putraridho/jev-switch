@@ -2,7 +2,7 @@
 
 use serde_json::{json, Value};
 
-use super::tool_row::tool_row_summary;
+use super::tool_row::{tool_row_diff, tool_row_summary};
 use super::Acp;
 use crate::Event;
 
@@ -28,14 +28,25 @@ impl Acp {
                         call[k] = v.clone();
                     }
                 }
+                let status = call["status"].as_str();
+                let ended = matches!(status, Some("completed" | "failed"));
+                let mut events = Vec::new();
                 if !self.announced.contains(id) {
-                    let ended = matches!(call["status"].as_str(), Some("completed" | "failed"));
                     let name = call["name"].as_str().or(call["title"].as_str()).unwrap_or("tool").to_string();
-                    if let Some(summary) = tool_row_summary(call).or_else(|| ended.then_some(name)) {
-                        self.announced.insert(id.into());
-                        return vec![Event::Tool(summary)];
-                    }
+                    let Some(summary) = tool_row_summary(call).or_else(|| ended.then_some(name)) else { return vec![] };
+                    self.announced.insert(id.into());
+                    self.last_announced = Some(id.into());
+                    events.push(Event::Tool(summary));
                 }
+                // The diff and the result go to the newest row only; an earlier call that
+                // finishes later keeps its row without them rather than marking the wrong one.
+                if ended && self.last_announced.as_deref() == Some(id) && self.reported.insert(id.into()) {
+                    if let Some((path, removed, added)) = tool_row_diff(call) {
+                        events.push(Event::Edit { path, removed, added });
+                    }
+                    events.push(Event::ToolResult { ok: status == Some("completed"), text: String::new(), exit: None });
+                }
+                return events;
             }
             Some("usage_update") => {
                 if let Some(used) = update["used"].as_u64() {

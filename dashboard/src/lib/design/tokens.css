@@ -165,7 +165,7 @@
   --name-serif-line: 1.1;
   --chat-sessions-w: 15.5rem; /* 248 */
   --chat-rail-w: 20rem; /* 320 */
-  --chat-gutter: 8.5rem; /* 136: the speaker column */
+  --chat-gutter: 6.5rem; /* 104: the speaker column (fb-design chat, wide+) */
   --step-mark: 0.5625rem; /* 9: a dot on the steps timeline */
   --attach-h: 3rem; /* 48: an attachment chip */
   --attach-tag: 2rem; /* 32: a chip's type tag */

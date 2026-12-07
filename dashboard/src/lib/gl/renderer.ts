@@ -27,15 +27,24 @@ vec3 col=base*(amb+w*(1.-amb)+fill)*ao+vec3(1.,.97,.92)*s+rimC*f+base*emis;
 col=mix(col,fogC,clamp((length(eye-vp)-18.)*.02,0.,.55));gl_FragColor=vec4(col*alpha,alpha);}`;
 const SOFT_VERTEX = `attribute vec3 p;attribute vec2 uv;attribute vec4 c;uniform mat4 m;varying vec2 vu;varying vec4 vc;
 void main(){vu=uv;vc=c;gl_Position=m*vec4(p,1.);}`;
-const SOFT_FRAGMENT = `precision mediump float;varying vec2 vu;varying vec4 vc;uniform float mode;
+const SOFT_FRAGMENT = `precision mediump float;varying vec2 vu;varying vec4 vc;uniform float mode,gain;
 void main(){float a;vec2 q=vu*2.-1.;
 if(mode<.5){float d=dot(q,q);a=exp(-d*3.6)*smoothstep(1.,.6,d);}
 else if(mode<1.5){a=smoothstep(1.,.15,abs(q.y));}
 else{a=smoothstep(1.,.7,length(q));}
-gl_FragColor=vec4(vc.rgb,vc.a*a);}`;
+gl_FragColor=vec4(vc.rgb,vc.a*a*gain);}`;
 
 const KEY_LIGHT: Vec3 = normalize([-0.5, 1, 0.7]);
 const MODE: Record<SoftPass["mode"], number> = { glow: 0, ribbon: 1, dot: 2 };
+/** How strongly light (added) passes still show on a light ground, where adding light
+ * would only wash out: they are laid on as ink at this share instead. */
+const LIGHT_GROUND_GAIN = 0.35;
+
+/** Whether a ground is light (the light theme's desk), by its relative luminance. */
+export function lightGround(ground: Vec3 | null): boolean {
+  if (ground === null) return false;
+  return 0.2126 * ground[0] + 0.7152 * ground[1] + 0.0722 * ground[2] > 0.5;
+}
 
 /** Whether this engine has WebGL at all (jsdom and some locked-down views do not). */
 export function webglAvailable(): boolean {
@@ -136,11 +145,12 @@ export class Renderer {
     if (ground === null) gl.clearColor(0, 0, 0, 0);
     else gl.clearColor(ground[0], ground[1], ground[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const light = lightGround(ground);
     for (const pass of picture.passes) {
       if (pass.kind === "orbs")
         for (const orb of pass.orbs)
           this.drawOrb(view, orb.centre, orb.radius, orb.material, picture.fog);
-      else this.drawSoft(view.matrix, pass);
+      else this.drawSoft(view.matrix, pass, light);
     }
   }
 
@@ -195,17 +205,18 @@ export class Renderer {
     gl.depthMask(true);
   }
 
-  private drawSoft(matrix: Mat4, pass: SoftPass): void {
+  private drawSoft(matrix: Mat4, pass: SoftPass, light: boolean): void {
     if (pass.data.length === 0) return;
     const gl = this.gl;
     const o = this.soft;
     gl.useProgram(o.program);
     gl.enable(gl.BLEND);
-    // Colour by source alpha (added, for light); alpha accumulates as coverage, so a
-    // transparent canvas lays over the page at the strength it was drawn.
+    // Colour by source alpha (added, for light, on a dark ground); alpha accumulates as
+    // coverage, so a transparent canvas lays over the page at the strength it was drawn.
+    const adding = pass.additive && !light;
     gl.blendFuncSeparate(
       gl.SRC_ALPHA,
-      pass.additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
+      adding ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
       gl.ONE,
       gl.ONE_MINUS_SRC_ALPHA,
     );
@@ -238,6 +249,10 @@ export class Renderer {
     }
     gl.uniformMatrix4fv(o.uniform("m"), false, [...matrix]);
     gl.uniform1f(o.uniform("mode"), MODE[pass.mode]);
+    gl.uniform1f(
+      o.uniform("gain"),
+      pass.additive && light ? LIGHT_GROUND_GAIN : 1,
+    );
     gl.drawArrays(gl.TRIANGLES, 0, pass.data.length / SOFT_STRIDE);
     // Leave only what the orb program reads enabled.
     for (const a of layout) {

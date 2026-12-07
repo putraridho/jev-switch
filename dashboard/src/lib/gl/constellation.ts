@@ -169,7 +169,7 @@ export type Scene = { picture: Picture; tags: Tag[] };
  * glowing orb sized by its plan use and ringed by a gauge filled to it; each recent turn is
  * a filament of light from you, newer ones higher and brighter. `live` is the provider
  * answering now: its orb breathes and a comet runs its arc. `palette` is the panel's own
- * (dark) palette.
+ * palette (the theme in use).
  */
 export function constellation(
   list: readonly Star[],

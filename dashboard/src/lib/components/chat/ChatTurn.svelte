@@ -112,10 +112,13 @@
 
   /* A reading column of 640 px or more: the speaker takes a gutter. */
   @container transcript (width >= 40rem) {
+    /* A reply lines up with your message's band: the same inset, so both speakers and
+       both bodies share their columns (fb-design chat-streaming-wideplus). */
     .msg {
       display: grid;
       grid-template-columns: var(--chat-gutter) minmax(0, 1fr);
       gap: var(--space-4);
+      padding-inline: var(--space-4);
     }
     .msg[data-role="user"] {
       gap: var(--space-4);

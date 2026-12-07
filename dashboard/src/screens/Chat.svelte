@@ -27,6 +27,7 @@
   import SessionRail from "../lib/components/chat/SessionRail.svelte";
   import StepRows from "../lib/components/chat/StepRows.svelte";
   import TurnClose from "../lib/components/chat/TurnClose.svelte";
+  import TurnNotes from "../lib/components/chat/TurnNotes.svelte";
   import { keyboardScroll } from "../lib/components/chat/scroll";
   import Meter from "../lib/components/primitives/Meter.svelte";
   import BottomSheet from "../lib/ui/BottomSheet.svelte";
@@ -274,6 +275,8 @@
           steps: stepCounts(liveRows),
           plan: "",
           rows: liveRows,
+          tools: chat.state.streaming_tools,
+          seed: `${chat.state.session_path ?? ""}#${String(messages.length)}`,
         }
       : null,
   );
@@ -1054,12 +1057,7 @@
                   : ""}
               </p>
             {/if}
-            {#each chat.state.notes as note, n (n)}
-              <p class="note">
-                <span class="note-mark" aria-hidden="true">■</span>
-                {note}
-              </p>
-            {/each}
+            <TurnNotes notes={chat.state.notes} />
             {#if chat.state.streaming_text.length > 0}
               <div class="msg-body md">
                 <Markdown text={chat.state.streaming_text} />
@@ -1628,18 +1626,6 @@
     max-width: 100%;
   }
   .transcript .choosing,
-  .transcript .note {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-2);
-    color: var(--color-muted);
-    font-size: var(--text-sm);
-    line-height: var(--text-sm-line);
-  }
-  .note-mark {
-    color: var(--color-alert);
-  }
-
   .transcript .thinking {
     display: flex;
     align-items: baseline;
@@ -1648,6 +1634,12 @@
     color: var(--color-ink);
     font-size: var(--text-sm);
     line-height: var(--text-sm-line);
+  }
+  /* Lined up with the turns' inset in the gutter layout (ChatTurn). */
+  @container transcript (width >= 40rem) {
+    .transcript .thinking {
+      padding-inline: var(--space-4);
+    }
   }
   .thinking strong {
     flex: none;

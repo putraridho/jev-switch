@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- **Long agent turns read calmly, as designed.** Between two commands, a turn's reads are
+  one row and its edits one row ("Edited 12 files +140 −22", opening to a row per file with
+  its path cut in the middle and its green and red line counts), even when the provider
+  names no file. A command shows once however often it ran ("2×"), with its latest status,
+  and only commands still running say so: the rows the agent has moved on from no longer
+  each carry a dot. The provider's own task-list updates ("Update steps", "Manage task")
+  are one quiet "Task list · updated 8 times" row, and the "✓ auto-allowed …" notes fold
+  into one line, "7 commands auto-allowed ›". Antigravity's edits now name their file and
+  carry their diff, and its calls report whether they finished, like the other providers'.
+- "This turn" in Chat's rail is now a constellation you can read: each step is a star
+  shaped by its kind (a round star for a read, a sparkle for an edit, a six-point star for
+  a new file, a diamond for a command, a ring for a search, a cross for the web, a speck
+  for task-list updates, a red X when it failed), sized by the lines it changed and joined
+  in order by faint lines. Hover, focus or tap a star for its card; zoom with the wheel, a
+  pinch, + and −; drag to pan, Shift-drag or R to turn, double-click or 0 to fit, and
+  Expand for a larger view with a legend. Arrow keys walk the steps, and a screen reader
+  gets the same list in words.
+- The rail follows the light theme: the routing view and the steps sit on the page's own
+  tone instead of black boxes, and each provider's waffle shows its dots (a stale reading
+  is drawn faint, not as empty outlines).
+- Closer to the designs: a reply lines up with your message's band, the composer shows Stop
+  alone until there is something to queue, Settings › Providers puts the plan beside the
+  name and says "✓ Connected" in green, and the theme tiles draw the full waffle.
+
 ## 0.1.0
 
 - **Native installers for Linux, macOS and Windows, separate from `jev-code`.** Flashboard now builds and releases independently on `flashboard-vX.Y.Z` tags with native Tauri bundles (`.deb`, `.rpm`, `.AppImage`, `.dmg`, `-setup.exe`, `.msi`) and dedicated one-line installers (`dashboard/scripts/install-flashboard.sh` and `dashboard/scripts/install-flashboard.ps1`). Cross-platform support was added to the shell and IO crates (hardening, autostart, private files, log tailing and process runner).

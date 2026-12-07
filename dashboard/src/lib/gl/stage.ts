@@ -1,5 +1,5 @@
 // The life of a night-panel canvas, shared by its scenes: one renderer, the palette read
-// from the panel (a dark theme scope), an orbit camera a drag turns and that coasts to a
+// from the panel (the theme in use), an orbit camera a drag turns and that coasts to a
 // stop, and frames only while something moves (the entrance, a coast, or work running).
 // Under reduced motion every frame is the settled one.
 

@@ -57,10 +57,23 @@
   const raised = $derived(
     !stale && (severity === "warn" || severity === "critical"),
   );
-  const mini = $derived(size === "mini");
+  // Mini (24 px) and rail (48 px, Chat's provider rows) are dot pictures too small for
+  // outlines: a filled dot is large, an empty one a small faint dot, and no triangles.
+  const mini = $derived(size === "mini" || size === "rail");
   const dots = $derived(
     Array.from({ length: 100 }, (_, i) => {
       const filled = i < valueNow;
+      if (size === "rail") {
+        // A stale reading keeps its shape in the faint tone instead of turning to outlines.
+        const fill = !filled
+          ? "var(--waffle-empty)"
+          : stale
+            ? "var(--color-faint)"
+            : i >= warnAtPct && raised
+              ? "var(--color-critical-fill)"
+              : "var(--waffle-fill)";
+        return { r: filled ? 9.5 : 4.5, fill, stroke: "none" };
+      }
       if (mini) {
         const fill = !filled
           ? "var(--color-rule)"
@@ -107,6 +120,7 @@
     large: WAFFLE_BOX,
     medium: { width: 128, height: 120 },
     small: { width: 64, height: 60 },
+    rail: { width: 48, height: 48 },
     mini: { width: 24, height: 24 },
     fluid: WAFFLE_BOX,
   } as const;
@@ -360,6 +374,11 @@
   }
   .large {
     margin-inline-start: calc(var(--space-1) * -1);
+  }
+  /* Follows Zoom like the text beside it. */
+  .rail {
+    width: var(--space-12);
+    height: var(--space-12);
   }
   .medium {
     margin-inline-start: calc(var(--space-1) / -2);

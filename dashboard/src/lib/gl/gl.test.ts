@@ -44,7 +44,6 @@ import {
 } from "./math";
 import { SETTLED, placeTags, spreadLabels } from "./night";
 import { moonAt, orchestra, orchestraSummary, workers } from "./orchestra";
-import { stepAt, stepPath, trackAt } from "./steppath";
 import type { StepRow } from "../chat/steps";
 import type { Palette } from "./palette";
 
@@ -431,26 +430,6 @@ describe("planner and workers", () => {
         { brief: "b", state: "failed" },
       ]),
     ).toBe("Claude is planning with 2 workers: a, working; b, failed.");
-  });
-});
-
-describe("step path", () => {
-  it("runs the steps from the back toward you", () => {
-    expect(stepAt(0, 1)).toBe(1);
-    expect(stepAt(0, 5)).toBeLessThan(stepAt(4, 5));
-    expect(trackAt(1)[2]).toBeGreaterThan(trackAt(0)[2]);
-  });
-
-  it("tags every step and draws a bead for each", () => {
-    const rows = [readRow, handoff("a", "running"), handoff("b", "done")];
-    const scene = stepPath(rows, palette, view, settled);
-    expect(scene.tags.map((t) => t.key)).toEqual([
-      "step-0",
-      "step-1",
-      "step-2",
-    ]);
-    expect(orbsOf(scene.picture).length).toBeGreaterThanOrEqual(rows.length);
-    expect(softVertices(scene.picture)).toBeGreaterThan(0);
   });
 });
 

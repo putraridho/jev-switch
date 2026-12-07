@@ -1,5 +1,5 @@
-<!-- The routing constellation (Lunagraph "Flashboard · 3D v2", Night instrument): a dark
-     panel set into the rail. Providers float as glowing orbs in a ring around you, sized by
+<!-- The routing constellation (Lunagraph "Flashboard · 3D v2", Night instrument): an
+     instrument set into the rail. Providers float as glowing orbs in a ring around you, sized by
      plan use and ringed by a gauge filled to it; each recent turn is a filament of light to
      the provider it routed to; while a turn runs a comet travels its arc and the orb
      breathes. While an orchestrated turn hands work to workers, the panel turns to the
@@ -185,7 +185,7 @@
     {/if}
   </div>
   {#if drawn}
-    <div class="scene" data-theme-scope="dark" bind:this={scene}>
+    <div class="scene" bind:this={scene}>
       <canvas bind:this={canvas} aria-hidden="true"></canvas>
       {#each labels as label (label.key)}
         {#if label.key === "planner" && live !== null}
@@ -269,8 +269,8 @@
     color: var(--color-alert);
     font-size: var(--text-micro);
   }
-  /* An instrument set into the rail: dark in both themes (its tokens come from the dark
-     scope), so the glow reads. */
+  /* An instrument set into the rail, on the desk tone of the theme in use: light passes
+     glow on the dark desk and are laid on as ink on the light one (renderer.ts). */
   .scene {
     position: relative;
     height: calc(var(--space-12) * 5.2);

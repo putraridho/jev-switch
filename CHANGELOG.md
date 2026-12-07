@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Antigravity's edits name their file.** An edit Antigravity announces by its title alone ("Edit") now waits for the file it names in `locations` or in its diff, so its row reads `Edit <path>` with its line counts, and its calls report when they finish (✓ or ✗), as the other providers' do. Flashboard's chat also reads long turns calmly now; see `dashboard/CHANGELOG.md`.
+
 ## 1.34.2
 
 DeepSeek recovers from unresumable sessions, and Flashboard moves to its own cross-platform releases.
