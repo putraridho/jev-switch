@@ -677,7 +677,7 @@ mod bindings {
         files
     }
 
-    const EXPECTED_FILES: [&str; 35] = [
+    const EXPECTED_FILES: [&str; 37] = [
         "CommandError.ts",
         "Currency.ts",
         "Diagnostics.ts",
@@ -690,6 +690,8 @@ mod bindings {
         "LimitStatus.ts",
         "MeterView.ts",
         "Outcome.ts",
+        "PanelSize.ts",
+        "PanelSizes.ts",
         "Phase.ts",
         "ProviderKey.ts",
         "ProviderView.ts",

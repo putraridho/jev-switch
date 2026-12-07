@@ -4,10 +4,13 @@ autostart
 available
 can_install
 cause
+chat_rail
+chat_sidebar
 claude_live_check
 close_hint_seen
 close_to_tray
 code
+collapsed
 critical_bp
 currency
 current
@@ -49,6 +52,7 @@ notify_chat_waiting
 notify_critical
 notify_warn
 observed_at
+panels
 patch
 phase
 plan
@@ -62,6 +66,8 @@ refresh
 resets
 resets_at
 restart_required
+settings_detail
+settings_nav
 setup
 severity
 shortcuts
@@ -85,5 +91,6 @@ v
 value
 version
 warn_bp
+width
 window
 zoom_pct

@@ -1096,6 +1096,7 @@ fn apply_sets_every_field_and_rejects_invalid_combinations() {
         notify_chat_waiting: Some(false),
         close_hint_seen: Some(true),
         auto_update: Some(true),
+        panels: None,
     };
     let next = base.apply(patch).unwrap();
     assert_eq!(
@@ -1119,6 +1120,7 @@ fn apply_sets_every_field_and_rejects_invalid_combinations() {
             notify_chat_waiting: false,
             close_hint_seen: true,
             auto_update: true,
+            panels: base.panels,
         }
     );
     assert_eq!(base.apply(SettingsPatch::default()).unwrap(), base);

@@ -3,6 +3,13 @@
 ## Unreleased
 
 - **Updates in Flashboard (Settings, opt-in auto-check, and CLI).** Settings › About now includes a **Check for updates** / **Install** button (SHA-256 verified against `flashboard-v*` releases) and an opt-in **Check for updates automatically** toggle (off by default). From the terminal, `jev-dashboard --check-update` and `jev-dashboard --update` check and install updates directly.
+- Chat now uses the full width between its side panels instead of a centred column, and
+  every side panel can be resized: drag the edge between Chat's sessions column, the
+  conversation and the usage rail, or between Settings' page list, the page and an open
+  detail. Drag past the narrowest size to hide a panel (a tab on the edge brings it back),
+  double-click an edge to reset it, or focus it and use the arrow keys, Home, End and
+  Enter. Sizes are kept with your settings, so they survive a restart, and shrink to fit
+  when the window gets smaller.
 
 ## 0.1.0
 

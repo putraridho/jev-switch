@@ -68,7 +68,6 @@
   --settings-column: 40rem;
   --settings-content-max: 47.5rem; /* v3 page content, 760 */
   --meter-col-max: 20rem; /* Usage: at most 4 meters, each column at most 20rem */
-  --chat-text-max: 47.5rem; /* about 75 ch */
   --drawer-w: 26.25rem; /* 420: detail drawer and side panel */
   --toast-max: 26.25rem; /* 420 */
 

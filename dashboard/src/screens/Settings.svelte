@@ -13,6 +13,10 @@
   import { searchSettings, type SearchItem } from "../lib/settings/search";
   import { chat } from "../lib/stores/chat.svelte";
   import { viewport } from "../lib/viewport.svelte";
+  import Splitter from "../lib/ui/Splitter.svelte";
+  import { ResizablePanel } from "../lib/ui/resizable.svelte";
+  import { cssVars } from "../lib/ui/css-vars";
+  import { SETTINGS_CONTENT_MIN, panelSpecs } from "../lib/ui/splitter";
   import { ruleMeaning } from "../lib/workspace/lists";
   import { workspace } from "../lib/workspace/store.svelte";
   import BackBar from "./settings/BackBar.svelte";
@@ -146,14 +150,51 @@
   const workspaceWide = $derived(
     ws !== null && viewport.cls === "wideplus" && settingsNav.detail !== null,
   );
+
+  // Wide and up: the nav is resizable, and can fold away (the page picker takes its place).
+  const nav = new ResizablePanel("settings_nav");
+  let frameWidth = $state(0);
+  const navShown = $derived(viewport.wide && !nav.collapsed);
+  /** The space between the nav and the page (half on each side of the splitter), and the
+   *  frame's side padding at wide and up (--settings-x, both sides). */
+  const NAV_GAP = 32;
+  const FRAME_PAD = 64;
+  $effect(() => {
+    if (frameWidth === 0) return;
+    const detail = workspaceWide ? panelSpecs.settings_detail.min + 24 : 0;
+    nav.room = frameWidth - FRAME_PAD - SETTINGS_CONTENT_MIN - NAV_GAP - detail;
+  });
 </script>
 
 <svelte:window onkeydown={findKey} />
 
-<section class="settings" aria-label="Settings">
-  <div class="frame">
+<section
+  class="settings"
+  aria-label="Settings"
+  use:cssVars={{ "--settings-nav-w": nav.css }}
+>
+  <div class="frame" bind:clientWidth={frameWidth}>
     {#if viewport.wide}
-      <SettingsNav current={page} {result} ongo={go} />
+      <!-- Kept in the document when folded, so the splitter's aria-controls resolves. -->
+      <div
+        class="nav-col"
+        id="settings-nav"
+        hidden={!navShown}
+        bind:offsetWidth={nav.measured}
+      >
+        {#if navShown}<SettingsNav current={page} {result} ongo={go} />{/if}
+      </div>
+      <Splitter
+        label="Settings pages"
+        controls="settings-nav"
+        edge="start"
+        spec={nav.spec}
+        max={nav.max}
+        width={nav.width}
+        collapsed={nav.collapsed}
+        onchange={nav.change}
+        onreset={nav.reset}
+      />
     {/if}
     <div class="content" class:wide={workspaceWide}>
       {#if viewport.compact}
@@ -170,7 +211,7 @@
         {#if page === null || searching}
           <div class="compact-search"><SearchField tall hint={false} /></div>
         {/if}
-      {:else if viewport.cls === "medium" && page !== null}
+      {:else if (viewport.cls === "medium" || (viewport.wide && nav.collapsed)) && page !== null}
         <PagePicker current={page} ongo={go} />
       {/if}
 
@@ -258,12 +299,24 @@
     }
   }
 
+  /* A real box (so it can be measured) as tall as the page, so the nav inside it stays
+     sticky. */
+  .nav-col {
+    flex: none;
+    align-self: stretch;
+  }
+
+  .nav-col[hidden] {
+    display: none;
+  }
+
   @media (--wide-up) {
     .settings {
       --settings-x: var(--space-8);
     }
+    /* Half the gap on each side of the (zero-width) splitter. */
     .frame {
-      gap: var(--space-8);
+      gap: var(--space-4);
       padding-top: var(--space-6);
       padding-bottom: var(--space-12);
     }

@@ -32,6 +32,10 @@
   import BottomSheet from "../lib/ui/BottomSheet.svelte";
   import Dialog from "../lib/ui/Dialog.svelte";
   import Drawer from "../lib/ui/Drawer.svelte";
+  import Splitter from "../lib/ui/Splitter.svelte";
+  import { ResizablePanel } from "../lib/ui/resizable.svelte";
+  import { CHAT_MIN } from "../lib/ui/splitter";
+  import { cssVars } from "../lib/ui/css-vars";
   import { chipMeta, dragHasFiles, typeTag } from "../lib/chat/attachments";
   import { folderName } from "../lib/chat/history";
   import { planUsage, turnSpend, usageByProvider } from "../lib/chat/quota";
@@ -84,6 +88,24 @@
   let transcriptEl = $state<HTMLDivElement | null>(null);
   let fileInput = $state<HTMLInputElement | null>(null);
   let sessionsOpen = $state(false);
+
+  // The resizable side panels (wide: the rail; wide+: the sessions column too). The chat
+  // panel takes the rest and keeps at least CHAT_MIN.
+  const sidebar = new ResizablePanel("chat_sidebar");
+  const railPanel = new ResizablePanel("chat_rail");
+  let chatWidth = $state(0);
+  const splitSidebar = $derived(viewport.cls === "wideplus");
+  const sidebarHidden = $derived(splitSidebar && sidebar.collapsed);
+  const railHidden = $derived(viewport.wide && railPanel.collapsed);
+  /** The 48 px icon column, where the sessions column is not shown. */
+  const ICON_COLUMN = 48;
+  $effect(() => {
+    if (chatWidth === 0) return;
+    const left =
+      splitSidebar && !sidebarHidden ? sidebar.spec.min : ICON_COLUMN;
+    railPanel.room = chatWidth - CHAT_MIN - left;
+    sidebar.room = chatWidth - CHAT_MIN - (railHidden ? 0 : railPanel.width);
+  });
   let usageOpen = $state(false);
   // Where focus goes when the sessions drawer closes after New session or opening one.
   let drawerReturn: HTMLElement | null = null;
@@ -834,8 +856,14 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<div class="chat">
-  <!-- Wide: the 48 px icon column. -->
+<div
+  class="chat"
+  class:sidebar-hidden={sidebarHidden}
+  class:rail-hidden={railHidden}
+  bind:clientWidth={chatWidth}
+  use:cssVars={{ "--sidebar-w": sidebar.css, "--rail-w": railPanel.css }}
+>
+  <!-- Wide (and wide+ with the sessions column folded away): the 48 px icon column. -->
   <nav class="iconrail" aria-label="Sessions">
     <button
       type="button"
@@ -870,7 +898,12 @@
   </nav>
 
   <!-- Wide+: the sessions column. -->
-  <aside class="sessions" aria-label="Sessions">
+  <aside
+    class="sessions"
+    id="chat-sidebar"
+    aria-label="Sessions"
+    bind:offsetWidth={sidebar.measured}
+  >
     <SessionList
       {unsaved}
       currentTitle={title}
@@ -884,6 +917,19 @@
       }}
     />
   </aside>
+  {#if splitSidebar}
+    <Splitter
+      label="Sessions column"
+      controls="chat-sidebar"
+      edge="start"
+      spec={sidebar.spec}
+      max={sidebar.max}
+      width={sidebar.width}
+      collapsed={sidebar.collapsed}
+      onchange={sidebar.change}
+      onreset={sidebar.reset}
+    />
+  {/if}
 
   <div
     class="conversation"
@@ -1186,7 +1232,22 @@
   </button>
 
   <!-- Wide and up: the rail. -->
-  <div class="rail-col">{@render rail(false)}</div>
+  {#if viewport.wide}
+    <Splitter
+      label="Usage and session panel"
+      controls="chat-rail"
+      edge="end"
+      spec={railPanel.spec}
+      max={railPanel.max}
+      width={railPanel.width}
+      collapsed={railPanel.collapsed}
+      onchange={railPanel.change}
+      onreset={railPanel.reset}
+    />
+  {/if}
+  <div class="rail-col" id="chat-rail" bind:offsetWidth={railPanel.measured}>
+    {@render rail(false)}
+  </div>
 </div>
 
 <Drawer
@@ -1270,7 +1331,7 @@
 <style>
   .chat {
     /* Fluid rules (CHANGES-chat.md). */
-    --sessions-w: clamp(14.5rem, 12vw + 5.875rem, 18rem);
+    --sidebar-w: clamp(14.5rem, 12vw + 5.875rem, 18rem);
     --rail-w: clamp(17.5rem, 10vw + 11rem, 22.5rem);
     --side: clamp(1rem, 3vw + 0.25rem, 3.5rem);
     display: grid;
@@ -1301,9 +1362,27 @@
       display: flex;
     }
   }
+  /* Wide and up: zero-width tracks hold the splitters, so a side panel's width is
+     exactly its custom property and the chat panel takes the rest. A folded panel's
+     track is 0 (the rail) or the icon column (the sessions column). */
+  @media (--wide-up) {
+    .chat {
+      --left-w: var(--space-12);
+      --right-w: var(--rail-w);
+    }
+    .chat.rail-hidden {
+      --right-w: 0px;
+    }
+    .rail-col {
+      display: block;
+    }
+    .chat.rail-hidden .rail-col {
+      display: none;
+    }
+  }
   @media (--wide) {
     .chat {
-      grid-template-columns: var(--space-12) minmax(0, 1fr) var(--rail-w);
+      grid-template-columns: var(--left-w) minmax(0, 1fr) 0 var(--right-w);
     }
     .iconrail {
       display: flex;
@@ -1311,15 +1390,22 @@
   }
   @media (--wideplus) {
     .chat {
-      grid-template-columns: var(--sessions-w) minmax(0, 1fr) var(--rail-w);
+      --left-w: var(--sidebar-w);
+      grid-template-columns:
+        var(--left-w) 0 minmax(0, 1fr) 0
+        var(--right-w);
     }
     .sessions {
       display: block;
     }
-  }
-  @media (--wide-up) {
-    .rail-col {
-      display: block;
+    .chat.sidebar-hidden {
+      --left-w: var(--space-12);
+    }
+    .chat.sidebar-hidden .sessions {
+      display: none;
+    }
+    .chat.sidebar-hidden .iconrail {
+      display: flex;
     }
   }
 
@@ -1438,12 +1524,12 @@
     min-width: 0;
     min-height: 0;
   }
+  /* The chat panel is full width: the conversation and the composer fill the space
+     between the side panels, with only the side padding (--side). */
   .measure,
   .flow,
   .head-text {
     width: 100%;
-    max-width: var(--chat-text-max);
-    margin-inline: auto;
   }
   .chat-head {
     display: flex;
@@ -1478,6 +1564,10 @@
   @media (--wide-up) {
     .head-sessions {
       display: none;
+    }
+    /* The rail folded away: its button in the head opens it as a drawer. */
+    .chat.rail-hidden .head-usage {
+      display: inline-flex;
     }
   }
   @media (--wide-up) {

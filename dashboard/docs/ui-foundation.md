@@ -21,7 +21,7 @@ compact < 32.5rem (520), medium 520–899, wide 900–1279, wide+ ≥ 80rem (128
 - `src/lib/design/design-rules.test.ts` fails on a raw `min-width`/`max-width` query.
   Its `RAW_MEDIA_ALLOWED` lists the screens that still have their own (TODO for the
   screen redesigns): none today, every screen lays out by width class. Chat also lays
-  out, inside the reading column and the composer, by container queries
+  out, inside the transcript and the composer, by container queries
   (`@container transcript`, `@container composer`).
 
 ## Tokens (`src/lib/design/tokens.css`)
@@ -33,7 +33,7 @@ compact < 32.5rem (520), medium 520–899, wide 900–1279, wide+ ≥ 80rem (128
 - Fluid space: `--page-x` 16 → 48, `--page-top`, `--gutter`, `--section-gap`,
   `--settings-pad`. Rows (40/56) and controls (32) stay fixed.
 - Containers: `--container-app` 90rem, `--settings-nav-w`, `--settings-content-max`,
-  `--settings-index-w`, `--settings-column`, `--meter-col-max`, `--chat-text-max`,
+  `--settings-index-w`, `--settings-column`, `--meter-col-max`,
   `--drawer-w`, `--toast-max`, `--dialog-w`, `--menu-w`.
 - v3 surfaces: `--color-desk` (behind panels), `--color-panel`, `--color-added`
   (success, ✓, +N), `--color-mark` (search hits), `--color-on-ink-added`, `--elev-menu`
@@ -76,6 +76,7 @@ all go through it.
 | `Drawer`                                               | Side panel (right: detail, spring-heavy; left: sessions, spring-firm); full window at compact.                                                                                                                                           |
 | `ToastHost` + `toasts`                                 | `toasts.show({ message, tone, action })`. Max 3, newest at the bottom, info 5 s (pauses on hover/focus), errors stay. Spoken through its own live regions (polite / assertive). Lift above a bottom bar with `--toast-lift`.             |
 | `modal.ts`                                             | What every modal shares: native `<dialog>` + showModal, Esc via `escape.ts`, focus in to `[data-autofocus]` and back to the opener.                                                                                                      |
+| `Splitter`                                             | Draggable window splitter between two panels (`role="separator"`); see Splitters below.                                                                                                                                                  |
 | `motion.ts`, `presence.svelte.ts`, `design/motion.css` | Keyframes driven by the spring tokens; `Presence` keeps a closing surface mounted until its exit animation ends. Svelte transitions and inline styles are banned by lint (CSP), so motion is CSS. Reduced motion makes every duration 0. |
 
 `base.css` adds `button.danger`, `button.danger-fill` (a destructive dialog's confirm), `.sr-only`, `.list-row` (hover, pressed, selected with a 3 px ink
@@ -83,6 +84,48 @@ bar, inset focus) and `.focus-inset`.
 
 Each component has a vitest test (`src/lib/ui/*.test.ts`) and a gallery entry
 (`src/gallery/FoundationSection.svelte`, `pnpm gallery`).
+
+## Splitters
+
+Every multi-panel screen resizes at wide and up; below wide the drawers and sheets stay
+(medium keeps its fixed 56 px usage strip: no splitters).
+
+| Panel (`Settings.panels` key)              | Where       | Min–max px | Default                                  | Folds                                             |
+| ------------------------------------------ | ----------- | ---------- | ---------------------------------------- | ------------------------------------------------- |
+| Chat sessions column (`chat_sidebar`)      | wide+       | 200–420    | `clamp(14.5rem, 12vw + 5.875rem, 18rem)` | yes: the 48 px icon column takes its place        |
+| Chat usage rail (`chat_rail`)              | wide, wide+ | 240–520    | `clamp(17.5rem, 10vw + 11rem, 22.5rem)`  | yes: the head's Usage button opens it as a drawer |
+| Settings nav (`settings_nav`)              | wide, wide+ | 176–360    | `--settings-nav-w` (232)                 | yes: the page picker takes its place              |
+| Settings inline detail (`settings_detail`) | wide+       | 300–640    | `clamp(21.25rem, 38%, 26.25rem)`         | no (it closes with ✕)                             |
+
+- **Chat is full width.** The transcript, the composer and the head fill the space between
+  the side panels; only `--side` pads them. The chat panel keeps at least `CHAT_MIN`
+  (400 px), Settings' page content `SETTINGS_CONTENT_MIN` (360 px).
+- **Rules** live in `src/lib/ui/splitter.ts` (pure: `panelSpecs`, `dragTo`, `keyTo`,
+  `shownWidth`, `nextSize`); `ResizablePanel` (`resizable.svelte.ts`) is one panel as a
+  screen sees it (stored size, room, shown width, the splitter's handlers);
+  `stores/panels.svelte.ts` shows a change at once and writes `Settings.panels` 250 ms
+  after the last one (one IPC patch per drag or burst of keys), so sizes survive a
+  restart. A stored width is clamped to the room the window leaves, not overwritten: a
+  wider window gets it back. `null` means the design's default (the fluid width above).
+- **Markup.** The splitter sits in a zero-width grid track (Chat) or between flex items
+  with half the gap on each side (Settings), so it never moves the layout; its 8 px hit
+  area straddles the boundary. Widths reach CSS through the `cssVars` action
+  (`style.setProperty`; style attributes and `style:` are banned by the CSP lint).
+- **Interaction.** `cursor: col-resize`; drag; drag 48 px past the minimum to fold;
+  double-click resets to the default; ← / → move the splitter 16 px (Shift 64), Home /
+  End go to min / max, Enter folds and restores. A folded panel leaves a 16 px tab with a
+  chevron on its edge (click or Enter brings it back).
+- **States.** Rest: invisible (the panel's own 1 px rule shows the edge). Hover (after a
+  120 ms beat): a 2 px `--color-rule` line and a 4 × 32 `--color-faint` grip. Focus
+  (`:focus-visible`) and dragging: line and grip in `--color-accent`. Folded: the tab
+  (paper, rule border, muted chevron; hover tint; focus ring). Transitions use
+  `--duration-fast`, 0 under reduced motion.
+- **A11y.** `role="separator"`, `aria-orientation="vertical"`, `aria-controls` the panel,
+  `aria-valuenow` (0 when folded), `aria-valuemin` (0 when it folds, else its min),
+  `aria-valuemax` (the max now), `aria-valuetext`; focusable. The rail's scrolling
+  region is keyboard-focusable when it overflows (axe `scrollable-region-focusable`).
+- Tests: `src/lib/ui/splitter.test.ts` (clamp, drag, keys, persistence, component),
+  `e2e/screens/splitter.spec.ts` (drag, keys, fold, persistence, window clamp, axe).
 
 ## Errors on screen
 
