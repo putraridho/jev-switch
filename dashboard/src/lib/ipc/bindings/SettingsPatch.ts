@@ -70,4 +70,8 @@ notify_chat_waiting?: boolean,
 /**
  * See [`Settings::close_hint_seen`].
  */
-close_hint_seen?: boolean, };
+close_hint_seen?: boolean, 
+/**
+ * See [`Settings::auto_update`].
+ */
+auto_update?: boolean, };

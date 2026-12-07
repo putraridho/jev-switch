@@ -20,7 +20,10 @@ use jev_usage_core::ipc::{
     CommandError, Diagnostics, HistoryQuery, HistorySeries, Outcome, RefreshTarget, Settings,
     SettingsPatch, Snapshot,
 };
+use jev_usage_core::update::{UpdateInfo, UpdateResult};
+use jev_usage_io::http::HttpClient;
 use jev_usage_io::service::{ServiceHandle, ShellFacts};
+use jev_usage_io::updater;
 use tauri::{AppHandle, Runtime, State};
 
 /// The latest snapshot; always `ok`.
@@ -86,6 +89,38 @@ pub async fn get_diagnostics<R: Runtime>(
     Ok(Outcome::Ok {
         value: svc.diagnostics(facts).await,
     })
+}
+
+/// Checks GitHub for the newest `flashboard-v*` release.
+#[tauri::command]
+pub async fn check_update() -> Result<Outcome<UpdateInfo>, CommandError> {
+    let Ok(http) = HttpClient::new() else {
+        return Ok(Outcome::Error {
+            error: CommandError::Internal,
+        });
+    };
+    let result = updater::check_for_update(&http, env!("CARGO_PKG_VERSION"))
+        .await
+        .map(|release| release.to_ipc());
+    Ok(Outcome::from(result))
+}
+
+/// Downloads, verifies (SHA-256), and installs the newest `flashboard-v*` release.
+#[tauri::command]
+pub async fn install_update() -> Result<Outcome<UpdateResult>, CommandError> {
+    let Ok(http) = HttpClient::new() else {
+        return Ok(Outcome::Error {
+            error: CommandError::Internal,
+        });
+    };
+    let release = match updater::check_for_update(&http, env!("CARGO_PKG_VERSION")).await {
+        Ok(rel) => rel,
+        Err(error) => return Ok(Outcome::Error { error }),
+    };
+    let result = updater::install_update(&http, &release)
+        .await
+        .map(|(res, _)| res);
+    Ok(Outcome::from(result))
 }
 
 /// Current coding-agent chat session state; always `ok`.

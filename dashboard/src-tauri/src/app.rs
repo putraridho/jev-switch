@@ -179,10 +179,100 @@ fn follow_state(app: &tauri::AppHandle) {
     }
 }
 
+/// Runs `--update` or `--check-update` from the terminal and exits without starting the GUI.
+fn run_cli_update(install: bool) -> ! {
+    use std::io::Write;
+    let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        let _ = std::io::stderr().write_all(b"Flashboard: could not start update runtime\n");
+        std::process::exit(1);
+    };
+    let code = rt.block_on(async {
+        let Ok(http) = jev_usage_io::http::HttpClient::new() else {
+            let _ = std::io::stderr().write_all(b"Flashboard: could not initialize HTTP client\n");
+            return 1;
+        };
+        let current = env!("CARGO_PKG_VERSION");
+        let Ok(release) = jev_usage_io::updater::check_for_update(&http, current).await else {
+            let _ = std::io::stderr()
+                .write_all(b"Flashboard: could not check GitHub for releases\n");
+            return 1;
+        };
+        let latest = format!(
+            "{}.{}.{}",
+            release.latest.major, release.latest.minor, release.latest.patch
+        );
+        if !release.available {
+            let msg = format!("Flashboard {current} is up to date.\n");
+            let _ = std::io::stdout().write_all(msg.as_bytes());
+            return 0;
+        }
+        if !install {
+            let msg = format!(
+                "Flashboard {latest} is available (installed: {current}). Run `jev-dashboard --update` to update.\n"
+            );
+            let _ = std::io::stdout().write_all(msg.as_bytes());
+            return 0;
+        }
+        let msg = format!("Updating Flashboard {current} -> {latest}...\n");
+        let _ = std::io::stdout().write_all(msg.as_bytes());
+        match jev_usage_io::updater::install_update(&http, &release).await {
+            Ok((res, saved_path)) if res.updated => {
+                let done = match saved_path {
+                    Some(path) if cfg!(not(target_os = "linux")) => format!(
+                        "Downloaded verified Flashboard {latest} installer to {}\n",
+                        path.display()
+                    ),
+                    _ => format!("Updated Flashboard to {latest}. Restart Flashboard to use it.\n"),
+                };
+                let _ = std::io::stdout().write_all(done.as_bytes());
+                0
+            }
+            Ok(_) => 0,
+            Err(_) => {
+                let _ = std::io::stderr()
+                    .write_all(b"Flashboard: update failed (download or checksum verification failed)\n");
+                1
+            }
+        }
+    });
+    std::process::exit(code);
+}
+
+/// Checks GitHub once after startup when `auto_update` is enabled and notifies the WebView if a
+/// newer `flashboard-v*` release exists.
+fn spawn_auto_update_check(handle: tauri::AppHandle) {
+    use tauri::Emitter;
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+        let enabled = handle
+            .try_state::<jev_usage_io::service::ServiceHandle>()
+            .is_some_and(|svc| svc.settings().auto_update);
+        if !enabled {
+            return;
+        }
+        let Ok(http) = jev_usage_io::http::HttpClient::new() else {
+            return;
+        };
+        if let Ok(release) =
+            jev_usage_io::updater::check_for_update(&http, env!("CARGO_PKG_VERSION")).await
+        {
+            if release.available {
+                let _ = handle.emit("update_available", release.to_ipc());
+            }
+        }
+    });
+}
+
 /// Runs the app until it exits.
 pub fn run() {
     hardening::apply();
     let args = cli::parse(std::env::args().skip(1));
+    if args.update || args.check_update {
+        run_cli_update(args.update);
+    }
     let built = tauri::Builder::default()
         // Registered first: a second process ends here, before anything else is created.
         // Its arguments and working directory are dropped, never stored or logged. A second
@@ -197,6 +287,8 @@ pub fn run() {
             commands::get_settings,
             commands::update_settings,
             commands::get_diagnostics,
+            commands::check_update,
+            commands::install_update,
             commands::chat_get_state,
             commands::chat_send,
             commands::chat_cancel,
@@ -258,6 +350,7 @@ pub fn run() {
             }
             let _ = tray::install(app.handle());
             follow_state(app.handle());
+            spawn_auto_update_check(app.handle().clone());
             if !args.hidden {
                 window::open(app.handle(), Route::Overview);
             }

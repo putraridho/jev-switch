@@ -22,4 +22,5 @@ pub mod sources;
 pub mod store;
 pub mod tail;
 pub mod timer;
+pub mod updater;
 pub mod watch;

@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Flashboard updates (Settings, opt-in auto-check, and CLI).** Flashboard now supports manual update checks and SHA-256-verified installs in Settings › About, an opt-in **Check for updates automatically** toggle (off by default), and `jev-dashboard --check-update` / `--update` from the terminal. Flashboard releases also pass `--latest=false` so they never override `jev-code`'s `Latest` release tag.
+
 ## 1.34.2
 
 DeepSeek recovers from unresumable sessions, and Flashboard moves to its own cross-platform releases.

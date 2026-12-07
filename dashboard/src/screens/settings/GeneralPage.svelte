@@ -158,6 +158,8 @@
   {:else}
     <Panel title="Flashboard">
       <SettingItem id="version" />
+      <SettingItem id="updates" />
+      <SettingItem id="auto-update" />
       <SettingItem id="history" />
     </Panel>
     <Panel

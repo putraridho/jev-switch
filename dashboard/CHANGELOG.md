@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Updates in Flashboard (Settings, opt-in auto-check, and CLI).** Settings › About now includes a **Check for updates** / **Install** button (SHA-256 verified against `flashboard-v*` releases) and an opt-in **Check for updates automatically** toggle (off by default). From the terminal, `jev-dashboard --check-update` and `jev-dashboard --update` check and install updates directly.
+
 ## 0.1.0
 
 - **Native installers for Linux, macOS and Windows, separate from `jev-code`.** Flashboard now builds and releases independently on `flashboard-vX.Y.Z` tags with native Tauri bundles (`.deb`, `.rpm`, `.AppImage`, `.dmg`, `-setup.exe`, `.msi`) and dedicated one-line installers (`dashboard/scripts/install-flashboard.sh` and `dashboard/scripts/install-flashboard.ps1`). Cross-platform support was added to the shell and IO crates (hardening, autostart, private files, log tailing and process runner).

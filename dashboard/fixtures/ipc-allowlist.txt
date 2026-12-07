@@ -1,5 +1,8 @@
 app_version
+auto_update
 autostart
+available
+can_install
 cause
 claude_live_check
 close_hint_seen
@@ -7,6 +10,7 @@ close_to_tray
 code
 critical_bp
 currency
+current
 enabled
 error
 failures
@@ -29,11 +33,14 @@ label
 last_attempt_at
 last_error
 last_ok_at
+latest
 live_check
 live_check_error
 lo
+major
 meter_id
 meters
+minor
 minutes
 name
 next_at
@@ -42,6 +49,7 @@ notify_chat_waiting
 notify_critical
 notify_warn
 observed_at
+patch
 phase
 plan
 points
@@ -53,6 +61,7 @@ reason
 refresh
 resets
 resets_at
+restart_required
 setup
 severity
 shortcuts
@@ -68,6 +77,7 @@ topped_up_micros
 total_micros
 tray_available
 unit
+updated
 usable
 usage
 used_bp

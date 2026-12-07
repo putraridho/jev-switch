@@ -12,6 +12,18 @@ use zeroize::Zeroizing;
 
 /// The production DeepSeek balance endpoint (DESIGN 6.4, 8.7).
 const DEEPSEEK_BALANCE_URL: &str = "https://api.deepseek.com/user/balance";
+/// GitHub Releases API for Flashboard update checks (opt-in or user-initiated only).
+const GITHUB_RELEASES_URL: &str =
+    "https://api.github.com/repos/putraridho/jev-switch/releases?per_page=30";
+/// Allowed prefix for Flashboard release asset downloads.
+const RELEASE_DOWNLOAD_PREFIX: &str =
+    "https://github.com/putraridho/jev-switch/releases/download/flashboard-v";
+/// Maximum GitHub releases JSON body (512 KiB).
+const MAX_RELEASES_BYTES: usize = 512 * 1024;
+/// Maximum release asset download size (128 MiB).
+const MAX_ASSET_BYTES: usize = 128 * 1024 * 1024;
+/// Download timeout for release binaries/installers.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_mins(2);
 /// Fixed generic user agent (DESIGN 8.7).
 const USER_AGENT_VALUE: &str = "jev-dashboard";
 /// Maximum response body accepted (64 KiB, DESIGN 8.7).
@@ -218,6 +230,70 @@ impl HttpClient {
         }
         Cow::Borrowed(endpoint.url())
     }
+
+    /// Fetches the GitHub releases list for Flashboard (unauthenticated, HTTPS-only, bounded).
+    pub async fn get_flashboard_releases(&self) -> Result<Vec<u8>, Unavailable> {
+        let mut response = self
+            .client
+            .get(GITHUB_RELEASES_URL)
+            .header("Accept", "application/vnd.github+json")
+            .send()
+            .await
+            .map_err(classify_send_error)?;
+        if response.status() != StatusCode::OK {
+            return Err(map_status(response.status()));
+        }
+        read_bounded_body(&mut response, MAX_RELEASES_BYTES).await
+    }
+
+    /// Downloads a Flashboard release asset or `.sha256` file over HTTPS (follows GitHub CDN
+    /// redirects, bounded to 128 MiB). Refuses any URL outside Flashboard's release prefix.
+    pub async fn download_release_asset(&self, url: &str) -> Result<Vec<u8>, Unavailable> {
+        if !url.starts_with(RELEASE_DOWNLOAD_PREFIX) {
+            return Err(Unavailable::Protocol);
+        }
+        let client = Client::builder()
+            .use_rustls_tls()
+            .https_only(true)
+            .user_agent(USER_AGENT_VALUE)
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(DOWNLOAD_TIMEOUT)
+            .redirect(Policy::limited(5))
+            .no_proxy()
+            .build()
+            .map_err(|_| Unavailable::Internal)?;
+        let mut response = client.get(url).send().await.map_err(classify_send_error)?;
+        if response.status() != StatusCode::OK {
+            return Err(map_status(response.status()));
+        }
+        read_bounded_body(&mut response, MAX_ASSET_BYTES).await
+    }
+}
+
+async fn read_bounded_body(
+    response: &mut reqwest::Response,
+    max_bytes: usize,
+) -> Result<Vec<u8>, Unavailable> {
+    let max_u64 = u64::try_from(max_bytes).unwrap_or(u64::MAX);
+    if response.content_length().is_some_and(|len| len > max_u64) {
+        return Err(Unavailable::Protocol);
+    }
+    let initial_cap = response
+        .content_length()
+        .and_then(|len| usize::try_from(len).ok())
+        .map_or(0, |len| len.min(max_bytes).min(1024 * 1024));
+    let mut body = Vec::with_capacity(initial_cap);
+    while let Some(chunk) = response.chunk().await.map_err(classify_body_error)? {
+        let next_len = body
+            .len()
+            .checked_add(chunk.len())
+            .ok_or(Unavailable::Protocol)?;
+        if next_len > max_bytes {
+            return Err(Unavailable::Protocol);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 #[cfg(test)]
