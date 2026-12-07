@@ -142,7 +142,16 @@ jobs:
       - name: Build UI and native installers
         run: |
           pnpm --dir dashboard build
-          pnpm --dir dashboard tauri build --target "${{ matrix.target }}" --bundles "${{ matrix.bundles }}" -- --profile dist --locked
+          # hdiutil on the macOS runners now and then fails to eject the .dmg it is making
+          # ("Resource busy"); the program is built by then, so another try only re-bundles.
+          for attempt in 1 2 3; do
+            if pnpm --dir dashboard tauri build --target "${{ matrix.target }}" --bundles "${{ matrix.bundles }}" -- --profile dist --locked; then
+              break
+            fi
+            if [ "$RUNNER_OS" != macOS ] || [ "$attempt" = 3 ]; then exit 1; fi
+            echo "::warning::bundling failed on attempt $attempt; trying again"
+            sleep 15
+          done
       - name: Collect installers and checksums
         run: |
           mkdir -p dist
