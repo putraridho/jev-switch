@@ -17,18 +17,28 @@ export type Frame = {
   bottom: number;
 };
 
+/** The plot's height when the layout does not choose one. */
+const PLOT_HEIGHT = 160;
+
 /** The frame for a container `width` px wide: room on the left for the axis words and below
- * for the times. The chart is drawn at 1 user unit = 1 CSS px so its words stay readable. */
-export function frameFor(width: number): Frame {
+ * for the times. The chart is drawn at 1 user unit = 1 CSS px so its words stay readable.
+ * `plotHeight` is the plot itself (usage-provider-*.png: 144 compact, 164 medium, 198
+ * wide). */
+export function frameFor(width: number, plotHeight = PLOT_HEIGHT): Frame {
+  const top = 12;
+  const bottom = 28;
   return {
     width: Math.max(240, Math.round(width)),
-    height: 200,
-    left: 44,
+    height: Math.round(plotHeight) + top + bottom,
+    left: 40,
     right: 12,
-    top: 12,
-    bottom: 28,
+    top,
+    bottom,
   };
 }
+
+/** How a layout sizes the chart: the plot's height and whether the axes are sparse. */
+export type ChartLayout = { plotHeight?: number; narrow?: boolean };
 
 /** Below this drawing width the axes carry fewer words (usage-provider-compact.png). */
 export const NARROW_CHART_PX = 520;
@@ -132,8 +142,9 @@ export function buildChart(
   nowMs: number,
   money: (micros: number) => string,
   width = 480,
+  layout: ChartLayout = {},
 ): ChartModel {
-  const frame = frameFor(width);
+  const frame = frameFor(width, layout.plotHeight);
   const plotW = frame.width - frame.left - frame.right;
   const plotH = frame.height - frame.top - frame.bottom;
   const span = Math.max(1, series.to - series.from);
@@ -150,7 +161,9 @@ export function buildChart(
     point,
   }));
 
-  // Runs of points: a gap longer than `gap_s` is drawn as a gap, never interpolated.
+  // Runs of points: a gap longer than `gap_s` is drawn as a gap, never interpolated, and a
+  // reset starts a new run, so a window's climb ends at its peak instead of dropping a line
+  // to zero (usage-provider-*.png).
   const runs: Placed[][] = [];
   for (const placed of points) {
     const run = runs[runs.length - 1];
@@ -158,7 +171,10 @@ export function buildChart(
     if (run !== undefined && last !== undefined) {
       const gap =
         series.gap_s > 0 && placed.point.t - last.point.t > series.gap_s;
-      if (!gap) {
+      const reset = series.resets.some(
+        (t) => t > last.point.t && t <= placed.point.t,
+      );
+      if (!gap && !reset) {
         run.push(placed);
         continue;
       }
@@ -203,7 +219,7 @@ export function buildChart(
   }
 
   // A narrow chart (compact) keeps three times and three levels so its words never crowd.
-  const narrow = frame.width < NARROW_CHART_PX;
+  const narrow = layout.narrow ?? frame.width < NARROW_CHART_PX;
   const steps = narrow ? 2 : 4;
   const yTicks: Tick[] = [];
   for (let i = 0; i <= steps; i += 1) {

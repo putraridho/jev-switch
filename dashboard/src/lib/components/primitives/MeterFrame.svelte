@@ -69,7 +69,7 @@
   .beside .label {
     display: flex;
     align-items: center;
-    min-block-size: var(--control-min);
+    min-block-size: var(--meter-label-h);
   }
   .stack .label > :global(*),
   .beside .label > :global(*) {
@@ -79,16 +79,22 @@
 
   .stack {
     grid-template-areas: "label" "waffle" "reading";
-    row-gap: var(--space-4);
+  }
+  .stack .waffle-slot {
+    margin-block-start: calc(
+      var(--meter-waffle-gap) + var(--usage-plus-waffle)
+    );
   }
   .stack .reading {
-    margin-block-start: var(--space-2);
+    margin-block-start: calc(
+      var(--meter-number-gap) + var(--usage-plus-number)
+    );
   }
 
   .beside {
     grid-template-areas: "label label" "waffle reading";
     grid-template-columns: max-content minmax(0, 1fr);
-    column-gap: var(--meter-beside-gap, var(--space-8));
+    column-gap: var(--meter-beside-gap, var(--space-6));
     row-gap: var(--space-4);
   }
   .beside .reading {
@@ -107,6 +113,22 @@
   .inline .label {
     min-block-size: 0;
   }
+  /* Compact rows (usage-overview-compact.png): label, number and caption 2 px apart. */
+  .inline .reading {
+    gap: var(--space-half);
+    margin-block-start: var(--space-half);
+  }
+  .inline .label :global(.badge) {
+    --badge-gap: var(--space-1);
+
+    font-size: var(--text-micro);
+    line-height: var(--text-micro-line);
+    font-weight: var(--text-sm-weight);
+  }
+  .inline .label :global(.badge svg) {
+    width: var(--space-3);
+    height: var(--space-3);
+  }
   .inline .label :global(.window.alone) {
     font-weight: var(--text-md-weight);
     color: var(--color-muted);
@@ -119,8 +141,8 @@
     border: var(--rule) solid currentColor;
     border-radius: var(--radius-pill);
     font-size: var(--text-micro);
-    line-height: var(--control-sm-h);
-    block-size: var(--control-min);
+    line-height: calc(var(--meter-label-h) - 2 * var(--rule));
+    block-size: var(--meter-label-h);
   }
   .frame:not(.inline) .label :global(.badge.near_limit svg) {
     display: none;

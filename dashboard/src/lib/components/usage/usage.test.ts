@@ -62,9 +62,13 @@ describe("OtherProvider", () => {
 
   it("offers Retry for a signed-out Antigravity and the key for DeepSeek", () => {
     render(OtherProvider, { provider: view("full", "antigravity") });
+    // The name is its own span, which a compact list row hides (the heading says it).
     expect(
       screen.getByText(
-        "No Antigravity usage to show. Use agy once, and check you're signed in.",
+        (_, node) =>
+          node?.tagName === "P" &&
+          node.textContent.trim() ===
+            "No Antigravity usage to show. Use agy once, and check you're signed in.",
       ),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();

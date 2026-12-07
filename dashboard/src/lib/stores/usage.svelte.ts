@@ -8,6 +8,7 @@ import { settings } from "./settings.svelte";
 
 let snapshot = $state<Snapshot | null>(null);
 let refreshing = $state(false);
+let refreshFailed = $state(false);
 let client: IpcClient | null = null;
 let pending = 0;
 
@@ -15,6 +16,7 @@ let pending = 0;
 export async function initUsage(ipc: IpcClient): Promise<() => void> {
   client = ipc;
   snapshot = null;
+  refreshFailed = false;
   let active = true;
   const accept = (next: Snapshot) => {
     if (
@@ -49,6 +51,10 @@ export const usage = {
   get refreshing(): boolean {
     return refreshing;
   },
+  /** The last refresh of every provider failed (the header says so until one works). */
+  get refreshFailed(): boolean {
+    return refreshFailed;
+  },
   async refresh(
     target: RefreshTarget = { kind: "all" },
   ): Promise<Outcome<null>> {
@@ -59,6 +65,7 @@ export const usage = {
     const result = await client.refresh(target);
     pending -= 1;
     refreshing = pending > 0;
+    if (target.kind === "all") refreshFailed = result.status === "error";
     return result;
   },
 };

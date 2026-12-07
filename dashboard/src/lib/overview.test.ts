@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { fixtures, fixtureNames } from "./ipc/fixtures";
 import type { ProviderView } from "./ipc/bindings/ProviderView";
 import type { Snapshot } from "./ipc/bindings/Snapshot";
-import { arrange, isEmpty, placeFor, placeholderWindows } from "./overview";
+import {
+  allOffline,
+  arrange,
+  isEmpty,
+  placeFor,
+  placeholderWindows,
+} from "./overview";
 
 const keys = (list: readonly ProviderView[]) => list.map((p) => p.provider);
 
@@ -62,5 +68,14 @@ describe("overview arrangement", () => {
     ]);
     expect(placeholderWindows("deepseek")).toEqual([]);
     expect(placeFor("antigravity")).toBe("others");
+  });
+});
+
+describe("allOffline", () => {
+  it("is true only when every source Flashboard reads fails offline", () => {
+    expect(allOffline(fixtures.offline.snapshot)).toBe(true);
+    expect(allOffline(fixtures.unavailable.snapshot)).toBe(false);
+    expect(allOffline(fixtures.known.snapshot)).toBe(false);
+    expect(allOffline(null)).toBe(false);
   });
 });

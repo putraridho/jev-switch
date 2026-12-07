@@ -64,6 +64,7 @@
         <IconButton
           label="Back"
           icon="back"
+          size="small"
           onclick={() => {
             router.back();
           }}
@@ -83,9 +84,7 @@
         ><WarningLegend {warnAtPct} /></span
       >{/if}
     <span class="spacer"></span>
-    {#if !onChat}<span class="status"
-        ><UsageStatus refresh={router.route.name === "overview"} /></span
-      >{/if}
+    {#if !onChat}<span class="status"><UsageStatus /></span>{/if}
     <span class="views">
       <SegmentedControl
         kind="nav"
@@ -113,7 +112,8 @@
     align-items: center;
     gap: var(--space-3);
     max-width: var(--header-max, var(--container-app));
-    min-height: var(--header-bar-h);
+    /* The bar is --header-bar-h tall including its rule (48 / 44 / 40). */
+    min-height: calc(var(--header-bar-h) - var(--rule));
     margin-inline: auto;
     padding-inline: var(--header-x, var(--page-x));
   }
@@ -173,6 +173,7 @@
   /* From medium up the views are pills on the bar, not a segmented track. */
   @media (--medium-up) {
     .views :global(.track) {
+      gap: var(--space-1);
       background: transparent;
     }
   }
@@ -180,6 +181,12 @@
   @media (--wide-up) {
     .inner {
       gap: var(--space-4);
+    }
+    /* usage-header-wide.png: 24 from the age to Refresh, 8 from Refresh to the views. */
+    .status {
+      --status-gap: var(--space-6);
+
+      margin-inline-end: calc(var(--space-2) * -1);
     }
     .legend {
       margin-inline-start: var(--space-8);
@@ -195,6 +202,10 @@
   @media (--compact) {
     .status {
       display: none;
+    }
+    /* The segments tighten under 360: 10.5 px a side, 7 at 320. */
+    .views :global(.segment) {
+      padding-inline: clamp(0.4375rem, 8.75vw - 1.3125rem, 0.6563rem);
     }
     .legend {
       position: absolute;

@@ -389,7 +389,8 @@
   .fluid {
     width: calc(var(--waffle-pitch) * 256 / 24);
     height: calc(var(--waffle-pitch) * 10);
-    margin-inline-start: calc(var(--waffle-pitch) / -6);
+    /* Where the markers are dropped, their column takes no room either. */
+    margin-inline-end: var(--waffle-tail, 0);
   }
   .fluid circle {
     vector-effect: non-scaling-stroke;

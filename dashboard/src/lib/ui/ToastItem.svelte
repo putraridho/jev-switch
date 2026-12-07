@@ -73,12 +73,14 @@
 </div>
 
 <style>
+  /* states-toasts-wideplus.png: a 36 px ink bar, the mark, the message, then the action
+     and a small muted × close together at the right. */
   .toast {
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    min-height: var(--control-h);
-    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+    min-height: calc(var(--control-h) + var(--space-1));
+    padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
     color: var(--color-paper);
     background: var(--color-ink);
     border-radius: var(--radius-tile);
@@ -106,33 +108,44 @@
     overflow-wrap: anywhere;
   }
 
+  /* The buttons draw at text height; an invisible overhang keeps a 32 px target. */
   .toast button {
+    position: relative;
     flex-shrink: 0;
-    min-height: var(--control-h);
+    min-width: 0;
+    min-height: var(--text-sm-line);
+    padding: 0;
     color: var(--color-paper);
     background: transparent;
-    border-color: transparent;
+    border: none;
+  }
+  .toast button::after {
+    content: "";
+    position: absolute;
+    inset: calc((var(--text-sm-line) - var(--control-h)) / 2)
+      calc(var(--space-1) * -1);
   }
 
   .toast button:hover:not(:disabled) {
-    background: var(--color-ink-hover);
-    border-color: transparent;
+    background: transparent;
+    color: var(--color-on-ink-muted);
   }
 
   .toast button:focus-visible {
     outline-color: var(--color-paper);
-    outline-offset: calc(-1 * var(--focus-ring));
+    outline-offset: var(--space-half);
   }
 
   .action {
-    padding-inline: var(--space-2);
+    font-weight: var(--text-md-weight-strong);
     text-decoration: underline;
     text-underline-offset: 3px;
   }
 
-  .close {
-    min-width: var(--control-h);
-    padding: 0;
+  .close.close {
+    width: var(--space-3);
+    color: var(--color-on-ink-muted);
+    font-size: var(--text-micro);
   }
 
   @media (forced-colors: active) {

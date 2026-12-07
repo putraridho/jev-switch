@@ -30,7 +30,12 @@ export type FixtureName =
   | "warn"
   | "critical"
   | "full"
-  | "history_failed";
+  | "history_failed"
+  | "refreshing"
+  | "stale"
+  | "error"
+  | "states"
+  | "offline";
 
 /** The instant every fixture is written for: Monday 14 Dec 2026 12:33 (Asia/Jakarta). */
 export const FIXTURE_NOW_MS = Date.UTC(2026, 11, 14, 5, 33, 0);
@@ -319,6 +324,44 @@ const deepseekKnown: UsageView = {
   ]),
 };
 const unsupported: UsageView = { state: "unsupported" };
+/** The dollar balance the Usage designs draw, read `observedAgoMinutes` ago. */
+function deepseekDollars(observedAgoMinutes = 1): UsageView {
+  return {
+    state: "known",
+    reading: reading(
+      null,
+      [
+        {
+          kind: "balance",
+          id: "b:usd",
+          currency: "usd",
+          total_micros: 18_400_000,
+          granted_micros: null,
+          topped_up_micros: null,
+          usable: true,
+          severity: "ok",
+        },
+      ],
+      observedAgoMinutes,
+    ),
+  };
+}
+/** Claude's 5-hour window ran out ten minutes ago; its 7-day is at 37 %. */
+const claudeElapsed: UsageView = {
+  state: "known",
+  reading: reading("max_5x", [
+    fiveHour(0, "ok", "elapsed", -10),
+    sevenDay(3700, "ok"),
+  ]),
+};
+const codexFull: UsageView = {
+  state: "known",
+  reading: reading("plus", [
+    windowMeter("w:5h", { kind: "five_hour" }, 3100, 220, "ok"),
+    windowMeter("w:7d", { kind: "seven_day" }, 4700, 5_880, "ok"),
+  ]),
+};
+const signedOut: UsageView = { state: "unavailable", reason: "not_logged_in" };
 
 type PerProvider = Record<ProviderKey, UsageView>;
 function perProvider(
@@ -393,7 +436,13 @@ const states: Record<FixtureName, PerProvider> = {
     codexKnown,
     { state: "not_configured", setup: "add_deepseek_key" },
   ),
-  first_run: everyProvider({ state: "pending" }),
+  // usage-firstrun-*.png: nothing set up yet, Antigravity still being checked.
+  first_run: perProvider(
+    { state: "not_configured", setup: "use_gateway" },
+    { state: "unavailable", reason: "not_logged_in" },
+    { state: "not_configured", setup: "add_deepseek_key" },
+    { state: "pending" },
+  ),
   mixed: perProvider(
     {
       state: "known",
@@ -429,34 +478,74 @@ const states: Record<FixtureName, PerProvider> = {
   ),
   // Every place filled, as the Usage designs draw it: Claude past the mark on its 7-day,
   // a dollar balance, Antigravity signed out and Grok without a source.
-  full: perProvider(
-    claudeFull,
-    {
-      state: "known",
-      reading: reading("plus", [
-        windowMeter("w:5h", { kind: "five_hour" }, 3100, 220, "ok"),
-        windowMeter("w:7d", { kind: "seven_day" }, 4700, 5_880, "ok"),
-      ]),
-    },
-    {
-      state: "known",
-      reading: reading(null, [
-        {
-          kind: "balance",
-          id: "b:usd",
-          currency: "usd",
-          total_micros: 18_400_000,
-          granted_micros: null,
-          topped_up_micros: null,
-          usable: true,
-          severity: "ok",
-        },
-      ]),
-    },
-    { state: "unavailable", reason: "not_logged_in" },
-  ),
+  full: perProvider(claudeFull, codexFull, deepseekDollars(), signedOut),
   history_failed: perProvider(claudeFull, codexKnown, deepseekKnown),
+  // The state frames of the Usage designs (usage-refreshing-wide, usage-stale-wide,
+  // usage-error-wide, usage-states-compact).
+  refreshing: perProvider(
+    claudeElapsed,
+    { state: "pending" },
+    deepseekDollars(),
+    { state: "pending" },
+  ),
+  stale: perProvider(
+    claudeStaleQuiet(),
+    {
+      state: "stale",
+      reading: reading("plus", [fiveHour(2300, "ok"), sevenDay(6100, "ok")], 2),
+      since: FIXTURE_NOW_MS - 2 * MINUTE,
+      cause: { kind: "failing", reason: "offline" },
+    },
+    deepseekDollars(14),
+    signedOut,
+  ),
+  error: perProvider(
+    { state: "unavailable", reason: "offline" },
+    codexFull,
+    { state: "unavailable", reason: "unauthorized" },
+    signedOut,
+  ),
+  states: perProvider(
+    claudeElapsed,
+    {
+      state: "stale",
+      reading: reading("plus", [fiveHour(2300, "ok"), sevenDay(6100, "ok")], 2),
+      since: FIXTURE_NOW_MS - 2 * MINUTE,
+      cause: { kind: "failing", reason: "offline" },
+    },
+    { state: "unavailable", reason: "unauthorized" },
+    { state: "pending" },
+  ),
+  // system-state-offline-*.png: the computer is offline, every source fails the same way.
+  offline: perProvider(
+    {
+      state: "stale",
+      reading: reading(
+        "max_5x",
+        [fiveHour(6200, "ok"), sevenDay(3100, "ok")],
+        2,
+      ),
+      since: FIXTURE_NOW_MS - 2 * MINUTE,
+      cause: { kind: "failing", reason: "offline" },
+    },
+    codexFailing(),
+    { state: "unavailable", reason: "offline" },
+    { state: "unavailable", reason: "offline" },
+  ),
 };
+
+function claudeStaleQuiet(): UsageView {
+  return {
+    state: "stale",
+    reading: reading(
+      "max_5x",
+      [fiveHour(5000, "ok"), sevenDay(3700, "ok")],
+      125,
+    ),
+    since: FIXTURE_NOW_MS - 125 * MINUTE,
+    cause: { kind: "quiet" },
+  };
+}
 
 function codexFailing(): UsageView {
   return {
@@ -466,6 +555,9 @@ function codexFailing(): UsageView {
     cause: { kind: "failing", reason: "offline" },
   };
 }
+
+/** Fixtures caught while a refresh is running ("Refreshing…" in the header). */
+const refreshingFixtures: readonly FixtureName[] = ["refreshing", "states"];
 
 function fixture(name: FixtureName): MockScript {
   return {
@@ -479,6 +571,10 @@ function fixture(name: FixtureName): MockScript {
       providers: empty.snapshot.providers.map((provider) => ({
         ...provider,
         usage: states[name][provider.provider],
+        refresh: {
+          ...provider.refresh,
+          in_flight: refreshingFixtures.includes(name),
+        },
       })),
     },
   };
@@ -498,6 +594,11 @@ const names: readonly FixtureName[] = [
   "critical",
   "full",
   "history_failed",
+  "refreshing",
+  "stale",
+  "error",
+  "states",
+  "offline",
 ];
 
 /** Every fixture name, in a fixed order. */
@@ -517,4 +618,9 @@ export const fixtures: Record<FixtureName, MockScript> = {
   critical: fixture("critical"),
   full: fixture("full"),
   history_failed: fixture("history_failed"),
+  refreshing: fixture("refreshing"),
+  stale: fixture("stale"),
+  error: fixture("error"),
+  states: fixture("states"),
+  offline: fixture("offline"),
 };

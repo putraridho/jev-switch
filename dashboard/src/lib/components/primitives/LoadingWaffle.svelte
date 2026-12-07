@@ -36,15 +36,18 @@
     display: block;
     margin-inline-start: calc(var(--space-1) * -1);
   }
+  /* Checking draws the slots in the rule colour, quieter than an empty reading
+     (usage-refreshing-wide.png). */
   circle {
     fill: none;
-    stroke: var(--waffle-empty);
+    stroke: var(--color-rule);
     stroke-width: 1.5;
   }
   .fluid {
     width: calc(var(--waffle-pitch) * 256 / 24);
     height: calc(var(--waffle-pitch) * 10);
-    margin-inline-start: calc(var(--waffle-pitch) / -6);
+    margin-inline-start: 0;
+    margin-inline-end: var(--waffle-tail, 0);
   }
   .fluid circle {
     vector-effect: non-scaling-stroke;

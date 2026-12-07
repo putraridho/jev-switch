@@ -76,13 +76,18 @@
   const keep = (text: string): string => text.replaceAll(" ", "\u00a0");
   const quiet = $derived.by(() => {
     if (meter.resets_at === null) return "Reset time unknown";
-    const at = keep(absolute(meter.resets_at, clock.now, hour));
+    // The time itself never splits ("9:00 AM"); "Mon 9:00 AM" may break before it.
+    const at = absolute(meter.resets_at, clock.now, hour).replace(
+      /(\d) (AM|PM)/,
+      "$1\u00a0$2",
+    );
     if (elapsed || left === null) {
       return `Reset ${at} · waiting for your next request`;
     }
     if (raised)
       return `Past the ${String(warnAt)}% mark. Resets in ${keep(left)}`;
-    return `Resets in ${keep(left)} · ${at}`;
+    // The countdown already says it is today: "Resets in 2h 14m · 4:30 PM".
+    return `Resets in ${keep(left)} · ${at.replace(/^today /, "")}`;
   });
   const detail: DetailRow[] = $derived([
     {

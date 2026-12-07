@@ -131,8 +131,11 @@
     max-height: calc(100vh - 2 * var(--dialog-inset));
     padding: var(--space-4);
     background: var(--color-paper);
-    border: var(--outline) solid var(--color-border-strong);
+    /* system-dialog-*.png: no drawn edge, a soft lift off the scrim (the transparent
+       border still shows in forced colours). */
+    border: var(--outline) solid transparent;
     border-radius: var(--radius-panel);
+    box-shadow: var(--elev-dialog);
   }
 
   h2 {

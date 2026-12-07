@@ -78,3 +78,28 @@ export function isEmpty(arrangement: Arrangement): boolean {
     arrangement.unsupported.length === 0
   );
 }
+
+/**
+ * Whether every provider Flashboard reads is failing because the computer is offline
+ * (system-state-offline-*.png): then one app-wide line says so instead of a line per
+ * provider. Providers with nothing to read (no source, not set up, hidden) do not count.
+ */
+export function allOffline(snapshot: Snapshot | null): boolean {
+  const read = (snapshot?.providers ?? []).filter(
+    (item) =>
+      item.enabled &&
+      item.usage.state !== "unsupported" &&
+      item.usage.state !== "not_configured",
+  );
+  return (
+    read.length > 0 &&
+    read.every(
+      (item) =>
+        (item.usage.state === "unavailable" &&
+          item.usage.reason === "offline") ||
+        (item.usage.state === "stale" &&
+          item.usage.cause.kind === "failing" &&
+          item.usage.cause.reason === "offline"),
+    )
+  );
+}
