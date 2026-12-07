@@ -44,9 +44,9 @@ fn default_ids(task: TaskType) -> &'static [&'static str] {
             "deepseek-v4-pro",
         ],
         TaskType::Review => &[
-            "gpt-6.1-sol",
             "gemini-4-neon",
             "gemini-4-argon",
+            "gpt-6.1-sol",
             "claude-opus-5-5",
             "gpt-6.2-sol",
             "gemini-4-neon-high",
@@ -67,10 +67,10 @@ fn default_ids(task: TaskType) -> &'static [&'static str] {
             "deepseek-v4-pro",
         ],
         TaskType::Explain => &[
-            "grok-4.7",
-            "grok-4.6",
             "gemini-3.8-flash",
             "gemini-4-hydrogen-low",
+            "grok-4.7",
+            "grok-4.6",
             "gemini-4-hydrogen-medium",
             "grok-4.5",
             "deepseek-flash",

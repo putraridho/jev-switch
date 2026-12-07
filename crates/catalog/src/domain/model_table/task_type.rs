@@ -18,9 +18,9 @@ pub enum TaskType {
 }
 
 impl TaskType {
-    /// The tier this kind of work actually needs. A chain may start higher (Explain
-    /// lists Grok 4.7 first because of who is good at it, not because explaining
-    /// needs a top model), so "dropped a tier" is judged against this, not the chain.
+    /// The tier this kind of work actually needs. A chain may start elsewhere (CurrentInfo
+    /// lists Grok 4.7 first because of who is good at it, not because it needs a top
+    /// model), so "dropped a tier" is judged against this, not the chain.
     pub fn needed_tier(self) -> Tier {
         match self {
             Self::Security | Self::HardDebug | Self::Review => Tier::Top,

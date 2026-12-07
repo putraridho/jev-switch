@@ -171,6 +171,8 @@ pub struct RouteInput<'a> {
     pub now_ms: u64,
     /// What accepted work says about each model; `None` keeps the static chains as they are.
     pub records: Option<&'a TrackRecords>,
+    /// The prompt names a video file ([`strengths::mentions_video`]): Antigravity reads it itself.
+    pub video: bool,
 }
 
 /// The model for this turn and why, for the `[route]` line.
@@ -255,6 +257,7 @@ pub fn record_turn(state: &mut RoutingState, spec: &ModelSpec) {
 mod auto;
 mod pinned;
 mod stickiness;
+pub mod strengths;
 mod switch_gate;
 mod task;
 #[cfg(test)]

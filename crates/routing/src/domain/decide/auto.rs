@@ -1,8 +1,10 @@
 //! Automatic routing: the chain's best pick, steered off a nearly spent Claude plan or a
-//! provider whose backend served the wrong model last turn.
+//! provider whose backend served the wrong model last turn, and led by Antigravity on the
+//! work it reads best (a video, a long context; see [`super::strengths`]).
 
 use super::pinned::can_serve;
 use super::stickiness::{stay, sticky};
+use super::strengths::{Strength, antigravity_first, strength};
 use super::task::TaskSource;
 use super::{Choice, NoRoute, RouteInput, RoutingState};
 use jev_catalog::domain::model_table::{ModelSpec, TaskType, pick};
@@ -30,16 +32,26 @@ pub(super) fn auto_choice(
     let static_best = pick(chain, task, input.usable, input.allow, input.context_tokens).ok_or(NoRoute::NothingUsable { task })?;
     let learned = input.records.filter(|_| input.overrides.get(task).is_none()).map(|r| order_by_evidence(chain, task, r));
     let chain = learned.as_deref().unwrap_or(chain);
+    let favoured = strength(task, input.context_tokens, input.video).filter(|_| input.overrides.get(task).is_none());
+    let led = favoured.and_then(|_| antigravity_first(chain));
+    let chain = led.as_deref().unwrap_or(chain);
     let best = pick(chain, task, input.usable, input.allow, input.context_tokens).ok_or(NoRoute::NothingUsable { task })?;
-    let evidence_note = (best.spec != static_best.spec).then(|| "preferred on accepted work so far".to_string());
+    let strength_note = favoured.filter(|_| best.spec.provider == ProviderId::Gemini).map(Strength::note);
+    let evidence_note = (best.spec != static_best.spec && strength_note.is_none()).then(|| "preferred on accepted work so far".to_string());
     let mut choice = if steering_current {
         state.held = 0;
         let who = steer.excluded.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(", ");
         stay(best.spec, format!("leaving {who} for an eligible alternative"), best.dropped_tier)
+    } else if favoured == Some(Strength::Video) && strength_note.is_some() {
+        state.held = 0;
+        stay(best.spec, "best placed for this turn".into(), best.dropped_tier)
     } else {
         sticky(state, input, task, source, chain, best, current)
     };
     if let Some(note) = steer.note.filter(|_| !steer.excluded.contains(&choice.spec.provider)) {
+        choice.why = format!("{}; {note}", choice.why);
+    }
+    if let Some(note) = strength_note.filter(|_| choice.spec == best.spec) {
         choice.why = format!("{}; {note}", choice.why);
     }
     if let Some(note) = evidence_note.filter(|_| choice.spec == best.spec) {

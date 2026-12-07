@@ -13,6 +13,7 @@ mod pins;
 mod properties;
 mod switching;
 mod task_rules;
+mod strengths;
 
 pub(super) const PROVIDERS: [ProviderId; 5] = [Claude, DeepSeek, Codex, Gemini, Grok];
 
@@ -55,6 +56,7 @@ pub(super) struct Fixture {
     pub(super) plan: Option<f64>,
     pub(super) now_ms: u64,
     pub(super) records: Option<crate::domain::track_record::TrackRecords>,
+    pub(super) video: bool,
 }
 
 impl Fixture {
@@ -68,6 +70,7 @@ impl Fixture {
             plan: None,
             now_ms: 0,
             records: None,
+            video: false,
         }
     }
 
@@ -87,6 +90,7 @@ impl Fixture {
                 plan_utilization: &util,
                 now_ms: self.now_ms,
                 records: self.records.as_ref(),
+                video: self.video,
             },
         )
     }

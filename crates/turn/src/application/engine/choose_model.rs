@@ -128,6 +128,7 @@ impl Engine {
             plan_utilization: &plan,
             now_ms: now,
             records: (self.quality.learn && !self.quality.records.is_empty()).then_some(&self.quality.records),
+            video: routing::strengths::mentions_video(prompt),
         };
         let mut state = base.clone();
         if
