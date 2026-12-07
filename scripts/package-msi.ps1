@@ -33,6 +33,8 @@ try {
     & wix build (Join-Path $root 'packaging\windows\jev-code.wxs') -arch $arch -d "Version=$version" `
         -bindpath "release=$release" -o $out
     if ($LASTEXITCODE -ne 0) { throw "wix build failed ($LASTEXITCODE)" }
+    # The debug database wix writes beside the MSI is not part of a release.
+    Remove-Item (Join-Path $Dist "$name.wixpdb") -ErrorAction SilentlyContinue
     $hash = (Get-FileHash -Algorithm SHA256 $out).Hash.ToLowerInvariant()
     # The same `<hex>  <name>` line sha256sum writes, with a Unix newline.
     [IO.File]::WriteAllText("$out.sha256", "$hash  $name.msi`n")
