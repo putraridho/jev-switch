@@ -1,11 +1,48 @@
-//! Chat settings (mode, pin, orchestrate) the person changed while the engine was busy
-//! booting or running a turn. They are kept here and handed to the engine the next time it is
-//! free, before the next turn starts, the way jev-code keeps a `/model` typed during a turn
-//! for the next one. Nothing is reapplied when nothing changed: `Engine::set_pin` lifts the
-//! reroute block on the provider it pins, so a pin is sent only when the person chose one.
+//! The chat settings (mode, pin, orchestrate): where they are saved between sessions and
+//! restarts ([`ChoicesStore`]), and the changes the engine has not had yet.
+//!
+//! Settings the person changed while the engine was busy booting or running a turn are kept
+//! here and handed to the engine the next time it is free, before the next turn starts, the
+//! way jev-code keeps a `/model` typed during a turn for the next one. Nothing is reapplied
+//! when nothing changed: `Engine::set_pin` lifts the reroute block on the provider it pins,
+//! so a pin is sent only when the person chose one.
 
 use crate::engine_bridge::{to_engine_mode, to_engine_pin, EngineHandle};
+use jev_chat_core::choices::ChatChoices;
 use jev_chat_core::ipc::{ChatMode, ChatPin};
+use std::sync::{Mutex, PoisonError};
+
+/// Where the person's chat choices are kept between sessions and restarts. Synchronous and
+/// may do file IO: the service calls `save` off the async runtime.
+pub trait ChoicesStore: Send + Sync {
+    /// The saved choices; defaults (Auto mode, Orchestrate on, no pin) when none are saved
+    /// or they cannot be read.
+    fn load(&self) -> ChatChoices;
+    /// Replaces the saved choices. A failure keeps the old ones; the chat carries on.
+    fn save(&self, choices: &ChatChoices);
+}
+
+/// Choices kept in memory only, for as long as the app runs: the fallback when the app has
+/// no folder to save in, and the store tests use.
+#[derive(Debug, Default)]
+pub struct MemoryChoices(Mutex<ChatChoices>);
+
+impl MemoryChoices {
+    /// A store that starts with `choices` saved.
+    pub fn new(choices: ChatChoices) -> Self {
+        Self(Mutex::new(choices))
+    }
+}
+
+impl ChoicesStore for MemoryChoices {
+    fn load(&self) -> ChatChoices {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn save(&self, choices: &ChatChoices) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = choices.clone();
+    }
+}
 
 /// The engine's settings the chat tab can change.
 pub trait EngineSettings {

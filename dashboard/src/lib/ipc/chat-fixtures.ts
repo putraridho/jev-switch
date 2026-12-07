@@ -875,6 +875,8 @@ const layers: Record<ChatScenario, Layer> = {
   approval: {
     chat: {
       ...saved,
+      // A command asks in Edit mode (Auto would run it without asking).
+      mode: "edit",
       messages: [user(1, TOGGLE_PROMPT)],
       ...busy(
         "claude",
@@ -943,6 +945,8 @@ const layers: Record<ChatScenario, Layer> = {
   approval_long: {
     chat: {
       ...saved,
+      // A command asks in Edit mode (Auto would run it without asking).
+      mode: "edit",
       messages: [user(1, TOGGLE_PROMPT)],
       ...busy(
         "claude",

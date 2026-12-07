@@ -73,7 +73,11 @@ mod tests {
     use jev_usage_core::provider::ProviderKey;
 
     fn empty_state() -> ChatSessionState {
-        ChatSessionState::fresh(String::new(), Vec::new())
+        ChatSessionState::fresh(
+            String::new(),
+            Vec::new(),
+            crate::choices::ChatChoices::default(),
+        )
     }
 
     fn prompt(summary: &str) -> ChatPermissionPrompt {

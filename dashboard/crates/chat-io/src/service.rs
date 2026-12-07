@@ -7,7 +7,7 @@ use crate::engine_bridge::{
     resolve_permission, resume_session, run_turn, session_path, transcript, CancelToken, ChatSink,
     DesktopChatUi, EngineHandle, PermissionMap, TOOL_EDIT, TOOL_RESULT,
 };
-use crate::settings::PendingSettings;
+use crate::settings::{ChoicesStore, PendingSettings};
 use jev_chat_core::ipc::{
     ChatAttachResult, ChatAttachment, ChatDirListing, ChatEvent, ChatHistoryEntry, ChatHistoryPage,
     ChatMessage, ChatMode, ChatPermissionReply, ChatPin, ChatQueuedMessage, ChatRole,
@@ -119,17 +119,26 @@ pub struct ChatServiceHandle {
     title_asked: Arc<AtomicBool>,
     /// The `claude` binary the title is asked through.
     title_bin: Arc<str>,
+    /// Where the mode, Orchestrate switch and pin are saved for the next session and start.
+    choices: Arc<dyn ChoicesStore>,
+    /// Held while the choices are saved, so saves happen one at a time.
+    save_lock: Arc<Mutex<()>>,
 }
 
 impl ChatServiceHandle {
-    /// Creates the service handle initialized at `workspace` (lazy engine boot in background).
+    /// Creates the service handle initialized at `workspace` with the mode, Orchestrate
+    /// switch and pin saved in `choices` (lazy engine boot in background, which starts with
+    /// them). Every later change to them is saved there.
     pub fn start(
         workspace: PathBuf,
+        choices: Arc<dyn ChoicesStore>,
         usage_signal: Option<mpsc::Sender<SourceId>>,
         rt: tokio::runtime::Handle,
     ) -> Self {
+        let models = catalog_models();
+        let saved = choices.load().fitted(&models);
         let initial =
-            ChatSessionState::fresh(workspace.to_string_lossy().into_owned(), catalog_models());
+            ChatSessionState::fresh(workspace.to_string_lossy().into_owned(), models, saved);
         let state = Arc::new(Mutex::new(initial));
         let (events, _) = broadcast::channel::<ChatEvent>(256);
         let sink = Arc::new(SharedSink {
@@ -151,6 +160,8 @@ impl ChatServiceHandle {
             session_gen: Arc::new(AtomicU64::new(0)),
             title_asked: Arc::new(AtomicBool::new(false)),
             title_bin: Arc::from(crate::title::claude_bin()),
+            choices,
+            save_lock: Arc::new(Mutex::new(())),
         };
         let init_handle = handle.clone();
         rt.spawn(async move {
@@ -768,7 +779,8 @@ impl ChatServiceHandle {
         }))
     }
 
-    /// Records a setting change and gives it to the engine now when the engine is free.
+    /// Records a setting change, gives it to the engine now when the engine is free, and
+    /// saves it for the next session and start.
     /// When it is busy (booting, or running a turn, which keeps the settings it started
     /// with) the change is kept and applied before the next turn; the returned state says so
     /// with `settings_pending`.
@@ -788,7 +800,27 @@ impl ChatServiceHandle {
             self.apply_pending(&mut eng_guard);
         }
         self.emit_full_state();
+        self.save_choices();
         self.state()
+    }
+
+    /// Saves the mode, Orchestrate switch and pin off the async runtime. Each save writes
+    /// the choices as they are when it runs, one save at a time, so the last change made is
+    /// the one kept.
+    fn save_choices(&self) {
+        let service = self.clone();
+        self.rt.spawn_blocking(move || {
+            let _one_at_a_time = service
+                .save_lock
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let choices = service
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .choices();
+            service.choices.save(&choices);
+        });
     }
 
     /// Clears the current conversation (`/new`).
@@ -914,7 +946,15 @@ mod tests {
     }
 
     use crate::engine_bridge::{to_engine_mode, to_engine_pin};
+    use crate::settings::MemoryChoices;
+    use jev_chat_core::choices::ChatChoices;
     use jev_usage_core::provider::ProviderKey;
+
+    /// A service in `dir` that saves its choices in memory, starting from the defaults.
+    fn start_in(dir: &Path, rt: &tokio::runtime::Runtime) -> ChatServiceHandle {
+        let store = Arc::new(MemoryChoices::default());
+        ChatServiceHandle::start(dir.to_path_buf(), store, None, rt.handle().clone())
+    }
 
     fn codex() -> ChatPin {
         ChatPin::Provider {
@@ -932,10 +972,11 @@ mod tests {
         format!("{:?} {:?} {on}", to_engine_mode(mode), to_engine_pin(pin))
     }
 
+    /// Changes all three away from their defaults (Auto, no pin, Orchestrate on).
     async fn change_all(handle: &ChatServiceHandle) -> ChatSessionState {
         handle.set_mode(ChatMode::Plan).await.unwrap();
         handle.set_pin(codex()).await.unwrap();
-        handle.set_orchestrate(true).await.unwrap()
+        handle.set_orchestrate(false).await.unwrap()
     }
 
     #[test]
@@ -943,7 +984,7 @@ mod tests {
         isolate_state();
         let tmp = tempfile::tempdir().unwrap();
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let handle = ChatServiceHandle::start(tmp.path().to_path_buf(), None, rt.handle().clone());
+        let handle = start_in(tmp.path(), &rt);
         rt.block_on(async {
             handle.ensure_engine().await.unwrap();
             // A running turn holds the engine.
@@ -951,7 +992,7 @@ mod tests {
             let st = change_all(&handle).await;
             assert_eq!(
                 (st.mode, st.pin.clone(), st.orchestrate),
-                (ChatMode::Plan, codex(), true)
+                (ChatMode::Plan, codex(), false)
             );
             assert!(
                 st.settings_pending,
@@ -960,7 +1001,7 @@ mod tests {
             let running = engine_settings(turn.as_ref().unwrap());
             assert_eq!(
                 running,
-                wanted(ChatMode::Edit, &ChatPin::Auto, false),
+                wanted(ChatMode::Auto, &ChatPin::Auto, true),
                 "the running turn keeps its settings"
             );
             drop(turn);
@@ -969,7 +1010,7 @@ mod tests {
             let next = handle.lock_engine().await;
             assert_eq!(
                 engine_settings(next.as_ref().unwrap()),
-                wanted(ChatMode::Plan, &codex(), true)
+                wanted(ChatMode::Plan, &codex(), false)
             );
             drop(next);
             assert!(!handle.state().settings_pending);
@@ -983,11 +1024,87 @@ mod tests {
     }
 
     #[test]
+    fn a_new_install_starts_in_auto_with_orchestrate_on() {
+        isolate_state();
+        let tmp = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let handle = start_in(tmp.path(), &rt);
+        let st = handle.state();
+        assert_eq!(
+            (st.mode, st.pin, st.orchestrate),
+            (ChatMode::Auto, ChatPin::Auto, true)
+        );
+        rt.block_on(async {
+            handle.ensure_engine().await.unwrap();
+            let eng = handle.engine.lock().await;
+            assert_eq!(
+                engine_settings(eng.as_ref().unwrap()),
+                wanted(ChatMode::Auto, &ChatPin::Auto, true)
+            );
+        });
+    }
+
+    #[test]
+    fn the_saved_choices_start_the_chat_and_every_change_is_saved() {
+        isolate_state();
+        let tmp = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let saved = ChatChoices {
+            mode: ChatMode::Ask,
+            orchestrate: false,
+            pin: codex(),
+        };
+        let store = Arc::new(MemoryChoices::new(saved.clone()));
+        let handle = ChatServiceHandle::start(
+            tmp.path().to_path_buf(),
+            Arc::<MemoryChoices>::clone(&store),
+            None,
+            rt.handle().clone(),
+        );
+        assert_eq!(handle.state().choices(), saved);
+        let changed = ChatChoices {
+            mode: ChatMode::Plan,
+            orchestrate: true,
+            pin: ChatPin::Auto,
+        };
+        rt.block_on(async {
+            handle.ensure_engine().await.unwrap();
+            {
+                let eng = handle.engine.lock().await;
+                assert_eq!(
+                    engine_settings(eng.as_ref().unwrap()),
+                    wanted(ChatMode::Ask, &codex(), false),
+                    "the engine boots with the saved choices"
+                );
+            }
+
+            handle.set_mode(ChatMode::Plan).await.unwrap();
+            handle.set_orchestrate(true).await.unwrap();
+            handle.set_pin(ChatPin::Auto).await.unwrap();
+            for _ in 0..1000 {
+                if store.load() == changed {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+            assert_eq!(store.load(), changed);
+
+            // A new session keeps them.
+            let st = handle.new_session().await.unwrap();
+            assert_eq!(st.choices(), changed);
+        });
+        // So does the next start.
+        let restarted =
+            ChatServiceHandle::start(tmp.path().to_path_buf(), store, None, rt.handle().clone());
+        assert_eq!(restarted.state().choices(), changed);
+    }
+
+    #[test]
     fn changes_made_while_the_engine_boots_reach_the_first_turn() {
         isolate_state();
         let tmp = tempfile::tempdir().unwrap();
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let handle = ChatServiceHandle::start(tmp.path().to_path_buf(), None, rt.handle().clone());
+        let handle = start_in(tmp.path(), &rt);
         rt.block_on(async {
             // Startup boot holds the engine lock with no engine built yet: wait until it does
             // (or has finished), then change everything.
@@ -1000,14 +1117,14 @@ mod tests {
             let st = change_all(&handle).await;
             assert_eq!(
                 (st.mode, st.pin, st.orchestrate),
-                (ChatMode::Plan, codex(), true)
+                (ChatMode::Plan, codex(), false)
             );
             handle.ensure_engine().await.unwrap();
             // Checked under the bare lock: boot itself handed over the changes.
             let eng = handle.engine.lock().await;
             assert_eq!(
                 engine_settings(eng.as_ref().unwrap()),
-                wanted(ChatMode::Plan, &codex(), true)
+                wanted(ChatMode::Plan, &codex(), false)
             );
             drop(eng);
             assert!(!handle.state().settings_pending);
@@ -1021,7 +1138,7 @@ mod tests {
         let other = tmp.path().join("other");
         std::fs::create_dir(&other).unwrap();
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let handle = ChatServiceHandle::start(tmp.path().to_path_buf(), None, rt.handle().clone());
+        let handle = start_in(tmp.path(), &rt);
         rt.block_on(async {
             handle.ensure_engine().await.unwrap();
             let switching = {
@@ -1039,7 +1156,7 @@ mod tests {
             let eng = handle.engine.lock().await;
             assert_eq!(
                 engine_settings(eng.as_ref().unwrap()),
-                wanted(ChatMode::Plan, &codex(), true)
+                wanted(ChatMode::Plan, &codex(), false)
             );
         });
     }
@@ -1049,7 +1166,7 @@ mod tests {
         isolate_state();
         let tmp = tempfile::tempdir().unwrap();
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let handle = ChatServiceHandle::start(tmp.path().to_path_buf(), None, rt.handle().clone());
+        let handle = start_in(tmp.path(), &rt);
         rt.block_on(async {
             // A running turn.
             handle.state.lock().unwrap().busy = true;

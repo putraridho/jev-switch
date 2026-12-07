@@ -283,3 +283,19 @@ async fn a_hidden_window_polls_at_the_hidden_cadence() {
     .await;
     rig.handle.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_stored_settings_are_served_from_the_start() {
+    let rig = start(false, vec![ProviderKey::Grok]);
+    // Read before the loop has had a turn: a restart shows what was saved, not defaults.
+    assert_eq!(rig.handle.settings().hidden_providers, vec![ProviderKey::Grok]);
+    let patch = SettingsPatch {
+        shortcuts: Some(false),
+        ..SettingsPatch::default()
+    };
+    rig.handle.update_settings(patch).await.unwrap();
+    // Published even with nobody subscribed.
+    let now = rig.handle.settings();
+    assert!(!now.shortcuts);
+    assert_eq!(now.hidden_providers, vec![ProviderKey::Grok]);
+}

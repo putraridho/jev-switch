@@ -1540,8 +1540,9 @@ For each window meter and each enabled threshold (warn, critical):
 
 ### 8.4 What is never stored, logged or sent
 
-- **Stored** (history.db, settings.json): numbers, booleans, closed-vocabulary keys. Nothing
-  else. No paths, no timestamps finer than a second for samples. Two other things reach the
+- **Stored** (history.db, settings.json, chat.json): numbers, booleans, closed-vocabulary
+  keys, and in chat.json the chat's mode, Orchestrate switch and model pin (a provider key
+  and a catalog model id). Nothing else. No paths, no timestamps finer than a second for samples. Two other things reach the
   disk and are stated here so the list is complete: (1) the autostart entry
   `~/.config/autostart/dev.jev.flashboard.desktop`, which has to contain the binary's
   absolute path (so the home directory name), in a file only the user reads; (2) tray icon

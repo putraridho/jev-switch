@@ -15,10 +15,10 @@ import { announce } from "./announce.svelte";
 
 const emptyState: ChatSessionState = {
   workspace: "",
-  mode: "edit",
+  mode: "auto",
   pin: { kind: "auto" },
   routing_enabled: true,
-  orchestrate: false,
+  orchestrate: true,
   settings_pending: false,
   jev_key_present: false,
   title: null,

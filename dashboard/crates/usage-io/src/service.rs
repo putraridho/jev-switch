@@ -245,13 +245,16 @@ fn delay_millis(d: Duration) -> u64 {
 
 /// Starts the service task. `rt` is the runtime the task runs on: the shell passes Tauri's,
 /// because Tauri's `setup` hook is not inside a runtime and a bare `tokio::spawn` would panic.
+/// The stored settings are read before it returns, so [`ServiceHandle::settings`] serves
+/// them from the first call.
 pub fn spawn(deps: ServiceDeps, rt: &tokio::runtime::Handle) -> ServiceHandle {
     let (snapshot, _) = watch::channel(Snapshot {
         generated_at: 0,
         providers: Vec::new(),
         headline: None,
     });
-    let (settings, _) = watch::channel(Settings::defaults());
+    let stored = deps.settings.load();
+    let (settings, _) = watch::channel(stored.clone());
     let (cmd_tx, cmd_rx) = mpsc::channel(64);
     let handle = ServiceHandle {
         snapshot,
@@ -259,7 +262,7 @@ pub fn spawn(deps: ServiceDeps, rt: &tokio::runtime::Handle) -> ServiceHandle {
         cmd: cmd_tx,
         stop: Arc::new(tokio::sync::Notify::new()),
     };
-    rt.spawn(run(deps, cmd_rx, handle.clone()));
+    rt.spawn(run(deps, stored, cmd_rx, handle.clone()));
     handle
 }
 
@@ -313,7 +316,12 @@ impl Gates {
 /// The loop: every wait is one `select!` over the timer, the push signals, the commands and
 /// the background jobs (fetches, probe, backfill, prune), so a command is answered at once
 /// even while a slow fetch runs (DESIGN 7.2).
-async fn run(deps: ServiceDeps, mut cmd_rx: mpsc::Receiver<Command>, handle: ServiceHandle) {
+async fn run(
+    deps: ServiceDeps,
+    mut settings: Settings,
+    mut cmd_rx: mpsc::Receiver<Command>,
+    handle: ServiceHandle,
+) {
     let ServiceDeps {
         clock,
         timer,
@@ -328,7 +336,6 @@ async fn run(deps: ServiceDeps, mut cmd_rx: mpsc::Receiver<Command>, handle: Ser
         backfill,
     } = deps;
 
-    let mut settings = settings_store.load();
     let mut alert_memory = store
         .load_alerts()
         .unwrap_or_else(|_| AlertMemory::default());
@@ -528,7 +535,7 @@ async fn run(deps: ServiceDeps, mut cmd_rx: mpsc::Receiver<Command>, handle: Ser
                                 let saved = tokio::task::spawn_blocking(move || store.save(&to_save)).await;
                                 if saved.is_ok() {
                                     settings = next;
-                                    let _ = handle.settings.send(settings.clone());
+                                    handle.settings.send_replace(settings.clone());
                                     Ok(settings.clone())
                                 } else {
                                     Err(CommandError::Io)

@@ -12,6 +12,8 @@
 
 use jev_chat_core::ipc::{ChatMode, ChatPin};
 use jev_chat_io::service::ChatServiceHandle;
+use jev_chat_io::settings::MemoryChoices;
+use std::sync::Arc;
 use jev_usage_core::provider::ProviderKey;
 use tokio::runtime::Runtime;
 
@@ -37,7 +39,12 @@ fn chat_service_updates_mode_pin_workspace_and_lists_dirs() {
     std::fs::create_dir(sub.join(".hidden")).unwrap();
 
     let rt = Runtime::new().unwrap();
-    let handle = ChatServiceHandle::start(tmp.path().to_path_buf(), None, rt.handle().clone());
+    let handle = ChatServiceHandle::start(
+        tmp.path().to_path_buf(),
+        Arc::new(MemoryChoices::default()),
+        None,
+        rt.handle().clone(),
+    );
 
     let listing = handle
         .list_dirs(Some(sub.to_string_lossy().into_owned()))
@@ -62,8 +69,8 @@ fn chat_service_updates_mode_pin_workspace_and_lists_dirs() {
             }
         );
 
-        let st = handle.set_orchestrate(true).await.unwrap();
-        assert!(st.orchestrate);
+        let st = handle.set_orchestrate(false).await.unwrap();
+        assert!(!st.orchestrate);
 
         let st = handle
             .set_workspace(sub.to_string_lossy().into_owned())

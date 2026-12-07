@@ -1,5 +1,6 @@
 //! Typed IPC models for the integrated coding-agent chat tab.
 
+use crate::choices::ChatChoices;
 use jev_usage_core::provider::ProviderKey;
 use serde::{Deserialize, Serialize};
 
@@ -11,11 +12,11 @@ pub enum ChatMode {
     /// Ask before every edit and command.
     Ask,
     /// Accept file edits, ask before shell commands.
-    #[default]
     Edit,
     /// Read and plan only; no file or shell mutations.
     Plan,
-    /// Accept edits and tool calls without asking.
+    /// Accept edits and tool calls without asking (a new install's mode).
+    #[default]
     Auto,
 }
 
@@ -420,14 +421,19 @@ pub struct ChatSessionState {
 }
 
 impl ChatSessionState {
-    /// A new chat in `workspace`: Edit mode, routed automatically, nothing said yet.
-    pub fn fresh(workspace: String, models: Vec<ChatCatalogModel>) -> Self {
+    /// A new chat in `workspace` with `choices` (mode, Orchestrate, pin), nothing said yet.
+    pub fn fresh(workspace: String, models: Vec<ChatCatalogModel>, choices: ChatChoices) -> Self {
+        let ChatChoices {
+            mode,
+            orchestrate,
+            pin,
+        } = choices;
         Self {
             workspace,
-            mode: ChatMode::Edit,
-            pin: ChatPin::Auto,
+            mode,
+            pin,
             routing_enabled: true,
-            orchestrate: false,
+            orchestrate,
             settings_pending: false,
             jev_key_present: false,
             title: None,
@@ -443,6 +449,15 @@ impl ChatSessionState {
             queued: Vec::new(),
             providers: Vec::new(),
             models,
+        }
+    }
+
+    /// The mode, Orchestrate switch and pin this chat runs with, as they are saved.
+    pub fn choices(&self) -> ChatChoices {
+        ChatChoices {
+            mode: self.mode,
+            orchestrate: self.orchestrate,
+            pin: self.pin.clone(),
         }
     }
 }

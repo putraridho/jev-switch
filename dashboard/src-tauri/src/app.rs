@@ -4,7 +4,7 @@
 use crate::{cli, commands, hardening, tray, window};
 use jev_usage_core::ipc::Route;
 use jev_usage_core::port::SourceId;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::Manager;
 
@@ -13,9 +13,9 @@ pub const MAIN_WINDOW: &str = "main";
 /// The product name: window title, tray tooltip, notifications (DESIGN 1a).
 pub const PRODUCT_NAME: &str = "Flashboard";
 
-/// Builds the service dependencies and starts the service; returns the usage signal sender
-/// when set up so the chat service can notify usage refresh on completed turns.
-fn start_service(app: &tauri::AppHandle) -> Option<tokio::sync::mpsc::Sender<SourceId>> {
+/// The app's own private folder (settings, history, the chat's choices), created when
+/// missing; `None` when there is none to use.
+fn app_dir() -> Option<PathBuf> {
     // `dashboard-dev` in a debug build, so a development run never shares the installed
     // app's files (F09). Without a home, the per-user runtime folder, never a shared /tmp
     // path another user could create first (F29).
@@ -30,7 +30,15 @@ fn start_service(app: &tauri::AppHandle) -> Option<tokio::sync::mpsc::Sender<Sou
         });
         return None;
     }
+    Some(dashboard_dir)
+}
 
+/// Builds the service dependencies and starts the service; returns the usage signal sender
+/// when set up so the chat service can notify usage refresh on completed turns.
+fn start_service(
+    app: &tauri::AppHandle,
+    dashboard_dir: &Path,
+) -> Option<tokio::sync::mpsc::Sender<SourceId>> {
     let store_path = dashboard_dir.join("history.db");
     let settings_path = dashboard_dir.join("settings.json");
     let usage_log = jev_usage_io::engine_bridge::usage_log_path();
@@ -53,7 +61,7 @@ fn start_service(app: &tauri::AppHandle) -> Option<tokio::sync::mpsc::Sender<Sou
         Arc::new(jev_usage_io::service::SystemJitter);
 
     // The usage CLIs run in the app's own private folder, never wherever it was started (F28).
-    let workdir = dashboard_dir.clone();
+    let workdir = dashboard_dir.to_path_buf();
     let runner = Arc::new(jev_usage_io::proc::ProcRunner::system(workdir));
     let probe: Arc<dyn jev_usage_io::probe::LoginProbe> =
         Arc::new(jev_usage_io::probe::CliProbe::new(Arc::clone(&runner)));
@@ -120,17 +128,27 @@ fn start_service(app: &tauri::AppHandle) -> Option<tokio::sync::mpsc::Sender<Sou
     Some(chat_signal)
 }
 
+/// Starts the chat with the mode, Orchestrate switch and pin saved in the app's folder (in
+/// memory only when there is no folder).
 fn start_chat_service(
     app: &tauri::AppHandle,
+    dashboard_dir: Option<&Path>,
     usage_signal: Option<tokio::sync::mpsc::Sender<SourceId>>,
 ) {
+    let choices: Arc<dyn jev_chat_io::settings::ChoicesStore> = match dashboard_dir {
+        Some(dir) => Arc::new(crate::chat_choices::JsonChoicesStore::new(
+            dir.join(crate::chat_choices::FILE_NAME),
+        )),
+        None => Arc::new(jev_chat_io::settings::MemoryChoices::default()),
+    };
     let home = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from);
     let workspace = jev_chat_io::service::default_workspace(std::env::current_dir().ok(), home);
     let runtime_handle = tauri::async_runtime::handle();
     let rt = runtime_handle.inner().clone();
-    let handle = jev_chat_io::service::ChatServiceHandle::start(workspace, usage_signal, rt);
+    let handle =
+        jev_chat_io::service::ChatServiceHandle::start(workspace, choices, usage_signal, rt);
     crate::events::forward_chat_events(app.clone(), handle.subscribe());
     app.manage(handle);
 }
@@ -340,8 +358,11 @@ pub fn run() {
             _ => {}
         })
         .setup(move |app| {
-            let usage_signal = start_service(app.handle());
-            start_chat_service(app.handle(), usage_signal);
+            let dashboard_dir = app_dir();
+            let usage_signal = dashboard_dir
+                .as_deref()
+                .and_then(|dir| start_service(app.handle(), dir));
+            start_chat_service(app.handle(), dashboard_dir.as_deref(), usage_signal);
             if let Some(svc) = app.try_state::<jev_usage_io::service::ServiceHandle>() {
                 // A development build never rewrites the installed app's login entry (F09).
                 if !cfg!(debug_assertions) {

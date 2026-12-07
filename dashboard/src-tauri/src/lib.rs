@@ -7,6 +7,7 @@ pub mod app;
 pub mod autostart;
 pub mod browser;
 pub mod bus;
+pub mod chat_choices;
 pub mod chat_watch;
 pub mod cli;
 pub mod commands;

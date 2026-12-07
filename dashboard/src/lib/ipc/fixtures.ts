@@ -133,10 +133,10 @@ function sampleChatHistory(): ChatHistoryEntry[] {
 function sampleChatState(): ChatSessionState {
   return {
     workspace: "/workspace/project",
-    mode: "edit",
+    mode: "auto",
     pin: { kind: "auto" },
     routing_enabled: true,
-    orchestrate: false,
+    orchestrate: true,
     settings_pending: false,
     jev_key_present: true,
     title: null,

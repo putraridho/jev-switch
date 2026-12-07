@@ -77,6 +77,10 @@ describe("chat store", () => {
   it("updates workspace, mode, pin, orchestrate, and clears session", async () => {
     const client = createMockClient(fixtures.mixed);
     const stop = await initChat(client);
+    // A new install: Auto mode, Orchestrate on, the router picks the model.
+    expect(chat.state.mode).toBe("auto");
+    expect(chat.state.orchestrate).toBe(true);
+    expect(chat.state.pin).toEqual({ kind: "auto" });
 
     await chat.setMode("plan");
     expect(chat.state.mode).toBe("plan");
@@ -84,8 +88,8 @@ describe("chat store", () => {
     await chat.setPin({ kind: "provider", provider: "codex" });
     expect(chat.state.pin).toEqual({ kind: "provider", provider: "codex" });
 
-    await chat.setOrchestrate(true);
-    expect(chat.state.orchestrate).toBe(true);
+    await chat.setOrchestrate(false);
+    expect(chat.state.orchestrate).toBe(false);
 
     const sent = await chat.send("Fix tests");
     expect(sent.status).toBe("ok");

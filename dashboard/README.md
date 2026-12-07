@@ -93,8 +93,9 @@ What the app does:
   `agy` talks to Google with your login and writes its own logs and session files.
 - Calls `api.deepseek.com` only when a DeepSeek key is configured, over HTTPS, with no
   proxy or redirects.
-- Stores history in `<state dir>/dashboard/history.db` and settings in `settings.json`,
-  mode 0600 in a 0700 directory. The web view stores nothing.
+- Stores history in `<state dir>/dashboard/history.db`, settings in `settings.json` and
+  the chat's mode, Orchestrate switch and model pin in `chat.json`, mode 0600 in a 0700
+  directory. The web view stores nothing.
 
 What it never does: no telemetry, no automatic update checks unless you turn on **Check for
 updates automatically** in Settings (off by default), no fonts or assets fetched at runtime,
