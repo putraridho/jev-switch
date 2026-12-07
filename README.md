@@ -27,7 +27,7 @@ whose notes list which file is for which system. Details: [Install](docs/guide.m
 curl -fsSL https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.sh | sh
 ```
 
-**Windows (PowerShell):**
+**Windows (experimental, PowerShell):**
 
 ```powershell
 irm https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.ps1 | iex
