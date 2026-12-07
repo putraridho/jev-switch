@@ -1,0 +1,45 @@
+name: screens-baselines
+
+# Regenerates the CI screen baselines (`dashboard/e2e/screens/**/*-ci.png`) in the same pinned
+# Playwright image the ci workflow compares in, and commits them to the branch it runs on.
+# After a deliberate visual change, push the branch to `baselines/<name>` (or run this from
+# Actions on the branch); the commit lands on that branch. Fetch it, fast-forward your branch
+# to it and push: a push by this workflow does not start ci by itself.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['baselines/**']
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright:v1.61.1-noble
+    env:
+      FLASHBOARD_SNAPSHOTS: ci
+    steps:
+      - if: github.ref == 'refs/heads/main'
+        run: |
+          echo 'Run this on a branch, not main.' >&2
+          exit 1
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: dashboard/package.json
+      - run: pnpm --dir dashboard install --frozen-lockfile
+      - run: pnpm --dir dashboard build
+      - run: pnpm --dir dashboard test:screens --update-snapshots=all
+      - name: Commit the baselines
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A 'dashboard/e2e/screens'
+          if git diff --cached --quiet; then
+            echo 'The CI baselines are already up to date.'
+            exit 0
+          fi
+          git commit -m 'Refresh the CI screen baselines'
+          git push origin "HEAD:${GITHUB_REF_NAME}"

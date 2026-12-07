@@ -50,25 +50,22 @@ jobs:
       - run: scripts/check.sh
 
   screens:
-    # Every Flashboard screen spec against the built UI. A local gate runs only the specs its
-    # change can affect, so this job is where the whole suite runs.
-    name: flashboard screens (ubuntu-latest)
+    # Every Flashboard screen spec against the built UI, in the pinned Playwright image so the
+    # pixels are the same on every run. A local gate runs only the specs its change can affect.
+    # Its baselines are the `*-ci.png` files: refresh them with the screens-baselines workflow.
+    name: flashboard screens (playwright image)
     runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright:v1.61.1-noble
+    env:
+      FLASHBOARD_SNAPSHOTS: ci
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: dashboard/package.json
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: dashboard/pnpm-lock.yaml
       - run: pnpm --dir dashboard install --frozen-lockfile
       - run: pnpm --dir dashboard build
       - run: pnpm --dir dashboard test:screens
-        env:
-          FLASHBOARD_CHROME: /usr/bin/google-chrome
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
