@@ -151,8 +151,8 @@ describe("display primitives", () => {
       stale: true,
     });
     expect(freshness(0, 7_200_000).text).toBe("Updated 2 h ago");
-    render(Freshness, { atMs: 0 });
-    expect(screen.getByText(/Updated \d+ h ago/)).toBeTruthy();
+    render(Freshness, { atMs: Date.now() - 125 * 60_000 });
+    expect(screen.getByText(/^Last good read /)).toBeTruthy();
     render(Freshness, { atMs: Date.now() });
     // "Updated" is its own span (a tight header drops it), so match the whole line.
     expect(

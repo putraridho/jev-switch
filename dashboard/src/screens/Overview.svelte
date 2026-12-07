@@ -15,11 +15,13 @@
   import UsageStatus from "../lib/components/shell/UsageStatus.svelte";
   import OtherProvider from "../lib/components/usage/OtherProvider.svelte";
   import PlanProvider from "../lib/components/usage/PlanProvider.svelte";
-  import { arrange, isEmpty } from "../lib/overview";
+  import { refreshAll } from "../lib/actions";
+  import { allOffline, arrange, isEmpty } from "../lib/overview";
   import { router } from "../lib/router.svelte";
   import { usage } from "../lib/stores/usage.svelte";
   import { viewport } from "../lib/viewport.svelte";
 
+  const offline = $derived(allOffline(usage.snapshot));
   const arranged = $derived(
     usage.snapshot === null ? null : arrange(usage.snapshot),
   );
@@ -88,8 +90,18 @@
       action={openSettings}
     />
   {:else}
+    {#if offline}
+      <!-- system-state-offline-*.png: one app-wide line instead of one per provider; the
+           last readings stay, dimmed. -->
+      <div class="offline-banner" role="status">
+        <p>You're offline. Showing the last readings.</p>
+        <button type="button" class="small" onclick={() => void refreshAll()}
+          >Retry now</button
+        >
+      </div>
+    {/if}
     {#if arranged.meters.length > 0}
-      <div class="plans">
+      <div class="plans" class:offline>
         {#each arranged.meters as provider (provider.provider)}
           <PlanProvider {provider} {layout} />
         {/each}
@@ -119,27 +131,36 @@
     --waffle-pitch: clamp(0.375rem, 0.625vw + 0.25rem, 0.5rem);
     --num-xl: clamp(2rem, 5vw + 1rem, 2.5rem);
     --waffle-marks: none;
+    --waffle-tail: calc(var(--waffle-pitch) * -2 / 3);
     --meter-gap: clamp(2rem, 10vw - 6rem, 3rem);
 
     box-sizing: border-box;
     max-width: calc(var(--usage-max) + 2 * var(--usage-x));
     margin-inline: auto;
-    padding: var(--usage-top) var(--usage-x) var(--space-12);
+    padding: calc(var(--page-top-usage) + var(--usage-plus-top)) var(--usage-x)
+      var(--space-12);
     color: var(--color-text);
     font-family: var(--font-sans);
 
-    --usage-top: clamp(1rem, 5.15vw - 0.55rem, 3.5rem);
+    --page-top-usage: var(--usage-top);
+  }
+  @media (--compact) {
+    .overview {
+      --page-top-usage: var(--space-4);
+    }
   }
   /* The other providers' small waffles keep the compact pitch at every width. */
   .others {
     --waffle-pitch: clamp(0.375rem, 0.625vw + 0.25rem, 0.5rem);
     --waffle-marks: none;
+    --waffle-tail: calc(var(--waffle-pitch) * -2 / 3);
   }
   @media (--medium) {
     .overview {
       --waffle-pitch: clamp(0.5rem, 2vw - 0.15rem, 0.75rem);
       --num-xl: clamp(2.5rem, 12vw - 1.4rem, 4rem);
       --waffle-marks: inline;
+      --waffle-tail: 0;
     }
   }
   @media (--wide) {
@@ -147,6 +168,7 @@
       --waffle-pitch: clamp(1rem, 2vw - 0.0875rem, 1.5rem);
       --num-xl: clamp(3rem, 4.2vw + 0.625rem, 4rem);
       --waffle-marks: inline;
+      --waffle-tail: 0;
     }
   }
   @media (--wideplus) {
@@ -154,12 +176,13 @@
       --waffle-pitch: 1.5rem;
       --num-xl: 4rem;
       --waffle-marks: inline;
+      --waffle-tail: 0;
     }
   }
   /* Short windows (720×480): 40 px header, pitch at most 10, number at most 48. */
   @media (--short) {
     .overview {
-      --usage-top: var(--space-4);
+      --page-top-usage: var(--space-4);
       --waffle-pitch: min(0.625rem, clamp(0.375rem, 0.625vw + 0.25rem, 0.5rem));
       --num-xl: min(3rem, clamp(2rem, 5vw + 1rem, 2.5rem));
     }
@@ -171,13 +194,54 @@
     }
   }
 
+  .offline-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+    margin-block-end: var(--usage-title-gap);
+    padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+    background: var(--color-chip);
+    border-radius: var(--radius-panel);
+  }
+  .offline-banner p {
+    margin: 0;
+    font-size: var(--text-md);
+    line-height: var(--text-md-line);
+  }
+  .offline-banner button {
+    min-height: var(--control-h);
+  }
+  /* The design dims the whole reading to 50 %; only the waffles dim here, so the words
+     keep their 4.5:1 contrast (DESIGN 9.10). */
+  .plans.offline :global(.waffle-slot) {
+    opacity: var(--offline-opacity);
+  }
+  .plans.offline :global(.notice) {
+    display: none;
+  }
+
   .top-line {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2) var(--space-4);
-    margin: 0 0 var(--page-top);
+    margin: 0 0 var(--usage-title-gap);
+  }
+  /* The 28 px Refresh does not make the line taller than the title. */
+  .compact-status :global(button) {
+    margin-block: calc(var(--space-1) * -1);
+  }
+  /* While it refreshes the compact line shows only "Refreshing…" (usage-states-compact). */
+  .compact-status :global(.busy button) {
+    display: none;
+  }
+  @media (--compact) {
+    .top-line {
+      margin-block-end: var(--space-5);
+    }
   }
   .compact-status {
     display: none;
@@ -186,6 +250,24 @@
   @media (--compact) {
     .compact-status {
       display: inline-flex;
+    }
+  }
+  /* In a compact card the waffle sits 4 px in from the heading's edge (480 and 519
+     frames); at 320 it keeps to the edge. */
+  @media (--compact) {
+    .plans :global(.inline .waffle-slot) {
+      margin-inline-start: var(--space-1);
+    }
+  }
+  @media (--compact-narrow) {
+    .plans :global(.inline .waffle-slot) {
+      margin-inline-start: 0;
+    }
+  }
+  /* At 320 the age keeps to the title's line: "1 min ago" (usage-overview-320.png). */
+  @media (--compact-narrow) {
+    .compact-status :global(.lead) {
+      display: none;
     }
   }
   h1 {
@@ -250,7 +332,7 @@
   }
   /* Compact: a list divided by hairlines. */
   .others-grid > :global(*) {
-    padding-block: var(--space-3);
+    padding-block: var(--space-2);
   }
   .others-grid > :global(* + *) {
     border-block-start: var(--rule) solid var(--color-rule);
@@ -260,8 +342,8 @@
   }
   @media (--medium-up) {
     .others {
-      margin-block-start: var(--section-gap);
-      padding-block-start: var(--space-8);
+      margin-block-start: var(--others-rule-gap);
+      padding-block-start: var(--space-6);
       border-block-start: var(--rule) solid var(--color-rule);
     }
     .others.alone {
@@ -269,7 +351,7 @@
       padding-block-start: 0;
     }
     .others h2 {
-      margin-block-end: var(--space-6);
+      margin-block-end: var(--space-5);
     }
     .others-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));

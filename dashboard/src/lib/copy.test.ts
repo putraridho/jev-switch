@@ -326,7 +326,7 @@ describe("detail-screen words", () => {
     ).toBe("not installed / Codex isn't installed on this computer.");
     expect(
       line({ state: "unavailable", reason: "not_logged_in" }, "codex"),
-    ).toBe("not signed in / Sign in with codex login.");
+    ).toBe("not set up / Sign in with codex login.");
     expect(
       line({ state: "unavailable", reason: "unauthorized" }, "deepseek"),
     ).toBe("not signed in / DeepSeek didn't accept the saved credentials.");

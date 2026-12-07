@@ -9,6 +9,7 @@
   import { settingNotSaved } from "../../actions";
   import { settings } from "../../stores/settings.svelte";
   import { usage } from "../../stores/usage.svelte";
+  import { viewport } from "../../viewport.svelte";
   import Switch from "../primitives/Switch.svelte";
 
   const shown = $derived.by(() => {
@@ -87,7 +88,9 @@
   <div class="login">
     <Switch
       label="Start at login"
-      hint="Flashboard starts with your session and waits in the tray."
+      hint={viewport.compact
+        ? "Flashboard waits in the tray."
+        : "Flashboard starts with your session and waits in the tray."}
       checked={settings.value.autostart}
       onchange={startAtLogin}
     />
@@ -106,7 +109,7 @@
     color: var(--color-text);
     font-family: var(--font-sans);
 
-    --first-run-top: clamp(1rem, 5.15vw - 0.55rem, 3.5rem);
+    --first-run-top: clamp(1.4375rem, 5.88vw - 0.325rem, 3.5rem);
   }
 
   header {
@@ -114,6 +117,11 @@
     gap: var(--space-2);
     padding-block-end: var(--space-6);
     border-block-end: var(--rule) solid var(--color-rule);
+  }
+  @media (--compact) {
+    header {
+      padding-block-end: var(--space-5);
+    }
   }
 
   h1 {
@@ -138,12 +146,12 @@
   }
 
   .providers {
-    padding-block: var(--space-6) var(--space-4);
+    padding-block: var(--space-5) var(--space-6);
     border-block-end: var(--rule) solid var(--color-rule);
   }
 
   h2 {
-    margin: 0 0 var(--space-2);
+    margin: 0 0 var(--space-1);
     font-size: var(--text-md);
     line-height: var(--text-md-line);
     font-weight: var(--text-md-weight-strong);
@@ -174,7 +182,7 @@
 
   .words {
     display: grid;
-    gap: var(--space-1);
+    gap: var(--space-half);
     min-width: 0;
   }
 
@@ -188,7 +196,6 @@
     font-weight: var(--text-md-weight-strong);
   }
 
-  .quiet .line strong,
   .status {
     color: var(--color-muted);
   }
@@ -202,7 +209,7 @@
   }
 
   .login {
-    padding-block: var(--space-4) 0;
+    padding-block: var(--space-2) 0;
   }
   .login :global(.words) {
     flex-direction: column;
@@ -212,7 +219,7 @@
   .actions {
     display: flex;
     justify-content: flex-end;
-    margin-top: var(--space-4);
+    margin-top: var(--space-5);
   }
 
   /* Compact: Continue is a full-width footer that stays in view. */

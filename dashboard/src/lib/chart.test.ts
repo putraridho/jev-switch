@@ -33,7 +33,8 @@ function build(s: HistorySeries = series, width = 400) {
 
 describe("chart geometry", () => {
   it("frames a container with room for the axis words", () => {
-    expect(frameFor(400)).toMatchObject({ width: 400, height: 200, left: 44 });
+    expect(frameFor(400)).toMatchObject({ width: 400, height: 200, left: 40 });
+    expect(frameFor(400, 144).height).toBe(184);
     expect(frameFor(10).width).toBe(240);
   });
 
@@ -62,11 +63,14 @@ describe("chart geometry", () => {
     expect(valueLabel({ unit: "micros" }, 1_500_000, money)).toBe("¥1.50");
   });
 
-  it("builds step lines with a gap and one reset line", () => {
+  it("builds step lines that break at the gap and at every reset", () => {
     const model = build();
-    // Two runs of points: the three-hour gap breaks the line into two subpaths.
-    expect(model.line.match(/M/g)).toHaveLength(2);
-    expect(model.area.match(/Z/g)).toHaveLength(2);
+    // The three-hour gap and each reset start a new subpath: a window's climb ends at its
+    // peak instead of dropping a line to zero.
+    const runs = model.line.match(/M/g)?.length ?? 0;
+    expect(runs).toBeGreaterThan(2);
+    expect(runs).toBeLessThanOrEqual(2 + series.resets.length);
+    expect(model.area.match(/Z/g)).toHaveLength(runs);
     expect(model.line).toContain("H");
     expect(model.line).toContain("V");
     expect(model.band).toBeNull();

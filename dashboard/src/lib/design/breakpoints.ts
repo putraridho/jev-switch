@@ -40,6 +40,8 @@ export const CUSTOM_MEDIA = {
   "wide-up": `(width >= ${String(w)}rem)`,
   "below-wide": `(width < ${String(w)}rem)`,
   "below-wideplus": `(width < ${String(p)}rem)`,
+  /** The narrow end of compact (< 360): the Usage top line drops "Updated". */
+  "compact-narrow": `(width < 22.5rem)`,
   /** The narrow end of medium (520–639): the header's freshness drops "Updated". */
   "medium-narrow": `(${String(m)}rem <= width < 40rem)`,
   short: `(height <= ${String(SHORT_MAX_REM)}rem)`,

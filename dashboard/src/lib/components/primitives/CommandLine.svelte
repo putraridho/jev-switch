@@ -4,13 +4,15 @@
   interface Props {
     /** The command, or the variable name, to show and copy. */
     command: string;
+    /** Only the Copy button shows (a compact list row); its name still says what. */
+    bare?: boolean;
   }
 
-  const { command }: Props = $props();
+  const { command, bare = false }: Props = $props();
 </script>
 
-<div class="line">
-  <code>{command}</code>
+<div class="line" class:bare>
+  <code class:sr-only={bare}>{command}</code>
   <CopyButton text={command} />
 </div>
 
@@ -23,6 +25,10 @@
     gap: var(--space-2);
     margin-top: var(--space-2);
     max-width: 100%;
+  }
+
+  .bare {
+    margin-top: 0;
   }
 
   code {

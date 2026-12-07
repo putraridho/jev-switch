@@ -252,7 +252,7 @@ export function firstRunLine(
     case "stale":
       return { glyph: "✓", status: "found", next: providerHint[provider] };
     case "pending":
-      return { glyph: "…", status: "checking", next: providerHint[provider] };
+      return { glyph: "⋯", status: "checking", next: providerHint[provider] };
     case "not_configured":
       return {
         glyph: "–",
@@ -266,6 +266,15 @@ export function firstRunLine(
       const command = loginCommand[provider];
       const signedOut =
         usage.reason === "not_logged_in" || usage.reason === "unauthorized";
+      // Never signed in is simply not set up yet (usage-firstrun-*.png: "Codex · not set
+      // up · Sign in with codex login.").
+      if (usage.reason === "not_logged_in" && command !== undefined) {
+        return {
+          glyph: "–",
+          status: "not set up",
+          next: `Sign in with ${command}.`,
+        };
+      }
       return {
         glyph: "▲",
         status:

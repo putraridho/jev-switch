@@ -50,6 +50,7 @@
     <IconButton
       label="Back"
       icon="back"
+      size="small"
       onclick={() => {
         router.back();
       }}
@@ -136,16 +137,18 @@
     box-sizing: border-box;
     max-width: calc(var(--usage-max) + 2 * var(--usage-x));
     margin-inline: auto;
-    padding: var(--detail-top) var(--usage-x) var(--space-12);
+    padding: calc(var(--detail-top) + var(--usage-plus-top)) var(--usage-x)
+      var(--space-12);
     font-family: var(--font-sans);
     color: var(--color-text);
 
-    --detail-top: clamp(1rem, 5.15vw - 0.55rem, 3.5rem);
+    --detail-top: var(--usage-top);
   }
   @media (--medium) {
     .detail {
       --waffle-pitch: clamp(1rem, 4vw - 0.25rem, 1.5rem);
       --num-xl: clamp(2.5rem, 12vw - 1.4rem, 4rem);
+      --meter-number-gap: var(--space-8);
     }
   }
   @media (--wide) {
@@ -190,6 +193,12 @@
     line-height: var(--title-xl-line);
     font-weight: var(--title-xl-weight);
   }
+  /* Wide: the meters and History start 12 lower, level with the History title. */
+  @media (--wide-up) {
+    .title {
+      margin-block-end: calc(var(--page-top) + var(--space-3));
+    }
+  }
   .compact-status {
     display: none;
   }
@@ -229,9 +238,19 @@
   .history {
     min-width: 0;
   }
-  /* History's own rule and label (Section) separate it at compact and medium. */
+  /* History's own rule and label (Section) separate it at compact and medium, 24 above
+     the title. */
   .history :global(section) {
     margin-block-start: 0;
+    padding-block-start: var(--space-6);
+  }
+  @media (--compact) {
+    .detail {
+      --detail-top: var(--space-4);
+    }
+    .body {
+      gap: var(--space-5);
+    }
   }
   @media (--medium-up) {
     .windows {

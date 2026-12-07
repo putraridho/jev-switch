@@ -10,6 +10,7 @@
   import type { ProviderKey } from "../../ipc/bindings/ProviderKey";
   import { queries } from "../../stores/queries";
   import { settings } from "../../stores/settings.svelte";
+  import { viewport } from "../../viewport.svelte";
   import EmptyState from "../primitives/EmptyState.svelte";
   import HistoryChart from "../primitives/HistoryChart.svelte";
   import LoadingWaffle from "../primitives/LoadingWaffle.svelte";
@@ -77,91 +78,99 @@
       : null,
   );
   const currency = $derived(meter?.kind === "balance" ? meter.currency : null);
+  // The plot's height per class (usage-provider-*.png); compact keeps sparse axes.
+  const chartLayout = $derived({
+    plotHeight: viewport.compact ? 144 : viewport.cls === "medium" ? 164 : 198,
+    narrow: viewport.compact,
+  });
 </script>
 
-<Section label="History">
-  <div class="controls">
-    {#if meters.length > 1}
-      <SelectField
-        id="{uid}-meter"
-        label="Meter"
-        value={meter?.id}
-        options={meters.map((item) => ({
-          value: item.id,
-          label: nameOf(item),
-        }))}
-        onchange={(value: string) => {
-          chosen = value;
+<div class="history-section">
+  <Section label="History">
+    <div class="controls">
+      {#if meters.length > 1}
+        <SelectField
+          id="{uid}-meter"
+          label="Meter"
+          value={meter?.id}
+          options={meters.map((item) => ({
+            value: item.id,
+            label: nameOf(item),
+          }))}
+          onchange={(value: string) => {
+            chosen = value;
+          }}
+        />
+      {/if}
+      <RangePills
+        legend="Range"
+        options={ranges.map((value) => ({ value, label: rangeNames[value] }))}
+        value={range}
+        onchange={(value: HistoryRange) => {
+          range = value;
         }}
       />
-    {/if}
-    <RangePills
-      legend="Range"
-      options={ranges.map((value) => ({ value, label: rangeNames[value] }))}
-      value={range}
-      onchange={(value: HistoryRange) => {
-        range = value;
-      }}
-    />
-  </div>
-  <div class="plot">
-    {#if loaded.state === "loading"}
-      <LoadingWaffle size="medium" announcement="Loading history…" />
-    {:else if loaded.state === "error"}
-      {@const words = historyFailure(loaded.error, readings, {
-        provider,
-        meter: meter === undefined ? "" : nameOf(meter),
-        range: rangeNames[range],
-      })}
-      <!-- usage-provider-historyfailed-*.png: the meters stay live, the controls keep
-           their values, and the reason can be copied for a bug report. -->
-      <div class="failed" role="alert">
-        <p class="failed-title">
-          <span aria-hidden="true">✗</span>
-          <span>{words.title}</span>
-        </p>
-        <p class="failed-body">{words.body}</p>
-        <div class="failed-actions">
-          <button
-            type="button"
-            class="small"
-            onclick={() => {
-              if (meter !== undefined) void load(meter.id, range);
-            }}>Retry</button
-          >
-          <button
-            type="button"
-            class="small text"
-            onclick={() => {
-              void copyText(words.details);
-            }}>Copy details</button
-          >
-        </div>
-      </div>
-    {:else if loaded.series.points.length === 0}
-      <EmptyState
-        title="No history in this range yet."
-        body="It fills in as Flashboard reads this provider."
-        ghost
-      />
-    {:else if meter !== undefined}
-      <HistoryChart
-        series={loaded.series}
-        {range}
-        name={nameOf(meter)}
-        {thresholds}
-        {currency}
-      />
-    {/if}
-  </div>
-  <p class="source">{sourceLine(provider)}</p>
-  {#if provider === "claude" && settings.value.claude_live_check}
-    <div class="check">
-      <button type="button" onclick={checkClaudeNow}>Check now</button>
-      <p>Uses one small request.</p>
     </div>
-  {/if}
-</Section>
+    <div class="plot">
+      {#if loaded.state === "loading"}
+        <LoadingWaffle size="medium" announcement="Loading history…" />
+      {:else if loaded.state === "error"}
+        {@const words = historyFailure(loaded.error, readings, {
+          provider,
+          meter: meter === undefined ? "" : nameOf(meter),
+          range: rangeNames[range],
+        })}
+        <!-- usage-provider-historyfailed-*.png: the meters stay live, the controls keep
+           their values, and the reason can be copied for a bug report. -->
+        <div class="failed" role="alert">
+          <p class="failed-title">
+            <span aria-hidden="true">✗</span>
+            <span>{words.title}</span>
+          </p>
+          <p class="failed-body">{words.body}</p>
+          <div class="failed-actions">
+            <button
+              type="button"
+              class="small"
+              onclick={() => {
+                if (meter !== undefined) void load(meter.id, range);
+              }}>Retry</button
+            >
+            <button
+              type="button"
+              class="small text"
+              onclick={() => {
+                void copyText(words.details);
+              }}>Copy details</button
+            >
+          </div>
+        </div>
+      {:else if loaded.series.points.length === 0}
+        <EmptyState
+          title="No history in this range yet."
+          body="It fills in as Flashboard reads this provider."
+          ghost
+        />
+      {:else if meter !== undefined}
+        <HistoryChart
+          series={loaded.series}
+          {range}
+          name={nameOf(meter)}
+          {thresholds}
+          {currency}
+          layout={chartLayout}
+        />
+      {/if}
+    </div>
+    <p class="source">{sourceLine(provider)}</p>
+    {#if provider === "claude" && settings.value.claude_live_check}
+      <div class="check">
+        <button type="button" onclick={checkClaudeNow}>Check now</button>
+        <p>Uses one small request.</p>
+      </div>
+    {/if}
+  </Section>
+</div>
 
 <style>
   /* The meter select and the range pills share one row (usage-provider-*.png). The
@@ -199,8 +208,8 @@
     display: grid;
     justify-items: start;
     gap: var(--space-2);
-    padding: var(--space-6);
-    border: var(--rule) dashed var(--color-border-strong);
+    padding: var(--space-8) var(--space-6);
+    border: var(--rule) dashed var(--color-rule);
     border-radius: var(--radius-tile);
   }
   .failed-title {
@@ -223,11 +232,41 @@
 
   .plot {
     min-height: 8rem;
-    margin-block-start: var(--space-4);
+    margin-block-start: var(--space-3);
+  }
+
+  /* Wide (usage-provider-wide.png): the meter select sits at the right of the History
+     title, the range pills on their own row under it. */
+  @media (--wide-up) {
+    .history-section :global(section) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+    }
+    .history-section :global(section > *) {
+      grid-column: 1 / -1;
+    }
+    .history-section :global(section > h2) {
+      grid-column: 1;
+      grid-row: 1;
+      margin: 0;
+    }
+    .controls {
+      display: contents;
+    }
+    .controls :global(.field) {
+      grid-column: 2;
+      grid-row: 1;
+    }
+    .controls :global(fieldset) {
+      grid-column: 1 / -1;
+      justify-self: start;
+      margin-block-start: var(--space-3);
+    }
   }
 
   .source {
-    margin-top: var(--space-6);
+    margin-top: var(--space-3);
     color: var(--color-muted);
     font-size: var(--text-sm);
     line-height: var(--text-sm-line);

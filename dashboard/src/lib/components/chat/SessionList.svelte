@@ -3,6 +3,7 @@
      sessions fold into "Archived · N" at the end. It is the column at wide+ and the body of
      the Sessions drawer below that. -->
 <script lang="ts">
+  import Highlight from "../../ui/Highlight.svelte";
   import Menu from "../primitives/Menu.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import { filterHistory, folderName, groupHistory } from "../../chat/history";
@@ -115,13 +116,19 @@
 
   const groups = $derived.by(() => {
     if (query.trim().length > 0) {
+      // Matches keep their day groups (system-session-search-*.png).
       const hits = searchHits ?? filterHistory(chat.history, query);
-      return [
-        { label: "Matches", entries: hits.filter((e) => !e.archived) },
-      ].filter((g) => g.entries.length > 0);
+      return groupHistory(
+        hits.filter((e) => !e.archived),
+        Date.now(),
+      );
     }
     return groupHistory(chat.history, Date.now());
   });
+
+  const matchCount = $derived(
+    groups.reduce((sum, group) => sum + group.entries.length, 0),
+  );
 
   function meta(entry: ChatHistoryEntry): string {
     return entry.providers.length > 0
@@ -162,7 +169,10 @@
       }}
     >
       <span class="session-title" dir="auto"
-        >{current ? currentTitle : entry.title}</span
+        ><Highlight
+          text={current ? currentTitle : entry.title}
+          query={query.trim()}
+        /></span
       >
       <span class="session-meta"
         >{meta(entry)} ·
@@ -237,8 +247,22 @@
     />
     {#if query === ""}<span class="hint key" aria-hidden="true"
         >{chord("K")}</span
+      >{:else}<button
+        type="button"
+        class="clear"
+        aria-label="Clear search"
+        onclick={() => {
+          query = "";
+          search?.focus();
+        }}>×</button
       >{/if}
   </div>
+  {#if query.trim().length > 0 && matchCount > 0}
+    <p class="count" role="status">
+      {matchCount}
+      {matchCount === 1 ? "session" : "sessions"}
+    </p>
+  {/if}
   {#if variant === "drawer"}
     <button type="button" class="primary new" disabled={busy} onclick={onnew}
       >New session</button
@@ -403,6 +427,26 @@
     font-weight: var(--text-micro-weight);
     white-space: nowrap;
   }
+  /* The drawn × replaces the platform's own clear button. */
+  .search input::-webkit-search-cancel-button {
+    appearance: none;
+  }
+  .search .clear {
+    position: absolute;
+    inset-inline-end: var(--space-1);
+    min-width: var(--control-sm-h);
+    min-height: var(--control-sm-h);
+    padding: 0;
+    color: var(--color-muted);
+    border: none;
+  }
+  .count {
+    margin: var(--space-2) 0 0;
+    font-size: var(--text-micro);
+    line-height: var(--text-micro-line);
+    color: var(--color-muted);
+  }
+
   .search .key {
     position: absolute;
     inset-inline-end: var(--space-3);

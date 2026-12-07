@@ -44,7 +44,7 @@ describe("MeterRow", () => {
     expect(screen.getByText("5-hour")).toBeTruthy();
     expect(screen.getByText("50%")).toBeTruthy();
     expect(
-      screen.getByText(/^Resets in 2h\s14m · (today|tomorrow)\s/),
+      screen.getByText(/^Resets in 2h\s14m · (tomorrow\s)?\d/),
     ).toBeTruthy();
     expect(screen.getByRole("meter", { name: "Claude 5-hour" })).toBeTruthy();
   });

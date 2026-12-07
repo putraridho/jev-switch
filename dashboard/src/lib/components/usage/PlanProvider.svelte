@@ -81,10 +81,18 @@
     min-width: 0;
   }
   .plan > :global(.heading) {
-    margin-block-end: var(--space-3);
+    margin-block-end: var(
+      --usage-heading-gap,
+      clamp(var(--space-3), 2vw + 0.1rem, var(--space-4))
+    );
   }
+  /* The state line is a 28 px line (Retry's height) tucked under the name, 16 above the
+     windows (usage-stale-wide.png). */
   .notice:not(:empty) {
-    margin-block-end: var(--space-4);
+    display: flex;
+    align-items: center;
+    min-height: var(--control-sm-h);
+    margin-block: calc(var(--space-1) * -1) var(--space-4);
   }
   .windows {
     display: grid;
@@ -98,10 +106,16 @@
     .plan {
       grid-template-rows: none;
       grid-row: auto;
-      padding: var(--panel-pad);
+      padding: var(--space-3) var(--space-4) var(--space-4);
       border: var(--rule) solid var(--color-rule);
       border-radius: var(--radius-panel);
       background: var(--color-panel);
+    }
+    .plan > :global(.heading) {
+      margin-block-end: 0;
+    }
+    .notice:not(:empty) {
+      margin-block: 0 var(--space-4);
     }
     .windows {
       gap: 0;
@@ -123,7 +137,7 @@
   /* Wide: the windows of one provider side by side, so all four meters share a row. */
   @media (--wide-up) {
     .plan > :global(.heading) {
-      margin-block-end: var(--space-4);
+      margin-block-end: var(--usage-heading-gap, var(--space-3));
     }
     .windows {
       grid-template-columns: none;

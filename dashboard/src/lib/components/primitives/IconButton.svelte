@@ -23,7 +23,8 @@
   }: Props = $props();
 
   const paths: Record<IconName, string> = {
-    refresh: "M13.25 8a5.25 5.25 0 1 1-1.55-3.7 M12 1.75V4.5H9.25",
+    refresh:
+      "M14 8a6 6 0 1 1-6-6c1.68 0 3.29.67 4.49 1.83L14 5.33 M14 2v3.33h-3.33",
     close: "M3.5 3.5l9 9 M12.5 3.5l-9 9",
     back: "M10 4 6 8l4 4",
     more: "M3.5 8h.01 M8 8h.01 M12.5 8h.01",
@@ -56,18 +57,22 @@
 </button>
 
 <style>
-  .icon {
+  /* Doubled class: beats base.css's `button.small.text` padding, which would squeeze the
+     16 px glyph down to 10 px. */
+  .icon.icon {
     flex-shrink: 0;
     width: var(--control-h);
     padding: 0;
   }
 
-  .small {
+  .small.small {
     width: var(--control-sm-h);
   }
 
   svg {
+    flex-shrink: 0;
     width: var(--icon-md);
+    max-width: none;
     height: var(--icon-md);
   }
 </style>

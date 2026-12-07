@@ -7,6 +7,7 @@
     stepIndex,
     summary,
     valueLabel,
+    type ChartLayout,
     type Thresholds,
   } from "../../chart";
   import { money } from "../../format";
@@ -25,9 +26,18 @@
     thresholds: Thresholds;
     /** The currency of a balance series. */
     currency: Currency | null;
+    /** The plot's height and axis density, chosen by the layout. */
+    layout?: ChartLayout;
   }
 
-  const { series, range, name, thresholds, currency }: Props = $props();
+  const {
+    series,
+    range,
+    name,
+    thresholds,
+    currency,
+    layout = {},
+  }: Props = $props();
 
   const uid = $props.id();
   const hour = $derived(settings.value.hour_cycle);
@@ -38,7 +48,7 @@
 
   let width = $state(480);
   const model = $derived(
-    buildChart(series, thresholds, range, hour, clock.now, word, width),
+    buildChart(series, thresholds, range, hour, clock.now, word, width, layout),
   );
   const description = $derived(
     summary(series, name, range, hour, clock.now, word),
@@ -119,7 +129,7 @@
       />
       <text
         class="axis"
-        x={frame.left - 6}
+        x={frame.left - 8}
         y={tick.at}
         text-anchor="end"
         dominant-baseline="middle">{tick.label}</text
@@ -136,15 +146,6 @@
             ? "end"
             : "middle"}>{tick.label}</text
       >
-    {/each}
-    {#each model.resets as x (x)}
-      <line
-        class="reset"
-        x1={x}
-        x2={x}
-        y1={frame.top}
-        y2={frame.height - frame.bottom}
-      />
     {/each}
     {#each model.thresholds as line (line.kind)}
       <line
@@ -257,18 +258,13 @@
   .axis {
     fill: var(--color-muted);
     font-family: var(--font-sans);
-    font-size: var(--text-micro);
+    font-size: var(--text-axis);
     font-variant-numeric: tabular-nums;
   }
 
-  .reset {
-    stroke: var(--color-faint);
-    stroke-width: 1;
-  }
-
   .threshold {
-    stroke-width: 1.5;
-    stroke-dasharray: 5 4;
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
   }
 
   .threshold.warn {
@@ -282,7 +278,7 @@
   /* A paper-coloured halo keeps the words clear of the gridline and the crosshair. */
   .threshold-word {
     font-family: var(--font-sans);
-    font-size: var(--text-micro);
+    font-size: var(--text-axis);
     paint-order: stroke;
     stroke: var(--color-paper);
     stroke-width: 4px;
@@ -303,17 +299,17 @@
     stroke: none;
   }
 
+  /* The climb is filled in the warm chip tone, under a 1.5 px ink step line. */
   .area {
-    fill: var(--color-ink);
-    fill-opacity: 0.07;
+    fill: var(--color-chart-fill);
     stroke: none;
   }
 
   .line {
     fill: none;
     stroke: var(--color-ink);
-    stroke-width: 2;
-    stroke-linejoin: round;
+    stroke-width: 1.5;
+    stroke-linejoin: miter;
   }
 
   .cross {
@@ -357,13 +353,12 @@
   }
 
   /* Forced colours: the system picks the colours; the marks keep their shapes (dashes for
-     thresholds, hairlines for resets) and draw in the forced text colour. */
+     thresholds) and draw in the forced text colour. */
   @media (forced-colors: active) {
     .line,
     .cross,
     .dot,
     .grid,
-    .reset,
     .threshold,
     .inspect.focused {
       stroke: currentColor;

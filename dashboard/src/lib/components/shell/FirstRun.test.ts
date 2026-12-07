@@ -54,6 +54,10 @@ describe("FirstRun", () => {
     expect(
       screen.getByText("Claude", { selector: "strong" }).closest("li")
         ?.textContent,
+    ).toMatch(/· not set up/);
+    expect(
+      screen.getByText("Antigravity", { selector: "strong" }).closest("li")
+        ?.textContent,
     ).toMatch(/· checking/);
   });
 
