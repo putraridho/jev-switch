@@ -29,6 +29,14 @@ Or download `Flashboard_<version>_x64-setup.exe` (NSIS, per-user, no admin requi
 
 No Rust, pnpm or source tree is needed.
 
+## Updating
+
+Three ways to update Flashboard:
+
+- **In-app manual check:** open **Settings › About** and click **Check for updates** (downloads are verified against the release `.sha256` checksum before installing).
+- **Automatic update checks (opt-in):** turn on **Check for updates automatically** in **Settings › About** (off by default). When enabled, Flashboard checks GitHub once after startup and offers the update in Settings.
+- **Terminal:** run `jev-dashboard --check-update` to check, or `jev-dashboard --update` to download, verify, and install the newest release.
+
 ## Build and install
 
 ```sh
@@ -88,8 +96,9 @@ What the app does:
 - Stores history in `<state dir>/dashboard/history.db` and settings in `settings.json`,
   mode 0600 in a 0700 directory. The web view stores nothing.
 
-What it never does: no telemetry, no updater, no fonts or assets fetched at runtime, no
-link opening. The UI sees only numbers, closed enums and short labels, never a prompt,
+What it never does: no telemetry, no automatic update checks unless you turn on **Check for
+updates automatically** in Settings (off by default), no fonts or assets fetched at runtime,
+no link opening. The UI sees only numbers, closed enums and short labels, never a prompt,
 key, e-mail, account id or path.
 
 Honest limits: the directory watch delivers the names of entries created in the gateway's

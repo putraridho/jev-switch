@@ -546,6 +546,35 @@ fn sample_values() -> Vec<Value> {
         })
         .unwrap(),
     );
+    values.push(
+        serde_json::to_value(jev_usage_core::update::UpdateInfo {
+            current: jev_usage_core::update::Semver {
+                major: 0,
+                minor: 1,
+                patch: 0,
+            },
+            latest: jev_usage_core::update::Semver {
+                major: 0,
+                minor: 2,
+                patch: 0,
+            },
+            available: true,
+            can_install: true,
+        })
+        .unwrap(),
+    );
+    values.push(
+        serde_json::to_value(jev_usage_core::update::UpdateResult {
+            updated: true,
+            version: jev_usage_core::update::Semver {
+                major: 0,
+                minor: 2,
+                patch: 0,
+            },
+            restart_required: true,
+        })
+        .unwrap(),
+    );
     values
 }
 
@@ -630,6 +659,8 @@ mod bindings {
         SettingsPatch::export_all_to(&dir).unwrap();
         Diagnostics::export_all_to(&dir).unwrap();
         Route::export_all_to(&dir).unwrap();
+        jev_usage_core::update::UpdateInfo::export_all_to(&dir).unwrap();
+        jev_usage_core::update::UpdateResult::export_all_to(&dir).unwrap();
         let mut files: Vec<(String, String)> = std::fs::read_dir(&dir)
             .unwrap()
             .map(|entry| entry.unwrap().path())
@@ -646,7 +677,7 @@ mod bindings {
         files
     }
 
-    const EXPECTED_FILES: [&str; 32] = [
+    const EXPECTED_FILES: [&str; 35] = [
         "CommandError.ts",
         "Currency.ts",
         "Diagnostics.ts",
@@ -666,6 +697,7 @@ mod bindings {
         "RefreshTarget.ts",
         "RefreshView.ts",
         "Route.ts",
+        "Semver.ts",
         "SeriesUnit.ts",
         "Settings.ts",
         "SettingsPatch.ts",
@@ -677,6 +709,8 @@ mod bindings {
         "StaleCause.ts",
         "Theme.ts",
         "Unavailable.ts",
+        "UpdateInfo.ts",
+        "UpdateResult.ts",
         "UsageView.ts",
         "WindowKind.ts",
     ];

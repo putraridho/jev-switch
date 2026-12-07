@@ -11,6 +11,8 @@ import type { Route } from "./bindings/Route";
 import type { Settings } from "./bindings/Settings";
 import type { SettingsPatch } from "./bindings/SettingsPatch";
 import type { Snapshot } from "./bindings/Snapshot";
+import type { UpdateInfo } from "./bindings/UpdateInfo";
+import type { UpdateResult } from "./bindings/UpdateResult";
 import type { ChatAttachResult } from "./chat-bindings/ChatAttachResult";
 import type { ChatHistoryEntry } from "./chat-bindings/ChatHistoryEntry";
 import type { ChatHistoryPage } from "./chat-bindings/ChatHistoryPage";
@@ -33,6 +35,9 @@ export interface IpcClient extends WorkspaceClient {
   getSettings(): Promise<Outcome<Settings>>;
   updateSettings(patch: SettingsPatch): Promise<Outcome<Settings>>;
   getDiagnostics(): Promise<Outcome<Diagnostics>>;
+  checkUpdate(): Promise<Outcome<UpdateInfo>>;
+  installUpdate(): Promise<Outcome<UpdateResult>>;
+  onUpdateAvailable(cb: (info: UpdateInfo) => void): Promise<() => void>;
   onSnapshot(cb: (s: Snapshot) => void): Promise<() => void>;
   onNavigate(cb: (r: Route) => void): Promise<() => void>;
 

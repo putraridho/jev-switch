@@ -9,6 +9,8 @@ fn main() -> impl std::process::Termination {
         "get_settings",
         "update_settings",
         "get_diagnostics",
+        "check_update",
+        "install_update",
         "chat_get_state",
         "chat_send",
         "chat_cancel",

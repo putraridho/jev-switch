@@ -51,6 +51,8 @@ fn capabilities_are_exactly_the_event_listeners_and_the_commands() {
             "allow-get-settings",
             "allow-update-settings",
             "allow-get-diagnostics",
+            "allow-check-update",
+            "allow-install-update",
             "allow-chat-get-state",
             "allow-chat-send",
             "allow-chat-cancel",

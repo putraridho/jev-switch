@@ -75,4 +75,8 @@ notify_chat_waiting: boolean,
 /**
  * The "still running in the tray" note has been shown (on the first close to the tray).
  */
-close_hint_seen: boolean, };
+close_hint_seen: boolean, 
+/**
+ * Check GitHub for newer Flashboard releases automatically on startup. Off by default.
+ */
+auto_update: boolean, };

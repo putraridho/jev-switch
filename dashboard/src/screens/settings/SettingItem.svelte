@@ -20,6 +20,7 @@
   } from "../../lib/settings/catalog";
   import { edits, type Patch } from "../../lib/settings/edits.svelte";
   import { clock } from "../../lib/stores/clock.svelte";
+  import { updater } from "../../lib/stores/updater.svelte";
   import Dialog from "../../lib/ui/Dialog.svelte";
   import Highlight from "../../lib/ui/Highlight.svelte";
   import Keycap from "../../lib/ui/Keycap.svelte";
@@ -137,6 +138,7 @@
     | "notify_warn"
     | "notify_critical"
     | "notify_chat_waiting"
+    | "auto_update"
     | "autostart"
     | "close_to_tray"
     | "shortcuts";
@@ -368,6 +370,57 @@
       <span class="value mono"
         >{diag.state === "ready" ? diag.value.app_version : "…"}</span
       >
+    {/snippet}
+  </SettingRow>
+{:else if id === "updates"}
+  {@const u = updater.state}
+  <SettingRow
+    {label}
+    helper={u.phase === "up_to_date"
+      ? `Up to date (${u.version}).`
+      : u.phase === "available"
+        ? `Version ${u.version} is available.`
+        : u.phase === "installed"
+          ? u.restartRequired
+            ? `Updated to ${u.version}. Restart Flashboard to use it.`
+            : `Updated to ${u.version}.`
+          : u.phase === "error"
+            ? "Could not reach GitHub or verify the download."
+            : helper}
+    highlight={query}
+  >
+    {#snippet control()}
+      {#if u.phase === "available" && u.info.can_install}
+        <button
+          type="button"
+          class="small"
+          onclick={() => void updater.install()}>Install {u.version}</button
+        >
+      {:else}
+        <button
+          type="button"
+          class="small"
+          disabled={u.phase === "checking" || u.phase === "installing"}
+          onclick={() => void updater.check()}
+          >{u.phase === "checking"
+            ? "Checking…"
+            : u.phase === "installing"
+              ? `Installing ${u.version}…`
+              : "Check for updates"}</button
+        >
+      {/if}
+    {/snippet}
+  </SettingRow>
+{:else if id === "auto-update"}
+  <SettingRow
+    {label}
+    helper={edits.get("auto_update")
+      ? "On. Checks once after startup for a newer Flashboard release."
+      : "Off. Flashboard never checks for updates unless you ask."}
+    highlight={query}
+  >
+    {#snippet control(ids: RowIds)}
+      {@render sw(ids, edits.get("auto_update"), toggle("auto_update"))}
     {/snippet}
   </SettingRow>
 {:else if id === "history"}

@@ -24,6 +24,7 @@ const initial: Settings = {
   hidden_providers: [],
   notify_chat_waiting: true,
   close_hint_seen: false,
+  auto_update: false,
 };
 
 let value = $state<Settings>(initial);

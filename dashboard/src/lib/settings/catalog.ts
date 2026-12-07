@@ -52,6 +52,8 @@ export type RowId =
   | "shortcuts"
   | `key-${string}`
   | "version"
+  | "updates"
+  | "auto-update"
   | "history"
   | "sources"
   | "tray-available";
@@ -152,6 +154,19 @@ export const catalog: readonly CatalogRow[] = [
     helper: "",
   })),
   { id: "version", page: "diagnostics", label: "Version", helper: "" },
+  {
+    id: "updates",
+    page: "diagnostics",
+    label: "Updates",
+    helper: "Check for a newer Flashboard release and install it.",
+  },
+  {
+    id: "auto-update",
+    page: "diagnostics",
+    label: "Check for updates automatically",
+    helper:
+      "Checks once after startup for a newer Flashboard release. Off by default.",
+  },
   {
     id: "history",
     page: "diagnostics",

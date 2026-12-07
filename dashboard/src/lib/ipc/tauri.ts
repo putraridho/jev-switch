@@ -6,6 +6,8 @@ import type { Outcome } from "./bindings/Outcome";
 import type { Route } from "./bindings/Route";
 import type { Settings } from "./bindings/Settings";
 import type { Snapshot } from "./bindings/Snapshot";
+import type { UpdateInfo } from "./bindings/UpdateInfo";
+import type { UpdateResult } from "./bindings/UpdateResult";
 import type { ChatAttachResult } from "./chat-bindings/ChatAttachResult";
 import type { ChatHistoryEntry } from "./chat-bindings/ChatHistoryEntry";
 import type { ChatHistoryPage } from "./chat-bindings/ChatHistoryPage";
@@ -50,6 +52,20 @@ export function createTauriClient(): IpcClient {
         status: "error",
         error: { code: "internal" },
       })),
+    checkUpdate: () =>
+      invoke<Outcome<UpdateInfo>>("check_update").catch(() => ({
+        status: "error",
+        error: { code: "internal" },
+      })),
+    installUpdate: () =>
+      invoke<Outcome<UpdateResult>>("install_update").catch(() => ({
+        status: "error",
+        error: { code: "internal" },
+      })),
+    onUpdateAvailable: (cb) =>
+      listen<UpdateInfo>("update_available", (event) => {
+        cb(event.payload);
+      }),
     onSnapshot: (cb) =>
       listen<Snapshot>("snapshot", (event) => {
         cb(event.payload);

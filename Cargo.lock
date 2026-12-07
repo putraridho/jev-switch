@@ -2433,6 +2433,7 @@ dependencies = [
 name = "jev-usage-io"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "inotify",
  "jev-embed",
  "jev-usage-core",
@@ -2441,7 +2442,9 @@ dependencies = [
  "reqwest 0.12.28",
  "rusqlite",
  "rustix",
+ "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "zeroize",

@@ -75,6 +75,9 @@ pub struct Settings {
     /// The "still running in the tray" note has been shown (on the first close to the tray).
     #[serde(default)]
     pub close_hint_seen: bool,
+    /// Check GitHub for newer Flashboard releases automatically on startup. Off by default.
+    #[serde(default)]
+    pub auto_update: bool,
 }
 
 /// Serde's default for a switch added after the first release that starts on.
@@ -150,6 +153,10 @@ pub struct SettingsPatch {
     #[serde(default)]
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub close_hint_seen: Option<bool>,
+    /// See [`Settings::auto_update`].
+    #[serde(default)]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub auto_update: Option<bool>,
 }
 
 impl Settings {
@@ -173,6 +180,7 @@ impl Settings {
             hidden_providers: Vec::new(),
             notify_chat_waiting: true,
             close_hint_seen: false,
+            auto_update: false,
         }
     }
 
@@ -215,7 +223,8 @@ impl Settings {
             first_run_seen,
             hidden_providers,
             notify_chat_waiting,
-            close_hint_seen
+            close_hint_seen,
+            auto_update
         );
         if !(5_000..=10_000).contains(&result.warn_bp)
             || !(5_000..=10_000).contains(&result.critical_bp)
@@ -276,7 +285,7 @@ mod tests {
                 r#"{"version":1,"warn_bp":8000,"critical_bp":9500,"notifications":true,"notify_warn":true,"#,
                 r#""notify_critical":true,"theme":"system","hour_cycle":"auto","zoom_pct":100,"close_to_tray":true,"#,
                 r#""autostart":true,"shortcuts":true,"claude_live_check":false,"first_run_seen":false,"#,
-                r#""hidden_providers":[],"notify_chat_waiting":true,"close_hint_seen":false}"#
+                r#""hidden_providers":[],"notify_chat_waiting":true,"close_hint_seen":false,"auto_update":false}"#
             )
         );
         assert_eq!(

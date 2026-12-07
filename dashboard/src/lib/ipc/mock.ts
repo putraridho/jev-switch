@@ -6,6 +6,7 @@ import type { HistorySeries } from "./bindings/HistorySeries";
 import type { Route } from "./bindings/Route";
 import type { Settings } from "./bindings/Settings";
 import type { Snapshot } from "./bindings/Snapshot";
+import type { UpdateInfo } from "./bindings/UpdateInfo";
 import type { ChatAttachment } from "./chat-bindings/ChatAttachment";
 import type { ChatAttachResult } from "./chat-bindings/ChatAttachResult";
 import type { ChatEvent } from "./chat-bindings/ChatEvent";
@@ -49,6 +50,8 @@ export type MockCall = {
     | "getSettings"
     | "updateSettings"
     | "getDiagnostics"
+    | "checkUpdate"
+    | "installUpdate"
     | "chatGetState"
     | "chatSend"
     | "chatAttachData"
@@ -244,6 +247,28 @@ export function createMockClient(
       calls.push({ command: "getDiagnostics" });
       return Promise.resolve({ status: "ok", value: script.diagnostics });
     },
+    checkUpdate: () => {
+      calls.push({ command: "checkUpdate" });
+      const info: UpdateInfo = {
+        current: { major: 0, minor: 1, patch: 0 },
+        latest: { major: 0, minor: 1, patch: 0 },
+        available: false,
+        can_install: false,
+      };
+      return Promise.resolve({ status: "ok", value: info });
+    },
+    installUpdate: () => {
+      calls.push({ command: "installUpdate" });
+      return Promise.resolve({
+        status: "ok",
+        value: {
+          updated: false,
+          version: { major: 0, minor: 1, patch: 0 },
+          restart_required: false,
+        },
+      });
+    },
+    onUpdateAvailable: () => Promise.resolve(() => undefined),
     onSnapshot: (cb) => {
       snapshots.add(cb);
       return Promise.resolve(() => {
