@@ -15,6 +15,10 @@
 //! On Windows a running program's file cannot be overwritten but can be renamed, so each old file
 //! is renamed to `.<name>.old` and the new one renamed into its place; the leftovers are removed
 //! by the next update.
+//!
+//! A copy installed from a native package (`.deb`, `.rpm`, `.pkg`, `.msi`) belongs to the system's
+//! package manager: the package leaves a [`PACKAGE_MARKER`] naming its kind, and such a copy is
+//! never overwritten here (see [`installed_package`]).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -34,6 +38,11 @@ pub const PROGRAMS: [&str; 6] = ["jev-code", "jev-ask", "jev-delegate-mcp", "jev
 /// The mod jev-claude loads, shipped beside the programs under `mods/`.
 const MOD: &str = "jev-orchestrate";
 
+/// The file a native package installs to say it owns the programs; it holds the package's kind
+/// (`deb`, `rpm`, `pkg` or `msi`). On Unix it is `<prefix>/share/jev-router/package` beside
+/// `<prefix>/bin`; on Windows it sits in the install folder itself.
+pub const PACKAGE_MARKER: &str = "package";
+
 /// Bounds on what is downloaded.
 const MAX_API_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_CHECKSUM_BYTES: u64 = 4 * 1024;
@@ -52,6 +61,7 @@ pub enum Platform {
     MacosX86_64,
     MacosAarch64,
     WindowsX86_64,
+    WindowsI686,
 }
 
 /// How a release is packed.
@@ -82,6 +92,7 @@ impl Platform {
             ("macos", "x86_64") => Some(Platform::MacosX86_64),
             ("macos", "aarch64") => Some(Platform::MacosAarch64),
             ("windows", "x86_64") => Some(Platform::WindowsX86_64),
+            ("windows", "x86") => Some(Platform::WindowsI686),
             _ => None,
         }
     }
@@ -94,11 +105,16 @@ impl Platform {
             Platform::MacosX86_64 => "macos-x86_64",
             Platform::MacosAarch64 => "macos-aarch64",
             Platform::WindowsX86_64 => "windows-x86_64",
+            Platform::WindowsI686 => "windows-i686",
         }
     }
 
+    fn is_windows(self) -> bool {
+        matches!(self, Platform::WindowsX86_64 | Platform::WindowsI686)
+    }
+
     pub fn archive(self) -> Archive {
-        if self == Platform::WindowsX86_64 {
+        if self.is_windows() {
             Archive::Zip
         } else {
             Archive::TarGz
@@ -108,7 +124,7 @@ impl Platform {
     /// The files of a release as installed beside each other. On Windows the programs are
     /// `.exe` and `jev-claude` is a `.cmd` that runs its PowerShell script.
     pub fn files(self) -> Vec<String> {
-        if self != Platform::WindowsX86_64 {
+        if !self.is_windows() {
             return PROGRAMS.iter().map(|p| (*p).to_string()).collect();
         }
         let mut files: Vec<String> = PROGRAMS.iter().filter(|p| **p != "jev-claude").map(|p| format!("{p}.exe")).collect();
@@ -273,6 +289,28 @@ fn resolve_install_dir(exe: &Path) -> Result<PathBuf, String> {
     }
     let parent = exe.parent().ok_or_else(|| "cannot tell where jev-code is installed".to_string())?;
     parent.canonicalize().map_err(|e| format!("cannot tell where jev-code is installed: {e}"))
+}
+
+/// Where a native package's [`PACKAGE_MARKER`] is for programs installed in `dir`.
+fn package_marker(dir: &Path) -> PathBuf {
+    if cfg!(windows) {
+        dir.join(PACKAGE_MARKER)
+    } else {
+        dir.parent().unwrap_or(dir).join("share").join("jev-router").join(PACKAGE_MARKER)
+    }
+}
+
+/// The kind of native package (`deb`, `rpm`, `pkg`, `msi`) the programs in `dir` were installed
+/// from, or `None` for an archive install that `/update` may replace itself.
+pub fn package_kind(dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(package_marker(dir)).ok()?;
+    let kind = text.trim();
+    (!kind.is_empty() && kind.len() <= 8 && kind.chars().all(|c| c.is_ascii_alphanumeric())).then(|| kind.to_ascii_lowercase())
+}
+
+/// The package kind the running jev-code was installed from, if a package installed it.
+pub fn installed_package() -> Option<String> {
+    install_dir().ok().as_deref().and_then(package_kind)
 }
 
 /// Where `jev-claude` loads the orchestrate mod from.
@@ -475,10 +513,11 @@ mod tests {
     }
 
     #[test]
-    fn platforms_are_the_four_built() {
+    fn platforms_are_the_ones_built() {
         assert_eq!(Platform::from_parts("linux", "x86_64").map(Platform::name), Some("linux-x86_64"));
         assert_eq!(Platform::from_parts("macos", "aarch64").map(Platform::name), Some("macos-aarch64"));
         assert_eq!(Platform::from_parts("windows", "x86_64").map(Platform::name), Some("windows-x86_64"));
+        assert_eq!(Platform::from_parts("windows", "x86").map(Platform::name), Some("windows-i686"));
         assert_eq!(Platform::from_parts("windows", "aarch64"), None);
         assert_eq!(Platform::from_parts("linux", "riscv64"), None);
     }
@@ -486,6 +525,8 @@ mod tests {
     #[test]
     fn windows_releases_are_zips_of_exe_files_with_a_cmd_launcher() {
         assert_eq!(Platform::WindowsX86_64.archive(), Archive::Zip);
+        assert_eq!(Platform::WindowsI686.archive(), Archive::Zip);
+        assert_eq!(Platform::WindowsI686.files(), Platform::WindowsX86_64.files());
         assert_eq!(Platform::LinuxX86_64.archive(), Archive::TarGz);
         let files = Platform::WindowsX86_64.files();
         assert_eq!(files.first().map(String::as_str), Some("jev-code.exe"), "jev-code is first, so it is replaced last");
@@ -529,6 +570,21 @@ mod tests {
         assert!(parse_release(&local, Platform::LinuxX86_64, Allow::HttpsOnly).is_err(), "files only when the API was named by the person");
         assert!(parse_release(&local, Platform::LinuxX86_64, Allow::HttpsOrFile).is_ok());
         assert!(parse_release("not json", Platform::LinuxX86_64, Allow::HttpsOnly).is_err());
+    }
+
+    #[test]
+    fn a_native_package_marks_the_programs_as_its_own() {
+        let root = std::env::temp_dir().join(format!("jev-package-kind-{}", std::process::id()));
+        let bin = root.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        assert_eq!(package_kind(&bin), None, "an archive install has no marker");
+        let marker = package_marker(&bin);
+        std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        std::fs::write(&marker, "deb\n").unwrap();
+        assert_eq!(package_kind(&bin).as_deref(), Some("deb"));
+        std::fs::write(&marker, "../../etc").unwrap();
+        assert_eq!(package_kind(&bin), None, "only a short word is a kind");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

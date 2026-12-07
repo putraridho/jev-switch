@@ -48,6 +48,8 @@ for a in "$@"; do
 done
 # Orchestrate mode (off by default; /orchestrate on turns it on for a session).
 MOD="${XDG_DATA_HOME:-$HOME/.local/share}/jev-router/mods/jev-orchestrate"
+# A native package (.deb, .rpm, .pkg) ships the mod under <prefix>/share beside <prefix>/bin.
+[ -d "$MOD" ] || MOD="$(dirname "$0")/../share/jev-router/mods/jev-orchestrate"
 plugin=()
 [ -d "$MOD" ] && plugin=(--plugin-dir "$MOD")
 clear_screen

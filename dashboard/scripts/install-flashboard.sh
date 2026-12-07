@@ -2,13 +2,17 @@
 # Install the newest Flashboard desktop release on Linux or macOS (separate from jev-code).
 #
 #   curl -fsSL https://raw.githubusercontent.com/putraridho/jev-switch/main/dashboard/scripts/install-flashboard.sh | sh
-#   sh install-flashboard.sh [--uninstall] [dest]
+#   sh install-flashboard.sh [--portable] [dest]
+#   sh install-flashboard.sh --uninstall [dest]
 #
-# Linux: downloads the portable tarball, checks SHA-256, installs jev-dashboard + desktop
-# entry + icons (default dest: ~/.local/bin). Native .deb, .rpm and .AppImage packages are
-# also attached to each Flashboard GitHub release.
+# Linux (x86_64, ARM64): installs the native package with sudo, the .deb on Debian/Ubuntu (apt)
+# or the .rpm on Fedora/RHEL/openSUSE (dnf, yum or zypper). With --portable or a dest folder, or
+# when no package fits or sudo is unavailable, it installs the portable tarball instead:
+# jev-dashboard + desktop entry + icons under your home (default dest: ~/.local/bin). A
+# .AppImage is also attached to each Flashboard release.
 # macOS: downloads the .dmg for your architecture, checks SHA-256, and copies Flashboard.app
 # to /Applications (or ~/Applications if /Applications is not writable).
+# Every download's SHA-256 is checked before anything is installed.
 set -eu
 
 repo="putraridho/jev-switch"
@@ -19,12 +23,19 @@ fail() {
 }
 
 mode=install
-if [ "${1-}" = "--uninstall" ]; then
-  mode=uninstall
-  shift
-fi
-[ "$#" -le 1 ] || fail 'usage: install-flashboard.sh [--uninstall] [dest]'
+portable=no
+case "${1-}" in
+  --uninstall) mode=uninstall; shift ;;
+  --portable) portable=yes; shift ;;
+esac
+[ "$#" -le 1 ] || fail 'usage: install-flashboard.sh [--portable | --uninstall] [dest]'
 dest="${1-}"
+[ -n "$dest" ] && portable=yes
+
+# Run a command as root (directly, or through sudo).
+as_root() {
+  if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi
+}
 
 os="$(uname -s)"
 arch="$(uname -m)"
@@ -32,6 +43,15 @@ arch="$(uname -m)"
 if [ "$mode" = uninstall ]; then
   case "$os" in
     Linux)
+      # The native package, if one is installed (Tauri names it after the product).
+      if command -v dpkg-query >/dev/null 2>&1 && dpkg-query -W flashboard >/dev/null 2>&1; then
+        as_root apt-get remove -y flashboard
+      elif command -v rpm >/dev/null 2>&1 && rpm -q Flashboard >/dev/null 2>&1; then
+        if command -v dnf >/dev/null 2>&1; then as_root dnf remove -y Flashboard
+        elif command -v yum >/dev/null 2>&1; then as_root yum remove -y Flashboard
+        else as_root zypper --non-interactive remove Flashboard
+        fi
+      fi
       bin_dest="${dest:-$HOME/.local/bin}"
       data="${XDG_DATA_HOME:-$HOME/.local/share}"
       config="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -86,18 +106,59 @@ verify_sha256() {
   [ "$want" = "$got" ] || fail "checksum mismatch (expected $want, got $got); nothing was installed"
 }
 
+# Download a release file and its .sha256 into $work and check it; returns 1 if either is missing.
+fetch_verified() {
+  curl -fsSL --proto '=https' -o "$work/$1" "$base/$1" 2>/dev/null || return 1
+  curl -fsSL --proto '=https' -o "$work/$1.sha256" "$base/$1.sha256" 2>/dev/null || return 1
+  verify_sha256 "$work/$1" "$work/$1.sha256"
+}
+
 case "$os-$arch" in
-  Linux-x86_64)
-    asset="jev-dashboard-$tag-linux-x86_64.tar.gz"
-    echo "downloading Flashboard $version for linux-x86_64"
-    curl -fsSL --proto '=https' -o "$work/$asset" "$base/$asset"
-    curl -fsSL --proto '=https' -o "$work/$asset.sha256" "$base/$asset.sha256"
-    verify_sha256 "$work/$asset" "$work/$asset.sha256"
+  Linux-x86_64 | Linux-aarch64 | Linux-arm64)
+    case "$arch" in
+      x86_64) platform=linux-x86_64 deb_arch=amd64 rpm_arch=x86_64 ;;
+      *) platform=linux-aarch64 deb_arch=arm64 rpm_arch=aarch64 ;;
+    esac
+    native=""
+    if [ "$portable" = no ]; then
+      if command -v apt-get >/dev/null 2>&1 && command -v dpkg >/dev/null 2>&1; then
+        native=deb asset="Flashboard_${version}_${deb_arch}.deb"
+      elif command -v rpm >/dev/null 2>&1 && { command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1 || command -v zypper >/dev/null 2>&1; }; then
+        native=rpm asset="Flashboard-${version}-1.${rpm_arch}.rpm"
+      fi
+      if [ -n "$native" ] && [ "$(id -u)" != 0 ] && ! command -v sudo >/dev/null 2>&1; then
+        echo "note: installing the .$native needs root and sudo is missing; using the portable tarball"
+        native=""
+      fi
+    fi
+    if [ -n "$native" ]; then
+      echo "downloading Flashboard $version for $platform (.$native)"
+      if fetch_verified "$asset"; then
+        case "$native" in
+          deb) as_root apt-get install -y "$work/$asset" ;;
+          rpm)
+            if command -v dnf >/dev/null 2>&1; then as_root dnf install -y "$work/$asset"
+            elif command -v yum >/dev/null 2>&1; then as_root yum install -y "$work/$asset"
+            else as_root zypper --non-interactive install --allow-unsigned-rpm "$work/$asset"
+            fi ;;
+        esac
+        echo "installed Flashboard $version from the .$native (open it from your app menu, or run jev-dashboard)"
+        if [ -e "$HOME/.local/bin/jev-dashboard" ]; then
+          echo "note: an older portable Flashboard is in ~/.local/bin and may come first on PATH; remove it with:"
+          echo "  rm -f ~/.local/bin/jev-dashboard ~/.local/share/applications/dev.jev.flashboard.desktop"
+        fi
+        exit 0
+      fi
+      echo "note: release $tag has no $asset; using the portable tarball"
+    fi
+    asset="jev-dashboard-$tag-$platform.tar.gz"
+    echo "downloading Flashboard $version for $platform"
+    fetch_verified "$asset" || fail "could not download $base/$asset"
     tar -xzf "$work/$asset" -C "$work"
     if [ -n "$dest" ]; then
-      "$work/jev-dashboard-$tag-linux-x86_64/install.sh" "$dest"
+      "$work/jev-dashboard-$tag-$platform/install.sh" "$dest"
     else
-      "$work/jev-dashboard-$tag-linux-x86_64/install.sh"
+      "$work/jev-dashboard-$tag-$platform/install.sh"
     fi
     ;;
   Darwin-arm64 | Darwin-x86_64)

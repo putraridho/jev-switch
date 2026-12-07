@@ -84,7 +84,7 @@ jobs:
         if: matrix.target == 'x86_64-pc-windows-msvc'
         shell: pwsh
         run: |
-          foreach ($f in 'scripts/jev-claude.ps1', 'scripts/install-release.ps1', 'dashboard/scripts/install-flashboard.ps1') {
+          foreach ($f in 'scripts/jev-claude.ps1', 'scripts/install-release.ps1', 'scripts/package-msi.ps1', 'dashboard/scripts/install-flashboard.ps1') {
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errors) | Out-Null
             if ($errors) { $errors | ForEach-Object { Write-Error "${f}: $_" }; exit 1 }

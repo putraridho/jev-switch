@@ -2,12 +2,24 @@
 # Install the newest jev-code release (no Rust needed): download, check the SHA-256, install.
 #
 #   curl -fsSL https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.sh | sh
-#   sh install-release.sh [dest]        dest defaults to ~/.local/bin
+#   sh install-release.sh [--portable] [dest]
 #
-# Afterwards `jev-code update` (or /update inside jev-code) keeps it current. To build from a
-# clone instead, use scripts/install.sh.
+# By default it installs the native package for this system, asking for sudo: the .deb on
+# Debian/Ubuntu (apt), the .rpm on Fedora/RHEL/openSUSE (dnf, yum or zypper), the .pkg on macOS.
+# The programs then live in /usr/bin (/usr/local/bin on macOS) and the package manager owns
+# them: update by running this script again. With --portable or a dest folder, or when no
+# package fits or sudo is unavailable, it unpacks the archive into dest instead (default
+# ~/.local/bin, no root needed), and `jev-code update` (or /update inside jev-code) keeps it
+# current. To build from a clone instead, use scripts/install.sh.
 set -eu
 repo="putraridho/jev-switch"
+portable=no
+if [ "${1-}" = "--portable" ]; then
+  portable=yes
+  shift
+fi
+[ "$#" -le 1 ] || { echo "usage: install-release.sh [--portable] [dest]" >&2; exit 1; }
+[ "$#" -eq 1 ] && portable=yes
 dest="${1:-$HOME/.local/bin}"
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) platform=linux-x86_64 ;;
@@ -22,12 +34,74 @@ tag="$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" | sed -n 
 case "$tag" in v[0-9]*) ;; *) echo "could not find the newest release of $repo" >&2; exit 1 ;; esac
 name="jev-code-$tag-$platform"
 base="https://github.com/$repo/releases/download/$tag"
+
+# Download <file> and its .sha256 into $work and check it; fails (returns 1) if either is missing.
+fetch_verified() {
+  curl -fsSL --proto '=https' -o "$work/$1" "$base/$1" 2>/dev/null || return 1
+  curl -fsSL --proto '=https' -o "$work/$1.sha256" "$base/$1.sha256" 2>/dev/null || return 1
+  want="$(cut -d ' ' -f 1 "$work/$1.sha256")"
+  if command -v sha256sum >/dev/null 2>&1; then got="$(sha256sum "$work/$1" | cut -d ' ' -f 1)"; else got="$(shasum -a 256 "$work/$1" | cut -d ' ' -f 1)"; fi
+  [ "$want" = "$got" ] || { echo "checksum mismatch for $1 (expected $want, got $got); nothing was installed" >&2; exit 1; }
+}
+
+# How to run a command as root, or nothing when that is not possible without a terminal prompt.
+as_root() {
+  if [ "$(id -u)" = 0 ]; then
+    "$@"
+  elif command -v sudo >/dev/null 2>&1; then
+    sudo "$@"
+  else
+    return 127
+  fi
+}
+
+# The native package kind and the command that installs a local file of it, for this system.
+native=""
+if [ "$portable" = no ]; then
+  case "$platform" in
+    linux-*)
+      if command -v apt-get >/dev/null 2>&1 && command -v dpkg >/dev/null 2>&1; then native=deb
+      elif command -v rpm >/dev/null 2>&1 && { command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1 || command -v zypper >/dev/null 2>&1; }; then native=rpm
+      fi ;;
+    macos-*) native=pkg ;;
+  esac
+  if [ -n "$native" ] && [ "$(id -u)" != 0 ] && ! command -v sudo >/dev/null 2>&1; then
+    echo "note: installing the .$native needs root and sudo is missing; using the portable archive"
+    native=""
+  fi
+fi
+
+if [ -n "$native" ]; then
+  echo "downloading jev-code $tag for $platform (.$native)"
+  if fetch_verified "$name.$native"; then
+    file="$work/$name.$native"
+    case "$native" in
+      deb) as_root apt-get install -y "$file" ;;
+      rpm)
+        if command -v dnf >/dev/null 2>&1; then as_root dnf install -y "$file"
+        elif command -v yum >/dev/null 2>&1; then as_root yum install -y "$file"
+        else as_root zypper --non-interactive install --allow-unsigned-rpm "$file"
+        fi ;;
+      pkg) as_root installer -pkg "$file" -target / ;;
+    esac
+    prefix=/usr
+    [ "$native" = pkg ] && prefix=/usr/local
+    echo "installed jev-code $tag from the .$native in $prefix/bin (update by running this script again)"
+    # An earlier archive install would shadow the package: its programs on PATH, its mod first.
+    old_mod="${XDG_DATA_HOME:-$HOME/.local/share}/jev-router/mods/jev-orchestrate"
+    [ -d "$old_mod" ] && rm -rf "$old_mod" && echo "removed the older jev-orchestrate mod copy in $old_mod"
+    if [ -e "$HOME/.local/bin/jev-code" ]; then
+      echo "note: an older jev-code is in $HOME/.local/bin and may come first on PATH; remove it with:"
+      echo "  rm -f $HOME/.local/bin/jev-code $HOME/.local/bin/jev-ask $HOME/.local/bin/jev-delegate-mcp $HOME/.local/bin/jev-chat $HOME/.local/bin/jev-gateway $HOME/.local/bin/jev-claude"
+    fi
+    echo "next: add your JEV_API_KEY to ~/.jev-router.env (chmod 600), then run: jev-code doctor"
+    exit 0
+  fi
+  echo "note: release $tag has no .$native for $platform; using the portable archive"
+fi
+
 echo "downloading jev-code $tag for $platform"
-curl -fsSL --proto '=https' -o "$work/$name.tar.gz" "$base/$name.tar.gz"
-curl -fsSL --proto '=https' -o "$work/$name.tar.gz.sha256" "$base/$name.tar.gz.sha256"
-want="$(cut -d ' ' -f 1 "$work/$name.tar.gz.sha256")"
-if command -v sha256sum >/dev/null 2>&1; then got="$(sha256sum "$work/$name.tar.gz" | cut -d ' ' -f 1)"; else got="$(shasum -a 256 "$work/$name.tar.gz" | cut -d ' ' -f 1)"; fi
-[ "$want" = "$got" ] || { echo "checksum mismatch (expected $want, got $got); nothing was installed" >&2; exit 1; }
+fetch_verified "$name.tar.gz" || { echo "could not download $base/$name.tar.gz" >&2; exit 1; }
 tar -xzf "$work/$name.tar.gz" -C "$work"
 mkdir -p "$dest"
 for p in jev-code jev-ask jev-delegate-mcp jev-chat jev-gateway jev-claude; do

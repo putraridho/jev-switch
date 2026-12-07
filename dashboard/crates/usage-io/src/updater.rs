@@ -1,6 +1,8 @@
 //! Flashboard release updater: checks GitHub for `flashboard-v*` releases, verifies SHA-256
-//! checksums, and installs the update (in-place binary replacement on Linux; verified installer
-//! download on macOS and Windows).
+//! checksums, and installs the update. How depends on how this copy was installed
+//! ([`InstallKind`]): a copy from the Linux tarball or an AppImage replaces its own file; a copy
+//! a package manager or installer owns (`.deb`, `.rpm`, `.dmg`, `.exe`) gets the verified new
+//! package saved to the Downloads folder.
 
 use crate::http::HttpClient;
 use flate2::read::GzDecoder;
@@ -42,11 +44,71 @@ impl ReleaseAsset {
     }
 }
 
+/// How this copy of Flashboard was installed, which decides the release file that updates it.
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum InstallKind {
+    /// The Linux tarball (`install-flashboard.sh` without a package manager): the binary is
+    /// replaced in place.
+    Archive,
+    /// A Linux AppImage: the AppImage file is replaced in place.
+    AppImage,
+    /// The Debian/Ubuntu package: the new `.deb` is saved for the person to install.
+    Deb,
+    /// The Fedora/RHEL package: the new `.rpm` is saved for the person to install.
+    Rpm,
+    /// The macOS disk image or the Windows installer: the new one is saved to run.
+    Installer,
+}
+
+/// The package Tauri's `.deb` registers with dpkg (the lower-cased product name).
+const DPKG_RECORD: &str = "/var/lib/dpkg/info/flashboard.list";
+
+/// Decides the [`InstallKind`] from what the running process can see: whether it is Linux, the
+/// `APPIMAGE` path an AppImage runtime sets, the running binary, and whether dpkg knows the
+/// Flashboard package. Pure over its inputs so every platform's rule is tested everywhere.
+pub fn install_kind(
+    linux: bool,
+    appimage: Option<&Path>,
+    exe: &Path,
+    dpkg_owned: bool,
+) -> InstallKind {
+    if !linux {
+        return InstallKind::Installer;
+    }
+    if appimage.is_some() {
+        return InstallKind::AppImage;
+    }
+    if exe.starts_with("/usr") {
+        return if dpkg_owned {
+            InstallKind::Deb
+        } else {
+            InstallKind::Rpm
+        };
+    }
+    InstallKind::Archive
+}
+
+/// The [`InstallKind`] of the running Flashboard.
+pub fn current_install_kind() -> InstallKind {
+    let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
+    let exe = std::env::current_exe().unwrap_or_default();
+    install_kind(
+        cfg!(target_os = "linux"),
+        appimage.as_deref(),
+        &exe,
+        Path::new(DPKG_RECORD).exists(),
+    )
+}
+
 /// Platform identifier matching `release-flashboard.yml` asset names.
 pub const fn current_platform() -> &'static str {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
         "linux-x86_64"
+    }
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    {
+        "linux-aarch64"
     }
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     {
@@ -60,24 +122,52 @@ pub const fn current_platform() -> &'static str {
     {
         "windows-x86_64"
     }
+    #[cfg(all(target_os = "windows", target_arch = "x86"))]
+    {
+        "windows-i686"
+    }
     #[cfg(not(any(
         all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "linux", target_arch = "aarch64"),
         all(target_os = "macos", target_arch = "aarch64"),
         all(target_os = "macos", target_arch = "x86_64"),
         all(target_os = "windows", target_arch = "x86_64"),
+        all(target_os = "windows", target_arch = "x86"),
     )))]
     {
         "unsupported"
     }
 }
 
-fn expected_asset_name(platform: &str, tag: &str, version: Semver) -> Option<String> {
+/// The release file that updates a copy installed as `kind` on `platform` (the names Tauri's
+/// bundler and `dashboard/scripts/package-release.sh` give them).
+fn expected_asset_name(
+    platform: &str,
+    kind: InstallKind,
+    tag: &str,
+    version: Semver,
+) -> Option<String> {
     let v = format!("{}.{}.{}", version.major, version.minor, version.patch);
+    // (Debian architecture, RPM and AppImage architecture) for each Linux platform.
+    let linux = match platform {
+        "linux-x86_64" => Some(("amd64", "x86_64", "amd64")),
+        "linux-aarch64" => Some(("arm64", "aarch64", "aarch64")),
+        _ => None,
+    };
+    if let Some((deb, rpm, appimage)) = linux {
+        return match kind {
+            InstallKind::Archive => Some(format!("jev-dashboard-{tag}-{platform}.tar.gz")),
+            InstallKind::AppImage => Some(format!("Flashboard_{v}_{appimage}.AppImage")),
+            InstallKind::Deb => Some(format!("Flashboard_{v}_{deb}.deb")),
+            InstallKind::Rpm => Some(format!("Flashboard-{v}-1.{rpm}.rpm")),
+            InstallKind::Installer => None,
+        };
+    }
     match platform {
-        "linux-x86_64" => Some(format!("jev-dashboard-{tag}-linux-x86_64.tar.gz")),
         "macos-aarch64" => Some(format!("Flashboard_{v}_aarch64.dmg")),
         "macos-x86_64" => Some(format!("Flashboard_{v}_x64.dmg")),
         "windows-x86_64" => Some(format!("Flashboard_{v}_x64-setup.exe")),
+        "windows-i686" => Some(format!("Flashboard_{v}_x86-setup.exe")),
         _ => None,
     }
 }
@@ -99,8 +189,14 @@ struct GhAsset {
     browser_download_url: String,
 }
 
-/// Parses the newest `flashboard-v*` release from GitHub's `/releases` JSON array.
-pub fn parse_latest_release(json: &[u8], current: &str, platform: &str) -> Option<ReleaseAsset> {
+/// Parses the newest `flashboard-v*` release from GitHub's `/releases` JSON array, picking the
+/// file that updates a copy installed as `kind` on `platform`.
+pub fn parse_latest_release(
+    json: &[u8],
+    current: &str,
+    platform: &str,
+    kind: InstallKind,
+) -> Option<ReleaseAsset> {
     let cur = Semver::parse(current)?;
     let releases: Vec<GhRelease> = serde_json::from_slice(json).ok()?;
     let mut best: Option<(Semver, GhRelease)> = None;
@@ -119,7 +215,7 @@ pub fn parse_latest_release(json: &[u8], current: &str, platform: &str) -> Optio
         }
     }
     let (latest, rel) = best?;
-    let want = expected_asset_name(platform, &rel.tag_name, latest);
+    let want = expected_asset_name(platform, kind, &rel.tag_name, latest);
     let asset = want
         .as_deref()
         .and_then(|name| rel.assets.iter().find(|a| a.name == name));
@@ -147,7 +243,13 @@ pub async fn check_for_update(
         .get_flashboard_releases()
         .await
         .map_err(|_| CommandError::Internal)?;
-    parse_latest_release(&body, current_version, current_platform()).ok_or(CommandError::Internal)
+    parse_latest_release(
+        &body,
+        current_version,
+        current_platform(),
+        current_install_kind(),
+    )
+    .ok_or(CommandError::Internal)
 }
 
 /// Verifies `bytes` against a `sha256sum` / `shasum -a 256` file (`<hex>  <filename>`).
@@ -182,11 +284,7 @@ pub fn extract_tar_gz_file(gz_bytes: &[u8], target_basename: &str) -> Option<Vec
         if header.iter().all(|&b| b == 0) {
             return None;
         }
-        let name_end = header
-            .iter()
-            .take(100)
-            .position(|&b| b == 0)
-            .unwrap_or(100);
+        let name_end = header.iter().take(100).position(|&b| b == 0).unwrap_or(100);
         let name = std::str::from_utf8(header.get(..name_end)?).ok()?;
         let size_slice = header.get(124..136)?;
         let size_str = std::str::from_utf8(size_slice)
@@ -200,8 +298,11 @@ pub fn extract_tar_gz_file(gz_bytes: &[u8], target_basename: &str) -> Option<Vec
             return Some(content);
         }
         let skip = size.checked_add(pad)?;
-        std::io::copy(&mut decoder.by_ref().take(u64::try_from(skip).ok()?), &mut std::io::sink())
-            .ok()?;
+        std::io::copy(
+            &mut decoder.by_ref().take(u64::try_from(skip).ok()?),
+            &mut std::io::sink(),
+        )
+        .ok()?;
     }
 }
 
@@ -253,8 +354,14 @@ pub async fn install_update(
         ));
     }
     let asset_url = release.asset_url.as_deref().ok_or(CommandError::Internal)?;
-    let sha_url = release.sha256_url.as_deref().ok_or(CommandError::Internal)?;
-    let asset_name = release.asset_name.as_deref().ok_or(CommandError::Internal)?;
+    let sha_url = release
+        .sha256_url
+        .as_deref()
+        .ok_or(CommandError::Internal)?;
+    let asset_name = release
+        .asset_name
+        .as_deref()
+        .ok_or(CommandError::Internal)?;
 
     let asset_bytes = http
         .download_release_asset(asset_url)
@@ -268,42 +375,37 @@ pub async fn install_update(
         return Err(CommandError::Internal);
     }
 
-    #[cfg(target_os = "linux")]
-    {
-        let binary = extract_tar_gz_file(&asset_bytes, "jev-dashboard")
-            .ok_or(CommandError::Internal)?;
-        let exe = std::env::current_exe().map_err(|_| CommandError::Internal)?;
-        replace_executable(&exe, &binary)?;
-        let _ = asset_name;
-        Ok((
-            UpdateResult {
-                updated: true,
-                version: release.latest,
-                restart_required: true,
-            },
-            Some(exe),
-        ))
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = replace_executable;
-        let dest_dir = std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(|h| PathBuf::from(h).join("Downloads"))
-            .filter(|d| d.is_dir())
-            .unwrap_or_else(std::env::temp_dir);
-        let dest = dest_dir.join(asset_name);
-        crate::fsutil::write_private_atomic(&dest, &asset_bytes)
-            .map_err(|_| CommandError::Internal)?;
-        Ok((
-            UpdateResult {
-                updated: true,
-                version: release.latest,
-                restart_required: true,
-            },
-            Some(dest),
-        ))
+    let updated = UpdateResult {
+        updated: true,
+        version: release.latest,
+        restart_required: true,
+    };
+    match current_install_kind() {
+        InstallKind::Archive => {
+            let binary =
+                extract_tar_gz_file(&asset_bytes, "jev-dashboard").ok_or(CommandError::Internal)?;
+            let exe = std::env::current_exe().map_err(|_| CommandError::Internal)?;
+            replace_executable(&exe, &binary)?;
+            Ok((updated, Some(exe)))
+        }
+        InstallKind::AppImage => {
+            let appimage = std::env::var_os("APPIMAGE")
+                .map(PathBuf::from)
+                .ok_or(CommandError::Internal)?;
+            replace_executable(&appimage, &asset_bytes)?;
+            Ok((updated, Some(appimage)))
+        }
+        InstallKind::Deb | InstallKind::Rpm | InstallKind::Installer => {
+            let dest_dir = std::env::var_os("HOME")
+                .or_else(|| std::env::var_os("USERPROFILE"))
+                .map(|h| PathBuf::from(h).join("Downloads"))
+                .filter(|d| d.is_dir())
+                .unwrap_or_else(std::env::temp_dir);
+            let dest = dest_dir.join(asset_name);
+            crate::fsutil::write_private_atomic(&dest, &asset_bytes)
+                .map_err(|_| CommandError::Internal)?;
+            Ok((updated, Some(dest)))
+        }
     }
 }
 
@@ -334,6 +436,76 @@ mod tests {
         assert!(verify_sha256(data, line.as_bytes()));
         assert!(!verify_sha256(b"tampered", line.as_bytes()));
         assert!(!verify_sha256(data, b"not-a-hash  file\n"));
+    }
+
+    #[test]
+    fn install_kind_follows_how_flashboard_was_installed() {
+        let home = Path::new("/home/me/.local/bin/jev-dashboard");
+        let usr = Path::new("/usr/bin/jev-dashboard");
+        let image = Path::new("/home/me/Flashboard.AppImage");
+        assert_eq!(
+            install_kind(false, None, usr, false),
+            InstallKind::Installer
+        );
+        assert_eq!(
+            install_kind(true, Some(image), usr, true),
+            InstallKind::AppImage
+        );
+        assert_eq!(install_kind(true, None, usr, true), InstallKind::Deb);
+        assert_eq!(install_kind(true, None, usr, false), InstallKind::Rpm);
+        assert_eq!(install_kind(true, None, home, false), InstallKind::Archive);
+    }
+
+    #[test]
+    fn each_platform_and_install_kind_gets_its_release_file() {
+        let v = Semver {
+            major: 0,
+            minor: 2,
+            patch: 0,
+        };
+        let tag = "flashboard-v0.2.0";
+        let name = |p: &str, k: InstallKind| expected_asset_name(p, k, tag, v);
+        assert_eq!(
+            name("linux-x86_64", InstallKind::Archive).as_deref(),
+            Some("jev-dashboard-flashboard-v0.2.0-linux-x86_64.tar.gz")
+        );
+        assert_eq!(
+            name("linux-aarch64", InstallKind::Archive).as_deref(),
+            Some("jev-dashboard-flashboard-v0.2.0-linux-aarch64.tar.gz")
+        );
+        assert_eq!(
+            name("linux-x86_64", InstallKind::Deb).as_deref(),
+            Some("Flashboard_0.2.0_amd64.deb")
+        );
+        assert_eq!(
+            name("linux-aarch64", InstallKind::Deb).as_deref(),
+            Some("Flashboard_0.2.0_arm64.deb")
+        );
+        assert_eq!(
+            name("linux-x86_64", InstallKind::Rpm).as_deref(),
+            Some("Flashboard-0.2.0-1.x86_64.rpm")
+        );
+        assert_eq!(
+            name("linux-aarch64", InstallKind::Rpm).as_deref(),
+            Some("Flashboard-0.2.0-1.aarch64.rpm")
+        );
+        assert_eq!(
+            name("linux-x86_64", InstallKind::AppImage).as_deref(),
+            Some("Flashboard_0.2.0_amd64.AppImage")
+        );
+        assert_eq!(
+            name("macos-aarch64", InstallKind::Installer).as_deref(),
+            Some("Flashboard_0.2.0_aarch64.dmg")
+        );
+        assert_eq!(
+            name("windows-x86_64", InstallKind::Installer).as_deref(),
+            Some("Flashboard_0.2.0_x64-setup.exe")
+        );
+        assert_eq!(
+            name("windows-i686", InstallKind::Installer).as_deref(),
+            Some("Flashboard_0.2.0_x86-setup.exe")
+        );
+        assert_eq!(name("freebsd-x86_64", InstallKind::Installer), None);
     }
 
     #[test]

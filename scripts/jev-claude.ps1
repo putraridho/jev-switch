@@ -63,6 +63,8 @@ foreach ($a in $args) {
 # Orchestrate mode (off by default; /orchestrate on turns it on for a session).
 $dataRoot = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $home_dir '.local\share' }
 $mod = Join-Path $dataRoot 'jev-router\mods\jev-orchestrate'
+# The MSI installs the mod beside the programs.
+if (-not (Test-Path $mod -PathType Container)) { $mod = Join-Path $PSScriptRoot 'mods\jev-orchestrate' }
 $plugin = @()
 if (Test-Path $mod -PathType Container) { $plugin = @('--plugin-dir', $mod) }
 & claude @mcp --model 'jev-code[1m]' @plugin @args
