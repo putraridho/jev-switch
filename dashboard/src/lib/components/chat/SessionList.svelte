@@ -31,6 +31,14 @@
     search?: HTMLInputElement | null;
   }
 
+  // Shortcut hints as the design writes them: ⌘K on a Mac, Ctrl K elsewhere.
+  const isMac =
+    typeof navigator !== "undefined" &&
+    /Mac|iPhone|iPad/.test(navigator.platform);
+  function chord(key: string): string {
+    return isMac ? `⌘${key}` : `Ctrl ${key}`;
+  }
+
   let {
     unsaved = null,
     currentTitle,
@@ -207,9 +215,10 @@
     <div class="head">
       <h2>Sessions</h2>
       <button type="button" class="small" disabled={busy} onclick={onnew}
-        ><span aria-hidden="true">New</span><span class="visually-hidden"
-          >New session</span
-        ></button
+        ><span aria-hidden="true">New</span><span
+          class="hint"
+          aria-hidden="true">{chord("N")}</span
+        ><span class="visually-hidden">New session</span></button
       >
     </div>
   {/if}
@@ -224,7 +233,11 @@
       data-autofocus={autofocusSearch ? "" : undefined}
       bind:this={search}
       bind:value={query}
+      aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
     />
+    {#if query === ""}<span class="hint key" aria-hidden="true"
+        >{chord("K")}</span
+      >{/if}
   </div>
   {#if variant === "drawer"}
     <button type="button" class="primary new" disabled={busy} onclick={onnew}
@@ -377,10 +390,23 @@
     width: 100%;
     min-width: 0;
     min-height: var(--hit-min);
-    padding-inline: calc(var(--space-3) + var(--space-6)) var(--space-3);
+    padding-inline: calc(var(--space-3) + var(--space-6))
+      calc(var(--space-3) + 3.5rem);
     border-color: var(--color-rule);
     border-radius: var(--radius-control);
     font-size: var(--text-sm);
+  }
+  .hint {
+    color: var(--color-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-micro);
+    font-weight: var(--text-micro-weight);
+    white-space: nowrap;
+  }
+  .search .key {
+    position: absolute;
+    inset-inline-end: var(--space-3);
+    pointer-events: none;
   }
   .new {
     width: 100%;

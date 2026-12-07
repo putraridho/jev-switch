@@ -1,6 +1,6 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatHistoryEntry } from "../lib/ipc/chat-bindings/ChatHistoryEntry";
 import { groupHistory } from "../lib/chat/history";
 import { withChatScenario, type ChatScenario } from "../lib/ipc/chat-fixtures";
@@ -636,6 +636,30 @@ describe("Chat screen: turns, queue, approvals and sessions", () => {
       screen.getByRole("button", { name: "Stop and quit" }),
     );
     expect(client.calls.some((c) => c.command === "appQuit")).toBe(true);
+    stop();
+  });
+
+  it("Ctrl+K searches sessions and Ctrl+N starts a new session", async () => {
+    const client = createMockClient(fixtures.mixed);
+    const stop = await initChat(client);
+    render(Chat);
+
+    await userEvent.keyboard("{Control>}k{/Control}");
+    await waitFor(() => {
+      expect(document.activeElement?.getAttribute("aria-label")).toBe(
+        "Search sessions",
+      );
+    });
+    expect(document.activeElement?.getAttribute("aria-keyshortcuts")).toBe(
+      "Control+K",
+    );
+
+    const started = vi.spyOn(chat, "newSession");
+    await userEvent.keyboard("{Control>}n{/Control}");
+    await waitFor(() => {
+      expect(started).toHaveBeenCalledTimes(1);
+    });
+    started.mockRestore();
     stop();
   });
 });

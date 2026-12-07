@@ -435,18 +435,27 @@
     }
   }
 
-  // Ctrl+U (⌘U) opens the file picker while the composer is there.
+  // Ctrl+U (⌘U) opens the file picker while the composer is there, Ctrl+N (⌘N) starts a
+  // new session and Ctrl+K (⌘K) searches sessions (the column at wide+, else the drawer).
   function onWindowKeydown(event: KeyboardEvent): void {
-    if (
-      (event.metaKey || event.ctrlKey) &&
-      !event.altKey &&
-      !event.shiftKey &&
-      event.key.toLowerCase() === "u" &&
-      fileInput !== null &&
-      !chat.state.pending_permission
-    ) {
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey)
+      return;
+    if (chat.state.pending_permission) return;
+    const key = event.key.toLowerCase();
+    if (key === "u" && fileInput !== null) {
       event.preventDefault();
       fileInput.click();
+    } else if (key === "n" && !chat.state.busy) {
+      event.preventDefault();
+      void newSession();
+    } else if (key === "k") {
+      event.preventDefault();
+      const column = document.querySelector(
+        'aside.sessions input[type="search"]',
+      );
+      if (column instanceof HTMLInputElement && column.offsetParent !== null)
+        column.focus();
+      else openSessions(true);
     }
   }
 

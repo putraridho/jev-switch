@@ -226,6 +226,7 @@ button.danger-fill:active:not(:disabled) {
 /* Text fields and the native select (S34). */
 input[type="number"],
 input[type="text"],
+input[type="search"],
 select {
   min-height: var(--control-h);
   padding-inline: var(--space-3);
@@ -240,8 +241,19 @@ select {
 
 input[type="number"]:hover:not(:disabled),
 input[type="text"]:hover:not(:disabled),
+input[type="search"]:hover:not(:disabled),
 select:hover:not(:disabled) {
   border-color: var(--color-ink);
+}
+
+/* WebKit draws search fields with its own bevelled border and a clear button; use ours. */
+input[type="search"] {
+  appearance: none;
+}
+
+input[type="search"]::-webkit-search-decoration,
+input[type="search"]::-webkit-search-cancel-button {
+  appearance: none;
 }
 
 input[aria-invalid="true"],
