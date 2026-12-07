@@ -148,9 +148,11 @@ async fn a_denial_carries_its_reason_to_the_cli() {
 }
 
 #[tokio::test]
+/// The person takes three times the idle limit to decide; the limit is a full second so a busy
+/// machine starting `sh` slowly can't trip it before the question is asked.
 async fn the_idle_watchdog_does_not_run_while_the_person_decides() {
-    let approver = Scripted::new(800, Decision::Allow);
-    let (r, _) = run_asking(ASK_AND_REPORT, &approver, 200).await;
+    let approver = Scripted::new(3000, Decision::Allow);
+    let (r, _) = run_asking(ASK_AND_REPORT, &approver, 1000).await;
     assert_eq!(r.unwrap().text, "ran");
     let (r, _) = run_asking(r#"read p; echo "ASK:Bash:x"; read a; exec sleep 30"#, &Scripted::new(0, Decision::Allow), 300).await;
     assert_eq!(r.unwrap_err().kind, ErrorKind::Stalled);
