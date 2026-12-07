@@ -72,7 +72,8 @@
             : i >= warnAtPct && raised
               ? "var(--color-critical-fill)"
               : "var(--waffle-fill)";
-        return { r: filled ? 9.5 : 4.5, fill, stroke: "none" };
+        // ChatFluid Waffle: a filled dot 0.34 of the pitch, an empty one 0.17.
+        return { r: filled ? 8.16 : 4.08, fill, stroke: "none" };
       }
       if (mini) {
         const fill = !filled

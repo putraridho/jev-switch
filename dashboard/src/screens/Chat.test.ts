@@ -68,6 +68,7 @@ describe("Chat screen", () => {
         blocked_path: null,
         can_always: true,
         always_label: "Bash(git status:*)",
+        edit: null,
       },
     });
     const approval = await screen.findByRole("alertdialog", {
@@ -89,10 +90,12 @@ describe("Chat screen", () => {
       screen.getByRole("button", { name: /Change\s+working folder/ }),
     );
     expect(closeTopmost()).toBe(true);
-    await Promise.resolve();
-    expect(
-      screen.queryByRole("region", { name: "Choose workspace folder" }),
-    ).toBeNull();
+    // At compact the picker is a sheet: it is gone once its exit has played.
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("region", { name: "Choose workspace folder" }),
+      ).toBeNull();
+    });
     expect(closeTopmost()).toBe(false);
 
     await userEvent.type(
@@ -204,8 +207,10 @@ describe("Chat screen", () => {
     const list = await screen.findByRole("list", { name: "Attachments" });
     expect(list.textContent).toContain("theme-tokens.css");
     expect(list.textContent).toContain("shot.png");
-    // A picture narrows routing, and the composer says so.
-    expect(screen.getByText("Sent to a model that sees images")).toBeTruthy();
+    // A picture narrows Auto, and the composer says to whom.
+    expect(
+      screen.getByText("Images narrow Auto to Claude, Codex, Antigravity"),
+    ).toBeTruthy();
 
     await userEvent.click(screen.getByRole("button", { name: /^Send/ }));
     expect(
@@ -292,7 +297,7 @@ describe("Chat screen", () => {
       screen.getByRole("button", { name: /^Explain the usage-io crate/ }),
     );
     expect(client.calls.some((c) => c.command === "chatOpen")).toBe(true);
-    expect(chat.state.workspace).toBe("/workspace/usage-io");
+    expect(chat.state.workspace).toBe("~/src/usage-io");
     expect(
       screen.getByRole("heading", {
         level: 1,
@@ -554,7 +559,7 @@ describe("Chat screen: turns, queue, approvals and sessions", () => {
       "Check status{Enter}",
     );
     expect((await screen.findByRole("alert")).textContent).toContain(
-      "Could not send message.",
+      "Couldn't send. Your message is still here.",
     );
     expect(chat.draft).toBe("Check status");
     stop();

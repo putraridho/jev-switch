@@ -156,7 +156,7 @@
 
 {#snippet row(entry: ChatHistoryEntry)}
   {@const current = entry.path === chat.state.session_path}
-  <li class="item">
+  <li class="item" class:pinned={entry.pinned}>
     <button
       type="button"
       class="session"
@@ -265,8 +265,25 @@
   {/if}
   {#if variant === "drawer"}
     <button type="button" class="primary new" disabled={busy} onclick={onnew}
-      >New session</button
+      >New session<span class="hint on-ink" aria-hidden="true"
+        >{chord("N")}</span
+      ></button
     >
+  {/if}
+  {#if !chat.historyLoaded}
+    <!-- ChatStates loading: six rows of bars while the saved sessions load. -->
+    <div
+      class="loading"
+      role="status"
+      aria-busy="true"
+      aria-label="Loading sessions"
+    >
+      {#each [80, 60, 90, 50, 70, 65] as w (w)}
+        <div class="loading-row">
+          <span class="bar" data-w={w}></span><span class="bar meta"></span>
+        </div>
+      {/each}
+    </div>
   {/if}
   <nav class="history" aria-label="Saved sessions">
     {#if unsaved !== null && query.trim().length === 0}
@@ -374,10 +391,11 @@
 </Dialog>
 
 <style>
+  /* fb-design ChatFluid sessions column: head, search and list 12 apart. */
   .list {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-3);
     min-width: 0;
   }
   .head {
@@ -385,7 +403,16 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
-    padding-inline: var(--space-2);
+    padding-inline-start: var(--space-2);
+  }
+  .head button {
+    padding-inline: var(--space-3);
+  }
+  /* While a turn runs New waits; it keeps its outline and only dims. */
+  .head button:disabled {
+    background: transparent;
+    border-color: var(--color-rule);
+    color: var(--color-muted);
   }
   .head h2 {
     margin: 0;
@@ -401,11 +428,11 @@
   }
   .search svg {
     position: absolute;
-    inset-inline-start: var(--space-3);
-    width: var(--space-4);
-    height: var(--space-4);
+    inset-inline-start: 0.625rem;
+    width: var(--icon-sm);
+    height: var(--icon-sm);
     fill: none;
-    stroke: var(--color-muted);
+    stroke: var(--color-faint);
     stroke-linecap: round;
     stroke-width: 1.5;
     pointer-events: none;
@@ -414,16 +441,18 @@
     width: 100%;
     min-width: 0;
     min-height: var(--hit-min);
-    padding-inline: calc(var(--space-3) + var(--space-6))
-      calc(var(--space-3) + 3.5rem);
+    padding-inline: var(--space-8) calc(0.625rem + 3.5rem);
     border-color: var(--color-rule);
     border-radius: var(--radius-control);
     font-size: var(--text-sm);
   }
+  .search input::placeholder {
+    color: var(--color-muted);
+  }
+  /* Shortcut hints: 11 px, faint (ChatFluid Kbd). */
   .hint {
     color: var(--color-muted);
-    font-family: var(--font-mono);
-    font-size: var(--text-micro);
+    font-size: var(--text-axis);
     font-weight: var(--text-micro-weight);
     white-space: nowrap;
   }
@@ -449,33 +478,40 @@
 
   .search .key {
     position: absolute;
-    inset-inline-end: var(--space-3);
+    inset-inline-end: 0.625rem;
     pointer-events: none;
   }
   .new {
     width: 100%;
-    min-height: var(--row-h);
+    min-height: 2.25rem;
   }
+  .hint.on-ink {
+    color: var(--color-on-ink-muted);
+  }
+  /* Day groups: 12 px faint caps, 14 above (4 for the first), 4 below; rows 2 apart. */
   .history {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: var(--space-half);
     min-width: 0;
   }
   .group {
     margin: 0;
-    padding: var(--space-3) var(--space-2) var(--space-1);
+    padding: var(--space-3-5) var(--space-2) var(--space-1);
     color: var(--color-muted);
     font-size: var(--text-micro);
-    font-weight: var(--text-sm-weight-strong);
+    font-weight: var(--text-micro-weight);
     line-height: var(--text-micro-line);
-    letter-spacing: 0.06em;
+    letter-spacing: 0.6px;
     text-transform: uppercase;
+  }
+  .group:first-child {
+    padding-block-start: var(--space-1);
   }
   .history-list {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: var(--space-half);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -492,11 +528,10 @@
     flex: 1;
     flex-direction: column;
     align-items: stretch;
-    gap: 0;
+    gap: var(--space-half);
     min-width: 0;
     min-height: 0;
-    padding: var(--space-2) calc(var(--hit-min) + var(--space-2)) var(--space-2)
-      var(--space-3);
+    padding: var(--space-2) var(--space-3);
     border: 0;
     border-radius: var(--radius-control);
     background: transparent;
@@ -511,15 +546,21 @@
   button.session:active:not(:disabled) {
     background: var(--color-pressed);
   }
+  /* The open session: chip fill and a 2 px ink edge, full height. */
   .session[aria-current="true"] {
     background: var(--color-chip);
+    box-shadow: inset var(--tab-indicator) 0 0 var(--color-ink);
   }
-  .session[aria-current="true"]::before {
-    content: "";
-    position: absolute;
-    inset-block: var(--space-2);
-    inset-inline-start: 0;
-    border-inline-start: var(--tab-indicator) solid var(--color-ink);
+  .session[aria-current="true"] .session-title {
+    font-weight: var(--text-sm-weight-strong);
+  }
+  /* A row whose ⋯ shows (hover, focus, pinned) makes room for it. */
+  .item.pinned .session {
+    padding-inline-end: var(--space-6);
+  }
+  .item:hover .session,
+  .item:focus-within .session {
+    padding-inline-end: calc(var(--hit-min) + var(--space-2));
   }
   .session[aria-busy="true"] {
     opacity: 0.6;
@@ -531,14 +572,14 @@
     white-space: nowrap;
   }
   .session-title {
-    font-size: var(--text-sm);
-    line-height: var(--text-sm-line);
+    font-size: var(--text-md);
+    line-height: var(--line-normal);
   }
   .session-meta,
   .note {
     color: var(--color-muted);
     font-size: var(--text-micro);
-    line-height: var(--text-micro-line);
+    line-height: var(--line-normal);
   }
   .note {
     padding-inline: var(--space-2);
@@ -549,12 +590,17 @@
   .tag {
     margin-inline-start: var(--space-2);
   }
+  /* Pinned: ◆ at the row's end (11 px, muted); the ⋯ takes its place on hover. */
   .pin {
     position: absolute;
-    inset-inline-end: calc(var(--hit-min) + var(--space-1));
+    inset-inline-end: var(--space-2);
     color: var(--color-muted);
-    font-size: var(--text-micro);
+    font-size: var(--text-axis);
     pointer-events: none;
+  }
+  .item:hover .pin,
+  .item:focus-within .pin {
+    visibility: hidden;
   }
   .row-menu {
     position: absolute;
@@ -562,8 +608,7 @@
     opacity: 0;
   }
   .item:hover .row-menu,
-  .item:focus-within .row-menu,
-  .drawer .row-menu {
+  .item:focus-within .row-menu {
     opacity: 1;
   }
   .more {
@@ -571,6 +616,44 @@
     margin-block: var(--space-2);
     color: var(--color-muted);
     font-size: var(--text-micro);
+  }
+  .loading {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2-5);
+    padding: var(--space-1) var(--space-2);
+  }
+  .loading-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1-5);
+  }
+  .loading .bar {
+    height: var(--space-3);
+    border-radius: var(--radius-small);
+    background: var(--color-chip);
+  }
+  .loading .bar.meta {
+    width: 40%;
+    height: 0.625rem;
+  }
+  .bar[data-w="80"] {
+    width: 80%;
+  }
+  .bar[data-w="60"] {
+    width: 60%;
+  }
+  .bar[data-w="90"] {
+    width: 90%;
+  }
+  .bar[data-w="50"] {
+    width: 50%;
+  }
+  .bar[data-w="70"] {
+    width: 70%;
+  }
+  .bar[data-w="65"] {
+    width: 65%;
   }
   .tag-form {
     display: flex;

@@ -1,7 +1,6 @@
-<!-- One attachment as a chip (C1 attachments): a picture's preview or a type tag, the name in
-     mono and a second line (size, "84 lines", "Reading", or what's wrong). In the composer it
-     has a remove button, shown on hover and focus; a refused chip keeps it showing, since
-     removing it is the way to send. -->
+<!-- One attachment as a chip (C1 attachments, ChatFluid Chip): a picture's preview or a
+     type tag, the name in mono and a second line (size, "84 lines", "Reading · 2.4 MB", or
+     what's wrong). In the composer it ends with ×. -->
 <script lang="ts">
   import type { Action } from "svelte/action";
 
@@ -74,9 +73,6 @@
     <span class="text">
       <span class="name">{name}</span>
       <span class="meta">
-        {#if status === "reading"}<span class="reading" aria-hidden="true"
-            >{#each { length: 10 }, i (i)}<span></span>{/each}</span
-          >{/if}
         {meta}
       </span>
     </span>
@@ -87,70 +83,76 @@
         aria-label={`Remove ${name}`}
         onclick={onremove}
       >
-        <svg viewBox="0 0 10 10" aria-hidden="true"
-          ><path d="M2 2l6 6M8 2 2 8" /></svg
-        >
+        <span aria-hidden="true">×</span>
       </button>
     {/if}
   </span>
 {/if}
 
 <style>
+  /* ChatFluid Chip: 56 tall, 4 / 8 / 4 / 4 padded, a 48 px picture or type tag, the name in
+     13 px mono over a 12 px line, × at the end. A refused chip is outlined in alert. */
   .chip {
     position: relative;
     display: inline-flex;
     align-items: center;
-    gap: var(--space-3);
-    max-width: var(--attach-chip-max);
+    gap: var(--space-2-5);
+    box-sizing: border-box;
+    width: var(--attach-chip-max);
+    max-width: 100%;
     height: var(--attach-h);
-    padding: 0 var(--space-3) 0 var(--space-2);
-    border-radius: var(--radius-dialog);
+    padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
+    border: var(--rule) solid transparent;
+    border-radius: var(--radius-control);
     background: var(--color-chip);
     animation: chip-in var(--duration-spring-firm) var(--ease-spring-firm) both;
   }
-  .chip.image {
-    padding-inline-start: 0;
-  }
   .chip[data-status="refused"] {
-    padding-inline-end: var(--space-6);
-    background: var(--color-paper);
-    box-shadow: inset 0 0 0 var(--rule) var(--color-alert);
+    border-color: var(--color-alert);
+    background: transparent;
+  }
+  @media (--compact) {
+    :global(.tray) .chip {
+      width: 100%;
+    }
   }
   .tag {
     display: inline-flex;
     flex: none;
     align-items: center;
     justify-content: center;
+    box-sizing: border-box;
     width: var(--attach-tag);
     height: var(--attach-tag);
+    border: var(--rule) solid var(--color-rule);
     border-radius: var(--radius-small);
     background: var(--color-paper);
-    box-shadow: inset 0 0 0 var(--rule) var(--color-rule);
     color: var(--color-muted);
     font-family: var(--font-mono);
-    font-size: var(--text-micro);
-    letter-spacing: 0.04em;
+    font-size: var(--text-axis);
   }
   [data-status="refused"] .tag {
-    box-shadow: inset 0 0 0 var(--rule) var(--color-alert);
+    border-color: var(--color-alert);
     color: var(--color-alert);
   }
   .thumb {
     flex: none;
     width: var(--attach-thumb-w);
-    height: var(--attach-h);
-    border-radius: var(--radius-dialog) 0 0 var(--radius-dialog);
+    height: var(--attach-tag);
+    border-radius: var(--radius-small);
   }
   .text {
     display: flex;
+    flex: 1;
     flex-direction: column;
+    gap: var(--space-half);
     min-width: 0;
   }
   .name {
     overflow: hidden;
     font-family: var(--font-mono);
-    font-size: var(--text-micro);
-    line-height: var(--text-micro-line);
+    font-size: var(--text-sm);
+    line-height: var(--line-normal);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -158,88 +160,32 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
+    overflow: hidden;
     color: var(--color-muted);
     font-size: var(--text-micro);
-    line-height: var(--text-micro-line);
+    line-height: var(--line-normal);
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
   [data-status="refused"] .name,
   [data-status="refused"] .meta {
     color: var(--color-alert);
   }
-  /* Reading: a row of ten dots filling one by one (the waffle's grain), then again. */
-  .reading {
-    display: inline-flex;
-    gap: calc(var(--attach-dot) / 2);
-  }
-  .reading span {
-    width: var(--attach-dot);
-    height: var(--attach-dot);
-    border-radius: var(--radius-full);
-    box-shadow: inset 0 0 0 var(--rule) var(--color-faint);
-    animation: fill-dot calc(var(--duration-slow) * 6) var(--ease) infinite;
-  }
-  .reading span:nth-child(2) {
-    animation-delay: calc(var(--duration-slow) * 0.4);
-  }
-  .reading span:nth-child(3) {
-    animation-delay: calc(var(--duration-slow) * 0.8);
-  }
-  .reading span:nth-child(4) {
-    animation-delay: calc(var(--duration-slow) * 1.2);
-  }
-  .reading span:nth-child(5) {
-    animation-delay: calc(var(--duration-slow) * 1.6);
-  }
-  .reading span:nth-child(6) {
-    animation-delay: calc(var(--duration-slow) * 2);
-  }
-  .reading span:nth-child(7) {
-    animation-delay: calc(var(--duration-slow) * 2.4);
-  }
-  .reading span:nth-child(8) {
-    animation-delay: calc(var(--duration-slow) * 2.8);
-  }
-  .reading span:nth-child(9) {
-    animation-delay: calc(var(--duration-slow) * 3.2);
-  }
-  .reading span:nth-child(10) {
-    animation-delay: calc(var(--duration-slow) * 3.6);
-  }
   .remove {
-    position: absolute;
-    inset-block-start: calc(var(--space-2) * -0.75);
-    inset-inline-end: calc(var(--space-2) * -0.75);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--space-6);
+    flex: none;
+    width: var(--control-sm-h);
     min-width: 0;
-    height: var(--space-6);
+    height: var(--control-sm-h);
     min-height: 0;
     padding: 0;
     border: 0;
-    border-radius: var(--radius-full);
-    background: var(--color-ink);
-    color: var(--color-paper);
-    opacity: 0;
-    transition: opacity var(--duration-fast) var(--ease);
-  }
-  .remove svg {
-    width: var(--space-2);
-    height: var(--space-2);
-    fill: none;
-    stroke: currentColor;
-    stroke-linecap: round;
-    stroke-width: 1.4;
-  }
-  .chip:hover .remove,
-  .remove:focus-visible,
-  [data-status="refused"] .remove {
-    opacity: 1;
+    border-radius: var(--radius-small);
+    color: var(--color-muted);
+    font-size: var(--text-base);
+    font-weight: var(--text-md-weight);
   }
   .remove:hover:not(:disabled) {
-    background: var(--color-ink-hover);
+    color: var(--color-ink);
   }
   .sent-image {
     display: inline-flex;
@@ -270,22 +216,8 @@
       translate: 0 0;
     }
   }
-  @keyframes fill-dot {
-    0%,
-    8% {
-      background: transparent;
-    }
-    20%,
-    80% {
-      background: var(--color-ink);
-    }
-    100% {
-      background: transparent;
-    }
-  }
   @media (prefers-reduced-motion: reduce) {
-    .chip,
-    .reading span {
+    .chip {
       animation: none;
     }
   }

@@ -19,6 +19,9 @@
     actions?: Snippet;
     /** Where focus goes on close, when not back to the opener. */
     returnFocus?: () => HTMLElement | null;
+    /** Chat's drawers (chat-sessions-*, chat-railoverlay-medium): a serif title on no
+     * rule, a narrower panel with a shadow. */
+    chat?: boolean;
     children: Snippet;
   }
 
@@ -30,6 +33,7 @@
     actions,
     children,
     returnFocus,
+    chat = false,
   }: Props = $props();
 
   const uid = $props.id();
@@ -57,7 +61,12 @@
     aria-labelledby="{uid}-title"
   >
     <div class="scrim" role="presentation" onclick={onclose}></div>
-    <div class="drawer" class:left={edge === "left"} bind:this={panel}>
+    <div
+      class="drawer"
+      class:left={edge === "left"}
+      class:chat
+      bind:this={panel}
+    >
       <header>
         <h2 id="{uid}-title">{label}</h2>
         {#if actions}{@render actions()}{/if}
@@ -168,6 +177,46 @@
     .drawer.left {
       border-inline-start: 0;
       border-inline-end: var(--rule) solid var(--color-rule);
+    }
+  }
+
+  /* Chat: sessions from the left, min(360, window − 48) at compact and 320 above, 14 / 12
+     padded; the session panel from the right, min(340, window − 56), 16 / 24 padded. */
+  .drawer.chat {
+    gap: var(--space-3);
+    padding: var(--space-3-5) var(--space-3);
+    box-shadow: var(--elev-drawer);
+  }
+  .drawer.chat.left {
+    width: min(22.5rem, calc(100vw - var(--space-12)));
+    border-inline-end: var(--rule) solid var(--color-rule);
+  }
+  .drawer.chat:not(.left) {
+    gap: var(--space-6);
+    width: min(21.25rem, calc(100vw - var(--space-14)));
+    padding: var(--space-4) var(--space-6);
+    border-inline-start: var(--rule) solid var(--color-rule);
+  }
+  .chat header {
+    min-height: 0;
+    padding: 0;
+    border: 0;
+  }
+  .chat.left header {
+    padding-inline-start: var(--space-2);
+  }
+  .chat h2 {
+    font-family: var(--font-serif);
+    font-size: var(--name-serif);
+    font-weight: var(--title-xl-weight);
+    line-height: var(--name-serif-line);
+  }
+  .chat .body {
+    padding: 0;
+  }
+  @media (--medium-up) {
+    .drawer.chat.left {
+      width: 20rem;
     }
   }
 

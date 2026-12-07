@@ -30,6 +30,29 @@ pub type CancelToken = engine::Cancel;
 /// Pending permission sender stored by request id.
 pub type PermissionMap = Arc<Mutex<HashMap<String, oneshot::Sender<engine::Decision>>>>;
 
+/// The change a file tool asks to make, as the approval's diff: Edit's old and new text,
+/// MultiEdit's edits in order, Write's whole content as added lines. Other tools have none.
+fn edit_preview(req: &engine::PermissionRequest) -> Option<ChatEdit> {
+    let input = &req.input;
+    let path = input.str_field("file_path")?.to_owned();
+    let lines = |text: Option<&str>| -> Vec<String> {
+        text.map_or_else(Vec::new, |t| t.lines().map(str::to_owned).collect())
+    };
+    let (removed, added) = match req.tool.as_str() {
+        "Edit" => (lines(input.str_field("old_string")), lines(input.str_field("new_string"))),
+        "MultiEdit" => {
+            let edits = input.get("edits").map_or(&[][..], |v| v.items());
+            (
+                edits.iter().flat_map(|e| lines(e.str_field("old_string"))).collect(),
+                edits.iter().flat_map(|e| lines(e.str_field("new_string"))).collect(),
+            )
+        }
+        "Write" => (Vec::new(), lines(input.str_field("content"))),
+        _ => return None,
+    };
+    Some(ChatEdit { path, removed, added })
+}
+
 /// Converts an engine `ProviderId` to a Flashboard `ProviderKey`.
 pub fn to_provider_key(id: engine::ProviderId) -> ProviderKey {
     match id {
@@ -530,6 +553,7 @@ impl engine::Ui for DesktopChatUi {
             blocked_path: req.blocked_path.clone(),
             can_always,
             always_label,
+            edit: edit_preview(req),
         };
         self.sink.emit(ChatEvent::PermissionRequested { prompt });
         let map = Arc::clone(&self.pending_perms);

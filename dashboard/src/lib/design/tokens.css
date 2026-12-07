@@ -56,6 +56,25 @@
   --space-12: 3rem; /* 48 */
   --space-14: 3.5rem; /* 56 */
   --space-18: 4.5rem; /* 72 */
+  /* In-between steps the chat design (ChatFluid) draws. */
+  --space-0-75: 0.1875rem; /* 3 */
+  --space-1-5: 0.375rem; /* 6 */
+  --space-2-5: 0.625rem; /* 10 */
+  --space-2-75: 0.6875rem; /* 11 */
+  --space-3-5: 0.875rem; /* 14 */
+  --space-4-5: 1.125rem; /* 18 */
+  --space-7: 1.75rem; /* 28 */
+  --line-normal: normal; /* the font's own line height (ChatFluid sets none) */
+  --line-tight: 1.1;
+  --weight-bold: 700;
+  --text-md-plus: 0.9375rem; /* 15 */
+  --text-base: 1rem; /* 16 */
+  --text-tiny: 0.625rem; /* 10 */
+  --text-heading: 1.0625rem; /* 17: a heading in a reply */
+  --text-serif-sm: 1.375rem; /* 22 */
+  --text-serif-short: 1.875rem; /* 30 */
+  --text-code: 0.86em; /* inline code in reading text */
+  --radius-switch-sm: 0.5625rem; /* half the 18 px switch */
 
   /* Fluid page spacing (system sheet 6). Rows (40) and controls (32) stay fixed. */
   --page-x: clamp(1rem, 0.3333rem + 3.3333vw, 3rem); /* 16 -> 48 */
@@ -160,23 +179,30 @@
     2.5rem
   ); /* 28 -> 40 session title */
   --title-lg-line: 1.1;
-  --name-serif: clamp(
-    1.375rem,
-    1.25rem + 0.625vw,
-    1.75rem
-  ); /* 22 -> 28 a provider's name */
-  --name-serif-line: 1.1;
+  /* Chat reading text (CHANGES-chat.md): 15 / 24 below 520, 16 / 26 above. */
+  --chat-body: 1rem;
+  --chat-body-line: 1.625rem;
+  /* The session title: clamp(28, 0.022w + 12, 40); 22 in a short window. */
+  --chat-title: clamp(1.75rem, 0.75rem + 2.2vw, 2.5rem);
+  --name-serif: 1.75rem; /* 28 / 30 a provider's name, at every width */
+  --name-serif-line: 1.875rem;
+  /* Step rows (fb-design ChatFluid Step / Shell): 13 / 22, 10 between parts, a 44 verb;
+     a command chip is 7 / 12 padded, 18 line. */
+  --step-line: 1.375rem;
+  --step-gap: 0.625rem;
+  --step-verb: 2.75rem;
+  --cmd-pad-y: 0.4375rem;
+  --cmd-line: 1.125rem;
   --chat-sessions-w: 15.5rem; /* 248 */
   --chat-rail-w: 20rem; /* 320 */
-  --chat-gutter: 6.5rem; /* 104: the speaker column (fb-design chat, wide+) */
+  --chat-gutter: 7.5rem; /* 120: the speaker column (fb-design ChatFluid, a 640+ column) */
   --step-mark: 0.5625rem; /* 9: a dot on the steps timeline */
-  --attach-h: 3rem; /* 48: an attachment chip */
-  --attach-tag: 2rem; /* 32: a chip's type tag */
-  --attach-thumb-w: 4rem; /* 64: an image chip's preview */
-  --attach-chip-max: 16.25rem; /* 260 */
+  --attach-h: 3.5rem; /* 56: an attachment chip */
+  --attach-tag: 3rem; /* 48: a chip's type tag or picture */
+  --attach-thumb-w: 3rem; /* 48: an image chip's preview */
+  --attach-chip-max: 15.5rem; /* 248 */
   --attach-sent-w: 10rem; /* 160: a sent picture */
   --attach-sent-h: 6.5rem; /* 104 */
-  --attach-dot: 0.25rem; /* 4: a dot of the reading row */
 
   /* Icons (S11, S33): 16 glyph, 1.5 stroke. */
   --icon-md: 1rem;
@@ -374,6 +400,10 @@
   /* Text on the ink surface (tooltips, the meter detail): the other theme's muted and alert,
      which are the ones made to read on ink. */
   --color-on-ink-muted: #a29b90;
+  --color-on-ink-well: #3a3a3f; /* a well on the ink panel (approval command) */
+  /* Alert and muted text inside that well, lifted to 4.5:1 on it. */
+  --color-on-well-alert: #ef8a72;
+  --color-on-well-muted: #b0a99e;
   --color-on-ink-alert: #e56e52;
   --color-on-ink-added: #9ccb8a;
   /* Settings v3 4: the desk behind panels, success (+N, Connected, Saved), search marks. */
@@ -383,6 +413,8 @@
   /* Only popovers, menus and a condensed sticky header get a shadow; panels never do. */
   --elev-menu: 0 12px 32px #26262a0f;
   --elev-dialog: 0 12px 40px #26262a33;
+  --elev-drawer: 0 8px 32px #0000001f; /* chat drawers (ChatFluid) */
+  --elev-sheet: 0 -8px 32px #0000001f;
 }
 
 /* Aliases, declared wherever a palette is (the root and a theme scope), so they resolve
@@ -438,6 +470,7 @@
     --color-pressed: #2c2c2e;
     --color-selected: #343436;
     --color-on-ink-muted: #625d54;
+    --color-on-ink-well: #1b1b1e;
     --color-on-ink-alert: #b3391c;
     --color-on-ink-added: #2f6b27;
     --color-desk: #141416;
@@ -445,6 +478,8 @@
     --color-mark: #5b4a1a;
     --elev-menu: 0 12px 32px #00000040;
     --elev-dialog: 0 12px 40px #00000066;
+    --elev-drawer: 0 8px 32px #0000001f; /* chat drawers (ChatFluid) */
+    --elev-sheet: 0 -8px 32px #0000001f;
   }
 }
 
@@ -467,6 +502,7 @@
   --color-pressed: #2c2c2e;
   --color-selected: #343436;
   --color-on-ink-muted: #625d54;
+  --color-on-ink-well: #1b1b1e;
   --color-on-ink-alert: #b3391c;
   --color-on-ink-added: #2f6b27;
   --color-desk: #141416;
@@ -474,6 +510,8 @@
   --color-mark: #5b4a1a;
   --elev-menu: 0 12px 32px #00000040;
   --elev-dialog: 0 12px 40px #00000066;
+  --elev-drawer: 0 8px 32px #0000001f; /* chat drawers (ChatFluid) */
+  --elev-sheet: 0 -8px 32px #0000001f;
 }
 
 /* A light island inside a dark page (a theme preview tile). The same values as :root. */
@@ -495,6 +533,9 @@
   --color-pressed: #e9e7e4;
   --color-selected: #e1dfdc;
   --color-on-ink-muted: #a29b90;
+  --color-on-ink-well: #3a3a3f;
+  --color-on-well-alert: #ef8a72;
+  --color-on-well-muted: #b0a99e;
   --color-on-ink-alert: #e56e52;
   --color-on-ink-added: #9ccb8a;
   --color-desk: #f1eee7;
@@ -502,6 +543,8 @@
   --color-mark: #f2e2a9;
   --elev-menu: 0 12px 32px #26262a0f;
   --elev-dialog: 0 12px 40px #26262a33;
+  --elev-drawer: 0 8px 32px #0000001f; /* chat drawers (ChatFluid) */
+  --elev-sheet: 0 -8px 32px #0000001f;
 }
 
 /* Usage screens (CHANGES-usage, "Fluid rules"): the page padding grows from 16 to 72 and
@@ -549,9 +592,21 @@ body:has(.usage-page) {
   --header-x: var(--usage-x);
   --header-max: calc(var(--usage-max) + 2 * var(--usage-x));
 }
+/* Chat's header spans the window, 24 in from each side (16 / 12 at compact): ChatFluid. */
+body:has(.chat-page) {
+  --header-x: var(--space-6);
+  --header-max: none;
+}
+@media (--compact) {
+  body:has(.chat-page) {
+    --header-x: var(--space-4) var(--space-3);
+  }
+}
 /* Per-class adjustments (breakpoints.ts). Compact first, so a short window wins. */
 @media (--compact) {
   :root {
+    --chat-body: 0.9375rem;
+    --chat-body-line: 1.5rem;
     --header-bar-h: 2.75rem;
     --panel-pad: 0.875rem;
     --panel-gap: 1rem;
@@ -562,6 +617,7 @@ body:has(.usage-page) {
    to the title size. */
 @media (--short) {
   :root {
+    --chat-title: 1.375rem;
     --header-bar-h: 2.5rem;
     --num-xl: 2.5rem;
     --title-xl: var(--text-title);

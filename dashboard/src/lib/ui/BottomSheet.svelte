@@ -8,6 +8,7 @@
      Focus moves to `[data-autofocus]` (or the sheet) and returns to the opener on close. -->
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import IconButton from "../components/primitives/IconButton.svelte";
   import { openModal } from "./modal";
   import { Presence } from "./presence.svelte";
 
@@ -16,6 +17,9 @@
     /** The accessible name; drawn as the sheet's title unless `hideTitle`. */
     label: string;
     hideTitle?: boolean;
+    /** Chat's usage sheet (chat-usage-compact): the title in the serif with a close
+     * button, 20 / 24 padded, a 12 px top radius and a shadow. */
+    chat?: boolean;
     onclose: () => void;
     children: Snippet;
   }
@@ -24,6 +28,7 @@
     open = true,
     label,
     hideTitle = false,
+    chat = false,
     onclose,
     children,
   }: Props = $props();
@@ -78,7 +83,7 @@
     aria-labelledby="{uid}-title"
   >
     <div class="scrim" role="presentation" onclick={onclose}></div>
-    <div class="sheet" data-pull={step} bind:this={panel}>
+    <div class="sheet" class:chat data-pull={step} bind:this={panel}>
       <div
         class="handle"
         role="presentation"
@@ -89,7 +94,14 @@
       >
         <span></span>
       </div>
-      <h2 id="{uid}-title" class:hidden={hideTitle}>{label}</h2>
+      {#if chat}
+        <div class="head">
+          <h2 id="{uid}-title">{label}</h2>
+          <IconButton label="Close" icon="close" quiet onclick={onclose} />
+        </div>
+      {:else}
+        <h2 id="{uid}-title" class:hidden={hideTitle}>{label}</h2>
+      {/if}
       <div class="body">{@render children()}</div>
     </div>
   </dialog>
@@ -222,6 +234,30 @@
   /* Rows inside a sheet are 40 tall. */
   .body :global(:is(button, [role="menuitem"], [role="option"])) {
     min-height: var(--row-h);
+  }
+
+  .sheet.chat {
+    gap: var(--space-5);
+    max-height: 86%;
+    padding: var(--space-2) var(--space-5) var(--space-6);
+    border-top: 0;
+    border-radius: var(--space-3) var(--space-3) 0 0;
+    box-shadow: var(--elev-sheet);
+  }
+  .chat .handle {
+    padding: 0;
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .chat h2 {
+    padding: 0;
+    font-family: var(--font-serif);
+    font-size: var(--name-serif);
+    font-weight: var(--title-xl-weight);
+    line-height: var(--name-serif-line);
   }
 
   @media (forced-colors: active) {

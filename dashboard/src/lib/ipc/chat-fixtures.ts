@@ -17,6 +17,7 @@ export type ChatSeed = {
   draft?: string;
   tray?: (
     | { kind: "ready"; attachment: ChatAttachment }
+    | { kind: "reading"; name: string; bytes: number | null }
     | { kind: "refused"; name: string; bytes: number | null; reason: string }
   )[];
 };
@@ -42,7 +43,9 @@ export type ChatScenario =
   | "limit"
   | "team"
   | "manysessions"
-  | "rtl";
+  | "rtl"
+  | "rich"
+  | "senderror";
 
 /** Every chat state, in a fixed order. */
 export const chatScenarios: readonly ChatScenario[] = [
@@ -66,6 +69,8 @@ export const chatScenarios: readonly ChatScenario[] = [
   "team",
   "manysessions",
   "rtl",
+  "rich",
+  "senderror",
 ];
 
 /** 0, 1, …, n − 1. */
@@ -201,19 +206,14 @@ const PR_REVIEW = `PR 2598 adds the team model control to the owner settings. Tw
 
 **Bugs**
 
-1. \`DisableAIModelModal\` stays open after confirm. \`onConfirmationRequired\` resolves but the modal is never hidden, so the next \`NiceModal.show\` reuses the stale count. [owner-team-model-section.tsx](src/owner/owner-team-model-section.tsx)
-2. \`handleDropdownOpenChange\` returns early while \`busyRef\` is set, so the dropdown cannot reopen during \`refreshLatestModels\`. [use-model-selector.ts](src/owner/use-model-selector.ts)
+1. \`DisableAIModelModal\` stays open after confirm. \`onConfirmationRequired\` resolves but the modal is never hidden, so the next \`NiceModal.show\` reuses the stale count. [owner-team-model-section.tsx](owner-team-model-section.tsx)
+2. \`handleDropdownOpenChange\` returns early while \`busyRef\` is set, so the dropdown cannot reopen during \`refreshLatestModels\`. [use-model-selector.ts](use-model-selector.ts)
 
 **Consistency**
 
 3. The section spinner is 16 px; the other owner settings use the 20 px \`Spinner\`.
-4. \`ChatAgentModelSelector\` silently swaps an unavailable model for the first one; elsewhere a warning is shown. [chat-agent-model-selector.tsx](src/owner/chat-agent-model-selector.tsx)
+4. \`ChatAgentModelSelector\` silently swaps an unavailable model for the first one; elsewhere a warning is shown. [chat-agent-model-selector.tsx](chat-agent-model-selector.tsx)
 5. The confirm button says “OK”; the other team modals say “Disable”.
-
-\`\`\`tsx
-// owner-team-model-section.tsx, line 88: the modal is shown but never hidden
-await NiceModal.show(DisableAIModelModal, { count: selectedModels.length, onConfirmationRequired: () => refreshLatestModels() });
-\`\`\`
 
 Want me to post these as review comments on the PR?`;
 
@@ -714,23 +714,49 @@ function manySessions(now: number): ChatHistoryEntry[] {
 
 /** Claude at its 5-hour limit (100 %), back at 4:10 PM. */
 function limitSnapshot(snapshot: Snapshot): Snapshot {
-  const back = Math.round(Date.UTC(2026, 11, 14, 9, 10, 0) / 1000);
+  return limitedSnapshot(snapshot, {
+    claude: Date.UTC(2026, 11, 14, 9, 10, 0),
+  });
+}
+
+/** Claude and Codex both at their 5-hour limit, back at 4:10 and 5:40 PM (no route). */
+function noRouteSnapshot(snapshot: Snapshot): Snapshot {
+  return limitedSnapshot(snapshot, {
+    claude: Date.UTC(2026, 11, 14, 9, 10, 0),
+    codex: Date.UTC(2026, 11, 14, 10, 40, 0),
+  });
+}
+
+/** `snapshot` with each named provider's 5-hour window full until the given instant. */
+function limitedSnapshot(
+  snapshot: Snapshot,
+  backAt: Partial<Record<ProviderKey, number>>,
+): Snapshot {
   return {
     ...snapshot,
     providers: snapshot.providers.map((p) => {
+      const at = backAt[p.provider];
       if (
-        p.provider !== "claude" ||
+        at === undefined ||
         (p.usage.state !== "known" && p.usage.state !== "stale")
       )
         return p;
+      const back = Math.round(at / 1000);
+      // The 5-hour window, or the first window a provider has.
+      const meters = p.usage.reading.meters;
+      const fiveHour = meters.findIndex(
+        (m) => m.kind === "window" && m.window.kind === "five_hour",
+      );
+      const full =
+        fiveHour >= 0 ? fiveHour : meters.findIndex((m) => m.kind === "window");
       return {
         ...p,
         usage: {
           ...p.usage,
           reading: {
             ...p.usage.reading,
-            meters: p.usage.reading.meters.map((m) =>
-              m.kind === "window" && m.window.kind === "five_hour"
+            meters: meters.map((m, i) =>
+              i === full && m.kind === "window"
                 ? {
                     ...m,
                     used_bp: 10_000,
@@ -757,19 +783,23 @@ type Layer = {
   fail?: MockScript["fail"];
 };
 
+/** The design frames' folder (fb-design ChatFluid). */
+const DESIGN_FOLDER = "~/src/jev-switch";
+
 const saved = {
   title: TOGGLE_TITLE,
   session_path: "/state/sessions/h-toggle.json",
+  workspace: DESIGN_FOLDER,
 };
 
 const layers: Record<ChatScenario, Layer> = {
-  empty: {},
+  empty: { chat: { workspace: DESIGN_FOLDER } },
   loading: { holdState: true },
   conversation: { chat: { ...saved, messages: toggleTurn() } },
   streaming: {
     chat: {
       title: "Strict review of PR 2598",
-      workspace: "/Playground/jitera-frontend-core",
+      workspace: "~/Playground/jitera-frontend-core",
       messages: [user(1, PR_PROMPT)],
       ...busy(
         "codex",
@@ -789,7 +819,7 @@ const layers: Record<ChatScenario, Layer> = {
   longturn: {
     chat: {
       title: "Strict review of PR 2598",
-      workspace: "/Playground/jitera-frontend-core",
+      workspace: "~/Playground/jitera-frontend-core",
       session_path: "/state/sessions/h-pr.json",
       messages: [user(1, PR_PROMPT), longReply()],
     },
@@ -825,6 +855,7 @@ const layers: Record<ChatScenario, Layer> = {
   bigturn: {
     chat: {
       title: "Split the settings store into per-section modules",
+      workspace: DESIGN_FOLDER,
       session_path: "/state/sessions/h-big.json",
       messages: [
         user(
@@ -861,6 +892,7 @@ const layers: Record<ChatScenario, Layer> = {
         blocked_path: null,
         can_always: true,
         always_label: "pnpm test",
+        edit: null,
       },
     },
   },
@@ -885,6 +917,26 @@ const layers: Record<ChatScenario, Layer> = {
         blocked_path: null,
         can_always: true,
         always_label: "edits in src/",
+        edit: {
+          path: "src/screens/Settings.svelte",
+          removed: ['<SelectField label="Theme" disabled />', "</Section>"],
+          added: [
+            "<ThemeSelect value={settings.theme} />",
+            '<SwitchRow label="Start at login" />',
+            "<ThemeSelect",
+            '  options={["system", "light", "dark"]}',
+            "  value={settings.theme}",
+            "  onchange={(theme) => settings.update({ theme })}",
+            "/>",
+            '<p class="hint">System follows your OS.</p>',
+            "</Section>",
+            "",
+            '<Section title="Behaviour">',
+            '  <SwitchRow label="Keep running in the tray" />',
+            "</Section>",
+            "",
+          ],
+        },
       },
     },
   },
@@ -908,21 +960,30 @@ const layers: Record<ChatScenario, Layer> = {
         blocked_path: "/etc/hosts.d",
         can_always: true,
         always_label: "this command",
+        edit: null,
       },
     },
   },
   attach: {
     chat: { ...saved, messages: toggleTurn() },
     seed: {
-      draft: "Here's the log from the run. Why does the toggle flicker?",
+      draft:
+        "Make dark mode match this screenshot. Tokens and the old spec are attached.",
       tray: [
         {
           kind: "ready",
-          attachment: att("tauri-dev.log", "file", 38_000, 412),
+          attachment: att("settings-dark.png", "image", 1_200_000),
         },
         {
           kind: "ready",
-          attachment: att("settings-notes.md", "text", 2_400, 61),
+          attachment: att("theme-tokens.css", "file", 4_000),
+        },
+        { kind: "reading", name: "ui-spec.pdf", bytes: 2_400_000 },
+        {
+          kind: "refused",
+          name: "screen-recording.mov",
+          bytes: 212_000_000,
+          reason: "over 20 MB",
         },
       ],
     },
@@ -1013,7 +1074,7 @@ const layers: Record<ChatScenario, Layer> = {
         }),
       ],
     },
-    seed: { draft: TOGGLE_PROMPT },
+    snapshot: noRouteSnapshot,
   },
   queued: {
     chat: {
@@ -1121,27 +1182,91 @@ const layers: Record<ChatScenario, Layer> = {
   },
   rtl: {
     chat: {
-      title: "مفتاح الوضع الداكن في الإعدادات",
+      title: "زر الوضع الداكن في صفحة الإعدادات",
+      workspace: DESIGN_FOLDER,
       messages: [
         user(
           1,
-          "أضف مفتاح الوضع الداكن إلى صفحة الإعدادات واشرح ما الذي غيّرته.",
+          "أضف زرًا للوضع الداكن إلى صفحة الإعدادات، واشرح لي ما الذي غيّرته في الملفات.",
         ),
         reply(
           2,
           "claude",
           "claude-sonnet-5-5",
-          "أضفت عنصر تحكم للسمة في صفحة الإعدادات: النظام، فاتح، داكن. يكتب الاختيار في `settings.theme` فيبقى بعد إعادة التشغيل.",
+          "أضفت عنصر **المظهر** بثلاثة خيارات: النظام والفاتح والداكن. الخيار يُحفظ في `settings.json` ويتبع `prefers-color-scheme` عند اختيار النظام.\n\n1. شغّلت اختبارات الإعدادات: نجحت كلها (١٢ من ١٢).",
           {
             tool_calls: [
               tool("Read src/screens/Settings.svelte"),
+              tool("Read src/lib/stores/settings.svelte.ts"),
+              tool("Grep theme"),
               settingsEdit,
+              tool("Bash pnpm test --filter settings", true),
+            ],
+          },
+        ),
+        user(
+          3,
+          "Thanks. Now the tray window too — חלון המגש as the Hebrew users call it.",
+        ),
+      ],
+    },
+    seed: { draft: "תוסיף את אותו מתג גם לחלון המגש, בבקשה." },
+  },
+  senderror: {
+    chat: { ...saved, messages: toggleTurn() },
+    seed: { draft: "Now add the same toggle to the tray window." },
+    fail: { chatSend: { code: "io" } },
+  },
+  rich: {
+    chat: {
+      title: "Compare the three router weightings",
+      workspace: DESIGN_FOLDER,
+      messages: [
+        user(
+          1,
+          "Compare the three router weightings on last week's turns. Table please, and the config I should use.",
+        ),
+        reply(
+          2,
+          "codex",
+          "gpt-6.1-sol",
+          [
+            "### Results on 412 turns",
+            "",
+            "| Weighting | Accepted | Retries | Plan used |",
+            "| --- | ---: | ---: | ---: |",
+            "| Balanced (now) | 86% | 41 | 62% |",
+            "| Cost-first | 79% | 77 | 38% |",
+            "| Quality-first | 91% | 22 | 88% |",
+            "",
+            "### What I'd use",
+            "",
+            "1. Keep **Balanced** as the default; it loses 5 points of acceptance against Quality-first but uses a third less plan.",
+            "2. Switch refactors to Quality-first, where retries cost the most:",
+            "",
+            "```toml",
+            "[router.weights]",
+            'default  = "balanced"',
+            'refactor = { profile = "quality-first", min_context = 200_000, fallback = ["codex", "claude"] }',
+            "```",
+            "",
+            "- [x] Weights file read",
+            "- [ ] Apply the change (needs Edit mode)",
+          ].join("\n"),
+          {
+            route_reason: "task: analysis (0.91) -> codex gpt-6.1-sol",
+            tool_calls: [
+              tool("Read eval/turns-last-week.jsonl"),
+              tool("Bash jq -c . eval/turns-last-week.jsonl | wc -l", true),
+              tool(
+                "Bash jq -s 'group_by(.weighting)' eval/turns-last-week.jsonl",
+                true,
+              ),
             ],
           },
         ),
       ],
     },
-    seed: { draft: "שנה גם את חלון המגש" },
   },
 };
 

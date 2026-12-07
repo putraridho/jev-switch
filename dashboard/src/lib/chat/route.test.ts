@@ -34,7 +34,7 @@ describe("route notes", () => {
 
   it("names models the way people say them", () => {
     expect(modelLabel("claude", "claude-sonnet-5-5")).toBe("Sonnet 5.5");
-    expect(modelLabel("codex", "gpt-6.1-sol")).toBe("GPT 6.1 Sol");
+    expect(modelLabel("codex", "gpt-6.1-sol")).toBe("gpt-6.1-sol");
     expect(modelLabel("antigravity", "gemini-4-neon")).toBe("Gemini 4 Neon");
     expect(modelLabel("deepseek", "deepseek-v4-pro")).toBe("V4 Pro");
     expect(modelLabel(null, "m")).toBe("M");

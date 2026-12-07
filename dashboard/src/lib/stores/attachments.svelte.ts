@@ -31,6 +31,7 @@ export type TrayItem =
 /** A chip to seed the tray with. */
 export type SeedChip =
   | { kind: "ready"; attachment: ChatAttachment }
+  | { kind: "reading"; name: string; bytes: number | null }
   | { kind: "refused"; name: string; bytes: number | null; reason: string };
 
 let items = $state<TrayItem[]>([]);
@@ -207,13 +208,20 @@ export const tray = {
     items = seeded.map((chip) =>
       chip.kind === "ready"
         ? { id: nextId++, status: "ready", attachment: chip.attachment }
-        : {
-            id: nextId++,
-            status: "refused",
-            name: chip.name,
-            bytes: chip.bytes,
-            reason: chip.reason,
-          },
+        : chip.kind === "reading"
+          ? {
+              id: nextId++,
+              status: "reading",
+              name: chip.name,
+              bytes: chip.bytes,
+            }
+          : {
+              id: nextId++,
+              status: "refused",
+              name: chip.name,
+              bytes: chip.bytes,
+              reason: chip.reason,
+            },
     );
   },
   /** Puts sent attachments back after a send fails. */

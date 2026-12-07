@@ -59,6 +59,7 @@ describe("chat store", () => {
         blocked_path: null,
         can_always: true,
         always_label: "Bash(cargo test:*)",
+        edit: null,
       },
     });
     expect(chat.state.pending_permission?.request_id).toBe("perm_1");

@@ -24,6 +24,7 @@
     type StepState,
   } from "../../chat/steps";
   import type { ChatToolCall } from "../../ipc/chat-bindings/ChatToolCall";
+  import { wantsTo } from "../../chat/approval";
 
   interface Props {
     tools: readonly ChatToolCall[];
@@ -31,13 +32,50 @@
     route?: { detail: string; meta: string } | null;
     /** The turn is still running. */
     live?: boolean;
-    /** A step waiting on the person's approval, shown last. */
-    waiting?: string | null;
+    /** A step waiting on the person's approval, shown last: a command as a chip, a file
+     * as an Edit row (ChatStates approvaledit). */
+    waiting?: { tool: string; summary: string } | null;
   }
 
   const { tools, route = null, live = false, waiting = null }: Props = $props();
 
   const rows = $derived(groupSteps(tools, live));
+  // A hand-off reads "brief · w1 Codex": the worker goes bold beside its state (ChatStates
+  // Handoff); a second try sits 20 in.
+  function handoffParts(text: string): {
+    brief: string;
+    who: string;
+    retry: boolean;
+  } {
+    const match = /^(.*?)\s+·\s+(w\d+\s+\S.*)$/.exec(text);
+    const brief = match?.[1] ?? text;
+    return {
+      brief,
+      who: match?.[2] ?? "",
+      retry: /·\s*try \d+/.test(brief),
+    };
+  }
+  const handMark: Record<StepState, string> = {
+    done: "✓ ",
+    failed: "✗ ",
+    running: "▶ ",
+    plain: "",
+  };
+  const handWord: Record<StepState, string> = {
+    done: "done",
+    failed: "failed",
+    running: "running",
+    plain: "",
+  };
+  const waitingWhat = $derived(waiting === null ? "" : wantsTo(waiting.tool));
+  /** The verb of a waiting step that is not a command. */
+  const waitingVerb = $derived(
+    waitingWhat === "edit a file"
+      ? "Edit"
+      : waitingWhat === "write a file"
+        ? "Write"
+        : "Tool",
+  );
 
   const mark: Record<StepState, string> = {
     done: "✓",
@@ -121,8 +159,8 @@
         <span class="arrow" aria-hidden="true">→</span>
         <span class="verb">Route</span>
         <span class="detail"
-          >{route.detail}{#if route.meta}<span class="meta">
-              {route.meta}</span
+          >{route.detail}{#if route.meta}<span class="meta"
+              >&nbsp;{route.meta}</span
             >{/if}</span
         >
       </li>
@@ -238,19 +276,20 @@
             </div>
           {/if}
         {:else if row.kind === "handoff"}
-          <div class="row handoff" data-state={row.state}>
+          {@const hand = handoffParts(row.brief)}
+          <div
+            class="row handoff"
+            class:retry={hand.retry}
+            data-state={row.state}
+          >
             <span class="arrow" aria-hidden="true">⇉</span>
-            <span class="detail brief">{row.brief}</span>
-            {@render status(
-              row.state,
-              row.state === "done"
-                ? "done"
-                : row.state === "failed"
-                  ? "failed"
-                  : row.state === "running"
-                    ? "running"
-                    : "",
-            )}
+            <span class="detail brief">{hand.brief}</span>
+            {#if hand.who}<span class="who">{hand.who}</span>{/if}
+            <span class="hand-state" data-state={row.state}
+              ><span aria-hidden="true">{handMark[row.state]}</span>{handWord[
+                row.state
+              ]}</span
+            >
           </div>
         {:else if row.kind === "bookkeeping"}
           {@const line = bookkeepingLine(row)}
@@ -271,11 +310,24 @@
     {/each}
     {#if waiting !== null}
       <li>
-        <div class="cmd waiting">
-          <span class="dollar" aria-hidden="true">$</span>
-          <span class="cmd-text">{waiting.split("\n")[0]}</span>
-          <span class="status" data-state="waiting">Waiting for you</span>
-        </div>
+        {#if waitingWhat === "run a command"}
+          <div class="cmd waiting">
+            <span class="dollar" aria-hidden="true">$</span>
+            <span class="cmd-text">{waiting.summary.split("\n")[0]}</span>
+            <span class="status" data-state="waiting">Waiting for you</span>
+          </div>
+        {:else}
+          <div class="row">
+            <span class="arrow" aria-hidden="true">→</span>
+            <span class="verb">{waitingVerb}</span>
+            <span class="detail"
+              >{#if waitingVerb === "Tool"}{waiting.summary}{:else}<span
+                  class="path">{waiting.summary}</span
+                >{/if}</span
+            >
+            <span class="status" data-state="waiting">Waiting for you</span>
+          </div>
+        {/if}
       </li>
     {/if}
   </ol>
@@ -285,12 +337,12 @@
   .steps {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: var(--space-half);
     margin: 0;
     padding: 0;
     list-style: none;
-    font-size: var(--text-md);
-    line-height: var(--text-md-line);
+    font-size: var(--text-sm);
+    line-height: var(--step-line);
   }
   .steps > li {
     min-width: 0;
@@ -300,7 +352,7 @@
   .row {
     display: flex;
     align-items: baseline;
-    gap: var(--space-3);
+    gap: var(--step-gap);
     min-width: 0;
     min-height: 0;
     padding: 0;
@@ -322,12 +374,11 @@
   }
   .arrow {
     flex: none;
-    width: var(--space-4);
     color: var(--color-muted);
   }
   .verb {
     flex: none;
-    min-width: 3.5rem;
+    min-width: var(--step-verb);
     font-weight: var(--text-md-weight-strong);
   }
   .detail {
@@ -338,8 +389,13 @@
     white-space: nowrap;
   }
   .meta {
-    margin-inline-start: var(--space-2);
     color: var(--color-muted);
+  }
+  /* A column under 400 px drops the Route row's why (chat-conversation-compact). */
+  @container transcript (width < 25rem) {
+    .meta {
+      display: none;
+    }
   }
   .path {
     font-style: italic;
@@ -388,6 +444,10 @@
     display: none;
   }
   @container transcript (width < 25rem) {
+    /* "✓ all exit 0 ›" becomes "✓ ›" in a narrow column (ChatFluid Step). */
+    .row > .status[data-state="done"] .status-text {
+      display: none;
+    }
     .wide-only {
       display: none;
     }
@@ -456,15 +516,22 @@
   .cmd {
     display: flex;
     align-items: baseline;
-    gap: var(--space-3);
+    gap: var(--step-gap);
     min-width: 0;
     min-height: 0;
-    margin-block: var(--space-1);
-    padding: var(--space-2) var(--space-3);
+    margin-block: var(--space-1) 0;
+    padding: var(--cmd-pad-y) var(--space-3);
     border-radius: var(--radius-control);
     background: var(--color-chip);
     font-family: var(--font-mono);
     font-size: var(--text-sm);
+    line-height: var(--cmd-line);
+  }
+  /* Compact sets commands at 12 (chat-conversation-compact). */
+  @media (--compact) {
+    .cmd {
+      font-size: var(--text-micro);
+    }
   }
   .dollar {
     flex: none;
@@ -489,12 +556,37 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
-  .handoff .brief {
-    white-space: normal;
+  .handoff .arrow {
+    color: var(--color-muted);
+  }
+  .handoff.retry {
+    padding-inline-start: var(--space-5);
   }
   .handoff[data-state="failed"] .brief {
     color: var(--color-muted);
     text-decoration: line-through;
+  }
+  .handoff .who {
+    flex: none;
+    font-weight: var(--text-md-weight-strong);
+    white-space: nowrap;
+  }
+  .hand-state {
+    flex: none;
+    color: var(--color-muted);
+    text-align: end;
+    white-space: nowrap;
+  }
+  @container transcript (width >= 25rem) {
+    .hand-state {
+      min-width: 5.75rem;
+    }
+  }
+  .hand-state[data-state="done"] {
+    color: var(--color-added);
+  }
+  .hand-state[data-state="failed"] {
+    color: var(--color-alert);
   }
   .diff {
     margin: var(--space-1) 0 var(--space-2);

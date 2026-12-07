@@ -669,3 +669,41 @@ export function parseMarkdown(source: string): Block[] {
   }
   return blocks;
 }
+
+/** A task-list item ("[x] done", "[ ] to do"): whether it is ticked and its text without
+ * the box; `null` for an ordinary item. */
+export function taskItem(
+  item: readonly Inline[],
+): { done: boolean; rest: Inline[] } | null {
+  const first = item[0];
+  if (first?.kind !== "text") return null;
+  const match = /^\[( |x|X)\]\s+/.exec(first.text);
+  if (match === null) return null;
+  const text = first.text.slice(match[0].length);
+  return {
+    done: match[1] !== " ",
+    rest: [
+      ...(text === "" ? [] : [{ kind: "text" as const, text }]),
+      ...item.slice(1),
+    ],
+  };
+}
+
+/** Plain text cut into runs, web addresses marked, so a prompt can set its links in the
+ * calm style (italic, underlined) without parsing it as Markdown. */
+export function addressRuns(
+  text: string,
+): { text: string; address: boolean }[] {
+  const runs: { text: string; address: boolean }[] = [];
+  const pattern =
+    /\b(?:https?:\/\/|www\.|github\.com\/)[^\s<>()]+[^\s<>().,;:!?'"]/g;
+  let last = 0;
+  for (const match of text.matchAll(pattern)) {
+    const at = match.index;
+    if (at > last) runs.push({ text: text.slice(last, at), address: false });
+    runs.push({ text: match[0], address: true });
+    last = at + match[0].length;
+  }
+  if (last < text.length) runs.push({ text: text.slice(last), address: false });
+  return runs;
+}

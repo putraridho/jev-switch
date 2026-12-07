@@ -73,41 +73,45 @@ function sampleHistory(): HistorySeries {
 function sampleChatHistory(): ChatHistoryEntry[] {
   const now = Date.now();
   const hour = 3_600_000;
-  // Keep each sample in its day group whatever the clock says: "today" stays after local
-  // midnight and "yesterday" stays inside yesterday.
+  // The sessions of the design frames (fb-design ChatFluid SESSIONS). Keep each in its day
+  // group whatever the clock says: "today" stays after local midnight and "yesterday"
+  // stays inside yesterday.
   const midnight = new Date(now).setHours(0, 0, 0, 0);
-  const today = Math.min(3 * hour, (now - midnight) / 2);
+  const today = (now - midnight) / 4;
   const yesterday = now - midnight + 2 * hour;
-  const rows: [string, string, number, ProviderKey][] = [
+  const rows: [string, string, number, ProviderKey, string?][] = [
     [
-      "Why is Antigravity cold-starting?",
-      "/workspace/project",
+      "Strict review of PR 2598",
+      "~/Playground/jitera-frontend-core",
       today,
-      "antigravity",
-    ],
-    ["Router weights for refactors", "/workspace/project", yesterday, "codex"],
-    [
-      "Fix flaky watch test on macOS",
-      "/workspace/project",
-      30 * hour,
-      "claude",
-    ],
-    [
-      "Explain the usage-io crate",
-      "/workspace/usage-io",
-      4 * 24 * hour,
-      "deepseek",
-    ],
-    ["Release notes for 1.15", "/workspace/project", 12 * 24 * hour, "claude"],
-    [
-      "Port the gateway to axum 0.9",
-      "/workspace/gateway",
-      70 * 24 * hour,
       "codex",
     ],
+    [
+      "Dark-mode toggle in Settings",
+      "~/src/jev-switch",
+      2 * today,
+      "claude",
+      "/state/sessions/h-toggle.json",
+    ],
+    [
+      "Why is Antigravity cold-starting?",
+      "~/src/jev-switch",
+      3 * today,
+      "antigravity",
+    ],
+    ["Router weights for refactors", "~/src/jev-switch", yesterday, "codex"],
+    [
+      "Fix flaky watch test on macOS",
+      "~/src/jev-switch",
+      yesterday + hour,
+      "claude",
+    ],
+    ["Explain the usage-io crate", "~/src/usage-io", 4 * 24 * hour, "deepseek"],
+    ["Release notes for 1.15", "~/src/jev-switch", 5 * 24 * hour, "claude"],
+    ["Port the gateway to axum 0.9", "~/src/gateway", 12 * 24 * hour, "codex"],
   ];
-  return rows.map(([title, project, ago, provider], i) => ({
-    path: `/state/sessions/h${String(i)}.json`,
+  return rows.map(([title, project, ago, provider, path], i) => ({
+    path: path ?? `/state/sessions/h${String(i)}.json`,
     project,
     title,
     saved_ms: now - ago,
@@ -146,7 +150,7 @@ function sampleChatState(): ChatSessionState {
       {
         provider: "deepseek",
         ready: false,
-        detail: "no key",
+        detail: "no API key",
         plan: null,
       },
       { provider: "antigravity", ready: true, detail: "Ready", plan: null },
