@@ -5,6 +5,7 @@
 <script lang="ts">
   import Highlight from "../../ui/Highlight.svelte";
   import Menu from "../primitives/Menu.svelte";
+  import type { MenuHandle } from "../primitives/display";
   import Dialog from "../../ui/Dialog.svelte";
   import { filterHistory, folderName, groupHistory } from "../../chat/history";
   import { markSpoken, normalizeTag } from "../../chat/marks";
@@ -54,6 +55,8 @@
 
   let query = $state("");
   let showArchived = $state(false);
+  /** Each row's ⋯ menu, by session path, so a right-click opens the same menu. */
+  const menus: Record<string, MenuHandle | undefined> = $state({});
   let tagging = $state<ChatHistoryEntry | null>(null);
   let tagText = $state("");
 
@@ -156,7 +159,16 @@
 
 {#snippet row(entry: ChatHistoryEntry)}
   {@const current = entry.path === chat.state.session_path}
-  <li class="item" class:pinned={entry.pinned}>
+  <li
+    class="item"
+    class:pinned={entry.pinned}
+    oncontextmenu={(event) => {
+      const menu = menus[entry.path];
+      if (menu === undefined) return;
+      event.preventDefault();
+      menu.openAt(event.clientX, event.clientY);
+    }}
+  >
     <button
       type="button"
       class="session"
@@ -184,18 +196,21 @@
     {#if entry.pinned}<span class="pin" aria-hidden="true">◆</span>{/if}
     <span class="row-menu">
       <Menu
+        bind:this={menus[entry.path]}
         label={`Actions for ${entry.title}`}
         glyph="⋯"
         align="end"
         items={[
           {
             label: entry.pinned ? "Unpin" : "Pin",
+            shortcut: "P",
             onselect: () => {
               void mark(entry, { kind: "pin", on: !entry.pinned });
             },
           },
           {
             label: "Tag…",
+            shortcut: "T",
             onselect: () => {
               tagText = "";
               tagging = entry;
@@ -209,6 +224,7 @@
           })),
           {
             label: entry.archived ? "Unarchive" : "Archive",
+            shortcut: "A",
             separated: true,
             onselect: () => {
               void mark(entry, { kind: "archive", on: !entry.archived });
@@ -608,7 +624,8 @@
     opacity: 0;
   }
   .item:hover .row-menu,
-  .item:focus-within .row-menu {
+  .item:focus-within .row-menu,
+  .row-menu:has(:global([aria-expanded="true"])) {
     opacity: 1;
   }
   .more {

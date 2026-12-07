@@ -701,12 +701,15 @@ describe("Chat screen: turns, queue, approvals and sessions", () => {
           ?.pinned,
       ).toBe(true);
     });
-    await userEvent.click(
-      screen.getByRole("button", {
-        name: "Actions for Strict review of PR 2598",
-      }),
-    );
-    await userEvent.click(screen.getByRole("menuitem", { name: "Archive" }));
+    // A right-click on the row opens the same menu; its key archives.
+    await userEvent.pointer({
+      keys: "[MouseRight]",
+      target: within(saved).getByText("Strict review of PR 2598"),
+    });
+    await screen.findByRole("menu", {
+      name: "Actions for Strict review of PR 2598",
+    });
+    await userEvent.keyboard("a");
     await waitFor(() => {
       expect(
         chat.archived.some((e) => e.title === "Strict review of PR 2598"),

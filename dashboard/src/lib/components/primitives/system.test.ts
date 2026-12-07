@@ -189,6 +189,8 @@ describe("Menu", () => {
     const button = screen.getByRole("button", { name: "More" });
     await userEvent.click(button);
     const items = screen.getAllByRole("menuitem");
+    expect(document.activeElement).toBe(screen.getByRole("menu"));
+    await userEvent.keyboard("{ArrowDown}");
     expect(document.activeElement).toBe(items[0]);
     await userEvent.keyboard("{ArrowDown}");
     expect(document.activeElement).toBe(items[1]);
@@ -198,6 +200,36 @@ describe("Menu", () => {
     expect(first).toHaveBeenCalledOnce();
     expect(screen.queryByRole("menu")).toBeNull();
     expect(document.activeElement).toBe(button);
+  });
+
+  it("a key opens it on its first item, and an item's key runs it", async () => {
+    const hide = vi.fn<() => void>();
+    render(Menu, {
+      label: "More",
+      items: [
+        { label: "Refresh", shortcut: "R", onselect: () => undefined },
+        { label: "Hide", shortcut: "H", onselect: hide },
+      ],
+    });
+    screen.getByRole("button", { name: "More" }).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(document.activeElement).toBe(screen.getAllByRole("menuitem")[0]);
+    await userEvent.keyboard("h");
+    expect(hide).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("floats in its own layer, placed beside its button", async () => {
+    render(Menu, {
+      label: "More",
+      items: [{ label: "Refresh", onselect: () => undefined }],
+    });
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    const menu = screen.getByRole("menu");
+    expect(menu.parentElement?.classList.contains("layer")).toBe(true);
+    await vi.waitFor(() => {
+      expect(menu.style.getPropertyValue("--menu-top")).not.toBe("");
+    });
   });
 
   it("closes on Esc, outside press, Tab and its own button", async () => {

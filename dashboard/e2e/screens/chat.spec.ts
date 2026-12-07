@@ -392,3 +392,33 @@ test("New session leaves focus in the prompt (UI-11)", async ({ page }) => {
     .click();
   await expect(page.getByRole("textbox", { name: "Prompt" })).toBeFocused();
 });
+
+test("a saved session's menu floats clear of the list, from ⋯ or a right-click", async ({
+  page,
+}) => {
+  await openChat(page, "manysessions", "dark", 1440);
+  const saved = page.getByRole("navigation", { name: "Saved sessions" });
+  const row = saved
+    .getByText("Strict review of PR 2598", { exact: true })
+    .first();
+  await row.hover();
+  await page
+    .getByRole("button", { name: "Actions for Strict review of PR 2598" })
+    .click();
+  const menu = page.getByRole("menu", {
+    name: "Actions for Strict review of PR 2598",
+  });
+  await expect(menu).toBeVisible();
+  await expect(menu).toBeFocused();
+  const box = await menu.boundingBox();
+  expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+  await expectNoAxeViolations(page);
+  await expect(page).toHaveScreenshot("chat-session-menu-1440-dark.png");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await row.click({ button: "right", position: { x: 20, y: 8 } });
+  await expect(menu).toBeVisible();
+  const rowBox = await row.boundingBox();
+  const atPointer = await menu.boundingBox();
+  expect(Math.round(atPointer?.x ?? 0)).toBe(Math.round((rowBox?.x ?? 0) + 20));
+});

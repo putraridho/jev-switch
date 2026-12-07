@@ -41,6 +41,12 @@ export function freshness(
 export type IconName = "refresh" | "close" | "back" | "more";
 
 /** One entry of a `Menu` (S38). */
+/** What a parent can do with a mounted Menu (through `bind:this`). */
+export interface MenuHandle {
+  /** Opens the menu as a context menu at a pointer position (window coordinates). */
+  openAt: (x: number, y: number) => void;
+}
+
 export interface MenuItem {
   label: string;
   onselect: () => void;

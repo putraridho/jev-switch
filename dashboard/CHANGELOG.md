@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Menus float clear of their panel.** A saved session's ⋯ menu (and every other overflow menu) now opens above the panels instead of being cut off by the sessions column, opens to the right when there is no room to the left, and stays inside the window. Right-click a saved session to open the same menu at the pointer. Each item shows its key (P pin, T tag, A archive) and the key runs it while the menu is open; the ⋯ stays lit while its menu is open, and a click no longer draws a focus ring on the first item.
+
 ## 0.2.0
 
 Full-width chat with resizable panels, calm turns, a new turn map, any file type, design accuracy, in-app updates and installers for more platforms.
