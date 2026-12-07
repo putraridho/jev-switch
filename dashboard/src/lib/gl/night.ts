@@ -16,7 +16,7 @@ import type { Palette } from "./palette";
 /** The floor's height in every night scene. */
 export const FLOOR = -0.9;
 
-/** The colours a night scene draws with, from the panel's own (dark) palette. */
+/** The colours a night scene draws with, from the panel's palette (the theme in use). */
 export type Tones = {
   ground: Vec3;
   ink: Vec3;

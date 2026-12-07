@@ -3,7 +3,8 @@
 
 /** S15: one meter, four sizes. `mini` is solid dots only, no outline, no marker. `fluid`
  * is sized by its container's `--waffle-pitch` (the Usage screens' fluid rules). */
-export type WaffleSize = "large" | "medium" | "small" | "mini" | "fluid";
+export type WaffleSize =
+  "large" | "medium" | "small" | "rail" | "mini" | "fluid";
 
 /** The waffle's drawing box in grid units: ten 24-unit cells plus 16 for the marker. */
 export const WAFFLE_BOX = { width: 256, height: 240 } as const;

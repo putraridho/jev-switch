@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ChatToolCall } from "../ipc/chat-bindings/ChatToolCall";
 import {
+  bookkeepingLine,
   classify,
+  editsLine,
   commandStatus,
   exitCode,
   groupSteps,
@@ -10,6 +12,7 @@ import {
   readStatus,
   stepCounts,
   stepLabel,
+  type StepRow,
 } from "./steps";
 
 const t = (
@@ -29,6 +32,10 @@ describe("turn steps", () => {
     expect(isLookingCommand("git commit -m x")).toBe(false);
     expect(isLookingCommand("pnpm test")).toBe(false);
     expect(isLookingCommand("")).toBe(false);
+    expect(isLookingCommand('rg -n "a|b > c" src/')).toBe(true);
+    expect(isLookingCommand("which dsh || true; env | grep -i deepseek")).toBe(
+      true,
+    );
   });
 
   it("classifies by tool name, MCP tools by their last part", () => {
@@ -176,5 +183,99 @@ describe("step labels", () => {
         tool,
       }),
     ).toBe("Asked");
+  });
+});
+
+describe("calm grouping of a long turn", () => {
+  const edit = (path: string | null, added = 0, removed = 0): ChatToolCall => ({
+    summary: path === null ? "Edit" : `Edit ${path}`,
+    ok: null,
+    output_preview: null,
+    edit:
+      path === null || added + removed === 0
+        ? null
+        : {
+            path,
+            added: Array<string>(added).fill("+"),
+            removed: Array<string>(removed).fill("-"),
+          },
+  });
+
+  it("folds edits between two commands into one row, even with no paths", () => {
+    const rows = groupSteps([
+      t("update_steps", null),
+      t("view_file /w/a.ts", null),
+      edit(null),
+      edit(null),
+      t("view_file /w/b.ts", null),
+      edit(null),
+      t("manage_task", null),
+      edit(null),
+      t("Bash cargo test", null),
+    ]);
+    expect(rows.map((r) => r.kind)).toEqual([
+      "read",
+      "edits",
+      "command",
+      "bookkeeping",
+    ]);
+    const edits = rows[1];
+    if (edits?.kind !== "edits") throw new Error("edits row");
+    expect(editsLine(edits)).toEqual({ verb: "Edited", details: "4 files" });
+    expect(edits.files.every((f) => f.path === null)).toBe(true);
+    const read = rows[0];
+    if (read?.kind !== "read") throw new Error("read row");
+    expect(read.files).toBe(2);
+    const quiet = rows[3];
+    if (quiet?.kind !== "bookkeeping") throw new Error("bookkeeping row");
+    expect(bookkeepingLine(quiet).details).toBe("updated 2 times");
+  });
+
+  it("counts each named file once and sums its lines", () => {
+    const rows = groupSteps([
+      edit("src/a.ts", 3, 1),
+      edit("src/b.ts", 2, 0),
+      edit("src/a.ts", 1, 1),
+    ]);
+    const row = rows[0];
+    if (row?.kind !== "edits") throw new Error("edits row");
+    expect(row.files.map((f) => [f.path, f.added, f.removed])).toEqual([
+      ["src/a.ts", 4, 2],
+      ["src/b.ts", 2, 0],
+    ]);
+    expect([row.added, row.removed]).toEqual([6, 2]);
+    expect(stepCounts(rows)).toBe("edited 2");
+  });
+
+  it("shows one live progress row, not a dot per settled call", () => {
+    const rows = groupSteps(
+      [t("Read a.ts", null), edit(null), edit(null), t("Read b.ts", null)],
+      true,
+    );
+    const read: StepRow | undefined = rows[0];
+    const edits: StepRow | undefined = rows[1];
+    if (read?.kind !== "read" || edits?.kind !== "edits")
+      throw new Error("rows");
+    // Only the newest call can still be running; the edits are settled.
+    expect(edits.state).toBe("plain");
+    expect(read.state).toBe("running");
+    expect(readStatus(read)).toBe("reading 1");
+  });
+
+  it("shows a command once however often it ran, with its latest status", () => {
+    const rows = groupSteps(
+      [
+        t("Bash cargo clippy", false, "exit status: 1"),
+        t("Read a.ts"),
+        t("Bash cargo clippy", null),
+        t("Bash cargo test", null),
+      ],
+      true,
+    );
+    const commands = rows.filter((r) => r.kind === "command");
+    expect(commands.map((c) => [c.command, c.runs, c.state])).toEqual([
+      ["cargo clippy", 2, "running"],
+      ["cargo test", 1, "running"],
+    ]);
   });
 });

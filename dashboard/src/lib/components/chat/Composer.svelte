@@ -177,12 +177,16 @@
       ></button
     >
   {/if}
-  <button type="submit" class="primary send" disabled={!canSubmit}
-    >{session.busy ? "Queue" : "Send"}{#if canSubmit}<span
-        class="cap"
-        aria-hidden="true"><Keycap key="↵" spoken="Enter" /></span
-      >{/if}</button
-  >
+  <!-- While a turn runs with nothing written, Stop stands alone (fb-design streaming);
+       Queue appears once there is something to queue (chat-queued). -->
+  {#if !session.busy || canSubmit}
+    <button type="submit" class="primary send" disabled={!canSubmit}
+      >{session.busy ? "Queue" : "Send"}{#if canSubmit}<span
+          class="cap"
+          aria-hidden="true"><Keycap key="↵" spoken="Enter" /></span
+        >{/if}</button
+    >
+  {/if}
 {/snippet}
 
 <form

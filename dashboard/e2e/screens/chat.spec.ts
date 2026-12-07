@@ -40,6 +40,7 @@ const captured: Partial<Record<ChatScenario, readonly number[]>> = {
   conversation: [360, 720, 1024, 1440],
   streaming: [1440],
   longturn: [360],
+  agentturn: [360, 1440],
   approval_long: [1024],
   approval_edit: [360],
   attach_errors: [360],
@@ -78,6 +79,42 @@ test("the dark conversation at compact and wide+ matches its baseline", async ({
       `chat-conversation-${String(width)}-dark.png`,
     );
   }
+});
+
+test("the long Antigravity turn stays calm in the dark at compact and wide+", async ({
+  page,
+}) => {
+  for (const width of [360, 1440]) {
+    await openChat(page, "agentturn", "dark", width);
+    await expect(page).toHaveScreenshot(
+      `chat-agentturn-${String(width)}-dark.png`,
+    );
+  }
+});
+
+test("the turn's stars: a card on hover, zoom with the wheel, a larger view with a legend", async ({
+  page,
+}) => {
+  await openChat(page, "bigturn", "light", 1440);
+  const stars = page.getByRole("group", { name: /This turn's 81 steps/ });
+  await expect(stars).toBeVisible();
+  await stars.locator('[data-star="22"]').hover({ force: true });
+  await expect(page.locator(".card")).toContainText("Edit");
+  const before = await stars.locator("svg > g").getAttribute("transform");
+  const box = await stars.boundingBox();
+  if (box === null) throw new Error("no frame");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, -300);
+  await expect
+    .poll(() => stars.locator("svg > g").getAttribute("transform"))
+    .not.toBe(before);
+  await page.getByRole("button", { name: "Expand" }).click();
+  const dialog = page.getByRole("dialog", { name: "This turn" });
+  await expect(
+    dialog.getByRole("list", { name: "What the stars mean" }),
+  ).toBeVisible();
+  await expectNoAxeViolations(page);
+  await expect(page).toHaveScreenshot("chat-bigturn-expanded-1440.png");
 });
 
 test("sessions are reachable below 1280 px: drawer at compact, icon column at wide (UI-02)", async ({

@@ -1,4 +1,4 @@
-<!-- A status mark with its word (Settings v3 workspace rows): ✓ ok in the added green,
+<!-- A status mark with its word (Settings v3 workspace rows): ✓ ok, word and mark, in the added green,
      ◌ stale in amber, ✗ error in alert, ○ off and – not checked in muted, and three dots
      pulsing while checking (with reduced motion they stand still and the word says
      "Checking…"). The word always carries the meaning; colour only repeats it. -->
@@ -55,7 +55,8 @@
     text-overflow: ellipsis;
   }
 
-  [data-kind="ok"] .mark {
+  /* "✓ Connected" reads whole in the added green (Settings v3 providers, MCP detail). */
+  [data-kind="ok"] {
     color: var(--color-added);
   }
 

@@ -69,6 +69,11 @@ pub(crate) struct Acp {
     calls: HashMap<String, Value>,
     /// Calls whose tool row was sent: a call is announced once it says what it does.
     announced: std::collections::HashSet<String>,
+    /// The call whose row was sent last: a result or a diff is reported only for it, since a
+    /// result belongs to the row before it.
+    last_announced: Option<String>,
+    /// Calls whose result (and diff) was reported, so each is reported once.
+    reported: std::collections::HashSet<String>,
     permissions: HashMap<String, Value>,
     mode: String,
     active: bool,
@@ -284,6 +289,8 @@ impl Acp {
         self.text.clear();
         self.calls.clear();
         self.announced.clear();
+        self.last_announced = None;
+        self.reported.clear();
         self.outbound.push(rpc(id, "session/prompt", json!({"sessionId":self.session, "prompt":[{"type":"text","text":prompt}]})));
     }
 

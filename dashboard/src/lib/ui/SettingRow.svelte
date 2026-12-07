@@ -17,6 +17,8 @@
     helper?: string;
     /** A small status line under the helper ("✓ Connected · Updated 1 min ago"). */
     meta?: Snippet;
+    /** A tag beside the label (a provider's plan, "Max 5x"). */
+    tag?: Snippet;
     /** Indented under a master switch. */
     dependent?: boolean;
     /** Dimmed (the master is off). The control should also be disabled. */
@@ -32,6 +34,7 @@
     label,
     helper,
     meta,
+    tag,
     dependent = false,
     dimmed = false,
     stack = false,
@@ -48,9 +51,17 @@
 
 <div class="row fb-setting-row" class:dependent class:dimmed class:stack>
   <div class="text">
-    <span class="label" id={ids.labelId}
-      ><Highlight text={label} query={highlight} /></span
-    >
+    {#if tag}
+      <span class="label-line"
+        ><span class="label" id={ids.labelId}
+          ><Highlight text={label} query={highlight} /></span
+        >{@render tag()}</span
+      >
+    {:else}
+      <span class="label" id={ids.labelId}
+        ><Highlight text={label} query={highlight} /></span
+      >
+    {/if}
     {#if helper !== undefined}<span class="helper" id={ids.helperId}
         ><Highlight text={helper} query={highlight} /></span
       >{/if}
@@ -75,6 +86,11 @@
     border-top: var(--rule) solid var(--color-rule);
   }
 
+  /* The last row of a panel sits on the panel's own padding (Settings v3). */
+  .row:last-child {
+    padding-block-end: 0;
+  }
+
   .dependent {
     min-height: var(--row-dependent-min-h);
     margin-inline-start: var(--row-indent);
@@ -96,6 +112,13 @@
     font-size: var(--text-md);
     font-weight: var(--text-sm-weight-strong);
     line-height: var(--text-md-line);
+  }
+
+  .label-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
   }
 
   .helper {

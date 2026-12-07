@@ -11,10 +11,11 @@
   import type { ProviderKey } from "../../ipc/bindings/ProviderKey";
   import type { Snapshot } from "../../ipc/bindings/Snapshot";
   import type { ChatProviderStatus } from "../../ipc/chat-bindings/ChatProviderStatus";
+  import type { ChatToolCall } from "../../ipc/chat-bindings/ChatToolCall";
   import type { ChangedFile } from "../../chat/session";
   import DiffCount from "../../ui/DiffCount.svelte";
   import RoutingConstellation from "./RoutingConstellation.svelte";
-  import TurnPath from "./TurnPath.svelte";
+  import TurnStars from "./TurnStars.svelte";
   import { stars } from "../../gl/constellation";
   import { workers } from "../../gl/orchestra";
   import type { StepRow } from "../../chat/steps";
@@ -43,6 +44,9 @@
       steps: string;
       plan: string;
       rows: readonly StepRow[];
+      /** The calls behind the rows, one star each, and what seeds their layout. */
+      tools: readonly ChatToolCall[];
+      seed: string;
     } | null;
     /** The time a limited provider is back, by provider ("4:10 PM"). */
     limits?: Partial<Record<ProviderKey, string>>;
@@ -143,7 +147,9 @@
   {#if turn}
     <section class="block">
       <h2 class="label">This turn</h2>
-      <TurnPath rows={turn.rows} />
+      {#if turn.tools.length > 0}
+        <TurnStars tools={turn.tools} seed={turn.seed} live />
+      {/if}
       <dl class="turn">
         <dt>Time</dt>
         <dd>{turn.time}</dd>
@@ -174,8 +180,9 @@
               usedBp={row.usage.meter.used_bp}
               severity={row.usage.meter.severity}
               label={`${providerName[row.key]} plan usage`}
-              size="small"
+              size="rail"
               stale={row.usage.stale}
+              warnAtPct={warnPct}
               decorative
             />
           {:else}
@@ -183,7 +190,7 @@
               usedBp={0}
               severity="unknown"
               label={`${providerName[row.key]} plan usage`}
-              size="small"
+              size="rail"
               stale
               decorative
             />
@@ -334,11 +341,6 @@
     align-items: baseline;
     justify-content: space-between;
     gap: var(--space-2);
-  }
-  /* The small waffle drawn a little smaller here, so a row stays close to two lines. */
-  .provider :global(svg) {
-    width: var(--space-12);
-    height: auto;
   }
   .legend {
     color: var(--color-muted);

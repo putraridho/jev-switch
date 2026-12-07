@@ -167,9 +167,11 @@
     helper={providerHint[provider]}
     highlight={query}
   >
+    {#snippet tag()}
+      {#if status.plan !== null}<span class="plan">{status.plan}</span>{/if}
+    {/snippet}
     {#snippet meta()}
       <span class="meta-line">
-        {#if status.plan !== null}<span class="plan">{status.plan}</span>{/if}
         <StatusChip kind={status.kind} label={status.word} />
         <span class="when" class:alert={status.alert}>{status.when}</span>
       </span>
@@ -494,7 +496,7 @@
   }
 
   .tiles {
-    padding: var(--space-3) 0 var(--space-4);
+    padding: var(--space-3) 0 0;
   }
 
   .key-row {

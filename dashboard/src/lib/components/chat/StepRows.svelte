@@ -1,17 +1,26 @@
 <!-- A turn's steps in the calm style of the jev-code terminal: a faint →, a bold verb, plain
      details and faint meta. Read-only work is one row ("Read 9 files · searched 1 · ran 1
-     command ✓ all exit 0 ›"); each command that changes or tests something is one chip row
-     with its real exit status; each edit says its file and +N −M. Rows with more to show
-     open in place (details/summary, so the keyboard gets them for free). Colour marks
-     status only: added for ✓, alert for ✗ and −, stale for waiting. -->
+     command ✓ all exit 0 ›"); edits between two commands are one row ("Edited 12 files
+     +140 −22 ›", a row per file inside, its path cut in the middle); each command that
+     changes or tests something is one chip row with its real exit status, once however
+     often it ran; the provider's task-list bookkeeping is one quiet row at the end. Rows
+     with more to show open in place (details/summary, so the keyboard gets them for free).
+     Colour marks status only: added for ✓, alert for ✗ and −, stale for waiting. -->
 <script lang="ts">
   import DiffCount from "../../ui/DiffCount.svelte";
+  import TruncatedText from "../../ui/TruncatedText.svelte";
   import {
+    bookkeepingLine,
+    classify,
     commandStatus,
+    editsLine,
+    editsStatus,
     groupSteps,
     readLine,
     readStatus,
+    readTarget,
     stepState,
+    type EditedFile,
     type StepState,
   } from "../../chat/steps";
   import type { ChatToolCall } from "../../ipc/chat-bindings/ChatToolCall";
@@ -44,6 +53,14 @@
   };
 </script>
 
+{#snippet runsMark(runs: number)}
+  {#if runs > 1}<span class="runs"
+      >{runs}<span aria-hidden="true">×</span><span class="visually-hidden"
+        >&nbsp;runs</span
+      ></span
+    >{/if}
+{/snippet}
+
 {#snippet status(state: StepState, text: string)}
   {#if state !== "plain" || text !== ""}
     <span class="status" data-state={state}
@@ -52,6 +69,49 @@
       >{#if text}<span class="status-text">{text}</span>{/if}</span
     >
   {/if}
+{/snippet}
+
+{#snippet diff(edits: readonly ChatToolCall[], label: string)}
+  <div class="diff" role="group" aria-label={label}>
+    {#each edits as edit, k (k)}
+      {#if edit.edit}
+        {#each edit.edit.removed as text, j (j)}
+          <div class="line rem">
+            <span aria-hidden="true">−</span>
+            {text}
+          </div>
+        {/each}
+        {#each edit.edit.added as text, j (j)}
+          <div class="line add">
+            <span aria-hidden="true">+</span>
+            {text}
+          </div>
+        {/each}
+      {/if}
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet fileRow(file: EditedFile)}
+  {@const shown = file.tools.some((t) => t.edit !== null)}
+  <details class="open-row file" class:inert={!shown}>
+    <summary class="row sub-row">
+      <span class="detail"
+        ><span class="path"
+          ><TruncatedText text={file.path ?? ""} middle /></span
+        ></span
+      >
+      {#if file.state === "failed" || file.state === "running"}
+        {@render status(file.state, "")}
+      {/if}
+      {#if file.added + file.removed > 0}
+        <DiffCount added={file.added} removed={file.removed} />
+      {/if}
+    </summary>
+    {#if shown}
+      {@render diff(file.tools, `Edit to ${file.path ?? "a file"}`)}
+    {/if}
+  </details>
 {/snippet}
 
 {#if rows.length > 0 || route !== null || waiting !== null}
@@ -87,12 +147,53 @@
             </summary>
             <ul class="sub">
               {#each row.tools as t, j (j)}
-                {@const s = stepState(t, live)}
+                {@const s = stepState(t, false)}
+                {@const what = classify(t)}
                 <li>
-                  <span class="sub-summary">{t.summary}</span>
+                  {#if what.kind === "read" && what.read === "command"}
+                    <span class="sub-summary mono"
+                      ><span class="dollar" aria-hidden="true">$</span>
+                      {readTarget(t)}</span
+                    >
+                  {:else if what.kind === "read" && what.read === "file"}
+                    <span class="sub-summary path"
+                      ><TruncatedText text={readTarget(t)} middle /></span
+                    >
+                  {:else}
+                    <span class="sub-summary">{t.summary}</span>
+                  {/if}
                   {@render status(s, "")}
                 </li>
               {/each}
+            </ul>
+          </details>
+        {:else if row.kind === "edits"}
+          {@const line = editsLine(row)}
+          {@const named = row.files.filter((f) => f.path !== null)}
+          {@const unnamed = row.files.length - named.length}
+          <details class="open-row">
+            <summary class="row">
+              <span class="arrow" aria-hidden="true">→</span>
+              <span class="verb">{line.verb}</span>
+              <span class="detail">{line.details}</span>
+              {#if row.state === "failed" || row.state === "running"}
+                {@render status(row.state, editsStatus(row))}
+              {/if}
+              {#if row.added + row.removed > 0}
+                <DiffCount added={row.added} removed={row.removed} />
+              {/if}
+              <span class="chev" aria-hidden="true">›</span>
+            </summary>
+            <ul class="sub files">
+              {#each named as file, j (j)}
+                <li>{@render fileRow(file)}</li>
+              {/each}
+              {#if unnamed > 0}
+                <li class="unnamed">
+                  {unnamed === 1 ? "1 edit" : `${String(unnamed)} edits`} the provider
+                  named no file for
+                </li>
+              {/if}
             </ul>
           </details>
         {:else if row.kind === "edit"}
@@ -100,7 +201,11 @@
             <summary class="row">
               <span class="arrow" aria-hidden="true">→</span>
               <span class="verb">Edit</span>
-              <span class="detail"><span class="path">{row.path}</span></span>
+              <span class="detail"
+                >{#if row.path}<span class="path"
+                    ><TruncatedText text={row.path} middle /></span
+                  >{/if}</span
+              >
               {#if row.state === "failed" || row.state === "running"}
                 {@render status(row.state, "")}
               {/if}
@@ -110,24 +215,7 @@
               <span class="chev" aria-hidden="true">›</span>
             </summary>
             {#if row.tool.edit}
-              <div
-                class="diff"
-                role="group"
-                aria-label={`Edit to ${row.tool.edit.path}`}
-              >
-                {#each row.tool.edit.removed as text, j (j)}
-                  <div class="line rem">
-                    <span aria-hidden="true">−</span>
-                    {text}
-                  </div>
-                {/each}
-                {#each row.tool.edit.added as text, j (j)}
-                  <div class="line add">
-                    <span aria-hidden="true">+</span>
-                    {text}
-                  </div>
-                {/each}
-              </div>
+              {@render diff([row.tool], `Edit to ${row.tool.edit.path}`)}
             {/if}
           </details>
         {:else if row.kind === "command"}
@@ -135,7 +223,8 @@
             <details class="open-row">
               <summary class="cmd">
                 <span class="dollar" aria-hidden="true">$</span>
-                <span class="cmd-text">{row.command}</span>
+                <span class="cmd-text" title={row.command}>{row.command}</span>
+                {@render runsMark(row.runs ?? 1)}
                 {@render status(row.state, commandStatus(row))}
               </summary>
               <pre class="output" tabindex="-1">{row.tool.output_preview}</pre>
@@ -143,7 +232,8 @@
           {:else}
             <div class="cmd">
               <span class="dollar" aria-hidden="true">$</span>
-              <span class="cmd-text">{row.command}</span>
+              <span class="cmd-text" title={row.command}>{row.command}</span>
+              {@render runsMark(row.runs ?? 1)}
               {@render status(row.state, commandStatus(row))}
             </div>
           {/if}
@@ -161,6 +251,13 @@
                     ? "running"
                     : "",
             )}
+          </div>
+        {:else if row.kind === "bookkeeping"}
+          {@const line = bookkeepingLine(row)}
+          <div class="row quiet">
+            <span class="arrow" aria-hidden="true">→</span>
+            <span class="verb">{line.verb}</span>
+            <span class="detail">{line.details}</span>
           </div>
         {:else}
           <div class="row">
@@ -249,6 +346,44 @@
     text-decoration: underline;
     text-underline-offset: 2px;
   }
+  /* An underline does not reach into the truncating flex box: its parts carry their own. */
+  .path :global(.head),
+  .path :global(.tail) {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .unnamed {
+    color: var(--color-muted);
+  }
+  .quiet,
+  .quiet .verb {
+    color: var(--color-muted);
+    font-weight: var(--text-md-weight);
+  }
+  .runs {
+    flex: none;
+    color: var(--color-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .sub.files {
+    font-family: var(--font-sans);
+    font-size: var(--text-sm);
+  }
+  .files > li {
+    display: block;
+  }
+  .sub-row {
+    gap: var(--space-2);
+    color: var(--color-ink);
+  }
+  .sub .path {
+    display: flex;
+    min-width: 0;
+    color: var(--color-ink);
+  }
+  .sub .mono {
+    font-family: var(--font-mono);
+  }
   .narrow-only {
     display: none;
   }
@@ -267,6 +402,10 @@
     color: var(--color-muted);
     font-family: var(--font-mono);
     font-size: var(--text-sm);
+  }
+  /* On a step row the status reads as words (sans); in a command chip it stays mono. */
+  .row > .status {
+    font-family: var(--font-sans);
   }
   .status[data-state="done"] {
     color: var(--color-added);

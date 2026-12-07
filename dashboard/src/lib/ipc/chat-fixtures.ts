@@ -28,6 +28,8 @@ export type ChatScenario =
   | "conversation"
   | "streaming"
   | "longturn"
+  | "agentturn"
+  | "bigturn"
   | "approval"
   | "approval_edit"
   | "approval_long"
@@ -49,6 +51,8 @@ export const chatScenarios: readonly ChatScenario[] = [
   "conversation",
   "streaming",
   "longturn",
+  "agentturn",
+  "bigturn",
   "approval",
   "approval_edit",
   "approval_long",
@@ -251,6 +255,221 @@ const longReply = (): ChatMessage =>
     thinking: EIGHT_THOUGHTS,
     changed_files: [],
   });
+
+// A long Antigravity turn as the real app showed it (the "deepseek harness" recording):
+// dozens of edits the provider names no file for, task-list bookkeeping between them,
+// background commands still running, the same check run again, and one "auto-allowed" note
+// per command. The turn before it finished, with paths, diffs and exit codes.
+const HARNESS_PROMPT = "I installed deepseek harness";
+const CLIPPY =
+  "cargo clippy -p jev-usage-core -p jev-usage-io -p jev-chat-core -p jev-chat-io -p jev-dashboard --all-targets -- -D warnings";
+const TSC =
+  "./dashboard/node_modules/.bin/tsc --noEmit -p dashboard/tsconfig.json";
+const CARGO_TEST =
+  "cargo test -p jev-usage-core -p jev-usage-io -p jev-dashboard --quiet";
+const VITEST =
+  "./dashboard/node_modules/.bin/vitest run --root dashboard --reporter=dot";
+const SVELTE_CHECK =
+  "./dashboard/node_modules/.bin/svelte-check --tsconfig dashboard/tsconfig.json --fail-on-warnings";
+const HARNESS_ROOT = "/home/putraridho/Playground/jev-router";
+/** An edit Antigravity reported with its file and diff. */
+const namedEdit = (
+  file: string,
+  added: number,
+  removed: number,
+): ChatToolCall => ({
+  summary: `replace_file_content ${HARNESS_ROOT}/${file}`,
+  ok: true,
+  output_preview: null,
+  edit: {
+    path: `${HARNESS_ROOT}/${file}`,
+    removed: range(removed).map((i) => `    old line ${String(i + 1)}`),
+    added: range(added).map((i) => `    new line ${String(i + 1)}`),
+  },
+});
+/** An edit announced by title alone: no file, no diff, no result. */
+const bareEdit = (): ChatToolCall => tool("Edit", null);
+
+const harnessDone = (): ChatMessage =>
+  reply(
+    4,
+    "antigravity",
+    "gemini-4-hydrogen-high",
+    "DeepSeek's harness is found through `dsh` on your PATH now; Flashboard reads its balance the same way.",
+    {
+      route_reason:
+        "task: feature (0.93) -> antigravity gemini-4-hydrogen-high",
+      tool_calls: [
+        tool(
+          "Bash which deepseek || true; env | grep -i deepseek || true",
+          true,
+          "exit 0",
+        ),
+        tool("update_steps"),
+        tool(
+          `view_file ${HARNESS_ROOT}/crates/backend/src/infrastructure/deepseek/mod.rs`,
+        ),
+        tool(
+          `view_file ${HARNESS_ROOT}/crates/backend/src/infrastructure/deepseek/harness.rs`,
+        ),
+        tool(
+          'Bash rg -n "deepseek_env|ProviderId::DeepSeek" crates/providers/src/',
+          true,
+        ),
+        namedEdit(
+          "crates/backend/src/infrastructure/deepseek/harness.rs",
+          24,
+          6,
+        ),
+        namedEdit("crates/backend/src/infrastructure/deepseek/mod.rs", 3, 1),
+        namedEdit("crates/providers/src/domain/availability.rs", 12, 4),
+        namedEdit("crates/providers/src/infrastructure/probe.rs", 9, 2),
+        namedEdit(
+          "crates/backend/src/infrastructure/deepseek/harness.rs",
+          5,
+          3,
+        ),
+        tool("manage_task"),
+        tool(`Bash ${CLIPPY}`, true, "Finished dev profile"),
+        tool(
+          `Bash ${CARGO_TEST}`,
+          false,
+          "Exit code 101\ntest deepseek::harness::finds_dsh ... FAILED",
+        ),
+        namedEdit(
+          "crates/backend/src/infrastructure/deepseek/harness.rs",
+          2,
+          1,
+        ),
+        tool(`Bash ${CARGO_TEST}`, true, "test result: ok. 214 passed"),
+      ],
+      changed_files: [],
+    },
+  );
+
+const harnessLive = (): ChatToolCall[] => [
+  tool("update_steps", null),
+  ...range(5).map((i) =>
+    tool(
+      `view_file ${HARNESS_ROOT}/dashboard/src/lib/chat/file-${String(i)}.ts`,
+      null,
+    ),
+  ),
+  tool('Bash rg -n "close_hint_seen" dashboard/src/', null),
+  ...range(7).map(bareEdit),
+  ...range(5).map((i) =>
+    tool(
+      `view_file ${HARNESS_ROOT}/dashboard/src/screens/part-${String(i)}.svelte`,
+      null,
+    ),
+  ),
+  ...range(5).map(bareEdit),
+  tool("update_steps", null),
+  ...range(4).map(bareEdit),
+  tool(`view_file ${HARNESS_ROOT}/dashboard/src/lib/chat/steps.ts`, null),
+  bareEdit(),
+  tool("update_steps", null),
+  tool(`Bash ${CLIPPY}`, null),
+  tool(`Bash ${TSC}`, null),
+  tool(`view_file ${HARNESS_ROOT}/dashboard/src/screens/Chat.svelte`, null),
+  bareEdit(),
+  tool(`Bash ${CLIPPY}`, null),
+  tool(`Bash ${CARGO_TEST}`, null),
+  tool(`Bash ${VITEST}`, null),
+  tool("manage_task", null),
+  tool("manage_task", null),
+  tool(`Bash ${SVELTE_CHECK}`, null),
+  tool("manage_task", null),
+  tool("manage_task", null),
+  tool("manage_task", null),
+  tool(`view_file ${HARNESS_ROOT}/dashboard/src/lib/chat/quota.ts`, null),
+  tool(`view_file ${HARNESS_ROOT}/dashboard/src/lib/chat/route.ts`, null),
+  bareEdit(),
+];
+
+const harnessNotes = [
+  '✓ auto-allowed rg -n "close_hint_seen" dashboard/src/',
+  `✓ auto-allowed ${CLIPPY}`,
+  `✓ auto-allowed ${TSC}`,
+  `✓ auto-allowed ${CLIPPY}`,
+  `✓ auto-allowed ${CARGO_TEST}`,
+  `✓ auto-allowed ${VITEST}`,
+  `✓ auto-allowed ${SVELTE_CHECK}`,
+];
+
+/** A big live turn of every kind of step, for the rail's star map (80 calls). */
+const bigTurn = (): ChatToolCall[] => {
+  const files = [
+    "store.ts",
+    "sections/theme.ts",
+    "sections/limits.ts",
+    "sections/keys.ts",
+    "index.ts",
+  ];
+  const out: ChatToolCall[] = [];
+  range(80).forEach((i) => {
+    const file = `src/lib/stores/settings/${files[i % files.length] ?? "x.ts"}`;
+    switch (i % 10) {
+      case 0:
+      case 3:
+        out.push(tool(`Read ${file}`));
+        break;
+      case 1:
+        out.push(tool(`Grep settings.update.*${String(i)}`));
+        break;
+      case 2:
+        out.push({
+          summary: `Edit ${file}`,
+          ok: true,
+          output_preview: null,
+          edit: {
+            path: file,
+            removed: range(i % 7).map((k) => `old ${String(k)}`),
+            added: range((i * 7) % 40).map((k) => `new ${String(k)}`),
+          },
+        });
+        break;
+      case 4:
+        out.push(
+          tool(
+            i % 20 === 4 ? "Bash pnpm test settings" : "Bash pnpm tsc --noEmit",
+            i !== 24,
+            i === 24 ? "Exit code 2" : null,
+          ),
+        );
+        break;
+      case 5:
+        out.push(tool("TodoWrite"));
+        break;
+      case 6:
+        out.push(tool(`WebFetch https://svelte.dev/docs/runes#${String(i)}`));
+        break;
+      case 7:
+        out.push({
+          summary: `Write src/lib/stores/settings/part-${String(i)}.test.ts`,
+          ok: true,
+          output_preview: null,
+          edit: {
+            path: `src/lib/stores/settings/part-${String(i)}.test.ts`,
+            removed: [],
+            added: range(30 + i).map((k) => `line ${String(k)}`),
+          },
+        });
+        break;
+      case 8:
+        out.push(tool(`Glob src/lib/stores/**/*${String(i)}.ts`));
+        break;
+      default:
+        out.push(
+          i === 49
+            ? tool("mcp__jev__delegate Tests for the limits section · w2 Codex")
+            : tool(`mcp__github__get_pr ${String(2590 + i)}`),
+        );
+    }
+  });
+  out.push(tool("Bash pnpm vitest run src/lib/stores", null));
+  return out;
+};
 
 const LONG_COMMAND = [
   "cat > /etc/hosts.d/flashboard.conf <<'EOF'",
@@ -481,6 +700,53 @@ const layers: Record<ChatScenario, Layer> = {
       workspace: "/Playground/jitera-frontend-core",
       session_path: "/state/sessions/h-pr.json",
       messages: [user(1, PR_PROMPT), longReply()],
+    },
+  },
+  agentturn: {
+    chat: {
+      title: HARNESS_PROMPT,
+      workspace: HARNESS_ROOT,
+      session_path: "/state/sessions/h-harness.json",
+      messages: [
+        user(1, HARNESS_PROMPT),
+        reply(2, "codex", "gpt-6.1-terra", "", {
+          status: "failed",
+          route_reason: "task: feature (0.90) -> codex gpt-6.1-terra",
+          content:
+            "You've hit your usage limit. Upgrade to Pro or try again at Dec 7th, 2026 12:50 AM.",
+        }),
+        user(3, "Continue from where you stopped."),
+        harnessDone(),
+        user(5, "Now make the close hint remember that it was seen."),
+      ],
+      ...busy(
+        "antigravity",
+        "gemini-4-hydrogen-high",
+        "task: feature (0.98) -> antigravity gemini-4-hydrogen-high",
+      ),
+      streaming_tools: harnessLive(),
+      notes: harnessNotes,
+      streaming_thinking:
+        "The hint flag lives in settings; checking that the store writes it once.",
+    },
+  },
+  bigturn: {
+    chat: {
+      title: "Split the settings store into per-section modules",
+      session_path: "/state/sessions/h-big.json",
+      messages: [
+        user(
+          1,
+          "Split the settings store into per-section modules and test each one.",
+        ),
+      ],
+      ...busy(
+        "claude",
+        "claude-opus-5-5",
+        "task: refactor (0.86) -> claude claude-opus-5-5",
+      ),
+      streaming_tools: bigTurn(),
+      streaming_thinking: "Running the store tests once more before I answer.",
     },
   },
   approval: {
