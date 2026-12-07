@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-## 1.35.0
+## 0.2.0
+
+Full-width chat with resizable panels, calm turns, a new turn map, any file type, design accuracy and in-app updates.
 
 - **"This turn" is a quiet star map now.** Each phase of the turn is one short constellation on a paper plate, time running from start to now: a circle is a run of looking (reads, searches), a square a run of writing, a triangle a run of commands, a red triangle a failure, and the step still running is the only mark with a soft pulsing halo. A mark grows with the steps it holds, so an 81-step turn is about 20 marks in the rail and 32 in the larger view, where thin lines join each phase and its name shows on hover. Hover, tap or walk the marks with the arrow keys for a card with the step count, kinds, files and green and red line counts. Zoom with the wheel, a pinch, the + and − buttons or keys; drag to pan; Shift-drag, the rotate button or R to rotate; double-click, reset or 0 to put it back.
 - The routing map's labels no longer sit a pixel off when the app's font arrives after the map is first drawn.

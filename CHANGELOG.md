@@ -4,17 +4,10 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
-## 1.35.0
+## 1.34.3
 
-Flashboard's chat fills the window, every panel resizes, and a turn reads at a glance.
+Antigravity's edits name their file.
 
-- **Flashboard** (built from source; full list in `dashboard/CHANGELOG.md`):
-  - **Full-width chat and resizable panels**: the conversation fills the space between the side panels; drag the dividers (or use the keyboard) to resize or fold the sessions column, the usage rail and Settings' panels, and the sizes are remembered.
-  - **Calm turns**: steps group into "Edited 17 files +N −M", task-list updates and auto-allowed commands fold into one line each, and a running command shows once.
-  - **A new "This turn" map**: one mark per run of steps (circle look, square write, triangle act) on a time-ordered plate, with details on hover and zoom, pan and rotate.
-  - **Any file in chat**: the picker accepts every type; files Flashboard doesn't recognise go to the agent as a path.
-  - **Design accuracy**: Usage, provider detail, first run, header states, dialogs, menus and notifications now match their designs; sessions search and New gained their Ctrl K / Ctrl N shortcuts.
-- **Flashboard updates (Settings, opt-in auto-check, and CLI).** Flashboard now supports manual update checks and SHA-256-verified installs in Settings › About, an opt-in **Check for updates automatically** toggle (off by default), and `jev-dashboard --check-update` / `--update` from the terminal. Flashboard releases also pass `--latest=false` so they never override `jev-code`'s `Latest` release tag.
 - **Antigravity's edits name their file.** An edit Antigravity announces by its title alone ("Edit") now waits for the file it names in `locations` or in its diff, so its row reads `Edit <path>` with its line counts, and its calls report when they finish (✓ or ✗), as the other providers' do. Flashboard's chat also reads long turns calmly now; see `dashboard/CHANGELOG.md`.
 
 ## 1.34.2
