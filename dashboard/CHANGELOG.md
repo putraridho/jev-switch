@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.1
+
+Clickable links and menus that float clear of their panel.
+
 - **Links in the chat open in your browser.** A web link in a reply, a bare web address (`https://…`, `www.…`, `github.com/…`) in a reply or in your own message, opens in your default browser on a click, Enter or middle click. Only http and https addresses open; the app itself never navigates away. Links to files or anchors stay plain text with their address shown.
 - **Menus float clear of their panel.** A saved session's ⋯ menu (and every other overflow menu) now opens above the panels instead of being cut off by the sessions column, opens to the right when there is no room to the left, and stays inside the window. Right-click a saved session to open the same menu at the pointer. Each item shows its key (P pin, T tag, A archive) and the key runs it while the menu is open; the ⋯ stays lit while its menu is open, and a click no longer draws a focus ring on the first item.
 
