@@ -28,6 +28,7 @@ fn main() -> impl std::process::Termination {
         "chat_unqueue",
         "chat_mark_session",
         "app_quit",
+        "app_open_url",
         "mcp_list",
         "mcp_reload",
         "mcp_preview",

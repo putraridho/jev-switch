@@ -31,8 +31,10 @@ describe("Markdown", () => {
       "quoted",
     );
     expect(view.container.querySelector("hr")).not.toBeNull();
-    // A link is shown with its address and is never a navigable anchor.
-    expect(view.container.querySelector("a")).toBeNull();
+    // A web link is an anchor (WebLink opens it in the browser) and still shows its address.
+    expect(view.container.querySelector("a")?.getAttribute("href")).toBe(
+      "https://example.test",
+    );
     expect(view.container.textContent).toContain("docs (https://example.test)");
   });
 

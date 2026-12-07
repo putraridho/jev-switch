@@ -48,7 +48,8 @@
     tokensLine,
   } from "../lib/chat/session";
   import { copyText } from "../lib/actions";
-  import { addressRuns } from "../lib/markdown";
+  import { addressRuns, webHref } from "../lib/markdown";
+  import WebLink from "../lib/components/chat/WebLink.svelte";
   import { groupSteps, stepCounts } from "../lib/chat/steps";
   import {
     latestThought,
@@ -1191,8 +1192,11 @@
             <ChatTurn role="user" who="You" time={timeOf(msg.id)}>
               {#if msg.content.length > 0}
                 <div class="msg-body">
-                  {#each addressRuns(msg.content) as run, r (r)}{#if run.address}<span
-                        class="address">{run.text}</span
+                  {#each addressRuns(msg.content) as run, r (r)}{@const web =
+                      run.address
+                        ? webHref(run.text)
+                        : null}{#if web !== null}<WebLink href={web}
+                        >{run.text}</WebLink
                       >{:else}{run.text}{/if}{/each}
                 </div>
               {/if}
@@ -2001,11 +2005,6 @@
   }
   .msg-body.md {
     white-space: normal;
-  }
-  .address {
-    font-style: italic;
-    text-decoration: underline;
-    text-underline-offset: 2px;
   }
   .sent {
     display: flex;

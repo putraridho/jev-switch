@@ -70,6 +70,7 @@ fn capabilities_are_exactly_the_event_listeners_and_the_commands() {
             "allow-chat-unqueue",
             "allow-chat-mark-session",
             "allow-app-quit",
+            "allow-app-open-url",
             "allow-mcp-list",
             "allow-mcp-reload",
             "allow-mcp-preview",

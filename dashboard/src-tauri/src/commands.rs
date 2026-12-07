@@ -287,6 +287,19 @@ pub fn app_quit<R: Runtime>(app: AppHandle<R>, chat: State<'_, ChatServiceHandle
     Outcome::Ok { value: () }
 }
 
+/// Opens a web link from a reply in the person's browser (only `http` and `https`); the
+/// webview never follows a link itself.
+#[tauri::command]
+pub fn app_open_url(url: String) -> Outcome<()> {
+    if crate::browser::web_address(&url).is_err() {
+        return Outcome::Error { error: CommandError::InvalidArgument };
+    }
+    match crate::browser::open(&url) {
+        Ok(()) => Outcome::Ok { value: () },
+        Err(_) => Outcome::Error { error: CommandError::Internal },
+    }
+}
+
 // ---------- Settings › Workspace ----------
 
 /// The longest text a workspace command takes (a path, URL, command or rule).

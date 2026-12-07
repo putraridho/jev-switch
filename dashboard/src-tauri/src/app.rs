@@ -306,6 +306,7 @@ pub fn run() {
             commands::chat_unqueue,
             commands::chat_mark_session,
             commands::app_quit,
+            commands::app_open_url,
             commands::mcp_list,
             commands::mcp_reload,
             commands::mcp_preview,

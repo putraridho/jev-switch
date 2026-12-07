@@ -70,7 +70,10 @@ export type MockCall = {
     | "chatListDirs"
     | "chatUnqueue"
     | "chatMarkSession"
-    | "appQuit";
+    | "appQuit"
+    | "appOpenUrl";
+  /** The address `appOpenUrl` was asked to open. */
+  url?: string;
 };
 
 /** A client a test can drive: push snapshots, chat events, send routes, read the calls made. */
@@ -552,6 +555,10 @@ export function createMockClient(
     },
     appQuit: () => {
       calls.push({ command: "appQuit" });
+      return Promise.resolve({ status: "ok", value: null });
+    },
+    appOpenUrl: (url) => {
+      calls.push({ command: "appOpenUrl", url });
       return Promise.resolve({ status: "ok", value: null });
     },
     onQuitRequested: (cb) => {

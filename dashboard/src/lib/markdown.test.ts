@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseInline, parseMarkdown } from "./markdown";
+import { parseInline, parseMarkdown, webHref } from "./markdown";
 
 describe("parseMarkdown", () => {
   it("parses paragraphs and all heading levels", () => {
@@ -279,5 +279,24 @@ describe("parseMarkdown", () => {
     expect(result).toEqual([
       { kind: "paragraph", children: [{ kind: "text", text: source }] },
     ]);
+  });
+});
+
+describe("webHref", () => {
+  it("keeps web addresses and adds https to www. and github.com/", () => {
+    expect(webHref("https://a.dev/x?y=1")).toBe("https://a.dev/x?y=1");
+    expect(webHref("www.a.dev")).toBe("https://www.a.dev");
+    expect(webHref("github.com/a/b")).toBe("https://github.com/a/b");
+  });
+  it("leaves paths, anchors and other schemes alone", () => {
+    for (const href of [
+      "src/a.ts",
+      "#top",
+      "mailto:a@b.c",
+      "javascript:x",
+      "file:///a",
+    ]) {
+      expect(webHref(href)).toBeNull();
+    }
   });
 });

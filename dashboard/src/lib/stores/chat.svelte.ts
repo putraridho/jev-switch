@@ -261,6 +261,12 @@ export const chat = {
       return { status: "error", error: { code: "internal" } };
     return client.appQuit();
   },
+  /** Opens a web link from the chat in the person's browser; whether it did. */
+  async openLink(url: string): Promise<boolean> {
+    if (client === null) return false;
+    const result = await client.appOpenUrl(url);
+    return result.status === "ok";
+  },
   /** Whether there are older sessions to load. */
   get historyHasMore(): boolean {
     return historyNext !== null;

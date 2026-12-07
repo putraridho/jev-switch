@@ -689,6 +689,17 @@ export function taskItem(
   };
 }
 
+/** The web address a link or a bare address points at, ready for the browser (`www.` and
+ * `github.com/` gain `https://`), or `null` when it is not a web address (a path, `mailto:`,
+ * an anchor). */
+export function webHref(text: string): string | null {
+  const trimmed = text.trim();
+  if (/^https?:\/\/\S+$/i.test(trimmed)) return trimmed;
+  if (/^(?:www\.|github\.com\/)\S+$/i.test(trimmed))
+    return `https://${trimmed}`;
+  return null;
+}
+
 /** Plain text cut into runs, web addresses marked, so a prompt can set its links in the
  * calm style (italic, underlined) without parsing it as Markdown. */
 export function addressRuns(

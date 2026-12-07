@@ -18,6 +18,7 @@ import { chat, initChat } from "../lib/stores/chat.svelte";
 import { initUsage } from "../lib/stores/usage.svelte";
 import { stubPopover, stubResizeObserver } from "../lib/test-support";
 import Chat from "./Chat.svelte";
+import Markdown from "../lib/components/chat/Markdown.svelte";
 
 // The side panels measure themselves (bind:clientWidth).
 beforeEach(stubResizeObserver);
@@ -675,6 +676,27 @@ describe("Chat screen: turns, queue, approvals and sessions", () => {
       expect(document.activeElement).toBe(change);
     });
     stop();
+  });
+
+  it("a reply's web links open in the browser, never in the app", async () => {
+    const opened = await open("conversation");
+    render(Markdown, {
+      text: "Read [the docs](https://svelte.dev/docs), see www.example.com/a and [a file](src/a.ts).",
+    });
+    await userEvent.click(screen.getByRole("link", { name: "the docs" }));
+    await userEvent.click(
+      screen.getByRole("link", { name: "www.example.com/a" }),
+    );
+    const urls = opened.client.calls
+      .filter((c) => c.command === "appOpenUrl")
+      .map((c) => c.url);
+    expect(urls).toEqual([
+      "https://svelte.dev/docs",
+      "https://www.example.com/a",
+    ]);
+    expect(screen.queryByRole("link", { name: "a file" })).toBeNull();
+    expect(location.hash).not.toContain("svelte.dev");
+    opened.stop();
   });
 
   it("pins and archives a saved session through the engine", async () => {

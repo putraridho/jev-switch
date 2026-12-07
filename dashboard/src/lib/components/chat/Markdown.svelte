@@ -1,16 +1,20 @@
 <!-- Minimal standard Markdown for chat replies: paragraphs, headings, fenced code, lists,
      quotes, rules, inline code, bold, italic and links. Rendered from a typed tree, never
-     from HTML (the CSP and the lint rules forbid {@html}). A link shows its address and is
-     not clickable: a click would navigate the app's own webview. -->
+     from HTML (the CSP and the lint rules forbid {@html}). A web link, and a bare web
+     address in the text, opens in the person's browser (WebLink); a link elsewhere (a path,
+     an anchor) shows its address and stays plain. -->
 <script lang="ts">
   import { copyText } from "../../actions";
   import {
+    addressRuns,
     parseMarkdown,
+    webHref,
     taskItem,
     type Block,
     type Inline,
   } from "../../markdown";
   import { keyboardScroll } from "./scroll";
+  import WebLink from "./WebLink.svelte";
 
   let { text }: { text: string } = $props();
 
@@ -29,15 +33,26 @@
 
 {#snippet inlines(
   nodes: readonly Inline[],
-)}{#each nodes as node, i (i)}{#if node.kind === "text"}{node.text}{:else if node.kind === "code"}<code
-        class="md-inline-code">{node.text}</code
+)}{#each nodes as node, i (i)}{#if node.kind === "text"}{@render plainText(
+        node.text,
+      )}{:else if node.kind === "code"}<code class="md-inline-code"
+        >{node.text}</code
       >{:else if node.kind === "strong"}<strong
         >{@render inlines(node.children)}</strong
       >{:else if node.kind === "em"}<em>{@render inlines(node.children)}</em
-      >{:else}<span class="md-link">{@render inlines(node.children)}</span
-      >{#if plain(node.children) !== node.href}<span class="md-href"
+      >{:else}{@const web = webHref(node.href)}{#if web !== null}<WebLink
+          href={web}>{@render inlines(node.children)}</WebLink
+        >{:else}<span class="md-link">{@render inlines(node.children)}</span
+        >{/if}{#if plain(node.children) !== node.href}<span class="md-href"
           >{` (${node.href})`}</span
         >{/if}{/if}{/each}{/snippet}
+
+{#snippet plainText(
+  value: string,
+)}{#each addressRuns(value) as run, r (r)}{@const web = run.address
+      ? webHref(run.text)
+      : null}{#if web !== null}<WebLink href={web}>{run.text}</WebLink
+      >{:else}{run.text}{/if}{/each}{/snippet}
 
 {#snippet blockList(items: readonly Block[])}
   {#each items as block, i (i)}

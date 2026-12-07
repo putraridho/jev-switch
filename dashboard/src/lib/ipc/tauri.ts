@@ -124,6 +124,11 @@ export function createTauriClient(): IpcClient {
         status: "error",
         error: { code: "internal" },
       })),
+    appOpenUrl: (url) =>
+      invoke<Outcome<null>>("app_open_url", { url }).catch(() => ({
+        status: "error",
+        error: { code: "internal" },
+      })),
     onQuitRequested: (cb) =>
       listen("quit_requested", () => {
         cb();

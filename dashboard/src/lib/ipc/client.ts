@@ -71,6 +71,8 @@ export interface IpcClient extends WorkspaceClient {
   ): Promise<WorkspaceOutcome<ChatHistoryEntry>>;
   /** "Stop and quit": stops a running turn (what streamed is kept) and quits the app. */
   appQuit(): Promise<Outcome<null>>;
+  /** Opens a web link (http or https only) in the person's browser. */
+  appOpenUrl(url: string): Promise<Outcome<null>>;
   /** The shell asks to quit while a turn runs: the UI confirms, then calls `appQuit`. */
   onQuitRequested(cb: () => void): Promise<() => void>;
   /** Opens a saved session from the history and carries on from it. */
