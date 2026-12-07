@@ -56,6 +56,44 @@
   --space-12: 3rem; /* 48 */
   --space-14: 3.5rem; /* 56 */
   --space-18: 4.5rem; /* 72 */
+  /* Settings v3 measures (SettingsV3.tsx): the in-between steps its panels, rows and
+     controls use. */
+  --space-0-75: 0.1875rem; /* 3 */
+  --space-1-25: 0.3125rem; /* 5 */
+  --space-1-5: 0.375rem; /* 6 */
+  --space-1-75: 0.4375rem; /* 7 */
+  --space-2-25: 0.5625rem; /* 9 */
+  --space-2-5: 0.625rem; /* 10 */
+  --space-3-5: 0.875rem; /* 14 */
+  --space-4-5: 1.125rem; /* 18 */
+  --space-7: 1.75rem; /* 28 */
+  --space-9: 2.25rem; /* 36 */
+  --space-10: 2.5rem; /* 40 */
+  --space-11: 2.75rem; /* 44 */
+  --line-1: 1;
+  --line-title: 1.1;
+  --line-drill: 1.2;
+  --line-normal: normal;
+  --line-17: 1.0625rem;
+  --line-18: 1.125rem;
+  --line-19: 1.1875rem;
+  --line-21: 1.3125rem;
+  --line-22: 1.375rem;
+  --line-30: 1.875rem;
+  --line-42: 2.625rem;
+  --text-10: 0.625rem;
+  --text-17: 1.0625rem;
+  --text-18: 1.125rem;
+  --text-20: 1.25rem;
+  --text-28: 1.75rem;
+  --text-30: 1.875rem;
+  --text-32: 2rem;
+  --text-34: 2.125rem;
+  --weight-bold: 700;
+  --radius-2: 2px;
+  --radius-nav: 7px;
+  --radius-sheet: 0.875rem;
+  --waffle-cell-margin: 17%;
 
   /* Fluid page spacing (system sheet 6). Rows (40) and controls (32) stay fixed. */
   --page-x: clamp(1rem, 0.3333rem + 3.3333vw, 3rem); /* 16 -> 48 */
@@ -70,6 +108,7 @@
   --settings-nav-w: 14.5rem; /* v3 left nav, 232 */
   --settings-column: 40rem;
   --settings-content-max: 47.5rem; /* v3 page content, 760 */
+  --settings-title: 2.5rem; /* v3 page title: 40, 34 medium, 30 compact and short */
   --meter-col-max: 20rem; /* Usage: at most 4 meters, each column at most 20rem */
   --drawer-w: 26.25rem; /* 420: detail drawer and side panel */
   --toast-max: 26.25rem; /* 420 */
@@ -79,6 +118,7 @@
 
   /* Panels and rows (Settings v3 3). Paper panels on the desk tone, no shadow. */
   --panel-pad: 1.25rem; /* 20, 14 at compact */
+  --panel-head-top: 1rem; /* 16 above a panel's title, 14 at compact */
   --panel-gap: 1.5rem; /* 24, 16 at compact */
   --row-min-h: 3.5rem; /* 56: a setting row */
   --row-dependent-min-h: 3rem; /* 48: a row under a master switch */
@@ -382,6 +422,7 @@
   --color-mark: #f2e2a9;
   /* Only popovers, menus and a condensed sticky header get a shadow; panels never do. */
   --elev-menu: 0 12px 32px #26262a0f;
+  --elev-sticky: 0 6px 12px -10px #26262a0f; /* the condensed page head */
   --elev-dialog: 0 12px 40px #26262a33;
 }
 
@@ -444,6 +485,7 @@
     --color-added: #9ccb8a;
     --color-mark: #5b4a1a;
     --elev-menu: 0 12px 32px #00000040;
+    --elev-sticky: 0 6px 12px -10px #00000040;
     --elev-dialog: 0 12px 40px #00000066;
   }
 }
@@ -473,6 +515,7 @@
   --color-added: #9ccb8a;
   --color-mark: #5b4a1a;
   --elev-menu: 0 12px 32px #00000040;
+  --elev-sticky: 0 6px 12px -10px #00000040;
   --elev-dialog: 0 12px 40px #00000066;
 }
 
@@ -501,6 +544,7 @@
   --color-added: #2f6b27;
   --color-mark: #f2e2a9;
   --elev-menu: 0 12px 32px #26262a0f;
+  --elev-sticky: 0 6px 12px -10px #26262a0f; /* the condensed page head */
   --elev-dialog: 0 12px 40px #26262a33;
 }
 
@@ -545,6 +589,43 @@
     --usage-heading-gap: var(--space-2);
   }
 }
+@media (--medium) {
+  :root {
+    --settings-title: 2.125rem;
+  }
+}
+@media (--compact) {
+  :root {
+    --settings-title: 1.875rem;
+  }
+}
+@media (--short) {
+  :root {
+    --settings-title: 1.875rem;
+  }
+}
+/* Settings frames draw the header 24 from the window edge, the legend 16 after the
+   wordmark, and the bar 48 / 44 / 40 tall above its rule (settings-*.png). */
+body:has(.settings) {
+  --header-extra: var(--rule);
+  /* The header stays while Settings scrolls under it (settings-limits-scrolled). */
+  --header-position: sticky;
+  --header-z: 4;
+  --header-stuck: calc(var(--header-bar-h) + var(--header-extra));
+}
+@media (--medium-up) {
+  body:has(.settings) {
+    --header-x: var(--space-6);
+    --header-max: none;
+    --header-legend-gap: var(--space-4);
+  }
+}
+@media (--compact) {
+  body:has(.settings) {
+    --header-x-start: 0.875rem;
+    --header-x: 0.625rem;
+  }
+}
 body:has(.usage-page) {
   --header-x: var(--usage-x);
   --header-max: calc(var(--usage-max) + 2 * var(--usage-x));
@@ -554,7 +635,9 @@ body:has(.usage-page) {
   :root {
     --header-bar-h: 2.75rem;
     --panel-pad: 0.875rem;
+    --panel-head-top: 0.875rem;
     --panel-gap: 1rem;
+    --row-indent: 0.875rem;
   }
 }
 

@@ -60,7 +60,7 @@
     gap: var(--space-2);
     min-width: 0;
     height: var(--control-h);
-    padding-inline: var(--space-3) var(--space-1);
+    padding-inline: var(--space-2-5); /* 10 */
     background: var(--color-paper);
     border: var(--outline) solid var(--color-border-strong);
     border-radius: var(--radius-control);
@@ -77,7 +77,9 @@
 
   .icon {
     flex-shrink: 0;
-    color: var(--color-muted);
+    color: var(
+      --color-border-strong
+    ); /* a decorative glyph (aria-hidden), faint */
     font-size: var(--text-micro);
   }
 
@@ -103,7 +105,7 @@
 
   .hint {
     flex-shrink: 0;
-    padding-inline: var(--space-2);
+    padding-inline: 0;
     color: var(--color-muted);
     font-family: var(--font-sans);
     font-size: var(--text-micro);
@@ -113,8 +115,10 @@
     flex-shrink: 0;
     min-width: var(--control-sm-h);
     min-height: var(--control-sm-h);
+    margin-inline-end: calc(-1 * var(--space-2));
     padding: 0;
     color: var(--color-muted);
+    font-size: var(--text-micro);
   }
 
   @media (forced-colors: active) {

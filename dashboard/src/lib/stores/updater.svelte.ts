@@ -7,7 +7,7 @@ import type { IpcClient } from "../ipc/client";
 export type UpdateState =
   | { phase: "idle" }
   | { phase: "checking" }
-  | { phase: "up_to_date"; version: string }
+  | { phase: "up_to_date"; version: string; checkedAt: number }
   | { phase: "available"; info: UpdateInfo; version: string }
   | { phase: "installing"; version: string }
   | { phase: "installed"; version: string; restartRequired: boolean }
@@ -57,6 +57,7 @@ class UpdaterStore {
       this.state = {
         phase: "up_to_date",
         version: formatSemver(info.current),
+        checkedAt: Date.now(),
       };
     }
   }
@@ -80,6 +81,7 @@ class UpdaterStore {
       this.state = {
         phase: "up_to_date",
         version: formatSemver(outcome.value.version),
+        checkedAt: Date.now(),
       };
     }
   }

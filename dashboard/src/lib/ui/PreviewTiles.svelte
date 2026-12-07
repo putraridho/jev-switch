@@ -55,7 +55,7 @@
   .tiles {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--gutter);
+    gap: var(--space-4);
     min-width: 0;
     margin: 0;
     padding: 0;
@@ -101,20 +101,42 @@
     outline-offset: 2px;
   }
 
+  /* SettingsV3 ThemeTile: a 16 px radio (1.5 px faint ring; ink with an 8 px dot when
+     chosen), 7 before the word. */
   .choice {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-1-75);
     min-width: 0;
-    min-height: var(--hit-min);
   }
 
   input {
     flex-shrink: 0;
-    width: var(--box);
-    height: var(--box);
+    width: var(--space-4);
+    height: var(--space-4);
     margin: 0;
-    accent-color: var(--color-ink);
+    border: 1.5px solid var(--color-border-strong);
+    border-radius: var(--radius-full);
+    appearance: none;
+  }
+
+  input:checked {
+    border-color: var(--color-ink);
+    background: radial-gradient(
+      circle,
+      var(--color-ink) 0 0.25rem,
+      transparent 0.2813rem
+    );
+  }
+
+  input:focus-visible {
+    outline: none;
+  }
+
+  @media (forced-colors: active) {
+    input {
+      appearance: auto;
+    }
   }
 
   .label {
@@ -127,7 +149,13 @@
   }
 
   .on .label {
-    font-weight: var(--text-sm-weight-strong);
+    font-weight: var(--text-md-weight-strong);
+  }
+
+  @media (--compact) {
+    .tiles {
+      gap: var(--space-2-5);
+    }
   }
 
   .tiles:disabled .tile {

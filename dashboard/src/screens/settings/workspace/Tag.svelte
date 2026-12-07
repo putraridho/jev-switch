@@ -20,7 +20,7 @@
     align-items: center;
     gap: var(--space-1);
     height: 1.25rem;
-    padding-inline: var(--space-2);
+    padding-inline: var(--space-1-75); /* 7 */
     color: var(--color-muted);
     background: var(--color-chip);
     border-radius: var(--radius-pill);

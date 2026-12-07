@@ -40,16 +40,17 @@
   }
 
   dt {
+    padding-top: var(--rule);
     color: var(--color-muted);
     font-size: var(--text-micro);
-    line-height: var(--text-sm-line);
+    line-height: var(--line-normal);
   }
 
   dd {
     min-width: 0;
     margin: 0;
     font-size: var(--text-sm);
-    line-height: var(--text-sm-line);
+    line-height: var(--line-19);
     overflow-wrap: anywhere;
   }
 
@@ -59,6 +60,9 @@
   }
 
   @media (--compact) {
+    .facts {
+      gap: var(--space-3);
+    }
     .fact {
       grid-template-columns: minmax(0, 1fr);
       gap: var(--space-1);

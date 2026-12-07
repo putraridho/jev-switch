@@ -47,7 +47,7 @@
   }
 </script>
 
-<Dialog title="Change the workspace folder" {onclose}>
+<Dialog v3 title="Change the workspace folder" {onclose}>
   <p class="lead">
     MCP servers, skills and permissions apply to this folder. Chat works in it
     too.

@@ -39,7 +39,7 @@ describe("MCP list grouping", () => {
       ["all", 7],
       ["connected", 3],
       ["needs", 2],
-      ["off", 1],
+      ["off", 2],
     ]);
   });
 
@@ -110,15 +110,11 @@ describe("skills and permissions grouping", () => {
         "/workspace/project",
       ).plain;
     expect(rule("Bash(cargo test:*)")).toBe("Run any cargo test command");
-    expect(rule("Bash(git log --oneline -5)")).toBe(
-      "Run exactly git log --oneline -5",
-    );
+    expect(rule("Bash(git log --oneline -5)")).toBe("Run exactly this command");
     expect(rule("Edit(//workspace/project/dashboard/src/**)")).toBe(
       "Edit files in dashboard/src",
     );
-    expect(rule("Read(//home/me/notes/**)")).toBe(
-      "Read files in /home/me/notes",
-    );
+    expect(rule("Read(//home/me/notes/**)")).toBe("Read files in ~/notes");
     expect(rule("WebFetch")).toBe("WebFetch");
     expect(matchesText(["Bash(ls:*)", "Run any ls command"], "any LS")).toBe(
       true,

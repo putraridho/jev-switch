@@ -9,6 +9,8 @@
     pages,
     type PageKey,
   } from "../../lib/settings/pages";
+  import { homeShort } from "../../lib/format";
+  import { chat } from "../../lib/stores/chat.svelte";
   import Glyph from "./Glyph.svelte";
   import SearchField from "./SearchField.svelte";
   import { navMeta } from "./status.svelte";
@@ -22,6 +24,7 @@
   const { current, ongo }: Props = $props();
 
   const uid = $props.id();
+  const folder = $derived(homeShort(chat.state.workspace));
   let open = $state(false);
   let button = $state<HTMLButtonElement | null>(null);
   let menu = $state<HTMLElement | null>(null);
@@ -119,7 +122,11 @@
       >
         {#each groups as group (group.key)}
           <div class="menu-group" role="group" aria-label={group.label}>
-            <span class="menu-label" aria-hidden="true">{group.label}</span>
+            <span class="menu-label" aria-hidden="true"
+              >{group.label}{#if group.key === "workspace"}<span
+                  class="menu-folder">{folder}</span
+                >{/if}</span
+            >
             {#each group.pages as page (page)}
               {@const meta = navMeta(page)}
               <button
@@ -137,7 +144,9 @@
                 <span class="name">{pages[page].title}</span>
                 <span class="meta">
                   {#if meta.mark !== null}<StatusMark kind={meta.mark} />{/if}
-                  {#if meta.count !== null}{meta.count}{/if}
+                  {#if meta.count !== null}<span
+                      class:mono={page === "diagnostics"}>{meta.count}</span
+                    >{/if}
                 </span>
               </button>
             {/each}
@@ -154,7 +163,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    padding-bottom: var(--space-4);
+    padding-bottom: var(--space-5);
   }
 
   .picker {
@@ -164,7 +173,7 @@
   }
 
   .trigger {
-    gap: var(--space-2);
+    gap: var(--space-2-5);
     max-width: 100%;
     min-height: 2.25rem;
     padding-inline: var(--space-3);
@@ -185,7 +194,9 @@
   }
 
   .slash {
-    color: var(--color-muted);
+    color: var(
+      --color-border-strong
+    ); /* a decorative glyph (aria-hidden), faint */
   }
 
   .page {
@@ -197,24 +208,30 @@
   }
 
   .caret {
+    margin-inline-start: var(--space-1);
     color: var(--color-muted);
-    font-size: var(--text-micro);
+    font-size: var(--text-axis);
   }
 
   .search {
-    flex: 0 1 13.75rem;
-    min-width: 8rem;
+    flex: 0 0 13.75rem;
     margin-inline-start: auto;
+  }
+
+  @media (--medium-narrow) {
+    .search {
+      flex-basis: 10rem;
+    }
   }
 
   .menu {
     position: absolute;
-    top: calc(100% + var(--space-2));
+    top: calc(100% + 0.375rem);
     left: 0;
     z-index: 10;
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-2-5);
     width: min(18.75rem, calc(100vw - 2 * var(--space-6)));
     padding: var(--space-2);
     background: var(--color-paper);
@@ -232,15 +249,27 @@
   }
 
   .menu-label {
-    padding: calc(var(--space-1) / 2) var(--space-2) var(--space-1);
+    display: flex;
+    gap: var(--space-2);
+    padding: var(--space-half) var(--space-2) var(--space-1);
+    line-height: var(--line-normal);
     color: var(--color-muted);
     font-size: var(--text-micro);
     font-weight: var(--text-md-weight-strong);
   }
 
+  .mono {
+    font-family: var(--font-mono);
+  }
+
+  .menu-folder {
+    font-family: var(--font-mono);
+    font-weight: var(--text-md-weight);
+  }
+
   .menu-item {
     justify-content: flex-start;
-    gap: var(--space-2);
+    gap: var(--space-2-5);
     min-height: var(--control-h);
     padding-inline: var(--space-2);
     border: 0;

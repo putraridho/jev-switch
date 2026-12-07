@@ -2,6 +2,7 @@
 // grouped by scope with the file each group lives in, filter chips with counts, a text
 // filter, and the status word of each row. Pure functions of the lists.
 
+import { homeShort } from "../format";
 import type { StatusKind } from "../ui/types";
 import type {
   McpGroup,
@@ -144,8 +145,14 @@ export function mcpFilters(list: McpList): FilterChip<McpFilter>[] {
     ["all", "All", () => true],
     ["connected", "Connected", (s) => s.health === "connected"],
     ["needs", "Needs you", needsYou],
-    ["off", "Off", (s) => s.health === "disabled"],
+    ["off", "Off", offOrQuiet],
   ]);
+}
+
+/** The rest (SettingsV3: All 7 = Connected 3 + Needs you 2 + Off 2): turned off, or a
+    server its provider does not report on. */
+function offOrQuiet(server: McpServerView): boolean {
+  return server.health === "disabled" || server.health === "not_checked";
 }
 
 function mcpPasses(server: McpServerView, filter: McpFilter): boolean {
@@ -157,7 +164,7 @@ function mcpPasses(server: McpServerView, filter: McpFilter): boolean {
     case "needs":
       return needsYou(server);
     case "off":
-      return server.health === "disabled";
+      return offOrQuiet(server);
   }
 }
 
@@ -209,6 +216,13 @@ export function skillFilters(list: SkillList): FilterChip<SkillFilter>[] {
     ["on", "On", (s) => s.enabled],
     ["problems", "Problems", (s) => s.problem !== null],
   ]);
+}
+
+/** A path inside the workspace written from the workspace (".jev/skills"), else whole. */
+export function inWorkspace(path: string, workspace: string): string {
+  return workspace !== "" && path.startsWith(`${workspace}/`)
+    ? path.slice(workspace.length + 1)
+    : path;
 }
 
 /** The folder a skill's `SKILL.md` is in. */
@@ -284,13 +298,15 @@ export type RuleMeaning = {
   kind: "Command" | "Edit" | "Read" | "Folder" | "Tool";
   /** "cargo test with any arguments". */
   matches: string;
+  /** A short note after it in a row ("Exact command only"), when there is one. */
+  note: string | null;
 };
 
 function shortPath(path: string, workspace: string): string {
   const clean = path.replace(/^\/\//, "/").replace(/\/\*\*$/, "");
   if (clean.startsWith(`${workspace}/`))
     return clean.slice(workspace.length + 1);
-  return clean;
+  return homeShort(clean);
 }
 
 /** Reads `Bash(cargo test:*)`, `Edit(//…/**)`, `Read(…)` or a folder in plain words. */
@@ -303,6 +319,7 @@ export function ruleMeaning(
       plain: `Read and edit files in ${rule.rule}`,
       kind: "Folder",
       matches: `Everything under ${rule.rule}`,
+      note: "Extra folder agents may use",
     };
   }
   const call = /^(\w+)\((.*)\)$/.exec(rule.rule);
@@ -316,11 +333,13 @@ export function ruleMeaning(
           plain: `Run any ${command} command`,
           kind: "Command",
           matches: `${command} with any arguments`,
+          note: null,
         }
       : {
-          plain: `Run exactly ${command}`,
+          plain: "Run exactly this command",
           kind: "Command",
           matches: `${command}, exactly`,
+          note: "Exact command only",
         };
   }
   if (tool === "Edit" || tool === "Write") {
@@ -329,6 +348,7 @@ export function ruleMeaning(
       plain: `Edit files in ${where}`,
       kind: "Edit",
       matches: `Files under ${where}`,
+      note: "Edits in this folder",
     };
   }
   if (tool === "Read") {
@@ -337,12 +357,14 @@ export function ruleMeaning(
       plain: `Read files in ${where}`,
       kind: "Read",
       matches: `Files under ${where}`,
+      note: "Extra folder agents may read",
     };
   }
   return {
     plain: tool === undefined ? rule.rule : `Use ${tool}`,
     kind: "Tool",
     matches: rule.rule,
+    note: null,
   };
 }
 

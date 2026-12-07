@@ -5,6 +5,7 @@
 import { clock } from "../../lib/stores/clock.svelte";
 import { queries } from "../../lib/stores/queries";
 import { settings } from "../../lib/stores/settings.svelte";
+import { updater } from "../../lib/stores/updater.svelte";
 import { usage } from "../../lib/stores/usage.svelte";
 import { providerOrder } from "../../lib/copy";
 import type { Diagnostics } from "../../lib/ipc/bindings/Diagnostics";
@@ -67,7 +68,6 @@ export function providerStatuses(): {
       provider,
       usage.snapshot?.providers.find((item) => item.provider === provider),
       clock.now,
-      settings.value.hour_cycle,
     ),
   }));
 }
@@ -175,7 +175,7 @@ export function pageSummary(page: PageKey): SummaryPart[] {
           mark: null,
           text:
             diag.state === "ready"
-              ? `Version ${diag.value.app_version}`
+              ? `Version ${diag.value.app_version}${updater.state.phase === "up_to_date" ? ", up to date" : ""}`
               : "Version and data sources",
         },
       ];

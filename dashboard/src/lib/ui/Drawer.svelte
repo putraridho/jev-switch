@@ -20,9 +20,13 @@
     /** Where focus goes on close, when not back to the opener. */
     returnFocus?: () => HTMLElement | null;
     children: Snippet;
+    /** No drawn header: the content draws its own title and ✕ (a Settings detail card
+        on the desk tone, 12 from the edges). */
+    bare?: boolean;
   }
 
   const {
+    bare = false,
     open = true,
     label,
     edge = "right",
@@ -52,17 +56,24 @@
 {#if presence.mounted}
   <dialog
     class="layer"
+    class:bare
     class:leaving={presence.leaving}
     bind:this={dialog}
-    aria-labelledby="{uid}-title"
+    aria-labelledby={bare ? undefined : `${uid}-title`}
+    aria-label={bare ? label : undefined}
   >
     <div class="scrim" role="presentation" onclick={onclose}></div>
-    <div class="drawer" class:left={edge === "left"} bind:this={panel}>
-      <header>
-        <h2 id="{uid}-title">{label}</h2>
-        {#if actions}{@render actions()}{/if}
-        <IconButton label="Close" icon="close" quiet onclick={onclose} />
-      </header>
+    <div
+      class="drawer"
+      class:left={edge === "left"}
+      class:bare
+      bind:this={panel}
+    >
+      {#if !bare}<header>
+          <h2 id="{uid}-title">{label}</h2>
+          {#if actions}{@render actions()}{/if}
+          <IconButton label="Close" icon="close" quiet onclick={onclose} />
+        </header>{/if}
       <div class="body">{@render children()}</div>
     </div>
   </dialog>
@@ -160,10 +171,31 @@
     overflow-y: auto;
   }
 
+  /* A Settings detail drawer opens under the app header (SettingsV3: the drawer and its
+     scrim cover the content area only). */
+  .layer.bare .scrim,
+  .drawer.bare {
+    top: calc(var(--header-bar-h) + var(--header-extra, 0px));
+  }
+
+  .drawer.bare {
+    background: var(--color-desk);
+  }
+
+  .drawer.bare .body {
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-3);
+  }
+
   @media (--medium-up) {
     .drawer {
       width: min(var(--drawer-w), calc(100vw - var(--space-14)));
       border-inline-start: var(--rule) solid var(--color-rule);
+    }
+    .drawer.bare {
+      width: min(var(--drawer-w), calc(100vw - var(--space-12)));
+      border-inline-start: 0;
     }
     .drawer.left {
       border-inline-start: 0;

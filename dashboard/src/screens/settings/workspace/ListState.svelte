@@ -54,19 +54,19 @@
     flex-direction: column;
     align-items: flex-start;
     gap: var(--space-3);
-    padding: var(--space-8) var(--panel-pad) var(--space-8);
+    padding: var(--space-10) var(--panel-pad) var(--space-11);
     background: var(--color-panel);
     border: var(--rule) solid var(--color-rule);
     border-radius: var(--radius-panel);
   }
 
   .state > :global(*) {
-    max-width: 29rem;
+    max-width: 28.75rem;
   }
 
   h2 {
     margin: 0;
-    font-size: var(--text-wordmark);
+    font-size: var(--space-4);
     font-weight: var(--text-md-weight-strong);
   }
 

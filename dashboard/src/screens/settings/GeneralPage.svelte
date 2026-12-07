@@ -11,6 +11,7 @@
   import { behaviourId } from "../../lib/shortcuts";
   import { usage } from "../../lib/stores/usage.svelte";
   import Panel from "../../lib/ui/Panel.svelte";
+  import { viewport } from "../../lib/viewport.svelte";
   import DangerZone from "./DangerZone.svelte";
   import Glyph from "./Glyph.svelte";
   import PageHead from "./PageHead.svelte";
@@ -70,7 +71,7 @@
     <Panel
       title="Shown on Usage"
       purpose="Turn a provider off to hide it from Usage."
-      action={checkAll}
+      action={viewport.compact ? undefined : checkAll}
     >
       {#each providerOrder as provider (provider)}
         <SettingItem id="provider-{provider}" />
@@ -138,7 +139,7 @@
       title="Always on"
       purpose="These work whatever the switch above says. Press ? anywhere to see them all."
     >
-      <div class="keys">
+      <div class="keys always">
         {#each keyRows(false) as id (id)}<SettingItem {id} />{/each}
       </div>
     </Panel>
@@ -151,8 +152,10 @@
         unaffected. Try again; if it keeps failing, restart Flashboard from the
         tray.
       </p>
-      <button type="button" onclick={() => void diagnostics.load()}
-        >↻ Retry</button
+      <button
+        type="button"
+        class="strong"
+        onclick={() => void diagnostics.load()}>↻ Retry</button
       >
     </div>
   {:else}
@@ -201,7 +204,11 @@
   .keys {
     display: flex;
     flex-direction: column;
-    margin-bottom: var(--space-1);
+    margin-bottom: var(--space-1-5);
+  }
+
+  .always {
+    margin-top: var(--space-2-5);
   }
 
   .keys:focus {
@@ -212,8 +219,8 @@
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: var(--space-3);
-    padding: var(--space-8) var(--panel-pad);
+    gap: var(--space-2-5);
+    padding: var(--space-9) var(--panel-pad);
     background: var(--color-panel);
     border: var(--rule) solid var(--color-rule);
     border-radius: var(--radius-panel);
@@ -230,7 +237,7 @@
   }
 
   .failed p {
-    max-width: 26rem;
+    max-width: 26.25rem;
     color: var(--color-muted);
   }
 </style>

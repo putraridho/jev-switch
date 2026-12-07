@@ -21,14 +21,14 @@
   .banner {
     display: flex;
     align-items: flex-start;
-    gap: var(--space-3);
-    padding: var(--space-2) var(--space-3);
+    gap: var(--space-2-5);
+    padding: var(--space-2-5) var(--space-3-5);
     background: var(--color-paper);
     border: var(--rule) solid var(--color-rule);
     border-radius: var(--radius-tile);
     box-shadow: inset var(--bar-selected) 0 0 var(--color-ink);
     font-size: var(--text-sm);
-    line-height: var(--text-sm-line);
+    line-height: var(--line-19);
   }
 
   .added {

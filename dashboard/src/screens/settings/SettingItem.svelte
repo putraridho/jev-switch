@@ -6,8 +6,13 @@
   import { SvelteDate } from "svelte/reactivity";
   import { router } from "../../lib/router.svelte";
   import { providerHint, providerName, providerOrder } from "../../lib/copy";
-  import { bytesLabel, realSources, sourceName } from "../../lib/diagnostics";
-  import { age, timeOfDay } from "../../lib/format";
+  import {
+    bytesLabel,
+    failureWord,
+    sentenceCase,
+    sourceWhere,
+  } from "../../lib/diagnostics";
+  import { ago, timeOfDay } from "../../lib/format";
   import type { HourCycle } from "../../lib/ipc/bindings/HourCycle";
   import type { ProviderKey } from "../../lib/ipc/bindings/ProviderKey";
   import type { SourceDiag } from "../../lib/ipc/bindings/SourceDiag";
@@ -116,21 +121,31 @@
   const diag = $derived(diagnostics.current);
 
   function sourceState(item: SourceDiag): { kind: StatusKind; text: string } {
-    const hour = edits.get("hour_cycle");
+    if (item.source === "grok_none")
+      return { kind: "unchecked", text: "No source to read" };
     if (item.last_error !== null && item.failures > 0)
       return {
         kind: item.last_error === "not_logged_in" ? "stale" : "error",
         text:
           item.last_ok_at === null
             ? `Last try: ${errorWord(item.last_error)}`
-            : `${errorWord(item.last_error)} · last read ${age(item.last_ok_at, clock.now, hour)}`,
+            : `${sentenceCase(failureWord(item.last_error))} · last read ${ago(item.last_ok_at, clock.now)}`,
       };
     if (item.last_ok_at === null)
       return { kind: "unchecked", text: "Not read yet" };
     return {
       kind: "ok",
-      text: `Read ${age(item.last_ok_at, clock.now, hour)}`,
+      text: `Read ${ago(item.last_ok_at, clock.now)}`,
     };
+  }
+
+  /** "checked today 9:12 AM", or how long ago on another day. */
+  function checkedWords(at: number): string {
+    const today =
+      new Date(clock.now).toDateString() === new Date(at).toDateString();
+    return today
+      ? `checked today ${timeOfDay(at, edits.get("hour_cycle"))}`
+      : `checked ${ago(at, clock.now)}`;
   }
 
   type SwitchKey =
@@ -166,6 +181,8 @@
     label={providerName[provider]}
     helper={providerHint[provider]}
     highlight={query}
+    strong
+    top
   >
     {#snippet tag()}
       {#if status.plan !== null}<span class="plan">{status.plan}</span>{/if}
@@ -173,7 +190,9 @@
     {#snippet meta()}
       <span class="meta-line">
         <StatusChip kind={status.kind} label={status.word} />
-        <span class="when" class:alert={status.alert}>{status.when}</span>
+        <span class="when" class:alert={status.alert} title={status.when}
+          >{status.when}</span
+        >
       </span>
     {/snippet}
     {#snippet control(ids: RowIds)}
@@ -214,6 +233,7 @@
   </SettingRow>
   {#if confirming}
     <Dialog
+      v3
       title="Turn on the Claude live check?"
       role="alertdialog"
       onclose={() => void closeConfirm()}
@@ -305,6 +325,9 @@
     stack
     highlight={query}
   >
+    {#snippet helperView()}Resets read <span class="example">{example}</span>
+      with
+      {clockName} here.{/snippet}
     {#snippet control()}
       <SegmentedControl
         legend="Clock"
@@ -367,7 +390,7 @@
     <span class="does"><Highlight text={shortcut.does} {query} /></span>
   </div>
 {:else if id === "version"}
-  <SettingRow {label} highlight={query}>
+  <SettingRow {label} highlight={query} variant="fact">
     {#snippet control()}
       <span class="value mono"
         >{diag.state === "ready" ? diag.value.app_version : "…"}</span
@@ -376,10 +399,11 @@
   </SettingRow>
 {:else if id === "updates"}
   {@const u = updater.state}
+  {@const checked = u.phase === "up_to_date" ? checkedWords(u.checkedAt) : ""}
   <SettingRow
     {label}
     helper={u.phase === "up_to_date"
-      ? `Up to date (${u.version}).`
+      ? `Up to date · ${checked}`
       : u.phase === "available"
         ? `Version ${u.version} is available.`
         : u.phase === "installed"
@@ -391,6 +415,17 @@
             : helper}
     highlight={query}
   >
+    {#snippet helperView()}
+      {#if u.phase === "up_to_date"}<StatusChip
+          kind="ok"
+          label="Up to date · {checked}"
+        />{:else if u.phase === "available"}Version {u.version} is available.{:else if u.phase === "installed"}{u.restartRequired
+          ? `Updated to ${u.version}. Restart Flashboard to use it.`
+          : `Updated to ${u.version}.`}{:else if u.phase === "error"}<StatusChip
+          kind="error"
+          label="Could not reach GitHub or verify the download."
+        />{:else}{helper}{/if}
+    {/snippet}
     {#snippet control()}
       {#if u.phase === "available" && u.info.can_install}
         <button
@@ -408,7 +443,7 @@
             ? "Checking…"
             : u.phase === "installing"
               ? `Installing ${u.version}…`
-              : "Check for updates"}</button
+              : "Check now"}</button
         >
       {/if}
     {/snippet}
@@ -437,9 +472,14 @@
   </SettingRow>
 {:else if id === "sources"}
   {#if diag.state === "ready"}
-    {#each realSources(diag.value.sources) as item (item.source)}
+    {#each diag.value.sources as item (item.source)}
       {@const state = sourceState(item)}
-      <SettingRow label={sourceName(item.source)} highlight={query}>
+      <SettingRow
+        label={providerName[item.provider]}
+        helper={sourceWhere(item.source)}
+        highlight={query}
+        variant="source"
+      >
         {#snippet control()}
           <span class="source"
             ><StatusChip kind={state.kind} label={state.text} /></span
@@ -468,11 +508,13 @@
     align-items: center;
     gap: var(--space-1) var(--space-2);
     min-width: 0;
-    margin-top: calc(var(--space-1) / 2);
   }
 
   .plan {
-    padding-inline: var(--space-2);
+    display: inline-flex;
+    align-items: center;
+    height: 1.25rem;
+    padding-inline: var(--space-1-75);
     color: var(--color-muted);
     background: var(--color-chip);
     border-radius: var(--radius-pill);
@@ -480,13 +522,23 @@
     font-weight: var(--text-sm-weight-strong);
   }
 
+  /* One line, cut with an ellipsis (the whole sentence is in its title). */
   .when {
     min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
     color: var(--color-muted);
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .when.alert {
     color: var(--color-alert);
+  }
+
+  .example {
+    color: var(--color-text);
+    font-family: var(--font-mono);
   }
 
   .pair {
@@ -496,14 +548,14 @@
   }
 
   .tiles {
-    padding: var(--space-3) 0 0;
+    padding: var(--space-3-5) 0 var(--space-5);
   }
 
   .key-row {
     display: flex;
     align-items: center;
     gap: var(--space-4);
-    min-height: 2.75rem;
+    min-height: calc(2.75rem + var(--rule));
     border-top: var(--rule) solid var(--color-rule);
   }
 
@@ -555,7 +607,7 @@
       width: 5.25rem;
     }
     .source {
-      max-width: 10rem;
+      max-width: 9.375rem;
     }
   }
 </style>

@@ -86,10 +86,10 @@
 <style>
   .nav {
     position: sticky;
-    top: var(--space-6);
+    top: calc(var(--header-stuck, 0px) + var(--space-7));
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: var(--space-4-5); /* 18 */
     width: var(--settings-nav-w);
     flex-shrink: 0;
     align-self: flex-start;
@@ -104,8 +104,8 @@
   .head {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
-    padding: 0 var(--space-2) var(--space-1);
+    gap: var(--space-0-75); /* 3 */
+    padding: 0 var(--space-2-5) var(--space-1-5); /* 0 10 6 */
   }
 
   .label {
@@ -126,14 +126,14 @@
 
   .item {
     justify-content: flex-start;
-    gap: var(--space-2);
+    gap: var(--space-2-5); /* 10 */
     width: 100%;
     min-height: 2.125rem;
-    padding-inline: var(--space-2);
+    padding-inline: var(--space-2-5);
     color: var(--color-text);
     background: transparent;
-    border: var(--rule) solid transparent;
-    border-radius: var(--radius-control);
+    border: 0;
+    border-radius: var(--radius-nav);
     font-size: var(--text-md);
     font-weight: var(--text-md-weight);
     text-align: start;
@@ -145,7 +145,7 @@
 
   .item[aria-current="page"] {
     background: var(--color-paper);
-    border-color: var(--color-rule);
+    box-shadow: 0 0 0 var(--rule) var(--color-rule);
     font-weight: var(--text-md-weight-strong);
   }
 
@@ -155,7 +155,6 @@
 
   .item:hover:not([aria-current="page"]) {
     background: var(--color-hover);
-    border-color: transparent;
   }
 
   .item:focus-visible {

@@ -21,9 +21,10 @@
     type Marks,
   } from "../../lib/settings/marks";
   import { usage } from "../../lib/stores/usage.svelte";
+  import { cssVars } from "../../lib/ui/css-vars";
   import MiniWaffle from "./MiniWaffle.svelte";
 
-  const INSET = 12;
+  const INSET = 6;
   const HEIGHT = 96;
 
   let measured = $state(0);
@@ -162,7 +163,7 @@
   function labelShift(mark: Mark): number {
     if (!apart) return 0;
     const other = mark === "warn" ? shown.critical : shown.warn;
-    return shown[mark] <= other ? -16 : 16;
+    return shown[mark] <= other ? -18 : 18;
   }
 </script>
 
@@ -181,12 +182,16 @@
               <circle
                 cx={x(dot.percent)}
                 cy={67}
-                r={dot.tone === "critical" ? 5 : dot.tone === "warn" ? 4 : 2.6}
+                r={dot.tone === "critical"
+                  ? 5
+                  : dot.tone === "warn"
+                    ? 4
+                    : 2.375}
                 class="dot {dot.tone}"
               />
             {/each}
             {#each ticks as tick (tick)}
-              <text class="tick" x={x(tick)} y={91} text-anchor="middle"
+              <text class="tick" x={x(tick)} y={89} text-anchor="middle"
                 >{tick}</text
               >
             {/each}
@@ -224,10 +229,10 @@
                 y={11}
                 text-anchor="middle">{item.label}</text
               >
-              <circle class="hit" cx="0" cy="30" r="16" />
-              <circle class="handle" cx="0" cy="30" r="11" />
-              <path class="arrow" d="M -4 27 L 4 27 L 0 33 Z" />
-              <line class="stem" x1="0" y1="41" x2="0" y2="56" />
+              <circle class="hit" cx="0" cy="27" r="14" />
+              <circle class="handle" cx="0" cy="27" r="11" />
+              <path class="arrow" d="M -3.75 24 L 3.75 24 L 0 30.5 Z" />
+              <line class="stem" x1="0" y1="40" x2="0" y2="54" />
             </g>
           {/each}
         </svg>
@@ -239,6 +244,9 @@
             <span class="field-label">{item.label}</span>
             <span class="box">
               <input
+                use:cssVars={{
+                  "--digits": String(String(saved[item.mark]).length),
+                }}
                 type="number"
                 min={MARK_MIN}
                 max={MARK_MAX}
@@ -262,7 +270,7 @@
         {/each}
         {#if message !== null}
           <p class="message bad" id="marks-message" role="alert">
-            <span aria-hidden="true">✗ </span>{message}
+            <span class="x" aria-hidden="true">✗</span><span>{message}</span>
           </p>
         {:else}
           <p class="message" id="marks-help">
@@ -272,11 +280,7 @@
       </div>
     </div>
     <div class="preview">
-      <MiniWaffle
-        percent={preview.percent}
-        warn={shown.warn}
-        critical={shown.critical}
-      />
+      <MiniWaffle percent={preview.percent} warn={shown.warn} />
       <div class="preview-text">
         <span class="preview-label">Preview: {preview.label}</span>
         <span class="preview-value" class:over={preview.percent >= shown.warn}
@@ -298,8 +302,8 @@
   .meter {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
-    padding: var(--space-4) 0 var(--space-4);
+    gap: var(--space-7);
+    padding: var(--space-4) 0 var(--space-4-5);
   }
 
   .main {
@@ -338,7 +342,7 @@
   .tick {
     fill: var(--color-muted);
     font-family: var(--font-mono);
-    font-size: var(--text-micro);
+    font-size: var(--text-axis);
   }
 
   .marker {
@@ -351,7 +355,7 @@
   }
 
   .label {
-    font-size: var(--text-micro);
+    font-size: var(--text-axis);
     font-weight: var(--text-md-weight-strong);
     fill: var(--color-ink);
   }
@@ -384,25 +388,20 @@
     stroke: var(--color-alert);
   }
 
+  /* Focus: a 2 px ring with a 2 px paper gap around the handle. */
   .marker:focus-visible .handle {
-    stroke: var(--color-accent);
-    stroke-width: 2;
-    filter: drop-shadow(0 0 0 var(--color-paper));
+    stroke: var(--color-paper);
+    stroke-width: 0;
   }
 
   .marker:focus-visible .hit {
     stroke: var(--color-accent);
     stroke-width: 2;
-    r: 14;
   }
 
-  .bad .handle {
-    stroke: var(--color-alert);
-    stroke-width: 2;
-  }
-
+  /* A refused value: its marker shows where the typed value would go, as a ghost. */
   .marker.bad {
-    opacity: 0.75;
+    opacity: 0.6;
   }
 
   .fields {
@@ -422,14 +421,16 @@
     color: var(--color-muted);
     font-size: var(--text-micro);
     font-weight: var(--text-sm-weight-strong);
+    line-height: var(--line-normal);
   }
 
   .box {
     display: inline-flex;
     align-items: baseline;
-    gap: calc(var(--space-1) / 2);
+    gap: var(--space-half);
+    width: 5.75rem;
     height: 2.75rem;
-    padding-inline: var(--space-3);
+    padding-inline: var(--space-2-5);
     background: var(--color-paper);
     border: var(--outline) solid var(--color-rule);
     border-radius: var(--radius-control);
@@ -446,8 +447,10 @@
     box-shadow: 0 0 0 var(--outline) var(--color-alert);
   }
 
+  /* As wide as its digits, so the % sits right after the number. */
   .box input {
-    width: 2.6rem;
+    width: calc(var(--digits) * 0.4em + 0.125rem);
+    min-width: 0;
     min-height: 0;
     height: 2.625rem;
     padding: 0;
@@ -455,7 +458,8 @@
     background: transparent;
     border: 0;
     font-family: var(--font-serif);
-    font-size: var(--text-title);
+    font-size: var(--text-32);
+    line-height: var(--line-42);
     font-variant-numeric: lining-nums;
     outline: none;
     appearance: textfield;
@@ -476,10 +480,17 @@
   }
 
   .message {
+    display: flex;
     flex: 1 1 10rem;
-    min-width: 0;
+    gap: var(--space-1-5);
+    min-width: 10rem;
     padding-bottom: var(--space-1);
     color: var(--color-muted);
+    line-height: var(--line-19);
+  }
+
+  .message .x {
+    font-weight: var(--text-md-weight-strong);
   }
 
   .message.bad {
@@ -497,21 +508,26 @@
   .preview-text {
     display: flex;
     flex-direction: column;
-    gap: calc(var(--space-1) / 2);
-    max-width: 12rem;
+    gap: var(--space-half);
+    max-width: 9.375rem;
   }
 
-  .preview-label,
+  .preview-label {
+    color: var(--color-muted);
+    font-size: var(--text-micro);
+    line-height: var(--line-normal);
+  }
+
   .preview-note {
     color: var(--color-muted);
     font-size: var(--text-micro);
-    line-height: var(--text-micro-line);
+    line-height: var(--line-17);
   }
 
   .preview-value {
     font-family: var(--font-serif);
-    font-size: var(--text-title);
-    line-height: var(--num-xl-line);
+    font-size: var(--text-28);
+    line-height: var(--line-1);
   }
 
   .preview-value.over {
@@ -519,10 +535,12 @@
   }
 
   @container (min-width: 35rem) {
+    /* The rail keeps all but 180 px (SettingsV3: 28 gap + the preview column); the
+       column itself is 175 wide (24 + rule + 150 of text), so it sits 5 from the rail. */
     .meter {
       flex-direction: row;
       align-items: flex-start;
-      gap: var(--space-6);
+      gap: var(--space-1-25);
     }
     .main {
       flex: 1;
@@ -530,9 +548,9 @@
     .preview {
       flex-direction: column;
       align-items: flex-start;
-      width: 9.5rem;
+      width: 10.9375rem;
       flex-shrink: 0;
-      padding: var(--space-2) 0 0 var(--space-6);
+      padding: var(--space-1-5) 0 0 var(--space-6);
       border-top: 0;
       border-left: var(--rule) solid var(--color-rule);
     }

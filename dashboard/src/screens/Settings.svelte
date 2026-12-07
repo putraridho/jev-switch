@@ -157,7 +157,7 @@
   const navShown = $derived(viewport.wide && !nav.collapsed);
   /** The space between the nav and the page (half on each side of the splitter), and the
    *  frame's side padding at wide and up (--settings-x, both sides). */
-  const NAV_GAP = 32;
+  const NAV_GAP = 40;
   const FRAME_PAD = 64;
   $effect(() => {
     if (frameWidth === 0) return;
@@ -209,7 +209,9 @@
         {/if}
         <!-- One field for the index and its results, so typing never loses focus. -->
         {#if page === null || searching}
-          <div class="compact-search"><SearchField tall hint={false} /></div>
+          <div class="compact-search" class:searching>
+            <SearchField tall hint={false} />
+          </div>
         {/if}
       {:else if (viewport.cls === "medium" || (viewport.wide && nav.collapsed)) && page !== null}
         <PagePicker current={page} ongo={go} />
@@ -235,7 +237,7 @@
 <style>
   .settings {
     --settings-x: var(--space-3);
-    min-height: calc(100vh - var(--header-bar-h) - var(--rule));
+    min-height: calc(100vh - var(--header-bar-h) - var(--header-extra, 0px));
     color: var(--color-text);
     background: var(--color-desk);
     font-family: var(--font-sans);
@@ -247,7 +249,32 @@
     gap: var(--space-8);
     max-width: var(--container-app);
     margin-inline: auto;
-    padding: var(--space-1) var(--settings-x) var(--space-8);
+    padding: var(--space-1) var(--settings-x) var(--space-7);
+  }
+
+  /* Settings buttons (SettingsV3 Btn): the outline kind has a rule edge on paper, 12 a
+     side (10 when small), 6 between glyph and word. `.strong` keeps the darker edge. */
+  :where(.settings)
+    :global(
+      button:not(
+        .text,
+        .primary,
+        .danger,
+        .danger-fill,
+        .strong,
+        :disabled,
+        :hover
+      )
+    ) {
+    background-color: var(--color-paper);
+    border-color: var(--color-rule);
+  }
+  :where(.settings) :global(button:not(.text)) {
+    gap: var(--space-1-5);
+    padding-inline: var(--space-3);
+  }
+  :where(.settings) :global(button:where(.small):not(.text)) {
+    padding-inline: var(--space-2-5);
   }
 
   .content {
@@ -268,24 +295,29 @@
   }
 
   .compact-search {
-    padding-bottom: var(--space-4);
+    padding-bottom: var(--space-4-5);
+  }
+
+  .compact-search.searching {
+    padding-bottom: var(--space-3-5);
   }
 
   .index-title {
     padding: var(--space-4) 0 var(--space-3);
     font-family: var(--font-serif);
-    font-size: var(--title-lg);
+    font-size: var(--text-32);
     font-weight: var(--title-xl-weight);
-    line-height: var(--title-lg-line);
+    line-height: var(--line-title);
   }
 
   .index-title:focus {
     outline: none;
   }
 
+  /* 12 a side at compact, 10 under 360 (a step, written without a width query). */
   @media (--compact) {
     .settings {
-      --settings-x: var(--space-3);
+      --settings-x: max(0.625rem, min(0.75rem, (100vw - 22.4375rem) * 100));
     }
   }
 
@@ -294,7 +326,7 @@
       --settings-x: var(--space-6);
     }
     .frame {
-      padding-top: var(--space-6);
+      padding-top: var(--space-7);
       padding-bottom: var(--space-12);
     }
   }
@@ -316,15 +348,15 @@
     }
     /* Half the gap on each side of the (zero-width) splitter. */
     .frame {
-      gap: var(--space-4);
-      padding-top: var(--space-6);
+      gap: var(--space-5);
+      padding-top: var(--space-7);
       padding-bottom: var(--space-12);
     }
   }
 
-  @media (--short) {
+  @media (--short) and (--medium-up) {
     .frame {
-      padding-top: var(--space-4);
+      padding-top: var(--space-4-5);
     }
   }
 </style>

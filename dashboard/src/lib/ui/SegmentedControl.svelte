@@ -235,6 +235,21 @@
     }
   }
 
+  /* Paper tone (Settings v3 Seg): 2 between segments, 11 a side, regular words and the
+     chosen one 600. */
+  .track:not(.ink) {
+    gap: var(--space-half);
+  }
+
+  .track:not(.ink) .segment {
+    padding-inline: var(--space-2-5);
+    font-weight: var(--text-sm-weight);
+  }
+
+  .track:not(.ink) .segment.on {
+    font-weight: var(--text-md-weight-strong);
+  }
+
   /* The chosen segment is marked by an underline and a border, not by a fill. */
   @media (forced-colors: active) {
     .segment.on,

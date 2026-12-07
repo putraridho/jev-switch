@@ -62,7 +62,7 @@
     flex-wrap: wrap;
     align-items: flex-end;
     gap: var(--space-4);
-    padding-bottom: var(--space-6);
+    padding-bottom: var(--space-5);
   }
 
   .text {
@@ -73,11 +73,13 @@
     min-width: 0;
   }
 
+  /* 40 at wide and up, 34 at medium, 30 at compact and in a short window. */
   h1 {
     font-family: var(--font-serif);
-    font-size: var(--title-lg);
+    font-size: var(--settings-title);
     font-weight: var(--title-xl-weight);
-    line-height: var(--title-lg-line);
+    line-height: var(--line-title);
+    letter-spacing: -0.0125rem;
   }
 
   h1:focus {
@@ -111,7 +113,7 @@
 
   .condensed {
     position: sticky;
-    top: 0;
+    top: var(--header-stuck, 0);
     z-index: 3;
     display: flex;
     align-items: center;
@@ -120,7 +122,7 @@
     margin-bottom: calc(-1 * 3.25rem);
     background: var(--color-desk);
     border-bottom: var(--rule) solid var(--color-rule);
-    box-shadow: var(--elev-menu);
+    box-shadow: var(--elev-sticky);
     animation-name: fb-fade-in;
     animation-duration: var(--duration-base);
   }
@@ -146,17 +148,17 @@
 
   @media (--compact) {
     .head {
+      flex-wrap: nowrap;
       align-items: flex-start;
-      padding-bottom: var(--space-4);
+    }
+    .text {
+      flex-basis: 0;
     }
   }
 
   @media (--short) {
     .head {
-      padding-bottom: var(--space-3);
-    }
-    h1 {
-      font-size: var(--text-title);
+      padding-bottom: var(--space-3-5);
     }
   }
 </style>

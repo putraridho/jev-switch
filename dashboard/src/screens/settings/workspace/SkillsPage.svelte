@@ -18,6 +18,7 @@
     type SkillFrom,
   } from "../../../lib/workspace/forms";
   import {
+    inWorkspace,
     skillFilters,
     skillFolder,
     skillGroups,
@@ -47,6 +48,8 @@
 
   let filter = $state<SkillFilter>("all");
   let text = $state("");
+  /** The row whose menu is open (⋯, or a long press at compact). */
+  let menuFor = $state<string | null>(null);
   let removing = $state<SkillView | null>(null);
 
   const area = workspace.skills;
@@ -454,7 +457,7 @@
         {
           value: "project",
           label: "This project",
-          detail: `${list?.project_dir ?? ".jev/skills"}/${chosenName || "…"}`,
+          detail: `${inWorkspace(list?.project_dir ?? ".jev/skills", list?.workspace ?? "")}/${chosenName || "…"}`,
         },
         ...(list?.user_dir === null || list === null
           ? []
@@ -489,6 +492,7 @@
     {#snippet footer()}
       <button
         type="button"
+        class="text"
         onclick={() => {
           settingsNav.closeDetail();
         }}>Cancel</button
@@ -511,10 +515,12 @@
   {/if}
 {/snippet}
 
-{#if !(viewport.compact && detail !== null)}
+{#snippet pageHead()}
   <PageHead page="skills" scope {actions} />
-{/if}
+{/snippet}
+
 <WorkspaceLayout
+  head={pageHead}
   detail={detail?.kind === "add" || selected !== null ? detailSlot : null}
 >
   {#if area.current.state === "ready" && list !== null}
@@ -582,9 +588,11 @@
             <ItemRow
               name={skill.name}
               selected={selected?.name === skill.name}
-              dimmed={!skill.enabled}
               onopen={() => {
                 settingsNav.openItem("skills", skill.name);
+              }}
+              onmenu={() => {
+                menuFor = skill.name;
               }}
             >
               {#snippet sub()}
@@ -607,13 +615,18 @@
                   checked={skill.enabled}
                   onchange={(on: boolean) => void setEnabled(skill, on)}
                 />
-                {#if !viewport.compact}
-                  <RowMenu
-                    name={skill.name}
-                    items={menu(skill)}
-                    strong={selected?.name === skill.name}
-                  />
-                {/if}
+                <RowMenu
+                  name={skill.name}
+                  items={menu(skill)}
+                  strong={selected?.name === skill.name}
+                  trigger={!viewport.compact}
+                  bind:open={
+                    () => menuFor === skill.name,
+                    (next: boolean) => {
+                      menuFor = next ? skill.name : null;
+                    }
+                  }
+                />
               {/snippet}
             </ItemRow>
           {/each}
@@ -635,6 +648,7 @@
 {#if removing !== null}
   {@const skill = removing}
   <Dialog
+    v3
     title="Remove {skill.name}?"
     role="alertdialog"
     onclose={() => {
@@ -667,7 +681,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
-    padding: var(--space-2) var(--space-3);
+    padding: var(--space-3);
     background: var(--color-desk);
     border-radius: var(--radius-tile);
   }
@@ -677,11 +691,13 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
+    padding: var(--space-2-5) var(--space-3);
   }
 
   .text {
     display: flex;
     flex-direction: column;
+    gap: var(--rule);
   }
 
   .strong {
@@ -697,7 +713,7 @@
   .from {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-1-5);
   }
 
   .small {
@@ -709,25 +725,25 @@
   .lead {
     color: var(--color-text);
     font-size: var(--text-md);
-    line-height: var(--text-md-line);
+    line-height: var(--line-21);
   }
 
   .file {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-1-5);
   }
 
   .body {
     margin: 0;
-    padding: var(--space-2) var(--space-3);
+    padding: var(--space-2-5) var(--space-3);
     overflow-x: auto;
     color: var(--color-muted);
     border: var(--rule) solid var(--color-rule);
     border-radius: var(--radius-tile);
     font-family: var(--font-mono);
     font-size: var(--text-micro);
-    line-height: var(--text-sm-line);
+    line-height: var(--line-18);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }

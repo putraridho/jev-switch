@@ -5,6 +5,8 @@
 
 import { workspaceFixture } from "../workspace/fixtures";
 import { defaultPanelSizes } from "../ui/splitter";
+import type { Diagnostics } from "./bindings/Diagnostics";
+import type { SourceDiag } from "./bindings/SourceDiag";
 import type { HistoryPoint } from "./bindings/HistoryPoint";
 import type { HistorySeries } from "./bindings/HistorySeries";
 import type { MeterView } from "./bindings/MeterView";
@@ -35,7 +37,11 @@ export type FixtureName =
   | "stale"
   | "error"
   | "states"
-  | "offline";
+  | "offline"
+  | "settings"
+  | "settings_notray"
+  | "settings_errors"
+  | "settings_diag_error";
 
 /** The instant every fixture is written for: Monday 14 Dec 2026 12:33 (Asia/Jakarta). */
 export const FIXTURE_NOW_MS = Date.UTC(2026, 11, 14, 5, 33, 0);
@@ -516,6 +522,28 @@ const states: Record<FixtureName, PerProvider> = {
     { state: "unavailable", reason: "unauthorized" },
     { state: "pending" },
   ),
+  // The Settings v3 frames (fb-design/v3/settings-*.png): the Usage designs' providers,
+  // DeepSeek read three minutes ago.
+  settings: perProvider(claudeFull, codexFull, deepseekDollars(3), signedOut),
+  settings_notray: perProvider(
+    claudeFull,
+    codexFull,
+    deepseekDollars(3),
+    signedOut,
+  ),
+  // settings-providers-error-*.png: Codex is not installed, DeepSeek's key was refused.
+  settings_errors: perProvider(
+    claudeFull,
+    { state: "unavailable", reason: "not_installed" },
+    { state: "unavailable", reason: "unauthorized" },
+    signedOut,
+  ),
+  settings_diag_error: perProvider(
+    claudeFull,
+    codexFull,
+    deepseekDollars(3),
+    signedOut,
+  ),
   // system-state-offline-*.png: the computer is offline, every source fails the same way.
   offline: perProvider(
     {
@@ -559,12 +587,67 @@ function codexFailing(): UsageView {
 /** Fixtures caught while a refresh is running ("Refreshing…" in the header). */
 const refreshingFixtures: readonly FixtureName[] = ["refreshing", "states"];
 
+/** The Settings v3 frames' install: version, history and when each source was read. */
+function settingsDiagnostics(tray: boolean): Diagnostics {
+  return {
+    app_version: "0.9.2",
+    sources: [
+      source("claude_gateway_log", "claude", 1),
+      source("codex_app_server", "codex", 1),
+      source("deepseek_balance", "deepseek", 3),
+      {
+        ...source("antigravity_cli", "antigravity", 2 * 24 * 60),
+        last_error: "not_logged_in",
+        failures: 1,
+      },
+      { ...source("grok_none", "grok", 0), last_ok_at: null },
+    ],
+    history_bytes: 2_400_000,
+    history_samples: 18_240,
+    tray_available: tray,
+  };
+}
+
+function source(
+  id: SourceDiag["source"],
+  provider: ProviderKey,
+  agoMinutes: number,
+): SourceDiag {
+  return {
+    source: id,
+    provider,
+    last_ok_at: FIXTURE_NOW_MS - agoMinutes * MINUTE,
+    last_error: null,
+    failures: 0,
+  };
+}
+
+const settingsFixtures: readonly FixtureName[] = [
+  "settings",
+  "settings_notray",
+  "settings_errors",
+  "settings_diag_error",
+];
+
+function failures(name: FixtureName): MockScript["fail"] {
+  if (name === "history_failed") return { getHistory: { code: "io" } };
+  if (name === "settings_diag_error") return { getDiagnostics: { code: "io" } };
+  return {};
+}
+
 function fixture(name: FixtureName): MockScript {
+  const forSettings = settingsFixtures.includes(name);
   return {
     ...empty,
     workspace: workspaceFixture("full"),
     settings: { ...empty.settings, first_run_seen: name !== "first_run" },
-    fail: name === "history_failed" ? { getHistory: { code: "io" } } : {},
+    fail: failures(name),
+    ...(forSettings
+      ? {
+          diagnostics: settingsDiagnostics(name !== "settings_notray"),
+          chat: { ...sampleChatState(), workspace: "~/src/jev-switch" },
+        }
+      : {}),
     snapshot: {
       ...empty.snapshot,
       generated_at: FIXTURE_NOW_MS,
@@ -599,6 +682,10 @@ const names: readonly FixtureName[] = [
   "error",
   "states",
   "offline",
+  "settings",
+  "settings_notray",
+  "settings_errors",
+  "settings_diag_error",
 ];
 
 /** Every fixture name, in a fixed order. */
@@ -623,4 +710,8 @@ export const fixtures: Record<FixtureName, MockScript> = {
   error: fixture("error"),
   states: fixture("states"),
   offline: fixture("offline"),
+  settings: fixture("settings"),
+  settings_notray: fixture("settings_notray"),
+  settings_errors: fixture("settings_errors"),
+  settings_diag_error: fixture("settings_diag_error"),
 };

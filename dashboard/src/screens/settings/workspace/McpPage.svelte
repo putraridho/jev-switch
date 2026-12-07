@@ -42,6 +42,8 @@
 
   let filter = $state<McpFilter>("all");
   let text = $state("");
+  /** The row whose menu is open (⋯, or a long press at compact). */
+  let menuFor = $state<string | null>(null);
   let removing = $state<McpServerView | null>(null);
   /** The server whose sign-in is waiting for the browser. */
   let signing = $state<string | null>(null);
@@ -135,7 +137,10 @@
 
   function menu(server: McpServerView): MenuItem[] {
     const items: MenuItem[] = [
-      { label: "↻ Reload", onselect: () => void workspace.reloadMcp() },
+      {
+        label: server.health === "failed" ? "↻ Retry" : "↻ Reload",
+        onselect: () => void workspace.reloadMcp(),
+      },
       {
         label: server.transport === "stdio" ? "Copy command" : "Copy URL",
         onselect: () => void copyText(server.target),
@@ -351,6 +356,7 @@
       {#if signing === server.name}
         <button
           type="button"
+          class="text"
           onclick={() => {
             signing = null;
           }}>Cancel</button
@@ -401,14 +407,11 @@
       label="URL or command"
       for="mcp-target"
       help={previewNote ??
-        (preview === null
-          ? "Paste an https:// URL (HTTP server) or the command that starts it."
-          : `Detected: ${preview.transport === "stdio" ? "command server" : "HTTP server"}, ${preview.about}.`)}
-      tone={previewNote !== null
-        ? "alert"
-        : preview === null
-          ? "muted"
-          : "added"}
+        "Paste an https:// URL (HTTP server) or the command that starts it."}
+      confirm={previewNote === null && preview !== null
+        ? `Detected: ${preview.transport === "stdio" ? "command server" : "HTTP server"}.`
+        : undefined}
+      tone={previewNote !== null ? "alert" : "muted"}
     >
       <input
         id="mcp-target"
@@ -483,6 +486,7 @@
     {#snippet footer()}
       <button
         type="button"
+        class="text"
         onclick={() => {
           settingsNav.closeDetail();
         }}>Cancel</button
@@ -505,10 +509,12 @@
   {/if}
 {/snippet}
 
-{#if !(viewport.compact && detail !== null)}
+{#snippet pageHead()}
   <PageHead page="mcp" scope {actions} />
-{/if}
+{/snippet}
+
 <WorkspaceLayout
+  head={pageHead}
   detail={detail?.kind === "add" || selected !== null ? detailSlot : null}
 >
   {#if area.current.state === "ready" && list !== null}
@@ -600,6 +606,9 @@
               onopen={() => {
                 open(server.name);
               }}
+              onmenu={() => {
+                menuFor = server.name;
+              }}
             >
               {#snippet sub()}
                 {#if changed.includes(server.name)}<Tag tone="stale"
@@ -631,13 +640,18 @@
                     >
                   {/if}
                 {/if}
-                {#if !viewport.compact}
-                  <RowMenu
-                    name={server.name}
-                    items={menu(server)}
-                    strong={selected?.name === server.name}
-                  />
-                {/if}
+                <RowMenu
+                  name={server.name}
+                  items={menu(server)}
+                  strong={selected?.name === server.name}
+                  trigger={!viewport.compact}
+                  bind:open={
+                    () => menuFor === server.name,
+                    (next: boolean) => {
+                      menuFor = next ? server.name : null;
+                    }
+                  }
+                />
               {/snippet}
             </ItemRow>
           {/each}
@@ -660,6 +674,7 @@
   {@const server = removing}
   {@const scope = server.removable_from[0]}
   <Dialog
+    v3
     title="Remove {server.name}?"
     role="alertdialog"
     onclose={() => {

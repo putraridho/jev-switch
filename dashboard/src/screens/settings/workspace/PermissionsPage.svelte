@@ -33,6 +33,8 @@
 
   let filter = $state<PermissionFilter>("all");
   let text = $state("");
+  /** The row whose menu is open (⋯, or a long press at compact). */
+  let menuFor = $state<string | null>(null);
 
   const area = workspace.permissions;
   const list = $derived(area.value);
@@ -220,7 +222,7 @@
 
 {#snippet addForm()}
   <DetailFrame
-    title="New rule for this project"
+    title={viewport.compact ? "New rule" : "New rule for this project"}
     mono={false}
     onclose={() => {
       settingsNav.closeDetail();
@@ -255,9 +257,7 @@
       label={kind === "command" ? "Command" : "Folder"}
       for="perm-value"
       help={note ??
-        (kind === "command"
-          ? "As you'd type it, without arguments for Any arguments."
-          : "Absolute, ~/… or inside this folder.")}
+        (kind === "command" ? "" : "Absolute, ~/… or inside this folder.")}
       tone={note === null ? "muted" : "alert"}
     >
       <input
@@ -305,6 +305,7 @@
     {#snippet footer()}
       <button
         type="button"
+        class="text"
         onclick={() => {
           settingsNav.closeDetail();
         }}>Cancel</button
@@ -327,10 +328,12 @@
   {/if}
 {/snippet}
 
-{#if !(viewport.compact && detail !== null)}
+{#snippet pageHead()}
   <PageHead page="permissions" scope {actions} />
-{/if}
+{/snippet}
+
 <WorkspaceLayout
+  head={pageHead}
   detail={detail?.kind === "add" || selected !== null ? detailSlot : null}
 >
   {#if area.current.state === "ready" && list !== null}
@@ -382,21 +385,35 @@
               onopen={() => {
                 settingsNav.openItem("permissions", keyOf(rule));
               }}
+              onmenu={rule.editable
+                ? () => {
+                    menuFor = keyOf(rule);
+                  }
+                : undefined}
             >
               {#snippet sub()}
                 <span class="reason"
-                  >{meaning.plain}{#if !rule.editable}<span class="faint">
-                      · Edit in {rule.source}</span
+                  >{meaning.plain}{#if !rule.editable}<span class="faint"
+                      >{` · Edit in ${rule.source}`}</span
+                    >{:else if meaning.note !== null}<span class="faint"
+                      >{` · ${meaning.note}`}</span
                     >{/if}</span
                 >
               {/snippet}
               {#snippet actions()}
-                {#if !viewport.compact && rule.editable}
+                {#if rule.editable}
                   <RowMenu
                     name={rule.rule}
                     items={menu(rule)}
                     strong={selected !== null &&
                       keyOf(selected) === keyOf(rule)}
+                    trigger={!viewport.compact}
+                    bind:open={
+                      () => menuFor === keyOf(rule),
+                      (next: boolean) => {
+                        menuFor = next ? keyOf(rule) : null;
+                      }
+                    }
                   />
                 {/if}
               {/snippet}
@@ -422,12 +439,12 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
-    padding: var(--space-3);
+    padding: var(--space-3) var(--space-3-5);
     color: var(--color-text);
     background: var(--color-desk);
     border-radius: var(--radius-tile);
     font-size: var(--text-md);
-    line-height: var(--text-md-line);
+    line-height: var(--line-21);
   }
 
   p.well {
@@ -439,13 +456,19 @@
   }
 
   .saved {
+    padding: var(--space-2-5) var(--space-3);
     font-size: var(--text-sm);
+    line-height: var(--line-normal);
+  }
+
+  .saved .small {
+    line-height: var(--line-normal);
   }
 
   .kind {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-1-5);
   }
 
   .label-strong {
