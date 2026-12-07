@@ -43,13 +43,13 @@ arch="$(uname -m)"
 if [ "$mode" = uninstall ]; then
   case "$os" in
     Linux)
-      # The native package, if one is installed (Tauri names it after the product).
+      # The native package, if one is installed (Tauri names it after the product, lower-cased).
       if command -v dpkg-query >/dev/null 2>&1 && dpkg-query -W flashboard >/dev/null 2>&1; then
         as_root apt-get remove -y flashboard
-      elif command -v rpm >/dev/null 2>&1 && rpm -q Flashboard >/dev/null 2>&1; then
-        if command -v dnf >/dev/null 2>&1; then as_root dnf remove -y Flashboard
-        elif command -v yum >/dev/null 2>&1; then as_root yum remove -y Flashboard
-        else as_root zypper --non-interactive remove Flashboard
+      elif command -v rpm >/dev/null 2>&1 && rpm -q flashboard >/dev/null 2>&1; then
+        if command -v dnf >/dev/null 2>&1; then as_root dnf remove -y flashboard
+        elif command -v yum >/dev/null 2>&1; then as_root yum remove -y flashboard
+        else as_root zypper --non-interactive remove flashboard
         fi
       fi
       bin_dest="${dest:-$HOME/.local/bin}"
