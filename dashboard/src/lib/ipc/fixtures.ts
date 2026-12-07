@@ -4,6 +4,7 @@
 // clock there so every figure and baseline is reproducible.
 
 import { workspaceFixture } from "../workspace/fixtures";
+import { defaultPanelSizes } from "../ui/splitter";
 import type { HistoryPoint } from "./bindings/HistoryPoint";
 import type { HistorySeries } from "./bindings/HistorySeries";
 import type { MeterView } from "./bindings/MeterView";
@@ -202,6 +203,7 @@ const empty: MockScript = {
     hidden_providers: [],
     notify_chat_waiting: true,
     close_hint_seen: false,
+    panels: defaultPanelSizes,
   },
   history: sampleHistory(),
   chat: sampleChatState(),

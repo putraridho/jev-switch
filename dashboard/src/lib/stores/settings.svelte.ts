@@ -5,6 +5,7 @@ import type { IpcClient } from "../ipc/client";
 import type { Outcome } from "../ipc/bindings/Outcome";
 import type { Settings } from "../ipc/bindings/Settings";
 import type { SettingsPatch } from "../ipc/bindings/SettingsPatch";
+import { defaultPanelSizes } from "../ui/splitter";
 
 const initial: Settings = {
   version: 1,
@@ -24,6 +25,7 @@ const initial: Settings = {
   hidden_providers: [],
   notify_chat_waiting: true,
   close_hint_seen: false,
+  panels: defaultPanelSizes,
 };
 
 let value = $state<Settings>(initial);

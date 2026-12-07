@@ -4,6 +4,10 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { viewport } from "../../../lib/viewport.svelte";
+  import Splitter from "../../../lib/ui/Splitter.svelte";
+  import { ResizablePanel } from "../../../lib/ui/resizable.svelte";
+  import { cssVars } from "../../../lib/ui/css-vars";
+  import { SETTINGS_CONTENT_MIN } from "../../../lib/ui/splitter";
 
   interface Props {
     children: Snippet;
@@ -11,14 +15,49 @@
   }
 
   const { children, detail = null }: Props = $props();
+
+  // Wide+: the inline detail is resizable (it closes with its ✕, so it does not fold).
+  const side = new ResizablePanel("settings_detail");
+  let layoutWidth = $state(0);
+  const split = $derived(viewport.cls === "wideplus" && detail !== null);
+  /** The space between the list and the detail (half on each side of the splitter). */
+  const SPLIT_GAP = 24;
+  $effect(() => {
+    if (layoutWidth > 0)
+      side.room = layoutWidth - SETTINGS_CONTENT_MIN - SPLIT_GAP;
+  });
 </script>
 
 {#if viewport.compact && detail !== null}
   {@render detail()}
 {:else}
-  <div class="ws" class:split={viewport.cls === "wideplus" && detail !== null}>
+  <div
+    class="ws"
+    class:split
+    bind:clientWidth={layoutWidth}
+    use:cssVars={{ "--settings-detail-w": side.css }}
+  >
     <div class="list">{@render children()}</div>
-    {#if detail !== null}<div class="side">{@render detail()}</div>{/if}
+    {#if split}
+      <Splitter
+        label="Detail panel"
+        controls="settings-detail"
+        edge="end"
+        spec={side.spec}
+        max={side.max}
+        width={side.width}
+        collapsed={false}
+        onchange={side.change}
+        onreset={side.reset}
+      />
+    {/if}
+    {#if detail !== null}<div
+        class="side"
+        id="settings-detail"
+        bind:offsetWidth={side.measured}
+      >
+        {@render detail()}
+      </div>{/if}
   </div>
 {/if}
 
@@ -42,11 +81,16 @@
     display: contents;
   }
 
+  /* Half the gap on each side of the (zero-width) splitter. */
+  .ws.split {
+    gap: var(--space-3);
+  }
+
   .split .side {
     position: sticky;
     top: var(--space-6);
     display: block;
-    flex: 0 0 clamp(21.25rem, 38%, 26.25rem);
+    flex: 0 0 var(--settings-detail-w, clamp(21.25rem, 38%, 26.25rem));
     min-width: 0;
   }
 </style>

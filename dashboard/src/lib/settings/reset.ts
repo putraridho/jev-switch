@@ -79,6 +79,7 @@ const labels: Record<keyof Patch, string> = {
   first_run_seen: "First-run note",
   hidden_providers: "Hidden providers",
   close_hint_seen: "Close hint",
+  panels: "Panel sizes",
 };
 
 function words(key: keyof Patch, value: Patch[keyof Patch]): string {

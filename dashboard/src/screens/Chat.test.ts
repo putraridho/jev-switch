@@ -1,6 +1,6 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatHistoryEntry } from "../lib/ipc/chat-bindings/ChatHistoryEntry";
 import { groupHistory } from "../lib/chat/history";
 import { withChatScenario, type ChatScenario } from "../lib/ipc/chat-fixtures";
@@ -10,7 +10,11 @@ import { closeTopmost } from "../lib/escape";
 import { tray } from "../lib/stores/attachments.svelte";
 import { chat, initChat } from "../lib/stores/chat.svelte";
 import { initUsage } from "../lib/stores/usage.svelte";
+import { stubResizeObserver } from "../lib/test-support";
 import Chat from "./Chat.svelte";
+
+// The side panels measure themselves (bind:clientWidth).
+beforeEach(stubResizeObserver);
 
 afterEach(() => {
   cleanup();

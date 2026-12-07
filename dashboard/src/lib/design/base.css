@@ -317,3 +317,11 @@ svg {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* While a splitter is dragged (src/lib/ui/Splitter.svelte): the resize cursor everywhere
+   and no text selection, so the pointer can leave the 8 px hit area. */
+html.fb-resizing,
+html.fb-resizing * {
+  cursor: col-resize;
+  user-select: none;
+}

@@ -1,10 +1,13 @@
 app_version
 autostart
 cause
+chat_rail
+chat_sidebar
 claude_live_check
 close_hint_seen
 close_to_tray
 code
+collapsed
 critical_bp
 currency
 enabled
@@ -42,6 +45,7 @@ notify_chat_waiting
 notify_critical
 notify_warn
 observed_at
+panels
 phase
 plan
 points
@@ -53,6 +57,8 @@ reason
 refresh
 resets
 resets_at
+settings_detail
+settings_nav
 setup
 severity
 shortcuts
@@ -75,5 +81,6 @@ v
 value
 version
 warn_bp
+width
 window
 zoom_pct

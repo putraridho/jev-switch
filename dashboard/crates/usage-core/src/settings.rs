@@ -34,6 +34,77 @@ impl Thresholds {
     }
 }
 
+/// The narrowest and widest width a stored panel size may have, in CSS px (Flashboard's
+/// splitters clamp further per panel and to the window).
+pub const PANEL_WIDTH_RANGE: std::ops::RangeInclusive<u16> = 120..=1_600;
+
+/// One resizable panel's stored layout (Flashboard's splitters, docs/ui-foundation.md).
+#[derive(Copy, Clone, Eq, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+pub struct PanelSize {
+    /// The width the user dragged it to, in CSS px; `None` means the design's default.
+    #[serde(default)]
+    pub width: Option<u16>,
+    /// The panel is folded away (dragged past its minimum, or Enter on its splitter).
+    #[serde(default)]
+    pub collapsed: bool,
+}
+
+/// The stored sizes of every resizable panel. A panel added later reads as its default.
+#[derive(Copy, Clone, Eq, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+pub struct PanelSizes {
+    /// Chat: the sessions column (wide+).
+    #[serde(default)]
+    pub chat_sidebar: PanelSize,
+    /// Chat: the usage and session rail (wide and up).
+    #[serde(default)]
+    pub chat_rail: PanelSize,
+    /// Settings: the page nav (wide and up).
+    #[serde(default)]
+    pub settings_nav: PanelSize,
+    /// Settings: a workspace item's inline detail (wide+).
+    #[serde(default)]
+    pub settings_detail: PanelSize,
+}
+
+impl PanelSizes {
+    fn each(&self) -> [PanelSize; 4] {
+        [
+            self.chat_sidebar,
+            self.chat_rail,
+            self.settings_nav,
+            self.settings_detail,
+        ]
+    }
+
+    fn each_mut(&mut self) -> [&mut PanelSize; 4] {
+        [
+            &mut self.chat_sidebar,
+            &mut self.chat_rail,
+            &mut self.settings_nav,
+            &mut self.settings_detail,
+        ]
+    }
+
+    /// Every stored width is inside [`PANEL_WIDTH_RANGE`].
+    pub fn in_range(&self) -> bool {
+        self.each()
+            .iter()
+            .all(|p| p.width.is_none_or(|w| PANEL_WIDTH_RANGE.contains(&w)))
+    }
+
+    /// The same sizes with every width brought into [`PANEL_WIDTH_RANGE`].
+    pub fn clamped(mut self) -> Self {
+        for panel in self.each_mut() {
+            panel.width = panel
+                .width
+                .map(|w| w.clamp(*PANEL_WIDTH_RANGE.start(), *PANEL_WIDTH_RANGE.end()));
+        }
+        self
+    }
+}
+
 /// Everything the user can change. Stored as JSON by `io::settings_file`; sent whole over IPC.
 #[derive(Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
@@ -75,6 +146,9 @@ pub struct Settings {
     /// The "still running in the tray" note has been shown (on the first close to the tray).
     #[serde(default)]
     pub close_hint_seen: bool,
+    /// The widths of the resizable panels (Chat and Settings splitters).
+    #[serde(default)]
+    pub panels: PanelSizes,
 }
 
 /// Serde's default for a switch added after the first release that starts on.
@@ -150,6 +224,10 @@ pub struct SettingsPatch {
     #[serde(default)]
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub close_hint_seen: Option<bool>,
+    /// See [`Settings::panels`]. Replaces every panel's size at once.
+    #[serde(default)]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub panels: Option<PanelSizes>,
 }
 
 impl Settings {
@@ -173,6 +251,7 @@ impl Settings {
             hidden_providers: Vec::new(),
             notify_chat_waiting: true,
             close_hint_seen: false,
+            panels: PanelSizes::default(),
         }
     }
 
@@ -192,6 +271,7 @@ impl Settings {
             .into_iter()
             .min_by_key(|step| step.abs_diff(result.zoom_pct))
             .unwrap_or(100);
+        result.panels = result.panels.clamped();
         result
     }
 
@@ -215,12 +295,14 @@ impl Settings {
             first_run_seen,
             hidden_providers,
             notify_chat_waiting,
-            close_hint_seen
+            close_hint_seen,
+            panels
         );
         if !(5_000..=10_000).contains(&result.warn_bp)
             || !(5_000..=10_000).contains(&result.critical_bp)
             || result.warn_bp >= result.critical_bp
             || ![100, 125, 150, 175, 200].contains(&result.zoom_pct)
+            || !result.panels.in_range()
         {
             return Err(CommandError::InvalidArgument);
         }
@@ -276,7 +358,11 @@ mod tests {
                 r#"{"version":1,"warn_bp":8000,"critical_bp":9500,"notifications":true,"notify_warn":true,"#,
                 r#""notify_critical":true,"theme":"system","hour_cycle":"auto","zoom_pct":100,"close_to_tray":true,"#,
                 r#""autostart":true,"shortcuts":true,"claude_live_check":false,"first_run_seen":false,"#,
-                r#""hidden_providers":[],"notify_chat_waiting":true,"close_hint_seen":false}"#
+                r#""hidden_providers":[],"notify_chat_waiting":true,"close_hint_seen":false,"#,
+                r#""panels":{"chat_sidebar":{"width":null,"collapsed":false},"#,
+                r#""chat_rail":{"width":null,"collapsed":false},"#,
+                r#""settings_nav":{"width":null,"collapsed":false},"#,
+                r#""settings_detail":{"width":null,"collapsed":false}}}"#
             )
         );
         assert_eq!(
@@ -297,6 +383,46 @@ mod tests {
             serde_json::from_str::<Settings>(old).unwrap(),
             Settings::defaults()
         );
+    }
+
+    #[test]
+    fn panel_sizes_round_trip_clamp_and_refuse_out_of_range_patches() {
+        let mut panels = PanelSizes {
+            chat_rail: PanelSize {
+                width: Some(320),
+                collapsed: true,
+            },
+            ..PanelSizes::default()
+        };
+        let next = Settings::defaults()
+            .apply(SettingsPatch {
+                panels: Some(panels),
+                ..SettingsPatch::default()
+            })
+            .unwrap();
+        assert_eq!(next.panels.chat_rail.width, Some(320));
+        let json = serde_json::to_string(&next).unwrap();
+        assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), next);
+
+        // A partial object (a panel added later) reads its defaults.
+        let partial: PanelSizes = serde_json::from_str(r#"{"chat_rail":{"width":300}}"#).unwrap();
+        assert_eq!(partial.chat_rail.width, Some(300));
+        assert_eq!(partial.chat_sidebar, PanelSize::default());
+
+        panels.settings_nav.width = Some(10);
+        assert_eq!(
+            Settings::defaults().apply(SettingsPatch {
+                panels: Some(panels),
+                ..SettingsPatch::default()
+            }),
+            Err(CommandError::InvalidArgument)
+        );
+        let mut stored = Settings::defaults();
+        stored.panels.settings_nav.width = Some(10);
+        stored.panels.chat_sidebar.width = Some(9_000);
+        let fixed = stored.validated().panels;
+        assert_eq!(fixed.settings_nav.width, Some(120));
+        assert_eq!(fixed.chat_sidebar.width, Some(1_600));
     }
 
     #[test]

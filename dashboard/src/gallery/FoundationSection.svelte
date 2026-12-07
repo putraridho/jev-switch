@@ -12,6 +12,9 @@
   import PreviewTiles from "../lib/ui/PreviewTiles.svelte";
   import SegmentedControl from "../lib/ui/SegmentedControl.svelte";
   import SettingRow from "../lib/ui/SettingRow.svelte";
+  import Splitter from "../lib/ui/Splitter.svelte";
+  import { cssVars } from "../lib/ui/css-vars";
+  import { maxNow, type PanelSpec, type SplitState } from "../lib/ui/splitter";
   import StatusChip from "../lib/ui/StatusChip.svelte";
   import ThemePreview from "../lib/ui/ThemePreview.svelte";
   import TruncatedText from "../lib/ui/TruncatedText.svelte";
@@ -56,6 +59,12 @@
   function close(): void {
     overlay = null;
   }
+
+  // The splitter demo: a narrow list beside a pane that keeps 7.5rem.
+  const demoSpec: PanelSpec = { min: 96, max: 240, collapsible: true };
+  let demo = $state<SplitState>({ width: 144, collapsed: false });
+  let demoBox = $state(0);
+  const demoMax = $derived(maxNow(demoSpec, demoBox - 120));
 </script>
 
 <section data-gallery="foundation" aria-label="Foundation">
@@ -109,6 +118,36 @@
         {#snippet preview(value)}<ThemePreview theme={value} />{/snippet}
       </PreviewTiles>
     </Panel>
+  </div>
+
+  <h2>Splitter</h2>
+  <div
+    class="split-demo"
+    class:folded={demo.collapsed}
+    bind:clientWidth={demoBox}
+    use:cssVars={{
+      "--demo-w": `${String(Math.min(demo.width, demoMax))}px`,
+    }}
+  >
+    <div class="split-pane" id="gallery-split-list">List</div>
+    <Splitter
+      label="Demo list"
+      controls="gallery-split-list"
+      edge="start"
+      spec={demoSpec}
+      max={demoMax}
+      width={Math.min(demo.width, demoMax)}
+      collapsed={demo.collapsed}
+      onchange={(next: SplitState) => {
+        demo = next;
+      }}
+      onreset={() => {
+        demo = { width: 144, collapsed: false };
+      }}
+    />
+    <div class="split-pane">
+      Content: drag the line, or focus it and use ← →
+    </div>
   </div>
 
   <h2>Segmented: header form</h2>
@@ -305,6 +344,36 @@
     flex-shrink: 0;
     color: var(--color-muted);
     font-size: var(--text-sm);
+  }
+
+  .split-demo {
+    display: grid;
+    grid-template-columns: var(--demo-w) 0 minmax(0, 1fr);
+    height: calc(var(--space-12) * 2);
+    overflow: hidden;
+    border: var(--rule) solid var(--color-rule);
+    border-radius: var(--radius-panel);
+  }
+
+  .split-demo.folded {
+    grid-template-columns: 0 0 minmax(0, 1fr);
+  }
+
+  .split-demo.folded .split-pane:first-child {
+    visibility: hidden;
+  }
+
+  .split-pane {
+    min-width: 0;
+    padding: var(--space-3);
+    overflow: hidden;
+    color: var(--color-muted);
+    font-size: var(--text-sm);
+  }
+
+  .split-pane:first-child {
+    border-inline-end: var(--rule) solid var(--color-rule);
+    background: var(--color-desk);
   }
 
   .menu {

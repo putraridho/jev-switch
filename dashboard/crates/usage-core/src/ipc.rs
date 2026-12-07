@@ -15,7 +15,7 @@ pub use crate::meter::{LimitStatus, WindowKind};
 pub use crate::port::SourceId;
 pub use crate::provider::ProviderKey;
 pub use crate::quantity::Currency;
-pub use crate::settings::{Settings, SettingsPatch};
+pub use crate::settings::{PanelSize, PanelSizes, Settings, SettingsPatch};
 pub use crate::usage::{Setup, StaleCause, Unavailable};
 
 /// One meter as the UI shows it.

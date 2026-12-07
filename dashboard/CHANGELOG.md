@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Chat now uses the full width between its side panels instead of a centred column, and
+  every side panel can be resized: drag the edge between Chat's sessions column, the
+  conversation and the usage rail, or between Settings' page list, the page and an open
+  detail. Drag past the narrowest size to hide a panel (a tab on the edge brings it back),
+  double-click an edge to reset it, or focus it and use the arrow keys, Home, End and
+  Enter. Sizes are kept with your settings, so they survive a restart, and shrink to fit
+  when the window gets smaller.
+
 ## 0.1.0
 
 - **Native installers for Linux, macOS and Windows, separate from `jev-code`.** Flashboard now builds and releases independently on `flashboard-vX.Y.Z` tags with native Tauri bundles (`.deb`, `.rpm`, `.AppImage`, `.dmg`, `-setup.exe`, `.msi`) and dedicated one-line installers (`dashboard/scripts/install-flashboard.sh` and `dashboard/scripts/install-flashboard.ps1`). Cross-platform support was added to the shell and IO crates (hardening, autostart, private files, log tailing and process runner).

@@ -4,6 +4,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import Meter from "../primitives/Meter.svelte";
+  import { keyboardScroll } from "./scroll";
   import { planUsage } from "../../chat/quota";
   import { planName, providerName, providerOrder } from "../../copy";
   import { countdown, percent, windowName } from "../../format";
@@ -108,7 +109,9 @@
   );
 </script>
 
-<aside class="rail" class:embedded aria-label="This session">
+<!-- A scrolling region is reachable from the keyboard when it overflows (axe
+     scrollable-region-focusable). -->
+<aside class="rail" class:embedded aria-label="This session" use:keyboardScroll>
   {#if constellation.length > 0}
     <RoutingConstellation
       stars={constellation}
@@ -235,6 +238,10 @@
     gap: var(--space-8);
     padding: var(--space-6);
     border-inline-start: var(--rule) solid var(--color-rule);
+  }
+  .rail:focus-visible {
+    outline: var(--focus-ring) solid var(--color-accent);
+    outline-offset: calc(var(--focus-ring) * -1);
   }
   .rail.embedded {
     gap: var(--space-6);
