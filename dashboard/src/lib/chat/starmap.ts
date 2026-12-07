@@ -1,9 +1,11 @@
-// The running turn as a constellation (the rail's "This turn"): every tool call is a star,
-// its shape says what kind of step it was, its size how much it changed, and faint lines
-// join the stars in the order they happened. The layout is a seeded random walk: each new
-// star lands near the one before at a seeded angle, at a spot no other star is near, so the
-// picture looks natural, nothing overlaps, and stars already placed never move as the turn
-// grows. Plus the view maths for zooming, panning and turning it. Pure.
+// The running turn as a star map (the rail's "This turn", design A+B "atlas
+// constellations"): a quiet printed plate holding one short constellation per phase.
+// Consecutive steps of the same family merge into one mark sized by how many steps it
+// holds: a circle to look (read, search, web, other tools), a square to write (edit, new
+// file), a triangle to act (command, hand-off, task list). A failed step is a red triangle,
+// the running step the only mark with a halo. Time runs left to right; phases alternate
+// above and below a faint, undrawn curve. Everything is deterministic: the same turn always
+// draws the same plate. Plus the view maths for zooming, panning and rotating it. Pure.
 
 import type { ChatToolCall } from "../ipc/chat-bindings/ChatToolCall";
 import {
@@ -16,54 +18,67 @@ import {
   type StepState,
 } from "./steps";
 
-/** What a star stands for; each kind has its own shape. */
-export type StarKind =
+/* ------------------------------------------------------------------ steps */
+
+/** What a step did, finer than its family: the card counts these. */
+export type StepKind =
   | "read"
+  | "search"
+  | "web"
+  | "other"
   | "edit"
   | "create"
   | "command"
-  | "search"
-  | "web"
-  | "bookkeeping"
   | "handoff"
-  | "other";
+  | "bookkeeping";
 
-export type Star = {
+/** The three families a mark's shape tells apart. */
+export type Family = "look" | "write" | "act";
+
+/** What a mark is drawn as: a family, or one of the two special states. */
+export type MarkKind = Family | "failed" | "running";
+
+export const FAMILY: Record<StepKind, Family> = {
+  read: "look",
+  search: "look",
+  web: "look",
+  other: "look",
+  edit: "write",
+  create: "write",
+  command: "act",
+  handoff: "act",
+  bookkeeping: "act",
+};
+
+export type Step = {
   index: number;
-  kind: StarKind;
+  kind: StepKind;
   state: StepState;
-  /** "Read", "Edit", "Created", "Ran", "Searched", "Fetched", "Task list", … */
-  verb: string;
-  /** The file, command, pattern or brief, as the provider said it ("" when none). */
+  /** The file, command, pattern or brief ("" when the provider named none). */
   target: string;
   added: number;
   removed: number;
   /** A command's exit code when known. */
   exit: number | null;
-  /** 0…1: how much the step weighs (lines changed), for its size. */
-  weight: number;
+  /** The first line of what the tool said back, for a failure's card. */
+  output: string;
 };
 
 const WEB = /web|fetch|url/i;
 
-/** The kind of star a call is. */
-export function starKind(tool: ChatToolCall): StarKind {
+/** The kind of step a call is. */
+export function stepKind(tool: ChatToolCall): StepKind {
   const what = classify(tool);
   const name = splitSummary(tool.summary).name.toLowerCase();
   switch (what.kind) {
     case "read":
       if (WEB.test(name)) return "web";
-      return what.read === "search"
-        ? "search"
-        : what.read === "command"
-          ? "command"
-          : "read";
+      // A command that only looks (rg, cat, ls) is a search, not an act.
+      return what.read === "file" ? "read" : "search";
     case "edit": {
-      const created =
-        /^write|write_to_file|create/i.test(name) ||
-        (tool.edit !== null &&
-          tool.edit.removed.length === 0 &&
-          tool.edit.added.length > 0);
+      // Only a tool that writes a whole file makes a new one: an edit that only adds
+      // lines is still an edit.
+      const created = /^write|write_to_file|create/i.test(name);
       return created ? "create" : "edit";
     }
     case "command":
@@ -77,25 +92,15 @@ export function starKind(tool: ChatToolCall): StarKind {
   }
 }
 
-const VERB: Record<StarKind, string> = {
-  read: "Read",
-  edit: "Edit",
-  create: "Created",
-  command: "Ran",
-  search: "Searched",
-  web: "Fetched",
-  bookkeeping: "Task list",
-  handoff: "Handed off",
-  other: "Used",
-};
-
-/** The stars of a turn's calls, in order. */
-export function starsOf(tools: readonly ChatToolCall[], live: boolean): Star[] {
+/** The steps of a turn's calls, in order. Only the latest call can be running. */
+export function stepsOf(tools: readonly ChatToolCall[], live: boolean): Step[] {
   const states = callStates(tools, live);
+  const last = tools.length - 1;
   return tools.map((tool, index) => {
-    const kind = starKind(tool);
-    const added = tool.edit?.added.length ?? 0;
-    const removed = tool.edit?.removed.length ?? 0;
+    const kind = stepKind(tool);
+    const raw = states[index] ?? "plain";
+    const state: StepState =
+      raw === "running" && (index !== last || !live) ? "plain" : raw;
     const target =
       kind === "edit" || kind === "create"
         ? (editPath(tool) ?? "")
@@ -107,137 +112,801 @@ export function starsOf(tools: readonly ChatToolCall[], live: boolean): Star[] {
     return {
       index,
       kind,
-      state: states[index] ?? "plain",
-      verb: VERB[kind],
+      state,
       target:
         target === splitSummary(tool.summary).name && kind !== "other"
           ? ""
           : target,
-      added,
-      removed,
+      added: tool.edit?.added.length ?? 0,
+      removed: tool.edit?.removed.length ?? 0,
       exit: kind === "command" && tool.ok !== null ? exitCode(tool) : null,
-      weight: Math.min(1, Math.log10(1 + added + removed) / 2.5),
+      output:
+        (tool.output_preview ?? "")
+          .split("\n")
+          .map((line) => line.trim())
+          .find((line) => line !== "" && !/^exit/i.test(line)) ?? "",
     };
   });
 }
 
-/** A star's radius in layout units: bookkeeping is a speck, heavier steps are larger. */
-export function starRadius(star: Star): number {
-  if (star.kind === "bookkeeping") return 1.8;
-  return 4 + star.weight * 4;
+/* ----------------------------------------------------------------- phases */
+
+export type Phase = {
+  index: number;
+  name: string;
+  /** The steps it holds, in order. */
+  steps: readonly Step[];
+};
+
+/** The most runs one constellation holds before a long phase splits. */
+export const MAX_PHASE_RUNS = 8;
+
+/**
+ * A turn's phases. A provider updating its task list closes the phase it was working in
+ * (a task-list update before any work joins the phase it opens). A phase of more than
+ * MAX_PHASE_RUNS runs splits into even parts at run boundaries, so a turn whose provider
+ * keeps no task list still reads as short constellations.
+ */
+export function phasesOf(steps: readonly Step[]): Phase[] {
+  const parts: Step[][] = [];
+  let current: Step[] = [];
+  let worked = false;
+  for (const step of steps) {
+    current.push(step);
+    if (step.kind !== "bookkeeping") worked = true;
+    else if (worked) {
+      parts.push(current);
+      current = [];
+      worked = false;
+    }
+  }
+  if (current.length > 0) {
+    // Trailing task-list updates with no work after them stay with the phase before.
+    const prev = parts.at(-1);
+    if (!worked && prev) prev.push(...current);
+    else parts.push(current);
+  }
+  const split = parts.flatMap((part) => {
+    const runs = splitRuns(part);
+    if (runs.length <= MAX_PHASE_RUNS) return [part];
+    const pieces = Math.ceil(runs.length / MAX_PHASE_RUNS);
+    const per = Math.ceil(runs.length / pieces);
+    const out: Step[][] = [];
+    for (let k = 0; k < runs.length; k += per)
+      out.push(runs.slice(k, k + per).flat());
+    return out;
+  });
+  return split.map((part, index) => ({
+    index,
+    name: phaseName(part),
+    steps: part,
+  }));
 }
 
-/** A small seeded random source (mulberry32) from a string. */
-export function seeded(seed: string): () => number {
-  let h = 1779033703 ^ seed.length;
-  for (let i = 0; i < seed.length; i++) {
-    h = Math.imul(h ^ seed.charCodeAt(i), 3432918353);
-    h = (h << 13) | (h >>> 19);
+const DOING: Record<Family, string> = {
+  look: "Reading",
+  write: "Editing",
+  act: "Running",
+};
+
+/** The last part of a path ("src/lib/a.ts" → "a.ts"). */
+function basename(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
+}
+
+/** A command's program and its subcommand: "./node_modules/.bin/vitest run x" → "vitest
+ * run", "cargo clippy --all" → "cargo clippy". */
+function program(command: string): string {
+  const words = command.split(/\s+/);
+  const name = basename(words[0] ?? "");
+  const second = words[1];
+  return second && /^[a-z][\w-]*$/i.test(second) ? `${name} ${second}` : name;
+}
+
+/** The value that comes up most often (the first on a tie), or null. */
+function commonest<T>(values: readonly T[]): T | null {
+  const counts = new Map<T, number>();
+  let best: T | null = null;
+  for (const v of values) {
+    const n = (counts.get(v) ?? 0) + 1;
+    counts.set(v, n);
+    if (best === null || n > (counts.get(best) ?? 0)) best = v;
   }
-  let a = h >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  return best;
+}
+
+/**
+ * A short name for a phase from what it did most: "Reading store.ts", "Editing index.ts",
+ * "Running pnpm test", "Searching". Task-list updates do not count.
+ */
+export function phaseName(steps: readonly Step[]): string {
+  const work = steps.filter((s) => s.kind !== "bookkeeping");
+  const family = commonest(work.map((s) => FAMILY[s.kind])) ?? "act";
+  const mine = work.filter((s) => FAMILY[s.kind] === family);
+  if (family === "act") {
+    const command = commonest(
+      mine
+        .filter((s) => s.kind === "command" && s.target !== "")
+        .map((s) => program(s.target)),
+    );
+    if (command !== null) return `Running ${command}`;
+    return mine.some((s) => s.kind === "handoff") ? "Handing off" : "Planning";
+  }
+  // A file counts once per read, and once per line changed by an edit, so a phase is
+  // named for the file it reshaped most rather than the first it touched.
+  const files = mine
+    .filter(
+      (s) => s.kind === "read" || s.kind === "edit" || s.kind === "create",
+    )
+    .filter((s) => s.target !== "")
+    .flatMap((s) =>
+      Array<string>(Math.max(1, s.added + s.removed)).fill(basename(s.target)),
+    );
+  const file = commonest(files);
+  if (file !== null) return `${DOING[family]} ${file}`;
+  return family === "look" ? "Searching" : "Editing";
+}
+
+/* ------------------------------------------------------------ runs, marks */
+
+/** The family a step's mark takes (failed and running are their own). */
+export function markKindOf(step: Step): MarkKind {
+  if (step.state === "failed") return "failed";
+  if (step.state === "running") return "running";
+  return FAMILY[step.kind];
+}
+
+/** Steps cut into runs of one mark kind; failed and running steps stand alone. */
+function splitRuns(steps: readonly Step[]): Step[][] {
+  const out: Step[][] = [];
+  for (const step of steps) {
+    const kind = markKindOf(step);
+    const last = out.at(-1);
+    const first = last?.[0];
+    if (
+      last &&
+      first &&
+      markKindOf(first) === kind &&
+      kind !== "failed" &&
+      kind !== "running"
+    )
+      last.push(step);
+    else out.push([step]);
+  }
+  return out;
+}
+
+/** One mark on the plate: a run (expanded) or a group of runs (rail). */
+export type Mark = {
+  /** Its place in time order (and the key the keyboard walks by). */
+  index: number;
+  kind: MarkKind;
+  phase: number;
+  steps: readonly Step[];
+  /** Where it would sit with nothing in its way, in plate units. */
+  tx: number;
+  ty: number;
+};
+
+/** The runs of a turn: maximal sequences of one family within one phase. */
+export function runsOf(phases: readonly Phase[]): Omit<Mark, "tx" | "ty">[] {
+  const out: Omit<Mark, "tx" | "ty">[] = [];
+  for (const phase of phases)
+    for (const run of splitRuns(phase.steps)) {
+      const first = run[0];
+      if (!first) continue;
+      out.push({
+        index: out.length,
+        kind: markKindOf(first),
+        phase: phase.index,
+        steps: run,
+      });
+    }
+  return out;
+}
+
+/* ----------------------------------------------------------------- layout */
+
+/** The reference plate every layout is made on. */
+export const PLATE_W = 720;
+export const PLATE_H = 480;
+const PAD = 56;
+const GAP = 1.4;
+const BOW = 34;
+const LIFT = [-104, 112, -50, 128, -112, 96, -36] as const;
+const ANG = [-38, 32, -52, 22, -28, 46, -18] as const;
+const STEP = 34;
+const ITERATIONS = 300;
+
+export type Mode = "rail" | "expanded";
+
+/** Rail canvas the reference scale is made for; the layout never changes with size. */
+const RAIL_REF = { w: 280, h: 170 };
+
+/** How plate units map to screen px in a canvas of this size. */
+export function plateScale(mode: Mode, width: number, height: number): number {
+  const fit = Math.min(width / PLATE_W, height / PLATE_H);
+  return mode === "rail" ? fit * 0.94 : fit;
+}
+
+/** The fixed scale the collision rule is measured at (0.333 in the rail, 1 expanded). */
+export const REF_SCALE: Record<Mode, number> = {
+  rail: plateScale("rail", RAIL_REF.w, RAIL_REF.h),
+  expanded: 1,
+};
+
+const cycle = (list: readonly number[], i: number): number =>
+  list[i % list.length] ?? 0;
+
+/** The faint upward bow the phases sit along (never drawn). */
+export function baseY(x: number): number {
+  return PLATE_H / 2 + 8 - BOW * (1 - ((x - PLATE_W / 2) / (PLATE_W / 2)) ** 2);
+}
+
+/** Each phase's centre on the plate, by its share of the runs. */
+export function phaseCentres(runsPerPhase: readonly number[]): Point[] {
+  const total =
+    runsPerPhase.reduce((a, n) => a + n, 0) +
+    Math.max(0, runsPerPhase.length - 1) * GAP;
+  let acc = 0;
+  return runsPerPhase.map((n, p) => {
+    const mid = acc + n / 2;
+    acc += n + GAP;
+    const x = PAD + ((PLATE_W - 2 * PAD) * mid) / (total || 1);
+    return { x, y: baseY(x) + cycle(LIFT, p) };
+  });
+}
+
+/** Where every run would sit: one short line per phase, at its phase's angle. */
+export function runTargets(
+  runs: readonly Omit<Mark, "tx" | "ty">[],
+  phaseCount: number,
+): Mark[] {
+  const byPhase = [...Array(phaseCount).keys()].map((p) =>
+    runs.filter((r) => r.phase === p),
+  );
+  const centres = phaseCentres(byPhase.map((rs) => rs.length));
+  return runs.map((run) => {
+    const mine = byPhase[run.phase] ?? [];
+    const k = mine.indexOf(run);
+    const n = mine.length;
+    const p = run.phase;
+    const a = (cycle(ANG, p) * Math.PI) / 180;
+    const t = (k - (n - 1) / 2) * STEP;
+    const wig = Math.sin(1.9 * k + p) * 9;
+    const c = centres[p] ?? { x: PLATE_W / 2, y: PLATE_H / 2 };
+    return {
+      ...run,
+      tx: c.x + Math.cos(a) * t - Math.sin(a) * wig,
+      ty: c.y + Math.sin(a) * t + Math.cos(a) * wig,
+    };
+  });
+}
+
+/** The rail's marks: every run of one (phase, family) as one mark at their mean target;
+ * failed and running stay their own. */
+export function railGroups(runs: readonly Mark[]): Mark[] {
+  const groups = new Map<
+    string,
+    { mark: Mark; steps: Step[]; x: number; y: number; k: number }
+  >();
+  for (const run of runs) {
+    const key =
+      run.kind === "failed" || run.kind === "running"
+        ? `x${String(run.index)}`
+        : `${String(run.phase)}:${run.kind}`;
+    const g = groups.get(key);
+    if (g) {
+      g.steps.push(...run.steps);
+      g.x += run.tx;
+      g.y += run.ty;
+      g.k += 1;
+    } else
+      groups.set(key, {
+        mark: run,
+        steps: [...run.steps],
+        x: run.tx,
+        y: run.ty,
+        k: 1,
+      });
+  }
+  return [...groups.values()]
+    .map((g) => ({
+      ...g.mark,
+      steps: g.steps,
+      tx: g.x / g.k,
+      ty: g.y / g.k,
+    }))
+    .sort((a, b) => (a.steps[0]?.index ?? 0) - (b.steps[0]?.index ?? 0))
+    .map((m, index) => ({ ...m, index }));
+}
+
+/** A mark's size in screen px (before zoom): by step count, failed and running fixed. */
+export function markRadius(
+  mark: Pick<Mark, "kind" | "steps">,
+  mode: Mode,
+): number {
+  const rail = mode === "rail";
+  if (mark.kind === "failed") return rail ? 4.2 : 6.2;
+  if (mark.kind === "running") return rail ? 2.8 : 4;
+  const n = Math.max(1, mark.steps.length);
+  return rail ? 2.6 + 1.15 * Math.sqrt(n - 1) : 3.6 + 1.7 * Math.sqrt(n - 1);
+}
+
+/** How far a mark's ink reaches from its centre, for radius `r`. */
+export function markExtent(kind: MarkKind, r: number): number {
+  switch (kind) {
+    case "look":
+      return r;
+    case "write":
+      return r * 1.13;
+    case "act":
+    case "failed":
+      return r * 1.35;
+    case "running":
+      return r + runningGap(r) + 1.1;
+  }
+}
+
+/** The running mark's gap between its core and its outline. */
+export function runningGap(r: number): number {
+  return Math.max(3, 0.9 * r);
+}
+
+/** A mark placed on the plate. */
+export type Placed = Mark & {
+  /** Plate units. */
+  x: number;
+  y: number;
+  /** Screen px at zoom 1. */
+  r: number;
+  ext: number;
+};
+
+/** Pulls each mark toward its target and pushes overlapping pairs apart (300 rounds),
+ * kept inside the plate's margin. Deterministic. */
+function relax(
+  points: { x: number; y: number; tx: number; ty: number; rc: number }[],
+  margin: number,
+): void {
+  for (let it = 0; it < ITERATIONS; it++) {
+    for (let a = 0; a < points.length; a++) {
+      const p = points[a];
+      if (!p) continue;
+      p.x += (p.tx - p.x) * 0.02;
+      p.y += (p.ty - p.y) * 0.02;
+      for (let b = a + 1; b < points.length; b++) {
+        const q = points[b];
+        if (!q) continue;
+        const dx = q.x - p.x;
+        const dy = q.y - p.y;
+        const d = Math.hypot(dx, dy) || 0.01;
+        const m = p.rc + q.rc;
+        if (d < m) {
+          const k = ((m - d) / d) * 0.5;
+          p.x -= dx * k;
+          p.y -= dy * k;
+          q.x += dx * k;
+          q.y += dy * k;
+        }
+      }
+      p.x = Math.max(margin + p.rc, Math.min(PLATE_W - margin - p.rc, p.x));
+      p.y = Math.max(margin + p.rc, Math.min(PLATE_H - margin - p.rc, p.y));
+    }
+  }
+}
+
+/** Collision padding (screen px) and plate margin per mode. */
+const COLLIDE = {
+  rail: { pad: 5, margin: 26 },
+  expanded: { pad: 9, margin: 30 },
+} as const;
+
+/** The collision radius of a placed mark, in plate units. */
+export function collisionRadius(ext: number, mode: Mode): number {
+  return (ext + COLLIDE[mode].pad) / REF_SCALE[mode];
+}
+
+/** Lays a turn's steps out as marks on the plate. */
+export function layoutMarks(
+  steps: readonly Step[],
+  mode: Mode,
+): { phases: Phase[]; marks: Placed[] } {
+  const phases = phasesOf(steps);
+  const runs = runTargets(runsOf(phases), phases.length);
+  const marks = mode === "rail" ? railGroups(runs) : runs;
+  const placed = marks.map((m) => {
+    const r = markRadius(m, mode);
+    const ext = markExtent(m.kind, r);
+    return { ...m, r, ext, x: m.tx, y: m.ty, rc: collisionRadius(ext, mode) };
+  });
+  relax(placed, COLLIDE[mode].margin);
+  return {
+    phases,
+    marks: placed.map((m): Placed => ({
+      index: m.index,
+      kind: m.kind,
+      phase: m.phase,
+      steps: m.steps,
+      tx: m.tx,
+      ty: m.ty,
+      x: m.x,
+      y: m.y,
+      r: m.r,
+      ext: m.ext,
+    })),
   };
 }
+
+/* ------------------------------------------------------------------ shapes */
+
+const f = (n: number): string => n.toFixed(2);
+
+/** A mark's outline as a path centred on 0,0: circle, rounded square or triangle. */
+export function markPath(kind: MarkKind, r: number): string {
+  if (kind === "write") {
+    const s = 1.6 * r;
+    const c = 0.14 * s;
+    const h = s / 2;
+    return (
+      `M${f(-h + c)} ${f(-h)}H${f(h - c)}Q${f(h)} ${f(-h)} ${f(h)} ${f(-h + c)}` +
+      `V${f(h - c)}Q${f(h)} ${f(h)} ${f(h - c)} ${f(h)}H${f(-h + c)}` +
+      `Q${f(-h)} ${f(h)} ${f(-h)} ${f(h - c)}V${f(-h + c)}Q${f(-h)} ${f(-h)} ${f(-h + c)} ${f(-h)}Z`
+    );
+  }
+  if (kind === "act" || kind === "failed") {
+    const R = 1.3 * r;
+    const pts = [-90, 30, 150].map((d) => {
+      const a = (d * Math.PI) / 180;
+      return `${f(R * Math.cos(a))} ${f(R * Math.sin(a) + R * 0.13)}`;
+    });
+    return `M${pts.join("L")}Z`;
+  }
+  return `M${f(-r)} 0a${f(r)} ${f(r)} 0 1 0 ${f(2 * r)} 0a${f(r)} ${f(r)} 0 1 0 ${f(-2 * r)} 0Z`;
+}
+
+/** The legend: one entry per mark kind. */
+export const LEGEND: readonly { kind: MarkKind; label: string }[] = [
+  { kind: "look", label: "Look" },
+  { kind: "write", label: "Write" },
+  { kind: "act", label: "Act" },
+  { kind: "failed", label: "Failed" },
+  { kind: "running", label: "Running" },
+];
+
+/* --------------------------------------------------- lines, labels (screen) */
 
 export type Point = { x: number; y: number };
 
-/** The usual distance from one star to the next, and the least between any two. */
-export const STEP = 30;
-export const GAP = 20;
-/** How much wider than tall the field of stars grows. */
-const ASPECT = 1.35;
+/** A mark as drawn: screen position and screen extent. */
+export type Drawn = { mark: Placed; at: Point; ext: number };
 
-/**
- * Where each of `count` stars goes. Star i depends only on the seed and the stars before
- * it, so adding stars never moves the ones already placed. Each lands one to two steps
- * from the star before, in any direction, inside a field that grows with the number of
- * stars (so the picture stays a cluster, not a line), at the first of 24 seeded tries that
- * keeps GAP from every star; if none does it reaches a little further and tries again.
- */
-export function layoutStars(count: number, seed: string): Point[] {
-  const random = seeded(seed);
-  const points: Point[] = [];
-  const clear = (p: Point): boolean =>
-    points.every((q) => Math.hypot(p.x - q.x, p.y - q.y) >= GAP);
-  for (let i = 0; i < count; i++) {
-    const prev = points[i - 1];
-    if (prev === undefined) {
-      points.push({ x: 0, y: 0 });
-      continue;
-    }
-    let placed: Point | null = null;
-    for (let reach = 1; placed === null; reach *= 1.3) {
-      const field = STEP * Math.sqrt(i + 3) * 0.95 * reach;
-      for (let attempt = 0; attempt < 24 && placed === null; attempt++) {
-        const angle = random() * Math.PI * 2;
-        const distance = STEP * reach * (0.9 + random() * 0.9);
-        const p = {
-          x: prev.x + Math.cos(angle) * distance,
-          y: prev.y + Math.sin(angle) * distance * 0.75,
-        };
-        // A field wider than tall, the shape of the rail's panel.
-        if (Math.hypot(p.x / ASPECT, p.y * ASPECT) <= field && clear(p))
-          placed = p;
-      }
-    }
-    points.push(placed);
+/** Each phase's constellation: its marks in time order joined by straight segments,
+ * trimmed `ext + 5` clear of each mark; too short a segment is left out. */
+export function constellationLines(
+  drawn: readonly Drawn[],
+): { x1: number; y1: number; x2: number; y2: number }[] {
+  const out: { x1: number; y1: number; x2: number; y2: number }[] = [];
+  const phases = new Map<number, Drawn[]>();
+  for (const d of drawn) {
+    const list = phases.get(d.mark.phase) ?? [];
+    list.push(d);
+    phases.set(d.mark.phase, list);
   }
-  return points;
+  for (const list of phases.values()) {
+    list.sort(
+      (a, b) => (a.mark.steps[0]?.index ?? 0) - (b.mark.steps[0]?.index ?? 0),
+    );
+    for (let k = 0; k < list.length - 1; k++) {
+      const a = list[k];
+      const b = list[k + 1];
+      if (!a || !b) continue;
+      const dx = b.at.x - a.at.x;
+      const dy = b.at.y - a.at.y;
+      const d = Math.hypot(dx, dy);
+      const ga = a.ext + 5;
+      const gb = b.ext + 5;
+      if (d < ga + gb + 3) continue;
+      out.push({
+        x1: a.at.x + (dx / d) * ga,
+        y1: a.at.y + (dy / d) * ga,
+        x2: b.at.x - (dx / d) * gb,
+        y2: b.at.y - (dy / d) * gb,
+      });
+    }
+  }
+  return out;
 }
 
-/** The box around some points, padded by `pad`. */
-export function bounds(
-  points: readonly Point[],
-  pad: number,
-): { x: number; y: number; width: number; height: number } {
-  if (points.length === 0)
-    return { x: -pad, y: -pad, width: 2 * pad, height: 2 * pad };
-  const xs = points.map((p) => p.x);
-  const ys = points.map((p) => p.y);
-  const x = Math.min(...xs) - pad;
-  const y = Math.min(...ys) - pad;
+/** A box on screen (a card the label must keep clear of). */
+export type Box = { x0: number; y0: number; x1: number; y1: number };
+
+/** Where a phase's name goes: below its marks, else above, at small x offsets, clear of
+ * every mark by `ext + 4`, of every box in `avoid` and inside the canvas; null when
+ * nowhere fits. */
+export function labelSpot(
+  name: string,
+  phase: number,
+  drawn: readonly Drawn[],
+  width: number,
+  height: number,
+  avoid: readonly Box[] = [],
+): Point | null {
+  const mine = drawn.filter((d) => d.mark.phase === phase);
+  if (mine.length === 0) return null;
+  const cx = mine.reduce((a, d) => a + d.at.x, 0) / mine.length;
+  const top = Math.min(...mine.map((d) => d.at.y - d.ext));
+  const bottom = Math.max(...mine.map((d) => d.at.y + d.ext));
+  const w = name.length * 6.4 + 6;
+  const h = 14;
+  for (let dy = 0; dy < 40; dy += 5)
+    for (const dx of [0, 18, -18, 36, -36])
+      for (const spot of [
+        { x: cx + dx, y: bottom + 16 + dy },
+        { x: cx + dx, y: top - 12 - dy },
+      ]) {
+        const x = spot.x;
+        const y = spot.y;
+        const box = {
+          x0: x - w / 2,
+          x1: x + w / 2,
+          y0: y - h / 2,
+          y1: y + h / 2,
+        };
+        if (
+          box.x0 < 6 ||
+          box.x1 > width - 6 ||
+          box.y0 < 6 ||
+          box.y1 > height - 6
+        )
+          continue;
+        const hit = drawn.some((d) => {
+          const nx = Math.max(box.x0, Math.min(d.at.x, box.x1));
+          const ny = Math.max(box.y0, Math.min(d.at.y, box.y1));
+          return Math.hypot(nx - d.at.x, ny - d.at.y) < d.ext + 4;
+        });
+        const covered = avoid.some(
+          (a) =>
+            box.x0 < a.x1 && box.x1 > a.x0 && box.y0 < a.y1 && box.y1 > a.y0,
+        );
+        if (!hit && !covered) return { x, y };
+      }
+  return null;
+}
+
+/**
+ * Where a card of `w` × `h` goes beside a mark at `at` (extent `ext`) in a `width` ×
+ * `height` canvas: 14 px right of the mark, else left of it, vertically centred and kept
+ * 8 px inside. When neither side has room (a narrow rail) it goes below the mark, or above
+ * it in the lower half, and may reach past the canvas. It never covers the mark.
+ */
+export function cardSpot(
+  at: Point,
+  ext: number,
+  w: number,
+  h: number,
+  width: number,
+  height: number,
+): Point {
+  const y = Math.max(8, Math.min(height - h - 8, at.y - h / 2));
+  const right = at.x + ext + 14;
+  if (right + w <= width - 8) return { x: right, y };
+  const left = at.x - ext - 14 - w;
+  if (left >= 8) return { x: left, y };
+  const x = Math.max(8, Math.min(width - w - 8, at.x - w / 2));
+  return at.y < height / 2
+    ? { x, y: at.y + ext + 10 }
+    : { x, y: at.y - ext - 10 - h };
+}
+
+/** The mark under a screen point: the nearest whose edge is within 12 px. */
+export function hitTest(drawn: readonly Drawn[], at: Point): number | null {
+  let best: number | null = null;
+  let bestD = Infinity;
+  for (const d of drawn) {
+    const gap = Math.hypot(d.at.x - at.x, d.at.y - at.y) - d.ext;
+    if (gap < bestD) {
+      bestD = gap;
+      best = d.mark.index;
+    }
+  }
+  return bestD < 12 ? best : null;
+}
+
+/* ------------------------------------------------------------------- words */
+
+const NOUN: Record<StepKind, [string, string]> = {
+  read: ["read", "reads"],
+  search: ["search", "searches"],
+  web: ["web fetch", "web fetches"],
+  other: ["tool", "tools"],
+  edit: ["edit", "edits"],
+  create: ["new file", "new files"],
+  command: ["command", "commands"],
+  handoff: ["hand-off", "hand-offs"],
+  bookkeeping: ["task update", "task updates"],
+};
+
+const LABEL: Record<Family, string> = {
+  look: "Look",
+  write: "Write",
+  act: "Act",
+};
+
+const ING: Record<StepKind, string> = {
+  read: "reading",
+  search: "searching",
+  web: "fetching",
+  other: "using",
+  edit: "editing",
+  create: "writing",
+  command: "running",
+  handoff: "handing off",
+  bookkeeping: "updating the task list",
+};
+
+const KIND_TITLE: Record<StepKind, string> = {
+  read: "Read",
+  search: "Search",
+  web: "Web fetch",
+  other: "Tool",
+  edit: "Edit",
+  create: "New file",
+  command: "Command",
+  handoff: "Hand-off",
+  bookkeeping: "Task update",
+};
+
+const n = (k: number, [one, many]: [string, string]): string =>
+  `${String(k)} ${k === 1 ? one : many}`;
+
+/** What a mark's card says. */
+export type Card = {
+  title: string;
+  /** "2–13 / 81". */
+  range: string;
+  /** The latest step's file, command or query ("" when none). */
+  detail: string;
+  /** "7 searches · 4 reads", or a failure's or running step's result. */
+  meta: string;
+  added: number;
+  removed: number;
+  phase: string;
+};
+
+/** A mark's card. */
+export function cardOf(
+  mark: Pick<Mark, "kind" | "phase" | "steps">,
+  phases: readonly Phase[],
+  total: number,
+): Card {
+  const steps = mark.steps;
+  const first = steps[0];
+  const last = steps.at(-1);
+  const a = (first?.index ?? 0) + 1;
+  const b = (last?.index ?? 0) + 1;
+  const range = `${a === b ? String(a) : `${String(a)}–${String(b)}`} / ${String(total)}`;
+  const phase = phases[mark.phase]?.name ?? "";
+  const edits = steps.filter((s) => FAMILY[s.kind] === "write");
+  const added = edits.reduce((x, s) => x + s.added, 0);
+  const removed = edits.reduce((x, s) => x + s.removed, 0);
+  const detail = last?.target ?? "";
+  if (mark.kind === "failed" && last) {
+    const exit = last.exit !== null ? `exit ${String(last.exit)}` : "failed";
+    const why = last.output ? ` · ${last.output}` : "";
+    return {
+      title: `${KIND_TITLE[last.kind]} failed`,
+      range,
+      detail,
+      meta: exit + why,
+      added,
+      removed,
+      phase,
+    };
+  }
+  if (mark.kind === "running" && last) {
+    return {
+      title: `Running · ${NOUN[last.kind][0]}`,
+      range,
+      detail,
+      meta: "running",
+      added,
+      removed,
+      phase,
+    };
+  }
+  const family =
+    mark.kind === "failed" || mark.kind === "running" ? "act" : mark.kind;
   return {
-    x,
-    y,
-    width: Math.max(...xs) + pad - x,
-    height: Math.max(...ys) + pad - y,
+    title: `${LABEL[family]} · ${n(steps.length, ["step", "steps"])}`,
+    range,
+    detail,
+    meta: breakdown(steps),
+    added,
+    removed,
+    phase,
   };
 }
 
-/** How the picture sits in its panel: scale, offset (screen px) and turn (radians). */
+/** "7 searches · 4 reads · 1 web fetch": kinds, largest count first. */
+export function breakdown(steps: readonly Step[]): string {
+  const counts = new Map<StepKind, number>();
+  for (const s of steps) counts.set(s.kind, (counts.get(s.kind) ?? 0) + 1);
+  return [...counts.entries()]
+    .sort((x, y) => y[1] - x[1])
+    .map(([k, c]) => n(c, NOUN[k]))
+    .join(" · ");
+}
+
+/** A card in one line, for screen readers. */
+export function cardWords(card: Card): string {
+  const diff =
+    card.added + card.removed > 0
+      ? `, ${String(card.added)} lines added, ${String(card.removed)} removed`
+      : "";
+  const detail = card.detail ? `, ${card.detail}` : "";
+  return `${card.title}, steps ${card.range.replace(" / ", " of ")}${detail}, ${card.meta}${diff}, ${card.phase}`;
+}
+
+/** "now searching CHANGELOG.md", or "" when nothing runs. */
+export function nowWords(steps: readonly Step[]): string {
+  const running = steps.find((s) => s.state === "running");
+  if (!running) return "";
+  return `${ING[running.kind]}${running.target ? ` ${basename(running.target)}` : ""}`;
+}
+
+/** The plate's summary: "This turn: 81 steps in 7 phases, now searching CHANGELOG.md,
+ * 1 failed command". */
+export function summaryOf(
+  steps: readonly Step[],
+  phases: readonly Phase[],
+): string {
+  const parts = [
+    `This turn: ${n(steps.length, ["step", "steps"])} in ${n(phases.length, ["phase", "phases"])}`,
+  ];
+  const now = nowWords(steps);
+  if (now) parts.push(`now ${now}`);
+  const failed = steps.filter((s) => s.state === "failed");
+  if (failed.length > 0) {
+    const commands = failed.every((s) => s.kind === "command");
+    parts.push(
+      n(
+        failed.length,
+        commands
+          ? ["failed command", "failed commands"]
+          : ["failed step", "failed steps"],
+      ),
+    );
+  }
+  return parts.join(", ");
+}
+
+/* -------------------------------------------------------------------- view */
+
+/** How the plate sits in its canvas: scale, offset (screen px) and turn (radians). */
 export type ViewState = { zoom: number; x: number; y: number; angle: number };
 
-export const MIN_ZOOM = 0.25;
-export const MAX_ZOOM = 8;
+/** Zoom limits, relative to the fitted view. */
+export const MIN_ZOOM = 0.5;
+export const MAX_ZOOM = 6;
 
-/** The view that fits `points` into a `width` × `height` panel, centred and unturned. */
-export function fitView(
-  points: readonly Point[],
-  width: number,
-  height: number,
-  pad = 14,
-): ViewState {
-  const box = bounds(points, pad);
-  const zoom = clampZoom(Math.min(width / box.width, height / box.height, 2.5));
-  const cx = box.x + box.width / 2;
-  const cy = box.y + box.height / 2;
+/** The view that fits the plate into a `width` × `height` canvas, centred, unturned. */
+export function fitView(mode: Mode, width: number, height: number): ViewState {
+  const zoom = plateScale(mode, width, height);
   return {
     zoom,
-    x: width / 2 - cx * zoom,
-    y: height / 2 - cy * zoom,
+    x: (width - PLATE_W * zoom) / 2,
+    y: (height - PLATE_H * zoom) / 2,
     angle: 0,
   };
 }
 
-export function clampZoom(zoom: number): number {
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+/** Keeps a zoom within MIN_ZOOM…MAX_ZOOM of the fitted scale `fit`. */
+export function clampZoom(zoom: number, fit: number): number {
+  return Math.min(fit * MAX_ZOOM, Math.max(fit * MIN_ZOOM, zoom));
 }
 
-/** Where a layout point lands on screen. */
+/** Where a plate point lands on screen. */
 export function toScreen(p: Point, v: ViewState): Point {
   const c = Math.cos(v.angle);
   const s = Math.sin(v.angle);
@@ -247,7 +916,7 @@ export function toScreen(p: Point, v: ViewState): Point {
   };
 }
 
-/** The layout point under a screen point. */
+/** The plate point under a screen point. */
 export function fromScreen(p: Point, v: ViewState): Point {
   const c = Math.cos(v.angle);
   const s = Math.sin(v.angle);
@@ -256,9 +925,15 @@ export function fromScreen(p: Point, v: ViewState): Point {
   return { x: x * c + y * s, y: -x * s + y * c };
 }
 
-/** Zooms by `factor` keeping the layout point under `at` (screen px) where it is. */
-export function zoomAt(v: ViewState, factor: number, at: Point): ViewState {
-  const zoom = clampZoom(v.zoom * factor);
+/** Zooms by `factor` (clamped against the fitted scale `fit`) keeping the plate point
+ * under `at` where it is. */
+export function zoomAt(
+  v: ViewState,
+  factor: number,
+  at: Point,
+  fit: number,
+): ViewState {
+  const zoom = clampZoom(v.zoom * factor, fit);
   const fixed = fromScreen(at, v);
   const moved = toScreen(fixed, { ...v, zoom });
   return { ...v, zoom, x: v.x + at.x - moved.x, y: v.y + at.y - moved.y };
@@ -277,104 +952,19 @@ export function panBy(v: ViewState, dx: number, dy: number): ViewState {
   return { ...v, x: v.x + dx, y: v.y + dy };
 }
 
-/** The SVG transform for a view. */
-export function viewTransform(v: ViewState): string {
-  const deg = (v.angle * 180) / Math.PI;
-  return `translate(${v.x.toFixed(2)} ${v.y.toFixed(2)}) rotate(${deg.toFixed(3)}) scale(${v.zoom.toFixed(4)})`;
+/** A point between two views, `k` of the way (0…1). */
+export function mixView(a: ViewState, b: ViewState, k: number): ViewState {
+  return {
+    zoom: a.zoom + (b.zoom - a.zoom) * k,
+    x: a.x + (b.x - a.x) * k,
+    y: a.y + (b.y - a.y) * k,
+    angle: a.angle + (b.angle - a.angle) * k,
+  };
 }
 
-/** A star's outline, centred on 0,0 with radius `r`: each kind its own shape. */
-export function starShape(kind: StarKind | "failed", r: number): string {
-  const f = (n: number): string => n.toFixed(2);
-  const poly = (pts: readonly Point[]): string =>
-    `M${pts.map((p) => `${f(p.x)} ${f(p.y)}`).join("L")}Z`;
-  const spikes = (n: number, inner: number, turn = -Math.PI / 2): string =>
-    poly(
-      [...Array(n * 2).keys()].map((k) => {
-        const a = turn + (k * Math.PI) / n;
-        const d = k % 2 === 0 ? r : r * inner;
-        return { x: Math.cos(a) * d, y: Math.sin(a) * d };
-      }),
-    );
-  const circle = (rr: number): string =>
-    `M${f(-rr)} 0a${f(rr)} ${f(rr)} 0 1 0 ${f(2 * rr)} 0a${f(rr)} ${f(rr)} 0 1 0 ${f(-2 * rr)} 0Z`;
-  switch (kind) {
-    case "read":
-    case "bookkeeping":
-      return circle(r * 0.8);
-    case "search":
-      // A ring: the inner circle winds the other way, so it stays hollow.
-      return `${circle(r * 0.85)}M${f(-r * 0.45)} 0a${f(r * 0.45)} ${f(r * 0.45)} 0 1 1 ${f(r * 0.9)} 0a${f(r * 0.45)} ${f(r * 0.45)} 0 1 1 ${f(-r * 0.9)} 0Z`;
-    case "edit":
-      return spikes(4, 0.32);
-    case "create":
-      return spikes(6, 0.5);
-    case "handoff":
-      return spikes(5, 0.45);
-    case "command":
-      return poly([
-        { x: 0, y: -r },
-        { x: r * 0.75, y: 0 },
-        { x: 0, y: r },
-        { x: -r * 0.75, y: 0 },
-      ]);
-    case "web": {
-      const w = r * 0.3;
-      return poly([
-        { x: -w, y: -r },
-        { x: w, y: -r },
-        { x: w, y: -w },
-        { x: r, y: -w },
-        { x: r, y: w },
-        { x: w, y: w },
-        { x: w, y: r },
-        { x: -w, y: r },
-        { x: -w, y: w },
-        { x: -r, y: w },
-        { x: -r, y: -w },
-        { x: -w, y: -w },
-      ]);
-    }
-    case "other":
-      return poly([
-        { x: 0, y: -r },
-        { x: r * 0.87, y: r * 0.5 },
-        { x: -r * 0.87, y: r * 0.5 },
-      ]);
-    case "failed":
-      return spikes(4, 0.22, -Math.PI / 4);
-  }
-}
-
-/** The legend: each kind in words, in the order a turn usually meets them. */
-export const LEGEND: readonly { kind: StarKind | "failed"; label: string }[] = [
-  { kind: "read", label: "Read" },
-  { kind: "search", label: "Search" },
-  { kind: "web", label: "Web" },
-  { kind: "edit", label: "Edit" },
-  { kind: "create", label: "New file" },
-  { kind: "command", label: "Command" },
-  { kind: "handoff", label: "Hand-off" },
-  { kind: "bookkeeping", label: "Task list" },
-  { kind: "other", label: "Other tool" },
-  { kind: "failed", label: "Failed" },
-];
-
-/** A star in words, for its tooltip and the list screen readers get. */
-export function starWords(star: Star, total: number): string {
-  const head = `Step ${String(star.index + 1)} of ${String(total)}: ${star.verb}`;
-  const parts = [star.target ? `${head} ${star.target}` : head];
-  if (star.added > 0) parts.push(`${String(star.added)} lines added`);
-  if (star.removed > 0) parts.push(`${String(star.removed)} removed`);
-  const status = starStatus(star);
-  if (status) parts.push(status);
-  return parts.join(", ");
-}
-
-/** "exit 0", "exit 2", "failed", "running", or "". */
-export function starStatus(star: Star): string {
-  if (star.state === "running") return "running";
-  if (star.exit !== null) return `exit ${String(star.exit)}`;
-  if (star.state === "failed") return "failed";
-  return "";
+/** How big marks draw at a zoom `u` relative to the fitted view: they shrink with the
+ * plate when zoomed out and grow more slowly than the spacing when zoomed in, so they
+ * never come to overlap. */
+export function markScale(u: number): number {
+  return u < 1 ? u : Math.min(2, Math.sqrt(u));
 }
