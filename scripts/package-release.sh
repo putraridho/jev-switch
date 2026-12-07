@@ -5,7 +5,8 @@
 #
 # Run it after `JEV_RELEASE_BUILD=1 cargo build --release --locked --bin code --bin ask --bin chat
 # --bin gateway --bin delegate_mcp`. <platform> is linux-x86_64, linux-aarch64, macos-x86_64,
-# macos-aarch64 or windows-x86_64. It writes <out-dir>/jev-code-<tag>-<platform>.tar.gz (a .zip for
+# macos-aarch64, windows-x86_64 or windows-i686. The programs are read from $JEV_BIN_DIR
+# (default target/release; target/<triple>/release for a cross build). It writes <out-dir>/jev-code-<tag>-<platform>.tar.gz (a .zip for
 # Windows) and the same name + .sha256. The names, the folder inside and the files must match
 # crates/tui/src/app/release_update.rs.
 set -euo pipefail
@@ -13,6 +14,7 @@ cd "$(dirname "$0")/.."
 tag="${1:?usage: package-release.sh <tag> <platform> [out-dir]}"
 platform="${2:?usage: package-release.sh <tag> <platform> [out-dir]}"
 out="${3:-dist}"
+bin="${JEV_BIN_DIR:-target/release}"
 name="jev-code-$tag-$platform"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
@@ -21,18 +23,18 @@ out="$(cd "$out" && pwd)"
 case "$platform" in
   windows-*)
     for pair in code:jev-code ask:jev-ask delegate_mcp:jev-delegate-mcp chat:jev-chat gateway:jev-gateway; do
-      install -m755 "target/release/${pair%%:*}.exe" "$stage/$name/${pair##*:}.exe"
+      install -m755 "$bin/${pair%%:*}.exe" "$stage/$name/${pair##*:}.exe"
     done
     install -m755 scripts/jev-claude.cmd "$stage/$name/jev-claude.cmd"
     install -m755 scripts/jev-claude.ps1 "$stage/$name/jev-claude.ps1"
     archive="$name.zip"
     ;;
   *)
-    install -m755 target/release/code "$stage/$name/jev-code"
-    install -m755 target/release/ask "$stage/$name/jev-ask"
-    install -m755 target/release/delegate_mcp "$stage/$name/jev-delegate-mcp"
-    install -m755 target/release/chat "$stage/$name/jev-chat"
-    install -m755 target/release/gateway "$stage/$name/jev-gateway"
+    install -m755 "$bin"/code "$stage/$name/jev-code"
+    install -m755 "$bin"/ask "$stage/$name/jev-ask"
+    install -m755 "$bin"/delegate_mcp "$stage/$name/jev-delegate-mcp"
+    install -m755 "$bin"/chat "$stage/$name/jev-chat"
+    install -m755 "$bin"/gateway "$stage/$name/jev-gateway"
     install -m755 scripts/jev-claude "$stage/$name/jev-claude"
     archive="$name.tar.gz"
     ;;

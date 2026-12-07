@@ -2,31 +2,78 @@
 # install.
 #
 #   irm https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.ps1 | iex
-#   .\install-release.ps1 [-Dest <folder>]       Dest defaults to %USERPROFILE%\.local\bin
+#   .\install-release.ps1 [-Portable] [-Dest <folder>]
 #
-# Afterwards `jev-code update` (or /update inside jev-code) keeps it current.
-param([string]$Dest = (Join-Path $env:USERPROFILE '.local\bin'))
+# By default it runs the release's MSI for this Windows (64-bit or 32-bit): jev-code goes to
+# Program Files\jev-code, which the MSI adds to PATH (Windows asks for administrator approval).
+# Update by running this script again, or by installing the newer MSI. With -Portable or -Dest,
+# or when the release has no MSI, it unpacks the zip into Dest instead (default
+# %USERPROFILE%\.local\bin, no administrator needed), and `jev-code update` (or /update inside
+# jev-code) keeps it current.
+param([string]$Dest, [switch]$Portable)
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 $repo = 'putraridho/jev-switch'
+if ($Dest) { $Portable = $true } else { $Dest = Join-Path $env:USERPROFILE '.local\bin' }
 
-if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
-    throw "no prebuilt jev-code for Windows $($env:PROCESSOR_ARCHITECTURE); only x64 is built"
+# 32-bit PowerShell on 64-bit Windows reports x86 and names the real architecture separately.
+$arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+$platform = switch ($arch) {
+    'AMD64' { 'windows-x86_64' }
+    'x86' { 'windows-i686' }
+    # Windows 11 on ARM runs x64 programs.
+    'ARM64' { 'windows-x86_64' }
+    default { throw "no prebuilt jev-code for Windows $arch" }
 }
 $latest = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers @{ 'User-Agent' = 'jev-code-installer' }
 $tag = $latest.tag_name
 if ($tag -notmatch '^v[0-9][0-9A-Za-z.+-]*$') { throw "could not find the newest release of $repo" }
-$name = "jev-code-$tag-windows-x86_64"
+$name = "jev-code-$tag-$platform"
 $base = "https://github.com/$repo/releases/download/$tag"
+$assets = @($latest.assets | ForEach-Object { $_.name })
 $work = Join-Path ([System.IO.Path]::GetTempPath()) ("jev-install-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
+
+# Download a release file and its .sha256 into $work, check it, and return its path.
+function Get-Verified([string]$file) {
+    $path = Join-Path $work $file
+    Invoke-WebRequest -Uri "$base/$file" -OutFile $path -UseBasicParsing
+    Invoke-WebRequest -Uri "$base/$file.sha256" -OutFile "$path.sha256" -UseBasicParsing
+    $want = ((Get-Content "$path.sha256" -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
+    $got = (Get-FileHash -Algorithm SHA256 $path).Hash.ToLowerInvariant()
+    if ($want -ne $got) { throw "checksum mismatch for $file (expected $want, got $got); nothing was installed" }
+    return $path
+}
+
 try {
-    Write-Host "downloading jev-code $tag for windows-x86_64"
-    Invoke-WebRequest -Uri "$base/$name.zip" -OutFile (Join-Path $work "$name.zip") -UseBasicParsing
-    Invoke-WebRequest -Uri "$base/$name.zip.sha256" -OutFile (Join-Path $work "$name.zip.sha256") -UseBasicParsing
-    $want = ((Get-Content (Join-Path $work "$name.zip.sha256") -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
-    $got = (Get-FileHash -Algorithm SHA256 (Join-Path $work "$name.zip")).Hash.ToLowerInvariant()
-    if ($want -ne $got) { throw "checksum mismatch (expected $want, got $got); nothing was installed" }
-    Expand-Archive -Path (Join-Path $work "$name.zip") -DestinationPath $work
+    if (-not $Portable -and $assets -contains "$name.msi" -and $assets -contains "$name.msi.sha256") {
+        Write-Host "downloading jev-code $tag for $platform (.msi)"
+        $msi = Get-Verified "$name.msi"
+        Stop-Process -Name 'jev-gateway' -ErrorAction SilentlyContinue
+        $p = Start-Process msiexec.exe -ArgumentList '/i', "`"$msi`"", '/passive', '/norestart' -Wait -PassThru
+        # 3010: installed, a restart finishes it.
+        if ($p.ExitCode -eq 1602) { throw 'the installation was cancelled; nothing was installed' }
+        if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) {
+            throw "the MSI failed (msiexec exit code $($p.ExitCode)); run again with -Portable to install without administrator rights"
+        }
+        $dir = if ($platform -eq 'windows-i686' -and ${env:ProgramFiles(x86)}) { ${env:ProgramFiles(x86)} } else { $env:ProgramFiles }
+        Write-Host "installed jev-code $tag in $dir\jev-code and added it to PATH (open a new terminal to use it)"
+        # An earlier zip install would shadow the MSI's copy of the mod (jev-claude looks there first).
+        $dataRoot = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $env:USERPROFILE '.local\share' }
+        $oldMod = Join-Path $dataRoot 'jev-router\mods\jev-orchestrate'
+        if (Test-Path $oldMod) { Remove-Item $oldMod -Recurse -Force; Write-Host "removed the older jev-orchestrate mod copy in $oldMod" }
+        $old = Join-Path $env:USERPROFILE '.local\bin\jev-code.exe'
+        if (Test-Path $old) {
+            Write-Host "note: an older jev-code is in $(Split-Path $old) and may come first on PATH; remove it to use the installed one"
+        }
+        Write-Host "next: add your JEV_API_KEY to $env:USERPROFILE\.jev-router.env, then run: jev-code doctor"
+        return
+    }
+    if (-not $Portable) { Write-Host "note: release $tag has no MSI for $platform; using the portable zip" }
+
+    Write-Host "downloading jev-code $tag for $platform"
+    $zip = Get-Verified "$name.zip"
+    Expand-Archive -Path $zip -DestinationPath $work
     New-Item -ItemType Directory -Force -Path $Dest | Out-Null
     $files = 'jev-ask.exe', 'jev-delegate-mcp.exe', 'jev-chat.exe', 'jev-gateway.exe', 'jev-claude.ps1', 'jev-claude.cmd', 'jev-code.exe'
     foreach ($f in $files) {

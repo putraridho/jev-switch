@@ -6,6 +6,16 @@ name: release
 #     newest commit, creating its tag vX.Y.Z. If that version is out already it stops and says
 #     so, unless "replace" is ticked: then the release and tag are made again from this commit;
 #   - pushing a tag vX.Y.Z yourself, which must match the version in Cargo.toml.
+# With "dry_run" ticked (any branch) it builds every archive and installer and keeps them as the
+# run's artifacts, without tagging or publishing anything.
+#
+# Each platform gets its archive (what `/update` downloads) and native installers: .deb and .rpm
+# on Linux, a .pkg on macOS, an .msi on Windows (64-bit and 32-bit), each with its .sha256. The
+# macOS programs and .pkg are signed and notarized when these secrets are set, else unsigned:
+# APPLE_CERTIFICATE (base64 .p12 holding a "Developer ID Application" and a "Developer ID
+# Installer" identity), APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
+# APPLE_INSTALLER_SIGNING_IDENTITY, and for notarizing APPLE_ID, APPLE_PASSWORD (app-specific)
+# and APPLE_TEAM_ID.
 on:
   push:
     tags: ["v*"]
@@ -15,18 +25,22 @@ on:
         description: "If this version is released already, release it again from the newest commit (moves its tag; installs that already have it are not updated)"
         type: boolean
         default: false
+      dry_run:
+        description: "Dry run: build every archive and installer as workflow artifacts; tag and publish nothing"
+        type: boolean
+        default: false
 
 # The run's title in the Actions list: the tag's commit message for a pushed tag, else what
 # the button was asked to do.
-run-name: ${{ github.event_name == 'workflow_dispatch' && (inputs.replace && 'Release again from main (replacing the current version)' || 'Release the Cargo.toml version from main') || github.event.head_commit.message }}
+run-name: ${{ github.event_name == 'workflow_dispatch' && (inputs.dry_run && format('Dry run, every jev-code installer from {0}', github.ref_name) || inputs.replace && 'Release again from main (replacing the current version)' || 'Release the Cargo.toml version from main') || github.event.head_commit.message }}
 
 permissions:
   contents: read
 
 # One release at a time: pressing the button twice queues the second, which then finds the
-# tag made and stops.
+# tag made and stops. Dry runs publish nothing, so they never wait for (or hold up) a release.
 concurrency:
-  group: release
+  group: ${{ inputs.dry_run && format('release-dry-run-{0}', github.run_id) || 'release' }}
   cancel-in-progress: false
 
 env:
@@ -48,7 +62,10 @@ jobs:
           # awk, not sed: macOS's BSD sed rejects a range with a substitution in braces.
           version=$(awk -F'"' '/^\[workspace.package\]/{f=1;next} /^\[/{f=0} f && /^version/{print $2; exit}' Cargo.toml)
           tag="v$version"
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            echo "::notice title=Dry run of $tag::Every archive and installer is built and kept as this run's artifacts; nothing is tagged or published."
+            echo "replace=false" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             test "$GITHUB_REF" = "refs/heads/main" || { echo "run it on main, not $GITHUB_REF_NAME"; exit 1; }
             replace=false
             if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
@@ -69,41 +86,127 @@ jobs:
     name: build (${{ matrix.platform }})
     needs: prepare
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.experimental == true }}
     defaults:
       run:
         shell: bash
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      PLATFORM: ${{ matrix.platform }}
+      TARGET: ${{ matrix.target }}
+      HAVE_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' }}
     strategy:
-      # One platform failing must not stop the others from being released.
+      # One platform failing must not stop the others from being built.
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, platform: linux-x86_64 }
-          - { os: ubuntu-24.04-arm, platform: linux-aarch64 }
-          - { os: macos-15-intel, platform: macos-x86_64 }
-          - { os: macos-latest, platform: macos-aarch64 }
-          # Never built on a real runner before: if it fails, the release goes out without it.
-          - { os: windows-latest, platform: windows-x86_64, experimental: true }
+          - { os: ubuntu-latest, platform: linux-x86_64, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-24.04-arm, platform: linux-aarch64, target: aarch64-unknown-linux-gnu }
+          - { os: macos-15-intel, platform: macos-x86_64, target: x86_64-apple-darwin }
+          - { os: macos-latest, platform: macos-aarch64, target: aarch64-apple-darwin }
+          - { os: windows-latest, platform: windows-x86_64, target: x86_64-pc-windows-msvc }
+          - { os: windows-latest, platform: windows-i686, target: i686-pc-windows-msvc }
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.95.0
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
       - name: Build
         env:
           # Marks the binary as a downloaded release: `/update` then updates from releases.
           JEV_RELEASE_BUILD: "1"
-        run: cargo build --release --locked --bin code --bin ask --bin chat --bin gateway --bin delegate_mcp
-      - name: Package
-        run: scripts/package-release.sh "${{ needs.prepare.outputs.tag }}" "${{ matrix.platform }}" dist
+        run: cargo build --release --locked --target "$TARGET" --bin code --bin ask --bin chat --bin gateway --bin delegate_mcp
+      - name: Sign the macOS programs
+        if: runner.os == 'macOS' && env.HAVE_APPLE_CERT == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          pass="$(openssl rand -hex 16)"
+          security create-keychain -p "$pass" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$pass" "$keychain"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/productbuild -T /usr/bin/pkgbuild
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          for b in code ask chat gateway delegate_mcp; do
+            codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "target/$TARGET/release/$b"
+          done
+      - name: Package the archive
+        env:
+          JEV_BIN_DIR: target/${{ matrix.target }}/release
+        run: scripts/package-release.sh "$TAG" "$PLATFORM" dist
+      - name: Linux installers (.deb, .rpm)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm
+          scripts/package-installer.sh "$TAG" "$PLATFORM" dist
+      - name: macOS installer (.pkg)
+        if: runner.os == 'macOS'
+        env:
+          APPLE_INSTALLER_SIGNING_IDENTITY: ${{ secrets.APPLE_INSTALLER_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: scripts/package-installer.sh "$TAG" "$PLATFORM" dist
+      - name: Windows installer (.msi)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          $env:PATH += ";$env:USERPROFILE\.dotnet\tools"
+          ./scripts/package-msi.ps1 -Tag $env:TAG -Platform $env:PLATFORM -Dist dist
+          # An administrative install unpacks the MSI without installing it: check what it holds.
+          $msi = (Resolve-Path "dist/jev-code-$env:TAG-$env:PLATFORM.msi").Path
+          $unpacked = Join-Path $env:RUNNER_TEMP 'msi-contents'
+          $p = Start-Process msiexec -ArgumentList '/a', "`"$msi`"", '/qn', "TARGETDIR=`"$unpacked`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msiexec /a failed ($($p.ExitCode))" }
+          Get-ChildItem -Recurse -File $unpacked | ForEach-Object { '{0,10}  {1}' -f $_.Length, $_.FullName.Substring($unpacked.Length) }
+          foreach ($f in 'jev-code.exe', 'jev-gateway.exe', 'jev-claude.cmd', 'package', 'plugin.json') {
+            if (-not (Get-ChildItem -Recurse -File $unpacked -Filter $f)) { throw "the MSI does not hold $f" }
+          }
+      - name: List what was built
+        run: ls -la dist
       - uses: actions/upload-artifact@v4
         with:
           name: jev-code-${{ matrix.platform }}
           path: dist/*
           if-no-files-found: error
 
+  # A dry run's result: every file built and the download table the release notes would carry.
+  dry-run-summary:
+    if: inputs.dry_run
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Files and download table
+        run: |
+          {
+            echo "## Dry run of ${{ needs.prepare.outputs.tag }}"
+            echo
+            echo '```'
+            (cd dist && ls -l)
+            echo '```'
+            echo
+            scripts/release-downloads.sh dist "${{ needs.prepare.outputs.tag }}"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
   publish:
+    if: ${{ !inputs.dry_run }}
     needs: [prepare, build]
     runs-on: ubuntu-latest
     permissions:
@@ -121,6 +224,7 @@ jobs:
           version="${TAG#v}"
           awk -v v="## $version" '$0 == v {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
           test -s notes.md || echo "jev-code $version" > notes.md
+          { echo; scripts/release-downloads.sh dist "$TAG"; } >> notes.md
       - name: Take down the release being replaced
         if: needs.prepare.outputs.replace == 'true'
         env:

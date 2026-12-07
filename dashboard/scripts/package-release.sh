@@ -1,21 +1,22 @@
 #!/usr/bin/env bash
 # Package a Flashboard release build into a Linux archive, and its checksum.
 #
-#   dashboard/scripts/package-release.sh <tag> [out-dir]
+#   dashboard/scripts/package-release.sh <tag> [out-dir] [platform]
 #
 # Run it after:
 #   pnpm --dir dashboard install --frozen-lockfile
 #   pnpm --dir dashboard build
 #   pnpm --dir dashboard tauri build --no-bundle -- --profile dist --locked
-# It writes <out-dir>/jev-dashboard-<tag>-linux-x86_64.tar.gz and the same name + .sha256.
+# <platform> is linux-x86_64 (default) or linux-aarch64; the binary is read from target/dist.
+# It writes <out-dir>/jev-dashboard-<tag>-<platform>.tar.gz and the same name + .sha256.
 # The folder inside holds the binary, install.sh, the desktop entry and the hicolor icons,
-# so `tar -xzf ... && ./jev-dashboard-<tag>-linux-x86_64/install.sh` needs no source tree.
+# so `tar -xzf ... && ./jev-dashboard-<tag>-<platform>/install.sh` needs no source tree.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 tag="${1:?usage: package-release.sh <tag> [out-dir]}"
 out="${2:-dist}"
-platform="linux-x86_64"
+platform="${3:-linux-x86_64}"
 name="jev-dashboard-$tag-$platform"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT

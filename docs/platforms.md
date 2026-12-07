@@ -4,7 +4,7 @@
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | macOS    | Developed and tested here: build, unit tests and the PTY suite.                                                                                                                                                                    |
 | Linux    | Same code paths as macOS; built, tested and run through the PTY suite in CI.                                                                                                                                                       |
-| Windows  | Native, **experimental**: it builds and passes clippy in CI (a hard check), and releases include `windows-x86_64`. It has not been run by a person on a Windows machine yet, and the unit tests run only on a manual CI run (Actions → ci → Run workflow; some still assume `sh`). See "Windows" below. |
+| Windows  | Native, **experimental**: it builds and passes clippy in CI (a hard check), and releases include `windows-x86_64` and 32-bit `windows-i686` (an `.msi` and a `.zip` each; CI checks both). It has not been run by a person on a Windows machine yet, and the unit tests run only on a manual CI run (Actions → ci → Run workflow; some still assume `sh`). See "Windows" below. |
 
 Notes
 
@@ -23,8 +23,10 @@ CLIs are found as `name.exe` / `name.cmd`, and `/update` replaces a running prog
 it aside.
 
 Install: `irm https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.ps1 | iex`.
-It puts `jev-code.exe`, `jev-claude.cmd` and the rest in `%USERPROFILE%\.local\bin`; settings,
-state and the orchestrate mod use the same `.local` folders as on Unix, under `%USERPROFILE%`.
+It runs the release's MSI for 64-bit or 32-bit Windows, which puts `jev-code.exe`, `jev-claude.cmd`
+and the rest (and the orchestrate mod) in `Program Files\jev-code` and adds it to `PATH`; with
+`-Portable` it unpacks the zip into `%USERPROFILE%\.local\bin` instead, without administrator
+rights. Settings and state use the same `.local` folders as on Unix, under `%USERPROFILE%`.
 
 Known gaps:
 

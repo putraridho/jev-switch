@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **More platforms and smarter installs.** Flashboard releases now include Linux ARM64 (`.deb`, `.rpm`, `.AppImage`, tarball) and 32-bit Windows (`.exe` and `.msi`, which fetch WebView2 when missing), and the release notes list which file to download for each system. `install-flashboard.sh` installs the `.deb` or `.rpm` on Debian/Ubuntu and Fedora/RHEL (`--portable` keeps the per-user tarball), and `install-flashboard.ps1` picks 64-bit or 32-bit (`-Msi` for the MSI). In-app updates now fit how Flashboard was installed: an AppImage replaces itself, and a `.deb` or `.rpm` install gets the new package saved to Downloads instead of failing to overwrite `/usr/bin`.
+
 ## 0.2.0
 
 Full-width chat with resizable panels, calm turns, a new turn map, any file type, design accuracy and in-app updates.

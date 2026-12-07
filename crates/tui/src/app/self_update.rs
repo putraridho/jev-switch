@@ -313,12 +313,14 @@ pub fn prepare(source: &Source) -> Prepared {
                 },
             }
         }
-        Source::Release => prepare_release(crate::app::release_update::latest(), running_version()),
+        Source::Release => prepare_release(crate::app::release_update::latest(), running_version(), crate::app::release_update::installed_package().as_deref()),
     }
 }
 
-/// [`prepare`] for a release, pure over what the API said.
-fn prepare_release(latest: Result<crate::app::release_update::Release, String>, running: &str) -> Prepared {
+/// [`prepare`] for a release, pure over what the API said and over the kind of native package
+/// (`deb`, `rpm`, `pkg`, `msi`) that installed the running copy, if one did: such a copy belongs to
+/// the package manager, so it is updated by installing the new package, never replaced here.
+fn prepare_release(latest: Result<crate::app::release_update::Release, String>, running: &str, package: Option<&str>) -> Prepared {
     let release = match latest {
         Ok(release) => release,
         Err(why) => return Prepared::Refused(vec![format!("cannot update: {why}")]),
@@ -329,6 +331,10 @@ fn prepare_release(latest: Result<crate::app::release_update::Release, String>, 
     let mut lines = vec![format!("jev-code {running} → {}", release.version)];
     if !release.page.is_empty() {
         lines.push(format!("  {}", crate::render::clean(&release.page)));
+    }
+    if let Some(kind) = package {
+        lines.push(format!("this jev-code was installed from the .{kind} package, so install the new .{kind} from the page above (or run the install script again, which picks it)"));
+        return Prepared::Refused(lines);
     }
     lines.push(format!("({RELEASE_NOTE})"));
     Prepared::Offer { lines, question: "Download it and replace jev-code now? [y/N] ", action: Action::Release(release) }
@@ -353,14 +359,22 @@ mod tests {
 
     #[test]
     fn a_newer_release_is_offered_and_the_same_or_older_is_not() {
-        let Prepared::Offer { lines, question, action } = prepare_release(Ok(release("1.14.0")), "1.13.3") else { panic!() };
+        let Prepared::Offer { lines, question, action } = prepare_release(Ok(release("1.14.0")), "1.13.3", None) else { panic!() };
         assert_eq!(lines[0], "jev-code 1.13.3 → 1.14.0");
         assert!(lines.last().is_some_and(|l| l.contains("jev-gateway")) && question.contains("Download"), "{lines:?}");
         assert!(matches!(action, Action::Release(r) if r.version == "1.14.0"));
-        assert!(matches!(prepare_release(Ok(release("1.13.3")), "1.13.3"), Prepared::UpToDate(_)));
-        assert!(matches!(prepare_release(Ok(release("1.12.0")), "1.13.3"), Prepared::UpToDate(_)), "an older release is never an update");
-        let Prepared::Refused(lines) = prepare_release(Err("offline".into()), "1.13.3") else { panic!() };
+        assert!(matches!(prepare_release(Ok(release("1.13.3")), "1.13.3", None), Prepared::UpToDate(_)));
+        assert!(matches!(prepare_release(Ok(release("1.12.0")), "1.13.3", None), Prepared::UpToDate(_)), "an older release is never an update");
+        let Prepared::Refused(lines) = prepare_release(Err("offline".into()), "1.13.3", None) else { panic!() };
         assert_eq!(lines, vec!["cannot update: offline".to_string()]);
+    }
+
+    #[test]
+    fn a_copy_a_native_package_installed_is_left_to_the_package() {
+        let Prepared::Refused(lines) = prepare_release(Ok(release("1.14.0")), "1.13.3", Some("deb")) else { panic!() };
+        assert_eq!(lines[0], "jev-code 1.13.3 → 1.14.0");
+        assert!(lines.last().is_some_and(|l| l.contains(".deb package")), "{lines:?}");
+        assert!(matches!(prepare_release(Ok(release("1.13.3")), "1.13.3", Some("msi")), Prepared::UpToDate(_)));
     }
 
     #[test]

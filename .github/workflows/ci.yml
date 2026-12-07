@@ -62,20 +62,29 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
 
   windows:
-    name: build and check (windows)
+    # Releases ship 64-bit and 32-bit Windows builds; both must compile cleanly.
+    name: build and check (windows ${{ matrix.target }})
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-pc-windows-msvc, i686-pc-windows-msvc]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.95.0
           components: clippy
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --all-targets -- -D warnings
+        with:
+          key: ${{ matrix.target }}
+      - run: cargo clippy --all-targets --target ${{ matrix.target }} -- -D warnings
       - name: The PowerShell scripts parse
+        if: matrix.target == 'x86_64-pc-windows-msvc'
         shell: pwsh
         run: |
-          foreach ($f in 'scripts/jev-claude.ps1', 'scripts/install-release.ps1', 'dashboard/scripts/install-flashboard.ps1') {
+          foreach ($f in 'scripts/jev-claude.ps1', 'scripts/install-release.ps1', 'scripts/package-msi.ps1', 'dashboard/scripts/install-flashboard.ps1') {
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errors) | Out-Null
             if ($errors) { $errors | ForEach-Object { Write-Error "${f}: $_" }; exit 1 }

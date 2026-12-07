@@ -16,7 +16,10 @@ Codex, Antigravity, Grok and DeepSeek, using the subscriptions you already have.
 
 ## Installation
 
-Download the newest prebuilt release (no Rust required):
+Download the newest prebuilt release (no Rust required). The script installs the native package for
+your system (`.deb` on Debian/Ubuntu, `.rpm` on Fedora, `.pkg` on macOS, `.msi` on 64-bit and 32-bit
+Windows); you can also download those yourself from the [releases page](https://github.com/putraridho/jev-switch/releases),
+whose notes list which file is for which system. Details: [Install](docs/guide.md#install).
 
 **macOS / Linux:**
 
@@ -40,7 +43,7 @@ cd jev-switch
 
 ### Flashboard (desktop app)
 
-Flashboard is installed separately from `jev-code` (its releases are tagged `flashboard-vX.Y.Z` with native `.deb`/`.rpm`/`.AppImage`, `.dmg`, and `.exe`/`.msi` installers; see [`dashboard/README.md`](dashboard/README.md)):
+Flashboard is installed separately from `jev-code` (its releases are tagged `flashboard-vX.Y.Z` with native `.deb`/`.rpm`/`.AppImage` for Linux x86_64 and ARM64, `.dmg` for Intel and Apple Silicon Macs, and `.exe`/`.msi` for 64-bit and 32-bit Windows; see [`dashboard/README.md`](dashboard/README.md)):
 
 **Linux / macOS:**
 
