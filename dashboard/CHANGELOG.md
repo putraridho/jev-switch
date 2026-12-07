@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The routing map's labels no longer sit a pixel off when the app's font arrives after the map is first drawn.
 - Chat takes any kind of file: the file picker no longer greys out types, and a file Flashboard doesn't recognise (a zip, a spreadsheet, a video) goes to the agent as a path it reads with its own tools instead of being refused. Files over 20 MB are still turned away.
 - **Updates in Flashboard (Settings, opt-in auto-check, and CLI).** Settings › About now includes a **Check for updates** / **Install** button (SHA-256 verified against `flashboard-v*` releases) and an opt-in **Check for updates automatically** toggle (off by default). From the terminal, `jev-dashboard --check-update` and `jev-dashboard --update` check and install updates directly.
 - Chat now uses the full width between its side panels instead of a centred column, and

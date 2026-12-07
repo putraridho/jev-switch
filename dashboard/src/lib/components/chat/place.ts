@@ -6,8 +6,10 @@ export type Point = { x: number; y: number };
 export function place(
   node: HTMLElement,
   at: Point,
-): { update: (p: Point) => void } {
+): { update: (p: Point) => void; destroy: () => void } {
+  let current = at;
   const set = (p: Point): void => {
+    current = p;
     const half = node.offsetWidth / 2 + 4;
     const width = node.parentElement?.clientWidth ?? 0;
     const x =
@@ -16,5 +18,19 @@ export function place(
     node.style.top = `${String(p.y)}px`;
   };
   set(at);
-  return { update: set };
+  // The edge clamp depends on the label's own width, which changes when its web font
+  // arrives after the first frame: place it again then.
+  const resized =
+    typeof ResizeObserver === "undefined"
+      ? null
+      : new ResizeObserver(() => {
+          set(current);
+        });
+  resized?.observe(node);
+  return {
+    update: set,
+    destroy: () => {
+      resized?.disconnect();
+    },
+  };
 }
