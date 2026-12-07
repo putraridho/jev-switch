@@ -1,0 +1,163 @@
+"""Decide what the local gate has to run for the files a branch changed.
+
+scripts/check.sh runs this outside CI. It prints shell assignments:
+
+    full=1           run every step (the gate itself, the toolchain or the root package changed)
+    engine="..."     engine packages to clippy and test (touched crates and their dependents)
+    flashboard="..." Flashboard crates to clippy and test
+    ui=1             the Flashboard UI changed: pnpm check, lint and unit tests
+    pty=1            the terminal UX suite has to run
+    specs="..."      Playwright specs to run locally ("all", or spec file names)
+
+Usage: python3 -I scripts/gate_scope.py [file ...]   (no files: read them from git)
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+FLASHBOARD = {"jev-usage-core", "jev-usage-io", "jev-chat-core", "jev-chat-io", "jev-dashboard"}
+
+FULL_PREFIXES = (
+    "Cargo.toml",
+    "Cargo.lock",
+    ".cargo/",
+    "rust-toolchain",
+    "src/",
+    "tests/",
+    "crates/testkit/",
+    "scripts/check.sh",
+    "scripts/gate_scope.py",
+    "scripts/cached-test.sh",
+    ".github/workflows/ci.yml",
+)
+
+PTY_PREFIXES = ("scripts/test_pty_ux.py", "scripts/pty_ux/")
+
+UI_PREFIXES = ("dashboard/src/", "dashboard/e2e/", "dashboard/fixtures/", "dashboard/package.json",
+               "dashboard/pnpm-lock.yaml", "dashboard/vite", "dashboard/vitest", "dashboard/tsconfig",
+               "dashboard/eslint", "dashboard/playwright", "dashboard/index.html", "dashboard/gallery.html")
+
+SPEC_RULES = (
+    (("dashboard/src/screens/Chat", "dashboard/src/lib/components/chat/", "dashboard/src/lib/chat/"),
+     ("chat.spec.ts",)),
+    (("dashboard/src/screens/Settings", "dashboard/src/screens/settings/", "dashboard/src/lib/settings"),
+     ("settings.spec.ts",)),
+    (("dashboard/src/screens/ProviderDetail",), ("detail.spec.ts",)),
+    (("dashboard/src/screens/Overview", "dashboard/src/lib/components/usage/"),
+     ("usage.spec.ts", "detail.spec.ts", "history.spec.ts", "states.spec.ts")),
+)
+
+
+def changed_files() -> list[str]:
+    """Files changed on this branch since it left origin/main, committed or not."""
+    def lines(*args: str) -> list[str]:
+        out = subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+        return out.stdout.splitlines() if out.returncode == 0 else []
+
+    base = lines("merge-base", "HEAD", "origin/main")
+    files = lines("diff", "--name-only", base[0]) if base else []
+    files += lines("diff", "--name-only", "HEAD")
+    files += lines("ls-files", "-o", "--exclude-standard")
+    return sorted(set(files))
+
+
+def workspace() -> tuple[dict[str, str], dict[str, set[str]]]:
+    """Each workspace package's folder, and the workspace packages that depend on each one."""
+    meta = json.loads(subprocess.check_output(
+        ["cargo", "metadata", "--format-version", "1", "--no-deps"], text=True))
+    root = Path(meta["workspace_root"])
+    folders: dict[str, str] = {}
+    for package in meta["packages"]:
+        folder = Path(package["manifest_path"]).parent.relative_to(root).as_posix()
+        folders[package["name"]] = "" if folder == "." else folder + "/"
+    by_path = {Path(p["manifest_path"]).parent.resolve(): p["name"] for p in meta["packages"]}
+    dependents: dict[str, set[str]] = {name: set() for name in folders}
+    for package in meta["packages"]:
+        for dep in package["dependencies"]:
+            path = dep.get("path")
+            if path and Path(path).resolve() in by_path:
+                dependents[by_path[Path(path).resolve()]].add(package["name"])
+    return folders, dependents
+
+
+def owner(path: str, folders: dict[str, str]) -> str | None:
+    """The workspace package (not the root) whose folder holds the file."""
+    best = None
+    for name, folder in folders.items():
+        if folder and path.startswith(folder) and (best is None or len(folder) > len(folders[best])):
+            best = name
+    return best
+
+
+def with_dependents(names: set[str], dependents: dict[str, set[str]]) -> set[str]:
+    seen = set(names)
+    todo = list(names)
+    while todo:
+        for user in dependents.get(todo.pop(), ()):
+            if user not in seen:
+                seen.add(user)
+                todo.append(user)
+    return seen
+
+
+def specs_for(files: list[str]) -> str:
+    specs: set[str] = set()
+    for path in files:
+        if path.startswith("dashboard/e2e/screens/") and path.endswith(".spec.ts"):
+            specs.add(Path(path).name)
+            continue
+        if ".spec.ts-snapshots/" in path:
+            specs.add(path.split("/")[-2].removesuffix("-snapshots"))
+            continue
+        if not path.startswith(UI_PREFIXES) or path.endswith(".test.ts"):
+            continue
+        for prefixes, names in SPEC_RULES:
+            if path.startswith(prefixes):
+                specs.update(names)
+                break
+        else:
+            return "all"
+    return " ".join(sorted(specs))
+
+
+def scope(files: list[str], folders: dict[str, str], dependents: dict[str, set[str]]) -> dict[str, str]:
+    if not files or any(f.startswith(FULL_PREFIXES) for f in files):
+        return {"full": "1"}
+    touched = {name for name in (owner(f, folders) for f in files) if name}
+    affected = with_dependents(touched, dependents)
+    engine = sorted(name for name in affected if name not in FLASHBOARD)
+    if engine:
+        affected.add("jev-router")
+        engine = sorted(name for name in affected if name not in FLASHBOARD)
+    flashboard = sorted(name for name in affected if name in FLASHBOARD)
+    if any(f.startswith("dashboard/src/lib/ipc/bindings/") for f in files):
+        flashboard = sorted(set(flashboard) | {"jev-chat-core", "jev-usage-core"})
+    ui = any(f.startswith(UI_PREFIXES) for f in files)
+    pty = bool(engine) or any(f.startswith(PTY_PREFIXES) for f in files)
+    return {
+        "full": "0",
+        "engine": " ".join(engine),
+        "flashboard": " ".join(flashboard),
+        "ui": "1" if ui else "0",
+        "pty": "1" if pty else "0",
+        "specs": specs_for(files) if ui else "",
+    }
+
+
+def main() -> None:
+    files = sys.argv[1:] or changed_files()
+    try:
+        folders, dependents = workspace()
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        print("full='1'")
+        return
+    for key, value in scope(files, folders, dependents).items():
+        print(f"{key}='{value}'")
+
+
+if __name__ == "__main__":
+    main()

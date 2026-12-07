@@ -31,6 +31,8 @@ jobs:
           toolchain: 1.95.0
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      # mold links several times faster than the default linker.
+      - uses: rui314/setup-mold@v1
       # Flashboard's Tauri shell links against WebKitGTK; its UI is checked with pnpm.
       - name: Flashboard system libraries
         run: |
@@ -46,6 +48,33 @@ jobs:
           cache: pnpm
           cache-dependency-path: dashboard/pnpm-lock.yaml
       - run: scripts/check.sh
+
+  screens:
+    # Every Flashboard screen spec against the built UI. A local gate runs only the specs its
+    # change can affect, so this job is where the whole suite runs.
+    name: flashboard screens (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: dashboard/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: dashboard/pnpm-lock.yaml
+      - run: pnpm --dir dashboard install --frozen-lockfile
+      - run: pnpm --dir dashboard build
+      - run: pnpm --dir dashboard test:screens
+        env:
+          FLASHBOARD_CHROME: /usr/bin/google-chrome
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens-diff
+          path: dashboard/test-results
+          retention-days: 7
 
   macos:
     # Build and lint only: macOS runners are slow and often queued, and the full suite

@@ -14,7 +14,9 @@ jev-router: a Rust workspace (edition 2021, Rust 1.83+) with two products. `jev-
 ## Commands
 
 ```bash
-scripts/check.sh                   # full gate
+scripts/check.sh                   # gate: outside CI, only what this branch changed since origin/main
+                                   # (touched crates + dependents, UI, affected screen specs); JEV_CHECK_ALL=1 for every step
+scripts/land.sh                    # push the branch, wait for GitHub CI, then fast-forward main
 python3 -I scripts/move_check.py [rev]  # verify a pure move commit
 python3 -I scripts/parity.py [rev]       # compare binaries against a revision
 cargo build --all-targets
@@ -28,6 +30,8 @@ cargo run --bin code               # run jev-code from source
 ```
 
 - Use `changed` while iterating; run the full suite and `pty` only at the end.
+- Land through `scripts/land.sh`, not a direct push to main: CI (every step, plus the whole Playwright screen suite) gates the branch first.
+- One heavy build at a time: `check.sh` takes a machine-wide lock (`~/.cache/jev-heavy.lock`) and waits for another gate to finish. It uses `sccache` when installed; link with mold via `~/.cargo/config.toml` (CI uses `rui314/setup-mold`).
 - CI (`.github/workflows/ci.yml`) builds and tests with `RUSTFLAGS=-D warnings` on Linux and macOS: fix every warning. There is no rustfmt/clippy config.
 - Python scripts are run with `python3 -I`. Tests default to 8 threads (`.cargo/config.toml`); many tests create temp git repos, so keep concurrency bounded.
 - `JEV_API_KEY` is needed for real runs (copy `.jev-router.env.example` to `~/.jev-router.env`); tests use fakes and need no accounts.

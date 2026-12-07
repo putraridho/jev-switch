@@ -11,6 +11,35 @@ if [ "$#" -gt 0 ]; then
     fi
 fi
 
+# Outside CI one heavy build runs at a time on this machine: a second gate waits its turn.
+if [ -z "${CI:-}" ] && [ "${JEV_CHECK_LOCK:-on}" != off ] && command -v flock >/dev/null 2>&1; then
+    jev_lock_dir="${XDG_CACHE_HOME:-$HOME/.cache}"
+    mkdir -p "$jev_lock_dir"
+    exec 9>"$jev_lock_dir/jev-heavy.lock"
+    flock -n 9 || { echo '==> Waiting for another heavy build on this machine to finish'; flock 9; }
+fi
+
+# A shared compiler cache when sccache is installed.
+if [ -z "${RUSTC_WRAPPER:-}" ] && command -v sccache >/dev/null 2>&1; then
+    export RUSTC_WRAPPER=sccache
+fi
+
+# CI runs every step. A local run tests what this branch changed since origin/main
+# (scripts/gate_scope.py); JEV_CHECK_ALL=1 runs every step locally too.
+full=1 engine='' flashboard='' ui=1 pty=1 specs=''
+if [ -z "${CI:-}" ] && [ "${JEV_CHECK_ALL:-}" != 1 ] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    eval "$(python3 -I scripts/gate_scope.py)"
+fi
+if [ "$full" = 1 ]; then
+    echo '==> Scope: every step'
+else
+    echo "==> Scope: what this branch changed (JEV_CHECK_ALL=1 runs every step)"
+    echo "    engine: ${engine:-none}"
+    echo "    flashboard crates: ${flashboard:-none}"
+    echo "    UI: $([ "$ui" = 1 ] && echo yes || echo no), terminal UX: $([ "$pty" = 1 ] && echo yes || echo no), screens: ${specs:-none}"
+fi
+pkg_args() { for name in "$@"; do printf -- '-p %s ' "$name"; done; }
+
 echo '==> Preparing hermetic environment'
 unset JEV_API_KEY TYPESAFE_API_KEY DEEPSEEK_API_KEY GEMINI_API_KEY GOOGLE_API_KEY
 unset GOOGLE_GENAI_USE_VERTEXAI GOOGLE_GENAI_USE_GCA CARGO_TARGET_DIR
@@ -26,29 +55,40 @@ touch "$JEV_ROUTER_ENV"
 export JEV_GEMINI_USAGE=off
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
-echo '==> Clippy'
-if [ "${JEV_CHECK_CLIPPY:-}" = warn ]; then
-    cargo clippy --all-targets
-else
-    cargo clippy --all-targets -- -D warnings
-fi
+# shellcheck disable=SC2086 # package lists are words on purpose
+engine_args=$(pkg_args $engine)
+if [ "$full" = 1 ] || [ -n "$engine" ]; then
+    echo '==> Clippy'
+    # shellcheck disable=SC2086
+    if [ "${JEV_CHECK_CLIPPY:-}" = warn ]; then
+        cargo clippy $engine_args --all-targets
+    else
+        cargo clippy $engine_args --all-targets -- -D warnings
+    fi
 
-echo '==> Rust tests'
-if command -v cargo-nextest >/dev/null 2>&1; then
-    cargo nextest run
+    echo '==> Rust tests'
+    # shellcheck disable=SC2086
+    if command -v cargo-nextest >/dev/null 2>&1; then
+        cargo nextest run $engine_args
+    else
+        cargo test $engine_args
+    fi
 else
-    cargo test
+    echo '==> Engine crates: unchanged, skipped'
 fi
 
 # Flashboard (dashboard/) is in the workspace but not in its default members, so the steps
 # above do not build it: its crates and its UI are checked here.
-echo '==> Flashboard crates: clippy and tests'
-dashboard_crates="-p jev-usage-core -p jev-usage-io -p jev-chat-core -p jev-chat-io"
-if pkg-config --exists webkit2gtk-4.1 2>/dev/null; then
-    dashboard_crates="$dashboard_crates -p jev-dashboard"
-else
+[ "$full" = 1 ] && flashboard="jev-usage-core jev-usage-io jev-chat-core jev-chat-io jev-dashboard"
+if ! pkg-config --exists webkit2gtk-4.1 2>/dev/null && [ -n "$flashboard" ]; then
+    # shellcheck disable=SC2086
+    flashboard=$(printf '%s\n' $flashboard | grep -vx jev-dashboard | tr '\n' ' ' || true)
     echo 'Skipping the Tauri shell (jev-dashboard): webkit2gtk-4.1 development files are not installed.'
 fi
+# shellcheck disable=SC2086
+dashboard_crates=$(pkg_args $flashboard)
+if [ -n "$dashboard_crates" ]; then
+echo '==> Flashboard crates: clippy and tests'
 # shellcheck disable=SC2086 # the crate list is words on purpose
 cargo clippy $dashboard_crates --all-targets -- -D warnings
 if command -v cargo-nextest >/dev/null 2>&1; then
@@ -65,9 +105,14 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     git diff --exit-code -- dashboard/src/lib/ipc/bindings \
         || { echo 'The usage bindings changed: commit the regenerated files.' >&2; exit 1; }
 fi
+else
+    echo '==> Flashboard crates: unchanged, skipped'
+fi
 
 echo '==> Flashboard UI: types, lint and unit tests'
-if command -v pnpm >/dev/null 2>&1; then
+if [ "$ui" != 1 ]; then
+    echo 'Unchanged, skipped.'
+elif command -v pnpm >/dev/null 2>&1; then
     pnpm --dir dashboard install --frozen-lockfile
     pnpm --dir dashboard check
     pnpm --dir dashboard lint
@@ -81,10 +126,31 @@ if [ "$fast" -eq 1 ]; then
     exit 0
 fi
 
-echo '==> Terminal UX tests'
-cargo build --bin code
-# The gate never trusts the pass cache: it does not see changes to the suite's own helpers.
-JEV_PTY_FRESH=1 python3 -I scripts/test_pty_ux.py
+if [ "$pty" = 1 ]; then
+    echo '==> Terminal UX tests'
+    cargo build --bin code
+    # The gate never trusts the pass cache: it does not see changes to the suite's own helpers.
+    JEV_PTY_FRESH=1 python3 -I scripts/test_pty_ux.py
+else
+    echo '==> Terminal UX tests: engine unchanged, skipped'
+fi
+
+# CI runs every screen spec in its own job; locally only the specs the change can affect.
+if [ "$full" = 0 ] && [ -n "$specs" ] && [ "${JEV_CHECK_SCREENS:-on}" != off ]; then
+    chrome="${FLASHBOARD_CHROME:-$(command -v google-chrome || command -v chromium || true)}"
+    if [ -n "$chrome" ] && command -v pnpm >/dev/null 2>&1; then
+        echo "==> Flashboard screens: $specs"
+        pnpm --dir dashboard build
+        # shellcheck disable=SC2086
+        if [ "$specs" = all ]; then
+            FLASHBOARD_CHROME="$chrome" pnpm --dir dashboard test:screens
+        else
+            FLASHBOARD_CHROME="$chrome" pnpm --dir dashboard test:screens $specs
+        fi
+    else
+        echo '==> Flashboard screens: no Chrome or pnpm here, left to CI'
+    fi
+fi
 
 echo '==> Orchestration report tests'
 python3 -I scripts/test_orch_report.py
@@ -98,6 +164,7 @@ echo '==> Comment policy'
 python3 -I scripts/comment_policy.py --max "$(cat scripts/comment_baseline.txt)"
 python3 -I scripts/test_comment_policy.py
 python3 -I scripts/test_bench.py
+python3 -I scripts/test_gate_scope.py
 
 if [ -f scripts/budget.py ]; then
     echo '==> Budget report'
@@ -164,4 +231,4 @@ print("Architecture baseline totals did not increase.")
 PY
 fi
 
-echo 'Gate passed (full).'
+if [ "$full" = 1 ]; then echo 'Gate passed (full).'; else echo 'Gate passed (scoped to this branch; CI runs every step).'; fi
