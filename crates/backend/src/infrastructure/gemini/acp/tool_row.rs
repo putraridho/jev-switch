@@ -7,7 +7,8 @@ use serde_json::Value;
 /// provider's; else the tool's name and its most telling input, or the file its `locations`
 /// or diff content names (Antigravity announces an edit by its title, "Edit", and says the
 /// file only there). `None` while the call has said nothing beyond its name, and while an
-/// edit has named no file yet. Display only: approval never reads a command from here.
+/// unfinished edit has named no file yet (it comes in a later update). Display only:
+/// approval never reads a command from here.
 pub(super) fn tool_row_summary(call: &Value) -> Option<String> {
     let raw = &call["rawInput"];
     let short = |s: &str| s.chars().take(100).collect::<String>();
@@ -25,7 +26,6 @@ pub(super) fn tool_row_summary(call: &Value) -> Option<String> {
     if let Some(path) = named_file(call) {
         return Some(format!("{name} {path}"));
     }
-    // An edit waits for its file (it comes in a later update) unless it has finished.
     if call["kind"] == "edit" {
         return None;
     }

@@ -70,7 +70,8 @@ pub(crate) struct Acp {
     /// Calls whose tool row was sent: a call is announced once it says what it does.
     announced: std::collections::HashSet<String>,
     /// The call whose row was sent last: a result or a diff is reported only for it, since a
-    /// result belongs to the row before it.
+    /// result belongs to the row before it. An earlier call that finishes later keeps its
+    /// row without them rather than marking the wrong one.
     last_announced: Option<String>,
     /// Calls whose result (and diff) was reported, so each is reported once.
     reported: std::collections::HashSet<String>,

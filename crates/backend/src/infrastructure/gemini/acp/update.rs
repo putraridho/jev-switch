@@ -38,8 +38,6 @@ impl Acp {
                     self.last_announced = Some(id.into());
                     events.push(Event::Tool(summary));
                 }
-                // The diff and the result go to the newest row only; an earlier call that
-                // finishes later keeps its row without them rather than marking the wrong one.
                 if ended && self.last_announced.as_deref() == Some(id) && self.reported.insert(id.into()) {
                     if let Some((path, removed, added)) = tool_row_diff(call) {
                         events.push(Event::Edit { path, removed, added });
