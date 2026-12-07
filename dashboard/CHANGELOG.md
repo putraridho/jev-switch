@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.1.0
+
+- **Native installers for Linux, macOS and Windows, separate from `jev-code`.** Flashboard now builds and releases independently on `flashboard-vX.Y.Z` tags with native Tauri bundles (`.deb`, `.rpm`, `.AppImage`, `.dmg`, `-setup.exe`, `.msi`) and dedicated one-line installers (`dashboard/scripts/install-flashboard.sh` and `dashboard/scripts/install-flashboard.ps1`). Cross-platform support was added to the shell and IO crates (hardening, autostart, private files, log tailing and process runner).
+
 ## 1.32.0
 
 - When a turn hands work to workers, the routing view turns into the planner: the provider

@@ -124,10 +124,10 @@ fn start_chat_service(
     app: &tauri::AppHandle,
     usage_signal: Option<tokio::sync::mpsc::Sender<SourceId>>,
 ) {
-    let workspace = jev_chat_io::service::default_workspace(
-        std::env::current_dir().ok(),
-        std::env::var_os("HOME").map(PathBuf::from),
-    );
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from);
+    let workspace = jev_chat_io::service::default_workspace(std::env::current_dir().ok(), home);
     let runtime_handle = tauri::async_runtime::handle();
     let rt = runtime_handle.inner().clone();
     let handle = jev_chat_io::service::ChatServiceHandle::start(workspace, usage_signal, rt);
@@ -135,17 +135,26 @@ fn start_chat_service(
     app.manage(handle);
 }
 
-/// SIGTERM ends the app through its normal exit, so the service is shut down and any
-/// subprocess it started (killed with its process group) does not outlive it.
+/// SIGTERM (or Ctrl-C on Windows) ends the app through its normal exit, so the service is
+/// shut down and any subprocess it started does not outlive it.
 fn exit_on_sigterm(handle: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
-        let Ok(mut term) =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-        else {
-            return;
-        };
-        term.recv().await;
-        handle.exit(0);
+        #[cfg(unix)]
+        {
+            let Ok(mut term) =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            else {
+                return;
+            };
+            term.recv().await;
+            handle.exit(0);
+        }
+        #[cfg(not(unix))]
+        {
+            if tokio::signal::ctrl_c().await.is_ok() {
+                handle.exit(0);
+            }
+        }
     });
 }
 

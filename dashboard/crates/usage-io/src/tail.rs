@@ -4,6 +4,7 @@
 use jev_usage_core::usage::Unavailable;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
@@ -139,7 +140,7 @@ impl TailReader {
             Ok(mut file) => {
                 let metadata = file.metadata().map_err(|_| Unavailable::Io)?;
                 self.offset = metadata.len();
-                self.identity = Some((metadata.dev(), metadata.ino()));
+                self.identity = Some(file_identity(&metadata));
                 file.seek(SeekFrom::Start(self.offset))
                     .map_err(|_| Unavailable::Io)?;
                 self.file = Some(file);
@@ -162,7 +163,7 @@ impl TailReader {
             .map(File::metadata)
             .transpose()
             .map_err(|_| Unavailable::Io)?;
-        let identity = metadata.as_ref().map(|m| (m.dev(), m.ino()));
+        let identity = metadata.as_ref().map(file_identity);
         let rotated = self.identity.is_some()
             && (identity != self.identity
                 || metadata.as_ref().is_some_and(|m| m.len() < self.offset));
@@ -217,6 +218,22 @@ pub fn for_each_line(path: &Path, on_line: &mut dyn FnMut(&[u8])) -> Result<u64,
     let mut carry = Zeroizing::new(Vec::with_capacity(MAX_LINE));
     let mut skipping = false;
     read_lines(&mut file, &mut offset, &mut carry, &mut skipping, on_line)
+}
+
+fn file_identity(metadata: &std::fs::Metadata) -> (u64, u64) {
+    #[cfg(unix)]
+    {
+        (metadata.dev(), metadata.ino())
+    }
+    #[cfg(not(unix))]
+    {
+        let created = metadata
+            .created()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs());
+        (0, created)
+    }
 }
 
 fn previous(path: &Path) -> PathBuf {

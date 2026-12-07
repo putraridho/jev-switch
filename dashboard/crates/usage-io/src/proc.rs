@@ -151,11 +151,31 @@ fn resolve_tool_in(
 }
 
 fn executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        if std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
+            return true;
+        }
+        for ext in ["exe", "cmd", "bat"] {
+            let mut candidate = path.as_os_str().to_os_string();
+            candidate.push(".");
+            candidate.push(ext);
+            if std::fs::metadata(&candidate).is_ok_and(|m| m.is_file()) {
+                return true;
+            }
+        }
+        false
+    }
 }
 
+#[cfg(unix)]
 struct GroupGuard(Option<rustix::process::Pid>);
+#[cfg(unix)]
 impl Drop for GroupGuard {
     fn drop(&mut self) {
         if let Some(pid) = self.0 {
@@ -163,6 +183,9 @@ impl Drop for GroupGuard {
         }
     }
 }
+
+#[cfg(not(unix))]
+struct GroupGuard;
 
 /// Starts programs under the rules of DESIGN 8.6.
 #[derive(Debug)]
@@ -283,9 +306,23 @@ impl ProcRunner {
                 Stdio::piped()
             } else {
                 Stdio::null()
-            })
-            .process_group(0);
+            });
+        #[cfg(unix)]
+        command.process_group(0);
         for key in ENV_ALLOW {
+            if let Some(value) = std::env::var_os(key) {
+                command.env(key, value);
+            }
+        }
+        #[cfg(target_os = "windows")]
+        for key in [
+            "USERPROFILE",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "SystemRoot",
+            "COMSPEC",
+            "PATHEXT",
+        ] {
             if let Some(value) = std::env::var_os(key) {
                 command.env(key, value);
             }
@@ -294,12 +331,15 @@ impl ProcRunner {
             command.env(key, value);
         }
         let mut child = command.spawn().map_err(|_| Unavailable::NotInstalled)?;
+        #[cfg(unix)]
         let guard = GroupGuard(
             child
                 .id()
                 .and_then(|id| i32::try_from(id).ok())
                 .and_then(rustix::process::Pid::from_raw),
         );
+        #[cfg(not(unix))]
+        let guard = GroupGuard;
         let operation = async {
             let mut stdin = child.stdin.take().ok_or(Unavailable::Protocol)?;
             stdin

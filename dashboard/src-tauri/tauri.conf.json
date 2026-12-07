@@ -20,7 +20,30 @@
     }
   },
   "bundle": {
-    "active": false,
-    "targets": []
+    "active": true,
+    "targets": ["deb", "rpm", "appimage", "dmg", "nsis", "msi"],
+    "category": "DeveloperTool",
+    "shortDescription": "Plan usage and multi-provider coding chat for Claude, Codex, Antigravity, Grok and DeepSeek",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "linux": {
+      "deb": {
+        "section": "devel",
+        "depends": []
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
   }
 }

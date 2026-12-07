@@ -67,7 +67,34 @@ pub fn reconcile(enabled: bool, exec: &Path, config_home: &Path) -> Result<(), A
     }
 }
 
+/// The macOS LaunchAgent plist text for `exec` started with `--hidden`. Pure.
+#[cfg(target_os = "macos")]
+fn launch_agent_plist(exec: &str) -> String {
+    let escaped = exec
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+         <plist version=\"1.0\">\n\
+         <dict>\n\
+           <key>Label</key>\n\
+           <string>dev.jev.flashboard</string>\n\
+           <key>ProgramArguments</key>\n\
+           <array>\n\
+             <string>{escaped}</string>\n\
+             <string>--hidden</string>\n\
+           </array>\n\
+           <key>RunAtLoad</key>\n\
+           <true/>\n\
+         </dict>\n\
+         </plist>\n"
+    )
+}
+
 /// The user's config home: `XDG_CONFIG_HOME`, else `~/.config`.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn config_home() -> Option<std::path::PathBuf> {
     match std::env::var_os("XDG_CONFIG_HOME") {
         Some(dir) if !dir.is_empty() => Some(std::path::PathBuf::from(dir)),
@@ -77,12 +104,69 @@ fn config_home() -> Option<std::path::PathBuf> {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn apply_platform(enabled: bool, exec: &Path) -> Result<(), AutostartError> {
+    let home = std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .map(std::path::PathBuf::from)
+        .ok_or(AutostartError::InvalidExec)?;
+    let dir = home.join("Library").join("LaunchAgents");
+    let path = dir.join("dev.jev.flashboard.plist");
+    if !enabled {
+        return jev_usage_io::fsutil::remove_file(&path).map_err(|_| AutostartError::Write);
+    }
+    let exec_str = exec.to_str().ok_or(AutostartError::InvalidExec)?;
+    if exec_str.contains(['\n', '\r']) || !exec.is_file() {
+        return Err(AutostartError::InvalidExec);
+    }
+    if !dir.is_dir() && jev_usage_io::fsutil::ensure_private_dir(&dir).is_err() {
+        return Err(AutostartError::Write);
+    }
+    let text = launch_agent_plist(exec_str);
+    jev_usage_io::fsutil::write_private_atomic(&path, text.as_bytes())
+        .map_err(|_| AutostartError::Write)
+}
+
+#[cfg(target_os = "windows")]
+fn apply_platform(enabled: bool, exec: &Path) -> Result<(), AutostartError> {
+    let appdata = std::env::var_os("APPDATA")
+        .filter(|d| !d.is_empty())
+        .map(std::path::PathBuf::from)
+        .ok_or(AutostartError::InvalidExec)?;
+    let dir = appdata
+        .join("Microsoft")
+        .join("Windows")
+        .join("Start Menu")
+        .join("Programs")
+        .join("Startup");
+    let path = dir.join("Flashboard.cmd");
+    if !enabled {
+        return jev_usage_io::fsutil::remove_file(&path).map_err(|_| AutostartError::Write);
+    }
+    let exec_str = exec.to_str().ok_or(AutostartError::InvalidExec)?;
+    if exec_str.contains(['\n', '\r', '"']) || !exec.is_file() {
+        return Err(AutostartError::InvalidExec);
+    }
+    if !dir.is_dir() && jev_usage_io::fsutil::ensure_private_dir(&dir).is_err() {
+        return Err(AutostartError::Write);
+    }
+    let text = format!("@echo off\r\nstart \"\" \"{exec_str}\" --hidden\r\n");
+    jev_usage_io::fsutil::write_private_atomic(&path, text.as_bytes())
+        .map_err(|_| AutostartError::Write)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn apply_platform(enabled: bool, exec: &Path) -> Result<(), AutostartError> {
+    let config = config_home().ok_or(AutostartError::InvalidExec)?;
+    reconcile(enabled, exec, &config)
+}
+
 /// Makes the autostart entry match `enabled` for the running binary and reports a failure on
 /// the diagnostic channel (the app keeps running either way).
 pub fn apply(enabled: bool) {
-    let result = match (std::env::current_exe(), config_home()) {
-        (Ok(exec), Some(config)) => reconcile(enabled, &exec, &config),
-        _ => Err(AutostartError::InvalidExec),
+    let result = match std::env::current_exe() {
+        Ok(exec) => apply_platform(enabled, &exec),
+        Err(_) => Err(AutostartError::InvalidExec),
     };
     if result.is_err() {
         jev_usage_io::diag::emit(jev_usage_io::diag::DiagEvent::AutostartFailed);

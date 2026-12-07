@@ -38,6 +38,22 @@ cd jev-switch
 ./scripts/install.sh
 ```
 
+### Flashboard (desktop app)
+
+Flashboard is installed separately from `jev-code` (its releases are tagged `flashboard-vX.Y.Z` with native `.deb`/`.rpm`/`.AppImage`, `.dmg`, and `.exe`/`.msi` installers; see [`dashboard/README.md`](dashboard/README.md)):
+
+**Linux / macOS:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/putraridho/jev-switch/main/dashboard/scripts/install-flashboard.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/putraridho/jev-switch/main/dashboard/scripts/install-flashboard.ps1 | iex
+```
+
 Then add your Jev API key to `~/.jev-router.env` (on Windows, `%USERPROFILE%\.jev-router.env`):
 
 ```bash

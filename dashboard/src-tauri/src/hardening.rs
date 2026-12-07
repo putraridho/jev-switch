@@ -3,21 +3,24 @@
 
 /// Applies the hardening. Called first, before any thread or child exists.
 pub fn apply() {
-    use rustix::fs::Mode;
-    use rustix::process::{setrlimit, umask, Resource, Rlimit};
+    #[cfg(unix)]
+    {
+        use rustix::fs::Mode;
+        use rustix::process::{setrlimit, umask, Resource, Rlimit};
 
-    // umask 022, not 077: the chat's coding agents inherit it, and the files they create in
-    // the user's project must get normal permissions. The app's own files never rely on the
-    // umask (they are created 0600 / 0700 explicitly, DESIGN 8.4).
-    let _ = umask(Mode::from_bits_truncate(0o022));
-    // No core dumps.
-    let _ = setrlimit(
-        Resource::Core,
-        Rlimit {
-            current: Some(0),
-            maximum: Some(0),
-        },
-    );
+        // umask 022, not 077: the chat's coding agents inherit it, and the files they create in
+        // the user's project must get normal permissions. The app's own files never rely on the
+        // umask (they are created 0600 / 0700 explicitly, DESIGN 8.4).
+        let _ = umask(Mode::from_bits_truncate(0o022));
+        // No core dumps.
+        let _ = setrlimit(
+            Resource::Core,
+            Rlimit {
+                current: Some(0),
+                maximum: Some(0),
+            },
+        );
+    }
     // The process is not dumpable by other users.
     #[cfg(target_os = "linux")]
     {
@@ -30,7 +33,7 @@ pub fn apply() {
         let (file, line) = info
             .location()
             .map_or(("<unknown>", 0), |l| (l.file(), l.line()));
-        let base = file.rsplit('/').next().unwrap_or(file);
+        let base = file.rsplit(['/', '\\']).next().unwrap_or(file);
         let msg = format!("panicked at {base}:{line}\n");
         let _ = std::io::stderr().write_all(msg.as_bytes());
     }));

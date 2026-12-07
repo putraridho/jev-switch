@@ -66,14 +66,13 @@ fn optional_seconds(n: Option<i64>) -> Result<Option<UnixSeconds>, StoreError> {
     n.map(seconds).transpose()
 }
 fn open_connection(path: &Path) -> Result<(Connection, bool), StoreError> {
+    #[cfg(unix)]
     use std::os::unix::fs::OpenOptionsExt;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(path)
-        .map_err(|_| StoreError::Unavailable)?;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    opts.mode(0o600);
+    opts.open(path).map_err(|_| StoreError::Unavailable)?;
     let mut c = Connection::open(path).map_err(err)?;
     let version: i64 = c
         .query_row("PRAGMA user_version", [], |r| r.get(0))

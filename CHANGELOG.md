@@ -4,6 +4,13 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.34.2
+
+DeepSeek recovers from unresumable sessions, and Flashboard moves to its own cross-platform releases.
+
+- **DeepSeek (`dsh`) recovers from unresumable sessions.** When `dsh` rejects a saved session ID on `session/resume` (for example a Claude session ID saved before switching to `dsh`, or a deleted session), jev-code and Flashboard now fall back to `session/new` automatically and save the new session ID instead of failing every DeepSeek turn in that session.
+- **Separate cross-platform Flashboard installers.** Flashboard now has its own release workflow (`flashboard-vX.Y.Z`) and installers (`dashboard/scripts/install-flashboard.sh` and `install-flashboard.ps1`), separate from `jev-code` (`vX.Y.Z`), shipping native packages for Linux (`.deb`, `.rpm`, `.AppImage`, portable `.tar.gz`), macOS (`.dmg` for Apple Silicon and Intel), and Windows (NSIS `-setup.exe` and `.msi`).
+
 ## 1.34.1
 
 Flashboard ships a Linux release build.

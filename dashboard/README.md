@@ -2,24 +2,32 @@
 
 A small desktop instrument that shows how much of your coding-assistant plans and credits
 you have used: Claude, Codex, Antigravity and DeepSeek today. It is a Tauri app (Rust shell, Svelte UI)
-in the `jev-router` workspace. Linux only.
+in the `jev-router` workspace for Linux, macOS and Windows.
+
+Flashboard has its own releases (`flashboard-vX.Y.Z`) and installers, separate from `jev-code` (`vX.Y.Z`).
 
 ## Install from a release
 
-Each [jev-code release](https://github.com/putraridho/jev-switch/releases) attaches the Linux
-build as `jev-dashboard-vX.Y.Z-linux-x86_64.tar.gz`, next to its `.sha256`:
+Download a native installer from the newest [Flashboard release](https://github.com/putraridho/jev-switch/releases) (`flashboard-vX.Y.Z`), or run the one-line installer for your OS:
+
+**Linux / macOS:**
 
 ```sh
-base=https://github.com/putraridho/jev-switch/releases/download/vX.Y.Z
-curl -fLO "$base/jev-dashboard-vX.Y.Z-linux-x86_64.tar.gz"
-sha256sum -c jev-dashboard-vX.Y.Z-linux-x86_64.tar.gz.sha256
-tar -xzf jev-dashboard-vX.Y.Z-linux-x86_64.tar.gz
-./jev-dashboard-vX.Y.Z-linux-x86_64/install.sh          # into ~/.local/bin
-./jev-dashboard-vX.Y.Z-linux-x86_64/install.sh --uninstall
+curl -fsSL https://raw.githubusercontent.com/putraridho/jev-switch/main/dashboard/scripts/install-flashboard.sh | sh
 ```
 
-No Rust, pnpm or source tree is needed. The installer takes an optional destination as its
-last argument. Only Linux x86_64 is built; there is no macOS or Windows release of Flashboard.
+- **Linux (x86_64):** the script installs the portable tarball into `~/.local/bin` with desktop entry and icons (`--uninstall` removes it). Native `.deb`, `.rpm`, and `.AppImage` packages are also attached to every Flashboard release.
+- **macOS (Apple Silicon & Intel):** the script downloads the matching `.dmg`, verifies its SHA-256 checksum, and installs `Flashboard.app` into `/Applications` (or `~/Applications`). You can also open the `.dmg` manually and drag `Flashboard.app` to Applications.
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/putraridho/jev-switch/main/dashboard/scripts/install-flashboard.ps1 | iex
+```
+
+Or download `Flashboard_<version>_x64-setup.exe` (NSIS, per-user, no admin required) or `Flashboard_<version>_x64_en-US.msi` directly from the release page.
+
+No Rust, pnpm or source tree is needed.
 
 ## Build and install
 

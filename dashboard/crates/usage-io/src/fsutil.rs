@@ -2,6 +2,7 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -32,12 +33,14 @@ fn classify(error: &io::Error) -> FsError {
 
 /// Creates `path` as a directory with mode 0700, and tightens it when it is looser.
 pub fn ensure_private_dir(path: &Path) -> Result<(), FsError> {
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(path)
-        .map_err(|e| classify(&e))?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(|e| classify(&e))
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder.create(path).map_err(|e| classify(&e))?;
+    #[cfg(unix)]
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(|e| classify(&e))?;
+    Ok(())
 }
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
@@ -54,19 +57,23 @@ pub fn write_private_atomic(path: &Path, bytes: &[u8]) -> Result<(), FsError> {
     let serial = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
     temp_name.push(format!(".tmp-{}-{serial}", std::process::id()));
     let temp = parent.join(temp_name);
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&temp)
-        .map_err(|e| classify(&e))?;
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    opts.mode(0o600);
+    let mut file = opts.open(&temp).map_err(|e| classify(&e))?;
     let result = (|| {
         file.write_all(bytes).map_err(|e| classify(&e))?;
         file.sync_all().map_err(|e| classify(&e))?;
+        drop(file);
         fs::rename(&temp, path).map_err(|e| classify(&e))?;
+        #[cfg(unix)]
         fs::File::open(parent)
             .and_then(|dir| dir.sync_all())
-            .map_err(|e| classify(&e))
+            .map_err(|e| classify(&e))?;
+        #[cfg(not(unix))]
+        let _ = parent;
+        Ok(())
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temp);

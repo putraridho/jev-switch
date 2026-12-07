@@ -78,6 +78,10 @@ pub(crate) struct Acp {
     /// `session/new` (and `session/resume` / `session/load`) params carry. Empty for agents that
     /// take no MCP (Antigravity, Grok); DeepSeek mounts the delegate tool here.
     mcp_servers: Vec<Value>,
+    /// True while a DeepSeek `session/resume` (id 2) is in flight; if `dsh` rejects the saved
+    /// session id (e.g. a Claude UUID from before switching to `dsh`, or a deleted/moved session),
+    /// we clear the id and fall back once to `session/new`.
+    resuming: bool,
 }
 
 fn rpc(id: u64, method: &str, params: Value) -> String {
@@ -151,6 +155,14 @@ impl Acp {
         let Some(id) = ev["id"].as_u64() else { return vec![] };
         let label = self.agent.label();
         if let Some(error) = ev.get("error") {
+            if id == 2 && self.resuming && self.agent == Agent::DeepSeek {
+                self.resuming = false;
+                self.session = None;
+                if let Some(req) = self.request.clone() {
+                    self.outbound.push(rpc(2, "session/new", json!({"cwd": req.dir, "mcpServers": self.mcp_servers.clone()})));
+                    return vec![];
+                }
+            }
             let message = error["message"].as_str().unwrap_or("request failed");
             let detail = error["data"].as_str().filter(|d| !d.trim().is_empty()).map(|d| format!(": {d}")).unwrap_or_default();
             return vec![Event::Failed { message: format!("{label}: {message}{detail}") }];
@@ -228,6 +240,7 @@ impl Acp {
                 let (method, params) = match &req.session_id {
                     Some(session) => {
                         self.session = Some(session.clone());
+                        self.resuming = true;
                         ("session/resume", json!({"cwd": req.dir, "mcpServers": self.mcp_servers.clone(), "sessionId": session}))
                     }
                     None => ("session/new", json!({"cwd": req.dir, "mcpServers": self.mcp_servers.clone()})),
@@ -235,6 +248,7 @@ impl Acp {
                 self.outbound.push(rpc(2, method, params));
             }
             2 => {
+                self.resuming = false;
                 // `session/new` echoes the id; `session/resume` does not, but the id was
                 // already recorded from the request.
                 if let Some(id) = result["sessionId"].as_str() {
