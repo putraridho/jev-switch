@@ -1,7 +1,8 @@
-// The composer's controls: the permission modes and the model pin, as the select and the
+// The composer's controls: the permission modes and the model pin, as the popover and the
 // sheet both write them.
 
 import type { ProviderKey } from "../ipc/bindings/ProviderKey";
+import type { ChatCatalogModel } from "../ipc/chat-bindings/ChatCatalogModel";
 import type { ChatMode } from "../ipc/chat-bindings/ChatMode";
 import type { ChatPin } from "../ipc/chat-bindings/ChatPin";
 
@@ -49,4 +50,36 @@ export function parsePinKey(value: string): ChatPin {
     }
   }
   return { kind: "auto" };
+}
+
+/** One provider's pinnable models from the catalog, in the catalog's order. */
+export function modelsOf(
+  models: readonly ChatCatalogModel[],
+  provider: ProviderKey,
+): string[] {
+  return models.filter((m) => m.provider === provider).map((m) => m.id);
+}
+
+/** Where an arrow key moves focus in a list of choices (a radio group): Down/Right and
+ * Up/Left step and wrap, Home and End jump. `null` for any other key or an empty list. */
+export function stepChoice(
+  count: number,
+  at: number,
+  key: string,
+): number | null {
+  if (count === 0) return null;
+  switch (key) {
+    case "ArrowDown":
+    case "ArrowRight":
+      return at < 0 ? 0 : (at + 1) % count;
+    case "ArrowUp":
+    case "ArrowLeft":
+      return at < 0 ? count - 1 : (at - 1 + count) % count;
+    case "Home":
+      return 0;
+    case "End":
+      return count - 1;
+    default:
+      return null;
+  }
 }

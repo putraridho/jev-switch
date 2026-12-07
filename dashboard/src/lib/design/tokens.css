@@ -641,7 +641,7 @@
 }
 /* Settings frames draw the header 24 from the window edge, the legend 16 after the
    wordmark, and the bar 48 / 44 / 40 tall above its rule (settings-*.png). */
-body:has(.settings) {
+body:has(.settings-page) {
   --header-extra: var(--rule);
   /* The header stays while Settings scrolls under it (settings-limits-scrolled). */
   --header-position: sticky;
@@ -649,14 +649,14 @@ body:has(.settings) {
   --header-stuck: calc(var(--header-bar-h) + var(--header-extra));
 }
 @media (--medium-up) {
-  body:has(.settings) {
+  body:has(.settings-page) {
     --header-x: var(--space-6);
     --header-max: none;
     --header-legend-gap: var(--space-4);
   }
 }
 @media (--compact) {
-  body:has(.settings) {
+  body:has(.settings-page) {
     --header-x-start: 0.875rem;
     --header-x: 0.625rem;
   }
@@ -672,7 +672,8 @@ body:has(.chat-page) {
 }
 @media (--compact) {
   body:has(.chat-page) {
-    --header-x: var(--space-4) var(--space-3);
+    --header-x-start: var(--space-4);
+    --header-x: var(--space-3);
   }
 }
 /* Per-class adjustments (breakpoints.ts). Compact first, so a short window wins. */

@@ -1,4 +1,10 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatHistoryEntry } from "../lib/ipc/chat-bindings/ChatHistoryEntry";
@@ -10,7 +16,7 @@ import { closeTopmost } from "../lib/escape";
 import { tray } from "../lib/stores/attachments.svelte";
 import { chat, initChat } from "../lib/stores/chat.svelte";
 import { initUsage } from "../lib/stores/usage.svelte";
-import { stubResizeObserver } from "../lib/test-support";
+import { stubPopover, stubResizeObserver } from "../lib/test-support";
 import Chat from "./Chat.svelte";
 
 // The side panels measure themselves (bind:clientWidth).
@@ -170,6 +176,83 @@ describe("Chat screen", () => {
       0,
     );
     expect(screen.queryByText(/task: feature \(0\.88\)/)).toBeNull();
+    stop();
+  });
+
+  it("pins a specific model from the Model popover, grouped under its provider", async () => {
+    const client = createMockClient(fixtures.mixed);
+    const stop = await initChat(client);
+    stubPopover();
+    render(Chat);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Model: Auto. Change model" }),
+    );
+    const group = screen.getByRole("radiogroup", {
+      name: "Model",
+      hidden: true,
+    });
+    const radios = within(group).getAllByRole("radio", { hidden: true });
+    const names = radios.map((r) => r.getAttribute("aria-label"));
+    const claudeRow = within(group).getByRole("radio", {
+      name: /^Claude(?! ·)/,
+      hidden: true,
+    });
+    const claude = radios.indexOf(claudeRow);
+    expect(names.slice(claude + 1, claude + 4)).toEqual([
+      "Claude · claude-sonnet-5-5",
+      "Claude · claude-opus-5-5",
+      "Claude · claude-haiku-5-5",
+    ]);
+    // Auto is checked and is the only Tab stop.
+    const auto = within(group).getByRole("radio", {
+      name: /Auto/,
+      hidden: true,
+    });
+    expect(auto.getAttribute("aria-checked")).toBe("true");
+    expect(radios.filter((r) => r.tabIndex === 0)).toEqual([auto]);
+    // A not-ready provider's models can't be pinned.
+    expect(
+      within(group)
+        .getByRole("radio", { name: "Grok · grok-4.7", hidden: true })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    // The arrow keys walk the enabled choices.
+    auto.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(claudeRow);
+    await userEvent.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(
+      within(group).getByRole("radio", {
+        name: "Claude · claude-sonnet-5-5",
+        hidden: true,
+      }),
+    );
+    await userEvent.click(
+      within(group).getByRole("radio", {
+        name: "Claude · claude-opus-5-5",
+        hidden: true,
+      }),
+    );
+    expect(chat.state.pin).toEqual({
+      kind: "model",
+      provider: "claude",
+      model: "claude-opus-5-5",
+    });
+    expect(
+      screen.queryByRole("radiogroup", { name: "Model", hidden: true }),
+    ).toBeNull();
+    const trigger = screen.getByRole("button", {
+      name: "Model: Claude · claude-opus-5-5. Change model",
+    });
+    expect(document.activeElement).toBe(trigger);
+    // Reopened, the pinned model is marked and is the Tab stop.
+    await userEvent.click(trigger);
+    const opus = screen.getByRole("radio", {
+      name: "Claude · claude-opus-5-5",
+      hidden: true,
+    });
+    expect(opus.getAttribute("aria-checked")).toBe("true");
+    expect(opus.tabIndex).toBe(0);
     stop();
   });
 

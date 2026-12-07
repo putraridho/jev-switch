@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePinKey, pinKey } from "./controls";
+import { modelsOf, parsePinKey, pinKey, stepChoice } from "./controls";
 import { routeRow } from "./route";
 import { askedBefore } from "./session";
 import { fixtures } from "../ipc/fixtures";
@@ -16,6 +16,27 @@ describe("composer controls", () => {
     }
     expect(parsePinKey("provider:nope")).toEqual({ kind: "auto" });
     expect(parsePinKey("model:claude:")).toEqual({ kind: "auto" });
+  });
+
+  it("lists one provider's models in the catalog's order", () => {
+    const models = fixtures.mixed.chat.models;
+    expect(modelsOf(models, "claude")).toEqual([
+      "claude-sonnet-5-5",
+      "claude-opus-5-5",
+      "claude-haiku-5-5",
+    ]);
+    expect(modelsOf([], "codex")).toEqual([]);
+  });
+
+  it("walks a radio group with the arrow keys, Home and End", () => {
+    expect(stepChoice(3, 0, "ArrowDown")).toBe(1);
+    expect(stepChoice(3, 2, "ArrowDown")).toBe(0);
+    expect(stepChoice(3, 0, "ArrowUp")).toBe(2);
+    expect(stepChoice(3, -1, "ArrowUp")).toBe(2);
+    expect(stepChoice(3, 1, "Home")).toBe(0);
+    expect(stepChoice(3, 1, "End")).toBe(2);
+    expect(stepChoice(3, 1, "Tab")).toBeNull();
+    expect(stepChoice(0, 0, "ArrowDown")).toBeNull();
   });
 
   it("writes the Route row from the router's note", () => {

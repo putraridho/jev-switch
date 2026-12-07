@@ -20,3 +20,16 @@ export function stubResizeObserver(): void {
     },
   );
 }
+
+/** jsdom has no popover API: `showPopover` and `hidePopover` do nothing, so a popover
+ * stays in the tree unpainted (query it with `hidden: true`). */
+export function stubPopover(): void {
+  for (const name of ["showPopover", "hidePopover"] as const) {
+    if (!(name in HTMLElement.prototype)) {
+      Object.defineProperty(HTMLElement.prototype, name, {
+        configurable: true,
+        value: (): void => undefined,
+      });
+    }
+  }
+}

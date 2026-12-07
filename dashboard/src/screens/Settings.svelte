@@ -169,7 +169,7 @@
 <svelte:window onkeydown={findKey} />
 
 <section
-  class="settings"
+  class="settings settings-page"
   aria-label="Settings"
   use:cssVars={{ "--settings-nav-w": nav.css }}
 >

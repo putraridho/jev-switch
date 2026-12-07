@@ -19,9 +19,11 @@
   import { controlsHelp } from "../../chat/session";
   import {
     modes,
+    modelsOf,
     pinKey,
     parsePinKey,
     pinProviders,
+    stepChoice,
   } from "../../chat/controls";
   import { providerName, seesImages } from "../../copy";
   import type { ChatSessionState } from "../../ipc/chat-bindings/ChatSessionState";
@@ -146,6 +148,32 @@
     ),
   );
   const key = $derived(pinKey(session.pin));
+  /** Every choice the popover lists, in its order: Auto, then each provider followed by
+   * its models (the pin path is the same for all: `setPin(parsePinKey(value))`). */
+  const pinChoices = $derived([
+    "auto",
+    ...pinProviders.flatMap((prov) => [
+      `provider:${prov}`,
+      ...modelsOf(session.models, prov).map((id) => `model:${prov}:${id}`),
+    ]),
+  ]);
+  /** The popover's one Tab stop (roving tabindex): the current pin, or Auto when the
+   * pinned model is not in the catalog. */
+  const tabStop = $derived(pinChoices.includes(key) ? key : "auto");
+
+  /** Arrow keys, Home and End move between the popover's enabled choices. */
+  function onPopKeydown(event: KeyboardEvent): void {
+    const list = event.currentTarget;
+    if (!(list instanceof HTMLElement)) return;
+    const radios = [
+      ...list.querySelectorAll('[role="radio"]:not(:disabled)'),
+    ].filter((r) => r instanceof HTMLElement);
+    const at = radios.findIndex((r) => r === document.activeElement);
+    const next = stepChoice(radios.length, at, event.key);
+    if (next === null) return;
+    event.preventDefault();
+    radios[next]?.focus();
+  }
   const canSubmit = $derived(
     !starting && tray.clear && (chat.draft.trim().length > 0 || tray.ready),
   );
@@ -236,6 +264,13 @@
       : typeTag(item.attachment.name);
   }
 
+  /** A choice in the popover: pin it, close, and give focus back to the Model button. */
+  function pickPin(value: string): void {
+    void chat.setPin(parsePinKey(value));
+    modelOpen = false;
+    modelButton?.focus();
+  }
+
   function focusBox(): void {
     void tick().then(() => box?.focus());
   }
@@ -248,11 +283,10 @@
       role="radio"
       class="pop-choice"
       aria-checked={key === value}
+      tabindex={tabStop === value ? 0 : -1}
       disabled={!ready}
       onclick={() => {
-        void chat.setPin(parsePinKey(value));
-        modelOpen = false;
-        modelButton?.focus();
+        pickPin(value);
       }}
     >
       <span class="mark" aria-hidden="true"
@@ -277,6 +311,32 @@
         ></button
       >
     {/if}
+  </div>
+{/snippet}
+
+<!-- A specific model, under its provider: one line in mono, indented past the mark. -->
+{#snippet pinnedModelRow(
+  prov: (typeof pinProviders)[number],
+  id: string,
+  ready: boolean,
+)}
+  {@const value = `model:${prov}:${id}`}
+  <div class="pop-row pop-model" class:off={!ready}>
+    <button
+      type="button"
+      role="radio"
+      class="pop-choice"
+      aria-checked={key === value}
+      aria-label={`${providerName[prov]} · ${id}`}
+      tabindex={tabStop === value ? 0 : -1}
+      disabled={!ready}
+      onclick={() => {
+        pickPin(value);
+      }}
+    >
+      <span class="mark" aria-hidden="true">{key === value ? "✓" : ""}</span>
+      <span class="model-id">{id}</span>
+    </button>
   </div>
 {/snippet}
 
@@ -480,7 +540,13 @@
       use:cssVars={popAt}
     >
       <p class="pop-label">Model</p>
-      <div class="pop-list" role="radiogroup" aria-label="Model">
+      <div
+        class="pop-list"
+        role="radiogroup"
+        aria-label="Model"
+        tabindex="-1"
+        onkeydown={onPopKeydown}
+      >
         {@render modelRow("auto", "Auto", "Router picks per turn", true)}
         {#each pinProviders as prov (prov)}
           {@const st = providerStatus(prov)}
@@ -490,6 +556,9 @@
             st.line,
             st.ready,
           )}
+          {#each modelsOf(session.models, prov) as id (id)}
+            {@render pinnedModelRow(prov, id, st.ready)}
+          {/each}
         {/each}
       </div>
       <label class="pop-switch">
@@ -599,6 +668,24 @@
             >
           {/if}
         </div>
+        {#each modelsOf(session.models, prov) as id (id)}
+          {@const value = `model:${prov}:${id}`}
+          <label class="choice model-choice" class:off={!s.ready}>
+            <input
+              type="radio"
+              name="chat-model"
+              {value}
+              checked={key === value}
+              disabled={!s.ready}
+              aria-label={`${providerName[prov]} · ${id}`}
+              onchange={() => {
+                void chat.setPin({ kind: "model", provider: prov, model: id });
+              }}
+            />
+            <span class="mark" aria-hidden="true"></span>
+            <span class="model-id">{id}</span>
+          </label>
+        {/each}
       {/each}
     </fieldset>
     <label class="choice switch-row">
@@ -969,9 +1056,35 @@
     line-height: var(--text-micro-line);
     text-transform: uppercase;
   }
+  /* With every provider's models listed the list can outgrow the window: it scrolls,
+     the Orchestrate switch stays in view. */
   .pop-list {
     display: flex;
     flex-direction: column;
+    max-height: min(
+      24rem,
+      calc(100vh - var(--pop-bottom, 4rem) - var(--space-18))
+    );
+    overflow-y: auto;
+  }
+  /* A specific model: one 28 px line, its id in mono, under its provider's name. */
+  .pop-model .pop-choice {
+    min-height: var(--control-sm-h);
+    padding-block: 0;
+  }
+  .model-id {
+    min-width: 0;
+    overflow: hidden;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .pop-model .pop-choice:not(:disabled) .model-id {
+    color: var(--color-muted);
+  }
+  .pop-model .pop-choice[aria-checked="true"] .model-id {
+    color: var(--color-ink);
   }
   .pop-row {
     display: flex;
@@ -1217,6 +1330,14 @@
   .choice.off {
     color: var(--color-muted);
     cursor: default;
+  }
+  /* A specific model in the sheet: a 40 px row under its provider. */
+  .choice.model-choice {
+    min-height: var(--row-h);
+  }
+  /* Its provider's row already says it is not ready. */
+  .choice.model-choice.off .mark::before {
+    content: "";
   }
   .choice-row {
     display: flex;

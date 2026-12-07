@@ -302,7 +302,41 @@ test("the mode and model sheet opens from the compact composer", async ({
   await expect(
     sheet.getByRole("button", { name: "Set up Grok" }),
   ).toBeVisible();
+  // Each provider's models are listed under it, and one can be pinned.
+  const opus = sheet.getByRole("radio", { name: "Claude · claude-opus-5-5" });
+  await opus.check();
+  await expect(opus).toBeChecked();
+  await expect(
+    sheet.getByRole("radio", { name: "Grok · grok-4.7" }),
+  ).toBeDisabled();
   await expectNoAxeViolations(page);
+});
+
+test("the Model popover pins a specific model from the keyboard", async ({
+  page,
+}) => {
+  await openChat(page, "conversation", "light", 1280);
+  await page.getByRole("button", { name: "Model: Auto. Change model" }).click();
+  const group = page.getByRole("radiogroup", { name: "Model" });
+  await expect(group.getByRole("radio", { name: /^Auto/ })).toBeFocused();
+  await expect(
+    group.getByRole("radio", { name: "Codex · gpt-6.1-sol" }),
+  ).toBeVisible();
+  await expectNoAxeViolations(page);
+  await expect(page).toHaveScreenshot("chat-model-popover-1280.png");
+  // Auto → Claude → its first model, then Enter pins it.
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(
+    group.getByRole("radio", { name: "Claude · claude-sonnet-5-5" }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(group).toBeHidden();
+  await expect(
+    page.getByRole("button", {
+      name: "Model: Claude · claude-sonnet-5-5. Change model",
+    }),
+  ).toBeFocused();
 });
 
 test("the transcript and long code scroll from the keyboard (UI-06)", async ({
