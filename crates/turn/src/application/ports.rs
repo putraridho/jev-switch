@@ -142,6 +142,8 @@ pub struct AttemptRow<'a> {
     pub provider: ProviderId,
     pub model: &'a str,
     pub session: Option<&'a str>,
+    /// The same for every turn of one conversation, whichever provider answered.
+    pub conversation: Option<u64>,
     pub reason: &'a str,
     /// Jev's numbers for the turn.
     pub jev: &'a Value,

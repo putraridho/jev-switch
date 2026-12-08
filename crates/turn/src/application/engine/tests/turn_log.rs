@@ -23,6 +23,29 @@ async fn successful_turns_append_log_rows_with_attempt_and_failover_notes() {
     assert!(rows[1]["failover_notes"][0].as_str().unwrap().contains("hit its limit"));
 }
 
+#[tokio::test]
+async fn a_conversation_keeps_its_log_id_across_providers_and_new_starts_another() {
+    let path = std::env::temp_dir().join(format!("jev-turn-conversation-{}.jsonl", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let ready = [Claude, Codex];
+    let mut r = rig(&ready);
+    r.engine = r.engine.with_turn_log(Some(path.to_string_lossy().into_owned()));
+    r.script(first_choice(TaskType::Feature, &ready), QUOTA);
+    r.turn("add a retry to the client", want(TaskType::Feature)).await;
+    r.turn("and a test for it", want(TaskType::Feature)).await;
+    r.engine.new_session();
+    r.clock.fetch_add(1000, std::sync::atomic::Ordering::SeqCst);
+    r.turn("explain the build", want(TaskType::Explain)).await;
+    let rows: Vec<Value> =
+        std::fs::read_to_string(&path).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let _ = std::fs::remove_file(&path);
+    let ids: Vec<u64> = rows.iter().map(|row| row["conversation"].as_u64().unwrap()).collect();
+    assert_eq!(ids.len(), 4);
+    assert_ne!(rows[0]["provider"], rows[1]["provider"], "the failover moved provider");
+    assert!(ids[0] == ids[1] && ids[1] == ids[2], "{ids:?}");
+    assert_ne!(ids[3], ids[0], "{ids:?}");
+}
+
 /// Replace the digits after `"key":` with `token`, so a per-run value cannot differ.
 fn mask_number(text: &str, key: &str, token: &str) -> String {
     let pat = format!("\"{key}\":");
@@ -52,6 +75,7 @@ async fn logged_rows(tag: &str, script: Option<&'static str>, signals: Value) ->
     r.turn("add a retry to the client", ProviderWant { signals: signals.into(), ..want(TaskType::Feature) }).await;
     let text = std::fs::read_to_string(&path).unwrap();
     let _ = std::fs::remove_file(&path);
+    let text = mask_number(&text, "conversation", "\"<ID>\"");
     mask_number(&mask_number(&text, "ts_ms", "\"<TS>\""), "wall_ms", "\"<MS>\"")
 }
 

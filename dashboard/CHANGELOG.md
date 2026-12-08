@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.4.1
+
+The chat's turn log can follow a conversation.
+
+- **The local turn log tells conversations apart.** Each row of `code-turns.jsonl` from the chat now has a `conversation` number (when the conversation began, no text from it), the same across providers, failovers and reopened sessions.
+
 ## 0.4.0
 
 A dotted new look, and chats that open at the latest turn.

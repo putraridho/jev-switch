@@ -88,6 +88,7 @@ impl Engine {
             }
             attempts += 1;
             self.attempt_started_ms = (self.now)();
+            self.conversation_ms.get_or_insert(self.attempt_started_ms);
             self.runtime.begin_attempt(chosen.spec.provider,self.attempt_started_ms);
             if attempts == 1 {
                 *before = self.snapshot_tree(cancel, true).await;

@@ -82,6 +82,7 @@ impl Engine {
             settings: None,
             git_snapshot: None,
             session_file: None,
+            conversation_ms: None,
             session_rev: None,
             mode: Mode::default(),
             effort: EffortSetting::default(),
