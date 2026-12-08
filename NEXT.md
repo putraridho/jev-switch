@@ -131,7 +131,12 @@ upgrade.
       Rule otherwise: No default telemetry or third-party analytics; no
       reading other tools’ sign-in files or credentials; approvals on by default. T3’s
       Nov 2026 unsalted-hash incident is the cautionary tale.
-- [ ] **P0.7 Record the baseline and recruit 5 users.** Fixed-provider tasks: completion,
+- [~] **P0.7 Record the baseline and recruit 5 users.** Harness done (2026-12-08):
+      `scripts/baseline.py` runs 6 fixed tasks (bugfix, rename, feature, debug, explain, tests)
+      as `jev-code -p` turns per arm (claude, codex, gemini, auto) in scratch repos and reports
+      completion, interventions, median/p90 latency, quota interruptions and tokens.
+      `plan` is free; `run --out DIR --yes` spends quota (24 turns at 1 rep); `report --out DIR`.
+      Open: the recorded run (needs the user's go) and recruiting 5 users. Fixed-provider tasks: completion,
       interventions, latency, quota interruptions. Recruit developers already paying for at
       least two subscriptions. One star is not a feedback loop.
 
