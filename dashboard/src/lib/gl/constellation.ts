@@ -1,9 +1,11 @@
 // The routing constellation's model (Chat's right rail), in the waffle's language: every
 // provider floats in a ring around you as a globe of 100 dots, its filled dots the plan
-// used (accent past the warning mark), and grows a little as the plan fills; every recent
-// turn is a dotted arc from you to the provider it routed to; while a turn runs a dot
-// travels its arc. Pure: the component feeds it state, a camera and the moment, and draws
-// what it returns.
+// used (accent past the warning mark), and grows a little as the plan fills, inside a swarm
+// that is denser the more it is used and routed to; every recent turn is a sheaf of dotted
+// strands from you to the provider it routed to; while a turn runs a dense accent stream
+// launches from you and pours into the provider answering. Around it all, a deep field of
+// dust and faint filaments from you (DESIGN: Flashboard 3D, locked 8 Dec 2026). Pure: the
+// component feeds it state, a camera and the moment, and draws what it returns.
 
 import { planUsage } from "../chat/quota";
 import { providerName, providerOrder } from "../copy";
@@ -11,7 +13,17 @@ import type { ProviderKey } from "../ipc/bindings/ProviderKey";
 import type { Snapshot } from "../ipc/bindings/Snapshot";
 import type { ChatMessage } from "../ipc/chat-bindings/ChatMessage";
 import type { ChatProviderStatus } from "../ipc/chat-bindings/ChatProviderStatus";
-import { mark, pass, rgba, type Picture } from "./geometry";
+import {
+  FIELD,
+  dustField,
+  glows,
+  sheaf,
+  shell,
+  strandPoint,
+  swarmAt,
+  type Strand,
+} from "./dust";
+import { mark, pass, rgba, type Pass, type Picture } from "./geometry";
 import {
   clamp,
   easeOut,
@@ -25,7 +37,6 @@ import {
 import {
   FLOOR,
   WARN_DOT,
-  dotted,
   floorDots,
   ghostGlobe,
   globe,
@@ -143,6 +154,69 @@ export function filledDots(usedBp: number | null): number {
 /** How fast the globes turn while the panel moves, in radians per second. */
 const SPIN = 0.3;
 
+/** Faint dotted filaments from you out into the field. */
+const FILAMENTS = FIELD.slice(0, 80).map((s) => s.p);
+/** Dots along a filament, a strand and the live stream. */
+const FILAMENT_DOTS = 30;
+const STRAND_DOTS = 40;
+const STREAM_DOTS = 45;
+/** The swarm every provider draws from (each takes as many as its use and turns earn). */
+const SWARM = shell(11, 900);
+/** The live turn's stream. */
+const STREAM = sheaf(13, 60, 3.0 + RECENT_TURNS * 0.32, 0.9, 0.35);
+
+/** How many swarm specks a provider shows: more the more it is used and routed to. */
+export function swarmSize(star: Star, turns: number): number {
+  if (!star.ready) return 60;
+  return Math.min(
+    SWARM.length,
+    300 + turns * 60 + Math.round(clamp(star.usedBp ?? 0, 0, 10000) / 100) * 3,
+  );
+}
+
+/** The strands of the `index`-th recent turn's sheaf: newer turns carry more. */
+function turnSheaf(index: number, count: number, spread: number): Strand[] {
+  const recency = (index + 1) / Math.max(1, count);
+  return sheaf(
+    101 + index * 17,
+    6 + Math.round(recency * 10),
+    3.0 + index * 0.32,
+    0.55,
+    spread,
+  );
+}
+
+/** The field behind everything: twinkling dust, a few grains warm, and the filaments. */
+function field(
+  out: Pass,
+  view: View,
+  t: ReturnType<typeof tones>,
+  glow: boolean,
+  fadeIn: number,
+  elapsed: number,
+): void {
+  dustField(
+    out,
+    view,
+    FIELD,
+    t.ink,
+    t.alert,
+    (glow ? 0.85 : 0.5) * fadeIn,
+    elapsed,
+  );
+  const thread = (glow ? 0.3 : 0.16) * fadeIn;
+  for (const end of FILAMENTS)
+    for (let k = 1; k <= FILAMENT_DOTS; k++) {
+      const u = k / FILAMENT_DOTS;
+      const p: Vec3 = [
+        YOU[0] + (end[0] - YOU[0]) * u,
+        YOU[1] + (end[1] - YOU[1]) * u,
+        YOU[2] + (end[2] - YOU[2]) * u,
+      ];
+      mark(out.data, p, 0.022, view, rgba(t.ink, thread * (1 - u * 0.75)));
+    }
+}
+
 /** How high the `index`-th arc rises: newer turns arc higher, so they never hide. */
 export function arcLift(index: number): number {
   return 3.2 + index * 0.42;
@@ -171,7 +245,7 @@ export type Scene = { picture: Picture; tags: Tag[] };
 
 /**
  * The night panel for these providers and routes, seen through `view`. Each provider is a
- * globe of 100 dots filled to its plan use; each recent turn is a dotted arc from you,
+ * globe of 100 dots filled to its plan use in a swarm; each recent turn is a sheaf of strands from you,
  * newer ones higher and darker. `live` is the provider answering now: its accent dots
  * breathe and a dot runs its arc. `palette` is the panel's own palette (the theme in use);
  * `elapsed` (seconds) turns the globes, held still under reduced motion.
@@ -211,8 +285,37 @@ export function constellation(
     );
   });
 
-  // Arcs: one per turn, older ones smaller and fainter; the newest draws itself on.
-  const arcs = pass();
+  // The deep field, then each provider's swarm, far to near. On a dark desk these add up.
+  const glow = glows(palette);
+  const li = live === null ? -1 : indexOf(live);
+  const dim = li === -1 ? 1 : 0.6;
+  const swarms = pass(glow);
+  field(swarms, view, t, glow, easeOut(motion.intro * 1.2), elapsed);
+  list.forEach((star, i) => {
+    const p = at[i];
+    if (p === undefined) return;
+    const hot = i === li;
+    const turns = routes.filter((r) => r === star.provider).length;
+    const grow = hot ? 1 + 0.12 * (motion.breath - 0.5) : 1;
+    swarmAt(
+      swarms,
+      view,
+      SWARM.slice(0, swarmSize(star, turns)),
+      p,
+      orbRadius(star.usedBp) * grown(i) * grow,
+      elapsed * SPIN + i * 1.3,
+      t.ink,
+      t.alert,
+      (glow ? 0.75 : 0.45) * (star.ready ? (hot ? 1 : dim + 0.15) : 0.5),
+      0.03,
+      (s) => (hot && s.ph < 2.6) || (raised(star) && s.ph < 1.2),
+      elapsed,
+    );
+  });
+
+  // Sheaves: one per turn, newer ones fuller and stronger, drifting toward the provider;
+  // the newest draws itself on.
+  const arcs = pass(glow);
   routes.forEach((key, j) => {
     const i = indexOf(key);
     const to = at[i];
@@ -222,24 +325,48 @@ export function constellation(
     const reveal =
       j === routes.length - 1 ? easeOut(motion.intro * 1.3 - 0.5) : 1;
     if (reveal <= 0.01) return;
-    const points = arc(
-      to,
-      arcLift(j),
-      reveal,
-      Math.max(2, Math.round(ARC_DOTS * reveal)),
-    ).slice(1);
-    dotted(
-      arcs,
-      points,
-      view,
-      () => 0.035 + 0.035 * recency,
-      () =>
-        rgba(raised(star) ? t.alert : t.ink, 0.15 + 0.6 * recency * recency),
-    );
+    const base =
+      (0.14 + 0.55 * recency) * (i === li ? 1 : dim) * (glow ? 1 : 0.9);
+    const colour = raised(star) ? t.alert : t.ink;
+    for (const strand of turnSheaf(
+      j,
+      routes.length,
+      orbRadius(star.usedBp) * 0.35,
+    ))
+      for (let k = 0; k < STRAND_DOTS; k++) {
+        const flow =
+          (k / STRAND_DOTS + strand.ph + elapsed * strand.speed * 0.25) % 1;
+        const u = (1 - Math.pow(1 - flow, 1.7)) * reveal;
+        mark(
+          arcs.data,
+          strandPoint(YOU, to, strand, u),
+          0.03 + 0.02 * recency,
+          view,
+          rgba(colour, base * (0.4 + 0.6 * Math.sin(Math.PI * u) ** 0.3)),
+        );
+      }
   });
-  const li = live === null ? -1 : indexOf(live);
+  // The live turn: a dense accent stream, launched from you, then pouring in.
   const liveAt = at[li];
-  if (liveAt !== undefined)
+  if (liveAt !== undefined) {
+    const launch = easeOut(clamp(motion.intro / 1.4, 0, 1));
+    for (const strand of STREAM) {
+      const reach = Math.min(1, launch * (1.1 - strand.ph * 0.25));
+      for (let k = 0; k < STREAM_DOTS; k++) {
+        const u =
+          ((k / STREAM_DOTS + strand.ph + elapsed * (strand.speed + 0.17)) %
+            1) *
+          reach;
+        const head = Math.pow(u / Math.max(reach, 0.001), 6);
+        mark(
+          arcs.data,
+          strandPoint(YOU, liveAt, strand, u),
+          0.035 + head * 0.07,
+          view,
+          rgba(t.alert, 0.45 + head * 0.5),
+        );
+      }
+    }
     runner(
       arcs,
       arc(liveAt, arcLift(routes.length), 1, 72),
@@ -247,6 +374,7 @@ export function constellation(
       t.alert,
       view,
     );
+  }
 
   // Globes and you, far to near, so nearer dots cover farther ones.
   const bodies = pass();
@@ -309,7 +437,7 @@ export function constellation(
   });
 
   return {
-    picture: { ground: t.ground, passes: [ground, arcs, bodies] },
+    picture: { ground: t.ground, passes: [ground, swarms, arcs, bodies] },
     tags,
   };
 }

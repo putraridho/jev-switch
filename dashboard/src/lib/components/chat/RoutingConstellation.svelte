@@ -1,10 +1,11 @@
 <!-- The routing constellation, an instrument set into the rail in the waffle's language.
      Providers float in a ring around you as globes of 100 dots, the filled dots the plan
-     used (accent past the 80% mark, as on Usage); each recent turn is a dotted arc to the
-     provider it routed to; while a turn runs a dot travels its arc and the accent dots
-     breathe. While an orchestrated turn hands work to workers, the panel turns to the
-     planner: the planning provider a globe in the middle and each worker a dot on an orbit
-     around it. Drawn with WebGL on the GPU.
+     used (accent past the 80% mark, as on Usage), each in a swarm of dust denser the more
+     it is used; each recent turn is a sheaf of dotted strands to the provider it routed to,
+     in a deep field of dust; while a turn runs an accent stream pours into the provider
+     answering. On a dark desk the light adds up. While an orchestrated turn hands work to
+     workers, the panel turns to the planner: the planning provider a globe in the middle and
+     each worker a cluster on an orbit around it. Drawn with WebGL on the GPU.
 
      Globes spring in once, their dots fill and the newest arc draws itself on; a drag turns the scene and
      settles with inertia. Otherwise it draws only when something changes, and moves only

@@ -1,7 +1,7 @@
-<!-- The ambient backdrop (Lunagraph "Flashboard · 3D v2", Porcelain): a bokeh field behind
-     the top of a page, soft out-of-focus discs at three depths drifting slowly. It warms
-     toward the alert colour as the busiest plan fills and fades out before the content
-     under it. Decorative only: hidden from assistive tech and from the pointer.
+<!-- The ambient backdrop (Lunagraph "Flashboard · Dashboard", Usage): a deep tunnel of
+     waffle dust behind the top of a page drifting toward you, with dotted threads and a
+     dense knot at its heart. It warms toward the alert colour as the busiest plan fills and
+     fades out before the content under it. Decorative only: hidden from assistive tech and from the pointer.
 
      It moves at 30 fps and only while it is on screen and the window is shown; under
      reduced motion it is one still frame; without WebGL it is not there at all. -->

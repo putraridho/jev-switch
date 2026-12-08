@@ -581,41 +581,125 @@ export type Point = { x: number; y: number };
 /** A mark as drawn: screen position and screen extent. */
 export type Drawn = { mark: Placed; at: Point; ext: number };
 
-/** Each phase's constellation: its marks in time order joined by straight segments,
- * trimmed `ext + 5` clear of each mark; too short a segment is left out. */
-export function constellationLines(
-  drawn: readonly Drawn[],
-): { x1: number; y1: number; x2: number; y2: number }[] {
-  const out: { x1: number; y1: number; x2: number; y2: number }[] = [];
-  const phases = new Map<number, Drawn[]>();
+/** A link between two marks next to each other in time: a quadratic curve from (x1, y1)
+ * through the control point (cx, cy) to (x2, y2). `from` and `to` are the marks' indexes;
+ * `into` is the link into the running mark; `cross` joins two phases. */
+export type Link = {
+  x1: number;
+  y1: number;
+  cx: number;
+  cy: number;
+  x2: number;
+  y2: number;
+  from: number;
+  to: number;
+  into: boolean;
+  cross: boolean;
+};
+
+/** A point `u` (0..1) along a link's curve. */
+export function linkPoint(l: Link, u: number): Point {
+  const k = 1 - u;
+  return {
+    x: k * k * l.x1 + 2 * k * u * l.cx + u * u * l.x2,
+    y: k * k * l.y1 + 2 * k * u * l.cy + u * u * l.y2,
+  };
+}
+
+/** How many marks other than its own ends a link's curve runs through. */
+function crossings(l: Link, drawn: readonly Drawn[]): number {
+  let n = 0;
   for (const d of drawn) {
-    const list = phases.get(d.mark.phase) ?? [];
-    list.push(d);
-    phases.set(d.mark.phase, list);
-  }
-  for (const list of phases.values()) {
-    list.sort(
-      (a, b) => (a.mark.steps[0]?.index ?? 0) - (b.mark.steps[0]?.index ?? 0),
-    );
-    for (let k = 0; k < list.length - 1; k++) {
-      const a = list[k];
-      const b = list[k + 1];
-      if (!a || !b) continue;
-      const dx = b.at.x - a.at.x;
-      const dy = b.at.y - a.at.y;
-      const d = Math.hypot(dx, dy);
-      const ga = a.ext + 5;
-      const gb = b.ext + 5;
-      if (d < ga + gb + 3) continue;
-      out.push({
-        x1: a.at.x + (dx / d) * ga,
-        y1: a.at.y + (dy / d) * ga,
-        x2: b.at.x - (dx / d) * gb,
-        y2: b.at.y - (dy / d) * gb,
-      });
+    if (d.mark.index === l.from || d.mark.index === l.to) continue;
+    for (let s = 1; s < 16; s++) {
+      const p = linkPoint(l, s / 16);
+      if (Math.hypot(p.x - d.at.x, p.y - d.at.y) <= d.ext + 1) {
+        n++;
+        break;
+      }
     }
   }
+  return n;
+}
+
+/** The turn as one flow (DESIGN: Flashboard 3D, locked 8 Dec 2026; "lines are links"):
+ * exactly one link between each pair of marks next to each other in time, across phases
+ * too, trimmed `ext + 5` clear of both ends. A link within a phase is straight; one between
+ * phases bows a little, to whichever side runs through the fewest other marks. Too short a
+ * link is left out. */
+export function constellationLines(drawn: readonly Drawn[]): Link[] {
+  const order = [...drawn].sort((a, b) => a.mark.index - b.mark.index);
+  const out: Link[] = [];
+  for (let k = 0; k < order.length - 1; k++) {
+    const a = order[k];
+    const b = order[k + 1];
+    if (!a || !b) continue;
+    const dx = b.at.x - a.at.x;
+    const dy = b.at.y - a.at.y;
+    const d = Math.hypot(dx, dy);
+    const ga = a.ext + 5;
+    const gb = b.ext + 5;
+    if (d < ga + gb + 3) continue;
+    const ux = dx / d;
+    const uy = dy / d;
+    const x1 = a.at.x + ux * ga;
+    const y1 = a.at.y + uy * ga;
+    const x2 = b.at.x - ux * gb;
+    const y2 = b.at.y - uy * gb;
+    const cross = a.mark.phase !== b.mark.phase;
+    const base = {
+      x1,
+      y1,
+      x2,
+      y2,
+      from: a.mark.index,
+      to: b.mark.index,
+      into: b.mark.kind === "running",
+      cross,
+    };
+    const bows = cross ? [0.22, -0.22, 0.4, -0.4, 0] : [0];
+    const links = bows.map((bow): Link => ({
+      ...base,
+      cx: (x1 + x2) / 2 - uy * bow * d,
+      cy: (y1 + y2) / 2 + ux * bow * d,
+    }));
+    const best = links.reduce((m, l) =>
+      crossings(l, drawn) < crossings(m, drawn) ? l : m,
+    );
+    out.push(best);
+  }
   return out;
+}
+
+/** The marks next to `index` in time (and itself): what a hover lights. */
+export function neighbours(index: number): Set<number> {
+  return new Set([index - 1, index, index + 1]);
+}
+
+/** A cluster of dust round each mark, more specks the more steps it holds: `mark` is the
+ * mark's index, (dx, dy) the offset from its centre in units of its extent. The same every
+ * time. */
+export function clusters(
+  drawn: readonly Drawn[],
+): { mark: number; dx: number; dy: number; r: number }[] {
+  const hash = (v: number): number => {
+    const x = Math.sin(v) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  return drawn.flatMap((d) => {
+    const n = Math.min(36, 5 + d.mark.steps.length * 3);
+    return [...Array<number>(n).keys()].map((i) => {
+      const seed = d.mark.index * 97 + i * 13.37;
+      const a = hash(seed) * Math.PI * 2;
+      const k = 1.5 + Math.abs(hash(seed + 1) - hash(seed + 2)) * 2.4;
+      return {
+        mark: d.mark.index,
+        dx: Math.cos(a) * k,
+        dy: Math.sin(a) * k,
+        r: 0.35 + hash(seed + 3) * 0.5,
+      };
+    });
+  });
 }
 
 /** A box on screen (a card the label must keep clear of). */

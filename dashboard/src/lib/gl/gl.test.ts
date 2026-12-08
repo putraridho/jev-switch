@@ -23,6 +23,7 @@ import {
   routeCounts,
   routingSummary,
   stars,
+  swarmSize,
   type Star,
 } from "./constellation";
 import {
@@ -54,6 +55,7 @@ import {
 } from "./night";
 import { moonAt, orchestra, orchestraSummary, workers } from "./orchestra";
 import type { StepRow } from "../chat/steps";
+import { glows } from "./dust";
 import type { Palette } from "./palette";
 
 const palette: Palette = {
@@ -299,7 +301,7 @@ describe("routing constellation", () => {
     );
     const red = (m: { colour: number[] }) => m.colour.join() === "1,0,0";
     expect(bodiesOf(scene.picture).filter(red)).toHaveLength(10);
-    expect(marksOf(scene.picture.passes[1]?.data ?? []).every(red)).toBe(true);
+    expect(marksOf(scene.picture.passes[2]?.data ?? []).every(red)).toBe(true);
   });
 
   it("springs the globes in from nothing", () => {
@@ -335,6 +337,27 @@ describe("routing constellation", () => {
       softVertices(idle.picture),
     );
     expect(idle.tags.map((a) => a.key)).toEqual(["claude", "codex"]);
+  });
+
+  it("glows (adds its light up) on a dark desk only", () => {
+    const light: Palette = { ...palette, desk: [0.96, 0.95, 0.93] };
+    const passes = (p: Palette) =>
+      constellation([star()], ["claude"], "claude", p, view, settled).picture
+        .passes;
+    expect(glows(palette)).toBe(true);
+    expect(glows(light)).toBe(false);
+    expect(passes(palette).some((p) => p.glow)).toBe(true);
+    expect(passes(light).some((p) => p.glow)).toBe(false);
+  });
+
+  it("swarms more dust round a provider the more it is used and routed to", () => {
+    expect(swarmSize(star({ usedBp: 9000 }), 0)).toBeGreaterThan(
+      swarmSize(star({ usedBp: 1000 }), 0),
+    );
+    expect(swarmSize(star(), 5)).toBeGreaterThan(swarmSize(star(), 1));
+    expect(swarmSize(star({ ready: false }), 9)).toBeLessThan(
+      swarmSize(star({ usedBp: 0 }), 0),
+    );
   });
 
   it("moves overlapping labels apart and leaves the rest", () => {

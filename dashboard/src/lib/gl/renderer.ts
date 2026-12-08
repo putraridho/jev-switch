@@ -121,10 +121,11 @@ export class Renderer {
     gl.useProgram(o.program);
     gl.enable(gl.BLEND);
     // Colour by source alpha; alpha accumulates as coverage, so a transparent canvas lays
-    // over the page at the strength it was drawn. Marks cover in the order given.
+    // over the page at the strength it was drawn. Marks cover in the order given, or, in a
+    // glow pass, add their light to what is under them.
     gl.blendFuncSeparate(
       gl.SRC_ALPHA,
-      gl.ONE_MINUS_SRC_ALPHA,
+      p.glow === true ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
       gl.ONE,
       gl.ONE_MINUS_SRC_ALPHA,
     );

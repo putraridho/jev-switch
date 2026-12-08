@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Deeper 3D.** The routing constellation now sits in a deep field of dust: each provider has a swarm that grows with use, each recent turn is a sheaf of dotted strands, and a running turn pours a red stream into the provider answering. The planner view draws its workers as clusters. The Usage page's backdrop is a deep tunnel of dust with threads and a knot at its heart. On a dark theme the light adds up, so it glows.
+- **A calmer, clearer turn map.** Each step links only to the next one, with one dotted line, and the link into the running step is red. Every mark has a small dust cluster. Hovering a mark swells it, lights its two links and its phase name, and fades the rest.
+
 ## 0.4.2
 
 The chat stays at the bottom when a reply finishes.

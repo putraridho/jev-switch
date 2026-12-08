@@ -15,8 +15,10 @@ export const rgba = (c: Vec3, alpha: number): Rgba => [c[0], c[1], c[2], alpha];
 /** `c` with its opacity scaled by `k`. */
 export const fade = (c: Rgba, k: number): Rgba => [c[0], c[1], c[2], c[3] * k];
 
-/** A list of marks, drawn in order over what came before. */
-export type Pass = { data: number[] };
+/** A list of marks, drawn in order over what came before. A `glow` pass adds its light to
+ * what is under it instead of covering it, so dense dots build brightness on a dark ground
+ * (the night panel in the dark theme); on a light ground every pass covers. */
+export type Pass = { data: number[]; glow?: boolean };
 
 /** One picture: the ground colour (null keeps the page behind) and the passes, in order. */
 export type Picture = { ground: Vec3 | null; passes: Pass[] };
@@ -27,8 +29,8 @@ export const SOFT_STRIDE = 9;
 /** How far a hollow mark's uv is shifted along u: the shader reads it as "draw a ring". */
 export const HOLLOW_SHIFT = 2;
 
-export function pass(): Pass {
-  return { data: [] };
+export function pass(glow = false): Pass {
+  return glow ? { data: [], glow } : { data: [] };
 }
 
 function corner(out: number[], p: Vec3, u: number, v: number, c: Rgba): void {
