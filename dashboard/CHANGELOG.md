@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.3.2
+
+Antigravity is beta again in the chat, and Grok checks stay out of your project.
+
+- **Antigravity is beta again in the chat.** 0.3.1 let automatic routing pick it after too little testing; it is now used automatically only if `JEV_BETA_PROVIDERS` names it, and choosing it yourself works as before.
+- **Checking Grok no longer writes into your project.** With Grok installed, opening the chat could leave a `.grok/settings.json` in the folder you chose. You can delete one you did not write yourself.
+
 ## 0.3.1
 
 A new app icon.
