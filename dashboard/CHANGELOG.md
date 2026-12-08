@@ -5,6 +5,7 @@
 - **Switch sessions while the agent works.** Opening a saved session, starting a new one or changing the folder no longer waits for the running turn. The turn carries on out of sight, under **Working** at the top of the sessions list (▶ working, ! waiting for your approval, ✓ done), and a click brings it back with everything it did meanwhile. Each chat left working runs on its own, up to eight at once, and quitting still asks first while any of them runs.
 - **Flashboard is open source under the Apache License 2.0.** Its installers now carry the licence.
 - **Uninstall from the Windows installer.** `dashboard/scripts/install-flashboard.ps1 -Uninstall` runs the uninstaller Windows registered for Flashboard (the NSIS or MSI one, whichever installed it) and removes a leftover per-user copy, like `--uninstall` on the Linux and macOS script. Your settings stay.
+- **Chat replies no longer run sentences together.** Text the agent wrote between tool calls was glued into one line ("…let me check the format:It builds with no warnings."), both while it streamed and in the finished reply, and so in what you copied. Each piece is now its own paragraph.
 
 ## 0.2.2
 
