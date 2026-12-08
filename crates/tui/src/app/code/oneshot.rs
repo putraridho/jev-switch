@@ -10,7 +10,6 @@ use crate::repl::session::turn_race::SigInt;
 use crate::repl::session::Repl;
 use crate::views::status_facts as views;
 use super::setup::{engine_for, jev_client, router_for, start_runtime, ProbeMode};
-use super::term::Term;
 
 
 /// `jev-code doctor`: the report on stdout; exit 1 when something is a Problem.
@@ -27,7 +26,7 @@ pub(super) async fn doctor(dir: &Path, console: &Console) -> i32 {
 
 
 /// `jev-code -p`: one turn. The answer alone on stdout; exit 0 answered, 1 failed, 130 stopped.
-pub(super) async fn print_mode(args: &Args, source: &PromptSource, dir: &Path, term: &Term, console: Console, state_dir: Option<PathBuf>) -> i32 {
+pub(super) async fn print_mode(args: &Args, source: &PromptSource, dir: &Path, console: Console, state_dir: Option<PathBuf>) -> i32 {
     let prompt = match source {
         PromptSource::Text(t) => t.clone(),
         PromptSource::Stdin => {
@@ -43,13 +42,7 @@ pub(super) async fn print_mode(args: &Args, source: &PromptSource, dir: &Path, t
         eprintln!("jev-code: no prompt given (nothing on stdin)\n{}", cli::USAGE);
         return 2;
     }
-    let router = match jev_client(term.err_style) {
-        Ok(ts) => router_for(ts),
-        Err(message) => {
-            eprintln!("{message}");
-            return 1;
-        }
-    };
+    let router = router_for(jev_client());
     let (runtime, _) = start_runtime(&console, ProbeMode::Cached).await;
     let persist = if args.resume { state_dir.clone() } else { None };
     let engine = engine_for(args, runtime, router, dir.to_path_buf(), console.can_ask(), None).with_persistence_and_settings(persist, state_dir.as_deref());

@@ -32,6 +32,10 @@ impl JevTransport for TypeSafe {
     fn ask_many(&self, state: Value, questions: Value) -> BoxFut<'_, Result<Value>> {
         Box::pin(self.ask(state, questions))
     }
+
+    fn configured(&self) -> bool {
+        !self.key.is_empty()
+    }
 }
 
 impl TypeSafe {
@@ -90,6 +94,14 @@ fn key_lookup() -> Option<String> {
 mod tests {
     use super::*;
     use crate::application::wire::{choice_question, noul_question};
+
+    #[tokio::test]
+    async fn without_a_key_nothing_is_sent_and_the_client_says_it_is_unconfigured() {
+        let ts = TypeSafe::unconfigured();
+        assert!(!ts.configured());
+        assert!(ts.ask_many(json!({}), json!({})).await.is_err());
+        assert!(ts.http.get().is_none(), "no HTTP client is ever built without a key");
+    }
 
     #[test]
     fn the_endpoint_defaults_to_the_public_api_and_can_be_overridden() {

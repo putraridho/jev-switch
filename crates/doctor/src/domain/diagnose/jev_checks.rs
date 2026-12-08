@@ -8,9 +8,9 @@ pub(super) fn jev_key_check(present: bool, env_path: &str) -> Check {
     } else {
         check(
             "jev-key",
-            "Jev key is missing",
-            Severity::Problem,
-            "Routing needs a Jev key to judge each task.",
+            "Jev key not set",
+            Severity::Info,
+            "Without Jev, routing keeps to the current model and moves only for strong security keywords, a nearly used-up Claude plan, failover, cooldowns or your pin. A key adds per-turn judgment of task type and difficulty.",
             vec![format!("Add JEV_API_KEY=... to {env_path}")],
         )
     }

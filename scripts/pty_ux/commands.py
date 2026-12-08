@@ -35,11 +35,14 @@ def doctor_exit_codes(w):
         raise Fail(f"doctor on a healthy fake setup should exit 0, got {r.returncode}:\n{r.stdout}{r.stderr}")
     if "claude is ready" not in r.stdout or "Jev is reachable" not in r.stdout:
         raise Fail(f"doctor should report claude and Jev:\n{r.stdout}")
-    broken = run_cli(w, ["doctor", w.repo], env=w.env(JEV_API_KEY=None))
+    nokey = run_cli(w, ["doctor", w.repo], env=w.env(JEV_API_KEY=None))
+    if nokey.returncode != 0:
+        raise Fail(f"no Jev key is a valid mode (local rules), so doctor should exit 0, got {nokey.returncode}:\n{nokey.stdout}")
+    if "Jev key not set" not in nokey.stdout or "JEV_API_KEY" not in nokey.stdout:
+        raise Fail(f"doctor should say a key is optional and how to add one:\n{nokey.stdout}")
+    broken = run_cli(w, ["doctor", w.repo], env=w.env(CLAUDE_BIN="/nonexistent/claude", PATH="/nonexistent"))
     if broken.returncode != 1:
-        raise Fail(f"doctor with a Problem (no Jev key) should exit 1, got {broken.returncode}:\n{broken.stdout}")
-    if "Jev key is missing" not in broken.stdout or "JEV_API_KEY" not in broken.stdout:
-        raise Fail(f"doctor should say how to fix the missing key:\n{broken.stdout}")
+        raise Fail(f"doctor with a Problem (no provider can run) should exit 1, got {broken.returncode}:\n{broken.stdout}")
     last = broken.stdout.strip().splitlines()[-1] if broken.stdout.strip() else ""
     if not (last.startswith("✗ ") and "problem" in last):
         raise Fail(f"doctor should close on its verdict line:\n{broken.stdout}")
@@ -60,9 +63,9 @@ def arguments_help_version_and_errors_never_panic(w):
     missing = run_cli(w, ["/definitely/not/a/dir"])
     if missing.returncode != 2 or "Can't open the project folder" not in missing.stderr:
         raise Fail(f"a missing directory should be explained (2), got {missing.returncode}: {missing.stderr!r}")
-    nokey = run_cli(w, [w.repo], env=w.env(JEV_API_KEY=None), stdin="/quit\n")
-    if nokey.returncode != 1 or "No Jev key found" not in nokey.stderr or "JEV_API_KEY" not in nokey.stderr:
-        raise Fail(f"a missing key should be explained with next steps, got {nokey.returncode}: {nokey.stderr!r}")
+    nokey = run_cli(w, ["-p", "say hi quick", w.repo], env=w.env(JEV_API_KEY=None))
+    if nokey.returncode != 0 or not nokey.stdout.strip() or "panicked" in nokey.stderr:
+        raise Fail(f"without a Jev key a turn should still run on local rules, got {nokey.returncode}: {nokey.stdout!r} {nokey.stderr!r}")
 
 
 @scenario

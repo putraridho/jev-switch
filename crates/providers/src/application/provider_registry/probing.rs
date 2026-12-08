@@ -20,7 +20,7 @@ impl Runtime {
         let cooldown_path = cooldown_path(&*host);
         let cooldowns = cooldown_path.as_deref().map(|path| host.load_cooldowns(path)).unwrap_or_default();
         let allow = allowances_for(host.env("JEV_ALLOW_CREDITS").as_deref(), &avail);
-        let mut runtime = Self::build(avail, cooldowns, allow, jev_catalog::application::chain_overrides::from_setting(host.env("JEV_CHAINS")), cooldown_path, host);
+        let mut runtime = Self::build(avail, cooldowns, allow, jev_catalog::application::chain_overrides::from_settings(host.env("JEV_CHAINS"), host.env("JEV_BETA_PROVIDERS")), cooldown_path, host);
         runtime.seed_usage();
         runtime
     }
@@ -58,7 +58,7 @@ impl Runtime {
         let cooldown_path = cooldown_path(&*host);
         let cooldowns = cooldown_path.as_deref().map(|path| host.load_cooldowns(path)).unwrap_or_default();
         let allow = allowances_for(host.env("JEV_ALLOW_CREDITS").as_deref(), &cached);
-        let mut runtime = Self::build(cached.clone(), cooldowns, allow, jev_catalog::application::chain_overrides::from_setting(host.env("JEV_CHAINS")), cooldown_path, host);
+        let mut runtime = Self::build(cached.clone(), cooldowns, allow, jev_catalog::application::chain_overrides::from_settings(host.env("JEV_CHAINS"), host.env("JEV_BETA_PROVIDERS")), cooldown_path, host);
         runtime.seed_usage();
         runtime.refresh_in_background(cached, cache);
         (runtime, ProbeSource::Cache)

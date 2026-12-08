@@ -534,3 +534,42 @@ async fn mcp_routing_does_not_override_an_explicit_provider_pin() {
     assert_eq!(report.status, TurnStatus::NoRoute);
     assert!(r.started().is_empty());
 }
+
+#[tokio::test]
+async fn by_default_failover_never_reaches_a_beta_provider_that_was_not_opted_in() {
+    let mut r = rig(&[Claude, Codex, Gemini]);
+    r.engine.runtime.overrides = Overrides::default();
+    r.script(Claude, AUTH);
+    r.script(Codex, AUTH);
+    let report = r.turn("add a retry to the client", want(TaskType::Feature)).await;
+    assert_ne!(report.status, TurnStatus::Answered, "{}", report.message);
+    let started = r.started();
+    assert!(!started.is_empty());
+    assert!(started.iter().all(|s| s.provider != Gemini), "Gemini is beta and not opted in: {:?}", started.iter().map(|s| s.provider).collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn with_only_beta_providers_ready_the_error_says_how_to_opt_them_in() {
+    let mut r = rig(&[Gemini]);
+    r.engine.runtime.overrides = Overrides::default();
+    let report = r.turn("add a retry to the client", want(TaskType::Feature)).await;
+    assert_ne!(report.status, TurnStatus::Answered, "{}", report.message);
+    assert!(r.started().is_empty());
+    assert!(report.message.contains("JEV_BETA_PROVIDERS=antigravity") && report.message.contains("/model antigravity"), "{}", report.message);
+}
+
+#[tokio::test]
+async fn a_turn_that_runs_out_after_failing_names_the_beta_opt_in_but_never_for_barred_security_work() {
+    let mut r = rig(&[Claude, Gemini]);
+    r.engine.runtime.overrides = Overrides::default();
+    r.script(Claude, AUTH);
+    let report = r.turn("add a retry to the client", want(TaskType::Feature)).await;
+    assert_ne!(report.status, TurnStatus::Answered, "{}", report.message);
+    assert!(report.message.contains("Tried: claude") && report.message.contains("JEV_BETA_PROVIDERS=antigravity"), "{}", report.message);
+
+    let mut r = rig(&[DeepSeek, Grok]);
+    r.engine.runtime.overrides = Overrides::default();
+    let report = r.turn("rotate the auth secrets", want(TaskType::Security)).await;
+    assert_ne!(report.status, TurnStatus::Answered, "{}", report.message);
+    assert!(!report.message.contains("JEV_BETA_PROVIDERS"), "security never goes to deepseek or grok: {}", report.message);
+}

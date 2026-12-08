@@ -34,17 +34,16 @@ fn no_ready_provider_is_a_problem() {
 #[test]
 fn checks_are_ordered_problem_warn_info_ok() {
     use State::*;
-    let mut i = inputs(all([Ready, NoKey, NotLoggedIn, NotInstalled, Ready]));
+    let mut i = inputs(all([NotInstalled, NoKey, NotLoggedIn, NotInstalled, NotInstalled]));
     i.jev_key_present = false;
     i.jev_reachable = None;
-    i.in_git_repo = Some(false);
-    i.cooldown_lines = vec!["claude cooling for 1m".into()];
+    i.in_git_repo = Some(true);
     let r = diagnose(&i);
     let sev: Vec<Severity> = r.checks.iter().map(|c| c.severity).collect();
     let mut sorted = sev.clone();
     sorted.sort_by_key(|s| Reverse(*s));
     assert_eq!(sev, sorted);
-    assert_eq!(r.checks[0].id, "jev-key");
+    assert_eq!(r.checks[0].id, "no-provider");
     assert_eq!(r.checks.last().unwrap().severity, Severity::Ok);
     assert!(sev.contains(&Severity::Problem) && sev.contains(&Severity::Warn) && sev.contains(&Severity::Info));
 }

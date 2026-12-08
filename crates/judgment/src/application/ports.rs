@@ -16,4 +16,10 @@ pub trait JevTransport: Send + Sync {
     /// and `wire::decode_noul`. Every question shares `state`, and the API answers them
     /// together, so N judgments cost about one request's latency instead of N.
     fn ask_many(&self, state: Value, questions: Value) -> BoxFut<'_, Result<Value>>;
+
+    /// Whether a key is set, so a failed judgment is news. Without one, routing on local rules
+    /// is the chosen mode and nothing needs saying.
+    fn configured(&self) -> bool {
+        true
+    }
 }

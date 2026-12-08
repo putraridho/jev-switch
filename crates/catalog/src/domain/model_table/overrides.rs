@@ -2,12 +2,15 @@ use std::collections::HashMap;
 
 use super::models::find;
 use super::{ModelSpec, TaskType};
-use jev_shared::ProviderId;
+use jev_shared::{ProviderId, Verification, ALL_PROVIDERS};
 
-/// User-supplied chains that replace the defaults for the task types they list.
+/// User-supplied chains that replace the defaults for the task types they list, and the beta
+/// providers the user lets automatic routing pick.
 #[derive(Debug, Default)]
 pub struct Overrides {
     chains: HashMap<TaskType, Vec<&'static ModelSpec>>,
+    /// Beta providers opted in to automatic routing (`JEV_BETA_PROVIDERS`).
+    beta: Vec<ProviderId>,
     /// Things that were ignored (unknown task, provider or model id), for the caller to show.
     pub notes: Vec<String>,
 }
@@ -67,6 +70,33 @@ impl Overrides {
     /// Defaults plus one note: the setting could not be used.
     pub fn ignored(why: &str) -> Self {
         Self { notes: vec![format!("JEV_CHAINS ignored: {why}")], ..Self::default() }
+    }
+
+    /// Opt beta providers in to automatic routing. `setting` is a comma-separated provider list
+    /// (`gemini,grok,deepseek`) or `all`; unknown names are skipped and reported in
+    /// [`Overrides::notes`]. Unset or empty keeps automatic routing on verified providers only.
+    pub fn with_beta(mut self, setting: Option<&str>) -> Self {
+        let Some(setting) = setting.map(str::trim).filter(|s| !s.is_empty()) else {
+            return self;
+        };
+        if setting.eq_ignore_ascii_case("all") {
+            self.beta = ALL_PROVIDERS.iter().copied().filter(|p| p.verification() == Verification::Beta).collect();
+            return self;
+        }
+        for name in setting.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+            match name.parse::<ProviderId>() {
+                Ok(p) if !self.beta.contains(&p) => self.beta.push(p),
+                Ok(_) => {}
+                Err(e) => self.notes.push(format!("JEV_BETA_PROVIDERS: {e}; ignored")),
+            }
+        }
+        self
+    }
+
+    /// Whether automatic routing may pick `provider`: verified ones always, beta ones only
+    /// once opted in. Pins and `JEV_CHAINS` lists reach every provider regardless.
+    pub fn auto_routes(&self, provider: ProviderId) -> bool {
+        provider.verification() == Verification::Verified || self.beta.contains(&provider)
     }
 
     /// The override for `task`, if the user listed one.

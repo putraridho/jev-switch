@@ -19,22 +19,17 @@ use jev_judgment::domain::thresholds::CODE_STRONG_THRESHOLD;
 use jev_turn::application::engine::Engine;
 use jev_judgment::infrastructure::typesafe_http::TypeSafe;
 use crate::render as uifmt;
-use crate::render::Style;
 
 /// How long the check after a turn may run before it counts as not checked.
 const VERIFY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
 
-/// The Jev client, or the message that says how to get a key.
-pub(super) fn jev_client(style: Style) -> Result<TypeSafe, String> {
-    TypeSafe::from_env().map_err(|_| {
-        let steps = [
-            "Add JEV_API_KEY=... to ~/.jev-router.env (copy .jev-router.env.example and `chmod 600` it)".to_string(),
-            "Or export JEV_API_KEY (or TYPESAFE_API_KEY) in your shell".to_string(),
-            "Then check everything with `jev-code doctor`".to_string(),
-        ];
-        uifmt::problem_block("No Jev key found", &["jev-code asks Jev to judge each task, so it needs a key.".to_string()], &steps, style)
-    })
+/// The Jev client, or the unconfigured placeholder when no key is set. A missing key is not an
+/// error: Jev is simply not asked, and routing runs on local rules (stay on the current model,
+/// strong security keywords, Claude plan steering, failover, cooldowns and the pin), so the key
+/// stays an optional precision upgrade.
+pub(super) fn jev_client() -> TypeSafe {
+    TypeSafe::from_env().unwrap_or_else(|_| TypeSafe::unconfigured())
 }
 
 /// Whether the provider probe may reuse the last run's answer.

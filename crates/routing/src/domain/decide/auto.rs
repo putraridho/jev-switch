@@ -24,7 +24,9 @@ pub(super) fn auto_choice(
     source: TaskSource,
     chain: &[&'static ModelSpec],
 ) -> Result<Choice, NoRoute> {
-    let current = state.current_spec().filter(|c| can_serve(c, task, input));
+    let own_chain = input.overrides.get(task).is_some();
+    let auto_may_keep = |c: &&'static ModelSpec| own_chain || input.overrides.auto_routes(c.provider);
+    let current = state.current_spec().filter(|c| can_serve(c, task, input) && auto_may_keep(c));
     let steer = steered(chain, task, input, state.steered_off);
     let steering_current = steer.excluded.iter().any(|p| current.is_some_and(|c| c.provider == *p));
     if let (TaskSource::NoSignals, Some(cur), false) = (source, current, steering_current) {
@@ -32,7 +34,6 @@ pub(super) fn auto_choice(
     }
     let chain = steer.chain.as_deref().unwrap_or(chain);
     let static_best = pick(chain, task, input.usable, input.allow, input.context_tokens).ok_or(NoRoute::NothingUsable { task })?;
-    let own_chain = input.overrides.get(task).is_some();
     let servable = |chain: &[&'static ModelSpec]| chain.iter().copied().filter(|s| can_serve(s, task, input)).collect::<Vec<_>>();
     let learned = input.records.filter(|_| !own_chain).map(|r| order_by_evidence(chain, task, r));
     let steered_chain = chain;

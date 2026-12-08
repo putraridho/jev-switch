@@ -4,9 +4,15 @@
 use crate::domain::model_table::{Overrides, RawChain, RawEntry};
 use jev_shared::application::host::Host;
 
-/// [`from_setting`] for the file named by `JEV_CHAINS`.
+/// [`from_settings`] for `JEV_CHAINS` and `JEV_BETA_PROVIDERS`.
 pub fn from_host(host: &dyn Host) -> Overrides {
-    from_setting(host.env("JEV_CHAINS"))
+    from_settings(host.env("JEV_CHAINS"), host.env("JEV_BETA_PROVIDERS"))
+}
+
+/// The chains file named by `chains` (see [`from_setting`]) plus the beta providers `beta`
+/// opts in to automatic routing (see [`Overrides::with_beta`]).
+pub fn from_settings(chains: Option<String>, beta: Option<String>) -> Overrides {
+    from_setting(chains).with_beta(beta.as_deref())
 }
 
 /// Read the file named by the `JEV_CHAINS` setting (`setting`), if set. A missing or broken

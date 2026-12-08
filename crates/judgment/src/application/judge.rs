@@ -46,6 +46,11 @@ pub struct Router {
 }
 
 impl Router {
+    /// Whether Jev has a key; see [`JevTransport::configured`].
+    pub fn jev_configured(&self) -> bool {
+        self.ts.configured()
+    }
+
     /// A router with the default judgment timeout; composition roots then apply the
     /// `JEV_TIMEOUT_MS` setting with [`Router::with_jev_timeout_from`].
     pub fn new(ts: impl JevTransport + 'static, cheap_threshold: f64) -> Self {

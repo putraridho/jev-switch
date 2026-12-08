@@ -3,10 +3,11 @@
 use super::*;
 
 /// On a consumer Antigravity plan (no Argon since Nov 30) and without Antigravity's Claude
-/// models, so Gemini's own models face Codex's.
+/// models, so Gemini's own models face Codex's. Gemini is beta, so it is opted in.
 #[test]
 fn hard_debug_continuation_upgrades_gemini_before_provider_stickiness() {
     let mut fixture = Fixture::new(&[Gemini, Codex]);
+    fixture.overrides = Overrides::default().with_beta(Some("gemini"));
     fixture.usable = fixture.usable.filter(|_, id| !id.starts_with("claude-") && id != "gemini-4-argon");
     let signals = Signals { task_confidence: 0.99, continues_p: 0.99, ..sig(TaskType::HardDebug) };
     fixture.now_ms = 60_000;

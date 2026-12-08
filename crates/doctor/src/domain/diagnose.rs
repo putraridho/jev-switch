@@ -27,7 +27,7 @@ mod tests;
 
 use jev_checks::{jev_key_check, jev_reachable_check};
 use machine_checks::{env_perms_check, git_check, state_dir_check};
-use provider_checks::{no_provider_check, provider_check};
+use provider_checks::{beta_left_out_check, no_provider_check, provider_check};
 use readiness_checks::{handshake_check, readiness_checks};
 use state_checks::{blocked_check, cooldown_check, credits_check};
 
@@ -90,6 +90,8 @@ pub struct Inputs {
     pub readiness: Vec<ReadinessView>,
     /// What the capability handshake found, one line per provider; empty when it did not run.
     pub handshake: Vec<String>,
+    /// Beta providers automatic routing leaves out (not named in `JEV_BETA_PROVIDERS`).
+    pub beta_left_out: Vec<ProviderId>,
 }
 
 
@@ -100,6 +102,7 @@ pub fn diagnose(inputs: &Inputs) -> Report {
 
     let mut checks: Vec<Check> = Vec::new();
     checks.extend(no_provider_check(&ready));
+    checks.extend(beta_left_out_check(&ready, &inputs.beta_left_out, &env_path));
     checks.push(jev_key_check(inputs.jev_key_present, &env_path));
     checks.extend(jev_reachable_check(inputs));
     checks.extend(inputs.avail.iter().map(|a| provider_check(a, &env_path, inputs.fundings.get(a.provider))));

@@ -56,14 +56,14 @@ impl Engine {
         let previous_pair = self.previous.as_ref().map(|(p, r)| (blank(p), blank(r)));
         if !self.enabled {
             let want = self.router.code_want(&prompt, &recent, self.sticky.tier.unwrap_or(1)).await;
-            if want.reason.starts_with("jev unavailable") {
+            if want.reason.starts_with("jev unavailable") && self.router.jev_configured() {
                 ui.note(&format!("[jev] {}; keeping current model", want.reason));
             }
             return Judged::Legacy(want);
         }
         let previous = previous_pair.as_ref().map(|(p, r)| (p.as_str(), r.as_str()));
         let want = self.router.provider_want(&prompt, &recent, previous, self.orchestrate).await;
-        if want.is_none() {
+        if want.is_none() && self.router.jev_configured() {
             ui.note("[jev] unavailable (timeout or error); routing without its judgment");
         }
         Judged::Providers(want)

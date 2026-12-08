@@ -66,7 +66,7 @@ pub async fn run() -> i32 {
     let console = console_for(&term, &dir, !matches!(args.action, Action::Print(_)), front);
     match &args.action {
         Action::Doctor => doctor(&dir, &console).await,
-        Action::Print(source) => print_mode(&args, source, &dir, &term, console, state_dir).await,
+        Action::Print(source) => print_mode(&args, source, &dir, console, state_dir).await,
         _ => session(&args, &dir, &term, console, state_dir, front_rx).await,
     }
 }
