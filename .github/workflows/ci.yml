@@ -19,26 +19,71 @@ env:
   CARGO_TERM_COLOR: never
 
 jobs:
-  test:
-    name: build and test (ubuntu-latest)
+  scope:
+    # What a pull request touched, by whole areas (scripts/gate_scope.py --ci): the jobs below
+    # skip the areas it left alone. Pushes to main and manual runs check everything.
+    name: scope
     runs-on: ubuntu-latest
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+      rust: ${{ steps.scope.outputs.rust }}
+      ui: ${{ steps.scope.outputs.ui }}
+      screens: ${{ steps.scope.outputs.screens }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+      - id: scope
+        run: |
+          full=1 engine='' flashboard='' ui=1 pty=1 screens=1
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            eval "$(python3 -I scripts/gate_scope.py --ci)"
+          fi
+          rust=0
+          if [ "$full" = 1 ] || [ -n "$engine$flashboard" ] || [ "$pty" = 1 ]; then rust=1; fi
+          printf 'full=%s\nrust=%s\nui=%s\nscreens=%s\n' "$full" "$rust" "$ui" "$screens" | tee -a "$GITHUB_OUTPUT"
+
+  test:
+    # The gate (scripts/check.sh) without the UI checks, which run in the `ui` job beside it.
+    # On a pull request it skips the areas the branch did not touch; its quick script checks
+    # always run.
+    name: build and test (ubuntu-latest)
+    needs: scope
+    runs-on: ubuntu-latest
+    env:
+      JEV_CHECK_SCOPE: ${{ github.event_name == 'pull_request' && 'ci' || '' }}
+      JEV_CHECK_UI: "off"
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@master
+        if: needs.scope.outputs.rust == '1'
         with:
           toolchain: 1.95.0
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        if: needs.scope.outputs.rust == '1'
       # mold links several times faster than the default linker.
       - uses: rui314/setup-mold@v1
-      # Flashboard's Tauri shell links against WebKitGTK; its UI is checked with pnpm.
+        if: needs.scope.outputs.rust == '1'
+      # Flashboard's Tauri shell links against WebKitGTK.
       - name: Flashboard system libraries
+        if: needs.scope.outputs.rust == '1'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev \
             libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
+      - run: scripts/check.sh
+
+  ui:
+    name: flashboard UI (types, lint, unit tests)
+    needs: scope
+    if: needs.scope.outputs.ui == '1'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: dashboard/package.json
@@ -47,15 +92,22 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: dashboard/pnpm-lock.yaml
-      - run: scripts/check.sh
+      - run: scripts/check-ui.sh
 
   screens:
     # Every Flashboard screen spec against the built UI, in the pinned Playwright image so the
-    # pixels are the same on every run. A local gate runs only the specs its change can affect.
-    # Its baselines are the `*-ci.png` files: refresh them with the screens-baselines workflow.
-    name: flashboard screens (playwright image)
+    # pixels are the same on every run, split over four runners. A local gate runs only the
+    # specs its change can affect. Its baselines are the `*-ci.png` files: refresh them with
+    # the screens-baselines workflow.
+    name: flashboard screens (playwright image, ${{ matrix.shard }}/4)
+    needs: scope
+    if: needs.scope.outputs.screens == '1'
     runs-on: ubuntu-latest
     container: mcr.microsoft.com/playwright:v1.61.1-noble
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     env:
       FLASHBOARD_SNAPSHOTS: ci
     steps:
@@ -65,11 +117,11 @@ jobs:
           package_json_file: dashboard/package.json
       - run: pnpm --dir dashboard install --frozen-lockfile
       - run: pnpm --dir dashboard build
-      - run: pnpm --dir dashboard test:screens
+      - run: pnpm --dir dashboard test:screens --shard=${{ matrix.shard }}/4
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: screens-diff
+          name: screens-diff-${{ matrix.shard }}
           path: dashboard/test-results
           retention-days: 7
 
@@ -77,6 +129,8 @@ jobs:
     # Build and lint only: macOS runners are slow and often queued, and the full suite
     # (tests and PTY scenarios) runs on Linux. Run scripts/check.sh on a Mac before a release.
     name: build and check (macos-latest)
+    needs: scope
+    if: needs.scope.outputs.full == '1'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -90,6 +144,8 @@ jobs:
   windows:
     # Releases ship 64-bit and 32-bit Windows builds; both must compile cleanly.
     name: build and check (windows ${{ matrix.target }})
+    needs: scope
+    if: needs.scope.outputs.full == '1'
     runs-on: windows-latest
     strategy:
       fail-fast: false

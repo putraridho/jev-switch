@@ -9,7 +9,13 @@ scripts/check.sh runs this outside CI. It prints shell assignments:
     pty=1            the terminal UX suite has to run
     specs="..."      Playwright specs to run locally ("all", or spec file names)
 
-Usage: python3 -I scripts/gate_scope.py [file ...]   (no files: read them from git)
+With --ci it scopes a pull request's CI run (.github/workflows/ci.yml) by whole areas: any
+engine change runs the whole gate, any Flashboard crate change runs every Flashboard crate,
+and `specs` stays empty because CI runs the screens in their own job. It adds:
+
+    screens=1        the Flashboard UI changed: CI runs every screen spec
+
+Usage: python3 -I scripts/gate_scope.py [--ci] [file ...]   (no files: read them from git)
 """
 
 from __future__ import annotations
@@ -30,6 +36,7 @@ FULL_PREFIXES = (
     "tests/",
     "crates/testkit/",
     "scripts/check.sh",
+    "scripts/check-ui.sh",
     "scripts/gate_scope.py",
     "scripts/cached-test.sh",
     ".github/workflows/ci.yml",
@@ -148,14 +155,31 @@ def scope(files: list[str], folders: dict[str, str], dependents: dict[str, set[s
     }
 
 
+def ci_scope(local: dict[str, str]) -> dict[str, str]:
+    """Widen a local scope for a pull request's CI run: whole areas only, so the run keeps full
+    coverage of what the branch touches. Screens run in their own CI job, never in the gate."""
+    if local["full"] == "1" or local["engine"]:
+        return {"full": "1", "screens": "1"}
+    return {
+        **local,
+        "flashboard": " ".join(sorted(FLASHBOARD)) if local["flashboard"] else "",
+        "specs": "",
+        "screens": local["ui"],
+    }
+
+
 def main() -> None:
-    files = sys.argv[1:] or changed_files()
+    args = sys.argv[1:]
+    ci = args[:1] == ["--ci"]
+    files = (args[1:] if ci else args) or changed_files()
     try:
         folders, dependents = workspace()
+        result = scope(files, folders, dependents)
     except (OSError, subprocess.CalledProcessError, ValueError):
-        print("full='1'")
-        return
-    for key, value in scope(files, folders, dependents).items():
+        result = {"full": "1"}
+    if ci:
+        result = ci_scope(result)
+    for key, value in result.items():
         print(f"{key}='{value}'")
 
 
