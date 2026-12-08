@@ -6,6 +6,7 @@ import {
   within,
 } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
+import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatHistoryEntry } from "../lib/ipc/chat-bindings/ChatHistoryEntry";
 import { groupHistory } from "../lib/chat/history";
@@ -766,6 +767,51 @@ describe("Chat screen: turns, queue, approvals and sessions", () => {
     );
     expect(drawn()).toBe(OPEN_WINDOW + EARLIER_STEP);
     stop();
+  });
+
+  it("offers a way back to the latest output once the reader scrolls up, lit by new activity", async () => {
+    const opened = await open("streaming");
+    // Let the chat settle at its latest turn first.
+    await tick();
+    const log = screen.getByRole("log", { name: "Conversation" });
+    // jsdom lays nothing out: give the log a size, scrolled to its end.
+    let top = 1400;
+    Object.defineProperty(log, "scrollHeight", { value: 2000 });
+    Object.defineProperty(log, "clientHeight", { value: 600 });
+    Object.defineProperty(log, "scrollTop", {
+      get: () => top,
+      set: (v: number) => {
+        top = v;
+      },
+    });
+    log.scrollTo = (options?: ScrollToOptions | number): void => {
+      if (typeof options === "object") top = options.top ?? top;
+    };
+    const jump = (): HTMLElement | null =>
+      screen.queryByRole("button", { name: /^Jump to latest/ });
+    log.dispatchEvent(new Event("scroll"));
+    expect(jump()).toBeNull();
+
+    top = 300;
+    log.dispatchEvent(new Event("scroll"));
+    await waitFor(() => {
+      expect(jump()?.getAttribute("aria-label")).toBe("Jump to latest");
+    });
+    opened.client.pushChat({ kind: "text_delta", text: " more" });
+    await waitFor(() => {
+      expect(jump()?.getAttribute("aria-label")).toBe(
+        "Jump to latest, new activity",
+      );
+    });
+
+    const button = jump();
+    if (button === null) throw new Error("no jump button");
+    await userEvent.click(button);
+    expect(top).toBe(2000);
+    await waitFor(() => {
+      expect(jump()).toBeNull();
+    });
+    opened.stop();
   });
 
   it("shows a slow open in the chat panel and marks the session in the list at once", async () => {
