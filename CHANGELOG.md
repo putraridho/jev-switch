@@ -4,6 +4,10 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.39.0
+
+jev-acp shows what it does in the editor (experimental).
+
 - **`jev-acp` says more in the editor.** A failover names the files the failed attempt already changed (the next model is told what ran, not asked to start over); a prompt-cache switch cost is shown in the conversation; auto mode says at each turn that nobody is asked; an approval the editor sent back in under 400 ms is called out as not read by a person; and each turn ends with a thought giving its tokens and the provider's plan windows, said in the conversation once a window is 80% full. The guide's "Editors over ACP" section now has a compatibility table.
 
 ## 1.38.0
