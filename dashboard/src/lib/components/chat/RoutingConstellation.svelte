@@ -1,12 +1,12 @@
-<!-- The routing constellation (Lunagraph "Flashboard · 3D v2", Night instrument): an
-     instrument set into the rail. Providers float as glowing orbs in a ring around you, sized by
-     plan use and ringed by a gauge filled to it; each recent turn is a filament of light to
-     the provider it routed to; while a turn runs a comet travels its arc and the orb
-     breathes. While an orchestrated turn hands work to workers, the panel turns to the
-     planner (frame 3): the planning provider in the middle and each worker a moon around it.
-     Drawn with WebGL on the GPU.
+<!-- The routing constellation, an instrument set into the rail in the waffle's language.
+     Providers float in a ring around you as globes of 100 dots, the filled dots the plan
+     used (accent past the 80% mark, as on Usage); each recent turn is a dotted arc to the
+     provider it routed to; while a turn runs a dot travels its arc and the accent dots
+     breathe. While an orchestrated turn hands work to workers, the panel turns to the
+     planner: the planning provider a globe in the middle and each worker a dot on an orbit
+     around it. Drawn with WebGL on the GPU.
 
-     Orbs spring in once and the newest filament draws itself on; a drag turns the scene and
+     Globes spring in once, their dots fill and the newest arc draws itself on; a drag turns the scene and
      settles with inertia. Otherwise it draws only when something changes, and moves only
      while a turn runs; under reduced motion it is the settled frame. Without WebGL the
      canvas is left out and the line under it says the same thing in words. -->
@@ -116,9 +116,17 @@
               m.palette,
               m.view,
               m.motion,
-              running > 0 ? m.elapsed * DRIFT : 0,
+              running > 0 ? m.moving * DRIFT : 0,
             )
-          : constellation(stars, routes, live, m.palette, m.view, m.motion);
+          : constellation(
+              stars,
+              routes,
+              live,
+              m.palette,
+              m.view,
+              m.motion,
+              m.moving,
+            );
         labels = placeTags(
           built.tags,
           m.view,
@@ -269,8 +277,7 @@
     color: var(--color-alert);
     font-size: var(--text-micro);
   }
-  /* An instrument set into the rail, on the desk tone of the theme in use: light passes
-     glow on the dark desk and are laid on as ink on the light one (renderer.ts). */
+  /* An instrument set into the rail, on the desk tone of the theme in use. */
   .scene {
     position: relative;
     height: calc(var(--space-12) * 5.2);
@@ -319,6 +326,13 @@
     font-family: var(--font-mono);
     font-weight: var(--text-md-weight);
     color: var(--color-muted);
+  }
+  /* A provider's plan used reads like Usage's big number: Instrument Serif. */
+  .tag:not(.worker, .off) .pct {
+    font-family: var(--font-serif);
+    font-size: var(--text-md-plus);
+    line-height: var(--line-1);
+    color: inherit;
   }
   .mode {
     color: var(--color-muted);

@@ -72,7 +72,7 @@ impl Engine {
         let mut backend = (self.backend_factory)(provider);
         if let (Some(warm), Some(est)) = (self.routing.warm.as_ref(), cache::switch_estimate(self.routing.warm.as_ref(), provider,
                     chosen.spec.id, (self.now)())) {
-            ui.note(&cache::switch_note(&est, warm, &format!("{provider} {}", chosen.spec.id)));
+            ui.switch_cost(&cache::switch_note(&est, warm, &format!("{provider} {}", chosen.spec.id)));
         }
         if let Some(effort) = self.effort.resolve(chosen.spec.tier) {
             backend.set_effort(effort);

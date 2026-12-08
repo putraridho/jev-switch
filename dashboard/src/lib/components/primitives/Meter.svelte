@@ -1,5 +1,6 @@
 <script lang="ts">
   import { pushEscape } from "../../escape";
+  import { fillIn } from "../../ui/motion";
   import type { Severity } from "../../ipc/bindings/Severity";
   import {
     DOT_TOOLTIP_MIN_WIDTH,
@@ -249,6 +250,7 @@
     width={px[size].width}
     height={px[size].height}
     use:measure={fluid}
+    use:fillIn={severity === "unknown" ? 0 : valueNow}
     aria-hidden="true"
     role="presentation"
     onpointerover={named ? overDot : undefined}

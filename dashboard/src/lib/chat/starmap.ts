@@ -901,6 +901,100 @@ export function fitView(mode: Mode, width: number, height: number): ViewState {
   };
 }
 
+/** How much closer than the whole plate a fit may come when a turn has few marks. */
+export const FIT_CLOSER = 1.8;
+/** Room kept around the marks when fitting them, in plate units. */
+const FIT_MARGIN = 70;
+
+/**
+ * The view that fits the marks themselves: early in a turn, when a few marks sit in one
+ * corner of the plate, it comes closer (at most FIT_CLOSER × the whole-plate fit) and
+ * centres them, so the plate never shows three dots in an empty frame. With no marks it is
+ * the whole-plate fit.
+ */
+export function fitMarks(
+  mode: Mode,
+  width: number,
+  height: number,
+  marks: readonly Pick<Placed, "x" | "y">[],
+): ViewState {
+  const whole = fitView(mode, width, height);
+  if (marks.length === 0) return whole;
+  const xs = marks.map((m) => m.x);
+  const ys = marks.map((m) => m.y);
+  const x0 = Math.min(...xs) - FIT_MARGIN;
+  const x1 = Math.max(...xs) + FIT_MARGIN;
+  const y0 = Math.min(...ys) - FIT_MARGIN;
+  const y1 = Math.max(...ys) + FIT_MARGIN;
+  const zoom = Math.max(
+    whole.zoom,
+    Math.min(
+      whole.zoom * FIT_CLOSER,
+      (width * 0.94) / (x1 - x0),
+      (height * 0.94) / (y1 - y0),
+    ),
+  );
+  return {
+    zoom,
+    x: width / 2 - ((x0 + x1) / 2) * zoom,
+    y: height / 2 - ((y0 + y1) / 2) * zoom,
+    angle: 0,
+  };
+}
+
+/** A phase's name on the plate, with how many steps it holds. */
+export type PhaseLabel = {
+  phase: number;
+  name: string;
+  count: number;
+  at: Point;
+};
+
+/** Every phase's name (cut to `maxChars` with an ellipsis), placed clear of the marks and
+ * of each other; a name that finds no room is left out (the card and the list still say
+ * it). */
+export function phaseLabels(
+  phases: readonly Phase[],
+  drawn: readonly Drawn[],
+  width: number,
+  height: number,
+  maxChars = 40,
+): PhaseLabel[] {
+  const taken: Box[] = [];
+  return phases.flatMap((phase): PhaseLabel[] => {
+    const count = phase.steps.length;
+    const name =
+      phase.name.length > maxChars
+        ? `${phase.name.slice(0, maxChars - 1).trimEnd()}…`
+        : phase.name;
+    const text = `${name} ${String(count)}`;
+    const at = labelSpot(text, phase.index, drawn, width, height, taken);
+    if (at === null) return [];
+    const w = text.length * 6.4 + 6;
+    taken.push({
+      x0: at.x - w / 2,
+      x1: at.x + w / 2,
+      y0: at.y - 9,
+      y1: at.y + 9,
+    });
+    return [{ phase: phase.index, name, count, at }];
+  });
+}
+
+/** Faint background specks for a `width` × `height` plate: the same every time. */
+export function dust(width: number, height: number): (Point & { r: number })[] {
+  const n = Math.round((width * height) / 1400);
+  const hash = (v: number): number => {
+    const x = Math.sin(v) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  return [...Array<number>(n).keys()].map((i) => ({
+    x: hash(i * 12.9898 + 1) * width,
+    y: hash(i * 78.233 + 2) * height,
+    r: 0.45 + hash(i * 39.425 + 3) * 0.55,
+  }));
+}
+
 /** Keeps a zoom within MIN_ZOOM…MAX_ZOOM of the fitted scale `fit`. */
 export function clampZoom(zoom: number, fit: number): number {
   return Math.min(fit * MAX_ZOOM, Math.max(fit * MIN_ZOOM, zoom));

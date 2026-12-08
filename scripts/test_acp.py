@@ -77,8 +77,72 @@ def cli_args(world):
         return f.read().split()
 
 
-def main():
-    server, url = start_jev()
+def pid_file(world, name):
+    path = os.path.join(world.pids, name)
+    if not os.path.exists(path):
+        return ""
+    with open(path) as f:
+        return f.read()
+
+
+def thoughts(updates):
+    return "".join(u["content"]["text"] for u in updates if u["sessionUpdate"] == "agent_thought_chunk")
+
+
+def acceptance(url):
+    """NEXT.md P1.3: handoff and rollback, permission honesty, side-effect failover, visible
+    routing, quota visibility; with a fake codex next to the fake claude."""
+    world = World(url, "acp-accept")
+    world.add_codex()
+    editor = Editor(world)
+    try:
+        editor.until(editor.call("initialize", {"protocolVersion": 1, "clientCapabilities": {}}))
+        reply, _, _ = editor.until(editor.call("session/new", {"cwd": world.repo, "mcpServers": []}))
+        session = reply["result"]["sessionId"]
+
+        made = os.path.join(world.repo, "new.txt")
+        _, updates, _ = editor.prompt(session, "use claude. please edit", choose="allow")
+        assert "[jev] claude " in said(updates) and os.path.exists(made), said(updates)
+        _, updates, _ = editor.prompt(session, "use codex. explain this file")
+        assert "[jev] codex " in said(updates), "the provider is named: " + said(updates)
+        _, updates, _ = editor.prompt(session, "use claude. explain this file")
+        assert "[jev] claude " in said(updates), said(updates)
+        assert "--resume" in cli_args(world), "claude keeps its session across a codex turn"
+        assert "FAKE CODEX ANSWER" in pid_file(world, "prompt.txt"), "claude is told what codex did"
+        _, updates, _ = editor.prompt(session, "use codex. explain this file")
+        assert "resume" in pid_file(world, "codex-args.txt").split(), "codex keeps its session too"
+        os.remove(made)
+        _, updates, _ = editor.prompt(session, "use codex. explain this file")
+        assert "rolled back since the last turn: new.txt" in said(updates), said(updates)
+        assert "resume" not in pid_file(world, "codex-args.txt").split(), "codex starts fresh after the rollback"
+        assert "rolled back outside" in pid_file(world, "codex-prompt.txt"), "and is told about it"
+        _, updates, _ = editor.prompt(session, "use claude. explain this file")
+        assert "--resume" not in cli_args(world), "the returning claude does not resume its stale session"
+        assert "rolled back outside" in pid_file(world, "prompt.txt"), "and is told about it"
+        assert "3 out" in thoughts(updates), "the turn's usage is shown: " + thoughts(updates)
+
+        _, updates, _ = editor.prompt(session, "use claude. editfail")
+        text = said(updates)
+        assert "partial.txt" in text and "not asked to start over" in text, text
+        assert "[jev] claude " in text and "[jev] codex " in text, "both attempts are named: " + text
+        handed = pid_file(world, "codex-prompt.txt")
+        assert "FAILED" in handed and "partial.txt" in handed, "codex is told what already ran"
+
+        _, updates, questions = editor.prompt(session, "use claude. please approve", choose="allow")
+        assert questions and "too fast for a person" in said(updates), said(updates)
+        editor.until(editor.call("session/set_mode", {"sessionId": session, "modeId": "auto"}))
+        _, updates, questions = editor.prompt(session, "use claude. please approve")
+        assert not questions and "auto mode: tool requests run without asking" in said(updates), said(updates)
+        assert "FAKE ALLOWED" in said(updates), said(updates)
+        assert editor.close() == 0
+    finally:
+        if editor.proc.poll() is None:
+            editor.proc.kill()
+        editor.log.seek(0)
+        sys.stderr.write(editor.log.read())
+
+
+def basics(url):
     world = World(url, "acp")
     editor = Editor(world)
     try:
@@ -142,6 +206,14 @@ def main():
             editor.proc.kill()
         editor.log.seek(0)
         sys.stderr.write(editor.log.read())
+
+
+def main():
+    server, url = start_jev()
+    try:
+        basics(url)
+        acceptance(url)
+    finally:
         server.shutdown()
     print("test_acp.py ok")
 

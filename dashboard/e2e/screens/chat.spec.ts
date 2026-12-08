@@ -168,7 +168,7 @@ test("the turn map walks its marks by keyboard and says each one", async ({
   await expect(dialog.locator(".card")).toContainText("Look · 13 steps");
   for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
   await expect(dialog.locator(".card")).toContainText("Write · 5 steps");
-  await expect(map.locator(".phase")).toBeVisible();
+  await expect(map.locator(".phase.on")).toBeVisible();
   await expect(dialog.locator("[aria-live=polite]")).toContainText(
     "Write · 5 steps, steps 33–37 of 81",
   );

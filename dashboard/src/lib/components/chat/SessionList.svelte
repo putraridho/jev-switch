@@ -3,6 +3,7 @@
      sessions fold into "Archived · N" at the end. It is the column at wide+ and the body of
      the Sessions drawer below that. -->
 <script lang="ts">
+  import { arrive } from "../../ui/motion";
   import Highlight from "../../ui/Highlight.svelte";
   import Menu from "../primitives/Menu.svelte";
   import type { MenuHandle } from "../primitives/display";
@@ -186,6 +187,12 @@
     if (entry === null || tag === null) return;
     void mark(entry, { kind: "tag", tag });
   }
+
+  /** The list has drawn once: a row that mounts after this is a new session. */
+  let listed = $state(false);
+  $effect(() => {
+    if (chat.historyLoaded) listed = true;
+  });
 </script>
 
 {#snippet row(entry: ChatHistoryEntry)}
@@ -194,6 +201,7 @@
   <li
     class="item"
     class:pinned={entry.pinned}
+    use:arrive={listed && query.trim().length === 0}
     oncontextmenu={(event) => {
       const menu = menus[entry.path];
       if (menu === undefined) return;

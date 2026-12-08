@@ -287,12 +287,12 @@ To skip the build, install a release. Every release attaches, for each platform,
 and a portable archive, each with a `.sha256` (the release notes have a table of which file is for
 which system):
 
-| System | Installer | Installs to | Portable archive |
-| --- | --- | --- | --- |
-| Debian, Ubuntu (x86_64, ARM64) | `jev-code-vX.Y.Z-linux-<arch>.deb` | `/usr/bin` | `jev-code-vX.Y.Z-linux-<arch>.tar.gz` |
-| Fedora, RHEL, openSUSE (x86_64, ARM64) | `jev-code-vX.Y.Z-linux-<arch>.rpm` | `/usr/bin` | the same `.tar.gz` |
-| macOS (Intel `x86_64`, Apple Silicon `aarch64`) | `jev-code-vX.Y.Z-macos-<arch>.pkg` | `/usr/local/bin` | `jev-code-vX.Y.Z-macos-<arch>.tar.gz` |
-| Windows 10/11 (64-bit `x86_64`, 32-bit `i686`) | `jev-code-vX.Y.Z-windows-<arch>.msi` | `Program Files\jev-code`, added to `PATH` | `jev-code-vX.Y.Z-windows-<arch>.zip` |
+| System                                          | Installer                            | Installs to                               | Portable archive                      |
+| ----------------------------------------------- | ------------------------------------ | ----------------------------------------- | ------------------------------------- |
+| Debian, Ubuntu (x86_64, ARM64)                  | `jev-code-vX.Y.Z-linux-<arch>.deb`   | `/usr/bin`                                | `jev-code-vX.Y.Z-linux-<arch>.tar.gz` |
+| Fedora, RHEL, openSUSE (x86_64, ARM64)          | `jev-code-vX.Y.Z-linux-<arch>.rpm`   | `/usr/bin`                                | the same `.tar.gz`                    |
+| macOS (Intel `x86_64`, Apple Silicon `aarch64`) | `jev-code-vX.Y.Z-macos-<arch>.pkg`   | `/usr/local/bin`                          | `jev-code-vX.Y.Z-macos-<arch>.tar.gz` |
+| Windows 10/11 (64-bit `x86_64`, 32-bit `i686`)  | `jev-code-vX.Y.Z-windows-<arch>.msi` | `Program Files\jev-code`, added to `PATH` | `jev-code-vX.Y.Z-windows-<arch>.zip`  |
 
 Each installer carries all six programs; the packages put the orchestrate mod in
 `<prefix>/share/jev-router/mods` (beside the programs on Windows), where `jev-claude` finds it when
@@ -477,7 +477,7 @@ print what they always did):
   skill chosen into `.jev/skills/<name>/`, ready to run as `/<name>`.
 - `/resume`: the session list with a preview of the selected session (turns per provider and the
   last exchanges). Ctrl-P pins or unpins it, Ctrl-T tags it, Delete archives it (`/sessions
-  archived` finds it again).
+archived` finds it again).
 
 `JEV_CLASSIC_UI=1` starts the previous
 line-editor interface instead.
@@ -512,70 +512,70 @@ the first message and the start of the answer and returns a few words for the te
 header and `/resume`. It runs in the background with no tools, settings, memory or saved session,
 spends a little of the Claude plan, and a `/rename` always wins; `JEV_TITLE=off` turns it off.
 
-| command                       | what it does                                                                                                                                                                                                       |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/model [target]`             | pin a model or provider, or `auto` to let the router choose. `target` is `auto`, `<provider>`, `<provider>:<model>` or `sonnet`/`opus`/`haiku`; with no argument, show the pin. Pins are never silently overridden. `/model asks` shows what your messages asked for the rest of the session (`session: avoid claude`), `/model asks clear` drops it |
-| `/provider auto\|off`         | route across providers (default), or Claude only                                                                                                                                                                   |
-| `/orchestrate [on\|off]`      | let a planner split a big task across cheaper workers (below)                                                                                                                                                      |
-| `/thinking [on\|off]`         | print the model's whole reasoning for the turn, or only its one-line trace; the choice is kept for the next session                                                                                                |
-| `/new`                        | start a fresh session on every provider; the saved ones stay and can be resumed                                                                                                                                    |
-| `/rename [name]`              | name this session; the header shows the name and `/resume` lists the session by it                                                                                                                                 |
-| `/resume`                     | pick up the most recent saved session of this folder other than the running one; again, the one before                                                                                                             |
-| `/diff [file]`                | show what the last turn changed, coloured, through `$PAGER` (default `less -R`) when it is long and you are on a terminal                                                                                          |
-| `/undo`                       | revert the last turn's file changes; lists the files and asks `Revert N files? [y/N]` first; refuses without a terminal, and refuses if you edited those files since                                               |
-| `/why`                        | the full reason the router picked the last turn's model, and whether it is pinned                                                                                                                                  |
-| `/workflows`                  | orchestration in this project: whether it is on, workers running or waiting for the planner to review, recent delegations (who did what, how it went), the last day's totals (also `/workers`)                     |
-| `/clear`                      | clear the screen and start a fresh session                                                                                                                                                                         |
-| `/edit`                       | write the message in `$VISUAL`/`$EDITOR` (default `vi`), then send it                                                                                                                                              |
-| `/compact [focus]`            | have the model summarise the conversation (read-only), then start a fresh session that gets the summary with your next message; frees the context window                                                           |
-| `/context`                    | how full the last model's context window is, as tokens, a share and a meter                                                                                                                                        |
-| `/copy`                       | copy the last answer to the clipboard (`wl-copy`, `xclip`, `xsel`, `pbcopy`, else the terminal's OSC 52)                                                                                                           |
-| `/export [file]`              | save the conversation as Markdown (default `jev-session-<time>.md` in the project; never overwrites)                                                                                                               |
-| `/init`                       | have the agent write `AGENTS.md` and point `CLAUDE.md`/`GEMINI.md` at it, so every CLI gets the same instructions                                                                                                  |
-| `/memory`                     | open the instructions file (`AGENTS.md`, `CLAUDE.md` or `GEMINI.md`) in the editor                                                                                                                                 |
-| `/review [focus]`             | review the uncommitted changes for bugs, in plan mode (nothing is edited)                                                                                                                                          |
-| `/quit`                       | exit (also `/exit`)                                                                                                                                                                                                |
-| `/help`                       | commands and keys                                                                                                                                                                                                  |
-| `/status`                     | project, routing, pin, ready providers with plan use, cooldowns, last turn                                                                                                                                         |
-| `/cost`                       | tokens and time of this session by model, and how full each plan window is (also `/usage`)                                                                                                                         |
-| `/config`                     | the effective settings and the files they live in (keys show only as set / not set)                                                                                                                                |
-| `/providers [refresh\|probe]` | what was detected and why each provider can or cannot run, with the readiness rung each has reached; `refresh` probes again, `probe` runs the capability check (no prompt, no quota)                               |
-| `/mcp [list\|login <srv>\|add\|remove <srv>\|reload]` | show configured MCP servers across ready providers, log in (`/mcp login <server>`), add one to `.mcp.json` (`/mcp add`), remove one (`/mcp remove <server>`), or check them all again (`/mcp reload`)                                                                                         |
-| `/doctor`                     | the setup check, inside the session                                                                                                                                                                                |
-| `/update`                     | update jev-code: a downloaded release fetches the newest GitHub release, verifies it and replaces the programs; a build from a checkout fast-forwards the checkout and runs `scripts/install.sh`; `jev-code update [--yes]` from the shell         |
-| `/uninstall`                  | remove the installed jev-code programs and the jev-orchestrate mod; your settings, API key, sessions and audit log stay; a copy installed from a native package is removed by that package manager instead (`jev-code uninstall [--yes]` from the shell) |
-| `/terminal-setup [install]`   | make Shift-Enter insert a new line: shows the line for your terminal (kitty, Ghostty, Alacritty, foot, WezTerm, VS Code); `install` adds it, with a backup                                                         |
-| `!command`                    | run a shell command in the project; its output is shown and goes with your next message. A long output keeps its last 200 lines in the message and is saved whole to `<project>/.jev/outputs/`; the message names the file and lists the lines that look like errors or warnings from anywhere in it and its first lines (`JEV_DIGEST=off` keeps only the end, as before) |
+| command                                               | what it does                                                                                                                                                                                                                                                                                                                                                              |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/model [target]`                                     | pin a model or provider, or `auto` to let the router choose. `target` is `auto`, `<provider>`, `<provider>:<model>` or `sonnet`/`opus`/`haiku`; with no argument, show the pin. Pins are never silently overridden. `/model asks` shows what your messages asked for the rest of the session (`session: avoid claude`), `/model asks clear` drops it                      |
+| `/provider auto\|off`                                 | route across providers (default), or Claude only                                                                                                                                                                                                                                                                                                                          |
+| `/orchestrate [on\|off]`                              | let a planner split a big task across cheaper workers (below)                                                                                                                                                                                                                                                                                                             |
+| `/thinking [on\|off]`                                 | print the model's whole reasoning for the turn, or only its one-line trace; the choice is kept for the next session                                                                                                                                                                                                                                                       |
+| `/new`                                                | start a fresh session on every provider; the saved ones stay and can be resumed                                                                                                                                                                                                                                                                                           |
+| `/rename [name]`                                      | name this session; the header shows the name and `/resume` lists the session by it                                                                                                                                                                                                                                                                                        |
+| `/resume`                                             | pick up the most recent saved session of this folder other than the running one; again, the one before                                                                                                                                                                                                                                                                    |
+| `/diff [file]`                                        | show what the last turn changed, coloured, through `$PAGER` (default `less -R`) when it is long and you are on a terminal                                                                                                                                                                                                                                                 |
+| `/undo`                                               | revert the last turn's file changes; lists the files and asks `Revert N files? [y/N]` first; refuses without a terminal, and refuses if you edited those files since                                                                                                                                                                                                      |
+| `/why`                                                | the full reason the router picked the last turn's model, and whether it is pinned                                                                                                                                                                                                                                                                                         |
+| `/workflows`                                          | orchestration in this project: whether it is on, workers running or waiting for the planner to review, recent delegations (who did what, how it went), the last day's totals (also `/workers`)                                                                                                                                                                            |
+| `/clear`                                              | clear the screen and start a fresh session                                                                                                                                                                                                                                                                                                                                |
+| `/edit`                                               | write the message in `$VISUAL`/`$EDITOR` (default `vi`), then send it                                                                                                                                                                                                                                                                                                     |
+| `/compact [focus]`                                    | have the model summarise the conversation (read-only), then start a fresh session that gets the summary with your next message; frees the context window                                                                                                                                                                                                                  |
+| `/context`                                            | how full the last model's context window is, as tokens, a share and a meter                                                                                                                                                                                                                                                                                               |
+| `/copy`                                               | copy the last answer to the clipboard (`wl-copy`, `xclip`, `xsel`, `pbcopy`, else the terminal's OSC 52)                                                                                                                                                                                                                                                                  |
+| `/export [file]`                                      | save the conversation as Markdown (default `jev-session-<time>.md` in the project; never overwrites)                                                                                                                                                                                                                                                                      |
+| `/init`                                               | have the agent write `AGENTS.md` and point `CLAUDE.md`/`GEMINI.md` at it, so every CLI gets the same instructions                                                                                                                                                                                                                                                         |
+| `/memory`                                             | open the instructions file (`AGENTS.md`, `CLAUDE.md` or `GEMINI.md`) in the editor                                                                                                                                                                                                                                                                                        |
+| `/review [focus]`                                     | review the uncommitted changes for bugs, in plan mode (nothing is edited)                                                                                                                                                                                                                                                                                                 |
+| `/quit`                                               | exit (also `/exit`)                                                                                                                                                                                                                                                                                                                                                       |
+| `/help`                                               | commands and keys                                                                                                                                                                                                                                                                                                                                                         |
+| `/status`                                             | project, routing, pin, ready providers with plan use, cooldowns, last turn                                                                                                                                                                                                                                                                                                |
+| `/cost`                                               | tokens and time of this session by model, and how full each plan window is (also `/usage`)                                                                                                                                                                                                                                                                                |
+| `/config`                                             | the effective settings and the files they live in (keys show only as set / not set)                                                                                                                                                                                                                                                                                       |
+| `/providers [refresh\|probe]`                         | what was detected and why each provider can or cannot run, with the readiness rung each has reached; `refresh` probes again, `probe` runs the capability check (no prompt, no quota)                                                                                                                                                                                      |
+| `/mcp [list\|login <srv>\|add\|remove <srv>\|reload]` | show configured MCP servers across ready providers, log in (`/mcp login <server>`), add one to `.mcp.json` (`/mcp add`), remove one (`/mcp remove <server>`), or check them all again (`/mcp reload`)                                                                                                                                                                     |
+| `/doctor`                                             | the setup check, inside the session                                                                                                                                                                                                                                                                                                                                       |
+| `/update`                                             | update jev-code: a downloaded release fetches the newest GitHub release, verifies it and replaces the programs; a build from a checkout fast-forwards the checkout and runs `scripts/install.sh`; `jev-code update [--yes]` from the shell                                                                                                                                |
+| `/uninstall`                                          | remove the installed jev-code programs and the jev-orchestrate mod; your settings, API key, sessions and audit log stay; a copy installed from a native package is removed by that package manager instead (`jev-code uninstall [--yes]` from the shell)                                                                                                                  |
+| `/terminal-setup [install]`                           | make Shift-Enter insert a new line: shows the line for your terminal (kitty, Ghostty, Alacritty, foot, WezTerm, VS Code); `install` adds it, with a backup                                                                                                                                                                                                                |
+| `!command`                                            | run a shell command in the project; its output is shown and goes with your next message. A long output keeps its last 200 lines in the message and is saved whole to `<project>/.jev/outputs/`; the message names the file and lists the lines that look like errors or warnings from anywhere in it and its first lines (`JEV_DIGEST=off` keeps only the end, as before) |
 
 #### Asking in your message
 
 Name a model or provider in a message and jev-code does what you say, in English or
 Indonesian. `/model` keeps its value.
 
-| you write                                                                 | what happens                                                    |
-| ------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `use claude to fix the retry`, `let gemini handle this`, `codex please`   | this turn runs on that provider, with its best model for the task |
-| `review this with opus`, `go with gpt sol`, `use grok 4.6`                | this turn runs on that model                                    |
-| `don't use codex`, `avoid opus`, `skip codex`, `anything but claude`      | this turn routes as usual without it, failover included         |
-| `only claude`, `claude only`                                              | this turn uses Claude and nothing else                          |
-| `use sonnet, not opus`                                                    | both                                                            |
-| `from now on use codex`, `always use opus`, `stick with claude`           | every later turn runs on it, for the rest of the session        |
-| `never use claude`, `stop using claude`, `don't use grok anymore`         | no later turn uses it, for the rest of the session              |
-| `back to auto`, `use anything`, `you choose`, `lupakan`                   | drops what the session asked                                    |
-| `pakai codex`, `pake codex aja`, `coba deepseek`, `biar codex yang kerjakan` | this turn runs on the provider named                         |
-| `jangan pakai claude`, `gak usah claude`, `selain claude`                 | this turn routes without Claude                                 |
-| `mulai sekarang pakai codex`, `seterusnya pakai opus`, `pakai codex terus` | every later turn runs on it                                    |
-| `jangan pernah pakai grok`, `jangan pakai claude lagi`, `berhenti pakai claude` | no later turn uses it                                     |
+| you write                                                                       | what happens                                                      |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `use claude to fix the retry`, `let gemini handle this`, `codex please`         | this turn runs on that provider, with its best model for the task |
+| `review this with opus`, `go with gpt sol`, `use grok 4.6`                      | this turn runs on that model                                      |
+| `don't use codex`, `avoid opus`, `skip codex`, `anything but claude`            | this turn routes as usual without it, failover included           |
+| `only claude`, `claude only`                                                    | this turn uses Claude and nothing else                            |
+| `use sonnet, not opus`                                                          | both                                                              |
+| `from now on use codex`, `always use opus`, `stick with claude`                 | every later turn runs on it, for the rest of the session          |
+| `never use claude`, `stop using claude`, `don't use grok anymore`               | no later turn uses it, for the rest of the session                |
+| `back to auto`, `use anything`, `you choose`, `lupakan`                         | drops what the session asked                                      |
+| `pakai codex`, `pake codex aja`, `coba deepseek`, `biar codex yang kerjakan`    | this turn runs on the provider named                              |
+| `jangan pakai claude`, `gak usah claude`, `selain claude`                       | this turn routes without Claude                                   |
+| `mulai sekarang pakai codex`, `seterusnya pakai opus`, `pakai codex terus`      | every later turn runs on it                                       |
+| `jangan pernah pakai grok`, `jangan pakai claude lagi`, `berhenti pakai claude` | no later turn uses it                                             |
 
 - Names: `claude`, `anthropic` and Claude's families (`opus`, `sonnet`, `haiku`, `fable`, with a
   version such as `opus 4.8`); `codex`, `gpt`, `openai`; `antigravity`, `agy`, `gemini`; `grok`,
   `xai`; `deepseek`. Other providers' models need their provider (`gpt sol`, `antigravity neon
-  low`) or the full id (`gpt-6.1-sol`, `codex:gpt-6-luna`).
+low`) or the full id (`gpt-6.1-sol`, `codex:gpt-6-luna`).
 - A name counts only in an instruction that starts a clause (`use …`, `ask …`, `switch to …`,
   `pakai …`, `jangan pakai …`, `with opus: …`) or ends a sentence (`… using codex`, `… with opus`,
   `… pakai codex`). `fix the codex adapter`, `we use claude at work` and `kenapa codex lambat?`
   are only mentions and change nothing. A question counts only as a polite request (`can you use
-  codex?`). Quotes, code, pasted text and `>` lines are not read.
+codex?`). Quotes, code, pasted text and `>` lines are not read.
 - Ruling out a provider covers its models wherever they run (`claude` also rules out
   Antigravity's Claude models); ruling out a family covers every version (`opus`).
 - **Precedence**, strongest first: what this message asks for this turn, what the session asks
@@ -592,11 +592,11 @@ Indonesian. `/model` keeps its value.
   cannot run at all (not logged in, out of credit, unknown model), the turn says so and routes
   automatically among what you did not rule out. If it fails during the turn, the turn moves on
   at once to the best other model, and the route line says `codex failed (network):
-  continuing on claude-sonnet-5-5`.
+continuing on claude-sonnet-5-5`.
 - Naming two different targets at once takes neither, and says so.
 - The route line says what it followed: `using codex as you asked`, `only claude, as you asked
-  (this session)`, `not using claude, as you asked (this session)`, `back to automatic routing,
-  as you asked`. A mere mention claims nothing. A later turn may stay on a model while its cache is
+(this session)`, `not using claude, as you asked (this session)`, `back to automatic routing,
+as you asked`. A mere mention claims nothing. A later turn may stay on a model while its cache is
   warm, as after any switch. `JEV_PROMPT_ROUTE=off` turns this off.
 
 A mistyped command (`/provders`) is never sent to the model: it says so and suggests the closest one.
@@ -748,12 +748,12 @@ that.
 
 What each needs, and how far to trust it:
 
-| provider | needs                                                                       | log in with         | billing                                                                   | tried against the real CLI                                                                  |
-| -------- | --------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| claude   | `claude` installed and logged in                                            | `claude auth login` | your plan; Fable only with `JEV_ALLOW_CREDITS=1` (automatic on Max/Ultra) | yes                                                                                         |
-| codex    | `codex` installed and logged in (ChatGPT plan); it needs a git repository   | `codex login`       | your plan                                                                 | yes                                                                                         |
-| gemini   | `agy` (Antigravity) logged in; `gemini` with auth only when `agy` is absent | `agy` (sign in)     | your plan                                                                 | no, from documentation only                                                                 |
-| grok     | Grok Build installed (never executed by the probe)                          | `grok` (sign in)    | your plan                                                                 | no, from documentation only                                                                 |
+| provider | needs                                                                                                                                                              | log in with         | billing                                                                   | tried against the real CLI                                                   |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| claude   | `claude` installed and logged in                                                                                                                                   | `claude auth login` | your plan; Fable only with `JEV_ALLOW_CREDITS=1` (automatic on Max/Ultra) | yes                                                                          |
+| codex    | `codex` installed and logged in (ChatGPT plan); it needs a git repository                                                                                          | `codex login`       | your plan                                                                 | yes                                                                          |
+| gemini   | `agy` (Antigravity) logged in; `gemini` with auth only when `agy` is absent                                                                                        | `agy` (sign in)     | your plan                                                                 | no, from documentation only                                                  |
+| grok     | Grok Build installed (never executed by the probe)                                                                                                                 | `grok` (sign in)    | your plan                                                                 | no, from documentation only                                                  |
 | deepseek | `dsh` (DeepSeek Harness) and `DEEPSEEK_API_KEY` in the env or `~/.jev-router.env`; the `claude` CLI pointed at DeepSeek's API is the fallback when `dsh` is absent | add the key         | per token; setting the key is the opt-in                                  | key check yes; the `dsh` ACP wiring yes, the `claude` fallback is unverified |
 
 **Beta providers.** Automatic routing, failover and orchestration workers and planners use only
@@ -797,15 +797,15 @@ codex  ...answer...
 Every failure moves the turn on to another model, whatever it was, and each one skips at least
 the failed model for the rest of the turn, so a turn always ends:
 
-| Failure                                                                                                   | What happens this turn                                    | Afterwards                                     |
-| --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------- |
-| usage limit (credit, quota, rate limit)                                                                   | the provider cools down; next model                       | cooldown until the reset                       |
-| model not on your plan                                                                                    | that model is dropped; next model                         | refused for this project                       |
-| login failed or expired                                                                                   | the provider is skipped, with the command to log in       | blocked for the session                        |
-| the CLI refuses this folder, or is retired                                                                | the provider is skipped                                   | blocked for the session                        |
-| refused access: HTTP 403, "permission denied", "forbidden", an organisation, region or account block      | the provider is skipped (`refused access`)                | nothing lasting; a new turn can retry it       |
-| network or server error: connection refused or reset, DNS, TLS, timeouts, "overloaded", HTTP 500/502/503/504/529 | that model is skipped (`hit a network or server error`) | nothing lasting                                |
-| empty answer, stall, or an error nothing above recognises                                                 | that model is skipped                                     | empty answers and stalls feed the breaker below |
+| Failure                                                                                                          | What happens this turn                                  | Afterwards                                      |
+| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------- |
+| usage limit (credit, quota, rate limit)                                                                          | the provider cools down; next model                     | cooldown until the reset                        |
+| model not on your plan                                                                                           | that model is dropped; next model                       | refused for this project                        |
+| login failed or expired                                                                                          | the provider is skipped, with the command to log in     | blocked for the session                         |
+| the CLI refuses this folder, or is retired                                                                       | the provider is skipped                                 | blocked for the session                         |
+| refused access: HTTP 403, "permission denied", "forbidden", an organisation, region or account block             | the provider is skipped (`refused access`)              | nothing lasting; a new turn can retry it        |
+| network or server error: connection refused or reset, DNS, TLS, timeouts, "overloaded", HTTP 500/502/503/504/529 | that model is skipped (`hit a network or server error`) | nothing lasting                                 |
+| empty answer, stall, or an error nothing above recognises                                                        | that model is skipped                                   | empty answers and stalls feed the breaker below |
 
 After two failures from the same provider in one turn its remaining models are skipped too. By
 default a turn tries every usable model this way until one answers or nothing usable is left; it
@@ -1047,8 +1047,8 @@ evidence, not by hand.
   security rule, your plans, billing, context windows, `/model`, `JEV_CHAINS` and quota steering
   apply exactly as before, and learned routing (below) still reorders on your own accepted work.
 - **The route line says why**, for example `best measured for hard debug: Terminal-Bench 4.0 65%
-  (Vals AI, Dec 2026)`, `tied on measured score for review, cheaper per task: ...`, or `no
-  measured evidence for video` when nothing measured the models you can use.
+(Vals AI, Dec 2026)`, `tied on measured score for review, cheaper per task: ...`, or `no
+measured evidence for video` when nothing measured the models you can use.
 - **To update it:** add the page to `sources.rs` (evaluator, link, the page's date, independent or
   vendor), add or change the rows in `figures.rs` (prices and costs in `families.rs`), and run
   `cargo test -p jev-catalog`, which checks every figure names a known model and source. Enter
@@ -1247,16 +1247,27 @@ cargo build --release --bin jev-acp   # target/release/jev-acp
 Point the editor at that path with no arguments. In Zed, add to `settings.json`:
 
 ```json
-{ "agent_servers": { "jev": { "type": "custom", "command": "/path/to/jev-acp", "args": [] } } }
+{
+  "agent_servers": {
+    "jev": { "type": "custom", "command": "/path/to/jev-acp", "args": [] }
+  }
+}
 ```
 
-| Works                                                                 | Not yet                                                          |
-| --------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Routing and failover, named in the conversation as `[jev] …` lines    | Images, audio and embedded files in a prompt (linked files work) |
-| Streamed answers, tool calls and edit diffs                           | The editor's MCP servers (a note goes to stderr)                 |
-| Approvals as the editor's own prompts; modes ask, edit, plan and auto | Reloading a session after the editor restarts                    |
-| Cancel                                                                | A mode change during a turn (it applies to the next one)         |
-| Noticing that the editor rolled files back                           | Orchestration workers and separate worktrees                     |
+Compatibility, as tested against fake `claude` and `codex` CLIs (`scripts/test_acp.py`); not
+yet inside a real editor:
+
+| Area            | What `jev-acp` does                                                                                                                                                                                                             | Not supported                                                                                  |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Transcript      | jev keeps its own conversation per editor session and gives each provider a catch-up of turns it missed; the editor's transcript is display only                                                                                | Images, audio and embedded files in a prompt (linked files work)                               |
+| Cancellation    | `session/cancel` stops the running CLI; the turn ends `cancelled` and never fails over                                                                                                                                          |                                                                                                |
+| Approvals       | Asked as the editor's own permission prompts (allow, always, reject); anything else is a refusal, and a cancelled prompt cancels the turn. An approval back in under 400 ms is called out as not read by a person               |                                                                                                |
+| Modes           | ask, edit, plan, auto; auto says at the start of each turn that nobody is asked                                                                                                                                                 | A mode change during a turn (it applies to the next one)                                       |
+| Restart         | Each session starts fresh                                                                                                                                                                                                       | Reloading a session after the editor restarts                                                  |
+| Rollback        | In a git repository, tracked files an earlier turn changed and that were put back are named; every provider session is dropped and the next model is told                                                                       | Tested by deleting files, not yet with T3's checkpoints                                        |
+| Routing display | Every attempt names provider, model and reason as a `[jev] …` line, as do a prompt-cache switch cost and each failover, with the files a failed attempt's edit tools changed                                                    |                                                                                                |
+| Tools           | The provider CLI's own tools, shown as tool calls with edit diffs                                                                                                                                                               | The editor's MCP servers (a note goes to stderr); orchestration workers and separate worktrees |
+| Usage and quota | After each turn that reached a provider, a thought with the last attempt's tokens and the provider plan windows (a `[jev]` line once a window is 80% full). Nothing is sent to the editor as usage, so it cannot count it twice | The editor's own quota or usage display                                                        |
 
 Automatic routing uses the verified CLIs (Claude Code and Codex) plus any you name in
 `JEV_BETA_PROVIDERS`. It has been tested against a fake `claude`, not yet inside a real editor.
@@ -1315,7 +1326,7 @@ docker compose up ui gallery         # http://localhost:691, http://localhost:69
   Tests run through `cargo nextest` when it is installed (one process per test, all cores, no
   doc-test pass — much faster wall-clock) and fall back to `cargo test` otherwise.
 - `cargo nextest` is the fast test runner: `brew install cargo-nextest` (or `cargo install
-  cargo-nextest`). `sccache` shares compiled crates across `cargo clean`, fresh clones and the
+cargo-nextest`). `sccache` shares compiled crates across `cargo clean`, fresh clones and the
   orchestration workers' worktrees: `brew install sccache`, then `~/.cargo/config.toml` sets
   `[build] rustc-wrapper = "sccache"` and `[env] CARGO_INCREMENTAL = "0"` (sccache does not cache
   under incremental compilation). Both are machine-local and never committed.
