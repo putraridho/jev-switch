@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **New Flashboard icon.** The Suryaweave mark in Flashboard's own reds (a square split on the diagonal, with two lighter stripes in the upper corner) replaces the waffle tile, in the installers, the app window, the Linux desktop entry and the browser tab of the dev UI.
+
 ## 0.3.0
 
 Switch sessions while the agent works, and readable replies around tool calls.
