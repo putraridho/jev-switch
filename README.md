@@ -33,9 +33,9 @@ irm https://raw.githubusercontent.com/putraridho/jev-switch/main/dashboard/scrip
 ```
 
 No Rust needed. Each script downloads the newest release, checks its SHA-256 and installs the
-native package or app for your system (asking for `sudo` when the package needs it). macOS). Add `--portable`
-(`curl … | sh -s -- --portable`) for a per-user copy in `~/.local/bin` without root, or
-`--uninstall` to remove it. To build from a clone instead, run `./scripts/install.sh`. More in
+native package or app for your system, asking for `sudo` when the package needs it. Add
+`--portable` (`curl … | sh -s -- --portable`) for a per-user copy in `~/.local/bin` without
+root, or `--uninstall` to remove it. To build from a clone instead, run `./scripts/install.sh`. More in
 the [guide](docs/guide.md#install) and [dashboard/README.md](dashboard/README.md).
 
 You also need at least one provider CLI installed and signed in: Claude Code or Codex.
