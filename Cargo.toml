@@ -63,6 +63,7 @@ jev-turn = { path = "crates/turn" }
 jev-gateway = { path = "crates/gateway" }
 jev-tui = { path = "crates/tui" }
 jev-calibration = { path = "crates/calibration" }
+jev-acp = { path = "crates/acp" }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
@@ -92,6 +93,12 @@ test = false
 [[bin]]
 name = "code"
 path = "src/bin/code.rs"
+# No tests of its own: no empty test harness to build on every `cargo test`.
+test = false
+
+[[bin]]
+name = "jev-acp"
+path = "src/bin/acp.rs"
 # No tests of its own: no empty test harness to build on every `cargo test`.
 test = false
 

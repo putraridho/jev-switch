@@ -149,7 +149,9 @@ routing, understand exactly what leaves the machine, and reproduce one useful ro
 Do **not** build a daemon, shared live thread, web client, remote access, per-thread
 worktrees, or PR clone during this phase. The host owns the workspace and worktree.
 
-- [ ] **P1.1 Add `src/bin/acp.rs`.** A thin stdio ACP server around the existing
+- [x] **P1.1 Add `src/bin/acp.rs`.** Done 2026-12-08: `jev-acp` (`crates/acp`, on `jev-embed`),
+      tested end to end against the fake CLIs (`scripts/test_acp.py`); not in installers, not yet run
+      in a real host. Original task: A thin stdio ACP server around the existing
       `Engine::run` + `Ui` port. No HTTP/WS, no new daemon. Claude and Codex only initially.
       Use the host’s supplied directory; do not spawn nested worktrees.
 - [ ] **P1.2 Test two ACP hosts.** T3 Code plus Zed, Neovim, or JetBrains. This keeps the

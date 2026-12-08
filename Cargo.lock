@@ -2095,6 +2095,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "jev-acp"
+version = "1.37.1"
+dependencies = [
+ "jev-embed",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "jev-approval"
 version = "1.37.1"
 dependencies = [
@@ -2297,6 +2307,7 @@ dependencies = [
  "axum",
  "crossterm",
  "futures-util",
+ "jev-acp",
  "jev-approval",
  "jev-backend",
  "jev-calibration",

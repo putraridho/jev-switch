@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **`jev-acp`, experimental: use jev from editors that speak the Agent Client Protocol.** Build it with `cargo build --release --bin jev-acp` and point Zed or T3 Code at it; each prompt is routed and run in the editor's folder, with approvals asked by the editor. It is not in the installers yet. See "Editors over ACP" in the guide for what works.
+
 ## 1.37.1
 
 Antigravity is beta again, and Grok checks stay out of your project.

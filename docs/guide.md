@@ -1234,6 +1234,34 @@ text.
   of them, and a turn that was cut short by a crash is reported at the next start.
 - More: `CHANGELOG.md`, `docs/changelog-guide.md`, `docs/shortcuts.md`, `docs/platforms.md`, `docs/bridge.md`.
 
+## Editors over ACP (`jev-acp`, experimental)
+
+`jev-acp` is jev as an [Agent Client Protocol](https://agentclientprotocol.com) agent: an editor
+that runs ACP agents (Zed, T3 Code) starts it, and each prompt is routed and run by the same
+engine as `jev-code`, in the folder the editor names. It is not in the installers yet:
+
+```sh
+cargo build --release --bin jev-acp   # target/release/jev-acp
+```
+
+Point the editor at that path with no arguments. In Zed, add to `settings.json`:
+
+```json
+{ "agent_servers": { "jev": { "type": "custom", "command": "/path/to/jev-acp", "args": [] } } }
+```
+
+| Works                                                                 | Not yet                                                          |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Routing and failover, named in the conversation as `[jev] …` lines    | Images, audio and embedded files in a prompt (linked files work) |
+| Streamed answers, tool calls and edit diffs                           | The editor's MCP servers (a note goes to stderr)                 |
+| Approvals as the editor's own prompts; modes ask, edit, plan and auto | Reloading a session after the editor restarts                    |
+| Cancel                                                                | A mode change during a turn (it applies to the next one)         |
+|                                                                       | Noticing that the editor rolled files back                       |
+|                                                                       | Orchestration workers and separate worktrees                     |
+
+Automatic routing uses the verified CLIs (Claude Code and Codex) plus any you name in
+`JEV_BETA_PROVIDERS`. It has been tested against a fake `claude`, not yet inside a real editor.
+
 ## Develop in Docker
 
 `compose.yaml` gives a Linux environment with the repo's Rust, Node and pnpm versions, for

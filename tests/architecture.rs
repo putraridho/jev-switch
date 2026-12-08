@@ -22,7 +22,8 @@ const EDGES: &[(&str, &[&str])] = &[
     ("tui", &["turn", "doctor", "providers", "backend", "approval", "changes", "session", "routing", "judgment", "catalog", "orchestration", "shared"]),
     ("calibration", &["gateway", "routing", "judgment", "catalog", "shared"]),
     ("embed", &["turn", "providers", "backend", "approval", "routing", "changes", "session", "shared"]),
-    ("cli", &["tui", "gateway", "orchestration", "backend", "chat", "calibration", "shared"]),
+    ("acp", &["embed"]),
+    ("cli", &["tui", "gateway", "orchestration", "backend", "chat", "calibration", "acp", "shared"]),
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]

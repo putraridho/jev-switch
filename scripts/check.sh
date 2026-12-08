@@ -142,6 +142,9 @@ if [ "$pty" = 1 ]; then
     cargo build --bin code
     # The gate never trusts the pass cache: it does not see changes to the suite's own helpers.
     JEV_PTY_FRESH=1 python3 -I scripts/test_pty_ux.py
+    echo '==> ACP agent test'
+    cargo build --bin jev-acp
+    python3 -I scripts/test_acp.py
 else
     echo '==> Terminal UX tests: engine unchanged, skipped'
 fi
