@@ -8,7 +8,7 @@ name: screens-baselines
 #
 # When ci's screens job failed on this commit, only the screens it failed are taken again (it
 # keeps their list in its `screens-diff-*` artifacts). Otherwise, or with "all" ticked, every
-# spec is taken, split over eight runners. One commit lands the result either way.
+# spec is taken, split over twelve runners. One commit lands the result either way.
 on:
   workflow_dispatch:
     inputs:
@@ -59,9 +59,9 @@ jobs:
             echo "ci run $run failed $(jq length <<<"$failed") screen test(s): taking only those again"
             runs='[{"name":"ci failures","args":"--last-failed"}]'
           else
-            echo 'Taking every screen again, over eight runners'
+            echo 'Taking every screen again, over twelve runners'
             failed='[]'
-            runs=$(jq -cn '[range(1; 9) | {name: "\(.)/8", args: "--shard=\(.)/8"}]')
+            runs=$(jq -cn '[range(1; 13) | {name: "\(.)/12", args: "--shard=\(.)/12"}]')
           fi
           echo "failed=$failed" >> "$GITHUB_OUTPUT"
           echo "runs=$runs" >> "$GITHUB_OUTPUT"
