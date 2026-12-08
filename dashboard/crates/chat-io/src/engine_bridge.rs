@@ -380,6 +380,34 @@ pub struct DesktopChatUi {
     pending_perms: PermissionMap,
     usage_signal: Option<mpsc::Sender<SourceId>>,
     next_perm_seq: u64,
+    pieces: AnswerPieces,
+}
+
+/// Where the streamed answer stands: a piece the model finished (a tool call or its whole
+/// message came after it) gets a paragraph break before the next one, so the pieces of an
+/// answer written around tool calls never run together.
+#[derive(Default)]
+struct AnswerPieces {
+    wrote: bool,
+    ended: bool,
+}
+
+impl AnswerPieces {
+    /// `chunk` as it should be appended to the streamed answer.
+    fn next(&mut self, chunk: &str) -> String {
+        let text = if self.ended {
+            format!("{}{chunk}", engine::PIECE_BREAK)
+        } else {
+            chunk.to_owned()
+        };
+        self.wrote = true;
+        self.ended = false;
+        text
+    }
+
+    fn end(&mut self) {
+        self.ended = self.wrote;
+    }
 }
 
 impl DesktopChatUi {
@@ -395,6 +423,7 @@ impl DesktopChatUi {
             pending_perms,
             usage_signal,
             next_perm_seq: 0,
+            pieces: AnswerPieces::default(),
         }
     }
 
@@ -432,15 +461,17 @@ impl engine::Ui for DesktopChatUi {
         match e {
             engine::Event::TextDelta(chunk) => {
                 self.sink.emit(ChatEvent::TextDelta {
-                    text: chunk.clone(),
+                    text: self.pieces.next(chunk),
                 });
             }
+            engine::Event::Text(_) => self.pieces.end(),
             engine::Event::Thinking(chunk) => {
                 self.sink.emit(ChatEvent::ThinkingDelta {
                     text: chunk.clone(),
                 });
             }
             engine::Event::Tool(summary) => {
+                self.pieces.end();
                 self.sink.emit(ChatEvent::ToolActivity {
                     tool: ChatToolCall {
                         summary: summary.clone(),
@@ -490,8 +521,7 @@ impl engine::Ui for DesktopChatUi {
                     line: message.clone(),
                 });
             }
-            engine::Event::Text(_)
-            | engine::Event::Steered(_)
+            engine::Event::Steered(_)
             | engine::Event::ModelSwap(_)
             | engine::Event::PermissionRequest(_)
             | engine::Event::ElicitationRequest(_)
@@ -697,5 +727,31 @@ mod tests {
         assert!(matches!(&recorded[3], ChatEvent::ToolActivity { tool } if tool.ok == Some(true)));
         assert!(matches!(&recorded[4], ChatEvent::Note { line } if line == "line 1"));
         assert!(matches!(&recorded[5], ChatEvent::Note { line } if line == "line 2"));
+    }
+
+    #[test]
+    fn answer_pieces_around_a_tool_call_stream_as_separate_paragraphs() {
+        use engine::Ui;
+
+        let sink = Arc::new(RecordingSink::new());
+        let map: PermissionMap = Arc::new(Mutex::new(HashMap::new()));
+        let mut ui = DesktopChatUi::new(sink.clone(), map, None);
+
+        ui.event(&engine::Event::TextDelta("Let me check ".to_owned()));
+        ui.event(&engine::Event::TextDelta("the format:".to_owned()));
+        ui.event(&engine::Event::Tool("Read CHANGELOG.md".to_owned()));
+        ui.event(&engine::Event::TextDelta("It builds.".to_owned()));
+        ui.event(&engine::Event::Text("It builds.".to_owned()));
+        ui.event(&engine::Event::TextDelta("Done.".to_owned()));
+
+        let streamed: String = sink
+            .take()
+            .into_iter()
+            .filter_map(|e| match e {
+                ChatEvent::TextDelta { text } => Some(text),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(streamed, "Let me check the format:\n\nIt builds.\n\nDone.");
     }
 }

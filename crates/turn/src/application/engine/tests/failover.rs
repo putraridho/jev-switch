@@ -347,6 +347,16 @@ async fn a_successful_attempts_text_arrives_in_order_after_its_tools_which_strea
 }
 
 #[tokio::test]
+async fn an_answer_run_together_across_tool_calls_is_reported_as_paragraphs() {
+    let mut r = rig(&[Claude]);
+    r.script(Claude, "printf 'TEXT:Let me check the format:\\nTOOL:Read CHANGELOG.md\\nTEXT:It builds with no warnings.\\nFIN:Let me check the format:It builds with no warnings.\\n'");
+    let report = r.turn("add a changelog entry", want(TaskType::Feature)).await;
+    assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
+    assert_eq!(report.text, "Let me check the format:\n\nIt builds with no warnings.");
+    assert_eq!(r.ui.texts, ["Let me check the format:", "It builds with no warnings."], "nothing is shown twice");
+}
+
+#[tokio::test]
 async fn every_usable_model_is_tried_past_six_until_nothing_is_left() {
     let all = [Claude, DeepSeek, Codex, Gemini, Grok];
     let mut r = rig(&all);

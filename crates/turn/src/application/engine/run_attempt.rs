@@ -13,6 +13,7 @@ use jev_orchestration::domain::orchestration_gate as orchestrate;
 use crate::application::approve_tool::{lock_ui, EngineApprover, SharedUi};
 use crate::application::cancel::Cancel;
 use crate::application::ports::Ui;
+use crate::domain::answer_segments;
 use crate::domain::turn_check::ToolStep;
 use super::attempt::{Attempt, Chosen};
 use super::{Engine, CATCH_UP_TOKENS};
@@ -180,22 +181,15 @@ impl Engine {
             }
         }
         let discarded = result.is_err() && (!held.is_empty() || streamed_any);
-        if let Ok(out) = &result {
-            let streamed = |t: &str| {
-                if held.iter().any(|e| matches!(e, Event::Text(s) if s.trim() == t)) {
-                    return true;
-                }
-                let mut remaining = t;
-                for e in &held {
-                    if let Event::Text(s) = e {
-                        let Some(rest) = remaining.trim_start().strip_prefix(s.trim()) else { return false };
-                        remaining = rest;
-                    }
-                }
-                !held.is_empty() && remaining.trim().is_empty()
-            };
+        if let Ok(out) = &mut result {
+            let pieces: Vec<&str> = held.iter().filter_map(|e| if let Event::Text(s) = e { Some(s.as_str()) } else { None }).collect();
+            let rejoined = answer_segments::rejoin(&out.text, &pieces);
+            let streamed = rejoined.is_some() || pieces.iter().any(|s| s.trim() == out.text.trim());
+            if let Some(text) = rejoined {
+                out.text = text;
+            }
             let answer = out.text.trim();
-            let missing = !answer.is_empty() && !streamed(answer);
+            let missing = !answer.is_empty() && !streamed;
             if !stream {
                 for e in &held {
                     ui.event(e);
