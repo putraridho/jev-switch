@@ -785,6 +785,8 @@ type Layer = {
   fail?: MockScript["fail"];
   /** What opening a saved session loads, by its path. */
   transcripts?: MockScript["transcripts"];
+  /** Sent prompts stream their reply, then the turn ends. */
+  streamTurns?: MockScript["streamTurns"];
 };
 
 /** The design frames' folder (fb-design ChatFluid). */
@@ -1267,6 +1269,14 @@ const layers: Record<ChatScenario, Layer> = {
     },
     history: longSessions,
     transcripts: longTranscripts,
+    // A sent prompt streams a long reply (paragraphs, a list, code), then the turn ends.
+    streamTurns: {
+      pieces:
+        longTranscript("Streamed reply", 1, 0)[1]?.content.split(/(?<=\n\n)/) ??
+        [],
+      everyMs: 60,
+      thinking: "Read the parser first.\n\nThen run the tests.",
+    },
   },
   rtl: {
     chat: {
@@ -1381,6 +1391,9 @@ export function withChatScenario(
       holdChatState: layer.holdState ?? false,
       fail: { ...script.fail, ...layer.fail },
       transcripts: layer.transcripts ?? script.transcripts ?? {},
+      ...(layer.streamTurns === undefined
+        ? {}
+        : { streamTurns: layer.streamTurns }),
     },
     seed: layer.seed ?? {},
   };

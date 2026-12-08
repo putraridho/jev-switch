@@ -12,3 +12,16 @@ export function nearBottom(
 ): boolean {
   return scrollHeight - scrollTop - clientHeight <= NEAR_BOTTOM_PX;
 }
+
+/** How long after the reader's own wheel, key or touch a scroll up counts as theirs (ms). */
+export const READER_SCROLL_MS = 600;
+
+/** Whether `key`, pressed in the conversation, scrolls it up. */
+export function keyScrollsUp(key: string, shift: boolean): boolean {
+  return (
+    key === "ArrowUp" ||
+    key === "PageUp" ||
+    key === "Home" ||
+    (key === " " && shift)
+  );
+}

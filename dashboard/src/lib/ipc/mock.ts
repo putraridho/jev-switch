@@ -26,6 +26,9 @@ export type MockScript = {
   chat: ChatSessionState;
   /** Saved sessions the chat history lists. */
   chatHistory: ChatHistoryEntry[];
+  /** Sent prompts stream their reply as these pieces, one every `everyMs`, and the turn
+   * then ends with the whole reply (as the engine does); answered at once otherwise. */
+  streamTurns?: { pieces: string[]; everyMs: number; thinking: string };
   /** What opening a saved session loads, by its path; a two-message stand-in otherwise. */
   transcripts?: Record<string, ChatMessage[]>;
   /** The engine never answers its first state (the agent is still starting), nor the
@@ -188,6 +191,10 @@ export function createMockClient(
 
   /** A whole turn at once: the prompt, a reply, and the session saved. */
   function runTurn(trimmed: string, attachments: ChatAttachment[]): void {
+    if (script.streamTurns !== undefined) {
+      streamTurn(trimmed, attachments, script.streamTurns);
+      return;
+    }
     const nextId = currentChat.messages.length + 1;
     currentChat = {
       ...currentChat,
@@ -229,6 +236,101 @@ export function createMockClient(
     };
     saveCurrent(
       currentChat.messages.find((m) => m.role === "user")?.content ?? trimmed,
+    );
+  }
+
+  /** The prompt as the engine logs it. */
+  function userEntry(
+    id: number,
+    content: string,
+    attachments: ChatAttachment[],
+  ): ChatMessage {
+    return {
+      id,
+      role: "user",
+      content,
+      provider: null,
+      model: null,
+      route_reason: null,
+      tool_calls: [],
+      thinking: null,
+      changed_files: [],
+      status: "answered",
+      usage: null,
+      attachments,
+    };
+  }
+
+  /** A turn that streams its reply piece by piece, then ends with the whole of it. */
+  function streamTurn(
+    trimmed: string,
+    attachments: ChatAttachment[],
+    stream: NonNullable<MockScript["streamTurns"]>,
+  ): void {
+    const first = Math.max(0, ...currentChat.messages.map((m) => m.id)) + 1;
+    const reason = "task: feature (0.88) -> claude claude-sonnet-5-5";
+    currentChat = {
+      ...currentChat,
+      busy: true,
+      streaming_text: "",
+      active_route: {
+        provider: "claude",
+        model: "claude-sonnet-5-5",
+        task: "feature",
+        reason,
+        switched_provider: false,
+      },
+      messages: [
+        ...currentChat.messages,
+        userEntry(first, trimmed, attachments),
+      ],
+    };
+    stream.pieces.forEach((text, i) => {
+      setTimeout(
+        () => {
+          currentChat = {
+            ...currentChat,
+            streaming_text: currentChat.streaming_text + text,
+          };
+          emitChat({ kind: "text_delta", text });
+        },
+        stream.everyMs * (i + 1),
+      );
+    });
+    setTimeout(
+      () => {
+        currentChat = {
+          ...currentChat,
+          busy: false,
+          streaming_text: "",
+          active_route: null,
+          messages: [
+            ...currentChat.messages,
+            {
+              id: first + 1,
+              role: "assistant",
+              content: stream.pieces.join(""),
+              provider: "claude",
+              model: "claude-sonnet-5-5",
+              route_reason: reason,
+              tool_calls: [],
+              thinking: stream.thinking,
+              changed_files: [],
+              status: "answered",
+              usage: {
+                input_tokens: 420,
+                output_tokens: 64,
+                cache_read_tokens: 0,
+              },
+              attachments: [],
+            },
+          ],
+        };
+        saveCurrent(trimmed);
+        emitChat({ kind: "state", state: withBackground() });
+        runNextQueued();
+      },
+      stream.everyMs * (stream.pieces.length + 1),
     );
   }
 

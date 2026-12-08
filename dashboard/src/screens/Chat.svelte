@@ -58,7 +58,11 @@
     workedFor,
   } from "../lib/chat/thoughts";
   import { modes } from "../lib/chat/controls";
-  import { nearBottom } from "../lib/chat/follow";
+  import {
+    READER_SCROLL_MS,
+    keyScrollsUp,
+    nearBottom,
+  } from "../lib/chat/follow";
   import { prefersReducedMotion } from "../lib/gl/palette";
   import {
     furthestUp,
@@ -646,17 +650,59 @@
     }
     lastTop = box.scrollTop;
   }
-  /** Only a scroll up lets go of the bottom: content growing, or a scroll down on its way
-   *  there, never does. Reaching the bottom again takes hold. */
+  // Only the reader lets go of the bottom: a scroll up right after their own wheel, key or
+  // touch, or while they drag. Layout moving the scroll position (a turn ending, a block
+  // shrinking, the engine clamping it) never does, whatever order its events come in.
+  let readerUpUntil = 0;
+  let readerDragging = false;
+  $effect(() => {
+    const box = transcriptEl;
+    if (box === null) return;
+    const up = (): void => {
+      readerUpUntil = Date.now() + READER_SCROLL_MS;
+    };
+    const wheel = (e: WheelEvent): void => {
+      if (e.deltaY < 0) up();
+    };
+    const key = (e: KeyboardEvent): void => {
+      if (keyScrollsUp(e.key, e.shiftKey)) up();
+    };
+    const press = (): void => {
+      readerDragging = true;
+    };
+    const release = (): void => {
+      readerDragging = false;
+    };
+    box.addEventListener("wheel", wheel, { passive: true });
+    box.addEventListener("touchmove", up, { passive: true });
+    box.addEventListener("keydown", key);
+    box.addEventListener("pointerdown", press);
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+    return () => {
+      box.removeEventListener("wheel", wheel);
+      box.removeEventListener("touchmove", up);
+      box.removeEventListener("keydown", key);
+      box.removeEventListener("pointerdown", press);
+      window.removeEventListener("pointerup", release);
+      window.removeEventListener("pointercancel", release);
+    };
+  });
+  /** Reaching the bottom takes hold; the reader scrolling up lets go. */
   function onTranscriptScroll(): void {
     const box = transcriptEl;
     if (box === null) return;
     const top = box.scrollTop;
+    const byReader = readerDragging || Date.now() < readerUpUntil;
     if (nearBottom(box.scrollHeight, top, box.clientHeight)) {
       pinned = true;
       unseen = false;
-    } else if (top < lastTop - 1) {
+    } else if (byReader && top < lastTop - 1) {
       pinned = false;
+    } else if (pinned && top < lastTop - 1) {
+      // Moved up by layout, not by the reader: back to the latest.
+      toLatest();
+      return;
     }
     lastTop = top;
   }

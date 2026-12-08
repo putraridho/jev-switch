@@ -792,6 +792,13 @@ describe("Chat screen: turns, queue, approvals and sessions", () => {
     log.dispatchEvent(new Event("scroll"));
     expect(jump()).toBeNull();
 
+    // A scroll moved by layout alone takes the reader straight back down.
+    top = 300;
+    log.dispatchEvent(new Event("scroll"));
+    expect(top).toBe(2000);
+    expect(jump()).toBeNull();
+    // The reader's own wheel up lets go.
+    log.dispatchEvent(new WheelEvent("wheel", { deltaY: -400 }));
     top = 300;
     log.dispatchEvent(new Event("scroll"));
     await waitFor(() => {
