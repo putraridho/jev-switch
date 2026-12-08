@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **New Flashboard icon.** The Suryaweave mark (a red-orange square split on the diagonal, with two orange stripes in the upper corner) replaces the waffle tile, in the installers, the app window, the Linux desktop entry and the browser tab of the dev UI.
+- **New Flashboard icon.** The Suryaweave mark in Flashboard's own reds (a square split on the diagonal, with two lighter stripes in the upper corner) replaces the waffle tile, in the installers, the app window, the Linux desktop entry and the browser tab of the dev UI.
 
 ## 0.3.0
 
