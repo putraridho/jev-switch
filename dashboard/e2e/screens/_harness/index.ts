@@ -43,13 +43,17 @@ export function fragment(
   return `#${view}&theme=${theme}&fixture=${fixture}`;
 }
 
-/** Opens the built UI at the given width, theme and route. */
+/** Opens the built UI at the given width, theme and route, under reduced motion so the
+ * Usage backdrop's dots hold still and every screenshot is the settled frame. */
 export async function openScreen(
   page: Page,
   options: ScreenOptions,
 ): Promise<void> {
   await page.setViewportSize({ width: options.width, height: 800 });
-  await page.emulateMedia({ colorScheme: options.theme });
+  await page.emulateMedia({
+    colorScheme: options.theme,
+    reducedMotion: "reduce",
+  });
   await page.clock.setFixedTime(FIXTURE_NOW_MS);
   await page.goto(
     `/${fragment(options.route, options.theme, options.fixture)}`,
