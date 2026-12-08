@@ -246,3 +246,19 @@ async fn session_configs_persist_across_commands() {
     let _ = std::fs::remove_dir_all(&state);
 }
 
+
+#[tokio::test]
+async fn model_asks_shows_and_drops_what_messages_asked_for_the_session() {
+    let mut r = rig("model-asks", ANSWER);
+    run(&mut r, "/model asks").await;
+    assert!(r.out.text().contains("session: no asks"), "{}", r.out.text());
+    r.repl.engine.read_prompt_route("from now on never use claude");
+    run(&mut r, "/model asks").await;
+    assert!(r.out.text().contains("session: avoid claude"), "{}", r.out.text());
+    run(&mut r, "/model codex").await;
+    assert!(r.out.text().contains("this session still asks: avoid claude, which comes before /model"), "{}", r.out.text());
+    run(&mut r, "/model asks clear").await;
+    assert!(r.out.text().contains("session asks dropped") && r.repl.engine.session_asks().is_empty(), "{}", r.out.text());
+    run(&mut r, "/model asks clear").await;
+    assert!(r.out.text().contains("session: no asks to drop"), "{}", r.out.text());
+}

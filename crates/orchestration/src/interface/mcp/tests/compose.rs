@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use crate::interface::mcp::compose::parse_args;
+use crate::interface::mcp::compose::{parse_args, Args};
+use jev_shared::ProviderId;
 use crate::interface::mcp::lazy_delegator::auto_merge_on;
 
 #[test]
@@ -17,9 +18,13 @@ fn auto_merge_is_on_unless_switched_off() {
 
 #[test]
 fn command_line_options() {
-    let (dir, planner) = parse_args(["--dir".to_string(), "/repo".into(), "--planner".into(), "claude:claude-opus-5-5".into()]).unwrap();
-    assert_eq!((dir, planner.as_str()), (Some(PathBuf::from("/repo")), "claude:claude-opus-5-5"));
-    assert_eq!(parse_args([]).unwrap(), (None, String::new()));
+    let args = parse_args(["--dir".to_string(), "/repo".into(), "--planner".into(), "claude:claude-opus-5-5".into()]).unwrap();
+    assert_eq!((args.dir, args.planner.as_str()), (Some(PathBuf::from("/repo")), "claude:claude-opus-5-5"));
+    assert_eq!(parse_args([]).unwrap(), Args::default());
     assert!(parse_args(["--bogus".to_string()]).is_err());
     assert!(parse_args(["--dir".to_string()]).is_err());
+    let avoid = parse_args(["--avoid".to_string(), "claude:claude-sonnet-5-5,antigravity:claude-opus-5-5-high".into()]).unwrap().avoid;
+    assert!(avoid.contains(&(ProviderId::Claude, "claude-sonnet-5-5".into())) && avoid.contains(&(ProviderId::Gemini, "claude-opus-5-5-high".into())));
+    assert!(parse_args(["--avoid".to_string(), "claude".into()]).is_err());
+    assert!(parse_args(["--avoid".to_string(), "nobody:x".into()]).is_err());
 }

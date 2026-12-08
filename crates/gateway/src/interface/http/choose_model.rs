@@ -12,6 +12,7 @@ use crate::domain::prompt_text::{is_harness_message, user_words};
 use crate::infrastructure::orchestration_brief::is_orchestrated;
 use crate::infrastructure::prompt_text::{last_user_prompt, recent_context};
 use jev_routing::domain::prompt_route::PromptRoute;
+use jev_routing::domain::route_intent::RouteIntent;
 use jev_shared::infrastructure::env_file;
 use jev_shared::infrastructure::jsonl_log as log;
 
@@ -86,16 +87,17 @@ pub(super) async fn choose_model(app: &App, meta: &Meta, req: &Value) -> Option<
     };
     let orch_check = st.orch_check.take();
     let asked = if PromptRoute::enabled(env_file::lookup("JEV_PROMPT_ROUTE").as_deref()) {
-        PromptRoute::read(&strip_orchestrate_block(&words))
+        RouteIntent::of_message(PromptRoute::read(&strip_orchestrate_block(&words)))
     } else {
-        PromptRoute::default()
+        RouteIntent::default()
     };
+    let asked_words = (!asked.clauses().is_empty()).then(|| asked.clauses().join("; "));
     if let Some(tier) = asked_tier(&asked) {
         let model = TIERS[tier];
         st.prompt_id = prompt_id.clone();
         st.orch_planner = is_orchestrated(req).then_some(model);
         st.model = Some(model);
-        let decision = json!({ "tier": tier, "reason": asked.describe(), "confident": true, "asked": true, "orchestrated": st.orch_planner.is_some(), "orchestrate": orch_check });
+        let decision = json!({ "tier": tier, "reason": asked_words, "confident": true, "asked": true, "orchestrated": st.orch_planner.is_some(), "orchestrate": orch_check });
         st.decision = Some(decision.clone());
         log_decision(app, &session_id, prompt_id.as_deref(), model, &decision, &strip_orchestrate_block(&prompt));
         return Some(Picked { model, auxiliary_one_shot: false, new_turn: true, decision: Some(decision) });
@@ -130,7 +132,7 @@ pub(super) async fn choose_model(app: &App, meta: &Meta, req: &Value) -> Option<
     let (tier, reason) = st.sticky.decide(&want, app.downgrade_after);
     st.sticky.tier = Some(tier);
     let allowed = allowed_tier(&asked, tier);
-    let reason = match asked.describe().filter(|_| allowed != tier) {
+    let reason = match asked_words.filter(|_| allowed != tier) {
         Some(asked) => format!("{reason}; {asked}"),
         None => reason,
     };

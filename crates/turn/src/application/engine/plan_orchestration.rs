@@ -17,10 +17,10 @@ impl Engine {
     }
 
     /// Whether this turn may have a planner at all. Plan mode changes nothing, and the
-    /// planner's `merge` would change the working tree. A message that rules a provider out
-    /// gets none either: the workers choose their providers apart from this turn.
+    /// planner's `merge` would change the working tree. What the person ruled out reaches
+    /// the workers through the delegate tool, so they never pick it either.
     fn may_orchestrate(&self) -> bool {
-        self.orchestrate && self.mode != Mode::Plan && self.asked.avoid.is_empty()
+        self.orchestrate && self.mode != Mode::Plan
     }
 
     /// Should this turn have a planner? The decision is [`orchestrate::choose_planner`];
@@ -68,7 +68,8 @@ impl Engine {
             Outcome::Normal => (normal.spec, normal.reason.clone(), None),
             Outcome::Unavailable(why) => (normal.spec, format!("{}; orchestration skipped: {why}", normal.reason), None),
             Outcome::Planner(spec) => {
-                let mcp = self.orch_setup.as_ref().and_then(|s| s.attachment(&self.dir, spec, self.host.process_id()));
+                let avoid = self.asked.ruled_out_models();
+                let mcp = self.orch_setup.as_ref().and_then(|s| s.attachment(&self.dir, spec, &avoid, self.host.process_id()));
                 let moved = if spec == normal.spec {
                     String::new()
                 } else {

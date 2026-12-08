@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use jev_routing::domain::prompt_route::PromptRoute;
+use jev_routing::domain::route_intent::{RouteIntent, SessionAsks};
 use jev_routing::domain::warm_cache::WarmCache;
 use crate::domain::effort::EffortSetting;
 use jev_approval::application::extension_hooks::Hooks;
@@ -76,11 +77,32 @@ impl Engine {
     }
 
     /// Read what the person's own words (never carried notes or command output) ask of
-    /// routing: "use claude", "don't use codex". The next turn follows it; the pin stays as
-    /// it is. `JEV_PROMPT_ROUTE=off` turns this off.
+    /// routing: "use claude", "don't use codex" for the next turn, "from now on use codex",
+    /// "never use claude" for the rest of the session, "back to auto" to drop those. The pin
+    /// stays as it is. `JEV_PROMPT_ROUTE=off` turns this off.
     pub fn read_prompt_route(&mut self, typed: &str) {
         let on = PromptRoute::enabled(self.host.env("JEV_PROMPT_ROUTE").as_deref());
-        self.asked = if on { PromptRoute::read(typed) } else { Default::default() };
+        let read = if on { PromptRoute::read(typed) } else { PromptRoute::default() };
+        let cleared = self.session_asks.take(&read);
+        self.asked = RouteIntent::new(read, &self.session_asks, cleared);
+    }
+
+    /// What the session asks of routing until it is handed back, for `/model asks`.
+    pub fn session_asks(&self) -> &SessionAsks {
+        &self.session_asks
+    }
+
+    /// Drop what the session asked (`/model asks clear`, a new session); `true` when there
+    /// was something.
+    pub fn clear_session_asks(&mut self) -> bool {
+        let cleared = self.session_asks.clear();
+        self.settle_asks();
+        cleared
+    }
+
+    /// After a turn: the next one obeys the session's asks until its message is read.
+    pub(super) fn settle_asks(&mut self) {
+        self.asked = RouteIntent::standing(&self.session_asks);
     }
 
     /// A pin that came from the repo's team file: the person's routing rules still apply.

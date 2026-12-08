@@ -32,6 +32,8 @@ pub enum NoRouteInfo<'a> {
     Nothing { task: &'a str, tried: &'a [Tried] },
     /// Your privacy policy, budget cap or routing rules left no model.
     Refused { why: &'a str },
+    /// What you ruled out in a message leaves no model.
+    Asked { why: &'a str },
 }
 
 /// The most characters of a CLI's own message kept in a [`Tried`] entry.
@@ -98,6 +100,16 @@ pub fn pin_released_note(pin: &str, kind: &ErrorKind) -> String {
     format!("pinned {pin} failed ({}): routing automatically for this turn", failure_label(kind))
 }
 
+/// The same for the model or provider a message asked for (`codex`), which is no pin.
+pub fn asked_released_note(target: &str, kind: &ErrorKind) -> String {
+    format!("{target}, which you asked for, failed ({}): routing automatically for this turn", failure_label(kind))
+}
+
+/// How an attempt failed, for the route line of the next one: `codex failed (network)`.
+pub fn failed_words(provider: ProviderId, kind: &ErrorKind) -> String {
+    format!("{provider} failed ({})", failure_label(kind))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,5 +142,7 @@ mod tests {
     fn a_released_pin_says_why_and_for_how_long() {
         assert_eq!(pin_released_note("claude:opus", &ErrorKind::Network), "pinned claude:opus failed (network): routing automatically for this turn");
         assert_eq!(pin_released_note("codex", &ErrorKind::Other), "pinned codex failed (error): routing automatically for this turn");
+        assert_eq!(asked_released_note("codex", &ErrorKind::Network), "codex, which you asked for, failed (network): routing automatically for this turn");
+        assert_eq!(failed_words(ProviderId::Codex, &ErrorKind::Network), "codex failed (network)");
     }
 }

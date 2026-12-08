@@ -114,3 +114,18 @@ async fn the_mcp_config_file_for_claude_code_is_written_before_the_planner_start
     assert_eq!(json["mcpServers"]["jev"]["command"], "/bin/delegate_mcp");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[tokio::test]
+async fn workers_are_told_what_the_person_ruled_out() {
+    let mut r = orchestrating(rig(&[Claude, Codex]));
+    r.engine.read_prompt_route("from now on never use claude");
+    let report = r.turn("rebuild the whole importer", multi(TaskType::Review)).await;
+    assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
+    assert!(r.started().iter().all(|s| s.provider != Claude));
+    let attached = r.attached.lock().unwrap().clone();
+    assert_eq!(attached.len(), 1, "a turn that rules something out is still orchestrated");
+    let args = &attached[0].1.args;
+    let avoid = args.iter().position(|a| a == "--avoid").map(|at| args[at + 1].clone()).unwrap_or_default();
+    assert!(avoid.split(',').any(|m| m == "claude:claude-sonnet-5-5") && avoid.split(',').any(|m| m == "antigravity:claude-opus-5-5-high"), "{avoid}");
+    assert!(!avoid.contains("codex:"), "{avoid}");
+}

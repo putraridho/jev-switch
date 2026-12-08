@@ -312,3 +312,20 @@ async fn slow_git_work_of_parallel_workers_overlaps() {
     assert!(x.is_ok() && y.is_ok());
     assert_eq!(r.wt.applying.peak(), 1, "two merges overlapped on the main tree");
 }
+
+#[tokio::test]
+async fn a_worker_never_runs_on_a_model_the_person_ruled_out() {
+    let claude_models = || jev_catalog::domain::model_table::models().iter().filter(|m| m.provider == Claude).map(|m| (m.provider, m.id.to_string()));
+    let mut r = rig(&[Claude, Codex], TaskType::Feature);
+    r.d.avoided = claude_models().collect();
+    let res = r.d.delegate(brief("add a retry to the client")).await;
+    assert!(res.ok, "{:?}", res.error);
+    assert_eq!(res.provider, Some(Codex));
+    assert!(r.started.lock().unwrap().iter().all(|s| s.0 != Claude));
+
+    let mut r = rig(&[Claude], TaskType::Feature);
+    r.d.avoided = claude_models().collect();
+    let res = r.d.delegate(brief("add a retry to the client")).await;
+    assert!(!res.ok, "nothing ruled out is used instead");
+    assert!(r.started.lock().unwrap().is_empty());
+}

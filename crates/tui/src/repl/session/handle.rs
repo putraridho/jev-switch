@@ -33,6 +33,7 @@ impl Repl {
             }
             Command::ShowModel => self.show_model(),
             Command::SetPin(pin) => self.set_pin(pin),
+            Command::ModelAsks { clear } => self.model_asks(clear),
             Command::SetRouting(on) => {
                 self.engine.set_enabled(on);
                 self.remember_flag(crate::app::preferences::Flag::Routing, on, "routing");
@@ -152,6 +153,27 @@ impl Repl {
         self.engine.set_pin(pin);
         self.remember_pref("the model", |dir| crate::app::preferences::save_pin(dir, self.engine.pin()));
         self.say_if_pin_ignored();
+        self.say_if_session_asks_first();
+    }
+
+    /// What a message asked for the rest of the session comes before `/model`; saying only
+    /// `model: codex` would leave the person wondering why the next turn runs elsewhere.
+    fn say_if_session_asks_first(&self) {
+        let Some(asks) = self.engine.session_asks().describe() else { return };
+        let text = format!("this session still asks: {asks}, which comes before /model (say \"back to auto\" or /model asks clear to drop it)");
+        self.console.out(&format!("  {}", crate::render::notice(Notice::NeedsYou, &text, self.out_style())));
+    }
+
+    /// `/model asks [clear]`.
+    fn model_asks(&mut self, clear: bool) {
+        let style = self.out_style();
+        let text = match (clear, self.engine.session_asks().describe()) {
+            (true, _) if self.engine.clear_session_asks() => format!("{} session asks dropped: routing follows /model and the router again", Notice::Done.paint(style)),
+            (true, _) => "  session: no asks to drop".to_string(),
+            (false, Some(asks)) => format!("  session: {asks}   {}", style.dim("(say \"back to auto\" or /model asks clear to drop it)")),
+            (false, None) => format!("  session: no asks   {}", style.dim("(\"from now on use codex\" or \"never use claude\" in a message sets one)")),
+        };
+        self.console.out(&text);
     }
 
     /// With routing off every turn goes to Claude: a pin to another provider is kept but not

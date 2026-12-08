@@ -121,6 +121,8 @@ pub struct Delegator {
     idle_timeout: Duration,
     log_path: Option<String>,
     planner: String,
+    /// Models no worker may use: what the person ruled out for the planner's turn.
+    avoided: HashSet<(ProviderId, String)>,
     /// The privacy policy (and audit log) briefs answer to, as the planner's own turns do,
     /// and the permission mode a worker's turn runs under.
     policy: Arc<dyn WorkerPolicy>,
@@ -170,6 +172,7 @@ impl Delegator {
             idle_timeout,
             log_path: None,
             planner: String::new(),
+            avoided: HashSet::new(),
             policy,
             log,
             scan,
@@ -212,6 +215,12 @@ impl Delegator {
     /// Append one row per worker attempt to this file (`orchestration.jsonl`).
     pub fn with_log(mut self, path: Option<String>) -> Self {
         self.log_path = path;
+        self
+    }
+
+    /// Models no worker may use: what the person ruled out for the planner's turn.
+    pub fn with_avoided(mut self, avoided: HashSet<(ProviderId, String)>) -> Self {
+        self.avoided = avoided;
         self
     }
 
@@ -294,7 +303,7 @@ impl Delegator {
         let mut runtime = lock(&self.runtime);
         let mut live = lock(&self.live);
         let spec = {
-            let usable = runtime.usable((self.now)()).without(excluded).filter(|provider, model| self.policy.admits(provider, model, attempts));
+            let usable = runtime.usable((self.now)()).without(excluded).without(&self.avoided).filter(|provider, model| self.policy.admits(provider, model, attempts));
             let running = |p: ProviderId| live.values().filter(|w| w.running && w.provider == p).count();
             let utilization = |p: ProviderId| runtime.plan_utilization(p);
             pick_worker(

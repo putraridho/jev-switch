@@ -18,6 +18,9 @@ pub(super) struct Chosen {
     pub(super) legacy_tier: Option<usize>,
     /// Orchestration: the delegate tool to attach, when this model is the planner.
     pub(super) mcp: Option<McpAttachment>,
+    /// What the person should be told before it starts: the model they asked for cannot
+    /// take the turn.
+    pub(super) notice: Option<String>,
 }
 
 /// The prompt with what the person added while the turn ran, as the turn (and a retry of it)
@@ -51,4 +54,13 @@ pub(super) struct Attempt {
     pub(super) saved_rule: bool,
     /// The backend served a different model than requested (the AI Controller's swap notice).
     pub(super) swap: Option<ModelSwap>,
+}
+
+impl Attempt {
+    /// How it failed, for the route line of the next attempt: `codex failed (network)`.
+    /// `None` when it did not fail.
+    pub(super) fn failure(&self) -> Option<String> {
+        let err = self.result.as_ref().err()?;
+        Some(crate::domain::failover::failed_words(self.chosen.spec.provider, &err.kind))
+    }
 }

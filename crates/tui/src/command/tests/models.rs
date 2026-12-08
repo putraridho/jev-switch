@@ -19,6 +19,9 @@ fn model_pins() {
     assert!(matches!(parse("/model nonsense"), Command::Invalid(m) if m.contains("unknown provider")));
     assert!(matches!(parse("/model codex:nope"), Command::Invalid(m) if m.contains("unknown model")));
     assert!(matches!(parse("/model a b"), Command::Invalid(_)));
+    assert_eq!(parse("/model asks"), Command::ModelAsks { clear: false });
+    assert_eq!(parse("/model asks clear"), Command::ModelAsks { clear: true });
+    assert!(matches!(parse("/model asks everything"), Command::Invalid(m) if m.contains("/model asks [clear]")));
 }
 
 #[test]

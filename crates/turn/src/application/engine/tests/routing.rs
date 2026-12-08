@@ -8,7 +8,7 @@ async fn a_message_can_ask_for_a_provider_for_one_turn_without_moving_the_pin() 
     r.engine.read_prompt_route("use codex to add a retry to the client");
     let report = r.turn("use codex to add a retry to the client", want(TaskType::Feature)).await;
     assert_eq!(report.provider, Some(Codex), "{}", report.message);
-    assert!(r.ui.routes[0].contains("your message asks for codex"), "{:?}", r.ui.routes);
+    assert!(r.ui.routes[0].contains("using codex as you asked"), "{:?}", r.ui.routes);
     assert_eq!(*r.engine.pin(), Pin::Auto);
 
     r.engine.set_pin(Pin::Provider(Claude));
@@ -42,13 +42,114 @@ async fn a_failover_never_goes_to_a_provider_the_message_ruled_out() {
 }
 
 #[tokio::test]
-async fn an_asked_for_provider_that_cannot_run_is_reported_not_swapped() {
+async fn an_asked_for_provider_that_cannot_run_is_said_and_the_turn_routes_automatically() {
     let mut r = rig(&[Claude]);
     r.engine.read_prompt_route("use codex");
     let report = r.turn("use codex", want(TaskType::Feature)).await;
-    assert_eq!(report.status, TurnStatus::NoRoute);
-    assert!(r.started().is_empty());
-    assert!(report.message.contains("your message asks for codex"), "{}", report.message);
+    assert_eq!((report.status, report.provider), (TurnStatus::Answered, Some(Claude)), "{}", report.message);
+    assert!(r.ui.notes.iter().any(|n| n.starts_with("codex can't take this turn (") && n.ends_with("): routing automatically")), "{:?}", r.ui.notes);
+    assert!(r.ui.routes[0].contains("codex can't take this turn") && !r.ui.routes[0].contains("as you asked"), "{:?}", r.ui.routes);
+}
+
+#[tokio::test]
+async fn an_asked_for_provider_that_cannot_run_never_falls_back_to_a_ruled_out_one() {
+    let mut r = rig(&[Claude, Grok]);
+    r.engine.read_prompt_route("never use grok");
+    r.turn("never use grok", want(TaskType::Feature)).await;
+    r.engine.runtime.cool_down(Claude, None, NOW);
+    r.engine.read_prompt_route("use codex");
+    let before = r.started().len();
+    let report = r.turn("use codex", want(TaskType::Feature)).await;
+    assert_eq!(report.status, TurnStatus::NoRoute, "{}", report.message);
+    assert_eq!(r.started().len(), before);
+    assert!(report.message.contains("you asked not to use grok (this session)"), "{}", report.message);
+}
+
+#[tokio::test]
+async fn a_lasting_ask_holds_for_the_session_until_it_is_handed_back() {
+    let ready = [Claude, Codex];
+    let mut r = rig(&ready);
+    let usual = first_choice(TaskType::Feature, &ready);
+    let other = if usual == Claude { Codex } else { Claude };
+    r.engine.read_prompt_route(&format!("from now on never use {usual}"));
+    assert_eq!(r.turn("x", want(TaskType::Feature)).await.provider, Some(other));
+    r.engine.read_prompt_route("add a retry to the client");
+    assert_eq!(r.turn("add a retry to the client", want(TaskType::Feature)).await.provider, Some(other));
+    assert!(r.ui.routes.last().unwrap().contains(&format!("not using {usual}, as you asked (this session)")), "{:?}", r.ui.routes);
+    assert_eq!(r.turn("a turn whose message was not read", want(TaskType::Feature)).await.provider, Some(other));
+    assert_eq!(r.engine.session_asks().describe(), Some(format!("avoid {usual}")));
+
+    r.engine.read_prompt_route("ok, back to auto");
+    let report = r.turn(LONG, new_task(TaskType::Feature)).await;
+    assert!(r.ui.routes.last().unwrap().contains("back to automatic routing, as you asked"), "{:?}", r.ui.routes);
+    assert!(r.engine.session_asks().is_empty());
+    assert_eq!(report.status, TurnStatus::Answered);
+
+    r.engine.read_prompt_route(&format!("jangan pernah pakai {usual}"));
+    r.turn("x", want(TaskType::Feature)).await;
+    assert!(r.engine.clear_session_asks());
+    r.engine.read_prompt_route(&format!("never use {usual}"));
+    r.engine.new_session();
+    assert!(r.engine.session_asks().is_empty(), "a new session starts without them");
+}
+
+#[tokio::test]
+async fn the_message_comes_before_the_session_ask_which_comes_before_the_pin() {
+    let mut r = rig(&[Claude, Codex, Grok]);
+    r.engine.set_pin(Pin::Provider(Claude));
+    r.engine.read_prompt_route("from now on use codex");
+    assert_eq!(r.turn("x", want(TaskType::Feature)).await.provider, Some(Codex));
+    assert!(r.ui.routes.last().unwrap().contains("using codex as you asked (this session)"), "{:?}", r.ui.routes);
+    r.engine.read_prompt_route("use grok for this one");
+    assert_eq!(r.turn("x", want(TaskType::Feature)).await.provider, Some(Grok));
+    r.engine.read_prompt_route("and now the tests");
+    assert_eq!(r.turn("and now the tests", want(TaskType::Feature)).await.provider, Some(Codex));
+    r.engine.read_prompt_route("you choose");
+    assert_eq!(r.turn("x", want(TaskType::Feature)).await.provider, Some(Claude), "the /model pin again");
+    assert_eq!(*r.engine.pin(), Pin::Provider(Claude));
+}
+
+#[tokio::test]
+async fn an_asked_for_model_that_fails_reroutes_at_once_and_says_so() {
+    let mut r = rig(&[Claude, Codex]);
+    r.script(Codex, QUOTA);
+    r.engine.read_prompt_route("use codex");
+    let report = r.turn("use codex", want(TaskType::Feature)).await;
+    assert_eq!((report.status, report.provider), (TurnStatus::Answered, Some(Claude)), "{}", report.message);
+    let second = &r.ui.routes[1];
+    assert!(second.contains(&format!("codex failed (limit): continuing on {}", report.model.clone().unwrap())), "{second}");
+    assert!(!second.contains("as you asked"), "{second}");
+}
+
+#[tokio::test]
+async fn an_asked_for_model_that_fails_never_reroutes_to_a_ruled_out_one() {
+    let mut r = rig(&[Claude, Codex, Grok]);
+    r.script(Codex, QUOTA);
+    r.script(Claude, QUOTA);
+    r.engine.read_prompt_route("use codex, and never use grok");
+    let report = r.turn("x", want(TaskType::Feature)).await;
+    assert_eq!(report.status, TurnStatus::NoRoute, "{}", report.message);
+    assert!(r.started().iter().all(|s| s.provider != Grok), "{:?}", r.started());
+    assert!(report.message.contains("you asked not to use grok (this session)") && report.message.contains("back to auto"), "{}", report.message);
+}
+
+#[tokio::test]
+async fn a_one_off_ask_overrides_a_session_avoid_only_for_what_it_names() {
+    let mut r = rig(&[Claude, Codex]);
+    r.engine.read_prompt_route("never use claude");
+    r.turn("x", want(TaskType::Feature)).await;
+    r.engine.read_prompt_route("use opus for this");
+    let report = r.turn("x", want(TaskType::Feature)).await;
+    assert_eq!(report.model.as_deref(), Some("claude-opus-5-5"), "{}", report.message);
+    assert!(r.ui.routes.last().unwrap().contains("using claude-opus-5-5 as you asked; not using claude, as you asked (this session)"), "{:?}", r.ui.routes);
+}
+
+#[tokio::test]
+async fn a_mere_mention_claims_nothing() {
+    let mut r = rig(&[Claude, Codex]);
+    r.engine.read_prompt_route("fix the integration with claude");
+    r.turn("fix the integration with claude", want(TaskType::Feature)).await;
+    assert!(r.ui.routes.iter().all(|l| !l.contains("as you asked")), "{:?}", r.ui.routes);
 }
 
 #[tokio::test]
@@ -385,4 +486,17 @@ async fn a_backend_naming_the_asked_model_differently_is_no_swap() {
     let report = r.turn("and the tests", want(TaskType::Feature)).await;
     assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
     assert_eq!(report.provider, Some(Codex));
+}
+
+#[tokio::test]
+async fn routing_off_fails_over_across_claude_tiers_but_never_to_a_ruled_out_one() {
+    let mut r = rig(&[Claude]);
+    r.engine.set_enabled(false);
+    r.engine.read_prompt_route("from now on never use opus");
+    r.script(Claude, QUOTA);
+    let strong = CodeWant { tier: 2, confident: true, reason: "confidently reasoning".into(), signals: Value::Null.into() };
+    let report = r.engine.run_judged("why is this slow", Judged::Legacy(strong), &mut r.ui).await;
+    assert_ne!(report.status, TurnStatus::Answered);
+    assert!(r.started().iter().all(|s| !s.model.contains("opus")), "{:?}", r.started());
+    assert!(!r.started().is_empty());
 }

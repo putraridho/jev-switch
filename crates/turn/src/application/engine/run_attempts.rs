@@ -14,7 +14,8 @@ use crate::application::cancel::Cancel;
 use crate::application::judged::Judged;
 use crate::application::ports::Ui;
 use crate::application::turn_report::TurnReport;
-use crate::domain::failover::{capped_tail, pin_released_note, Failover, NoRouteInfo, Tried};
+use crate::domain::failover::{asked_released_note, capped_tail, pin_released_note, Failover, NoRouteInfo, Tried};
+use jev_routing::domain::prompt_route::named;
 use super::attempt::{with_steered, Attempt};
 use super::choose_model::ChooseInput;
 use super::Engine;
@@ -45,6 +46,7 @@ impl Engine {
                 return TurnReport { tool_calls, ..report };
             }
             let now = (self.now)();
+            let failed = last_failure.as_ref().and_then(Attempt::failure);
             let chosen = match self.choose(ChooseInput {
                 judged: &judged,
                 signals: signals.as_ref(),
@@ -53,6 +55,7 @@ impl Engine {
                 excluded: &excluded,
                 attempts,
                 pin_released,
+                failed: failed.as_deref(),
                 now,
             }) {
                 Ok(c) => c,
@@ -65,6 +68,7 @@ impl Engine {
                             ui.no_route(&NoRouteInfo::Nothing { task: &task, tried: &tried }, &message)
                         }
                         NoRoute::Refused { why } => ui.no_route(&NoRouteInfo::Refused { why }, &message),
+                        NoRoute::Asked { why } => ui.no_route(&NoRouteInfo::Asked { why }, &message),
                     }
                     return TurnReport { tool_calls, ..TurnReport::ended(TurnStatus::NoRoute, message, attempts) };
                 }
@@ -87,6 +91,9 @@ impl Engine {
             self.runtime.begin_attempt(chosen.spec.provider,self.attempt_started_ms);
             if attempts == 1 {
                 *before = self.snapshot_tree(cancel, true).await;
+            }
+            if let Some(notice) = &chosen.notice {
+                ui.note(notice);
             }
             ui.route_facts(&chosen.facts);
             let provider = chosen.spec.provider;
@@ -172,7 +179,10 @@ impl Engine {
                     notes.push(note);
                     if let Some(pin) = pinned {
                         pin_released = true;
-                        let released = pin_released_note(&pin.to_string(), &err.kind);
+                        let released = match self.asks_pin() {
+                            Some(asked) => asked_released_note(&named(&asked), &err.kind),
+                            None => pin_released_note(&pin.to_string(), &err.kind),
+                        };
                         ui.note(&released);
                         notes.push(released);
                     }

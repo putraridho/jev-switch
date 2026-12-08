@@ -19,6 +19,9 @@ use super::attempt::Attempt;
 use super::Engine;
 use crate::application::ports::AttemptRow;
 
+/// How to let routing use again what the person ruled out in a message.
+const ASKED_HINT: &str = "say \"back to auto\" or /model asks clear to let routing use it again";
+
 impl Engine {
     pub(super) fn finish(&mut self, prompt: &str, attempt: Attempt, out: TurnOutcome, attempts: u32) -> TurnReport {
         let Attempt { chosen, tools, steps, tool_errors, swap, .. } = attempt;
@@ -171,6 +174,7 @@ impl Engine {
         if !tried.is_empty() {
             let reason = match e {
                 NoRoute::Refused { why } => why.clone(),
+                NoRoute::Asked { why } => format!("{why} ({ASKED_HINT})"),
                 NoRoute::PinUnusable { what } => what.clone(),
                 NoRoute::NothingUsable { task: catalog::TaskType::Security } => {
                     "every usable model failed or was skipped (security work never goes to deepseek or grok)".to_string()
@@ -181,6 +185,7 @@ impl Engine {
         }
         match e {
             NoRoute::Refused { why } => format!("[error] Nothing was sent: {why}."),
+            NoRoute::Asked { why } => format!("[error] Nothing was sent: {why} ({ASKED_HINT})."),
             NoRoute::PinUnusable { what } => format!(
                 "[error] {what}. A /model pin is never swapped for another model: use /model auto, or /providers to see what is available."
             ),

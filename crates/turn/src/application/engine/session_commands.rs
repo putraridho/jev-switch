@@ -21,6 +21,7 @@ impl Engine {
         self.runtime.forget_unusable_here();
         self.session_file = None;
         self.session_rev = None;
+        self.clear_session_asks();
     }
 
     /// Point a test engine at a state folder after it was built.

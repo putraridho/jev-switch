@@ -256,10 +256,11 @@ impl Setup {
         self
     }
 
-    /// The attachment for one planner, or `None` when the binary was not found.
-    pub fn attachment(&self, project: &Path, planner: &ModelSpec, pid: u32) -> Option<McpAttachment> {
+    /// The attachment for one planner whose workers may not use `avoid` (`provider:model`
+    /// each), or `None` when the binary was not found.
+    pub fn attachment(&self, project: &Path, planner: &ModelSpec, avoid: &[String], pid: u32) -> Option<McpAttachment> {
         let bin = self.bin.as_ref()?;
-        Some(attachment(bin, project, planner, &self.config_dir, pid))
+        Some(attachment(bin, project, planner, avoid, &self.config_dir, pid))
     }
 }
 
@@ -270,20 +271,15 @@ pub fn beside(exe: &Path, is_file: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
     [DELEGATE_BIN, DELEGATE_BIN_INSTALLED].iter().map(|name| exe.with_file_name(name)).find(|p| is_file(p))
 }
 
-/// The server entry for one planner. `instance` (the process id) keeps two `jev-code`
-/// sessions from overwriting each other's config file.
-pub fn attachment(bin: &Path, project: &Path, planner: &ModelSpec, config_dir: &Path, instance: u32) -> McpAttachment {
-    McpAttachment {
-        name: MCP_NAME.to_string(),
-        command: bin.to_path_buf(),
-        args: vec![
-            "--dir".into(),
-            project.to_string_lossy().into_owned(),
-            "--planner".into(),
-            format!("{}:{}", planner.provider, planner.id),
-        ],
-        config_path: config_dir.join(format!("mcp-delegate-{instance}.json")),
+/// The server entry for one planner. Its workers never use a model in `avoid`
+/// (`provider:model` each): what the person ruled out for the turn. `instance` (the process
+/// id) keeps two `jev-code` sessions from overwriting each other's config file.
+pub fn attachment(bin: &Path, project: &Path, planner: &ModelSpec, avoid: &[String], config_dir: &Path, instance: u32) -> McpAttachment {
+    let mut args = vec!["--dir".into(), project.to_string_lossy().into_owned(), "--planner".into(), format!("{}:{}", planner.provider, planner.id)];
+    if !avoid.is_empty() {
+        args.extend(["--avoid".to_string(), avoid.join(",")]);
     }
+    McpAttachment { name: MCP_NAME.to_string(), command: bin.to_path_buf(), args, config_path: config_dir.join(format!("mcp-delegate-{instance}.json")) }
 }
 
 /// Put in front of the prompt of an orchestrated turn so the planner uses the tool
@@ -466,12 +462,15 @@ mod tests {
     #[test]
     fn attachment_names_the_project_and_planner() {
         let opus = spec(Claude, "claude-opus-5-5");
-        let a = attachment(Path::new("/bin/delegate_mcp"), Path::new("/repo"), opus, Path::new("/state"), 42);
+        let a = attachment(Path::new("/bin/delegate_mcp"), Path::new("/repo"), opus, &[], Path::new("/state"), 42);
         assert_eq!(a.name, "jev");
         assert_eq!(a.args, ["--dir", "/repo", "--planner", "claude:claude-opus-5-5"]);
         assert_eq!(a.config_path, Path::new("/state/mcp-delegate-42.json"));
+        let avoid = ["codex:gpt-6.2-sol".to_string(), "grok:grok-4.7".to_string()];
+        let a = attachment(Path::new("/bin/delegate_mcp"), Path::new("/repo"), opus, &avoid, Path::new("/state"), 42);
+        assert_eq!(a.args[4..], ["--avoid", "codex:gpt-6.2-sol,grok:grok-4.7"]);
         let setup = Setup { bin: None, config_dir: "/state".into(), gate: GateSettings::default() };
-        assert!(setup.attachment(Path::new("/repo"), opus, 42).is_none());
+        assert!(setup.attachment(Path::new("/repo"), opus, &[], 42).is_none());
     }
 
     #[test]
@@ -512,7 +511,7 @@ mod tests {
             write_mcp_config(&mcp).unwrap();
             std::fs::read_to_string(&mcp.config_path).unwrap()
         };
-        let real = attachment(Path::new("/opt/jev/bin/delegate_mcp"), Path::new("/work/app"), jev_catalog::domain::model_table::find(Claude, "claude-opus-5-5").unwrap(), &dir, 1);
+        let real = attachment(Path::new("/opt/jev/bin/delegate_mcp"), Path::new("/work/app"), jev_catalog::domain::model_table::find(Claude, "claude-opus-5-5").unwrap(), &[], &dir, 1);
         write_mcp_config(&real).unwrap();
         let typical = std::fs::read_to_string(&real.config_path).unwrap();
         let actual = format!(

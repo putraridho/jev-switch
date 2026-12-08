@@ -1,6 +1,7 @@
 //! The delegate_mcp process: command line, stdin reader, one task per request and a single
 //! writer task, so concurrent calls never interleave their output lines.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -13,30 +14,48 @@ use super::json_rpc::{handle, Server};
 use super::lazy_delegator::{Lazy, PolicyFor};
 use crate::infrastructure::worker_file::has_leftovers;
 use jev_shared::infrastructure::jsonl_log as log;
+use jev_shared::ProviderId;
 
-/// `--dir` and `--planner` from the command line.
-pub(super) fn parse_args(args: impl IntoIterator<Item = String>) -> Result<(Option<PathBuf>, String)> {
-    let (mut dir, mut planner) = (None, String::new());
+/// What the command line says.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Args {
+    pub(super) dir: Option<PathBuf>,
+    pub(super) planner: String,
+    /// Models no worker may use: what the person ruled out for the planner's turn.
+    pub(super) avoid: HashSet<(ProviderId, String)>,
+}
+
+const USAGE: &str = "usage: delegate_mcp [--dir <dir>] [--planner <provider:model>] [--avoid <provider:model>,...]";
+
+/// `--dir`, `--planner` and `--avoid` from the command line.
+pub(super) fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
+    let mut parsed = Args::default();
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--dir" => dir = Some(PathBuf::from(it.next().context("--dir needs a value")?)),
-            "--planner" => planner = it.next().context("--planner needs a value")?,
-            other => anyhow::bail!("unknown option {other} (usage: delegate_mcp [--dir <dir>] [--planner <provider:model>])"),
+            "--dir" => parsed.dir = Some(PathBuf::from(it.next().context("--dir needs a value")?)),
+            "--planner" => parsed.planner = it.next().context("--planner needs a value")?,
+            "--avoid" => {
+                for pair in it.next().context("--avoid needs a value")?.split(',').filter(|p| !p.is_empty()) {
+                    let (provider, model) = pair.split_once(':').with_context(|| format!("--avoid takes provider:model, not {pair}"))?;
+                    parsed.avoid.insert((provider.parse().map_err(anyhow::Error::msg)?, model.to_string()));
+                }
+            }
+            other => anyhow::bail!("unknown option {other} ({USAGE})"),
         }
     }
-    Ok((dir, planner))
+    Ok(parsed)
 }
 
 /// `policy_for` builds what workers answer to (privacy policy, permission mode) from the
 /// state directory and the project.
 pub async fn run(policy_for: PolicyFor) -> Result<()> {
-    let (dir, planner) = parse_args(std::env::args().skip(1))?;
+    let Args { dir, planner, avoid } = parse_args(std::env::args().skip(1))?;
     let dir = match dir {
         Some(d) => d,
         None => std::env::current_dir()?,
     };
-    let lazy = Arc::new(Lazy { dir, planner, cell: OnceCell::new(), policy_for });
+    let lazy = Arc::new(Lazy { dir, planner, avoid, cell: OnceCell::new(), policy_for });
     if log::state_dir().is_some_and(|s| has_leftovers(&s)) {
         let warm = lazy.clone();
         tokio::spawn(async move {

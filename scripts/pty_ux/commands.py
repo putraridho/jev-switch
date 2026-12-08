@@ -467,3 +467,36 @@ def model_switches_reach_the_next_turn_even_after_a_backend_rerouted_one(w):
     with open(os.path.join(w.jev_state, "model")) as f:
         if f.read() != "claude:claude-opus-5-5":
             raise Fail("the model chosen last should be kept for the next session")
+
+
+@scenario
+def a_message_steers_routing_for_one_turn_or_for_the_session(w):
+    """"use codex" in a message runs that turn on codex and the route line says so. "From now
+    on never use codex" keeps codex out of every later turn until "back to auto", and `/model
+    asks` shows and drops it. A message that only mentions a provider claims nothing."""
+    w.add_codex()
+    p = Pty(w, [w.repo], "message-asks", env=w.env(COLUMNS="160"), cols=160)
+    try:
+        prompt_ready(p)
+        if turn_on(p, w, "use codex to explain the parser", "codex-args.txt", "FAKE CODEX ANSWER") is None:
+            raise Fail(f"a message asking for codex should run on codex:\n{p.tail()}")
+        p.expect("using codex as you asked", 5, "the route line acknowledges the ask")
+        mark = len(p.raw)
+        if turn_on(p, w, "from now on never use codex. explain the lexer", "codex-args.txt", ANSWER) is not None:
+            raise Fail("a turn after 'never use codex' must not start codex")
+        p.expect("not using codex, as you asked (this session)", 5, "the route line says what it kept out")
+        if turn_on(p, w, "explain the printer", "codex-args.txt", ANSWER) is not None:
+            raise Fail(f"the session ask must hold for the next turn:\n{p.printed_since(mark)}")
+        p.send("/model asks\r")
+        p.expect("session: avoid codex", 10, "/model asks shows the session's asks")
+        mark = len(p.raw)
+        ask(p, "explain the integration with claude")
+        if "using claude" in p.printed_since(mark):
+            raise Fail(f"a mention must claim nothing:\n{p.printed_since(mark)}")
+        ask(p, "back to auto please")
+        p.expect("back to automatic routing, as you asked", 5, "the route line says routing was handed back")
+        p.send("/model asks\r")
+        p.expect("session: no asks", 10, "the session's asks are gone")
+        quit_with_ctrl_d(p)
+    finally:
+        p.close()

@@ -44,6 +44,9 @@ pub enum Command {
     ShowModel,
     /// `/model <arg>`.
     SetPin(Pin),
+    /// `/model asks [clear]`: what the person asked in messages for the rest of the session
+    /// ("never use claude"), or drop it.
+    ModelAsks { clear: bool },
     /// `/provider auto|off`: routing across providers on (true) or off (Claude only).
     SetRouting(bool),
     /// `/orchestrate on|off`: a planner that delegates pieces to workers, for this session.
@@ -237,10 +240,12 @@ pub fn parse(line: &str) -> Command {
             Command::Diff((!path.is_empty()).then(|| path.to_string()))
         }
         "/permissions" => permissions_command::parse_args(&line[head.len()..]).map_or_else(Command::Invalid, Command::Permissions),
-        "/model" => match (arg, extra) {
-            (None, _) => Command::ShowModel,
-            (Some(a), false) => Pin::parse(a).map_or_else(Command::Invalid, Command::SetPin),
-            (Some(_), true) => invalid("usage: /model auto|<provider>|<provider>:<model>|sonnet|opus|haiku"),
+        "/model" => match (arg, extra, rest().as_deref()) {
+            (None, _, _) => Command::ShowModel,
+            (Some("asks"), false, _) => Command::ModelAsks { clear: false },
+            (Some("asks"), true, Some("asks clear")) => Command::ModelAsks { clear: true },
+            (Some(a), false, _) => Pin::parse(a).map_or_else(Command::Invalid, Command::SetPin),
+            _ => invalid("usage: /model auto|<provider>|<provider>:<model>|sonnet|opus|haiku, or /model asks [clear]"),
         },
         "/provider" => match (arg, extra) {
             (Some("auto" | "on"), false) => Command::SetRouting(true),

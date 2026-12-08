@@ -66,7 +66,7 @@ fn arg_choices(command: &str, ctx: &CompleteCtx) -> Vec<String> {
             .into_iter()
             .chain(ctx.ready_providers.iter().map(String::as_str))
             .chain(ctx.models.iter().map(String::as_str))
-            .chain(["sonnet", "opus", "haiku"])
+            .chain(["sonnet", "opus", "haiku", "asks"])
             .collect(),
         "/skill" => ["list", "show", "add", "new"].into_iter().chain(ctx.skills.iter().map(|s| s.name.as_str())).collect(),
         "/diff" => ctx.changed_files.iter().map(String::as_str).filter(|f| !f.contains(char::is_whitespace)).collect(),
@@ -206,12 +206,12 @@ mod tests {
     fn completes_arguments() {
         assert_eq!(
             replacements("/model "),
-            vec!["auto", "claude", "codex", "claude:claude-sonnet-5-5", "codex:gpt-6.1-sol", "codex:gpt-6-luna", "sonnet", "opus", "haiku"]
+            vec!["auto", "claude", "codex", "claude:claude-sonnet-5-5", "codex:gpt-6.1-sol", "codex:gpt-6-luna", "sonnet", "opus", "haiku", "asks"]
         );
         assert_eq!(replacements("/model c"), vec!["claude", "codex", "claude:claude-sonnet-5-5", "codex:gpt-6.1-sol", "codex:gpt-6-luna"]);
         assert_eq!(replacements("/model codex:"), vec!["codex:gpt-6.1-sol", "codex:gpt-6-luna"]);
         assert_eq!(replacements("/model SO"), vec!["sonnet"]);
-        assert_eq!(replacements("/model a"), vec!["auto"]);
+        assert_eq!(replacements("/model a"), vec!["auto", "asks"]);
         assert_eq!(replacements("/provider "), vec!["auto", "off"]);
         assert_eq!(replacements("/provider o"), vec!["off"]);
         assert_eq!(replacements("/orchestrate "), vec!["on", "off"]);
@@ -227,7 +227,7 @@ mod tests {
         let n = complete("/model cl", &dup).len();
         assert_eq!(n, 1);
         let empty: Vec<String> = complete("/model ", &CompleteCtx::default()).into_iter().map(|c| c.replacement).collect();
-        assert_eq!(empty, vec!["auto", "sonnet", "opus", "haiku"]);
+        assert_eq!(empty, vec!["auto", "sonnet", "opus", "haiku", "asks"]);
     }
 
     #[test]

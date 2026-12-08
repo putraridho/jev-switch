@@ -65,8 +65,10 @@ pub struct Engine {
     router: Router,
     pin: Pin,
     pin_origin: PinOrigin,
-    /// What the message of the next turn asks of routing; holds for that turn only.
-    asked: jev_routing::domain::prompt_route::PromptRoute,
+    /// What routing obeys on the next turn: its message's asks over the session's.
+    asked: jev_routing::domain::route_intent::RouteIntent,
+    /// What the person asked for the rest of the session ("never use claude"); in memory only.
+    session_asks: jev_routing::domain::route_intent::SessionAsks,
     dir: PathBuf,
     enabled: bool,
     backend_factory: BackendFactory,

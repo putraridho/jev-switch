@@ -120,6 +120,11 @@ impl Ui for Console {
                 let block = uifmt::problem_block("Your /model pin can't run right now", &[one_sentence(what)], &steps, g.cfg.err_style);
                 g.emit_err(&block);
             }
+            NoRouteInfo::Asked { why } => {
+                let steps = ["Say `back to auto`, or drop this session's asks: `/model asks clear`".to_string(), "See what can run now: `/providers`".to_string()];
+                let block = uifmt::problem_block("What you ruled out leaves no model for this turn", &[one_sentence(why)], &steps, g.cfg.err_style);
+                g.emit_err(&block);
+            }
         }
     }
 

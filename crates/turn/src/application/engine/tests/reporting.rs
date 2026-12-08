@@ -27,6 +27,7 @@ impl Ui for Structured {
             NoRouteInfo::Pin { .. } => "no-route:pin".into(),
             NoRouteInfo::Nothing { task, .. } => format!("no-route:{task}"),
             NoRouteInfo::Refused { .. } => "no-route:refused".into(),
+            NoRouteInfo::Asked { .. } => "no-route:asked".into(),
         });
     }
     fn cancelled(&mut self, _: &str) {

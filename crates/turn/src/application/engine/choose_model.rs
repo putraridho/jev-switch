@@ -10,6 +10,7 @@ use crate::application::guards::TurnFacts;
 use jev_judgment::domain::want::CodeWant;
 use jev_routing::domain::decide as routing;
 use jev_routing::domain::decide::{NoRoute, Pin, PinOrigin, RouteInput, RoutingState, Signals};
+use jev_routing::domain::prompt_route::named;
 use crate::application::judged::Judged;
 use crate::domain::delivered_context::Outgoing;
 use crate::domain::route_facts::RouteFacts;
@@ -20,6 +21,7 @@ use super::{Engine, CATCH_UP_TOKENS};
 pub(super) const LEGACY_TIERS: [&str; 3] = [MODEL_CHEAP, MODEL_MID, MODEL_STRONG];
 
 /// What one route decision is made from: the request and the state it is judged against.
+#[derive(Clone, Copy)]
 pub(super) struct ChooseInput<'a> {
     pub(super) judged: &'a Judged,
     pub(super) signals: Option<&'a Signals>,
@@ -30,19 +32,26 @@ pub(super) struct ChooseInput<'a> {
     /// An attempt of this turn failed on the user's pin (or the pinned model is unknown to its
     /// provider): route automatically for the rest of the turn. The pin itself stays.
     pub(super) pin_released: bool,
+    /// How the last attempt failed (`codex failed (network)`), when one did.
+    pub(super) failed: Option<&'a str>,
     pub(super) now: u64,
 }
 
 impl Engine {
-    /// The model for one attempt. A refusal caused by what the message asked says so.
+    /// The model for one attempt. A model the person asked for that cannot take the turn is
+    /// said so, and the turn routes automatically among what was not ruled out; what was
+    /// ruled out is never used, and when nothing else is left the refusal says so.
     pub(super) fn choose(&mut self, input: ChooseInput<'_>) -> Result<Chosen, NoRoute> {
-        self.choose_asked(input).map_err(|e| match (e, self.asked.describe()) {
-            (NoRoute::PinUnusable { what }, Some(asked)) if self.asked.want.is_some() => {
-                NoRoute::Refused { why: format!("{asked}, which cannot take this turn: {what}") }
+        let chosen = match self.choose_asked(input, None) {
+            Err(NoRoute::PinUnusable { what }) if self.asks_pin().is_some() => {
+                let want = self.asks_pin().map(|w| named(&w)).unwrap_or_default();
+                let note = format!("{want} can't take this turn ({}): routing automatically", plain_reason(&what));
+                self.choose_asked(input, Some(note))
             }
-            (NoRoute::NothingUsable { task }, Some(asked)) if !self.asked.avoid.is_empty() => {
-                NoRoute::Refused { why: format!("{asked}, and that leaves no usable model for {task} work") }
-            }
+            chosen => chosen,
+        };
+        chosen.map_err(|e| match (e, self.asked.avoid_summary()) {
+            (NoRoute::NothingUsable { task }, Some(avoided)) => NoRoute::Asked { why: format!("{avoided}, and nothing else can take this {task} turn") },
             (e, _) => e,
         })
     }
@@ -62,10 +71,20 @@ impl Engine {
         (origin == PinOrigin::User && pin.provider() == Some(provider)).then_some(pin)
     }
 
-    fn choose_asked(&mut self, input: ChooseInput<'_>) -> Result<Chosen, NoRoute> {
-        let ChooseInput { judged, signals, prompt, base, excluded, attempts, pin_released, now } = input;
+    /// The target the asks put in place of the `/model` or team pin, if any.
+    pub(super) fn asks_pin(&self) -> Option<Pin> {
+        self.asked.want().and(self.asked.replaces(&self.pin))
+    }
+
+    /// One route decision. `set_aside` says why the target asked for cannot take the turn,
+    /// which then routes automatically.
+    fn choose_asked(&mut self, input: ChooseInput<'_>, set_aside: Option<String>) -> Result<Chosen, NoRoute> {
+        let ChooseInput { judged, signals, prompt, base, excluded, attempts, pin_released, failed, now } = input;
         self.git_snapshot = None;
-        let (pin, pin_origin) = if pin_released { (Pin::Auto, PinOrigin::User) } else { self.effective_pin() };
+        let asks_pin = self.asks_pin();
+        let after_failure = failed.filter(|_| asks_pin.is_some() && pin_released);
+        let routes_itself = pin_released || set_aside.is_some();
+        let (pin, pin_origin) = if routes_itself { (Pin::Auto, PinOrigin::User) } else { self.effective_pin() };
         if let Judged::Legacy(want) = judged {
             let claude_only = catalog::Usable::all_of([ProviderId::Claude]);
             let catch_ups = self.privacy_catch_ups(&claude_only);
@@ -122,6 +141,9 @@ impl Engine {
         };
         self.guards.set_fundings(self.runtime.fundings.clone());
         let restricted = self.guards.restrict(&usable, &turn).map_err(|why| NoRoute::Refused { why })?;
+        if let Some((p, why)) = asks_pin.as_ref().filter(|_| !routes_itself).and_then(Pin::provider).and_then(|p| restricted.blocked.iter().find(|(b, _)| *b == p)) {
+            return Err(NoRoute::PinUnusable { what: format!("your privacy rules keep this turn from {p}: {why}") });
+        }
         if attempts == 0 {
             self.guards.audit_blocked(&restricted.blocked, now);
         }
@@ -176,8 +198,14 @@ impl Engine {
         let team = self.team_score(signals, &decision, &outcome);
         let (spec, reason, mcp) = self.apply_orchestration(outcome, &decision);
         let mcp_note = (!required.is_empty()).then(|| format!("MCP: {}", required.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ")));
-        let notes: Vec<String> = self.asked.describe().into_iter().chain(team_note).chain(rule_notes).chain(mcp_note).collect();
+        let intent = match (&set_aside, after_failure) {
+            (Some(note), _) => std::iter::once(note.clone()).chain(self.asked.avoid_clauses()).collect(),
+            (None, Some(failed)) => std::iter::once(format!("{failed}: continuing on {}", spec.id)).chain(self.asked.avoid_clauses()).collect(),
+            (None, None) => self.asked.clauses(),
+        };
+        let notes: Vec<String> = team_note.into_iter().chain(rule_notes).chain(mcp_note).collect();
         let reason = if notes.is_empty() { reason } else { format!("{reason}; {}", notes.join("; ")) };
+        let reason = asked_first(&reason, &intent);
         let facts = RouteFacts {
             provider: spec.provider.to_string(),
             model: spec.id.to_string(),
@@ -187,7 +215,7 @@ impl Engine {
             dropped_tier: decision.dropped_tier,
             team,
         };
-        Ok(Chosen { spec, reason, facts, state, legacy_tier: None, mcp })
+        Ok(Chosen { spec, reason, facts, state, legacy_tier: None, mcp, notice: set_aside.filter(|_| attempts == 0) })
     }
 
     /// Per usable provider, the tokens its request adds to the session's size `shared_tokens`
@@ -252,7 +280,7 @@ impl Engine {
         };
         let (spec, why) = match pinned {
             Some(spec) => match origin {
-                PinOrigin::User if self.asked.want.is_some() => (spec, "asked for in your message".to_string()),
+                PinOrigin::User if self.asked.want().is_some() => (spec, "asked for in your message".to_string()),
                 PinOrigin::User => (spec, "pinned with /model".to_string()),
                 PinOrigin::Team => (spec, format!("pinned by {}", crate::application::team_rules::FILE)),
             },
@@ -266,7 +294,7 @@ impl Engine {
                 .rev()
                 .map(legacy_spec)
                 .find(|s| !self.asked.rules_out(s.provider, s.id))
-                .ok_or_else(|| NoRoute::Refused { why: "your message rules out claude, and routing is off (claude only)".into() })?
+                .ok_or_else(|| NoRoute::Asked { why: format!("{}, and routing is off (claude only)", self.asked.avoid_summary().unwrap_or_default()) })?
         } else {
             spec
         };
@@ -282,7 +310,7 @@ impl Engine {
             spec
         };
         let legacy_tier = LEGACY_TIERS.iter().position(|id| *id == spec.id);
-        let asked = self.asked.describe().map(|a| format!("; {a}")).unwrap_or_default();
+        let asked: String = self.asked.clauses().iter().map(|c| format!("; {c}")).collect();
         let reason = format!("{} {} — {why}{ignored}{asked}", spec.provider, spec.id);
         let facts = RouteFacts {
             provider: spec.provider.to_string(),
@@ -290,9 +318,27 @@ impl Engine {
             reason: reason.clone(),
             ..RouteFacts::default()
         };
-        Ok(Chosen { spec, reason, facts, state: base.clone(), legacy_tier, mcp: None })
+        Ok(Chosen { spec, reason, facts, state: base.clone(), legacy_tier, mcp: None, notice: None })
     }
 
+}
+
+/// The reason with what the person asked right after its first clause (the task), so the
+/// route line shows it even when the rest is cut to the terminal's width.
+fn asked_first(reason: &str, asked: &[String]) -> String {
+    if asked.is_empty() {
+        return reason.to_string();
+    }
+    let (head, tail) = reason.split_once("; ").map_or((reason, None), |(head, tail)| (head, Some(tail)));
+    [head.to_string()].into_iter().chain(asked.iter().cloned()).chain(tail.map(str::to_string)).collect::<Vec<_>>().join("; ")
+}
+
+/// Why a pin cannot run, without the words for a `/model` pin: `pinned provider codex
+/// cannot be used: not logged in` becomes `not logged in`. One clause of the route line,
+/// so it holds no `; `.
+fn plain_reason(what: &str) -> String {
+    let reason = what.split_once("cannot be used: ").map_or(what, |(_, why)| why);
+    reason.strip_prefix("pinned ").unwrap_or(reason).replace("; ", ", ")
 }
 
 pub(super) fn legacy_spec(tier: usize) -> &'static ModelSpec {

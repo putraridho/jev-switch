@@ -101,7 +101,7 @@ starts `jev-claude` without it.
   `JEV_TIMEOUT_MS` (default 3000), the turn goes ahead on its current model.
 - Picking Sonnet or Opus in `/model` bypasses routing for that session.
 - With **Jev Code** selected, naming a Claude model in a message ("use opus", "don't use
-  opus") applies to that turn only (see
+  opus", "never use opus") applies to that turn (see
   [Asking in your message](#asking-in-your-message)). The gateway only answers with Claude;
   asking for another provider changes nothing here.
 - Logs are in `~/.local/state/jev-router/` (see [Usage log](#usage-log)); gateway
@@ -509,7 +509,7 @@ spends a little of the Claude plan, and a `/rename` always wins; `JEV_TITLE=off`
 
 | command                       | what it does                                                                                                                                                                                                       |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/model [target]`             | pin a model or provider, or `auto` to let the router choose. `target` is `auto`, `<provider>`, `<provider>:<model>` or `sonnet`/`opus`/`haiku`; with no argument, show the pin. Pins are never silently overridden |
+| `/model [target]`             | pin a model or provider, or `auto` to let the router choose. `target` is `auto`, `<provider>`, `<provider>:<model>` or `sonnet`/`opus`/`haiku`; with no argument, show the pin. Pins are never silently overridden. `/model asks` shows what your messages asked for the rest of the session (`session: avoid claude`), `/model asks clear` drops it |
 | `/provider auto\|off`         | route across providers (default), or Claude only                                                                                                                                                                   |
 | `/orchestrate [on\|off]`      | let a planner split a big task across cheaper workers (below)                                                                                                                                                      |
 | `/thinking [on\|off]`         | print the model's whole reasoning for the turn, or only its one-line trace; the choice is kept for the next session                                                                                                |
@@ -543,27 +543,55 @@ spends a little of the Claude plan, and a `/rename` always wins; `JEV_TITLE=off`
 
 #### Asking in your message
 
-Name a model or provider in a message and that one turn follows it. `/model` keeps its value.
+Name a model or provider in a message and jev-code does what you say, in English or
+Indonesian. `/model` keeps its value.
 
-| you write                                        | the turn                                                  |
-| ------------------------------------------------ | --------------------------------------------------------- |
-| `use claude to fix the retry`                    | runs on Claude, with its best model for the task          |
-| `review this with opus`, `ask codex about it`    | runs on that model or provider                            |
-| `don't use codex`, `avoid opus`                  | routes as usual without it, failover included             |
-| `use claude, not codex`                          | both                                                      |
+| you write                                                                 | what happens                                                    |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `use claude to fix the retry`, `let gemini handle this`, `codex please`   | this turn runs on that provider, with its best model for the task |
+| `review this with opus`, `go with gpt sol`, `use grok 4.6`                | this turn runs on that model                                    |
+| `don't use codex`, `avoid opus`, `skip codex`, `anything but claude`      | this turn routes as usual without it, failover included         |
+| `only claude`, `claude only`                                              | this turn uses Claude and nothing else                          |
+| `use sonnet, not opus`                                                    | both                                                            |
+| `from now on use codex`, `always use opus`, `stick with claude`           | every later turn runs on it, for the rest of the session        |
+| `never use claude`, `stop using claude`, `don't use grok anymore`         | no later turn uses it, for the rest of the session              |
+| `back to auto`, `use anything`, `you choose`, `lupakan`                   | drops what the session asked                                    |
+| `pakai codex`, `pake codex aja`, `coba deepseek`, `biar codex yang kerjakan` | this turn runs on the provider named                         |
+| `jangan pakai claude`, `gak usah claude`, `selain claude`                 | this turn routes without Claude                                 |
+| `mulai sekarang pakai codex`, `seterusnya pakai opus`, `pakai codex terus` | every later turn runs on it                                    |
+| `jangan pernah pakai grok`, `jangan pakai claude lagi`, `berhenti pakai claude` | no later turn uses it                                     |
 
-- A name counts only in an instruction that starts a clause (`use …`, `ask …`, `route to …`,
-  `with opus: …`) or ends a sentence (`… using codex`, `… with opus`). `fix the codex adapter`
-  is only a mention. Quotes, code, pasted text and `>` lines are not read. English only.
-- Claude's models go by family (`opus`, `sonnet`, `haiku`, `fable`); others need their provider
-  (`gpt sol`, `gemini neon`) or the full id (`gpt-6.1-sol`).
-- It overrides a `/model` pin and the team file for that turn. If what you asked for cannot
-  run, the turn says why and starts nothing; if it runs and fails, the rest of the turn is routed
-  automatically, as for a failed pin. Privacy, budget and security limits still apply.
-- Naming two different targets takes neither, and says so.
-- A turn that rules something out is not orchestrated, since workers choose their own providers.
-- The route line says `your message asks for …`. A later turn may stay on that model while its
-  cache is warm, as after any switch. `JEV_PROMPT_ROUTE=off` turns this off.
+- Names: `claude`, `anthropic` and Claude's families (`opus`, `sonnet`, `haiku`, `fable`, with a
+  version such as `opus 4.8`); `codex`, `gpt`, `openai`; `antigravity`, `agy`, `gemini`; `grok`,
+  `xai`; `deepseek`. Other providers' models need their provider (`gpt sol`, `antigravity neon
+  low`) or the full id (`gpt-6.1-sol`, `codex:gpt-6-luna`).
+- A name counts only in an instruction that starts a clause (`use …`, `ask …`, `switch to …`,
+  `pakai …`, `jangan pakai …`, `with opus: …`) or ends a sentence (`… using codex`, `… with opus`,
+  `… pakai codex`). `fix the codex adapter`, `we use claude at work` and `kenapa codex lambat?`
+  are only mentions and change nothing. A question counts only as a polite request (`can you use
+  codex?`). Quotes, code, pasted text and `>` lines are not read.
+- Ruling out a provider covers its models wherever they run (`claude` also rules out
+  Antigravity's Claude models); ruling out a family covers every version (`opus`).
+- **Precedence**, strongest first: what this message asks for this turn, what the session asks
+  ("from now on", "never"), the `/model` pin (and the team file), automatic routing. So `use opus`
+  for one turn runs Opus even after `never use claude`, and Sonnet stays ruled out. A session ask
+  comes before `/model`; setting `/model` while one holds says so.
+- Session asks live in memory: a restart or `/new` forgets them. `/model asks` shows them,
+  `/model asks clear` or a message such as `back to auto` drops them.
+- Something ruled out is never used while the ask holds: not by the router, not when a model fails
+  over, and not by orchestration workers (the delegate tool gets the list). If nothing else can
+  take the turn, it stops and says so instead of using it.
+- What you asked for runs the turn even when the router would choose another, within your
+  privacy rules, budget and the security rule; if those forbid it, the turn says exactly why. If it
+  cannot run at all (not logged in, out of credit, unknown model), the turn says so and routes
+  automatically among what you did not rule out. If it fails during the turn, the turn moves on
+  at once to the best other model, and the route line says `codex failed (network):
+  continuing on claude-sonnet-5-5`.
+- Naming two different targets at once takes neither, and says so.
+- The route line says what it followed: `using codex as you asked`, `only claude, as you asked
+  (this session)`, `not using claude, as you asked (this session)`, `back to automatic routing,
+  as you asked`. A mere mention claims nothing. A later turn may stay on a model while its cache is
+  warm, as after any switch. `JEV_PROMPT_ROUTE=off` turns this off.
 
 A mistyped command (`/provders`) is never sent to the model: it says so and suggests the closest one.
 
@@ -783,7 +811,8 @@ error says how to allow the tool (`CODE_ALLOWED_TOOLS`).
 
 A model or provider you pinned (`/model`, or named in your message) that fails is not retried:
 the rest of that turn is routed automatically and says so (`pinned claude:claude-opus-5-5 failed
-(network): routing automatically for this turn`). The pin stays, and the next turn starts on it
+(network): routing automatically for this turn`, or `codex, which you asked for, failed
+(network): …` for a message's ask), never on a model you ruled out. The pin stays, and the next turn starts on it
 again.
 
 `/failover` shows and changes how far a turn goes: `/failover max-attempts 3` caps how many

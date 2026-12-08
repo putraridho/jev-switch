@@ -197,13 +197,16 @@ pub enum NoRoute {
     NothingUsable { task: TaskType },
     /// The `/model` pin cannot be served; it is reported, never swapped for another model.
     PinUnusable { what: String },
+    /// What the person ruled out in a message ("never use claude") leaves no model; it is
+    /// said plainly, and nothing ruled out is used instead.
+    Asked { why: String },
 }
 
 impl std::fmt::Display for NoRoute {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NothingUsable { task } => write!(f, "no usable model for {task} work"),
-            Self::PinUnusable { what } | Self::Refused { why: what } => f.write_str(what),
+            Self::PinUnusable { what } | Self::Refused { why: what } | Self::Asked { why: what } => f.write_str(what),
         }
     }
 }

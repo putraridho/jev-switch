@@ -2,7 +2,7 @@
 
 use jev_catalog::domain::model_table::{MODEL_CHEAP, MODEL_MID, MODEL_STRONG, MODEL_TOP};
 use jev_routing::domain::decide::Pin;
-use jev_routing::domain::prompt_route::PromptRoute;
+use jev_routing::domain::route_intent::RouteIntent;
 use jev_shared::ProviderId;
 
 pub const ALIAS: &str = "jev-code";
@@ -10,9 +10,9 @@ pub const TIERS: [&str; 4] = [MODEL_CHEAP, MODEL_MID, MODEL_STRONG, MODEL_TOP];
 
 /// The tier of the Claude model a message asks for. Another provider's model, or a provider
 /// alone, names no tier: the gateway only ever answers with Claude.
-pub fn asked_tier(asked: &PromptRoute) -> Option<usize> {
-    match &asked.want {
-        Some(Pin::Model(ProviderId::Claude, id)) => TIERS.iter().position(|tier| tier == id),
+pub fn asked_tier(asked: &RouteIntent) -> Option<usize> {
+    match asked.want() {
+        Some((Pin::Model(ProviderId::Claude, id), _)) => TIERS.iter().position(|tier| tier == id),
         _ => None,
     }
 }
@@ -20,7 +20,7 @@ pub fn asked_tier(asked: &PromptRoute) -> Option<usize> {
 /// `tier`, or the nearest one the message did not rule out (the stronger of two equally
 /// near). The top model is never a stand-in: it costs credits. A message that rules out
 /// every model leaves `tier`, since something has to answer.
-pub fn allowed_tier(asked: &PromptRoute, tier: usize) -> usize {
+pub fn allowed_tier(asked: &RouteIntent, tier: usize) -> usize {
     let ruled_out = |t: usize| asked.rules_out(ProviderId::Claude, TIERS[t]);
     if !ruled_out(tier) {
         return tier;
@@ -31,10 +31,11 @@ pub fn allowed_tier(asked: &PromptRoute, tier: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jev_routing::domain::prompt_route::PromptRoute;
 
     #[test]
     fn a_message_picks_or_rules_out_a_claude_tier() {
-        let read = PromptRoute::read;
+        let read = |message: &str| RouteIntent::of_message(PromptRoute::read(message));
         assert_eq!(asked_tier(&read("use opus")), Some(2));
         assert_eq!(asked_tier(&read("use fable for this")), Some(3));
         assert_eq!(asked_tier(&read("use codex")), None);
@@ -42,5 +43,7 @@ mod tests {
         assert_eq!(allowed_tier(&read("don't use sonnet"), 1), 2);
         assert_eq!(allowed_tier(&read("don't use opus"), 1), 1);
         assert_eq!(allowed_tier(&read("don't use claude"), 2), 2);
+        assert_eq!(asked_tier(&read("pakai opus")), Some(2));
+        assert_eq!(allowed_tier(&read("from now on never use opus"), 2), 1);
     }
 }

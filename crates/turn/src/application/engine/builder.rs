@@ -44,6 +44,7 @@ impl Engine {
             pin: Pin::Auto,
             pin_origin: PinOrigin::User,
             asked: Default::default(),
+            session_asks: Default::default(),
             hooks: Arc::new(Hooks::none(&dir)),
             dir,
             enabled: true,

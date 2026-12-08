@@ -123,7 +123,9 @@ fn parse_reason(reason: &str) -> ParsedReason {
     } else {
         (None, r)
     };
-    let why = tail.split("; ").map(short_clause).filter(|c| !c.is_empty()).collect::<Vec<_>>().join(" · ");
+    let clauses: Vec<String> = tail.split("; ").map(short_clause).filter(|c| !c.is_empty()).collect();
+    let asked = clauses.iter().any(|c| (c.starts_with("using ") || c.starts_with("only ")) && c.contains("as you asked"));
+    let why = clauses.into_iter().filter(|c| !(asked && c == "pinned")).collect::<Vec<_>>().join(" · ");
     ParsedReason { task, why }
 }
 
@@ -196,6 +198,16 @@ mod tests {
             ("task: feature (0.90) → codex x; claude-opus-5-5 cannot serve this turn any more", "feature · model unavailable"),
             ("claude sonnet-5-5 — tier 1 (pin codex ignored: routing is off, claude only)", "tier 1 · routing off, pin ignored"),
             ("claude sonnet-5-5 — everyday (0.77)", "everyday"),
+            ("task: feature (0.90) → codex gpt-6.1-sol; pinned provider codex; using codex as you asked", "feature · using codex as you asked"),
+            (
+                "task: feature (0.90) → codex gpt-6.1-sol; first turn; using codex as you asked (this session); not using claude, as you asked",
+                "feature · first turn · using codex as you asked (this session) · not using claude, as you asked",
+            ),
+            (
+                "task: feature (0.90) → claude sonnet-5-5; first turn; codex failed (hit its limit): continuing on claude-sonnet-5-5",
+                "feature · first turn · codex failed (hit its limit): continuing on claude-sonnet-5-5",
+            ),
+            ("task: feature (0.90) → codex x; pinned model; only codex, as you asked (this session)", "feature · only codex, as you asked (this session)"),
             ("", ""),
             ("something else entirely", "something else entirely"),
         ] {

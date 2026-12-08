@@ -184,7 +184,8 @@ async fn a_model_asked_for_in_the_message_that_fails_routes_automatically_too() 
     let report = r.turn("use codex for this", want(TaskType::Feature)).await;
     assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
     assert_eq!(report.provider, Some(Claude));
-    assert!(r.ui.notes.iter().any(|n| n.starts_with("pinned codex failed (error)")), "{:?}", r.ui.notes);
+    assert!(r.ui.notes.iter().any(|n| n.starts_with("codex, which you asked for, failed (error)")), "{:?}", r.ui.notes);
+    assert!(r.ui.routes[1].contains("codex failed (error): continuing on claude-"), "{:?}", r.ui.routes);
 }
 
 #[tokio::test]
