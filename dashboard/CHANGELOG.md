@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.0
+
+Switch sessions while the agent works, and readable replies around tool calls.
+
 - **Switch sessions while the agent works.** Opening a saved session, starting a new one or changing the folder no longer waits for the running turn. The turn carries on out of sight, under **Working** at the top of the sessions list (▶ working, ! waiting for your approval, ✓ done), and a click brings it back with everything it did meanwhile. Each chat left working runs on its own, up to eight at once, and quitting still asks first while any of them runs.
 - **Flashboard is open source under the Apache License 2.0.** Its installers now carry the licence.
 - **Uninstall from the Windows installer.** `dashboard/scripts/install-flashboard.ps1 -Uninstall` runs the uninstaller Windows registered for Flashboard (the NSIS or MSI one, whichever installed it) and removes a leftover per-user copy, like `--uninstall` on the Linux and macOS script. Your settings stay.
