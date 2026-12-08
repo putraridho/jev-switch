@@ -68,5 +68,28 @@ class Scope(unittest.TestCase):
         self.assertEqual(got["specs"], "settings.spec.ts")
 
 
+class CiScope(unittest.TestCase):
+    def ci(self, *files):
+        return gate_scope.ci_scope(run(*files))
+
+    def test_everything_or_an_engine_crate_runs_the_whole_gate(self):
+        for files in ((), ("Cargo.toml",), ("crates/turn/src/lib.rs",)):
+            self.assertEqual(self.ci(*files), {"full": "1", "screens": "1"}, files)
+
+    def test_docs_only_run_nothing_heavy(self):
+        got = self.ci("docs/guide.md", "README.md")
+        self.assertEqual((got["full"], got["engine"], got["flashboard"], got["ui"], got["pty"], got["screens"]),
+                         ("0", "", "", "0", "0", "0"))
+
+    def test_a_flashboard_crate_runs_every_flashboard_crate(self):
+        got = self.ci("dashboard/crates/chat-core/src/lib.rs")
+        self.assertEqual(got["flashboard"], " ".join(sorted(gate_scope.FLASHBOARD)))
+        self.assertEqual((got["engine"], got["screens"]), ("", "0"))
+
+    def test_ui_runs_every_screen_in_its_own_job(self):
+        got = self.ci("dashboard/src/lib/components/chat/Composer.svelte")
+        self.assertEqual((got["ui"], got["screens"], got["specs"]), ("1", "1", ""))
+
+
 if __name__ == "__main__":
     unittest.main()

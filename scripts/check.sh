@@ -24,12 +24,19 @@ if [ -z "${RUSTC_WRAPPER:-}" ] && command -v sccache >/dev/null 2>&1; then
     export RUSTC_WRAPPER=sccache
 fi
 
-# CI runs every step. A local run tests what this branch changed since origin/main
+# CI runs every step, but a pull request's run (JEV_CHECK_SCOPE=ci) skips the areas the branch
+# did not touch. A local run tests what this branch changed since origin/main
 # (scripts/gate_scope.py); JEV_CHECK_ALL=1 runs every step locally too.
 full=1 engine='' flashboard='' ui=1 pty=1 specs=''
-if [ -z "${CI:-}" ] && [ "${JEV_CHECK_ALL:-}" != 1 ] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    eval "$(python3 -I scripts/gate_scope.py)"
+if [ "${JEV_CHECK_ALL:-}" != 1 ] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    if [ -z "${CI:-}" ]; then
+        eval "$(python3 -I scripts/gate_scope.py)"
+    elif [ "${JEV_CHECK_SCOPE:-}" = ci ]; then
+        eval "$(python3 -I scripts/gate_scope.py --ci)"
+    fi
 fi
+# CI checks the UI in its own job, beside this one.
+if [ "${JEV_CHECK_UI:-on}" = off ]; then ui=0; fi
 if [ "$full" = 1 ]; then
     echo '==> Scope: every step'
 else
@@ -111,12 +118,9 @@ fi
 
 echo '==> Flashboard UI: types, lint and unit tests'
 if [ "$ui" != 1 ]; then
-    echo 'Unchanged, skipped.'
+    echo 'Unchanged or checked elsewhere, skipped.'
 elif command -v pnpm >/dev/null 2>&1; then
-    pnpm --dir dashboard install --frozen-lockfile
-    pnpm --dir dashboard check
-    pnpm --dir dashboard lint
-    pnpm --dir dashboard test
+    scripts/check-ui.sh
 else
     echo 'Skipping the Flashboard UI checks: pnpm is not installed (CI installs it).'
 fi
@@ -231,4 +235,4 @@ print("Architecture baseline totals did not increase.")
 PY
 fi
 
-if [ "$full" = 1 ]; then echo 'Gate passed (full).'; else echo 'Gate passed (scoped to this branch; CI runs every step).'; fi
+if [ "$full" = 1 ]; then echo 'Gate passed (full).'; else echo 'Gate passed (scoped to this branch; CI on main runs every step).'; fi
