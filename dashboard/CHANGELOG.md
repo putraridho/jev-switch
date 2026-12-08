@@ -10,6 +10,7 @@ Switch sessions while the agent works, and readable replies around tool calls.
 - **Flashboard is open source under the Apache License 2.0.** Its installers now carry the licence.
 - **Uninstall from the Windows installer.** `dashboard/scripts/install-flashboard.ps1 -Uninstall` runs the uninstaller Windows registered for Flashboard (the NSIS or MSI one, whichever installed it) and removes a leftover per-user copy, like `--uninstall` on the Linux and macOS script. Your settings stay.
 - **Chat replies no longer run sentences together.** Text the agent wrote between tool calls was glued into one line ("…let me check the format:It builds with no warnings."), both while it streamed and in the finished reply, and so in what you copied. Each piece is now its own paragraph.
+- **Check for updates works again.** **Settings → Diagnostics → Check now** (and the check after startup) said "Could not reach GitHub or verify the download." even online: the list of every release in the repository had grown past the size Flashboard accepts. It now asks GitHub for the Flashboard tags and then reads only the newest Flashboard release, so the answer stays small. Flashboard 0.2.2 and older still show the error; update them once with the install script or a new installer.
 
 ## 0.2.2
 

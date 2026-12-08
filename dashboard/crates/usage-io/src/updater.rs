@@ -4,10 +4,11 @@
 //! a package manager or installer owns (`.deb`, `.rpm`, `.dmg`, `.exe`) gets the verified new
 //! package saved to the Downloads folder.
 
-use crate::http::HttpClient;
+use crate::http::{HttpClient, FLASHBOARD_TAG_PREFIX};
 use flate2::read::GzDecoder;
 use jev_usage_core::ipc::CommandError;
 use jev_usage_core::update::{Semver, UpdateInfo, UpdateResult};
+use jev_usage_core::usage::Unavailable;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::io::Read;
@@ -189,32 +190,47 @@ struct GhAsset {
     browser_download_url: String,
 }
 
-/// Parses the newest `flashboard-v*` release from GitHub's `/releases` JSON array, picking the
-/// file that updates a copy installed as `kind` on `platform`.
-pub fn parse_latest_release(
+#[derive(Deserialize)]
+struct GhRef {
+    #[serde(rename = "ref")]
+    name: String,
+}
+
+/// How many of the newest tags an update check tries before giving up, when a tag has no
+/// published release yet (its release workflow is still running) or is a prerelease.
+const MAX_TAGS_TRIED: usize = 3;
+
+/// The `flashboard-v*` tags in GitHub's `git/matching-refs/tags/flashboard-v` JSON, newest
+/// version first; tags that are not a plain `X.Y.Z` version are skipped.
+pub fn parse_flashboard_tags(json: &[u8]) -> Vec<(Semver, String)> {
+    let refs: Vec<GhRef> = serde_json::from_slice(json).unwrap_or_default();
+    let mut tags: Vec<(Semver, String)> = refs
+        .into_iter()
+        .filter_map(|r| {
+            let tag = r.name.strip_prefix("refs/tags/")?;
+            let version = Semver::parse(tag.strip_prefix(FLASHBOARD_TAG_PREFIX)?)?;
+            Some((version, tag.to_owned()))
+        })
+        .collect();
+    tags.sort_by_key(|(version, _)| std::cmp::Reverse(*version));
+    tags
+}
+
+/// Parses one Flashboard release from GitHub's `/releases/tags/{tag}` JSON, picking the file
+/// that updates a copy installed as `kind` on `platform`. `None` for a draft, a prerelease or a
+/// release that is not a Flashboard version.
+pub fn parse_release(
     json: &[u8],
     current: &str,
     platform: &str,
     kind: InstallKind,
 ) -> Option<ReleaseAsset> {
     let cur = Semver::parse(current)?;
-    let releases: Vec<GhRelease> = serde_json::from_slice(json).ok()?;
-    let mut best: Option<(Semver, GhRelease)> = None;
-    for rel in releases {
-        if rel.draft || rel.prerelease {
-            continue;
-        }
-        let Some(ver_str) = rel.tag_name.strip_prefix("flashboard-v") else {
-            continue;
-        };
-        let Some(parsed) = Semver::parse(ver_str) else {
-            continue;
-        };
-        if best.as_ref().is_none_or(|(b, _)| parsed > *b) {
-            best = Some((parsed, rel));
-        }
+    let rel: GhRelease = serde_json::from_slice(json).ok()?;
+    if rel.draft || rel.prerelease {
+        return None;
     }
-    let (latest, rel) = best?;
+    let latest = Semver::parse(rel.tag_name.strip_prefix(FLASHBOARD_TAG_PREFIX)?)?;
     let want = expected_asset_name(platform, kind, &rel.tag_name, latest);
     let asset = want
         .as_deref()
@@ -234,22 +250,33 @@ pub fn parse_latest_release(
     })
 }
 
-/// Checks GitHub for the newest `flashboard-v*` release.
+/// Checks GitHub for the newest `flashboard-v*` release: lists the Flashboard tags, then reads
+/// the release of the newest one that has a published, non-prerelease release.
 pub async fn check_for_update(
     http: &HttpClient,
     current_version: &str,
 ) -> Result<ReleaseAsset, CommandError> {
-    let body = http
-        .get_flashboard_releases()
+    let tags = http
+        .get_flashboard_tags()
         .await
         .map_err(|_| CommandError::Internal)?;
-    parse_latest_release(
-        &body,
-        current_version,
-        current_platform(),
-        current_install_kind(),
-    )
-    .ok_or(CommandError::Internal)
+    for (_, tag) in parse_flashboard_tags(&tags).iter().take(MAX_TAGS_TRIED) {
+        let body = match http.get_flashboard_release(tag).await {
+            Ok(body) => body,
+            // GitHub answers 404 for a tag whose release is not published yet.
+            Err(Unavailable::Protocol) => continue,
+            Err(_) => return Err(CommandError::Internal),
+        };
+        if let Some(release) = parse_release(
+            &body,
+            current_version,
+            current_platform(),
+            current_install_kind(),
+        ) {
+            return Ok(release);
+        }
+    }
+    Err(CommandError::Internal)
 }
 
 /// Verifies `bytes` against a `sha256sum` / `shasum -a 256` file (`<hex>  <filename>`).
@@ -436,6 +463,61 @@ mod tests {
         assert!(verify_sha256(data, line.as_bytes()));
         assert!(!verify_sha256(b"tampered", line.as_bytes()));
         assert!(!verify_sha256(data, b"not-a-hash  file\n"));
+    }
+
+    #[test]
+    fn tags_come_newest_version_first_and_skip_other_refs() {
+        let json = br#"[
+            {"ref":"refs/tags/flashboard-v0.2.2"},
+            {"ref":"refs/tags/flashboard-v0.10.0"},
+            {"ref":"refs/tags/flashboard-v0.3.0"},
+            {"ref":"refs/tags/flashboard-vnext"},
+            {"ref":"refs/heads/flashboard-v9.9.9"}
+        ]"#;
+        let tags: Vec<String> = parse_flashboard_tags(json)
+            .into_iter()
+            .map(|(_, tag)| tag)
+            .collect();
+        assert_eq!(
+            tags,
+            [
+                "flashboard-v0.10.0",
+                "flashboard-v0.3.0",
+                "flashboard-v0.2.2"
+            ]
+        );
+        assert!(parse_flashboard_tags(b"not json").is_empty());
+    }
+
+    #[test]
+    fn one_release_gives_this_install_its_file_and_checksum() {
+        let json = br#"{"tag_name":"flashboard-v0.3.0","draft":false,"prerelease":false,"assets":[
+            {"name":"Flashboard_0.3.0_amd64.deb","browser_download_url":"https://x/deb"},
+            {"name":"Flashboard_0.3.0_amd64.deb.sha256","browser_download_url":"https://x/sha"}
+        ]}"#;
+        let release = parse_release(json, "0.2.2", "linux-x86_64", InstallKind::Deb);
+        let release = release.as_ref();
+        assert_eq!(release.map(|r| r.available), Some(true));
+        assert_eq!(
+            release.and_then(|r| r.asset_url.as_deref()),
+            Some("https://x/deb")
+        );
+        assert_eq!(
+            release.and_then(|r| r.sha256_url.as_deref()),
+            Some("https://x/sha")
+        );
+        let same = parse_release(json, "0.3.0", "linux-x86_64", InstallKind::Deb);
+        assert_eq!(same.map(|r| r.available), Some(false));
+        let pre = br#"{"tag_name":"flashboard-v0.4.0","prerelease":true}"#;
+        assert_eq!(
+            parse_release(pre, "0.3.0", "linux-x86_64", InstallKind::Deb),
+            None
+        );
+        let other = br#"{"tag_name":"v1.37.0"}"#;
+        assert_eq!(
+            parse_release(other, "0.3.0", "linux-x86_64", InstallKind::Deb),
+            None
+        );
     }
 
     #[test]
