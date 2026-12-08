@@ -7,6 +7,7 @@ resolver = "2"
 [workspace.package]
 version = "1.36.0"
 edition = "2021"
+license = "Apache-2.0"
 
 [workspace.dependencies]
 tokio = { version = "1", features = ["time", "macros", "rt-multi-thread", "io-std", "io-util", "process", "sync", "signal"] }
@@ -28,6 +29,7 @@ name = "jev-router"
 publish = false
 version = "1.36.0"
 edition = "2021"
+license.workspace = true
 description = "A Jev-gated router for Claude Code: a gateway for jev-claude that routes between Claude models, and jev-code, a terminal agent that routes across Claude, Codex, Gemini, Grok and DeepSeek with failover and orchestration."
 
 [lib]

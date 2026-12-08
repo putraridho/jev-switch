@@ -52,7 +52,7 @@ allow = [
 ]
 confidence-threshold = 0.8
 
-# The workspace's own crates have no licence field. Unpublished (`publish = false`) crates
+# The workspace's own crates are Apache-2.0 (see LICENSE). Unpublished (`publish = false`) crates
 # are not checked.
 [licenses.private]
 ignore = true
