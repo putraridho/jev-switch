@@ -211,6 +211,7 @@ async fn run_prompt(session: Arc<Session>, session_id: String, typed: String, wh
     engine.set_mode(*session.mode.lock().unwrap_or_else(PoisonError::into_inner));
     engine.read_prompt_route(&typed);
     let mut ui = AcpUi::new(peer, session_id, session.dir.clone());
+    ui.rolled_back(&engine.notice_rollback());
     let report = engine.run_cancellable(&whole, &mut ui, &cancel).await;
     ui.finish(&report);
     cancel.cancel();

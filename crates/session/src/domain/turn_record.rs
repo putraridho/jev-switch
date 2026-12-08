@@ -14,6 +14,9 @@ pub struct TurnRecord {
     pub ok: bool,
 }
 
+/// What files put back from outside (an editor checkpoint) say in the next catch-up.
+pub const ROLLBACK_NOTE: &str = "(these files were rolled back outside this conversation; earlier edits to them are gone, so read them again)";
+
 /// What the next catch-up says about an undone turn.
 pub const UNDO_NOTE: &str = "(the user undid the changes of the previous turn)";
 

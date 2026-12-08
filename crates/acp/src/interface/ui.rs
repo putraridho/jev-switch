@@ -106,6 +106,13 @@ impl AcpUi {
         self.update(Update::ToolCallUpdate(ToolCall { tool_call_id: id, content: vec![diff], ..ToolCall::default() }));
     }
 
+    /// The editor put files back since the last turn.
+    pub fn rolled_back(&mut self, files: &[String]) {
+        if !files.is_empty() {
+            self.say(&format!("rolled back since the last turn: {}; starting fresh provider sessions", files.join(", ")));
+        }
+    }
+
     /// After the engine returns: close what is still open and say anything not yet shown.
     pub fn finish(&mut self, report: &TurnReport) {
         while !self.open.is_empty() {

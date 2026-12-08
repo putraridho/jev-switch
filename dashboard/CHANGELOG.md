@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.3
+
+Switching chat sessions is instant.
+
 - **Switching sessions is instant, even long ones.** Opening a saved session drew every turn at once, so a long one took over a second to appear (about 1.4 s for 150 turns); it now draws the latest turns straight away (about 0.14 s) and brings the earlier ones in as you scroll up, or with **Show earlier turns**. The sessions list no longer holds the switch while it refreshes, and opening a session in another folder starts the agent there once instead of twice.
 - **A slow open shows in the chat, not the sessions list.** The session you picked is marked in the list at once, and if it takes a moment to load, the chat panel says "Opening …" instead of the list row fading.
 

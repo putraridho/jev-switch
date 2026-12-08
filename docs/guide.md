@@ -1256,8 +1256,7 @@ Point the editor at that path with no arguments. In Zed, add to `settings.json`:
 | Streamed answers, tool calls and edit diffs                           | The editor's MCP servers (a note goes to stderr)                 |
 | Approvals as the editor's own prompts; modes ask, edit, plan and auto | Reloading a session after the editor restarts                    |
 | Cancel                                                                | A mode change during a turn (it applies to the next one)         |
-|                                                                       | Noticing that the editor rolled files back                       |
-|                                                                       | Orchestration workers and separate worktrees                     |
+| Noticing that the editor rolled files back                           | Orchestration workers and separate worktrees                     |
 
 Automatic routing uses the verified CLIs (Claude Code and Codex) plus any you name in
 `JEV_BETA_PROVIDERS`. It has been tested against a fake `claude`, not yet inside a real editor.

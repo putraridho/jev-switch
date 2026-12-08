@@ -4,6 +4,11 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.38.0
+
+Use jev from your editor (experimental).
+
+- **`jev-acp` notices an editor rollback.** If files an earlier turn changed are put back, it says so and starts fresh provider sessions, so no model carries on as if its edits were still there.
 - **`jev-acp`, experimental: use jev from editors that speak the Agent Client Protocol.** Build it with `cargo build --release --bin jev-acp` and point Zed or T3 Code at it; each prompt is routed and run in the editor's folder, with approvals asked by the editor. It is not in the installers yet. See "Editors over ACP" in the guide for what works.
 
 ## 1.37.1

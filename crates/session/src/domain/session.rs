@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use super::catch_up::{self, char_count, CHARS_PER_TOKEN};
-use super::turn_record::{TurnRecord, INTERRUPTED_NOTE, UNDO_NOTE};
+use super::turn_record::{TurnRecord, INTERRUPTED_NOTE, ROLLBACK_NOTE, UNDO_NOTE};
 use jev_shared::ProviderId;
 
 /// The conversation as the router saw it, plus what each provider's own CLI
@@ -207,6 +207,23 @@ impl Sessions {
             provider,
             model,
             reply: UNDO_NOTE.into(),
+            tools: Vec::new(),
+            ok: false,
+        });
+    }
+
+    /// Files were rolled back from outside. Every CLI session still believes in its edits,
+    /// so all are forgotten: the next prompt on any provider starts a fresh one that is
+    /// given the conversation and this note.
+    pub fn record_rollback(&mut self, files: &[String]) {
+        let (provider, model) = self.log.last().map_or((ProviderId::Claude, String::new()), |r| (r.provider, r.model.clone()));
+        self.ids.clear();
+        self.seen.clear();
+        self.log.push(TurnRecord {
+            prompt: "(rollback)".into(),
+            provider,
+            model,
+            reply: format!("{ROLLBACK_NOTE}: {}", files.join(", ")),
             tools: Vec::new(),
             ok: false,
         });

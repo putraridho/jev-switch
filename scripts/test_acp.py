@@ -72,6 +72,11 @@ def said(updates):
     return "".join(u["content"]["text"] for u in updates if u["sessionUpdate"] == "agent_message_chunk")
 
 
+def cli_args(world):
+    with open(os.path.join(world.pids, "args.txt")) as f:
+        return f.read().split()
+
+
 def main():
     server, url = start_jev()
     world = World(url, "acp")
@@ -110,6 +115,19 @@ def main():
         editor.send({"method": "session/cancel", "params": {"sessionId": session}})
         reply, _, _ = editor.until(call)
         assert reply["result"]["stopReason"] == "cancelled", reply
+
+        made = os.path.join(world.repo, "new.txt")
+        editor.prompt(session, "please edit", choose="allow")
+        assert os.path.exists(made), "the fake turn creates a file"
+        _, updates, _ = editor.prompt(session, "explain this file")
+        assert "rolled back" not in said(updates), said(updates)
+        assert "--resume" in cli_args(world), cli_args(world)
+        os.remove(made)
+        _, updates, _ = editor.prompt(session, "explain this file")
+        assert "rolled back since the last turn: new.txt" in said(updates), said(updates)
+        assert "--resume" not in cli_args(world), "a stale provider session is not resumed"
+        _, updates, _ = editor.prompt(session, "explain this file")
+        assert "rolled back" not in said(updates), "said once"
 
         reply, _, _ = editor.until(editor.call("session/set_mode", {"sessionId": session, "modeId": "plan"}))
         assert reply["result"] == {}, reply

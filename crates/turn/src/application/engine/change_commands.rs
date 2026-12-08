@@ -1,6 +1,9 @@
 //! `/diff`, `/undo` and `/rewind`: what the last turns changed.
 
+use std::collections::{HashMap, HashSet};
+
 use jev_changes::application::undo_turn::undo;
+use jev_changes::domain::rollback::{rolled_back, Now};
 use jev_changes::application::ports::WorkingTree;
 use std::sync::Arc;
 use jev_changes::domain::change_set::ChangeSummary;
@@ -43,6 +46,47 @@ impl Engine {
         }
         self.last_changes = self.change_history.last().cloned();
         Ok(done)
+    }
+
+    /// Whether the files of earlier turns were put back from outside since (an editor
+    /// restoring a checkpoint). If so every provider session is forgotten, those files stop
+    /// being something `/undo` offers, and they are returned. Blocking (a few git runs).
+    pub fn notice_rollback(&mut self) -> Vec<String> {
+        let files = self.rolled_back_files().unwrap_or_default();
+        if files.is_empty() {
+            return files;
+        }
+        for turn in &mut self.change_history {
+            turn.files.retain(|f| !files.contains(&f.path));
+        }
+        self.change_history.retain(|turn| !turn.files.is_empty());
+        self.last_changes = self.change_history.last().cloned();
+        self.routing.warm = None;
+        self.sessions.record_rollback(&files);
+        self.save_quietly();
+        files
+    }
+
+    fn rolled_back_files(&self) -> Option<Vec<String>> {
+        let tree = self.working_tree.as_ref()?;
+        if self.change_history.is_empty() {
+            return None;
+        }
+        let root = tree.repo_root(&self.dir)?;
+        let now = tree.snapshot(&self.dir)?;
+        let mut differs: HashMap<String, HashSet<String>> = HashMap::new();
+        for turn in &self.change_history {
+            for id in [&turn.before, &turn.after] {
+                if !differs.contains_key(id) {
+                    differs.insert(id.clone(), tree.paths_differing(&root, id, &now.tree)?.into_iter().collect());
+                }
+            }
+        }
+        let touched: Vec<&str> = self.change_history.iter().flat_map(|t| &t.files).flat_map(|f| std::iter::once(&f.path).chain(&f.old_path)).map(String::as_str).collect();
+        let tracked = tree.paths_in_tree(&root, &now.tree, &touched)?;
+        let mut present = tracked.clone();
+        present.extend(now.untracked.keys().cloned());
+        Some(rolled_back(&self.change_history, &Now { tracked: &tracked, present: &present, differs: &differs }))
     }
 
     /// The user changed the working tree on purpose (a hunk reverted in `/diff --review`):

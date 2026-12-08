@@ -2,6 +2,7 @@ pub mod change_set;
 pub mod diff_parse;
 pub mod file_change;
 pub mod new_file_diff;
+pub mod rollback;
 pub mod safe_path;
 pub mod snapshot;
 pub mod turn_activity;
