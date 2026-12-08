@@ -30,7 +30,7 @@ cargo run --bin code               # run jev-code from source
 ```
 
 - Use `changed` while iterating; run the full suite and `pty` only at the end.
-- Land through `scripts/land.sh`, not a direct push to main: CI gates the branch first. A pull request's run skips whole areas the branch did not touch (`scripts/gate_scope.py --ci`: an engine change runs everything, a UI change runs the whole Playwright screen suite in four shards); a push to main runs every step.
+- Land through `scripts/land.sh`, not a direct push to main: CI gates the branch first. A pull request's run skips whole areas the branch did not touch (`scripts/gate_scope.py --ci`: an engine change runs everything, a UI change runs the whole Playwright screen suite in eight shards); a push to main runs every step. CI spreads `check.sh` over parallel jobs with `JEV_CHECK_STEPS` (engine-clippy, engine-tests, flashboard, ui, pty, scripts).
 - Screen baselines: `*-chromium-linux.png` are local (desktop Chrome); `*-chromium-linux-ci.png` are CI's (pinned Playwright image). After a visual change, update the local ones with `--update-snapshots` and push the branch to `baselines/<name>` to have CI commit its own; fast-forward to that commit before landing.
 - One heavy build at a time: `check.sh` takes a machine-wide lock (`~/.cache/jev-heavy.lock`) and waits for another gate to finish. It uses `sccache` when installed; link with mold via `~/.cargo/config.toml` (CI uses `rui314/setup-mold`).
 - CI (`.github/workflows/ci.yml`) builds and tests with `RUSTFLAGS=-D warnings` on Linux and macOS: fix every warning. There is no rustfmt/clippy config.

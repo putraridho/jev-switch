@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
-# Flashboard UI: types, lint and unit tests. scripts/check.sh runs it; CI runs it in its own job.
+# Flashboard UI: types, lint and unit tests. scripts/check.sh runs them all; CI runs each in its
+# own job: scripts/check-ui.sh [check] [lint] [test]
 set -eu
+[ "$#" -gt 0 ] || set -- check lint test
 pnpm --dir dashboard install --frozen-lockfile
-pnpm --dir dashboard check
-pnpm --dir dashboard lint
-pnpm --dir dashboard test
+for step in "$@"; do
+    case "$step" in
+        check | lint | test) pnpm --dir dashboard "$step" ;;
+        *) echo "Usage: scripts/check-ui.sh [check] [lint] [test]" >&2; exit 2 ;;
+    esac
+done

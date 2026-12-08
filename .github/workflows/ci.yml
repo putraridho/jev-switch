@@ -26,7 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       full: ${{ steps.scope.outputs.full }}
-      rust: ${{ steps.scope.outputs.rust }}
+      flashboard: ${{ steps.scope.outputs.flashboard }}
+      pty: ${{ steps.scope.outputs.pty }}
       ui: ${{ steps.scope.outputs.ui }}
       screens: ${{ steps.scope.outputs.screens }}
     steps:
@@ -40,48 +41,91 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             eval "$(python3 -I scripts/gate_scope.py --ci)"
           fi
-          rust=0
-          if [ "$full" = 1 ] || [ -n "$engine$flashboard" ] || [ "$pty" = 1 ]; then rust=1; fi
-          printf 'full=%s\nrust=%s\nui=%s\nscreens=%s\n' "$full" "$rust" "$ui" "$screens" | tee -a "$GITHUB_OUTPUT"
+          if [ "$full" = 1 ] || [ -n "$flashboard" ]; then flashboard=1; else flashboard=0; fi
+          printf 'full=%s\nflashboard=%s\npty=%s\nui=%s\nscreens=%s\n' "$full" "$flashboard" "$pty" "$ui" "$screens" | tee -a "$GITHUB_OUTPUT"
 
-  test:
-    # The gate (scripts/check.sh) without the UI checks, which run in the `ui` job beside it.
-    # On a pull request it skips the areas the branch did not touch; its quick script checks
-    # always run.
-    name: build and test (ubuntu-latest)
+  # The gate (scripts/check.sh) spread over parallel jobs, one step each (JEV_CHECK_STEPS). On a
+  # pull request each step still skips what the branch did not touch (JEV_CHECK_SCOPE=ci).
+  engine:
+    name: engine ${{ matrix.step }} (ubuntu-latest)
     needs: scope
+    if: needs.scope.outputs.full == '1'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        step: [clippy, tests]
     env:
       JEV_CHECK_SCOPE: ${{ github.event_name == 'pull_request' && 'ci' || '' }}
-      JEV_CHECK_UI: "off"
+      JEV_CHECK_STEPS: engine-${{ matrix.step }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@master
-        if: needs.scope.outputs.rust == '1'
+      - uses: ./.github/actions/rust
         with:
-          toolchain: 1.95.0
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-        if: needs.scope.outputs.rust == '1'
-      # mold links several times faster than the default linker.
-      - uses: rui314/setup-mold@v1
-        if: needs.scope.outputs.rust == '1'
-      # Flashboard's Tauri shell links against WebKitGTK.
-      - name: Flashboard system libraries
-        if: needs.scope.outputs.rust == '1'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev \
-            libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
+          key: ${{ matrix.step }}
+      - run: scripts/check.sh
+
+  pty:
+    name: terminal UX (ubuntu-latest)
+    needs: scope
+    if: needs.scope.outputs.pty == '1'
+    runs-on: ubuntu-latest
+    env:
+      JEV_CHECK_SCOPE: ${{ github.event_name == 'pull_request' && 'ci' || '' }}
+      JEV_CHECK_STEPS: pty
+      # The scenarios mostly wait on a terminal, so twice as many as the runner's cores.
+      JEV_PTY_JOBS: "8"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/rust
+      - run: scripts/check.sh
+
+  flashboard:
+    name: flashboard crates (ubuntu-latest)
+    needs: scope
+    if: needs.scope.outputs.flashboard == '1'
+    runs-on: ubuntu-latest
+    env:
+      JEV_CHECK_SCOPE: ${{ github.event_name == 'pull_request' && 'ci' || '' }}
+      JEV_CHECK_STEPS: flashboard
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/rust
+      # Flashboard's Tauri shell links against WebKitGTK; the packages are cached between runs.
+      - uses: awalsh128/cache-apt-pkgs-action@v1
+        with:
+          packages: libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
+          version: 1
+      - run: scripts/check.sh
+
+  scripts:
+    # The quick script checks: no build needed.
+    name: script checks
+    needs: scope
+    runs-on: ubuntu-latest
+    env:
+      JEV_CHECK_STEPS: scripts
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - run: scripts/check.sh
 
   ui:
-    name: flashboard UI (types, lint, unit tests)
+    name: flashboard UI ${{ matrix.step }}
     needs: scope
     if: needs.scope.outputs.ui == '1'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        step: [check, lint, test]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -92,14 +136,14 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: dashboard/pnpm-lock.yaml
-      - run: scripts/check-ui.sh
+      - run: scripts/check-ui.sh ${{ matrix.step }}
 
   screens:
     # Every Flashboard screen spec against the built UI, in the pinned Playwright image so the
-    # pixels are the same on every run, split over four runners. A local gate runs only the
-    # specs its change can affect. Its baselines are the `*-ci.png` files: refresh them with
-    # the screens-baselines workflow.
-    name: flashboard screens (playwright image, ${{ matrix.shard }}/4)
+    # pixels are the same on every run, split over eight runners of four workers each. A local
+    # gate runs only the specs its change can affect. Its baselines are the `*-ci.png` files:
+    # refresh them with the screens-baselines workflow.
+    name: flashboard screens (playwright image, ${{ matrix.shard }}/8)
     needs: scope
     if: needs.scope.outputs.screens == '1'
     runs-on: ubuntu-latest
@@ -107,7 +151,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       FLASHBOARD_SNAPSHOTS: ci
     steps:
@@ -117,7 +161,7 @@ jobs:
           package_json_file: dashboard/package.json
       - run: pnpm --dir dashboard install --frozen-lockfile
       - run: pnpm --dir dashboard build
-      - run: pnpm --dir dashboard test:screens --shard=${{ matrix.shard }}/4
+      - run: pnpm --dir dashboard test:screens --shard=${{ matrix.shard }}/8 --workers=4
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
