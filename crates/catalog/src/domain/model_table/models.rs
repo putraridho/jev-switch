@@ -12,6 +12,11 @@ pub const MODEL_TOP: &str = "claude-fable-5-2";
 
 const K: u64 = 1_000;
 const M: u64 = 1_000_000;
+/// Gemini 4 Neon's window in Antigravity, which jev-code runs it through: "up to 512K context"
+/// in Antigravity's model docs (https://antigravity.google/docs/models, read Dec 2026) and in
+/// Google's launch post of Nov 18, 2026. The Neon model card's 1M is the API's limit, not
+/// Antigravity's.
+const NEON_IN_ANTIGRAVITY: u64 = 512 * K;
 
 const fn spec(
     provider: ProviderId,
@@ -21,7 +26,12 @@ const fn spec(
     context_tokens: u64,
     very_hard_only: bool,
 ) -> ModelSpec {
-    ModelSpec { provider, id, tier, billing, context_tokens, very_hard_only }
+    ModelSpec { provider, id, tier, billing, context_tokens, very_hard_only, routed: true }
+}
+
+/// A model a newer one of its line replaces (see [`ModelSpec::routed`]).
+const fn superseded(spec: ModelSpec) -> ModelSpec {
+    ModelSpec { routed: false, ..spec }
 }
 
 use Billing::{Credits, PerToken, Subscription};
@@ -29,49 +39,52 @@ use ProviderId::{Claude, Codex, DeepSeek, Gemini, Grok};
 use Tier::{Everyday, Light, Top};
 
 /// Facts verified against the provider CLIs, caches and API endpoints on 2026-12-01.
-/// Ids are unique across providers, which lets the chain tables below name a model by id
-/// alone. The older Claude models (Fable 5.1 down to Haiku 4.5, from Anthropic's model list
-/// on 2026-12-04) come after the current ones and no chain names them: they can be picked
-/// with `/model` and are a last fallback, never the router's choice ahead of a current model.
-/// Mythos is left out because only verified organizations can use it. DeepSeek Flash also serves Light work; it is listed once and Light-task chains
-/// simply include it.
+/// Ids are unique across providers. The older Claude models (Fable 5.1 down to Haiku 4.5, from
+/// Anthropic's model list on 2026-12-04), GPT-6 Sol and the GPT-5.6 line are superseded: they
+/// come after the current ones, can be picked with `/model` and are a last fallback, never the
+/// router's choice. Mythos is left out because only verified organizations can use it.
+/// Gemini 4 Argon and Gemini 3.8 Flash left Antigravity's consumer plans around 2026-11-30 and
+/// remain on Enterprise (Antigravity's model docs; FourWeekMBA,
+/// https://fourweekmba.com/ai-google-antigravitys-free-tier-drops-from-5-models-to-1/): they
+/// stay listed, and a login whose model list lacks them simply cannot use them. DeepSeek Flash
+/// is an everyday model that light work may also use (see `evidence::tiers`).
 static MODELS: &[ModelSpec] = &[
     spec(Claude, "claude-opus-5-5", Top, Subscription, M, false),
     spec(Claude, "claude-sonnet-5-5", Everyday, Subscription, M, false),
     spec(Claude, "claude-haiku-5-5", Light, Subscription, M, false),
     spec(Claude, "claude-fable-5-2", Top, Credits, M, true),
-    spec(Claude, "claude-fable-5-1", Top, Credits, M, true),
-    spec(Claude, "claude-fable-5", Top, Credits, M, true),
-    spec(Claude, "claude-opus-5", Top, Subscription, M, false),
-    spec(Claude, "claude-opus-4-8", Top, Subscription, M, false),
-    spec(Claude, "claude-opus-4-7", Top, Subscription, M, false),
-    spec(Claude, "claude-opus-4-6", Top, Subscription, M, false),
-    spec(Claude, "claude-sonnet-5", Everyday, Subscription, M, false),
-    spec(Claude, "claude-sonnet-4-6", Everyday, Subscription, M, false),
-    spec(Claude, "claude-haiku-4-5", Light, Subscription, 200 * K, false),
+    superseded(spec(Claude, "claude-fable-5-1", Top, Credits, M, true)),
+    superseded(spec(Claude, "claude-fable-5", Top, Credits, M, true)),
+    superseded(spec(Claude, "claude-opus-5", Top, Subscription, M, false)),
+    superseded(spec(Claude, "claude-opus-4-8", Top, Subscription, M, false)),
+    superseded(spec(Claude, "claude-opus-4-7", Top, Subscription, M, false)),
+    superseded(spec(Claude, "claude-opus-4-6", Top, Subscription, M, false)),
+    superseded(spec(Claude, "claude-sonnet-5", Everyday, Subscription, M, false)),
+    superseded(spec(Claude, "claude-sonnet-4-6", Everyday, Subscription, M, false)),
+    superseded(spec(Claude, "claude-haiku-4-5", Light, Subscription, 200 * K, false)),
     spec(Codex, "gpt-6.2-astra", Top, Subscription, 272 * K, true),
     spec(Codex, "gpt-6.2-sol", Top, Subscription, 500 * K, false),
     spec(Codex, "gpt-6.1-sol", Top, Subscription, 500 * K, false),
     spec(Codex, "gpt-6.1-terra", Everyday, Subscription, 500 * K, false),
     spec(Codex, "gpt-6-astra", Top, Subscription, 272 * K, true),
-    spec(Codex, "gpt-6-sol", Top, Subscription, 272 * K, false),
+    superseded(spec(Codex, "gpt-6-sol", Top, Subscription, 272 * K, false)),
     spec(Codex, "gpt-6-luna", Light, Subscription, 272 * K, false),
-    spec(Codex, "gpt-5.6-sol", Top, Subscription, 272 * K, false),
-    spec(Codex, "gpt-5.6-terra", Everyday, Subscription, 272 * K, false),
-    spec(Codex, "gpt-5.6-luna", Light, Subscription, 272 * K, false),
+    superseded(spec(Codex, "gpt-5.6-sol", Top, Subscription, 272 * K, false)),
+    superseded(spec(Codex, "gpt-5.6-terra", Everyday, Subscription, 272 * K, false)),
+    superseded(spec(Codex, "gpt-5.6-luna", Light, Subscription, 272 * K, false)),
     spec(Gemini, "gemini-4-carbon-high", Top, Subscription, M, true),
     spec(Gemini, "gemini-4-carbon-medium", Top, Subscription, M, true),
     spec(Gemini, "gemini-4-carbon-low", Top, Subscription, M, true),
-    spec(Gemini, "gemini-4-neon-high", Top, Subscription, M, false),
-    spec(Gemini, "gemini-4-neon-xhigh", Top, Subscription, M, false),
-    spec(Gemini, "gemini-4-neon-medium", Top, Subscription, M, false),
-    spec(Gemini, "gemini-4-neon-low", Top, Subscription, M, false),
+    spec(Gemini, "gemini-4-neon-high", Top, Subscription, NEON_IN_ANTIGRAVITY, false),
+    spec(Gemini, "gemini-4-neon-xhigh", Top, Subscription, NEON_IN_ANTIGRAVITY, false),
+    spec(Gemini, "gemini-4-neon-medium", Top, Subscription, NEON_IN_ANTIGRAVITY, false),
+    spec(Gemini, "gemini-4-neon-low", Top, Subscription, NEON_IN_ANTIGRAVITY, false),
     spec(Gemini, "gemini-4-hydrogen-high", Everyday, Subscription, M, false),
     spec(Gemini, "gemini-4-hydrogen-xhigh", Everyday, Subscription, M, false),
     spec(Gemini, "gemini-4-hydrogen-medium", Everyday, Subscription, M, false),
     spec(Gemini, "gemini-4-hydrogen-low", Everyday, Subscription, M, false),
     spec(Gemini, "gemini-pro-orchestrator", Top, Subscription, M, false),
-    spec(Gemini, "gemini-pro-orchestrator-neon", Top, Subscription, M, false),
+    spec(Gemini, "gemini-pro-orchestrator-neon", Top, Subscription, NEON_IN_ANTIGRAVITY, false),
     spec(Gemini, "gemini-pro-orchestrator-argon", Top, Subscription, M, false),
     spec(Gemini, "claude-opus-5-5-high", Top, Subscription, M, false),
     spec(Gemini, "claude-opus-5-5-medium", Top, Subscription, M, false),
@@ -80,7 +93,7 @@ static MODELS: &[ModelSpec] = &[
     spec(Gemini, "claude-sonnet-5-5-medium", Everyday, Subscription, M, false),
     spec(Gemini, "claude-sonnet-5-5-low", Everyday, Subscription, M, false),
     spec(Gemini, "gemini-4-carbon", Top, Subscription, M, true),
-    spec(Gemini, "gemini-4-neon", Top, Subscription, M, false),
+    spec(Gemini, "gemini-4-neon", Top, Subscription, NEON_IN_ANTIGRAVITY, false),
     spec(Gemini, "gemini-4-argon", Top, Subscription, M, false),
     spec(Gemini, "gemini-4-hydrogen", Everyday, Subscription, M, false),
     spec(Gemini, "gemini-3.8-flash", Light, Subscription, M, false),
@@ -101,10 +114,11 @@ pub fn find(provider: ProviderId, id: &str) -> Option<&'static ModelSpec> {
     models().iter().find(|m| m.provider == provider && m.id == id)
 }
 
-/// Look a model up by id alone (ids are unique across providers). Only used for the
-/// built-in chain tables, so an unknown id is a programming error caught by tests.
+/// Look a model up by id alone (ids are unique across providers). Only for ids written in
+/// code, so an unknown id is a programming error caught by tests.
+#[cfg(test)]
 pub(super) fn by_id(id: &str) -> &'static ModelSpec {
-    models().iter().find(|m| m.id == id).unwrap_or_else(|| panic!("catalog chain names unknown model `{id}`"))
+    models().iter().find(|m| m.id == id).unwrap_or_else(|| panic!("unknown model `{id}`"))
 }
 
 /// Hard rules that no chain, override or fallback may break. Security work must

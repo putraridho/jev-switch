@@ -219,12 +219,12 @@ async fn failover_hands_off_partial_activity_and_keeps_it_after_success() {
 async fn every_failed_attempt_is_kept_and_handed_off_before_the_next_provider() {
     let mut fixture = rig(&[Claude, Codex, Gemini]);
     fixture.script(Claude, "printf 'TOOL:Edit claude.rs\nFAIL:usage limit reached|1794853451\n'");
-    fixture.script(Codex, "printf 'TOOL:Edit codex.rs\nFAIL:usage limit reached|1794853451\n'");
+    fixture.script(Gemini, "printf 'TOOL:Edit antigravity.rs\nFAIL:usage limit reached|1794853451\n'");
     let report = fixture.turn("finish the client", want(TaskType::Feature)).await;
     assert_eq!((report.status, report.attempts), (TurnStatus::Answered, 3));
     let started = fixture.started();
     let prompt = &started[2].prompt;
-    assert!(prompt.contains("claude.rs") && prompt.contains("codex.rs"), "{prompt}");
+    assert!(prompt.contains("claude.rs") && prompt.contains("antigravity.rs"), "{prompt}");
     let records = fixture.engine.sessions.records();
     assert_eq!(records.len(), 3);
     assert!(records[..2].iter().all(|record| !record.ok));

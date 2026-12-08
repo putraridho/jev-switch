@@ -13,7 +13,7 @@
 //! the work really changed (see `switch_gate`); within a provider an upgrade is
 //! immediate (quality) but a downgrade is delayed (cache), see `stickiness`.
 //!
-//! The rules live in the child modules (`task`, `pinned`, `auto`, `switch_gate`,
+//! The rules live in the child modules (`task`, `pinned`, `auto`, `situation`, `switch_gate`,
 //! `stickiness`); this file keeps the inputs, the outputs and the entry points.
 
 use self::auto::auto_choice;
@@ -169,9 +169,10 @@ pub struct RouteInput<'a> {
     pub plan_utilization: &'a dyn Fn(ProviderId) -> Option<f64>,
     /// Now, in ms since 1970: how much of the warm cache's window is left.
     pub now_ms: u64,
-    /// What accepted work says about each model; `None` keeps the static chains as they are.
+    /// What accepted work says about each model; `None` keeps the evidence-ranked chains as they are.
     pub records: Option<&'a TrackRecords>,
-    /// The prompt names a video file ([`strengths::mentions_video`]): Antigravity reads it itself.
+    /// The prompt names a video file ([`situation::mentions_video`]): the best measured model for
+    /// video leads.
     pub video: bool,
 }
 
@@ -257,7 +258,7 @@ pub fn record_turn(state: &mut RoutingState, spec: &ModelSpec) {
 mod auto;
 mod pinned;
 mod stickiness;
-pub mod strengths;
+pub mod situation;
 mod switch_gate;
 mod task;
 #[cfg(test)]

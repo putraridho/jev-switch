@@ -14,19 +14,33 @@ fn model_ids_are_unique_and_chains_resolve() {
 }
 
 #[test]
-fn gemini_neon_comes_before_argon_in_the_frontier_chains() {
-    let neon = find(Gemini, "gemini-4-neon").expect("neon is catalogued");
-    assert_eq!(neon.tier, Tier::Top);
-    assert!(!neon.very_hard_only);
-    for task in [TaskType::Security, TaskType::HardDebug, TaskType::Review] {
-        let ids: Vec<_> = default_chain(task, false).iter().map(|s| s.id).collect();
-        let at = |id: &str| ids.iter().position(|i| *i == id);
-        let (neon_at, argon_at) = (at("gemini-4-neon"), at("gemini-4-argon"));
-        assert!(neon_at.is_some() && argon_at.is_some(), "{task}");
-        assert!(neon_at < argon_at, "{task}");
+fn default_chains_put_every_measured_model_before_any_unmeasured_one() {
+    use crate::domain::evidence::{measured, tiers, Basis};
+    for t in TaskType::ALL {
+        for vh in [false, true] {
+            let chain = default_chain(t, vh);
+            let first_unmeasured = chain.iter().position(|s| measured(s, Basis::Task(t)).is_none()).unwrap_or(chain.len());
+            assert!(chain[first_unmeasured..].iter().all(|s| measured(s, Basis::Task(t)).is_none()), "{t} very_hard={vh}");
+            assert!(chain[first_unmeasured..].windows(2).all(|w| w[0].tier >= w[1].tier), "{t}: unmeasured models go by tier");
+            assert!(chain.iter().all(|s| tiers(t).contains(&s.tier) && s.routed), "{t}");
+        }
     }
 }
 
+#[test]
+fn the_evidence_picks_each_tasks_first_choice() {
+    let first = |t, vh| default_chain(t, vh)[0].id;
+    assert_eq!(first(TaskType::Feature, false), "claude-sonnet-5-5", "best Coding Agent Index and Terminal-Bench of the everyday models");
+    assert_eq!(first(TaskType::Frontend, false), "claude-sonnet-5-5", "best WebDev Arena of the everyday models");
+    assert_eq!(first(TaskType::Unclear, false), "claude-sonnet-5-5");
+    assert_eq!(first(TaskType::HardDebug, false), "claude-opus-5-5", "Terminal-Bench 65.15% and FrontierSWE 62.3%");
+    assert_eq!(first(TaskType::Security, false), "claude-opus-5-5", "3 points ahead of Argon, outside the tie band");
+    assert_eq!(first(TaskType::Review, false), "gemini-4-argon", "tied with Opus 5.5, cheaper per task");
+    assert_eq!(first(TaskType::Docs, false), "gemini-4-hydrogen", "tied with Sonnet 5.5 on the index, cheaper per task");
+    for t in [TaskType::Explain, TaskType::CurrentInfo, TaskType::SimpleEdit] {
+        assert_eq!(first(t, false), "gpt-6.1-terra", "{t}: good enough and cheapest per task");
+    }
+}
 #[test]
 fn older_claude_models_are_listed_after_the_current_ones_and_never_routed_by_default() {
     const OLDER: [&str; 9] = [
@@ -67,8 +81,9 @@ fn very_hard_only_models_need_very_hard() {
         assert!(default_chain(t, false).iter().all(|s| !s.very_hard_only));
     }
     let hard = default_chain(TaskType::HardDebug, true);
-    assert_eq!(hard[0].id, "gpt-6-astra");
-    assert!(default_chain(TaskType::HardDebug, false).iter().all(|s| s.id != "gpt-6-astra"));
+    assert_eq!(hard[0].id, "claude-fable-5-2", "Terminal-Bench 65.15%, tied with Opus 5.5, and the best FrontierSWE");
+    assert!(hard.iter().any(|s| s.id == "gpt-6-astra"));
+    assert!(default_chain(TaskType::HardDebug, false).iter().all(|s| s.id != "gpt-6-astra" && s.id != "claude-fable-5-2"));
 }
 
 #[test]

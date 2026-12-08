@@ -32,4 +32,7 @@ pub struct ModelSpec {
     pub context_tokens: u64,
     /// Only tried when Jev flags the turn very hard, because these cost the most.
     pub very_hard_only: bool,
+    /// The router may choose it on its own. False for a model a newer one of its line replaces:
+    /// `/model` can still pick it, and it is a last fallback, never a default choice.
+    pub routed: bool,
 }

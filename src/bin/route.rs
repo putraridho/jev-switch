@@ -121,7 +121,7 @@ async fn provider_row(router: &Router, setup: &ProviderSetup, prompt: &str, cont
         plan_utilization: &plan,
         now_ms: 0,
         records: None,
-        video: routing::strengths::mentions_video(prompt),
+        video: routing::situation::mentions_video(prompt),
     };
     let model = routing::decide(&mut RoutingState::default(), &input).map(|d| d.spec.id).unwrap_or("none");
     let row = serde_json::json!({

@@ -13,7 +13,7 @@ mod pins;
 mod properties;
 mod switching;
 mod task_rules;
-mod strengths;
+mod situation;
 
 pub(super) const PROVIDERS: [ProviderId; 5] = [Claude, DeepSeek, Codex, Gemini, Grok];
 

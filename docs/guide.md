@@ -936,8 +936,48 @@ window cannot appear here, and typing “I approve” after that app's timeout c
 signals, attempt number and failover notes). A crash writes a short note to
 `<state dir>/panic.log`; the terminal is restored first and no Rust message is printed.
 
-Provider names, tiers and chains in the catalog come from the vendors' pages as of
-2026-11-21; the task-to-model chains are defaults, not calibrated on your work.
+Provider names, tiers and context windows in the catalog come from the vendors' pages as of
+2026-12-01; how each task's models are ordered is below.
+
+#### How jev-code chooses a model
+
+Jev says what kind of task a turn is; jev-code then orders the models for that task by measured
+evidence, not by hand.
+
+- **The evidence table** (`crates/catalog/src/domain/evidence/`) holds, for each model in the
+  catalog, its scores on named benchmarks: the Artificial Analysis Coding Agent Index and
+  Intelligence Index, Terminal-Bench 4.0 (Vals AI), LMArena's WebDev and Text boards, the
+  AA-Omniscience hallucination rate, Vals AI's CyberBench, FrontierSWE, GraphWalks (long context),
+  LVBench and native video input. Each figure names its source (evaluator, link, date) and
+  whether that source is independent or a model vendor. Each model also has its price per
+  million tokens and, where measured, its cost per task.
+- **What predicts each task** is one table (`predictors.rs`): feature work uses the Coding Agent
+  Index and Terminal-Bench; hard debugging Terminal-Bench and FrontierSWE; frontend work WebDev
+  Arena; reviews the coding index and the hallucination rate; security work the coding index,
+  Terminal-Bench and CyberBench; docs the Text Arena and the Intelligence Index; quick questions
+  and current information the Intelligence Index and the hallucination rate; simple edits the
+  coding index and Terminal-Bench. A turn with a video attached ranks by native video input and
+  LVBench, and a reading turn in a session past 200K tokens by GraphWalks.
+- **The rule:** each benchmark is scaled so the best figure in the table is 100, and a model's
+  score is the weighted mean, a benchmark it has no figure for counting as 0. Independent
+  figures are used first; a vendor's figure only when no independent one exists, at 95% of its
+  value, and the route line marks it "vendor-reported". Models within 2 points of each other are
+  a statistical tie and go cheapest per task first, then cheapest per token. Quick questions and
+  simple edits do not need the best model, so for them every model within 10 (questions) or 20
+  (edits) points of the best counts as good enough and the cheapest wins. Models with no figure
+  for the task come after every measured one, by tier. Which tiers a task draws from, the hard
+  security rule, your plans, billing, context windows, `/model`, `JEV_CHAINS` and quota steering
+  apply exactly as before, and learned routing (below) still reorders on your own accepted work.
+- **The route line says why**, for example `best measured for hard debug: Terminal-Bench 4.0 65%
+  (Vals AI, Dec 2026)`, `tied on measured score for review, cheaper per task: ...`, or `no
+  measured evidence for video` when nothing measured the models you can use.
+- **To update it:** add the page to `sources.rs` (evaluator, link, the page's date, independent or
+  vendor), add or change the rows in `figures.rs` (prices and costs in `families.rs`), and run
+  `cargo test -p jev-catalog`, which checks every figure names a known model and source. Enter
+  only numbers the page shows; a model without one ranks as unmeasured, which is the honest
+  answer. As of December 2026, Gemini 4 Neon's window in Antigravity is 512K (Antigravity's model
+  docs; the model card's 1M is the API's), and Gemini 4 Argon and 3.8 Flash are on Antigravity's
+  Enterprise plans only.
 
 #### Orchestration across providers
 
@@ -1084,8 +1124,8 @@ text.
 - **Learned routing** (`JEV_LEARNED_ROUTING`, on by default): when two or more models of the
   same tier sit next to each other in a task's chain and each has at least 5 checked turns for
   that task type, they swap places by accepted-rate (the lower end of the interval, in bands of
-  10 points) and then by tokens per accepted turn. The static chains stay the cold start: with
-  no data nothing changes. It never overrides a `/model` pin, your own `JEV_CHAINS`, the
+  10 points) and then by tokens per accepted turn. The evidence-ranked chains stay the cold
+  start: with no data nothing changes. It never overrides a `/model` pin, your own `JEV_CHAINS`, the
   security rule, privacy, budget or availability, never moves a model past one of another tier,
   and leaves security work alone. The `[route]` line says "preferred on accepted work so far"
   when it changed the pick.
@@ -1155,7 +1195,7 @@ docker compose up ui gallery         # http://localhost:691, http://localhost:69
   (history, Tab, hint), `src/views.rs` builds each screen's facts, `src/uifmt/` formats every string,
   `src/terminal.rs` restores the terminal; `src/turn.rs` runs one turn
   (Jev, choose, hand off, run, fail over), `src/routing.rs` picks the model, `src/catalog.rs`
-  lists the models and chains, `src/providers.rs` and `src/availability.rs` know who is
+  lists the models and ranks them by measured evidence, `src/providers.rs` and `src/availability.rs` know who is
   usable, `src/doctor.rs` checks the setup (and holds the login commands), `src/handoff.rs`
   writes the catch-up and saves sessions, `src/changes.rs` backs `/diff` and `/undo`,
   `src/backend/` has one adapter per CLI.

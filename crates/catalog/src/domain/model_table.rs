@@ -1,8 +1,9 @@
 //! Which models exist, and which of them may answer a given kind of task.
 //!
 //! Jev (a separate judgment service) decides what kind of task a turn is; this
-//! module never judges a task. It only maps a [`TaskType`] to an ordered list of
-//! models, and then filters that list by what the user can actually use right now.
+//! module never judges a task. It maps a [`TaskType`] to a list of models ordered by
+//! measured evidence ([`crate::domain::evidence`]), and then filters that list by what
+//! the user can actually use right now.
 //! Everything here is a pure function so the whole rule set is testable without a
 //! network, a CLI or a clock.
 //!

@@ -2,7 +2,7 @@ use std::str::FromStr;
 
 use super::Tier;
 
-/// What Jev says a turn is about. The catalog maps each to an ordered model list.
+/// What Jev says a turn is about. The catalog ranks the models for each by measured evidence.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum TaskType {
     Security,
@@ -18,9 +18,9 @@ pub enum TaskType {
 }
 
 impl TaskType {
-    /// The tier this kind of work actually needs. A chain may start elsewhere (CurrentInfo
-    /// lists Grok 4.7 first because of who is good at it, not because it needs a top
-    /// model), so "dropped a tier" is judged against this, not the chain.
+    /// The tier this kind of work actually needs. A chain may reach below it (quick questions
+    /// and simple edits also rank light models), so "dropped a tier" is judged against this,
+    /// not the chain.
     pub fn needed_tier(self) -> Tier {
         match self {
             Self::Security | Self::HardDebug | Self::Review => Tier::Top,

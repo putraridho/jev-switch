@@ -194,7 +194,11 @@ mod tests {
             assert!(world.pick(&claims).unwrap().tier >= Tier::Everyday, "{task}");
         }
         let lookup = BriefSignals { read_only: true, edit_p: 0.05, ..BriefSignals::editing(TaskType::Explain) };
-        assert_eq!(world.pick(&lookup).unwrap().tier, Tier::Light, "Explain's chain starts with a Light model");
+        assert_eq!(world.pick(&lookup).unwrap().id, "gpt-6.1-terra", "the cheapest good-enough model for Explain");
+        let mut light_only = World::new(&PROVIDERS);
+        light_only.usable = light_only.usable.filter(|_, id| models().iter().any(|m| m.id == id && m.tier == Tier::Light));
+        assert_eq!(light_only.pick(&lookup).unwrap().tier, Tier::Light, "a lookup may use a Light model");
+        assert!(light_only.pick(&BriefSignals::editing(TaskType::Explain)).is_err(), "code may not");
     }
 
     #[test]

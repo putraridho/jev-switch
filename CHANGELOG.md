@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **jev-code chooses models by measured evidence instead of a hand-made order.** This replaces 1.35.0's fixed lead for Antigravity: reviews, quick questions, videos and long reading turns now go wherever the figures point. Each task type is mapped to the benchmarks that predict it (for example Terminal-Bench 4.0 and FrontierSWE for hard debugging, WebDev Arena for frontend work, the coding index and hallucination rate for reviews), and models are ranked by their cited scores from Artificial Analysis, Vals AI, LMArena and the vendors' model cards, independent figures first. Models in a statistical tie go to the one that is cheaper per task; quick questions and simple edits go to the cheapest model that is good enough. A video goes to the best measured video model (native video input, LVBench), and a reading turn past 200K tokens to the best long-context score (GraphWalks). The route line names the evidence, such as "best measured for hard debug: Terminal-Bench 4.0 65% (Vals AI, Dec 2026)", and says when scores tie or nothing was measured. Your `JEV_CHAINS`, `/model` pins and learned routing on your own accepted work still come first. Gemini 4 Neon now counts as a 512K model, its window in Antigravity. The evidence table and how to update it are in the guide.
+
 ## 1.35.0
 
 Antigravity leads the work it reads best, and native installers for every platform.

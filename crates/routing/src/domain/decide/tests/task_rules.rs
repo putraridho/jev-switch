@@ -49,6 +49,7 @@ fn no_signals_stays_on_the_current_model_if_usable() {
 fn dropped_tier_comes_from_the_pick() {
     let f = Fixture::new(&[Claude]);
     assert!(!f.run(&mut RoutingState::default(), Some(&sig(TaskType::Explain)), 20).unwrap().dropped_tier);
-    let f = Fixture::new(&[Gemini]);
+    let mut f = Fixture::new(&[Gemini]);
+    f.usable = Usable::new([(Gemini, "gemini-3.8-flash")]);
     assert!(f.run(&mut RoutingState::default(), Some(&sig(TaskType::Explain)), 20).unwrap().dropped_tier);
 }

@@ -2,9 +2,12 @@
 
 use super::*;
 
+/// On a consumer Antigravity plan (no Argon since Nov 30) and without Antigravity's Claude
+/// models, so Gemini's own models face Codex's.
 #[test]
 fn hard_debug_continuation_upgrades_gemini_before_provider_stickiness() {
     let mut fixture = Fixture::new(&[Gemini, Codex]);
+    fixture.usable = fixture.usable.filter(|_, id| !id.starts_with("claude-") && id != "gemini-4-argon");
     let signals = Signals { task_confidence: 0.99, continues_p: 0.99, ..sig(TaskType::HardDebug) };
     fixture.now_ms = 60_000;
     for words in [3, NEW_TASK_WORDS] {
@@ -21,9 +24,9 @@ fn hard_debug_continuation_upgrades_gemini_before_provider_stickiness() {
     assert_eq!(fixture.run(&mut on("gemini-3.8-flash"), Some(&boundary), NEW_TASK_WORDS).unwrap().spec.id, "gemini-4-neon");
     let confident = Signals { continues_p: 0.0, ..signals.clone() };
     fixture.now_ms = 400_000;
-    assert_eq!(fixture.run(&mut on("gemini-3.8-flash"), Some(&confident), NEW_TASK_WORDS).unwrap().spec.id, "gpt-6.1-sol");
+    assert_eq!(fixture.run(&mut on("gemini-3.8-flash"), Some(&confident), NEW_TASK_WORDS).unwrap().spec.id, "gpt-6.2-sol");
     let correction = Signals { correction_p: Some(0.99), ..signals };
-    assert_eq!(fixture.run(&mut on("gemini-3.8-flash"), Some(&correction), 3).unwrap().spec.id, "gpt-6.1-sol");
+    assert_eq!(fixture.run(&mut on("gemini-3.8-flash"), Some(&correction), 3).unwrap().spec.id, "gpt-6.2-sol");
     let security = Signals { security_keywords: Security::Strong, task_confidence: 0.4, continues_p: 0.99, ..sig(TaskType::Feature) };
     assert_eq!(fixture.run(&mut on("gemini-3.8-flash"), Some(&security), 3).unwrap().spec.id, "gpt-6.1-sol");
     fixture.pin = Pin::Model(Gemini, "gemini-3.8-flash".into());
@@ -128,7 +131,7 @@ fn correction_allows_a_switch() {
     let f = Fixture::new(&PROVIDERS);
     let corr = Signals { correction_p: Some(0.8), task_confidence: 0.55, ..sig(TaskType::SimpleEdit) };
     let d = f.run(&mut on("claude-sonnet-5-5"), Some(&corr), 3).unwrap();
-    assert_eq!(d.spec.id, "deepseek-flash");
+    assert_eq!(d.spec.id, "gpt-6.1-terra");
     assert!(d.switched_provider);
     let weak = Signals { correction_p: Some(0.3), ..corr };
     assert_eq!(f.run(&mut on("claude-sonnet-5-5"), Some(&weak), 3).unwrap().spec.id, "claude-sonnet-5-5");
@@ -143,7 +146,7 @@ fn unconfident_boundary_keeps_the_provider_confident_switches() {
     assert!(d.reason.contains("not confident enough"), "{}", d.reason);
     let sure = Signals { task_confidence: 0.8, ..sig(TaskType::SimpleEdit) };
     let d = f.run(&mut on("claude-sonnet-5-5"), Some(&sure), NEW_TASK_WORDS).unwrap();
-    assert_eq!((d.spec.id, d.switched_provider), ("deepseek-flash", true));
+    assert_eq!((d.spec.id, d.switched_provider), ("gpt-6.1-terra", true));
     assert!(d.reason.contains("switched from claude"), "{}", d.reason);
     let unsure_hard = Signals { task_confidence: 0.6, ..sig(TaskType::HardDebug) };
     let d = f.run(&mut on("claude-haiku-5-5"), Some(&unsure_hard), NEW_TASK_WORDS).unwrap();

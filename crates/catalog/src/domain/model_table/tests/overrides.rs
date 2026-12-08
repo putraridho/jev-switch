@@ -24,3 +24,11 @@ fn overrides_replace_defaults_and_report_unknowns() {
     assert_eq!(chain.iter().map(|s| s.id).collect::<Vec<_>>(), ["claude-haiku-5-5"]);
     assert_eq!(chain_with(TaskType::Review, false, &o), default_chain(TaskType::Review, false));
 }
+
+#[test]
+fn a_users_chain_keeps_its_own_order_whatever_the_evidence_says() {
+    let o = chains(&[("feature", &["deepseek:deepseek-flash", "claude:claude-sonnet-5-5"])]);
+    let chain = chain_with(TaskType::Feature, false, &o);
+    assert_eq!(chain.iter().map(|s| s.id).collect::<Vec<_>>(), ["deepseek-flash", "claude-sonnet-5-5"]);
+    assert_eq!(default_chain(TaskType::Feature, false)[0].id, "claude-sonnet-5-5");
+}

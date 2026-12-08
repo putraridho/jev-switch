@@ -1,12 +1,14 @@
 //! Automatic routing: the chain's best pick, steered off a nearly spent Claude plan or a
-//! provider whose backend served the wrong model last turn, and led by Antigravity on the
-//! work it reads best (a video, a long context; see [`super::strengths`]).
+//! provider whose backend served the wrong model last turn, reordered by the user's own
+//! accepted work, and led by the best measured model for a situation the turn is in (a video,
+//! a long context; see [`super::situation`]). The route line says what the evidence was.
 
 use super::pinned::can_serve;
+use super::situation::situation;
 use super::stickiness::{stay, sticky};
-use super::strengths::{Strength, antigravity_first, strength};
 use super::task::TaskSource;
 use super::{Choice, NoRoute, RouteInput, RoutingState};
+use jev_catalog::domain::evidence::{rank, standing, Basis, Situation, Standing, Unmeasured};
 use jev_catalog::domain::model_table::{ModelSpec, TaskType, pick};
 use crate::domain::track_record::order_by_evidence;
 use jev_shared::ProviderId;
@@ -30,19 +32,28 @@ pub(super) fn auto_choice(
     }
     let chain = steer.chain.as_deref().unwrap_or(chain);
     let static_best = pick(chain, task, input.usable, input.allow, input.context_tokens).ok_or(NoRoute::NothingUsable { task })?;
-    let learned = input.records.filter(|_| input.overrides.get(task).is_none()).map(|r| order_by_evidence(chain, task, r));
+    let own_chain = input.overrides.get(task).is_some();
+    let servable = |chain: &[&'static ModelSpec]| chain.iter().copied().filter(|s| can_serve(s, task, input)).collect::<Vec<_>>();
+    let learned = input.records.filter(|_| !own_chain).map(|r| order_by_evidence(chain, task, r));
+    let steered_chain = chain;
     let chain = learned.as_deref().unwrap_or(chain);
-    let favoured = strength(task, input.context_tokens, input.video).filter(|_| input.overrides.get(task).is_none());
-    let led = favoured.and_then(|_| antigravity_first(chain));
+    let favoured = situation(task, input.context_tokens, input.video).filter(|_| !own_chain);
+    let led = favoured.map(|s| rank(chain, Basis::Situation(s), Unmeasured::AsGiven));
     let chain = led.as_deref().unwrap_or(chain);
     let best = pick(chain, task, input.usable, input.allow, input.context_tokens).ok_or(NoRoute::NothingUsable { task })?;
-    let strength_note = favoured.filter(|_| best.spec.provider == ProviderId::Gemini).map(Strength::note);
-    let evidence_note = (best.spec != static_best.spec && strength_note.is_none()).then(|| "preferred on accepted work so far".to_string());
+    let situation_standing = favoured.and_then(|s| standing(best.spec, &servable(chain), Basis::Situation(s)).map(|st| (s, st)));
+    let situation_led = situation_standing.is_some_and(|(_, st)| st != Standing::Unmeasured);
+    let situation_note = situation_standing.map(|(s, st)| st.note(Basis::Situation(s)));
+    let learned_note = (best.spec != static_best.spec && !situation_led).then(|| "preferred on accepted work so far".to_string());
+    let task_note = (!own_chain && !situation_led && best.spec == static_best.spec)
+        .then(|| standing(best.spec, &servable(steered_chain), Basis::Task(task)))
+        .flatten()
+        .map(|st| st.note(Basis::Task(task)));
     let mut choice = if steering_current {
         state.held = 0;
         let who = steer.excluded.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(", ");
         stay(best.spec, format!("leaving {who} for an eligible alternative"), best.dropped_tier)
-    } else if favoured == Some(Strength::Video) && strength_note.is_some() {
+    } else if favoured == Some(Situation::Video) && situation_led {
         state.held = 0;
         stay(best.spec, "best placed for this turn".into(), best.dropped_tier)
     } else {
@@ -51,11 +62,10 @@ pub(super) fn auto_choice(
     if let Some(note) = steer.note.filter(|_| !steer.excluded.contains(&choice.spec.provider)) {
         choice.why = format!("{}; {note}", choice.why);
     }
-    if let Some(note) = strength_note.filter(|_| choice.spec == best.spec) {
-        choice.why = format!("{}; {note}", choice.why);
-    }
-    if let Some(note) = evidence_note.filter(|_| choice.spec == best.spec) {
-        choice.why = format!("{}; {note}", choice.why);
+    for note in [situation_note, learned_note, task_note].into_iter().flatten() {
+        if choice.spec == best.spec {
+            choice.why = format!("{}; {note}", choice.why);
+        }
     }
     Ok(choice)
 }

@@ -1,4 +1,5 @@
-//! Observed accepted work reorders equal-tier neighbours and nothing else.
+//! Measured benchmarks order the chain and the route line names them; observed accepted work
+//! then reorders equal-tier neighbours and nothing else.
 
 use super::*;
 use crate::domain::track_record::{TrackRecord, TrackRecords};
@@ -42,6 +43,7 @@ fn a_better_record_among_equal_tier_models_wins_and_says_so() {
     assert_ne!(got.spec.id, chain[0].id, "{}", got.reason);
     assert_eq!(got.spec.tier, tier);
     assert!(got.reason.contains("accepted work"), "{}", got.reason);
+    assert!(!got.reason.contains("best measured"), "the user's own evidence decided, not the benchmarks: {}", got.reason);
     assert_eq!(decide_with(&mut f, Some(records_for(true))).unwrap().spec.id, chain[0].id);
 }
 
@@ -82,4 +84,23 @@ fn security_work_never_follows_the_records() {
     f.records = None;
     let without = f.run(&mut RoutingState::default(), Some(&sig(TaskType::Security)), NEW_TASK_WORDS).unwrap();
     assert_eq!(with.spec.id, without.spec.id);
+}
+
+#[test]
+fn the_route_line_names_the_measured_evidence_behind_a_first_pick() {
+    let f = Fixture::new(&PROVIDERS);
+    let d = f.run(&mut RoutingState::default(), Some(&sig(TaskType::HardDebug)), NEW_TASK_WORDS).unwrap();
+    assert_eq!(d.spec.id, "claude-opus-5-5");
+    assert!(d.reason.ends_with("first turn; best measured for hard debug: Terminal-Bench 4.0 65% (Vals AI, Dec 2026)"), "{}", d.reason);
+    let docs = f.run(&mut RoutingState::default(), Some(&sig(TaskType::Docs)), NEW_TASK_WORDS).unwrap();
+    assert!(docs.reason.contains("tied on measured score for docs, cheaper per task"), "{}", docs.reason);
+}
+
+#[test]
+fn a_warm_model_kept_by_stickiness_gets_no_evidence_note() {
+    let f = Fixture::new(&PROVIDERS);
+    let continues = Signals { continues_p: 0.9, ..sig(TaskType::Feature) };
+    let d = f.run(&mut on("gpt-6.1-terra"), Some(&continues), 3).unwrap();
+    assert_eq!(d.spec.id, "gpt-6.1-terra", "{}", d.reason);
+    assert!(!d.reason.contains("measured"), "{}", d.reason);
 }

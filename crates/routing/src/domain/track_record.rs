@@ -1,7 +1,7 @@
 //! What a model's own accepted work says about it, and the one place routing lets that
-//! reorder the static chains.
+//! reorder the chains the catalog ranked from measured benchmarks.
 //!
-//! The chains are the cold-start answer and stay in charge: evidence only reorders models
+//! The ranked chains are the cold-start answer and stay in charge: the user's own evidence only reorders models
 //! of the same tier that sit next to each other in a chain, never moves a model past a
 //! different tier, and only moves models that each have enough verified turns.
 //! Hard rules (security, privacy, budget, availability), pins, user chains and quota
