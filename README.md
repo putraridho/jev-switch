@@ -3,7 +3,7 @@
 A routing layer for coding agents.
 
 **`jev-code`** is a terminal coding agent that sends each turn to the best provider CLI you can
-actually use — Claude Code and Codex by default, with Antigravity (Gemini), Grok and DeepSeek in
+actually use — Claude Code, Codex and Antigravity (Gemini) by default, with Grok and DeepSeek in
 beta — on the subscriptions you already have, and fails over to the next one when a provider
 hits its limit. It needs no API key of its own. **`jev-claude`**
 is a smaller gateway that routes inside stock Claude Code, switching between Haiku, Sonnet and
@@ -65,7 +65,7 @@ updates.
 
 Each turn's prompt and context go to whichever provider CLI the turn is routed to — that is the
 model actually doing the work, on a subscription you already have. By default `jev-code` routes
-only to the CLIs verified end to end (Claude Code and Codex); Antigravity, Grok and DeepSeek are
+only to the CLIs verified end to end (Claude Code, Codex and Antigravity); Grok and DeepSeek are
 beta and are picked automatically only if you name them in `JEV_BETA_PROVIDERS` (a pin with
 `/model` reaches them any time).
 

@@ -98,11 +98,11 @@ upgrade.
 
 - [x] **P0.1 Add a license.** Done: Apache-2.0 (`LICENSE` + `NOTICE` at the repo root,
       `license = "Apache-2.0"` on every workspace crate and the Flashboard bundle).
-- [x] **P0.2 Add contributor files.** Done (2026-12-08, uncommitted): `CONTRIBUTING.md`
+- [x] **P0.2 Add contributor files.** Done (2026-12-08, 718b2699): `CONTRIBUTING.md`
       (bug fixes welcome, features gated, no T3 fork), `SECURITY.md` (private advisory flow),
       bug/feature issue templates, PR template.
-- [~] **P0.3 Fix the README front door.** Done except the hero GIF (needs a real recorded
-      turn). Data-flow section fact-checked against the code: lists every outbound call.
+- [x] **P0.3 Fix the README front door.** Done; the hero GIF was skipped by the user
+      (2026-12-08). Data-flow section fact-checked against the code: lists every outbound call.
       README leads with the `curl … install-release.sh | sh` one-liner (2026-12-08).
       One product story and one install command; a hero
       screenshot or 20-second GIF of a real turn; a plain-English data-flow section that names
@@ -115,17 +115,20 @@ upgrade.
       lookups sent to the cheap model are Jev-light 90%, Jev-top 5%. On the user's 2,482 real
       gateway prompts: ~10% go light, 47% are short follow-ups (stay put). Rerun:
       `JEV_LOCAL_JUDGE_DATA=<dir> cargo test -p jev-judgment local_judge_agreement -- --ignored --nocapture`.
-- [~] **P0.5 Route only to verified CLIs by default.** Code done: `ProviderId::verification`,
-      default chains are Claude + Codex only, `JEV_BETA_PROVIDERS=<list>|all` opts beta
-      providers in for routing, failover and workers; pins and `JEV_CHAINS` reach all. Still
-      open: the recorded live Antigravity turn that would promote it to verified. Claude and Codex are the only fully
-      verified defaults today. Run one full Antigravity turn and record it before enabling
+- [x] **P0.5 Route only to verified CLIs by default.** Done: `ProviderId::verification`,
+      default chains use verified providers only, `JEV_BETA_PROVIDERS=<list>|all` opts beta
+      providers in for routing, failover and workers; pins and `JEV_CHAINS` reach all.
+      Antigravity verified 2026-12-08: `jev-code -m gemini --mode edit -p` fixed a bug in a
+      scratch repo (gemini-4-neon-high, 1 attempt, 38 s, +1 −1), so verified = Claude, Codex,
+      Antigravity; Grok and DeepSeek stay beta. Original rule: Run one full Antigravity turn and record it before enabling
       auto-route there; mark Gemini and Grok beta/opt-in until they have a real-CLI row. Never
       auto-select an unverified adapter.
-- [ ] **P0.6 Keep trust on by default.** Findings 2026-12-08: no telemetry (ok); but
-      `~/.codex/auth.json` is read (plan from the ID token) and MCP config files are read; the
-      gateway's Jev calls are now masked too (`TypeSafe::masking`). Open: decide whether the
-      Codex plan read stays (it breaks the "no reading other tools' sign-in files" rule below). No default telemetry or third-party analytics; no
+- [x] **P0.6 Keep trust on by default.** Done 2026-12-08: no telemetry; the gateway's Jev
+      calls are masked (`TypeSafe::masking`). **Exception (user decision 2026-12-08):**
+      `~/.codex/auth.json` is read locally for the sign-in kind and plan only (dropping it
+      loses Codex plan detection); tokens are never stored, logged or sent. Grok's
+      `auth.json` is only checked for existence. MCP config files are read for server names.
+      Rule otherwise: No default telemetry or third-party analytics; no
       reading other tools’ sign-in files or credentials; approvals on by default. T3’s
       Nov 2026 unsalted-hash incident is the cautionary tale.
 - [ ] **P0.7 Record the baseline and recruit 5 users.** Fixed-provider tasks: completion,

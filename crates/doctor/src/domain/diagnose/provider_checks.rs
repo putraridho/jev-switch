@@ -33,11 +33,19 @@ pub(super) fn beta_left_out_check(ready: &[ProviderId], left_out: &[ProviderId],
     } else {
         (Severity::Info, format!("Beta providers left out of automatic routing: {names}"))
     };
+    let verified: Vec<&str> = jev_shared::ALL_PROVIDERS
+        .iter()
+        .filter(|p| p.verification() == jev_shared::Verification::Verified)
+        .map(|p| p.as_str())
+        .collect();
     Some(check(
         "beta-left-out",
         title,
         severity,
-        "Automatic routing picks only the verified CLIs (claude, codex) unless you opt beta ones in. A /model pin reaches them any time.",
+        format!(
+            "Automatic routing picks only the verified CLIs ({}) unless you opt beta ones in. A /model pin reaches them any time.",
+            verified.join(", ")
+        ),
         vec![format!("Add JEV_BETA_PROVIDERS={names} to {env_path}"), format!("or pin one: /model {first}")],
     ))
 }

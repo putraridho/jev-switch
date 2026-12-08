@@ -35,8 +35,8 @@ fn the_evidence_picks_each_tasks_first_choice() {
     assert_eq!(first(TaskType::Unclear, false), "claude-sonnet-5-5");
     assert_eq!(first(TaskType::HardDebug, false), "claude-opus-5-5", "Terminal-Bench 65.15% and FrontierSWE 62.3%");
     assert_eq!(first(TaskType::Security, false), "claude-opus-5-5", "3 points ahead of Argon, outside the tie band");
-    assert_eq!(first(TaskType::Review, false), "claude-opus-5-5", "Argon ties it but is beta/opt-in");
-    assert_eq!(first(TaskType::Docs, false), "claude-sonnet-5-5", "Hydrogen ties it but is beta/opt-in");
+    assert_eq!(first(TaskType::Review, false), "gemini-4-argon", "ties Opus; Antigravity is verified");
+    assert_eq!(first(TaskType::Docs, false), "gemini-4-hydrogen", "ties Sonnet; Antigravity is verified");
     for t in [TaskType::Explain, TaskType::CurrentInfo, TaskType::SimpleEdit] {
         assert_eq!(first(t, false), "gpt-6.1-terra", "{t}: good enough and cheapest per task");
     }
@@ -108,6 +108,7 @@ fn verified_providers_are_in_default_chains_and_beta_providers_are_not() {
     for (p, id) in [
         (Claude, "claude-opus-5-5"),
         (Codex, "gpt-6.2-sol"),
+        (Gemini, "gemini-4-argon"),
     ] {
         assert!(find(p, id).is_some(), "missing {p}:{id}");
         assert!(
@@ -117,10 +118,6 @@ fn verified_providers_are_in_default_chains_and_beta_providers_are_not() {
     }
     for (p, id) in [
         (DeepSeek, "deepseek-v4-pro"),
-        (Gemini, "gemini-4-neon-high"),
-        (Gemini, "gemini-4-hydrogen-low"),
-        (Gemini, "gemini-pro-orchestrator"),
-        (Gemini, "claude-opus-5-5-high"),
         (Grok, "grok-4.7"),
         (Grok, "grok-4.6"),
         (Grok, "grok-4.5"),

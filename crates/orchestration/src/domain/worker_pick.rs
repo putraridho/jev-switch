@@ -167,15 +167,15 @@ mod tests {
 
     #[test]
     fn a_fallback_worker_is_never_a_beta_provider_that_was_not_opted_in() {
-        let mut world = World::new(&[Claude, Gemini]);
+        let mut world = World::new(&[Claude, Grok]);
         world.util.insert(Claude, 0.3);
         for task in [TaskType::Review, TaskType::HardDebug, TaskType::Security, TaskType::Feature] {
             assert_eq!(world.pick(&BriefSignals::editing(task)).map(|s| s.provider), Ok(Claude), "{task}");
         }
         let only_beta = World::new(&[DeepSeek, Grok]);
         assert!(only_beta.pick(&BriefSignals::editing(TaskType::Feature)).is_err(), "neither is opted in");
-        world.overrides = Overrides::default().with_beta(Some("antigravity"));
-        assert_eq!(world.pick(&BriefSignals::editing(TaskType::Review)).map(|s| s.provider), Ok(Gemini), "opted in and least busy");
+        world.overrides = Overrides::default().with_beta(Some("grok"));
+        assert_eq!(world.pick(&BriefSignals::editing(TaskType::Feature)).map(|s| s.provider), Ok(Grok), "opted in and least busy");
     }
 
     #[test]

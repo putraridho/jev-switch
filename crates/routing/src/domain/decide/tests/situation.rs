@@ -13,23 +13,14 @@ fn quick_questions_go_to_a_good_enough_model_that_is_cheapest_per_task() {
 }
 
 #[test]
-fn a_video_puts_the_best_verified_video_model_first_even_over_a_warm_model() {
-    let mut f = Fixture::new(&PROVIDERS);
-    f.video = true;
-    let mut st = on("claude-opus-5-5");
-    let d = f.run(&mut st, Some(&sig(TaskType::HardDebug)), 5).unwrap();
-    assert_eq!(d.spec.id, "gpt-6.2-sol", "{}", d.reason);
-    assert!(d.reason.contains("best measured for video"), "{}", d.reason);
-}
-
-#[test]
-fn a_video_does_not_pull_in_a_beta_provider() {
+fn a_video_puts_the_best_measured_video_model_first_even_over_a_warm_model() {
     let mut f = Fixture::new(&PROVIDERS);
     f.video = true;
     let mut st = on("claude-sonnet-5-5");
     let d = f.run(&mut st, Some(&sig(TaskType::Feature)), 5).unwrap();
-    assert_eq!(d.spec.provider, Claude, "{}", d.reason);
-    assert!(d.reason.contains("no measured evidence for video"), "{}", d.reason);
+    assert_eq!(d.spec.provider, Gemini, "{}", d.reason);
+    assert!(d.reason.contains("best measured for video: native video input: yes"), "{}", d.reason);
+    assert!(d.reason.contains("vendor-reported"), "Google's own docs are the only source for Hydrogen: {}", d.reason);
 }
 
 #[test]
@@ -43,25 +34,25 @@ fn a_video_without_a_measured_video_model_still_routes_and_says_so() {
 }
 
 #[test]
-fn a_long_context_leads_reading_work_to_the_best_verified_graphwalks_score_but_not_edits() {
+fn a_long_context_leads_reading_work_to_the_best_graphwalks_score_but_not_edits() {
     let mut f = Fixture::new(&PROVIDERS);
     f.context_tokens = LONG_CONTEXT_TOKENS;
     let review = f.run(&mut RoutingState::default(), Some(&sig(TaskType::Review)), NEW_TASK_WORDS).unwrap();
-    assert_eq!(review.spec.id, "gpt-6.2-sol", "{}", review.reason);
+    assert_eq!(review.spec.id, "gemini-4-neon", "{}", review.reason);
     assert!(review.reason.contains("for long context") && review.reason.contains("GraphWalks"), "{}", review.reason);
     let feature = f.run(&mut RoutingState::default(), Some(&sig(TaskType::Feature)), NEW_TASK_WORDS).unwrap();
     assert!(!feature.reason.contains("long context"), "{}", feature.reason);
     f.context_tokens = LONG_CONTEXT_TOKENS - 1;
     let short = f.run(&mut RoutingState::default(), Some(&sig(TaskType::Review)), NEW_TASK_WORDS).unwrap();
-    assert_ne!(short.spec.id, "gpt-6.2-sol", "{}", short.reason);
+    assert_ne!(short.spec.id, "gemini-4-neon", "{}", short.reason);
 }
 
 #[test]
-fn a_long_context_past_a_verified_models_window_goes_to_the_next_best_measured() {
+fn a_long_context_past_neons_antigravity_window_goes_to_the_next_best_measured() {
     let mut f = Fixture::new(&PROVIDERS);
     f.context_tokens = 600_000;
     let d = f.run(&mut RoutingState::default(), Some(&sig(TaskType::Review)), NEW_TASK_WORDS).unwrap();
-    assert_eq!(d.spec.id, "claude-opus-5-5", "gpt-6.2-sol's 500K window cannot hold 600K: {}", d.reason);
+    assert_eq!(d.spec.id, "gemini-4-argon", "Neon holds 512K in Antigravity: {}", d.reason);
 }
 
 #[test]

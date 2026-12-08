@@ -24,13 +24,13 @@ fn jev_reachability_table() {
 
 #[test]
 fn only_beta_providers_ready_warns_with_the_opt_in_and_a_mixed_setup_only_informs() {
-    let mut i = inputs(vec![av(Gemini, State::Ready), av(Grok, State::Ready)]);
-    i.beta_left_out = vec![DeepSeek, Gemini, Grok];
+    let mut i = inputs(vec![av(Grok, State::Ready), av(DeepSeek, State::Ready)]);
+    i.beta_left_out = vec![DeepSeek, Grok];
     let c = find(&diagnose(&i), "beta-left-out").clone();
     assert_eq!(c.severity, Severity::Warn);
-    assert_eq!(c.fix[0], "Add JEV_BETA_PROVIDERS=antigravity,grok to ~/.jev-router.env");
-    let mut mixed = inputs(vec![av(Claude, State::Ready), av(Gemini, State::Ready)]);
-    mixed.beta_left_out = vec![DeepSeek, Gemini, Grok];
+    assert_eq!(c.fix[0], "Add JEV_BETA_PROVIDERS=grok,deepseek to ~/.jev-router.env");
+    let mut mixed = inputs(vec![av(Claude, State::Ready), av(Grok, State::Ready)]);
+    mixed.beta_left_out = vec![DeepSeek, Grok];
     assert_eq!(find(&diagnose(&mixed), "beta-left-out").severity, Severity::Info);
     mixed.beta_left_out = Vec::new();
     assert!(!has_check(&diagnose(&mixed), "beta-left-out"), "all opted in: nothing to say");
