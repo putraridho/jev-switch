@@ -21,8 +21,10 @@ env:
 jobs:
   scope:
     # What a pull request touched, by whole areas (scripts/gate_scope.py --ci): the jobs below
-    # skip the areas it left alone. Pushes to main and manual runs check everything.
-    name: scope
+    # skip the areas it left alone. Pushes to main and manual runs check everything. The quick
+    # script checks run here too: they need no build, and a public repository runs at most 20
+    # jobs at once, so every job saved keeps the screen shards from queueing.
+    name: scope and script checks
     runs-on: ubuntu-latest
     outputs:
       full: ${{ steps.scope.outputs.full }}
@@ -32,7 +34,6 @@ jobs:
       screens: ${{ steps.scope.outputs.screens }}
     steps:
       - uses: actions/checkout@v4
-        if: github.event_name == 'pull_request'
         with:
           fetch-depth: 0
       - id: scope
@@ -43,6 +44,9 @@ jobs:
           fi
           if [ "$full" = 1 ] || [ -n "$flashboard" ]; then flashboard=1; else flashboard=0; fi
           printf 'full=%s\nflashboard=%s\npty=%s\nui=%s\nscreens=%s\n' "$full" "$flashboard" "$pty" "$ui" "$screens" | tee -a "$GITHUB_OUTPUT"
+      - run: scripts/check.sh
+        env:
+          JEV_CHECK_STEPS: scripts
 
   # The gate (scripts/check.sh) spread over parallel jobs, one step each (JEV_CHECK_STEPS). On a
   # pull request each step still skips what the branch did not touch (JEV_CHECK_SCOPE=ci).
@@ -104,19 +108,6 @@ jobs:
           version: 1
       - run: scripts/check.sh
 
-  scripts:
-    # The quick script checks: no build needed.
-    name: script checks
-    needs: scope
-    runs-on: ubuntu-latest
-    env:
-      JEV_CHECK_STEPS: scripts
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - run: scripts/check.sh
-
   ui:
     name: flashboard UI ${{ matrix.step }}
     needs: scope
@@ -125,7 +116,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        step: [check, lint, test]
+        step: [check lint, test]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
