@@ -1,7 +1,16 @@
 //! The update check against a stub GitHub: it lists the Flashboard tags, then reads one release,
 //! so the answer stays small however many jev-code releases the repository has.
 
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::disallowed_types,
+    clippy::disallowed_macros
+)]
 
 use jev_usage_io::http::HttpClient;
 use jev_usage_io::updater::check_for_update;
