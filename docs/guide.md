@@ -71,7 +71,7 @@ non-loopback `JEV_GATEWAY_ADDR` is refused unless `JEV_GATEWAY_ALLOW_REMOTE=1`.
 
 **Delegate tool.** When `jev-delegate-mcp` is installed, `jev-claude` also attaches it to Claude
 Code as the MCP server `jev` (`mcp__jev__delegate`, `wait`, `show_diff`, `merge`, `discard`, `undo`): Claude can
-hand a self-contained piece of work to a worker on your other subscriptions (Codex, Antigravity, and the beta
+hand a self-contained piece of work to a worker on your other subscriptions (Codex, and the beta
 providers you opt in with `JEV_BETA_PROVIDERS`); edits run in their own git worktree and are auto-merged when the project's tests pass
 (otherwise Claude reads the diff and merges it), exactly as in `jev-code`
 (see "Orchestration across providers"; Jev picks the worker, the tool has no model parameter).
@@ -752,15 +752,14 @@ What each needs, and how far to trust it:
 | -------- | --------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | claude   | `claude` installed and logged in                                            | `claude auth login` | your plan; Fable only with `JEV_ALLOW_CREDITS=1` (automatic on Max/Ultra) | yes                                                                                         |
 | codex    | `codex` installed and logged in (ChatGPT plan); it needs a git repository   | `codex login`       | your plan                                                                 | yes                                                                                         |
-| gemini   | `agy` (Antigravity) logged in; `gemini` with auth only when `agy` is absent | `agy` (sign in)     | your plan                                                                 | probe no, from documentation only; a full `-p` edit turn yes (2026-12-08)                     |
+| gemini   | `agy` (Antigravity) logged in; `gemini` with auth only when `agy` is absent | `agy` (sign in)     | your plan                                                                 | no, from documentation only                                                                 |
 | grok     | Grok Build installed (never executed by the probe)                          | `grok` (sign in)    | your plan                                                                 | no, from documentation only                                                                 |
 | deepseek | `dsh` (DeepSeek Harness) and `DEEPSEEK_API_KEY` in the env or `~/.jev-router.env`; the `claude` CLI pointed at DeepSeek's API is the fallback when `dsh` is absent | add the key         | per token; setting the key is the opt-in                                  | key check yes; the `dsh` ACP wiring yes, the `claude` fallback is unverified |
 
 **Beta providers.** Automatic routing, failover and orchestration workers and planners use only
-the providers tried against the real CLI end to end: claude, codex and gemini (Antigravity; a
-full edit turn on `agy` was recorded 2026-12-08). grok and deepseek are beta: they are picked
-automatically only once you name them in `JEV_BETA_PROVIDERS` (for example
-`JEV_BETA_PROVIDERS=grok,deepseek`, or `all`). A
+the providers tried against the real CLI end to end, claude and codex. gemini (Antigravity),
+grok and deepseek are beta: they are picked automatically only once you name them in
+`JEV_BETA_PROVIDERS` (for example `JEV_BETA_PROVIDERS=antigravity,grok,deepseek`, or `all`). A
 `/model` pin, a provider you ask for in a message, or a `JEV_CHAINS` list reaches them at any time.
 `jev-code doctor` lists ready beta providers that automatic routing leaves out.
 

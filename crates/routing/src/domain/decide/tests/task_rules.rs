@@ -51,29 +51,30 @@ fn dropped_tier_comes_from_the_pick() {
     let f = Fixture::new(&[Claude]);
     assert!(!f.run(&mut RoutingState::default(), Some(&sig(TaskType::Explain)), 20).unwrap().dropped_tier);
     let mut f = Fixture::new(&[Gemini]);
+    f.overrides = Overrides::default().with_beta(Some("gemini"));
     f.usable = Usable::new([(Gemini, "gemini-3.8-flash")]);
     assert!(f.run(&mut RoutingState::default(), Some(&sig(TaskType::Explain)), 20).unwrap().dropped_tier);
 }
 
 #[test]
 fn a_pin_reaches_a_beta_provider_that_automatic_routing_leaves_out() {
-    let mut f = Fixture::new(&[Claude, Grok]);
-    let auto = f.run(&mut RoutingState::default(), Some(&sig(TaskType::Feature)), NEW_TASK_WORDS).unwrap();
-    assert_ne!(auto.spec.provider, Grok, "Grok is beta and not opted in: {}", auto.reason);
-    f.pin = Pin::Provider(Grok);
-    let pinned = f.run(&mut RoutingState::default(), Some(&sig(TaskType::Feature)), NEW_TASK_WORDS).unwrap();
-    assert_eq!(pinned.spec.provider, Grok, "{}", pinned.reason);
+    let mut f = Fixture::new(&[Claude, Gemini]);
+    let auto = f.run(&mut RoutingState::default(), Some(&sig(TaskType::Review)), NEW_TASK_WORDS).unwrap();
+    assert_ne!(auto.spec.provider, Gemini, "Gemini is beta and not opted in: {}", auto.reason);
+    f.pin = Pin::Provider(Gemini);
+    let pinned = f.run(&mut RoutingState::default(), Some(&sig(TaskType::Review)), NEW_TASK_WORDS).unwrap();
+    assert_eq!(pinned.spec.provider, Gemini, "{}", pinned.reason);
 }
 
 #[test]
 fn a_beta_model_left_over_from_a_pin_is_not_kept_by_automatic_routing() {
-    let mut f = Fixture::new(&[Claude, Grok]);
+    let mut f = Fixture::new(&[Claude, Gemini]);
     for signals in [None, Some(sig(TaskType::Feature))] {
-        let d = f.run(&mut on("grok-4.7"), signals.as_ref(), 3).unwrap();
+        let d = f.run(&mut on("gemini-4-neon"), signals.as_ref(), 3).unwrap();
         assert_eq!(d.spec.provider, Claude, "{signals:?}: {}", d.reason);
-        assert!(d.reason.contains("grok-4.7 is beta"), "{}", d.reason);
+        assert!(d.reason.contains("gemini-4-neon is beta"), "{}", d.reason);
     }
-    f.overrides = Overrides::default().with_beta(Some("grok"));
-    let d = f.run(&mut on("grok-4.7"), None, 3).unwrap();
-    assert_eq!(d.spec.id, "grok-4.7", "opted in, so the current model may stay: {}", d.reason);
+    f.overrides = Overrides::default().with_beta(Some("antigravity"));
+    let d = f.run(&mut on("gemini-4-neon"), None, 3).unwrap();
+    assert_eq!(d.spec.id, "gemini-4-neon", "opted in, so the current model may stay: {}", d.reason);
 }

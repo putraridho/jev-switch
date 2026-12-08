@@ -118,9 +118,10 @@ upgrade.
 - [x] **P0.5 Route only to verified CLIs by default.** Done: `ProviderId::verification`,
       default chains use verified providers only, `JEV_BETA_PROVIDERS=<list>|all` opts beta
       providers in for routing, failover and workers; pins and `JEV_CHAINS` reach all.
-      Antigravity verified 2026-12-08: `jev-code -m gemini --mode edit -p` fixed a bug in a
-      scratch repo (gemini-4-neon-high, 1 attempt, 38 s, +1 −1), so verified = Claude, Codex,
-      Antigravity; Grok and DeepSeek stay beta. Original rule: Run one full Antigravity turn and record it before enabling
+      Verified = Claude, Codex. Antigravity was promoted on one edit turn (2026-12-08, 1.37.0)
+      and put back to beta in 1.37.1: it passed 1 of 6 baseline tasks, ending the turn when a
+      shell command is denied in a `-p` run. Before promoting it again: fail over in that case,
+      then pass `scripts/baseline.py` on it. Original rule: Run one full Antigravity turn and record it before enabling
       auto-route there; mark Gemini and Grok beta/opt-in until they have a real-CLI row. Never
       auto-select an unverified adapter.
 - [x] **P0.6 Keep trust on by default.** Done 2026-12-08: no telemetry; the gateway's Jev

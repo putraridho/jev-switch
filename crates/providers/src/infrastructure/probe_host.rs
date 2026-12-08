@@ -82,6 +82,12 @@ pub fn probe_command(program: &str, args: &[&str]) -> tokio::process::Command {
     cmd
 }
 
+pub async fn run_capture(program: &str, args: &[&str]) -> Option<Captured> {
+    let out = probe_command(program, args).output().await.ok()?;
+    let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    Some(Captured { ok: out.status.success(), text })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,10 +99,4 @@ mod tests {
         }
         assert_eq!(probe_command("codex", &["--version"]).as_std().get_current_dir(), None);
     }
-}
-
-pub async fn run_capture(program: &str, args: &[&str]) -> Option<Captured> {
-    let out = probe_command(program, args).output().await.ok()?;
-    let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    Some(Captured { ok: out.status.success(), text })
 }

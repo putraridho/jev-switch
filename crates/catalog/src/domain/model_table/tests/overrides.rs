@@ -49,12 +49,13 @@ fn without_beta_opt_in_automatic_routing_stays_on_verified_providers() {
 
 #[test]
 fn beta_opt_in_admits_only_the_named_providers() {
-    let o = Overrides::default().with_beta(Some(" grok , nope,deepseek,grok"));
+    let o = Overrides::default().with_beta(Some(" gemini , nope,grok,gemini"));
     assert_eq!(o.notes.len(), 1, "{:?}", o.notes);
     assert!(o.notes[0].contains("JEV_BETA_PROVIDERS") && o.notes[0].contains("nope"), "{:?}", o.notes);
     let used: std::collections::BTreeSet<_> = TaskType::ALL.iter().flat_map(|&t| providers_in(&chain_with(t, true, &o))).collect();
-    assert!(used.contains(&Grok) && used.contains(&DeepSeek), "{used:?}");
-    assert!(o.auto_routes(Claude) && o.auto_routes(Codex) && o.auto_routes(Gemini) && o.auto_routes(Grok) && o.auto_routes(DeepSeek));
+    assert!(used.contains(&Gemini) && used.contains(&Grok), "{used:?}");
+    assert!(!used.contains(&DeepSeek), "not opted in: {used:?}");
+    assert!(o.auto_routes(Claude) && o.auto_routes(Codex) && !o.auto_routes(DeepSeek));
 }
 
 #[test]
@@ -71,6 +72,6 @@ fn beta_opt_in_all_admits_every_beta_provider_and_keeps_the_hard_filters() {
 fn an_empty_beta_setting_changes_nothing() {
     for setting in [None, Some(""), Some("  "), Some(" , ")] {
         let o = Overrides::default().with_beta(setting);
-        assert!(o.notes.is_empty() && !o.auto_routes(Grok) && o.auto_routes(Gemini), "{setting:?}");
+        assert!(o.notes.is_empty() && !o.auto_routes(Gemini), "{setting:?}");
     }
 }

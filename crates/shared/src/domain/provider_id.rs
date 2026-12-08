@@ -30,12 +30,10 @@ impl ProviderId {
     /// been recorded against the real CLI, so the router may auto-select it by default.
     /// The others are beta: automatic routing picks them only once `JEV_BETA_PROVIDERS` opts
     /// them in, while a pin or a `JEV_CHAINS` list reaches them regardless.
-    /// Antigravity (Gemini) was verified 2026-12-08: a pinned `jev-code -p` edit turn on
-    /// `agy` answered and changed the file (gemini-4-neon-high, one attempt).
     pub fn verification(self) -> Verification {
         match self {
-            Self::Claude | Self::Codex | Self::Gemini => Verification::Verified,
-            Self::DeepSeek | Self::Grok => Verification::Beta,
+            Self::Claude | Self::Codex => Verification::Verified,
+            Self::DeepSeek | Self::Gemini | Self::Grok => Verification::Beta,
         }
     }
 }

@@ -4,6 +4,11 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.37.1
+
+Antigravity is beta again, and Grok checks stay out of your project.
+
+- **Antigravity is beta again.** 1.37.0 marked it verified after a single edit. On a wider set it passed 1 of 6 tasks in non-interactive (`-p`) runs: when a shell command is denied because nobody can be asked, it ends the turn without trying another model. Automatic routing, failover and orchestration workers use it only if you opt in with `JEV_BETA_PROVIDERS=antigravity`; reviews and docs go back to Claude. A `/model antigravity` pin works as before.
 - **Checking Grok no longer writes into your project.** With Grok installed, starting `jev-code` or running `jev-code doctor` could leave a `.grok/settings.json` in the folder you were working in, because `grok` was asked about itself from there. Those checks now run from a private folder under jev's state directory. You can delete a `.grok/settings.json` you did not write yourself.
 
 ## 1.37.0
