@@ -3,7 +3,7 @@
 // QA pass found broken (UI-01, UI-02, UI-06, UI-09, UI-11, UI-12) are walked in a real
 // browser. Chat states come from the mock (`&chat=<state>`, src/lib/ipc/chat-fixtures.ts).
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { FIXTURE_NOW_MS } from "../../src/lib/ipc/fixtures";
 import {
   chatScenarios,
@@ -32,6 +32,17 @@ async function openChat(
   await page.goto(`/#view=chat&theme=${theme}&fixture=mixed&chat=${scenario}`);
   await page.locator("main").waitFor();
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
+}
+
+/** The reader scrolls the conversation up by `px` with the mouse wheel, as a person does
+ *  (a scroll position set by script is layout, which the chat corrects). */
+async function readUp(page: Page, log: Locator, px: number): Promise<void> {
+  const box = await log.boundingBox();
+  if (box === null) throw new Error("the conversation is not shown");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (let left = px; left > 0; left -= 2000) {
+    await page.mouse.wheel(0, -Math.min(left, 2000));
+  }
 }
 
 /** The states captured as baselines, with the widths they are captured at. */
@@ -350,9 +361,8 @@ test("the transcript and long code scroll from the keyboard (UI-06)", async ({
   const log = page.getByRole("log", { name: "Conversation" });
   await expect(log).toHaveAttribute("tabindex", "0");
   await log.focus();
-  await log.evaluate((node) => {
-    node.scrollTop = 0;
-  });
+  await page.keyboard.press("Home");
+  await expect.poll(() => log.evaluate((node) => node.scrollTop)).toBe(0);
   await page.keyboard.press("PageDown");
   await expect
     .poll(() => log.evaluate((node) => node.scrollTop))
@@ -445,15 +455,11 @@ test("switching to a long session draws its latest turns; scrolling up brings th
   await expect(turns.last()).toContainText("Usage ledger rewrite: step 150");
   // Back up to the top: the next step of earlier turns is drawn above, and the turn that
   // was first stays where the reader is.
-  const first = turns.first();
-  const firstText = (await first.textContent()) ?? "";
-  await log.evaluate((el) => {
-    el.scrollTop = 0;
-  });
+  const top = await log.evaluate((el) => el.scrollTop);
+  await readUp(page, log, top);
   await expect(turns).toHaveCount(70);
-  await expect(
-    log.locator("article.msg", { hasText: firstText.slice(0, 60) }).first(),
-  ).toBeInViewport();
+  // The turn that was first is now after the 40 drawn above it, still in view.
+  await expect(turns.nth(40)).toBeInViewport();
 });
 
 test("a switch lands at the latest turn even when the reader was mid-way up; the jump button brings it back", async ({
@@ -470,9 +476,7 @@ test("a switch lands at the latest turn even when the reader was mid-way up; the
   await expect(jump).toBeHidden();
 
   // Reading mid-way up the conversation: the button offers the way back down.
-  await log.evaluate((el) => {
-    el.scrollTop = Math.round(el.scrollHeight / 2);
-  });
+  await readUp(page, log, 4000);
   await expect(jump).toBeVisible();
   await expectNoAxeViolations(page);
 
@@ -487,10 +491,40 @@ test("a switch lands at the latest turn even when the reader was mid-way up; the
   await expect.poll(gap).toBeLessThanOrEqual(1);
   await expect(jump).toBeHidden();
 
-  await log.evaluate((el) => {
-    el.scrollTop = 0;
-  });
+  await readUp(page, log, 20_000);
   await jump.click();
   await expect.poll(gap).toBeLessThanOrEqual(1);
   await expect(jump).toBeHidden();
 });
+
+test("a reader at the bottom stays there while a turn streams and when it ends", async ({
+  page,
+}) => {
+  await openChat(page, "longsessions", "light", 1440);
+  const log = page.getByRole("log", { name: "Conversation" });
+  const gap = (): Promise<number> =>
+    log.evaluate((el) =>
+      Math.round(el.scrollHeight - el.scrollTop - el.clientHeight),
+    );
+  const jump = page.getByRole("button", { name: /^Jump to latest/ });
+  await expect.poll(gap).toBeLessThanOrEqual(1);
+  await page.getByRole("textbox", { name: "Prompt" }).fill("Do the next step");
+  await page.keyboard.press("Enter");
+  await expect(log.locator(".streaming")).toBeVisible();
+  // Layout moving the scroll position mid-turn (a block shrinking, the engine clamping it)
+  // is not the reader scrolling up: the chat goes back to the latest.
+  await log.evaluate((el) => {
+    el.scrollTop -= 300;
+  });
+  await expect.poll(gap).toBeLessThanOrEqual(1);
+  await expect(jump).toBeHidden();
+  // The turn ends (the reply replaces what streamed, its thoughts fold under it).
+  await expect(log.locator(".streaming")).toHaveCount(0);
+  await expect(turns(log).last()).toContainText("Streamed reply: step 1");
+  await expect.poll(gap).toBeLessThanOrEqual(1);
+  await expect(jump).toBeHidden();
+});
+
+function turns(log: Locator): Locator {
+  return log.locator("article.msg");
+}
