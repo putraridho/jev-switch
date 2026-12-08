@@ -56,6 +56,6 @@ pub(super) fn classify(message: &str) -> ErrorKind {
     } else if is_auth_text(&lower) {
         ErrorKind::Auth
     } else {
-        ErrorKind::Other
+        crate::classify_fallback(message)
     }
 }

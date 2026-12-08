@@ -86,9 +86,9 @@ impl Repl {
     /// else the summary line, the changed files and how to review them.
     pub fn finish(&mut self, report: &TurnReport, elapsed: Duration) {
         let style = self.console.err_style();
-        if let Some(task) = self.console.take_no_route() {
+        if let Some((task, tried)) = self.console.take_no_route() {
             let rows = views::providers::avail_rows(&self.engine.runtime, self.now());
-            self.console.err(&format!("{}\n", uifmt::no_route_message(&task, &rows, style)));
+            self.console.err(&format!("{}\n", uifmt::no_route_message(&task, &tried, &rows, style)));
         }
         if report.attempts == 0 && report.status != TurnStatus::Cancelled {
             self.console.err("");

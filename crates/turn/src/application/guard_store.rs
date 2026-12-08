@@ -36,7 +36,7 @@ pub fn save_budget(host: &dyn Host, budget: &Budget, state_dir: &Path) -> std::i
 
 /// Keep the failover policy for the next session.
 pub fn save_failover(host: &dyn Host, policy: &FailoverPolicy, state_dir: &Path) -> std::io::Result<()> {
-    host.write_private(&FailoverPolicy::file_path(state_dir), &policy.to_string())
+    host.write_private(&FailoverPolicy::file_path(state_dir), &policy.file_text())
 }
 
 #[cfg(test)]
@@ -70,9 +70,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         assert_eq!(load_failover(&SystemHost, Some(&d)), FailoverPolicy::default());
-        let p = FailoverPolicy { max_attempts: 2, paid_fallback: false };
-        save_failover(&SystemHost, &p, &d).unwrap();
-        assert_eq!(load_failover(&SystemHost, Some(&d)), p);
+        for p in [FailoverPolicy { max_attempts: Some(2), paid_fallback: false }, FailoverPolicy { max_attempts: Some(6), paid_fallback: true }, FailoverPolicy::default()] {
+            save_failover(&SystemHost, &p, &d).unwrap();
+            assert_eq!(load_failover(&SystemHost, Some(&d)), p);
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 }

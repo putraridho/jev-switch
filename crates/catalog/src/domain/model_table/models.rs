@@ -109,6 +109,12 @@ pub fn models() -> &'static [ModelSpec] {
     MODELS
 }
 
+/// Every known model of `provider` as `(provider, id)` pairs, the shape of a turn's set of
+/// skipped models: extending that set with this skips the provider.
+pub fn every_model_of(provider: ProviderId) -> impl Iterator<Item = (ProviderId, String)> {
+    models().iter().filter(move |m| m.provider == provider).map(|m| (m.provider, m.id.to_string()))
+}
+
 /// Look a model up by its provider and id.
 pub fn find(provider: ProviderId, id: &str) -> Option<&'static ModelSpec> {
     models().iter().find(|m| m.provider == provider && m.id == id)

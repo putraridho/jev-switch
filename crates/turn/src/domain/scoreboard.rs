@@ -59,6 +59,9 @@ pub fn failure_label(kind: &ErrorKind) -> &'static str {
         ErrorKind::Stalled => "stalled",
         ErrorKind::UnusableHere => "cannot run here",
         ErrorKind::Unsupported => "retired CLI",
+        ErrorKind::Network => "network",
+        ErrorKind::Denied => "denied",
+        ErrorKind::ToolDenied => "tool denied",
         ErrorKind::Other => "error",
     }
 }

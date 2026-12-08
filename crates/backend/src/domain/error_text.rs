@@ -68,6 +68,111 @@ fn is_unusable_here_text(lower: &str) -> bool {
         .any(|p| lower.contains(p))
 }
 
+/// Words that say a number in the text is an HTTP status, so "HTTP 503" and "status code: 502"
+/// count but "read 500 lines" does not.
+const STATUS_WORDS: [&str; 6] = ["http", "status", "api error", "error code", "response code", "statuscode"];
+
+/// True when one of `codes` appears as a number of its own and the text says it is a status.
+fn has_status(lower: &str, codes: &[&str]) -> bool {
+    codes.iter().any(|code| has_token(lower, code)) && has_any(lower, &STATUS_WORDS)
+}
+
+/// The provider could not be reached or could not serve right now. Phrases only: "timeout",
+/// "connection" and "overloaded" alone turn up in ordinary code and tool output.
+fn is_network_text(lower: &str) -> bool {
+    const PHRASES: [&str; 37] = [
+        "connection refused",
+        "connection reset",
+        "connection closed",
+        "connection aborted",
+        "connection timed out",
+        "connection error",
+        "failed to connect",
+        "econnrefused",
+        "econnreset",
+        "etimedout",
+        "enotfound",
+        "eai_again",
+        "network error",
+        "network is unreachable",
+        "socket hang up",
+        "dns error",
+        "failed to lookup address",
+        "could not resolve host",
+        "name resolution",
+        "getaddrinfo",
+        "error sending request",
+        "fetch failed",
+        "stream disconnected",
+        "request timed out",
+        "operation timed out",
+        "read timed out",
+        "timed out waiting for",
+        "deadline_exceeded",
+        "tls handshake",
+        "ssl handshake",
+        "certificate verify failed",
+        "overloaded_error",
+        "service unavailable",
+        "bad gateway",
+        "gateway timeout",
+        "internal server error",
+        "temporarily unavailable",
+    ];
+    const OVERLOADED: [&str; 5] = ["is overloaded", "is currently overloaded", "are overloaded", "server overloaded", "model overloaded"];
+    has_any(lower, &PHRASES) || has_any(lower, &OVERLOADED) || has_status(lower, &["500", "502", "503", "504", "529"])
+}
+
+/// The provider refused this account or request on purpose: a 403, a permission or an
+/// organisation, region or account policy. Phrases only: "forbidden" and "denied" alone name
+/// ordinary things ("forbidden characters", "denied list").
+fn is_denied_text(lower: &str) -> bool {
+    const PHRASES: [&str; 22] = [
+        "permission denied",
+        "permission_denied",
+        "access denied",
+        "access_denied",
+        "403 forbidden",
+        "forbidden:",
+        "access forbidden",
+        "request forbidden",
+        "is forbidden",
+        "do not have permission",
+        "don't have permission",
+        "does not have permission",
+        "insufficient permissions",
+        "insufficient_permissions",
+        "not allowed to access",
+        "blocked by your organization",
+        "disabled by your organization",
+        "your organization does not allow",
+        "organization has been disabled",
+        "account has been suspended",
+        "unsupported_country_region_territory",
+        "not available in your region",
+    ];
+    has_any(lower, &PHRASES) || has_status(lower, &["403"])
+}
+
+/// The kind of an error that no quota, plan, login or CLI-specific rule claimed: a blocked
+/// request, a network failure, or [`ErrorKind::Other`]. Backends call this last.
+pub fn classify_fallback(message: &str) -> ErrorKind {
+    let lower = message.to_lowercase().replace('\u{2019}', "'");
+    if is_denied_text(&lower) {
+        ErrorKind::Denied
+    } else if is_network_text(&lower) {
+        ErrorKind::Network
+    } else {
+        ErrorKind::Other
+    }
+}
+
+/// The shared rules alone: [`classify_common`], then [`classify_fallback`]. For a backend with
+/// no wording of its own.
+pub fn classify(message: &str) -> ErrorKind {
+    classify_common(message).unwrap_or_else(|| classify_fallback(message))
+}
+
 /// Whether a provider rejected the requested model identifier.
 pub fn is_unknown_model(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
@@ -158,6 +263,91 @@ mod tests {
         assert!(here("this is an untrusted workspace"));
         assert!(matches!(classify_common("usage limit, resets 5pm"), Some(ErrorKind::Quota { .. })));
         assert_eq!(classify_common("please log in"), Some(ErrorKind::Auth));
+    }
+
+    #[test]
+    fn network_and_server_failures_are_network() {
+        for text in [
+            "error sending request for url (https://api.openai.com/v1/responses): connection refused",
+            "Connection reset by peer (os error 104)",
+            "connect ECONNREFUSED 127.0.0.1:443",
+            "Error: read ECONNRESET",
+            "getaddrinfo ENOTFOUND api.anthropic.com",
+            "dns error: failed to lookup address information: Name or service not known",
+            "curl: (6) Could not resolve host: api.x.ai",
+            "Request timed out.",
+            "operation timed out after 30000 ms",
+            "TLS handshake eof",
+            "SSL certificate verify failed",
+            "stream disconnected before completion: Transport error",
+            "TypeError: fetch failed",
+            "API Error: 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}",
+            "The model is overloaded. Please try again later.",
+            "That model is currently overloaded with other requests.",
+            "API Error: 500 {\"type\":\"api_error\",\"message\":\"Internal server error\"}",
+            "HTTP 502",
+            "unexpected status 503",
+            "status code: 504",
+            "503 Service Unavailable",
+            "502 Bad Gateway",
+            "socket hang up",
+            "DEADLINE_EXCEEDED: the request took too long",
+        ] {
+            assert_eq!(classify(text), ErrorKind::Network, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn refusals_of_the_account_or_request_are_denied() {
+        for text in [
+            "HTTP 403",
+            "status 403: you cannot use this model",
+            "403 Forbidden",
+            "Forbidden: this key cannot call this endpoint",
+            "Permission denied",
+            "PERMISSION_DENIED: Gemini API has not been used in project",
+            "Access denied for this organization",
+            "You do not have permission to use this model",
+            "The caller does not have permission",
+            "insufficient permissions for this operation",
+            "This request is blocked by your organization's policy",
+            "Your organization has been disabled.",
+            "Your account has been suspended",
+            "unsupported_country_region_territory",
+            "Claude is not available in your region",
+        ] {
+            assert_eq!(classify(text), ErrorKind::Denied, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn network_and_denied_never_match_ordinary_words() {
+        for text in [
+            "segmentation fault",
+            "read 500 lines from src/main.rs",
+            "the test timed out",
+            "timeout setting is 30s",
+            "overloaded function `run` has no matching signature",
+            "connection pool size is 10",
+            "the server module was refactored",
+            "forbidden characters in file name",
+            "the denied list is empty",
+            "permissions were updated in the README",
+            "port 5030 is in use",
+            "request id 4031",
+            "error 403x in the parser",
+        ] {
+            assert_eq!(classify(text), ErrorKind::Other, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn the_older_rules_win_over_network_and_denied() {
+        assert!(matches!(classify("429 Too Many Requests: server overloaded"), ErrorKind::Quota { .. }));
+        assert_eq!(classify("401 Unauthorized: permission denied"), ErrorKind::Auth);
+        assert_eq!(classify("model not available on your plan (403)"), ErrorKind::NotEntitled);
+        assert_eq!(classify("authentication failed or timed out"), ErrorKind::Auth);
+        assert_eq!(classify_fallback("Not logged in"), ErrorKind::Other, "the fallback alone knows only its own kinds");
     }
 
     #[test]

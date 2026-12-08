@@ -14,6 +14,7 @@ use jev_routing::domain::decide as routing;
 use jev_routing::domain::decide::NoRoute;
 use crate::application::ports::Ui;
 use crate::application::turn_report::TurnReport;
+use crate::domain::failover::{exhausted_message, Tried, PROVIDERS_HINT};
 use super::attempt::Attempt;
 use super::Engine;
 use crate::application::ports::AttemptRow;
@@ -164,7 +165,20 @@ impl Engine {
     }
 
     /// Plain words for "no model can take this turn", never a guess at one.
-    pub(super) fn no_route_message(&self, e: &NoRoute, now: u64, excluded: &HashSet<(ProviderId, String)>) -> String {
+    /// Why nothing could be started. After failed attempts (`tried`), the message says which
+    /// models were tried and why each failed.
+    pub(super) fn no_route_message(&self, e: &NoRoute, now: u64, excluded: &HashSet<(ProviderId, String)>, tried: &[Tried]) -> String {
+        if !tried.is_empty() {
+            let reason = match e {
+                NoRoute::Refused { why } => why.clone(),
+                NoRoute::PinUnusable { what } => what.clone(),
+                NoRoute::NothingUsable { task: catalog::TaskType::Security } => {
+                    "every usable model failed or was skipped (security work never goes to deepseek or grok)".to_string()
+                }
+                NoRoute::NothingUsable { .. } => "every usable model failed or was skipped".to_string(),
+            };
+            return exhausted_message(&reason, tried);
+        }
         match e {
             NoRoute::Refused { why } => format!("[error] Nothing was sent: {why}."),
             NoRoute::PinUnusable { what } => format!(
@@ -189,11 +203,7 @@ impl Engine {
                     ""
                 };
                 let failed = if excluded.is_empty() { "" } else { " Models that failed this turn are skipped for the rest of it." };
-                format!(
-                    "[error] Nothing can take this {task} turn.{security}{failed} Providers able to run now: {ready}. \
-                     /providers shows why the others cannot (not installed, not logged in, cooling down after a limit, refused); \
-                     fix that, /providers refresh, and send it again."
-                )
+                format!("[error] Nothing can take this {task} turn.{security}{failed} Providers able to run now: {ready}. {PROVIDERS_HINT}")
             }
         }
     }

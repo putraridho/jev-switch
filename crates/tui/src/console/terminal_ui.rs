@@ -121,9 +121,9 @@ struct Inner {
     deferred: Vec<String>,
     /// A failure whose "→ trying X" part is not known until the next route is chosen.
     pending: Option<Pending>,
-    /// Set when no model could take the turn; the caller prints the full message, which
-    /// needs facts the console does not have.
-    no_route_task: Option<String>,
+    /// Set when no model could take the turn: the task and the models tried before nothing
+    /// was left. The caller prints the full message, which needs facts the console does not have.
+    no_route_task: Option<(String, Vec<String>)>,
     /// The pager owns the screen: everything printed meanwhile waits here (in order) and the
     /// status line stays away; `None` when no pager is open.
     held: Option<Vec<HeldLine>>,

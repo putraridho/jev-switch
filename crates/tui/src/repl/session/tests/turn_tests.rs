@@ -38,8 +38,22 @@ async fn a_turn_prints_route_tools_answer_summary_and_the_review_hint() {
 }
 
 #[tokio::test]
+async fn a_turn_whose_every_model_failed_names_each_one_and_why() {
+    let mut r = rig("all-failed", "printf 'FAIL:connection refused\\n'");
+    let TurnEnd::Done(report, elapsed) = judged_turn(&mut r, "change a").await else { panic!() };
+    assert_eq!(report.status, TurnStatus::NoRoute, "{}", report.message);
+    r.repl.finish(&report, elapsed);
+    let e = r.err.text();
+    assert!(e.contains("hit a network or server error"), "{e}");
+    assert!(e.contains("✗ No model could finish this turn\n  Tried claude ") && e.contains(" (network)\n"), "{e}");
+    assert!(e.contains("`/providers`"), "{e}");
+    assert_eq!(r.out.text(), "");
+}
+
+#[tokio::test]
 async fn a_failed_turn_ends_in_an_error_block_with_steps_and_a_summary() {
     let mut r = rig("fail", "printf 'FAIL:segmentation fault\\n'");
+    r.repl.engine.guards.failover.max_attempts = Some(1);
     let TurnEnd::Done(report, elapsed) = judged_turn(&mut r, "change a").await else { panic!() };
     assert_eq!(report.status, TurnStatus::Failed);
     r.repl.finish(&report, elapsed);

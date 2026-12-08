@@ -150,7 +150,7 @@ impl Backend for GeminiBackend {
         match classify_common(message).or_else(|| classify_text(message)) {
             Some(ErrorKind::Quota { resets_at: None }) => ErrorKind::Quota { resets_at: reset_after(message) },
             Some(kind) => kind,
-            None => ErrorKind::Other,
+            None => crate::classify_fallback(message),
         }
     }
 }

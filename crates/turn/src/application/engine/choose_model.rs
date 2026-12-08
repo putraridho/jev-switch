@@ -27,7 +27,9 @@ pub(super) struct ChooseInput<'a> {
     pub(super) base: &'a RoutingState,
     pub(super) excluded: &'a HashSet<(ProviderId, String)>,
     pub(super) attempts: u32,
-    pub(super) unknown_model_fallback: bool,
+    /// An attempt of this turn failed on the user's pin (or the pinned model is unknown to its
+    /// provider): route automatically for the rest of the turn. The pin itself stays.
+    pub(super) pin_released: bool,
     pub(super) now: u64,
 }
 
@@ -45,14 +47,25 @@ impl Engine {
         })
     }
 
-    fn choose_asked(&mut self, input: ChooseInput<'_>) -> Result<Chosen, NoRoute> {
-        let ChooseInput { judged, signals, prompt, base, excluded, attempts, unknown_model_fallback, now } = input;
-        self.git_snapshot = None;
-        let (pin, pin_origin) = match self.asked.replaces(&self.pin) {
+    /// The pin this turn follows: a model the message asks for, else the `/model` or team pin.
+    fn effective_pin(&self) -> (Pin, PinOrigin) {
+        match self.asked.replaces(&self.pin) {
             Some(asked) => (asked, PinOrigin::User),
             None => (self.pin.clone(), self.pin_origin),
-        };
-        let (pin, pin_origin) = if unknown_model_fallback { (Pin::Auto, PinOrigin::User) } else { (pin, pin_origin) };
+        }
+    }
+
+    /// The user's own pin (`/model` or asked for in the message) when it chose `provider` for
+    /// this turn's attempt; `None` when routing chose, or a team pin did.
+    pub(super) fn user_pin_on(&self, provider: ProviderId) -> Option<Pin> {
+        let (pin, origin) = self.effective_pin();
+        (origin == PinOrigin::User && pin.provider() == Some(provider)).then_some(pin)
+    }
+
+    fn choose_asked(&mut self, input: ChooseInput<'_>) -> Result<Chosen, NoRoute> {
+        let ChooseInput { judged, signals, prompt, base, excluded, attempts, pin_released, now } = input;
+        self.git_snapshot = None;
+        let (pin, pin_origin) = if pin_released { (Pin::Auto, PinOrigin::User) } else { self.effective_pin() };
         if let Judged::Legacy(want) = judged {
             let claude_only = catalog::Usable::all_of([ProviderId::Claude]);
             let catch_ups = self.privacy_catch_ups(&claude_only);
@@ -66,7 +79,7 @@ impl Engine {
                 attempts,
             };
             self.guards.privacy_allows(ProviderId::Claude, &turn, now).map_err(|why| NoRoute::Refused { why })?;
-            return self.legacy_choice(want, base, &pin, pin_origin);
+            return self.legacy_choice(want, base, &pin, pin_origin, excluded);
         }
         let required: Vec<_> = (self.mcp_discovery)(&self.dir).into_iter().filter(|s| s.mentioned(prompt)).collect();
         let usable = self.runtime.usable(now).without(excluded)
@@ -223,8 +236,10 @@ impl Engine {
 
     /// Routing off: Claude only, a `/model` pin of a Claude model or else the
     /// upgrade-now, downgrade-slowly tier rule. Availability is not consulted; this is
-    /// the old behaviour on purpose.
-    fn legacy_choice(&mut self, want: &CodeWant, base: &RoutingState, pin: &Pin, origin: PinOrigin) -> Result<Chosen, NoRoute> {
+    /// the old behaviour on purpose. A tier that failed this turn (`excluded`) is replaced by
+    /// the next one up, then down, never Haiku unless it was chosen; with none left, nothing is
+    /// usable (with no judged task: routing off does not judge one).
+    fn legacy_choice(&mut self, want: &CodeWant, base: &RoutingState, pin: &Pin, origin: PinOrigin, excluded: &HashSet<(ProviderId, String)>) -> Result<Chosen, NoRoute> {
         let ignored = match pin {
             Pin::Provider(p) | Pin::Model(p, _) if *p != ProviderId::Claude => {
                 format!(" (pin {pin} ignored: routing is off, claude only)")
@@ -252,6 +267,17 @@ impl Engine {
                 .map(legacy_spec)
                 .find(|s| !self.asked.rules_out(s.provider, s.id))
                 .ok_or_else(|| NoRoute::Refused { why: "your message rules out claude, and routing is off (claude only)".into() })?
+        } else {
+            spec
+        };
+        let failed = |s: &ModelSpec| excluded.contains(&(s.provider, s.id.to_string()));
+        let spec = if failed(spec) {
+            let at = LEGACY_TIERS.iter().position(|id| *id == spec.id).unwrap_or(1);
+            (at..LEGACY_TIERS.len())
+                .chain((1..at).rev())
+                .map(legacy_spec)
+                .find(|s| !failed(s) && !self.asked.rules_out(s.provider, s.id))
+                .ok_or(NoRoute::NothingUsable { task: catalog::TaskType::Unclear })?
         } else {
             spec
         };

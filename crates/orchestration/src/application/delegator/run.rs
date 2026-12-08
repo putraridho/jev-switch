@@ -14,8 +14,9 @@ use crate::domain::worker_prompt::worker_prompt;
 
 use super::{lock, Delegator};
 
-/// A worker that fails in a way another provider can fix is retried this many times in
-/// all (so: once more), on the next worker pick.
+/// A failed worker is retried on the next worker pick (another model, see
+/// [`jev_providers::application::provider_registry::Runtime::react`]) up to this many attempts in
+/// all (so: once more); after that the planner, which sees the failure, decides what follows.
 pub const MAX_WORKER_ATTEMPTS: u32 = 2;
 
 /// Jev's judgment of a brief, as the signals a worker pick reads.
@@ -32,7 +33,7 @@ impl Delegator {
         let screen = self.policy.screen(&repo, &outgoing, &req.brief);
         let mut excluded: HashSet<(ProviderId, String)> = HashSet::new();
         for p in jev_shared::ALL_PROVIDERS.into_iter().filter(|p| !screen.permitted.contains(p)) {
-            excluded.extend(jev_catalog::domain::model_table::models().iter().filter(|m| m.provider == p).map(|m| (m.provider, m.id.to_string())));
+            excluded.extend(jev_catalog::domain::model_table::every_model_of(p));
         }
         if screen.permitted.is_empty() {
             return Finished::done(DelegateResult::failed(format!("not delegated: {}", screen.refusal), Vec::new()));

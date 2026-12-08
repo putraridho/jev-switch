@@ -34,6 +34,9 @@ fn provider_cause(provider: &str, kind: &ErrorKind) -> &'static str {
             if provider == "codex" || provider == "antigravity" || provider == "gemini" { "folder: the provider refuses to run in this folder" } else { "folder: the provider cannot run here" }
         }
         ErrorKind::Unsupported => "provider: this CLI is no longer supported by the service",
+        ErrorKind::Network => "network: the provider could not be reached or was overloaded",
+        ErrorKind::Denied => "access: the provider refused this account or request",
+        ErrorKind::ToolDenied => "permissions: a tool was denied and nobody could be asked",
         ErrorKind::Other => "provider: it failed for a reason it did not say",
     }
 }

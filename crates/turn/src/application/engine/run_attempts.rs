@@ -1,10 +1,12 @@
-//! The failover loop: choose a model, run it, react to how it ended, try the next.
+//! The failover loop: choose a model, run it, react to how it ended, try the next. Every
+//! failure skips at least the failed model for the rest of the turn, so the loop ends when an
+//! attempt answers, routing finds nothing usable left, the `/failover max-attempts` cap is
+//! reached, the user cancels, or the failure is one no other model could get past.
 
 use std::collections::HashSet;
 
 use jev_backend::{Event, ProviderId};
 use jev_shared::{Measurement, Usage};
-use crate::domain::failover_policy::MAX_ATTEMPTS;
 use jev_session::domain::turn_status::TurnStatus;
 use jev_changes::domain::snapshot::Snapshot;
 use jev_routing::domain::decide::NoRoute;
@@ -12,7 +14,7 @@ use crate::application::cancel::Cancel;
 use crate::application::judged::Judged;
 use crate::application::ports::Ui;
 use crate::application::turn_report::TurnReport;
-use crate::domain::failover::{Failover, NoRouteInfo};
+use crate::domain::failover::{capped_tail, pin_released_note, Failover, NoRouteInfo, Tried};
 use super::attempt::{with_steered, Attempt};
 use super::choose_model::ChooseInput;
 use super::Engine;
@@ -28,13 +30,13 @@ impl Engine {
     ) -> TurnReport {
         let signals = judged.signals(prompt);
         let jev = judged.log_signals();
-        let max_attempts = if matches!(judged, Judged::Providers(_)) { self.guards.failover.max_attempts.min(MAX_ATTEMPTS) } else { 1 };
         let base = self.routing.clone();
         let mut excluded: HashSet<(ProviderId, String)> = HashSet::new();
         let mut notes: Vec<String> = Vec::new();
         let mut last_failure: Option<Attempt> = None;
         let mut attempts = 0;
-        let mut unknown_model_fallback = false;
+        let mut pin_released = false;
+        let mut tried: Vec<Tried> = Vec::new();
         let mut tool_calls = 0u32;
         let mut steered: Vec<String> = Vec::new();
         loop {
@@ -50,16 +52,17 @@ impl Engine {
                 base: &base,
                 excluded: &excluded,
                 attempts,
-                unknown_model_fallback,
+                pin_released,
                 now,
             }) {
                 Ok(c) => c,
                 Err(e) => {
-                    let message = self.no_route_message(&e, now, &excluded);
+                    let message = self.no_route_message(&e, now, &excluded, &tried);
                     match &e {
                         NoRoute::PinUnusable { what } => ui.no_route(&NoRouteInfo::Pin { what }, &message),
                         NoRoute::NothingUsable { task } => {
-                            ui.no_route(&NoRouteInfo::Nothing { task: &task.to_string() }, &message)
+                            let task = if matches!(judged, Judged::Legacy(_)) { String::new() } else { task.to_string() };
+                            ui.no_route(&NoRouteInfo::Nothing { task: &task, tried: &tried }, &message)
                         }
                         NoRoute::Refused { why } => ui.no_route(&NoRouteInfo::Refused { why }, &message),
                     }
@@ -137,21 +140,21 @@ impl Engine {
             self.record_failed(&with_steered(prompt, &steered), &attempt, &err);
             let spec = attempt.chosen.spec;
             let failed_at = (self.now)();
+            tried.push(Tried::new(spec.provider, spec.id, &err.kind, &err.message));
+            let pinned = if pin_released { None } else { self.user_pin_on(spec.provider) };
             let retry_note = if jev_backend::is_unknown_model(&err.message) {
                 self.runtime.refuse_model(spec.provider, spec.id, failed_at);
                 excluded.insert((spec.provider, spec.id.to_string()));
-                unknown_model_fallback = true;
+                pin_released = true;
                 Some(format!("{}:{} is unknown to the provider; trying another model", spec.provider, spec.id))
             } else if crate::domain::mcp_access::access_failure(&err.message) {
-                for model in jev_catalog::domain::model_table::models().iter().filter(|m| m.provider == spec.provider) {
-                    excluded.insert((model.provider, model.id.to_string()));
-                }
+                excluded.extend(jev_catalog::domain::model_table::every_model_of(spec.provider));
                 Some(format!("{} cannot access the MCP server; trying another provider", spec.provider))
             } else {
                 self.runtime.react(spec.provider, spec.id, &err, &mut excluded, failed_at)
             };
             match retry_note {
-                Some(note) if attempts < max_attempts => {
+                Some(note) if self.guards.failover.allows_another(attempts) => {
                     let note = if attempt.discarded {
                         format!("{note} (output of the failed attempt discarded)")
                     } else {
@@ -167,13 +170,16 @@ impl Engine {
                         text: &note,
                     });
                     notes.push(note);
+                    if let Some(pin) = pinned {
+                        pin_released = true;
+                        let released = pin_released_note(&pin.to_string(), &err.kind);
+                        ui.note(&released);
+                        notes.push(released);
+                    }
                     last_failure = Some(attempt);
                 }
                 retryable => {
-                    let tail = match (retryable, attempts) {
-                        (Some(_), n) if n > 1 => format!(" (stopped after {n} attempts; try again or see /providers)"),
-                        _ => String::new(),
-                    };
+                    let tail = if retryable.is_some() { capped_tail(attempts, &tried) } else { String::new() };
                     let message = format!("[error] {} {} failed: {}{tail}", spec.provider, spec.id, err.message);
                     ui.failover(&Failover {
                         provider: spec.provider,

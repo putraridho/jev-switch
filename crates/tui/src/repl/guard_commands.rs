@@ -83,7 +83,7 @@ impl GuardCmd {
             ("/privacy", _) => Err("usage: /privacy [audit | local-only on|off]".into()),
             ("/failover", []) => Ok(Self::FailoverShow),
             ("/failover", [key, value]) => Ok(Self::FailoverSet { key: (*key).into(), value: (*value).into() }),
-            ("/failover", _) => Err("usage: /failover [max-attempts <n> | paid-fallback on|off]".into()),
+            ("/failover", _) => Err("usage: /failover [max-attempts all|<n> | paid-fallback on|off]".into()),
             ("/scoreboard", []) => Ok(Self::Health),
             _ => Err(format!("usage: {head}")),
         }
@@ -144,7 +144,7 @@ fn outcome(cmd: GuardCmd, guards: &mut Guards, state_dir: Option<&Path>, plans: 
             }
         },
         GuardCmd::FailoverShow => [
-            setting_row(lk, "max-attempts", &guards.failover.max_attempts.to_string(), "how many models one turn may try"),
+            setting_row(lk, "max-attempts", &guards.failover.max_attempts_text(), "how many models one turn may try (all: every usable one)"),
             setting_row(lk, "paid-fallback", on_off(guards.failover.paid_fallback), "a failover may land on a model that costs money"),
         ]
         .join("\n"),
@@ -222,7 +222,7 @@ mod tests {
         let shown = run(GuardCmd::FailoverShow, &mut g, None, &[], &plain(), 40);
         let rows: Vec<&str> = shown.lines().collect();
         assert_eq!(rows[0], "━━ FAILOVER ────────────────────────────");
-        assert!(rows[1].starts_with("  max-attempts   ") && rows[1].contains("   how many models one turn may try"), "{shown}");
+        assert!(rows[1].starts_with("  max-attempts   all   how many models one turn may try (all: every usable one)"), "{shown}");
         assert!(rows[2].starts_with("  paid-fallback  "), "{shown}");
         let privacy = run(GuardCmd::PrivacyShow, &mut g, None, &[], &plain(), 40);
         assert!(privacy.starts_with("━━ PRIVACY ─") && privacy.contains("  local-only     off") && privacy.ends_with("/privacy audit shows what was sent"), "{privacy}");
@@ -252,6 +252,8 @@ mod tests {
         assert_eq!(GuardCmd::parse("/privacy", "audit"), Ok(GuardCmd::Audit));
         assert!(GuardCmd::parse("/privacy", "x y z").is_err());
         assert_eq!(GuardCmd::parse("/failover", "max-attempts 2"), Ok(GuardCmd::FailoverSet { key: "max-attempts".into(), value: "2".into() }));
+        assert_eq!(GuardCmd::parse("/failover", "max-attempts all"), Ok(GuardCmd::FailoverSet { key: "max-attempts".into(), value: "all".into() }));
+        assert!(GuardCmd::parse("/failover", "max-attempts").unwrap_err().contains("max-attempts all|<n>"));
         assert_eq!(GuardCmd::parse("/scoreboard", ""), Ok(GuardCmd::Health));
     }
 
@@ -274,8 +276,13 @@ mod tests {
         assert!(g.privacy.local_only());
         run(GuardCmd::LocalOnly(false), &mut g, None, &[], &plain(), 60);
         assert!(!g.privacy.local_only());
-        let said = run(GuardCmd::FailoverSet { key: "max-attempts".into(), value: "99".into() }, &mut g, None, &[], &plain(), 60);
-        assert!(said.contains("between 1 and"), "{said}");
+        let said = run(GuardCmd::FailoverSet { key: "max-attempts".into(), value: "0".into() }, &mut g, None, &[], &plain(), 60);
+        assert!(said.contains("`all` or a number of models"), "{said}");
+        run(GuardCmd::FailoverSet { key: "max-attempts".into(), value: "8".into() }, &mut g, None, &[], &plain(), 60);
+        assert_eq!(g.failover.max_attempts, Some(8));
+        assert!(run(GuardCmd::FailoverShow, &mut g, None, &[], &plain(), 60).contains("  max-attempts   8   "));
+        run(GuardCmd::FailoverSet { key: "max-attempts".into(), value: "all".into() }, &mut g, None, &[], &plain(), 60);
+        assert_eq!(g.failover.max_attempts, None);
         run(GuardCmd::FailoverSet { key: "paid-fallback".into(), value: "off".into() }, &mut g, None, &[], &plain(), 60);
         assert!(!g.failover.paid_fallback);
     }

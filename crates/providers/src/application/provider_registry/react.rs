@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use jev_backend::{ErrorKind, ProviderId, TurnError};
-use jev_catalog::domain::model_table::models;
+use jev_catalog::domain::model_table::every_model_of;
 use crate::domain::funding::Funding;
 use crate::domain::login_hints::{login_target, unsupported_hint, unusable_here_hint};
 
@@ -22,12 +22,18 @@ impl Runtime {
         format!("not logged in or the login expired (log in to {} again, then /providers refresh)", login_target(provider))
     }
 
-    /// Apply what a failed attempt teaches the router and say what happens next. `Some`
-    /// is the note for "try the next model"; `None` means the failure would likely recur
-    /// on every provider, so the caller stops. Shared by a turn's failover
-    /// ([`jev_turn::application::engine::Engine`]) and by orchestration workers
-    /// ([`jev_orchestration::application::delegator::Delegator`]) so a limit, a login or an entitlement is handled
-    /// one way everywhere.
+    /// Apply what a failed attempt teaches the router and say what happens next. Shared by a
+    /// turn's failover ([`jev_turn::application::engine::Engine`]) and by orchestration workers
+    /// ([`jev_orchestration::application::delegator::Delegator`]) so a limit, a login or an
+    /// entitlement is handled one way everywhere.
+    ///
+    /// Every failure adds at least the failed model to `excluded`, so a caller that keeps trying
+    /// until routing finds nothing usable always stops. A failure that would hit every model of
+    /// the provider (a login, a folder, a retired CLI, a refusal) adds all of them; a passing one
+    /// (a stall, an empty answer, a network error, anything unrecognised) adds the provider's
+    /// other models after its second failure in the same turn. `Some` is the note for "try the
+    /// next model". `None` only for [`ErrorKind::ToolDenied`]: the user's own tool rules, which
+    /// every model would hit, so the caller stops.
     pub fn react(
         &mut self,
         provider: ProviderId,
@@ -37,6 +43,8 @@ impl Runtime {
         now: u64,
     ) -> Option<String> {
         self.note_failure(provider, model, &err.kind, now);
+        excluded.insert((provider, model.to_string()));
+        let skip_provider = |excluded: &mut HashSet<(ProviderId, String)>| excluded.extend(every_model_of(provider));
         match &err.kind {
             ErrorKind::Quota { resets_at } => {
                 self.cool_down(provider, resets_at.as_deref(), now);
@@ -49,31 +57,37 @@ impl Runtime {
             }
             ErrorKind::Auth => {
                 self.blocked.insert(provider, BlockReason::Auth);
+                skip_provider(excluded);
                 Some(format!("{provider}: {}. Trying the next model", self.auth_failure_hint(provider)))
             }
             ErrorKind::UnusableHere => {
                 self.blocked.insert(provider, BlockReason::UnusableHere);
+                skip_provider(excluded);
                 Some(format!("{provider} {}: trying the next model", unusable_here_hint(provider)))
             }
             ErrorKind::Unsupported => {
                 self.blocked.insert(provider, BlockReason::Unsupported);
+                skip_provider(excluded);
                 Some(format!("{provider} {}: trying the next model", unsupported_hint(provider)))
             }
-            ErrorKind::Stalled | ErrorKind::Empty => {
-                excluded.insert((provider, model.to_string()));
-                let what = if err.kind == ErrorKind::Stalled { "stopped answering" } else { "gave an empty answer" };
+            ErrorKind::Denied => {
+                skip_provider(excluded);
+                Some(format!("{provider} refused access on {model}: skipping {provider} for this turn"))
+            }
+            ErrorKind::Stalled | ErrorKind::Empty | ErrorKind::Network | ErrorKind::Other => {
+                let what = match err.kind {
+                    ErrorKind::Stalled => "stopped answering",
+                    ErrorKind::Empty => "gave an empty answer",
+                    ErrorKind::Network => "hit a network or server error",
+                    _ => "failed",
+                };
                 if excluded.iter().filter(|(failed_provider, _)| *failed_provider == provider).count() >= 2 {
-                    excluded.extend(
-                        models()
-                            .iter()
-                            .filter(|candidate| candidate.provider == provider)
-                            .map(|candidate| (candidate.provider, candidate.id.to_string())),
-                    );
+                    skip_provider(excluded);
                     return Some(format!("{provider} {what} on {model} too: skipping {provider} for this turn"));
                 }
                 Some(format!("{provider}:{model} {what}: trying the next model"))
             }
-            ErrorKind::Other => None,
+            ErrorKind::ToolDenied => None,
         }
     }
 }

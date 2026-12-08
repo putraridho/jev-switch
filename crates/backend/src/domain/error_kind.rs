@@ -20,5 +20,18 @@ pub enum ErrorKind {
     /// longer supported ... migrate to Antigravity"). Every model of that provider fails the
     /// same way, so a turn fails over and the provider is skipped for the session.
     Unsupported,
+    /// The provider could not be reached or could not serve the request right now: a refused,
+    /// reset or timed-out connection, a DNS or TLS failure, an overloaded service or an HTTP 5xx.
+    /// Likely passing, so only that model is skipped for the turn.
+    Network,
+    /// The provider refused this account or request: HTTP 403, "permission denied", "forbidden",
+    /// an organisation or region policy. Every model of that provider would likely be refused
+    /// too, so the provider is skipped for the turn.
+    Denied,
+    /// The run stopped empty after a tool was denied because nobody could be asked (your own
+    /// tool rules in a non-interactive run). Another model would hit the same rule, so the
+    /// turn ends and says how to allow the tool.
+    ToolDenied,
+    /// Anything no rule recognises. A turn still moves on to another model.
     Other,
 }

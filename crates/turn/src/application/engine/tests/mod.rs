@@ -27,7 +27,6 @@ use jev_backend::{
     self as backend, Decision, ErrorKind, Event, McpAttachment, PermissionRequest, ProviderId,
     TurnRequest, Usage,
 };
-use crate::domain::failover_policy::MAX_ATTEMPTS;
 use jev_session::domain::turn_status::TurnStatus;
 use jev_catalog::domain::model_table as catalog;
 use jev_catalog::domain::model_table::find;
@@ -74,6 +73,8 @@ const NOT_ENTITLED: &str = "printf 'FAIL:model not available on your plan\\n'";
 const AUTH: &str = "printf 'FAIL:401 Unauthorized\\n'";
 const EMPTY: &str = "printf 'FIN:\\n'";
 const OTHER: &str = "printf 'FAIL:segmentation fault\\n'";
+const NETWORK: &str = "printf 'FAIL:error sending request: connection refused\\n'";
+const DENIED: &str = "printf 'FAIL:HTTP 403 Forbidden\\n'";
 const STALL: &str = "sleep 5";
 const UNUSABLE_HERE: &str = "printf 'FAIL:Not inside a trusted directory and --skip-git-repo-check was not specified.\\n'";
 const FAILS_AFTER_TALKING: &str =

@@ -123,20 +123,68 @@ async fn empty_and_stalled_exclude_for_this_turn_only() {
 }
 
 #[tokio::test]
-async fn other_errors_stop_at_once_and_are_remembered_as_failed() {
-    let ready = [Claude, Codex];
+async fn unrecognised_network_and_refused_errors_fail_over_and_are_remembered_as_failed() {
+    for (script, said) in [(OTHER, "failed: trying the next model"), (NETWORK, "network or server error"), (DENIED, "refused access")] {
+        let ready = [Claude, Codex];
+        let mut r = rig(&ready);
+        let a = first_choice(TaskType::Feature, &ready);
+        let b = if a == Claude { Codex } else { Claude };
+        r.script(a, script);
+        let report = r.turn("add a retry to the client", want(TaskType::Feature)).await;
+        assert_eq!(report.status, TurnStatus::Answered, "{script}: {}", report.message);
+        assert_eq!((report.provider, report.attempts), (Some(b), 2), "{script}");
+        assert_eq!(report.text, "the answer");
+        assert!(r.ui.notes.iter().any(|n| n.contains(said)), "{script}: {:?}", r.ui.notes);
+        assert!(r.started()[1].prompt.contains("FAILED"), "{script}: the next model is told");
+        assert!(r.engine.runtime.cooldowns.active(a, NOW).is_none() && r.engine.runtime.blocked.is_empty(), "{script}: nothing lasting");
+        r.script(a, OK);
+        r.turn(LONG, new_task(TaskType::Feature)).await;
+        assert_eq!(r.started().last().unwrap().provider, a, "{script}: a new turn can use it again");
+    }
+}
+
+#[tokio::test]
+async fn a_user_cancel_never_fails_over_even_though_every_failure_now_does() {
+    let ready = [Claude, Codex, Gemini];
     let mut r = rig(&ready);
     let a = first_choice(TaskType::Feature, &ready);
-    let b = if a == Claude { Codex } else { Claude };
-    r.script(a, OTHER);
-    let report = r.turn("add a retry to the client", want(TaskType::Feature)).await;
-    assert_eq!(report.status, TurnStatus::Failed);
-    assert_eq!(report.attempts, 1);
-    assert!(report.text.is_empty());
-    assert_eq!(r.started().len(), 1, "no retry on another provider");
-    assert!(report.message.contains("segmentation fault"));
-    let catch_up = r.engine.sessions.catch_up(b, "", 10_000).expect("the failed turn is on record");
-    assert!(catch_up.contains("FAILED") && catch_up.contains("add a retry to the client"));
+    r.script(a, HANGS);
+    let cancel = Cancel::new();
+    r.ui.cancel_on_tool = Some(cancel.clone());
+    let report = r.engine.run_judged_cancellable("add a retry to the client", Judged::Providers(Some(want(TaskType::Feature))), &mut r.ui, &cancel).await;
+    assert_eq!(report.status, TurnStatus::Cancelled);
+    assert_eq!(r.started().len(), 1, "no other model is started");
+}
+
+#[tokio::test]
+async fn a_pinned_provider_or_model_that_fails_routes_automatically_for_the_rest_of_the_turn() {
+    for pin in [Pin::Provider(Codex), Pin::Model(Codex, "gpt-6.1-sol".into())] {
+        let mut r = rig(&[Claude, Codex]);
+        r.engine.set_pin(pin.clone());
+        r.script(Codex, NETWORK);
+        let report = r.turn("add a retry to the client", want(TaskType::Feature)).await;
+        assert_eq!(report.status, TurnStatus::Answered, "{pin}: {}", report.message);
+        assert_eq!(report.provider, Some(Claude), "{pin}");
+        assert_eq!(r.started()[0].provider, Codex, "{pin}: the pin is tried first");
+        let note = format!("pinned {pin} failed (network): routing automatically for this turn");
+        assert!(r.ui.notes.contains(&note), "{pin}: {:?}", r.ui.notes);
+        assert_eq!(*r.engine.pin(), pin, "the pin stays for the next turn");
+
+        r.script(Codex, OK);
+        let next = r.turn(LONG, new_task(TaskType::Feature)).await;
+        assert_eq!(next.provider, Some(Codex), "{pin}: the next turn follows the pin again");
+    }
+}
+
+#[tokio::test]
+async fn a_model_asked_for_in_the_message_that_fails_routes_automatically_too() {
+    let mut r = rig(&[Claude, Codex]);
+    r.engine.read_prompt_route("use codex for this");
+    r.script(Codex, OTHER);
+    let report = r.turn("use codex for this", want(TaskType::Feature)).await;
+    assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
+    assert_eq!(report.provider, Some(Claude));
+    assert!(r.ui.notes.iter().any(|n| n.starts_with("pinned codex failed (error)")), "{:?}", r.ui.notes);
 }
 
 #[tokio::test]
@@ -298,20 +346,62 @@ async fn a_successful_attempts_text_arrives_in_order_after_its_tools_which_strea
 }
 
 #[tokio::test]
-async fn at_most_six_models_are_tried() {
+async fn every_usable_model_is_tried_past_six_until_nothing_is_left() {
     let all = [Claude, DeepSeek, Codex, Gemini, Grok];
     let mut r = rig(&all);
     r.engine.runtime.allow = Allowances { credits: true, per_token: true };
     for p in all {
-        r.script(p, EMPTY);
+        r.script(p, NETWORK);
     }
     let hard = ProviderWant { very_hard_p: 0.95, ..want(TaskType::HardDebug) };
     let report = r.turn("find why the build hangs", hard).await;
-    assert_eq!(report.status, TurnStatus::Failed);
-    assert_eq!(report.attempts, MAX_ATTEMPTS);
-    assert_eq!(r.started().len(), MAX_ATTEMPTS as usize);
-    assert!(report.message.contains("stopped after 6 attempts"), "{}", report.message);
+    assert_eq!(report.status, TurnStatus::NoRoute, "{}", report.message);
+    let started = r.started();
+    assert!(started.len() > 6, "no fixed cap of 6: {}", started.len());
+    assert_eq!(report.attempts as usize, started.len());
+    for p in all {
+        let on = started.iter().filter(|s| s.provider == p).count();
+        assert!((1..=2).contains(&on), "{p}: tried {on} times; two failures skip a provider for the turn");
+    }
+    let mut pairs: Vec<_> = started.iter().map(|s| (s.provider, s.model.clone())).collect();
+    pairs.sort();
+    pairs.dedup();
+    assert_eq!(pairs.len(), started.len(), "no model is tried twice in one turn");
+    assert!(report.message.starts_with("[error] No model could finish this turn"), "{}", report.message);
+    for s in &started {
+        assert!(report.message.contains(&format!("{} {} (network)", s.provider, s.model)), "{}", report.message);
+    }
+    assert!(report.message.contains("/providers"), "{}", report.message);
     assert!(report.text.is_empty());
+}
+
+#[tokio::test]
+async fn a_turn_whose_every_model_fails_ends_whatever_the_failures_are() {
+    let ready = [Claude, Codex, Gemini];
+    let mut r = rig(&ready);
+    for (p, script) in [(Claude, OTHER), (Codex, DENIED), (Gemini, EMPTY)] {
+        r.script(p, script);
+    }
+    let report = r.turn("add a retry to the client", want(TaskType::Feature)).await;
+    assert_eq!(report.status, TurnStatus::NoRoute, "{}", report.message);
+    assert!(r.started().iter().filter(|s| s.provider == Codex).count() == 1, "a refusal skips the provider at once");
+    assert!(report.message.contains("(denied)") && report.message.contains("(error: segmentation fault)") && report.message.contains("(empty answer)"), "{}", report.message);
+}
+
+#[tokio::test]
+async fn max_attempts_still_caps_a_turn_when_set() {
+    let all = [Claude, DeepSeek, Codex, Gemini, Grok];
+    let mut r = rig(&all);
+    r.engine.runtime.allow = Allowances { credits: true, per_token: true };
+    r.engine.guards.failover.max_attempts = Some(3);
+    for p in all {
+        r.script(p, EMPTY);
+    }
+    let report = r.turn("find why the build hangs", want(TaskType::HardDebug)).await;
+    assert_eq!(report.status, TurnStatus::Failed);
+    assert_eq!((report.attempts, r.started().len()), (3, 3));
+    assert!(report.message.contains("stopped after 3 attempts, the /failover max-attempts cap; tried: "), "{}", report.message);
+    assert!(report.message.contains("see /providers"), "{}", report.message);
 }
 
 #[tokio::test]
@@ -413,7 +503,7 @@ async fn mcp_transport_error_skips_all_models_of_the_failed_provider() {
 #[tokio::test]
 async fn mcp_access_failure_respects_attempt_limit() {
     let mut r = rig(&[Claude, Codex]);
-    r.engine.guards.failover.max_attempts = 1;
+    r.engine.guards.failover.max_attempts = Some(1);
     for provider in [Claude, Codex] {
         r.script(provider, "printf 'FIN:I cannot access the Linear MCP server.\n'");
     }

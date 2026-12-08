@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use tokio::process::Command;
 
 use crate::{
-    classify_common, Backend, Decision, ErrorKind, Event, McpAttachment, PermissionRequest, ProviderId, TurnRequest,
+    classify, Backend, Decision, ErrorKind, Event, McpAttachment, PermissionRequest, ProviderId, TurnRequest,
 };
 
 mod command;
@@ -178,6 +178,6 @@ impl Backend for ClaudeBackend {
     }
 
     fn classify_error(&self, message: &str) -> ErrorKind {
-        classify_common(message).unwrap_or(ErrorKind::Other)
+        classify(message)
     }
 }

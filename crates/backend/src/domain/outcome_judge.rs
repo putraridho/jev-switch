@@ -21,11 +21,11 @@ pub fn judge(finish: Finish, plan: Option<PlanUsage>) -> Result<TurnOutcome, Tur
 
 /// An empty answer after a tool was denied because nobody could be asked is that denial, however
 /// the CLI reports it (an empty result, or its own "empty response" failure): every model would
-/// hit it, so it is not [`ErrorKind::Empty`] (which tries the next model) but a failure that ends
-/// the turn and says how to allow the tool.
+/// hit it, so it is not [`ErrorKind::Empty`] (which tries the next model) but
+/// [`ErrorKind::ToolDenied`], which ends the turn and says how to allow the tool.
 pub fn empty_after_denial(err: TurnError, denied_unasked: &[String]) -> TurnError {
     if err.kind == ErrorKind::Empty && !denied_unasked.is_empty() {
-        return TurnError { kind: ErrorKind::Other, message: denied_unasked_message(denied_unasked), ..err };
+        return TurnError { kind: ErrorKind::ToolDenied, message: denied_unasked_message(denied_unasked), ..err };
     }
     err
 }

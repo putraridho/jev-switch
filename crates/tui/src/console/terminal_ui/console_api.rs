@@ -395,8 +395,9 @@ impl Console {
         }
     }
 
-    /// If the last turn found no model able to take it, the task type; once.
-    pub fn take_no_route(&self) -> Option<String> {
+    /// If the last turn found no model able to take it, the task type and the models it tried
+    /// (each with why it failed); once.
+    pub fn take_no_route(&self) -> Option<(String, Vec<String>)> {
         self.lock().no_route_task.take()
     }
 

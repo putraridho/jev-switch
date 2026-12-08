@@ -25,7 +25,7 @@ impl Ui for Structured {
     fn no_route(&mut self, info: &NoRouteInfo, _: &str) {
         self.log.push(match info {
             NoRouteInfo::Pin { .. } => "no-route:pin".into(),
-            NoRouteInfo::Nothing { task } => format!("no-route:{task}"),
+            NoRouteInfo::Nothing { task, .. } => format!("no-route:{task}"),
             NoRouteInfo::Refused { .. } => "no-route:refused".into(),
         });
     }
@@ -55,10 +55,18 @@ async fn structured_callbacks_carry_the_facts_and_replace_the_string_ones() {
 async fn a_final_failure_and_a_missing_route_are_reported_structurally() {
     let mut r = rig(&[Claude]);
     r.script(Claude, OTHER);
+    r.engine.guards.failover.max_attempts = Some(1);
     let mut ui = Structured::default();
     let report = r.engine.run_judged("add a retry", Judged::Providers(Some(want(TaskType::Feature))), &mut ui).await;
     assert_eq!(report.status, TurnStatus::Failed);
     assert_eq!(ui.log.last().unwrap(), "failover:claude:Other:retry=false");
+
+    r.engine.guards.failover.max_attempts = None;
+    let mut ui = Structured::default();
+    let report = r.engine.run_judged("add a retry", Judged::Providers(Some(want(TaskType::Feature))), &mut ui).await;
+    assert_eq!(report.status, TurnStatus::NoRoute, "every claude model failed");
+    assert_eq!(ui.log.last().unwrap(), "no-route:feature");
+    assert!(ui.log.iter().filter(|l| l.as_str() == "failover:claude:Other:retry=true").count() >= 1, "{:?}", ui.log);
 
     let mut none = rig(&[]);
     let mut ui = Structured::default();

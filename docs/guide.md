@@ -558,7 +558,8 @@ Name a model or provider in a message and that one turn follows it. `/model` kee
 - Claude's models go by family (`opus`, `sonnet`, `haiku`, `fable`); others need their provider
   (`gpt sol`, `gemini neon`) or the full id (`gpt-6.1-sol`).
 - It overrides a `/model` pin and the team file for that turn. If what you asked for cannot
-  run, the turn says why and starts nothing. Privacy, budget and security limits still apply.
+  run, the turn says why and starts nothing; if it runs and fails, the rest of the turn is routed
+  automatically, as for a failed pin. Privacy, budget and security limits still apply.
 - Naming two different targets takes neither, and says so.
 - A turn that rules something out is not orchestrated, since workers choose their own providers.
 - The route line says `your message asks for …`. A later turn may stay on that model while its
@@ -733,7 +734,8 @@ The router never routes to a provider you cannot use. At startup each provider i
 tell counts as not ready. `/providers` shows everything with the reason, plus
 cooldowns, refused models and billing allowances; `/providers refresh` probes again.
 If nothing usable fits a turn, it says so in plain words, with what to fix, and starts nothing;
-a pinned provider that is unusable is reported, never swapped for another.
+a pinned provider that is unusable before the turn starts is reported, never swapped for another
+(one that fails during the turn is, see below).
 
 #### Failover and cooldown
 
@@ -750,20 +752,52 @@ codex  ...answer...
        Worked for 41s · ✓ codex · 2 files +31 −4
 ```
 
-A model your plan does not include is dropped for the run. A login failure blocks the provider
-for the session and tells you which command to run. An empty answer or a stall skips that model
-for this turn only; after two different models from the same provider fail this way, its remaining
-models are skipped for the turn too. This does not set a cooldown, and a new turn can retry it.
-Any other error stops the turn, since it would likely recur everywhere, and
-is shown as a titled block with the CLI's message and the steps to try. At most 6 models are
-tried per turn, and a failed attempt's output is never shown as an answer.
+Every failure moves the turn on to another model, whatever it was, and each one skips at least
+the failed model for the rest of the turn, so a turn always ends:
+
+| Failure                                                                                                   | What happens this turn                                    | Afterwards                                     |
+| --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------- |
+| usage limit (credit, quota, rate limit)                                                                   | the provider cools down; next model                       | cooldown until the reset                       |
+| model not on your plan                                                                                    | that model is dropped; next model                         | refused for this project                       |
+| login failed or expired                                                                                   | the provider is skipped, with the command to log in       | blocked for the session                        |
+| the CLI refuses this folder, or is retired                                                                | the provider is skipped                                   | blocked for the session                        |
+| refused access: HTTP 403, "permission denied", "forbidden", an organisation, region or account block      | the provider is skipped (`refused access`)                | nothing lasting; a new turn can retry it       |
+| network or server error: connection refused or reset, DNS, TLS, timeouts, "overloaded", HTTP 500/502/503/504/529 | that model is skipped (`hit a network or server error`) | nothing lasting                                |
+| empty answer, stall, or an error nothing above recognises                                                 | that model is skipped                                     | empty answers and stalls feed the breaker below |
+
+After two failures from the same provider in one turn its remaining models are skipped too. By
+default a turn tries every usable model this way until one answers or nothing usable is left; it
+then ends with every model it tried and why each failed, and points at `/providers`:
+
+```
+✗ No model could finish this turn
+  Tried claude claude-sonnet-5-5 (network)
+  Tried codex gpt-6.1-sol (limit)
+  Tried antigravity gemini-4-argon (error: segmentation fault)
+```
+
+A failed attempt's output is never shown as an answer. Two things never move on: pressing Esc
+(you stopped the turn), and a run that stopped empty after a tool was denied because nobody could
+be asked (`-p`, no terminal), since your own tool rules would stop every model the same way; that
+error says how to allow the tool (`CODE_ALLOWED_TOOLS`).
+
+A model or provider you pinned (`/model`, or named in your message) that fails is not retried:
+the rest of that turn is routed automatically and says so (`pinned claude:claude-opus-5-5 failed
+(network): routing automatically for this turn`). The pin stays, and the next turn starts on it
+again.
+
+`/failover` shows and changes how far a turn goes: `/failover max-attempts 3` caps how many
+models one turn may try (`/failover max-attempts all`, the default, tries every usable one; a
+capped turn says it stopped at the cap), and `/failover paid-fallback off` keeps a failover from
+landing on a model that costs money instead of using a plan (on by default). Both are kept in
+`failover` in the state folder.
 
 #### Readiness and circuit breaker
 
 Each provider climbs a ladder: installed, logged in, entitled, protocol-compatible, validated for this project. A rung is
 verified only by evidence (a probe, a capability check, an answered turn) and shows when it was last seen; a rung nothing
 has shown stays "unverified", never assumed fine. Routing needs "logged in" and leaves out a provider whose rung has
-_failed_, with the reason; a provider you pinned is not swapped but told which rung failed and what to do. `/providers`
+_failed_, with the reason; a provider you pinned is not swapped before the turn but told which rung failed and what to do. `/providers`
 shows the rung reached, the last evidence time and the next retry per provider, and `jev-code doctor` adds the fix for a
 failed rung (log in, update the CLI, trust this folder).
 
@@ -777,6 +811,7 @@ How a failure is treated depends on what it says:
 | a model not on the plan                                 | entitled                   | that model is remembered as refused for this project                                                                                                                                |
 | empty answer, stall                                     | protocol-compatible        | circuit breaker: 4 in a row pause the provider 10 min, doubling to 2 h; after the pause one trial attempt goes through, an answer closes it, a failure reopens it for twice as long |
 | usage limit                                             | none                       | the cooldown above                                                                                                                                                                  |
+| network or server error, refused access, anything else  | none                       | skipped for the rest of the turn only                                                                                                                                               |
 
 Verdicts are saved to `provider-readiness.json` and `provider-health.json` in the state folder, keyed by the CLI file, the
 funding backend, the login file's time and size, and the folder with its trust, so a new CLI version, account, backend or
@@ -1050,7 +1085,8 @@ fake crashes and quota errors out of the real state folder, even in tests of dow
 #### Routing off (Claude only)
 
 Routing off (`/provider off`, kept for the next `jev-code`; or `JEV_PROVIDERS=off`) is the earlier Claude-only
-mode: one attempt, no availability check, no failover, two tiers and no Haiku:
+mode: no availability check, two tiers and no Haiku. A failed attempt moves to the other tier (the
+next one up first) for that turn, and the turn ends once both have failed:
 
 - Sonnet by default; Opus for confident reasoning (`CODE_STRONG_THRESHOLD=0.85`),
   strong security terms (vulnerabilities, secrets, crypto, audits), security

@@ -87,12 +87,16 @@ async fn an_unusable_provider_never_starts_and_no_worker_is_reported_plainly() {
 }
 
 #[tokio::test]
-async fn a_failure_no_other_provider_can_fix_stops_at_once() {
-    let r = rig(&[Claude, Codex], TaskType::Feature);
-    r.scripts.lock().unwrap().insert(Claude, "printf 'FAIL:segmentation fault\\n'");
-    let res = r.d.delegate(brief("x")).await;
-    assert!(!res.ok);
-    assert_eq!(r.started.lock().unwrap().len(), 1);
+async fn any_worker_failure_is_retried_on_another_model() {
+    for failure in ["printf 'FAIL:segmentation fault\\n'", "printf 'FAIL:connection refused\\n'", "printf 'FAIL:HTTP 403 Forbidden\\n'"] {
+        let r = rig(&[Claude, Codex], TaskType::Feature);
+        r.scripts.lock().unwrap().insert(Claude, failure);
+        let res = r.d.delegate(brief("x")).await;
+        assert!(res.ok, "{failure}: {:?}", res.error);
+        let started = r.started.lock().unwrap().clone();
+        assert_eq!(started.iter().map(|s| s.0).collect::<Vec<_>>(), [Claude, Codex], "{failure}");
+        assert!(res.retries[0].contains("claude"), "{failure}: {:?}", res.retries);
+    }
 }
 
 #[tokio::test]

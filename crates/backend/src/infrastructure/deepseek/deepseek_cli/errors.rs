@@ -13,6 +13,6 @@ pub(super) fn classify(message: &str) -> ErrorKind {
     if has_any(&lower, &["no api key", "missing_credential", "missing credential"]) {
         ErrorKind::Auth
     } else {
-        ErrorKind::Other
+        crate::classify_fallback(message)
     }
 }

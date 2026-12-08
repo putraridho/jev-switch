@@ -251,13 +251,14 @@ def rewind_asks_before_putting_files_back(w):
 
 
 @scenario
-def a_failed_turn_shows_an_error_block_with_next_steps_and_the_session_goes_on(w):
+def a_turn_every_model_failed_names_each_one_and_the_session_goes_on(w):
     p = Pty(w, [w.repo], "failed")
     try:
         prompt_ready(p)
         p.send("make it fail\r")
-        p.expect("The turn failed", 15, "the error title")
-        p.expect("segmentation fault", 5, "the CLI's message")
+        p.expect("No model could finish this turn", 15, "the error title")
+        p.expect("(error: segmentation fault)", 5, "each model tried, with the CLI's message")
+        p.expect("/providers", 5, "where to see what can run")
         p.expect("jev-code doctor", 5, "a next step")
         wait_prompt(p, 5, "the prompt")
         shown = p.visible()
@@ -315,7 +316,7 @@ def print_mode_exit_codes(w):
     r = run_cli(w, ["-p", "make it fail", w.repo])
     if r.returncode != 1 or r.stdout != "":
         raise Fail(f"a failed one-shot should exit 1 with an empty stdout, got {r.returncode} {r.stdout!r}")
-    if "The turn failed" not in r.stderr or "jev-code doctor" not in r.stderr:
+    if "No model could finish this turn" not in r.stderr or "segmentation fault" not in r.stderr or "jev-code doctor" not in r.stderr:
         raise Fail(f"the failure should be explained on stderr:\n{r.stderr}")
     empty = run_cli(w, ["-p", "  "])
     if empty.returncode != 2 or "empty" not in empty.stderr:

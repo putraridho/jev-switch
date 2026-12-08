@@ -184,20 +184,25 @@ async fn security_never_falls_back_to_deepseek() {
 }
 
 #[tokio::test]
-async fn a_pin_that_becomes_unusable_is_reported_not_swapped() {
+async fn a_pin_that_fails_routes_automatically_and_one_unusable_from_the_start_is_reported() {
     let ready = [Claude, Codex];
     let mut r = rig(&ready);
     let a = first_choice(TaskType::Feature, &ready);
     r.engine.set_pin(Pin::Provider(a));
     r.script(a, QUOTA);
     let report = r.turn("add a retry to the client", want(TaskType::Feature)).await;
-    assert_eq!(report.status, TurnStatus::NoRoute);
-    assert_eq!(r.started().len(), 1);
-    assert!(report.message.contains("pin"), "{}", report.message);
+    assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
+    assert_ne!(report.provider, Some(a));
+    assert!(r.ui.notes.contains(&format!("pinned {a} failed (limit): routing automatically for this turn")), "{:?}", r.ui.notes);
+
+    let next = r.turn(LONG, new_task(TaskType::Feature)).await;
+    assert_eq!(next.status, TurnStatus::NoRoute, "the pin is cooling down before anything starts");
+    assert_eq!(r.started().len(), 2, "nothing new was started");
+    assert!(next.message.contains("pin"), "{}", next.message);
 }
 
 #[tokio::test]
-async fn routing_off_is_claude_only_with_one_attempt() {
+async fn routing_off_is_claude_only_and_fails_over_across_its_tiers() {
     let mut r = rig(&[Codex]);
     r.engine.set_enabled(false);
     let strong = CodeWant { tier: 2, confident: true, reason: "confidently reasoning".into(), signals: Value::Null.into() };
@@ -215,8 +220,19 @@ async fn routing_off_is_claude_only_with_one_attempt() {
     let again = CodeWant { tier: 1, confident: true, reason: "everyday".into(), signals: Value::Null.into() };
     let before = r.started().len();
     let report = r.engine.run_judged("and now", Judged::Legacy(again), &mut r.ui).await;
-    assert_eq!(report.status, TurnStatus::Failed);
-    assert_eq!(r.started().len(), before + 1);
+    assert_eq!(report.status, TurnStatus::NoRoute);
+    let tried: Vec<String> = r.started()[before..].iter().map(|s| s.model.clone()).collect();
+    assert_eq!(tried, [MODEL_MID, MODEL_STRONG], "the next tier up, and never Haiku");
+    assert!(r.factory_calls.lock().unwrap().iter().all(|p| *p == Claude));
+    assert!(report.message.contains(&format!("Tried: claude {MODEL_MID} (limit), claude {MODEL_STRONG} (limit)")), "{}", report.message);
+    assert!(report.message.contains("/providers"), "{}", report.message);
+
+    r.engine.set_pin(Pin::parse("opus").unwrap());
+    r.script(Claude, "printf 'FAIL:Connection reset by peer\\n'");
+    let report = r.engine.run_judged("once more", Judged::Legacy(CodeWant { tier: 1, confident: true, reason: "everyday".into(), signals: Value::Null.into() }), &mut r.ui).await;
+    assert_eq!(report.status, TurnStatus::NoRoute, "{}", report.message);
+    assert!(r.ui.notes.iter().any(|n| n == &format!("pinned claude:{MODEL_STRONG} failed (network): routing automatically for this turn")), "{:?}", r.ui.notes);
+    assert_eq!(*r.engine.pin(), Pin::parse("opus").unwrap(), "the pin stays");
 }
 
 #[tokio::test]

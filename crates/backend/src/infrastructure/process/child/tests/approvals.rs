@@ -172,13 +172,13 @@ async fn an_empty_answer_after_a_denial_nobody_could_answer_ends_the_turn_instea
     let mut on_event = |_: &Event| {};
     let script = r#"read prompt; echo "ASK:Bash:x"; read ans; echo "FIN:""#;
     let err = run_turn(&Asking(script.into()), &req(), Duration::from_secs(5), &mut on_event).await.unwrap_err();
-    assert_eq!(err.kind, ErrorKind::Other, "{}", err.message);
+    assert_eq!(err.kind, ErrorKind::ToolDenied, "{}", err.message);
     assert!(err.message.contains("Bash was denied") && err.message.contains("CODE_ALLOWED_TOOLS"), "{}", err.message);
     let (r, _) = run_asking(script, &Scripted::new(0, Decision::Deny { reason: "no".into() }), 5000).await;
     assert_eq!(r.unwrap_err().kind, ErrorKind::Empty);
     let failing = r#"read prompt; echo "ASK:Bash:x"; read ans; echo "FAIL:empty response""#;
     let err = run_turn(&Asking(failing.into()), &req(), Duration::from_secs(5), &mut on_event).await.unwrap_err();
-    assert_eq!(err.kind, ErrorKind::Other, "{}", err.message);
+    assert_eq!(err.kind, ErrorKind::ToolDenied, "{}", err.message);
     assert!(err.message.contains("Bash was denied"), "{}", err.message);
 }
 

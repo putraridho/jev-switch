@@ -144,9 +144,13 @@ fn a_final_failure_is_an_error_block_with_next_steps_and_no_debug_output() {
 #[test]
 fn no_route_for_a_task_is_left_for_the_caller_and_a_bad_pin_is_explained() {
     let (mut c, _, err) = console(false, Style::off(), true);
-    c.no_route(&NoRouteInfo::Nothing { task: "security" }, "text");
+    c.no_route(&NoRouteInfo::Nothing { task: "security", tried: &[] }, "text");
     assert_eq!(err.text(), "");
-    assert_eq!(c.take_no_route().as_deref(), Some("security"));
+    assert_eq!(c.take_no_route(), Some(("security".to_string(), Vec::new())));
+    assert_eq!(c.take_no_route(), None, "taken once");
+    let tried = [jev_turn::domain::failover::Tried::new(jev_backend::ProviderId::Codex, "gpt-6", &jev_backend::ErrorKind::Network, "connection refused")];
+    c.no_route(&NoRouteInfo::Nothing { task: "feature", tried: &tried }, "text");
+    assert_eq!(c.take_no_route(), Some(("feature".to_string(), vec!["codex gpt-6 (network)".to_string()])));
     assert_eq!(c.take_no_route(), None, "taken once");
 
     c.no_route(&NoRouteInfo::Pin { what: "codex:gpt-6 is not usable now." }, "text");

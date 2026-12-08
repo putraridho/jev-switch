@@ -14,6 +14,6 @@ pub(super) fn classify_error(message: &str) -> ErrorKind {
         } else if ["not inside a git", "not a git repo", "requires a git repo"].iter().any(|p| lower.contains(p)) {
             ErrorKind::UnusableHere
         } else {
-            ErrorKind::Other
+            crate::classify_fallback(message)
         }
 }

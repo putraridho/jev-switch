@@ -111,7 +111,7 @@ mod tests {
             no_esc(&error_block(kind, "message", &next_steps_for(kind, "claude"), OFF));
         }
         no_esc(&route_line(&RouteFacts { provider: "codex".into(), model: "m".into(), reason: "task: a (0.2) → b; first turn".into(), ..Default::default() }, OFF));
-        no_esc(&no_route_message("security", &all_rows, OFF));
+        no_esc(&no_route_message("security", &[], &all_rows, OFF));
         no_esc(&turn_summary(&facts(), OFF));
         no_esc(&changes_block(&[fc('M', "a", 1, 1)], OFF, 40));
         no_esc(&diff_colorize("+a\n-b\n@@ x\n", OFF));
@@ -138,8 +138,8 @@ mod tests {
         let all_rows = rows();
         let pairs: Vec<(String, String)> = vec![
             (
-                no_route_message("security", &all_rows, ON),
-                no_route_message("security", &all_rows, OFF),
+                no_route_message("security", &[], &all_rows, ON),
+                no_route_message("security", &[], &all_rows, OFF),
             ),
             (
                 error_block(&ErrorKind::Auth, "bad\nthing", &["Do `x`".to_string()], ON),

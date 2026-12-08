@@ -260,7 +260,7 @@ mod tests {
     #[test]
     fn a_worker_on_a_custom_codex_backend_needs_the_paid_fallback() {
         use jev_providers::domain::funding::{Funding, Fundings};
-        let mut guards = Guards { failover: FailoverPolicy { max_attempts: 6, paid_fallback: false }, ..Guards::default() };
+        let mut guards = Guards { failover: FailoverPolicy { paid_fallback: false, ..FailoverPolicy::default() }, ..Guards::default() };
         let native = GuardedWorkers::new(Guards { failover: guards.failover, ..Guards::default() });
         assert!(native.admits(ProviderId::Codex, "gpt-6.1-terra", 1));
         guards.set_fundings(Fundings::default().with(ProviderId::Codex, Funding::Custom));

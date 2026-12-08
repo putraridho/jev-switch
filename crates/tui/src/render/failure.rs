@@ -142,6 +142,39 @@ fn unsupported_text(provider: &str) -> KindText {
     }
 }
 
+fn network_text(provider: &str, model: &str) -> KindText {
+    KindText {
+        inline: format!("{provider}:{model} hit a network or server error"),
+        hint: None,
+        block_title: "Network or server error",
+        steps: vec!["Check your connection, then send it again".into(), "See what can run now: `/providers`".into()],
+    }
+}
+
+fn denied_text(provider: &str, model: &str) -> KindText {
+    KindText {
+        inline: format!("{provider}:{model} refused access"),
+        hint: None,
+        block_title: "Access denied",
+        steps: vec![
+            format!("Check that your {provider} account or organisation allows this model"),
+            "Or use another provider: `/model auto`".into(),
+        ],
+    }
+}
+
+fn tool_denied_text(provider: &str, model: &str) -> KindText {
+    KindText {
+        inline: format!("{provider}:{model} stopped after a tool was denied"),
+        hint: None,
+        block_title: "A tool was denied",
+        steps: vec![
+            "Allow the tool with `CODE_ALLOWED_TOOLS` (e.g. \"Bash(python3 *)\")".into(),
+            "Or run in an interactive session, where you are asked".into(),
+        ],
+    }
+}
+
 fn other_text(provider: &str, model: &str) -> KindText {
     KindText {
         inline: format!("{provider}:{model} failed"),
@@ -160,6 +193,9 @@ fn kind_text(kind: &ErrorKind, provider: &str, model: &str) -> KindText {
         ErrorKind::Stalled => stalled_text(provider, model),
         ErrorKind::UnusableHere => unusable_here_text(provider),
         ErrorKind::Unsupported => unsupported_text(provider),
+        ErrorKind::Network => network_text(provider, model),
+        ErrorKind::Denied => denied_text(provider, model),
+        ErrorKind::ToolDenied => tool_denied_text(provider, model),
         ErrorKind::Other => other_text(provider, model),
     }
 }
@@ -330,24 +366,26 @@ pub fn problem_block(title: &str, details: &[String], steps: &[String], style: S
     block(title, details, steps, style)
 }
 
-/// Why nothing could run, plainly, and the fix: which providers are ready, why each
-/// other one is not, and the commands that help (`/providers`, `jev-code doctor`).
-pub fn no_route_message(task: &str, rows: &[AvailRow], style: Style) -> String {
-    let title = if task.trim().is_empty() {
-        "Nothing can take this turn".to_string()
-    } else {
-        format!("Nothing can take this {} turn", one_line(task))
+/// Why nothing could run, plainly, and the fix: the models this turn tried and why each failed
+/// (`tried`, empty when nothing was tried), which providers are ready, why each other one is
+/// not, and the commands that help (`/providers`, `jev-code doctor`).
+pub fn no_route_message(task: &str, tried: &[String], rows: &[AvailRow], style: Style) -> String {
+    let title = match (tried.is_empty(), task.trim().is_empty()) {
+        (false, _) => "No model could finish this turn".to_string(),
+        (true, true) => "Nothing can take this turn".to_string(),
+        (true, false) => format!("Nothing can take this {} turn", one_line(task)),
     };
     let ready: Vec<&str> = rows
         .iter()
         .filter(|r| r.status == ProviderStatus::Ready && r.cooldown.is_none())
         .map(|r| r.provider.as_str())
         .collect();
-    let mut details = vec![if ready.is_empty() {
+    let mut details: Vec<String> = tried.iter().map(|t| format!("Tried {t}")).collect();
+    details.push(if ready.is_empty() {
         "No provider is ready to run it.".to_string()
     } else {
         format!("Ready now, but none could take it: {}", ready.join(", "))
-    }];
+    });
     let mut steps = vec!["See why each one can't run: `/providers`".to_string()];
     let mut fixable = false;
     for r in rows {
@@ -522,19 +560,36 @@ mod tests {
 
     #[test]
     fn no_route_explains_and_fixes() {
-        let s = no_route_message("feature", &rows(), OFF);
+        let s = no_route_message("feature", &[], &rows(), OFF);
         assert_eq!(
             s,
             "✗ Nothing can take this feature turn\n  No provider is ready to run it.\n  claude: cooling down after a usage limit (2h 10m left)\n  codex: not logged in\n  gemini: not installed\n  deepseek: no API key\n  grok: could not be checked\n  Try:\n    • See why each one can't run: `/providers`\n    • Wait for claude's limit to reset, or use another provider\n    • Run `codex login`\n    • Add `DEEPSEEK_API_KEY` to ~/.jev-router.env\n    • Then run `/providers refresh` and send it again\n    • Check the whole setup: `jev-code doctor`"
         );
-        let sec = no_route_message("security", &rows(), OFF);
+        let sec = no_route_message("security", &[], &rows(), OFF);
         assert!(sec.contains("Security work never goes to deepseek or grok."));
         assert!(!s.contains("Security work"));
-        let none = no_route_message("", &[], OFF);
+        let none = no_route_message("", &[], &[], OFF);
         assert!(none.starts_with("✗ Nothing can take this turn\n  No provider is ready"));
         assert!(none.contains("/providers") && none.contains("jev-code doctor"));
         let ready = vec![AvailRow::new("codex", ProviderStatus::Ready)];
-        assert!(no_route_message("docs", &ready, OFF).contains("Ready now, but none could take it: codex"));
+        assert!(no_route_message("docs", &[], &ready, OFF).contains("Ready now, but none could take it: codex"));
+        let tried = ["claude claude-opus-5-5 (network)".to_string(), "codex gpt-6.1-sol (limit)".to_string()];
+        let after = no_route_message("feature", &tried, &ready, OFF);
+        assert!(
+            after.starts_with("✗ No model could finish this turn\n  Tried claude claude-opus-5-5 (network)\n  Tried codex gpt-6.1-sol (limit)\n  Ready now, but none could take it: codex"),
+            "{after}"
+        );
+        assert!(after.contains("`/providers`"), "{after}");
+    }
+
+    #[test]
+    fn new_failure_kinds_have_their_own_words() {
+        use ErrorKind::{Denied, Network, ToolDenied};
+        assert_eq!(failover_note("codex", "gpt", &Network, Some(("claude", "sonnet")), false, OFF), "✗ codex:gpt hit a network or server error → trying claude · sonnet");
+        assert_eq!(failover_note("grok", "g5", &Denied, None, false, OFF), "✗ grok:g5 refused access");
+        assert!(error_block(&Network, "connection refused", &next_steps_for(&Network, "codex"), OFF).starts_with("✗ Network or server error\n  connection refused\n  Try:\n    • Check your connection"));
+        assert!(error_block(&Denied, "HTTP 403", &next_steps_for(&Denied, "codex"), OFF).contains("Check that your codex account or organisation allows this model"));
+        assert!(error_block(&ToolDenied, "stopped", &next_steps_for(&ToolDenied, "claude"), OFF).starts_with("✗ A tool was denied"));
     }
 
     #[test]

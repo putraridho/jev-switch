@@ -123,3 +123,72 @@ use crate::application::provider_registry::BlockReason;
         assert!(!rt.usable(1_000).without(&excluded).has_provider(ProviderId::Gemini));
         assert!(rt.cooldowns.active(ProviderId::Gemini, 1_000).is_none());
     }
+
+    #[test]
+    fn every_failure_skips_at_least_the_failed_model_and_only_a_denied_tool_stops() {
+        let ready = |p| Availability { provider: p, state: State::Ready, plan: None, models: None, detail: String::new(), verified: true };
+        let kinds = [
+            ErrorKind::Quota { resets_at: None },
+            ErrorKind::NotEntitled,
+            ErrorKind::Auth,
+            ErrorKind::Empty,
+            ErrorKind::Stalled,
+            ErrorKind::UnusableHere,
+            ErrorKind::Unsupported,
+            ErrorKind::Network,
+            ErrorKind::Denied,
+            ErrorKind::ToolDenied,
+            ErrorKind::Other,
+        ];
+        for kind in kinds {
+            let mut rt = Runtime::for_tests(vec![ready(ProviderId::Claude), ready(ProviderId::Codex)]);
+            let mut excluded = HashSet::new();
+            let note = rt.react(ProviderId::Codex, "gpt-6-luna", &TurnError::new(kind.clone(), "x"), &mut excluded, 1_000);
+            assert!(excluded.contains(&(ProviderId::Codex, "gpt-6-luna".to_string())), "{kind:?}");
+            assert!(excluded.iter().all(|(p, _)| *p == ProviderId::Codex), "{kind:?}: other providers untouched");
+            assert_eq!(note.is_none(), kind == ErrorKind::ToolDenied, "{kind:?}: {note:?}");
+        }
+    }
+
+    #[test]
+    fn failures_that_would_hit_every_model_skip_the_provider_for_the_turn() {
+        let ready = |p| Availability { provider: p, state: State::Ready, plan: None, models: None, detail: String::new(), verified: true };
+        for kind in [ErrorKind::Auth, ErrorKind::UnusableHere, ErrorKind::Unsupported, ErrorKind::Denied] {
+            let mut rt = Runtime::for_tests(vec![ready(ProviderId::Claude), ready(ProviderId::Codex)]);
+            let mut excluded = HashSet::new();
+            rt.react(ProviderId::Codex, "gpt-6-luna", &TurnError::new(kind.clone(), "x"), &mut excluded, 1_000);
+            assert!(catalog::every_model_of(ProviderId::Codex).all(|m| excluded.contains(&m)), "{kind:?}");
+        }
+        for kind in [ErrorKind::Quota { resets_at: None }, ErrorKind::NotEntitled, ErrorKind::Network, ErrorKind::Other, ErrorKind::Empty] {
+            let mut rt = Runtime::for_tests(vec![ready(ProviderId::Claude), ready(ProviderId::Codex)]);
+            let mut excluded = HashSet::new();
+            rt.react(ProviderId::Codex, "gpt-6-luna", &TurnError::new(kind.clone(), "x"), &mut excluded, 1_000);
+            assert_eq!(excluded.len(), 1, "{kind:?}: only the failed model");
+        }
+    }
+
+    #[test]
+    fn a_refusal_skips_the_provider_for_this_turn_only() {
+        let ready = |p| Availability { provider: p, state: State::Ready, plan: None, models: None, detail: String::new(), verified: true };
+        let mut rt = Runtime::for_tests(vec![ready(ProviderId::Claude), ready(ProviderId::Codex)]);
+        let mut excluded = HashSet::new();
+        let note = rt.react(ProviderId::Codex, "gpt-6-luna", &TurnError::new(ErrorKind::Denied, "HTTP 403"), &mut excluded, 1_000).unwrap();
+        assert_eq!(note, "codex refused access on gpt-6-luna: skipping codex for this turn");
+        assert!(!rt.usable(1_000).without(&excluded).has_provider(ProviderId::Codex));
+        assert!(rt.blocked.is_empty() && rt.cooldowns.active(ProviderId::Codex, 1_000).is_none() && rt.unusable_models.is_empty(), "nothing lasting");
+        assert!(rt.usable(1_000).has_provider(ProviderId::Codex), "a new turn can retry codex");
+    }
+
+    #[test]
+    fn network_and_unrecognised_errors_retry_then_skip_the_provider_after_two() {
+        let ready = Availability { provider: ProviderId::Gemini, state: State::Ready, plan: None, models: None, detail: String::new(), verified: true };
+        let mut rt = Runtime::for_tests(vec![ready]);
+        let mut excluded = HashSet::new();
+        let first = rt.react(ProviderId::Gemini, "gemini-3.8-flash", &TurnError::new(ErrorKind::Network, "connection reset"), &mut excluded, 1_000).unwrap();
+        assert_eq!(first, "antigravity:gemini-3.8-flash hit a network or server error: trying the next model");
+        assert!(rt.usable(1_000).without(&excluded).has_provider(ProviderId::Gemini));
+        let second = rt.react(ProviderId::Gemini, "gemini-4-argon", &TurnError::new(ErrorKind::Other, "boom"), &mut excluded, 1_000).unwrap();
+        assert_eq!(second, "antigravity failed on gemini-4-argon too: skipping antigravity for this turn");
+        assert!(!rt.usable(1_000).without(&excluded).has_provider(ProviderId::Gemini));
+        assert!(rt.blocked.is_empty() && rt.cooldowns.active(ProviderId::Gemini, 1_000).is_none());
+    }

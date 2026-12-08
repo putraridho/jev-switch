@@ -16,6 +16,9 @@ pub fn error_kind_name(kind: &ErrorKind) -> &'static str {
         ErrorKind::Stalled => "stalled",
         ErrorKind::UnusableHere => "unusable_here",
         ErrorKind::Unsupported => "unsupported",
+        ErrorKind::Network => "network",
+        ErrorKind::Denied => "denied",
+        ErrorKind::ToolDenied => "tool_denied",
         ErrorKind::Other => "other",
     }
 }

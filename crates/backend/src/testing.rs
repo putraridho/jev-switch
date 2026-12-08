@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use tokio::process::Command;
 
-use crate::{classify_common, Backend, ErrorKind, Event, Finish, McpAttachment, ProviderId, TurnRequest, Usage};
+use crate::{classify, Backend, ErrorKind, Event, Finish, McpAttachment, ProviderId, TurnRequest, Usage};
 
 /// What the session id of a finished turn is.
 #[derive(Clone)]
@@ -143,7 +143,7 @@ impl Backend for ScriptedCli {
     }
 
     fn classify_error(&self, message: &str) -> ErrorKind {
-        classify_common(message).unwrap_or(ErrorKind::Other)
+        classify(message)
     }
 
     fn supports_mcp(&self) -> bool {

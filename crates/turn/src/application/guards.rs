@@ -353,7 +353,7 @@ mod tests {
         let r = g.restrict(&all(), &facts("x", 0)).unwrap();
         assert!(!has(&r.usable, ProviderId::Codex) && has(&r.usable, ProviderId::Claude), "capped once its tokens reach the cap");
         assert!(g.restrict(&codex_only, &facts("x", 0)).unwrap_err().contains("budget cap is reached"));
-        let off = Guards { failover: FailoverPolicy { max_attempts: 6, paid_fallback: false }, ..Guards::default() };
+        let off = Guards { failover: FailoverPolicy { paid_fallback: false, ..FailoverPolicy::default() }, ..Guards::default() };
         let mut off = off;
         off.set_fundings(Fundings::default().with(ProviderId::Codex, Funding::Custom));
         assert!(!has(&off.restrict(&all(), &facts("x", 1)).unwrap().usable, ProviderId::Codex));
@@ -361,7 +361,7 @@ mod tests {
 
     #[test]
     fn paid_fallback_off_blocks_paid_models_only_during_a_failover() {
-        let g = Guards { failover: FailoverPolicy { max_attempts: 6, paid_fallback: false }, ..Guards::default() };
+        let g = Guards { failover: FailoverPolicy { paid_fallback: false, ..FailoverPolicy::default() }, ..Guards::default() };
         assert!(has(&g.restrict(&all(), &facts("x", 0)).unwrap().usable, ProviderId::DeepSeek));
         let r = g.restrict(&all(), &facts("x", 1)).unwrap();
         assert!(!has(&r.usable, ProviderId::DeepSeek) && has(&r.usable, ProviderId::Codex));
@@ -432,7 +432,7 @@ mod tests {
         assert_eq!(g.privacy.rule_count(), 1);
         assert_eq!(g.problems.len(), 1);
         assert_eq!(g.budget.cap, Some(Cap::Usd(3.0)));
-        assert_eq!(g.failover.max_attempts, 2);
+        assert_eq!(g.failover.max_attempts, Some(2));
         assert!(!g.rules.is_empty() && g.audit.is_some());
         let _ = std::fs::remove_dir_all(&base);
     }
