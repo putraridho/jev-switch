@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Checking Grok no longer writes into your project.** With Grok installed, starting `jev-code` or running `jev-code doctor` could leave a `.grok/settings.json` in the folder you were working in, because `grok` was asked about itself from there. Those checks now run from a private folder under jev's state directory. You can delete a `.grok/settings.json` you did not write yourself.
+
 ## 1.37.0
 
 Routing without a Jev key, models you ask for, and uninstall from anywhere.

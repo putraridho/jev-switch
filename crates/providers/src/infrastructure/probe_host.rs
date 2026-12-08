@@ -60,10 +60,39 @@ pub struct Captured {
     pub text: String,
 }
 
+/// Whether `program` writes settings into the folder it starts in: Grok leaves a
+/// `.grok/settings.json` there even when only asked for its version or models.
+pub fn writes_into_cwd(program: &str) -> bool {
+    Path::new(program).file_stem().is_some_and(|name| name == "grok")
+}
+
+/// A private folder for probes that must not run in the user's project.
+fn probe_dir() -> Option<PathBuf> {
+    let dir = jev_shared::infrastructure::jsonl_log::state_dir()?.join("probe");
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
 pub fn probe_command(program: &str, args: &[&str]) -> tokio::process::Command {
     let mut cmd = tokio::process::Command::new(program);
     cmd.args(args).env("MISE_OFFLINE", "1").stdin(Stdio::null()).kill_on_drop(true);
+    if let Some(dir) = writes_into_cwd(program).then(probe_dir).flatten() {
+        cmd.current_dir(dir);
+    }
     cmd
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_grok_probe_never_runs_in_the_callers_folder() {
+        for program in ["grok", "/usr/local/bin/grok", "grok.exe"] {
+            assert!(probe_command(program, &["models"]).as_std().get_current_dir().is_some(), "{program}");
+        }
+        assert_eq!(probe_command("codex", &["--version"]).as_std().get_current_dir(), None);
+    }
 }
 
 pub async fn run_capture(program: &str, args: &[&str]) -> Option<Captured> {

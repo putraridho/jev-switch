@@ -13,7 +13,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use crate::domain::handshake::{acp_args, decide_acp, decide_flags, decide_project, required_flags, FolderFact, Handshake};
 use crate::domain::readiness::ReadinessKey;
-use super::probe_host::{find_binary, home, installed_for_real, probe_command, run_capture};
+use super::probe_host::{find_binary, home, installed_for_real, probe_command, run_capture, writes_into_cwd};
 
 /// How long one handshake command may take.
 const STEP_CAP: Duration = Duration::from_secs(8);
@@ -105,7 +105,10 @@ pub fn project_key(provider: ProviderId, dir: &Path) -> String {
 
 async fn first_line(bin: &str, args: &[&str], dir: &Path, request: &str) -> Option<String> {
     let mut cmd = probe_command(bin, args);
-    cmd.current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    if !writes_into_cwd(bin) {
+        cmd.current_dir(dir);
+    }
+    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut child = cmd.spawn().ok()?;
     let mut stdin = child.stdin.take()?;
     stdin.write_all(request.as_bytes()).await.ok()?;
