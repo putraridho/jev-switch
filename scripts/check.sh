@@ -35,8 +35,12 @@ if [ "${JEV_CHECK_ALL:-}" != 1 ] && git rev-parse --is-inside-work-tree >/dev/nu
         eval "$(python3 -I scripts/gate_scope.py --ci)"
     fi
 fi
-# CI checks the UI in its own job, beside this one.
-if [ "${JEV_CHECK_UI:-on}" = off ]; then ui=0; fi
+# JEV_CHECK_STEPS runs only the named steps, so CI can spread the gate over parallel jobs:
+# engine-clippy, engine-tests, flashboard, ui, pty, scripts (default: all of them).
+want() { case " ${JEV_CHECK_STEPS:-all} " in *" all "* | *" $1 "*) return 0 ;; esac; return 1; }
+want flashboard || flashboard=''
+want ui || ui=0
+want pty || pty=0
 if [ "$full" = 1 ]; then
     echo '==> Scope: every step'
 else
@@ -64,7 +68,8 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 # shellcheck disable=SC2086 # package lists are words on purpose
 engine_args=$(pkg_args $engine)
-if [ "$full" = 1 ] || [ -n "$engine" ]; then
+if { [ "$full" = 1 ] || [ -n "$engine" ]; } && { want engine-clippy || want engine-tests; }; then
+  if want engine-clippy; then
     echo '==> Clippy'
     # shellcheck disable=SC2086
     if [ "${JEV_CHECK_CLIPPY:-}" = warn ]; then
@@ -72,7 +77,8 @@ if [ "$full" = 1 ] || [ -n "$engine" ]; then
     else
         cargo clippy $engine_args --all-targets -- -D warnings
     fi
-
+  fi
+  if want engine-tests; then
     echo '==> Rust tests'
     # shellcheck disable=SC2086
     if command -v cargo-nextest >/dev/null 2>&1; then
@@ -80,13 +86,14 @@ if [ "$full" = 1 ] || [ -n "$engine" ]; then
     else
         cargo test $engine_args
     fi
+  fi
 else
-    echo '==> Engine crates: unchanged, skipped'
+    echo '==> Engine crates: unchanged or not asked for, skipped'
 fi
 
 # Flashboard (dashboard/) is in the workspace but not in its default members, so the steps
 # above do not build it: its crates and its UI are checked here.
-[ "$full" = 1 ] && flashboard="jev-usage-core jev-usage-io jev-chat-core jev-chat-io jev-dashboard"
+[ "$full" = 1 ] && want flashboard && flashboard="jev-usage-core jev-usage-io jev-chat-core jev-chat-io jev-dashboard"
 if ! pkg-config --exists webkit2gtk-4.1 2>/dev/null && [ -n "$flashboard" ]; then
     # shellcheck disable=SC2086
     flashboard=$(printf '%s\n' $flashboard | grep -vx jev-dashboard | tr '\n' ' ' || true)
@@ -156,6 +163,7 @@ if [ "$full" = 0 ] && [ -n "$specs" ] && [ "${JEV_CHECK_SCREENS:-on}" != off ]; 
     fi
 fi
 
+if want scripts; then
 echo '==> Orchestration report tests'
 python3 -I scripts/test_orch_report.py
 echo '==> Task type accuracy tests'
@@ -233,6 +241,8 @@ if increased:
     sys.exit(1)
 print("Architecture baseline totals did not increase.")
 PY
+fi
+
 fi
 
 if [ "$full" = 1 ]; then echo 'Gate passed (full).'; else echo 'Gate passed (scoped to this branch; CI on main runs every step).'; fi

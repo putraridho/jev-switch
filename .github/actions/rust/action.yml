@@ -1,0 +1,23 @@
+name: Rust toolchain
+description: The pinned toolchain, the dependency cache, mold and cargo-nextest.
+inputs:
+  key:
+    description: Tells apart the caches of jobs in one matrix
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: 1.95.0
+        components: clippy
+    # Each job keeps its own cache, saved only when it missed.
+    - uses: Swatinem/rust-cache@v2
+      with:
+        key: ${{ inputs.key }}
+    # mold links several times faster than the default linker.
+    - uses: rui314/setup-mold@v1
+    # scripts/check.sh runs the tests with nextest when it is installed: every test binary at once.
+    - uses: taiki-e/install-action@v2
+      with:
+        tool: nextest

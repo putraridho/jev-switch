@@ -40,6 +40,7 @@ FULL_PREFIXES = (
     "scripts/gate_scope.py",
     "scripts/cached-test.sh",
     ".github/workflows/ci.yml",
+    ".github/actions/",
 )
 
 PTY_PREFIXES = ("scripts/test_pty_ux.py", "scripts/pty_ux/")
