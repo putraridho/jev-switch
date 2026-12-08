@@ -96,10 +96,8 @@ upgrade.
 
 ### 0.4 Phase 0 — days 1–6: front door + zero-key routing (no new surfaces)
 
-- [ ] **P0.1 Add a license.** `LICENSE` at the repo root: MIT (recommended) or Apache-2.0.
-      Correct the old wording: without a license, GitHub still permits viewing and
-      on-platform forks; what we lack is a broad grant to modify, distribute, and reuse.
-      Add the license anyway.
+- [x] **P0.1 Add a license.** Done: Apache-2.0 (`LICENSE` + `NOTICE` at the repo root,
+      `license = "Apache-2.0"` on every workspace crate and the Flashboard bundle).
 - [ ] **P0.2 Add contributor files.** `CONTRIBUTING.md`, `SECURITY.md`,
       `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md`. Say plainly whether we
       want bug fixes, features, or forks.
@@ -212,7 +210,7 @@ if the gate says the native surface is the bottleneck.
 
 ### 0.10 Open decisions
 
-1. **License:** MIT (recommended) or Apache-2.0?
+1. ~~**License:** MIT or Apache-2.0?~~ Decided 2026-12-08: **Apache-2.0**.
 2. **Zero-key routing policy:** quota-spillover + local rules (recommended); how much
    heuristic work before the ACP spike?
 3. **Second ACP host:** Zed, Neovim, or JetBrains for the protocol-standard test?
@@ -244,7 +242,7 @@ if the gate says the native surface is the bottleneck.
 | 17–25 | Real-repo trials: TUI vs ACP vs fixed provider | Data on completion, interventions, latency, quota, retention. |
 | 26–30 | Kill losing track; choose one investment | One path, explicit kill/freeze for the others. |
 
-**First five tasks:** P0.1 license → P0.3 README/data flow → P0.4 zero-key routing →
+**First five tasks:** ~~P0.1 license~~ (done) → P0.3 README/data flow → P0.4 zero-key routing →
 P0.5 verified providers → P0.7 baseline + 5 users. **Do not start P1.1 before P0.4 works.**
 
 ---

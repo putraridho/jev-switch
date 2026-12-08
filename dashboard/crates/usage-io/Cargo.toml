@@ -2,6 +2,7 @@
 name = "jev-usage-io"
 version = "0.1.0"
 edition = "2021"
+license = "Apache-2.0"
 publish = false
 description = "Flashboard's IO shell: sources, subprocess, HTTP, SQLite history and the one service loop."
 

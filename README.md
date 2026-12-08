@@ -104,3 +104,7 @@ for a checkout, `scripts/install-release.sh --uninstall` for a release (on Windo
 - [Keyboard shortcuts](docs/shortcuts.md)
 - [Platforms](docs/platforms.md): macOS, Linux and experimental Windows support
 - [Changelog](CHANGELOG.md)
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
