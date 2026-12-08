@@ -16,11 +16,11 @@
 #[cfg(feature = "bindings")]
 mod bindings {
     use jev_chat_core::ipc::{
-        ChatAttachResult, ChatAttachment, ChatAttachmentKind, ChatCatalogModel, ChatDecision,
-        ChatDirListing, ChatEdit, ChatEvent, ChatHistoryEntry, ChatHistoryPage, ChatMessage,
-        ChatMode, ChatPermissionPrompt, ChatPermissionReply, ChatPin, ChatProviderStatus,
-        ChatQueuedMessage, ChatRole, ChatRouteInfo, ChatSessionMark, ChatSessionState,
-        ChatToolCall, ChatTurnStatus, ChatUsage,
+        ChatAttachResult, ChatAttachment, ChatAttachmentKind, ChatBackgroundSession,
+        ChatCatalogModel, ChatDecision, ChatDirListing, ChatEdit, ChatEvent, ChatHistoryEntry,
+        ChatHistoryPage, ChatMessage, ChatMode, ChatPermissionPrompt, ChatPermissionReply, ChatPin,
+        ChatProviderStatus, ChatQueuedMessage, ChatRole, ChatRouteInfo, ChatSessionMark,
+        ChatSessionState, ChatToolCall, ChatTurnStatus, ChatUsage,
     };
     use jev_chat_core::workspace::{
         McpAddRequest, McpEnvVar, McpGroup, McpHealth, McpList, McpPresence, McpScope,
@@ -91,6 +91,7 @@ mod bindings {
         export_one::<ChatSessionState>(&mut files);
         export_one::<ChatEvent>(&mut files);
         export_one::<ChatQueuedMessage>(&mut files);
+        export_one::<ChatBackgroundSession>(&mut files);
         export_one::<ChatSessionMark>(&mut files);
         export_one::<McpScope>(&mut files);
         export_one::<McpGroup>(&mut files);

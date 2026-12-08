@@ -3,28 +3,30 @@
 use crate::attachments::{self, MAX_PER_MESSAGE};
 use crate::engine_bridge::{
     archived_history, build_engine, catalog_models, history_entry, history_page, mark_session,
-    name_session, provider_statuses,
-    resolve_permission, resume_session, run_turn, session_path, transcript, CancelToken, ChatSink,
-    DesktopChatUi, EngineHandle, PermissionMap, TOOL_EDIT, TOOL_RESULT,
+    name_session, provider_statuses, resolve_permission, resume_session, run_turn, session_path,
+    transcript, CancelToken, ChatSink, DesktopChatUi, EngineHandle, PermissionMap, TOOL_EDIT,
+    TOOL_RESULT,
 };
 use crate::settings::{ChoicesStore, PendingSettings};
 use jev_chat_core::ipc::{
-    ChatAttachResult, ChatAttachment, ChatDirListing, ChatEvent, ChatHistoryEntry, ChatHistoryPage,
-    ChatMessage, ChatMode, ChatPermissionReply, ChatPin, ChatQueuedMessage, ChatRole,
-    ChatSessionMark, ChatSessionState, ChatToolCall, ChatTurnStatus,
+    ChatAttachResult, ChatAttachment, ChatBackgroundSession, ChatDirListing, ChatEvent,
+    ChatHistoryEntry, ChatHistoryPage, ChatMessage, ChatMode, ChatPermissionReply, ChatPin,
+    ChatQueuedMessage, ChatRole, ChatSessionMark, ChatSessionState, ChatToolCall, ChatTurnStatus,
 };
 use jev_usage_core::ipc::CommandError;
 use jev_usage_core::port::SourceId;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
-use tokio::sync::{broadcast, mpsc, Mutex as AsyncMutex, MutexGuard as AsyncMutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use tokio::sync::{broadcast, mpsc, Mutex as AsyncMutex, OwnedMutexGuard};
 
 /// The most sessions one history page carries.
 pub const HISTORY_PAGE_MAX: usize = 200;
 /// The most messages that can wait for the running turn.
 pub const QUEUE_MAX: usize = 20;
+/// The most chats that can be kept open behind the front one (each runs its own engine).
+pub const BACKGROUND_MAX: usize = 8;
 
 /// The folder the chat opens in. A launch from Finder or the Dock starts in `/`, which is
 /// never a project, so that (or no folder at all) falls back to the home folder. Inside a git
@@ -42,10 +44,15 @@ pub fn default_workspace(cwd: Option<PathBuf>, home: Option<PathBuf>) -> PathBuf
         .map_or_else(|| start.clone(), Path::to_path_buf)
 }
 
-/// Shared broadcast sink updating `ChatSessionState` and pushing live events.
+/// One open chat's sink: it keeps the chat's `ChatSessionState` up to date and, while the
+/// chat is at the front, pushes each live event to the UI. A chat behind the front only
+/// tells the UI when it starts or stops waiting for an approval (the sessions list shows it).
 struct SharedSink {
+    chat_id: u32,
     state: Arc<Mutex<ChatSessionState>>,
     events: broadcast::Sender<ChatEvent>,
+    front: Arc<AtomicU32>,
+    chats: Weak<Mutex<OpenChats>>,
 }
 
 impl ChatSink for SharedSink {
@@ -73,9 +80,133 @@ impl ChatSink for SharedSink {
                 }
             }
         }
-        let _ = self.events.send(event);
+        if self.front.load(Ordering::SeqCst) == self.chat_id {
+            let _ = self.events.send(event);
+        } else if matches!(
+            event,
+            ChatEvent::PermissionRequested { .. } | ChatEvent::PermissionCleared { .. }
+        ) {
+            if let Some(chats) = self.chats.upgrade() {
+                let _ = self.events.send(ChatEvent::State {
+                    state: Box::new(snapshot(&chats)),
+                });
+            }
+        }
     }
 }
+
+/// One open conversation: what the UI shows of it, the engine it runs on and its turn.
+struct OpenChat {
+    id: u32,
+    state: Arc<Mutex<ChatSessionState>>,
+    engine: Arc<AsyncMutex<Option<EngineHandle>>>,
+    /// Setting changes made while the engine was busy; it gets them when next free.
+    /// Locked after `state` when both are held.
+    pending: Mutex<PendingSettings>,
+    cancel: Mutex<Option<CancelToken>>,
+    sink: Arc<dyn ChatSink>,
+    /// Bumped by every new session or folder change, so a late title is not put on the
+    /// wrong conversation.
+    session_gen: AtomicU64,
+    /// Set once a title has been asked for in this session.
+    title_asked: AtomicBool,
+}
+
+impl OpenChat {
+    fn busy(&self) -> bool {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .busy
+    }
+
+    /// How the sessions list shows this chat while it is behind the front.
+    fn background(&self) -> ChatBackgroundSession {
+        let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let title = st.title.clone().unwrap_or_else(|| {
+            st.messages
+                .iter()
+                .find(|m| m.role == ChatRole::User)
+                .map_or_else(|| String::from("New session"), |m| first_line(&m.content))
+        });
+        ChatBackgroundSession {
+            chat_id: self.id,
+            title,
+            session_path: st.session_path.clone(),
+            workspace: st.workspace.clone(),
+            busy: st.busy,
+            waiting: st.pending_permission.is_some(),
+        }
+    }
+}
+
+/// The first line of a message, short enough for a sessions list row.
+fn first_line(text: &str) -> String {
+    const MAX: usize = 80;
+    let line = text
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim();
+    if line.chars().count() <= MAX {
+        return line.to_owned();
+    }
+    let mut short: String = line.chars().take(MAX).collect();
+    short.push('…');
+    short
+}
+
+/// The chat at the front (the one the UI shows and talks to) and the chats left behind it
+/// while their turns ran. Locked before any chat's `state`.
+struct OpenChats {
+    front: Arc<OpenChat>,
+    background: Vec<Arc<OpenChat>>,
+}
+
+/// The front chat's state with the chats behind it listed, as the UI gets it.
+fn snapshot(chats: &Mutex<OpenChats>) -> ChatSessionState {
+    let chats = chats.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut st = chats
+        .front
+        .state
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    st.chat_id = chats.front.id;
+    st.background = chats.background.iter().map(|c| c.background()).collect();
+    st
+}
+
+/// A new open chat `id` showing `state`, with no engine yet.
+fn open_chat(
+    id: u32,
+    state: ChatSessionState,
+    events: &broadcast::Sender<ChatEvent>,
+    front: &Arc<AtomicU32>,
+    chats: &Weak<Mutex<OpenChats>>,
+) -> OpenChat {
+    let state = Arc::new(Mutex::new(state));
+    let sink = Arc::new(SharedSink {
+        chat_id: id,
+        state: Arc::clone(&state),
+        events: events.clone(),
+        front: Arc::clone(front),
+        chats: chats.clone(),
+    });
+    OpenChat {
+        id,
+        state,
+        engine: Arc::new(AsyncMutex::new(None)),
+        pending: Mutex::new(PendingSettings::default()),
+        cancel: Mutex::new(None),
+        sink,
+        session_gen: AtomicU64::new(0),
+        title_asked: AtomicBool::new(false),
+    }
+}
+
+/// The engine as a turn holds it, apart from the chat it belongs to.
+type OwnedEngineGuard = OwnedMutexGuard<Option<EngineHandle>>;
 
 /// Folds one tool event into the running list: a result or an edit diff belongs to the
 /// tool row before it (an edit is not done until its result arrives, so it never sets `ok`).
@@ -100,23 +231,15 @@ fn merge_tool(tools: &mut Vec<ChatToolCall>, tool: &ChatToolCall) {
 /// Handle held in Tauri state to drive the coding-agent chat tab.
 #[derive(Clone)]
 pub struct ChatServiceHandle {
-    state: Arc<Mutex<ChatSessionState>>,
-    engine: Arc<AsyncMutex<Option<EngineHandle>>>,
-    /// Setting changes made while the engine was busy; it gets them when next free.
-    /// Locked after `state` when both are held.
-    pending: Arc<Mutex<PendingSettings>>,
-    cancel: Arc<Mutex<Option<CancelToken>>>,
+    chats: Arc<Mutex<OpenChats>>,
+    /// The id of the front chat, read by every chat's sink on each event.
+    front: Arc<AtomicU32>,
+    next_chat_id: Arc<AtomicU32>,
     pending_perms: PermissionMap,
     events: broadcast::Sender<ChatEvent>,
-    sink: Arc<dyn ChatSink>,
     usage_signal: Option<mpsc::Sender<SourceId>>,
     next_msg_id: Arc<Mutex<u64>>,
     rt: tokio::runtime::Handle,
-    /// Bumped by every new session or folder change, so a late title is not put on the
-    /// wrong conversation.
-    session_gen: Arc<AtomicU64>,
-    /// Set once a title has been asked for in this session.
-    title_asked: Arc<AtomicBool>,
     /// The `claude` binary the title is asked through.
     title_bin: Arc<str>,
     /// Where the mode, Orchestrate switch and pin are saved for the next session and start.
@@ -139,34 +262,28 @@ impl ChatServiceHandle {
         let saved = choices.load().fitted(&models);
         let initial =
             ChatSessionState::fresh(workspace.to_string_lossy().into_owned(), models, saved);
-        let state = Arc::new(Mutex::new(initial));
         let (events, _) = broadcast::channel::<ChatEvent>(256);
-        let sink = Arc::new(SharedSink {
-            state: Arc::clone(&state),
-            events: events.clone(),
+        let front = Arc::new(AtomicU32::new(0));
+        let chats = Arc::new_cyclic(|weak: &Weak<Mutex<OpenChats>>| {
+            Mutex::new(OpenChats {
+                front: Arc::new(open_chat(0, initial, &events, &front, weak)),
+                background: Vec::new(),
+            })
         });
-        let engine = Arc::new(AsyncMutex::new(None));
         let handle = Self {
-            state,
-            engine,
-            pending: Arc::new(Mutex::new(PendingSettings::default())),
-            cancel: Arc::new(Mutex::new(None)),
+            chats,
+            front,
+            next_chat_id: Arc::new(AtomicU32::new(1)),
             pending_perms: Arc::new(Mutex::new(HashMap::new())),
             events,
-            sink,
             usage_signal,
             next_msg_id: Arc::new(Mutex::new(0)),
             rt: rt.clone(),
-            session_gen: Arc::new(AtomicU64::new(0)),
-            title_asked: Arc::new(AtomicBool::new(false)),
             title_bin: Arc::from(crate::title::claude_bin()),
             choices,
             save_lock: Arc::new(Mutex::new(())),
         };
-        let init_handle = handle.clone();
-        rt.spawn(async move {
-            let _ = init_handle.ensure_engine().await;
-        });
+        handle.boot(&handle.front_chat());
         handle
     }
 
@@ -177,16 +294,125 @@ impl ChatServiceHandle {
         self
     }
 
+    /// The chat the UI shows and talks to.
+    fn front_chat(&self) -> Arc<OpenChat> {
+        Arc::clone(
+            &self
+                .chats
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .front,
+        )
+    }
+
+    /// Builds `chat`'s engine in the background, so its first turn starts sooner.
+    fn boot(&self, chat: &Arc<OpenChat>) {
+        let service = self.clone();
+        let chat = Arc::clone(chat);
+        self.rt.spawn(async move {
+            let _ = service.ensure_engine_of(&chat).await;
+        });
+    }
+
+    /// Makes way for another conversation at the front. A front chat whose turn runs moves
+    /// behind and carries on there, and a new chat in the same folder with the same settings
+    /// takes its place; an idle front chat is simply reused. Returns the chat now at the
+    /// front. Fails with `Busy` when [`BACKGROUND_MAX`] chats are already running behind.
+    fn make_way(&self) -> Result<Arc<OpenChat>, CommandError> {
+        let mut chats = self.chats.lock().unwrap_or_else(PoisonError::into_inner);
+        if !chats.front.busy() {
+            return Ok(Arc::clone(&chats.front));
+        }
+        if chats.background.len() >= BACKGROUND_MAX {
+            // The oldest finished one makes room; its session is saved and in the history.
+            let idle = chats.background.iter().position(|c| !c.busy());
+            let Some(idle) = idle else {
+                return Err(CommandError::Busy);
+            };
+            chats.background.remove(idle);
+        }
+        let fresh = {
+            let st = chats
+                .front
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let mut fresh =
+                ChatSessionState::fresh(st.workspace.clone(), st.models.clone(), st.choices());
+            fresh.routing_enabled = st.routing_enabled;
+            fresh.jev_key_present = st.jev_key_present;
+            fresh.providers.clone_from(&st.providers);
+            fresh
+        };
+        let id = self.next_chat_id.fetch_add(1, Ordering::SeqCst);
+        let chat = Arc::new(open_chat(
+            id,
+            fresh,
+            &self.events,
+            &self.front,
+            &Arc::downgrade(&self.chats),
+        ));
+        let left = std::mem::replace(&mut chats.front, Arc::clone(&chat));
+        chats.background.push(left);
+        self.front.store(id, Ordering::SeqCst);
+        drop(chats);
+        Ok(chat)
+    }
+
+    /// Brings the chat `chat_id`, left behind while its turn ran, back to the front, with
+    /// whatever it did meanwhile. The chat it replaces moves behind if its own turn runs.
+    pub fn show(&self, chat_id: u32) -> Result<ChatSessionState, CommandError> {
+        {
+            let mut chats = self.chats.lock().unwrap_or_else(PoisonError::into_inner);
+            if chats.front.id != chat_id {
+                let at = chats
+                    .background
+                    .iter()
+                    .position(|c| c.id == chat_id)
+                    .ok_or(CommandError::InvalidArgument)?;
+                let shown = chats.background.remove(at);
+                let left = std::mem::replace(&mut chats.front, shown);
+                if left.busy() {
+                    chats.background.push(left);
+                }
+                self.front.store(chat_id, Ordering::SeqCst);
+            }
+        }
+        self.emit_full_state();
+        Ok(self.state())
+    }
+
+    /// True while any open chat, at the front or behind it, runs a turn.
+    pub fn busy(&self) -> bool {
+        let chats = self.chats.lock().unwrap_or_else(PoisonError::into_inner);
+        chats.front.busy() || chats.background.iter().any(|c| c.busy())
+    }
+
+    /// Stops every running turn, at the front and behind it (to quit).
+    pub fn cancel_all(&self) {
+        let chats = self.chats.lock().unwrap_or_else(PoisonError::into_inner);
+        for chat in std::iter::once(&chats.front).chain(chats.background.iter()) {
+            if let Some(token) = chat
+                .cancel
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                token.cancel();
+            }
+        }
+    }
+
     /// Forgets the session's title, and makes any title still being written arrive too late.
-    fn reset_title(&self, st: &mut ChatSessionState) {
+    fn reset_title(chat: &OpenChat, st: &mut ChatSessionState) {
         st.title = None;
-        self.session_gen.fetch_add(1, Ordering::SeqCst);
-        self.title_asked.store(false, Ordering::SeqCst);
+        chat.session_gen.fetch_add(1, Ordering::SeqCst);
+        chat.title_asked.store(false, Ordering::SeqCst);
     }
 
     /// After the session's first answered reply, asks a small model for a title in the
     /// background. Once per session; the first-prompt title stays until it arrives.
-    fn maybe_request_title(&self, st: &ChatSessionState) {
+    fn maybe_request_title(&self, chat: &Arc<OpenChat>, st: &ChatSessionState) {
         if st.title.is_some() {
             return;
         }
@@ -201,33 +427,34 @@ impl ChatServiceHandle {
         let Some(prompt) = st.messages.iter().find(|m| m.role == ChatRole::User) else {
             return;
         };
-        if self.title_asked.swap(true, Ordering::SeqCst) {
+        if chat.title_asked.swap(true, Ordering::SeqCst) {
             return;
         }
         let (prompt, reply) = (prompt.content.clone(), reply.content.clone());
-        let generation = self.session_gen.load(Ordering::SeqCst);
+        let generation = chat.session_gen.load(Ordering::SeqCst);
         let service = self.clone();
+        let chat = Arc::clone(chat);
         self.rt.spawn(async move {
             let cwd = std::env::temp_dir();
             let title =
                 crate::title::generate_title(&service.title_bin, &cwd, &prompt, &reply).await;
             let Some(title) = title else { return };
             {
-                let mut st = service.state.lock().unwrap_or_else(PoisonError::into_inner);
-                if service.session_gen.load(Ordering::SeqCst) != generation || st.title.is_some() {
+                let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
+                if chat.session_gen.load(Ordering::SeqCst) != generation || st.title.is_some() {
                     return;
                 }
                 st.title = Some(title.clone());
             }
             service.emit_full_state();
             // Saved as the session's name, so the history (here and in the terminal) shows it.
-            let mut eng_guard = service.lock_engine().await;
-            if service.session_gen.load(Ordering::SeqCst) == generation {
+            let mut eng_guard = service.lock_engine_of(&chat).await;
+            if chat.session_gen.load(Ordering::SeqCst) == generation {
                 if let Some(eng) = eng_guard.as_mut() {
                     name_session(eng, &title);
                     let path = session_path(eng);
                     drop(eng_guard);
-                    let mut st = service.state.lock().unwrap_or_else(PoisonError::into_inner);
+                    let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
                     st.session_path = path;
                 }
             }
@@ -237,7 +464,8 @@ impl ChatServiceHandle {
     /// The folder Settings › Workspace applies to, and whether Orchestrate (whose built-in MCP
     /// server it lists) is on.
     pub fn workspace_scope(&self) -> (PathBuf, bool) {
-        let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let chat = self.front_chat();
+        let st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
         (PathBuf::from(&st.workspace), st.orchestrate)
     }
 
@@ -246,12 +474,9 @@ impl ChatServiceHandle {
         self.events.subscribe()
     }
 
-    /// Returns the latest session state snapshot immediately.
+    /// Returns the front chat's state snapshot immediately, with the chats behind it listed.
     pub fn state(&self) -> ChatSessionState {
-        self.state
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        snapshot(&self.chats)
     }
 
     fn next_id(&self) -> u64 {
@@ -270,23 +495,23 @@ impl ChatServiceHandle {
         });
     }
 
-    /// The engine, with every setting change it has not had yet applied: whoever takes the
-    /// engine (a turn above all) runs it with the settings the UI shows.
-    async fn lock_engine(&self) -> AsyncMutexGuard<'_, Option<EngineHandle>> {
-        let mut eng_guard = self.engine.lock().await;
-        self.apply_pending(&mut eng_guard);
+    /// `chat`'s engine, with every setting change it has not had yet applied: whoever takes
+    /// the engine (a turn above all) runs it with the settings the UI shows.
+    async fn lock_engine_of(&self, chat: &OpenChat) -> OwnedEngineGuard {
+        let mut eng_guard = Arc::clone(&chat.engine).lock_owned().await;
+        self.apply_pending(chat, &mut eng_guard);
         eng_guard
     }
 
     /// Hands the kept setting changes to the engine held in `eng_guard`, if one is built.
-    fn apply_pending(&self, eng_guard: &mut Option<EngineHandle>) {
+    fn apply_pending(&self, chat: &OpenChat, eng_guard: &mut Option<EngineHandle>) {
         let Some(eng) = eng_guard.as_mut() else {
             return;
         };
         let changes = {
-            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
             st.settings_pending = false;
-            std::mem::take(&mut *self.pending.lock().unwrap_or_else(PoisonError::into_inner))
+            std::mem::take(&mut *chat.pending.lock().unwrap_or_else(PoisonError::into_inner))
         };
         if !changes.is_empty() {
             changes.apply_to(eng);
@@ -296,36 +521,55 @@ impl ChatServiceHandle {
 
     /// The settings a new engine is built with, from `st`: the engine will have every change
     /// made so far, so none is kept for it.
-    fn settings_for_build(&self, st: &mut ChatSessionState) -> (ChatMode, bool, ChatPin, bool) {
+    fn settings_for_build(
+        chat: &OpenChat,
+        st: &mut ChatSessionState,
+    ) -> (ChatMode, bool, ChatPin, bool) {
         st.settings_pending = false;
-        *self.pending.lock().unwrap_or_else(PoisonError::into_inner) = PendingSettings::default();
+        *chat.pending.lock().unwrap_or_else(PoisonError::into_inner) = PendingSettings::default();
         (st.mode, st.orchestrate, st.pin.clone(), st.routing_enabled)
     }
 
-    async fn ensure_engine(&self) -> Result<(), CommandError> {
-        let mut eng_guard = self.engine.lock().await;
+    async fn ensure_engine_of(&self, chat: &OpenChat) -> Result<(), CommandError> {
+        let mut eng_guard = chat.engine.lock().await;
         if eng_guard.is_some() {
             return Ok(());
         }
         let (dir, (mode, orchestrate, pin, routing_enabled)) = {
-            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
             (
                 PathBuf::from(&st.workspace),
-                self.settings_for_build(&mut st),
+                Self::settings_for_build(chat, &mut st),
             )
         };
         let built = build_engine(dir, mode, orchestrate, &pin, routing_enabled).await;
         let providers = provider_statuses(&built.engine);
         *eng_guard = Some(built.engine);
         // Changes made while it booted.
-        self.apply_pending(&mut eng_guard);
+        self.apply_pending(chat, &mut eng_guard);
         {
-            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
             st.jev_key_present = built.jev_key_present;
             st.providers = providers;
         }
         self.emit_full_state();
         Ok(())
+    }
+
+    /// The open chat (at the front or behind it) whose session saves to `path`, if any.
+    fn chat_with_session(&self, path: &str) -> Option<u32> {
+        let chats = self.chats.lock().unwrap_or_else(PoisonError::into_inner);
+        std::iter::once(&chats.front)
+            .chain(chats.background.iter())
+            .find(|c| {
+                c.state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .session_path
+                    .as_deref()
+                    == Some(path)
+            })
+            .map(|c| c.id)
     }
 
     /// Checks files offered as attachments (dropped or picked by path).
@@ -388,8 +632,9 @@ impl ChatServiceHandle {
         if trimmed.is_empty() && attached.is_empty() {
             return Err(CommandError::InvalidArgument);
         }
+        let chat = self.front_chat();
         {
-            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
             if st.busy {
                 // Sent while a turn runs: it runs after that turn, in order (as in jev-code).
                 if st.queued.len() >= QUEUE_MAX {
@@ -407,14 +652,15 @@ impl ChatServiceHandle {
             }
             st.busy = true;
         }
-        self.start_turn(trimmed, attached);
+        self.start_turn(&chat, trimmed, attached);
         Ok(self.state())
     }
 
     /// Removes a queued message before it runs (to edit it, or drop it).
     pub fn unqueue(&self, id: u64) -> Result<ChatSessionState, CommandError> {
         {
-            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let chat = self.front_chat();
+            let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
             let before = st.queued.len();
             st.queued.retain(|m| m.id != id);
             if st.queued.len() == before {
@@ -425,10 +671,11 @@ impl ChatServiceHandle {
         Ok(self.state())
     }
 
-    /// Runs the next queued message, if any, once a turn has ended. True when one started.
-    fn run_next_queued(&self) -> bool {
+    /// Runs `chat`'s next queued message, if any, once a turn has ended. True when one
+    /// started.
+    fn run_next_queued(&self, chat: &Arc<OpenChat>) -> bool {
         let next = {
-            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
             if st.busy || st.queued.is_empty() {
                 return false;
             }
@@ -445,9 +692,9 @@ impl ChatServiceHandle {
             })
             .collect();
         let dropped = rechecked.len() != next.attachments.len();
-        self.start_turn(next.prompt, rechecked);
+        self.start_turn(chat, next.prompt, rechecked);
         if dropped {
-            self.sink.emit(ChatEvent::Note {
+            chat.sink.emit(ChatEvent::Note {
                 line: String::from(
                     "A file queued with this message changed or went away, so it was left out.",
                 ),
@@ -458,10 +705,10 @@ impl ChatServiceHandle {
 
     /// Starts the turn for a message whose `busy` flag the caller has just set. Returns at
     /// once; progress arrives over `chat_event`.
-    fn start_turn(&self, trimmed: String, attached: Vec<ChatAttachment>) {
+    fn start_turn(&self, chat: &Arc<OpenChat>, trimmed: String, attached: Vec<ChatAttachment>) {
         let (engine_prompt, images) = attachments::compose(&trimmed, &attached);
         {
-            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
             st.active_route = None;
             st.streaming_text.clear();
             st.streaming_thinking.clear();
@@ -488,16 +735,17 @@ impl ChatServiceHandle {
 
         let cancel = CancelToken::new();
         {
-            let mut c = self.cancel.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut c = chat.cancel.lock().unwrap_or_else(PoisonError::into_inner);
             *c = Some(cancel.clone());
         }
 
         let service = self.clone();
+        let chat = Arc::clone(chat);
         self.rt.spawn(async move {
-            let _ = service.ensure_engine().await;
-            let mut eng_guard = service.lock_engine().await;
+            let _ = service.ensure_engine_of(&chat).await;
+            let mut eng_guard = service.lock_engine_of(&chat).await;
             let Some(eng) = eng_guard.as_mut() else {
-                let mut st = service.state.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
                 st.busy = false;
                 // No engine: the queued messages cannot run either.
                 st.queued.clear();
@@ -505,7 +753,7 @@ impl ChatServiceHandle {
                 service.emit_full_state();
                 return;
             };
-            let sink = Arc::clone(&service.sink);
+            let sink = Arc::clone(&chat.sink);
             let mut ui = DesktopChatUi::new(
                 sink,
                 Arc::clone(&service.pending_perms),
@@ -521,14 +769,14 @@ impl ChatServiceHandle {
             drop(eng_guard);
 
             {
-                let mut c = service
+                let mut c = chat
                     .cancel
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner);
                 *c = None;
             }
             {
-                let mut st = service.state.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
                 let tool_calls = std::mem::take(&mut st.streaming_tools);
                 let thinking_raw = std::mem::take(&mut st.streaming_thinking);
                 let thinking = (!thinking_raw.trim().is_empty()).then_some(thinking_raw);
@@ -572,20 +820,21 @@ impl ChatServiceHandle {
                     usage: summary.usage,
                     attachments: Vec::new(),
                 });
-                service.maybe_request_title(&st);
+                service.maybe_request_title(&chat, &st);
             }
             if let Some(tx) = &service.usage_signal {
                 let _ = tx.try_send(SourceId::ClaudeGatewayLog);
             }
             service.emit_full_state();
-            service.run_next_queued();
+            service.run_next_queued(&chat);
         });
     }
 
-    /// Cancels the active turn if one is running.
+    /// Cancels the front chat's turn if one is running.
     pub fn cancel_turn(&self) -> ChatSessionState {
         let cancel = {
-            self.cancel
+            self.front_chat()
+                .cancel
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone()
@@ -599,7 +848,8 @@ impl ChatServiceHandle {
     /// Answers a pending tool approval request.
     pub fn answer_permission(&self, reply: ChatPermissionReply) -> Result<(), CommandError> {
         if resolve_permission(&self.pending_perms, &reply.request_id, reply.decision) {
-            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let chat = self.front_chat();
+            let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
             if st
                 .pending_permission
                 .as_ref()
@@ -615,20 +865,16 @@ impl ChatServiceHandle {
         }
     }
 
-    /// Changes the active workspace directory and rebuilds the engine (only when idle).
+    /// Starts a new conversation in another workspace directory, on a new engine. A turn
+    /// still running carries on behind it.
     pub async fn set_workspace(&self, path: String) -> Result<ChatSessionState, CommandError> {
         let dir = PathBuf::from(path.trim());
         if !dir.is_dir() {
             return Err(CommandError::InvalidArgument);
         }
-        {
-            let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-            if st.busy {
-                return Err(CommandError::Busy);
-            }
-        }
+        let chat = self.make_way()?;
         let canonical = std::fs::canonicalize(&dir).unwrap_or(dir);
-        self.switch_workspace(canonical).await;
+        self.switch_workspace(&chat, canonical).await;
         self.emit_full_state();
         Ok(self.state())
     }
@@ -636,24 +882,24 @@ impl ChatServiceHandle {
     /// Starts a fresh engine in `dir` with the current settings and an empty conversation.
     /// The engine is held while the new one is built, so a setting changed meanwhile is kept
     /// for the new engine rather than given to the old one.
-    async fn switch_workspace(&self, dir: PathBuf) {
-        let mut eng_guard = self.engine.lock().await;
+    async fn switch_workspace(&self, chat: &OpenChat, dir: PathBuf) {
+        let mut eng_guard = chat.engine.lock().await;
         let (mode, orchestrate, pin, routing_enabled) = {
-            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
             st.workspace = dir.to_string_lossy().into_owned();
             st.messages.clear();
-            self.reset_title(&mut st);
+            Self::reset_title(chat, &mut st);
             st.session_path = None;
             st.notes.clear();
             st.active_route = None;
-            self.settings_for_build(&mut st)
+            Self::settings_for_build(chat, &mut st)
         };
         let built = build_engine(dir, mode, orchestrate, &pin, routing_enabled).await;
         let providers = provider_statuses(&built.engine);
         *eng_guard = Some(built.engine);
-        self.apply_pending(&mut eng_guard);
+        self.apply_pending(chat, &mut eng_guard);
         drop(eng_guard);
-        let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
         st.jev_key_present = built.jev_key_present;
         st.providers = providers;
     }
@@ -711,9 +957,13 @@ impl ChatServiceHandle {
     /// needed, loads its conversation, and carries on from it with the next message. If the
     /// terminal saves the same session meanwhile, this one continues as a new session rather
     /// than overwrite those turns (the session database tells by revision).
+    ///
+    /// A session open in a chat already (the front one, or one left behind while its turn
+    /// ran) is shown there rather than loaded a second time. A turn still running in the
+    /// front chat carries on behind the session opened.
     pub async fn open_session(&self, path: String) -> Result<ChatSessionState, CommandError> {
-        if self.state().busy {
-            return Err(CommandError::Busy);
+        if let Some(chat_id) = self.chat_with_session(&path) {
+            return self.show(chat_id);
         }
         let wanted = PathBuf::from(&path);
         let entry = tokio::task::spawn_blocking(move || history_entry(&wanted))
@@ -725,21 +975,28 @@ impl ChatServiceHandle {
             return Err(CommandError::InvalidArgument);
         }
         let project = std::fs::canonicalize(&project).unwrap_or(project);
-        let _ = self.ensure_engine().await;
-        if Path::new(&self.state().workspace) != project.as_path() {
-            self.switch_workspace(project).await;
+        let chat = self.make_way()?;
+        let _ = self.ensure_engine_of(&chat).await;
+        let workspace = chat
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .workspace
+            .clone();
+        if Path::new(&workspace) != project.as_path() {
+            self.switch_workspace(&chat, project).await;
         }
-        let mut eng_guard = self.lock_engine().await;
+        let mut eng_guard = self.lock_engine_of(&chat).await;
         let eng = eng_guard.as_mut().ok_or(CommandError::Internal)?;
         resume_session(eng, Path::new(&entry.path))?;
         let messages = transcript(eng, || self.next_id());
         let saved_to = session_path(eng);
         drop(eng_guard);
         {
-            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-            self.reset_title(&mut st);
+            let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
+            Self::reset_title(&chat, &mut st);
             // A saved session already has its title; don't write another.
-            self.title_asked.store(true, Ordering::SeqCst);
+            chat.title_asked.store(true, Ordering::SeqCst);
             st.title = Some(entry.title);
             st.messages = messages;
             st.notes.clear();
@@ -788,16 +1045,17 @@ impl ChatServiceHandle {
         &self,
         change: impl FnOnce(&mut ChatSessionState, &mut PendingSettings),
     ) -> ChatSessionState {
+        let chat = self.front_chat();
         {
-            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
             change(
                 &mut st,
-                &mut self.pending.lock().unwrap_or_else(PoisonError::into_inner),
+                &mut chat.pending.lock().unwrap_or_else(PoisonError::into_inner),
             );
             st.settings_pending = true;
         }
-        if let Ok(mut eng_guard) = self.engine.try_lock() {
-            self.apply_pending(&mut eng_guard);
+        if let Ok(mut eng_guard) = chat.engine.try_lock() {
+            self.apply_pending(&chat, &mut eng_guard);
         }
         self.emit_full_state();
         self.save_choices();
@@ -815,6 +1073,7 @@ impl ChatServiceHandle {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
             let choices = service
+                .front_chat()
                 .state
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -823,24 +1082,20 @@ impl ChatServiceHandle {
         });
     }
 
-    /// Clears the current conversation (`/new`).
+    /// Starts a new conversation (`/new`). A turn still running carries on behind it.
     pub async fn new_session(&self) -> Result<ChatSessionState, CommandError> {
+        let chat = self.make_way()?;
         {
-            let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-            if st.busy {
-                return Err(CommandError::Busy);
+            let mut eng_guard = self.lock_engine_of(&chat).await;
+            match eng_guard.as_mut() {
+                Some(eng) => eng.new_session(),
+                None => self.boot(&chat),
             }
         }
         {
-            let mut eng_guard = self.lock_engine().await;
-            if let Some(eng) = eng_guard.as_mut() {
-                eng.new_session();
-            }
-        }
-        {
-            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
             st.messages.clear();
-            self.reset_title(&mut st);
+            Self::reset_title(&chat, &mut st);
             st.session_path = None;
             st.notes.clear();
             st.streaming_text.clear();
@@ -986,9 +1241,9 @@ mod tests {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let handle = start_in(tmp.path(), &rt);
         rt.block_on(async {
-            handle.ensure_engine().await.unwrap();
+            handle.ensure_engine_of(&handle.front_chat()).await.unwrap();
             // A running turn holds the engine.
-            let turn = handle.engine.lock().await;
+            let turn = Arc::clone(&handle.front_chat().engine).lock_owned().await;
             let st = change_all(&handle).await;
             assert_eq!(
                 (st.mode, st.pin.clone(), st.orchestrate),
@@ -1007,7 +1262,7 @@ mod tests {
             drop(turn);
 
             // The next turn takes the engine the way `send_prompt` does.
-            let next = handle.lock_engine().await;
+            let next = handle.lock_engine_of(&handle.front_chat()).await;
             assert_eq!(
                 engine_settings(next.as_ref().unwrap()),
                 wanted(ChatMode::Plan, &codex(), false)
@@ -1018,7 +1273,7 @@ mod tests {
             // With the engine free, a change applies at once.
             let st = handle.set_mode(ChatMode::Ask).await.unwrap();
             assert!(!st.settings_pending);
-            let eng = handle.engine.lock().await;
+            let eng = Arc::clone(&handle.front_chat().engine).lock_owned().await;
             assert_eq!(eng.as_ref().unwrap().mode(), to_engine_mode(ChatMode::Ask));
         });
     }
@@ -1035,8 +1290,8 @@ mod tests {
             (ChatMode::Auto, ChatPin::Auto, true)
         );
         rt.block_on(async {
-            handle.ensure_engine().await.unwrap();
-            let eng = handle.engine.lock().await;
+            handle.ensure_engine_of(&handle.front_chat()).await.unwrap();
+            let eng = Arc::clone(&handle.front_chat().engine).lock_owned().await;
             assert_eq!(
                 engine_settings(eng.as_ref().unwrap()),
                 wanted(ChatMode::Auto, &ChatPin::Auto, true)
@@ -1068,9 +1323,9 @@ mod tests {
             pin: ChatPin::Auto,
         };
         rt.block_on(async {
-            handle.ensure_engine().await.unwrap();
+            handle.ensure_engine_of(&handle.front_chat()).await.unwrap();
             {
-                let eng = handle.engine.lock().await;
+                let eng = Arc::clone(&handle.front_chat().engine).lock_owned().await;
                 assert_eq!(
                     engine_settings(eng.as_ref().unwrap()),
                     wanted(ChatMode::Ask, &codex(), false),
@@ -1109,7 +1364,7 @@ mod tests {
             // Startup boot holds the engine lock with no engine built yet: wait until it does
             // (or has finished), then change everything.
             for _ in 0..1000 {
-                if handle.engine.try_lock().is_err() {
+                if handle.front_chat().engine.try_lock().is_err() {
                     break;
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(1)).await;
@@ -1119,9 +1374,9 @@ mod tests {
                 (st.mode, st.pin, st.orchestrate),
                 (ChatMode::Plan, codex(), false)
             );
-            handle.ensure_engine().await.unwrap();
+            handle.ensure_engine_of(&handle.front_chat()).await.unwrap();
             // Checked under the bare lock: boot itself handed over the changes.
-            let eng = handle.engine.lock().await;
+            let eng = Arc::clone(&handle.front_chat().engine).lock_owned().await;
             assert_eq!(
                 engine_settings(eng.as_ref().unwrap()),
                 wanted(ChatMode::Plan, &codex(), false)
@@ -1140,10 +1395,10 @@ mod tests {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let handle = start_in(tmp.path(), &rt);
         rt.block_on(async {
-            handle.ensure_engine().await.unwrap();
+            handle.ensure_engine_of(&handle.front_chat()).await.unwrap();
             let switching = {
                 let h = handle.clone();
-                tokio::spawn(async move { h.switch_workspace(other).await })
+                tokio::spawn(async move { h.switch_workspace(&h.front_chat(), other).await })
             };
             for _ in 0..1000 {
                 if handle.state().workspace.ends_with("other") {
@@ -1153,7 +1408,7 @@ mod tests {
             }
             change_all(&handle).await;
             switching.await.unwrap();
-            let eng = handle.engine.lock().await;
+            let eng = Arc::clone(&handle.front_chat().engine).lock_owned().await;
             assert_eq!(
                 engine_settings(eng.as_ref().unwrap()),
                 wanted(ChatMode::Plan, &codex(), false)
@@ -1169,9 +1424,15 @@ mod tests {
         let handle = start_in(tmp.path(), &rt);
         rt.block_on(async {
             // A running turn.
-            handle.state.lock().unwrap().busy = true;
-            handle.send_prompt("first".into(), Vec::new()).await.unwrap();
-            let st = handle.send_prompt("  second ".into(), Vec::new()).await.unwrap();
+            handle.front_chat().state.lock().unwrap().busy = true;
+            handle
+                .send_prompt("first".into(), Vec::new())
+                .await
+                .unwrap();
+            let st = handle
+                .send_prompt("  second ".into(), Vec::new())
+                .await
+                .unwrap();
             let queued: Vec<&str> = st.queued.iter().map(|m| m.prompt.as_str()).collect();
             assert_eq!(queued, ["first", "second"]);
             assert!(st.messages.is_empty(), "nothing was sent yet");
@@ -1181,13 +1442,147 @@ mod tests {
             assert_eq!(st.queued.len(), 1);
             assert!(handle.unqueue(first).is_err(), "already gone");
             // While busy nothing starts; once free the next one does.
-            assert!(!handle.run_next_queued());
-            handle.state.lock().unwrap().busy = false;
-            assert!(handle.run_next_queued());
+            assert!(!handle.run_next_queued(&handle.front_chat()));
+            handle.front_chat().state.lock().unwrap().busy = false;
+            assert!(handle.run_next_queued(&handle.front_chat()));
             let st = handle.state();
             assert!(st.busy && st.queued.is_empty());
             assert_eq!(st.messages[0].content, "second");
             handle.cancel_turn();
+        });
+    }
+
+    /// Marks the front chat as running a turn, as `send_prompt` does, and returns its id.
+    fn pretend_a_turn_runs(handle: &ChatServiceHandle) -> u32 {
+        let chat = handle.front_chat();
+        chat.state.lock().unwrap().busy = true;
+        chat.id
+    }
+
+    #[test]
+    fn a_new_session_while_a_turn_runs_leaves_the_turn_running_behind_it() {
+        isolate_state();
+        let tmp = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let handle = start_in(tmp.path(), &rt);
+        rt.block_on(async {
+            handle.set_mode(ChatMode::Plan).await.unwrap();
+            let running = pretend_a_turn_runs(&handle);
+            handle
+                .send_prompt("first".into(), Vec::new())
+                .await
+                .unwrap();
+
+            let st = handle
+                .new_session()
+                .await
+                .expect("switching is not refused");
+            assert!(!st.busy, "the new session is free to talk to");
+            assert_ne!(st.chat_id, running);
+            assert_eq!(st.mode, ChatMode::Plan, "it keeps the settings");
+            assert!(st.queued.is_empty(), "the queue stays with its turn");
+            assert_eq!(st.background.len(), 1);
+            assert_eq!(st.background[0].chat_id, running);
+            assert!(st.background[0].busy);
+            assert!(handle.busy(), "quitting still asks first");
+
+            // Back to the running one: its turn and queue are there; the empty one is gone.
+            let st = handle.show(running).unwrap();
+            assert_eq!(st.chat_id, running);
+            assert!(st.busy);
+            assert_eq!(st.queued.len(), 1);
+            assert!(st.background.is_empty());
+            assert!(handle.show(999).is_err());
+        });
+    }
+
+    #[test]
+    fn opening_the_session_a_turn_runs_in_shows_that_chat_instead_of_loading_it_again() {
+        isolate_state();
+        let tmp = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let handle = start_in(tmp.path(), &rt);
+        rt.block_on(async {
+            let running = pretend_a_turn_runs(&handle);
+            handle.front_chat().state.lock().unwrap().session_path = Some("/saved/a.json".into());
+            let st = handle.new_session().await.unwrap();
+            assert_ne!(st.chat_id, running);
+            assert_eq!(
+                st.background[0].session_path.as_deref(),
+                Some("/saved/a.json")
+            );
+            let st = handle.open_session("/saved/a.json".into()).await.unwrap();
+            assert_eq!(st.chat_id, running);
+            assert!(st.busy);
+        });
+    }
+
+    #[test]
+    fn a_chat_behind_the_front_streams_out_of_sight_but_says_when_it_waits() {
+        isolate_state();
+        let tmp = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let handle = start_in(tmp.path(), &rt);
+        rt.block_on(async {
+            pretend_a_turn_runs(&handle);
+            let behind = handle.front_chat();
+            handle.new_session().await.unwrap();
+            let mut events = handle.subscribe();
+            while events.try_recv().is_ok() {}
+
+            behind.sink.emit(ChatEvent::TextDelta {
+                text: "hidden".into(),
+            });
+            assert!(
+                events.try_recv().is_err(),
+                "nothing streams into the front chat"
+            );
+            assert_eq!(behind.state.lock().unwrap().streaming_text, "hidden");
+            assert_eq!(handle.state().streaming_text, "");
+
+            behind.sink.emit(ChatEvent::PermissionRequested {
+                prompt: jev_chat_core::ipc::ChatPermissionPrompt {
+                    request_id: "perm_1".into(),
+                    tool: "Bash".into(),
+                    summary: "ls".into(),
+                    blocked_path: None,
+                    can_always: false,
+                    always_label: None,
+                    edit: None,
+                },
+            });
+            let Ok(ChatEvent::State { state }) = events.try_recv() else {
+                panic!("the front chat's state is sent again");
+            };
+            assert!(
+                state.pending_permission.is_none(),
+                "the prompt is not the front's"
+            );
+            assert!(state.background[0].waiting);
+        });
+    }
+
+    #[test]
+    fn only_so_many_running_chats_are_kept_behind() {
+        isolate_state();
+        let tmp = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let handle = start_in(tmp.path(), &rt);
+        rt.block_on(async {
+            for _ in 0..BACKGROUND_MAX {
+                pretend_a_turn_runs(&handle);
+                handle.make_way().unwrap();
+            }
+            pretend_a_turn_runs(&handle);
+            assert!(matches!(handle.make_way(), Err(CommandError::Busy)));
+            // A finished one makes room.
+            handle.chats.lock().unwrap().background[0]
+                .state
+                .lock()
+                .unwrap()
+                .busy = false;
+            handle.make_way().unwrap();
+            assert_eq!(handle.state().background.len(), BACKGROUND_MAX);
         });
     }
 

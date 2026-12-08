@@ -111,6 +111,11 @@ export function createTauriClient(): IpcClient {
         status: "error",
         error: { code: "internal" },
       })),
+    chatShow: (chatId) =>
+      invoke<Outcome<ChatSessionState>>("chat_show", { chatId }).catch(() => ({
+        status: "error",
+        error: { code: "internal" },
+      })),
     chatMarkSession: (path, mark) =>
       invoke<WorkspaceOutcome<ChatHistoryEntry>>("chat_mark_session", {
         path,

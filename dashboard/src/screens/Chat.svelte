@@ -536,7 +536,7 @@
     if (key === "u" && fileInput !== null) {
       event.preventDefault();
       fileInput.click();
-    } else if (key === "n" && !chat.state.busy) {
+    } else if (key === "n") {
       event.preventDefault();
       void newSession();
     } else if (key === "k") {
@@ -657,8 +657,12 @@
     };
   });
 
+  // Each chat left working runs its own engine, so only so many are kept at once.
+  const TOO_MANY_WORKING =
+    "Too many chats are still working. Wait for one to finish, or stop one.";
+
   async function openSession(path: string): Promise<void> {
-    if (chat.state.busy || path === chat.state.session_path) {
+    if (path === chat.state.session_path) {
       sessionsOpen = false;
       return;
     }
@@ -673,7 +677,9 @@
       errorText =
         res.error.code === "invalid_argument"
           ? "That session's folder is gone, or the session was removed."
-          : "Could not open that session.";
+          : res.error.code === "busy"
+            ? TOO_MANY_WORKING
+            : "Could not open that session.";
       return;
     }
     followLatest = true;
@@ -687,9 +693,26 @@
     errorText = null;
     const res = await chat.newSession();
     if (res.status === "error") {
-      errorText = "Could not start a new session.";
+      errorText =
+        res.error.code === "busy"
+          ? TOO_MANY_WORKING
+          : "Could not start a new session.";
       return;
     }
+    closeSessionsTo(promptBox);
+    focusPrompt();
+  }
+
+  // A chat left while its turn ran comes back with everything it did meanwhile.
+  async function showChat(chatId: number): Promise<void> {
+    errorText = null;
+    const res = await chat.show(chatId);
+    if (res.status === "error") {
+      errorText = "That chat has closed. Its session is in the list.";
+      return;
+    }
+    followLatest = true;
+    sentUsage = null;
     closeSessionsTo(promptBox);
     focusPrompt();
   }
@@ -841,7 +864,6 @@
 {#snippet rail(embedded: boolean)}
   <SessionRail
     workspace={chat.state.workspace}
-    folderDisabled={chat.state.busy}
     onchangefolder={(opener: HTMLElement) => {
       void openFolderPicker(opener);
     }}
@@ -1042,7 +1064,6 @@
       class="icon-btn outlined"
       aria-label="New session"
       title="New session"
-      disabled={chat.state.busy}
       onclick={() => {
         void newSession();
       }}>{@render icon("plus")}</button
@@ -1069,10 +1090,13 @@
     <SessionList
       {unsaved}
       currentTitle={title}
-      busy={chat.state.busy}
+      background={chat.state.background}
       {opening}
       onopen={(path: string) => {
         void openSession(path);
+      }}
+      onshow={(chatId: number) => {
+        void showChat(chatId);
       }}
       onnew={() => {
         void newSession();
@@ -1448,10 +1472,13 @@
     autofocusSearch={searchOnOpen}
     {unsaved}
     currentTitle={title}
-    busy={chat.state.busy}
+    background={chat.state.background}
     {opening}
     onopen={(path: string) => {
       void openSession(path);
+    }}
+    onshow={(chatId: number) => {
+      void showChat(chatId);
     }}
     onnew={() => {
       void newSession();
