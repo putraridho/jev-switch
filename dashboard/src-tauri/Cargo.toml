@@ -24,7 +24,7 @@ jev-usage-core = { path = "../crates/usage-core" }
 jev-usage-io = { path = "../crates/usage-io" }
 jev-chat-core = { path = "../crates/chat-core" }
 jev-chat-io = { path = "../crates/chat-io" }
-tokio = { version = "=1.53.3", features = ["rt", "sync", "time", "macros", "signal"] }
+tokio = { version = "=1.54.1", features = ["rt", "sync", "time", "macros", "signal"] }
 tauri = { version = "=2.12.7", features = ["tray-icon"] }
 tauri-plugin-single-instance = "=2.5.5"
 notify-rust = { version = "=4.19.0", default-features = false }
@@ -35,14 +35,14 @@ rustix = { version = "=1.1.6", features = ["fs", "process"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 notify-rust = { version = "=4.19.0", default-features = false, features = ["z"] }
-zbus = { version = "=6.5.0", default-features = false }
+zbus = { version = "=6.6.0", default-features = false }
 
 [dev-dependencies]
 jev-usage-io = { path = "../crates/usage-io", features = ["test-support"] }
 tauri = { version = "=2.12.7", features = ["tray-icon", "test"] }
-tokio = { version = "=1.53.3", features = ["test-util"] }
+tokio = { version = "=1.54.1", features = ["test-util"] }
 tempfile = "=3.27.0"
-serde_json = "=1.0.151"
+serde_json = "=1.0.157"
 
 # The same table in all three app crates (DESIGN 5 invariant 3, 11.1); a test compares them.
 [lints.rust]
