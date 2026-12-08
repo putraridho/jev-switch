@@ -12,13 +12,16 @@ use zeroize::Zeroizing;
 
 /// The production DeepSeek balance endpoint (DESIGN 6.4, 8.7).
 const DEEPSEEK_BALANCE_URL: &str = "https://api.deepseek.com/user/balance";
-/// GitHub Releases API for Flashboard update checks (opt-in or user-initiated only).
-const GITHUB_RELEASES_URL: &str =
-    "https://api.github.com/repos/putraridho/jev-switch/releases?per_page=30";
+/// GitHub's API host; update checks (opt-in or user-initiated only) call only this repository.
+const GITHUB_API: &str = "https://api.github.com";
+/// The repository's path on [`GITHUB_API`].
+const GITHUB_REPO_PATH: &str = "/repos/putraridho/jev-switch";
+/// The tag prefix of every Flashboard release.
+pub(crate) const FLASHBOARD_TAG_PREFIX: &str = "flashboard-v";
 /// Allowed prefix for Flashboard release asset downloads.
 const RELEASE_DOWNLOAD_PREFIX: &str =
     "https://github.com/putraridho/jev-switch/releases/download/flashboard-v";
-/// Maximum GitHub releases JSON body (512 KiB).
+/// Maximum GitHub API JSON body for an update check (512 KiB; one release is about 55 KB).
 const MAX_RELEASES_BYTES: usize = 512 * 1024;
 /// Maximum release asset download size (128 MiB).
 const MAX_ASSET_BYTES: usize = 128 * 1024 * 1024;
@@ -231,11 +234,32 @@ impl HttpClient {
         Cow::Borrowed(endpoint.url())
     }
 
-    /// Fetches the GitHub releases list for Flashboard (unauthenticated, HTTPS-only, bounded).
-    pub async fn get_flashboard_releases(&self) -> Result<Vec<u8>, Unavailable> {
+    /// Fetches the repository's `flashboard-v*` tags (GitHub's matching-refs JSON). Asking for
+    /// the tags instead of the whole releases list keeps the answer small however many jev-code
+    /// releases there are, and never misses a Flashboard release that older ones pushed off a page.
+    pub async fn get_flashboard_tags(&self) -> Result<Vec<u8>, Unavailable> {
+        self.get_github(&format!(
+            "{GITHUB_REPO_PATH}/git/matching-refs/tags/{FLASHBOARD_TAG_PREFIX}"
+        ))
+        .await
+    }
+
+    /// Fetches the GitHub release for one Flashboard `tag` (`flashboard-vX.Y.Z`). Refuses any
+    /// other tag, so nothing but a version reaches the URL.
+    pub async fn get_flashboard_release(&self, tag: &str) -> Result<Vec<u8>, Unavailable> {
+        if !is_flashboard_tag(tag) {
+            return Err(Unavailable::Protocol);
+        }
+        self.get_github(&format!("{GITHUB_REPO_PATH}/releases/tags/{tag}"))
+            .await
+    }
+
+    /// One unauthenticated GET of `path` on GitHub's API, bounded to [`MAX_RELEASES_BYTES`].
+    async fn get_github(&self, path: &str) -> Result<Vec<u8>, Unavailable> {
+        let url = self.github_url(path);
         let mut response = self
             .client
-            .get(GITHUB_RELEASES_URL)
+            .get(url)
             .header("Accept", "application/vnd.github+json")
             .send()
             .await
@@ -244,6 +268,14 @@ impl HttpClient {
             return Err(map_status(response.status()));
         }
         read_bounded_body(&mut response, MAX_RELEASES_BYTES).await
+    }
+
+    fn github_url(&self, path: &str) -> String {
+        #[cfg(feature = "test-support")]
+        if let Some(base) = &self.base {
+            return format!("{base}{path}");
+        }
+        format!("{GITHUB_API}{path}")
     }
 
     /// Downloads a Flashboard release asset or `.sha256` file over HTTPS (follows GitHub CDN
@@ -268,6 +300,12 @@ impl HttpClient {
         }
         read_bounded_body(&mut response, MAX_ASSET_BYTES).await
     }
+}
+
+/// Whether `tag` is `flashboard-v` followed by a dotted version (digits and dots only).
+fn is_flashboard_tag(tag: &str) -> bool {
+    tag.strip_prefix(FLASHBOARD_TAG_PREFIX)
+        .is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
 }
 
 async fn read_bounded_body(
@@ -324,6 +362,15 @@ mod tests {
         assert_eq!(cfg.user_agent, "jev-dashboard");
         assert_eq!(cfg.max_body_bytes, 64 * 1024);
         assert!(build_client(cfg).is_ok());
+    }
+
+    #[test]
+    fn only_a_flashboard_version_tag_reaches_the_release_url() {
+        assert!(is_flashboard_tag("flashboard-v0.3.0"));
+        assert!(!is_flashboard_tag("flashboard-v"));
+        assert!(!is_flashboard_tag("v1.37.0"));
+        assert!(!is_flashboard_tag("flashboard-v0.3.0/../../x"));
+        assert!(!is_flashboard_tag("flashboard-v0.3.0?per_page=1"));
     }
 
     #[test]
