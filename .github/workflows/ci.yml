@@ -158,6 +158,8 @@ jobs:
         with:
           name: screens-diff-${{ matrix.shard }}
           path: dashboard/test-results
+          # .last-run.json names the failed tests: screens-baselines takes only those again.
+          include-hidden-files: true
           retention-days: 7
 
   macos:

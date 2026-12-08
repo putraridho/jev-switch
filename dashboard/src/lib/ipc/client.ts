@@ -64,6 +64,8 @@ export interface IpcClient extends WorkspaceClient {
   ): Promise<Outcome<ChatHistoryPage>>;
   /** Takes a queued message out before it runs (to edit it or drop it). */
   chatUnqueue(id: number): Promise<Outcome<ChatSessionState>>;
+  /** Brings back a chat left while its turn ran (one of the state's `background`). */
+  chatShow(chatId: number): Promise<Outcome<ChatSessionState>>;
   /** Pins, archives or tags a saved session (shared with the terminal's `/sessions`). */
   chatMarkSession(
     path: string,

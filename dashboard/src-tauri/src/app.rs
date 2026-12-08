@@ -322,6 +322,7 @@ pub fn run() {
             commands::chat_history,
             commands::chat_open,
             commands::chat_unqueue,
+            commands::chat_show,
             commands::chat_mark_session,
             commands::app_quit,
             commands::app_open_url,
@@ -393,7 +394,7 @@ pub fn run() {
         tauri::RunEvent::Exit => {
             jev_usage_io::diag::emit(jev_usage_io::diag::DiagEvent::Stopping);
             if let Some(chat) = handle.try_state::<jev_chat_io::service::ChatServiceHandle>() {
-                chat.cancel_turn();
+                chat.cancel_all();
             }
             if let Some(svc) = handle.try_state::<jev_usage_io::service::ServiceHandle>() {
                 tauri::async_runtime::block_on(svc.shutdown());

@@ -1,5 +1,5 @@
-<!-- The sessions list: search, New session, saved sessions (desktop and terminal) grouped by
-     day with Pinned first, and a ⋯ menu per row (Pin, Tag, Archive; decision 4). Archived
+<!-- The sessions list: search, New session, the chats still working out of sight (left while
+     their turn ran), saved sessions (desktop and terminal) grouped by day with Pinned first, and a ⋯ menu per row (Pin, Tag, Archive; decision 4). Archived
      sessions fold into "Archived · N" at the end. It is the column at wide+ and the body of
      the Sessions drawer below that. -->
 <script lang="ts">
@@ -10,6 +10,7 @@
   import { filterHistory, folderName, groupHistory } from "../../chat/history";
   import { markSpoken, normalizeTag } from "../../chat/marks";
   import { providerName } from "../../copy";
+  import type { ChatBackgroundSession } from "../../ipc/chat-bindings/ChatBackgroundSession";
   import type { ChatHistoryEntry } from "../../ipc/chat-bindings/ChatHistoryEntry";
   import type { ChatSessionMark } from "../../ipc/chat-bindings/ChatSessionMark";
   import { chat } from "../../stores/chat.svelte";
@@ -21,12 +22,14 @@
     unsaved?: { title: string; meta: string; folder: string } | null;
     /** The open session's title, for its saved row. */
     currentTitle: string;
-    busy: boolean;
+    /** Chats left while their turn ran; they carry on and come back with `onshow`. */
+    background?: readonly ChatBackgroundSession[];
     /** The session being opened. */
     opening?: string | null;
     /** Where it sits: the head and the New button differ. */
     variant?: "column" | "drawer";
     onopen: (path: string) => void;
+    onshow: (chatId: number) => void;
     onnew: () => void;
     /** Focus the search box when the drawer opens (the wide Search icon). */
     autofocusSearch?: boolean;
@@ -44,10 +47,11 @@
   let {
     unsaved = null,
     currentTitle,
-    busy,
+    background = [],
     opening = null,
     variant = "column",
     onopen,
+    onshow,
     onnew,
     autofocusSearch = false,
     search = $bindable(null),
@@ -117,17 +121,44 @@
     };
   }
 
+  // A session still working out of sight is listed once, under "Working".
+  const elsewhere = $derived(
+    new Set(
+      background.flatMap((b) =>
+        b.session_path === null ? [] : [b.session_path],
+      ),
+    ),
+  );
   const groups = $derived.by(() => {
     if (query.trim().length > 0) {
       // Matches keep their day groups (system-session-search-*.png).
       const hits = searchHits ?? filterHistory(chat.history, query);
       return groupHistory(
-        hits.filter((e) => !e.archived),
+        hits.filter((e) => !e.archived && !elsewhere.has(e.path)),
         Date.now(),
       );
     }
-    return groupHistory(chat.history, Date.now());
+    return groupHistory(
+      chat.history.filter((e) => !elsewhere.has(e.path)),
+      Date.now(),
+    );
   });
+
+  type BackgroundState = "running" | "waiting" | "done";
+  function backgroundState(entry: ChatBackgroundSession): BackgroundState {
+    if (entry.waiting) return "waiting";
+    return entry.busy ? "running" : "done";
+  }
+  // The same marks as the rail's team rows.
+  const stateMark: Record<BackgroundState, string> = {
+    running: "▶",
+    waiting: "!",
+    done: "✓",
+  };
+  function backgroundMeta(entry: ChatBackgroundSession): string {
+    if (entry.waiting) return "Waiting for your approval";
+    return entry.busy ? "Working…" : "Done";
+  }
 
   const matchCount = $derived(
     groups.reduce((sum, group) => sum + group.entries.length, 0),
@@ -174,7 +205,6 @@
       class="session"
       aria-current={current ? "true" : undefined}
       aria-busy={opening === entry.path}
-      disabled={busy && !current}
       title={entry.title}
       onclick={() => {
         onopen(entry.path);
@@ -240,7 +270,7 @@
   {#if variant === "column"}
     <div class="head">
       <h2>Sessions</h2>
-      <button type="button" class="small" disabled={busy} onclick={onnew}
+      <button type="button" class="small" onclick={onnew}
         ><span aria-hidden="true">New</span><span
           class="hint"
           aria-hidden="true">{chord("N")}</span
@@ -280,7 +310,7 @@
     </p>
   {/if}
   {#if variant === "drawer"}
-    <button type="button" class="primary new" disabled={busy} onclick={onnew}
+    <button type="button" class="primary new" onclick={onnew}
       >New session<span class="hint on-ink" aria-hidden="true"
         >{chord("N")}</span
       ></button
@@ -302,6 +332,33 @@
     </div>
   {/if}
   <nav class="history" aria-label="Saved sessions">
+    {#if background.length > 0 && query.trim().length === 0}
+      <h3 class="group">Working</h3>
+      <ul class="history-list">
+        {#each background as entry (entry.chat_id)}
+          <li class="item">
+            <button
+              type="button"
+              class="session"
+              title={entry.title}
+              onclick={() => {
+                onshow(entry.chat_id);
+              }}
+            >
+              <span class="session-title" dir="auto">{entry.title}</span>
+              <span class="session-meta"
+                ><span
+                  class="state"
+                  data-state={backgroundState(entry)}
+                  aria-hidden="true">{stateMark[backgroundState(entry)]}</span
+                >{backgroundMeta(entry)} ·
+                <span class="mono">{folderName(entry.workspace)}</span></span
+              >
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
     {#if unsaved !== null && query.trim().length === 0}
       <h3 class="group">This session</h3>
       <ul class="history-list">
@@ -423,12 +480,6 @@
   }
   .head button {
     padding-inline: var(--space-3);
-  }
-  /* While a turn runs New waits; it keeps its outline and only dims. */
-  .head button:disabled {
-    background: transparent;
-    border-color: var(--color-rule);
-    color: var(--color-muted);
   }
   .head h2 {
     margin: 0;
@@ -605,6 +656,14 @@
   }
   .tag {
     margin-inline-start: var(--space-2);
+  }
+  /* A chat working out of sight: its mark before its state, ink while it needs you. */
+  .state {
+    margin-inline-end: var(--space-1);
+  }
+  .state[data-state="waiting"] {
+    color: var(--color-ink);
+    font-weight: var(--text-micro-weight);
   }
   /* Pinned: ◆ at the row's end (11 px, muted); the ⋯ takes its place on hover. */
   .pin {

@@ -26,6 +26,7 @@ fn main() -> impl std::process::Termination {
         "chat_history",
         "chat_open",
         "chat_unqueue",
+        "chat_show",
         "chat_mark_session",
         "app_quit",
         "app_open_url",

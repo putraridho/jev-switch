@@ -325,7 +325,7 @@ pub fn close_requested<R: Runtime>(app: &AppHandle<R>, host: &dyn crate::bus::Tr
 pub fn request_quit<R: Runtime>(app: &AppHandle<R>) {
     let busy = app
         .try_state::<jev_chat_io::service::ChatServiceHandle>()
-        .is_some_and(|chat| chat.state().busy);
+        .is_some_and(|chat| chat.busy());
     if !busy {
         app.exit(0);
         return;

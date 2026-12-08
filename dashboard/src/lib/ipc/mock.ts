@@ -69,6 +69,7 @@ export type MockCall = {
     | "chatOpen"
     | "chatListDirs"
     | "chatUnqueue"
+    | "chatShow"
     | "chatMarkSession"
     | "appQuit"
     | "appOpenUrl";
@@ -110,6 +111,39 @@ export function createMockClient(
     providers: [...script.chat.providers],
     models: [...script.chat.models],
   };
+
+  // Chats left while their turn ran, with what they had (the service keeps them running).
+  let backgroundChats: ChatSessionState[] = [];
+  let nextChatId = currentChat.chat_id + 1;
+  /** Before another conversation takes the front: a running one moves behind. */
+  function makeWay(): void {
+    if (!currentChat.busy) return;
+    backgroundChats = [...backgroundChats, currentChat];
+    currentChat = {
+      ...currentChat,
+      chat_id: nextChatId++,
+      busy: false,
+      queued: [],
+    };
+  }
+  /** The front chat as the UI gets it, with the chats behind it listed. */
+  function withBackground(): ChatSessionState {
+    currentChat = {
+      ...currentChat,
+      background: backgroundChats.map((c) => ({
+        chat_id: c.chat_id,
+        title:
+          c.title ??
+          c.messages.find((m) => m.role === "user")?.content ??
+          "New session",
+        session_path: c.session_path,
+        workspace: c.workspace,
+        busy: c.busy,
+        waiting: c.pending_permission !== null,
+      })),
+    };
+    return currentChat;
+  }
 
   // Saved sessions: the script's, plus the one the chat writes once it has a turn.
   let savedChats: ChatHistoryEntry[] = script.chatHistory.map((e) => ({
@@ -398,6 +432,7 @@ export function createMockClient(
           error: { code: "invalid_argument" },
         });
       }
+      makeWay();
       currentChat = {
         ...currentChat,
         workspace: entry.project,
@@ -442,7 +477,7 @@ export function createMockClient(
           },
         ],
       };
-      emitChat({ kind: "state", state: currentChat });
+      emitChat({ kind: "state", state: withBackground() });
       return Promise.resolve({ status: "ok", value: currentChat });
     },
     chatCancel: () => {
@@ -490,6 +525,7 @@ export function createMockClient(
     },
     chatNewSession: () => {
       calls.push({ command: "chatNewSession" });
+      makeWay();
       currentChat = {
         ...currentChat,
         title: null,
@@ -502,7 +538,22 @@ export function createMockClient(
         active_route: null,
         pending_permission: null,
       };
-      emitChat({ kind: "state", state: currentChat });
+      emitChat({ kind: "state", state: withBackground() });
+      return Promise.resolve({ status: "ok", value: currentChat });
+    },
+    chatShow: (chatId) => {
+      calls.push({ command: "chatShow" });
+      const shown = backgroundChats.find((c) => c.chat_id === chatId);
+      if (shown === undefined) {
+        return Promise.resolve({
+          status: "error",
+          error: { code: "invalid_argument" },
+        });
+      }
+      backgroundChats = backgroundChats.filter((c) => c !== shown);
+      if (currentChat.busy) backgroundChats = [...backgroundChats, currentChat];
+      currentChat = shown;
+      emitChat({ kind: "state", state: withBackground() });
       return Promise.resolve({ status: "ok", value: currentChat });
     },
     chatListDirs: (path) => {

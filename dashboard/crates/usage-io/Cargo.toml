@@ -17,14 +17,14 @@ test-support = []
 [dependencies]
 jev-usage-core = { path = "../usage-core" }
 jev-engine = { package = "jev-embed", path = "../../../crates/embed" }
-tokio = { version = "=1.53.3", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "process", "io-util", "net"] }
+tokio = { version = "=1.54.1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "process", "io-util", "net"] }
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
 reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots"] }
 flate2 = "=1.1.11"
 sha2 = "=0.10.9"
-zeroize = "=1.9.0"
+zeroize = "=1.9.2"
 serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.151"
+serde_json = "=1.0.157"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "=1.1.6", features = ["event", "fs", "process", "time"] }
@@ -34,7 +34,7 @@ inotify = { version = "=0.11.5", default-features = false }
 
 [dev-dependencies]
 jev-usage-io = { path = ".", features = ["test-support"] }
-tokio = { version = "=1.53.3", features = ["test-util"] }
+tokio = { version = "=1.54.1", features = ["test-util"] }
 tempfile = "=3.27.0"
 proptest = "=1.12.0"
 
