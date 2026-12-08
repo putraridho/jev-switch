@@ -78,9 +78,9 @@ cooldowns and your `/model` pin apply as always. With a key, Jev judges each tur
 precisely.
 
 **With a key, one extra call per turn.** jev-router asks the Jev judgment service at
-`api.typesafe.ai` to classify the turn (task type, difficulty, security). `jev-code` sends the
-prompt and a short recent context with detected secrets masked. `jev-claude` currently sends the
-prompt and recent context **unmasked**.
+`api.typesafe.ai` to classify the turn (task type, difficulty, security). `jev-code` and
+`jev-claude` send the prompt and a short recent context with detected secrets (API keys, tokens,
+`KEY=value` settings, private keys) masked first.
 
 Other network calls jev-router makes on its own:
 

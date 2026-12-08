@@ -123,9 +123,9 @@ upgrade.
       auto-route there; mark Gemini and Grok beta/opt-in until they have a real-CLI row. Never
       auto-select an unverified adapter.
 - [ ] **P0.6 Keep trust on by default.** Findings 2026-12-08: no telemetry (ok); but
-      `~/.codex/auth.json` is read (plan from the ID token), MCP config files are read, and
-      `jev-claude`'s gateway sends prompts to Jev **unmasked** (jev-code masks). Docs now say
-      so; fixing the gateway redaction is the open work. No default telemetry or third-party analytics; no
+      `~/.codex/auth.json` is read (plan from the ID token) and MCP config files are read; the
+      gateway's Jev calls are now masked too (`TypeSafe::masking`). Open: decide whether the
+      Codex plan read stays (it breaks the "no reading other tools' sign-in files" rule below). No default telemetry or third-party analytics; no
       reading other tools’ sign-in files or credentials; approvals on by default. T3’s
       Nov 2026 unsalted-hash incident is the cautionary tale.
 - [ ] **P0.7 Record the baseline and recruit 5 users.** Fixed-provider tasks: completion,

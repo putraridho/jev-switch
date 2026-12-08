@@ -10,6 +10,8 @@ pub struct TypeSafe {
     key: String,
     url: String,
     http: std::sync::OnceLock<reqwest::Client>,
+    /// Whether secrets in what is sent are masked first (see [`TypeSafe::masking`]).
+    mask: bool,
 }
 
 const TYPESAFE_URL: &str = "https://api.typesafe.ai/v1/systemone";
@@ -43,20 +45,30 @@ impl TypeSafe {
         let key = key_lookup()
             .context("Jev key not found: set TYPESAFE_API_KEY or JEV_API_KEY, or put JEV_API_KEY=... in ~/.jev-router.env")?;
         let url = endpoint(jev_shared::infrastructure::env_file::lookup("JEV_TYPESAFE_URL").as_deref());
-        Ok(Self { key, url, http: std::sync::OnceLock::new() })
+        Ok(Self { key, url, http: std::sync::OnceLock::new(), mask: false })
     }
 
     /// A client for a different endpoint (tests, proxies).
     pub fn with_url(key: &str, url: &str) -> Self {
-        Self { key: key.into(), url: url.into(), http: std::sync::OnceLock::new() }
+        Self { key: key.into(), url: url.into(), http: std::sync::OnceLock::new(), mask: false }
     }
 
     /// A placeholder client when no Jev key is configured, so routing falls back cleanly.
     pub fn unconfigured() -> Self {
-        Self { key: String::new(), url: String::new(), http: std::sync::OnceLock::new() }
+        Self { key: String::new(), url: String::new(), http: std::sync::OnceLock::new(), mask: false }
     }
 
-    async fn ask(&self, state: Value, questions: Value) -> Result<Value> {
+    /// Mask secrets (token shapes, `KEY=value` settings, bearer tokens, private keys) in every
+    /// text sent to Jev, for callers that send raw prompts (the jev-claude gateway).
+    pub fn masking(mut self) -> Self {
+        self.mask = true;
+        self
+    }
+
+    async fn ask(&self, mut state: Value, questions: Value) -> Result<Value> {
+        if self.mask {
+            mask_strings(&mut state);
+        }
         if self.key.is_empty() {
             bail!("Jev key not configured");
         }
@@ -90,6 +102,16 @@ fn key_lookup() -> Option<String> {
     KEY_NAMES.iter().find_map(|n| jev_shared::infrastructure::env_file::from_env(n)).or_else(|| jev_shared::infrastructure::env_file::from_file_any(&KEY_NAMES))
 }
 
+/// Replace every secret in every string of `value` with the shared mask.
+fn mask_strings(value: &mut Value) {
+    match value {
+        Value::String(s) => *s = jev_shared::domain::redact::redact(s),
+        Value::Array(items) => items.iter_mut().for_each(mask_strings),
+        Value::Object(fields) => fields.values_mut().for_each(mask_strings),
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,6 +123,15 @@ mod tests {
         assert!(!ts.configured());
         assert!(ts.ask_many(json!({}), json!({})).await.is_err());
         assert!(ts.http.get().is_none(), "no HTTP client is ever built without a key");
+    }
+
+    #[test]
+    fn masking_replaces_secrets_in_every_string_of_the_state() {
+        let mut state = json!({ "request": "use sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789 here", "context": ["API_KEY=hunter2hunter2hunter2", 3], "n": 1 });
+        mask_strings(&mut state);
+        let text = state.to_string();
+        assert!(!text.contains("sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789") && !text.contains("hunter2hunter2hunter2"), "{text}");
+        assert!(text.contains(jev_shared::domain::redact::MASK) && text.contains("\"n\":1"), "{text}");
     }
 
     #[test]
