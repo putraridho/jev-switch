@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **New Flashboard icon.** A red-orange outlined triangle on a dark navy square replaces the waffle tile, in the installers, the app window, the Linux desktop entry and the browser tab of the dev UI.
+
 ## 0.3.0
 
 Switch sessions while the agent works, and readable replies around tool calls.
