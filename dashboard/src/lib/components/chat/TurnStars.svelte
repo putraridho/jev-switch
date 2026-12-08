@@ -24,9 +24,10 @@
     cardSpot,
     cardWords,
     constellationLines,
-    fitView,
+    dust,
+    fitMarks,
     hitTest,
-    labelSpot,
+    phaseLabels,
     layoutMarks,
     markPath,
     markScale,
@@ -86,11 +87,23 @@
   let plate = $state<HTMLElement>();
   let cardBox = $state<Box | null>(null);
 
+  /* The view fits the marks (closer while a turn has few) and follows them as steps
+     land, gliding there unless the user has moved it. */
   const fitted = $derived(
-    width > 0 && height > 0 ? fitView(mode, width, height) : null,
+    width > 0 && height > 0
+      ? fitMarks(mode, width, height, layout.marks)
+      : null,
   );
+  let placedOnce = false;
   $effect(() => {
-    if (!touched && fitted !== null) view = fitted;
+    const target = fitted;
+    if (touched || target === null) return;
+    untrack(() => {
+      if (!placedOnce || prefersReducedMotion()) {
+        placedOnce = true;
+        view = target;
+      } else glideTo(target);
+    });
   });
 
   /* New steps: marks ease to their new places (300 ms, ease-out); new marks fade in. */
@@ -151,7 +164,10 @@
       };
     }),
   );
-  const lines = $derived(expanded ? constellationLines(drawn) : []);
+  const lines = $derived(constellationLines(drawn));
+  /** The frame's inset from the plate's edge. */
+  const m = $derived(expanded ? 14 : 7);
+  const specks = $derived(dust(width, height));
   const running = $derived(drawn.find((d) => d.mark.kind === "running"));
 
   const shown = $derived(hovered ?? focused ?? pinned);
@@ -161,19 +177,9 @@
   const card = $derived(
     active ? cardOf(active.mark, layout.phases, steps.length) : null,
   );
-  const label = $derived.by(() => {
-    if (!expanded || !active) return null;
-    const name = layout.phases[active.mark.phase]?.name ?? "";
-    const at = labelSpot(
-      name,
-      active.mark.phase,
-      drawn,
-      width,
-      height,
-      cardBox ? [cardBox] : [],
-    );
-    return at ? { name, at } : null;
-  });
+  const names = $derived(
+    phaseLabels(layout.phases, drawn, width, height, expanded ? 40 : 18),
+  );
   /** What the live region says: the focused mark's card. */
   const spoken = $derived(focused !== null && card ? cardWords(card) : "");
 
@@ -183,6 +189,9 @@
   let glide = 0;
   function moveTo(target: ViewState): void {
     touched = true;
+    glideTo(target);
+  }
+  function glideTo(target: ViewState): void {
     cancelAnimationFrame(glide);
     if (prefersReducedMotion()) {
       view = target;
@@ -556,41 +565,52 @@
               <stop offset="1" class="halo-out" />
             </radialGradient>
           </defs>
-          {#if expanded}
-            {@const m = 14}
-            <rect
-              class="frame"
-              x={m}
-              y={m}
-              width={width - 2 * m}
-              height={height - 2 * m}
-            />
-            <text class="end" x={m + 10} y={height - m - 9}>start</text>
+          <g class="dust" class:live>
+            {#each specks as speck, i (i)}
+              <circle cx={f(speck.x)} cy={f(speck.y)} r={f(speck.r)} />
+            {/each}
+          </g>
+          <rect
+            class="frame"
+            class:rail={!expanded}
+            x={m}
+            y={m}
+            width={width - 2 * m}
+            height={height - 2 * m}
+          />
+          <text class="end" class:rail={!expanded} x={m + 8} y={height - m - 7}
+            >start</text
+          >
+          <text
+            class="end"
+            class:rail={!expanded}
+            class:live
+            x={width - m - 8}
+            y={height - m - 7}
+            text-anchor="end">now</text
+          >
+          <g class="lines" class:rail={!expanded}>
+            {#each lines as line, i (`${String(line.x1)}:${String(line.y1)}:${String(i)}`)}
+              <line
+                x1={f(line.x1)}
+                y1={f(line.y1)}
+                x2={f(line.x2)}
+                y2={f(line.y2)}
+                pathLength="1"
+              />
+            {/each}
+          </g>
+          {#each names as name (name.phase)}
             <text
-              class="end"
-              x={width - m - 10}
-              y={height - m - 9}
-              text-anchor="end">now</text
+              class="phase"
+              class:rail={!expanded}
+              class:on={active?.mark.phase === name.phase}
+              x={f(name.at.x)}
+              y={f(name.at.y + 4)}
+              text-anchor="middle"
+              >{name.name}<tspan class="count" dx="4">{name.count}</tspan></text
             >
-            <g class="lines">
-              {#each lines as line, i (i)}
-                <line
-                  x1={f(line.x1)}
-                  y1={f(line.y1)}
-                  x2={f(line.x2)}
-                  y2={f(line.y2)}
-                />
-              {/each}
-            </g>
-          {:else}
-            <rect
-              class="frame rail"
-              x="7"
-              y="7"
-              width={width - 14}
-              height={height - 14}
-            />
-          {/if}
+          {/each}
           {#if running}
             <circle
               class="halo"
@@ -609,6 +629,14 @@
               transform={markTransform(d)}
               >{@render glyph(d.mark.kind, d.mark.r)}</g
             >
+            {#if d.mark.steps.length >= 3 && d.mark.kind !== "running"}
+              <text
+                class="count"
+                class:rail={!expanded}
+                x={f(d.at.x + d.ext + 2)}
+                y={f(d.at.y - d.ext + 3)}>{d.mark.steps.length}</text
+              >
+            {/if}
           {/each}
           {#if active}
             <circle
@@ -617,14 +645,6 @@
               cy={f(active.at.y)}
               r={f(active.ext + 5)}
             />
-          {/if}
-          {#if label}
-            <text
-              class="phase"
-              x={f(label.at.x)}
-              y={f(label.at.y + 4)}
-              text-anchor="middle">{label.name}</text
-            >
           {/if}
         </svg>
       {/if}
@@ -650,6 +670,18 @@
       </div>
       <div class="meta">{card.phase}</div>
     </div>
+  {/if}
+  {#if !expanded && layout.marks.length > 0}
+    <ul class="legend rail" aria-label="What the marks mean">
+      {#each LEGEND as item (item.kind)}
+        <!-- The rail says "Now" for the running mark, so the legend keeps to one line. -->
+        <li>
+          {@render legendMark(item.kind)}{item.kind === "running"
+            ? "Now"
+            : item.label}
+        </li>
+      {/each}
+    </ul>
   {/if}
   {#if expanded}
     <div class="under">
@@ -749,18 +781,70 @@
     font-size: var(--text-sm);
     font-style: italic;
   }
+  .end.rail {
+    font-size: var(--text-axis);
+  }
+  .end.live {
+    fill: var(--color-alert);
+  }
+  /* Star dust: faint specks behind the plate; they twinkle only while the turn runs. */
+  .dust circle {
+    fill: var(--color-faint);
+    opacity: 0.28;
+  }
+  .dust.live circle {
+    animation: twinkle 3.2s ease-in-out infinite;
+  }
+  .dust.live circle:nth-child(3n + 1) {
+    animation-delay: -1.1s;
+  }
+  .dust.live circle:nth-child(3n + 2) {
+    animation-delay: -2.2s;
+  }
+  @keyframes twinkle {
+    50% {
+      opacity: 0.06;
+    }
+  }
   .phase {
     fill: var(--color-muted);
     font-family: var(--font-serif);
     font-size: calc(var(--text-md) + 1px);
     font-style: italic;
-    animation: fb-fade-in 150ms var(--ease);
+    transition: fill var(--duration-fast) var(--ease);
+    animation: fb-fade-in var(--duration-base) var(--ease) both;
   }
+  .phase.rail {
+    font-size: var(--text-sm);
+  }
+  .phase.on {
+    fill: var(--color-ink);
+  }
+  .count {
+    fill: var(--color-faint);
+    font-family: var(--font-mono);
+    font-size: var(--text-axis);
+    font-style: normal;
+  }
+  .count.rail {
+    font-size: var(--text-tiny);
+  }
+  /* A phase's line draws itself on when it appears (and when a step joins it). */
   .lines line {
     stroke: var(--color-ink);
     stroke-opacity: 0.3;
     stroke-width: 0.75;
     stroke-linecap: round;
+    stroke-dasharray: 1;
+    animation: draw-on var(--duration-slow) var(--ease) both;
+  }
+  .lines.rail line {
+    stroke-width: 0.6;
+  }
+  @keyframes draw-on {
+    from {
+      stroke-dashoffset: 1;
+    }
   }
   .mark[data-kind="look"] path,
   .legend-mark[data-kind="look"] path {
@@ -768,7 +852,7 @@
   }
   .mark[data-kind="write"] path,
   .legend-mark[data-kind="write"] path {
-    fill: var(--color-stale);
+    fill: var(--color-ink);
   }
   .mark[data-kind="act"] path,
   .legend-mark[data-kind="act"] path {
@@ -786,7 +870,7 @@
   }
   .outline {
     fill: none;
-    stroke: var(--color-ink);
+    stroke: var(--color-alert);
     opacity: 0.9;
   }
   .mark .outline,
@@ -910,6 +994,11 @@
     color: var(--color-muted);
     font-size: calc(var(--text-sm) - 0.5px);
   }
+  .legend.rail {
+    gap: var(--space-1) var(--space-2-5);
+    margin-top: calc(var(--space-2) * -1);
+    font-size: var(--text-axis);
+  }
   .legend li {
     display: inline-flex;
     gap: calc(var(--space-2) - 1px);
@@ -983,7 +1072,9 @@
     .mark .outline,
     .halo,
     .phase,
-    .fresh {
+    .fresh,
+    .dust circle,
+    .lines line {
       animation: none;
     }
   }

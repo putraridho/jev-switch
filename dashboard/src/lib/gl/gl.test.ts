@@ -6,16 +6,17 @@ import {
   backdrop,
   backdropView,
   busiestBp,
-  isDark,
   presence,
   seeds,
   warmth,
 } from "./backdrop";
 import {
   YOU,
+  accentDots,
   arcLift,
   arcPoint,
   constellation,
+  filledDots,
   orbRadius,
   recentRoutes,
   ring,
@@ -25,11 +26,11 @@ import {
   type Star,
 } from "./constellation";
 import {
+  HOLLOW_SHIFT,
   SOFT_STRIDE,
-  billboard,
-  ribbon,
-  sphereMesh,
-  type Pass,
+  mark,
+  marks,
+  pass,
   type Picture,
 } from "./geometry";
 import {
@@ -42,7 +43,15 @@ import {
   turn,
   type Vec3,
 } from "./math";
-import { SETTLED, placeTags, spreadLabels } from "./night";
+import {
+  GLOBE_DOTS,
+  SETTLED,
+  globe,
+  placeTags,
+  sphereDots,
+  spreadLabels,
+  type GlobeLook,
+} from "./night";
 import { moonAt, orchestra, orchestraSummary, workers } from "./orchestra";
 import type { StepRow } from "../chat/steps";
 import type { Palette } from "./palette";
@@ -61,15 +70,21 @@ const palette: Palette = {
 const view = orbitView({ yaw: 0.4, pitch: 0.5, distance: 25 }, 1.2);
 const settled = { intro: SETTLED, pulse: 0.5, breath: 0.5 };
 
-/** The orbs a picture draws (after you, the first). */
-const orbsOf = (picture: Picture) =>
-  picture.passes.flatMap((p: Pass) => (p.kind === "orbs" ? p.orbs : []));
-/** Soft vertices a picture draws. */
+/** Vertices a picture draws. */
 const softVertices = (picture: Picture): number =>
-  picture.passes.reduce(
-    (n, p) => n + (p.kind === "soft" ? p.data.length / SOFT_STRIDE : 0),
-    0,
-  );
+  picture.passes.reduce((n, p) => n + p.data.length / SOFT_STRIDE, 0);
+/** Each mark a picture's pass draws: its colour and whether it is hollow. */
+const marksOf = (data: readonly number[]) =>
+  [...Array<number>(data.length / SOFT_STRIDE / 6).keys()].map((k) => {
+    const at = k * 6 * SOFT_STRIDE;
+    return {
+      hollow: (data[at + 3] ?? 0) >= HOLLOW_SHIFT,
+      colour: data.slice(at + 5, at + 8),
+    };
+  });
+/** The scene's bodies: its last pass (globes and you). */
+const bodiesOf = (picture: Picture) =>
+  marksOf(picture.passes[picture.passes.length - 1]?.data ?? []);
 
 const status = (
   provider: ChatProviderStatus["provider"],
@@ -134,40 +149,49 @@ describe("3D math", () => {
 });
 
 describe("3D geometry", () => {
-  it("builds a round unit sphere", () => {
-    const mesh = sphereMesh();
-    expect(mesh.length % 9).toBe(0);
-    for (let i = 0; i < mesh.length; i += 3)
-      expect(
-        Math.hypot(mesh[i] ?? 0, mesh[i + 1] ?? 0, mesh[i + 2] ?? 0),
-      ).toBeCloseTo(1);
-  });
-
-  it("faces a billboard to the camera and carries its colour", () => {
+  it("faces a mark to the camera and carries its colour", () => {
     const out: number[] = [];
-    billboard(out, [0, 0, 0], 1, view, [1, 0.5, 0, 0.25]);
+    mark(out, [0, 0, 0], 1, view, [1, 0.5, 0, 0.25]);
     expect(out.length / SOFT_STRIDE).toBe(6);
     expect(out.slice(5, 9)).toEqual([1, 0.5, 0, 0.25]);
+    expect(marksOf(out)[0]?.hollow).toBe(false);
   });
 
-  it("builds a ribbon of two triangles per step, tapered as asked", () => {
+  it("tells a hollow mark by its shifted uv, and skips an empty one", () => {
     const out: number[] = [];
-    const points: Vec3[] = [
-      [0, 0, 0],
-      [1, 0, 0],
-      [2, 0, 0],
-    ];
-    ribbon(
-      out,
-      points,
-      view,
-      (u) => u,
-      () => [0, 0, 0, 1],
+    mark(out, [0, 0, 0], 1, view, [0, 0, 0, 1], true);
+    expect(marksOf(out)[0]?.hollow).toBe(true);
+    mark(out, [0, 0, 0], 0, view, [0, 0, 0, 1]);
+    mark(out, [0, 0, 0], 1, view, [0, 0, 0, 0]);
+    expect(out.length / SOFT_STRIDE).toBe(6);
+  });
+
+  it("spreads globe dots over the unit sphere, top first", () => {
+    const dots = sphereDots(GLOBE_DOTS);
+    expect(dots).toHaveLength(100);
+    for (const d of dots) expect(Math.hypot(...d)).toBeCloseTo(1);
+    expect(dots[0]?.[1]).toBeCloseTo(1);
+    expect(dots[99]?.[1]).toBeCloseTo(-1);
+  });
+
+  it("fills a globe's dots to the plan, accent past the warning mark", () => {
+    const look: GlobeLook = {
+      filled: 86,
+      ink: [0, 0, 0],
+      accent: [1, 0, 0],
+      empty: [0.5, 0.5, 0.5],
+      ground: [1, 1, 1],
+      breath: 1,
+    };
+    const out = pass();
+    globe(out, view, [0, 0, 0], 1, look, 0);
+    const dots = marksOf(out.data).filter(
+      (m) => m.colour.join() !== "1,1,1" && m.colour.join() !== "0.5,0.5,0.5",
     );
-    expect(out.length / SOFT_STRIDE).toBe(12);
-    // Zero width at the start: both edges meet on the curve.
-    expect(out[0]).toBeCloseTo(0);
-    expect(out[9]).toBeCloseTo(0);
+    // 100 dots + the ground disc + the outline; of the dots, 86 filled, 6 in the accent.
+    expect(marks(out)).toBe(100 + 1 + 48);
+    expect(dots.filter((m) => !m.hollow)).toHaveLength(86);
+    expect(dots.filter((m) => m.colour.join() === "1,0,0")).toHaveLength(6);
   });
 
   it("eases an entrance and settles", () => {
@@ -223,10 +247,18 @@ describe("routing constellation", () => {
     for (const p of ring(5, 8)) expect(Math.hypot(p[0], p[2])).toBeCloseTo(8);
   });
 
-  it("grows an orb with plan use and arcs newer turns higher", () => {
+  it("grows a globe with plan use and arcs newer turns higher", () => {
     expect(orbRadius(9000)).toBeGreaterThan(orbRadius(1000));
     expect(orbRadius(null)).toBe(orbRadius(0));
     expect(arcLift(3)).toBeGreaterThan(arcLift(2));
+  });
+
+  it("gives a globe one filled dot per percent of the plan", () => {
+    expect(filledDots(8649)).toBe(86);
+    expect(filledDots(null)).toBe(0);
+    expect(filledDots(12000)).toBe(100);
+    expect(accentDots(8649)).toBe(6);
+    expect(accentDots(5000)).toBe(0);
   });
 
   it("starts an arc at you and ends it on the provider", () => {
@@ -236,7 +268,7 @@ describe("routing constellation", () => {
     expect(arcPoint(to, 4, 0.5)[1]).toBeGreaterThan(to[1]);
   });
 
-  it("draws a provider that isn't set up as glass, labelled under it", () => {
+  it("draws a provider that isn't set up as hollow dots, labelled under it", () => {
     const off = constellation(
       [star({ ready: false })],
       [],
@@ -245,37 +277,42 @@ describe("routing constellation", () => {
       view,
       settled,
     );
-    const orb = orbsOf(off.picture)[1];
-    expect(orb?.material.alpha).toBeLessThan(1);
+    const ghost = bodiesOf(off.picture).filter((m) => m.hollow);
+    expect(ghost.length).toBeGreaterThan(40);
+    expect(bodiesOf(off.picture).filter((m) => !m.hollow)).toHaveLength(1); // you
     expect(off.tags[0]?.below).toBe(true);
     const on = constellation([star()], [], null, palette, view, settled);
-    expect(orbsOf(on.picture)[1]?.material.alpha).toBe(1);
+    expect(
+      bodiesOf(on.picture).filter((m) => !m.hollow).length,
+    ).toBeGreaterThan(60);
     expect(on.tags[0]?.below).toBe(false);
   });
 
-  it("colours a raised provider with the alert colour", () => {
+  it("colours a raised provider's dots past 80 with the alert colour", () => {
     const scene = constellation(
-      [star({ raised: true })],
-      [],
+      [star({ usedBp: 9000, raised: true })],
+      ["claude"],
       null,
       palette,
       view,
       settled,
     );
-    expect(orbsOf(scene.picture)[1]?.material.base).toEqual(palette.alert);
+    const red = (m: { colour: number[] }) => m.colour.join() === "1,0,0";
+    expect(bodiesOf(scene.picture).filter(red)).toHaveLength(10);
+    expect(marksOf(scene.picture.passes[1]?.data ?? []).every(red)).toBe(true);
   });
 
-  it("springs the orbs in from nothing", () => {
+  it("springs the globes in from nothing", () => {
     const start = constellation([star()], [], null, palette, view, {
       ...settled,
       intro: 0,
     });
-    expect(orbsOf(start.picture)[1]?.radius).toBe(0);
+    expect(bodiesOf(start.picture)).toHaveLength(0);
     const end = constellation([star()], [], null, palette, view, settled);
-    expect(orbsOf(end.picture)[1]?.radius).toBeCloseTo(orbRadius(6200));
+    expect(bodiesOf(end.picture).length).toBeGreaterThan(100);
   });
 
-  it("draws on the night panel's ground and adds a comet only while a turn runs", () => {
+  it("draws on the night panel's ground and adds a running dot only while a turn runs", () => {
     const list = [star(), star({ provider: "codex" })];
     const idle = constellation(
       list,
@@ -345,32 +382,23 @@ describe("ambient backdrop", () => {
       }
   });
 
-  it("draws the field over the page, adding light on a dark one", () => {
-    const field = seeds(30);
-    const light = backdrop(field, 5000, palette, 8, backdropView(2), 2);
+  it("draws the field over the page in filled and hollow dots", () => {
+    const light = backdrop(seeds(30), 5000, palette, 8, backdropView(2), 2);
     expect(light.ground).toBeNull();
-    expect(softVertices(light)).toBeGreaterThan(0);
-    const dark = backdrop(
-      field,
-      5000,
-      { ...palette, paper: [0.1, 0.1, 0.1], ink: [0.9, 0.9, 0.9] },
-      8,
-      backdropView(2),
-      2,
-    );
-    expect(dark.passes.every((p) => p.kind === "soft" && p.additive)).toBe(
-      true,
-    );
-    expect(light.passes.some((p) => p.kind === "soft" && p.additive)).toBe(
-      false,
-    );
+    const dots = marksOf(light.passes[0]?.data ?? []);
+    expect(dots.length).toBeGreaterThan(0);
+    expect(dots.some((m) => m.hollow)).toBe(true);
+    expect(dots.some((m) => !m.hollow)).toBe(true);
   });
 
-  it("tells a dark palette from a light one", () => {
-    expect(isDark(palette)).toBe(false);
-    expect(
-      isDark({ ...palette, paper: [0.1, 0.1, 0.1], ink: [0.9, 0.9, 0.9] }),
-    ).toBe(true);
+  it("turns dots to the accent only as the plan warms", () => {
+    const accent = (heat: number) =>
+      marksOf(
+        backdrop(seeds(), heat, palette, 8, backdropView(2), 2).passes[0]
+          ?.data ?? [],
+      ).filter((m) => m.colour.join() === "1,0,0").length;
+    expect(accent(0)).toBe(0);
+    expect(accent(9500)).toBeGreaterThan(accent(5000));
   });
 });
 
@@ -417,7 +445,7 @@ describe("planner and workers", () => {
   it("draws the planner, you and a moon per worker, each tagged", () => {
     const list = workers([handoff("a", "running"), handoff("b", "done")]);
     const scene = orchestra(list, palette, view, settled, 0);
-    expect(orbsOf(scene.picture).length).toBeGreaterThanOrEqual(4);
+    expect(bodiesOf(scene.picture).length).toBeGreaterThan(100);
     expect(scene.tags.map((t) => t.key).sort()).toEqual(
       ["planner", "worker-0", "worker-1", "you"].sort(),
     );

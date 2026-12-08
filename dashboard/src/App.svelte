@@ -135,4 +135,10 @@
     min-height: calc(100vh - var(--space-12) - var(--rule));
     background: var(--color-bg);
   }
+  /* A view arrives: it rises and fades in on the firm spring; the one before is already
+     gone (no exit to wait on). The backdrop canvas fades on its own. Reduced motion makes
+     the duration 0. */
+  main > :global(:not(canvas)) {
+    animation: fb-rise-in var(--duration-spring-firm) var(--ease-spring-firm);
+  }
 </style>

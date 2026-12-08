@@ -6,8 +6,12 @@
        keys move the choice, `legend` names the group (not drawn).
      - `kind="nav"`: buttons in a <nav>; the current one has aria-current="page".
      - `stretch`: the track fills its row and the segments share it equally (compact).
-     - A choice's `short` label replaces its label at compact. -->
+     - A choice's `short` label replaces its label at compact.
+     The thumb is one element that slides to the chosen segment on the key spring (and
+     follows a resize without moving); before it has measured, and without layout (jsdom),
+     the chosen segment paints itself. -->
 <script lang="ts" generics="Value extends string">
+  import { ownRule } from "./sheet";
   import type { Choice } from "./types";
 
   interface Props {
@@ -37,6 +41,44 @@
   }: Props = $props();
 
   const uid = $props.id();
+
+  /** Puts the thumb over the chosen segment, through a rule of its own (the CSP allows
+      no style attribute), so translate and size can glide. The first placement and a
+      resize jump; only a change of choice slides. */
+  function thumb(node: HTMLElement, _value: Value) {
+    const track = node.parentElement;
+    const own = ownRule(node);
+    if (track === null || own === null || typeof ResizeObserver === "undefined")
+      return;
+    const place = (glide: boolean): void => {
+      const on = track.querySelector(".segment.on");
+      if (!(on instanceof HTMLElement) || on.offsetWidth === 0) {
+        node.classList.remove("ready");
+        return;
+      }
+      node.classList.toggle("glide", glide);
+      own.set({
+        translate: `${String(on.offsetLeft)}px ${String(on.offsetTop)}px`,
+        width: `${String(on.offsetWidth)}px`,
+        height: `${String(on.offsetHeight)}px`,
+      });
+      node.classList.add("ready");
+    };
+    const resized = new ResizeObserver(() => {
+      place(false);
+    });
+    resized.observe(track);
+    place(false);
+    return {
+      update: () => {
+        place(true);
+      },
+      destroy: () => {
+        resized.disconnect();
+        own.drop();
+      },
+    };
+  }
 </script>
 
 {#snippet text(option: Choice<Value>)}
@@ -54,6 +96,7 @@
     class:mono
     aria-label={legend}
   >
+    <span class="thumb" aria-hidden="true" use:thumb={value}></span>
     {#each options as option (option.value)}
       <button
         type="button"
@@ -76,6 +119,7 @@
     {disabled}
   >
     <legend>{legend}</legend>
+    <span class="thumb" aria-hidden="true" use:thumb={value}></span>
     {#each options as option (option.value)}
       <label class="segment" class:on={value === option.value}>
         <input
@@ -96,6 +140,7 @@
 
 <style>
   .track {
+    position: relative;
     display: inline-flex;
     gap: 0;
     max-width: 100%;
@@ -189,6 +234,35 @@
     color: var(--color-paper);
     background: var(--color-ink);
     border-color: var(--color-ink);
+  }
+  /* The sliding thumb: under the segments, painted like the chosen one, which then shows
+     only its words. */
+  .thumb {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: none;
+    background: var(--color-paper);
+    border: var(--outline) solid var(--color-rule);
+    border-radius: var(--radius-control);
+    pointer-events: none;
+  }
+  .ink .thumb {
+    background: var(--color-ink);
+    border-color: var(--color-ink);
+    border-radius: var(--radius-pill);
+  }
+  .thumb:global(.glide) {
+    transition:
+      translate var(--duration-spring-key) var(--ease-spring-key),
+      width var(--duration-spring-key) var(--ease-spring-key);
+  }
+  .thumb:global(.ready) {
+    display: block;
+  }
+  .track:has(> .thumb:global(.ready)) .segment.on {
+    background: transparent;
+    border-color: transparent;
   }
 
   .segment:disabled,
