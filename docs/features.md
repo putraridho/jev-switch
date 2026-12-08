@@ -93,4 +93,5 @@ not-yet-asserted proof).
 | `/whatsnew` | What changed in this version | `help_search_tips_cheat_sheet_and_whatsnew_teach_the_tool` |
 | `/doctor` | Check the setup | `doctor_exit_codes` |
 | `/update` | Update jev-code | `update_shows_the_new_commits_asks_then_pulls_and_reinstalls` |
+| `/uninstall` | Uninstall jev-code; settings, API key, sessions and audit log stay | `applying_removes_only_the_planned_files_and_the_mod` |
 | `/terminal-setup` | Make Shift-Enter add a new line | drive.py /terminal-setup |
