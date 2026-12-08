@@ -140,6 +140,9 @@ pub struct Engine {
     /// The file this session saves to: chosen at its first save, or the one `/resume` took
     /// over. `/new` clears it, so the next save starts another file and the old one stays.
     session_file: Option<PathBuf>,
+    /// When this conversation's first attempt began: the number that tells its turn-log rows
+    /// from another conversation's. Kept across `/resume` through the saved session's name.
+    conversation_ms: Option<u64>,
     /// The revision of the stored session this one was read or last saved at; a save over
     /// a newer revision (another program saved it) goes to a new session instead.
     session_rev: Option<u64>,

@@ -2,7 +2,13 @@
 
 ## Unreleased
 
-- **The chat stays at the bottom when a reply finishes.** Since 0.4.0, a turn ending could leave the chat a little above the end, with **Jump to latest** showing, as if you had scrolled up. Now only your own scrolling (wheel, keys, touch or dragging) lets go of the latest turn; the page shifting as a reply is replaced by its final form never does.
+- **The chat stays at the bottom when a reply finishes.** Since 0.4.0, a turn ending could throw the chat back up to where the turn began, with **Jump to latest** showing, as if you had scrolled up. Now only your own scrolling (wheel, keys, touch or dragging) lets go of the latest turn; the page shifting as a reply is replaced by its final form never does.
+
+## 0.4.1
+
+The chat's turn log can follow a conversation.
+
+- **The local turn log tells conversations apart.** Each row of `code-turns.jsonl` from the chat now has a `conversation` number (when the conversation began, no text from it), the same across providers, failovers and reopened sessions.
 
 ## 0.4.0
 

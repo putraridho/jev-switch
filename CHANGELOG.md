@@ -4,6 +4,12 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.40.0
+
+The turn log can follow a conversation.
+
+- **The local turn log tells conversations apart.** Each row of `code-turns.jsonl` now has a `conversation` number (when the conversation began, no text from it), the same across providers, failovers and `/resume`. The old `session` field is each provider's own session id, so it cannot be used to follow a conversation.
+
 ## 1.39.0
 
 jev-acp shows what it does in the editor (experimental).

@@ -155,6 +155,7 @@ impl Engine {
             provider: spec.provider,
             model: spec.id,
             session,
+            conversation: self.conversation_ms,
             reason: &a.chosen.reason,
             jev,
             result: &a.result,

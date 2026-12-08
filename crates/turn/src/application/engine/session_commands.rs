@@ -21,6 +21,7 @@ impl Engine {
         self.runtime.forget_unusable_here();
         self.session_file = None;
         self.session_rev = None;
+        self.conversation_ms = None;
         self.clear_session_asks();
     }
 
@@ -56,7 +57,7 @@ impl Engine {
         let saved_ms = (self.now)();
         let path = match &self.session_file {
             Some(p) => p.clone(),
-            None => self.session_store.new_session_file(&state, &self.dir, saved_ms),
+            None => self.session_store.new_session_file(&state, &self.dir, self.conversation_ms.unwrap_or(saved_ms)),
         };
         let saved = SavedSession {
             project: self.session_store.project_key(&self.dir),
@@ -101,6 +102,7 @@ impl Engine {
 
     pub(super) fn adopt(&mut self, path: std::path::PathBuf, saved: SavedSession) -> SessionInfo {
         self.session_rev = self.session_store.revision(&path);
+        self.conversation_ms = path.file_stem().and_then(|s| s.to_str()?.split('-').next()?.parse().ok());
         self.session_file = Some(path);
         let info = saved.info();
         self.previous = saved.sessions.last_answered().map(|(p, r)| (p.to_string(), r.to_string()));

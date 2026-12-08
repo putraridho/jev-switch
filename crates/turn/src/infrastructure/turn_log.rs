@@ -11,6 +11,7 @@ fn append_attempt(path: &str, a: &AttemptRow<'_>) {
     let mut row = turn_row(a.provider, a.model, a.session, a.reason, a.jev, a.result, a.wall_ms);
     if let Value::Object(o) = &mut row {
         o.insert("attempt".into(), json!(a.attempt));
+        o.insert("conversation".into(), json!(a.conversation));
         o.insert("orchestrated".into(), json!(a.orchestrated));
         if a.cancelled {
             o.insert("error_kind".into(), json!("cancelled"));
