@@ -43,6 +43,7 @@ export type ChatScenario =
   | "limit"
   | "team"
   | "manysessions"
+  | "longsessions"
   | "rtl"
   | "rich"
   | "senderror";
@@ -68,6 +69,7 @@ export const chatScenarios: readonly ChatScenario[] = [
   "limit",
   "team",
   "manysessions",
+  "longsessions",
   "rtl",
   "rich",
   "senderror",
@@ -781,6 +783,8 @@ type Layer = {
   /** The engine never answers its first state (the agent is starting). */
   holdState?: boolean;
   fail?: MockScript["fail"];
+  /** What opening a saved session loads, by its path. */
+  transcripts?: MockScript["transcripts"];
 };
 
 /** The design frames' folder (fb-design ChatFluid). */
@@ -791,6 +795,76 @@ const saved = {
   session_path: "/state/sessions/h-toggle.json",
   workspace: DESIGN_FOLDER,
 };
+
+/** A long saved conversation: `turns` prompts and replies with lists, code and links, the
+ *  shape a day's work leaves. Ids start at `first` so two of them never share one. */
+export function longTranscript(
+  topic: string,
+  turns: number,
+  first: number,
+): ChatMessage[] {
+  return range(turns).flatMap((i) => {
+    const n = String(i + 1);
+    const body = [
+      `## ${topic}: step ${n}`,
+      "",
+      `I read \`src/lib/step${n}.ts\` and changed the parser. What changed:`,
+      "",
+      ...range(8).map(
+        (j) =>
+          `- item ${String(j + 1)}: **kept** the *order* of \`field${String(j)}\`, see https://example.com/${n}/${String(j)}`,
+      ),
+      "",
+      "```ts",
+      `export function step${n}(input: string): string {`,
+      "  return input.trim();",
+      "}",
+      "```",
+      "",
+      "The tests pass. ".repeat(12).trim(),
+    ].join("\n");
+    return [
+      user(first + i * 2, `${topic}: please do step ${n} and run the tests`),
+      reply(first + i * 2 + 1, "claude", "claude-sonnet-5-5", body, {
+        tool_calls: range(4).map((k) =>
+          tool(`Bash cargo test --lib step${n}_${String(k)}`),
+        ),
+      }),
+    ];
+  });
+}
+
+/** Three long sessions in three folders (`longsessions`): switching between them is the
+ *  path the switch-speed check measures. */
+const LONG_TURNS = 150;
+const longRows: [string, string][] = [
+  ["Port the gateway retry budget", "/src/gateway"],
+  ["Flashboard thread switching", "/src/jev-switch"],
+  ["Usage ledger rewrite", "/src/usage-io"],
+];
+function longPath(i: number): string {
+  return `/state/sessions/long${String(i)}.json`;
+}
+function longSessions(now: number): ChatHistoryEntry[] {
+  return longRows.map(([title, project], i) => ({
+    path: longPath(i),
+    project,
+    title,
+    saved_ms: now - (i + 1) * 3_600_000,
+    turns: LONG_TURNS,
+    providers: claudeOnly,
+    pinned: false,
+    tags: [],
+    archived: false,
+    current: false,
+  }));
+}
+const longTranscripts: Record<string, ChatMessage[]> = Object.fromEntries(
+  longRows.map(([title], i) => [
+    longPath(i),
+    longTranscript(title, LONG_TURNS, (i + 1) * 100_000),
+  ]),
+);
 
 const layers: Record<ChatScenario, Layer> = {
   empty: { chat: { workspace: DESIGN_FOLDER } },
@@ -1184,6 +1258,16 @@ const layers: Record<ChatScenario, Layer> = {
     },
     history: manySessions,
   },
+  longsessions: {
+    chat: {
+      title: longRows[0]?.[0] ?? null,
+      workspace: longRows[0]?.[1] ?? DESIGN_FOLDER,
+      session_path: longPath(0),
+      messages: longTranscripts[longPath(0)] ?? [],
+    },
+    history: longSessions,
+    transcripts: longTranscripts,
+  },
   rtl: {
     chat: {
       title: "زر الوضع الداكن في صفحة الإعدادات",
@@ -1296,6 +1380,7 @@ export function withChatScenario(
         : script.snapshot,
       holdChatState: layer.holdState ?? false,
       fail: { ...script.fail, ...layer.fail },
+      transcripts: layer.transcripts ?? script.transcripts ?? {},
     },
     seed: layer.seed ?? {},
   };

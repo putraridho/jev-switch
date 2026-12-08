@@ -189,7 +189,8 @@
 </script>
 
 {#snippet row(entry: ChatHistoryEntry)}
-  {@const current = entry.path === chat.state.session_path}
+  <!-- The session being opened is marked at once; its loading shows in the chat panel. -->
+  {@const current = entry.path === (opening ?? chat.state.session_path)}
   <li
     class="item"
     class:pinned={entry.pinned}
@@ -212,7 +213,9 @@
     >
       <span class="session-title" dir="auto"
         ><Highlight
-          text={current ? currentTitle : entry.title}
+          text={entry.path === chat.state.session_path
+            ? currentTitle
+            : entry.title}
           query={query.trim()}
         /></span
       >
@@ -628,9 +631,6 @@
   .item:hover .session,
   .item:focus-within .session {
     padding-inline-end: calc(var(--hit-min) + var(--space-2));
-  }
-  .session[aria-busy="true"] {
-    opacity: 0.6;
   }
   .session-title,
   .session-meta {

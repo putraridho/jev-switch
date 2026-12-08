@@ -976,14 +976,17 @@ impl ChatServiceHandle {
         }
         let project = std::fs::canonicalize(&project).unwrap_or(project);
         let chat = self.make_way()?;
-        let _ = self.ensure_engine_of(&chat).await;
         let workspace = chat
             .state
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .workspace
             .clone();
-        if Path::new(&workspace) != project.as_path() {
+        // One engine build at most: in the session's folder straight away, never first in
+        // the old folder and then again in the new one.
+        if Path::new(&workspace) == project.as_path() {
+            let _ = self.ensure_engine_of(&chat).await;
+        } else {
             self.switch_workspace(&chat, project).await;
         }
         let mut eng_guard = self.lock_engine_of(&chat).await;
