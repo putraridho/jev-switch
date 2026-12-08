@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Chats open at the latest turn.** Switching sessions while you were reading part-way up the last one could leave the new one scrolled to the middle. Opening a session, bringing back a working chat or coming back to the Chat tab now always lands on the latest turn, and the chat stays there as replies stream in, even when pictures or code finish laying out a moment later.
+- **Jump to latest.** When you scroll up to read, a ↓ button above the composer takes you back down. It lights up with a dot when the agent writes something new while you are up the page.
+
 ## 0.3.3
 
 Switching chat sessions is instant.

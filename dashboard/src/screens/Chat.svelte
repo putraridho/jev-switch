@@ -57,6 +57,8 @@
     workedFor,
   } from "../lib/chat/thoughts";
   import { modes } from "../lib/chat/controls";
+  import { nearBottom } from "../lib/chat/follow";
+  import { prefersReducedMotion } from "../lib/gl/palette";
   import {
     furthestUp,
     showEarlier,
@@ -435,7 +437,7 @@
     text: string,
     attached: readonly ChatAttachment[],
   ): Promise<void> {
-    followLatest = true;
+    toLatest();
     freezeCosts();
     sentUsage = usageByProvider(usage.snapshot);
     const res = await chat.send(
@@ -613,9 +615,11 @@
     });
   });
 
-  // Follow new output while the reader is at the bottom (or has just sent); someone who
-  // scrolled up to read is left where they are.
-  let followLatest = true;
+  // Follow the latest output while the reader is at the bottom; someone who scrolled up to
+  // read is left where they are, with a button back down that marks new activity.
+  let pinned = $state(true);
+  let unseen = $state(false);
+  let lastTop = 0;
   let lastActivity = "";
   const activity = $derived(
     [
@@ -628,16 +632,69 @@
       queue.items.length,
     ].join("|"),
   );
+  /** Scrolls to the latest output and follows it from then on. */
+  function toLatest(smooth = false): void {
+    pinned = true;
+    unseen = false;
+    const box = transcriptEl;
+    if (box === null) return;
+    if (smooth && !prefersReducedMotion()) {
+      box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
+    } else {
+      box.scrollTop = box.scrollHeight;
+    }
+    lastTop = box.scrollTop;
+  }
+  /** Only a scroll up lets go of the bottom: content growing, or a scroll down on its way
+   *  there, never does. Reaching the bottom again takes hold. */
+  function onTranscriptScroll(): void {
+    const box = transcriptEl;
+    if (box === null) return;
+    const top = box.scrollTop;
+    if (nearBottom(box.scrollHeight, top, box.clientHeight)) {
+      pinned = true;
+      unseen = false;
+    } else if (top < lastTop - 1) {
+      pinned = false;
+    }
+    lastTop = top;
+  }
+  // New activity while the reader is up the page lights the button; at the bottom it is
+  // simply followed.
   $effect.pre(() => {
     if (activity === lastActivity) return;
     lastActivity = activity;
+    if (!untrack(() => pinned)) unseen = true;
+  });
+  // Whatever changes the height of the conversation (a turn, streamed text, a font or a
+  // picture loading late, the window) keeps a pinned reader at the bottom.
+  $effect(() => {
     const box = transcriptEl;
-    if (box === null) return;
-    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 160;
-    if (!atBottom && !followLatest) return;
-    followLatest = false;
-    void tick().then(() => {
-      box.scrollTop = box.scrollHeight;
+    if (box === null || typeof ResizeObserver === "undefined") return;
+    const follow = new ResizeObserver(() => {
+      if (pinned) toLatest();
+    });
+    follow.observe(box);
+    const flow = box.firstElementChild;
+    if (flow !== null) follow.observe(flow);
+    return () => {
+      follow.disconnect();
+    };
+  });
+  // Another chat or session always opens at its latest turn.
+  const shownChat = $derived(
+    `${String(chat.state.chat_id)}|${chat.state.session_path ?? ""}`,
+  );
+  let lastChat = "";
+  $effect(() => {
+    if (shownChat === lastChat) return;
+    lastChat = shownChat;
+    untrack(() => {
+      pinned = true;
+      unseen = false;
+      void tick().then(() => {
+        toLatest();
+      });
     });
   });
 
@@ -658,7 +715,9 @@
     if (typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting)) void drawEarlier();
+        // Only a reader who scrolled up: not the first frame of a chat opening at the top.
+        if (!pinned && entries.some((e) => e.isIntersecting))
+          void drawEarlier();
       },
       { root, rootMargin: "600px 0px 0px 0px" },
     );
@@ -749,7 +808,7 @@
             : "Could not open that session.";
       return;
     }
-    followLatest = true;
+    toLatest();
     sentUsage = null;
     closeSessionsTo(promptBox);
     focusPrompt();
@@ -778,7 +837,7 @@
       errorText = "That chat has closed. Its session is in the list.";
       return;
     }
-    followLatest = true;
+    toLatest();
     sentUsage = null;
     closeSessionsTo(promptBox);
     focusPrompt();
@@ -837,7 +896,7 @@
   };
 </script>
 
-{#snippet icon(name: "sidebar" | "waffle" | "plus" | "search")}
+{#snippet icon(name: "sidebar" | "waffle" | "plus" | "search" | "down")}
   <svg viewBox="0 0 16 16" aria-hidden="true" class="glyph">
     {#if name === "sidebar"}
       <rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path
@@ -847,6 +906,8 @@
       <path d="M8 3v10M3 8h10" />
     {:else if name === "search"}
       <circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" />
+    {:else if name === "down"}
+      <path d="M8 3v10M3.5 8.5 8 13l4.5-4.5" />
     {:else}
       <!-- A 16 px waffle, 5 × 5, filled the way ChatFluid draws 64 %. -->
       {#each [0, 1, 2, 3, 4] as row (row)}
@@ -1237,6 +1298,7 @@
       aria-label="Conversation"
       use:keyboardScroll
       bind:this={transcriptEl}
+      onscroll={onTranscriptScroll}
     >
       <div class="flow">
         {#if openingTitle !== null}
@@ -1423,6 +1485,24 @@
     </div>
 
     <div class="dock">
+      {#if !pinned && started && openingTitle === null}
+        <button
+          type="button"
+          class="icon-btn jump"
+          class:unseen
+          aria-label={unseen
+            ? "Jump to latest, new activity"
+            : "Jump to latest"}
+          title="Jump to latest"
+          onclick={() => {
+            toLatest(true);
+          }}
+          >{@render icon("down")}{#if unseen}<span
+              class="jump-dot"
+              aria-hidden="true"
+            ></span>{/if}</button
+        >
+      {/if}
       <div class="measure dock-inner">
         <QueueList
           items={queue.items}
@@ -2322,6 +2402,28 @@
     flex: none;
     padding: 0 var(--side) var(--space-4);
     background: var(--color-paper);
+  }
+  /* Back to the latest: the icon button, floating just above the composer, centred. */
+  .jump {
+    position: absolute;
+    bottom: calc(100% + var(--space-2));
+    left: 50%;
+    box-shadow: var(--elev-menu);
+    translate: -50% 0;
+  }
+  .jump.unseen {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+  }
+  .jump-dot {
+    position: absolute;
+    top: calc(var(--space-1) * -0.5);
+    right: calc(var(--space-1) * -0.5);
+    width: var(--space-2);
+    height: var(--space-2);
+    border: var(--rule) solid var(--color-paper);
+    border-radius: var(--radius-pill);
+    background: var(--color-accent);
   }
   .dock-inner {
     display: flex;

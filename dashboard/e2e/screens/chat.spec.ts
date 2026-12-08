@@ -451,3 +451,42 @@ test("switching to a long session draws its latest turns; scrolling up brings th
     log.locator("article.msg", { hasText: firstText.slice(0, 60) }).first(),
   ).toBeInViewport();
 });
+
+test("a switch lands at the latest turn even when the reader was mid-way up; the jump button brings it back", async ({
+  page,
+}) => {
+  await openChat(page, "longsessions", "dark", 1440);
+  const log = page.getByRole("log", { name: "Conversation" });
+  const gap = (): Promise<number> =>
+    log.evaluate((el) =>
+      Math.round(el.scrollHeight - el.scrollTop - el.clientHeight),
+    );
+  const jump = page.getByRole("button", { name: /^Jump to latest/ });
+  await expect.poll(gap).toBeLessThanOrEqual(1);
+  await expect(jump).toBeHidden();
+
+  // Reading mid-way up the conversation: the button offers the way back down.
+  await log.evaluate((el) => {
+    el.scrollTop = Math.round(el.scrollHeight / 2);
+  });
+  await expect(jump).toBeVisible();
+  await expectNoAxeViolations(page);
+
+  // Another session opens at its latest turn, not where the last one was left.
+  await page
+    .getByRole("navigation", { name: "Saved sessions" })
+    .getByRole("button", { name: /^Usage ledger rewrite/ })
+    .click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Usage ledger rewrite" }),
+  ).toBeVisible();
+  await expect.poll(gap).toBeLessThanOrEqual(1);
+  await expect(jump).toBeHidden();
+
+  await log.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await jump.click();
+  await expect.poll(gap).toBeLessThanOrEqual(1);
+  await expect(jump).toBeHidden();
+});
