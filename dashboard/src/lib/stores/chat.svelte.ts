@@ -311,7 +311,8 @@ export const chat = {
     if (result.status === "ok") {
       state = result.value;
       announce.say(`Back to ${result.value.title ?? "the working chat"}`);
-      await refreshHistory();
+      // The list catches up behind: the chat is shown without waiting on it.
+      void refreshHistory();
     }
     return result;
   },
@@ -323,7 +324,8 @@ export const chat = {
     if (result.status === "ok") {
       state = result.value;
       announce.say(`Opened ${result.value.title ?? "session"}`);
-      await refreshHistory();
+      // The list catches up behind: the session is shown without waiting on it.
+      void refreshHistory();
     }
     return result;
   },

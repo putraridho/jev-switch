@@ -422,3 +422,32 @@ test("a saved session's menu floats clear of the list, from ⋯ or a right-click
   const atPointer = await menu.boundingBox();
   expect(Math.round(atPointer?.x ?? 0)).toBe(Math.round((rowBox?.x ?? 0) + 20));
 });
+
+test("switching to a long session draws its latest turns; scrolling up brings the earlier ones", async ({
+  page,
+}) => {
+  await openChat(page, "longsessions", "dark", 1440);
+  const log = page.getByRole("log", { name: "Conversation" });
+  const turns = log.locator("article.msg");
+  await expect(turns).toHaveCount(30);
+  await page
+    .getByRole("navigation", { name: "Saved sessions" })
+    .getByRole("button", { name: /^Usage ledger rewrite/ })
+    .click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Usage ledger rewrite" }),
+  ).toBeVisible();
+  await expect(turns).toHaveCount(30);
+  await expect(turns.last()).toContainText("Usage ledger rewrite: step 150");
+  // Back up to the top: the next step of earlier turns is drawn above, and the turn that
+  // was first stays where the reader is.
+  const first = turns.first();
+  const firstText = (await first.textContent()) ?? "";
+  await log.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await expect(turns).toHaveCount(70);
+  await expect(
+    log.locator("article.msg", { hasText: firstText.slice(0, 60) }).first(),
+  ).toBeInViewport();
+});

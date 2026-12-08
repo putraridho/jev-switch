@@ -19,6 +19,7 @@ import { initUsage } from "../lib/stores/usage.svelte";
 import { stubPopover, stubResizeObserver } from "../lib/test-support";
 import Chat from "./Chat.svelte";
 import Markdown from "../lib/components/chat/Markdown.svelte";
+import { EARLIER_STEP, OPEN_WINDOW } from "../lib/chat/window";
 
 // The side panels measure themselves (bind:clientWidth).
 beforeEach(stubResizeObserver);
@@ -737,6 +738,67 @@ describe("Chat screen: turns, queue, approvals and sessions", () => {
         chat.archived.some((e) => e.title === "Strict review of PR 2598"),
       ).toBe(true);
     });
+    stop();
+  });
+
+  it("opens a long session drawing only its latest turns, the earlier ones on request", async () => {
+    const opened = await open("longsessions");
+    const stop = opened.stop;
+    const log = screen.getByRole("log", { name: "Conversation" });
+    const drawn = (): number => log.querySelectorAll("article.msg").length;
+    // 150 turns (300 entries) are open, but a switch draws a bounded number of them.
+    expect(chat.state.messages.length).toBe(300);
+    expect(drawn()).toBe(OPEN_WINDOW);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /^Usage ledger rewrite/ }),
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Usage ledger rewrite" }),
+      ).toBeTruthy();
+    });
+    expect(drawn()).toBe(OPEN_WINDOW);
+    expect(log.textContent).toContain("Usage ledger rewrite: step 150");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /^Show earlier turns/ }),
+    );
+    expect(drawn()).toBe(OPEN_WINDOW + EARLIER_STEP);
+    stop();
+  });
+
+  it("shows a slow open in the chat panel and marks the session in the list at once", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const opened = await open("longsessions");
+    const client = opened.client;
+    const stop = opened.stop;
+    // The engine takes its time: each open waits until the test lets it through.
+    const held: (() => void)[] = [];
+    const real = client.chatOpen.bind(client);
+    client.chatOpen = (path: string): ReturnType<typeof real> =>
+      new Promise((resolve) => {
+        held.push(() => {
+          void real(path).then(resolve);
+        });
+      });
+    const row = screen.getByRole("button", { name: /^Usage ledger rewrite/ });
+    await userEvent.click(row);
+    expect(row.getAttribute("aria-current")).toBe("true");
+    await vi.advanceTimersByTimeAsync(200);
+    const log = screen.getByRole("log", { name: "Conversation" });
+    expect(within(log).getByRole("status").textContent).toContain(
+      "Opening Usage ledger rewrite",
+    );
+    // The list itself shows no loading of its own.
+    const list = screen.getByRole("navigation", { name: "Saved sessions" });
+    expect(within(list).queryByRole("status")).toBeNull();
+    for (const release of held) release();
+    await waitFor(() => {
+      expect(within(log).queryByRole("status")).toBeNull();
+    });
+    expect(log.textContent).toContain("Usage ledger rewrite: step 150");
+    vi.useRealTimers();
     stop();
   });
 

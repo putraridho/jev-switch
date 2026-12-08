@@ -57,6 +57,12 @@
     workedFor,
   } from "../lib/chat/thoughts";
   import { modes } from "../lib/chat/controls";
+  import {
+    furthestUp,
+    showEarlier,
+    windowFor,
+    type TranscriptWindow,
+  } from "../lib/chat/window";
   import { providerName, providerOrder } from "../lib/copy";
   import { pushEscape } from "../lib/escape";
   import { percent, timeOfDay, windowName } from "../lib/format";
@@ -133,6 +139,26 @@
   // Where focus goes when the sessions drawer closes after New session or opening one.
   let drawerReturn: HTMLElement | null = null;
   let opening = $state<string | null>(null);
+  // The session being opened, named in the chat panel once the open takes longer than a
+  // blink (a quick one never flashes a loading state).
+  let openingShown = $state(false);
+  $effect(() => {
+    if (opening === null) {
+      openingShown = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      openingShown = true;
+    }, 120);
+    return () => {
+      clearTimeout(timer);
+    };
+  });
+  const openingTitle = $derived(
+    openingShown && opening !== null
+      ? (chat.history.find((e) => e.path === opening)?.title ?? "session")
+      : null,
+  );
   // The turn whose details were just copied.
   let copied = $state<number | null>(null);
   // Files dragged over the conversation: a count, since entering a child fires dragenter
@@ -143,6 +169,20 @@
   let dragImages = $state(0);
 
   const messages = $derived(chat.state.messages);
+  // A long conversation draws only its latest entries when it is opened (lib/chat/window);
+  // the earlier ones come back a step at a time as the reader scrolls up.
+  let drawn: TranscriptWindow | null = null;
+  let asked = $state.raw<TranscriptWindow | null>(null);
+  const shownFrom = $derived.by(() => {
+    drawn = windowFor(
+      furthestUp(drawn, asked),
+      chat.state.chat_id,
+      chat.state.session_path,
+      messages.length,
+    );
+    return drawn.start;
+  });
+  const shown = $derived(messages.slice(shownFrom));
   const workspace = $derived(
     chat.state.workspace === "" ? "." : chat.state.workspace,
   );
@@ -599,6 +639,33 @@
     void tick().then(() => {
       box.scrollTop = box.scrollHeight;
     });
+  });
+
+  // Draws the next step of earlier entries above, keeping what the reader sees in place.
+  let earlierEl = $state<HTMLButtonElement | null>(null);
+  async function drawEarlier(): Promise<void> {
+    const box = transcriptEl;
+    const fromBottom = box === null ? 0 : box.scrollHeight - box.scrollTop;
+    if (drawn !== null) asked = showEarlier(drawn);
+    await tick();
+    if (box !== null) box.scrollTop = box.scrollHeight - fromBottom;
+  }
+  // Scrolling up near the first drawn entry brings the earlier ones in.
+  $effect(() => {
+    const target = earlierEl;
+    const root = transcriptEl;
+    if (target === null || root === null) return;
+    if (typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) void drawEarlier();
+      },
+      { root, rootMargin: "600px 0px 0px 0px" },
+    );
+    observer.observe(target);
+    return () => {
+      observer.disconnect();
+    };
   });
 
   async function openFolderPicker(opener: HTMLElement): Promise<void> {
@@ -1172,7 +1239,19 @@
       bind:this={transcriptEl}
     >
       <div class="flow">
-        {#if !chat.loaded}
+        {#if openingTitle !== null}
+          <!-- Opening a saved session: the same working line, in the chat it will fill. -->
+          <div class="skeleton" role="status" aria-busy="true">
+            <p class="loading-line" dir="auto">
+              <span class="dots" aria-hidden="true"
+                ><span></span><span></span><span></span></span
+              >
+              Opening {openingTitle}
+            </p>
+            <span class="bar"></span><span class="bar"></span><span class="bar"
+            ></span><span class="bar"></span>
+          </div>
+        {:else if !chat.loaded}
           <!-- ChatStates loading: a working line, four bars. -->
           <div class="skeleton" role="status" aria-busy="true">
             <h1 id="view-title" tabindex="-1" class="loading-line">
@@ -1211,7 +1290,21 @@
           </div>
         {/if}
 
-        {#each messages as msg, idx (msg.id)}
+        {#if openingTitle === null && shownFrom > 0}
+          <button
+            type="button"
+            class="text small earlier"
+            bind:this={earlierEl}
+            onclick={() => {
+              void drawEarlier();
+            }}
+            >Show earlier turns <span class="earlier-count"
+              >({shownFrom} more)</span
+            ></button
+          >
+        {/if}
+        {#each openingTitle === null ? shown : [] as msg, at (msg.id)}
+          {@const idx = shownFrom + at}
           {#if msg.role === "user"}
             <ChatTurn role="user" who="You" time={timeOf(msg.id)}>
               {#if msg.content.length > 0}
@@ -1267,7 +1360,7 @@
           {/if}
         {/each}
 
-        {#if chat.state.busy}
+        {#if chat.state.busy && openingTitle === null}
           <ChatTurn
             role="assistant"
             who={answeringName ?? "…"}
@@ -1926,6 +2019,13 @@
     flex-direction: column;
     gap: var(--space-3-5);
     padding-block-end: var(--space-5);
+  }
+  .earlier {
+    align-self: center;
+    color: var(--color-muted);
+  }
+  .earlier-count {
+    font-variant-numeric: tabular-nums;
   }
   .loading-line {
     display: flex;

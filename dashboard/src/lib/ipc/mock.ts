@@ -11,6 +11,7 @@ import type { ChatAttachment } from "./chat-bindings/ChatAttachment";
 import type { ChatAttachResult } from "./chat-bindings/ChatAttachResult";
 import type { ChatEvent } from "./chat-bindings/ChatEvent";
 import type { ChatHistoryEntry } from "./chat-bindings/ChatHistoryEntry";
+import type { ChatMessage } from "./chat-bindings/ChatMessage";
 import type { ChatSessionState } from "./chat-bindings/ChatSessionState";
 import type { IpcClient } from "./client";
 import type { WorkspaceScript } from "../workspace/fixtures";
@@ -25,6 +26,8 @@ export type MockScript = {
   chat: ChatSessionState;
   /** Saved sessions the chat history lists. */
   chatHistory: ChatHistoryEntry[];
+  /** What opening a saved session loads, by its path; a two-message stand-in otherwise. */
+  transcripts?: Record<string, ChatMessage[]>;
   /** The engine never answers its first state (the agent is still starting), nor the
    * saved sessions. */
   holdChatState?: boolean;
@@ -439,7 +442,7 @@ export function createMockClient(
         title: entry.title,
         session_path: entry.path,
         notes: [],
-        messages: [
+        messages: script.transcripts?.[entry.path] ?? [
           {
             id: 1,
             role: "user",
