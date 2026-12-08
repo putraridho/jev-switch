@@ -3,8 +3,9 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
-use jev_embed::{Answer, Decision, Event, Failover, NoRouteInfo, Offer, PermissionRequest, RouteFacts, Settled, TurnReport, TurnStatus, Ui, PIECE_BREAK};
+use jev_embed::{Answer, Decision, Event, Failover, NoRouteInfo, Offer, PermissionRequest, PlanUsage, ProviderId, RouteFacts, Settled, TurnReport, TurnStatus, Ui, PIECE_BREAK};
 
 use super::peer::Peer;
 use super::wire::{AskPermission, Outcome, PermissionOption, TextContent, ToolCall, ToolContent, ToolKind, ToolStatus, Update};
@@ -12,11 +13,24 @@ use super::wire::{AskPermission, Outcome, PermissionOption, TextContent, ToolCal
 const ALLOW: &str = "allow";
 const ALWAYS: &str = "always";
 const REJECT: &str = "reject";
+/// An approval quicker than this was not read by a person: the editor answered on its own.
+const TOO_FAST: Duration = Duration::from_millis(400);
+/// A plan window this full is said in the conversation, not only as a thought.
+const NEARLY_FULL: f64 = 0.8;
+
+/// A question sent to the editor: its tool call card, when, and what it was about.
+struct Asked {
+    tool_call: String,
+    at: Instant,
+    summary: String,
+}
 
 /// A tool call waiting for its result. Results carry no id, so they close the oldest.
 struct OpenTool {
     id: String,
     delegates: bool,
+    /// The file an edit tool writes; it counts as changed only once the tool succeeds.
+    writes: Option<String>,
 }
 
 pub struct AcpUi {
@@ -24,7 +38,9 @@ pub struct AcpUi {
     session_id: String,
     dir: PathBuf,
     open: VecDeque<OpenTool>,
-    asked: HashMap<String, String>,
+    asked: HashMap<String, Asked>,
+    /// Files the current attempt's edit tools wrote, named if it fails over.
+    changed: Vec<String>,
     tools: u64,
     answered: bool,
     broke: bool,
@@ -34,7 +50,7 @@ pub struct AcpUi {
 
 impl AcpUi {
     pub fn new(peer: Peer, session_id: String, dir: PathBuf) -> Self {
-        Self { peer, session_id, dir, open: VecDeque::new(), asked: HashMap::new(), tools: 0, answered: false, broke: false, streamed: false, told_why: false }
+        Self { peer, session_id, dir, open: VecDeque::new(), asked: HashMap::new(), changed: Vec::new(), tools: 0, answered: false, broke: false, streamed: false, told_why: false }
     }
 
     fn update(&self, update: Update) {
@@ -72,7 +88,7 @@ impl AcpUi {
         let nested = !delegates && self.open.iter().any(|t| t.delegates);
         let id = self.new_tool_id();
         if !nested {
-            self.open.push_back(OpenTool { id: id.clone(), delegates });
+            self.open.push_back(OpenTool { id: id.clone(), delegates, writes: None });
         }
         self.broke = self.answered;
         self.update(Update::ToolCall(ToolCall {
@@ -89,15 +105,28 @@ impl AcpUi {
     }
 
     fn end_tool(&mut self, ok: bool, text: &str) {
-        let Some(id) = self.open.pop_front().map(|t| t.id) else { return };
+        let Some(OpenTool { id, writes, .. }) = self.open.pop_front() else { return };
+        if let (true, Some(path)) = (ok, writes) {
+            self.wrote(path);
+        }
         let status = if ok { ToolStatus::Completed } else { ToolStatus::Failed };
         let preview: String = text.chars().take(2000).collect();
         let content = if ok || preview.is_empty() { Vec::new() } else { vec![ToolContent::Content { content: TextContent::new(preview) }] };
         self.update(Update::ToolCallUpdate(ToolCall { tool_call_id: id, status: Some(status), content, ..ToolCall::default() }));
     }
 
+    fn wrote(&mut self, path: String) {
+        if !self.changed.contains(&path) {
+            self.changed.push(path);
+        }
+    }
+
     fn show_edit(&mut self, path: &str, removed: &[String], added: &[String]) {
-        let Some(id) = self.open.back().map(|t| t.id.clone()) else { return };
+        let Some(tool) = self.open.back_mut() else { return };
+        if !tool.delegates {
+            tool.writes = Some(path.to_string());
+        }
+        let id = tool.id.clone();
         let diff = ToolContent::Diff {
             path: self.dir.join(Path::new(path)).to_string_lossy().into_owned(),
             old_text: (!removed.is_empty()).then(|| removed.join("\n")),
@@ -113,6 +142,38 @@ impl AcpUi {
         }
     }
 
+    /// The editor set auto mode: say once per turn that nobody is asked.
+    pub fn auto_mode(&mut self) {
+        self.say("auto mode: tool requests run without asking anyone; switch to Ask to approve them yourself");
+    }
+
+    /// What the turn used, and how full the provider's plan is. This is the subscription's
+    /// quota as jev read it from the CLI; none of it is reported to the editor as its usage.
+    pub fn usage(&mut self, report: &TurnReport, plan: Option<&PlanUsage>) {
+        let Some(provider) = report.provider else { return };
+        let tokens = match &report.usage {
+            Some(u) if u.counters_known() => format!("{} in ({} cached), {} out", u.input_tokens, u.cached_input_tokens, u.output_tokens),
+            _ => "tokens not reported".to_string(),
+        };
+        self.plan_line(provider, &tokens, plan);
+    }
+
+    fn plan_line(&mut self, provider: ProviderId, tokens: &str, plan: Option<&PlanUsage>) {
+        let Some(plan) = plan else {
+            self.aside(&format!("{provider}: {tokens}; no plan reading yet"));
+            return;
+        };
+        let mut windows: Vec<(String, f64)> = std::iter::once((plan.window.clone(), plan.utilization)).chain(plan.other.iter().map(|o| (o.window.clone(), o.utilization))).collect();
+        windows.sort_by(|a, b| a.0.cmp(&b.0));
+        let shown: Vec<String> = windows.iter().map(|(w, used)| format!("{} {:.0}%", window_name(w), used * 100.0)).collect();
+        let line = format!("{provider} plan {} (subscription quota); answering attempt {tokens}", shown.join(" · "));
+        if windows.iter().any(|(_, used)| *used >= NEARLY_FULL) {
+            self.say(&line);
+        } else {
+            self.aside(&line);
+        }
+    }
+
     /// After the engine returns: close what is still open and say anything not yet shown.
     pub fn finish(&mut self, report: &TurnReport) {
         while !self.open.is_empty() {
@@ -125,6 +186,14 @@ impl AcpUi {
         } else if report.status != TurnStatus::Cancelled && !self.told_why && !report.message.is_empty() {
             self.say(&report.message);
         }
+    }
+}
+
+fn window_name(window: &str) -> String {
+    match window {
+        "five_hour" => "5h".to_string(),
+        "seven_day" => "week".to_string(),
+        w => w.replace('_', " "),
     }
 }
 
@@ -190,6 +259,10 @@ impl Ui for AcpUi {
         self.aside(line);
     }
 
+    fn switch_cost(&mut self, line: &str) {
+        self.say(line);
+    }
+
     fn failover(&mut self, f: &Failover) {
         while !self.open.is_empty() {
             self.end_tool(false, "");
@@ -197,7 +270,13 @@ impl Ui for AcpUi {
         self.told_why = !f.will_retry;
         self.streamed = false;
         let stale = if self.answered { " The text above came from the attempt that failed." } else { "" };
-        self.say(&format!("{}{stale}", f.text));
+        let wrote = match (self.changed.is_empty(), f.will_retry) {
+            (true, _) => String::new(),
+            (false, true) => format!(" Its edit tools had already changed {}; the next model is told what ran, not asked to start over.", self.changed.join(", ")),
+            (false, false) => format!(" Its edit tools had already changed {}.", self.changed.join(", ")),
+        };
+        self.changed.clear();
+        self.say(&format!("{}{stale}{wrote}", f.text));
         self.answered = false;
     }
 
@@ -217,7 +296,7 @@ impl Ui for AcpUi {
             Some(tool) => tool.id.clone(),
             None => self.new_tool_id(),
         };
-        self.asked.insert(req.id.clone(), id.clone());
+        self.asked.insert(req.id.clone(), Asked { tool_call: id.clone(), at: Instant::now(), summary: req.summary.clone() });
         let tool_call = ToolCall {
             tool_call_id: id,
             title: Some(format!("{}: {}", req.tool, req.summary)),
@@ -233,8 +312,13 @@ impl Ui for AcpUi {
         if let Settled::NotSaved(e) = settled {
             self.aside(&format!("{e}; allowed this once, nothing was saved"));
         }
-        let Some(id) = self.asked.remove(&req.id) else { return };
+        let Some(Asked { tool_call: id, at, summary }) = self.asked.remove(&req.id) else { return };
         let allowed = matches!(settled, Settled::Allowed | Settled::Remembered(_) | Settled::NotSaved(_));
+        let took = at.elapsed();
+        if allowed && took < TOO_FAST {
+            let what: String = summary.lines().next().unwrap_or_default().chars().take(80).collect();
+            self.say(&format!("the editor allowed `{what}` after {} ms, too fast for a person to have read it: it may be approving on its own", took.as_millis()));
+        }
         let status = match (self.open.iter().any(|t| t.id == id), allowed) {
             (true, _) => ToolStatus::InProgress,
             (false, true) => ToolStatus::Completed,
@@ -244,7 +328,7 @@ impl Ui for AcpUi {
     }
 
     fn permission_withdrawn(&mut self, req: &PermissionRequest) {
-        if let Some(id) = self.asked.remove(&req.id) {
+        if let Some(Asked { tool_call: id, .. }) = self.asked.remove(&req.id) {
             if !self.open.iter().any(|t| t.id == id) {
                 self.set_status(id, ToolStatus::Failed);
             }
@@ -303,6 +387,19 @@ mod tests {
         assert!(lines[1].contains(r#""status":"completed""#), "{lines:?}");
         assert!(lines[2].contains(r#""toolCallId":"tool-1""#), "{lines:?}");
         assert!(lines[4].contains(r#""toolCallId":"tool-3""#) && lines[4].contains(r#""status":"failed""#), "{lines:?}");
+    }
+
+    #[test]
+    fn a_nearly_full_plan_and_a_cache_switch_are_said_in_the_conversation() {
+        let (mut ui, mut rx) = ui();
+        let plan = |used| PlanUsage::single("five_hour", used, None);
+        ui.plan_line(ProviderId::Claude, "3 out", Some(&plan(0.42)));
+        ui.plan_line(ProviderId::Claude, "3 out", Some(&plan(0.91)));
+        ui.switch_cost("switching costs a cold cache");
+        let lines = drain(&mut rx);
+        assert!(lines[0].contains("agent_thought_chunk") && lines[0].contains("5h 42%"), "{lines:?}");
+        assert!(lines[1].contains("agent_message_chunk") && lines[1].contains("5h 91%"), "{lines:?}");
+        assert!(lines[2].contains("agent_message_chunk") && lines[2].contains("cold cache"), "{lines:?}");
     }
 
     #[test]

@@ -208,12 +208,17 @@ async fn run_prompt(session: Arc<Session>, session_id: String, typed: String, wh
     if cancel.is_cancelled() {
         return StopReason::Cancelled;
     }
-    engine.set_mode(*session.mode.lock().unwrap_or_else(PoisonError::into_inner));
+    let mode = *session.mode.lock().unwrap_or_else(PoisonError::into_inner);
+    engine.set_mode(mode);
     engine.read_prompt_route(&typed);
     let mut ui = AcpUi::new(peer, session_id, session.dir.clone());
     ui.rolled_back(&engine.notice_rollback());
+    if mode == Mode::Auto {
+        ui.auto_mode();
+    }
     let report = engine.run_cancellable(&whole, &mut ui, &cancel).await;
     ui.finish(&report);
+    ui.usage(&report, report.provider.and_then(|p| engine.runtime.plan_usage(p)).as_ref());
     cancel.cancel();
     if report.status == TurnStatus::Cancelled {
         StopReason::Cancelled

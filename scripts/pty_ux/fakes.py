@@ -106,6 +106,7 @@ else
 fi
 echo $$ > "$FAKE_PIDS/cli.pid"
 printf '%s\n' "$@" > "$FAKE_PIDS/args.txt"
+printf '%s' "$prompt" > "$FAKE_PIDS/prompt.txt"
 answer="FAKE ANSWER hello"
 emit() { printf '%s\n' "$1"; }
 emit '{"type":"system","subtype":"init","session_id":"sess-1"}'
@@ -226,6 +227,13 @@ case "$last" in
     ;;
 esac
 case "$last" in
+  *editfail*)
+    emit '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t4","name":"Write","input":{"file_path":"partial.txt"}}]}}'
+    echo half > partial.txt
+    emit '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t4","content":"written"}]}}'
+    emit '{"type":"result","subtype":"error","is_error":true,"result":"segmentation fault"}'
+    exit 0
+    ;;
   *fail*)
     emit '{"type":"result","subtype":"error","is_error":true,"result":"segmentation fault"}'
     exit 0
@@ -280,6 +288,7 @@ fi
 [ "$1" = "exec" ] || exit 0
 printf '%s\n' "$@" > "$FAKE_PIDS/codex-args.txt"
 prompt=$(cat)
+printf '%s' "$prompt" > "$FAKE_PIDS/codex-prompt.txt"
 model=""
 prev=""
 for arg in "$@"; do

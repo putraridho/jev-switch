@@ -15,14 +15,14 @@
 
 ### 0.1 Review outcome
 
-| Question | Original DeepSeek plan | OpenAI (both) | Gemini 4 Neon | Current decision |
-|---|---|---|---|---|
-| Fork T3? | No | No | No | **No** |
-| Bounded `jev-acp` spike? | Yes, 2 weeks | Yes, 10 days, stdio | Yes, 10 days, 2+ ACP hosts | **Yes, 10 days** |
-| Build Rust daemon + shared threads + web client in parallel? | Yes | **No — pause** | **No — pause** | **Paused** |
-| No-key strategy | Claude-only fallback | Claude-only | **Zero-key routing value first** | **Quota-spillover + local rules first** |
-| TypeSafe Jev | The moat | Optional | **Optional pluggable classifier** | **Optional precision upgrade** |
-| Flashboard path | Headless server + shared thread | Narrow | Diff/PR on the existing embedded engine | **Narrow fallback first** |
+| Question                                                     | Original DeepSeek plan          | OpenAI (both)       | Gemini 4 Neon                           | Current decision                        |
+| ------------------------------------------------------------ | ------------------------------- | ------------------- | --------------------------------------- | --------------------------------------- |
+| Fork T3?                                                     | No                              | No                  | No                                      | **No**                                  |
+| Bounded `jev-acp` spike?                                     | Yes, 2 weeks                    | Yes, 10 days, stdio | Yes, 10 days, 2+ ACP hosts              | **Yes, 10 days**                        |
+| Build Rust daemon + shared threads + web client in parallel? | Yes                             | **No — pause**      | **No — pause**                          | **Paused**                              |
+| No-key strategy                                              | Claude-only fallback            | Claude-only         | **Zero-key routing value first**        | **Quota-spillover + local rules first** |
+| TypeSafe Jev                                                 | The moat                        | Optional            | **Optional pluggable classifier**       | **Optional precision upgrade**          |
+| Flashboard path                                              | Headless server + shared thread | Narrow              | Diff/PR on the existing embedded engine | **Narrow fallback first**               |
 
 Consensus: **T3 is a compatibility target, not our codebase.** `jev-claude` is the template —
 it routes inside stock Claude Code without rebuilding Claude Code. `jev-acp` is the
@@ -54,16 +54,16 @@ No surface is abandoned. Each has a job, and the 30-day gate decides which one g
 **C** = auto-routing loses; **D** = native control plane justified later; **F** = fork
 (last resort).
 
-| Surface | Role | During the 30-day gate | After the gate |
-|---|---|---|---|
-| **`jev-code`** (TUI) | Primary terminal agent, reference client, product identity. Keeps `/diff`, `/commit`, `/pr`, `/undo`, approvals and orchestration. | Gets P0.4 zero-key routing and P0.5 provider truth. Runs the Phase 2 baseline/trials. Keep stable; no new surface. | **A:** flagship. **B:** flagship; Flashboard gets the narrow last mile. **C:** keep stable and fix routing before any UI. **D:** client of the shared engine. **F:** remains the main product, not the fork. |
-| **Flashboard** (`jev-dashboard`) | Usage/routing companion and desktop instrument; keeps its chat. Not a T3 clone. | Bug fixes and usage accuracy only. **No** daemon, shared live thread, PR clone, remote/mobile expansion. | **A:** narrow usage/routing companion. **B:** add diff review + commit/PR on the **existing embedded engine** (`engine_bridge.rs`); no daemon. **C:** no expansion. **D:** client of the headless engine. **F:** not the fork. |
-| **`jev-acp`** (new) | Protocol-standard ACP meta-agent; exports Jev routing to T3, Zed, Neovim, JetBrains. | 10-day stdio spike only. Two hosts. Five acceptance tests. No HTTP/WS, no daemon. | **A:** harden as the universal adapter. **B:** freeze as best-effort and document ceilings. **C:** stop. **D:** one transport for the shared engine. |
-| **`jev-claude`** (gateway) | Routes inside stock Claude Code without rebuilding its UI; the template for `jev-acp`. | Maintain only; no scope expansion. Reuse zero-key routing/continuity improvements. | All branches: supported gateway. **D:** client of the shared engine. |
-| **Engine / `jev-router` crates** | Routing, judgment, continuity, failover, orchestration core. Not a user surface. | P0.4 zero-key routing, P0.5 provider truth, ACP wrapper. No headless daemon. | **A/B/C:** shared core for every client. **D:** add the headless server/daemon. |
-| **T3 Code** | Guest/compatibility client, not our codebase. | Test host only. No fork, no T3 code import, no T3 branding. | **A:** supported compatibility target. **B:** document the ceilings; do not fork yet. **C:** no claim. **D:** one client among several. |
-| **Native web/remote client** | Future control-plane surface. | **Not built.** | **D only**, after evidence. |
-| **T3 fork** | Separate product, not an adaptation of `jev-code`. | **No.** | **F only**, with proven demand, a concrete blocker, and dedicated TS/Electron/Expo maintenance. |
+| Surface                          | Role                                                                                                                               | During the 30-day gate                                                                                             | After the gate                                                                                                                                                                                                                 |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **`jev-code`** (TUI)             | Primary terminal agent, reference client, product identity. Keeps `/diff`, `/commit`, `/pr`, `/undo`, approvals and orchestration. | Gets P0.4 zero-key routing and P0.5 provider truth. Runs the Phase 2 baseline/trials. Keep stable; no new surface. | **A:** flagship. **B:** flagship; Flashboard gets the narrow last mile. **C:** keep stable and fix routing before any UI. **D:** client of the shared engine. **F:** remains the main product, not the fork.                   |
+| **Flashboard** (`jev-dashboard`) | Usage/routing companion and desktop instrument; keeps its chat. Not a T3 clone.                                                    | Bug fixes and usage accuracy only. **No** daemon, shared live thread, PR clone, remote/mobile expansion.           | **A:** narrow usage/routing companion. **B:** add diff review + commit/PR on the **existing embedded engine** (`engine_bridge.rs`); no daemon. **C:** no expansion. **D:** client of the headless engine. **F:** not the fork. |
+| **`jev-acp`** (new)              | Protocol-standard ACP meta-agent; exports Jev routing to T3, Zed, Neovim, JetBrains.                                               | 10-day stdio spike only. Two hosts. Five acceptance tests. No HTTP/WS, no daemon.                                  | **A:** harden as the universal adapter. **B:** freeze as best-effort and document ceilings. **C:** stop. **D:** one transport for the shared engine.                                                                           |
+| **`jev-claude`** (gateway)       | Routes inside stock Claude Code without rebuilding its UI; the template for `jev-acp`.                                             | Maintain only; no scope expansion. Reuse zero-key routing/continuity improvements.                                 | All branches: supported gateway. **D:** client of the shared engine.                                                                                                                                                           |
+| **Engine / `jev-router` crates** | Routing, judgment, continuity, failover, orchestration core. Not a user surface.                                                   | P0.4 zero-key routing, P0.5 provider truth, ACP wrapper. No headless daemon.                                       | **A/B/C:** shared core for every client. **D:** add the headless server/daemon.                                                                                                                                                |
+| **T3 Code**                      | Guest/compatibility client, not our codebase.                                                                                      | Test host only. No fork, no T3 code import, no T3 branding.                                                        | **A:** supported compatibility target. **B:** document the ceilings; do not fork yet. **C:** no claim. **D:** one client among several.                                                                                        |
+| **Native web/remote client**     | Future control-plane surface.                                                                                                      | **Not built.**                                                                                                     | **D only**, after evidence.                                                                                                                                                                                                    |
+| **T3 fork**                      | Separate product, not an adaptation of `jev-code`.                                                                                 | **No.**                                                                                                            | **F only**, with proven demand, a concrete blocker, and dedicated TS/Electron/Expo maintenance.                                                                                                                                |
 
 **Explicit non-roles:**
 
@@ -133,13 +133,14 @@ upgrade.
       reading other tools’ sign-in files or credentials; approvals on by default. T3’s
       Nov 2026 unsalted-hash incident is the cautionary tale.
 - [~] **P0.7 Record the baseline and recruit 5 users.** Harness done (2026-12-08):
-      `scripts/baseline.py` runs 6 fixed tasks (bugfix, rename, feature, debug, explain, tests)
-      as `jev-code -p` turns per arm (claude, codex, gemini, auto) in scratch repos and reports
-      completion, interventions, median/p90 latency, quota interruptions and tokens.
-      `plan` is free; `run --out DIR --yes` spends quota (24 turns at 1 rep); `report --out DIR`.
-      Open: the recorded run (needs the user's go) and recruiting 5 users. Fixed-provider tasks: completion,
-      interventions, latency, quota interruptions. Recruit developers already paying for at
-      least two subscriptions. One star is not a feedback loop.
+  `scripts/baseline.py` runs 6 fixed tasks (bugfix, rename, feature, debug, explain, tests)
+  as `jev-code -p` turns per arm (claude, codex, gemini, auto) in scratch repos and reports
+  completion, interventions, median/p90 latency, quota interruptions and tokens.
+  `plan` is free; `run --out DIR --yes` spends quota (24 turns at 1 rep); `report --out DIR`.
+  Baseline recorded 2026-12-08: claude 6/6, codex 6/6, auto 6/6, gemini 1/6
+  (`~/.local/state/jev-router/baseline-2026-12-08`). Open: recruiting 5 users. Fixed-provider tasks: completion,
+  interventions, latency, quota interruptions. Recruit developers already paying for at
+  least two subscriptions. One star is not a feedback loop.
 
 **Exit:** a stranger can install, start without a key, get quota-spillover or rule-based
 routing, understand exactly what leaves the machine, and reproduce one useful routed turn.
@@ -156,19 +157,22 @@ worktrees, or PR clone during this phase. The host owns the workspace and worktr
       Use the host’s supplied directory; do not spawn nested worktrees.
 - [ ] **P1.2 Test two ACP hosts.** T3 Code plus Zed, Neovim, or JetBrains. This keeps the
       boundary protocol-standard instead of T3-only.
-- [ ] **P1.3 Pass five hard acceptance tests before showing anyone:**
-      1. **Handoff & rollback:** Claude → Codex → Claude; then T3 checkpoint rollback. Stale
-         internal provider session IDs must be invalidated so a returning CLI cannot
-         hallucinate reverted edits.
-      2. **Permission honesty:** if the host is in Auto/Full access and Jev’s policy requires
-         human approval, warn or refuse. No silent permission laundering.
-      3. **Side-effect failover:** a failure after partial file edits must not blindly replay
-         destructive tool calls on the fallback provider.
-      4. **Visible routing identity:** every turn names the provider/model, reason, cache-switch
-         cost, and failover status in the host UI.
-      5. **Quota visibility:** prototype T3’s HTTP quota source instead of assuming a fork.
-         Verify attribution and double counting; ACP usage is not subscription quota.
-- [ ] **P1.4 Publish a compatibility table.** Transcript ownership, cancellation, approvals,
+- [~] **P1.3 Pass five hard acceptance tests before showing anyone:** all five pass against
+  fake `claude` + `codex` in `scripts/test_acp.py` (`acceptance`, 2026-12-08). Open: rerun in
+  a real host (P1.2), including a real T3 checkpoint rollback, and T3's own quota source
+  (not examined; jev reports nothing to the host as usage, so nothing is counted twice).
+  Done: rollback = files put back are detected from git, every provider session dropped, a
+  note in the next catch-up; honesty = auto mode says nobody is asked, editor approvals under
+  400 ms are called out; failover names the files already changed and hands off a FAILED
+  catch-up instead of replaying; route, cache-switch cost and failover are `[jev]` lines;
+  each turn's tokens and plan windows are a thought (a `[jev]` line at 80%). 1. **Handoff & rollback:** Claude → Codex → Claude; then T3 checkpoint rollback. Stale
+  internal provider session IDs must be invalidated so a returning CLI cannot
+  hallucinate reverted edits. 2. **Permission honesty:** if the host is in Auto/Full access and Jev’s policy requires
+  human approval, warn or refuse. No silent permission laundering. 3. **Side-effect failover:** a failure after partial file edits must not blindly replay
+  destructive tool calls on the fallback provider. 4. **Visible routing identity:** every turn names the provider/model, reason, cache-switch
+  cost, and failover status in the host UI. 5. **Quota visibility:** prototype T3’s HTTP quota source instead of assuming a fork.
+  Verify attribution and double counting; ACP usage is not subscription quota.
+- [x] **P1.4 Publish a compatibility table.** Done 2026-12-08: guide, "Editors over ACP". Transcript ownership, cancellation, approvals,
       modes, restart, rollback, routing display, usage/quota. Unsupported behavior is explicit,
       not “best effort.”
 
@@ -258,12 +262,12 @@ if the gate says the native surface is the bottleneck.
 
 ### 0.12 Sequencing
 
-| Days | Work | Exit |
-|---|---|---|
-| 1–6 | License, README/data flow, zero-key routing, verified providers, 5 users, baseline | A stranger can install and get value without a Jev key. |
-| 7–16 | ACP stdio spike, two hosts, five acceptance tests, compatibility table | Real task in T3 + one other host; honest permissions; visible routing. |
-| 17–25 | Real-repo trials: TUI vs ACP vs fixed provider | Data on completion, interventions, latency, quota, retention. |
-| 26–30 | Kill losing track; choose one investment | One path, explicit kill/freeze for the others. |
+| Days  | Work                                                                               | Exit                                                                   |
+| ----- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 1–6   | License, README/data flow, zero-key routing, verified providers, 5 users, baseline | A stranger can install and get value without a Jev key.                |
+| 7–16  | ACP stdio spike, two hosts, five acceptance tests, compatibility table             | Real task in T3 + one other host; honest permissions; visible routing. |
+| 17–25 | Real-repo trials: TUI vs ACP vs fixed provider                                     | Data on completion, interventions, latency, quota, retention.          |
+| 26–30 | Kill losing track; choose one investment                                           | One path, explicit kill/freeze for the others.                         |
 
 **First five tasks:** ~~P0.1 license~~ (done) → P0.3 README/data flow → P0.4 zero-key routing →
 P0.5 verified providers → P0.7 baseline + 5 users. **Do not start P1.1 before P0.4 works.**

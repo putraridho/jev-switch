@@ -33,6 +33,11 @@ pub trait Ui: Send {
         self.route(&facts.reason);
     }
 
+    /// What switching to another provider costs in prompt cache, before the attempt starts.
+    fn switch_cost(&mut self, line: &str) {
+        self.note(line);
+    }
+
     /// An attempt failed: either the turn moves on to the next model
     /// ([`Failover::will_retry`]) or this is the final error.
     fn failover(&mut self, f: &Failover) {
