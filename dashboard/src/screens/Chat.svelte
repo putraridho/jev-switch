@@ -17,6 +17,7 @@
 
 <script lang="ts">
   import { tick, untrack } from "svelte";
+  import { settle } from "../lib/ui/motion";
   import ApprovalPanel from "../lib/components/chat/ApprovalPanel.svelte";
   import AttachChip from "../lib/components/chat/AttachChip.svelte";
   import ChatTurn from "../lib/components/chat/ChatTurn.svelte";
@@ -1238,7 +1239,7 @@
       use:keyboardScroll
       bind:this={transcriptEl}
     >
-      <div class="flow">
+      <div class="flow" use:settle={chat.state.session_path}>
         {#if openingTitle !== null}
           <!-- Opening a saved session: the same working line, in the chat it will fill. -->
           <div class="skeleton" role="status" aria-busy="true">
@@ -1400,8 +1401,9 @@
             {/if}
             <TurnNotes notes={chat.state.notes} />
             {#if chat.state.streaming_text.length > 0}
-              <div class="msg-body md">
+              <div class="msg-body md streaming">
                 <Markdown text={chat.state.streaming_text} />
+                <span class="caret" aria-hidden="true"></span>
               </div>
             {/if}
           </ChatTurn>
@@ -2146,6 +2148,21 @@
     max-width: 100%;
   }
   .transcript .choosing,
+  /* Streaming: each new block of the reply fades in as it lands, and a small accent dot
+     breathes after the words while more are coming. */
+  .streaming > :global(*:not(.caret)) {
+    animation: fb-fade-in var(--duration-base) var(--ease);
+  }
+  .caret {
+    display: inline-block;
+    width: var(--space-1-5);
+    height: var(--space-1-5);
+    margin-inline-start: var(--space-1);
+    border-radius: var(--radius-full);
+    background: var(--color-alert);
+    vertical-align: middle;
+    animation: pulse var(--duration-slow) var(--ease) infinite alternate;
+  }
   .transcript .thinking {
     display: flex;
     align-items: baseline;
@@ -2524,7 +2541,8 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .dots span,
-    .skeleton .bar {
+    .skeleton .bar,
+    .caret {
       animation: none;
     }
   }

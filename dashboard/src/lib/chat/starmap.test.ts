@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatToolCall } from "../ipc/chat-bindings/ChatToolCall";
 import { turnFixtures } from "../ipc/chat-fixtures";
 import {
+  FIT_CLOSER,
   MAX_PHASE_RUNS,
   MAX_ZOOM,
   MIN_ZOOM,
@@ -11,6 +12,8 @@ import {
   cardOf,
   cardSpot,
   constellationLines,
+  dust,
+  fitMarks,
   fitView,
   fromScreen,
   hitTest,
@@ -20,6 +23,7 @@ import {
   markPath,
   markScale,
   panBy,
+  phaseLabels,
   phasesOf,
   rotateAt,
   runsOf,
@@ -435,5 +439,43 @@ describe("view maths", () => {
     expect(markScale(0.5)).toBe(0.5);
     expect(markScale(4)).toBe(2);
     expect(markScale(2)).toBeLessThan(2);
+  });
+});
+
+describe("finished plate", () => {
+  const steps = stepsOf([t("Read a.ts"), t("Read b.ts"), t("Read c.ts")], true);
+  const layout = layoutMarks(steps, "rail");
+
+  it("fits a few marks closer than the whole plate, never past FIT_CLOSER", () => {
+    const whole = fitView("rail", 280, 170);
+    const near = fitMarks("rail", 280, 170, layout.marks);
+    expect(near.zoom).toBeGreaterThanOrEqual(whole.zoom);
+    expect(near.zoom).toBeLessThanOrEqual(whole.zoom * FIT_CLOSER + 1e-9);
+    expect(fitMarks("rail", 280, 170, [])).toEqual(whole);
+  });
+
+  it("names each phase once, with its step count, cut to fit", () => {
+    const wide = layoutMarks(big, "expanded");
+    const names = phaseLabels(
+      wide.phases,
+      drawnAt(wide.marks, "expanded"),
+      720,
+      480,
+      6,
+    );
+    expect(names.length).toBeGreaterThan(0);
+    expect(new Set(names.map((n) => n.phase)).size).toBe(names.length);
+    for (const n of names) expect(n.name.length).toBeLessThanOrEqual(6);
+    const first = names[0];
+    expect(first?.count).toBe(wide.phases[first?.phase ?? 0]?.steps.length);
+  });
+
+  it("scatters the same dust every time, inside the plate", () => {
+    const a = dust(280, 170);
+    expect(a).toEqual(dust(280, 170));
+    for (const p of a) {
+      expect(p.x).toBeLessThanOrEqual(280);
+      expect(p.y).toBeLessThanOrEqual(170);
+    }
   });
 });

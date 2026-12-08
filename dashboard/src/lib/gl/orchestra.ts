@@ -1,27 +1,20 @@
-// The planner and its workers (Chat's right rail while a turn is orchestrated, Lunagraph
-// "Flashboard · 3D v2", frame 3): the provider planning the turn sits in the middle and each
-// worker (subagent) it handed work to is a moon on a tilted orbit around it. A running
-// worker glows and a comet runs out to it; a finished one goes quiet with a green rim; a
-// failed one turns to the alert colour. Pure.
+// The planner and its workers (Chat's right rail while a turn is orchestrated), in the
+// waffle's language: the provider planning the turn is a globe of dots in the middle and
+// each worker (subagent) it handed work to is a dot on a dotted, tilted orbit around it. A
+// running worker carries a ring that breathes and a dot runs out to it; a finished one is
+// a quiet dot in the success colour; a failed one is the accent. Pure.
 
 import type { StepRow, StepState } from "../chat/steps";
+import { mark, pass, rgba, type Picture } from "./geometry";
+import { easeOut, spring, type Vec3, type View } from "./math";
 import {
-  billboard,
-  rgba,
-  ribbon,
-  softPass,
-  type Orb,
-  type Picture,
-} from "./geometry";
-import { easeOut, mix, spring, type Vec3, type View } from "./math";
-import {
-  comet,
-  filament,
-  glow,
+  dotted,
+  floorDots,
+  globe,
   lifted,
-  polarFloor,
+  runner,
+  target,
   tones,
-  youMaterial,
   type Motion,
   type Tag,
 } from "./night";
@@ -87,46 +80,40 @@ export function orchestra(
   const n = list.length;
   const grow = (k: number): number => spring(motion.intro * 1.4 - k * 0.1);
 
-  const floor = softPass("ribbon", false, true);
-  polarFloor(floor, t, [2.4, ORBIT - 0.6, 7], ORBIT - 0.6);
-  const orbitRing = softPass("ribbon", false, true);
-  ribbon(
-    orbitRing.data,
-    [...Array<number>(97).keys()].map((k) => moonAt((k / 96) * n, n, spin)),
+  const ground = pass();
+  floorDots(ground, view, t, [2.4, ORBIT - 0.6, 7], ORBIT - 0.6);
+  dotted(
+    ground,
+    [...Array<number>(72).keys()].map((k) => moonAt((k / 72) * n, n, spin)),
     view,
-    () => 0.025,
-    () => rgba(t.faint, 0.45),
+    () => 0.03,
+    () => rgba(t.faint, 0.55),
   );
 
-  const plannerRadius = 1.05 * grow(1);
-  const orbs: Orb[] = [
-    { centre: YOU_AT, radius: 0.38 * grow(0), material: youMaterial(t) },
-    {
-      centre: PLANNER,
-      radius: plannerRadius,
-      material: glow(mix(mix(t.ink, t.warm, 0.3), t.muted, 0.25), t.warm, 0.25),
-    },
-  ];
-  const halos = softPass("glow", true, true);
-  billboard(
-    halos.data,
-    PLANNER,
-    plannerRadius * (2.6 + motion.breath * 0.5),
+  const paths = pass();
+  dotted(
+    paths,
+    lifted(YOU_AT, PLANNER, 1.6, 28).slice(1, -1),
     view,
-    rgba(t.warm, 0.16),
+    () => 0.05,
+    () => rgba(t.ink, 0.6),
   );
-  const lines = softPass("ribbon", false, true);
-  const lineGlow = softPass("ribbon", true, true);
-  const tail = softPass("ribbon", true, true);
-  const bloom = softPass("glow", true, false);
-  filament(
-    lines,
-    lineGlow,
-    lifted(YOU_AT, PLANNER, 1.6),
+  const bodies = pass();
+  target(bodies, view, YOU_AT, 0.13 * grow(0), t.ink, t.ink);
+  globe(
+    bodies,
     view,
-    0.06,
-    t.ink,
-    0.6,
+    PLANNER,
+    1.05 * grow(1),
+    {
+      filled: 100,
+      ink: t.ink,
+      accent: t.ink,
+      empty: t.faint,
+      ground: t.ground,
+      breath: 1,
+    },
+    spin * 2,
   );
 
   const tags: Tag[] = [
@@ -144,57 +131,32 @@ export function orchestra(
       worker.state === "failed"
         ? t.alert
         : worker.state === "done"
-          ? mix(t.ink, t.muted, 0.35)
-          : mix(t.ink, t.warm, 0.35);
-    const rim =
-      worker.state === "done"
-        ? t.added
-        : worker.state === "failed"
-          ? t.alert
-          : t.warm;
-    const r = (running ? 0.5 : 0.42) * grow(2 + i);
-    orbs.push({
-      centre: p,
-      radius: r,
-      material: glow(
-        colour,
-        rim,
-        running ? 0.7 : worker.state === "failed" ? 0.4 : 0,
-      ),
-    });
+          ? t.added
+          : t.ink;
+    const r = 0.2 * grow(2 + i);
     if (running)
-      billboard(
-        halos.data,
-        p,
-        r * 3.2,
-        view,
-        rgba(t.warm, 0.18 + 0.1 * motion.breath),
-      );
-    if (worker.state === "failed")
-      billboard(halos.data, p, r * 2.6, view, rgba(t.alert, 0.2));
+      target(bodies, view, p, r, colour, t.alert, 0.35 + 0.4 * motion.breath);
+    else mark(bodies.data, p, r, view, rgba(colour, 1));
     const reveal = easeOut(motion.intro * 1.2 - 0.6 - i * 0.12);
     if (reveal > 0.01) {
-      const path = lifted(PLANNER, p, 0.6, 48);
+      const path = lifted(PLANNER, p, 0.6, 26);
       const shown = path.slice(
-        0,
+        1,
         Math.max(2, Math.round(path.length * reveal)),
       );
-      filament(
-        lines,
-        lineGlow,
+      dotted(
+        paths,
         shown,
         view,
-        0.05,
-        colour,
-        worker.state === "done" ? 0.3 : 0.75,
+        () => 0.04,
+        () => rgba(colour, worker.state === "done" ? 0.35 : 0.75),
       );
       if (running && reveal >= 1)
-        comet(
-          tail,
-          bloom,
-          path,
+        runner(
+          paths,
+          lifted(PLANNER, p, 0.6, 60),
           (motion.pulse + i * 0.37) % 1,
-          t.warm,
+          t.alert,
           view,
           0.7,
         );
@@ -208,20 +170,7 @@ export function orchestra(
   });
 
   return {
-    picture: {
-      ground: t.ground,
-      fog: t.ground,
-      passes: [
-        floor,
-        orbitRing,
-        { kind: "orbs", orbs },
-        halos,
-        lineGlow,
-        lines,
-        tail,
-        bloom,
-      ],
-    },
+    picture: { ground: t.ground, passes: [ground, paths, bodies] },
     tags,
   };
 }

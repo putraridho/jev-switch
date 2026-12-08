@@ -1,6 +1,7 @@
 // The life of a night-panel canvas, shared by its scenes: one renderer, the palette read
 // from the panel (the theme in use), an orbit camera a drag turns and that coasts to a
-// stop, and frames only while something moves (the entrance, a coast, or work running).
+// stop, and frames only while something moves (the entrance, a coast, or work running),
+// at most 30 a second: the dots move slowly, and the rail shares the frame with the chat.
 // Under reduced motion every frame is the settled one.
 
 import { orbitView, turn, type Orbit, type Vec3, type View } from "./math";
@@ -18,8 +19,10 @@ import { Renderer } from "./renderer";
 const INTRO_SECONDS = 2.4;
 /** A turn's speed under which a coast stops, in radians per frame. */
 const REST = 0.0005;
-/** Comet speed along its path, in paths per second. */
+/** The running dot's speed along its path, in paths per second. */
 const PULSE_SPEED = 0.55;
+/** The shortest time between two frames that aren't a drag: 30 a second. */
+const FRAME_MS = 33;
 
 /** One frame's inputs. */
 export type Moment = {
@@ -30,6 +33,9 @@ export type Moment = {
   height: number;
   /** Seconds since the stage opened, held at 0 under reduced motion. */
   elapsed: number;
+  /** Seconds the scene has been moving (frames in a row, each counted at most 50 ms), so
+   * what turns with it never jumps when motion resumes; 0 under reduced motion. */
+  moving: number;
 };
 
 export type StageOptions = {
@@ -59,14 +65,21 @@ export function openStage(
   let velocity = { yaw: 0, pitch: 0 };
   let drag: { x: number; y: number; at: number } | null = null;
   const started = performance.now();
-  let last = started;
+  let last = started - FRAME_MS;
+  let moving = 0;
   let raf = 0;
 
   const frame = (now: number): void => {
     raf = 0;
+    // A drag draws every frame; otherwise at most one frame per FRAME_MS.
+    if (drag === null && now - last < FRAME_MS) {
+      raf = requestAnimationFrame(frame);
+      return;
+    }
     const elapsed = still ? 0 : Math.max(0, now - started) / 1000;
     const dt = Math.min(0.05, Math.max(0, now - last) / 1000);
     last = now;
+    if (!still) moving += dt;
     const coasting =
       drag === null &&
       (Math.abs(velocity.yaw) > REST || Math.abs(velocity.pitch) > REST);
@@ -88,7 +101,7 @@ export function openStage(
       breath: still ? 0.5 : 0.5 + 0.5 * Math.sin(elapsed * 2.6),
     };
     renderer.draw(
-      options.draw({ view, motion, palette, width, height, elapsed }),
+      options.draw({ view, motion, palette, width, height, elapsed, moving }),
       view,
     );
     const entering = !still && elapsed < INTRO_SECONDS;
