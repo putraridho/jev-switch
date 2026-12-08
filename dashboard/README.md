@@ -27,6 +27,8 @@ irm https://raw.githubusercontent.com/putraridho/jev-switch/main/dashboard/scrip
 
 The script picks 64-bit or 32-bit Windows and runs the NSIS installer (per-user, no admin required); `-Msi` runs the per-machine `.msi` instead. Or download `Flashboard_<version>_<x64|x86>-setup.exe` or `Flashboard_<version>_<x64|x86>_en-US.msi` directly from the release page; both fetch Microsoft's WebView2 runtime if it is missing. The release notes list which file is for which system.
 
+Uninstall with `-Uninstall` (it runs the registered NSIS or MSI uninstaller and removes a leftover per-user copy; your settings stay).
+
 No Rust, pnpm or source tree is needed.
 
 ## Updating

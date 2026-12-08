@@ -9,6 +9,8 @@ fn session_and_info_commands() {
     assert_eq!(parse("/doctor"), Command::Doctor);
     assert_eq!(parse("/update"), Command::Update);
     assert!(matches!(parse("/update now"), Command::Invalid(_)));
+    assert_eq!(parse("/uninstall"), Command::Uninstall);
+    assert!(matches!(parse("/uninstall now"), Command::Invalid(_)));
     assert_eq!(parse("/undo"), Command::Undo);
     assert_eq!(parse("/rewind"), Command::Rewind(None));
     assert_eq!(parse("/rewind 2"), Command::Rewind(Some(2)));

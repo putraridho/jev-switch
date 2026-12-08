@@ -83,6 +83,8 @@ pub enum Command {
     Doctor,
     /// `/update`: pull the newest version of jev-code's checkout and reinstall it.
     Update,
+    /// `/uninstall`: remove the installed programs and the orchestrate mod; keep settings and sessions.
+    Uninstall,
     /// `/diff [file]`: what the last turn changed.
     Diff(Option<String>),
     /// `/undo`: put back what the last turn changed.
@@ -185,7 +187,7 @@ pub fn parse(line: &str) -> Command {
     match head {
         "/quit" | "/exit" => Command::Quit,
         "/new" => Command::New,
-        "/help" | "/status" | "/doctor" | "/update" | "/undo" | "/clear" | "/context" | "/cost" | "/usage" | "/why" | "/copy" | "/edit" | "/cache"
+        "/help" | "/status" | "/doctor" | "/update" | "/uninstall" | "/undo" | "/clear" | "/context" | "/cost" | "/usage" | "/why" | "/copy" | "/edit" | "/cache"
         | "/init" | "/memory" | "/config" | "/agents" | "/orchestration"
             if arg.is_some() =>
         {
@@ -224,6 +226,7 @@ pub fn parse(line: &str) -> Command {
         "/status" => Command::Status,
         "/doctor" => Command::Doctor,
         "/update" => Command::Update,
+        "/uninstall" => Command::Uninstall,
         "/undo" => Command::Undo,
         "/rewind" => match (arg, extra) {
             (None, _) => Command::Rewind(None),

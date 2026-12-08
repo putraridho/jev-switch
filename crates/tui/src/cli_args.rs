@@ -32,6 +32,8 @@ pub enum Action {
     Ext(ExtAction),
     /// `update [--yes]`: pull the newest jev-code and reinstall it; `--yes` skips the question.
     Update { yes: bool },
+    /// `uninstall [--yes]`: remove the installed programs and the orchestrate mod.
+    Uninstall { yes: bool },
     Help,
     Version,
 }
@@ -74,7 +76,7 @@ impl std::fmt::Display for UsageError {
 impl std::error::Error for UsageError {}
 
 /// The short usage printed under a usage error.
-pub const USAGE: &str = "usage: jev-code [options] [dir]\n       jev-code doctor [dir]\n       jev-code ext list|install|update|remove|pack\n       jev-code update [--yes]\ntry `jev-code --help`";
+pub const USAGE: &str = "usage: jev-code [options] [dir]\n       jev-code doctor [dir]\n       jev-code ext list|install|update|remove|pack\n       jev-code update [--yes]\n       jev-code uninstall [--yes]\ntry `jev-code --help`";
 
 fn err<T>(message: impl Into<String>) -> Result<T, UsageError> {
     Err(UsageError(message.into()))
@@ -104,6 +106,15 @@ where
                 [] => Action::Update { yes: false },
                 ["--yes" | "-y"] => Action::Update { yes: true },
                 _ => return err("usage: jev-code update [--yes]"),
+            };
+            return Ok(out);
+        }
+        if first && arg == "uninstall" {
+            let rest: Vec<String> = it.collect();
+            out.action = match rest.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+                [] => Action::Uninstall { yes: false },
+                ["--yes" | "-y"] => Action::Uninstall { yes: true },
+                _ => return err("usage: jev-code uninstall [--yes]"),
             };
             return Ok(out);
         }
@@ -206,6 +217,8 @@ USAGE:
   jev-code ext <list|install|update|remove|pack>   manage extensions (checksummed folders)
   jev-code update [--yes]            pull the newest jev-code (its checkout's upstream) and reinstall it
                                      (also `jev-code -u`, `--update` or `--upgrade`)
+  jev-code uninstall [--yes]         remove the installed jev-code programs and the jev-orchestrate
+                                     mod; settings, API key, sessions and the audit log stay
 
 OPTIONS:
   -p, --print <prompt>   run one turn, print only the answer on stdout (progress goes to
@@ -436,6 +449,10 @@ mod tests {
         }
         assert!(bad(&["proj", "-u"]).contains("-u"), "only first, like `update`");
         assert_eq!(ok(&["./update"]).dir, Some(PathBuf::from("./update")), "a folder called update is reachable");
+        assert_eq!(ok(&["uninstall"]).action, Action::Uninstall { yes: false });
+        assert_eq!(ok(&["uninstall", "--yes"]).action, Action::Uninstall { yes: true });
+        assert!(bad(&["uninstall", "now"]).contains("jev-code uninstall [--yes]"));
+        assert_eq!(ok(&["./uninstall"]).dir, Some(PathBuf::from("./uninstall")), "a folder called uninstall is reachable");
         assert_eq!(ok(&["ext", "list"]).action, Action::Ext(ExtAction::List));
         assert_eq!(ok(&["ext", "remove", "kit"]).action, Action::Ext(ExtAction::Remove("kit".into())));
         assert!(bad(&["ext"]).contains("jev-code ext list"));

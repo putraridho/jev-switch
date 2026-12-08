@@ -56,6 +56,61 @@ pub(super) fn update_command(yes: bool) -> i32 {
     }
 }
 
+/// `jev-code uninstall [--yes]`: remove the installed programs and the orchestrate mod, keeping
+/// settings and sessions. Asks on the terminal unless `--yes`; without a terminal to ask on,
+/// only `--yes` removes anything. Exit code: 0 removed, 1 refused or failed, 2 not confirmed.
+pub(super) fn uninstall_command(yes: bool) -> i32 {
+    use crate::app::uninstall;
+    use std::io::{BufRead, IsTerminal, Write};
+    let plan = match uninstall::plan() {
+        Ok(plan) => plan,
+        Err(why) => {
+            eprintln!("cannot uninstall: {why}");
+            return 1;
+        }
+    };
+    if let Some(kind) = &plan.package {
+        println!("this jev-code was installed from the .{kind} package, so its package manager removes it:");
+        println!("  {}", uninstall::package_command(kind));
+        return 1;
+    }
+    println!("this removes:");
+    for file in &plan.files {
+        println!("  {}", crate::render::clean(&file.display().to_string()));
+    }
+    if let Some(mods) = &plan.mods {
+        println!("  {}", crate::render::clean(&format!("{} (the jev-claude mod)", mods.display())));
+    }
+    println!("settings, API key, sessions and the audit log stay");
+    if !yes {
+        if !std::io::stdin().is_terminal() {
+            eprintln!("not uninstalled: run it in a terminal to be asked, or pass --yes");
+            return 2;
+        }
+        eprint!("Uninstall jev-code now? [y/N] ");
+        let _ = std::io::stderr().flush();
+        let mut answer = String::new();
+        let _ = std::io::stdin().lock().read_line(&mut answer);
+        if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+            eprintln!("left as it is");
+            return 2;
+        }
+    }
+    match uninstall::apply(&plan) {
+        Ok(outcome) => {
+            println!("removed {} program(s){}", outcome.removed.len(), if outcome.mods_removed { " and the jev-orchestrate mod" } else { "" });
+            if let Some(running) = outcome.running_left {
+                println!("close jev-code, then delete {} to finish", running.display());
+            }
+            0
+        }
+        Err(why) => {
+            eprintln!("{why}");
+            1
+        }
+    }
+}
+
 /// `jev-code ext ...`: no providers and no terminal setup, only the config folder.
 pub(super) fn ext_command(action: &crate::app::extension_cli::ExtAction, no_color: bool) -> i32 {
     let style = if no_color { Style::off() } else { Style::detect(std::io::stdout().is_terminal()) };

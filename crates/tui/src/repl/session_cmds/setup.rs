@@ -129,6 +129,55 @@ impl Repl {
         }
     }
 
+    /// `/uninstall`: remove the installed programs and the jev-orchestrate mod. Settings, the
+    /// API key, sessions and the audit log are kept; a native package stays with its manager.
+    pub(in crate::repl) fn uninstall(&mut self, io: &mut Io<'_>) {
+        use crate::app::uninstall;
+        let style = self.out_style();
+        let home = self.home.clone();
+        let plan = match uninstall::plan() {
+            Ok(plan) => plan,
+            Err(why) => {
+                self.console.out(&format!("{} cannot uninstall: {why}", Notice::Failed.paint(style)));
+                return;
+            }
+        };
+        if let Some(kind) = &plan.package {
+            self.console.out(&format!("{} this jev-code was installed from the .{kind} package, so its package manager removes it:", Notice::NeedsYou.paint(style)));
+            self.console.out(&format!("  {}", style.bold(&uninstall::package_command(kind))));
+            return;
+        }
+        self.console.out("  this removes:");
+        for file in &plan.files {
+            self.console.out(&format!("    {}", style.dim(&crate::render::clean(&tilde(file, home.as_deref())))));
+        }
+        if let Some(mods) = &plan.mods {
+            let shown = tilde(mods, home.as_deref());
+            self.console.out(&format!("    {}", style.dim(&crate::render::clean(&format!("{shown} (the jev-claude mod)")))));
+        }
+        self.console.out(&format!("  {}", style.dim("settings, API key, sessions and the audit log stay")));
+        let Some(confirm) = io.confirm.as_mut() else {
+            self.console.out(&format!("{} Not uninstalled: asking needs a terminal. Run `jev-code uninstall --yes` in one.", Notice::NeedsYou.paint(style)));
+            return;
+        };
+        if !confirm.confirm("Uninstall jev-code now? [y/N] ") {
+            self.console.out(&format!("  {}", style.dim("Left as it is.")));
+            return;
+        }
+        match uninstall::apply(&plan) {
+            Ok(outcome) => {
+                let plural = if outcome.removed.len() == 1 { "program" } else { "programs" };
+                self.console.out(&format!("{} removed {} {plural}{}", Notice::Done.paint(style), outcome.removed.len(), if outcome.mods_removed { " and the jev-orchestrate mod" } else { "" }));
+                if let Some(running) = outcome.running_left {
+                    let shown = tilde(&running, home.as_deref());
+                    self.console.out(&format!("  {}", style.dim(&format!("{} is the running program; close jev-code and delete it to finish", crate::render::clean(&shown)))));
+                }
+                self.console.out(&format!("  {}", style.dim("Quit jev-code now; settings, API key, sessions and the audit log were kept.")));
+            }
+            Err(why) => self.console.out(&format!("{} {why}", Notice::Failed.paint(style))),
+        }
+    }
+
     /// `/terminal-setup [install]`.
     pub(in crate::repl) fn terminal_setup(&mut self, install: bool, io: &mut Io<'_>) {
         let style = self.out_style();

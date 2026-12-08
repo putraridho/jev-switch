@@ -313,6 +313,10 @@ The macOS `.pkg` is unsigned unless the release workflow has signing secrets (se
 Privacy & Security (the install script's `installer -pkg` is not affected). Uninstall a package with
 `sudo apt remove jev-code`, `sudo dnf remove jev-code`, Windows' Installed apps, or on macOS
 `sudo rm /usr/local/bin/jev-{code,ask,delegate-mcp,chat,gateway,claude}; sudo rm -r /usr/local/share/jev-router; sudo pkgutil --forget dev.jev.code`.
+A source checkout or portable copy is removed by `/uninstall` inside jev-code (or `jev-code uninstall`),
+`scripts/install.sh --uninstall [dest]`, or `scripts/install-release.sh --uninstall [--portable] [dest]`;
+on Windows, `install-release.ps1 -Uninstall [-Portable] [-Dest <folder>]`. These remove the programs and
+the jev-orchestrate mod, and keep your settings, API key, sessions and audit log.
 
 To get a new version, run `/update` in a session (or `jev-code update [--yes]` in a shell; `jev-code -u`, `--update` and `--upgrade` do the same). What it
 updates depends on how jev-code was installed:
@@ -538,6 +542,7 @@ spends a little of the Claude plan, and a `/rename` always wins; `JEV_TITLE=off`
 | `/mcp [list\|login <srv>\|add\|remove <srv>\|reload]` | show configured MCP servers across ready providers, log in (`/mcp login <server>`), add one to `.mcp.json` (`/mcp add`), remove one (`/mcp remove <server>`), or check them all again (`/mcp reload`)                                                                                         |
 | `/doctor`                     | the setup check, inside the session                                                                                                                                                                                |
 | `/update`                     | update jev-code: a downloaded release fetches the newest GitHub release, verifies it and replaces the programs; a build from a checkout fast-forwards the checkout and runs `scripts/install.sh`; `jev-code update [--yes]` from the shell         |
+| `/uninstall`                  | remove the installed jev-code programs and the jev-orchestrate mod; your settings, API key, sessions and audit log stay; a copy installed from a native package is removed by that package manager instead (`jev-code uninstall [--yes]` from the shell) |
 | `/terminal-setup [install]`   | make Shift-Enter insert a new line: shows the line for your terminal (kitty, Ghostty, Alacritty, foot, WezTerm, VS Code); `install` adds it, with a backup                                                         |
 | `!command`                    | run a shell command in the project; its output is shown and goes with your next message. A long output keeps its last 200 lines in the message and is saved whole to `<project>/.jev/outputs/`; the message names the file and lists the lines that look like errors or warnings from anywhere in it and its first lines (`JEV_DIGEST=off` keeps only the end, as before) |
 

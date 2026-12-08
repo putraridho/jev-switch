@@ -10,4 +10,5 @@ pub mod screen_state;
 pub mod release_update;
 pub mod self_update;
 pub mod startup_timeline;
+pub mod uninstall;
 pub mod update_notice;

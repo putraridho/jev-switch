@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Uninstall from the Windows installer.** `dashboard/scripts/install-flashboard.ps1 -Uninstall` runs the uninstaller Windows registered for Flashboard (the NSIS or MSI one, whichever installed it) and removes a leftover per-user copy, like `--uninstall` on the Linux and macOS script. Your settings stay.
+
 ## 0.2.2
 
 Chat starts in Auto with Orchestrate on and remembers your choices.

@@ -38,7 +38,7 @@ pub struct Cmd {
     pub hint: &'static str,
 }
 
-pub const COMMANDS: [Cmd; 61] = [
+pub const COMMANDS: [Cmd; 62] = [
     Cmd { name: "/model", args: "[target]", group: Group::Model, about: "Pin a model or provider, or `auto` to let the router choose", short: "Pin a model or provider", example: "/model codex:gpt-6.1-sol", hint: "auto|codex|claude:..." },
     Cmd { name: "/provider", args: "auto|off", group: Group::Model, about: "Route across providers (auto), or use Claude only (off)", short: "Route across providers or Claude only", example: "/provider off", hint: "auto|off" },
     Cmd { name: "/orchestrate", args: "[on|off]", group: Group::Model, about: "Let a planner split a big task across cheaper workers", short: "Orchestration: planner and workers", example: "/orchestrate on", hint: "on|off" },
@@ -99,6 +99,7 @@ pub const COMMANDS: [Cmd; 61] = [
     Cmd { name: "/whatsnew", args: "[all]", group: Group::Info, about: "Show what changed in this version, or in every version", short: "What changed in this version", example: "/whatsnew all", hint: "[all]" },
     Cmd { name: "/doctor", args: "", group: Group::Info, about: "Check the setup and show how to fix problems", short: "Check the setup", example: "", hint: "" },
     Cmd { name: "/update", args: "", group: Group::Info, about: "Update jev-code to the newest version on main and reinstall it", short: "Update jev-code", example: "", hint: "" },
+    Cmd { name: "/uninstall", args: "", group: Group::Info, about: "Remove the installed jev-code programs; your settings, API key, sessions and audit log stay", short: "Uninstall jev-code", example: "", hint: "" },
     Cmd { name: "/terminal-setup", args: "[install]", group: Group::Info, about: "Make Shift-Enter insert a new line in your terminal", short: "Make Shift-Enter add a new line", example: "/terminal-setup install", hint: "[install]" },
 ];
 

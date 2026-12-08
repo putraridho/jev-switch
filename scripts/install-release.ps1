@@ -3,6 +3,7 @@
 #
 #   irm https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.ps1 | iex
 #   .\install-release.ps1 [-Portable] [-Dest <folder>]
+#   .\install-release.ps1 -Uninstall [-Portable] [-Dest <folder>]
 #
 # By default it runs the release's MSI for this Windows (64-bit or 32-bit): jev-code goes to
 # Program Files\jev-code, which the MSI adds to PATH (Windows asks for administrator approval).
@@ -10,11 +11,60 @@
 # or when the release has no MSI, it unpacks the zip into Dest instead (default
 # %USERPROFILE%\.local\bin, no administrator needed), and `jev-code update` (or /update inside
 # jev-code) keeps it current.
-param([string]$Dest, [switch]$Portable)
+#
+# -Uninstall removes the MSI (asking for administrator approval) and the portable programs and
+# jev-orchestrate mod. With -Portable or -Dest it removes only the portable copy there. Your
+# settings, API key, sessions and audit log are left alone.
+param([string]$Dest, [switch]$Portable, [switch]$Uninstall)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $repo = 'putraridho/jev-switch'
 if ($Dest) { $Portable = $true } else { $Dest = Join-Path $env:USERPROFILE '.local\bin' }
+
+$dataRoot = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $env:USERPROFILE '.local\share' }
+$mods = Join-Path $dataRoot 'jev-router\mods'
+$portableFiles = 'jev-ask.exe', 'jev-delegate-mcp.exe', 'jev-chat.exe', 'jev-gateway.exe', 'jev-claude.ps1', 'jev-claude.cmd', 'jev-code.exe'
+
+# The jev-code MSI entries Windows lists for this machine and user.
+function Get-JevEntries {
+    $keys = @(
+        'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+        'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+        'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+    )
+    Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq 'jev-code' }
+}
+
+if ($Uninstall) {
+    Stop-Process -Name 'jev-gateway' -ErrorAction SilentlyContinue
+    $status = 0
+    if (-not $Portable) {
+        foreach ($entry in Get-JevEntries) {
+            try {
+                if ($entry.WindowsInstaller -eq 1) {
+                    $p = Start-Process msiexec.exe -ArgumentList '/x', $entry.PSChildName, '/quiet', '/norestart' -Wait -PassThru
+                    if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { throw "msiexec exited with $($p.ExitCode)" }
+                    Write-Host 'uninstalled the jev-code MSI'
+                } else {
+                    Write-Host "jev-code is registered with this uninstaller; run it to remove that copy: $($entry.UninstallString)"
+                }
+            } catch {
+                Write-Warning "could not uninstall jev-code: $_"
+                $status = 1
+            }
+        }
+    }
+    foreach ($f in $portableFiles) {
+        foreach ($name in @($f, ".${f}.new", ".${f}.old")) {
+            Remove-Item (Join-Path $Dest $name) -Force -ErrorAction SilentlyContinue
+        }
+    }
+    Remove-Item (Join-Path $mods 'jev-orchestrate') -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item (Join-Path $mods 'jev-orchestrate.new') -Recurse -Force -ErrorAction SilentlyContinue
+    Write-Host "removed the portable jev-code programs from $Dest and the jev-orchestrate mod from $mods"
+    Write-Host "kept your settings, API key, sessions and audit log ($env:USERPROFILE\.jev-router.env and $env:USERPROFILE\.local\state\jev-router)"
+    exit $status
+}
 
 # 32-bit PowerShell on 64-bit Windows reports x86 and names the real architecture separately.
 $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }

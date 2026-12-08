@@ -27,6 +27,9 @@ It runs the release's MSI for 64-bit or 32-bit Windows, which puts `jev-code.exe
 and the rest (and the orchestrate mod) in `Program Files\jev-code` and adds it to `PATH`; with
 `-Portable` it unpacks the zip into `%USERPROFILE%\.local\bin` instead, without administrator
 rights. Settings and state use the same `.local` folders as on Unix, under `%USERPROFILE%`.
+Uninstall with `install-release.ps1 -Uninstall [-Portable] [-Dest <folder>]` (Portable removes the
+per-user copy only); Windows' Installed apps removes the MSI too, and `/uninstall` inside jev-code
+removes a portable copy.
 
 Known gaps:
 

@@ -3,12 +3,36 @@
 # jev-claude and the delegate tool that jev-code's orchestration needs.
 #
 #   scripts/install.sh [dest]        dest defaults to ~/.local/bin
+#   scripts/install.sh --uninstall [dest]
+#
+# `--uninstall` removes the programs and the jev-orchestrate mod that this script installs,
+# and leaves your settings, API key, sessions and audit log alone. It needs no build.
 #
 # The delegate tool is installed as `jev-delegate-mcp` next to `jev-code`, which is where
 # `/orchestrate` looks for it (orchestrate::beside); JEV_DELEGATE_BIN overrides the path.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+mode=install
+case "${1-}" in
+  --uninstall) mode=uninstall; shift ;;
+esac
+[ "$#" -le 1 ] || { echo "usage: scripts/install.sh [--uninstall] [dest]" >&2; exit 1; }
 dest="${1:-$HOME/.local/bin}"
+mods="${XDG_DATA_HOME:-$HOME/.local/share}/jev-router/mods"
+programs="jev-code jev-ask jev-delegate-mcp jev-chat jev-gateway jev-claude"
+
+if [ "$mode" = uninstall ]; then
+  pkill -x jev-gateway 2>/dev/null || true
+  status=0
+  for p in $programs; do
+    rm -f -- "$dest/$p" || status=1
+  done
+  rm -rf -- "$mods/jev-orchestrate" || status=1
+  echo "uninstalled jev-code, jev-ask, jev-delegate-mcp, jev-chat, jev-gateway and jev-claude from $dest"
+  echo "removed the jev-orchestrate mod from $mods"
+  echo "kept your settings, API key, sessions and audit log (~/.jev-router.env and ~/.local/state/jev-router)"
+  exit "$status"
+fi
 # The `local` profile is release with incremental builds: a reinstall after a small change
 # takes seconds instead of a full optimised rebuild.
 cargo build --profile local --bin code --bin ask --bin chat --bin gateway --bin delegate_mcp
@@ -19,7 +43,6 @@ install -Dm755 target/local/chat "$dest/jev-chat"
 install -Dm755 target/local/gateway "$dest/jev-gateway"
 install -Dm755 scripts/jev-claude "$dest/jev-claude"
 # The orchestrate-mode mod, loaded by jev-claude with --plugin-dir.
-mods="${XDG_DATA_HOME:-$HOME/.local/share}/jev-router/mods"
 mkdir -p "$mods"
 rm -rf "$mods/jev-orchestrate.new"
 cp -r mods/jev-orchestrate "$mods/jev-orchestrate.new"

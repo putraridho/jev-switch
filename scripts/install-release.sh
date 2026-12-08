@@ -3,6 +3,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.sh | sh
 #   sh install-release.sh [--portable] [dest]
+#   sh install-release.sh --uninstall [--portable] [dest]
 #
 # By default it installs the native package for this system, asking for sudo: the .deb on
 # Debian/Ubuntu (apt), the .rpm on Fedora/RHEL/openSUSE (dnf, yum or zypper), the .pkg on macOS.
@@ -11,22 +12,92 @@
 # package fits or sudo is unavailable, it unpacks the archive into dest instead (default
 # ~/.local/bin, no root needed), and `jev-code update` (or /update inside jev-code) keeps it
 # current. To build from a clone instead, use scripts/install.sh.
+#
+# `--uninstall` removes what this script installed: the native package, the portable programs
+# and the jev-orchestrate mod. With --portable it removes only the portable copy. Your settings,
+# API key, sessions and audit log are left alone.
 set -eu
 repo="putraridho/jev-switch"
+programs="jev-code jev-ask jev-delegate-mcp jev-chat jev-gateway jev-claude"
+mode=install
 portable=no
-if [ "${1-}" = "--portable" ]; then
-  portable=yes
+dest_given=no
+dest=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --uninstall) mode=uninstall ;;
+    --portable) portable=yes ;;
+    -*) echo "usage: install-release.sh [--uninstall] [--portable] [dest]" >&2; exit 1 ;;
+    *)
+      [ "$dest_given" = no ] || { echo "usage: install-release.sh [--uninstall] [--portable] [dest]" >&2; exit 1; }
+      dest="$1"
+      dest_given=yes
+      ;;
+  esac
   shift
+done
+[ "$dest_given" = yes ] && portable=yes
+[ -n "$dest" ] || dest="$HOME/.local/bin"
+os="$(uname -s)"
+arch="$(uname -m)"
+
+# How to run a command as root, or nothing when that is not possible without a terminal prompt.
+as_root() {
+  if [ "$(id -u)" = 0 ]; then
+    "$@"
+  elif command -v sudo >/dev/null 2>&1; then
+    sudo "$@"
+  else
+    return 127
+  fi
+}
+
+# Remove the portable copy and the mod, and the native package unless --portable was given.
+if [ "$mode" = uninstall ]; then
+  pkill -x jev-gateway 2>/dev/null || true
+  status=0
+  if [ "$portable" = no ]; then
+    case "$os" in
+      Linux)
+        if command -v dpkg-query >/dev/null 2>&1 && dpkg-query -W -f='${Status}' jev-code 2>/dev/null | grep -q 'install ok installed'; then
+          as_root apt-get remove -y jev-code || status=1
+          echo "uninstalled the jev-code .deb package"
+        elif command -v rpm >/dev/null 2>&1 && rpm -q jev-code >/dev/null 2>&1; then
+          if command -v dnf >/dev/null 2>&1; then as_root dnf remove -y jev-code || status=1
+          elif command -v yum >/dev/null 2>&1; then as_root yum remove -y jev-code || status=1
+          else as_root zypper --non-interactive remove jev-code || status=1
+          fi
+          echo "uninstalled the jev-code .rpm package"
+        fi
+        ;;
+      Darwin)
+        if command -v pkgutil >/dev/null 2>&1 && pkgutil --pkg-info dev.jev.code >/dev/null 2>&1; then
+          for p in $programs; do as_root rm -f -- "/usr/local/bin/$p" || status=1; done
+          as_root rm -rf -- /usr/local/share/jev-router/mods/jev-orchestrate || status=1
+          as_root rm -f -- /usr/local/share/jev-router/package || status=1
+          as_root rm -rf -- /usr/local/share/doc/jev-code || status=1
+          as_root pkgutil --forget dev.jev.code >/dev/null 2>&1 || status=1
+          echo "uninstalled the jev-code .pkg"
+        fi
+        ;;
+    esac
+  fi
+  mods="${XDG_DATA_HOME:-$HOME/.local/share}/jev-router/mods"
+  for p in $programs; do
+    rm -f -- "$dest/$p" "$dest/.$p.new" "$dest/.$p.old" || status=1
+  done
+  rm -rf -- "$mods/jev-orchestrate" "$mods/jev-orchestrate.new" || status=1
+  echo "removed the portable jev-code programs from $dest and the jev-orchestrate mod from $mods"
+  echo "kept your settings, API key, sessions and audit log (~/.jev-router.env and ~/.local/state/jev-router)"
+  exit "$status"
 fi
-[ "$#" -le 1 ] || { echo "usage: install-release.sh [--portable] [dest]" >&2; exit 1; }
-[ "$#" -eq 1 ] && portable=yes
-dest="${1:-$HOME/.local/bin}"
-case "$(uname -s)-$(uname -m)" in
+
+case "$os-$arch" in
   Linux-x86_64) platform=linux-x86_64 ;;
   Linux-aarch64 | Linux-arm64) platform=linux-aarch64 ;;
   Darwin-x86_64) platform=macos-x86_64 ;;
   Darwin-arm64) platform=macos-aarch64 ;;
-  *) echo "no prebuilt jev-code for $(uname -s)-$(uname -m); build it with scripts/install.sh" >&2; exit 1 ;;
+  *) echo "no prebuilt jev-code for $os-$arch; build it with scripts/install.sh" >&2; exit 1 ;;
 esac
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -42,17 +113,6 @@ fetch_verified() {
   want="$(cut -d ' ' -f 1 "$work/$1.sha256")"
   if command -v sha256sum >/dev/null 2>&1; then got="$(sha256sum "$work/$1" | cut -d ' ' -f 1)"; else got="$(shasum -a 256 "$work/$1" | cut -d ' ' -f 1)"; fi
   [ "$want" = "$got" ] || { echo "checksum mismatch for $1 (expected $want, got $got); nothing was installed" >&2; exit 1; }
-}
-
-# How to run a command as root, or nothing when that is not possible without a terminal prompt.
-as_root() {
-  if [ "$(id -u)" = 0 ]; then
-    "$@"
-  elif command -v sudo >/dev/null 2>&1; then
-    sudo "$@"
-  else
-    return 127
-  fi
 }
 
 # The native package kind and the command that installs a local file of it, for this system.

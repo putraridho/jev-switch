@@ -117,6 +117,7 @@ impl Repl {
             }
             Command::TerminalSetup { install } => self.terminal_setup(install, io),
             Command::Update => self.update(io),
+            Command::Uninstall => self.uninstall(io),
             Command::Shell(command) => self.shell(&command, io).await,
             Command::Note(note) => self.note(&note),
             Command::Resume(query) => self.resume(query.as_deref()),

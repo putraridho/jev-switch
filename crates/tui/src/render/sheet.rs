@@ -3,7 +3,7 @@
 //! `/project check`) are all a [`Sheet`].
 //!
 //! ```text
-//! ━━ COMMANDS ───────────────────────── 1/61
+//! ━━ COMMANDS ───────────────────────── 1/62
 //! › /mo
 //! ────────────────────────────────────────────
 //! MODEL
@@ -85,7 +85,7 @@ pub struct Group {
 pub struct Sheet<'a> {
     /// Set into the bright top rule, in capitals.
     pub title: &'a str,
-    /// Faint, flush right on the top rule (`1/61`, `now opus`, `3 files`).
+    /// Faint, flush right on the top rule (`1/62`, `now opus`, `3 files`).
     pub right: String,
     /// Blank rows between the parts: the setting sheets breathe, menus and cards do not.
     pub airy: bool,
@@ -107,7 +107,7 @@ pub struct Sheet<'a> {
     pub detail: Vec<String>,
     /// Keycap hints on the last row; only keys the screen answers to.
     pub keys: Vec<(&'a str, &'a str)>,
-    /// Faint, flush right on the keys row (`61 commands`).
+    /// Faint, flush right on the keys row (`62 commands`).
     pub keys_right: &'a str,
 }
 

@@ -57,6 +57,8 @@ curl -fsSL https://raw.githubusercontent.com/putraridho/jev-switch/main/dashboar
 irm https://raw.githubusercontent.com/putraridho/jev-switch/main/dashboard/scripts/install-flashboard.ps1 | iex
 ```
 
+Uninstall Flashboard with `--uninstall` on the shell script, or `-Uninstall` on the Windows one.
+
 Then add your Jev API key to `~/.jev-router.env` (on Windows, `%USERPROFILE%\.jev-router.env`):
 
 ```bash
@@ -91,6 +93,10 @@ jev-code -p "explain this codebase"
 To update to the latest version, run `/update` inside jev-code (or `jev-code update`, or `jev-code -u`, from the shell).
 A downloaded release installs the newest GitHub release without rebuilding; a build from a checkout
 updates the checkout.
+
+To uninstall, run `/uninstall` inside jev-code (or `jev-code uninstall`), or `scripts/install.sh --uninstall`
+for a checkout, `scripts/install-release.sh --uninstall` for a release (on Windows,
+`install-release.ps1 -Uninstall`). Your settings, API key, sessions and audit log are kept.
 
 ## Documentation
 
