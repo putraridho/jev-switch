@@ -13,13 +13,32 @@ Opus per turn.
 
 ## Install
 
+**jev-code** (also installs `jev-claude`), on Linux or macOS:
+
 ```bash
-./scripts/install.sh
+curl -fsSL https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.sh | sh
 ```
 
-This builds the local profile and installs `jev-code`, `jev-claude` and the other programs into
-`~/.local/bin`. Prebuilt releases and per-platform details are in the
-[guide](docs/guide.md#install).
+**Flashboard**, the desktop app (see [below](#flashboard)):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/putraridho/jev-switch/main/dashboard/scripts/install-flashboard.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.ps1 | iex
+irm https://raw.githubusercontent.com/putraridho/jev-switch/main/dashboard/scripts/install-flashboard.ps1 | iex
+```
+
+No Rust needed. Each script downloads the newest release, checks its SHA-256 and installs the
+native package or app for your system, asking for `sudo` when the package needs it. Add
+`--portable` (`curl … | sh -s -- --portable`) for a per-user copy in `~/.local/bin` without
+root, or `--uninstall` to remove it. To build from a clone instead, run `./scripts/install.sh`. More in
+the [guide](docs/guide.md#install) and [dashboard/README.md](dashboard/README.md).
+
+You also need at least one provider CLI installed and signed in: Claude Code or Codex.
 
 ## Quick start
 
@@ -29,7 +48,18 @@ jev-code
 ```
 
 Type a request and press Enter. Press `/` for the command list and `Shift-Tab` to switch
-permission modes. To route inside Claude Code instead, run `jev-claude`.
+permission modes. `jev-code doctor` checks your setup and says what to run for each gap; `/update`
+installs a newer version when one is out. To route inside Claude Code instead, run `jev-claude`.
+
+No key is needed. A Jev key (`JEV_API_KEY` in `~/.jev-router.env`) is optional: it adds per-turn
+judgment of task type and difficulty, at the cost of one extra call per turn (see below).
+
+## Flashboard
+
+Flashboard is a small desktop app for Linux, macOS and Windows that shows how much of your
+Claude, Codex, Antigravity and DeepSeek plans you have used. Its chat runs the same routing engine
+as jev-code, and you can switch sessions while a turn keeps working. Settings › About checks for
+updates.
 
 ## Data flow & privacy
 
@@ -56,6 +86,7 @@ Other network calls jev-router makes on its own:
 | Call | When | Turn it off |
 |---|---|---|
 | Update check (GitHub release lookup, or `git fetch` for a source checkout) | at most once a day, at startup | `JEV_UPDATE_CHECK=off` |
+| Flashboard update check (GitHub release lookup) | only when you press **Check for updates**, or once after startup if you turn on automatic checks (off by default) | leave it off |
 | DeepSeek balance (`api.deepseek.com`) | only if `DEEPSEEK_API_KEY` is set | remove the key |
 | Skill registry (`skills.sh`, GitHub) | only when you browse `/skill` | `JEV_SKILLS_REGISTRY=off` |
 | Anthropic API, via the local gateway | `jev-claude` only: it relays Claude Code's own requests and login | — |

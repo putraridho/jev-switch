@@ -103,6 +103,7 @@ upgrade.
       bug/feature issue templates, PR template.
 - [~] **P0.3 Fix the README front door.** Done except the hero GIF (needs a real recorded
       turn). Data-flow section fact-checked against the code: lists every outbound call.
+      README leads with the `curl … install-release.sh | sh` one-liner (2026-12-08).
       One product story and one install command; a hero
       screenshot or 20-second GIF of a real turn; a plain-English data-flow section that names
       `api.typesafe.ai`, says what leaves the machine, and shows how to run with zero external
