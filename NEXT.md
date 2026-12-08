@@ -1,9 +1,255 @@
-# Next actions (handoff, 2026-11-17)
+# Next actions
 
-Where the work stands and what to do next. Written at the end of a long Claude Code
-session so the work can continue from `jev-code`. Read this whole file first.
+> **Current plan: section 0 (2026-12-08).** It supersedes the 2026-11-17 handoff in
+> sections 1–6; those are kept for history. The workspace is now on `crates/` and
+> Flashboard 0.2.1 has shipped, so the old “state” table is stale.
 
-## 1. State right now
+## 0. Current plan (2026-12-08): prove routing value, then choose the surface
+
+> Three independent reviews — DeepSeek, two OpenAI models (GPT-6.1 Sol, GPT-6 Astra), and
+> Gemini 4 Neon — agree on the big calls: **do not fork T3**, **do not build the Rust
+> daemon/shared-thread/web control plane in parallel with ACP**, and **prove routing before
+> adding surfaces**. Gemini adds the sharpest correction: our “moat” cannot be a required
+> third-party classifier key, and a `jev-acp` wrapper that only falls back to Claude-only is
+> worthless inside T3, which already runs Claude/Codex/Antigravity/Grok natively.
+
+### 0.1 Review outcome
+
+| Question | Original DeepSeek plan | OpenAI (both) | Gemini 4 Neon | Current decision |
+|---|---|---|---|---|
+| Fork T3? | No | No | No | **No** |
+| Bounded `jev-acp` spike? | Yes, 2 weeks | Yes, 10 days, stdio | Yes, 10 days, 2+ ACP hosts | **Yes, 10 days** |
+| Build Rust daemon + shared threads + web client in parallel? | Yes | **No — pause** | **No — pause** | **Paused** |
+| No-key strategy | Claude-only fallback | Claude-only | **Zero-key routing value first** | **Quota-spillover + local rules first** |
+| TypeSafe Jev | The moat | Optional | **Optional pluggable classifier** | **Optional precision upgrade** |
+| Flashboard path | Headless server + shared thread | Narrow | Diff/PR on the existing embedded engine | **Narrow fallback first** |
+
+Consensus: **T3 is a compatibility target, not our codebase.** `jev-claude` is the template —
+it routes inside stock Claude Code without rebuilding Claude Code. `jev-acp` is the
+multi-provider equivalent: route inside T3/Zed/other ACP hosts without rebuilding their UI.
+
+Review memos: `target/t3-research/review-gpt61.md`, `target/t3-research/review-gpt6astra.md`;
+Gemini’s is in `.jev/handoff/deepseek.md`.
+
+### 0.2 The corrected bet
+
+- Our defensible IP is the **local decision and continuity layer**, not the classifier API:
+  quota-aware failover, warm-cache protection, switch gating, stickiness, learned outcomes,
+  privacy-redacted handoffs, transparent routing, and cross-provider orchestration.
+- **TypeSafe Jev is an optional precision upgrade, not the moat.** It must be opt-in, named
+  plainly (`api.typesafe.ai`), and replaceable by a local heuristic or a cheap/local model.
+- T3 already ships pooled subscription limits and portable provider handoffs. Do not claim
+  those as unique; compete on **zero-key local routing value and continuity**.
+- Copy T3’s loop only after routing value and ACP viability are proven. Building the loop
+  first hides a weak routing proposition behind months of UI work.
+
+### 0.2b Surface roles (explicit)
+
+**One sentence:** `jev-code` proves routing, Flashboard reports it, `jev-acp` exports it,
+`jev-claude` embeds it, T3 borrows it, and the daemon/web client wait.
+
+No surface is abandoned. Each has a job, and the 30-day gate decides which one grows.
+
+**Branch legend:** **A** = ACP + TUI wins; **B** = routing wins but ACP hits hard ceilings;
+**C** = auto-routing loses; **D** = native control plane justified later; **F** = fork
+(last resort).
+
+| Surface | Role | During the 30-day gate | After the gate |
+|---|---|---|---|
+| **`jev-code`** (TUI) | Primary terminal agent, reference client, product identity. Keeps `/diff`, `/commit`, `/pr`, `/undo`, approvals and orchestration. | Gets P0.4 zero-key routing and P0.5 provider truth. Runs the Phase 2 baseline/trials. Keep stable; no new surface. | **A:** flagship. **B:** flagship; Flashboard gets the narrow last mile. **C:** keep stable and fix routing before any UI. **D:** client of the shared engine. **F:** remains the main product, not the fork. |
+| **Flashboard** (`jev-dashboard`) | Usage/routing companion and desktop instrument; keeps its chat. Not a T3 clone. | Bug fixes and usage accuracy only. **No** daemon, shared live thread, PR clone, remote/mobile expansion. | **A:** narrow usage/routing companion. **B:** add diff review + commit/PR on the **existing embedded engine** (`engine_bridge.rs`); no daemon. **C:** no expansion. **D:** client of the headless engine. **F:** not the fork. |
+| **`jev-acp`** (new) | Protocol-standard ACP meta-agent; exports Jev routing to T3, Zed, Neovim, JetBrains. | 10-day stdio spike only. Two hosts. Five acceptance tests. No HTTP/WS, no daemon. | **A:** harden as the universal adapter. **B:** freeze as best-effort and document ceilings. **C:** stop. **D:** one transport for the shared engine. |
+| **`jev-claude`** (gateway) | Routes inside stock Claude Code without rebuilding its UI; the template for `jev-acp`. | Maintain only; no scope expansion. Reuse zero-key routing/continuity improvements. | All branches: supported gateway. **D:** client of the shared engine. |
+| **Engine / `jev-router` crates** | Routing, judgment, continuity, failover, orchestration core. Not a user surface. | P0.4 zero-key routing, P0.5 provider truth, ACP wrapper. No headless daemon. | **A/B/C:** shared core for every client. **D:** add the headless server/daemon. |
+| **T3 Code** | Guest/compatibility client, not our codebase. | Test host only. No fork, no T3 code import, no T3 branding. | **A:** supported compatibility target. **B:** document the ceilings; do not fork yet. **C:** no claim. **D:** one client among several. |
+| **Native web/remote client** | Future control-plane surface. | **Not built.** | **D only**, after evidence. |
+| **T3 fork** | Separate product, not an adaptation of `jev-code`. | **No.** | **F only**, with proven demand, a concrete blocker, and dedicated TS/Electron/Expo maintenance. |
+
+**Explicit non-roles:**
+
+- `jev-code` is **not** being replaced by T3 or Flashboard.
+- Flashboard is **not** the primary agent and **not** getting a T3-style daemon/PR/remote
+  clone during the gate.
+- `jev-acp` is **not** a T3-only plugin; it must work in at least two ACP hosts.
+- T3 is **not** the product, the codebase, or the brand; it is one compatibility target.
+- The native daemon/web client is **not** current work; it is gated backlog.
+- `jev-chat`, `ask`, `route`, `tune`, and `delegate_mcp` are support/debug/calibration tools,
+  not new surfaces: keep them working, do not expand them during the gate.
+
+### 0.3 The zero-key value cliff
+
+Inside T3, a user already has Claude, Codex, Antigravity and Grok. If adding `jev-acp` only
+produces “Claude-only because no Jev key,” Jev adds latency and a wrapper for zero benefit.
+If it requires a separate TypeSafe key and prompt egress just to route between subscriptions
+the user already pays for, conversion collapses.
+
+**Zero-key routing must ship before the ACP spike:**
+
+- **Quota spillover:** when Claude’s window is exhausted, route/fail over to Codex or
+  Antigravity automatically.
+- **Local rule routing:** security-sensitive work, effort level, task size, explicit pin,
+  provider availability, and cooldowns.
+
+**Zero-key does not mean “all routing is free.”** It means the product has value before the
+classifier key, with no prompt egress to a routing service by default. Jev judgment is the
+upgrade.
+
+### 0.4 Phase 0 — days 1–6: front door + zero-key routing (no new surfaces)
+
+- [ ] **P0.1 Add a license.** `LICENSE` at the repo root: MIT (recommended) or Apache-2.0.
+      Correct the old wording: without a license, GitHub still permits viewing and
+      on-platform forks; what we lack is a broad grant to modify, distribute, and reuse.
+      Add the license anyway.
+- [ ] **P0.2 Add contributor files.** `CONTRIBUTING.md`, `SECURITY.md`,
+      `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md`. Say plainly whether we
+      want bug fixes, features, or forks.
+- [ ] **P0.3 Fix the README front door.** One product story and one install command; a hero
+      screenshot or 20-second GIF of a real turn; a plain-English data-flow section that names
+      `api.typesafe.ai`, says what leaves the machine, and shows how to run with zero external
+      classifier calls.
+- [ ] **P0.4 Make zero-key routing real.** Remove the hard `JEV_API_KEY` exit in
+      `crates/tui/src/app/code/setup.rs`. Implement quota-spillover/failover and local rule
+      routing with no Jev key. Jev judgment becomes the optional precision upgrade. This is
+      more than “start Claude-only”; it is the product’s first proof of value.
+- [ ] **P0.5 Route only to verified CLIs by default.** Claude and Codex are the only fully
+      verified defaults today. Run one full Antigravity turn and record it before enabling
+      auto-route there; mark Gemini and Grok beta/opt-in until they have a real-CLI row. Never
+      auto-select an unverified adapter.
+- [ ] **P0.6 Keep trust on by default.** No default telemetry or third-party analytics; no
+      reading other tools’ sign-in files or credentials; approvals on by default. T3’s
+      Nov 2026 unsalted-hash incident is the cautionary tale.
+- [ ] **P0.7 Record the baseline and recruit 5 users.** Fixed-provider tasks: completion,
+      interventions, latency, quota interruptions. Recruit developers already paying for at
+      least two subscriptions. One star is not a feedback loop.
+
+**Exit:** a stranger can install, start without a key, get quota-spillover or rule-based
+routing, understand exactly what leaves the machine, and reproduce one useful routed turn.
+
+### 0.5 Phase 1 — days 7–16: strict 10-day ACP stdio spike (pause everything else)
+
+Do **not** build a daemon, shared live thread, web client, remote access, per-thread
+worktrees, or PR clone during this phase. The host owns the workspace and worktree.
+
+- [ ] **P1.1 Add `src/bin/acp.rs`.** A thin stdio ACP server around the existing
+      `Engine::run` + `Ui` port. No HTTP/WS, no new daemon. Claude and Codex only initially.
+      Use the host’s supplied directory; do not spawn nested worktrees.
+- [ ] **P1.2 Test two ACP hosts.** T3 Code plus Zed, Neovim, or JetBrains. This keeps the
+      boundary protocol-standard instead of T3-only.
+- [ ] **P1.3 Pass five hard acceptance tests before showing anyone:**
+      1. **Handoff & rollback:** Claude → Codex → Claude; then T3 checkpoint rollback. Stale
+         internal provider session IDs must be invalidated so a returning CLI cannot
+         hallucinate reverted edits.
+      2. **Permission honesty:** if the host is in Auto/Full access and Jev’s policy requires
+         human approval, warn or refuse. No silent permission laundering.
+      3. **Side-effect failover:** a failure after partial file edits must not blindly replay
+         destructive tool calls on the fallback provider.
+      4. **Visible routing identity:** every turn names the provider/model, reason, cache-switch
+         cost, and failover status in the host UI.
+      5. **Quota visibility:** prototype T3’s HTTP quota source instead of assuming a fork.
+         Verify attribution and double counting; ACP usage is not subscription quota.
+- [ ] **P1.4 Publish a compatibility table.** Transcript ownership, cancellation, approvals,
+      modes, restart, rollback, routing display, usage/quota. Unsupported behavior is explicit,
+      not “best effort.”
+
+**Exit:** a real task runs in T3 and one other ACP host; the five tests pass; the routing
+decision is visible; permissions are honest; no hidden history transfer.
+
+### 0.6 Phase 2 — days 17–25: real-repo trials
+
+- [ ] **P2.1 Split real tasks** between `jev-code` (TUI), `jev-acp` (in T3/Zed), and a manual
+      single-provider baseline.
+- [ ] **P2.2 Measure** quota exhaustion avoided, handoff regressions, latency overhead,
+      override rate (`/model`), and whether users voluntarily keep auto-routing on after day 3.
+- [ ] **P2.3 Watch what the host actually renders**, not what Jev emits. If users cannot see or
+      understand the route, the identity is lost regardless of the engine.
+
+**Exit:** evidence that routing beats, matches, or loses to fixed-provider execution on real
+tasks — not a demo.
+
+### 0.7 Phase 3 — days 26–30: kill the losing track
+
+- [ ] **P3.1 If ACP + TUI wins:** make `jev` the universal routing/failover/orchestration
+      meta-agent (`jev-acp` + `jev-code` + `jev-claude`); keep Flashboard narrowly as a
+      usage/routing companion. Cut the daemon/web/PR-clone roadmap permanently.
+- [ ] **P3.2 If routing wins but ACP hits hard ceilings:** freeze ACP as best-effort and add
+      **only** diff review + commit/PR to Flashboard’s **existing embedded engine**
+      (`dashboard/crates/chat-io/src/engine_bridge.rs`). Defer the HTTP/WS daemon and remote
+      mobile until retention proves it.
+- [ ] **P3.3 If users turn auto-routing off:** stop UI expansion altogether and fix the
+      routing/failover proposition first.
+- [ ] **P3.4 Fork only as a last resort.** Required together: proven pull for a Jev-branded
+      desktop+mobile control plane, a concrete ACP/upstream blocker, and dedicated
+      TypeScript/Electron/Expo release maintenance. “ACP was awkward” is not enough.
+
+**Exit:** one investment, chosen by evidence; the other tracks explicitly killed or frozen.
+
+### 0.8 Gated later (do not start before the 30-day gate)
+
+These are real, valuable directions. They are **not** the current plan; they are the backlog
+if the gate says the native surface is the bottleneck.
+
+- **Native control plane:** headless Rust server, shared live TUI/Flashboard thread,
+  per-thread worktrees, web client, remote approvals, PR watch/merge. This is several product
+  programs, not “copy the loop.”
+- **Flashboard escalation:** if ACP fails but users want routing, add diff + commit/PR to the
+  existing embedded engine first; no daemon required.
+- **T3 surface (deferred):** browser tabs/devices, voice, read-aloud, SnapShots, guest links,
+  scheduled tasks/workflows, issue-tracker integrations, PR review guides/stacks, multi-repo,
+  linked environments, themes/i18n/managed policy.
+- **Fork:** a separate T3-like product, not an adaptation of `jev-code`. Freeze a T3 tag,
+  rebrand, add one `provider-jev` adapter, strip telemetry/T3 Connect, change defaults, and
+  own the maintenance. Budget months, not weeks.
+
+### 0.9 What we will not do
+
+- **Not** fork T3 now.
+- **Not** run ACP and the broad Rust control-plane build in parallel.
+- **Not** treat `api.typesafe.ai` or a Jev API key as the moat.
+- **Not** ship a zero-value `jev-acp` that only says “Claude-only.”
+- **Not** default to telemetry, Full access, or credential-file reads.
+- **Not** chase ten providers, Electron/Expo, cloud hosting, team/SSO, or a T3 feature clone.
+- **Not** call a fork an “adaptation”; it is a separate product with a separate budget.
+
+### 0.10 Open decisions
+
+1. **License:** MIT (recommended) or Apache-2.0?
+2. **Zero-key routing policy:** quota-spillover + local rules (recommended); how much
+   heuristic work before the ACP spike?
+3. **Second ACP host:** Zed, Neovim, or JetBrains for the protocol-standard test?
+4. **Flashboard fallback:** allow the narrow diff/commit/PR panel on the existing embedded
+   engine if ACP ceilings appear? (Recommended yes.)
+5. **TypeSafe Jev:** optional precision upgrade (recommended) vs required.
+6. **Fork gate:** what evidence and maintenance capacity would justify it?
+7. **T3 relationship:** compatibility target (recommended), not codebase.
+
+### 0.11 Success metrics and stop rules
+
+- **Routing vs fixed provider:** completed work, human interventions, elapsed time,
+  subscription availability, override rate, day-3 retention.
+- **ACP:** five acceptance tests pass; route visible; permissions honest; no stale-session
+  corruption; usage attribution understood.
+- **Stop/pivot:** fixed provider wins, ACP corrupts history, permission semantics cannot be
+  made honest, or routing costs erase its quality/availability benefit.
+- **Native evidence:** repeat users keep auto-routing on, choose Jev over stock agents, and
+  abandon ACP specifically because of unfixable protocol limits.
+- **TypeSafe-required evidence:** controlled A/B shows the classifier beats local
+  quota/heuristic routing enough that users willingly configure and pay for a separate key.
+
+### 0.12 Sequencing
+
+| Days | Work | Exit |
+|---|---|---|
+| 1–6 | License, README/data flow, zero-key routing, verified providers, 5 users, baseline | A stranger can install and get value without a Jev key. |
+| 7–16 | ACP stdio spike, two hosts, five acceptance tests, compatibility table | Real task in T3 + one other host; honest permissions; visible routing. |
+| 17–25 | Real-repo trials: TUI vs ACP vs fixed provider | Data on completion, interventions, latency, quota, retention. |
+| 26–30 | Kill losing track; choose one investment | One path, explicit kill/freeze for the others. |
+
+**First five tasks:** P0.1 license → P0.3 README/data flow → P0.4 zero-key routing →
+P0.5 verified providers → P0.7 baseline + 5 users. **Do not start P1.1 before P0.4 works.**
+
+---
+
+## 1. State at the 2026-11-17 handoff (historical)
 
 | Stream                                                                                                                            | Branch / place                                                                                   | State                                                                                                                                              |
 | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -21,7 +267,7 @@ key), grok ✕ (not installed). Antigravity print mode was verified live once (`
 `{"event":"result","result":{"status":"SUCCESS","response":...}}`), matching the adapter.
 A full `jev-code` turn routed to Antigravity has NOT been run yet.
 
-## 2. Decisions waiting for the user
+## 2. Decisions from the 2026-11-17 handoff (historical; superseded by 0.10)
 
 1. **jev-code**: run code review round 4 on the latest fixes (`/code-review high` on
    `86cd09e..master`), or stop here?
@@ -40,7 +286,7 @@ A full `jev-code` turn routed to Antigravity has NOT been run yet.
 6. Optional small feature: attach the `jev` delegate MCP server in `jev-claude` so Claude
    Code can hand sub-tasks to Codex/Antigravity workers on the user's subscriptions.
 
-## 3. Next actions, in order (once the user decides)
+## 3. Next actions from the 2026-11-17 handoff (historical; superseded by 0.4–0.7)
 
 ### A. jev-code (if round 4 is wanted)
 
