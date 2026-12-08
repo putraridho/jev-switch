@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.2
+
+Chat starts in Auto with Orchestrate on and remembers your choices.
+
 - **Chat starts in Auto mode with Orchestrate on, and remembers your choices.** A new install opens the composer in Auto (edits and commands run without asking) with Orchestrate switched on and the router picking the model. The mode, the Orchestrate switch and the model pin you choose are saved and come back for every new session and after a restart. Your other settings (theme, zoom, panel sizes, hidden providers and the rest) now also show as you left them right after a restart, instead of their defaults until the first change.
 
 ## 0.2.1

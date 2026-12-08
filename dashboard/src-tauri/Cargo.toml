@@ -1,6 +1,6 @@
 [package]
 name = "jev-dashboard"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 publish = false
 description = "Flashboard: the Jev usage dashboard (Tauri shell: window, tray, notifications)."
