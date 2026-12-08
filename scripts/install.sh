@@ -55,4 +55,4 @@ case ":$PATH:" in
   *":$dest:"*) ;;
   *) echo "note: $dest is not on your PATH; add it to run jev-code from anywhere" ;;
 esac
-echo "next: cp .jev-router.env.example ~/.jev-router.env && chmod 600 ~/.jev-router.env, add your JEV_API_KEY, then run: jev-code doctor"
+echo "next: cp .jev-router.env.example ~/.jev-router.env && chmod 600 ~/.jev-router.env, optionally add JEV_API_KEY, then run: jev-code doctor"

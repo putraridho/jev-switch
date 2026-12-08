@@ -1,109 +1,76 @@
 # jev-router
 
-A terminal coding agent that routes each turn to the best available model across Claude Code,
-Codex, Antigravity, Grok and DeepSeek, using the subscriptions you already have.
+A routing layer for coding agents.
 
-- **`jev-code`**: the coding agent. It picks a provider per task, fails over when one hits its limit, and can hand a big task to a top-model planner that splits it across cheaper workers.
-- **`jev-claude`**: Claude Code with a model that switches between Haiku, Sonnet and Opus per turn.
-- **Flashboard** ([`dashboard/`](dashboard/)): a desktop app showing every subscription's plan usage in one place, with a chat that shares its history with `jev-code`.
+**`jev-code`** is a terminal coding agent that sends each turn to the best provider CLI you can
+actually use — Claude Code and Codex by default, with Antigravity (Gemini), Grok and DeepSeek in
+beta — on the subscriptions you already have, and fails over to the next one when a provider
+hits its limit. It needs no API key of its own. **`jev-claude`**
+is a smaller gateway that routes inside stock Claude Code, switching between Haiku, Sonnet and
+Opus per turn.
 
-## Requirements
+<!-- hero: 20s GIF of a real routed turn (TODO) -->
 
-- macOS, Linux, or Windows (native Windows is experimental; see [Platforms](docs/platforms.md))
-- `git` (and Rust 1.83+ if building from source)
-- A Jev API key
-- At least one provider CLI, installed and logged in (`claude`, `codex`, `agy`, or `grok`), or an API key (`GEMINI_API_KEY`, `XAI_API_KEY`, or `DEEPSEEK_API_KEY`) in your shell or `~/.jev-router.env` (a key set there is used even if you are also logged in)
-
-## Installation
-
-Download the newest prebuilt release (no Rust required). The script installs the native package for
-your system (`.deb` on Debian/Ubuntu, `.rpm` on Fedora, `.pkg` on macOS, `.msi` on 64-bit and 32-bit
-Windows); you can also download those yourself from the [releases page](https://github.com/putraridho/jev-switch/releases),
-whose notes list which file is for which system. Details: [Install](docs/guide.md#install).
-
-**macOS / Linux:**
+## Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.sh | sh
-```
-
-**Windows (experimental, PowerShell):**
-
-```powershell
-irm https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.ps1 | iex
-```
-
-**Or build from source:**
-
-```bash
-git clone git@github.com:putraridho/jev-switch.git
-cd jev-switch
 ./scripts/install.sh
 ```
 
-### Flashboard (desktop app)
+This builds the local profile and installs `jev-code`, `jev-claude` and the other programs into
+`~/.local/bin`. Prebuilt releases and per-platform details are in the
+[guide](docs/guide.md#install).
 
-Flashboard is installed separately from `jev-code` (its releases are tagged `flashboard-vX.Y.Z` with native `.deb`/`.rpm`/`.AppImage` for Linux x86_64 and ARM64, `.dmg` for Intel and Apple Silicon Macs, and `.exe`/`.msi` for 64-bit and 32-bit Windows; see [`dashboard/README.md`](dashboard/README.md)):
-
-**Linux / macOS:**
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/putraridho/jev-switch/main/dashboard/scripts/install-flashboard.sh | sh
-```
-
-**Windows (PowerShell):**
-
-```powershell
-irm https://raw.githubusercontent.com/putraridho/jev-switch/main/dashboard/scripts/install-flashboard.ps1 | iex
-```
-
-Uninstall Flashboard with `--uninstall` on the shell script, or `-Uninstall` on the Windows one.
-
-Then add your Jev API key to `~/.jev-router.env` (on Windows, `%USERPROFILE%\.jev-router.env`):
-
-```bash
-printf 'JEV_API_KEY=your-key-here\n' > ~/.jev-router.env
-chmod 600 ~/.jev-router.env
-```
-
-Check the setup with `jev-code doctor`.
-
-## Usage
+## Quick start
 
 ```bash
 cd your-project
 jev-code
 ```
 
-Type a request and press Enter. Type `/` to see all commands, and press `Shift-Tab` to switch
-between permission modes (`ask`, `edit`, `plan`, `auto`). Scroll the chat with the mouse wheel or
-`PageUp`/`PageDown`; drag to select and copy, double-click to copy a word, click a link to open it
-(or run with `JEV_INLINE=1` for your terminal's own scrollback).
+Type a request and press Enter. Press `/` for the command list and `Shift-Tab` to switch
+permission modes. To route inside Claude Code instead, run `jev-claude`.
 
-With `/orchestrate on` (the default), a request Jev judges to be several independent pieces is
-planned by a top model (Opus, Fable or GPT Sol) that hands the pieces to cheaper workers. Click a
-worker's id above the input box, or type `/worker`, to watch it work.
+## Data flow & privacy
 
-To run a single prompt from a script:
+Each turn's prompt and context go to whichever provider CLI the turn is routed to — that is the
+model actually doing the work, on a subscription you already have. By default `jev-code` routes
+only to the CLIs verified end to end (Claude Code and Codex); Antigravity, Grok and DeepSeek are
+beta and are picked automatically only if you name them in `JEV_BETA_PROVIDERS` (a pin with
+`/model` reaches them any time).
 
-```bash
-jev-code -p "explain this codebase"
-```
+**No key, no classifier calls.** With neither `JEV_API_KEY` nor `TYPESAFE_API_KEY` set, nothing
+goes to a routing service. Routing then uses local rules: it starts on Claude Sonnet and keeps
+to the model it is on, moves to the security models on strong security keywords, steers away
+from Claude when its plan is nearly used up, hands a turn to the next provider when one hits its
+limit or fails, and follows cooldowns and your `/model` pin. What a key adds is per-turn judgment
+of task type and difficulty.
 
-To update to the latest version, run `/update` inside jev-code (or `jev-code update`, or `jev-code -u`, from the shell).
-A downloaded release installs the newest GitHub release without rebuilding; a build from a checkout
-updates the checkout.
+**With a key, one extra call per turn.** jev-router asks the Jev judgment service at
+`api.typesafe.ai` to classify the turn (task type, difficulty, security). `jev-code` sends the
+prompt and a short recent context with detected secrets masked. `jev-claude` currently sends the
+prompt and recent context **unmasked**.
 
-To uninstall, run `/uninstall` inside jev-code (or `jev-code uninstall`), or `scripts/install.sh --uninstall`
-for a checkout, `scripts/install-release.sh --uninstall` for a release (on Windows,
-`install-release.ps1 -Uninstall`). Your settings, API key, sessions and audit log are kept.
+Other network calls jev-router makes on its own:
+
+| Call | When | Turn it off |
+|---|---|---|
+| Update check (GitHub release lookup, or `git fetch` for a source checkout) | at most once a day, at startup | `JEV_UPDATE_CHECK=off` |
+| DeepSeek balance (`api.deepseek.com`) | only if `DEEPSEEK_API_KEY` is set | remove the key |
+| Skill registry (`skills.sh`, GitHub) | only when you browse `/skill` | `JEV_SKILLS_REGISTRY=off` |
+| Anthropic API, via the local gateway | `jev-claude` only: it relays Claude Code's own requests and login | — |
+
+There is no telemetry or analytics. jev-router does not copy, store or send your provider logins.
+To know what it can route to, it reads `~/.codex/auth.json` (sign-in type and plan), checks that
+the other CLIs' login files exist, and reads the CLIs' MCP config files to list your MCP servers.
+Details are in the [guide](docs/guide.md) and the [security policy](SECURITY.md).
 
 ## Documentation
 
-- [Guide](docs/guide.md): commands, configuration, providers and how routing works
-- [Keyboard shortcuts](docs/shortcuts.md)
-- [Platforms](docs/platforms.md): macOS, Linux and experimental Windows support
+- [Guide](docs/guide.md) — commands, configuration, providers and how routing works
 - [Changelog](CHANGELOG.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security](SECURITY.md)
 
 ## License
 

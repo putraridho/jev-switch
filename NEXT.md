@@ -98,22 +98,32 @@ upgrade.
 
 - [x] **P0.1 Add a license.** Done: Apache-2.0 (`LICENSE` + `NOTICE` at the repo root,
       `license = "Apache-2.0"` on every workspace crate and the Flashboard bundle).
-- [ ] **P0.2 Add contributor files.** `CONTRIBUTING.md`, `SECURITY.md`,
-      `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md`. Say plainly whether we
-      want bug fixes, features, or forks.
-- [ ] **P0.3 Fix the README front door.** One product story and one install command; a hero
+- [x] **P0.2 Add contributor files.** Done (2026-12-08, uncommitted): `CONTRIBUTING.md`
+      (bug fixes welcome, features gated, no T3 fork), `SECURITY.md` (private advisory flow),
+      bug/feature issue templates, PR template.
+- [~] **P0.3 Fix the README front door.** Done except the hero GIF (needs a real recorded
+      turn). Data-flow section fact-checked against the code: lists every outbound call.
+      One product story and one install command; a hero
       screenshot or 20-second GIF of a real turn; a plain-English data-flow section that names
       `api.typesafe.ai`, says what leaves the machine, and shows how to run with zero external
       classifier calls.
-- [ ] **P0.4 Make zero-key routing real.** Remove the hard `JEV_API_KEY` exit in
+- [x] **P0.4 Make zero-key routing real.** Done (2026-12-08, uncommitted): `jev-code`,
+      `jev-claude` and the delegate start without a key and route on local rules; doctor shows
+      a missing key as Info. Verified with the full gate and a no-key `-p` PTY turn. Remove the hard `JEV_API_KEY` exit in
       `crates/tui/src/app/code/setup.rs`. Implement quota-spillover/failover and local rule
       routing with no Jev key. Jev judgment becomes the optional precision upgrade. This is
       more than “start Claude-only”; it is the product’s first proof of value.
-- [ ] **P0.5 Route only to verified CLIs by default.** Claude and Codex are the only fully
+- [~] **P0.5 Route only to verified CLIs by default.** Code done: `ProviderId::verification`,
+      default chains are Claude + Codex only, `JEV_BETA_PROVIDERS=<list>|all` opts beta
+      providers in for routing, failover and workers; pins and `JEV_CHAINS` reach all. Still
+      open: the recorded live Antigravity turn that would promote it to verified. Claude and Codex are the only fully
       verified defaults today. Run one full Antigravity turn and record it before enabling
       auto-route there; mark Gemini and Grok beta/opt-in until they have a real-CLI row. Never
       auto-select an unverified adapter.
-- [ ] **P0.6 Keep trust on by default.** No default telemetry or third-party analytics; no
+- [ ] **P0.6 Keep trust on by default.** Findings 2026-12-08: no telemetry (ok); but
+      `~/.codex/auth.json` is read (plan from the ID token), MCP config files are read, and
+      `jev-claude`'s gateway sends prompts to Jev **unmasked** (jev-code masks). Docs now say
+      so; fixing the gateway redaction is the open work. No default telemetry or third-party analytics; no
       reading other tools’ sign-in files or credentials; approvals on by default. T3’s
       Nov 2026 unsalted-hash incident is the cautionary tale.
 - [ ] **P0.7 Record the baseline and recruit 5 users.** Fixed-provider tasks: completion,

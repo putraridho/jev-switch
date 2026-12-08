@@ -154,7 +154,7 @@ if [ -n "$native" ]; then
       echo "note: an older jev-code is in $HOME/.local/bin and may come first on PATH; remove it with:"
       echo "  rm -f $HOME/.local/bin/jev-code $HOME/.local/bin/jev-ask $HOME/.local/bin/jev-delegate-mcp $HOME/.local/bin/jev-chat $HOME/.local/bin/jev-gateway $HOME/.local/bin/jev-claude"
     fi
-    echo "next: add your JEV_API_KEY to ~/.jev-router.env (chmod 600), then run: jev-code doctor"
+    echo "next: run jev-code doctor (a JEV_API_KEY in ~/.jev-router.env, chmod 600, is optional)"
     exit 0
   fi
   echo "note: release $tag has no .$native for $platform; using the portable archive"
@@ -178,4 +178,4 @@ case ":$PATH:" in
   *":$dest:"*) ;;
   *) echo "note: $dest is not on your PATH; add it to run jev-code from anywhere" ;;
 esac
-echo "next: add your JEV_API_KEY to ~/.jev-router.env (chmod 600), then run: jev-code doctor"
+echo "next: run jev-code doctor (a JEV_API_KEY in ~/.jev-router.env, chmod 600, is optional)"

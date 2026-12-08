@@ -4,6 +4,9 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **jev-code, jev-claude and orchestration start without a Jev key.** Before, `jev-code` refused to start without `JEV_API_KEY`, and `jev-claude` and the delegate tool behind orchestration refused too. Now they run on local rules: a session starts on Claude Sonnet and keeps to the model it is on, moves to the security models on strong security keywords, steers away from Claude when its plan is nearly used up, hands a turn to the next provider when one hits its limit or fails, and follows cooldowns and your `/model` pin. Without a key there is no per-turn note that Jev is unavailable. Nothing is sent to `api.typesafe.ai` unless `JEV_API_KEY` or `TYPESAFE_API_KEY` is set; with a key, Jev's judgment refines each choice as before. `jev-code doctor` now lists a missing key as information, not a problem.
+- **Automatic routing picks only verified providers unless you opt in to the beta ones.** Claude Code and Codex are verified end to end; Antigravity (Gemini), Grok and DeepSeek are beta. Routing, failover and orchestration workers now pick a beta provider only if you name it in the new `JEV_BETA_PROVIDERS` setting (for example `JEV_BETA_PROVIDERS=antigravity,grok,deepseek`, or `all`). A `/model` pin, something you ask for in a message, or a `JEV_CHAINS` list still reaches every provider; a beta model you pinned is not kept once you go back to `/model auto`. When only beta providers are ready, the error and `jev-code doctor` name the setting to add. **If you used Antigravity, Grok or DeepSeek through automatic routing or as workers, set `JEV_BETA_PROVIDERS` to keep that.**
+
 ## 1.37.0
 
 Routing does what you ask, uninstall from anywhere, and an open-source licence.

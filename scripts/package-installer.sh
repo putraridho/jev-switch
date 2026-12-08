@@ -187,8 +187,8 @@ EOF
   cat > "$work/pkg/resources/conclusion.html" <<'EOF'
 <html><body style="font-family: -apple-system, sans-serif">
 <p>jev-code, jev-claude and their helpers are installed in <code>/usr/local/bin</code>.</p>
-<p>Next: put your Jev API key in <code>~/.jev-router.env</code> as <code>JEV_API_KEY=...</code>
-(<code>chmod 600</code> it), then run <code>jev-code doctor</code> in Terminal.</p>
+<p>Next: run <code>jev-code doctor</code> in Terminal. A Jev API key is optional: put it in
+<code>~/.jev-router.env</code> as <code>JEV_API_KEY=...</code> and <code>chmod 600</code> it.</p>
 <p>To update later, install the newer .pkg from the releases page.</p>
 </body></html>
 EOF

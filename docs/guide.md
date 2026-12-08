@@ -43,7 +43,7 @@ reasoning, unclear}` with described criteria — never "which model".
 ## Calibration and the chat REPL
 
 ```bash
-export TYPESAFE_API_KEY=...        # Jev (JEV_API_KEY also works)
+export TYPESAFE_API_KEY=...        # optional: Jev judgment (JEV_API_KEY also works)
 # Claude runs through Claude Code (`claude -p`) on your subscription — no API key.
 
 # 1) Calibrate the threshold from your labeled cases (no guessing)
@@ -71,8 +71,8 @@ non-loopback `JEV_GATEWAY_ADDR` is refused unless `JEV_GATEWAY_ALLOW_REMOTE=1`.
 
 **Delegate tool.** When `jev-delegate-mcp` is installed, `jev-claude` also attaches it to Claude
 Code as the MCP server `jev` (`mcp__jev__delegate`, `wait`, `show_diff`, `merge`, `discard`, `undo`): Claude can
-hand a self-contained piece of work to a worker on your other subscriptions (Codex, Antigravity,
-...); edits run in their own git worktree and are auto-merged when the project's tests pass
+hand a self-contained piece of work to a worker on your other subscriptions (Codex, and the beta
+providers you opt in with `JEV_BETA_PROVIDERS`); edits run in their own git worktree and are auto-merged when the project's tests pass
 (otherwise Claude reads the diff and merges it), exactly as in `jev-code`
 (see "Orchestration across providers"; Jev picks the worker, the tool has no model parameter).
 Claude Code asks before each use like any MCP tool. The server's config is written to
@@ -277,7 +277,7 @@ moves to the next one if it hits a limit.
 ./scripts/install.sh          # builds release; installs jev-code, jev-ask, jev-delegate-mcp,
                               # jev-chat, jev-gateway and jev-claude into ~/.local/bin
 cp .jev-router.env.example ~/.jev-router.env && chmod 600 ~/.jev-router.env
-$EDITOR ~/.jev-router.env     # put your Jev key on the JEV_API_KEY= line
+$EDITOR ~/.jev-router.env     # optional: put a Jev key on the JEV_API_KEY= line
 ```
 
 `jev-delegate-mcp` is the tool `/orchestrate` hands to a planner model; `jev-code` finds it next
@@ -353,8 +353,9 @@ cd ~/some-project && jev-code     # inside a git repository: edits are applied w
 jev-code doctor                   # checks the setup, says exactly what to run for each gap
 ```
 
-You need the Jev key and at least one provider that is installed and logged in; you do not
-need all of them. The first time you start with fewer than two providers ready, a short hint
+You need at least one provider that is installed and logged in; you do not need all of them,
+and the Jev key is optional (without it nothing goes to `api.typesafe.ai` and routing uses local
+rules only; see the README's data-flow section). The first time you start with fewer than two providers ready, a short hint
 says what to run; it is shown once per machine (marker file `first-run-done` in the state
 directory) and `/doctor` always has the full story. Start-up is one line: the version, the
 providers that are ready, named in words (`claude, codex ready`; `no provider ready ·
@@ -734,7 +735,8 @@ turns, 2h ago · /resume`); `-c` or `/resume` loads it and carries on in the sam
 Everything configurable is a `KEY=VALUE` line in `~/.jev-router.env` (or the
 file named by `JEV_ROUTER_ENV`) or an environment variable, which wins. The example file
 [`.jev-router.env.example`](.jev-router.env.example) lists every key and setting, and you only
-need the Jev key to start: `JEV_API_KEY` (or `TYPESAFE_API_KEY`), `JEV_PROVIDERS`,
+need nothing to start (the Jev key is optional): `JEV_API_KEY` (or `TYPESAFE_API_KEY`),
+`JEV_PROVIDERS`, `JEV_BETA_PROVIDERS`,
 `JEV_ORCHESTRATE`, `JEV_ALLOW_CREDITS`, `JEV_TIMEOUT_MS`, `CODE_IDLE_TIMEOUT_SECS`,
 `DEEPSEEK_API_KEY`, `CODE_PERMISSION_MODE`, `CODE_ALLOWED_TOOLS`, binary paths, and more.
 With Gemini running through the Antigravity CLI, jev-code asks `agy -p /usage` for the quota in
@@ -753,6 +755,13 @@ What each needs, and how far to trust it:
 | gemini   | `agy` (Antigravity) logged in; `gemini` with auth only when `agy` is absent | `agy` (sign in)     | your plan                                                                 | no, from documentation only                                                                 |
 | grok     | Grok Build installed (never executed by the probe)                          | `grok` (sign in)    | your plan                                                                 | no, from documentation only                                                                 |
 | deepseek | `dsh` (DeepSeek Harness) and `DEEPSEEK_API_KEY` in the env or `~/.jev-router.env`; the `claude` CLI pointed at DeepSeek's API is the fallback when `dsh` is absent | add the key         | per token; setting the key is the opt-in                                  | key check yes; the `dsh` ACP wiring yes, the `claude` fallback is unverified |
+
+**Beta providers.** Automatic routing, failover and orchestration workers and planners use only
+the providers tried against the real CLI end to end, claude and codex. gemini (Antigravity),
+grok and deepseek are beta: they are picked automatically only once you name them in
+`JEV_BETA_PROVIDERS` (for example `JEV_BETA_PROVIDERS=antigravity,grok,deepseek`, or `all`). A
+`/model` pin, a provider you ask for in a message, or a `JEV_CHAINS` list reaches them at any time.
+`jev-code doctor` lists ready beta providers that automatic routing leaves out.
 
 Provider IDs are the names of the CLIs jev-code drives. `gemini` runs Antigravity (`agy`) whenever it is installed, since Google retired Gemini CLI's own login; Gemini CLI is used only on a machine without `agy` where it has auth. The header row and `/providers` show which one is in use.
 
@@ -1100,9 +1109,10 @@ rules: workers are never Top tier and never Fable/Astra/Carbon, security briefs 
 to DeepSeek or Grok, code-writing work never drops below Everyday (a brief the planner calls
 read-only may use Light only if Jev agrees it does not edit), workers are spread across
 providers by plan usage and by workers already running, and a worker that hits a limit,
-a login or an entitlement failure is retried once on the next pick. Planners can be claude,
-deepseek and codex: gemini and grok cannot take the tool yet, so they are
-never chosen as planner; with no planner available the turn runs normally and the
+a login or an entitlement failure is retried once on the next pick. Beta providers are
+workers only once `JEV_BETA_PROVIDERS` opts them in. Planners can be claude and codex, and
+deepseek once opted in: gemini and grok cannot take the tool yet, so they are never chosen as
+planner; with no planner available the turn runs normally and the
 `[route]` line says why. Every worker attempt is a row in `<state dir>/orchestration.jsonl`
 (planner, worker, Jev's signals, ok, wall time, files changed, usage); `scripts/orch_report.py`
 does not read it yet. Codex attaching the tool through `-c mcp_servers...` overrides was
