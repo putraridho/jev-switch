@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.4.0
+
+A dotted new look, and chats that open at the latest turn.
+
 - **Chats open at the latest turn.** Switching sessions while you were reading part-way up the last one could leave the new one scrolled to the middle. Opening a session, bringing back a working chat or coming back to the Chat tab now always lands on the latest turn, and the chat stays there as replies stream in, even when pictures or code finish laying out a moment later.
 - **Jump to latest.** When you scroll up to read, a ↓ button above the composer takes you back down. It lights up with a dot when the agent writes something new while you are up the page.
 - **Routing is drawn in Flashboard's own dots.** Each provider in the chat's Routing panel is now a globe of 100 dots, like the Usage waffle: filled dots are the plan used, hollow dots what is left, and dots past the 80% mark turn red. Recent turns are dotted arcs from you, and a red dot runs along the arc of the turn being answered. The planner view uses the same dots. The glossy spheres and glows are gone, and labels that would cover each other now move to the other side of their globe.
