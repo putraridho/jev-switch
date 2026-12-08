@@ -1,0 +1,2 @@
+# Route everyone through a template; there is no blank-issue path.
+blank_issues_enabled: false

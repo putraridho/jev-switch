@@ -1,0 +1,46 @@
+name: Bug report
+description: Something in jev-code or jev-claude is broken
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. The more we can reproduce, the faster it gets fixed.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `jev-code --version` (or `jev-code doctor` if the setup check matters here).
+      placeholder: jev-code 1.4.0
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what actually happened.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps that reproduce the problem.
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: OS, terminal, provider CLIs involved, and anything else that helps.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Confirmations
+      options:
+        - label: I checked the guide and CHANGELOG for a known issue
+        - label: I ran `jev-code doctor` and included anything it flags
