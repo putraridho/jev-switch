@@ -740,6 +740,44 @@ describe("Chat screen: turns, queue, approvals and sessions", () => {
     stop();
   });
 
+  it("switches to another session while a turn runs, and comes back to it still working", async () => {
+    const opened = await open("streaming");
+    const client = opened.client;
+    const stop = opened.stop;
+    const ended = vi.fn();
+    const stopListening = chat.onTurnEnd(ended);
+    const running = chat.state.chat_id;
+    expect(chat.state.busy).toBe(true);
+
+    const newButton = screen.getAllByRole("button", { name: /^New/ })[0];
+    if (newButton === undefined) throw new Error("no New button");
+    expect(newButton.hasAttribute("disabled")).toBe(false);
+    await userEvent.click(newButton);
+    await waitFor(() => {
+      expect(chat.state.chat_id).not.toBe(running);
+    });
+    expect(chat.state.busy).toBe(false);
+    expect(ended).not.toHaveBeenCalled();
+    const sessions = screen.getByRole("complementary", { name: "Sessions" });
+    expect(within(sessions).getByText("Working")).toBeTruthy();
+    // Every saved session can be opened too.
+    for (const row of within(sessions).getAllByRole("button")) {
+      expect(row.hasAttribute("disabled")).toBe(false);
+    }
+
+    await userEvent.click(
+      within(sessions).getByRole("button", { name: /Working…/ }),
+    );
+    expect(client.calls.some((c) => c.command === "chatShow")).toBe(true);
+    await waitFor(() => {
+      expect(chat.state.chat_id).toBe(running);
+    });
+    expect(chat.state.busy).toBe(true);
+    expect(chat.state.background).toHaveLength(0);
+    stopListening();
+    stop();
+  });
+
   it("asks before quitting while a turn runs, then quits", async () => {
     const opened = await open("streaming");
     const client = opened.client;

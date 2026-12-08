@@ -249,6 +249,25 @@ pub enum ChatSessionMark {
     },
 }
 
+/// A chat the person left while its turn ran: it carries on out of sight, and the sessions
+/// list shows it until it is brought back.
+#[derive(Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+pub struct ChatBackgroundSession {
+    /// Which chat it is (pass it to `chat_show`).
+    pub chat_id: u32,
+    /// Its title, or its first message until it has one.
+    pub title: String,
+    /// The file it saves to; `None` until its first turn is saved.
+    pub session_path: Option<String>,
+    /// Its folder.
+    pub workspace: String,
+    /// True while its turn (or a message queued after it) still runs.
+    pub busy: bool,
+    /// True while a tool approval in it waits for the person.
+    pub waiting: bool,
+}
+
 /// A message sent while a turn was running: it runs after that turn, in order.
 #[derive(Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
@@ -418,6 +437,13 @@ pub struct ChatSessionState {
     pub providers: Vec<ChatProviderStatus>,
     /// Catalog models available for pinning.
     pub models: Vec<ChatCatalogModel>,
+    /// Which open chat this is; it changes when another chat comes to the front, so a turn
+    /// that ends out of sight is not taken for this chat's.
+    #[serde(default)]
+    pub chat_id: u32,
+    /// Chats left while their turn ran, still open behind this one.
+    #[serde(default)]
+    pub background: Vec<ChatBackgroundSession>,
 }
 
 impl ChatSessionState {
@@ -449,6 +475,8 @@ impl ChatSessionState {
             queued: Vec::new(),
             providers: Vec::new(),
             models,
+            chat_id: 0,
+            background: Vec::new(),
         }
     }
 

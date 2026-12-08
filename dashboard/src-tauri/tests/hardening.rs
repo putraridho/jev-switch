@@ -68,6 +68,7 @@ fn capabilities_are_exactly_the_event_listeners_and_the_commands() {
             "allow-chat-history",
             "allow-chat-open",
             "allow-chat-unqueue",
+            "allow-chat-show",
             "allow-chat-mark-session",
             "allow-app-quit",
             "allow-app-open-url",

@@ -34,6 +34,8 @@ const emptyState: ChatSessionState = {
   queued: [],
   providers: [],
   models: [],
+  chat_id: 0,
+  background: [],
 };
 
 let state = $state<ChatSessionState>(emptyState);
@@ -55,9 +57,20 @@ let quitRequested = $state(false);
 // Called each time a running turn ends (the queue sends its next message then).
 let turnEndListeners: (() => void)[] = [];
 
-/** Takes a new state; a turn that was running and is not any more has ended. */
+/** True when `next` is the same chat as the one shown (not another brought to the front). */
+function sameChat(next: ChatSessionState): boolean {
+  return next.chat_id === state.chat_id;
+}
+
+/** How many chats behind the front still work; when it drops, one saved its turn. */
+function working(s: ChatSessionState): number {
+  return s.background.filter((b) => b.busy).length;
+}
+
+/** Takes a new state; a turn that was running and is not any more has ended (a switch to
+ *  another chat, the running one carrying on behind, is not an end). */
 function adopt(next: ChatSessionState): void {
-  const ended = state.busy && !next.busy;
+  const ended = sameChat(next) && state.busy && !next.busy;
   state = next;
   if (ended) {
     for (const listener of turnEndListeners) listener();
@@ -127,18 +140,19 @@ export function mergeTool(
 function applyEvent(event: ChatEvent): void {
   switch (event.kind) {
     case "state": {
-      const wasBusy = state.busy;
       const before = state;
+      const ended = sameChat(event.state) && before.busy && !event.state.busy;
       adopt(event.state);
       if (
-        (wasBusy && !event.state.busy) ||
+        ended ||
         before.session_path !== event.state.session_path ||
-        before.title !== event.state.title
+        before.title !== event.state.title ||
+        working(event.state) < working(before)
       ) {
         void refreshHistory();
       }
       loaded = true;
-      if (wasBusy && !event.state.busy) {
+      if (ended) {
         const last = event.state.messages[event.state.messages.length - 1];
         if (last?.role === "assistant") {
           announce.say(
@@ -288,6 +302,18 @@ export const chat = {
     if (client === null) return null;
     const result = await client.chatHistory(query, cursor, HISTORY_PAGE);
     return result.status === "ok" ? result.value : null;
+  },
+  /** Brings back a chat left while its turn ran, with what it did meanwhile. */
+  async show(chatId: number): Promise<Outcome<ChatSessionState>> {
+    if (client === null)
+      return { status: "error", error: { code: "internal" } };
+    const result = await client.chatShow(chatId);
+    if (result.status === "ok") {
+      state = result.value;
+      announce.say(`Back to ${result.value.title ?? "the working chat"}`);
+      await refreshHistory();
+    }
+    return result;
   },
   /** Opens a saved session and carries on from it. */
   async open(path: string): Promise<Outcome<ChatSessionState>> {

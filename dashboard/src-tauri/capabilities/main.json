@@ -28,6 +28,7 @@
     "allow-chat-history",
     "allow-chat-open",
     "allow-chat-unqueue",
+    "allow-chat-show",
     "allow-chat-mark-session",
     "allow-app-quit",
     "allow-app-open-url",

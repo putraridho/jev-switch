@@ -260,6 +260,12 @@ pub async fn chat_open(
     Ok(Outcome::from(chat.open_session(path).await))
 }
 
+/// Brings back a chat left while its turn ran (one of the state's `background`).
+#[tauri::command]
+pub fn chat_show(chat: State<'_, ChatServiceHandle>, chat_id: u32) -> Outcome<ChatSessionState> {
+    Outcome::from(chat.show(chat_id))
+}
+
 /// Takes a queued message out before it runs (to edit it or drop it).
 #[tauri::command]
 pub fn chat_unqueue(chat: State<'_, ChatServiceHandle>, id: u64) -> Outcome<ChatSessionState> {
@@ -282,7 +288,7 @@ pub async fn chat_mark_session(
 /// "Stop and quit": stops a running turn (what streamed is kept) and quits.
 #[tauri::command]
 pub fn app_quit<R: Runtime>(app: AppHandle<R>, chat: State<'_, ChatServiceHandle>) -> Outcome<()> {
-    chat.cancel_turn();
+    chat.cancel_all();
     app.exit(0);
     Outcome::Ok { value: () }
 }

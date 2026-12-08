@@ -177,6 +177,8 @@ function sampleChatState(): ChatSessionState {
       { provider: "deepseek", id: "deepseek-v4-pro" },
       { provider: "grok", id: "grok-4.7" },
     ],
+    chat_id: 0,
+    background: [],
   };
 }
 
