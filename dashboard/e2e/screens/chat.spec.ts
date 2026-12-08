@@ -59,6 +59,10 @@ for (const scenario of chatScenarios) {
       }) => {
         test.setTimeout(90_000);
         await openChat(page, scenario, theme, width);
+        // Every chat opens at its latest turn, so the way back down is never offered.
+        await expect(
+          page.getByRole("button", { name: /^Jump to latest/ }),
+        ).toBeHidden();
         await expectNoAxeViolations(page);
         if (theme === "light" && captured[scenario]?.includes(width)) {
           await expect(page).toHaveScreenshot(
