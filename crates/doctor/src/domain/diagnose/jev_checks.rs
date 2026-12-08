@@ -10,7 +10,7 @@ pub(super) fn jev_key_check(present: bool, env_path: &str) -> Check {
             "jev-key",
             "Jev key not set",
             Severity::Info,
-            "Without Jev, routing keeps to the current model and moves only for strong security keywords, a nearly used-up Claude plan, failover, cooldowns or your pin. A key adds per-turn judgment of task type and difficulty.",
+            "Without Jev, local keyword rules judge each request on this machine: a lookup goes to the cheapest good-enough model, a change to the everyday one, a long failure report or review to the top one, a short follow-up stays put. Jev judges more precisely.",
             vec![format!("Add JEV_API_KEY=... to {env_path}")],
         )
     }

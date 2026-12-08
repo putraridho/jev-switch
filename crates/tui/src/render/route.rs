@@ -21,6 +21,7 @@ fn task_label(head: &str) -> String {
         Ok(_) => "",
         Err(_) if paren == "security rule" => " (rule)",
         Err(_) if paren.eq_ignore_ascii_case("jev unavailable") => " (no Jev)",
+        Err(_) if paren == "local rules" => " (local)",
         Err(_) => "",
     };
     format!("{}{tag}", name.trim())
@@ -180,6 +181,7 @@ mod tests {
     fn short_reasons() {
         for (long, short) in [
             ("task: explain (0.91) → claude sonnet-5-5; first turn", "explain · first turn"),
+            ("task: explain (local rules) → codex gpt-6.1-terra; first turn", "explain (local) · first turn"),
             ("task: simple_edit (0.88) → codex gpt-6-luna; pinned provider codex", "simple_edit · pinned"),
             ("task: simple_edit (0.88) → codex gpt-6.1-sol; pinned model", "simple_edit · pinned"),
             ("task: explain (0.31) → claude sonnet-5-5; first turn", "explain (unsure) · first turn"),

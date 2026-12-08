@@ -19,6 +19,7 @@ pub(super) const PROVIDERS: [ProviderId; 5] = [Claude, DeepSeek, Codex, Gemini, 
 
 pub(super) fn sig(task: TaskType) -> Signals {
     Signals {
+        source: SignalSource::Jev,
         task,
         task_confidence: 0.9,
         very_hard_p: 0.0,

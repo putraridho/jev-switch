@@ -6,7 +6,7 @@ use jev_approval::domain::mode::Mode;
 use jev_orchestration::domain::orchestration_gate as orchestrate;
 use jev_orchestration::domain::orchestration_gate::Outcome;
 use jev_routing::domain::decide as routing;
-use jev_routing::domain::decide::{Pin, RouteDecision, RouteInput, RoutingState, Signals};
+use jev_routing::domain::decide::{Pin, RouteDecision, RouteInput, RoutingState, SignalSource, Signals};
 use super::Engine;
 
 impl Engine {
@@ -59,7 +59,8 @@ impl Engine {
     /// How the gate scored this turn, for `/why`.
     pub(super) fn team_score(&self, signals: Option<&Signals>, normal: &RouteDecision, outcome: &Outcome) -> Option<orchestrate::TeamScore> {
         let enabled = self.may_orchestrate();
-        orchestrate::team_score(enabled, signals.map(|s| &s.orchestration), self.gate(), normal.spec, outcome)
+        let judged = signals.filter(|s| s.source == SignalSource::Jev);
+        orchestrate::team_score(enabled, judged.map(|s| &s.orchestration), self.gate(), normal.spec, outcome)
     }
 
     /// The model, the `[route]` line and the tool to attach once orchestration has had its say.

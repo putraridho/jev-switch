@@ -25,9 +25,8 @@ const VERIFY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
 
 /// The Jev client, or the unconfigured placeholder when no key is set. A missing key is not an
-/// error: Jev is simply not asked, and routing runs on local rules (stay on the current model,
-/// strong security keywords, Claude plan steering, failover, cooldowns and the pin), so the key
-/// stays an optional precision upgrade.
+/// error: Jev is simply not asked, and each turn is judged by the local keyword rules
+/// (`jev_judgment::domain::local_judge`), so the key stays an optional precision upgrade.
 pub(super) fn jev_client() -> TypeSafe {
     TypeSafe::from_env().unwrap_or_else(|_| TypeSafe::unconfigured())
 }

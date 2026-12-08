@@ -108,12 +108,13 @@ upgrade.
       screenshot or 20-second GIF of a real turn; a plain-English data-flow section that names
       `api.typesafe.ai`, says what leaves the machine, and shows how to run with zero external
       classifier calls.
-- [x] **P0.4 Make zero-key routing real.** Done (2026-12-08, uncommitted): `jev-code`,
-      `jev-claude` and the delegate start without a key and route on local rules; doctor shows
-      a missing key as Info. Verified with the full gate and a no-key `-p` PTY turn. Remove the hard `JEV_API_KEY` exit in
-      `crates/tui/src/app/code/setup.rs`. Implement quota-spillover/failover and local rule
-      routing with no Jev key. Jev judgment becomes the optional precision upgrade. This is
-      more than “start Claude-only”; it is the product’s first proof of value.
+- [x] **P0.4 Make zero-key routing real.** Done (2026-12-08): no key → `jev-code`, `jev-claude`
+      and the delegate start; each turn is judged by local keyword rules
+      (`crates/judgment/src/domain/local_judge.rs`), route line `(local)`. Against Jev's labels
+      on 2,026 lunagraph prompts: route group agrees 58.5% (vs 26.6% for "always Sonnet");
+      lookups sent to the cheap model are Jev-light 90%, Jev-top 5%. On the user's 2,482 real
+      gateway prompts: ~10% go light, 47% are short follow-ups (stay put). Rerun:
+      `JEV_LOCAL_JUDGE_DATA=<dir> cargo test -p jev-judgment local_judge_agreement -- --ignored --nocapture`.
 - [~] **P0.5 Route only to verified CLIs by default.** Code done: `ProviderId::verification`,
       default chains are Claude + Codex only, `JEV_BETA_PROVIDERS=<list>|all` opts beta
       providers in for routing, failover and workers; pins and `JEV_CHAINS` reach all. Still

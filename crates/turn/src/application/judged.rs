@@ -3,10 +3,10 @@
 use serde_json::Value;
 
 use jev_judgment::domain::want::{CodeWant, ProviderWant};
-use jev_catalog::domain::model_table::TaskType;
 use jev_judgment::domain::orchestration::Orchestration;
+use jev_judgment::domain::local_judge;
 use jev_judgment::domain::security::{security_level, Security};
-use jev_routing::domain::decide::Signals;
+use jev_routing::domain::decide::{SignalSource, Signals};
 /// What Jev (or the legacy tier judgment) said about one turn.
 pub enum Judged {
     /// Provider routing; `None` when Jev was unavailable.
@@ -20,18 +20,8 @@ impl Judged {
         let security = security_level(prompt);
         let mut signals = match self {
             Self::Providers(Some(w)) => Some(Signals::from(w)),
-            Self::Providers(None) if security == Security::Strong => Some(Signals {
-                task: TaskType::Unclear,
-                task_confidence: 0.0,
-                very_hard_p: 0.0,
-                security_p: 0.0,
-                edit_p: 0.0,
-                continues_p: 1.0,
-                correction_p: None,
-                orchestration: Orchestration::default(),
-                security_keywords: security,
-            }),
-            _ => None,
+            Self::Providers(None) => Some(local_signals(prompt)),
+            Self::Legacy(_) => None,
         };
         if let Some(signals) = &mut signals {
             signals.security_keywords = signals.security_keywords.max(security);
@@ -39,12 +29,30 @@ impl Judged {
         signals
     }
 
-    /// Jev's numbers for the turn log.
+    /// Jev's numbers for the turn log; the local rules' when Jev gave none.
     pub(super) fn log_signals(&self) -> Value {
         match self {
             Self::Providers(Some(w)) => w.signals.to_json(),
-            Self::Providers(None) => Value::Null,
+            Self::Providers(None) => serde_json::json!({ "source": "local_rules" }),
             Self::Legacy(w) => w.signals.to_json(),
         }
+    }
+}
+
+/// What the local rules make of `prompt`, as routing signals. Never says "very hard" or
+/// "correction", which keywords cannot judge; the security keyword scan is added by the caller.
+fn local_signals(prompt: &str) -> Signals {
+    let j = local_judge::judge(prompt);
+    Signals {
+        source: SignalSource::LocalRules,
+        task: j.task,
+        task_confidence: j.task_confidence,
+        very_hard_p: 0.0,
+        security_p: 0.0,
+        edit_p: j.edit_p,
+        continues_p: j.continues_p,
+        correction_p: None,
+        orchestration: Orchestration::default(),
+        security_keywords: Security::None,
     }
 }

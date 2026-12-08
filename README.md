@@ -70,11 +70,12 @@ beta and are picked automatically only if you name them in `JEV_BETA_PROVIDERS` 
 `/model` reaches them any time).
 
 **No key, no classifier calls.** With neither `JEV_API_KEY` nor `TYPESAFE_API_KEY` set, nothing
-goes to a routing service. Routing then uses local rules: it starts on Claude Sonnet and keeps
-to the model it is on, moves to the security models on strong security keywords, steers away
-from Claude when its plan is nearly used up, hands a turn to the next provider when one hits its
-limit or fails, and follows cooldowns and your `/model` pin. What a key adds is per-turn judgment
-of task type and difficulty.
+goes to a routing service. Instead, local keyword rules judge each request on your machine: a
+lookup or explanation goes to the cheapest model that is good enough (usually Codex), a clear
+change to the everyday model, a long failure report or a review to the top model, and a short
+follow-up stays where it is; a warm session can keep a turn where it is. Strong security keywords, a nearly used-up Claude plan, failover,
+cooldowns and your `/model` pin apply as always. With a key, Jev judges each turn instead, more
+precisely.
 
 **With a key, one extra call per turn.** jev-router asks the Jev judgment service at
 `api.typesafe.ai` to classify the turn (task type, difficulty, security). `jev-code` sends the

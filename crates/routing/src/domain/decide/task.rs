@@ -1,6 +1,6 @@
 //! The task type that picks the chain: Jev's label, or the hard security rule over it.
 
-use super::Signals;
+use super::{SignalSource, Signals};
 use jev_catalog::domain::model_table::TaskType;
 use jev_judgment::domain::security::Security;
 use jev_judgment::domain::thresholds::{CODE_EDIT_P, CODE_SECURITY_P};
@@ -10,6 +10,8 @@ use jev_judgment::domain::thresholds::{CODE_EDIT_P, CODE_SECURITY_P};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TaskSource {
     Jev,
+    /// The local keyword rules judged the turn (no Jev answer).
+    LocalRules,
     /// The hard security rule overrode Jev's task type.
     SecurityRule,
     NoSignals,
@@ -25,6 +27,8 @@ pub(super) fn effective_task(signals: Option<&Signals>) -> (TaskType, TaskSource
         || (s.security_keywords == Security::Weak && s.edit_p >= CODE_EDIT_P);
     if security_rule && s.task != TaskType::Security {
         (TaskType::Security, TaskSource::SecurityRule)
+    } else if s.source == SignalSource::LocalRules {
+        (s.task, TaskSource::LocalRules)
     } else {
         (s.task, TaskSource::Jev)
     }
@@ -34,6 +38,7 @@ pub(super) fn task_label(task: TaskType, source: TaskSource, signals: Option<&Si
     match (source, signals) {
         (TaskSource::Jev, Some(s)) => format!("{task} ({:.2})", s.task_confidence),
         (TaskSource::SecurityRule, _) => format!("{task} (security rule)"),
+        (TaskSource::LocalRules, _) => format!("{task} (local rules)"),
         _ => format!("{task} (Jev unavailable)"),
     }
 }

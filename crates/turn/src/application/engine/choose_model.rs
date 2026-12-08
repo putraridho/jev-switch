@@ -5,11 +5,11 @@ use std::collections::{ HashMap,HashSet };
 use jev_catalog::domain::model_table::{MODEL_CHEAP, MODEL_MID, MODEL_STRONG};
 use jev_backend::{ProviderId};
 use jev_catalog::domain::model_table as catalog;
-use jev_catalog::domain::model_table::{find, ModelSpec};
+use jev_catalog::domain::model_table::{find, ModelSpec, TaskType};
 use crate::application::guards::TurnFacts;
 use jev_judgment::domain::want::CodeWant;
 use jev_routing::domain::decide as routing;
-use jev_routing::domain::decide::{NoRoute, Pin, PinOrigin, RouteInput, RoutingState, Signals};
+use jev_routing::domain::decide::{NoRoute, Pin, PinOrigin, RouteInput, RoutingState, SignalSource, Signals};
 use jev_routing::domain::prompt_route::named;
 use crate::application::judged::Judged;
 use crate::domain::delivered_context::Outgoing;
@@ -134,7 +134,7 @@ impl Engine {
             root: &self.dir,
             prompt,
             catch_ups: &catch_ups,
-            task: signals.map(|s| s.task),
+            task: signals.filter(|s| s.source == SignalSource::Jev).map(|s| s.task),
             attached: &self.images,
             pinned: !matches!(pin, Pin::Auto) && pin_origin == PinOrigin::User,
             attempts,
@@ -209,7 +209,7 @@ impl Engine {
         let facts = RouteFacts {
             provider: spec.provider.to_string(),
             model: spec.id.to_string(),
-            task: decision.task.to_string(),
+            task: learned_task(decision.task, signals).to_string(),
             reason: reason.clone(),
             switched_provider: decision.switched_provider,
             dropped_tier: decision.dropped_tier,
@@ -344,4 +344,44 @@ fn plain_reason(what: &str) -> String {
 pub(super) fn legacy_spec(tier: usize) -> &'static ModelSpec {
     let id = LEGACY_TIERS[tier.min(LEGACY_TIERS.len() - 1)];
     find(ProviderId::Claude, id).expect("legacy tiers are catalog models")
+}
+
+/// The task a turn is filed under for learned routing: a keyword guess from the local rules is
+/// filed as Unclear, as a turn without Jev always was, so it never counts as Jev's evidence. The
+/// security rule is a hard rule, not a guess, and keeps its label.
+fn learned_task(task: TaskType, signals: Option<&Signals>) -> TaskType {
+    match signals {
+        Some(s) if s.source == SignalSource::LocalRules && task != TaskType::Security => TaskType::Unclear,
+        _ => task,
+    }
+}
+
+#[cfg(test)]
+mod learned_task_tests {
+    use super::*;
+    use jev_judgment::domain::orchestration::Orchestration;
+    use jev_judgment::domain::security::Security;
+
+    fn signals(source: SignalSource) -> Signals {
+        Signals {
+            source,
+            task: TaskType::Explain,
+            task_confidence: 0.75,
+            very_hard_p: 0.0,
+            security_p: 0.0,
+            edit_p: 0.1,
+            continues_p: 0.3,
+            correction_p: None,
+            orchestration: Orchestration::default(),
+            security_keywords: Security::None,
+        }
+    }
+
+    #[test]
+    fn a_local_rules_guess_is_filed_as_unclear_but_jev_and_the_security_rule_keep_their_label() {
+        assert_eq!(learned_task(TaskType::Explain, Some(&signals(SignalSource::LocalRules))), TaskType::Unclear);
+        assert_eq!(learned_task(TaskType::Security, Some(&signals(SignalSource::LocalRules))), TaskType::Security);
+        assert_eq!(learned_task(TaskType::Explain, Some(&signals(SignalSource::Jev))), TaskType::Explain);
+        assert_eq!(learned_task(TaskType::Feature, None), TaskType::Feature);
+    }
 }

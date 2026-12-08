@@ -500,3 +500,17 @@ async fn routing_off_fails_over_across_claude_tiers_but_never_to_a_ruled_out_one
     assert!(r.started().iter().all(|s| !s.model.contains("opus")), "{:?}", r.started());
     assert!(!r.started().is_empty());
 }
+
+#[tokio::test]
+async fn without_jev_the_local_rules_send_a_lookup_to_the_cheap_model_and_keep_a_follow_up() {
+    let mut r = rig(&[Claude, Codex]);
+    let report = r.engine.run_judged("where is the retry policy configured in this repo?", Judged::Providers(None), &mut r.ui).await;
+    assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
+    assert_eq!(report.provider, Some(Codex));
+    let route = r.ui.routes.last().unwrap().clone();
+    assert!(route.contains("explain (local rules)"), "{route}");
+    let report = r.engine.run_judged("ok thanks", Judged::Providers(None), &mut r.ui).await;
+    assert_eq!(report.provider, Some(Codex), "a short follow-up stays put: {}", r.ui.routes.last().unwrap());
+    let report = r.engine.run_judged("add pagination to the orders endpoint and cover it with tests", Judged::Providers(None), &mut r.ui).await;
+    assert_eq!(report.provider, Some(Claude), "{}", r.ui.routes.last().unwrap());
+}

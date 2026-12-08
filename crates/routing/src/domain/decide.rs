@@ -97,10 +97,19 @@ impl std::fmt::Display for Pin {
     }
 }
 
-/// Everything Jev judged about the turn. The caller builds it from Jev's answers and
-/// the keyword scan, so this module never calls Jev or reads the prompt.
+/// Who judged the turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignalSource {
+    Jev,
+    /// The local keyword rules, used when Jev is not asked or does not answer.
+    LocalRules,
+}
+
+/// Everything Jev (or the local rules) judged about the turn. The caller builds it from
+/// Jev's answers and the keyword scan, so this module never calls Jev or reads the prompt.
 #[derive(Debug, Clone)]
 pub struct Signals {
+    pub source: SignalSource,
     pub task: TaskType,
     pub task_confidence: f64,
     pub very_hard_p: f64,
@@ -119,6 +128,7 @@ pub struct Signals {
 impl From<&ProviderWant> for Signals {
     fn from(w: &ProviderWant) -> Self {
         Self {
+            source: SignalSource::Jev,
             task: w.task,
             task_confidence: w.task_confidence,
             very_hard_p: w.very_hard_p,

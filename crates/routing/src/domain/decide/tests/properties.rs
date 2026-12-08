@@ -37,6 +37,7 @@ fn a_decision_never_leaves_the_usable_set() {
                     _ => Pin::Auto,
                 };
                 let s = Signals {
+                    source: SignalSource::Jev,
                     task,
                     task_confidence: rng.unit(),
                     very_hard_p: rng.unit(),
