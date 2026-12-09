@@ -4,6 +4,13 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.41.0
+
+Naming an app no longer stops a prompt, and Claude's plugins and connectors are listed.
+
+- **`/mcp` lists Claude's plugin servers and claude.ai connectors**, not only the servers in config files. Each name is listed, even when two share an address. Plugin servers and connectors are removed where they were added (Claude Code or claude.ai).
+- **Naming an app no longer limits the models.** A prompt containing an MCP server's name (such as "linear", also inside a `linear.app` link) was sent only to providers whose config file listed that name, which could leave nothing to run the turn. Routing now ignores it. A model that reports it cannot reach an MCP server is still replaced by another.
+
 ## 1.40.0
 
 The turn log can follow a conversation.

@@ -43,6 +43,12 @@ pub fn remove_command(scope: McpScope, project_dir: &Path, server: &str) -> Resu
     if let Some(why) = no_remove(scope) {
         return Err(why.to_string());
     }
+    if scope == McpScope::Claude && server.starts_with("plugin:") {
+        return Err("it comes from a Claude plugin: turn the plugin off in Claude Code".to_string());
+    }
+    if scope == McpScope::Claude && server.starts_with("claude.ai ") {
+        return Err("it is a claude.ai connector: remove it in your claude.ai connector settings".to_string());
+    }
     let bin = provider_bin(scope).ok_or_else(|| format!("{scope} servers are edited in their file"))?;
     plain_name(&bin, server)?;
     let mut cmd = Command::new(&bin);
