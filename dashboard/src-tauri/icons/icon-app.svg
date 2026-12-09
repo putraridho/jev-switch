@@ -1,19 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <!-- The app icon on every system: the icon.svg mark, centred with padding on a dark tile on
+  <!-- The app icon on every system: the icon.svg mark, centred with padding on a light tile on
        Apple's grid (an 824px rounded square, 100px margin). Regenerate the PNG, .ico and .icns
        files with `pnpm exec tauri icon`. -->
   <defs>
     <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#34343a"/>
-      <stop offset="1" stop-color="#17171a"/>
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#f6ede8"/>
     </linearGradient>
     <linearGradient id="dark" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ec6a47"/>
-      <stop offset="1" stop-color="#d04e31"/>
+      <stop offset="0" stop-color="#e0603f"/>
+      <stop offset="1" stop-color="#c94a2e"/>
     </linearGradient>
     <linearGradient id="light" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#f59478"/>
-      <stop offset="1" stop-color="#ea7456"/>
+      <stop offset="0" stop-color="#f08a6c"/>
+      <stop offset="1" stop-color="#e46c4e"/>
     </linearGradient>
     <clipPath id="mark">
       <rect width="32" height="32" rx="3"/>
@@ -23,7 +23,7 @@
     </filter>
   </defs>
   <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)" filter="url(#shadow)"/>
-  <rect x="100.5" y="100.5" width="823" height="823" rx="184.5" fill="none" stroke="#fff" stroke-opacity="0.12"/>
+  <rect x="100.5" y="100.5" width="823" height="823" rx="184.5" fill="none" stroke="#000" stroke-opacity="0.08"/>
   <!-- The mark: 480px square, centred (16px grid × 15) -->
   <g transform="translate(272 272) scale(15)" clip-path="url(#mark)">
     <path d="M0 0H8L0 8zM16 0H24L0 24V16z" fill="url(#light)"/>
