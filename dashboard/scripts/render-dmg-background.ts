@@ -19,7 +19,9 @@ const executablePath = process.env["PW_CHROMIUM"];
 
 const browser = await chromium.launch(executablePath ? { executablePath } : {});
 const pngs: [string, string] = ["", ""];
-for (const [i, scale] of [1, 2].entries()) {
+const scales: [number, number] = [1, 2];
+for (let i = 0; i < scales.length; i++) {
+  const scale: number = scales[i] ?? 1;
   const ctx = await browser.newContext({
     viewport: { width: 660, height: 400 },
     deviceScaleFactor: scale,
