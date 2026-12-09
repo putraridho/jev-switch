@@ -1,19 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <!-- The app icon on every system: the icon.svg mark, centred with padding on a light tile on
+  <!-- The app icon on every system: the icon.svg mark, centred with padding on a coral tile on
        Apple's grid (an 824px rounded square, 100px margin). Regenerate the PNG, .ico and .icns
        files with `pnpm exec tauri icon`. -->
   <defs>
     <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#f6ede8"/>
+      <stop offset="0" stop-color="#ea6a48"/>
+      <stop offset="1" stop-color="#c2432a"/>
     </linearGradient>
     <linearGradient id="dark" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#e0603f"/>
-      <stop offset="1" stop-color="#c94a2e"/>
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#fbeee9"/>
     </linearGradient>
     <linearGradient id="light" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#f08a6c"/>
-      <stop offset="1" stop-color="#e46c4e"/>
+      <stop offset="0" stop-color="#ffe3da"/>
+      <stop offset="1" stop-color="#ffd3c6"/>
     </linearGradient>
     <clipPath id="mark">
       <rect width="32" height="32" rx="3"/>
