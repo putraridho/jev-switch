@@ -4,6 +4,13 @@
 
 - **The 3D now matches its design.** Provider globes in the routing view are airy dots inside their swarms instead of solid balls. The turn map draws every mark in ink with a fine solid line inside each phase, a dotted arc between phases, and older links fainter; the running step is a red dot in a red ring with no glow. The rail shows the same marks as the large view, smaller, and names only the newest phase, in red while it runs. The Usage backdrop is denser and reaches further down the page, with visible threads sweeping into the knot at the top.
 
+## 0.5.1
+
+The macOS download opens, and a new app icon.
+
+- **The macOS download opens.** A `Flashboard.app` downloaded in a browser was reported as "damaged and can't be opened", because the app bundle was not signed. It is now ad-hoc signed; until it is notarized, macOS still asks you to allow it once in System Settings › Privacy & Security.
+- **A new app icon on every system.** The stripe mark now sits centred, with padding, on a light rounded tile with a shadow, on macOS, Linux and Windows. The old full-bleed square looked too big next to other apps in Finder, the Dock, Launchpad, app menus and the taskbar.
+
 ## 0.5.0
 
 A deeper 3D look and a calmer turn map.
