@@ -58,11 +58,7 @@
     workedFor,
   } from "../lib/chat/thoughts";
   import { modes } from "../lib/chat/controls";
-  import {
-    READER_SCROLL_MS,
-    keyScrollsUp,
-    nearBottom,
-  } from "../lib/chat/follow";
+  import { ReaderIntent, scrollMove } from "../lib/chat/follow";
   import { prefersReducedMotion } from "../lib/gl/palette";
   import {
     furthestUp,
@@ -650,64 +646,35 @@
     }
     lastTop = box.scrollTop;
   }
-  // Only the reader lets go of the bottom: a scroll up right after their own wheel, key or
-  // touch, or while they drag. Layout moving the scroll position (a turn ending, a block
-  // shrinking, the engine clamping it) never does, whatever order its events come in.
-  let readerUpUntil = 0;
-  let readerDragging = false;
+  // Only the reader lets go of the bottom (`scrollMove` in follow.ts decides).
+  const reader = new ReaderIntent();
   $effect(() => {
     const box = transcriptEl;
     if (box === null) return;
-    const up = (): void => {
-      readerUpUntil = Date.now() + READER_SCROLL_MS;
-    };
-    const wheel = (e: WheelEvent): void => {
-      if (e.deltaY < 0) up();
-    };
-    const key = (e: KeyboardEvent): void => {
-      if (keyScrollsUp(e.key, e.shiftKey)) up();
-    };
-    const press = (): void => {
-      readerDragging = true;
-    };
-    const release = (): void => {
-      readerDragging = false;
-    };
-    box.addEventListener("wheel", wheel, { passive: true });
-    box.addEventListener("touchmove", up, { passive: true });
-    box.addEventListener("keydown", key);
-    box.addEventListener("pointerdown", press);
-    // Some engines send only a mousedown (no pointerdown) when the scrollbar is grabbed.
-    box.addEventListener("mousedown", press);
-    window.addEventListener("pointerup", release);
-    window.addEventListener("mouseup", release);
-    window.addEventListener("pointercancel", release);
-    return () => {
-      box.removeEventListener("wheel", wheel);
-      box.removeEventListener("touchmove", up);
-      box.removeEventListener("keydown", key);
-      box.removeEventListener("pointerdown", press);
-      box.removeEventListener("mousedown", press);
-      window.removeEventListener("pointerup", release);
-      window.removeEventListener("mouseup", release);
-      window.removeEventListener("pointercancel", release);
-    };
+    return reader.watch(box, window);
   });
   /** Reaching the bottom takes hold; the reader scrolling up lets go. */
   function onTranscriptScroll(): void {
     const box = transcriptEl;
     if (box === null) return;
     const top = box.scrollTop;
-    const byReader = readerDragging || Date.now() < readerUpUntil;
-    if (nearBottom(box.scrollHeight, top, box.clientHeight)) {
-      pinned = true;
-      unseen = false;
-    } else if (byReader && top < lastTop - 1) {
-      pinned = false;
-    } else if (pinned && top < lastTop - 1) {
-      // Moved up by layout, not by the reader: back to the latest.
+    const move = scrollMove({
+      scrollHeight: box.scrollHeight,
+      scrollTop: top,
+      clientHeight: box.clientHeight,
+      lastTop,
+      pinned,
+      byReader: reader.explains(Date.now()),
+    });
+    if (move === "layout-up") {
       toLatest();
       return;
+    }
+    if (move === "at-latest") {
+      pinned = true;
+      unseen = false;
+    } else if (move === "reader-up") {
+      pinned = false;
     }
     lastTop = top;
   }
