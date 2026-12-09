@@ -17,7 +17,7 @@ curl -fsSL https://raw.githubusercontent.com/putraridho/jev-switch/main/dashboar
 ```
 
 - **Linux (x86_64, ARM64):** the script installs the native package with `sudo`: the `.deb` on Debian/Ubuntu, the `.rpm` on Fedora/RHEL/openSUSE. With `--portable [dest]`, or when no package fits or `sudo` is missing, it installs the portable tarball into `~/.local/bin` with desktop entry and icons instead. `--uninstall` removes either. A `.AppImage` is also attached to every Flashboard release.
-- **macOS (Apple Silicon & Intel):** the script downloads the matching `.dmg`, verifies its SHA-256 checksum, and installs `Flashboard.app` into `/Applications` (or `~/Applications`). You can also open the `.dmg` manually and drag `Flashboard.app` to Applications.
+- **macOS (Apple Silicon & Intel):** the script downloads the matching `.dmg`, verifies its SHA-256 checksum, and installs `Flashboard.app` into `/Applications` (or `~/Applications`). You can also open the `.dmg` manually and drag `Flashboard.app` to Applications. The app isn't notarized by Apple, so macOS blocks the first launch of one downloaded in a browser: allow it in System Settings › Privacy & Security › **Open Anyway**. If it says the app is damaged (0.5.0 and earlier), run `xattr -dr com.apple.quarantine /Applications/Flashboard.app`.
 
 **Windows (PowerShell):**
 
