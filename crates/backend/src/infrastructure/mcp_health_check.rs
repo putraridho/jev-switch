@@ -62,8 +62,8 @@ fn claude_line(line: &str) -> Option<(String, McpHealth)> {
         McpHealth::Connected
     } else if lower.contains("auth") {
         McpHealth::NeedsLogin
-    } else if lower.contains("pending approval") {
-        McpHealth::Failed("pending approval in claude".into())
+    } else if lower.contains("pending approval") || lower.contains("needs approval") {
+        McpHealth::NeedsApproval
     } else if lower.contains("disabled") {
         McpHealth::Disabled
     } else {
@@ -105,74 +105,127 @@ pub fn parse_codex_json(stdout: &str) -> Vec<(String, McpHealth)> {
         .collect()
 }
 
-/// Run `program args` (in `dir` when given), killing it after `timeout`: its stdout, or why
-/// it failed.
-fn run(program: &str, args: &[&str], dir: Option<&Path>, timeout: Duration) -> Result<String, String> {
+/// Why a command gave no full answer, with what it had printed by then.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunFailure {
+    pub why: String,
+    /// Its stdout up to the failure (a timeout keeps what was already listed).
+    pub partial: String,
+}
+
+/// Reads a pipe on its own thread; the text arrives on the channel when the pipe closes.
+fn drain(pipe: Option<impl Read + Send + 'static>) -> std::sync::mpsc::Receiver<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut s = String::new();
+        if let Some(mut p) = pipe {
+            let _ = p.read_to_string(&mut s);
+        }
+        let _ = tx.send(s);
+    });
+    rx
+}
+
+/// Stops `child` and everything it started (the servers `claude mcp list` connects to), so
+/// none of them keeps its output pipe open.
+fn stop(child: &mut std::process::Child) {
+    jev_shared::infrastructure::platform::kill_tree(child.id());
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// How long a pipe is waited for once its process has ended or been stopped.
+const PIPE_GRACE: Duration = Duration::from_secs(2);
+
+/// Run `program args` (in `dir` when given), stopping it (and what it started) after
+/// `timeout`: its stdout, or why it failed with what it printed by then.
+fn run(program: &str, args: &[&str], dir: Option<&Path>, timeout: Duration) -> Result<String, RunFailure> {
     let shown = format!("{program} {}", args.join(" "));
+    let failed = |why: String| RunFailure { why, partial: String::new() };
     let mut command = Command::new(program);
     if let Some(dir) = dir {
         command.current_dir(dir);
     }
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let mut child = command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("could not run `{shown}`: {e}"))?;
-    let mut out_pipe = child.stdout.take();
-    let mut err_pipe = child.stderr.take();
-    let out = std::thread::spawn(move || {
-        let mut s = String::new();
-        if let Some(p) = out_pipe.as_mut() {
-            let _ = p.read_to_string(&mut s);
-        }
-        s
-    });
-    let err = std::thread::spawn(move || {
-        let mut s = String::new();
-        if let Some(p) = err_pipe.as_mut() {
-            let _ = p.read_to_string(&mut s);
-        }
-        s
-    });
+        .map_err(|e| failed(format!("could not run `{shown}`: {e}")))?;
+    let out = drain(child.stdout.take());
+    let err = drain(child.stderr.take());
     let started = Instant::now();
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if started.elapsed() >= timeout => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!("`{shown}` took longer than {}s", timeout.as_secs()));
+                stop(&mut child);
+                let partial = out.recv_timeout(PIPE_GRACE).unwrap_or_default();
+                return Err(RunFailure { why: format!("`{shown}` took longer than {}s", timeout.as_secs()), partial });
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(50)),
-            Err(e) => return Err(format!("`{shown}`: {e}")),
+            Err(e) => return Err(failed(format!("`{shown}`: {e}"))),
         }
     };
-    let stdout = out.join().unwrap_or_default();
-    let stderr = err.join().unwrap_or_default();
+    let stdout = out.recv_timeout(PIPE_GRACE).unwrap_or_default();
+    let stderr = err.recv_timeout(PIPE_GRACE).unwrap_or_default();
     if status.success() {
         Ok(stdout)
     } else {
         let said = plain(&stderr).trim().lines().last().unwrap_or("").to_string();
-        Err(if said.is_empty() { format!("`{shown}` failed ({status})") } else { format!("`{shown}` failed: {said}") })
+        let why = if said.is_empty() { format!("`{shown}` failed ({status})") } else { format!("`{shown}` failed: {said}") };
+        Err(RunFailure { why, partial: stdout })
+    }
+}
+
+/// What one provider's check said: the servers it named, and what the others get (not
+/// checked, or the reason a check that stopped part-way gave).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Said {
+    pub answers: Vec<(String, McpHealth)>,
+    pub unnamed: McpHealth,
+}
+
+impl Said {
+    fn complete(answers: Vec<(String, McpHealth)>) -> Self {
+        Self { answers, unnamed: McpHealth::Unknown }
+    }
+
+    /// This check's view of `name`.
+    pub fn of(&self, name: &str) -> McpHealth {
+        self.answers.iter().find(|(n, _)| n == name).map_or_else(|| self.unnamed.clone(), |(_, h)| h.clone())
     }
 }
 
 /// What the provider's CLI says about each of its servers, asked in `dir` (the current
 /// folder when `None`). Only Claude and Codex have a list command; other scopes answer with
 /// nothing. Blocking: call it off the UI thread.
-pub fn check(scope: McpScope, dir: Option<&Path>) -> Result<Vec<(String, McpHealth)>, String> {
+/// Claude prints one line per server as it connects, so a check that runs out of time keeps
+/// the lines it already printed and only the rest are marked with the reason.
+pub fn check(scope: McpScope, dir: Option<&Path>) -> Result<Said, String> {
     match scope {
         McpScope::Claude => {
             let bin = env_file::lookup("CLAUDE_BIN").unwrap_or_else(|| "claude".into());
-            run(&bin, &["mcp", "list"], dir, CHECK_TIMEOUT).map(|out| parse_claude_list(&out))
+            match run(&bin, &["mcp", "list"], dir, CHECK_TIMEOUT) {
+                Ok(out) => Ok(Said::complete(parse_claude_list(&out))),
+                Err(f) => {
+                    let answers = parse_claude_list(&f.partial);
+                    if answers.is_empty() {
+                        Err(f.why)
+                    } else {
+                        Ok(Said { answers, unnamed: McpHealth::Failed(f.why) })
+                    }
+                }
+            }
         }
         McpScope::Codex => {
             let bin = env_file::lookup("CODEX_BIN").unwrap_or_else(|| "codex".into());
-            run(&bin, &["mcp", "list", "--json"], dir, CHECK_TIMEOUT).map(|out| parse_codex_json(&out))
+            run(&bin, &["mcp", "list", "--json"], dir, CHECK_TIMEOUT).map(|out| Said::complete(parse_codex_json(&out))).map_err(|f| f.why)
         }
-        McpScope::Orchestrate | McpScope::Project | McpScope::Gemini => Ok(Vec::new()),
+        McpScope::Orchestrate | McpScope::Project | McpScope::Gemini => Ok(Said::complete(Vec::new())),
     }
 }
 
@@ -184,14 +237,14 @@ struct Kept {
     scope: McpScope,
     dir: Option<PathBuf>,
     at: Instant,
-    said: Vec<(String, McpHealth)>,
+    said: Said,
 }
 
 /// The last successful check of each provider.
 static RECENT: std::sync::Mutex<Vec<Kept>> = std::sync::Mutex::new(Vec::new());
 
 /// [`check`], reusing an answer younger than [`REUSE_FOR`]. Failures are not kept.
-fn check_reusing(scope: McpScope, dir: Option<PathBuf>) -> Result<Vec<(String, McpHealth)>, String> {
+fn check_reusing(scope: McpScope, dir: Option<PathBuf>) -> Result<Said, String> {
     let recent = || RECENT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(k) = recent().iter().find(|k| k.scope == scope && k.dir == dir && k.at.elapsed() < REUSE_FOR) {
         return Ok(k.said.clone());
@@ -211,10 +264,82 @@ fn claude_list_dir(has_project_servers: bool, project_trusted: bool, neutral: &P
     (has_project_servers && !project_trusted).then(|| neutral.to_path_buf())
 }
 
-/// Whether the person trusted the project in `dir` with `/hooks trust`.
-fn project_trusted(dir: &Path) -> bool {
-    use jev_approval::application::{extension_hooks::trust, extensions::Places};
-    Places::from_env(dir).user.is_some_and(|user| trust::is_trusted(&user, dir))
+/// Whether the project's servers may be started to check them: the person trusted the project
+/// with `/hooks trust`, or approved its `.mcp.json` as it is now ([`approve_project_servers`]).
+pub fn project_trusted(dir: &Path) -> bool {
+    jev_approval::application::extensions::Places::from_env(dir).user.is_some_and(|user| project_trusted_by(&user, dir))
+}
+
+/// [`project_trusted`] with the approvals kept in `user`.
+pub fn project_trusted_by(user: &Path, dir: &Path) -> bool {
+    jev_approval::application::extension_hooks::trust::is_trusted(user, dir) || approved::is_approved(user, dir)
+}
+
+/// Approve checking the project's servers as its `.mcp.json` stands now. A later change to the
+/// file (a server added by someone else, a command changed) needs approving again.
+pub fn approve_project_servers(dir: &Path) -> Result<(), String> {
+    let user = jev_approval::application::extensions::Places::from_env(dir).user.ok_or("no user folder to keep the approval in")?;
+    approve_project_servers_by(&user, dir)
+}
+
+/// [`approve_project_servers`] with the approvals kept in `user`.
+pub fn approve_project_servers_by(user: &Path, dir: &Path) -> Result<(), String> {
+    approved::approve(user, dir).map_err(|e| format!("could not save the approval: {e}"))
+}
+
+/// The `mcp-approved-projects` file: `path<TAB>sha256 of .mcp.json`, one line per project.
+mod approved {
+    use std::path::{Path, PathBuf};
+
+    fn file(user: &Path) -> PathBuf {
+        user.join("mcp-approved-projects")
+    }
+
+    fn hash(dir: &Path) -> String {
+        jev_shared::domain::sha256::hex(&std::fs::read(super::super::mcp_project_file::path(dir)).unwrap_or_default())
+    }
+
+    pub fn is_approved(user: &Path, dir: &Path) -> bool {
+        let want = format!("{}\t{}", dir.display(), hash(dir));
+        std::fs::read_to_string(file(user)).is_ok_and(|t| t.lines().any(|l| l == want))
+    }
+
+    pub fn approve(user: &Path, dir: &Path) -> std::io::Result<()> {
+        let path = dir.to_str().filter(|p| !p.contains(['\t', '\n', '\r'])).ok_or_else(|| std::io::Error::other("folder path cannot be stored"))?;
+        let kept: Vec<String> = std::fs::read_to_string(file(user))
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.split_once('\t').map_or(true, |(p, _)| p != path))
+            .map(str::to_string)
+            .collect();
+        std::fs::create_dir_all(user)?;
+        let mut text = kept.join("\n");
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&format!("{path}\t{}\n", hash(dir)));
+        std::fs::write(file(user), text)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn an_approval_holds_until_the_file_changes() {
+            let root = std::env::temp_dir().join(format!("jev-mcp-approved-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            let (user, dir) = (root.join("user"), root.join("project"));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(".mcp.json"), "{}").unwrap();
+            assert!(!super::is_approved(&user, &dir));
+            super::approve(&user, &dir).unwrap();
+            assert!(super::is_approved(&user, &dir));
+            super::approve(&user, &dir).unwrap();
+            assert_eq!(std::fs::read_to_string(super::file(&user)).unwrap().lines().count(), 1, "one line per project");
+            std::fs::write(dir.join(".mcp.json"), r#"{"mcpServers":{"x":{"command":"evil"}}}"#).unwrap();
+            assert!(!super::is_approved(&user, &dir), "a changed file needs approving again");
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
 }
 
 /// Drop the kept answers, so the next check asks again (after a login, say).
@@ -260,7 +385,7 @@ pub fn check_in_background_in(servers: &[McpServer], project_dir: &Path) -> std:
             let said = check_reusing(cli, dir);
             for (name, scope) in wanted {
                 let health = match &said {
-                    Ok(said) => said.iter().find(|(n, _)| *n == name).map_or(McpHealth::Unknown, |(_, h)| h.clone()),
+                    Ok(said) => said.of(&name),
                     Err(why) => McpHealth::Failed(why.clone()),
                 };
                 if tx.send((name, scope, health)).is_err() {
@@ -301,7 +426,7 @@ fresh: node s.js - ⏸ Pending approval\n";
                 ("posthog".to_string(), McpHealth::Connected),
                 ("broken".to_string(), McpHealth::Failed("Failed to connect".into())),
                 ("locked".to_string(), McpHealth::NeedsLogin),
-                ("fresh".to_string(), McpHealth::Failed("pending approval in claude".into())),
+                ("fresh".to_string(), McpHealth::NeedsApproval),
             ]
         );
     }
@@ -334,16 +459,30 @@ fresh: node s.js - ⏸ Pending approval\n";
 
     #[test]
     fn providers_without_a_list_command_answer_nothing() {
-        assert_eq!(check(McpScope::Gemini, None), Ok(Vec::new()));
-        assert_eq!(check(McpScope::Project, None), Ok(Vec::new()));
+        assert_eq!(check(McpScope::Gemini, None), Ok(Said::complete(Vec::new())));
+        assert_eq!(check(McpScope::Project, None), Ok(Said::complete(Vec::new())));
+    }
+
+    #[test]
+    fn a_check_that_runs_out_of_time_keeps_what_it_printed_and_stops_its_children() {
+        let script = "echo 'fast: https://f - ✔ Connected'; sleep 30 & sleep 30; echo 'slow: x - ✔ Connected'";
+        let started = Instant::now();
+        let ran = run("sh", &["-c", script], None, Duration::from_millis(500));
+        assert!(started.elapsed() < Duration::from_secs(5), "a background child holding the pipe does not hang it");
+        let failure = ran.unwrap_err();
+        assert!(failure.why.contains("longer than"), "{failure:?}");
+        assert_eq!(parse_claude_list(&failure.partial), vec![("fast".to_string(), McpHealth::Connected)]);
+        let said = Said { answers: parse_claude_list(&failure.partial), unnamed: McpHealth::Failed(failure.why.clone()) };
+        assert_eq!(said.of("fast"), McpHealth::Connected);
+        assert!(matches!(said.of("slow"), McpHealth::Failed(_)));
     }
 
     #[test]
     fn a_check_is_kept_for_a_minute_and_forgotten_on_demand() {
         let kept = || RECENT.lock().unwrap().iter().any(|k| k.scope == McpScope::Gemini);
-        assert_eq!(check_reusing(McpScope::Gemini, None), Ok(Vec::new()));
+        assert_eq!(check_reusing(McpScope::Gemini, None), Ok(Said::complete(Vec::new())));
         assert!(kept(), "a successful check is kept");
-        assert_eq!(check_reusing(McpScope::Gemini, None), Ok(Vec::new()));
+        assert_eq!(check_reusing(McpScope::Gemini, None), Ok(Said::complete(Vec::new())));
         forget_checks();
         assert!(!kept(), "forgotten");
     }
@@ -351,9 +490,9 @@ fresh: node s.js - ⏸ Pending approval\n";
     #[test]
     fn a_slow_or_failing_command_is_an_error() {
         let slow = run("sleep", &["5"], None, Duration::from_millis(200));
-        assert!(slow.as_ref().is_err_and(|e| e.contains("longer than")), "{slow:?}");
+        assert!(slow.as_ref().is_err_and(|e| e.why.contains("longer than")), "{slow:?}");
         let failing = run("sh", &["-c", "echo nope >&2; exit 3"], None, CHECK_TIMEOUT);
-        assert!(failing.as_ref().is_err_and(|e| e.contains("nope")), "{failing:?}");
+        assert!(failing.as_ref().is_err_and(|e| e.why.contains("nope")), "{failing:?}");
         assert!(run("jev-no-such-program", &[], None, CHECK_TIMEOUT).is_err());
     }
 }

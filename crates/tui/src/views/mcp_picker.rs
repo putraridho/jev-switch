@@ -138,12 +138,12 @@ impl McpPicker {
     }
 }
 
-/// A state's mark: `●` connected, `◌` needs login, `✗` failed, `○` off or not checked,
+/// A state's mark: `●` connected, `◌` needs login or approval, `✗` failed, `○` off or not checked,
 /// `·` checking. Never colour alone: the state word sits beside it in lists and cards.
 fn mark(health: &McpHealth) -> &'static str {
     match health {
         McpHealth::Connected => "●",
-        McpHealth::NeedsLogin => "◌",
+        McpHealth::NeedsLogin | McpHealth::NeedsApproval => "◌",
         McpHealth::Failed(_) => "✗",
         McpHealth::Checking => "·",
         McpHealth::Disabled => "○",
@@ -163,7 +163,7 @@ fn word(health: &McpHealth) -> &'static str {
 /// failed, faint while off or unknown, and ink (selected) or secondary for the rest.
 fn tone(health: &McpHealth, selected: bool) -> Role {
     match health {
-        McpHealth::NeedsLogin => Role::Decide,
+        McpHealth::NeedsLogin | McpHealth::NeedsApproval => Role::Decide,
         McpHealth::Failed(_) => Role::Alert,
         McpHealth::Checking | McpHealth::Disabled | McpHealth::Unknown => Role::Faint,
         McpHealth::Connected if selected => Role::Ink,

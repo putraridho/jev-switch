@@ -23,8 +23,10 @@ impl McpPicker {
                 lk.secondary(&cell(&p.scope.to_string(), scope_col)),
                 lk.paint(role, word(&p.health))
             );
-            if let McpHealth::Failed(why) = &p.health {
-                line.push_str(&lk.faint(&format!(" — {}", clean(why))));
+            match &p.health {
+                McpHealth::Failed(why) => line.push_str(&lk.faint(&format!(" — {}", clean(why)))),
+                McpHealth::NeedsApproval => line.push_str(&lk.faint(" — run `claude` in this folder and approve it")),
+                _ => {}
             }
             out.push(fit(&line));
         }

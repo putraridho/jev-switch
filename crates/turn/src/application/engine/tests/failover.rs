@@ -521,7 +521,7 @@ async fn a_user_pin_wins_over_a_named_mcp_server() {
 async fn naming_an_app_does_not_narrow_the_models() {
     let ready = [Claude, Gemini, Codex];
     let mut r = rig(&ready);
-    std::fs::write(r.engine.dir().join(".mcp.json"), r#"{"mcpServers":{"linear":{"command":"x"}}}"#).unwrap();
+    r.engine.mcp_discovery = linear_on(vec![Claude]);
     r.engine.pin = Pin::Provider(Gemini);
     let report = r.turn("make the icon like https://linear.app", want(TaskType::Feature)).await;
     assert_eq!(report.provider, Some(Gemini), "{}", report.message);

@@ -45,12 +45,33 @@ impl std::fmt::Display for McpTransport {
     }
 }
 
+/// Where a server's entry comes from, which decides who can change it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum McpOrigin {
+    /// A config file the person (or a provider's `mcp add`) wrote.
+    Config,
+    /// A Claude plugin: turned off with the plugin, never removed on its own.
+    Plugin,
+    /// A claude.ai connector: managed in claude.ai, with no local sign-in or removal.
+    Connector,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpRow {
     pub name: String,
     pub scope: McpScope,
     pub transport: McpTransport,
     pub target: String,
+    pub origin: McpOrigin,
+    /// Switched off in the provider's config (`"disabled": true`, Claude's `disabledMcpServers`).
+    pub disabled: bool,
+}
+
+impl McpRow {
+    /// A server written in a config file, switched on.
+    pub fn new(name: impl Into<String>, scope: McpScope, transport: McpTransport, target: impl Into<String>) -> Self {
+        Self { name: name.into(), scope, transport, target: target.into(), origin: McpOrigin::Config, disabled: false }
+    }
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -63,6 +84,8 @@ struct McpRawEntry {
     command: Option<String>,
     #[serde(default)]
     args: Vec<String>,
+    #[serde(default)]
+    disabled: bool,
 }
 
 impl McpRawEntry {
@@ -79,6 +102,11 @@ impl McpRawEntry {
                 }
             }
         }
+    }
+
+    /// This entry as a row of `scope`, from a config file.
+    fn row(&self, name: String, scope: McpScope) -> McpRow {
+        McpRow { disabled: self.disabled, ..McpRow::new(name, scope, self.transport(), self.target()) }
     }
 
     fn target(&self) -> String {
@@ -106,6 +134,9 @@ struct McpConfigFile {
 struct ClaudeProjectConfig {
     #[serde(default, rename = "mcpServers")]
     mcp_servers: BTreeMap<String, McpRawEntry>,
+    /// Servers (and connectors, by display name) switched off for this project.
+    #[serde(default, rename = "disabledMcpServers")]
+    disabled: Vec<String>,
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -119,100 +150,97 @@ struct ClaudeConfigFile {
     connectors: Vec<String>,
 }
 
-/// The servers of the plugins switched on for the user, named as `claude mcp list` names
-/// them (`plugin:<plugin>:<server>`). A plugin's `.mcp.json` holds them under `mcpServers`
-/// or at the top level.
-fn claude_plugin_rows(project_dir: &Path, home: &Path) -> Vec<McpRow> {
+/// The servers a plugin brings: its `.mcp.json` (under `mcpServers` or at the top level) and
+/// the `mcpServers` of its `.claude-plugin/plugin.json` (inline, or a path to a file).
+fn plugin_servers(dir: &Path) -> BTreeMap<String, McpRawEntry> {
     let json = |path: &Path| std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok());
-    let claude = home.join(".claude");
-    let Some(settings) = json(&claude.join("settings.json")) else { return Vec::new() };
-    let Some(installed) = json(&claude.join("plugins/installed_plugins.json")) else { return Vec::new() };
-
-    let mut rows = Vec::new();
-    for (id, installs) in installed["plugins"].as_object().into_iter().flatten() {
-        if settings["enabledPlugins"][id].as_bool() != Some(true) {
-            continue;
-        }
-        let here = |i: &&serde_json::Value| i["projectPath"].as_str().is_none_or(|p| Path::new(p) == project_dir);
-        let Some(dir) = installs.as_array().and_then(|a| a.iter().find(here)).and_then(|i| i["installPath"].as_str()) else { continue };
-        let Some(mut file) = json(&Path::new(dir).join(".mcp.json")) else { continue };
+    let entries = |mut file: serde_json::Value| {
         let servers = match file.get_mut("mcpServers") {
             Some(servers) => servers.take(),
             None => file,
         };
+        serde_json::from_value::<BTreeMap<String, McpRawEntry>>(servers).unwrap_or_default()
+    };
+    let mut out = json(&dir.join(".mcp.json")).map(entries).unwrap_or_default();
+    if let Some(manifest) = json(&dir.join(".claude-plugin/plugin.json")) {
+        let declared = match &manifest["mcpServers"] {
+            serde_json::Value::String(path) => json(&dir.join(path.trim_start_matches("./"))).map(entries).unwrap_or_default(),
+            serde_json::Value::Object(_) => entries(serde_json::json!({ "mcpServers": manifest["mcpServers"].clone() })),
+            _ => BTreeMap::new(),
+        };
+        for (name, entry) in declared {
+            out.entry(name).or_insert(entry);
+        }
+    }
+    out
+}
+
+/// Which plugins are switched on: the user's `~/.claude/settings.json`, then the project's
+/// `.claude/settings.json` and `.claude/settings.local.json`, later files winning.
+fn enabled_plugins(project_dir: &Path, claude_home: &Path) -> BTreeMap<String, bool> {
+    let mut on = BTreeMap::new();
+    for file in [claude_home.join("settings.json"), project_dir.join(".claude/settings.json"), project_dir.join(".claude/settings.local.json")] {
+        let Some(settings) = std::fs::read_to_string(file).ok().and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()) else { continue };
+        for (id, value) in settings["enabledPlugins"].as_object().into_iter().flatten() {
+            if let Some(v) = value.as_bool() {
+                on.insert(id.clone(), v);
+            }
+        }
+    }
+    on
+}
+
+/// The servers of the plugins switched on for this project, named as `claude mcp list` names
+/// them (`plugin:<plugin>:<server>`).
+fn claude_plugin_rows(project_dir: &Path, home: &Path) -> Vec<McpRow> {
+    let claude = home.join(".claude");
+    let Some(installed) = std::fs::read_to_string(claude.join("plugins/installed_plugins.json")).ok().and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()) else { return Vec::new() };
+    let enabled = enabled_plugins(project_dir, &claude);
+    let mut rows = Vec::new();
+    for (id, installs) in installed["plugins"].as_object().into_iter().flatten() {
+        if enabled.get(id) != Some(&true) {
+            continue;
+        }
+        let here = |i: &&serde_json::Value| i["projectPath"].as_str().is_none_or(|p| Path::new(p) == project_dir);
+        let Some(dir) = installs.as_array().and_then(|a| a.iter().find(here)).and_then(|i| i["installPath"].as_str()) else { continue };
         let plugin = id.split('@').next().unwrap_or(id);
-        for (name, entry) in serde_json::from_value::<BTreeMap<String, McpRawEntry>>(servers).unwrap_or_default() {
-            rows.push(McpRow { name: format!("plugin:{plugin}:{name}"), scope: McpScope::Claude, transport: entry.transport(), target: entry.target() });
+        for (name, entry) in plugin_servers(Path::new(dir)) {
+            rows.push(McpRow { origin: McpOrigin::Plugin, ..entry.row(format!("plugin:{plugin}:{name}"), McpScope::Claude) });
         }
     }
     rows
 }
 
-/// Parses the `[mcp_servers.<name>]` sections of a Codex `config.toml`.
+/// The servers of an `{"mcpServers": {…}}` file as rows of `scope`; nothing when it is missing
+/// or not valid.
+fn config_file_rows(path: &Path, scope: McpScope) -> Vec<McpRow> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|content| serde_json::from_str::<McpConfigFile>(&content).ok())
+        .map(|cfg| cfg.mcp_servers.into_iter().map(|(name, entry)| entry.row(name, scope)).collect())
+        .unwrap_or_default()
+}
+
+/// Parses the `[mcp_servers.<name>]` tables of a Codex `config.toml` (also written inline as
+/// `mcp_servers = { name = { … } }`). A file that is not valid TOML lists nothing.
 pub fn parse_codex_toml(content: &str) -> Vec<McpRow> {
-    let mut out = Vec::new();
-    let mut current_server: Option<String> = None;
-    let mut current_url: Option<String> = None;
-    let mut current_command: Option<String> = None;
-    let mut current_args: Vec<String> = Vec::new();
-
-    let flush = |out: &mut Vec<McpRow>,
-                 server: &mut Option<String>,
-                 url: &mut Option<String>,
-                 cmd: &mut Option<String>,
-                 args: &mut Vec<String>| {
-        if let Some(name) = server.take() {
-            let (transport, target) = if let Some(u) = url.take() {
-                (McpTransport::Http, u)
-            } else if let Some(c) = cmd.take() {
-                let target = if args.is_empty() {
-                    c
-                } else {
-                    format!("{c} {}", args.join(" "))
-                };
-                args.clear();
-                (McpTransport::Stdio, target)
-            } else {
-                (McpTransport::Stdio, String::new())
-            };
-            out.push(McpRow {
-                name,
-                scope: McpScope::Codex,
-                transport,
-                target,
-            });
-        }
-    };
-
-    for line in content.lines() {
-        let line = line.trim();
-        if line.starts_with('[') && line.ends_with(']') {
-            let section = line[1..line.len() - 1].trim();
-            if let Some(rest) = section.strip_prefix("mcp_servers.") {
-                if !rest.contains('.') {
-                    flush(&mut out, &mut current_server, &mut current_url, &mut current_command, &mut current_args);
-                    current_server = Some(rest.trim_matches('"').trim_matches('\'').to_string());
-                }
-            } else {
-                flush(&mut out, &mut current_server, &mut current_url, &mut current_command, &mut current_args);
-            }
-            continue;
-        }
-
-        if current_server.is_some() {
-            if let Some((k, v)) = line.split_once('=') {
-                let key = k.trim();
-                let val = v.trim().trim_matches('"').trim_matches('\'');
-                match key {
-                    "url" => current_url = Some(val.to_string()),
-                    "command" => current_command = Some(val.to_string()),
-                    _ => {}
-                }
-            }
-        }
-    }
-    flush(&mut out, &mut current_server, &mut current_url, &mut current_command, &mut current_args);
-    out
+    let Ok(root) = content.parse::<toml::Table>() else { return Vec::new() };
+    let Some(servers) = root.get("mcp_servers").and_then(toml::Value::as_table) else { return Vec::new() };
+    servers
+        .iter()
+        .filter_map(|(name, entry)| {
+            let entry = entry.as_table()?;
+            let text = |key: &str| entry.get(key).and_then(toml::Value::as_str).map(str::to_string);
+            let args: Vec<String> = entry
+                .get("args")
+                .and_then(toml::Value::as_array)
+                .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                .unwrap_or_default();
+            let disabled = entry.get("enabled").and_then(toml::Value::as_bool) == Some(false);
+            let raw = McpRawEntry { transport_type: None, url: text("url"), server_url: None, command: text("command"), args, disabled };
+            Some(raw.row(name.clone(), McpScope::Codex))
+        })
+        .collect()
 }
 
 /// Discovers all configured MCP servers across providers.
@@ -220,81 +248,38 @@ pub fn discover(project_dir: &Path, home: Option<&Path>, orchestrate_on: bool) -
     let mut rows = Vec::new();
 
     if orchestrate_on {
-        rows.push(McpRow {
-            name: "jev".to_string(),
-            scope: McpScope::Orchestrate,
-            transport: McpTransport::Stdio,
-            target: "delegate_mcp (worker delegation)".to_string(),
-        });
+        rows.push(McpRow::new("jev", McpScope::Orchestrate, McpTransport::Stdio, "delegate_mcp (worker delegation)"));
     }
 
-    let project_mcp_json = project_dir.join(".mcp.json");
-    if let Ok(content) = std::fs::read_to_string(&project_mcp_json) {
-        if let Ok(cfg) = serde_json::from_str::<McpConfigFile>(&content) {
-            for (name, entry) in cfg.mcp_servers {
-                rows.push(McpRow {
-                    name,
-                    scope: McpScope::Project,
-                    transport: entry.transport(),
-                    target: entry.target(),
-                });
+    rows.extend(config_file_rows(&project_dir.join(".mcp.json"), McpScope::Project));
+    // Antigravity's workspace servers sit beside the project's own.
+    rows.extend(config_file_rows(&project_dir.join(".agents/mcp_config.json"), McpScope::Gemini));
+
+    let Some(home) = home else { return rows };
+    let claude_json = std::fs::read_to_string(home.join(".claude.json")).ok().and_then(|c| serde_json::from_str::<ClaudeConfigFile>(&c).ok());
+    if let Some(cfg) = claude_json {
+        let project = cfg.projects.get(project_dir.to_string_lossy().as_ref());
+        let switched_off = |name: &str| project.is_some_and(|p| p.disabled.iter().any(|d| d == name));
+        let mut claude_rows: Vec<McpRow> = cfg.mcp_servers.iter().map(|(name, entry)| entry.row(name.clone(), McpScope::Claude)).collect();
+        for (name, entry) in project.map(|p| &p.mcp_servers).into_iter().flatten() {
+            if !claude_rows.iter().any(|r| r.name == *name) {
+                claude_rows.push(entry.row(name.clone(), McpScope::Claude));
             }
+        }
+        for name in cfg.connectors {
+            claude_rows.push(McpRow { origin: McpOrigin::Connector, ..McpRow::new(name, McpScope::Claude, McpTransport::Http, "claude.ai connector") });
+        }
+        for mut row in claude_rows {
+            row.disabled |= switched_off(&row.name);
+            rows.push(row);
         }
     }
+    rows.extend(claude_plugin_rows(project_dir, home));
 
-    if let Some(home) = home {
-        let claude_json = home.join(".claude.json");
-        if let Ok(content) = std::fs::read_to_string(&claude_json) {
-            if let Ok(cfg) = serde_json::from_str::<ClaudeConfigFile>(&content) {
-                for (name, entry) in cfg.mcp_servers {
-                    rows.push(McpRow {
-                        name,
-                        scope: McpScope::Claude,
-                        transport: entry.transport(),
-                        target: entry.target(),
-                    });
-                }
-                let project_key = project_dir.to_string_lossy();
-                if let Some(proj) = cfg.projects.get(project_key.as_ref()) {
-                    for (name, entry) in &proj.mcp_servers {
-                        if !rows.iter().any(|r| r.scope == McpScope::Claude && r.name == *name) {
-                            rows.push(McpRow {
-                                name: name.clone(),
-                                scope: McpScope::Claude,
-                                transport: entry.transport(),
-                                target: entry.target(),
-                            });
-                        }
-                    }
-                }
-                for name in cfg.connectors {
-                    rows.push(McpRow { name, scope: McpScope::Claude, transport: McpTransport::Http, target: "claude.ai connector".to_string() });
-                }
-            }
-        }
-
-        rows.extend(claude_plugin_rows(project_dir, home));
-
-        let codex_toml = home.join(".codex/config.toml");
-        if let Ok(content) = std::fs::read_to_string(&codex_toml) {
-            rows.extend(parse_codex_toml(&content));
-        }
-
-        let gemini_json = home.join(".gemini/config/mcp_config.json");
-        if let Ok(content) = std::fs::read_to_string(&gemini_json) {
-            if let Ok(cfg) = serde_json::from_str::<McpConfigFile>(&content) {
-                for (name, entry) in cfg.mcp_servers {
-                    rows.push(McpRow {
-                        name,
-                        scope: McpScope::Gemini,
-                        transport: entry.transport(),
-                        target: entry.target(),
-                    });
-                }
-            }
-        }
+    if let Ok(content) = std::fs::read_to_string(home.join(".codex/config.toml")) {
+        rows.extend(parse_codex_toml(&content));
     }
-
+    rows.extend(config_file_rows(&home.join(".gemini/config/mcp_config.json"), McpScope::Gemini));
     rows
 }
 
@@ -321,6 +306,7 @@ key = "value"
 "#;
         let rows = parse_codex_toml(toml);
         assert_eq!(rows.len(), 2);
+        let rows: Vec<McpRow> = { let mut r = rows; r.sort_by_key(|r| r.name != "remote"); r };
         assert_eq!(rows[0].name, "remote");
         assert_eq!(rows[0].scope, McpScope::Codex);
         assert_eq!(rows[0].transport, McpTransport::Http);
@@ -330,6 +316,23 @@ key = "value"
         assert_eq!(rows[1].scope, McpScope::Codex);
         assert_eq!(rows[1].transport, McpTransport::Stdio);
         assert_eq!(rows[1].target, "npx");
+    }
+
+    #[test]
+    fn codex_args_comments_quoted_names_and_inline_tables_are_read() {
+        let toml = r#"
+[mcp_servers."docs.site"]
+command = "npx" # the runner
+args = ["-y", "@acme/docs-mcp"]
+
+[mcp_servers]
+inline = { url = "https://inline.example/mcp" }
+"#;
+        let rows = parse_codex_toml(toml);
+        let find = |n: &str| rows.iter().find(|r| r.name == n).unwrap_or_else(|| panic!("{n} in {rows:?}"));
+        assert_eq!(find("docs.site").target, "npx -y @acme/docs-mcp");
+        assert_eq!(find("inline").transport, McpTransport::Http);
+        assert!(parse_codex_toml("not = [valid").is_empty());
     }
 
     #[test]
@@ -357,8 +360,42 @@ key = "value"
     }
 
     #[test]
+    fn plugin_manifests_project_switches_and_disabled_servers_are_read() {
+        let home = std::env::temp_dir().join(format!("jev-mcp-sources-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let project = home.join("project");
+        let write = |path: &Path, text: &str| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let key = project.display().to_string();
+        write(&home.join(".claude.json"), &serde_json::json!({
+            "mcpServers": {"mine": {"url": "https://m"}},
+            "projects": {key: {"disabledMcpServers": ["mine"]}},
+            "claudeAiMcpEverConnected": ["claude.ai Gmail"],
+        }).to_string());
+        write(&home.join(".claude/settings.json"), r#"{"enabledPlugins":{"inline@m":false}}"#);
+        write(&project.join(".claude/settings.local.json"), r#"{"enabledPlugins":{"inline@m":true}}"#);
+        write(&home.join(".claude/plugins/installed_plugins.json"), &serde_json::json!({"plugins": {"inline@m": [{"installPath": home.join("inline").display().to_string()}]}}).to_string());
+        write(&home.join("inline/.claude-plugin/plugin.json"), r#"{"name":"inline","mcpServers":{"api":{"command":"${CLAUDE_PLUGIN_ROOT}/srv"}}}"#);
+        write(&project.join(".agents/mcp_config.json"), r#"{"mcpServers":{"ag":{"serverUrl":"https://ag","disabled":true}}}"#);
+        let rows = discover(&project, Some(&home), false);
+        let find = |n: &str| rows.iter().find(|r| r.name == n).unwrap_or_else(|| panic!("{n} in {rows:?}")).clone();
+        assert!(find("mine").disabled, "switched off for this project");
+        assert_eq!(find("claude.ai Gmail").origin, McpOrigin::Connector);
+        let api = find("plugin:inline:api");
+        assert_eq!((api.origin, api.scope), (McpOrigin::Plugin, McpScope::Claude), "inline plugin.json servers, turned on by the project");
+        let ag = find("ag");
+        assert_eq!((ag.scope, ag.disabled), (McpScope::Gemini, true));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
     fn discover_with_orchestrate_adds_delegate() {
-        let rows = discover(Path::new("/tmp"), None, true);
+        let empty = std::env::temp_dir().join(format!("jev-mcp-empty-{}", std::process::id()));
+        std::fs::create_dir_all(&empty).unwrap();
+        let rows = discover(&empty, None, true);
+        let _ = std::fs::remove_dir_all(&empty);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].name, "jev");
         assert_eq!(rows[0].scope, McpScope::Orchestrate);

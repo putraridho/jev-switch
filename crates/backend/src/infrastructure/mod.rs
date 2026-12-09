@@ -3,6 +3,7 @@ pub mod codex;
 pub mod deepseek;
 pub mod gemini;
 pub mod grok;
+pub mod mcp_claude_approval;
 pub mod mcp_discovery;
 pub mod mcp_health_check;
 pub mod mcp_project_file;

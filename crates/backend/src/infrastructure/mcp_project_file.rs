@@ -14,13 +14,14 @@ pub enum McpSpec {
 
 impl McpSpec {
     /// What was typed for a server: a URL (`https://…`) or a command line
-    /// (`npx -y @linear/mcp-server`), its words split on spaces. `None` when empty.
+    /// (`npx -y @linear/mcp-server`), split into words the way a shell would, so quoted
+    /// arguments with spaces stay whole. `None` when empty or the quotes do not close.
     pub fn parse(target: &str, env: Vec<(String, String)>) -> Option<Self> {
         let target = target.trim();
         if target.starts_with("http://") || target.starts_with("https://") {
             return Some(Self::Http { url: target.to_string() });
         }
-        let mut words = target.split_whitespace().map(str::to_string);
+        let mut words = shlex::split(target)?.into_iter();
         let command = words.next()?;
         Some(Self::Stdio { command, args: words.collect(), env })
     }
@@ -91,6 +92,15 @@ pub fn path(project_dir: &Path) -> PathBuf {
     project_dir.join(".mcp.json")
 }
 
+/// The servers named in the project's `.mcp.json` (none when it is missing or not valid).
+pub fn names(project_dir: &Path) -> Vec<String> {
+    std::fs::read_to_string(path(project_dir))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.get("mcpServers").and_then(|s| s.as_object()).map(|s| s.keys().cloned().collect()))
+        .unwrap_or_default()
+}
+
 /// Add `name` to the project's `.mcp.json`, creating it if needed. Refuses a name already in
 /// the file and a file that is not a JSON object; on failure nothing changes.
 pub fn add(project_dir: &Path, name: &str, spec: &McpSpec) -> Result<PathBuf, String> {
@@ -148,6 +158,9 @@ mod tests {
         assert_eq!(McpSpec::parse("  ", vec![]), None);
         assert_eq!(parse_env("A=1 B=x=y"), Ok(vec![("A".into(), "1".into()), ("B".into(), "x=y".into())]));
         assert!(parse_env("nope").is_err());
+        let quoted = McpSpec::parse(r#"node "/Users/me/My Tools/server.js" --header "A: b""#, vec![]).unwrap();
+        assert_eq!(quoted, McpSpec::Stdio { command: "node".into(), args: vec!["/Users/me/My Tools/server.js".into(), "--header".into(), "A: b".into()], env: vec![] });
+        assert_eq!(McpSpec::parse(r#"node "unclosed"#, vec![]), None);
     }
 
     #[test]
@@ -172,6 +185,8 @@ mod tests {
         assert_eq!(v["other"], 1);
         assert_eq!(v["mcpServers"]["old"]["command"], "x");
         assert!(v["mcpServers"].get("linear").is_none());
+        let text = std::fs::read_to_string(path(&dir)).unwrap();
+        assert!(text.find("\"other\"") < text.find("\"mcpServers\""), "the file keeps its key order: {text}");
         assert!(remove(&dir, "linear").unwrap_err().contains("not in"));
         std::fs::write(path(&dir), "[1]").unwrap();
         assert!(add(&dir, "x", &spec).is_err());

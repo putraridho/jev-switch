@@ -7,7 +7,7 @@ use std::io::IsTerminal;
 use std::path::Path;
 
 use jev_backend::infrastructure::mcp_discovery::{self, McpRow, McpScope};
-use jev_backend::infrastructure::mcp_project_file::{self, McpSpec};
+use jev_backend::infrastructure::mcp_project_file::McpSpec;
 use jev_backend::infrastructure::{mcp_health_check, mcp_provider_cli, mcp_server};
 use crate::views::mcp_add_form::McpAddForm;
 use crate::command::McpCmd;
@@ -104,14 +104,18 @@ impl Repl {
         }
     }
 
-    /// Save a server to the project's `.mcp.json` and say so.
+    /// Save a server (to the project's `.mcp.json`, or Claude's local config when it carries
+    /// keys) and say where.
     fn mcp_add(&mut self, name: &str, spec: &McpSpec) {
         let lk = Look::new(self.out_style());
-        match mcp_project_file::add(self.engine.dir(), name, spec) {
-            Ok(path) => {
+        let dir = self.engine.dir().to_path_buf();
+        let console = &mut self.console;
+        match mcp_provider_cli::add(&dir, name, spec, |cmd| console.with_terminal(|| cmd.status())) {
+            Ok(added) => {
                 mcp_health_check::forget_checks();
-                let shown = path.strip_prefix(self.engine.dir()).unwrap_or(&path).display().to_string();
-                self.console.out(&format!("{} {} {}", lk.added("✓"), lk.ink(&format!("added {}", crate::render::clean(name))), lk.faint(&format!("· {} · saved to {shown} · /mcp checks it", spec.about()))));
+                let place = added.place(&dir);
+                let place = crate::render::clean(&place);
+                self.console.out(&format!("{} {} {}", lk.added("✓"), lk.ink(&format!("added {}", crate::render::clean(name))), lk.faint(&format!("· {} · {place} · /mcp checks it", spec.about()))));
             }
             Err(e) => self.console.out(&format!("{} {}", lk.alert("✗"), lk.secondary(&format!("not added: {e}")))),
         }

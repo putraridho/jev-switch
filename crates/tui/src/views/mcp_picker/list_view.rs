@@ -50,6 +50,7 @@ impl McpPicker {
         for (n, what) in [
             (count(|h| *h == McpHealth::Connected), "connected"),
             (count(|h| *h == McpHealth::NeedsLogin), "needs login"),
+            (count(|h| *h == McpHealth::NeedsApproval), "need approval"),
             (count(|h| matches!(h, McpHealth::Failed(_))), "failed"),
         ] {
             if n > 0 {
