@@ -1270,11 +1270,13 @@ const layers: Record<ChatScenario, Layer> = {
     history: longSessions,
     transcripts: longTranscripts,
     // A sent prompt streams a long reply (paragraphs, a list, code), then the turn ends.
+    // Its five pieces span about 2.4 s, longer than Playwright's one-second polling step,
+    // so a screen test always sees the turn while it streams.
     streamTurns: {
       pieces:
         longTranscript("Streamed reply", 1, 0)[1]?.content.split(/(?<=\n\n)/) ??
         [],
-      everyMs: 60,
+      everyMs: 400,
       thinking: "Read the parser first.\n\nThen run the tests.",
     },
   },
