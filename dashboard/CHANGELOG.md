@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.5.8
+
+MCP settings ask before starting new servers, and switching folders stays clean.
+
 - **MCP settings say when a server needs your approval for Claude**, with an Approve button, and a folder whose servers have never been checked asks before starting them. Removing a server listed in several places asks which one. Adding a server with keys keeps them out of `.mcp.json`.
 - **Switching folders never shows the last folder's servers or skills.** A slow answer for the folder you just left is dropped, and the new folder's servers are checked again.
 - **The 3D view comes back after the graphics driver resets** instead of staying blank until a restart.
