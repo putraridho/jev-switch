@@ -10,7 +10,8 @@ name: release-flashboard
 # artifacts, without tagging or publishing anything.
 #
 # What is built: Linux x86_64 and ARM64 .deb, .rpm, .AppImage and the portable tarball; macOS
-# Intel and Apple Silicon .dmg; Windows 64-bit and 32-bit NSIS .exe and .msi (both fetch the
+# Intel and Apple Silicon .dmg and .app.tar.gz (what install-flashboard.sh installs); Windows
+# 64-bit and 32-bit NSIS .exe and .msi (both fetch the
 # WebView2 runtime when it is missing). Each has a .sha256. The in-app updater
 # (dashboard/crates/usage-io/src/updater.rs) looks these names up. The .dmg is signed and
 # notarized by Tauri when the APPLE_* secrets release.yml describes are set.
@@ -92,8 +93,8 @@ jobs:
         include:
           - { os: ubuntu-latest, platform: linux-x86_64, target: x86_64-unknown-linux-gnu, bundles: "deb,rpm,appimage" }
           - { os: ubuntu-24.04-arm, platform: linux-aarch64, target: aarch64-unknown-linux-gnu, bundles: "deb,rpm,appimage" }
-          - { os: macos-latest, platform: macos-aarch64, target: aarch64-apple-darwin, bundles: "dmg" }
-          - { os: macos-15-intel, platform: macos-x86_64, target: x86_64-apple-darwin, bundles: "dmg" }
+          - { os: macos-latest, platform: macos-aarch64, target: aarch64-apple-darwin, bundles: "app,dmg" }
+          - { os: macos-15-intel, platform: macos-x86_64, target: x86_64-apple-darwin, bundles: "app,dmg" }
           - { os: windows-latest, platform: windows-x86_64, target: x86_64-pc-windows-msvc, bundles: "nsis,msi" }
           - { os: windows-latest, platform: windows-i686, target: i686-pc-windows-msvc, bundles: "nsis,msi" }
     steps:
@@ -157,8 +158,12 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           mnt="$RUNNER_TEMP/dmg"
-          # The "Y" accepts the license the .dmg shows before mounting.
-          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" target/${{ matrix.target }}/dist/bundle/dmg/*.dmg <<< Y > /dev/null
+          # The .dmg has no license agreement to accept: hdiutil would ask for it on stdin, which
+          # under `curl | sh` is the install script, so the scripted install would be cancelled.
+          if hdiutil imageinfo target/${{ matrix.target }}/dist/bundle/dmg/*.dmg | grep -q 'Software License Agreement: true'; then
+            echo "::error::the .dmg carries a license agreement; remove bundle.licenseFile"; exit 1
+          fi
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" target/${{ matrix.target }}/dist/bundle/dmg/*.dmg < /dev/null > /dev/null
           codesign --verify --deep --strict --verbose=2 "$mnt/Flashboard.app"
           hdiutil detach "$mnt" || true
       - name: Collect installers and checksums
@@ -181,6 +186,15 @@ jobs:
             cp "target/${{ matrix.target }}/dist/jev-dashboard" target/dist/jev-dashboard
             dashboard/scripts/package-release.sh "${{ needs.prepare.outputs.tag }}" dist "${{ matrix.platform }}"
           fi
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            # Flashboard.app as a .app.tar.gz, named like the .dmg, for install-flashboard.sh: a
+            # file curl downloads isn't marked as from the internet, so the app opens without
+            # Gatekeeper's "could not verify" prompt (it isn't notarized), and no hdiutil is needed.
+            for f in "$bundle_root"/dmg/*.dmg; do
+              name="$(basename "$f" .dmg).app.tar.gz"
+              COPYFILE_DISABLE=1 tar --no-mac-metadata -czf "dist/$name" -C "$bundle_root/macos" Flashboard.app
+            done
+          fi
           (
             cd dist
             for f in *; do
@@ -202,7 +216,14 @@ jobs:
               for f in dist/*.deb; do dpkg-deb --info "$f"; dpkg-deb --contents "$f" | grep -E 'bin/|\.desktop'; done
               for f in dist/*.rpm; do rpm -qip "$f"; rpm -qlp "$f" | grep -E 'bin/|\.desktop'; done
               want="deb rpm AppImage tar.gz" ;;
-            macos-*) want="dmg" ;;
+            macos-*)
+              # The app the install script unpacks must keep a sealed signature.
+              for f in dist/*.app.tar.gz; do
+                out="$RUNNER_TEMP/app-check"; rm -rf "$out"; mkdir -p "$out"
+                tar -xzf "$f" -C "$out"
+                codesign --verify --deep --strict --verbose=2 "$out/Flashboard.app"
+              done
+              want="dmg app.tar.gz" ;;
             windows-*) want="-setup.exe msi" ;;
           esac
           for ext in $want; do

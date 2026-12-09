@@ -4,6 +4,14 @@
 
 - **The 3D now matches its design.** Provider globes in the routing view are airy dots inside their swarms instead of solid balls. The turn map draws every mark in ink with a fine solid line inside each phase, a dotted arc between phases, and older links fainter; the running step is a red dot in a red ring with no glow. The rail shows the same marks as the large view, smaller, and names only the newest phase, in red while it runs. The Usage backdrop is denser and reaches further down the page, with visible threads sweeping into the knot at the top.
 
+## 0.5.2
+
+The one-line installer works on macOS again, and Flashboard installed with it opens without Apple's warning.
+
+- **The one-line installer works on macOS again.** `curl … install-flashboard.sh | sh` stopped right after downloading: the `.dmg` asked you to accept the license before it would open, and under `curl | sh` there was no way to answer, so nothing was installed. The `.dmg` no longer asks, and the script now installs a new `Flashboard_<version>_<arch>.app.tar.gz` attached to each release instead, without mounting a disk image. A download cut short runs nothing, and the script refuses to replace a Flashboard that is still running.
+- **Installed with the script, Flashboard opens straight away.** It isn't notarized by Apple, so a copy downloaded in a browser still shows "Apple could not verify "Flashboard" is free of malware…" the first time. A copy installed by the script isn't marked as downloaded from the internet, so it opens without that, and so do in-app updates. The README now leads with the script on macOS and walks through **Open Anyway** for the `.dmg`.
+- **Windows installers no longer show a license page.** The license still ships with the source; the page came from the same setting as the `.dmg` agreement.
+
 ## 0.5.1
 
 The macOS download opens, and a new app icon.
