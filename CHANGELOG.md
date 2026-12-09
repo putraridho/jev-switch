@@ -4,6 +4,10 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.43.0
+
+MCP servers are routed to, listed and stored more carefully.
+
 - **A prompt that names an MCP server goes to a model that has it.** Naming "linear" (not inside a link or path) now prefers the providers whose config lists that server; when none has it, every model is still tried and a note says so. A provider you picked yourself is kept. A model that says it cannot reach that server is replaced by another.
 - **`/mcp` reads every config.** Codex servers with arguments, inline tables or `enabled = false`, Claude plugin servers declared inside `plugin.json`, project plugins from `.claude/settings.json`, servers turned off in Claude, and Antigravity's workspace file `.agents/mcp_config.json` are all listed, each with where it came from.
 - **API keys no longer land in `.mcp.json`.** Adding a server with keys from `/mcp` stores it in Claude's local config for this folder (outside git). A server without keys still goes in `.mcp.json`, and Claude is told you approved it, so it starts without asking again. Adding or removing a server no longer reorders the rest of `.mcp.json`, and a quoted argument stays one argument.
