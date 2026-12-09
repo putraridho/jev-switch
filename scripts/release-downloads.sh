@@ -29,6 +29,7 @@ classify() {
     *linux*.tar.gz) echo "4|Linux: any distribution|$arch|archive (.tar.gz)" ;;
     *.pkg) echo "5|macOS|${arch/ARM64/Apple Silicon}|installer (.pkg)" ;;
     *.dmg) echo "5|macOS|${arch/ARM64/Apple Silicon}|disk image (.dmg)" ;;
+    *.app.tar.gz) echo "6|macOS|${arch/ARM64/Apple Silicon}|app archive (.app.tar.gz)" ;;
     *macos*.tar.gz) echo "6|macOS|${arch/ARM64/Apple Silicon}|archive (.tar.gz)" ;;
     *.msi) echo "7|Windows|$arch|installer (.msi)" ;;
     *-setup.exe) echo "7|Windows|$arch|installer (.exe)" ;;

@@ -17,7 +17,18 @@ curl -fsSL https://raw.githubusercontent.com/putraridho/jev-switch/main/dashboar
 ```
 
 - **Linux (x86_64, ARM64):** the script installs the native package with `sudo`: the `.deb` on Debian/Ubuntu, the `.rpm` on Fedora/RHEL/openSUSE. With `--portable [dest]`, or when no package fits or `sudo` is missing, it installs the portable tarball into `~/.local/bin` with desktop entry and icons instead. `--uninstall` removes either. A `.AppImage` is also attached to every Flashboard release.
-- **macOS (Apple Silicon & Intel):** the script downloads the matching `.dmg`, verifies its SHA-256 checksum, and installs `Flashboard.app` into `/Applications` (or `~/Applications`). You can also open the `.dmg` manually and drag `Flashboard.app` to Applications. The app isn't notarized by Apple, so macOS blocks the first launch of one downloaded in a browser: allow it in System Settings › Privacy & Security › **Open Anyway**. If it says the app is damaged (0.5.0 and earlier), run `xattr -dr com.apple.quarantine /Applications/Flashboard.app`.
+- **macOS (Apple Silicon & Intel), use the script:** it downloads the matching `Flashboard.app` (the `.app.tar.gz`), verifies its SHA-256 checksum, and installs it into `/Applications` (or `~/Applications`). Flashboard opens straight away, and in-app updates do too.
+
+#### macOS: installing from the `.dmg` instead
+
+Flashboard is free and isn't notarized by Apple (that needs a paid Apple developer account), so macOS stops an app downloaded in a browser the first time you open it, with **"Apple could not verify "Flashboard" is free of malware that may harm your Mac or compromise your privacy."** To open it anyway:
+
+1. Open the `.dmg` and drag **Flashboard** to **Applications**, then open it from Applications.
+2. When the message appears, click **Done** (not Move to Trash).
+3. Open **System Settings › Privacy & Security**, scroll to **Security**, and click **Open Anyway** next to the Flashboard message. It stays there for about an hour.
+4. Click **Open Anyway** again and enter your password. You only do this once; updates open normally.
+
+Or, in Terminal, clear the "downloaded from the internet" mark on just this app: `xattr -dr com.apple.quarantine /Applications/Flashboard.app`. Control-click › Open no longer skips the message on macOS 15 and later. If an older copy says it is damaged (0.5.0 and earlier), the same command fixes it.
 
 **Windows (PowerShell):**
 
