@@ -14,6 +14,7 @@ pub mod commands;
 pub mod events;
 pub mod hardening;
 pub mod localtime;
+pub mod login_path;
 pub mod notifier;
 pub mod tray;
 pub mod tray_icon;
@@ -21,5 +22,6 @@ pub mod window;
 
 /// Starts Flashboard and returns when it exits.
 pub fn run() {
+    login_path::adopt();
     app::run();
 }

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.5.7
+
+Flashboard finds your providers when you open it from Finder or the Dock.
+
+- **Providers are no longer "not found on PATH" outside a terminal.** An app opened from Finder, the Dock or a desktop launcher gets only the system `PATH`, so `claude`, `codex`, `agy`, `grok` and `dsh` in `~/.local/bin`, Homebrew or nvm looked missing: chat said no provider could take a turn, Usage said Codex and Antigravity weren't installed, and every MCP check failed. Flashboard now starts with your login shell's `PATH`.
+
 ## 0.5.6
 
 Chat's top bar stays on one row before the first message.
