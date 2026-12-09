@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.5.5
+
+The header's Usage · Chat · Settings no longer lose track of where you are.
+
+- **The highlight in the header follows the page you open.** Switching views left the dark pill on the page you had just left and blanked the name of the current one, so the tabs seemed to vanish and swap places. All three now always show, with the current one highlighted. Settings' Zoom and Clock choices had the same fault and are fixed too.
+
 ## 0.5.4
 
 Claude's plugins and connectors appear in the MCP settings.
