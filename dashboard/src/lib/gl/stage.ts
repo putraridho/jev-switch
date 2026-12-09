@@ -57,7 +57,10 @@ export function openStage(
   panel: HTMLElement,
   options: StageOptions,
 ): Stage | null {
-  const renderer = Renderer.open(canvas, false);
+  // A context the GPU gives back after a reset draws again at once.
+  const renderer = Renderer.open(canvas, false, () => {
+    request();
+  });
   if (renderer === null) return null;
   let palette = readPalette(panel);
   let still = prefersReducedMotion();

@@ -287,9 +287,11 @@ function checkInferredTypes(
     };
     const visit = (node: ts.Node): void => {
       // Type positions hold no value; an import or re-export only names things, and each
-      // imported value is checked where it is used.
+      // imported value is checked where it is used. The `import` of a dynamic `import()` is
+      // syntax, not a value: the call it heads is checked like any other.
       if (
         ts.isPartOfTypeNode(node) ||
+        node.kind === ts.SyntaxKind.ImportKeyword ||
         ts.isImportDeclaration(node) ||
         ts.isExportDeclaration(node)
       ) {

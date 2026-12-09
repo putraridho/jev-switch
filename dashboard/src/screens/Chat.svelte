@@ -677,14 +677,19 @@
     box.addEventListener("touchmove", up, { passive: true });
     box.addEventListener("keydown", key);
     box.addEventListener("pointerdown", press);
+    // Some engines send only a mousedown (no pointerdown) when the scrollbar is grabbed.
+    box.addEventListener("mousedown", press);
     window.addEventListener("pointerup", release);
+    window.addEventListener("mouseup", release);
     window.addEventListener("pointercancel", release);
     return () => {
       box.removeEventListener("wheel", wheel);
       box.removeEventListener("touchmove", up);
       box.removeEventListener("keydown", key);
       box.removeEventListener("pointerdown", press);
+      box.removeEventListener("mousedown", press);
       window.removeEventListener("pointerup", release);
+      window.removeEventListener("mouseup", release);
       window.removeEventListener("pointercancel", release);
     };
   });

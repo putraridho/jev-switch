@@ -59,19 +59,50 @@ function compile(
 
 export class Renderer {
   private readonly gl: WebGLRenderingContext;
-  private readonly program: Program;
-  private readonly buffer: WebGLBuffer;
+  private readonly canvas: HTMLCanvasElement;
+  private program: Program;
+  private buffer: WebGLBuffer;
+  /** One vertex array reused every frame, grown as needed (no garbage per frame). */
+  private scratch = new Float32Array(0);
+  /** The GPU dropped the context (sleep, a driver reset): nothing draws until it is back. */
+  private lost = false;
+  private readonly onLost = (event: Event): void => {
+    // Without this the browser never gives the context back.
+    event.preventDefault();
+    this.lost = true;
+  };
+  private readonly onRestored = (): void => {
+    const program = compile(this.gl, VERTEX, FRAGMENT);
+    if (program === null) return;
+    this.program = program;
+    this.buffer = this.gl.createBuffer();
+    this.lost = false;
+    this.restored?.();
+  };
 
-  private constructor(gl: WebGLRenderingContext, program: Program) {
+  private readonly restored: (() => void) | undefined;
+
+  private constructor(
+    gl: WebGLRenderingContext,
+    program: Program,
+    canvas: HTMLCanvasElement,
+    restored: (() => void) | undefined,
+  ) {
+    this.restored = restored;
     this.gl = gl;
+    this.canvas = canvas;
     this.program = program;
     this.buffer = gl.createBuffer();
+    canvas.addEventListener("webglcontextlost", this.onLost);
+    canvas.addEventListener("webglcontextrestored", this.onRestored);
   }
 
-  /** A renderer on `canvas`, or null without WebGL. `transparent` keeps the page behind. */
+  /** A renderer on `canvas`, or null without WebGL. `transparent` keeps the page behind.
+      `restored` is called when the GPU gives a lost context back, to draw again. */
   static open(
     canvas: HTMLCanvasElement,
     transparent: boolean,
+    restored?: () => void,
   ): Renderer | null {
     if (!webglAvailable()) return null;
     const gl = canvas.getContext("webgl", {
@@ -82,7 +113,12 @@ export class Renderer {
     if (gl === null) return null;
     const program = compile(gl, VERTEX, FRAGMENT);
     if (program === null) return null;
-    return new Renderer(gl, program);
+    return new Renderer(gl, program, canvas, restored);
+  }
+
+  /** Whether the context is gone for now (the caller may skip work). */
+  get isLost(): boolean {
+    return this.lost;
   }
 
   /** Sizes the drawing buffer to the canvas at the device pixel ratio (at most 2). */
@@ -99,6 +135,7 @@ export class Renderer {
 
   /** Draws `picture` through `view`. */
   draw(picture: Picture, view: View): void {
+    if (this.lost) return;
     const gl = this.gl;
     const ground = picture.ground;
     if (ground === null) gl.clearColor(0, 0, 0, 0);
@@ -109,6 +146,8 @@ export class Renderer {
 
   /** Gives the GPU memory back at once instead of waiting for collection. */
   dispose(): void {
+    this.canvas.removeEventListener("webglcontextlost", this.onLost);
+    this.canvas.removeEventListener("webglcontextrestored", this.onRestored);
     this.gl.deleteBuffer(this.buffer);
     this.gl.deleteProgram(this.program.program);
     this.gl.getExtension("WEBGL_lose_context")?.loseContext();
@@ -131,7 +170,16 @@ export class Renderer {
     );
     gl.disable(gl.DEPTH_TEST);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(p.data), gl.DYNAMIC_DRAW);
+    if (this.scratch.length < p.data.length)
+      this.scratch = new Float32Array(
+        Math.max(p.data.length, this.scratch.length * 2),
+      );
+    this.scratch.set(p.data);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      this.scratch.subarray(0, p.data.length),
+      gl.DYNAMIC_DRAW,
+    );
     const layout: readonly { name: string; size: number; offset: number }[] = [
       { name: "p", size: 3, offset: 0 },
       { name: "uv", size: 2, offset: 12 },
