@@ -2,7 +2,10 @@
 //! checksums, and installs the update. How depends on how this copy was installed
 //! ([`InstallKind`]): a copy from the Linux tarball or an AppImage replaces its own file; a copy
 //! a package manager or installer owns (`.deb`, `.rpm`, `.dmg`, `.exe`) gets the verified new
-//! package saved to the Downloads folder.
+//! package saved to the Downloads folder. On macOS a file Flashboard downloads itself isn't
+//! marked as from the internet (the app isn't sandboxed and doesn't set
+//! `LSFileQuarantineEnabled`), so the update opens without Gatekeeper's "could not verify" prompt
+//! even though the app isn't notarized; keep it that way.
 
 use crate::http::{HttpClient, FLASHBOARD_TAG_PREFIX};
 use flate2::read::GzDecoder;

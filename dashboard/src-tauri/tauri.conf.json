@@ -24,7 +24,6 @@
     "targets": ["deb", "rpm", "appimage", "dmg", "nsis", "msi"],
     "category": "DeveloperTool",
     "license": "Apache-2.0",
-    "licenseFile": "../../LICENSE",
     "shortDescription": "Plan usage and multi-provider coding chat for Claude, Codex, Antigravity, Grok and DeepSeek",
     "icon": [
       "icons/32x32.png",
