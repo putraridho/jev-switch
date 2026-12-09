@@ -43,7 +43,7 @@ def problems(mount: Path, conf: Path) -> list[str]:
 
     # Only icon places are read. Finder also stores a background bookmark that the library
     # cannot always decode, and it decodes every entry it walks past; leave the rest as bytes.
-    ds_store_module.codecs = {code: codec for code, codec in ds_store_module.codecs.items() if code == "Iloc"}
+    ds_store_module.codecs = {code: codec for code, codec in ds_store_module.codecs.items() if code == b"Iloc"}
 
     with DSStore.open(str(store), "r") as d:
         for name, (x, y) in want.items():

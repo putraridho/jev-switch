@@ -6,7 +6,8 @@
 # Starts the `dist` binary on the current Wayland display, isolated from the user's session:
 # a private activation-free bus (session-bus.conf), HOME, every XDG_*_HOME and
 # XDG_RUNTIME_DIR inside a 0700 temp tree holding a synthetic, canary-laced usage.jsonl, and
-# a PATH that holds only the stub `codex` and `claude`. Exit: 0 pass, 1 fail, 3 NOT RUN
+# a PATH of the stub `codex` and `claude` ahead of the system folders only (what an app opened
+# from a desktop launcher gets; GTK itself runs helpers such as `bwrap` from there). Exit: 0 pass, 1 fail, 3 NOT RUN
 # (no graphical session or no dbus-run-session; never a pass). SMOKE_KEEP=<dir> keeps each
 # launch's stderr there (CI uploads it).
 set -u
@@ -73,7 +74,7 @@ chmod 600 "$usage"
 launch() {
   local name="$1"
   env -i \
-    PATH="$tree/bin" \
+    PATH="$tree/bin:/usr/bin:/bin" \
     HOME="$tree/home" \
     XDG_CONFIG_HOME="$tree/config" XDG_DATA_HOME="$tree/data" \
     XDG_CACHE_HOME="$tree/cache" XDG_STATE_HOME="$tree/state" \
