@@ -101,6 +101,10 @@ impl Engine {
             return self.legacy_choice(want, base, &pin, pin_origin, excluded);
         }
         let usable = self.runtime.usable(now).without(excluded).filter(|provider, model| !self.asked.rules_out(provider, model));
+        let named_servers = crate::domain::mcp_access::named_in((self.mcp_discovery)(&self.dir), prompt);
+        self.named_mcp = named_servers.iter().map(|s| s.name.clone()).collect();
+        let user_pinned = pin_origin == PinOrigin::User && !matches!(pin, Pin::Auto);
+        let (usable, mcp_note) = prefer_mcp_providers(usable, &named_servers, user_pinned);
         if pin_origin == PinOrigin::User {
             let pinned = pin.provider();
             if let Some((p, why)) = pinned.and_then(|p| Some((p, self.runtime.exclusion(p, now)?))) {
@@ -196,7 +200,7 @@ impl Engine {
             (None, Some(failed)) => std::iter::once(format!("{failed}: continuing on {}", spec.id)).chain(self.asked.avoid_clauses()).collect(),
             (None, None) => self.asked.clauses(),
         };
-        let notes: Vec<String> = team_note.into_iter().chain(rule_notes).collect();
+        let notes: Vec<String> = team_note.into_iter().chain(rule_notes).chain(mcp_note).collect();
         let reason = if notes.is_empty() { reason } else { format!("{reason}; {}", notes.join("; ")) };
         let reason = asked_first(&reason, &intent);
         let facts = RouteFacts {
@@ -376,5 +380,28 @@ mod learned_task_tests {
         assert_eq!(learned_task(TaskType::Security, Some(&signals(SignalSource::LocalRules))), TaskType::Security);
         assert_eq!(learned_task(TaskType::Explain, Some(&signals(SignalSource::Jev))), TaskType::Explain);
         assert_eq!(learned_task(TaskType::Feature, None), TaskType::Feature);
+    }
+}
+
+/// A turn that names MCP servers goes to a provider configured with all of them when one is
+/// usable; when none is, or the person pinned a provider, every usable provider stays (the
+/// turn still runs, and a refusal naming the server fails over). The note says which.
+fn prefer_mcp_providers(
+    usable: catalog::Usable,
+    named: &[crate::domain::mcp_access::McpAccess],
+    user_pinned: bool,
+) -> (catalog::Usable, Option<String>) {
+    if named.is_empty() {
+        return (usable, None);
+    }
+    let names = named.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ");
+    if user_pinned {
+        return (usable, Some(format!("MCP: {names} (your pin kept)")));
+    }
+    let preferred = usable.filter(|provider, _| named.iter().all(|s| s.providers.contains(&provider)));
+    if preferred.is_empty() {
+        (usable, Some(format!("MCP: {names} is not set up for any available provider")))
+    } else {
+        (preferred, Some(format!("MCP: {names}")))
     }
 }

@@ -488,6 +488,35 @@ async fn mcp_access_answer_fails_over_without_cooling_the_provider() {
     assert!(r.started()[1].prompt.contains("FAILED"));
 }
 
+fn linear_on(providers: Vec<ProviderId>) -> crate::application::ports::McpDiscovery {
+    Box::new(move |_| vec![crate::domain::mcp_access::McpAccess { name: "linear".into(), providers: providers.clone() }])
+}
+
+#[tokio::test]
+async fn a_named_mcp_server_prefers_the_providers_configured_with_it() {
+    let mut r = rig(&[Claude, Gemini, Codex]);
+    r.engine.mcp_discovery = linear_on(vec![Codex]);
+    let report = r.turn("Use Linear to find my issues", want(TaskType::Feature)).await;
+    assert_eq!(report.provider, Some(Codex), "{}", report.message);
+}
+
+#[tokio::test]
+async fn a_named_mcp_server_no_available_provider_has_still_runs() {
+    let mut r = rig(&[Claude, Gemini]);
+    r.engine.mcp_discovery = linear_on(vec![Codex]);
+    let report = r.turn("Use Linear to find my issues", want(TaskType::Feature)).await;
+    assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
+}
+
+#[tokio::test]
+async fn a_user_pin_wins_over_a_named_mcp_server() {
+    let mut r = rig(&[Claude, Gemini]);
+    r.engine.mcp_discovery = linear_on(vec![Claude]);
+    r.engine.pin = Pin::Provider(Gemini);
+    let report = r.turn("Use Linear to find my issues", want(TaskType::Feature)).await;
+    assert_eq!(report.provider, Some(Gemini), "{}", report.message);
+}
+
 #[tokio::test]
 async fn naming_an_app_does_not_narrow_the_models() {
     let ready = [Claude, Gemini, Codex];

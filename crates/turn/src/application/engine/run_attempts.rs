@@ -155,7 +155,7 @@ impl Engine {
                 excluded.insert((spec.provider, spec.id.to_string()));
                 pin_released = true;
                 Some(format!("{}:{} is unknown to the provider; trying another model", spec.provider, spec.id))
-            } else if crate::domain::mcp_access::access_failure(&err.message) {
+            } else if crate::domain::mcp_access::access_failure_for(&err.message, &self.named_mcp) {
                 excluded.extend(jev_catalog::domain::model_table::every_model_of(spec.provider));
                 Some(format!("{} cannot access the MCP server; trying another provider", spec.provider))
             } else {
