@@ -10,6 +10,14 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 - **A server Claude has not approved says "needs approval"** instead of failing, with how to approve it. A slow check keeps the answers it already had instead of marking every server failed, and a check that hangs is stopped with all its child processes.
 - **`/mcp` no longer offers to remove a plugin server or a claude.ai connector**, which can only be removed where they were added.
 
+## 1.42.0
+
+jev-acp turns are logged, and it says when the editor cannot gate a model.
+
+- **`jev-acp` says when the editor cannot gate a model.** In Ask and Edit mode, a turn routed to Codex (which has no approval protocol and runs in its own workspace sandbox) now says so once, instead of letting its edits and commands run with no sign that nobody was asked. The guide's compatibility table says the same.
+
+- **`jev-acp` turns are in the audit log.** Every prompt that reached the engine is now an `audit.jsonl` line marked `"surface":"acp"` (lines from `jev-code` are unchanged and read as the terminal agent), with the same redacted preview, tokens, time and check verdict, never the answer. `/audit` and `/history` (for the same folder), `scripts/bench.py` and the router's learning from accepted work now include editor turns.
+
 ## 1.41.0
 
 Naming an app no longer stops a prompt, and Claude's plugins and connectors are listed.

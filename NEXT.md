@@ -158,7 +158,12 @@ worktrees, or PR clone during this phase. The host owns the workspace and worktr
 - [ ] **P1.2 Test two ACP hosts.** T3 Code plus Zed, Neovim, or JetBrains. This keeps the
       boundary protocol-standard instead of T3-only.
 - [~] **P1.3 Pass five hard acceptance tests before showing anyone:** all five pass against
-  fake `claude` + `codex` in `scripts/test_acp.py` (`acceptance`, 2026-12-08). Open: rerun in
+  fake `claude` + `codex` in `scripts/test_acp.py` (`acceptance`, 2026-12-08). Real CLIs over
+  stdio, scripted as the editor (2026-12-09, six turns, not a real host): handoff Claude → Codex →
+  Claude, a simulated rollback (`git checkout`), visible routing and auto-mode honesty passed;
+  it found that Codex runs unasked in Ask mode, so `jev-acp` now says so. Not covered: T3 (its
+  window was out of reach; T3 0.1.15 takes `jev-acp` as an ACP Registry provider with source
+  "Local command"), a failure after a partial edit on real CLIs, a second host. Open: rerun in
   a real host (P1.2), including a real T3 checkpoint rollback, and T3's own quota source
   (not examined; jev reports nothing to the host as usage, so nothing is counted twice).
   Done: rollback = files put back are detected from git, every provider session dropped, a
@@ -179,17 +184,65 @@ worktrees, or PR clone during this phase. The host owns the workspace and worktr
 **Exit:** a real task runs in T3 and one other ACP host; the five tests pass; the routing
 decision is visible; permissions are honest; no hidden history transfer.
 
-### 0.6 Phase 2 — days 17–25: real-repo trials
+### 0.6 Phase 2 — real-repo trials (redesigned 2026-12-09; starts when its gate opens, not on day 17)
 
-- [ ] **P2.1 Split real tasks** between `jev-code` (TUI), `jev-acp` (in T3/Zed), and a manual
-      single-provider baseline.
-- [ ] **P2.2 Measure** quota exhaustion avoided, handoff regressions, latency overhead,
-      override rate (`/model`), and whether users voluntarily keep auto-routing on after day 3.
-- [ ] **P2.3 Watch what the host actually renders**, not what Jev emits. If users cannot see or
+> Why the original P2.1–P2.3 were replaced (checked against the code and the 2026-11-18…12-09
+> logs, 1,019 attempts): (1) TUI vs ACP vs manual mixed surface with routing; (2) `-m claude` is
+> `Pin::Provider`, which still picks Haiku/Sonnet/Opus per task, so it is not a fixed baseline;
+> (3) five users over nine days is about 90 tasks per arm, which detects only a difference of
+> about 16 points (80% power, 10% baseline failure) — "within 5 points" would need about 450 per
+> arm; (4) the engine's acceptance judge ran on 467 logged turns: 9 accepted, 458 unverified, 0
+> rejected, and it is also the router's learning signal, so it cannot be the outcome metric;
+> (5) `audit.jsonl` is written only by the TUI, so ACP turns carry no verdict or acceptance;
+> (6) the history is mostly Jev-judged turns on beta providers, not the zero-key verified-only
+> policy under trial (33 turns since P0.5); (7) days 17–25 from Dec 8 are Dec 24 – Jan 1.
+
+**Gate (all three, then Phase 2 starts):** P0.7 users recruited, P1.2 two real ACP hosts run,
+and the instrumentation below (P2.0) merged. Target start about 2027-01-05.
+
+- [ ] **P2.0 Instrument first.**
+  - Every turn-log and audit row carries `surface` (tui/acp), `arm`, `judge` (jev/local),
+    `switched_provider` and an explicit override event (`/model`, asked-for-in-message). New
+    fields `#[serde(default)]`.
+  - `jev-acp` appends to `audit.jsonl` like the TUI, and takes a pin from the trial setting
+    (today it is hardcoded `Pin::Auto`).
+  - `JEV_TRIAL`: at the first turn of each session a recorded coin flip picks the arm; the
+    user never chooses. Control = `Pin::Model` of the user's declared default model (a setting
+    kept in the trial config, not guessed); treatment = `Pin::Auto`.
+  - `scripts/trial.py export|report`: allow-listed numeric fields only (no prompts, no paths),
+    a file the user reads before sending. No telemetry; this stays a user-run export (P0.6).
+  - Each trial repo has a configured `/verify <cmd>`; repos without one are marked unmeasured.
+- [ ] **P2.1 Trial design.** Randomise at the session or task, never the turn. Surface (TUI vs
+      ACP) is a second factor, not an arm. Tasks are multi-turn so switches, warm-cache loss and
+      catch-up handoffs actually happen (the baseline's single-turn tasks all pass 6/6 and cannot
+      tell arms apart). Record learned routing as on or off for the whole trial
+      (`JEV_LEARNED_ROUTING`), so the treatment does not drift.
+- [ ] **P2.2 Who runs it.** The maintainer is the quantitative core (about 80 turns a day, so
+      about 90 tasks per arm in nine working days). Three to five outside users are
+      qualitative: adoption, overrides, mechanism failures. They are not pooled for a p-value.
+- [ ] **P2.3 Outcome measures independent of the router:** commit survival (share of
+      agent-added lines still in `HEAD` after N days, from `git blame`), a one-line
+      yes/partly/no task rating, and the `/verify` verdict when configured. Plus tokens per
+      task and plan utilisation consumed, and latency (turn time minus attempt time).
+- [ ] **P2.4 Watch what the host actually renders**, not what Jev emits. If users cannot see or
       understand the route, the identity is lost regardless of the engine.
 
-**Exit:** evidence that routing beats, matches, or loses to fixed-provider execution on real
-tasks — not a demo.
+**Evidence order (replaces "completion within 5 points"):**
+
+1. **Primary, revealed preference:** do people keep auto on after day 3, and how often do they
+   override it?
+2. **Guardrail, harm only:** auto is kill-worthy if it is at least 16 points worse than control on
+   the independent outcome measures. Report confidence intervals; make no claim of parity.
+3. **Mechanism audit, zero tolerance:** no history corruption after a switch, no permission
+   laundering, no replayed side effect after failover, no invisible route.
+
+**Decision (thresholds are the maintainer's, set before seeing data):** **A** if auto is not
+harmed, at least 3 of 5 outside users keep it on after day 3, the audits pass, and ACP completes
+at about the TUI rate. **B** if auto passes but ACP-specific failures appear. **C** if auto is at
+least 16 points worse or at least 3 of 5 users turn it off.
+
+**Exit:** a pre-registered decision on A, B or C from real tasks, with the limits of the sample
+stated — not a demo.
 
 ### 0.7 Phase 3 — days 26–30: kill the losing track
 
@@ -266,7 +319,8 @@ if the gate says the native surface is the bottleneck.
 | ----- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | 1–6   | License, README/data flow, zero-key routing, verified providers, 5 users, baseline | A stranger can install and get value without a Jev key.                |
 | 7–16  | ACP stdio spike, two hosts, five acceptance tests, compatibility table             | Real task in T3 + one other host; honest permissions; visible routing. |
-| 17–25 | Real-repo trials: TUI vs ACP vs fixed provider                                     | Data on completion, interventions, latency, quota, retention.          |
+| gate  | P2.0 instrumentation, P0.7 users, P1.2 real hosts (see 0.6; not day-bound)         | All three done; start about 2027-01-05, not Dec 24.                    |
+| P2    | Real-repo trials: auto vs pinned control, TUI and ACP as a second factor           | Revealed preference, harm guardrail, mechanism audits.                 |
 | 26–30 | Kill losing track; choose one investment                                           | One path, explicit kill/freeze for the others.                         |
 
 **First five tasks:** ~~P0.1 license~~ (done) → P0.3 README/data flow → P0.4 zero-key routing →

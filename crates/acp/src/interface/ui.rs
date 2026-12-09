@@ -5,7 +5,7 @@ use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use jev_embed::{Answer, Decision, Event, Failover, NoRouteInfo, Offer, PermissionRequest, PlanUsage, ProviderId, RouteFacts, Settled, TurnReport, TurnStatus, Ui, PIECE_BREAK};
+use jev_embed::{Answer, Decision, Event, Failover, Mode, NoRouteInfo, Offer, PermissionRequest, PlanUsage, ProviderId, RouteFacts, Settled, TurnReport, TurnStatus, Ui, PIECE_BREAK};
 
 use super::peer::Peer;
 use super::wire::{AskPermission, Outcome, PermissionOption, TextContent, ToolCall, ToolContent, ToolKind, ToolStatus, Update};
@@ -46,11 +46,14 @@ pub struct AcpUi {
     broke: bool,
     streamed: bool,
     told_why: bool,
+    mode: Mode,
+    /// A provider the editor cannot gate was already named this turn.
+    warned_ungated: bool,
 }
 
 impl AcpUi {
-    pub fn new(peer: Peer, session_id: String, dir: PathBuf) -> Self {
-        Self { peer, session_id, dir, open: VecDeque::new(), asked: HashMap::new(), changed: Vec::new(), tools: 0, answered: false, broke: false, streamed: false, told_why: false }
+    pub fn new(peer: Peer, session_id: String, dir: PathBuf, mode: Mode) -> Self {
+        Self { peer, session_id, dir, open: VecDeque::new(), asked: HashMap::new(), changed: Vec::new(), tools: 0, answered: false, broke: false, streamed: false, told_why: false, mode, warned_ungated: false }
     }
 
     fn update(&self, update: Update) {
@@ -142,6 +145,22 @@ impl AcpUi {
         }
     }
 
+    /// What the editor's Ask or Edit mode cannot do for `provider`, once per turn: a CLI with
+    /// no approval protocol (Codex) never sends the editor a question, so its edits and
+    /// commands run inside its own sandbox unasked. Plan and Auto say their own piece.
+    fn ungated_note(&mut self, provider: ProviderId) -> Option<String> {
+        let what = match self.mode {
+            Mode::Ask => "edits and commands",
+            Mode::Edit => "commands",
+            Mode::Plan | Mode::Auto => return None,
+        };
+        if provider.asks_host_approvals() || self.warned_ungated {
+            return None;
+        }
+        self.warned_ungated = true;
+        Some(format!("{provider} sends the editor no approval questions: in {} mode its {what} run inside its own sandbox without asking you", self.mode.name()))
+    }
+
     /// The editor set auto mode: say once per turn that nobody is asked.
     pub fn auto_mode(&mut self) {
         self.say("auto mode: tool requests run without asking anyone; switch to Ask to approve them yourself");
@@ -225,6 +244,9 @@ impl Ui for AcpUi {
 
     fn route_facts(&mut self, facts: &RouteFacts) {
         self.say(&format!("{} {} · {}", facts.provider, facts.model, facts.reason));
+        if let Some(note) = facts.provider.parse().ok().and_then(|p| self.ungated_note(p)) {
+            self.say(&note);
+        }
     }
 
     fn event(&mut self, e: &Event) {
@@ -343,11 +365,50 @@ mod tests {
 
     fn ui() -> (AcpUi, mpsc::UnboundedReceiver<String>) {
         let (tx, rx) = mpsc::unbounded_channel();
-        (AcpUi::new(Peer::new(tx), "s1".to_string(), PathBuf::from("/work")), rx)
+        (AcpUi::new(Peer::new(tx), "s1".to_string(), PathBuf::from("/work"), Mode::Ask), rx)
     }
 
     fn drain(rx: &mut mpsc::UnboundedReceiver<String>) -> Vec<String> {
         std::iter::from_fn(|| rx.try_recv().ok()).collect()
+    }
+
+    fn new_ui() -> (AcpUi, mpsc::UnboundedReceiver<String>) {
+        ui()
+    }
+
+    fn route(ui: &mut AcpUi, provider: &str) {
+        ui.route_facts(&RouteFacts { provider: provider.into(), model: "m".into(), reason: "why".into(), ..RouteFacts::default() });
+    }
+
+    fn said_lines(rx: &mut mpsc::UnboundedReceiver<String>) -> String {
+        drain(rx).join("\n")
+    }
+
+    #[test]
+    fn a_provider_the_editor_cannot_gate_is_named_once_a_turn_in_ask_and_edit_mode() {
+        let (mut ui, mut rx) = ui();
+        route(&mut ui, "claude");
+        assert!(!said_lines(&mut rx).contains("approval questions"), "claude asks the editor");
+        route(&mut ui, "codex");
+        let said = said_lines(&mut rx);
+        assert!(said.contains("codex sends the editor no approval questions: in ask mode its edits and commands run inside its own sandbox"), "{said}");
+        route(&mut ui, "codex");
+        assert!(!said_lines(&mut rx).contains("approval questions"), "said once a turn");
+
+        let (mut edit, mut edit_rx) = new_ui();
+        edit.mode = Mode::Edit;
+        route(&mut edit, "codex");
+        assert!(said_lines(&mut edit_rx).contains("in edit mode its commands run"), "edits are accepted in edit mode");
+    }
+
+    #[test]
+    fn plan_and_auto_mode_leave_the_provider_note_out() {
+        for mode in [Mode::Plan, Mode::Auto] {
+            let (mut ui, mut rx) = ui();
+            ui.mode = mode;
+            route(&mut ui, "codex");
+            assert!(!said_lines(&mut rx).contains("approval questions"), "{mode:?}");
+        }
     }
 
     #[test]

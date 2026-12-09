@@ -1,6 +1,7 @@
 //! What a turn came to.
 
 use jev_backend::{ProviderId, Usage};
+use jev_session::domain::session_log::TurnRecord;
 use jev_session::domain::turn_status::TurnStatus;
 use jev_changes::domain::change_set::ChangeSummary;
 use jev_shared::domain::acceptance::Quality;
@@ -34,6 +35,26 @@ pub struct TurnReport {
 }
 
 impl TurnReport {
+    /// This turn as the session log keeps it: `prompt` as typed, `elapsed_ms` of wall time,
+    /// ended at `ended_ms` (ms since 1970). The one place a report becomes a log record, so
+    /// every front end records a turn the same way.
+    pub fn log_record(&self, prompt: &str, elapsed_ms: u64, ended_ms: u64) -> TurnRecord {
+        let route = self.provider.zip(self.model.clone());
+        let model = route.as_ref().map(|(p, m)| format!("{p} · {m}")).unwrap_or_default();
+        TurnRecord {
+            prompt: prompt.to_string(),
+            answer: self.text.clone(),
+            status: self.status,
+            model,
+            route,
+            usage: self.usage,
+            elapsed_ms,
+            ended_ms,
+            tool_calls: self.tool_calls,
+            verdict: self.verification.as_ref().and_then(Verification::verdict),
+        }
+    }
+
     pub(super) fn ended(status: TurnStatus, message: String, attempts: u32) -> Self {
         Self { status, text: String::new(), message, provider: None, model: None, requested_model: None, usage: None, attempts, tool_calls: 0, changes: None, verification: None, quality: Quality::default() }
     }

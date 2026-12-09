@@ -10,6 +10,11 @@ fn every_export_has_its_contract_signature() {
 }
 
 #[test]
+fn the_audit_log_export_keeps_its_signature() {
+    let _: fn(&std::path::Path, u64, &str, jev_embed::Surface, &str, &jev_embed::TurnReport, u64) = jev_embed::record_turn_in_audit_log;
+}
+
+#[test]
 fn the_session_marks_and_workspace_exports_keep_their_signatures() {
     let _: fn(&std::path::Path, &jev_embed::Mark) -> Result<(), String> = jev_embed::mark_chat;
     let _: fn(usize) -> jev_embed::ChatPage = jev_embed::archived_page;

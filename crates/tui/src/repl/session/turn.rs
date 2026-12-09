@@ -9,7 +9,6 @@ use crate::repl::session::turn_race::{run_turn, Interrupt, TurnEnd};
 use crate::repl::session::{Flow, Io, Repl};
 use crate::views::status_facts as views;
 use jev_turn::application::turn_report::TurnReport;
-use jev_session::domain::session_log::TurnRecord;
 use jev_session::domain::turn_status::TurnStatus;
 
 impl Repl {
@@ -56,20 +55,7 @@ impl Repl {
 
     /// Add a finished turn to the session's log.
     fn record(&mut self, prompt: &str, report: &TurnReport, elapsed: Duration) {
-        let route = report.provider.zip(report.model.clone());
-        let model = route.as_ref().map(|(p, m)| format!("{p} · {m}")).unwrap_or_default();
-        let record = TurnRecord {
-            prompt: prompt.to_string(),
-            answer: report.text.clone(),
-            status: report.status,
-            model,
-            route,
-            usage: report.usage,
-            elapsed_ms: elapsed.as_millis() as u64,
-            ended_ms: self.now(),
-            tool_calls: report.tool_calls,
-            verdict: report.verification.as_ref().and_then(jev_turn::domain::verification::Verification::verdict),
-        };
+        let record = report.log_record(prompt, elapsed.as_millis() as u64, self.now());
         self.audit_turn(&record, &report.quality, &report.message);
         self.log.push(record);
     }

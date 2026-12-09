@@ -291,7 +291,7 @@ impl Repl {
 
     pub(super) fn audit_turn(&self, record: &TurnRecord, quality: &jev_shared::domain::acceptance::Quality, message: &str) {
         if let Some(path) = self.audit_path() {
-            audit::append(&path, &audit::turn_entry_with(self.now(), &self.engine.dir().display().to_string(), record, quality.clone(), message));
+            audit::append(&path, &audit::turn_entry_with(self.now(), &self.engine.dir().display().to_string(), audit_log::Surface::Tui, record, quality.clone(), message));
         }
     }
 
@@ -368,7 +368,7 @@ mod tests {
         let entry = |project: &str, prompt: &str| jev_shared::domain::audit::Entry {
             ts_ms: 1000,
             project: project.into(),
-            event: jev_shared::domain::audit::Event::Turn { model: "m".into(), outcome: jev_shared::domain::audit::Outcome::Answered, measurement: jev_shared::Measurement::Reported, elapsed_ms: 1, in_tokens: 1, out_tokens: 1, prompt: prompt.into(), cached_tokens: 0, context_tokens: 0, tool_calls: 0, verdict: None, quality: Default::default(), why: None },
+            event: jev_shared::domain::audit::Event::Turn { model: "m".into(), outcome: jev_shared::domain::audit::Outcome::Answered, measurement: jev_shared::Measurement::Reported, elapsed_ms: 1, in_tokens: 1, out_tokens: 1, prompt: prompt.into(), cached_tokens: 0, context_tokens: 0, tool_calls: 0, verdict: None, quality: Default::default(), why: None, surface: jev_shared::domain::audit::Surface::Tui },
         };
         let path = jev_turn::infrastructure::audit::path_in(&state);
         jev_turn::infrastructure::audit::append(&path, &entry("/somewhere/else", "other project prompt"));

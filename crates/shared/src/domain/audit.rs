@@ -28,6 +28,16 @@ pub enum Outcome {
     Cancelled,
 }
 
+/// Which front end ran a turn, as written in the log: the trial compares them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Surface {
+    /// The terminal agent, `jev-code`. Every line written before this field existed came from it.
+    #[default]
+    Tui,
+    /// `jev-acp`, inside an editor.
+    Acp,
+}
+
 /// What the project's tests said about a turn's changes, when they were run and decided.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
@@ -59,6 +69,8 @@ pub enum Event {
         /// Why a failed or no-route turn ended that way (what the user was told), redacted and
         /// cut to [`REASON_CHARS`]. `None` for other turns, and in older lines.
         why: Option<String>,
+        /// The front end that ran the turn. Older lines: the terminal agent.
+        surface: Surface,
     },
     Export { path: String },
     Profile { name: String },

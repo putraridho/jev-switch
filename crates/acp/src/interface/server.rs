@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use jev_embed::{build_desktop_engine, Cancel, Engine, Mode, Pin, TurnStatus};
+use jev_embed::{build_desktop_engine, record_turn_in_audit_log, state_dir, Cancel, Engine, Mode, Pin, Surface, TurnStatus};
 use serde::de::DeserializeOwned;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
@@ -211,12 +211,14 @@ async fn run_prompt(session: Arc<Session>, session_id: String, typed: String, wh
     let mode = *session.mode.lock().unwrap_or_else(PoisonError::into_inner);
     engine.set_mode(mode);
     engine.read_prompt_route(&typed);
-    let mut ui = AcpUi::new(peer, session_id, session.dir.clone());
+    let mut ui = AcpUi::new(peer, session_id, session.dir.clone(), mode);
     ui.rolled_back(&engine.notice_rollback());
     if mode == Mode::Auto {
         ui.auto_mode();
     }
+    let started = std::time::Instant::now();
     let report = engine.run_cancellable(&whole, &mut ui, &cancel).await;
+    record_audit(&session.dir, &typed, &report, started.elapsed());
     ui.finish(&report);
     ui.usage(&report, report.provider.and_then(|p| engine.runtime.plan_usage(p)).as_ref());
     cancel.cancel();
@@ -225,6 +227,14 @@ async fn run_prompt(session: Arc<Session>, session_id: String, typed: String, wh
     } else {
         StopReason::EndTurn
     }
+}
+
+/// The turn in `audit.jsonl`, as the terminal agent writes it, so a trial reads both fronts
+/// from one log. Only when a turn reached the engine; never fails the turn.
+fn record_audit(dir: &std::path::Path, typed: &str, report: &jev_embed::TurnReport, elapsed: std::time::Duration) {
+    let Some(state) = state_dir() else { return };
+    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    record_turn_in_audit_log(&state, now_ms, &dir.display().to_string(), Surface::Acp, typed, report, elapsed.as_millis() as u64);
 }
 
 #[cfg(test)]
