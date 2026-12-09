@@ -39,7 +39,11 @@ def problems(mount: Path, conf: Path) -> list[str]:
     if not store.is_file():
         found.append("no .DS_Store: Finder's layout was skipped, icons will sort by name")
         return found
-    from ds_store import DSStore  # imported late: only this check needs it
+    from ds_store import DSStore, store as ds_store_module  # imported late: only this check needs it
+
+    # Only icon places are read. Finder also stores a background bookmark that the library
+    # cannot always decode, and it decodes every entry it walks past; leave the rest as bytes.
+    ds_store_module.codecs = {code: codec for code, codec in ds_store_module.codecs.items() if code == "Iloc"}
 
     with DSStore.open(str(store), "r") as d:
         for name, (x, y) in want.items():
