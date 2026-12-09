@@ -44,14 +44,18 @@
 
   /** Puts the thumb over the chosen segment, through a rule of its own (the CSP allows
       no style attribute), so translate and size can glide. The first placement and a
-      resize jump; only a change of choice slides. */
-  function thumb(node: HTMLElement, _value: Value) {
+      resize jump; only a change of choice slides. The segment is found by the chosen
+      value's position, not by `.on`: the action updates before the segments' classes do,
+      so `.on` still marks the segment just left. */
+  function thumb(node: HTMLElement, initial: Value) {
     const track = node.parentElement;
     const own = ownRule(node);
     if (track === null || own === null || typeof ResizeObserver === "undefined")
       return;
+    let chosen = initial;
     const place = (glide: boolean): void => {
-      const on = track.querySelector(".segment.on");
+      const index = options.findIndex((option) => option.value === chosen);
+      const on = track.querySelectorAll(":scope > .segment")[index];
       if (!(on instanceof HTMLElement) || on.offsetWidth === 0) {
         node.classList.remove("ready");
         return;
@@ -70,7 +74,8 @@
     resized.observe(track);
     place(false);
     return {
-      update: () => {
+      update: (next: Value) => {
+        chosen = next;
         place(true);
       },
       destroy: () => {
