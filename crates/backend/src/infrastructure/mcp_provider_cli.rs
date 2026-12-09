@@ -126,7 +126,10 @@ pub fn add(
 }
 
 /// [`add`], keeping approvals in `user` (none: the new server is still approved for Claude,
-/// but checking the folder's servers is not).
+/// but checking the folder's servers is not). The person asked for this server here, so
+/// Claude may start it without asking again. Adding one is not a reason to start the
+/// others: the folder's servers become checkable only if they already were, or this is the
+/// first.
 pub fn add_in(
     project_dir: &Path,
     server: &str,
@@ -146,11 +149,8 @@ pub fn add_in(
             Ok(Added::ClaudeLocal)
         }
         _ => {
-            // Adding a server is not a reason to start the others: the folder's servers become
-            // checkable only if they already were, or this is the first.
             let checkable = user.is_some_and(|u| super::mcp_health_check::project_trusted_by(u, project_dir)) || mcp_project_file::names(project_dir).is_empty();
             let path = mcp_project_file::add(project_dir, server, spec)?;
-            // The person asked for this server here, so Claude may start it without asking again.
             super::mcp_claude_approval::approve(project_dir, server)?;
             if let Some(user) = user.filter(|_| checkable) {
                 super::mcp_health_check::approve_project_servers_by(user, project_dir)?;

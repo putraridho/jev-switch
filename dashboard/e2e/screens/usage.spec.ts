@@ -5,174 +5,12 @@
 
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { FIXTURE_NOW_MS, type FixtureName } from "../../src/lib/ipc/fixtures";
-
-type Shot = {
-  name: string;
-  hash: string;
-  fixture: FixtureName;
-  width: number;
-  height: number;
-  theme?: "light" | "dark";
-};
-
-const overview = "view=overview";
-const claude = "view=provider&provider=claude";
-
-const shots: readonly Shot[] = [
-  {
-    name: "overview-320",
-    hash: overview,
-    fixture: "full",
-    width: 320,
-    height: 900,
-  },
-  {
-    name: "overview-compact",
-    hash: overview,
-    fixture: "full",
-    width: 480,
-    height: 875,
-  },
-  {
-    name: "overview-compact-dark",
-    hash: overview,
-    fixture: "full",
-    width: 480,
-    height: 875,
-    theme: "dark",
-  },
-  {
-    name: "overview-medium",
-    hash: overview,
-    fixture: "full",
-    width: 720,
-    height: 854,
-  },
-  {
-    name: "overview-short",
-    hash: overview,
-    fixture: "full",
-    width: 720,
-    height: 480,
-  },
-  {
-    name: "overview-wide",
-    hash: overview,
-    fixture: "full",
-    width: 1024,
-    height: 768,
-  },
-  {
-    name: "overview-wideplus",
-    hash: overview,
-    fixture: "full",
-    width: 1440,
-    height: 900,
-  },
-  {
-    name: "overview-1920",
-    hash: overview,
-    fixture: "full",
-    width: 1920,
-    height: 900,
-  },
-  {
-    name: "overview-error-wide",
-    hash: overview,
-    fixture: "unavailable",
-    width: 1024,
-    height: 800,
-  },
-  {
-    name: "overview-stale-wide",
-    hash: overview,
-    fixture: "stale_failing",
-    width: 1024,
-    height: 800,
-  },
-  {
-    name: "overview-pending-wide",
-    hash: overview,
-    fixture: "pending",
-    width: 1024,
-    height: 800,
-  },
-  {
-    name: "overview-states-compact",
-    hash: overview,
-    fixture: "mixed",
-    width: 480,
-    height: 900,
-  },
-  {
-    name: "provider-compact",
-    hash: claude,
-    fixture: "full",
-    width: 480,
-    height: 820,
-  },
-  {
-    name: "provider-medium",
-    hash: claude,
-    fixture: "full",
-    width: 720,
-    height: 960,
-  },
-  {
-    name: "provider-wide",
-    hash: claude,
-    fixture: "full",
-    width: 1024,
-    height: 768,
-  },
-  {
-    name: "provider-wide-dark",
-    hash: claude,
-    fixture: "full",
-    width: 1024,
-    height: 768,
-    theme: "dark",
-  },
-  {
-    name: "provider-historyfailed-compact",
-    hash: claude,
-    fixture: "history_failed",
-    width: 480,
-    height: 840,
-  },
-  {
-    name: "provider-historyfailed-wide",
-    hash: claude,
-    fixture: "history_failed",
-    width: 1024,
-    height: 768,
-  },
-  {
-    name: "firstrun-compact",
-    hash: overview,
-    fixture: "first_run",
-    width: 480,
-    height: 720,
-  },
-  {
-    name: "firstrun-wide",
-    hash: overview,
-    fixture: "first_run",
-    width: 1024,
-    height: 790,
-  },
-];
+import { FIXTURE_NOW_MS } from "../../src/lib/ipc/fixtures";
+import { openShot, overview, shots } from "./_harness/usage-shots";
 
 for (const shot of shots) {
   test(`usage: ${shot.name}`, async ({ page }) => {
-    const theme = shot.theme ?? "light";
-    await page.setViewportSize({ width: shot.width, height: shot.height });
-    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
-    await page.clock.setFixedTime(FIXTURE_NOW_MS);
-    await page.goto(`/#${shot.hash}&theme=${theme}&fixture=${shot.fixture}`);
-    await page.locator("main").waitFor();
-    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await openShot(page, shot);
     const results = await new AxeBuilder({ page }).analyze();
     expect(results.violations.map((v) => v.id)).toEqual([]);
     expect(
@@ -211,3 +49,50 @@ test("a long plan name ends in an ellipsis and keeps the whole name in its toolt
     );
   await expect(plan).toHaveAttribute("title", /Shared workspace/);
 });
+
+// The 3D backdrop checked by layout, not pixels: a screenshot baseline taken from a drifted
+// backdrop passes, these do not. It spans the top of the overview at every width, stays
+// behind the meters and never takes a click.
+for (const shot of shots.filter(
+  (s) => s.name.startsWith("overview-") && s.fixture === "full",
+)) {
+  test(`usage: the 3D backdrop sits behind the meters at ${shot.name}`, async ({
+    page,
+  }) => {
+    await openShot(page, shot);
+    const backdrop = page.locator("canvas.backdrop");
+    await expect(backdrop).toHaveCount(1);
+    const layout = await backdrop.evaluate((node) => {
+      const main = node.parentElement;
+      const box = node.getBoundingClientRect();
+      const area = main === null ? box : main.getBoundingClientRect();
+      const style = getComputedStyle(node);
+      const meter = document.querySelector("[data-provider]");
+      const spot = meter === null ? null : meter.getBoundingClientRect();
+      const hit =
+        spot === null
+          ? null
+          : document.elementFromPoint(spot.x + spot.width / 2, spot.y + 8);
+      return {
+        left: Math.round(box.left - area.left),
+        width: Math.round(box.width - area.width),
+        top: Math.round(box.top - area.top),
+        height: Math.round(box.height),
+        drawn:
+          node instanceof HTMLCanvasElement && node.width > 0 && node.height > 0,
+        clicks: style.pointerEvents !== "none",
+        behind: hit !== null && hit !== node,
+      };
+    });
+    expect(layout).toEqual({
+      left: 0,
+      width: 0,
+      top: 0,
+      height: layout.height,
+      drawn: true,
+      clicks: false,
+      behind: true,
+    });
+    expect(layout.height).toBeGreaterThan(200);
+  });
+}

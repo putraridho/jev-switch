@@ -45,12 +45,22 @@ env:
 jobs:
   prepare:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       version: ${{ steps.tag.outputs.version }}
       tag: ${{ steps.tag.outputs.tag }}
       replace: ${{ steps.tag.outputs.replace }}
     steps:
       - uses: actions/checkout@v4
+      # A release ships one commit: only one that ci checked in full (a push to main, or a
+      # manual run) may be released. A dry run builds anything, publishing nothing.
+      - name: ci passed on this commit
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/require-ci-green.sh "$GITHUB_SHA"
       - id: tag
         name: The Flashboard version and tag, from dashboard/src-tauri/Cargo.toml
         shell: bash
@@ -158,19 +168,13 @@ jobs:
             echo "::warning::bundling failed on attempt $attempt; trying again"
             sleep 15
           done
-      # A downloaded app whose bundle isn't sealed is "damaged and can't be opened".
-      - name: Check the macOS app's signature
+      # Sealed signature, no license prompt, and Finder's window layout (background, icon
+      # places) as tauri.conf.json asks: scripts/check-dmg.sh.
+      - name: Check the macOS .dmg
         if: runner.os == 'macOS'
         run: |
-          mnt="$RUNNER_TEMP/dmg"
-          # The .dmg has no license agreement to accept: hdiutil would ask for it on stdin, which
-          # under `curl | sh` is the install script, so the scripted install would be cancelled.
-          if hdiutil imageinfo target/${{ matrix.target }}/dist/bundle/dmg/*.dmg | grep -q 'Software License Agreement: true'; then
-            echo "::error::the .dmg carries a license agreement; remove bundle.licenseFile"; exit 1
-          fi
-          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" target/${{ matrix.target }}/dist/bundle/dmg/*.dmg < /dev/null > /dev/null
-          codesign --verify --deep --strict --verbose=2 "$mnt/Flashboard.app"
-          hdiutil detach "$mnt" || true
+          python3 -m pip install --quiet --break-system-packages ds_store
+          for f in target/${{ matrix.target }}/dist/bundle/dmg/*.dmg; do scripts/check-dmg.sh "$f"; done
       - name: Collect installers and checksums
         run: |
           mkdir -p dist

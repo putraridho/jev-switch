@@ -108,6 +108,50 @@ jobs:
           version: 1
       - run: scripts/check.sh
 
+  # The real app, built and started the way a user starts it: a headless Wayland session, a
+  # private bus, a PATH holding only the stub provider CLIs (what a GUI app launched from the
+  # dock gets), and checks that it fetches, draws its window, stores nothing it should not
+  # and exits cleanly (dashboard/e2e/smoke/smoke.sh).
+  smoke:
+    name: flashboard smoke (real binary, minimal PATH)
+    needs: scope
+    if: needs.scope.outputs.flashboard == '1' || needs.scope.outputs.ui == '1'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust
+      - uses: awalsh128/cache-apt-pkgs-action@v1
+        with:
+          packages: libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev weston dbus sqlite3
+          version: 1
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: dashboard/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: dashboard/pnpm-lock.yaml
+      - run: pnpm --dir dashboard install --frozen-lockfile && pnpm --dir dashboard build
+      - run: cargo build -p jev-dashboard --release --locked
+      - name: Smoke test on a headless Wayland session
+        env:
+          # Software rendering on a shared runner: looser than the 550 ms a desktop is held to.
+          SMOKE_WINDOW_BUDGET_MS: "3000"
+          SMOKE_KEEP: ${{ runner.temp }}/smoke-logs
+        run: |
+          mkdir -p "$SMOKE_KEEP"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
+          mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+          weston --backend=headless --socket=wayland-smoke --idle-time=0 > "$SMOKE_KEEP/weston.log" 2>&1 &
+          for _ in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/wayland-smoke" ] && break; sleep 0.1; done
+          WAYLAND_DISPLAY=wayland-smoke dashboard/e2e/smoke/smoke.sh target/release/jev-dashboard
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-logs
+          path: ${{ runner.temp }}/smoke-logs
+
   ui:
     name: flashboard UI ${{ matrix.step }}
     needs: scope

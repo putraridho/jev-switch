@@ -252,7 +252,6 @@ pub fn discover(project_dir: &Path, home: Option<&Path>, orchestrate_on: bool) -
     }
 
     rows.extend(config_file_rows(&project_dir.join(".mcp.json"), McpScope::Project));
-    // Antigravity's workspace servers sit beside the project's own.
     rows.extend(config_file_rows(&project_dir.join(".agents/mcp_config.json"), McpScope::Gemini));
 
     let Some(home) = home else { return rows };

@@ -31,13 +31,15 @@ cargo run --bin code               # run jev-code from source
 
 - Use `changed` while iterating; run the full suite and `pty` only at the end.
 - Land through `scripts/land.sh`, not a direct push to main: CI gates the branch first. A pull request's run skips whole areas the branch did not touch (`scripts/gate_scope.py --ci`: an engine change runs everything, a UI change runs the whole Playwright screen suite in eight shards); a push to main runs every step. CI spreads `check.sh` over parallel jobs with `JEV_CHECK_STEPS` (engine-clippy, engine-tests, flashboard, ui, pty, scripts).
-- Screen baselines: `*-chromium-linux.png` are local (desktop Chrome); `*-chromium-linux-ci.png` are CI's (pinned Playwright image). After a visual change, update the local ones with `--update-snapshots`, then run the screens-baselines workflow on the branch (from Actions, or by pushing it to `baselines/<name>`) to have CI commit its own: when ci's screens job failed on that commit it retakes only those screens (about a minute), otherwise every spec over ten runners (about two minutes). Its push does not start ci, so the branch's next push does; fast-forward to that commit before landing.
+- Screen baselines: `*-chromium-linux.png` are local (desktop Chrome); `*-chromium-linux-ci.png` are CI's (pinned Playwright image). After a visual change, update the local ones with `--update-snapshots`, then run the screens-baselines workflow on the branch (from Actions, or by pushing it to `baselines/<name>`) to have CI commit its own: when ci's screens job failed on that commit it retakes only those screens (about a minute), otherwise every spec over ten runners (about two minutes). Its commit waits for a person to approve it after looking at the run's `screens-diff` artifact (the before and after of each change). Its push does not start ci, so the branch's next push does; fast-forward to that commit before landing.
 - One heavy build at a time: `check.sh` takes a machine-wide lock (`~/.cache/jev-heavy.lock`) and waits for another gate to finish. It uses `sccache` when installed; link with mold via `~/.cargo/config.toml` (CI uses `rui314/setup-mold`).
 - CI (`.github/workflows/ci.yml`) builds and tests with `RUSTFLAGS=-D warnings` on Linux and macOS: fix every warning. There is no rustfmt/clippy config.
 - Python scripts are run with `python3 -I`. Tests default to 8 threads (`.cargo/config.toml`); many tests create temp git repos, so keep concurrency bounded.
 - `JEV_API_KEY` is needed for real runs (copy `.jev-router.env.example` to `~/.jev-router.env`); tests use fakes and need no accounts.
 
 ## Release
+
+Before releasing, go through `docs/release-checklist.md`; both release workflows refuse a commit ci has not passed in full.
 
 ```bash
 # 1. Cargo.toml version in [package] and [workspace.package] (Cargo.lock updates on build); 2. move CHANGELOG `## Unreleased` under `## X.Y.Z`

@@ -4,6 +4,12 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **A prompt that names an MCP server goes to a model that has it.** Naming "linear" (not inside a link or path) now prefers the providers whose config lists that server; when none has it, every model is still tried and a note says so. A provider you picked yourself is kept. A model that says it cannot reach that server is replaced by another.
+- **`/mcp` reads every config.** Codex servers with arguments, inline tables or `enabled = false`, Claude plugin servers declared inside `plugin.json`, project plugins from `.claude/settings.json`, servers turned off in Claude, and Antigravity's workspace file `.agents/mcp_config.json` are all listed, each with where it came from.
+- **API keys no longer land in `.mcp.json`.** Adding a server with keys from `/mcp` stores it in Claude's local config for this folder (outside git). A server without keys still goes in `.mcp.json`, and Claude is told you approved it, so it starts without asking again.
+- **A server Claude has not approved says "needs approval"** instead of failing, with how to approve it. A slow check keeps the answers it already had instead of marking every server failed, and a check that hangs is stopped with all its child processes.
+- **`/mcp` no longer offers to remove a plugin server or a claude.ai connector**, which can only be removed where they were added.
+
 ## 1.41.0
 
 Naming an app no longer stops a prompt, and Claude's plugins and connectors are listed.

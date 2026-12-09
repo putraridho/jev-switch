@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **MCP settings say when a server needs your approval for Claude**, with an Approve button, and a folder whose servers have never been checked asks before starting them. Removing a server listed in several places asks which one. Adding a server with keys keeps them out of `.mcp.json`.
+- **Switching folders never shows the last folder's servers or skills.** A slow answer for the folder you just left is dropped, and the new folder's servers are checked again.
+- **The 3D view comes back after the graphics driver resets** instead of staying blank until a restart.
+- **Opening Flashboard from Finder or the Dock is faster.** The login shell's `PATH` is remembered between launches and refreshed in the background.
+- **Dragging the chat's scrollbar up stops following new output** on systems that report the drag as a mouse press only.
+- **The app no longer ships the demo data used by the screen tests**, so it is a little smaller.
+
 ## 0.5.7
 
 Flashboard finds your providers when you open it from Finder or the Dock.

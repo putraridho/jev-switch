@@ -41,13 +41,20 @@ FULL_PREFIXES = (
     "scripts/cached-test.sh",
     ".github/workflows/ci.yml",
     ".github/actions/",
+    # What ships: a change to how releases or baselines are made, or to the packaged app's
+    # layout, is checked against everything, never a slice.
+    ".github/workflows/release",
+    ".github/workflows/screens-baselines.yml",
+    "dashboard/packaging/",
+    "dashboard/src-tauri/tauri.conf.json",
 )
 
 PTY_PREFIXES = ("scripts/test_pty_ux.py", "scripts/pty_ux/")
 
 UI_PREFIXES = ("dashboard/src/", "dashboard/e2e/", "dashboard/fixtures/", "dashboard/package.json",
                "dashboard/pnpm-lock.yaml", "dashboard/vite", "dashboard/vitest", "dashboard/tsconfig",
-               "dashboard/eslint", "dashboard/playwright", "dashboard/index.html", "dashboard/gallery.html")
+               "dashboard/eslint", "dashboard/playwright", "dashboard/index.html", "dashboard/gallery.html",
+               "dashboard/scripts/")
 
 SPEC_RULES = (
     (("dashboard/src/screens/Chat", "dashboard/src/lib/components/chat/", "dashboard/src/lib/chat/"),
