@@ -36,6 +36,13 @@ impl ProviderId {
             Self::DeepSeek | Self::Gemini | Self::Grok => Verification::Beta,
         }
     }
+
+    /// Whether this provider's CLI asks the host about each tool request in a `jev-code`
+    /// session (the Claude Code CLIs do). The others have no host approval protocol: Codex's
+    /// workspace sandbox decides, so an editor's Ask mode cannot gate what they do.
+    pub fn asks_host_approvals(self) -> bool {
+        matches!(self, Self::Claude | Self::DeepSeek)
+    }
 }
 
 /// Whether a provider may be auto-selected by default. A provider stays beta until a
@@ -71,5 +78,16 @@ impl FromStr for ProviderId {
             "grok" => Ok(Self::Grok),
             other => Err(format!("unknown provider `{other}` (claude, deepseek, codex, antigravity, grok)")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_claude_code_clis_ask_the_host_about_tool_requests() {
+        let asking: Vec<ProviderId> = ALL_PROVIDERS.into_iter().filter(|p| p.asks_host_approvals()).collect();
+        assert_eq!(asking, [ProviderId::Claude, ProviderId::DeepSeek]);
     }
 }

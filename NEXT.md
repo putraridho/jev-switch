@@ -158,7 +158,12 @@ worktrees, or PR clone during this phase. The host owns the workspace and worktr
 - [ ] **P1.2 Test two ACP hosts.** T3 Code plus Zed, Neovim, or JetBrains. This keeps the
       boundary protocol-standard instead of T3-only.
 - [~] **P1.3 Pass five hard acceptance tests before showing anyone:** all five pass against
-  fake `claude` + `codex` in `scripts/test_acp.py` (`acceptance`, 2026-12-08). Open: rerun in
+  fake `claude` + `codex` in `scripts/test_acp.py` (`acceptance`, 2026-12-08). Real CLIs over
+  stdio, scripted as the editor (2026-12-09, six turns, not a real host): handoff Claude → Codex →
+  Claude, a simulated rollback (`git checkout`), visible routing and auto-mode honesty passed;
+  it found that Codex runs unasked in Ask mode, so `jev-acp` now says so. Not covered: T3 (its
+  window was out of reach; T3 0.1.15 takes `jev-acp` as an ACP Registry provider with source
+  "Local command"), a failure after a partial edit on real CLIs, a second host. Open: rerun in
   a real host (P1.2), including a real T3 checkpoint rollback, and T3's own quota source
   (not examined; jev reports nothing to the host as usage, so nothing is counted twice).
   Done: rollback = files put back are detected from git, every provider session dropped, a

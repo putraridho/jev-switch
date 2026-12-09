@@ -211,7 +211,7 @@ async fn run_prompt(session: Arc<Session>, session_id: String, typed: String, wh
     let mode = *session.mode.lock().unwrap_or_else(PoisonError::into_inner);
     engine.set_mode(mode);
     engine.read_prompt_route(&typed);
-    let mut ui = AcpUi::new(peer, session_id, session.dir.clone());
+    let mut ui = AcpUi::new(peer, session_id, session.dir.clone(), mode);
     ui.rolled_back(&engine.notice_rollback());
     if mode == Mode::Auto {
         ui.auto_mode();
