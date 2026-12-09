@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::domain::acceptance::{Acceptance, Quality, Rejection, Rework};
-use crate::domain::audit::{Entry, Event, Outcome, Verdict};
+use crate::domain::audit::{Entry, Event, Outcome, Surface, Verdict};
 use crate::Measurement;
 use super::token_usage_wire::MeasurementWire;
 
@@ -34,6 +34,39 @@ impl From<OutcomeWire> for Outcome {
             OutcomeWire::NoRoute => Self::NoRoute,
             OutcomeWire::Failed => Self::Failed,
             OutcomeWire::Cancelled => Self::Cancelled,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Default, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum SurfaceWire {
+    #[default]
+    Tui,
+    Acp,
+}
+
+impl SurfaceWire {
+    /// The terminal agent's lines stay as they were: only another front end is written.
+    fn is_tui(&self) -> bool {
+        *self == Self::Tui
+    }
+}
+
+impl From<Surface> for SurfaceWire {
+    fn from(value: Surface) -> Self {
+        match value {
+            Surface::Tui => Self::Tui,
+            Surface::Acp => Self::Acp,
+        }
+    }
+}
+
+impl From<SurfaceWire> for Surface {
+    fn from(value: SurfaceWire) -> Self {
+        match value {
+            SurfaceWire::Tui => Self::Tui,
+            SurfaceWire::Acp => Self::Acp,
         }
     }
 }
@@ -183,6 +216,8 @@ enum EventWire {
         quality: QualityWire,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         why: Option<String>,
+        #[serde(default, skip_serializing_if = "SurfaceWire::is_tui")]
+        surface: SurfaceWire,
     },
     Export { path: String },
     Profile { name: String },
@@ -191,7 +226,7 @@ enum EventWire {
 impl From<Event> for EventWire {
     fn from(value: Event) -> Self {
         match value {
-            Event::Turn { model, outcome, measurement, elapsed_ms, in_tokens, out_tokens, prompt, cached_tokens, context_tokens, tool_calls, verdict, quality, why } => {
+            Event::Turn { model, outcome, measurement, elapsed_ms, in_tokens, out_tokens, prompt, cached_tokens, context_tokens, tool_calls, verdict, quality, why, surface } => {
                 let reported = measurement == Measurement::Reported;
                 Self::Turn {
                     model,
@@ -207,6 +242,7 @@ impl From<Event> for EventWire {
                     verdict: verdict.map(Into::into),
                     quality: quality.into(),
                     why,
+                    surface: surface.into(),
                 }
             }
             Event::Export { path } => Self::Export { path },
@@ -218,8 +254,8 @@ impl From<Event> for EventWire {
 impl From<EventWire> for Event {
     fn from(value: EventWire) -> Self {
         match value {
-            EventWire::Turn { model, outcome, measurement, elapsed_ms, in_tokens, out_tokens, prompt, cached_tokens, context_tokens, tool_calls, verdict, quality, why } =>
-                Self::Turn { model, outcome: outcome.into(), measurement: measurement.into(), elapsed_ms, in_tokens: in_tokens.unwrap_or_default(), out_tokens: out_tokens.unwrap_or_default(), prompt, cached_tokens: cached_tokens.unwrap_or_default(), context_tokens, tool_calls, verdict: verdict.map(Into::into), quality: quality.into(), why },
+            EventWire::Turn { model, outcome, measurement, elapsed_ms, in_tokens, out_tokens, prompt, cached_tokens, context_tokens, tool_calls, verdict, quality, why, surface } =>
+                Self::Turn { model, outcome: outcome.into(), measurement: measurement.into(), elapsed_ms, in_tokens: in_tokens.unwrap_or_default(), out_tokens: out_tokens.unwrap_or_default(), prompt, cached_tokens: cached_tokens.unwrap_or_default(), context_tokens, tool_calls, verdict: verdict.map(Into::into), quality: quality.into(), why, surface: surface.into() },
             EventWire::Export { path } => Self::Export { path },
             EventWire::Profile { name } => Self::Profile { name },
         }
@@ -255,7 +291,7 @@ mod tests {
         Entry {
             ts_ms: 1,
             project: "/p".into(),
-            event: Event::Turn { model: "m".into(), outcome: Outcome::Answered, measurement: Measurement::Reported, elapsed_ms: 5, in_tokens: 1, out_tokens: 1, prompt: "x".into(), cached_tokens: 0, context_tokens: 0, tool_calls: 0, verdict: None, quality, why: None },
+            event: Event::Turn { model: "m".into(), outcome: Outcome::Answered, measurement: Measurement::Reported, elapsed_ms: 5, in_tokens: 1, out_tokens: 1, prompt: "x".into(), cached_tokens: 0, context_tokens: 0, tool_calls: 0, verdict: None, quality, why: None, surface: Surface::Tui },
         }
     }
 
@@ -278,5 +314,17 @@ mod tests {
         let partial = old.replace(r#""prompt":"x""#, r#""prompt":"x","quality":{"acceptance":"accepted"}"#);
         let Event::Turn { quality, .. } = Entry::from(serde_json::from_str::<EntryWire>(&partial).unwrap()).event else { panic!() };
         assert_eq!((quality.acceptance, quality.spent_tokens), (Acceptance::Accepted, 0));
+    }
+
+    #[test]
+    fn a_line_without_a_surface_came_from_the_terminal_agent_and_the_editor_one_round_trips() {
+        let old = r#"{"ts_ms":1,"project":"/p","event":"turn","model":"m","outcome":"answered","elapsed_ms":5,"in_tokens":1,"out_tokens":1,"prompt":"x"}"#;
+        let Event::Turn { surface, .. } = Entry::from(serde_json::from_str::<EntryWire>(old).unwrap()).event else { panic!() };
+        assert_eq!(surface, Surface::Tui);
+        let Event::Turn { model, outcome, measurement, elapsed_ms, in_tokens, out_tokens, prompt, cached_tokens, context_tokens, tool_calls, verdict, quality, why, .. } = turn(Quality::default()).event else { panic!() };
+        let acp = Entry { ts_ms: 1, project: "/p".into(), event: Event::Turn { model, outcome, measurement, elapsed_ms, in_tokens, out_tokens, prompt, cached_tokens, context_tokens, tool_calls, verdict, quality, why, surface: Surface::Acp } };
+        let line = serde_json::to_string(&EntryWire::from(&acp)).unwrap();
+        assert!(line.contains(r#""surface":"acp""#), "{line}");
+        assert_eq!(Entry::from(serde_json::from_str::<EntryWire>(&line).unwrap()), acp);
     }
 }

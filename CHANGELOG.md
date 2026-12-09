@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **`jev-acp` turns are in the audit log.** Every prompt that reached the engine is now an `audit.jsonl` line marked `"surface":"acp"` (lines from `jev-code` are unchanged and read as the terminal agent), with the same redacted preview, tokens, time and check verdict, never the answer. `/audit` and `/history` (for the same folder), `scripts/bench.py` and the router's learning from accepted work now include editor turns.
+
 ## 1.41.0
 
 Naming an app no longer stops a prompt, and Claude's plugins and connectors are listed.

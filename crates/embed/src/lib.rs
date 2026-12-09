@@ -13,12 +13,14 @@ pub use jev_routing::domain::decide::Pin;
 pub use jev_session::domain::turn_status::TurnStatus;
 pub use jev_shared::infrastructure::env_file::{env_file_path, parse as parse_env};
 pub use jev_shared::infrastructure::jsonl_log::state_dir;
+pub use jev_shared::domain::audit::Surface;
 pub use jev_shared::ProviderId;
 pub use jev_turn::application::cancel::Cancel;
 pub use jev_turn::application::engine::Engine;
 pub use jev_turn::application::ports::{Answer, ElicitationReply, SteerFilter, Ui};
 pub use jev_turn::application::turn_report::TurnReport;
 pub use jev_turn::domain::answer_segments::PIECE_BREAK;
+pub use jev_turn::infrastructure::audit::record_report as record_turn_in_audit_log;
 pub use jev_turn::domain::failover::{Failover, NoRouteInfo};
 pub use jev_turn::domain::route_facts::RouteFacts;
 pub use jev_turn::infrastructure::desktop_engine::{
