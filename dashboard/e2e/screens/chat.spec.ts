@@ -122,7 +122,7 @@ test("the turn map: a card on hover, zoom, pan, rotate and reset, then the large
   await expect(map).toHaveAccessibleDescription(
     /^This turn: 81 steps in 7 phases, now searching settings in CHANGELOG\.md, 1 failed command\b/,
   );
-  await expect(map.locator(".mark")).toHaveCount(20);
+  await expect(map.locator(".mark")).toHaveCount(32);
   // No stars, spikes or crosses: every mark is a circle, a square or a triangle.
   await expect(map.locator(".mark polygon, .mark line")).toHaveCount(0);
   const failed = map.locator('.mark[data-kind="failed"]');

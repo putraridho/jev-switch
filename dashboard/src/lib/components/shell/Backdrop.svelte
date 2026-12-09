@@ -121,12 +121,7 @@
     z-index: -1;
     display: block;
     width: 100%;
-    height: calc(var(--space-12) * 6);
+    height: calc(var(--space-12) * 7);
     pointer-events: none;
-    mask-image: linear-gradient(
-      to bottom,
-      var(--color-ink) 40%,
-      transparent 100%
-    );
   }
 </style>

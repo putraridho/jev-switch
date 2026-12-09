@@ -417,7 +417,6 @@ export function constellation(
         ink: t.ink,
         accent: t.alert,
         empty: t.faint,
-        ground: t.ground,
         breath: li === i ? motion.breath : 1,
       },
       spin,

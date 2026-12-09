@@ -186,7 +186,6 @@ export function orchestra(
       ink: t.ink,
       accent: t.ink,
       empty: t.faint,
-      ground: t.ground,
       breath: 1,
     },
     spin * 2,

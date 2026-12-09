@@ -18,6 +18,7 @@ import {
   fitView,
   fromScreen,
   clusters,
+  linkOpacity,
   neighbours,
   hitTest,
   labelSpot,
@@ -172,26 +173,20 @@ describe("phases and runs", () => {
     ]);
   });
 
-  it("draws the design's reference turn as 32 runs and 20 rail marks", () => {
+  it("draws the design's reference turn as the same 32 marks in both views", () => {
     const expanded = layoutMarks(big, "expanded").marks;
     const rail = layoutMarks(big, "rail").marks;
     expect(expanded).toHaveLength(32);
-    expect(rail).toHaveLength(20);
+    expect(rail).toHaveLength(32);
     // Every step is in exactly one mark, in both views.
     for (const marks of [expanded, rail])
       expect(
         marks.flatMap((m) => m.steps.map((s) => s.index)).sort((a, b) => a - b),
       ).toEqual(big.map((s) => s.index));
-    expect(rail.filter((m) => m.kind === "failed")).toHaveLength(1);
-    expect(rail.filter((m) => m.kind === "running")).toHaveLength(1);
-  });
-
-  it("keeps a rail mark to one phase and one family", () => {
-    const rail = layoutMarks(big, "rail").marks;
-    const keys = rail
-      .filter((m) => m.kind !== "failed" && m.kind !== "running")
-      .map((m) => `${String(m.phase)}:${m.kind}`);
-    expect(new Set(keys).size).toBe(keys.length);
+    expect(rail.map((m) => m.kind)).toEqual(expanded.map((m) => m.kind));
+    rail.forEach((m, i) => {
+      expect(m.r).toBeLessThan(expanded[i]?.r ?? 0);
+    });
   });
 });
 
@@ -271,6 +266,23 @@ describe("layout", () => {
           expect(Math.hypot(d.at.x - p.x, d.at.y - p.y)).toBeGreaterThan(d.ext);
         }
     }
+  });
+
+  it("fades older links, so the turn reads left to right", () => {
+    const lines = constellationLines(
+      drawnAt(layoutMarks(big, "expanded").marks, "expanded"),
+    );
+    const first = lines[0];
+    const last = lines[lines.length - 1];
+    if (!first || !last) throw new Error("links");
+    expect(first.age).toBe(0);
+    expect(last.age).toBe(1);
+    expect(linkOpacity(last, "expanded")).toBeGreaterThan(
+      linkOpacity(first, "expanded"),
+    );
+    expect(linkOpacity(last, "rail")).toBeGreaterThan(
+      linkOpacity(last, "expanded"),
+    );
   });
 
   it("lights a mark and the ones either side of it in time on hover", () => {

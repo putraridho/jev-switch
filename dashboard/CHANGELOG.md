@@ -2,12 +2,19 @@
 
 ## Unreleased
 
-## 0.5.3
+## 0.5.4
 
 Claude's plugins and connectors appear in the MCP settings.
 
 - **MCP settings list Claude's plugin servers and claude.ai connectors**, not only the servers in config files.
 - **A prompt that names an app is no longer stuck.** Naming a connected app such as Linear no longer limits which models can take the prompt.
+
+## 0.5.3
+
+The 3D matches its design, and the macOS installer window matches Flashboard.
+
+- **The 3D now matches its design.** Provider globes in the routing view are airy dots inside their swarms instead of solid balls. The turn map draws every mark in ink with a fine solid line inside each phase, a dotted arc between phases, and older links fainter; the running step is a red dot in a red ring with no glow. The rail shows the same marks as the large view, smaller, and names only the newest phase, in red while it runs. The Usage backdrop is denser and reaches further down the page, with visible threads sweeping into the knot at the top.
+- **The macOS installer matches Flashboard.** Opening the .dmg shows a porcelain window with a dotted arrow from Flashboard on the left to Applications on the right; before, the icons sat in alphabetical order with Applications first.
 
 ## 0.5.2
 
