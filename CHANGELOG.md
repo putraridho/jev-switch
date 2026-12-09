@@ -4,6 +4,10 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.43.1
+
+- **Naming an MCP server no longer blocks rerouting.** If none of the models configured for that server can take the turn, the router tries other eligible providers, including after an attempt fails.
+
 ## 1.43.0
 
 MCP servers are routed to, listed and stored more carefully.

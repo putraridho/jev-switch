@@ -810,6 +810,7 @@
 
 {#snippet noRoute(m: ChatMessage)}
   {@const latest = m === lastAssistant && !chat.state.busy}
+  {@const reason = m.content.replace(/^\[error\] /m, "").trim()}
   {@const blocked = chat.state.providers.filter(
     (p) => !p.ready || limits[p.provider] !== undefined,
   )}
@@ -823,17 +824,22 @@
       <span class="outcome-mark" aria-hidden="true">■</span>
       No provider could take this turn
     </h2>
-    <dl class="noroute-why">
-      {#each blocked as p (p.provider)}
-        {@const back = limits[p.provider]}
-        <dt>{providerName[p.provider]}</dt>
-        <dd>
-          {back !== undefined
-            ? `at its ${limitDetail(p.provider).window} limit · back at ${back}`
-            : p.detail}
-        </dd>
-      {/each}
-    </dl>
+    {#if reason}
+      <p class="noroute-note noroute-reason">{reason}</p>
+    {/if}
+    {#if blocked.length > 0}
+      <dl class="noroute-why">
+        {#each blocked as p (p.provider)}
+          {@const back = limits[p.provider]}
+          <dt>{providerName[p.provider]}</dt>
+          <dd>
+            {back !== undefined
+              ? `at its ${limitDetail(p.provider).window} limit · back at ${back}`
+              : p.detail}
+          </dd>
+        {/each}
+      </dl>
+    {/if}
     {#if latest}
       {@const wait = noRouteWait}
       <p class="noroute-note">
@@ -843,6 +849,9 @@
         {:else if wait !== null}
           Your message is kept. Send it when {providerName[wait.key]} is back, or
           try now.
+        {:else if reason}
+          Your message is kept. You can try again after addressing the reason
+          above.
         {:else}
           Your message is kept. Try again when a provider is free.
         {/if}
@@ -1994,6 +2003,10 @@
   .noroute-why dd {
     margin: 0;
     color: var(--color-muted);
+  }
+  .noroute-reason {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
   .transcript .noroute-note {
     color: var(--color-muted);

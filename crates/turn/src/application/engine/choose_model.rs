@@ -9,7 +9,7 @@ use jev_catalog::domain::model_table::{find, ModelSpec, TaskType};
 use crate::application::guards::TurnFacts;
 use jev_judgment::domain::want::CodeWant;
 use jev_routing::domain::decide as routing;
-use jev_routing::domain::decide::{NoRoute, Pin, PinOrigin, RouteInput, RoutingState, SignalSource, Signals};
+use jev_routing::domain::decide::{NoRoute, Pin, PinOrigin, RouteDecision, RouteInput, RoutingState, SignalSource, Signals};
 use jev_routing::domain::prompt_route::named;
 use crate::application::judged::Judged;
 use crate::domain::delivered_context::Outgoing;
@@ -104,7 +104,6 @@ impl Engine {
         let named_servers = crate::domain::mcp_access::named_in((self.mcp_discovery)(&self.dir), prompt);
         self.named_mcp = named_servers.iter().map(|s| s.name.clone()).collect();
         let user_pinned = pin_origin == PinOrigin::User && !matches!(pin, Pin::Auto);
-        let (usable, mcp_note) = prefer_mcp_providers(usable, &named_servers, user_pinned);
         if pin_origin == PinOrigin::User {
             let pinned = pin.provider();
             if let Some((p, why)) = pinned.and_then(|p| Some((p, self.runtime.exclusion(p, now)?))) {
@@ -149,6 +148,10 @@ impl Engine {
         let context_tokens = (self.sessions.context_tokens_estimate() as u64).max(self.last_context_tokens);
         let reserves = self.outgoing_reserves(&usable, prompt, context_tokens);
         let usable = usable.with_reserves(reserves);
+        let mcp_preferred = (!named_servers.is_empty()).then(|| {
+            usable.filter(|provider, _| named_servers.iter().all(|server| server.providers.contains(&provider)))
+        });
+        let preferred = mcp_preferred.as_ref().filter(|models| !models.is_empty());
         let plan = |p: ProviderId| self.runtime.plan_utilization(p);
         let input = RouteInput {
             signals,
@@ -175,26 +178,43 @@ impl Engine {
             Some(p) if !usable.has_provider(p) => {
                 let note = format!("{} pin to {pin} skipped: your routing rules exclude {p}", crate::application::team_rules::FILE);
                 let auto = RouteInput { pin: &Pin::Auto, ..input };
-                (routing::decide(&mut state, &auto)?, auto, Some(note))
+                let (decision, input) = decide_preferring_mcp(&mut state, auto, preferred)?;
+                (decision, input, Some(note))
             }
             Some(_) => match routing::decide(&mut state, &input) {
                 Err(NoRoute::PinUnusable { what }) => {
                     state = base.clone();
                     let auto = RouteInput { pin: &Pin::Auto, ..input };
-                    (routing::decide(&mut state, &auto)?, auto, Some(format!("{} pin skipped: {what}", crate::application::team_rules::FILE)))
+                    let (decision, input) = decide_preferring_mcp(&mut state, auto, preferred)?;
+                    (decision, input, Some(format!("{} pin skipped: {what}", crate::application::team_rules::FILE)))
                 }
                 decided => (decided?, input, Some(format!("pinned by {}", crate::application::team_rules::FILE))),
             },
             None if team_pin_failed => {
                 let note = format!("{} pin to {pin} skipped: it failed this turn", crate::application::team_rules::FILE);
                 let auto = RouteInput { pin: &Pin::Auto, ..input };
-                (routing::decide(&mut state, &auto)?, auto, Some(note))
+                let (decision, input) = decide_preferring_mcp(&mut state, auto, preferred)?;
+                (decision, input, Some(note))
             }
-            None => (routing::decide(&mut state, &input)?, input, None),
+            None => {
+                let (decision, input) = decide_preferring_mcp(&mut state, input, preferred)?;
+                (decision, input, None)
+            }
         };
         let outcome = self.plan_orchestration(signals, &decision, &input, base);
         let team = self.team_score(signals, &decision, &outcome);
         let (spec, reason, mcp) = self.apply_orchestration(outcome, &decision);
+        let mcp_note = mcp_preferred.as_ref().map(|preferred| {
+            let names = self.named_mcp.join(", ");
+            if !matches!(input.pin, Pin::Auto) {
+                let kept = if user_pinned { "your pin kept" } else { "team pin kept" };
+                format!("MCP: {names} ({kept})")
+            } else if preferred.contains(spec) {
+                format!("MCP: {names}")
+            } else {
+                format!("MCP: no eligible provider is configured for {names}; routing normally")
+            }
+        });
         let intent = match (&set_aside, after_failure) {
             (Some(note), _) => std::iter::once(note.clone()).chain(self.asked.avoid_clauses()).collect(),
             (None, Some(failed)) => std::iter::once(format!("{failed}: continuing on {}", spec.id)).chain(self.asked.avoid_clauses()).collect(),
@@ -353,27 +373,26 @@ fn learned_task(task: TaskType, signals: Option<&Signals>) -> TaskType {
     }
 }
 
-/// A turn that names MCP servers goes to a provider configured with all of them when one is
-/// usable; when none is, or the person pinned a provider, every usable provider stays (the
-/// turn still runs, and a refusal naming the server fails over). The note says which.
-fn prefer_mcp_providers(
-    usable: catalog::Usable,
-    named: &[crate::domain::mcp_access::McpAccess],
-    user_pinned: bool,
-) -> (catalog::Usable, Option<String>) {
-    if named.is_empty() {
-        return (usable, None);
+/// An MCP preference only narrows automatic routing when the preferred models can actually
+/// serve the turn. Use the full eligible pool otherwise, without changing the routing state.
+fn decide_preferring_mcp<'a>(
+    state: &mut RoutingState,
+    input: RouteInput<'a>,
+    preferred: Option<&'a catalog::Usable>,
+) -> Result<(RouteDecision, RouteInput<'a>), NoRoute> {
+    if let Some(usable) = preferred.filter(|_| matches!(input.pin, Pin::Auto)) {
+        let preferred = RouteInput { usable, ..input };
+        let mut trial = state.clone();
+        match routing::decide(&mut trial, &preferred) {
+            Ok(decision) => {
+                *state = trial;
+                return Ok((decision, preferred));
+            }
+            Err(NoRoute::NothingUsable { .. }) => {}
+            Err(other) => return Err(other),
+        }
     }
-    let names = named.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ");
-    if user_pinned {
-        return (usable, Some(format!("MCP: {names} (your pin kept)")));
-    }
-    let preferred = usable.filter(|provider, _| named.iter().all(|s| s.providers.contains(&provider)));
-    if preferred.is_empty() {
-        (usable, Some(format!("MCP: {names} is not set up for any available provider")))
-    } else {
-        (preferred, Some(format!("MCP: {names}")))
-    }
+    Ok((routing::decide(state, &input)?, input))
 }
 
 #[cfg(test)]

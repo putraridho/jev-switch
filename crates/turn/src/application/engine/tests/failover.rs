@@ -509,6 +509,29 @@ async fn a_named_mcp_server_no_available_provider_has_still_runs() {
 }
 
 #[tokio::test]
+async fn a_named_mcp_server_on_an_ineligible_provider_does_not_block_auto_routing() {
+    let mut r = rig(&[Codex, Gemini]);
+    r.engine.runtime.overrides = Overrides::default();
+    r.engine.mcp_discovery = linear_on(vec![Gemini]);
+    let report = r.turn("Use Linear to find my issues", want(TaskType::Feature)).await;
+    assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
+    assert_eq!(report.provider, Some(Codex));
+    assert_eq!(report.attempts, 1);
+}
+
+#[tokio::test]
+async fn failover_keeps_routing_when_the_remaining_mcp_provider_is_ineligible() {
+    let mut r = rig(&[Claude, Codex, Gemini]);
+    r.engine.runtime.overrides = Overrides::default();
+    r.engine.mcp_discovery = linear_on(vec![Claude, Gemini]);
+    r.script(Claude, QUOTA);
+    let report = r.turn("Use Linear to find my issues", want(TaskType::Feature)).await;
+    assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
+    assert_eq!(report.provider, Some(Codex));
+    assert_eq!(report.attempts, 2);
+}
+
+#[tokio::test]
 async fn a_user_pin_wins_over_a_named_mcp_server() {
     let mut r = rig(&[Claude, Gemini]);
     r.engine.mcp_discovery = linear_on(vec![Claude]);

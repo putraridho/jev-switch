@@ -492,6 +492,27 @@ describe("Chat screen: turns, queue, approvals and sessions", () => {
     return { client, stop };
   }
 
+  it("shows the router's reason on a no-route card even with no provider warnings", async () => {
+    const opened = await open("noroute");
+    const reason = "Nothing was sent: only models that cost money are left.";
+    opened.client.pushChat({
+      kind: "state",
+      state: {
+        ...chat.state,
+        providers: [],
+        messages: chat.state.messages.map((message) =>
+          message.status === "no_route"
+            ? { ...message, content: `[error] ${reason}` }
+            : message,
+        ),
+      },
+    });
+    expect(
+      await within(screen.getByRole("alert")).findByText(reason),
+    ).toBeTruthy();
+    opened.stop();
+  });
+
   it("groups read-only steps, gives each changing command its exit status and folds the thoughts", async () => {
     const stop = (await open("longturn")).stop;
     expect(

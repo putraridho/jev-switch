@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.5.9
+
+- **Chat shows why a turn couldn’t be routed.** The failure card now shows the router’s explanation instead of only saying no provider could take the turn.
+
 ## 0.5.8
 
 MCP settings ask before starting new servers, and switching folders stays clean.
