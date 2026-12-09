@@ -13,7 +13,7 @@ import { clamp, project, viewFrom, type Vec3, type View } from "./math";
 import type { Palette } from "./palette";
 
 /** Dots in the field. */
-export const PARTICLES = 2400;
+export const PARTICLES = 4200;
 /** The backdrop's frame interval while it moves: 30 fps is plenty for a slow drift. */
 export const FRAME_MS = 33;
 /** The moment a still frame shows (and motion starts from): the discs well spread. */
@@ -48,29 +48,33 @@ export function busiestBp(snapshot: Snapshot | null): number {
 
 /** How warm a dot at height `sy` (0 bottom, 1 top) is at `heatBp`, 0..1. */
 export function warmth(heatBp: number, sy: number): number {
-  return clamp((clamp(heatBp, 0, 10000) / 10000) * 1.5 - (1 - sy) * 0.6, 0, 1);
+  return clamp((clamp(heatBp, 0, 10000) / 10000) * 1.5 - (1 - sy) * 0.9, 0, 1);
 }
 
-/** How much of a dot at height `sy` shows: it fades into the page toward the bottom. */
+/** How much of a dot at height `sy` shows: whole across the top fifth, then fading into
+ * the page, gone just above the bottom. */
 export function presence(sy: number): number {
-  return clamp(sy * 2 - 0.55, 0, 1);
+  return clamp(sy * 1.35 - 0.1, 0, 1);
 }
 
-/** The fixed camera: straight on, a little back. */
+/** The fixed camera: a little back, looking slightly down so the middle of the field sits
+ * at 42% of the band's height, as in the design. */
 export function backdropView(aspect: number): View {
-  return viewFrom([0, 0, 30], [0, 0, 0], aspect, 0.8);
+  return viewFrom([0, 0, 30], [0, -2.4, 0], aspect, 0.8);
 }
 
 /** How deep the dust tunnel runs, and how fast it drifts toward you (units per second). */
 const DEPTH = 40;
 const DRIFT = 1.6;
+/** The design's dot sizes (px on its 1280 x 420 band) over this are world half-sizes. */
+const SIZE = 44;
 /** Where the camera sits; the tunnel runs from just in front of it back `DEPTH`. */
 const EYE_Z = 30;
 /** The knot: above the page, where the threads gather as the busiest plan fills. */
 const KNOT: Vec3 = [-1, 3.4, EYE_Z - 13];
 const KNOT_DUST = (() => {
   const rnd = seeded(5);
-  return [...Array<number>(500).keys()].map(() => {
+  return [...Array<number>(900).keys()].map(() => {
     const k = 1.4 * Math.abs(gaussian(rnd));
     const v: Vec3 = [
       gaussian(rnd) * k,
@@ -87,7 +91,7 @@ const KNOT_DUST = (() => {
 /** The threads: where each starts across the band, how deep, how it bends, its phase and speed. */
 const THREADS = (() => {
   const rnd = seeded(9);
-  return [...Array<number>(70).keys()].map(() => ({
+  return [...Array<number>(140).keys()].map(() => ({
     y0: (rnd() - 0.7) * 10,
     z0: 8 + rnd() * 26,
     bend: gaussian(rnd),
@@ -95,7 +99,7 @@ const THREADS = (() => {
     sp: 0.03 + rnd() * 0.05,
   }));
 })();
-const THREAD_DOTS = 90;
+const THREAD_DOTS = 200;
 
 /** A point given as the tunnel's own coordinates (x right, y down, z depth from the eye),
  * in the scene. A little lift with depth keeps the busy part toward the top. */
@@ -162,7 +166,7 @@ export function backdrop(
     const big = i % 20 === 0 ? 2.2 : 0.6 + r * 1.1;
     dot(
       p,
-      (big * 1.6) / 40,
+      (big * 1.6) / SIZE,
       warm,
       0.7 * strength * (0.7 + 0.3 * Math.sin(t * 1.5 + i)),
       i % 3 === 1,
@@ -179,7 +183,7 @@ export function backdrop(
       const z = s.z0 + (EYE_Z - KNOT[2] - s.z0) * pull;
       dot(
         placed(x, y, z),
-        1.6 / 40,
+        1.3 / SIZE,
         pull > 0.4,
         (0.22 + 0.6 * pull) * strength,
       );
@@ -198,7 +202,7 @@ export function backdrop(
           KNOT[1] - d.v[1] * breath,
           KNOT[2] + (d.v[0] * sn + d.v[2] * cs) * breath,
         ],
-        (d.s * 1.4) / 40,
+        (d.s * 1.4) / SIZE,
         heat > 0.8,
         knot,
       );

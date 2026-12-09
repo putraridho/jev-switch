@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The 3D now matches its design.** Provider globes in the routing view are airy dots inside their swarms instead of solid balls. The turn map draws every mark in ink with a fine solid line inside each phase, a dotted arc between phases, and older links fainter; the running step is a red dot in a red ring with no glow. The rail shows the same marks as the large view, smaller, and names only the newest phase, in red while it runs. The Usage backdrop is denser and reaches further down the page, with visible threads sweeping into the knot at the top.
+
 ## 0.5.0
 
 A deeper 3D look and a calmer turn map.
