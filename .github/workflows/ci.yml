@@ -132,8 +132,10 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: dashboard/pnpm-lock.yaml
-      - run: pnpm --dir dashboard install --frozen-lockfile && pnpm --dir dashboard build
-      - run: cargo build -p jev-dashboard --release --locked
+      - run: pnpm --dir dashboard install --frozen-lockfile
+      # Through the Tauri CLI, as a release builds it: a plain `cargo build` leaves out the
+      # bundled UI and the app would load the dev server instead.
+      - run: pnpm --dir dashboard tauri build --no-bundle -- --profile dist --locked
       - name: Smoke test on a headless Wayland session
         env:
           # Software rendering on a shared runner: looser than the 550 ms a desktop is held to.
@@ -145,7 +147,7 @@ jobs:
           mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
           weston --backend=headless --socket=wayland-smoke --idle-time=0 > "$SMOKE_KEEP/weston.log" 2>&1 &
           for _ in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/wayland-smoke" ] && break; sleep 0.1; done
-          WAYLAND_DISPLAY=wayland-smoke dashboard/e2e/smoke/smoke.sh target/release/jev-dashboard
+          WAYLAND_DISPLAY=wayland-smoke dashboard/e2e/smoke/smoke.sh target/dist/jev-dashboard
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
