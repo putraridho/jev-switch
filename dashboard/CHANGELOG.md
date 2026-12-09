@@ -7,6 +7,7 @@
 The macOS download opens.
 
 - **The macOS download opens.** A `Flashboard.app` downloaded in a browser was reported as "damaged and can't be opened", because the app bundle was not signed. It is now ad-hoc signed; until it is notarized, macOS still asks you to allow it once in System Settings › Privacy & Security.
+- **A proper macOS icon.** The app icon now sits on macOS's icon grid: a rounded square with a margin and a shadow, like the apps around it, instead of a full-bleed square that looked too big in Finder, the Dock and Launchpad.
 
 ## 0.5.0
 
