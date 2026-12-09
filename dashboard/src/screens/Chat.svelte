@@ -1301,7 +1301,7 @@
     ondragleave={onDragLeave}
     ondrop={onDrop}
   >
-    <header class="chat-head" class:empty={!started && chat.loaded}>
+    <header class="chat-head" class:unstarted={!started && chat.loaded}>
       <button
         type="button"
         class="icon-btn head-sessions"
@@ -2052,7 +2052,7 @@
     }
   }
   @media (--wide-up) {
-    .chat-head.empty {
+    .chat-head.unstarted {
       display: none;
     }
   }

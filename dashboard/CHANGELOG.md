@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.5.6
+
+Chat's top bar stays on one row before the first message.
+
+- **The Sessions button sits beside "New session" again.** In a new chat the bar above the conversation broke into a column: the Sessions button floated alone on its own row, with the title (and, in a narrow window, the usage button) stacked under it. It is one row again at every width.
+
 ## 0.5.5
 
 The header's Usage · Chat · Settings no longer lose track of where you are.
