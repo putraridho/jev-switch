@@ -392,6 +392,63 @@ describe("Workspace pages", () => {
     });
   });
 
+  it("asks which place to remove a server from when it is set up in two", async () => {
+    const script = structuredClone(fixtures.known);
+    const sentry = script.workspace.mcp.servers.find(
+      (s) => s.name === "sentry",
+    );
+    if (sentry === undefined) throw new Error("missing sentry");
+    sentry.removable_from = ["project", "claude"];
+    await initStores(createMockClient(script));
+    settingsNav.openItem("mcp", "sentry");
+    render(Settings);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Remove server…" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    const claude = within(dialog).getByRole("radio", { name: /Claude/ });
+    await userEvent.click(claude);
+    expect(
+      within(dialog).getAllByText(/~\/\.claude\.json/).length,
+    ).toBeGreaterThan(0);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove server" }),
+    );
+    await waitFor(() => {
+      expect(
+        workspace.mcp.value?.servers.some((s) => s.name === "sentry"),
+      ).toBe(false);
+    });
+  });
+
+  it("offers approval, not a failure, for a project server Claude has not approved", async () => {
+    const script = structuredClone(fixtures.known);
+    script.workspace.mcp.project_checkable = false;
+    const github = script.workspace.mcp.servers.find(
+      (s) => s.name === "github",
+    );
+    if (github === undefined) throw new Error("missing github");
+    github.health = "needs_approval";
+    await initStores(createMockClient(script));
+    open("mcp");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Approve and check" }),
+    );
+    await waitFor(() => {
+      expect(workspace.mcp.value?.project_checkable).toBe(true);
+    });
+    settingsNav.openItem("mcp", "github");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Approve for Claude" }),
+    );
+    await waitFor(() => {
+      expect(
+        workspace.mcp.value?.servers.find((s) => s.name === "github")?.health,
+      ).not.toBe("needs_approval");
+    });
+    expect(workspace.mcp.value?.project_checkable).toBe(true);
+  });
+
   it("turns a skill off from its row", async () => {
     open("skills");
     await userEvent.click(

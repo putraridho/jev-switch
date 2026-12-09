@@ -181,6 +181,7 @@ python3 -I scripts/test_comment_policy.py
 python3 -I scripts/test_bench.py
 python3 -I scripts/test_baseline.py
 python3 -I scripts/test_gate_scope.py
+python3 -I scripts/test_check_dmg.py
 
 if [ -f scripts/budget.py ]; then
     echo '==> Budget report'

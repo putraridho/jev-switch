@@ -48,17 +48,21 @@ pub mod workspace {
     };
     pub use jev_approval::infrastructure::skill_source::{self, FoundSkill};
     pub use jev_backend::infrastructure::mcp_discovery::{
-        discover as mcp_discover, McpRow, McpScope, McpTransport,
+        discover as mcp_discover, McpOrigin, McpRow, McpScope, McpTransport,
     };
     pub use jev_backend::infrastructure::mcp_health_check::{
+        approve_project_servers_by as mcp_approve_project_servers_by,
         check_in_background_in as mcp_check_in_background, forget_checks as mcp_forget_checks,
+        project_trusted_by as mcp_project_trusted_by,
     };
     pub use jev_backend::infrastructure::mcp_project_file::{
         self as mcp_project_file, parse_env as mcp_parse_env, McpSpec,
     };
+    pub use jev_backend::infrastructure::mcp_claude_approval;
     pub use jev_backend::infrastructure::mcp_provider_cli;
     pub use jev_backend::infrastructure::mcp_server::{
-        group as mcp_group, McpHealth, McpPresence, McpServer,
+        group as mcp_group, without_unlisted_connectors as mcp_without_unlisted_connectors,
+        McpHealth, McpPresence, McpServer,
     };
     pub use jev_backend::infrastructure::skills_registry;
 }

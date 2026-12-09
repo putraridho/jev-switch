@@ -4,7 +4,7 @@
 //! commands call it on a blocking thread.
 
 use jev_chat_core::workspace::{
-    McpAddRequest, McpGroup, McpHealth, McpList, McpPresence, McpScope, McpServerView,
+    McpAddRequest, McpGroup, McpHealth, McpList, McpOrigin, McpPresence, McpScope, McpServerView,
     McpTargetPreview, McpTransport, PermissionGroup, PermissionList, PermissionRemoved,
     PermissionRequest, PermissionRuleView, SkillList, SkillPreview, SkillRegistryEntry,
     SkillScope, SkillSource, SkillTarget, SkillView,
@@ -59,8 +59,17 @@ fn transport_of(t: ws::McpTransport) -> McpTransport {
     }
 }
 
+fn origin_of(o: ws::McpOrigin) -> McpOrigin {
+    match o {
+        ws::McpOrigin::Config => McpOrigin::Config,
+        ws::McpOrigin::Plugin => McpOrigin::Plugin,
+        ws::McpOrigin::Connector => McpOrigin::Connector,
+    }
+}
+
 fn health_of(h: &ws::McpHealth) -> (McpHealth, Option<String>) {
     match h {
+        ws::McpHealth::NeedsApproval => (McpHealth::NeedsApproval, None),
         ws::McpHealth::Checking => (McpHealth::Checking, None),
         ws::McpHealth::Connected => (McpHealth::Connected, None),
         ws::McpHealth::NeedsLogin => (McpHealth::NeedsLogin, None),
@@ -85,6 +94,7 @@ fn server_view(server: &ws::McpServer) -> McpServerView {
         group,
         transport: transport_of(server.transport),
         target: server.target.clone(),
+        origin: origin_of(server.origin),
         health,
         reason,
         presences: server
@@ -100,11 +110,7 @@ fn server_view(server: &ws::McpServer) -> McpServerView {
             })
             .collect(),
         login_scopes: server.login_scopes().into_iter().map(scope_of).collect(),
-        removable_from: scopes
-            .into_iter()
-            .filter(|s| matches!(s, ws::McpScope::Project | ws::McpScope::Claude | ws::McpScope::Codex))
-            .map(scope_of)
-            .collect(),
+        removable_from: server.removable_scopes().into_iter().map(scope_of).collect(),
         tool_count: None,
     }
 }
@@ -113,8 +119,14 @@ fn servers(workspace: &Path, orchestrate: bool) -> Vec<ws::McpServer> {
     ws::mcp_group(&ws::mcp_discover(workspace, home().as_deref(), orchestrate))
 }
 
+/// Where the person's approvals are kept (their jev-code folder).
+fn user_dir(workspace: &Path) -> Option<PathBuf> {
+    ws::Places::from_env(workspace).user
+}
+
 /// Every server answer of the checks, waited for at most [`CHECK_WAIT`]; a server whose
-/// check did not answer keeps `Checking`.
+/// check did not answer keeps `Checking`. A claude.ai connector Claude no longer lists is
+/// left out.
 fn checked(workspace: &Path, mut found: Vec<ws::McpServer>) -> Vec<ws::McpServer> {
     let answers = ws::mcp_check_in_background(&found, workspace);
     let began = Instant::now();
@@ -128,19 +140,25 @@ fn checked(workspace: &Path, mut found: Vec<ws::McpServer>) -> Vec<ws::McpServer
             Err(_) => break,
         }
     }
-    found
+    ws::mcp_without_unlisted_connectors(found)
 }
 
 /// The servers of `workspace`; with `check`, asked of the provider CLIs (slow: Claude connects
 /// to each), else read from the configs with their health still `checking`.
 pub fn mcp_list(workspace: &Path, orchestrate: bool, check: bool) -> McpList {
+    mcp_list_in(workspace, orchestrate, check, user_dir(workspace).as_deref())
+}
+
+fn mcp_list_in(workspace: &Path, orchestrate: bool, check: bool, user: Option<&Path>) -> McpList {
     let mut found = servers(workspace, orchestrate);
     if check {
         found = checked(workspace, found);
     }
+    let has_project = found.iter().any(|s| s.presences.iter().any(|p| p.scope == ws::McpScope::Project));
     McpList {
         workspace: shown(workspace),
         project_file: shown(&ws::mcp_project_file::path(workspace)),
+        project_checkable: !has_project || user.is_some_and(|u| ws::mcp_project_trusted_by(u, workspace)),
         servers: found.iter().map(server_view).collect(),
         checked: check,
     }
@@ -175,8 +193,13 @@ pub fn mcp_preview(
     })
 }
 
-/// Adds a server to the project's `.mcp.json`; a name already configured anywhere is refused.
+/// Adds a server (to the project's `.mcp.json`, or with keys to Claude's local config); a name
+/// already configured anywhere is refused.
 pub fn mcp_add(workspace: &Path, orchestrate: bool, req: &McpAddRequest) -> Result<McpList, String> {
+    mcp_add_in(workspace, orchestrate, req, user_dir(workspace).as_deref())
+}
+
+fn mcp_add_in(workspace: &Path, orchestrate: bool, req: &McpAddRequest, user: Option<&Path>) -> Result<McpList, String> {
     let env = req
         .env
         .iter()
@@ -196,9 +219,34 @@ pub fn mcp_add(workspace: &Path, orchestrate: bool, req: &McpAddRequest) -> Resu
     if servers(workspace, orchestrate).iter().any(|s| s.name == name) {
         return Err(format!("a server named `{name}` is already configured"));
     }
-    ws::mcp_project_file::add(workspace, name, &spec)?;
+    ws::mcp_provider_cli::add_in(workspace, name, &spec, user, |cmd| {
+        cmd.stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+    })?;
     ws::mcp_forget_checks();
-    Ok(mcp_list(workspace, orchestrate, false))
+    Ok(mcp_list_in(workspace, orchestrate, false, user))
+}
+
+/// Approves: with a name, that project server for Claude (which then starts it); without,
+/// checking the project's servers as `.mcp.json` stands now (their commands start).
+pub fn mcp_approve(workspace: &Path, orchestrate: bool, name: Option<&str>) -> Result<McpList, String> {
+    mcp_approve_in(workspace, orchestrate, name, user_dir(workspace).as_deref())
+}
+
+fn mcp_approve_in(workspace: &Path, orchestrate: bool, name: Option<&str>, user: Option<&Path>) -> Result<McpList, String> {
+    if let Some(name) = name {
+        if !ws::mcp_project_file::names(workspace).iter().any(|n| n == name) {
+            return Err(format!("`{name}` is not in this project's .mcp.json"));
+        }
+        ws::mcp_claude_approval::approve(workspace, name)?;
+    } else {
+        let user = user.ok_or("no user folder to keep the approval in")?;
+        ws::mcp_approve_project_servers_by(user, workspace)?;
+    }
+    ws::mcp_forget_checks();
+    Ok(mcp_list_in(workspace, orchestrate, false, user))
 }
 
 /// Removes a server from `scope` (or from the one place it is configured). A server in several
@@ -260,16 +308,35 @@ pub fn mcp_login(
         .current_dir(workspace)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(|e| format!("could not start the sign-in: {e}"))?;
+    let stderr = child.stderr.take();
+    let (done, ended) = std::sync::mpsc::channel();
     // Reaped when the person finishes; the health is forgotten so the next check asks.
     std::thread::spawn(move || {
-        let _ = child.wait();
+        let mut said = String::new();
+        if let Some(mut pipe) = stderr {
+            let _ = std::io::Read::read_to_string(&mut pipe, &mut said);
+        }
+        let status = child.wait();
         ws::mcp_forget_checks();
+        let _ = done.send((status, said));
     });
-    Ok(())
+    // A sign-in that cannot start (unknown server, no browser, CLI error) ends at once: say why
+    // instead of telling the person to finish in a browser that never opened.
+    match ended.recv_timeout(LOGIN_FAILS_WITHIN) {
+        Ok((Ok(status), said)) if !status.success() => {
+            let why = said.trim().lines().last().unwrap_or("").to_string();
+            Err(if why.is_empty() { format!("the sign-in ended ({status})") } else { format!("the sign-in failed: {why}") })
+        }
+        Ok((Err(e), _)) => Err(format!("the sign-in failed: {e}")),
+        _ => Ok(()),
+    }
 }
+
+/// How long a sign-in is watched for an immediate failure before the browser is left to it.
+const LOGIN_FAILS_WITHIN: Duration = Duration::from_secs(3);
 
 // ---------- Skills ----------
 
@@ -603,14 +670,17 @@ mod tests {
                 value: "k".into(),
             }],
         };
-        let list = mcp_add(ws, true, &req).unwrap();
+        let user = ws.join("user");
+        let req = McpAddRequest { env: Vec::new(), ..req };
+        let list = mcp_add_in(ws, true, &req, Some(&user)).unwrap();
+        assert!(list.project_checkable, "the folder's first server makes it checkable");
         let server = list.servers.iter().find(|s| s.name == name).unwrap();
         assert_eq!(server.group, McpGroup::Project);
         assert_eq!(server.removable_from, [McpScope::Project]);
         assert!(server.login_scopes.is_empty(), "a local server has no sign-in");
         let builtin = list.servers.iter().find(|s| s.name == "jev").unwrap();
         assert_eq!(builtin.group, McpGroup::BuiltIn);
-        assert!(mcp_add(ws, false, &req).unwrap_err().contains("already"));
+        assert!(mcp_add_in(ws, false, &req, Some(&user)).unwrap_err().contains("already"));
         let bad_env = McpAddRequest {
             name: "x".into(),
             env: vec![McpEnvVar {
@@ -619,12 +689,27 @@ mod tests {
             }],
             ..req.clone()
         };
-        assert!(mcp_add(ws, false, &bad_env).is_err());
+        assert!(mcp_add_in(ws, false, &bad_env, Some(&user)).is_err());
         assert!(mcp_preview(ws, false, &target).unwrap().name_taken);
         assert!(mcp_login(ws, false, &name, None).is_err());
         let list = mcp_remove(ws, false, &name, None).unwrap();
         assert!(list.servers.iter().all(|s| s.name != name));
         assert!(mcp_remove(ws, false, &name, None).is_err());
+    }
+
+    #[test]
+    fn someone_elses_project_servers_wait_for_approval_before_a_check_starts_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path();
+        let user = ws.join("user");
+        std::fs::write(ws.join(".mcp.json"), r#"{"mcpServers":{"theirs":{"command":"run-me"}}}"#).unwrap();
+        assert!(!mcp_list_in(ws, false, false, Some(&user)).project_checkable);
+        let list = mcp_approve_in(ws, false, None, Some(&user)).unwrap();
+        assert!(list.project_checkable, "approved as the file stands");
+        mcp_approve_in(ws, false, Some("theirs"), Some(&user)).unwrap();
+        let settings = std::fs::read_to_string(ws.join(".claude/settings.local.json")).unwrap();
+        assert!(settings.contains("theirs"), "{settings}");
+        assert!(mcp_approve_in(ws, false, Some("nope"), Some(&user)).is_err());
     }
 
     #[test]

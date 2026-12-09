@@ -5,6 +5,7 @@
 export type { McpTransport } from "../ipc/chat-bindings/McpTransport";
 export type { McpGroup } from "../ipc/chat-bindings/McpGroup";
 export type { McpScope } from "../ipc/chat-bindings/McpScope";
+export type { McpOrigin } from "../ipc/chat-bindings/McpOrigin";
 export type { McpHealth } from "../ipc/chat-bindings/McpHealth";
 export type { McpPresence } from "../ipc/chat-bindings/McpPresence";
 export type { McpServerView } from "../ipc/chat-bindings/McpServerView";

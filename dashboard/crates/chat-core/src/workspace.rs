@@ -59,12 +59,27 @@ pub enum McpHealth {
     Connected,
     /// It needs a sign-in (`mcp_login`).
     NeedsLogin,
+    /// A project server Claude starts only once it is approved (`mcp_approve` with its name).
+    NeedsApproval,
     /// The provider could not use it (`reason` says why).
     Failed,
     /// Switched off in the provider's config.
     Disabled,
     /// Nothing checks this provider's servers.
     NotChecked,
+}
+
+/// Who manages a server, which decides what can be done to it here.
+#[derive(Copy, Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum McpOrigin {
+    /// A config file: removable here.
+    Config,
+    /// A Claude plugin: turned off with the plugin in Claude Code.
+    Plugin,
+    /// A claude.ai connector: signed in and removed on claude.ai.
+    Connector,
 }
 
 /// One provider's view of a server.
@@ -91,15 +106,18 @@ pub struct McpServerView {
     pub transport: McpTransport,
     /// The URL or the command line.
     pub target: String,
+    /// Who manages it.
+    pub origin: McpOrigin,
     /// The state that needs the person most, across its providers.
     pub health: McpHealth,
     /// Why, when `health` is `failed`.
     pub reason: Option<String>,
     /// Each provider config it is in.
     pub presences: Vec<McpPresence>,
-    /// The scopes `mcp_login` can sign in through (HTTP servers of Claude or Codex).
+    /// The scopes `mcp_login` can sign in through (HTTP servers of Claude or Codex), the one
+    /// that asks for a sign-in first.
     pub login_scopes: Vec<McpScope>,
-    /// The scopes `mcp_remove` can take it out of.
+    /// The scopes `mcp_remove` can take it out of (none for a plugin's or connector's server).
     pub removable_from: Vec<McpScope>,
     /// How many tools it offers, when a provider said; `None` when unknown (the provider
     /// CLIs do not report it today).
@@ -112,8 +130,11 @@ pub struct McpServerView {
 pub struct McpList {
     /// The folder they apply to.
     pub workspace: String,
-    /// The project's `.mcp.json`, where `mcp_add` writes.
+    /// The project's `.mcp.json`, where `mcp_add` writes a server without keys.
     pub project_file: String,
+    /// False while the project has servers no check may start yet: `mcp_approve` without a
+    /// name approves them as the file stands.
+    pub project_checkable: bool,
     /// The servers, in discovery order.
     pub servers: Vec<McpServerView>,
     /// True when the health above came from a check (false: read from the configs only).
@@ -144,7 +165,8 @@ pub struct McpTargetPreview {
     pub name_taken: bool,
 }
 
-/// A server to add to the project's `.mcp.json`.
+/// A server to add: to the project's `.mcp.json`, or, with environment values, to Claude's
+/// local config for the folder so its keys are never written into the project.
 #[derive(Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub struct McpAddRequest {
@@ -152,7 +174,7 @@ pub struct McpAddRequest {
     pub name: String,
     /// A URL (`https://…`) or a command line.
     pub target: String,
-    /// Environment for a local server.
+    /// Environment for a local server (keys, tokens).
     pub env: Vec<McpEnvVar>,
 }
 

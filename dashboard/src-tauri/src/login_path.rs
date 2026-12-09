@@ -2,6 +2,10 @@
 //! (`/usr/bin:/bin:/usr/sbin:/sbin` on macOS), so `claude`, `codex`, `agy`, `grok` and `dsh`
 //! in `~/.local/bin`, Homebrew or nvm are "not found". Adopt the user's login-shell `PATH`
 //! once at start-up, before any thread runs, so every child sees what a terminal would.
+//!
+//! Asking an interactive login shell can take seconds (rc files, prompts, version managers),
+//! so the answer is kept in the state folder: a launch uses the kept `PATH` at once and asks
+//! the shell again on a thread, for the next launch. Only the first launch waits.
 
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -16,9 +20,40 @@ pub fn adopt() {
     if !cfg!(unix) {
         return;
     }
-    let Some(login) = ask_login_shell() else { return };
+    let cache = jev_usage_io::engine_bridge::state_dir().map(|dir| dir.join(CACHE_FILE));
+    let kept = cache.as_deref().and_then(|path| std::fs::read_to_string(path).ok()).filter(|p| !p.trim().is_empty());
+    let refresh_later = kept.is_some();
+    let login = if let Some(kept) = kept {
+        kept.trim().to_string()
+    } else {
+        let Some(fresh) = ask_login_shell() else { return };
+        if let Some(path) = &cache {
+            keep(path, &fresh);
+        }
+        fresh
+    };
     let current = std::env::var("PATH").unwrap_or_default();
+    // Set while the process is still single-threaded; only then may a thread start.
     std::env::set_var("PATH", merge(&login, &current));
+    // This launch used what was kept: ask the shell again, off the start-up path, for next time.
+    if let Some(path) = cache.filter(|_| refresh_later) {
+        std::thread::spawn(move || {
+            if let Some(fresh) = ask_login_shell() {
+                keep(&path, &fresh);
+            }
+        });
+    }
+}
+
+/// The kept login-shell `PATH`, in the state folder.
+const CACHE_FILE: &str = "flashboard-login-path";
+
+/// Keeps `path_value` for the next launch; best effort (a launch without it just asks again).
+fn keep(file: &std::path::Path, path_value: &str) {
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(file, path_value);
 }
 
 /// `login`'s folders, then any of `current`'s it lacks, in order and without repeats.

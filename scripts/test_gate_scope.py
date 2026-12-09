@@ -39,6 +39,16 @@ class Scope(unittest.TestCase):
         for path in ("scripts/check.sh", "Cargo.lock", "src/bin/code.rs", "tests/architecture.rs"):
             self.assertEqual(run(path), {"full": "1"}, path)
 
+    def test_what_ships_runs_everything(self):
+        for path in (".github/workflows/release-flashboard.yml", ".github/workflows/release.yml",
+                     ".github/workflows/screens-baselines.yml", "dashboard/packaging/dmg/background.svg",
+                     "dashboard/src-tauri/tauri.conf.json"):
+            self.assertEqual(run(path), {"full": "1"}, path)
+
+    def test_the_ui_tooling_runs_the_ui_gate(self):
+        got = run("dashboard/scripts/check-types.ts")
+        self.assertEqual((got["ui"], got["specs"]), ("1", "all"))
+
     def test_docs_only_run_no_build(self):
         got = run("docs/guide.md", "CHANGELOG.md")
         self.assertEqual((got["engine"], got["flashboard"], got["ui"], got["pty"]), ("", "", "0", "0"))

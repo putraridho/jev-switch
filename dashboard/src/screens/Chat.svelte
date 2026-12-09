@@ -29,6 +29,9 @@
   import StepRows from "../lib/components/chat/StepRows.svelte";
   import TurnClose from "../lib/components/chat/TurnClose.svelte";
   import TurnNotes from "../lib/components/chat/TurnNotes.svelte";
+  import WorkspacePicker from "../lib/components/chat/WorkspacePicker.svelte";
+  import ChatGlyph from "../lib/components/chat/ChatGlyph.svelte";
+  import ChatHead from "../lib/components/chat/ChatHead.svelte";
   import { keyboardScroll } from "../lib/components/chat/scroll";
   import Meter from "../lib/components/primitives/Meter.svelte";
   import BottomSheet from "../lib/ui/BottomSheet.svelte";
@@ -58,12 +61,7 @@
     workedFor,
   } from "../lib/chat/thoughts";
   import { modes } from "../lib/chat/controls";
-  import {
-    READER_SCROLL_MS,
-    keyScrollsUp,
-    nearBottom,
-  } from "../lib/chat/follow";
-  import { prefersReducedMotion } from "../lib/gl/palette";
+  import { TranscriptFollow } from "../lib/chat/follow.svelte";
   import {
     furthestUp,
     showEarlier,
@@ -71,12 +69,10 @@
     type TranscriptWindow,
   } from "../lib/chat/window";
   import { providerName, providerOrder } from "../lib/copy";
-  import { pushEscape } from "../lib/escape";
   import { percent, timeOfDay, windowName } from "../lib/format";
   import type { ProviderKey } from "../lib/ipc/bindings/ProviderKey";
   import type { ChatAttachment } from "../lib/ipc/chat-bindings/ChatAttachment";
   import type { ChatDecision } from "../lib/ipc/chat-bindings/ChatDecision";
-  import type { ChatDirListing } from "../lib/ipc/chat-bindings/ChatDirListing";
   import type { ChatMessage } from "../lib/ipc/chat-bindings/ChatMessage";
   import { router } from "../lib/router.svelte";
   import { previews, tray } from "../lib/stores/attachments.svelte";
@@ -97,29 +93,8 @@
   let errorText = $state<string | null>(null);
   // The error is a failed send, so Retry sends the message again.
   let retryable = $state(false);
-  let pickerOpen = $state(false);
-  let pickerOpener: HTMLElement | null = null;
-  let dirInput = $state("");
-  let listing = $state<ChatDirListing | null>(null);
-  let pickerError = $state<string | null>(null);
-  let pickerEl = $state<HTMLElement | null>(null);
-  // The popover's place: its right edge on Change's, 12 under it (system-folder-picker-wide).
-  let pickerAt = $state<Record<string, string>>({});
-  $effect(() => {
-    if (!pickerOpen || viewport.compact) return;
-    const box = untrack(() => pickerOpener)?.getBoundingClientRect();
-    if (box)
-      pickerAt = {
-        "--picker-top": `${String(Math.round(box.bottom + 12))}px`,
-        "--picker-right": `${String(Math.max(8, Math.round(window.innerWidth - box.right)))}px`,
-      };
-    void tick().then(() => {
-      untrack(() => {
-        pickerEl?.showPopover();
-        pickerEl?.querySelector("input")?.focus();
-      });
-    });
-  });
+  // The Change button the folder picker was opened from; `null` while it is closed.
+  let pickerOpener = $state<HTMLElement | null>(null);
   let promptBox = $state<HTMLTextAreaElement | null>(null);
   let transcriptEl = $state<HTMLDivElement | null>(null);
   let fileInput = $state<HTMLInputElement | null>(null);
@@ -602,30 +577,9 @@
     focusPrompt();
   }
 
-  // Esc closes the folder picker first, before it would leave the Chat view; focus goes
-  // back to the Change button (UI-11).
-  function closePicker(): void {
-    pickerOpen = false;
-    const opener = pickerOpener;
-    void tick().then(() => {
-      if (opener?.isConnected === true) opener.focus();
-      else focusPrompt();
-    });
-  }
-  $effect(() => {
-    if (!pickerOpen) return;
-    return pushEscape("disclosure", () => {
-      closePicker();
-      return true;
-    });
-  });
-
   // Follow the latest output while the reader is at the bottom; someone who scrolled up to
   // read is left where they are, with a button back down that marks new activity.
-  let pinned = $state(true);
-  let unseen = $state(false);
-  let lastTop = 0;
-  let lastActivity = "";
+  const follow = new TranscriptFollow(() => transcriptEl);
   const activity = $derived(
     [
       messages.length,
@@ -637,96 +591,22 @@
       queue.items.length,
     ].join("|"),
   );
-  /** Scrolls to the latest output and follows it from then on. */
   function toLatest(smooth = false): void {
-    pinned = true;
-    unseen = false;
-    const box = transcriptEl;
-    if (box === null) return;
-    if (smooth && !prefersReducedMotion()) {
-      box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
-    } else {
-      box.scrollTop = box.scrollHeight;
-    }
-    lastTop = box.scrollTop;
+    follow.toLatest(smooth);
   }
-  // Only the reader lets go of the bottom: a scroll up right after their own wheel, key or
-  // touch, or while they drag. Layout moving the scroll position (a turn ending, a block
-  // shrinking, the engine clamping it) never does, whatever order its events come in.
-  let readerUpUntil = 0;
-  let readerDragging = false;
   $effect(() => {
     const box = transcriptEl;
     if (box === null) return;
-    const up = (): void => {
-      readerUpUntil = Date.now() + READER_SCROLL_MS;
-    };
-    const wheel = (e: WheelEvent): void => {
-      if (e.deltaY < 0) up();
-    };
-    const key = (e: KeyboardEvent): void => {
-      if (keyScrollsUp(e.key, e.shiftKey)) up();
-    };
-    const press = (): void => {
-      readerDragging = true;
-    };
-    const release = (): void => {
-      readerDragging = false;
-    };
-    box.addEventListener("wheel", wheel, { passive: true });
-    box.addEventListener("touchmove", up, { passive: true });
-    box.addEventListener("keydown", key);
-    box.addEventListener("pointerdown", press);
-    window.addEventListener("pointerup", release);
-    window.addEventListener("pointercancel", release);
-    return () => {
-      box.removeEventListener("wheel", wheel);
-      box.removeEventListener("touchmove", up);
-      box.removeEventListener("keydown", key);
-      box.removeEventListener("pointerdown", press);
-      window.removeEventListener("pointerup", release);
-      window.removeEventListener("pointercancel", release);
-    };
+    return follow.watch(box, window);
   });
-  /** Reaching the bottom takes hold; the reader scrolling up lets go. */
   function onTranscriptScroll(): void {
-    const box = transcriptEl;
-    if (box === null) return;
-    const top = box.scrollTop;
-    const byReader = readerDragging || Date.now() < readerUpUntil;
-    if (nearBottom(box.scrollHeight, top, box.clientHeight)) {
-      pinned = true;
-      unseen = false;
-    } else if (byReader && top < lastTop - 1) {
-      pinned = false;
-    } else if (pinned && top < lastTop - 1) {
-      // Moved up by layout, not by the reader: back to the latest.
-      toLatest();
-      return;
-    }
-    lastTop = top;
+    follow.scrolled();
   }
-  // New activity while the reader is up the page lights the button; at the bottom it is
-  // simply followed.
   $effect.pre(() => {
-    if (activity === lastActivity) return;
-    lastActivity = activity;
-    if (!untrack(() => pinned)) unseen = true;
-  });
-  // Whatever changes the height of the conversation (a turn, streamed text, a font or a
-  // picture loading late, the window) keeps a pinned reader at the bottom.
-  $effect(() => {
-    const box = transcriptEl;
-    if (box === null || typeof ResizeObserver === "undefined") return;
-    const follow = new ResizeObserver(() => {
-      if (pinned) toLatest();
+    const now = activity;
+    untrack(() => {
+      follow.noteActivity(now);
     });
-    follow.observe(box);
-    const flow = box.firstElementChild;
-    if (flow !== null) follow.observe(flow);
-    return () => {
-      follow.disconnect();
-    };
   });
   // Another chat or session always opens at its latest turn.
   const shownChat = $derived(
@@ -737,8 +617,7 @@
     if (shownChat === lastChat) return;
     lastChat = shownChat;
     untrack(() => {
-      pinned = true;
-      unseen = false;
+      follow.reset();
       void tick().then(() => {
         toLatest();
       });
@@ -763,7 +642,7 @@
     const observer = new IntersectionObserver(
       (entries) => {
         // Only a reader who scrolled up: not the first frame of a chat opening at the top.
-        if (!pinned && entries.some((e) => e.isIntersecting))
+        if (!follow.pinned && entries.some((e) => e.isIntersecting))
           void drawEarlier();
       },
       { root, rootMargin: "600px 0px 0px 0px" },
@@ -774,44 +653,10 @@
     };
   });
 
-  async function openFolderPicker(opener: HTMLElement): Promise<void> {
+  function openFolderPicker(opener: HTMLElement): void {
     // At compact the picker's sheet takes the usage sheet's place.
     if (viewport.compact) usageOpen = false;
     pickerOpener = opener;
-    pickerError = null;
-    dirInput = chat.state.workspace;
-    pickerOpen = true;
-    const res = await chat.listDirs(null);
-    if (res.status === "ok") {
-      listing = res.value;
-      dirInput = res.value.current;
-    } else {
-      pickerError = "Could not list workspace directory.";
-    }
-  }
-
-  async function browseDir(path: string | null): Promise<void> {
-    pickerError = null;
-    const res = await chat.listDirs(path);
-    if (res.status === "ok") {
-      listing = res.value;
-      dirInput = res.value.current;
-    } else {
-      pickerError = "Folder not found or unreadable.";
-    }
-  }
-
-  async function applyWorkspace(path: string): Promise<void> {
-    pickerError = null;
-    const res = await chat.setWorkspace(path);
-    if (res.status === "ok") {
-      closePicker();
-    } else {
-      pickerError =
-        res.error.code === "busy"
-          ? "Stop the active turn before switching folders."
-          : "That folder does not exist.";
-    }
   }
 
   // Sessions the terminal saves show up without a restart: look again every so often while
@@ -943,104 +788,11 @@
   };
 </script>
 
-{#snippet icon(name: "sidebar" | "waffle" | "plus" | "search" | "down")}
-  <svg viewBox="0 0 16 16" aria-hidden="true" class="glyph">
-    {#if name === "sidebar"}
-      <rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path
-        d="M6 2.5v11"
-      />
-    {:else if name === "plus"}
-      <path d="M8 3v10M3 8h10" />
-    {:else if name === "search"}
-      <circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" />
-    {:else if name === "down"}
-      <path d="M8 3v10M3.5 8.5 8 13l4.5-4.5" />
-    {:else}
-      <!-- A 16 px waffle, 5 × 5, filled the way ChatFluid draws 64 %. -->
-      {#each [0, 1, 2, 3, 4] as row (row)}
-        {#each [0, 1, 2, 3, 4] as col (col)}
-          <circle
-            cx={1.6 + col * 3.2}
-            cy={1.6 + row * 3.2}
-            r={row < 3 || (row === 3 && col === 0) ? 1.09 : 0.6}
-            class:fill={row < 3 || (row === 3 && col === 0)}
-          />
-        {/each}
-      {/each}
-    {/if}
-  </svg>
-{/snippet}
-
-{#snippet pickerBody()}
-  <div class="picker-row">
-    <input
-      type="text"
-      aria-label="Workspace path"
-      title={dirInput}
-      bind:value={dirInput}
-    />
-    <button
-      type="button"
-      class="primary"
-      onclick={() => {
-        void applyWorkspace(dirInput);
-      }}>Use folder</button
-    >
-  </div>
-  {#if pickerError}
-    <p class="error-line" role="alert">{pickerError}</p>
-  {/if}
-  {#if listing}
-    <div class="dirs">
-      {#if listing.parent}
-        <button
-          type="button"
-          class="dir up text"
-          onclick={() => {
-            if (listing?.parent) void browseDir(listing.parent);
-          }}><span aria-hidden="true">↑</span> Up one folder</button
-        >
-      {/if}
-      {#each listing.dirs as dir (dir)}
-        <button
-          type="button"
-          class="dir text"
-          title={dir}
-          onclick={() => {
-            void browseDir(dir);
-          }}><span class="dir-name">{folderName(dir)}</span>/</button
-        >
-      {/each}
-    </div>
-  {/if}
-{/snippet}
-
-{#snippet picker()}
-  {#if pickerOpen && !viewport.compact}
-    <!-- Wide and medium: a 400 px popover under Change (system-folder-picker-wide). -->
-    <section
-      class="picker pop"
-      aria-label="Choose workspace folder"
-      popover="manual"
-      bind:this={pickerEl}
-      use:cssVars={pickerAt}
-    >
-      <div class="picker-main">{@render pickerBody()}</div>
-      <div class="picker-foot">
-        <span>Agents can only touch files inside this folder.</span>
-        <button type="button" class="small text" onclick={closePicker}
-          >Close</button
-        >
-      </div>
-    </section>
-  {/if}
-{/snippet}
-
 {#snippet rail(embedded: boolean)}
   <SessionRail
     workspace={chat.state.workspace}
     onchangefolder={(opener: HTMLElement) => {
-      void openFolderPicker(opener);
+      openFolderPicker(opener);
     }}
     providers={chat.state.providers}
     snapshot={usage.snapshot}
@@ -1232,7 +984,7 @@
       aria-haspopup="dialog"
       onclick={() => {
         openSessions();
-      }}>{@render icon("sidebar")}</button
+      }}><ChatGlyph name="sidebar" /></button
     >
     <button
       type="button"
@@ -1241,7 +993,7 @@
       title="New session"
       onclick={() => {
         void newSession();
-      }}>{@render icon("plus")}</button
+      }}><ChatGlyph name="plus" /></button
     >
     <button
       type="button"
@@ -1251,7 +1003,7 @@
       aria-haspopup="dialog"
       onclick={() => {
         openSessions(true);
-      }}>{@render icon("search")}</button
+      }}><ChatGlyph name="search" /></button
     >
   </nav>
 
@@ -1301,42 +1053,25 @@
     ondragleave={onDragLeave}
     ondrop={onDrop}
   >
-    <header class="chat-head" class:unstarted={!started && chat.loaded}>
-      <button
-        type="button"
-        class="icon-btn head-sessions"
-        aria-label="Sessions"
-        title="Sessions"
-        aria-haspopup="dialog"
-        onclick={() => {
-          openSessions();
-        }}>{@render icon("sidebar")}</button
-      >
-      <div class="head-text">
-        {#if started}
-          <h1 id="view-title" tabindex="-1" {title} dir="auto">{title}</h1>
-          <p class="chat-sub">
-            {startedAt
-              ? `Started ${startedAt} · `
-              : savedAt
-                ? `Last saved ${savedAt} · `
-                : ""}{replies === 1 ? "1 turn" : `${String(replies)} turns`}
-          </p>
-        {:else}
-          <p class="head-title">New session</p>
-        {/if}
-      </div>
-      <button
-        type="button"
-        class="icon-btn head-usage"
-        aria-label="Usage and this session"
-        title="Usage and this session"
-        aria-haspopup="dialog"
-        onclick={() => {
-          usageOpen = true;
-        }}>{@render icon("waffle")}</button
-      >
-    </header>
+    <ChatHead
+      {started}
+      unstarted={!started && chat.loaded}
+      {title}
+      sub={`${
+        startedAt
+          ? `Started ${startedAt} · `
+          : savedAt
+            ? `Last saved ${savedAt} · `
+            : ""
+      }${replies === 1 ? "1 turn" : `${String(replies)} turns`}`}
+      {railHidden}
+      onsessions={() => {
+        openSessions();
+      }}
+      onusage={() => {
+        usageOpen = true;
+      }}
+    />
 
     <!-- The log scrolls; the keyboard reads back up it (UI-06). -->
     <div
@@ -1533,19 +1268,19 @@
     </div>
 
     <div class="dock">
-      {#if !pinned && started && openingTitle === null}
+      {#if !follow.pinned && started && openingTitle === null}
         <button
           type="button"
           class="icon-btn jump"
-          class:unseen
-          aria-label={unseen
+          class:unseen={follow.unseen}
+          aria-label={follow.unseen
             ? "Jump to latest, new activity"
             : "Jump to latest"}
           title="Jump to latest"
           onclick={() => {
             toLatest(true);
           }}
-          >{@render icon("down")}{#if unseen}<span
+          ><ChatGlyph name="down" />{#if follow.unseen}<span
               class="jump-dot"
               aria-hidden="true"
             ></span>{/if}</button
@@ -1762,27 +1497,13 @@
   </Drawer>
 {/if}
 
-{@render picker()}
-{#if viewport.compact}
-  <!-- Compact: the folder picker as a sheet (system-folder-picker-compact). -->
-  <BottomSheet
-    open={pickerOpen}
-    label="Working folder"
-    hideTitle
-    onclose={closePicker}
-  >
-    <section class="picker sheet" aria-label="Choose workspace folder">
-      <div class="picker-head">
-        <p class="picker-title">Working folder</p>
-        <button type="button" class="small text" onclick={closePicker}
-          >Close</button
-        >
-      </div>
-      {@render pickerBody()}
-      <p class="picker-note">Agents can only touch files inside this folder.</p>
-    </section>
-  </BottomSheet>
-{/if}
+<WorkspacePicker
+  opener={pickerOpener}
+  onclose={() => {
+    pickerOpener = null;
+  }}
+  onfallbackfocus={focusPrompt}
+/>
 
 <style>
   .chat {
@@ -1865,7 +1586,9 @@
     }
   }
 
-  .icon-btn {
+  /* Also the buttons of ChatHead, which sits in this view; :where keeps it weaker than
+     the rules of the component that places them. */
+  :where(.chat) :global(.icon-btn) {
     display: inline-flex;
     flex: none;
     align-items: center;
@@ -1879,27 +1602,6 @@
     border-radius: var(--radius-control);
     background: var(--color-paper);
   }
-  .glyph {
-    width: var(--space-4);
-    height: var(--space-4);
-    fill: none;
-    stroke: currentColor;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    stroke-width: 1.5;
-  }
-  .glyph circle {
-    stroke: none;
-    fill: var(--color-faint);
-  }
-  .glyph circle.fill {
-    fill: currentColor;
-  }
-  .glyph circle[r="4.5"] {
-    fill: none;
-    stroke: currentColor;
-  }
-
   /* Wide: the icon column. */
   .iconrail {
     flex-direction: column;
@@ -2007,103 +1709,8 @@
   /* The chat panel is full width: the conversation and the composer fill the space
      between the side panels, with only the side padding (--side). */
   .measure,
-  .flow,
-  .head-text {
+  .flow {
     width: 100%;
-  }
-  /* fb-design ChatFluid: 28 above the head (20 at medium, 12 short), 12 under it. */
-  .chat-head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-7) var(--side) var(--space-3);
-  }
-  .head-text {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    min-width: 0;
-  }
-  .chat-head h1,
-  .head-title {
-    margin: 0;
-    overflow: hidden;
-    color: var(--color-ink);
-    font-family: var(--font-serif);
-    font-size: var(--chat-title);
-    font-weight: var(--title-xl-weight);
-    line-height: var(--title-lg-line);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .chat-sub {
-    font-size: var(--text-micro);
-  }
-  .head-usage {
-    display: none;
-  }
-  @media (--wide-up) {
-    .head-sessions {
-      display: none;
-    }
-    /* The rail folded away: its button in the head opens it as a drawer. */
-    .chat.rail-hidden .head-usage {
-      display: inline-flex;
-    }
-  }
-  @media (--wide-up) {
-    .chat-head.unstarted {
-      display: none;
-    }
-  }
-  /* Medium: Sessions icon and the serif title, no meta line. */
-  @media (--medium) {
-    .chat-head {
-      padding-block-start: var(--space-5);
-    }
-    .chat-sub {
-      display: none;
-    }
-    .head-text {
-      margin-inline: 0;
-    }
-  }
-  /* Compact: a bar as tall as the header row: Sessions, the title on one line, Usage. */
-  @media (--compact) {
-    .chat-head {
-      gap: var(--space-3);
-      min-height: var(--header-bar-h);
-      padding: var(--space-1) var(--space-3);
-      border-bottom: var(--rule) solid var(--color-rule);
-    }
-    .chat-head h1,
-    .head-title {
-      font-family: var(--font-sans);
-      font-size: var(--text-md);
-      font-weight: var(--text-md-weight-strong);
-      line-height: var(--text-md-line);
-      text-align: center;
-    }
-    .chat-sub {
-      display: none;
-    }
-    .head-usage {
-      display: inline-flex;
-    }
-    .chat-head .icon-btn {
-      width: min(2.25rem, calc(var(--header-bar-h) - var(--space-2)));
-      height: min(2.25rem, calc(var(--header-bar-h) - var(--space-2)));
-    }
-  }
-  @media (--short) {
-    .chat-sub {
-      display: none;
-    }
-  }
-  @media (--short) and (--medium-up) {
-    .chat-head {
-      padding-block: var(--space-3) var(--space-5);
-    }
   }
 
   /* Turns fade out under a 40 px band at the top (ChatFluid). */
@@ -2536,9 +2143,6 @@
     flex: 1;
     min-width: 0;
   }
-  .error-line {
-    color: var(--color-alert);
-  }
   .key-note {
     color: var(--color-stale);
     font-size: var(--text-micro);
@@ -2554,122 +2158,6 @@
     }
   }
 
-  /* The folder picker: a 400 px popover (wide, medium), a sheet (compact). Input and Use
-     folder in a row, the folders as 32 px rows (40 in the sheet), a ruled foot. */
-  .picker {
-    display: flex;
-    flex-direction: column;
-    color: var(--color-ink);
-  }
-  .picker.pop {
-    position: fixed;
-    inset: var(--picker-top, 8rem) var(--picker-right, var(--space-6)) auto auto;
-    width: min(25rem, calc(100vw - var(--space-4)));
-    max-height: calc(100vh - var(--picker-top, 8rem) - var(--space-4));
-    margin: 0;
-    padding: 0;
-    overflow: hidden;
-    border: var(--rule) solid var(--color-rule);
-    border-radius: var(--radius-panel);
-    background: var(--color-paper);
-    box-shadow: var(--elev-menu);
-    animation: fb-rise-in var(--duration-spring-heavy) var(--ease-spring-heavy)
-      both;
-  }
-  .picker-main {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    min-height: 0;
-    overflow-y: auto;
-    padding: var(--space-4) var(--space-4) var(--space-2);
-  }
-  .picker-row {
-    display: flex;
-    gap: var(--space-2);
-  }
-  .picker-row input {
-    flex: 1;
-    min-width: 0;
-    font-family: var(--font-mono);
-    font-size: var(--text-md);
-  }
-  .dirs {
-    display: flex;
-    flex-direction: column;
-    margin-inline: calc(var(--space-2) * -1);
-  }
-  .dir {
-    justify-content: flex-start;
-    gap: 0;
-    min-height: var(--hit-min);
-    padding-inline: var(--space-2);
-    font-family: var(--font-mono);
-    font-size: var(--text-md);
-    font-weight: var(--text-md-weight);
-  }
-  .dir-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .dir.up {
-    gap: var(--space-1);
-    color: var(--color-muted);
-    font-family: var(--font-sans);
-  }
-  .picker-foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
-    border-top: var(--rule) solid var(--color-rule);
-    color: var(--color-muted);
-    font-size: var(--text-micro);
-  }
-  .picker-foot button {
-    color: var(--color-ink);
-    font-size: var(--text-md);
-  }
-  .picker.sheet {
-    gap: var(--space-3);
-    min-height: calc(var(--sheet-max-h) - var(--space-8) - var(--space-2));
-    padding: 0 var(--space-2);
-  }
-  .picker-row input,
-  .picker-row button {
-    min-height: var(--control-h);
-  }
-  .picker.sheet .dir.up {
-    min-height: 2.25rem;
-  }
-  .picker-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .picker-title {
-    color: var(--color-ink);
-    font-size: var(--text-md-plus);
-    font-weight: var(--text-md-weight-strong);
-  }
-  .picker.sheet .dirs {
-    margin-inline: calc(var(--space-2) * -1);
-  }
-  .picker.sheet .dir {
-    min-height: var(--row-h);
-    border-radius: 0;
-    border-bottom: var(--rule) solid var(--color-rule);
-  }
-  .picker-note {
-    margin-block-start: auto;
-    padding-block: var(--space-4) var(--space-2);
-    border-top: var(--rule) solid var(--color-rule);
-    color: var(--color-muted);
-    font-size: var(--text-micro);
-  }
   .visually-hidden {
     position: absolute;
     width: 1px;

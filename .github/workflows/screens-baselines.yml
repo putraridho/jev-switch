@@ -8,7 +8,8 @@ name: screens-baselines
 #
 # When ci's screens job failed on this commit, only the screens it failed are taken again (it
 # keeps their list in its `screens-diff-*` artifacts). Otherwise, or with "all" ticked, every
-# spec is taken, split over ten runners. One commit lands the result either way.
+# spec is taken, split over ten runners. One commit lands the result either way, and only
+# after a person approves it: the `review` job uploads the before and after of every change.
 # Ten, not more: a free account runs about twenty jobs at once, and ci's run for the same push
 # needs its share; past that, extra runners only queue (twenty took longer than twelve).
 on:
@@ -106,9 +107,53 @@ jobs:
           path: baselines.tar
           retention-days: 1
 
-  commit:
+  # What would change, before and after, for a person to look at. A baseline taken from a
+  # broken screen makes that screen pass, so nothing lands until someone has seen these.
+  review:
     needs: update
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: baselines-*
+          path: ${{ runner.temp }}/baselines
+      - name: Before and after of every changed baseline
+        run: |
+          out="$RUNNER_TEMP/screens-diff"
+          mkdir -p "$out/before" "$out/after"
+          for t in "$RUNNER_TEMP"/baselines/*/baselines.tar; do tar -xf "$t" -C "$out/after"; done
+          {
+            echo "## Baselines this run would commit"
+            echo
+            echo "Download the **screens-diff** artifact and compare \`before/\` with \`after/\`, then approve the \`commit\` job."
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          count=0
+          while IFS= read -r -d '' f; do
+            rel="${f#"$out/after/"}"
+            count=$((count + 1))
+            if git cat-file -e "HEAD:$rel" 2>/dev/null; then
+              mkdir -p "$out/before/$(dirname "$rel")"
+              git show "HEAD:$rel" > "$out/before/$rel"
+              echo "- changed: \`$rel\`" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- new: \`$rel\`" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done < <(find "$out/after" -type f -print0)
+          [ "$count" -gt 0 ] || echo "Nothing changed." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screens-diff
+          path: ${{ runner.temp }}/screens-diff
+          if-no-files-found: ignore
+
+  commit:
+    needs: review
+    runs-on: ubuntu-latest
+    # Give the `baselines` environment required reviewers (Settings, Environments) so this
+    # job waits for a person who has looked at the screens-diff artifact.
+    environment: baselines
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

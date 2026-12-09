@@ -696,12 +696,12 @@ mod tests {
         assert!(empty.contains("No MCP servers configured"), "{empty}");
         assert!(empty.lines().all(|l| display_width(l) <= 80), "{empty}");
 
-        let rows = [jev_backend::infrastructure::mcp_discovery::McpRow {
-            name: "test-server".into(),
-            scope: jev_backend::infrastructure::mcp_discovery::McpScope::Claude,
-            transport: jev_backend::infrastructure::mcp_discovery::McpTransport::Http,
-            target: "https://example.com/mcp".into(),
-        }];
+        let rows = [jev_backend::infrastructure::mcp_discovery::McpRow::new(
+            "test-server",
+            jev_backend::infrastructure::mcp_discovery::McpScope::Claude,
+            jev_backend::infrastructure::mcp_discovery::McpTransport::Http,
+            "https://example.com/mcp",
+        )];
         let populated = mcp_text(&rows, OFF, 80);
         assert!(populated.contains("test-server"), "{populated}");
         assert!(populated.contains("claude"), "{populated}");

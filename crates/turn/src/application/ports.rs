@@ -190,8 +190,13 @@ pub trait UsageLedger: std::fmt::Debug + Send + Sync {
     fn read(&self, path: &Path) -> Option<Book>;
 }
 
+/// The configured MCP servers of a folder and the providers whose config lists each.
+pub type McpDiscovery = Box<dyn Fn(&Path) -> Vec<crate::domain::mcp_access::McpAccess> + Send + Sync>;
+
 /// The outer adapters passed by the composition root to the turn engine.
 pub struct Adapters {
+    /// Which providers have each MCP server: a turn that names one prefers them.
+    pub mcp_discovery: McpDiscovery,
     pub backend_factory: BackendFactory,
     pub git_status: GitStatus,
     pub turn_log: Arc<dyn TurnLog>,

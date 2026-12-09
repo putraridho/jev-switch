@@ -2,7 +2,8 @@
 import type { McpEnvVar } from "./McpEnvVar";
 
 /**
- * A server to add to the project's `.mcp.json`.
+ * A server to add: to the project's `.mcp.json`, or, with environment values, to Claude's
+ * local config for the folder so its keys are never written into the project.
  */
 export type McpAddRequest = {
   /**
@@ -14,7 +15,7 @@ export type McpAddRequest = {
    */
   target: string;
   /**
-   * Environment for a local server.
+   * Environment for a local server (keys, tokens).
    */
   env: McpEnvVar[];
 };

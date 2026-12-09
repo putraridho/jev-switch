@@ -36,6 +36,7 @@ fn main() -> impl std::process::Termination {
         "mcp_add",
         "mcp_remove",
         "mcp_login",
+        "mcp_approve",
         "skills_list",
         "skills_preview",
         "skills_add",

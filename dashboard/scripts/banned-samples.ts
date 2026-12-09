@@ -185,6 +185,11 @@ export const allowedSamples: readonly {
     code: "// This sentence says never, any and unknown, and is not a finding.\nexport const copy = 'never shows a guess; any unknown window is named as is; @ts-ignore';\n",
   },
   {
+    name: "a typed dynamic import",
+    file: "ok-dynamic-import.ts",
+    code: "export async function load(): Promise<string> {\n  const words: typeof import('./ok-words.ts') = await import('./ok-words.ts');\n  return words.copy;\n}\n",
+  },
+  {
     name: "a rejection callback without a parameter",
     file: "ok-rejection.ts",
     code: "export const p = Promise.resolve(1).catch(() => 0);\n",

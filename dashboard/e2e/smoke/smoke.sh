@@ -6,15 +6,18 @@
 # Starts the `dist` binary on the current Wayland display, isolated from the user's session:
 # a private activation-free bus (session-bus.conf), HOME, every XDG_*_HOME and
 # XDG_RUNTIME_DIR inside a 0700 temp tree holding a synthetic, canary-laced usage.jsonl, and
-# a PATH that holds only the stub `codex` and `claude`. Exit: 0 pass, 1 fail, 3 NOT RUN
-# (no graphical session or no dbus-run-session; never a pass).
+# a PATH of the stub `codex` and `claude` ahead of the system folders only (what an app opened
+# from a desktop launcher gets; GTK itself runs helpers such as `bwrap` from there). Exit: 0 pass, 1 fail, 3 NOT RUN
+# (no graphical session or no dbus-run-session; never a pass). SMOKE_KEEP=<dir> keeps each
+# launch's stderr there (CI uploads it).
 set -u
 
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 dashboard="$(cd -- "$here/../.." && pwd)"
 bin="${1:-$dashboard/../target/dist/jev-dashboard}"
 canary='JEVCANARY_9f3c1b7e_DO_NOT_SURFACE'
-window_budget_ms=550
+# A shared CI runner draws in software: it may set a looser budget.
+window_budget_ms="${SMOKE_WINDOW_BUDGET_MS:-550}"
 
 fail() { printf 'smoke: FAIL: %s\n' "$*" >&2; exit 1; }
 not_run() { printf 'smoke: NOT RUN: %s\n' "$*" >&2; exit 3; }
@@ -53,6 +56,7 @@ cleanup() {
   # shellcheck disable=SC2046
   kill $(app_pids) 2>/dev/null
   [ -n "$children" ] && kill "$children" 2>/dev/null
+  [ -n "${SMOKE_KEEP:-}" ] && { cp "$tree"/*.err "$SMOKE_KEEP"/ 2>/dev/null; }
   rm -rf -- "$tree"
 }
 trap cleanup EXIT
@@ -70,7 +74,7 @@ chmod 600 "$usage"
 launch() {
   local name="$1"
   env -i \
-    PATH="$tree/bin" \
+    PATH="$tree/bin:/usr/bin:/bin" \
     HOME="$tree/home" \
     XDG_CONFIG_HOME="$tree/config" XDG_DATA_HOME="$tree/data" \
     XDG_CACHE_HOME="$tree/cache" XDG_STATE_HOME="$tree/state" \

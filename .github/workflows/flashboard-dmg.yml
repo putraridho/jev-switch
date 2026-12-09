@@ -1,0 +1,66 @@
+name: flashboard-dmg
+
+# A pull request that changes how the macOS .dmg is laid out (tauri.conf.json, the window's
+# background) builds one on a macOS runner and checks it: the background is there, Finder's
+# .DS_Store exists and the icons sit where tauri.conf.json puts them (scripts/check-dmg.sh).
+# Without this, a layout lost on CI only shows when someone opens a released .dmg.
+on:
+  pull_request:
+    paths:
+      - dashboard/src-tauri/tauri.conf.json
+      - dashboard/src-tauri/icons/dmg-background*
+      - dashboard/packaging/dmg/**
+      - dashboard/scripts/render-dmg-background.ts
+      - scripts/check-dmg.sh
+      - scripts/check_dmg.py
+      - .github/workflows/flashboard-dmg.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flashboard-dmg-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  dmg:
+    runs-on: macos-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.95.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: dmg-check
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: dashboard/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: dashboard/pnpm-lock.yaml
+      - run: pnpm --dir dashboard install --frozen-lockfile
+      - name: Build the .dmg (debug build, Finder lays out the window)
+        env:
+          # As in release-flashboard.yml: without it Tauri skips Finder under CI.
+          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
+        run: |
+          pnpm --dir dashboard build
+          for attempt in 1 2 3; do
+            pnpm --dir dashboard tauri build --debug --bundles dmg -- --locked && break
+            [ "$attempt" = 3 ] && exit 1
+            echo "::warning::bundling failed on attempt $attempt; trying again"; sleep 15
+          done
+      - name: Check the .dmg
+        run: |
+          python3 -m pip install --quiet --break-system-packages ds_store
+          for f in target/debug/bundle/dmg/*.dmg; do scripts/check-dmg.sh "$f"; done

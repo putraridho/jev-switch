@@ -7,12 +7,7 @@ mod keys;
 mod render;
 
 fn row(name: &str, scope: McpScope, transport: McpTransport) -> McpRow {
-    McpRow {
-        name: name.into(),
-        scope,
-        transport,
-        target: format!("https://{name}.example/mcp"),
-    }
+    McpRow::new(name, scope, transport, format!("https://{name}.example/mcp"))
 }
 
 /// luna: http under claude and codex; pw: stdio under claude; posthog: http under claude.

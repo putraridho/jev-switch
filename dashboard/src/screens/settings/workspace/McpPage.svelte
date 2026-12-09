@@ -22,6 +22,7 @@
   } from "../../../lib/workspace/lists";
   import { workspace } from "../../../lib/workspace/store.svelte";
   import type {
+    McpScope,
     McpServerView,
     McpTargetPreview,
   } from "../../../lib/workspace/types";
@@ -45,6 +46,8 @@
   /** The row whose menu is open (⋯, or a long press at compact). */
   let menuFor = $state<string | null>(null);
   let removing = $state<McpServerView | null>(null);
+  /** Where the remove dialog takes the server out of, when it is in several places. */
+  let removeFrom = $state<McpScope | null>(null);
   /** The server whose sign-in is waiting for the browser. */
   let signing = $state<string | null>(null);
   let signNote = $state<string | null>(null);
@@ -108,6 +111,21 @@
     signing = server.name;
   }
 
+  async function approve(name: string | null): Promise<void> {
+    const refusedWhy = await workspace.approveMcp(name);
+    if (refusedWhy !== null)
+      toasts.show({ tone: "error", message: refusedWhy });
+  }
+
+  /** Where a plugin's or connector's server is changed, in a sentence. */
+  function managedNote(server: McpServerView): string | null {
+    if (server.origin === "connector")
+      return "A claude.ai connector: sign in to it or remove it in claude.ai's connector settings.";
+    if (server.origin === "plugin")
+      return "Comes from a Claude plugin: turn the plugin off in Claude Code to remove it.";
+    return null;
+  }
+
   async function checkAgain(name: string): Promise<void> {
     await workspace.reloadMcp();
     const after = workspace.mcp.value?.servers.find((s) => s.name === name);
@@ -120,12 +138,14 @@
     }
   }
 
+  function askRemove(server: McpServerView): void {
+    removing = server;
+    removeFrom = server.removable_from[0] ?? null;
+  }
+
   async function remove(server: McpServerView): Promise<void> {
     removing = null;
-    const result = await workspace.client.mcpRemove(
-      server.name,
-      server.removable_from[0] ?? null,
-    );
+    const result = await workspace.client.mcpRemove(server.name, removeFrom);
     area.apply(result);
     if (result.status === "refused") {
       toasts.show({ tone: "error", message: result.reason });
@@ -154,7 +174,7 @@
         destructive: true,
         separated: true,
         onselect: () => {
-          removing = server;
+          askRemove(server);
         },
       });
     return items;
@@ -332,6 +352,16 @@
             : "read from the configs, not checked yet"}</span
         >
       </div>
+      {#if server.health === "needs_approval"}
+        <p class="small">
+          Claude starts a server from this project's file only once you approve
+          it. Approving saves it in <span class="mono"
+            >.claude/settings.local.json</span
+          >, on this computer only.
+        </p>
+      {/if}
+      {@const managed = managedNote(server)}
+      {#if managed !== null}<p class="small">{managed}</p>{/if}
       <Facts
         rows={[
           { term: "Runs", value: server.target, mono: true },
@@ -376,13 +406,18 @@
             type="button"
             class="danger lead"
             onclick={() => {
-              removing = server;
+              askRemove(server);
             }}>Remove server…</button
           >
         {/if}
         {#if server.login_scopes.length > 0 && server.health === "needs_login"}
           <button type="button" onclick={() => void signIn(server)}
             >Sign in</button
+          >
+        {/if}
+        {#if server.health === "needs_approval"}
+          <button type="button" onclick={() => void approve(server.name)}
+            >Approve for Claude</button
           >
         {/if}
         <button
@@ -465,7 +500,9 @@
         label="Environment (optional)"
         for="mcp-env"
         help={envCheck.ok
-          ? "KEY=value, one per line. Values are saved as written."
+          ? envCheck.vars.length > 0
+            ? "With keys, the server is saved in Claude's local config for this folder, so they never go into the shared .mcp.json."
+            : "KEY=value, one per line."
           : envCheck.message}
         tone={envCheck.ok ? "muted" : "alert"}
       >
@@ -548,6 +585,19 @@
           filter = next;
         }}
       />
+      {#if !list.project_checkable && !area.reloading}
+        <Banner tone="alert">
+          This project's servers aren't checked until you approve them: checking
+          starts their commands on this computer.
+          {#snippet action()}
+            <button
+              type="button"
+              class="small"
+              onclick={() => void approve(null)}>Approve and check</button
+            >
+          {/snippet}
+        </Banner>
+      {/if}
       {#if area.reloading}
         <Banner>
           <StatusChip kind="checking" label="" /> Reloading. Re-reading {list.project_file}
@@ -618,8 +668,8 @@
                 <span
                   class="reason"
                   class:alert={shown.health === "failed"}
-                  class:stale={shown.health === "needs_login"}
-                  >{mcpSummary(shown)}</span
+                  class:stale={shown.health === "needs_login" ||
+                    shown.health === "needs_approval"}>{mcpSummary(shown)}</span
                 >
               {/snippet}
               {#snippet actions()}
@@ -630,6 +680,13 @@
                       class="small"
                       aria-label="Sign in to {server.name}"
                       onclick={() => void signIn(server)}>Sign in</button
+                    >
+                  {:else if server.health === "needs_approval"}
+                    <button
+                      type="button"
+                      class="small"
+                      aria-label="Approve {server.name} for Claude"
+                      onclick={() => void approve(server.name)}>Approve</button
                     >
                   {:else if server.health === "failed"}
                     <button
@@ -672,7 +729,7 @@
 
 {#if removing !== null}
   {@const server = removing}
-  {@const scope = server.removable_from[0]}
+  {@const scope = removeFrom ?? undefined}
   <Dialog
     v3
     title="Remove {server.name}?"
@@ -694,6 +751,20 @@
       A turn that is running keeps it until the turn ends. The rest of the file is
       left as it is.
     </p>
+    {#if server.removable_from.length > 1}
+      <Choices
+        legend="It's set up in more than one place. Remove it from"
+        value={removeFrom ?? server.removable_from[0] ?? "project"}
+        options={server.removable_from.map((from) => ({
+          value: from,
+          label: from === "project" ? "This project" : scopeName[from],
+          detail: scopeFile(from, list?.project_file ?? ".mcp.json"),
+        }))}
+        onchange={(next: McpScope) => {
+          removeFrom = next;
+        }}
+      />
+    {/if}
     {#snippet actions()}
       <button
         type="button"

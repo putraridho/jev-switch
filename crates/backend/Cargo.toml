@@ -15,9 +15,12 @@ testing = ["jev-approval/testing", "jev-shared/testing"]
 [dependencies]
 jev-approval = { path = "../approval" }
 jev-shared = { path = "../shared" }
+indexmap = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+shlex = { workspace = true }
+toml = { workspace = true }
 tokio = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]

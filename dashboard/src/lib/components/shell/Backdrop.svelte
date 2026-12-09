@@ -34,7 +34,9 @@
   $effect(() => {
     const node = canvas;
     if (node === null) return;
-    const renderer = Renderer.open(node, true);
+    const renderer = Renderer.open(node, true, () => {
+      kick?.();
+    });
     if (renderer === null) return;
     let palette = readPalette(document.documentElement);
     let still = prefersReducedMotion();

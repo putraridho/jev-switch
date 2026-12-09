@@ -67,6 +67,7 @@ impl Engine {
 
     pub(super) async fn run_attempt(&mut self, chosen: Chosen, prompt: &str, ui: &mut dyn Ui, cancel: &Cancel) -> Attempt {
         let provider = chosen.spec.provider;
+        let named_mcp = self.named_mcp.clone();
         let sent = self.prompt_for(provider, chosen.spec.id, prompt);
         let mut sent = self.guards.outgoing(&sent, provider, chosen.spec.id, (self.now)()).prompt;
         let mut backend = (self.backend_factory)(provider);
@@ -176,7 +177,7 @@ impl Engine {
         runtime.after_turn(provider);
         let mut result = result.unwrap_or_else(|| Err(TurnError::new(ErrorKind::Other, "cancelled by the user")));
         if let Ok(out) = &result {
-            if crate::domain::mcp_access::access_refusal(&out.text) {
+            if crate::domain::mcp_access::access_refusal_for(&out.text, &named_mcp) {
                 result = Err(TurnError::new(ErrorKind::Other, out.text.clone()).with_usage(out.usage));
             }
         }

@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
+import type { Outcome } from "../ipc/bindings/Outcome";
+import type { McpList } from "./types";
 import { workspaceFixture } from "./fixtures";
 import { parseEnv, skillSource, validName } from "./forms";
 import {
   matchesText,
   mcpFilters,
   mcpGroups,
+  mcpSource,
   mcpStatus,
   mcpSummary,
   mcpUsedBy,
@@ -300,5 +303,81 @@ describe("workspace store", () => {
     await workspace.reloadMcp();
     expect(workspace.mcp.result?.ok).toBe(false);
     expect(workspace.mcp.value).not.toBeNull();
+  });
+});
+
+describe("MCP states, origins and folders", () => {
+  it("counts a server waiting for approval as needing you, and names where a managed one comes from", () => {
+    const list = full().mcp;
+    const github = list.servers[0];
+    if (github === undefined) throw new Error("missing server");
+    const waiting: McpServerView = { ...github, health: "needs_approval" };
+    expect(mcpStatus(waiting)).toEqual({
+      kind: "stale",
+      word: "Needs your approval for Claude",
+    });
+    const withWaiting = {
+      ...list,
+      servers: [waiting, ...list.servers.slice(1)],
+    };
+    expect(
+      mcpFilters(withWaiting).find((c) => c.value === "needs")?.count,
+    ).toBe(3);
+    expect(mcpSource({ ...github, origin: "connector" })).toBe("claude.ai");
+    expect(mcpSource({ ...github, origin: "plugin" })).toBe("Claude plugin");
+  });
+
+  it("drops a slow check's answer when the folder changed meanwhile, and checks the new folder", async () => {
+    const script = full();
+    const base = createMockWorkspaceClient(script);
+    const pending: ((value: Outcome<McpList>) => void)[] = [];
+    let checks = 0;
+    initWorkspace({
+      ...base,
+      mcpList: (check) => {
+        if (!check) return base.mcpList(false);
+        checks += 1;
+        return new Promise((resolve) => {
+          pending.push(resolve);
+        });
+      },
+    });
+    workspace.follow("/old");
+    await settle();
+    const oldCheck = workspace.checkMcp();
+    await settle();
+    workspace.follow("/new");
+    await settle();
+    expect(checks).toBe(2);
+    const stale: McpList = {
+      ...script.mcp,
+      workspace: "/old",
+      checked: true,
+      servers: [],
+    };
+    pending[0]?.({ status: "ok", value: stale });
+    await oldCheck;
+    expect(workspace.mcp.value?.servers.length).toBeGreaterThan(0);
+    expect(workspace.mcp.value?.workspace).not.toBe("/old");
+    expect(workspace.mcp.checking).toBe(true);
+  });
+
+  it("approves checking a project's servers, and one server for Claude", async () => {
+    const script = full();
+    script.mcp.project_checkable = false;
+    const github = script.mcp.servers[0];
+    if (github === undefined) throw new Error("missing server");
+    github.health = "needs_approval";
+    initWorkspace(createMockWorkspaceClient(script));
+    workspace.follow("/w");
+    await settle();
+    expect(workspace.mcp.value?.project_checkable).toBe(false);
+    expect(await workspace.approveMcp(null)).toBeNull();
+    expect(workspace.mcp.value?.project_checkable).toBe(true);
+    expect(await workspace.approveMcp("github")).toBeNull();
+    expect(
+      workspace.mcp.value?.servers.find((s) => s.name === "github")?.health,
+    ).not.toBe("needs_approval");
+    expect(await workspace.approveMcp("linear")).toMatch(/isn't in/);
   });
 });

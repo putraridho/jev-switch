@@ -7,6 +7,7 @@ export type McpHealth =
   | "checking"
   | "connected"
   | "needs_login"
+  | "needs_approval"
   | "failed"
   | "disabled"
   | "not_checked";

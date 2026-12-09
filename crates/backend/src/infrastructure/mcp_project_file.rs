@@ -3,6 +3,7 @@
 //! is an HTTP server; anything else is a command run locally, with its arguments and
 //! environment. What else the file holds is kept.
 
+use super::json_file::{self, Json};
 use std::path::{Path, PathBuf};
 
 /// How a new server is reached.
@@ -14,13 +15,14 @@ pub enum McpSpec {
 
 impl McpSpec {
     /// What was typed for a server: a URL (`https://…`) or a command line
-    /// (`npx -y @linear/mcp-server`), its words split on spaces. `None` when empty.
+    /// (`npx -y @linear/mcp-server`), split into words the way a shell would, so quoted
+    /// arguments with spaces stay whole. `None` when empty or the quotes do not close.
     pub fn parse(target: &str, env: Vec<(String, String)>) -> Option<Self> {
         let target = target.trim();
         if target.starts_with("http://") || target.starts_with("https://") {
             return Some(Self::Http { url: target.to_string() });
         }
-        let mut words = target.split_whitespace().map(str::to_string);
+        let mut words = shlex::split(target)?.into_iter();
         let command = words.next()?;
         Some(Self::Stdio { command, args: words.collect(), env })
     }
@@ -56,16 +58,19 @@ impl McpSpec {
         }
     }
 
-    fn to_json(&self) -> serde_json::Value {
+    /// The entry `.mcp.json` holds for this server, keys in the order Claude's docs write them.
+    fn to_json(&self) -> Json {
         match self {
-            Self::Http { url } => serde_json::json!({ "type": "http", "url": url }),
+            Self::Http { url } => Json::from_iter([("type", Json::from("http")), ("url", Json::from(url.as_str()))]),
             Self::Stdio { command, args, env } => {
-                let mut v = serde_json::json!({ "command": command, "args": args });
+                let mut entry = vec![
+                    ("command", Json::from(command.as_str())),
+                    ("args", Json::Array(args.iter().map(|a| Json::from(a.as_str())).collect())),
+                ];
                 if !env.is_empty() {
-                    let env: serde_json::Map<String, serde_json::Value> = env.iter().map(|(k, val)| (k.clone(), serde_json::Value::String(val.clone()))).collect();
-                    v["env"] = serde_json::Value::Object(env);
+                    entry.push(("env", env.iter().map(|(k, v)| (k.as_str(), Json::from(v.as_str()))).collect()));
                 }
-                v
+                Json::from_iter(entry)
             }
         }
     }
@@ -91,6 +96,15 @@ pub fn path(project_dir: &Path) -> PathBuf {
     project_dir.join(".mcp.json")
 }
 
+/// The servers named in the project's `.mcp.json` (none when it is missing or not valid).
+pub fn names(project_dir: &Path) -> Vec<String> {
+    std::fs::read_to_string(path(project_dir))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.get("mcpServers").and_then(|s| s.as_object()).map(|s| s.keys().cloned().collect()))
+        .unwrap_or_default()
+}
+
 /// Add `name` to the project's `.mcp.json`, creating it if needed. Refuses a name already in
 /// the file and a file that is not a JSON object; on failure nothing changes.
 pub fn add(project_dir: &Path, name: &str, spec: &McpSpec) -> Result<PathBuf, String> {
@@ -98,21 +112,15 @@ pub fn add(project_dir: &Path, name: &str, spec: &McpSpec) -> Result<PathBuf, St
         return Err(format!("`{name}` is not a usable name (letters, digits, - and _)"));
     }
     let file = path(project_dir);
-    let mut root = match std::fs::read_to_string(&file) {
-        Ok(text) if !text.trim().is_empty() => serde_json::from_str::<serde_json::Value>(&text).map_err(|e| format!("{} is not valid JSON: {e}", file.display()))?,
-        Ok(_) => serde_json::json!({}),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::json!({}),
-        Err(e) => return Err(format!("could not read {}: {e}", file.display())),
-    };
+    let mut root = json_file::read_object(&file)?;
     let Some(obj) = root.as_object_mut() else { return Err(format!("{} is not a JSON object", file.display())) };
-    let servers = obj.entry("mcpServers").or_insert_with(|| serde_json::json!({}));
+    let servers = obj.entry("mcpServers".to_string()).or_insert_with(Json::object);
     let Some(servers) = servers.as_object_mut() else { return Err(format!("mcpServers in {} is not an object", file.display())) };
     if servers.contains_key(name) {
         return Err(format!("`{name}` is already in {}", file.display()));
     }
     servers.insert(name.to_string(), spec.to_json());
-    let text = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())? + "\n";
-    std::fs::write(&file, text).map_err(|e| format!("could not write {}: {e}", file.display()))?;
+    json_file::write(&file, &root)?;
     Ok(file)
 }
 
@@ -120,14 +128,15 @@ pub fn add(project_dir: &Path, name: &str, spec: &McpSpec) -> Result<PathBuf, St
 /// name that is not in the file; on failure nothing changes.
 pub fn remove(project_dir: &Path, name: &str) -> Result<PathBuf, String> {
     let file = path(project_dir);
-    let text = std::fs::read_to_string(&file).map_err(|e| format!("could not read {}: {e}", file.display()))?;
-    let mut root = serde_json::from_str::<serde_json::Value>(&text).map_err(|e| format!("{} is not valid JSON: {e}", file.display()))?;
-    let removed = root.get_mut("mcpServers").and_then(|s| s.as_object_mut()).and_then(|s| s.remove(name));
+    if !file.exists() {
+        return Err(format!("`{name}` is not in {}", file.display()));
+    }
+    let mut root = json_file::read_object(&file)?;
+    let removed = root.as_object_mut().and_then(|o| o.get_mut("mcpServers")).and_then(|s| s.as_object_mut()).and_then(|s| s.shift_remove(name));
     if removed.is_none() {
         return Err(format!("`{name}` is not in {}", file.display()));
     }
-    let text = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())? + "\n";
-    std::fs::write(&file, text).map_err(|e| format!("could not write {}: {e}", file.display()))?;
+    json_file::write(&file, &root)?;
     Ok(file)
 }
 
@@ -148,6 +157,9 @@ mod tests {
         assert_eq!(McpSpec::parse("  ", vec![]), None);
         assert_eq!(parse_env("A=1 B=x=y"), Ok(vec![("A".into(), "1".into()), ("B".into(), "x=y".into())]));
         assert!(parse_env("nope").is_err());
+        let quoted = McpSpec::parse(r#"node "/Users/me/My Tools/server.js" --header "A: b""#, vec![]).unwrap();
+        assert_eq!(quoted, McpSpec::Stdio { command: "node".into(), args: vec!["/Users/me/My Tools/server.js".into(), "--header".into(), "A: b".into()], env: vec![] });
+        assert_eq!(McpSpec::parse(r#"node "unclosed"#, vec![]), None);
     }
 
     #[test]
@@ -168,6 +180,8 @@ mod tests {
         assert!(add(&dir, "linear", &spec).unwrap_err().contains("already"));
         assert!(add(&dir, "bad name", &spec).is_err());
         remove(&dir, "linear").expect("removed");
+        let text = std::fs::read_to_string(path(&dir)).unwrap();
+        assert!(text.find("\"other\"") < text.find("\"mcpServers\""), "the file keeps its key order: {text}");
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path(&dir)).unwrap()).unwrap();
         assert_eq!(v["other"], 1);
         assert_eq!(v["mcpServers"]["old"]["command"], "x");

@@ -95,6 +95,7 @@ export function mcpStatus(server: McpServerView): {
     checking: ["checking", "Checking…"],
     connected: ["ok", "Connected"],
     needs_login: ["stale", "Needs sign-in"],
+    needs_approval: ["stale", "Needs your approval for Claude"],
     failed: [
       "error",
       server.reason === null ? "Failed" : `Failed: ${server.reason}`,
@@ -129,6 +130,8 @@ export function mcpUsedBy(server: McpServerView): string {
 
 /** The chip on a global row: which provider it comes from. */
 export function mcpSource(server: McpServerView): string | null {
+  if (server.origin === "connector") return "claude.ai";
+  if (server.origin === "plugin") return "Claude plugin";
   if (server.group !== "global") return null;
   const scope = server.presences[0]?.scope;
   return scope === undefined ? null : scopeName[scope];
@@ -137,7 +140,9 @@ export function mcpSource(server: McpServerView): string | null {
 export type McpFilter = "all" | "connected" | "needs" | "off";
 
 const needsYou = (s: McpServerView): boolean =>
-  s.health === "needs_login" || s.health === "failed";
+  s.health === "needs_login" ||
+  s.health === "needs_approval" ||
+  s.health === "failed";
 
 /** All · Connected · Needs you · Off, with counts. */
 export function mcpFilters(list: McpList): FilterChip<McpFilter>[] {

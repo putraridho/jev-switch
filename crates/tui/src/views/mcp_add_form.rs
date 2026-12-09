@@ -14,7 +14,7 @@
 //! ENV
 //! › KEY=value, space apart (optional)
 //! ──────────────────────────────────────────────────────
-//! saved to .mcp.json in this project, shared in git
+//! saved to .mcp.json in this project, shared in git (or, with keys, Claude's local config)
 //! [⏎] Add   [tab] next field   [esc] cancel
 //! ```
 //!
@@ -188,7 +188,12 @@ impl Interactive for McpAddForm {
         if let Some(p) = &self.problem {
             rows.push(fit(lk.alert(&format!("✗ {p}"))));
         }
-        rows.push(fit(lk.faint("saved to .mcp.json in this project, shared in git")));
+        let keyed = matches!(self.spec(), Some(McpSpec::Stdio { env, .. }) if !env.is_empty());
+        rows.push(fit(lk.faint(if keyed {
+            "has keys: saved to Claude's local config for this folder, not in git"
+        } else {
+            "saved to .mcp.json in this project, shared in git"
+        })));
         rows.push(String::new());
         rows.push(look::keys(&[("⏎", "Add"), ("tab", "next field"), ("esc", "cancel")], width, lk));
         Drawn { rows, cursor }
