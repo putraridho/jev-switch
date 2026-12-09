@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.5.1
+
+The macOS download opens.
+
+- **The macOS download opens.** A `Flashboard.app` downloaded in a browser was reported as "damaged and can't be opened", because the app bundle was not signed. It is now ad-hoc signed; until it is notarized, macOS still asks you to allow it once in System Settings › Privacy & Security.
+
 ## 0.5.0
 
 A deeper 3D look and a calmer turn map.

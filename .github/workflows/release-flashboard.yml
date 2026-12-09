@@ -152,6 +152,15 @@ jobs:
             echo "::warning::bundling failed on attempt $attempt; trying again"
             sleep 15
           done
+      # A downloaded app whose bundle isn't sealed is "damaged and can't be opened".
+      - name: Check the macOS app's signature
+        if: runner.os == 'macOS'
+        run: |
+          mnt="$RUNNER_TEMP/dmg"
+          # The "Y" accepts the license the .dmg shows before mounting.
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" target/${{ matrix.target }}/dist/bundle/dmg/*.dmg <<< Y > /dev/null
+          codesign --verify --deep --strict --verbose=2 "$mnt/Flashboard.app"
+          hdiutil detach "$mnt" || true
       - name: Collect installers and checksums
         run: |
           mkdir -p dist
