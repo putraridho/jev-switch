@@ -120,7 +120,8 @@ struct ClaudeConfigFile {
 }
 
 /// The servers of the plugins switched on for the user, named as `claude mcp list` names
-/// them (`plugin:<plugin>:<server>`).
+/// them (`plugin:<plugin>:<server>`). A plugin's `.mcp.json` holds them under `mcpServers`
+/// or at the top level.
 fn claude_plugin_rows(project_dir: &Path, home: &Path) -> Vec<McpRow> {
     let json = |path: &Path| std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok());
     let claude = home.join(".claude");
@@ -134,7 +135,6 @@ fn claude_plugin_rows(project_dir: &Path, home: &Path) -> Vec<McpRow> {
         }
         let here = |i: &&serde_json::Value| i["projectPath"].as_str().is_none_or(|p| Path::new(p) == project_dir);
         let Some(dir) = installs.as_array().and_then(|a| a.iter().find(here)).and_then(|i| i["installPath"].as_str()) else { continue };
-        // The file holds the servers under `mcpServers`, or at the top level.
         let Some(mut file) = json(&Path::new(dir).join(".mcp.json")) else { continue };
         let servers = match file.get_mut("mcpServers") {
             Some(servers) => servers.take(),
