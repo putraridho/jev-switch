@@ -100,13 +100,7 @@ impl Engine {
             self.guards.privacy_allows(ProviderId::Claude, &turn, now).map_err(|why| NoRoute::Refused { why })?;
             return self.legacy_choice(want, base, &pin, pin_origin, excluded);
         }
-        let required: Vec<_> = (self.mcp_discovery)(&self.dir).into_iter().filter(|s| s.mentioned(prompt)).collect();
-        let usable = self.runtime.usable(now).without(excluded)
-            .filter(|provider, model| !self.asked.rules_out(provider, model) && required.iter().all(|s| s.providers.contains(&provider)));
-        if usable.is_empty() && !required.is_empty() {
-            return Err(NoRoute::Refused { why: format!("no available provider is configured for the required MCP server(s): {} (see /mcp)",
-                required.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ")) });
-        }
+        let usable = self.runtime.usable(now).without(excluded).filter(|provider, model| !self.asked.rules_out(provider, model));
         if pin_origin == PinOrigin::User {
             let pinned = pin.provider();
             if let Some((p, why)) = pinned.and_then(|p| Some((p, self.runtime.exclusion(p, now)?))) {
@@ -197,13 +191,12 @@ impl Engine {
         let outcome = self.plan_orchestration(signals, &decision, &input, base);
         let team = self.team_score(signals, &decision, &outcome);
         let (spec, reason, mcp) = self.apply_orchestration(outcome, &decision);
-        let mcp_note = (!required.is_empty()).then(|| format!("MCP: {}", required.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ")));
         let intent = match (&set_aside, after_failure) {
             (Some(note), _) => std::iter::once(note.clone()).chain(self.asked.avoid_clauses()).collect(),
             (None, Some(failed)) => std::iter::once(format!("{failed}: continuing on {}", spec.id)).chain(self.asked.avoid_clauses()).collect(),
             (None, None) => self.asked.clauses(),
         };
-        let notes: Vec<String> = team_note.into_iter().chain(rule_notes).chain(mcp_note).collect();
+        let notes: Vec<String> = team_note.into_iter().chain(rule_notes).collect();
         let reason = if notes.is_empty() { reason } else { format!("{reason}; {}", notes.join("; ")) };
         let reason = asked_first(&reason, &intent);
         let facts = RouteFacts {

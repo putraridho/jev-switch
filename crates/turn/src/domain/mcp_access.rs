@@ -1,19 +1,4 @@
-//! Provider configuration relevant to an MCP-dependent turn.
-use jev_shared::ProviderId;
-
-#[derive(Debug, Clone)]
-pub struct McpAccess {
-    pub name: String,
-    pub providers: Vec<ProviderId>,
-}
-
-impl McpAccess {
-    pub fn mentioned(&self, prompt: &str) -> bool {
-        let name = self.name.to_lowercase();
-        !name.is_empty() && prompt.to_lowercase().split(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
-            .any(|word| word == name)
-    }
-}
+//! Recognising a provider that says it cannot reach an MCP server.
 
 /// Explicit access failures only; a generic tool error is not a reason to replay a turn.
 pub fn access_failure(text: &str) -> bool {
@@ -41,12 +26,6 @@ pub fn access_refusal(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn requires_a_server_name_as_a_whole_word() {
-        let access = McpAccess { name: "linear".into(), providers: vec![ProviderId::Claude] };
-        assert!(access.mentioned("Use Linear to find my issues"));
-        assert!(!access.mentioned("Implement nonlinear regression"));
-    }
     #[test]
     fn a_successful_fix_description_is_not_a_refusal() {
         assert!(!access_refusal("Fixed the MCP bug: failed to connect was incorrectly treated as success."));

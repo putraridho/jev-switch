@@ -489,14 +489,13 @@ async fn mcp_access_answer_fails_over_without_cooling_the_provider() {
 }
 
 #[tokio::test]
-async fn named_mcp_server_routes_only_to_configured_provider() {
-    let mut r = rig(&[Claude, Gemini, Codex]);
-    r.engine.mcp_discovery = Box::new(|_| vec![crate::domain::mcp_access::McpAccess {
-        name: "linear".into(), providers: vec![Claude],
-    }]);
-    let report = r.turn("Use Linear to find my issues", want(TaskType::Feature)).await;
-    assert_eq!(report.provider, Some(Claude));
-    assert_eq!(r.started().len(), 1);
+async fn naming_an_app_does_not_narrow_the_models() {
+    let ready = [Claude, Gemini, Codex];
+    let mut r = rig(&ready);
+    std::fs::write(r.engine.dir().join(".mcp.json"), r#"{"mcpServers":{"linear":{"command":"x"}}}"#).unwrap();
+    r.engine.pin = Pin::Provider(Gemini);
+    let report = r.turn("make the icon like https://linear.app", want(TaskType::Feature)).await;
+    assert_eq!(report.provider, Some(Gemini), "{}", report.message);
 }
 
 #[tokio::test]
@@ -521,18 +520,6 @@ async fn mcp_access_failure_respects_attempt_limit() {
     let report = r.turn("find my issues", want(TaskType::Feature)).await;
     assert_eq!(report.status, TurnStatus::Failed);
     assert_eq!(r.started().len(), 1);
-}
-
-#[tokio::test]
-async fn mcp_routing_does_not_override_an_explicit_provider_pin() {
-    let mut r = rig(&[Claude, Gemini]);
-    r.engine.mcp_discovery = Box::new(|_| vec![crate::domain::mcp_access::McpAccess {
-        name: "linear".into(), providers: vec![Claude],
-    }]);
-    r.engine.pin = Pin::Provider(Gemini);
-    let report = r.turn("Use Linear to find my issues", want(TaskType::Feature)).await;
-    assert_eq!(report.status, TurnStatus::NoRoute);
-    assert!(r.started().is_empty());
 }
 
 #[tokio::test]

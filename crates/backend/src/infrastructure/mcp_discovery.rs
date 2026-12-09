@@ -114,6 +114,38 @@ struct ClaudeConfigFile {
     mcp_servers: BTreeMap<String, McpRawEntry>,
     #[serde(default)]
     projects: BTreeMap<String, ClaudeProjectConfig>,
+    /// claude.ai connectors, by the name `claude mcp list` prints.
+    #[serde(default, rename = "claudeAiMcpEverConnected")]
+    connectors: Vec<String>,
+}
+
+/// The servers of the plugins switched on for the user, named as `claude mcp list` names
+/// them (`plugin:<plugin>:<server>`). A plugin's `.mcp.json` holds them under `mcpServers`
+/// or at the top level.
+fn claude_plugin_rows(project_dir: &Path, home: &Path) -> Vec<McpRow> {
+    let json = |path: &Path| std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok());
+    let claude = home.join(".claude");
+    let Some(settings) = json(&claude.join("settings.json")) else { return Vec::new() };
+    let Some(installed) = json(&claude.join("plugins/installed_plugins.json")) else { return Vec::new() };
+
+    let mut rows = Vec::new();
+    for (id, installs) in installed["plugins"].as_object().into_iter().flatten() {
+        if settings["enabledPlugins"][id].as_bool() != Some(true) {
+            continue;
+        }
+        let here = |i: &&serde_json::Value| i["projectPath"].as_str().is_none_or(|p| Path::new(p) == project_dir);
+        let Some(dir) = installs.as_array().and_then(|a| a.iter().find(here)).and_then(|i| i["installPath"].as_str()) else { continue };
+        let Some(mut file) = json(&Path::new(dir).join(".mcp.json")) else { continue };
+        let servers = match file.get_mut("mcpServers") {
+            Some(servers) => servers.take(),
+            None => file,
+        };
+        let plugin = id.split('@').next().unwrap_or(id);
+        for (name, entry) in serde_json::from_value::<BTreeMap<String, McpRawEntry>>(servers).unwrap_or_default() {
+            rows.push(McpRow { name: format!("plugin:{plugin}:{name}"), scope: McpScope::Claude, transport: entry.transport(), target: entry.target() });
+        }
+    }
+    rows
 }
 
 /// Parses the `[mcp_servers.<name>]` sections of a Codex `config.toml`.
@@ -235,8 +267,13 @@ pub fn discover(project_dir: &Path, home: Option<&Path>, orchestrate_on: bool) -
                         }
                     }
                 }
+                for name in cfg.connectors {
+                    rows.push(McpRow { name, scope: McpScope::Claude, transport: McpTransport::Http, target: "claude.ai connector".to_string() });
+                }
             }
         }
+
+        rows.extend(claude_plugin_rows(project_dir, home));
 
         let codex_toml = home.join(".codex/config.toml");
         if let Ok(content) = std::fs::read_to_string(&codex_toml) {
@@ -293,6 +330,30 @@ key = "value"
         assert_eq!(rows[1].scope, McpScope::Codex);
         assert_eq!(rows[1].transport, McpTransport::Stdio);
         assert_eq!(rows[1].target, "npx");
+    }
+
+    #[test]
+    fn claude_plugins_and_connectors_are_listed() {
+        let home = std::env::temp_dir().join(format!("jev-mcp-plugins-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let write = |path: &str, text: String| {
+            let path = home.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let at = |dir: &str| home.join(dir).display().to_string();
+        write(".claude.json", r#"{"mcpServers":{"mine":{"url":"https://same"}},"claudeAiMcpEverConnected":["claude.ai Gmail"]}"#.into());
+        write(".claude/settings.json", r#"{"enabledPlugins":{"flat@m":true,"wrapped@m":true,"off@m":false}}"#.into());
+        write(".claude/plugins/installed_plugins.json", serde_json::json!({"plugins": {
+            "flat@m": [{"installPath": at("flat")}],
+            "wrapped@m": [{"installPath": at("wrapped")}],
+            "off@m": [{"installPath": at("flat")}],
+        }}).to_string());
+        write("flat/.mcp.json", r#"{"a":{"url":"https://a"},"dup":{"url":"https://same"}}"#.into());
+        write("wrapped/.mcp.json", r#"{"mcpServers":{"b":{"command":"run"}}}"#.into());
+        let names: Vec<String> = discover(&home.join("project"), Some(&home), false).into_iter().map(|r| r.name).collect();
+        assert_eq!(names, ["mine", "claude.ai Gmail", "plugin:flat:a", "plugin:flat:dup", "plugin:wrapped:b"]);
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.5.4
+
+Claude's plugins and connectors appear in the MCP settings.
+
+- **MCP settings list Claude's plugin servers and claude.ai connectors**, not only the servers in config files.
+- **A prompt that names an app is no longer stuck.** Naming a connected app such as Linear no longer limits which models can take the prompt.
+
 ## 0.5.3
 
 The 3D matches its design, and the macOS installer window matches Flashboard.
