@@ -4,6 +4,10 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.42.0
+
+jev-acp turns are logged, and it says when the editor cannot gate a model.
+
 - **`jev-acp` says when the editor cannot gate a model.** In Ask and Edit mode, a turn routed to Codex (which has no approval protocol and runs in its own workspace sandbox) now says so once, instead of letting its edits and commands run with no sign that nobody was asked. The guide's compatibility table says the same.
 
 - **`jev-acp` turns are in the audit log.** Every prompt that reached the engine is now an `audit.jsonl` line marked `"surface":"acp"` (lines from `jev-code` are unchanged and read as the terminal agent), with the same redacted preview, tokens, time and check verdict, never the answer. `/audit` and `/history` (for the same folder), `scripts/bench.py` and the router's learning from accepted work now include editor turns.
