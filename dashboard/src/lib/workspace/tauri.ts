@@ -35,6 +35,7 @@ export function createTauriWorkspaceClient(): WorkspaceClient {
     mcpAdd: (request) => change("mcp_add", { request }),
     mcpRemove: (name, scope) => change("mcp_remove", { name, scope }),
     mcpLogin: (name, scope) => change("mcp_login", { name, scope }),
+    mcpApprove: (name) => change("mcp_approve", { name }),
     skillsList: () => list("skills_list"),
     skillsPreview: (source) => change("skills_preview", { source }),
     skillsAdd: (source, target, name) =>

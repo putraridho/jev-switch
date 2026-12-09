@@ -32,7 +32,7 @@ export interface McpClient {
   mcpReload(): Promise<Outcome<McpList>>;
   /** What a pasted URL or command would add. */
   mcpPreview(target: string): Promise<WorkspaceOutcome<McpTargetPreview>>;
-  /** Adds a server to the project's `.mcp.json`. */
+  /** Adds a server: to the project's `.mcp.json`, or with keys to Claude's local config. */
   mcpAdd(request: McpAddRequest): Promise<WorkspaceOutcome<McpList>>;
   /** Takes a server out of `scope` (or the one place it is configured). */
   mcpRemove(
@@ -40,6 +40,9 @@ export interface McpClient {
     scope: McpScope | null,
   ): Promise<WorkspaceOutcome<McpList>>;
   /** Starts the provider's sign-in (it opens the browser) and returns at once. */
+  /** Approves a project server for Claude (`name`), or checking the project's servers as
+      `.mcp.json` stands now (`null`). */
+  mcpApprove(name: string | null): Promise<WorkspaceOutcome<McpList>>;
   mcpLogin(
     name: string,
     scope: McpScope | null,

@@ -23,7 +23,7 @@ mod bindings {
         ChatSessionState, ChatToolCall, ChatTurnStatus, ChatUsage,
     };
     use jev_chat_core::workspace::{
-        McpAddRequest, McpEnvVar, McpGroup, McpHealth, McpList, McpPresence, McpScope,
+        McpAddRequest, McpEnvVar, McpGroup, McpHealth, McpList, McpOrigin, McpPresence, McpScope,
         McpServerView, McpTargetPreview, McpTransport, PermissionGroup, PermissionList,
         PermissionRemoved, PermissionRequest, PermissionRuleView, SkillList, SkillPreview,
         SkillRegistryEntry, SkillScope, SkillSource, SkillTarget, SkillView, WorkspaceOutcome,
@@ -94,6 +94,7 @@ mod bindings {
         export_one::<ChatBackgroundSession>(&mut files);
         export_one::<ChatSessionMark>(&mut files);
         export_one::<McpScope>(&mut files);
+        export_one::<McpOrigin>(&mut files);
         export_one::<McpGroup>(&mut files);
         export_one::<McpTransport>(&mut files);
         export_one::<McpHealth>(&mut files);

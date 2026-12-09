@@ -318,6 +318,7 @@ export function createMockWorkspaceClient(
           group: "project",
           transport: transportOf(request.target),
           target: request.target.trim(),
+          origin: "config",
           health: "not_checked",
           reason: null,
           presences: [],
@@ -336,6 +337,23 @@ export function createMockWorkspaceClient(
       if (from === undefined || !server.removable_from.includes(from))
         return Promise.resolve(refused(`${name} can't be removed here.`));
       mcp.servers = mcp.servers.filter((item) => item.name !== name);
+      return later(ok(structuredClone(mcp)));
+    },
+    mcpApprove: (name) => {
+      if (name === null) {
+        mcp.project_checkable = true;
+        return later(ok(structuredClone(mcp)));
+      }
+      const server = mcp.servers.find((item) => item.name === name);
+      if (server?.group !== "project")
+        return Promise.resolve(
+          refused(`${name} isn't in ${mcp.project_file}.`),
+        );
+      mcp.servers = mcp.servers.map((item) =>
+        item.name === name && item.health === "needs_approval"
+          ? { ...item, health: "not_checked" as const }
+          : item,
+      );
       return later(ok(structuredClone(mcp)));
     },
     mcpLogin: (name, scope) => {

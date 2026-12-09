@@ -34,6 +34,8 @@ class Area<T> {
   /** A first health check after the quick read (rows say "Checking…", no banner). */
   checking = $state(false);
   result = $state<ReloadResult | null>(null);
+  /** Bumped when the folder changes: an answer asked for before then is dropped. */
+  generation = 0;
   private readonly loader: () => Promise<Outcome<T>>;
 
   constructor(load: () => Promise<Outcome<T>>) {
@@ -45,9 +47,10 @@ class Area<T> {
   }
 
   async load(): Promise<void> {
+    const asked = this.generation;
     if (this.current.state !== "ready") this.current = { state: "loading" };
     const result: Outcome<T> = await this.loader();
-    this.take(result);
+    if (asked === this.generation) this.take(result);
   }
 
   take(result: Outcome<T>): void {
@@ -68,6 +71,7 @@ class Area<T> {
   }
 
   reset(): void {
+    this.generation += 1;
     this.current = { state: "idle" };
     this.result = null;
     this.reloading = false;
@@ -77,6 +81,8 @@ class Area<T> {
 
 let client: WorkspaceClient | null = null;
 let folder = "";
+/** The MCP page asked for health checks: a new folder's servers are checked too. */
+let mcpChecked = false;
 
 function need(): WorkspaceClient {
   if (client === null) throw new Error("workspace store used before init");
@@ -113,12 +119,16 @@ export const workspace = {
   /** Asks the providers for each server's health (slow: tens of seconds), once after the
       quick read. */
   async checkMcp(): Promise<void> {
+    mcpChecked = true;
     if (mcp.current.state === "idle" || mcp.current.state === "loading")
       await mcp.load();
     const list = mcp.value;
     if (list === null || list.checked || mcp.checking || mcp.reloading) return;
+    const asked = mcp.generation;
     mcp.checking = true;
     const result = await need().mcpList(true);
+    // Another folder since: its own check runs, this answer is for the old one.
+    if (asked !== mcp.generation) return;
     mcp.checking = false;
     // A reload that started meanwhile wins (its answer is newer).
     if (
@@ -134,14 +144,26 @@ export const workspace = {
     folder = next;
     for (const area of [mcp, skills, permissions] as const) area.reset();
     workspace.ensure();
+    if (mcpChecked) void workspace.checkMcp();
+  },
+
+  /** Approves a project server for Claude (`name`), or checking the project's servers
+      (`null`), then checks again. The refusal's reason, or null. */
+  async approveMcp(name: string | null): Promise<string | null> {
+    const outcome = mcp.apply(await need().mcpApprove(name));
+    if (outcome.status === "refused") return outcome.reason;
+    await workspace.reloadMcp();
+    return null;
   },
 
   /** Checks every server again ("↻ Reload all", "I've signed in · check again"). */
   async reloadMcp(): Promise<void> {
     const before = mcp.value;
+    const asked = mcp.generation;
     mcp.reloading = true;
     mcp.result = null;
     const result = await need().mcpReload();
+    if (asked !== mcp.generation) return;
     mcp.reloading = false;
     mcp.take(result);
     const after = mcp.value;
@@ -218,5 +240,6 @@ export const workspace = {
 export function initWorkspace(next: WorkspaceClient): void {
   client = next;
   folder = "";
+  mcpChecked = false;
   for (const area of [mcp, skills, permissions] as const) area.reset();
 }

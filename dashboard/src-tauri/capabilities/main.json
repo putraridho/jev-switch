@@ -38,6 +38,7 @@
     "allow-mcp-add",
     "allow-mcp-remove",
     "allow-mcp-login",
+    "allow-mcp-approve",
     "allow-skills-list",
     "allow-skills-preview",
     "allow-skills-add",

@@ -418,6 +418,21 @@ pub async fn mcp_login(
     Ok(done.map_or_else(refused, WorkspaceOutcome::from))
 }
 
+/// Approves a project server for Claude (`name`), or checking the project's servers as its
+/// `.mcp.json` stands now (no name).
+#[tauri::command]
+pub async fn mcp_approve(
+    chat: State<'_, ChatServiceHandle>,
+    name: Option<String>,
+) -> Result<WorkspaceOutcome<McpList>, CommandError> {
+    if let Some(Err(reason)) = name.as_deref().map(|n| bounded(n, "name")) {
+        return Ok(WorkspaceOutcome::Refused { reason });
+    }
+    let done =
+        on_workspace(&chat, move |dir, orch| workspace::mcp_approve(dir, orch, name.as_deref())).await;
+    Ok(done.map_or_else(refused, WorkspaceOutcome::from))
+}
+
 /// The chat folder's skills (read again from disk each time: also "Reload").
 #[tauri::command]
 pub async fn skills_list(

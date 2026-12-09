@@ -47,6 +47,7 @@ const servers: McpServerView[] = [
     group: "project",
     transport: "http",
     target: "https://api.githubcopilot.com/mcp/",
+    origin: "config",
     health: "connected",
     reason: null,
     presences: [
@@ -62,6 +63,7 @@ const servers: McpServerView[] = [
     group: "project",
     transport: "stdio",
     target: "npx @playwright/mcp@latest --headless",
+    origin: "config",
     health: "connected",
     reason: null,
     presences: [
@@ -77,6 +79,7 @@ const servers: McpServerView[] = [
     group: "global",
     transport: "http",
     target: "https://mcp.linear.app/sse",
+    origin: "config",
     health: "needs_login",
     reason: null,
     presences: [{ scope: "claude", health: "needs_login", reason: null }],
@@ -89,6 +92,7 @@ const servers: McpServerView[] = [
     group: "global",
     transport: "stdio",
     target: "uvx mcp-server-postgres postgres://ro@127.0.0.1:5432/app",
+    origin: "config",
     health: "failed",
     reason: "connection refused (127.0.0.1:5432)",
     presences: [
@@ -107,6 +111,7 @@ const servers: McpServerView[] = [
     group: "global",
     transport: "http",
     target: "https://mcp.sentry.dev/mcp",
+    origin: "config",
     health: "disabled",
     reason: null,
     presences: [{ scope: "claude", health: "disabled", reason: null }],
@@ -119,6 +124,7 @@ const servers: McpServerView[] = [
     group: "global",
     transport: "stdio",
     target: "node ~/mcp/docs-search/index.js",
+    origin: "config",
     health: "not_checked",
     reason: null,
     presences: [{ scope: "gemini", health: "not_checked", reason: null }],
@@ -131,6 +137,7 @@ const servers: McpServerView[] = [
     group: "built_in",
     transport: "stdio",
     target: "built in",
+    origin: "config",
     health: "connected",
     reason: null,
     presences: [{ scope: "orchestrate", health: "connected", reason: null }],
@@ -261,6 +268,7 @@ function script(name: WorkspaceFixtureName): WorkspaceScript {
     mcp: {
       workspace: folder,
       project_file: ".mcp.json",
+      project_checkable: true,
       servers: empty ? [] : structuredClone(servers),
       checked: !empty,
     },

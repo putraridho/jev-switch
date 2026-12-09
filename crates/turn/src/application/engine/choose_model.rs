@@ -353,6 +353,29 @@ fn learned_task(task: TaskType, signals: Option<&Signals>) -> TaskType {
     }
 }
 
+/// A turn that names MCP servers goes to a provider configured with all of them when one is
+/// usable; when none is, or the person pinned a provider, every usable provider stays (the
+/// turn still runs, and a refusal naming the server fails over). The note says which.
+fn prefer_mcp_providers(
+    usable: catalog::Usable,
+    named: &[crate::domain::mcp_access::McpAccess],
+    user_pinned: bool,
+) -> (catalog::Usable, Option<String>) {
+    if named.is_empty() {
+        return (usable, None);
+    }
+    let names = named.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ");
+    if user_pinned {
+        return (usable, Some(format!("MCP: {names} (your pin kept)")));
+    }
+    let preferred = usable.filter(|provider, _| named.iter().all(|s| s.providers.contains(&provider)));
+    if preferred.is_empty() {
+        (usable, Some(format!("MCP: {names} is not set up for any available provider")))
+    } else {
+        (preferred, Some(format!("MCP: {names}")))
+    }
+}
+
 #[cfg(test)]
 mod learned_task_tests {
     use super::*;
@@ -380,28 +403,5 @@ mod learned_task_tests {
         assert_eq!(learned_task(TaskType::Security, Some(&signals(SignalSource::LocalRules))), TaskType::Security);
         assert_eq!(learned_task(TaskType::Explain, Some(&signals(SignalSource::Jev))), TaskType::Explain);
         assert_eq!(learned_task(TaskType::Feature, None), TaskType::Feature);
-    }
-}
-
-/// A turn that names MCP servers goes to a provider configured with all of them when one is
-/// usable; when none is, or the person pinned a provider, every usable provider stays (the
-/// turn still runs, and a refusal naming the server fails over). The note says which.
-fn prefer_mcp_providers(
-    usable: catalog::Usable,
-    named: &[crate::domain::mcp_access::McpAccess],
-    user_pinned: bool,
-) -> (catalog::Usable, Option<String>) {
-    if named.is_empty() {
-        return (usable, None);
-    }
-    let names = named.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ");
-    if user_pinned {
-        return (usable, Some(format!("MCP: {names} (your pin kept)")));
-    }
-    let preferred = usable.filter(|provider, _| named.iter().all(|s| s.providers.contains(&provider)));
-    if preferred.is_empty() {
-        (usable, Some(format!("MCP: {names} is not set up for any available provider")))
-    } else {
-        (preferred, Some(format!("MCP: {names}")))
     }
 }

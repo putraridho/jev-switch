@@ -309,7 +309,7 @@ mod approved {
         let kept: Vec<String> = std::fs::read_to_string(file(user))
             .unwrap_or_default()
             .lines()
-            .filter(|l| l.split_once('\t').map_or(true, |(p, _)| p != path))
+            .filter(|l| l.split_once('\t').is_none_or(|(p, _)| p != path))
             .map(str::to_string)
             .collect();
         std::fs::create_dir_all(user)?;

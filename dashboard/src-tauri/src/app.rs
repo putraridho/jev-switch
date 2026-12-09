@@ -332,6 +332,7 @@ pub fn run() {
             commands::mcp_add,
             commands::mcp_remove,
             commands::mcp_login,
+            commands::mcp_approve,
             commands::skills_list,
             commands::skills_preview,
             commands::skills_add,

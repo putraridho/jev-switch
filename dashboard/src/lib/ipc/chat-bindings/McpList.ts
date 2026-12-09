@@ -10,9 +10,14 @@ export type McpList = {
    */
   workspace: string;
   /**
-   * The project's `.mcp.json`, where `mcp_add` writes.
+   * The project's `.mcp.json`, where `mcp_add` writes a server without keys.
    */
   project_file: string;
+  /**
+   * False while the project has servers no check may start yet: `mcp_approve` without a
+   * name approves them as the file stands.
+   */
+  project_checkable: boolean;
   /**
    * The servers, in discovery order.
    */
