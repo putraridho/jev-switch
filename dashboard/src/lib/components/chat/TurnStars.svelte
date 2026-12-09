@@ -28,6 +28,7 @@
     cardWords,
     clusters,
     constellationLines,
+    linkOpacity,
     dust,
     neighbours,
     fitMarks,
@@ -188,8 +189,15 @@
     active === undefined ? null : neighbours(active.mark.index),
   );
   const dim = (index: number): boolean => lit !== null && !lit.has(index);
+  /** Phase names: every phase in the large view, the newest only in the rail. */
   const names = $derived(
-    phaseLabels(layout.phases, drawn, width, height, expanded ? 40 : 18),
+    phaseLabels(
+      expanded ? layout.phases : layout.phases.slice(-1),
+      drawn,
+      width,
+      height,
+      expanded ? 40 : 18,
+    ),
   );
   /** What the live region says: the focused mark's card. */
   const spoken = $derived(focused !== null && card ? cardWords(card) : "");
@@ -570,12 +578,6 @@
     >
       {#if width > 0 && height > 0}
         <svg {width} {height} viewBox="0 0 {width} {height}" aria-hidden="true">
-          <defs>
-            <radialGradient id="{uid}-halo">
-              <stop offset="0" class="halo-in" />
-              <stop offset="1" class="halo-out" />
-            </radialGradient>
-          </defs>
           <g class="dust" class:live>
             {#each specks as speck, i (i)}
               <circle cx={f(speck.x)} cy={f(speck.y)} r={f(speck.r)} />
@@ -628,6 +630,10 @@
                   line.x2,
                 )} {f(line.y2)}"
                 class:into={line.into}
+                class:cross={line.cross && !line.into}
+                stroke-opacity={f(
+                  linkOpacity(line, expanded ? "expanded" : "rail"),
+                )}
                 class:on={active !== undefined &&
                   (line.from === active.mark.index ||
                     line.to === active.mark.index)}
@@ -642,6 +648,7 @@
               class="phase"
               class:rail={!expanded}
               class:on={active?.mark.phase === name.phase}
+              class:now={live && name.phase === layout.phases.length - 1}
               class:dim={active !== undefined &&
                 active.mark.phase !== name.phase}
               x={f(name.at.x)}
@@ -650,15 +657,6 @@
               >{name.name}<tspan class="count" dx="4">{name.count}</tspan></text
             >
           {/each}
-          {#if running}
-            <circle
-              class="halo"
-              cx={f(running.at.x)}
-              cy={f(running.at.y)}
-              r={f(running.ext * (expanded ? 3.4 : 3))}
-              fill="url(#{uid}-halo)"
-            />
-          {/if}
           {#each drawn as d (keyOf(d.mark))}
             <g
               class="mark"
@@ -669,10 +667,9 @@
               transform={markTransform(d)}
               >{@render glyph(d.mark.kind, d.mark.r)}</g
             >
-            {#if d.mark.steps.length >= 3 && d.mark.kind !== "running"}
+            {#if expanded && d.mark.steps.length >= 3 && d.mark.kind !== "running"}
               <text
                 class="count"
-                class:rail={!expanded}
                 x={f(d.at.x + d.ext + 2)}
                 y={f(d.at.y - d.ext + 3)}>{d.mark.steps.length}</text
               >
@@ -860,35 +857,41 @@
   .phase.on {
     fill: var(--color-ink);
   }
+  .phase.now {
+    fill: var(--color-alert);
+  }
   .count {
     fill: var(--color-faint);
     font-family: var(--font-mono);
     font-size: var(--text-axis);
     font-style: normal;
   }
-  .count.rail {
-    font-size: var(--text-tiny);
-  }
-  /* Links: one dotted line from each mark to the next, fading in when it appears; while
-     the turn runs a soft pulse moves along them toward now. The link into the running
-     step is the accent. */
+  /* Links: one line from each mark to the next, fading in when it appears, older ones
+     fainter (their opacity comes with them). Inside a phase a fine solid line; between
+     phases a dotted arc (in the rail a finer, fainter solid one), on which a soft pulse
+     moves toward now while the turn runs. The link into the running step is the accent. */
   .lines path {
     fill: none;
     stroke: var(--color-ink);
-    stroke-opacity: 0.42;
-    stroke-width: 1.3;
+    stroke-width: 0.9;
     stroke-linecap: round;
-    stroke-dasharray: 0.01 3.4;
     transition:
       stroke-opacity 300ms var(--ease),
       opacity 300ms var(--ease);
     animation: fb-fade-in var(--duration-slow) var(--ease) both;
   }
-  .lines.rail path {
-    stroke-width: 1.1;
-    stroke-dasharray: 0.01 2.8;
+  .lines path.cross {
+    stroke-width: 1.2;
+    stroke-dasharray: 0.01 3.4;
   }
-  .lines.live path {
+  .lines.rail path {
+    stroke-width: 0.8;
+  }
+  .lines.rail path.cross {
+    stroke-width: 0.7;
+    stroke-dasharray: none;
+  }
+  .lines.live path.cross {
     animation:
       fb-fade-in var(--duration-slow) var(--ease) both,
       flow 2.6s linear infinite;
@@ -896,7 +899,8 @@
   .lines path.into {
     stroke: var(--color-alert);
     stroke-opacity: 0.9;
-    stroke-width: 1.6;
+    stroke-width: 1.1;
+    stroke-dasharray: none;
   }
   .lines path.on {
     stroke-opacity: 0.95;
@@ -916,11 +920,11 @@
   }
   .cluster circle {
     fill: var(--color-ink);
-    opacity: 0.32;
+    opacity: 0.2;
   }
   .cluster.hot circle {
     fill: var(--color-alert);
-    opacity: 0.55;
+    opacity: 0.45;
   }
   .cluster.swell {
     transform: scale(1.35);
@@ -938,13 +942,9 @@
     transition: opacity 300ms var(--ease);
   }
   .mark[data-kind="look"] path,
-  .legend-mark[data-kind="look"] path {
-    fill: var(--color-muted);
-  }
+  .legend-mark[data-kind="look"] path,
   .mark[data-kind="write"] path,
-  .legend-mark[data-kind="write"] path {
-    fill: var(--color-ink);
-  }
+  .legend-mark[data-kind="write"] path,
   .mark[data-kind="act"] path,
   .legend-mark[data-kind="act"] path {
     fill: var(--color-ink);
@@ -957,15 +957,14 @@
     stroke-linejoin: round;
   }
   .core {
-    fill: var(--color-ink);
+    fill: var(--color-alert);
   }
   .outline {
     fill: none;
     stroke: var(--color-alert);
     opacity: 0.9;
   }
-  .mark .outline,
-  .halo {
+  .mark .outline {
     animation: pulse 2.4s ease-in-out infinite;
   }
   @keyframes pulse {
@@ -976,28 +975,6 @@
     50% {
       opacity: 0.35;
     }
-  }
-  .halo-in {
-    stop-color: var(--color-ink);
-    stop-opacity: 0.14;
-  }
-  @media (prefers-color-scheme: dark) {
-    :global(:root:not([data-theme="light"])) .halo-in {
-      stop-opacity: 0.32;
-    }
-    :global(:root:not([data-theme="light"])) .lines path:not(.into, .on) {
-      stroke-opacity: 0.5;
-    }
-  }
-  :global(:root[data-theme="dark"]) .halo-in {
-    stop-opacity: 0.32;
-  }
-  :global(:root[data-theme="dark"]) .lines path:not(.into, .on) {
-    stroke-opacity: 0.5;
-  }
-  .halo-out {
-    stop-color: var(--color-ink);
-    stop-opacity: 0;
   }
   .fresh {
     animation: fb-fade-in var(--duration-base) var(--ease);
@@ -1161,12 +1138,11 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .mark .outline,
-    .halo,
     .phase,
     .fresh,
     .dust circle,
     .lines path,
-    .lines.live path,
+    .lines.live path.cross,
     .clusters.live .cluster circle:nth-child(3n + 1) {
       animation: none;
     }
@@ -1177,8 +1153,8 @@
       transition: none;
     }
   }
-  /* Forced colours: marks in CanvasText, a failure in Mark, lines and frame in GrayText,
-     no halo. */
+  /* Forced colours: marks in CanvasText, a failure and now in Mark, lines and frame in
+     GrayText. */
   @media (forced-colors: active) {
     .stars {
       --color-muted: CanvasText;
@@ -1193,9 +1169,6 @@
       stroke-opacity: 1;
     }
     .cluster {
-      display: none;
-    }
-    .halo {
       display: none;
     }
   }

@@ -60,8 +60,8 @@ export function sphereDots(n: number): Vec3[] {
 
 const GLOBE = sphereDots(GLOBE_DOTS);
 const GHOST = sphereDots(56);
-/** Dots on a globe's outline. */
-const RIM_DOTS = 48;
+/** A globe dot's half-size, as a share of the globe's radius. */
+const GLOBE_DOT = 0.075;
 
 /** How a globe looks: how many of its dots are filled, and the colours. */
 export type GlobeLook = {
@@ -70,7 +70,6 @@ export type GlobeLook = {
   ink: Vec3;
   accent: Vec3;
   empty: Vec3;
-  ground: Vec3;
   /** 0..1: how strongly the accent dots show (a live globe breathes). */
   breath: number;
 };
@@ -111,8 +110,8 @@ function globeDot(look: GlobeLook, k: number): DotLook {
 
 /**
  * A globe of 100 dots at `centre`: filled ink dots are the plan used, hollow dots what is
- * left, filled dots past 80 the accent. Behind it a disc of the ground hides the far side,
- * whose dots show smaller and faint; a dotted outline holds its shape.
+ * left, filled dots past 80 the accent. Airy, as the design draws it: small dots and no
+ * backing disc, the far side smaller and fainter, so the swarm shows through.
  */
 export function globe(
   out: Pass,
@@ -123,31 +122,16 @@ export function globe(
   spin: number,
 ): void {
   if (radius <= 0.01) return;
-  const dots = placed(GLOBE, view, centre, radius, spin);
-  const size = radius * 0.1;
-  for (const d of dots) {
-    if (d.facing >= 0) continue;
+  const size = radius * GLOBE_DOT;
+  for (const d of placed(GLOBE, view, centre, radius, spin)) {
+    const front = 0.35 + 0.65 * ((d.facing + 1) / 2);
     const look_: DotLook = globeDot(look, d.k);
     mark(
       out.data,
       d.p,
-      size * 0.75,
+      size * (0.7 + 0.3 * front) * (look_.hollow ? 0.9 : 1),
       view,
-      fade(look_.colour, 0.18),
-      look_.hollow,
-    );
-  }
-  mark(out.data, centre, radius * 1.08, view, rgba(look.ground, 0.92));
-  outline(out, view, centre, radius * 1.08, rgba(look.empty, 0.4), size * 0.22);
-  for (const d of dots) {
-    if (d.facing < 0) continue;
-    const look_: DotLook = globeDot(look, d.k);
-    mark(
-      out.data,
-      d.p,
-      size * (look_.hollow ? 0.88 : 1),
-      view,
-      look_.colour,
+      fade(look_.colour, (0.25 + 0.75 * front) * (look_.hollow ? 0.8 : 1)),
       look_.hollow,
     );
   }
@@ -172,34 +156,6 @@ export function ghostGlobe(
       rgba(colour, d.facing >= 0 ? 0.6 : 0.16),
       true,
     );
-}
-
-/** A circle of small dots in the screen plane around `centre`. */
-export function outline(
-  out: Pass,
-  view: View,
-  centre: Vec3,
-  radius: number,
-  colour: Rgba,
-  size: number,
-  count = RIM_DOTS,
-): void {
-  for (let i = 0; i < count; i++) {
-    const a = (i / count) * Math.PI * 2;
-    mark(
-      out.data,
-      add(
-        centre,
-        add(
-          scale(view.right, Math.cos(a) * radius),
-          scale(view.up, Math.sin(a) * radius),
-        ),
-      ),
-      size,
-      view,
-      colour,
-    );
-  }
 }
 
 /** A filled dot with a ring around it: you, or whatever works now. */

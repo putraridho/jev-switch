@@ -182,7 +182,6 @@ describe("3D geometry", () => {
       ink: [0, 0, 0],
       accent: [1, 0, 0],
       empty: [0.5, 0.5, 0.5],
-      ground: [1, 1, 1],
       breath: 1,
     };
     const out = pass();
@@ -190,8 +189,8 @@ describe("3D geometry", () => {
     const dots = marksOf(out.data).filter(
       (m) => m.colour.join() !== "1,1,1" && m.colour.join() !== "0.5,0.5,0.5",
     );
-    // 100 dots + the ground disc + the outline; of the dots, 86 filled, 6 in the accent.
-    expect(marks(out)).toBe(100 + 1 + 48);
+    // 100 dots and nothing behind them; of the dots, 86 filled, 6 in the accent.
+    expect(marks(out)).toBe(100);
     expect(dots.filter((m) => !m.hollow)).toHaveLength(86);
     expect(dots.filter((m) => m.colour.join() === "1,0,0")).toHaveLength(6);
   });

@@ -276,7 +276,7 @@ function splitRuns(steps: readonly Step[]): Step[][] {
   return out;
 }
 
-/** One mark on the plate: a run (expanded) or a group of runs (rail). */
+/** One mark on the plate: a run of steps of one family. */
 export type Mark = {
   /** Its place in time order (and the key the keyboard walks by). */
   index: number;
@@ -383,54 +383,16 @@ export function runTargets(
   });
 }
 
-/** The rail's marks: every run of one (phase, family) as one mark at their mean target;
- * failed and running stay their own. */
-export function railGroups(runs: readonly Mark[]): Mark[] {
-  const groups = new Map<
-    string,
-    { mark: Mark; steps: Step[]; x: number; y: number; k: number }
-  >();
-  for (const run of runs) {
-    const key =
-      run.kind === "failed" || run.kind === "running"
-        ? `x${String(run.index)}`
-        : `${String(run.phase)}:${run.kind}`;
-    const g = groups.get(key);
-    if (g) {
-      g.steps.push(...run.steps);
-      g.x += run.tx;
-      g.y += run.ty;
-      g.k += 1;
-    } else
-      groups.set(key, {
-        mark: run,
-        steps: [...run.steps],
-        x: run.tx,
-        y: run.ty,
-        k: 1,
-      });
-  }
-  return [...groups.values()]
-    .map((g) => ({
-      ...g.mark,
-      steps: g.steps,
-      tx: g.x / g.k,
-      ty: g.y / g.k,
-    }))
-    .sort((a, b) => (a.steps[0]?.index ?? 0) - (b.steps[0]?.index ?? 0))
-    .map((m, index) => ({ ...m, index }));
-}
-
 /** A mark's size in screen px (before zoom): by step count, failed and running fixed. */
 export function markRadius(
   mark: Pick<Mark, "kind" | "steps">,
   mode: Mode,
 ): number {
   const rail = mode === "rail";
-  if (mark.kind === "failed") return rail ? 4.2 : 6.2;
-  if (mark.kind === "running") return rail ? 2.8 : 4;
+  if (mark.kind === "failed") return rail ? 2.4 : 6.2;
+  if (mark.kind === "running") return rail ? 1.8 : 4;
   const n = Math.max(1, mark.steps.length);
-  return rail ? 2.6 + 1.15 * Math.sqrt(n - 1) : 3.6 + 1.7 * Math.sqrt(n - 1);
+  return rail ? 1.5 + 0.5 * Math.sqrt(n - 1) : 3.6 + 1.7 * Math.sqrt(n - 1);
 }
 
 /** How far a mark's ink reaches from its centre, for radius `r`. */
@@ -498,7 +460,7 @@ function relax(
 
 /** Collision padding (screen px) and plate margin per mode. */
 const COLLIDE = {
-  rail: { pad: 5, margin: 26 },
+  rail: { pad: 3, margin: 26 },
   expanded: { pad: 9, margin: 30 },
 } as const;
 
@@ -513,8 +475,8 @@ export function layoutMarks(
   mode: Mode,
 ): { phases: Phase[]; marks: Placed[] } {
   const phases = phasesOf(steps);
-  const runs = runTargets(runsOf(phases), phases.length);
-  const marks = mode === "rail" ? railGroups(runs) : runs;
+  // The rail draws the same marks as the large view, smaller (DESIGN: Flashboard 3D).
+  const marks = runTargets(runsOf(phases), phases.length);
   const placed = marks.map((m) => {
     const r = markRadius(m, mode);
     const ext = markExtent(m.kind, r);
@@ -583,7 +545,8 @@ export type Drawn = { mark: Placed; at: Point; ext: number };
 
 /** A link between two marks next to each other in time: a quadratic curve from (x1, y1)
  * through the control point (cx, cy) to (x2, y2). `from` and `to` are the marks' indexes;
- * `into` is the link into the running mark; `cross` joins two phases. */
+ * `into` is the link into the running mark; `cross` joins two phases; `age` is how late in
+ * the turn it is, 0 (the first phase) to 1 (the newest). */
 export type Link = {
   x1: number;
   y1: number;
@@ -595,7 +558,14 @@ export type Link = {
   to: number;
   into: boolean;
   cross: boolean;
+  age: number;
 };
+
+/** How strongly a link shows: older links fainter, so the turn reads left to right as one
+ * flow; a little stronger in the rail, whose lines are finer. */
+export function linkOpacity(l: Pick<Link, "age">, mode: Mode): number {
+  return (0.32 + 0.38 * l.age) * (mode === "rail" ? 1.15 : 1);
+}
 
 /** A point `u` (0..1) along a link's curve. */
 export function linkPoint(l: Link, u: number): Point {
@@ -624,11 +594,12 @@ function crossings(l: Link, drawn: readonly Drawn[]): number {
 
 /** The turn as one flow (DESIGN: Flashboard 3D, locked 8 Dec 2026; "lines are links"):
  * exactly one link between each pair of marks next to each other in time, across phases
- * too, trimmed `ext + 5` clear of both ends. A link within a phase is straight; one between
+ * too, trimmed `ext + 1.5` clear of both ends. A link within a phase is straight; one between
  * phases bows a little, to whichever side runs through the fewest other marks. Too short a
  * link is left out. */
 export function constellationLines(drawn: readonly Drawn[]): Link[] {
   const order = [...drawn].sort((a, b) => a.mark.index - b.mark.index);
+  const last = Math.max(1, ...order.map((d) => d.mark.phase));
   const out: Link[] = [];
   for (let k = 0; k < order.length - 1; k++) {
     const a = order[k];
@@ -637,9 +608,9 @@ export function constellationLines(drawn: readonly Drawn[]): Link[] {
     const dx = b.at.x - a.at.x;
     const dy = b.at.y - a.at.y;
     const d = Math.hypot(dx, dy);
-    const ga = a.ext + 5;
-    const gb = b.ext + 5;
-    if (d < ga + gb + 3) continue;
+    const ga = a.ext + 1.5;
+    const gb = b.ext + 1.5;
+    if (d < ga + gb + 2) continue;
     const ux = dx / d;
     const uy = dy / d;
     const x1 = a.at.x + ux * ga;
@@ -656,6 +627,7 @@ export function constellationLines(drawn: readonly Drawn[]): Link[] {
       to: b.mark.index,
       into: b.mark.kind === "running",
       cross,
+      age: b.mark.phase / last,
     };
     const bows = cross ? [0.22, -0.22, 0.4, -0.4, 0] : [0];
     const links = bows.map((bow): Link => ({
