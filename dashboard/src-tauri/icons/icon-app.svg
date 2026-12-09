@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <!-- macOS app icon: the icon.svg artwork on Apple's grid (an 824px rounded square, 100px margin) -->
+  <!-- The app icon on every system: the icon.svg mark on Apple's grid (an 824px rounded square,
+       100px margin). Regenerate the PNG, .ico and .icns files with `pnpm exec tauri icon`. -->
   <defs>
     <clipPath id="tile">
       <rect x="100" y="100" width="824" height="824" rx="185"/>
