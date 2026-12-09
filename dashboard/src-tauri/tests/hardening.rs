@@ -78,6 +78,7 @@ fn capabilities_are_exactly_the_event_listeners_and_the_commands() {
             "allow-mcp-add",
             "allow-mcp-remove",
             "allow-mcp-login",
+        "allow-mcp-approve",
             "allow-skills-list",
             "allow-skills-preview",
             "allow-skills-add",

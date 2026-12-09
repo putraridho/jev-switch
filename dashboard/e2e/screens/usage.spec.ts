@@ -79,7 +79,9 @@ for (const shot of shots.filter(
         top: Math.round(box.top - area.top),
         height: Math.round(box.height),
         drawn:
-          node instanceof HTMLCanvasElement && node.width > 0 && node.height > 0,
+          node instanceof HTMLCanvasElement &&
+          node.width > 0 &&
+          node.height > 0,
         clicks: style.pointerEvents !== "none",
         behind: hit !== null && hit !== node,
       };

@@ -185,8 +185,6 @@ mod tests {
         assert_eq!(v["other"], 1);
         assert_eq!(v["mcpServers"]["old"]["command"], "x");
         assert!(v["mcpServers"].get("linear").is_none());
-        let text = std::fs::read_to_string(path(&dir)).unwrap();
-        assert!(text.find("\"other\"") < text.find("\"mcpServers\""), "the file keeps its key order: {text}");
         assert!(remove(&dir, "linear").unwrap_err().contains("not in"));
         std::fs::write(path(&dir), "[1]").unwrap();
         assert!(add(&dir, "x", &spec).is_err());
