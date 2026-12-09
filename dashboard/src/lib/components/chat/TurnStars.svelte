@@ -2,10 +2,13 @@
      plate in a faint frame, time running left to right. Consecutive steps of one family
      merge into one mark sized by how many steps it holds: a circle to look, a square to
      write, a triangle to act; a failed step is a red triangle, and the running step is the
-     only mark with a soft pulsing halo. Each phase is one short, thin constellation; phases
-     alternate above and below an undrawn curve. The expanded view adds the constellation
-     lines, "start" and "now", and the hovered phase's name. Deterministic: the same turn
-     always draws the same plate (chat/starmap.ts).
+     only mark with a soft pulsing halo. Each mark sits in a small cluster of dust sized by
+     its steps, and exactly one dotted line links each mark to the next in time, across
+     phases too ("lines are links", DESIGN: Flashboard 3D, locked 8 Dec 2026), with a soft
+     pulse moving toward now while the turn runs and the link into the running step in red.
+     Phases alternate above and below an undrawn curve. Hovering a mark swells its cluster,
+     lights its two links and its phase name, and fades everything else to about a third
+     over 0.3 s. Deterministic: the same turn always draws the same plate (chat/starmap.ts).
 
      A card shows on hover, keyboard focus or tap. Zoom with the wheel, a pinch, the − and +
      buttons or the − and + keys; drag to pan; Shift-drag, the rotate button or R to rotate;
@@ -23,8 +26,10 @@
     cardOf,
     cardSpot,
     cardWords,
+    clusters,
     constellationLines,
     dust,
+    neighbours,
     fitMarks,
     hitTest,
     phaseLabels,
@@ -165,6 +170,7 @@
     }),
   );
   const lines = $derived(constellationLines(drawn));
+  const specksOf = $derived(clusters(drawn));
   /** The frame's inset from the plate's edge. */
   const m = $derived(expanded ? 14 : 7);
   const specks = $derived(dust(width, height));
@@ -177,6 +183,11 @@
   const card = $derived(
     active ? cardOf(active.mark, layout.phases, steps.length) : null,
   );
+  /** What a hover lights: the active mark and the marks either side of it in time. */
+  const lit = $derived(
+    active === undefined ? null : neighbours(active.mark.index),
+  );
+  const dim = (index: number): boolean => lit !== null && !lit.has(index);
   const names = $derived(
     phaseLabels(layout.phases, drawn, width, height, expanded ? 40 : 18),
   );
@@ -589,14 +600,40 @@
             y={height - m - 7}
             text-anchor="end">now</text
           >
-          <g class="lines" class:rail={!expanded}>
-            {#each lines as line, i (`${String(line.x1)}:${String(line.y1)}:${String(i)}`)}
-              <line
-                x1={f(line.x1)}
-                y1={f(line.y1)}
-                x2={f(line.x2)}
-                y2={f(line.y2)}
-                pathLength="1"
+          <g class="clusters" class:live>
+            {#each drawn as d (keyOf(d.mark))}
+              <g transform="translate({f(d.at.x)} {f(d.at.y)})"
+                ><g
+                  class="cluster"
+                  class:hot={d.mark.kind === "running" ||
+                    d.mark.kind === "failed"}
+                  class:dim={dim(d.mark.index)}
+                  class:swell={active?.mark.index === d.mark.index}
+                >
+                  {#each specksOf.filter((c) => c.mark === d.mark.index) as c, i (i)}
+                    <circle
+                      cx={f(c.dx * d.ext * 0.9)}
+                      cy={f(c.dy * d.ext * 0.9)}
+                      r={f(c.r * (expanded ? 1.2 : 1))}
+                    />
+                  {/each}
+                </g></g
+              >
+            {/each}
+          </g>
+          <g class="lines" class:rail={!expanded} class:live>
+            {#each lines as line (`${String(line.from)}:${String(line.to)}`)}
+              <path
+                d="M{f(line.x1)} {f(line.y1)} Q{f(line.cx)} {f(line.cy)} {f(
+                  line.x2,
+                )} {f(line.y2)}"
+                class:into={line.into}
+                class:on={active !== undefined &&
+                  (line.from === active.mark.index ||
+                    line.to === active.mark.index)}
+                class:dim={active !== undefined &&
+                  line.from !== active.mark.index &&
+                  line.to !== active.mark.index}
               />
             {/each}
           </g>
@@ -605,6 +642,8 @@
               class="phase"
               class:rail={!expanded}
               class:on={active?.mark.phase === name.phase}
+              class:dim={active !== undefined &&
+                active.mark.phase !== name.phase}
               x={f(name.at.x)}
               y={f(name.at.y + 4)}
               text-anchor="middle"
@@ -624,6 +663,7 @@
             <g
               class="mark"
               class:fresh={fresh.has(keyOf(d.mark))}
+              class:dim={dim(d.mark.index)}
               data-kind={d.mark.kind}
               data-mark={d.mark.index}
               transform={markTransform(d)}
@@ -829,22 +869,73 @@
   .count.rail {
     font-size: var(--text-tiny);
   }
-  /* A phase's line draws itself on when it appears (and when a step joins it). */
-  .lines line {
+  /* Links: one dotted line from each mark to the next, fading in when it appears; while
+     the turn runs a soft pulse moves along them toward now. The link into the running
+     step is the accent. */
+  .lines path {
+    fill: none;
     stroke: var(--color-ink);
-    stroke-opacity: 0.3;
-    stroke-width: 0.75;
+    stroke-opacity: 0.42;
+    stroke-width: 1.3;
     stroke-linecap: round;
-    stroke-dasharray: 1;
-    animation: draw-on var(--duration-slow) var(--ease) both;
+    stroke-dasharray: 0.01 3.4;
+    transition:
+      stroke-opacity 300ms var(--ease),
+      opacity 300ms var(--ease);
+    animation: fb-fade-in var(--duration-slow) var(--ease) both;
   }
-  .lines.rail line {
-    stroke-width: 0.6;
+  .lines.rail path {
+    stroke-width: 1.1;
+    stroke-dasharray: 0.01 2.8;
   }
-  @keyframes draw-on {
-    from {
-      stroke-dashoffset: 1;
+  .lines.live path {
+    animation:
+      fb-fade-in var(--duration-slow) var(--ease) both,
+      flow 2.6s linear infinite;
+  }
+  .lines path.into {
+    stroke: var(--color-alert);
+    stroke-opacity: 0.9;
+    stroke-width: 1.6;
+  }
+  .lines path.on {
+    stroke-opacity: 0.95;
+  }
+  @keyframes flow {
+    to {
+      stroke-dashoffset: -13.6;
     }
+  }
+  /* Clusters: a little dust round every mark; the running and the failed ones warm. */
+  .cluster {
+    transform-box: view-box;
+    transform-origin: 0 0;
+    transition:
+      opacity 300ms var(--ease),
+      transform 300ms var(--ease);
+  }
+  .cluster circle {
+    fill: var(--color-ink);
+    opacity: 0.32;
+  }
+  .cluster.hot circle {
+    fill: var(--color-alert);
+    opacity: 0.55;
+  }
+  .cluster.swell {
+    transform: scale(1.35);
+  }
+  .clusters.live .cluster circle:nth-child(3n + 1) {
+    animation: twinkle 3.2s ease-in-out infinite;
+  }
+  /* Hover: what is not the hovered mark, its two links or its phase fades to a third. */
+  .dim,
+  .lines path.dim {
+    opacity: 0.32;
+  }
+  .mark,
+  .phase {
+    transition: opacity 300ms var(--ease);
   }
   .mark[data-kind="look"] path,
   .legend-mark[data-kind="look"] path {
@@ -894,15 +985,15 @@
     :global(:root:not([data-theme="light"])) .halo-in {
       stop-opacity: 0.32;
     }
-    :global(:root:not([data-theme="light"])) .lines line {
-      stroke-opacity: 0.28;
+    :global(:root:not([data-theme="light"])) .lines path:not(.into, .on) {
+      stroke-opacity: 0.5;
     }
   }
   :global(:root[data-theme="dark"]) .halo-in {
     stop-opacity: 0.32;
   }
-  :global(:root[data-theme="dark"]) .lines line {
-    stroke-opacity: 0.28;
+  :global(:root[data-theme="dark"]) .lines path:not(.into, .on) {
+    stroke-opacity: 0.5;
   }
   .halo-out {
     stop-color: var(--color-ink);
@@ -1074,8 +1165,16 @@
     .phase,
     .fresh,
     .dust circle,
-    .lines line {
+    .lines path,
+    .lines.live path,
+    .clusters.live .cluster circle:nth-child(3n + 1) {
       animation: none;
+    }
+    .cluster,
+    .mark,
+    .phase,
+    .lines path {
+      transition: none;
     }
   }
   /* Forced colours: marks in CanvasText, a failure in Mark, lines and frame in GrayText,
@@ -1089,9 +1188,12 @@
       --color-rule: GrayText;
       --color-faint: GrayText;
     }
-    .lines line {
+    .lines path {
       stroke: var(--color-rule);
       stroke-opacity: 1;
+    }
+    .cluster {
+      display: none;
     }
     .halo {
       display: none;

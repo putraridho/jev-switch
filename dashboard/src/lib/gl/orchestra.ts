@@ -19,6 +19,15 @@ import {
   type Tag,
 } from "./night";
 import type { Palette } from "./palette";
+import {
+  FIELD,
+  dustField,
+  glows,
+  sheaf,
+  shell,
+  strandPoint,
+  swarmAt,
+} from "./dust";
 
 /** Where a worker stands. */
 export type WorkerState = "running" | "done" | "failed";
@@ -49,6 +58,12 @@ export const ORCHESTRA_TARGET: Vec3 = [-0.8, 1, 0.8];
 export const ORCHESTRA_VIEW = { yaw: 0.3, pitch: 0.66, distance: 24 } as const;
 /** How fast the moons drift round while a worker runs, in radians per second. */
 export const DRIFT = 0.12;
+
+/** The swarm round the planner, a cluster round each worker, and a running worker's stream. */
+const PLANNER_SWARM = shell(21, 700);
+const CLUSTER = shell(23, 220);
+const STREAM = sheaf(29, 30, 0.6, 0.35, 0.15);
+const STREAM_DOTS = 40;
 
 /** Where the `i`-th of `n` moons is, the orbit turned by `spin` radians. */
 export function moonAt(i: number, n: number, spin: number): Vec3 {
@@ -89,6 +104,67 @@ export function orchestra(
     () => 0.03,
     () => rgba(t.faint, 0.55),
   );
+
+  // The dense layer: the field, the planner's swarm (warm while it plans), a cluster per
+  // worker (warm while it runs or after it failed) and a stream into each running one.
+  const glow = glows(palette);
+  const dense = pass(glow);
+  const strength = glow ? 0.75 : 0.45;
+  dustField(
+    dense,
+    view,
+    FIELD,
+    t.ink,
+    t.alert,
+    (glow ? 0.85 : 0.5) * easeOut(motion.intro * 1.2),
+    spin / DRIFT,
+  );
+  swarmAt(
+    dense,
+    view,
+    PLANNER_SWARM,
+    PLANNER,
+    1.05 * grow(1),
+    spin * 2,
+    t.ink,
+    t.alert,
+    strength,
+    0.03,
+    (s) => s.ph < 2.6,
+    spin / DRIFT,
+  );
+  list.forEach((worker, i) => {
+    const p = moonAt(i, n, spin);
+    const hot = worker.state !== "done";
+    const running = worker.state === "running";
+    swarmAt(
+      dense,
+      view,
+      running ? CLUSTER : CLUSTER.slice(0, 120),
+      p,
+      0.32 * grow(2 + i) * (running ? 1 + 0.18 * (motion.breath - 0.5) : 1),
+      spin * 3,
+      t.ink,
+      t.alert,
+      strength * 0.9,
+      0.028,
+      () => hot,
+      spin / DRIFT,
+    );
+    if (!running || easeOut(motion.intro * 1.2 - 0.6 - i * 0.12) < 1) return;
+    for (const strand of STREAM)
+      for (let k = 0; k < STREAM_DOTS; k++) {
+        const u = (k / STREAM_DOTS + strand.ph + motion.pulse + i * 0.37) % 1;
+        const head = Math.pow(u, 6);
+        mark(
+          dense.data,
+          strandPoint(PLANNER, p, strand, u),
+          0.03 + head * 0.06,
+          view,
+          rgba(t.alert, (0.4 + head * 0.5) * (glow ? 1 : 0.8)),
+        );
+      }
+  });
 
   const paths = pass();
   dotted(
@@ -170,7 +246,7 @@ export function orchestra(
   });
 
   return {
-    picture: { ground: t.ground, passes: [ground, paths, bodies] },
+    picture: { ground: t.ground, passes: [ground, dense, paths, bodies] },
     tags,
   };
 }

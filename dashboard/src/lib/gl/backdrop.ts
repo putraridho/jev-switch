@@ -1,15 +1,19 @@
-// The ambient backdrop's model (behind the top of Usage): a field of the waffle's own dots,
-// filled and hollow, small and crisp, at three depths (near ones larger) drifting slowly.
-// Dots turn to the accent colour as the busiest plan fills, most near the top, and fade
-// into the page toward the bottom so the meters under it keep their contrast. Pure.
+// The ambient backdrop's model (behind the top of Usage; DESIGN: Flashboard 3D, locked 8 Dec
+// 2026): thousands of the waffle's own dots, filled and hollow, in real perspective, drifting
+// toward you and wrapping round; sheaves of dotted threads sweeping across; and a knot above
+// the page that the threads pour into as the busiest plan nears its limit. Dots turn to the
+// accent colour as the plan fills, most near the top, and fade into the page toward the
+// bottom so the meters under it keep their contrast. On a dark page the dots add up to
+// light (a glow pass). Pure.
 
 import type { Snapshot } from "../ipc/bindings/Snapshot";
+import { gaussian, glows, seeded } from "./dust";
 import { mark, pass, rgba, type Picture } from "./geometry";
-import { clamp, viewFrom, type Vec3, type View } from "./math";
+import { clamp, project, viewFrom, type Vec3, type View } from "./math";
 import type { Palette } from "./palette";
 
 /** Dots in the field. */
-export const PARTICLES = 320;
+export const PARTICLES = 2400;
 /** The backdrop's frame interval while it moves: 30 fps is plenty for a slow drift. */
 export const FRAME_MS = 33;
 /** The moment a still frame shows (and motion starts from): the discs well spread. */
@@ -57,17 +61,54 @@ export function backdropView(aspect: number): View {
   return viewFrom([0, 0, 30], [0, 0, 0], aspect, 0.8);
 }
 
-/** The three depths: how far forward, how large, how strong. */
-const LAYERS = [
-  { z: 8, size: 0.2, alpha: 0.5 },
-  { z: 0, size: 0.14, alpha: 0.55 },
-  { z: -10, size: 0.12, alpha: 0.5 },
-] as const;
+/** How deep the dust tunnel runs, and how fast it drifts toward you (units per second). */
+const DEPTH = 40;
+const DRIFT = 1.6;
+/** Where the camera sits; the tunnel runs from just in front of it back `DEPTH`. */
+const EYE_Z = 30;
+/** The knot: above the page, where the threads gather as the busiest plan fills. */
+const KNOT: Vec3 = [-1, 3.4, EYE_Z - 13];
+const KNOT_DUST = (() => {
+  const rnd = seeded(5);
+  return [...Array<number>(500).keys()].map(() => {
+    const k = 1.4 * Math.abs(gaussian(rnd));
+    const v: Vec3 = [
+      gaussian(rnd) * k,
+      gaussian(rnd) * 0.6 * k,
+      gaussian(rnd) * k,
+    ];
+    return {
+      v,
+      s: 0.5 + rnd(),
+      ph: rnd() * Math.PI * 2,
+    };
+  });
+})();
+/** The threads: where each starts across the band, how deep, how it bends, its phase and speed. */
+const THREADS = (() => {
+  const rnd = seeded(9);
+  return [...Array<number>(70).keys()].map(() => ({
+    y0: (rnd() - 0.7) * 10,
+    z0: 8 + rnd() * 26,
+    bend: gaussian(rnd),
+    ph: rnd(),
+    sp: 0.03 + rnd() * 0.05,
+  }));
+})();
+const THREAD_DOTS = 90;
+
+/** A point given as the tunnel's own coordinates (x right, y down, z depth from the eye),
+ * in the scene. A little lift with depth keeps the busy part toward the top. */
+const placed = (x: number, y: number, z: number): Vec3 => [
+  x,
+  -y + z * 0.068,
+  EYE_Z - z,
+];
 
 /**
  * The field at time `t` seconds (a fixed time for a still frame), seen through `view` on a
  * canvas of `aspect` (width / height). One in three dots is hollow, like the waffle's
- * empty cells; a dot is either the faint tone or, as the plan warms, the accent.
+ * empty cells; a dot is either the ink or, as the plan warms, the accent.
  */
 export function backdrop(
   field: readonly Vec3[],
@@ -77,34 +118,90 @@ export function backdrop(
   view: View,
   aspect: number,
 ): Picture {
-  const dots = pass();
-  const spanX = 27 * aspect;
+  const glow = glows(palette);
+  const dots = pass(glow);
+  const strength = glow ? 1 : 0.65;
+  const heat = clamp(heatBp, 0, 10000) / 10000;
+  const spanX = 60 * Math.max(1, aspect / 3);
+  /** How high on the canvas a point lands, 0 bottom .. 1 top; null off it. */
+  const height = (p: Vec3): number | null => {
+    const q = project(view.matrix, p, 1, 1);
+    return q === null ? null : 1 - q.y;
+  };
+  const dot = (
+    p: Vec3,
+    size: number,
+    warm: boolean,
+    alpha: number,
+    hollow = false,
+  ): void => {
+    const sy = height(p);
+    if (sy === null) return;
+    const depth = clamp(1.4 - (EYE_Z - p[2]) / DEPTH, 0.2, 1);
+    mark(
+      dots.data,
+      p,
+      size,
+      view,
+      rgba(warm ? palette.alert : palette.ink, alpha * presence(sy) * depth),
+      hollow,
+    );
+  };
+
+  // Dust drifting toward you; warm from the top as the plan fills.
   field.forEach((seed, i) => {
-    const layer = LAYERS[i % 3];
-    if (layer === undefined) return;
     const sx: number = seed[0];
     const sy: number = seed[1];
     const sz: number = seed[2];
-    const phase = i * 1.7;
-    const drift = 1.2 - (i % 3) * 0.35;
-    const x =
-      (sx - 0.5) * spanX * (1 + (8 - layer.z) * 0.03) +
-      Math.sin(t * 0.07 + phase) * drift;
-    const y = (sy - 0.5) * 22 + Math.cos(t * 0.09 + phase * 0.6) * drift * 0.5;
-    const height = clamp((y + 11) / 22, 0, 1);
-    // A dot is warm or not: no in-between tints, the waffle has two colours.
-    const warm = warmth(heatBp, height) > 0.35 + sz * 0.6;
-    mark(
-      dots.data,
-      [x, y, layer.z],
-      layer.size * (0.75 + sz * 0.6),
-      view,
-      rgba(
-        warm ? palette.alert : palette.faint,
-        layer.alpha * presence(height),
-      ),
+    const z = ((((sz * DEPTH - t * DRIFT) % DEPTH) + DEPTH) % DEPTH) + 0.6;
+    const p = placed((sx - 0.5) * spanX, (sy - 0.5) * 22, z);
+    const r = (sx * 7.31 + sy * 3.17) % 1;
+    const at = height(p);
+    const warm =
+      at !== null && warmth(heatBp, clamp(at, 0, 1)) > 0.35 + r * 0.6;
+    const big = i % 20 === 0 ? 2.2 : 0.6 + r * 1.1;
+    dot(
+      p,
+      (big * 1.6) / 40,
+      warm,
+      0.7 * strength * (0.7 + 0.3 * Math.sin(t * 1.5 + i)),
       i % 3 === 1,
     );
   });
+  // Threads across the band, pulled toward the knot as the plan fills.
+  for (const s of THREADS)
+    for (let k = 0; k < THREAD_DOTS; k++) {
+      const u = (k / THREAD_DOTS + s.ph + t * s.sp) % 1;
+      const x = -34 + u * 68;
+      const pull = heat * heat * Math.exp(-((x - KNOT[0]) ** 2) / 90);
+      const y =
+        s.y0 + Math.sin(u * 3.1 + s.bend) * 1.6 + (-KNOT[1] - s.y0) * pull;
+      const z = s.z0 + (EYE_Z - KNOT[2] - s.z0) * pull;
+      dot(
+        placed(x, y, z),
+        1.6 / 40,
+        pull > 0.4,
+        (0.22 + 0.6 * pull) * strength,
+      );
+    }
+  // The knot: dense, breathing, only as hot as the plan.
+  const breath = 1 + 0.12 * Math.sin(t * 3);
+  const knot = 0.7 * heat * heat * strength;
+  if (knot > 0.005)
+    for (const d of KNOT_DUST) {
+      const a = (t * 0.4 + d.ph) * 0.3;
+      const cs = Math.cos(a);
+      const sn = Math.sin(a);
+      dot(
+        [
+          KNOT[0] + (d.v[0] * cs - d.v[2] * sn) * breath,
+          KNOT[1] - d.v[1] * breath,
+          KNOT[2] + (d.v[0] * sn + d.v[2] * cs) * breath,
+        ],
+        (d.s * 1.4) / 40,
+        heat > 0.8,
+        knot,
+      );
+    }
   return { ground: null, passes: [dots] };
 }

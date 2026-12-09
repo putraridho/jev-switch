@@ -12,10 +12,13 @@ import {
   cardOf,
   cardSpot,
   constellationLines,
+  linkPoint,
   dust,
   fitMarks,
   fitView,
   fromScreen,
+  clusters,
+  neighbours,
   hitTest,
   labelSpot,
   layoutMarks,
@@ -252,29 +255,47 @@ describe("layout", () => {
     expect(markExtent("act", 4)).toBeCloseTo(5.4);
   });
 
-  it("joins only marks of one phase, trimmed clear of each mark", () => {
+  it("links each mark to the next in time, clear of every mark", () => {
     const marks = layoutMarks(big, "expanded").marks;
     const drawn = drawnAt(marks, "expanded");
     const lines = constellationLines(drawn);
-    expect(lines.length).toBeGreaterThan(15);
-    for (const l of lines)
-      for (const d of drawn) {
-        // Distance from the mark centre to the segment.
-        const dx = l.x2 - l.x1;
-        const dy = l.y2 - l.y1;
-        const k = Math.max(
-          0,
-          Math.min(
-            1,
-            ((d.at.x - l.x1) * dx + (d.at.y - l.y1) * dy) / (dx * dx + dy * dy),
-          ),
-        );
-        const dist = Math.hypot(
-          d.at.x - (l.x1 + k * dx),
-          d.at.y - (l.y1 + k * dy),
-        );
-        expect(dist).toBeGreaterThan(d.ext);
-      }
+    // One link per pair of marks next to each other in time, across phases too.
+    expect(lines.length).toBeGreaterThan(drawn.length * 0.8);
+    expect(lines.length).toBeLessThan(drawn.length);
+    expect(lines.some((l) => l.cross)).toBe(true);
+    for (const l of lines) {
+      expect(l.to).toBe(l.from + 1);
+      for (const d of drawn)
+        for (let s = 0; s <= 20; s++) {
+          const p = linkPoint(l, s / 20);
+          expect(Math.hypot(d.at.x - p.x, d.at.y - p.y)).toBeGreaterThan(d.ext);
+        }
+    }
+  });
+
+  it("lights a mark and the ones either side of it in time on hover", () => {
+    expect([...neighbours(4)].sort()).toEqual([3, 4, 5]);
+  });
+
+  it("gathers dust round every mark, more for more steps, the same every time", () => {
+    const drawn = drawnAt(layoutMarks(big, "expanded").marks, "expanded");
+    const specks = clusters(drawn);
+    expect(clusters(drawn)).toEqual(specks);
+    const count = (i: number) => specks.filter((c) => c.mark === i).length;
+    for (const d of drawn) {
+      expect(count(d.mark.index)).toBeGreaterThan(0);
+      for (const c of specks.filter((s) => s.mark === d.mark.index))
+        expect(Math.hypot(c.dx, c.dy)).toBeGreaterThanOrEqual(1.5);
+    }
+    const byLength = [...drawn].sort(
+      (a, b) => a.mark.steps.length - b.mark.steps.length,
+    );
+    const few = byLength[0];
+    const many = byLength[byLength.length - 1];
+    if (!few || !many) throw new Error("marks");
+    expect(count(many.mark.index)).toBeGreaterThanOrEqual(
+      count(few.mark.index),
+    );
   });
 
   it("puts a phase name clear of every mark and of the card", () => {
