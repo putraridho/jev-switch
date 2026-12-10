@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Leftover orchestration configs are cleaned up.** Each orchestrated session left an `mcp-delegate-*.json` file in the state folder that nothing removed. When the delegate server starts it now deletes those of jev-code processes that have ended, and jev-claude's once they are a day old. The guide's Logs section also says how the `.jsonl` logs rotate.
+
 - **Deleting a session is all or nothing.** A session, its search text and its tags now go in one database transaction, so a crash partway can no longer leave a session search can't find or tags with no session. Cleaning up old sessions deletes them together the same way.
 - **Resuming reads less.** Finding the latest session of a folder (`-c`, the startup offer) now stops at the first match instead of reading every saved session of the folder, and keeping the newest 200 reads only their keys.
 

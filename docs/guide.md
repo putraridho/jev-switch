@@ -1041,6 +1041,12 @@ with a message saying no one is there to answer.
 signals, attempt number and failover notes). A crash writes a short note to
 `<state dir>/panic.log`; the terminal is restored first and no Rust message is printed.
 
+The `.jsonl` logs in the state folder keep one old copy each: when a log reaches 50 MB it is
+renamed to `<name>.1`, replacing the previous `.1`, and a new one starts, so anything older
+than that copy is gone. `JEV_LOG_MAX_MB` changes the size (`0` turns rotation off). Leftover
+orchestration configs (`mcp-delegate-*.json`) are removed when the delegate server next
+starts: those of a jev-code process that has ended, and jev-claude's once a day old.
+
 Provider names, tiers and context windows in the catalog come from the vendors' pages as of
 2026-12-01; how each task's models are ordered is below.
 
