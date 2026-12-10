@@ -4,6 +4,9 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Deleting a session is all or nothing.** A session, its search text and its tags now go in one database transaction, so a crash partway can no longer leave a session search can't find or tags with no session. Cleaning up old sessions deletes them together the same way.
+- **Resuming reads less.** Finding the latest session of a folder (`-c`, the startup offer) now stops at the first match instead of reading every saved session of the folder, and keeping the newest 200 reads only their keys.
+
 - **`scripts/orch_report.py` reports on jev-code's workers.** It now reads `orchestration.jsonl` too: how many worker attempts there were, how each landed (tests passed, sent back for review, report only), failures by kind, which models ran them and the median time.
 
 ## 1.46.0
