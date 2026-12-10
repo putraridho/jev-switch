@@ -8,16 +8,16 @@
 06-approval-light | --sample --theme light --page chat --peek 1
 usage-wide-light | --sample --theme light --page usage
 detail-wide-light | --sample --theme light --provider claude --size 1024x768
-detail-failed-wide-light | --scenario history-failed --theme light --provider claude --size 1024x768
+detail-failed-wide-light | --scenario history-failed --theme light --provider claude --size 1024x800
 detail-wide-dark | --sample --theme dark --provider claude --size 1024x768
-usage-1024-light | --sample --theme light --page usage --size 1024x768
-usage-720-light | --sample --theme light --page usage --size 720x800
-usage-480-light | --sample --theme light --page usage --size 480x895
+usage-1024-light | --sample --theme light --page usage --size 1024x777
+usage-720-light | --sample --theme light --page usage --size 720x854
+usage-480-light | --sample --theme light --page usage --size 480x875
 usage-480-dark | --sample --theme dark --page usage --size 480x875
 detail-720-light | --sample --theme light --provider claude --size 720x957
 detail-480-light | --sample --theme light --provider claude --size 480x817
 usage-stale-wide-light | --scenario stale --theme light --page usage --size 1024x797
-usage-error-wide-light | --scenario error --theme light --page usage --size 1024x797
+usage-error-wide-light | --scenario error --theme light --page usage --size 1024x837
 usage-elapsed-wide-light | --scenario elapsed-refreshing --theme light --page usage --size 1024x774
 first-run-wide-light | --scenario first-run --theme light --page usage --size 1024x789
 first-run-compact-light | --scenario first-run --theme light --page usage --size 480x720
@@ -38,7 +38,7 @@ settings-diagnostics-1440-light | --sample --theme light --settings diagnostics 
 usage-320-light | --sample --theme light --page usage --size 320x905
 usage-519-light | --sample --theme light --page usage --size 519x875
 usage-520-light | --sample --theme light --page usage --size 520x798
-detail-failed-compact-light | --scenario history-failed --theme light --provider claude --size 480x837
+detail-failed-compact-light | --scenario history-failed --theme light --provider claude --size 480x1033
 state-providers-wide-light | --scenario provider-states --theme light --page usage --size 1024x640
 usage-899-light | --sample --theme light --page usage --size 899x866
 usage-900-light | --sample --theme light --page usage --size 900x744
@@ -108,15 +108,15 @@ chat-failed-compact-light | --chat failed --theme light --size 360x760
 chat-resizable-wide-light | --chat conversation --theme light --size 1440x900
 settings-mcp-detail-720-light | --sample --theme light --settings mcp-detail --size 720x800
 settings-skills-detail-1440-light | --sample --theme light --settings skills-detail --size 1440x896
-setup-install-light | --sample --theme light --settings providers-card-install --size 332x426
-setup-signin-light | --sample --theme light --settings providers-card-signin --size 332x471
+setup-install-light | --sample --theme light --settings providers-card-install --size 332x386
+setup-signin-light | --sample --theme light --settings providers-card-signin --size 332x431
 # 3d-r1-dark | (example) target/debug/examples/routing --theme dark --live claude --at 0.9 --size 1280x800 (top 800 px of the canvas frame; 0.40%)
 # 3d-t1-dark | (example) target/debug/examples/routing --scene turn --theme dark --live claude --at 6 --size 1280x800 (top 800 px; 1.30%)
-kb-palette-typing-dark-mac | --sample --theme dark --page chat --peek 2 --platform mac --palette rel
-kb-palette-open-light-linux | --sample --theme light --page chat --peek 2 --platform linux --palette _
-kb-cheatsheet-dark-mac | --sample --theme dark --page chat --peek 2 --platform mac --cheatsheet on
-kb-cheatsheet-light-linux | --sample --theme light --page chat --peek 2 --platform linux --cheatsheet on
-setup-key-light | --sample --theme light --settings providers-card-key --size 332x460
+kb-palette-typing-dark-mac | --sample --theme dark --page chat --peek 3 --platform mac --palette rel
+kb-palette-open-light-linux | --sample --theme light --page chat --peek 3 --platform linux --palette _
+kb-cheatsheet-dark-mac | --sample --theme dark --page chat --peek 3 --platform mac --cheatsheet on
+kb-cheatsheet-light-linux | --sample --theme light --page chat --peek 3 --platform linux --cheatsheet on
+setup-key-light | --sample --theme light --settings providers-card-key --size 332x420
 setup-sheet-signin-720-light | --sample --theme light --settings providers-setup-signin --size 720x800
 changes-all-light | --changes all --theme light --page chat --size 1440x900
 changes-commit-light | --changes commit --theme light --page chat --size 1440x900
@@ -135,13 +135,13 @@ outline-o5-wide-light | --chat turns-open --theme light --size 1024x800
 outline-o6-sheet-light | --chat turns-sheet --theme light --size 360x760
 outline-o7-sheet-dark | --chat turns-sheet --theme dark --size 360x760
 outline-o8-compact-light | --chat turns --theme light --size 360x760
-settings-mcp-add-1440-light | --sample --theme light --settings mcp-add --size 1440x984
-settings-mcp-signin-1440-light | --sample --theme light --settings mcp-signin --size 1440x984
-settings-mcp-remove-1440-light | --sample --theme light --settings mcp-remove --size 1440x984
-settings-mcp-empty-1440-light | --sample --theme light --settings mcp-empty --size 1440x984
-settings-skills-add-1440-light | --sample --theme light --settings skills-add --size 1440x984
-settings-skills-remove-1440-light | --sample --theme light --settings skills-remove --size 1440x984
-settings-perms-add-1440-light | --sample --theme light --settings permissions-add --size 1440x984
+settings-mcp-add-1440-light | --sample --theme light --settings mcp-add --size 1440x900
+settings-mcp-signin-1440-light | --sample --theme light --settings mcp-signin --size 1440x900
+settings-mcp-remove-1440-light | --sample --theme light --settings mcp-remove --size 1440x900
+settings-mcp-empty-1440-light | --sample --theme light --settings mcp-empty --size 1440x651
+settings-skills-add-1440-light | --sample --theme light --settings skills-add --size 1440x900
+settings-skills-remove-1440-light | --sample --theme light --settings skills-remove --size 1440x900
+settings-perms-add-1440-light | --sample --theme light --settings permissions-add --size 1440x900
 setup-install-dark | --sample --theme dark --settings providers-card-install --size 332x426
 setup-signin-dark | --sample --theme dark --settings providers-card-signin --size 332x471
 setup-key-dark | --sample --theme dark --settings providers-card-key --size 332x460
