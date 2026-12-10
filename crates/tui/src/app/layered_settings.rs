@@ -192,9 +192,23 @@ pub fn profiles(user: &Path) -> Vec<String> {
     names
 }
 
-/// `/settings`: each effective setting with where it came from, then the profiles.
+/// `/settings`: a directory of controls, followed by file settings and profiles.
 pub fn settings_text(layered: &Layered, active: Option<&str>, available: &[String], style: crate::render::Style) -> String {
-    let mut lines = vec![style.bold("settings from files") + &style.dim("  environment variables win; keys stay in ~/.jev-router.env")];
+    let mut lines = vec![style.bold("settings"), style.dim("  Choose a command to view or change a setting.")];
+    for (heading, rows) in [
+        ("models and routing", &[("Model and effort", "/model · /effort"), ("Providers and failover", "/provider · /providers · /failover"), ("Workers and checks", "/orchestrate · /verify")][..]),
+        ("permissions and privacy", &[("Permission mode and rules", "/mode · /profile · /permissions"), ("Privacy and budget", "/privacy · /budget"), ("Project instructions and hooks", "/memory · /hooks")][..]),
+        ("connections and display", &[("MCP servers and skills", "/mcp · /skill · /extensions"), ("Reasoning and terminal keys", "/thinking · /terminal-setup · /keys"), ("Current values and files", "/config")][..]),
+    ] {
+        lines.push(String::new());
+        lines.push(style.bold(heading));
+        for (label, commands) in rows {
+            lines.push(format!("  {}  {}", label, Look::new(style).ink(commands)));
+        }
+    }
+    lines.push(String::new());
+    lines.push(style.bold("settings from files"));
+    lines.push(style.dim("  Environment variables win; keys stay in ~/.jev-router.env."));
     if layered.settings.is_empty() {
         lines.push(style.dim("  none (config.env, profiles/<name>.env, .jev/config.env)"));
     }
@@ -299,6 +313,9 @@ mod tests {
         let text = settings_text(&l, Some("ci"), &["ci".into(), "work".into()], Style::off());
         assert!(text.contains("JEV_PROVIDERS  off  (profile ci)") && text.contains("active profile ci") && text.contains("available: ci, work"), "{text}");
         assert!(text.contains("◆ profile ci: PASSWORD is a secret"), "{text}");
+        for command in ["/model", "/permissions", "/privacy", "/mcp", "/config"] {
+            assert!(text.contains(command), "missing {command}: {text}");
+        }
         assert!(settings_text(&Layered::default(), None, &[], Style::off()).contains("no profiles"));
     }
 

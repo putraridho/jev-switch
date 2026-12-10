@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.5.12
+
+- **Codex approval prompts now show up in Flashboard.** Flashboard now runs Codex over `codex app-server` instead of noninteractive `codex exec`, so shell, file, permission, and MCP tool approval requests show up in the approval card in Ask and Edit mode (and run automatically in Auto mode) instead of failing with `"interactive approval is unavailable in exec mode"`. Failed MCP calls also retain their error message.
+
 ## 0.5.11
 
 - **The menu bar icon is the size of its neighbours.** The filled Flashboard square filled almost the whole menu bar slot and looked heavier than every icon beside it. It is now an outline of the mark, 13 pt tall with room around it like the system's own icons, and still keeps its two diagonal stripes.

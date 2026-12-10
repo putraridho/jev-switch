@@ -40,7 +40,8 @@ impl CodexBackend {
             }
             Some("mcp_tool_call" | "tool_call" | "custom_tool_call") => {
                 let ok = item["status"] != "failed" && item["error"].is_null();
-                let text = item["result"].as_str().or(item["output"].as_str()).unwrap_or("").to_string();
+                let error = item["error"]["message"].as_str().or(item["error"].as_str());
+                let text = error.or_else(|| item["result"].as_str()).or_else(|| item["output"].as_str()).unwrap_or("").to_string();
                 vec![Event::ToolResult { ok, text, exit: None }]
             }
             Some("web_search") => {
