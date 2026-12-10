@@ -1,6 +1,7 @@
 pub mod env_file;
 pub mod git_guard;
 pub mod jsonl_log;
+pub mod jsonl_lines;
 pub mod platform;
 pub mod private_file;
 pub mod system_host;
