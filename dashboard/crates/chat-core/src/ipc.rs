@@ -354,6 +354,97 @@ pub struct ChatPermissionReply {
     pub decision: ChatDecision,
 }
 
+/// A question an MCP server asks the person through the agent (an MCP elicitation), from any
+/// provider whose CLI passes it on (Claude Code, Codex). Never settled by permission mode.
+#[derive(Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+pub struct ChatElicitationPrompt {
+    /// Unique request id to echo in [`ChatElicitationReply`].
+    pub request_id: String,
+    /// The MCP server that asks.
+    pub server: String,
+    /// What it asks, in its own words.
+    pub message: String,
+    /// The form to fill in; empty for a plain yes or no, a link, or a question that can't be shown.
+    pub fields: Vec<ChatElicitationField>,
+    /// A link the server wants opened, for a link question.
+    pub url: Option<String>,
+    /// Why the question can't be shown as a form, when it can't; it can then only be declined.
+    pub unsupported: Option<String>,
+}
+
+/// One field of an MCP server's form.
+#[derive(Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+pub struct ChatElicitationField {
+    /// The key the answer is sent under.
+    pub name: String,
+    /// Label to show.
+    pub title: String,
+    /// Help text, possibly empty.
+    pub description: String,
+    /// Whether it must be filled in.
+    pub required: bool,
+    /// What kind of value it takes.
+    pub kind: ChatFieldKind,
+    /// The choices, for [`ChatFieldKind::Choice`].
+    pub choices: Vec<String>,
+    /// The server's default, as text; empty when none.
+    pub default: String,
+}
+
+/// The kind of value an MCP form field takes.
+#[derive(Copy, Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum ChatFieldKind {
+    /// Free text.
+    Text,
+    /// One of [`ChatElicitationField::choices`].
+    Choice,
+    /// `true` or `false`.
+    Boolean,
+    /// A whole number.
+    Integer,
+    /// Any number.
+    Number,
+}
+
+/// How the person answered an MCP server's question.
+#[derive(Copy, Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum ChatElicitationAction {
+    /// Send the form (or confirm the link was opened).
+    Accept,
+    /// Say no; the server is told so.
+    Decline,
+    /// Dismiss without an answer.
+    Cancel,
+}
+
+/// One filled-in form field, as typed.
+#[derive(Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+pub struct ChatElicitationValue {
+    /// [`ChatElicitationField::name`].
+    pub name: String,
+    /// The value as text (`true`/`false` for a boolean); checked against the field.
+    pub value: String,
+}
+
+/// User response to a pending MCP server question.
+#[derive(Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+pub struct ChatElicitationReply {
+    /// Matching [`ChatElicitationPrompt::request_id`].
+    pub request_id: String,
+    /// Chosen action.
+    pub action: ChatElicitationAction,
+    /// The form's values, for [`ChatElicitationAction::Accept`].
+    pub values: Vec<ChatElicitationValue>,
+}
+
 /// Provider availability as reported by the routing runtime.
 #[derive(Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
@@ -429,6 +520,10 @@ pub struct ChatSessionState {
     pub notes: Vec<String>,
     /// Active tool approval waiting on user input.
     pub pending_permission: Option<ChatPermissionPrompt>,
+    /// An MCP server's question waiting on user input.
+    #[serde(default)]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub pending_elicitation: Option<ChatElicitationPrompt>,
     /// Completed transcript entries.
     pub messages: Vec<ChatMessage>,
     /// Messages sent during the running turn, run after it in order.
@@ -471,6 +566,7 @@ impl ChatSessionState {
             streaming_tools: Vec::new(),
             notes: Vec::new(),
             pending_permission: None,
+            pending_elicitation: None,
             messages: Vec::new(),
             queued: Vec::new(),
             providers: Vec::new(),
@@ -532,6 +628,16 @@ pub enum ChatEvent {
     },
     /// Pending permission was settled or withdrawn.
     PermissionCleared {
+        /// Cleared request id.
+        request_id: String,
+    },
+    /// An MCP server asks the person something.
+    ElicitationRequested {
+        /// The question.
+        prompt: ChatElicitationPrompt,
+    },
+    /// The MCP server's question was answered or withdrawn.
+    ElicitationCleared {
         /// Cleared request id.
         request_id: String,
     },

@@ -1027,8 +1027,10 @@ it gets a hint naming the setting. Plan mode stays read-only and closed either w
 
 #### MCP elicitation
 
-On Claude, an MCP server can pause a tool call to ask you a question through
-elicitation. jev-code shows the server's name, its message and a form in place of the input
+On Claude and Codex, an MCP server can pause a tool call to ask you a question through
+elicitation. Antigravity, Grok and the DeepSeek Harness speak ACP, which has no elicitation, so
+their servers cannot ask. A Codex MCP tool that needs approval is asked as a tool approval
+instead (see Permissions). jev-code shows the server's name, its message and a form in place of the input
 box. Tool permission rules and `auto` mode never answer these questions for you.
 
 Type a field's answer, or use ↑/↓ for a boolean or a choice. Enter advances to the next field;
