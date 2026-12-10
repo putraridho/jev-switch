@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.46.0
+
 - **Claude turns send about 8k fewer tokens.** jev-code now offers Claude only the built-in tools a coding turn uses (Bash, Read, Edit, Write, Glob, Grep, WebFetch, WebSearch, plus AskUserQuestion and ExitPlanMode where they apply). Claude Code's default set carried tools that cannot work inside jev-code, such as ScheduleWakeup and Workflow, and took a session's first request from about 6.4k to 14.8k tokens, rewritten to the prompt cache at every model switch. Set `CODE_CLAUDE_TOOLS=all` to get Agent, Skill and the rest back, or list the tools you want.
 - **jev-claude waits less for its routing judgment.** The gateway asked Jev three separate questions per turn and then, for a turn headed to Opus, a fourth after they came back. It now asks them all in one request, as jev-code already did: one round trip per routing decision, and the request text is sent once instead of up to four times.
 
