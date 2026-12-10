@@ -167,7 +167,7 @@ impl Engine {
 
     /// What past turns came to, per model and task type.
     pub fn outcomes(&self) -> &Outcomes {
-        &self.quality.outcomes
+        &self.quality.past.get().outcomes
     }
 
     /// Whether accepted outcomes may reorder equal-tier models.

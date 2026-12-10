@@ -69,9 +69,9 @@ pub(super) async fn start_runtime(console: &Console, mode: ProbeMode) -> (Runtim
 
 /// What past turns came to (`Outcomes` from the audit log), worked out on a thread of its
 /// own. Reading a long audit log is the slowest step of start-up, and it needs nothing the run
-/// sets up after the settings are applied, so it starts first and overlaps the Jev client, the
-/// provider probe and the saved state; the engine waits for it in [`engine_for`]. The thread
-/// hands the outcomes over before it frees the entries, so that is off the critical path too.
+/// sets up after the settings are applied, so it starts first and runs beside the rest of
+/// start-up; the engine waits for it only when the first turn routes. The thread hands the
+/// outcomes over before it frees the entries, so that is off the critical path too.
 pub(super) struct PastOutcomes(std::sync::mpsc::Receiver<Outcomes>);
 
 impl PastOutcomes {
@@ -106,7 +106,8 @@ impl PastOutcomes {
 /// `console`: whether it can put an approval question to a person ([`Console::can_ask`];
 /// otherwise the CLIs run without the host prompt protocol) and whether it can also show the
 /// model's own questions ([`Console::can_question`]; only then is Claude's `AskUserQuestion` left on).
-/// `past`: what past turns came to, loading since [`PastOutcomes::start`].
+/// `past`: what past turns came to, loading since [`PastOutcomes::start`]; the engine waits
+/// for it at its first routed turn.
 /// `session`: what the last session left (`/mode`, `/model`, `/effort`, `/verify`,
 /// `/orchestrate`, `/provider`, `/thinking`) for an interactive session; a one-shot run
 /// nobody can answer passes `None` and starts from the flags and the environment alone.
@@ -130,8 +131,8 @@ pub(super) fn engine_for(args: &Args, runtime: Runtime, router: Router, dir: Pat
         .with_orchestrate(orchestrate)
         .with_verify(verify, Some(checks.clone()), Some(checks))
         .with_verify_reuse(jev_orchestration::domain::orchestration_gate::env_choice(envfile::lookup("JEV_VERIFY_REUSE").as_deref()) == Some(true))
-        .with_outcomes(
-            past.wait(),
+        .with_outcomes_later(
+            move || past.wait(),
             jev_orchestration::domain::orchestration_gate::env_choice(envfile::lookup("JEV_LEARNED_ROUTING").as_deref()) != Some(false),
         )
         .with_orch_setup(
