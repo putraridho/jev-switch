@@ -55,9 +55,9 @@ pub async fn run() -> i32 {
     let (out, mut lines_out) = mpsc::unbounded_channel::<String>();
     let writer = tokio::spawn(async move {
         let mut stdout = tokio::io::stdout();
-        while let Some(line) = lines_out.recv().await {
-            let framed = format!("{line}\n");
-            if stdout.write_all(framed.as_bytes()).await.is_err() || stdout.flush().await.is_err() {
+        while let Some(mut line) = lines_out.recv().await {
+            line.push('\n');
+            if stdout.write_all(line.as_bytes()).await.is_err() || stdout.flush().await.is_err() {
                 break;
             }
         }
