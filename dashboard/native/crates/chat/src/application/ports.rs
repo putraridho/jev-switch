@@ -6,12 +6,15 @@
 //! a view depends only on what it uses.
 
 use std::future::Future;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use crate::domain::attachment::Outgoing;
+use crate::domain::constellation::TurnShape;
 use crate::domain::room::{Footprint, ProviderRoom};
-use crate::domain::sessions::{Day, Session};
+use crate::domain::sessions::{Day, FolderLister, Session};
 use crate::domain::transcript::{ClockTime, SessionId, Text, Transcript};
 
 /// A future that resolves when something changed: `true`, or `false` once nothing more will
@@ -39,6 +42,8 @@ pub struct Draft {
     pub provider: Option<Text>,
     /// Whether the turn may split into workers (Orchestrate).
     pub orchestrate: bool,
+    /// What leaves with it, in the tray's order.
+    pub attachments: Vec<Outgoing>,
 }
 
 /// How much a turn may do without asking (the composer's Ask · Edit · Plan · Auto).
@@ -152,10 +157,78 @@ pub trait Room {
 
     /// What the open session has changed and spent.
     fn footprint(&self) -> Footprint;
+
+    /// The providers that answered the last turns across your sessions, oldest first (the
+    /// routing scene's strands). The default is none yet.
+    fn recent_turns(&self) -> Vec<Text> {
+        Vec::new()
+    }
+
+    /// The open session's last turn as the "This turn" constellation draws it; `None` when
+    /// the session has no turn yet.
+    fn turn_shape(&self) -> Option<TurnShape> {
+        None
+    }
+}
+
+/// The folder the open session works in, and the way to pick another.
+pub trait WorkingFolder {
+    /// Where the session works now.
+    fn path(&self) -> PathBuf;
+
+    /// The home folder, which the picker writes as `~`.
+    fn home(&self) -> Option<PathBuf>;
+
+    /// What lists the folders inside a folder (it reads the disk: the picker calls it off the
+    /// UI thread).
+    fn lister(&self) -> Arc<dyn FolderLister>;
+
+    /// The session works in `path` from now on.
+    fn change(&self, path: PathBuf);
+}
+
+/// A state the design's frames open Chat in (a menu open, files hovering, a card waiting).
+/// The live gateway never sets one; the samples use it so each frame can be drawn and
+/// compared. Whatever it opens answers to the same keys and clicks as when you open it.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Preview {
+    /// Nothing is open.
+    #[default]
+    Live,
+    /// The + menu is open over the composer.
+    AttachMenu,
+    /// The tray holds the design's five attachments over a draft.
+    AttachTray,
+    /// The tray without the pasted text (the compact frame's four).
+    AttachTrayFour,
+    /// A command waits for approval in Ask mode.
+    Approval,
+    /// Files are being dragged over the window.
+    AttachDropping,
+    /// A message was sent with its attachments.
+    AttachSent,
+    /// An edit waits for approval.
+    ApprovalEdit,
+    /// A long command waits for approval.
+    ApprovalLong,
+    /// An MCP server asks a question.
+    Question,
+    /// The sessions drawer is open.
+    SessionsDrawer,
+    /// The sessions drawer is open with a search typed.
+    SessionSearch,
+    /// The working-folder picker is open.
+    FolderPicker,
+    /// The usage sheet is open.
+    UsageSheet,
 }
 
 /// Every port Chat uses, handed over together.
 pub struct ChatPorts {
+    /// The state to open in.
+    pub preview: Preview,
+    /// The working folder.
+    pub folder: Rc<dyn WorkingFolder>,
     /// The open conversation.
     pub feed: Box<dyn ConversationFeed>,
     /// Sending.

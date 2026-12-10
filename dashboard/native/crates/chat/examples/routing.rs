@@ -1,23 +1,36 @@
 //! The routing scene alone in a window, for comparing still frames with the design's
 //! ("3D · R1–R3") and for timing frames (`FLASHBOARD_DEPTH_STATS=1` prints the means).
 //!
+//! `--scene turn` shows the turn constellation (`--live none` for a finished turn, `--hover n`).
+//!
 //! usage: `routing [--theme dark|light] [--live <key>|none] [--at <seconds>] [--size <w>x<h>]
 //! [--providers <spec>] [--workers running:brief,done:brief]`. `--at` shows one still frame
 //! at that moment (as reduced motion does); without it the scene moves.
 
 use depth::interface::stage;
+use flashboard_chat::infrastructure::fixture::design_turn;
+use flashboard_chat::interface::constellation;
 use flashboard_chat::interface::routing::{self, RoutingModel, Worker, WorkerState};
 use gpui::{div, prelude::*, px, size, App, Bounds, Entity, Window, WindowBounds, WindowOptions};
 use waffle::{Mode, Waffle};
 
+enum Scene {
+    Routing(Entity<routing::RoutingStage>),
+    Turn(Entity<constellation::TurnStage>),
+}
+
 struct Viewer {
-    stage: Entity<routing::RoutingStage>,
+    scene: Scene,
     t: Waffle,
 }
 
 impl Render for Viewer {
     fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
-        div().size_full().bg(self.t.desk).child(stage::view(&self.stage))
+        let view = match &self.scene {
+            Scene::Routing(stage) => stage::view(stage).into_any_element(),
+            Scene::Turn(stage) => stage::view(stage).into_any_element(),
+        };
+        div().size_full().bg(self.t.desk).child(view)
     }
 }
 
@@ -28,6 +41,8 @@ fn main() {
     let mut dims = (1280.0f32, 800.0f32);
     let mut providers: Option<String> = None;
     let mut workers = Vec::new();
+    let mut turn = false;
+    let mut hover: Option<usize> = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let value = args.next().unwrap_or_default();
@@ -41,6 +56,8 @@ fn main() {
                 }
             }
             "--providers" => providers = Some(value),
+            "--scene" => turn = value == "turn",
+            "--hover" => hover = value.parse().ok(),
             "--workers" => {
                 workers = value
                     .split(',')
@@ -78,12 +95,21 @@ fn main() {
             WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), app_id: Some("flashboard".into()), ..Default::default() },
             move |_, cx| {
                 let t = Waffle::new(mode);
-                let mut s = routing::stage(&model, &t);
-                if let Some(at) = at {
-                    s = s.still_at(at);
-                }
-                let stage = cx.new(|_| s);
-                cx.new(|_| Viewer { stage, t })
+                let scene = if turn {
+                    let mut s = constellation::stage(&design_turn(live.is_some()), &t);
+                    s.scene_mut().hover(hover);
+                    if let Some(at) = at {
+                        s = s.still_at(at);
+                    }
+                    Scene::Turn(cx.new(|_| s))
+                } else {
+                    let mut s = routing::stage(&model, &t);
+                    if let Some(at) = at {
+                        s = s.still_at(at);
+                    }
+                    Scene::Routing(cx.new(|_| s))
+                };
+                cx.new(|_| Viewer { scene, t })
             },
         )
         .detach_and_log_err(cx);

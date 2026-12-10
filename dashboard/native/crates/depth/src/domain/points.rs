@@ -157,6 +157,11 @@ impl Lens {
             return;
         }
         let s = size * self.scale / z;
+        // A dot under a pixel is painted a pixel wide at `s * s` of its opacity (the painter's
+        // coverage rule): when that is below the cull it would not show, so skip it here.
+        if s < 1.0 && a * s * s < self.cull {
+            return;
+        }
         match self.ring {
             Some(ring) if hollow && s > ring.from => out.dot(x, y, s, a.min(1.0), ink, Mark::Ring, (s * ring.share).max(ring.min_width)),
             _ => out.dot(x, y, s, a.min(1.0), ink, if s < self.disc_from { Mark::Square } else { Mark::Disc }, 0.0),
@@ -182,6 +187,16 @@ mod tests {
         assert_eq!(out.size, vec![1.0, 2.0]);
         assert_eq!(out.mark, vec![Mark::Square, Mark::Disc]);
         assert_eq!((out.x[0], out.y[0], out.ink[1]), (50.0, 50.0, 2));
+    }
+
+    #[test]
+    fn dots_too_small_to_show_are_skipped() {
+        let mut pts = Points::default();
+        pts.push(Vec3::ZERO, 0.05, 0.5, 0, false); // 0.05 px: 0.5 * 0.0025 of its opacity, gone
+        pts.push(Vec3::ZERO, 0.5, 0.5, 0, false); // half a pixel: a quarter of 0.5, kept
+        let mut out = DrawList::default();
+        lens().render(&pts, &mut out);
+        assert_eq!(out.len(), 1);
     }
 
     #[test]

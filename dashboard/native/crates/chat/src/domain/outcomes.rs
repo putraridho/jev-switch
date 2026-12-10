@@ -15,7 +15,7 @@ use jev_usage_core::text;
 
 use std::time::Duration;
 
-use super::transcript::elapsed;
+use super::transcript::{elapsed, Outcome, Reply, Step};
 
 // ---------- Shared words ----------
 
@@ -241,6 +241,34 @@ pub fn refused(reason: &str, retry_on: Option<ProviderKey>) -> StatusLine {
             .map(|other| Action::new(format!("Ask {}", name(other)), Act::RetryOn(other), Emphasis::Other))
             .into_iter()
             .collect(),
+    }
+}
+
+/// The provider a retry could go to: the first of `ready` that is not `current`.
+pub fn retry_on(ready: &[&str], current: &str) -> Option<ProviderKey> {
+    let other = ready.iter().find(|name| !name.eq_ignore_ascii_case(current))?;
+    ProviderKey::ALL.into_iter().find(|key| name(*key).eq_ignore_ascii_case(other))
+}
+
+/// The line under a reply that did not finish, from how it ended: `None` for an answered
+/// or streaming reply, and for a limit (that is a banner, not a line). `ready` names the
+/// providers that can take a turn, for "Retry on ...".
+pub fn status_of(reply: &Reply, ready: &[&str]) -> Option<StatusLine> {
+    let super::transcript::ReplyState::Done(outcome) = &reply.state else { return None };
+    let edits: Vec<&str> = reply.steps.iter().filter_map(|s| if let Step::Edit { path, .. } = s { Some(&**path) } else { None }).collect();
+    let other = retry_on(ready, &reply.provider);
+    match outcome {
+        Outcome::Failed { reason, worked } => Some(failed(reason, *worked, edits.len(), other)),
+        Outcome::Refused { reason } => Some(refused(reason, other)),
+        Outcome::Stopped { .. } => {
+            let lines = reply.steps.iter().fold((0, 0), |(a, r), s| match s {
+                Step::Edit { added, removed, .. } => (a + added, r + removed),
+                _ => (a, r),
+            });
+            let stop = Stopped { partial: !reply.body.is_empty(), edited: edits.iter().map(|e| (*e).to_owned()).collect(), lines };
+            Some(stopped(&stop))
+        }
+        Outcome::Answered { .. } | Outcome::LimitHit { .. } => None,
     }
 }
 
@@ -625,5 +653,20 @@ mod tests {
         assert_eq!(opening("Fix flaky watch test on macOS"), "Opening “Fix flaky watch test on macOS”");
         assert_eq!(reading(18), "Reading 18 turns from the shared history…");
         assert_eq!(reading(1), "Reading 1 turn from the shared history…");
+    }
+
+    #[test]
+    fn a_failed_reply_says_so_and_offers_another_provider() {
+        use crate::domain::transcript::{ReplyState, Route};
+        let route = Route { provider: "Claude".into(), model: "Sonnet 5.5".into(), why: "".into() };
+        let mut reply = Reply::routed(route, super::super::transcript::ClockTime::new(14, 18).expect("a time"));
+        assert_eq!(status_of(&reply, &["Claude", "Codex"]), None);
+        reply.state = ReplyState::Done(Outcome::Failed { reason: failure(Failure::Silent { seconds: 60 }, ProviderKey::Claude).into(), worked: Duration::from_secs(72) });
+        let line = status_of(&reply, &["Claude", "Codex"]).expect("a status line");
+        assert_eq!(line.headline, "Failed after 1m 12s.");
+        assert_eq!(line.detail, "Claude stopped answering (no output for 60 s). Nothing was changed. Your message is back in the box.");
+        let labels: Vec<&str> = line.actions.iter().map(|a| a.label.as_str()).collect();
+        assert_eq!(labels, ["Retry", "Retry on Codex", "Copy details"]);
+        assert_eq!(retry_on(&["Claude"], "Claude"), None);
     }
 }

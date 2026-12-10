@@ -3,6 +3,7 @@
 
 pub mod attachment;
 pub mod composer;
+pub mod constellation;
 pub mod layout;
 pub mod outcomes;
 pub mod rich;

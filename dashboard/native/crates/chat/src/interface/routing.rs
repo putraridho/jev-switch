@@ -34,6 +34,8 @@ use gpui::{
 use waffle::text::tracked;
 use waffle::{Mode, Waffle};
 
+use crate::domain::room::ProviderRoom;
+
 // ---------------------------------------------------------------------------------------
 // View model
 // ---------------------------------------------------------------------------------------
@@ -119,6 +121,24 @@ impl RoutingModel {
         }
     }
 
+    /// The scene for the rail: `rooms` placed in the scene's own order (Claude, Codex, Grok,
+    /// Antigravity, DeepSeek, Gemini, then any other), the names of the `recent` turns'
+    /// providers (one not set up or unknown counts for the first ready provider), and the
+    /// provider answering `live`.
+    pub fn from_rooms(rooms: &[ProviderRoom], recent: &[Arc<str>], live: Option<&str>) -> Self {
+        let rank = |name: &str| words::SCENE_ORDER.iter().position(|k| k.eq_ignore_ascii_case(name)).unwrap_or(words::SCENE_ORDER.len());
+        let mut placed: Vec<&ProviderRoom> = rooms.iter().collect();
+        placed.sort_by_key(|room| rank(&room.name));
+        let index = |name: &str| placed.iter().position(|room| room.name.eq_ignore_ascii_case(name));
+        let first_ready = placed.iter().position(|room| room.used.is_some());
+        Self {
+            providers: placed.iter().map(|room| Globe { name: room.name.clone(), used: room.used }).collect(),
+            recent: recent.iter().filter_map(|name| index(name).filter(|&i| placed[i].used.is_some()).or(first_ready)).collect(),
+            live: live.and_then(index),
+            workers: Vec::new(),
+        }
+    }
+
     /// The design's sample: six providers and twelve recent turns.
     pub fn sample(live: Option<&str>) -> Self {
         Self::from_spec(words::SAMPLE_PROVIDERS, &words::SAMPLE_RECENT, live)
@@ -134,6 +154,8 @@ impl RoutingModel {
 pub mod words {
     use super::{RoutingModel, WorkerState};
 
+    /// The order providers are placed round the scene.
+    pub const SCENE_ORDER: [&str; 6] = ["Claude", "Codex", "Grok", "Antigravity", "DeepSeek", "Gemini"];
     /// The design's sample providers.
     pub const SAMPLE_PROVIDERS: &str = "claude:86,codex:61,grok:-,antigravity:34,deepseek:-,gemini:18";
     /// The design's sample of recent turns, oldest first.
@@ -218,17 +240,19 @@ pub mod words {
 // The scene
 // ---------------------------------------------------------------------------------------
 
-const INK: u8 = 0;
-const FAINT: u8 = 1;
-const ACCENT: u8 = 2;
+pub(super) const INK: u8 = 0;
+pub(super) const FAINT: u8 = 1;
+pub(super) const ACCENT: u8 = 2;
 const DEEP: u8 = 3;
+/// The muted ink (phase names).
+pub(super) const MUTED: u8 = 4;
 
 /// The scene's palette from the theme: ink, faint, the accent (the alert red on dark, the
 /// critical red on light) and the deep red both use.
-fn palette(t: &Waffle) -> Vec<Hsla> {
+pub(super) fn palette(t: &Waffle) -> Vec<Hsla> {
     let deep = Waffle::new(Mode::Light).crit;
     let accent = if t.mode == Mode::Dark { t.alert } else { deep };
-    vec![t.ink, t.faint, accent, deep]
+    vec![t.ink, t.faint, accent, deep, t.muted]
 }
 
 const SEED: u64 = 7;
@@ -957,6 +981,10 @@ fn label(c: &Ctx, m: &mut dyn Measure, out: &mut DrawList, x: f32, y: f32, name:
 
 /// The scene's height in the rail (the design's 250; pass less when the window is short).
 pub const RAIL_HEIGHT: f32 = 250.0;
+/// The most frames a second the rail's scenes draw: they turn a few degrees a second, so
+/// 30 look the same as 120 and cost a quarter of the work.
+pub const FPS: u32 = 30;
+
 /// The moment a still frame shows (the design's settled frame).
 pub const STILL_AT: f32 = 6.0;
 
@@ -965,7 +993,7 @@ pub type RoutingStage = Stage<RoutingScene>;
 
 /// A stage for `model` in theme `t`.
 pub fn stage(model: &RoutingModel, t: &Waffle) -> RoutingStage {
-    Stage::new(RoutingScene::new(model.clone(), t.mode == Mode::Dark), palette(t), t.desk, STILL_AT)
+    Stage::new(RoutingScene::new(model.clone(), t.mode == Mode::Dark), palette(t), t.desk, STILL_AT).at_most(FPS)
 }
 
 /// Just the scene, filling its parent: the stage's canvas, with drag to turn.
@@ -1144,5 +1172,18 @@ mod tests {
         assert_eq!(scene.geo.dust.x.as_ptr(), before);
         scene.set(&m, false);
         assert_ne!(scene.geo.dust.x.as_ptr(), before);
+    }
+
+    #[test]
+    fn rooms_are_placed_in_the_scenes_order_and_recent_turns_follow_them() {
+        let room = |name: &str, used: Option<u8>| ProviderRoom { name: name.into(), line: "".into(), used };
+        let rooms = [room("Claude", Some(64)), room("Codex", Some(31)), room("Antigravity", Some(18)), room("DeepSeek", None), room("Grok", None)];
+        let recent: Vec<Arc<str>> = ["Codex", "Grok", "Claude"].into_iter().map(Into::into).collect();
+        let model = RoutingModel::from_rooms(&rooms, &recent, Some("Codex"));
+        let names: Vec<&str> = model.providers.iter().map(|g| &*g.name).collect();
+        assert_eq!(names, ["Claude", "Codex", "Grok", "Antigravity", "DeepSeek"]);
+        // Grok is not set up: its turn counts for the first ready provider, Claude.
+        assert_eq!(model.recent, [1, 0, 0]);
+        assert_eq!(model.live, Some(1));
     }
 }

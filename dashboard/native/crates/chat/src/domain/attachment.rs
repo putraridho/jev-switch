@@ -483,6 +483,26 @@ impl Tray {
     }
 }
 
+/// Where an attachment's content is, for sending.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Source {
+    /// A file picked or dropped.
+    File(Arc<std::path::Path>),
+    /// Text pasted from the clipboard.
+    Pasted(Arc<str>),
+    /// A path in the working folder (nothing is copied).
+    Reference(Arc<str>),
+}
+
+/// An attachment leaving with a message, with where its content is.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Outgoing {
+    /// The attachment.
+    pub attachment: Attachment,
+    /// Its content's place; none for an attachment the view did not add (the samples).
+    pub source: Option<Source>,
+}
+
 /// Files being dragged over the window: what the drop target counts.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Incoming {

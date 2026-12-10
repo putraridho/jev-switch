@@ -2,3 +2,4 @@
 
 pub mod attachments;
 pub mod fixture;
+pub mod folders;

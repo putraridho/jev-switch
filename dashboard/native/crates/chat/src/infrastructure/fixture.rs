@@ -4,15 +4,21 @@
 //! real thing would, so the screen can be driven without an account.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use jev_usage_core::ipc::ProviderKey;
+
 use crate::application::ports::{
-    Approve, Changed, ConversationFeed, ChatPorts, Decision, Draft, Room, SendAnswer, Sender, Sessions, Stop,
+    Approve, Changed, ConversationFeed, ChatPorts, Decision, Draft, Preview, Room, WorkingFolder, SendAnswer, Sender, Sessions, Stop,
 };
+use crate::domain::constellation::{Family, Mark, Phase, TurnShape};
+use crate::domain::outcomes::{self, Failure};
 use crate::domain::room::{FileChange, Footprint, ProviderRoom};
-use crate::domain::sessions::{Day, Session};
+use crate::domain::sessions::{Day, FolderError, FolderLister, Session};
 use crate::domain::transcript::{
     ClockTime, Command, CommandState, Message, Outcome, PlanShare, Reading, Reply, ReplyState, Route, SessionHead,
     SessionId, Step, Transcript, Turn, TurnId,
@@ -32,16 +38,49 @@ pub enum ChatScenario {
     Streaming,
     /// "Approval": the dark-mode toggle waiting to run its tests.
     Approval,
+    /// "Approval · edit": the same turn waiting to edit a file.
+    ApprovalEdit,
+    /// "Attach · Menu": the + menu open.
+    AttachMenu,
+    /// "Attach · Tray": four attachments and a draft in the composer.
+    AttachTray,
+    /// "Attachments · compact": the tray without the pasted text.
+    AttachTrayFour,
+    /// "Attach · Dropping": files hovering over the window.
+    AttachDropping,
+    /// "Attach · Sent": the message sent with its attachments.
+    AttachSent,
+    /// "Sessions drawer": the drawer open over the conversation.
+    SessionsDrawer,
+    /// "Session search": the drawer with a search typed.
+    SessionSearch,
+    /// "Folder picker": the working-folder picker open.
+    FolderPicker,
+    /// "Usage sheet": the usage sheet open.
+    UsageSheet,
+    /// "Coverage · Failed turn": Claude went quiet, and the message is back in the box.
+    Failed,
 }
 
 impl ChatScenario {
     /// Every scenario with its name on the command line.
-    pub const ALL: [(Self, &'static str); 5] = [
+    pub const ALL: [(Self, &'static str); 16] = [
         (Self::Conversation, "conversation"),
         (Self::Long, "long"),
         (Self::Empty, "empty"),
         (Self::Streaming, "streaming"),
         (Self::Approval, "approval"),
+        (Self::ApprovalEdit, "approval-edit"),
+        (Self::AttachMenu, "attach-menu"),
+        (Self::AttachTray, "attach-tray"),
+        (Self::AttachTrayFour, "attach-tray-four"),
+        (Self::AttachDropping, "attach-dropping"),
+        (Self::AttachSent, "attach-sent"),
+        (Self::SessionsDrawer, "sessions"),
+        (Self::SessionSearch, "session-search"),
+        (Self::FolderPicker, "folder-picker"),
+        (Self::UsageSheet, "usage-sheet"),
+        (Self::Failed, "failed"),
     ];
 
     /// Reads a name from [`Self::ALL`].
@@ -72,6 +111,22 @@ fn run(line: &str, state: CommandState) -> Step {
 
 fn exited(code: i32, millis: u64) -> CommandState {
     CommandState::Exited { code, took: Duration::from_millis(millis) }
+}
+
+/// The dark-mode turn after Claude went quiet for a minute.
+fn dark_mode_failed() -> Transcript {
+    let transcript = dark_mode(false);
+    let head = transcript.head().clone();
+    let mut turn = transcript.turns()[0].clone();
+    if let Some(reply) = turn.reply.as_mut() {
+        reply.steps.truncate(2);
+        reply.body.clear();
+        reply.state = ReplyState::Done(Outcome::Failed {
+            reason: outcomes::failure(Failure::Silent { seconds: 60 }, ProviderKey::Claude).into(),
+            worked: Duration::from_secs(72),
+        });
+    }
+    Transcript::with_turns(head, vec![turn])
 }
 
 fn dark_mode(waiting: bool) -> Transcript {
@@ -154,14 +209,108 @@ fn pr_review(streaming: bool) -> Transcript {
     Transcript::with_turns(head, vec![Turn { id: TurnId(1), ask, reply: Some(reply) }])
 }
 
+/// The design's turn constellation: seven phases, 81 steps (the last phase's final mark is
+/// the step running now, or an ordinary look once the turn is done).
+pub fn design_turn(live: bool) -> TurnShape {
+    use Family::{Act, Failed, Look, Running, Write};
+    let phase = |name: &str, marks: &[(Family, u32)]| Phase {
+        name: name.into(),
+        marks: marks.iter().map(|&(family, steps)| Mark { family, steps }).collect(),
+    };
+    let last = if live { Running } else { Look };
+    TurnShape {
+        phases: vec![
+            phase("Reading store.ts", &[(Look, 13), (Act, 1)]),
+            phase("Reading settings.ts", &[(Look, 4), (Act, 2)]),
+            phase("Reading +page.svelte", &[(Look, 11), (Act, 1)]),
+            phase("Editing index.ts", &[(Write, 5), (Act, 2), (Look, 3), (Act, 2)]),
+            phase("Reading settings.store.test.ts", &[(Look, 3), (Write, 1), (Look, 3), (Write, 1), (Look, 3), (Act, 1)]),
+            phase("Running pnpm test", &[(Act, 1), (Failed, 1), (Look, 3), (Write, 1), (Act, 1), (Look, 2), (Act, 1)]),
+            phase(
+                if live { "Reading providers.ts" } else { "Answering" },
+                &[(Look, 4), (Write, 1), (Look, 1), (Write, 1), (Look, 3), (Act, 1), (Look, 1), (last, 1)],
+            ),
+        ],
+        live,
+        time: if live { "2m 32s" } else { "3m 04s" }.into(),
+        steps: if live { "read 6 · ran 1 · search 1" } else { "read 9 · ran 3 · search 1" }.into(),
+        plan: if live { "+1% of Codex 5-hour" } else { "+2% of Codex 5-hour" }.into(),
+    }
+}
+
 /// The scenario's transcript.
 pub fn transcript(scenario: ChatScenario) -> Transcript {
     match scenario {
         ChatScenario::Conversation => dark_mode(false),
-        ChatScenario::Approval => dark_mode(true),
+        ChatScenario::Failed => dark_mode_failed(),
+        ChatScenario::Approval | ChatScenario::ApprovalEdit => dark_mode(true),
+        ChatScenario::AttachMenu
+        | ChatScenario::AttachTray
+        | ChatScenario::AttachTrayFour
+        | ChatScenario::AttachDropping
+        | ChatScenario::AttachSent
+        | ChatScenario::SessionsDrawer
+        | ChatScenario::SessionSearch
+        | ChatScenario::FolderPicker
+        | ChatScenario::UsageSheet => dark_mode(false),
         ChatScenario::Long => pr_review(false),
         ChatScenario::Streaming => pr_review(true),
         ChatScenario::Empty => Transcript::new(SessionHead { id: NEW, title: None, started: None, folder: "~/src/jev-switch".into() }),
+    }
+}
+
+/// The folder the samples work in: the design's "Working in" path, under the sample home.
+const SAMPLE_FOLDER: &str = "/home/r/src/jev-switch/dashboard";
+
+/// The sample disk: a few folders under the sample home, as the design's picker frames list them.
+struct SampleFolders(HashMap<&'static str, Vec<&'static str>>);
+
+impl FolderLister for SampleFolders {
+    fn list(&self, path: &Path) -> Result<Vec<String>, FolderError> {
+        let key = path.to_str().ok_or(FolderError::Unreadable)?;
+        self.0.get(key).map(|names| names.iter().map(|n| (*n).to_owned()).collect()).ok_or(FolderError::NotFound)
+    }
+}
+
+impl WorkingFolder for DesignChat {
+    fn path(&self) -> PathBuf {
+        self.folder.borrow().clone()
+    }
+
+    fn home(&self) -> Option<PathBuf> {
+        Some(PathBuf::from("/home/r"))
+    }
+
+    fn lister(&self) -> Arc<dyn FolderLister> {
+        let dirs = vec!["e2e", "scripts", "src", "src-tauri", "static"];
+        Arc::new(SampleFolders(HashMap::from([
+            ("/home/r/src/jev-switch/dashboard", dirs),
+            ("/home/r/src/jev-switch", vec!["crates", "dashboard", "docs", "scripts"]),
+            ("/home/r/src", vec!["jev-switch", "usage-io"]),
+            ("/home/r", vec!["src", "Playground"]),
+        ])))
+    }
+
+    fn change(&self, path: PathBuf) {
+        *self.folder.borrow_mut() = path;
+    }
+}
+
+/// The state the scenario's frame opens in.
+pub fn preview(scenario: ChatScenario) -> Preview {
+    match scenario {
+        ChatScenario::ApprovalEdit => Preview::ApprovalEdit,
+        ChatScenario::AttachMenu => Preview::AttachMenu,
+        ChatScenario::AttachTray => Preview::AttachTray,
+        ChatScenario::AttachTrayFour => Preview::AttachTrayFour,
+        ChatScenario::Approval => Preview::Approval,
+        ChatScenario::AttachDropping => Preview::AttachDropping,
+        ChatScenario::AttachSent => Preview::AttachSent,
+        ChatScenario::SessionsDrawer => Preview::SessionsDrawer,
+        ChatScenario::SessionSearch => Preview::SessionSearch,
+        ChatScenario::FolderPicker => Preview::FolderPicker,
+        ChatScenario::UsageSheet => Preview::UsageSheet,
+        _ => Preview::Live,
     }
 }
 
@@ -197,12 +346,14 @@ pub fn sessions() -> Vec<Session> {
 #[derive(Clone)]
 pub struct DesignChat {
     transcript: Rc<RefCell<Arc<Transcript>>>,
+    preview: Preview,
+    folder: Rc<RefCell<PathBuf>>,
 }
 
 impl DesignChat {
     /// The samples, drawing `scenario`.
     pub fn new(scenario: ChatScenario) -> Self {
-        Self { transcript: Rc::new(RefCell::new(Arc::new(transcript(scenario)))) }
+        Self { transcript: Rc::new(RefCell::new(Arc::new(transcript(scenario)))), preview: preview(scenario), folder: Rc::new(RefCell::new(PathBuf::from(SAMPLE_FOLDER))) }
     }
 
     fn change(&self, edit: impl FnOnce(&mut Transcript)) {
@@ -215,6 +366,8 @@ impl DesignChat {
     /// Every port, over these samples.
     pub fn ports(&self) -> ChatPorts {
         ChatPorts {
+            preview: self.preview,
+            folder: Rc::new(self.clone()),
             feed: Box::new(self.clone()),
             send: Rc::new(self.clone()),
             stop: Rc::new(self.clone()),
@@ -241,6 +394,25 @@ impl Room for DesignChat {
 
     fn warn_at(&self) -> u8 {
         80
+    }
+
+    /// The design's twelve: Claude 8, Codex 3, Antigravity 1.
+    fn recent_turns(&self) -> Vec<Arc<str>> {
+        ["Codex", "Claude", "Claude", "Antigravity", "Claude", "Codex", "Claude", "Claude", "Codex", "Claude", "Claude", "Claude"]
+            .into_iter()
+            .map(Into::into)
+            .collect()
+    }
+
+    /// The design's 81-step turn in seven phases, for the PR review (finished, or running
+    /// its last step while the reply streams); the other sessions have no turn to draw.
+    fn turn_shape(&self) -> Option<TurnShape> {
+        let transcript = self.transcript.borrow();
+        if transcript.head().id != PR_REVIEW {
+            return None;
+        }
+        let live = transcript.live().is_some();
+        Some(design_turn(live))
     }
 
     /// The dark-mode session's two files; the other sessions changed nothing yet.
@@ -362,7 +534,7 @@ mod tests {
         assert!(chat.transcript().live().and_then(|t| t.reply.as_ref()).and_then(Reply::waiting_command).is_none());
         chat.stop(DARK_MODE);
         assert!(!chat.transcript().is_live());
-        let draft = Draft { text: "Thanks".into(), mode: Mode::Edit, provider: None, orchestrate: false };
+        let draft = Draft { text: "Thanks".into(), mode: Mode::Edit, provider: None, orchestrate: false, attachments: Vec::new() };
         // The fixture sends at once; its answer needs no waiting for.
         drop(chat.send(DARK_MODE, draft));
         assert_eq!(chat.transcript().turns().len(), 2);

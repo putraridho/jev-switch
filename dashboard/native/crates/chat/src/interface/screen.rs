@@ -20,13 +20,19 @@ use jev_usage_core::ipc::ProviderKey;
 use waffle::text::serif;
 use waffle::{Mode, Waffle};
 
-use super::approval::{approval_card, Answer, ApprovalCard, Request};
+use super::approval::{approval_card, bind_keys, Answer, ApprovalCard, Request};
+use super::attach::{accept_files, drop_veil};
 use super::composer::{Composer, ComposerEvent, ComposerModel};
 use super::conversation::{self, ConversationModel, Row};
-use super::sessions::{Chrome, SessionsEvent, SessionsPanel};
+use super::frames;
+use super::constellation;
+use super::routing::{self, Look, RoutingModel};
+use super::sessions::{Chrome, FolderChrome, FolderEvent, FolderPickerView, SessionsEvent, SessionsPanel};
 use super::split::{usage_sections, usage_sheet, ChangedFile, PanelSplit, UsageRow, UsageSummary};
-use crate::application::ports::{ChatPorts, Decision, Mode as TurnMode};
+use crate::application::ports::{ChatPorts, Decision, Mode as TurnMode, Preview};
+use crate::domain::attachment::{Bytes, Incoming, Limits};
 use crate::domain::composer::Activity;
+use crate::domain::constellation::TurnShape;
 use crate::domain::layout::{ChatLayout, PanelSizes, Rail, Sessions, Viewport};
 use crate::domain::room::{self, Footprint, ProviderRoom};
 use crate::domain::sessions::drawer_width;
@@ -73,6 +79,8 @@ pub struct ChatScreen {
     built: Option<Built>,
     list: ListState,
     summary: Rc<UsageSummary>,
+    routing: RoutingModel,
+    turn: Option<TurnShape>,
     parts: Option<Parts>,
     split: PanelSplit,
     overlay: Option<Overlay>,
@@ -80,12 +88,29 @@ pub struct ChatScreen {
     h24: bool,
     mode: Option<Mode>,
     focus: FocusHandle,
+    /// The state the frames open in, until the first window applies it.
+    preview: Preview,
+    /// A card the transcript does not hold (the samples' edit and long command).
+    preview_card: Option<ApprovalCard>,
+    /// When the waiting command appeared: keys answer its card a quarter second later.
+    waiting_since: Option<std::time::Instant>,
+    /// The approval card's keys' focus.
+    approval_focus: FocusHandle,
+    /// Focus went to the card already.
+    card_focused: bool,
+    /// The drag over the window is a sample's and stays until the screen is told otherwise.
+    drag_held: bool,
+    /// The working-folder picker, while it is open.
+    folder: Option<Entity<FolderPickerView>>,
+    /// Focus went to the open drawer's search.
+    drawer_focused: bool,
 }
 
 impl ChatScreen {
     /// The screen over `ports`, in `mode` (else the system's). It is made once and kept
     /// across windows.
     pub fn new(ports: ChatPorts, mode: Option<Mode>, cx: &mut Context<Self>) -> Self {
+        let preview = ports.preview;
         let t = Waffle::new(mode.unwrap_or(Mode::Light));
         let transcript = ports.feed.transcript();
         let providers = ports.room.providers();
@@ -108,6 +133,8 @@ impl ChatScreen {
                 changed: Vec::new(),
                 tokens: SharedString::default(),
             }),
+            routing: RoutingModel::default(),
+            turn: None,
             parts: None,
             split,
             overlay: None,
@@ -115,8 +142,20 @@ impl ChatScreen {
             h24: false,
             mode,
             focus: cx.focus_handle(),
+            preview,
+            preview_card: None,
+            waiting_since: None,
+            approval_focus: cx.focus_handle(),
+            card_focused: false,
+            drag_held: false,
+            folder: None,
+            drawer_focused: false,
         };
+        bind_keys(cx);
+        screen.track_waiting();
         screen.summary = Rc::new(screen.usage_summary());
+        screen.routing = screen.routing_model();
+        screen.turn = screen.ports.room.turn_shape();
         screen
     }
 
@@ -129,7 +168,9 @@ impl ChatScreen {
         let draft = self.parts.as_ref().map(|parts| parts.composer.read(cx).draft(cx).to_owned());
         let mode = self.mode;
         let composer = cx.new(|cx| Composer::new(ComposerModel::default(), mode, window, cx));
-        if let Some(draft) = draft.filter(|d| !d.is_empty()) {
+        // A turn that failed puts its message back in the box.
+        let draft = draft.filter(|d| !d.is_empty()).or_else(|| self.transcript.restored_draft().map(str::to_owned));
+        if let Some(draft) = draft {
             composer.update(cx, |composer, cx| composer.set_draft(&draft, window, cx));
         }
         cx.subscribe_in(&composer, window, Self::on_composer).detach();
@@ -140,7 +181,73 @@ impl ChatScreen {
         sessions.update(cx, |panel, cx| panel.open(open, cx));
         cx.subscribe_in(&sessions, window, Self::on_sessions).detach();
         self.parts = Some(Parts { window: id, composer: composer.clone(), sessions: sessions.clone() });
+        self.open_preview(&composer, &sessions, window, cx);
         (composer, sessions)
+    }
+
+    /// Opens the state the sample's frame shows, once.
+    fn open_preview(&mut self, composer: &Entity<Composer>, sessions: &Entity<SessionsPanel>, window: &mut Window, cx: &mut Context<Self>) {
+        let preview = std::mem::take(&mut self.preview);
+        if preview == Preview::Live {
+            return;
+        }
+        if matches!(preview, Preview::Approval | Preview::ApprovalEdit | Preview::ApprovalLong) {
+            self.turn_mode = TurnMode::Ask;
+        }
+        let opened = frames::open(preview, composer, sessions, window, cx);
+        self.preview_card = opened.approval;
+        self.overlay = if opened.sessions {
+            Some(Overlay::Sessions)
+        } else if opened.usage {
+            Some(Overlay::Usage)
+        } else {
+            self.overlay
+        };
+        if opened.folder {
+            self.open_folder(window, cx);
+        }
+        if preview == Preview::AttachDropping {
+            self.drag_held = true;
+            composer.update(cx, |c, cx| c.show_incoming(Incoming { files: 3, size: Some(Bytes(4_100_000)) }, cx));
+        }
+    }
+
+    /// Opens the working-folder picker on the session's folder: a popover under the rail's
+    /// Change at wide widths, a sheet at compact. Esc, Close and the scrim close it.
+    pub fn open_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let compact = f32::from(window.viewport_size().width) < 520.0;
+        let chrome = if compact { FolderChrome::Sheet { top: 56.0 } } else { FolderChrome::Popover { top: 140.0, right: 24.0 } };
+        let (path, lister, home, mode) = (self.ports.folder.path(), self.ports.folder.lister(), self.ports.folder.home(), self.mode);
+        let picker = cx.new(|cx| FolderPickerView::new(path, lister, home, chrome, mode, window, cx));
+        cx.subscribe_in(&picker, window, |screen: &mut Self, _, event: &FolderEvent, window, cx| {
+            if let FolderEvent::Use(path) = event {
+                screen.ports.folder.change(path.clone());
+            }
+            screen.close_folder(window, cx);
+        })
+        .detach();
+        window.focus(&picker.focus_handle(cx), cx);
+        self.folder = Some(picker);
+        cx.notify();
+    }
+
+    /// Closes the folder picker and returns focus to the composer.
+    fn close_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.folder = None;
+        if let Some(parts) = &self.parts {
+            window.focus(&parts.composer.focus_handle(cx), cx);
+        }
+        cx.notify();
+    }
+
+    /// Notes when a command started waiting for you.
+    fn track_waiting(&mut self) {
+        let waiting = self.transcript.live().and_then(|turn| turn.reply.as_ref()).and_then(Reply::waiting_command).is_some();
+        match (waiting, self.waiting_since) {
+            (true, None) => self.waiting_since = Some(std::time::Instant::now()),
+            (false, Some(_)) => self.waiting_since = None,
+            _ => {}
+        }
     }
 
     /// Follows the feed and the sessions list: each change swaps in the new state and redraws.
@@ -183,7 +290,10 @@ impl ChatScreen {
         self.transcript = self.ports.feed.transcript();
         self.providers = self.ports.room.providers();
         self.footprint = self.ports.room.footprint();
+        self.track_waiting();
         self.summary = Rc::new(self.usage_summary());
+        self.routing = self.routing_model();
+        self.turn = self.ports.room.turn_shape();
         cx.notify();
     }
 
@@ -244,7 +354,15 @@ impl ChatScreen {
         }
     }
 
-    fn decide(&mut self, answer: Answer, _: &mut Window, cx: &mut Context<Self>) {
+    fn decide(&mut self, answer: Answer, window: &mut Window, cx: &mut Context<Self>) {
+        self.card_focused = false;
+        if let Some(parts) = &self.parts {
+            window.focus(&parts.composer.focus_handle(cx), cx);
+        }
+        if self.preview_card.take().is_some() {
+            cx.notify();
+            return;
+        }
         let decision = match answer {
             Answer::AllowOnce => Decision::AllowOnce,
             Answer::AllowAlways => Decision::AlwaysAllow,
@@ -290,11 +408,15 @@ impl ChatScreen {
             toolbar: layout.toolbar,
             short: layout.short,
             body: layout.body,
+            folder: folder_name(&self.transcript.head().folder).into(),
             ..ComposerModel::default()
         }
     }
 
     fn approval(&self) -> Option<ApprovalCard> {
+        if let Some(card) = &self.preview_card {
+            return Some(card.clone());
+        }
         let reply = self.transcript.live()?.reply.as_ref()?;
         let command = reply.waiting_command()?;
         Some(ApprovalCard {
@@ -304,8 +426,24 @@ impl ChatScreen {
             always: command.always_rule().map(Into::into),
             outside: None,
             explain_focus: false,
-            shown: std::time::Instant::now(),
+            shown: self.waiting_since?,
         })
+    }
+
+    /// The routing scene's model: the providers, where the last turns went, who answers now.
+    fn routing_model(&self) -> RoutingModel {
+        RoutingModel::from_rooms(&self.providers, &self.ports.room.recent_turns(), self.transcript.busy_provider().map(|p| &**p))
+    }
+
+    /// The rail's routing block; `short` for the short-window height.
+    fn routing_block(&self, short: bool, id: &'static str, t: &Waffle, window: &mut Window, cx: &mut App) -> AnyElement {
+        routing::routing(id, &self.routing, Look::Moving, if short { 150.0 } else { 250.0 }, t, window, cx)
+    }
+
+    /// The rail's "This turn" block, when the session has a turn to draw.
+    fn turn_block(&self, short: bool, t: &Waffle, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
+        let shape = self.turn.as_ref()?;
+        Some(constellation::this_turn("rail-turn", shape, if short { 120.0 } else { 170.0 }, t, window, cx))
     }
 
     fn meter(&self, used: u8) -> Meter {
@@ -400,7 +538,7 @@ impl ChatScreen {
         let action: AnyElement = match self.approval() {
             Some(card) => {
                 let on_answer: super::approval::OnAnswer<Self> = Rc::new(|screen, answer, window, cx| screen.decide(answer, window, cx));
-                approval_card(&card, layout.compact(), None, on_answer, t, cx).into_any_element()
+                approval_card(&card, layout.compact(), Some(&self.approval_focus), on_answer, t, cx).into_any_element()
             }
             None => composer.clone().into_any_element(),
         };
@@ -444,10 +582,10 @@ impl ChatScreen {
     }
 
     /// The rail's column: padding 28 24 (14 short), its sections 28 apart (16 short).
-    fn rail(&self, layout: &ChatLayout, t: &Waffle) -> Div {
+    fn rail(&self, layout: &ChatLayout, t: &Waffle, window: &mut Window, cx: &mut App) -> Div {
         let short = layout.short;
         div().flex().flex_col().size_full().overflow_hidden().py(px(if short { 14.0 } else { 28.0 })).px(px(24.0)).gap(px(if short { 16.0 } else { 28.0 }))
-            .children(usage_sections(&self.summary, layout.rail_waffle(), Some(routing_placeholder(short, t)), t))
+            .children(usage_sections(&self.summary, layout.rail_waffle(), Some(self.routing_block(short, "rail-routing", t, window, cx)), self.turn_block(short, t, window, cx), t))
     }
 
     /// The medium strip: the first three providers' mini waffles with their share and name;
@@ -469,7 +607,7 @@ impl ChatScreen {
     }
 
     /// What is open over the screen, if anything.
-    fn overlay(&self, sessions: &Entity<SessionsPanel>, layout: &ChatLayout, t: &Waffle, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn overlay(&self, sessions: &Entity<SessionsPanel>, layout: &ChatLayout, t: &Waffle, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let close: super::split::Close = {
             let this = cx.entity().downgrade();
             Rc::new(move |_, cx: &mut App| {
@@ -478,9 +616,9 @@ impl ChatScreen {
         };
         match self.overlay? {
             Overlay::Sessions => Some(sessions.clone().into_any_element()),
-            Overlay::Usage if layout.compact() => Some(usage_sheet(&self.summary, Some(routing_placeholder(true, t)), layout, close, t).into_any_element()),
+            Overlay::Usage if layout.compact() => Some(usage_sheet(&self.summary, Some(self.routing_block(true, "sheet-routing", t, window, cx)), layout, close, t).into_any_element()),
             Overlay::Usage => {
-                let body = div().flex().flex_col().gap(px(28.0)).children(usage_sections(&self.summary, layout.rail_waffle(), Some(routing_placeholder(layout.short, t)), t));
+                let body = div().flex().flex_col().gap(px(28.0)).children(usage_sections(&self.summary, layout.rail_waffle(), Some(self.routing_block(layout.short, "overlay-routing", t, window, cx)), self.turn_block(layout.short, t, window, cx), t));
                 let sheet = super::notices::overlay_sheet("Usage", crate::domain::layout::rail_default(layout.width).max(320.0), body, t);
                 Some(div().id("chat-rail-overlay").absolute().inset_0().child(sheet).on_click(move |_, window, cx| close(window, cx)).into_any_element())
             }
@@ -488,25 +626,16 @@ impl ChatScreen {
     }
 }
 
+/// The last part of a folder path ("jev-switch" for "~/src/jev-switch").
+fn folder_name(path: &str) -> &str {
+    path.trim_end_matches('/').rsplit('/').next().unwrap_or(path)
+}
+
 /// The search glyph: a 9 px ring and its handle.
 fn search_glyph(t: &Waffle) -> Div {
     div().relative().flex_none().size(px(14.0))
         .child(div().absolute().left_0().top_0().size(px(9.0)).border(px(1.5)).border_color(t.ink).rounded(px(6.0)))
         .child(div().absolute().left(px(8.0)).top(px(10.0)).w(px(5.0)).h(px(1.5)).bg(t.ink))
-}
-
-/// Where the routing scene goes until its view lands: its label row, the 250 px scene box
-/// (150 short) and its counts line, at the scene's sizes, so the rail lays out as designed.
-fn routing_placeholder(short: bool, t: &Waffle) -> AnyElement {
-    div().flex().flex_col().gap(px(8.0))
-        .child(
-            div().flex().justify_between().items_baseline()
-                .child(waffle::text::tracked("Routing", 12.0, 0.6, t.muted).line_height(px(16.0)))
-                .child(div().text_size(px(11.0)).text_color(t.muted).child("Drag to turn")),
-        )
-        .child(div().h(px(if short { 150.0 } else { 250.0 })).mx(px(-8.0)).bg(t.desk).border_1().border_color(t.rule).rounded(px(10.0)))
-        .child(div().h(px(16.0)))
-        .into_any_element()
 }
 
 impl Focusable for ChatScreen {
@@ -532,23 +661,64 @@ impl Render for ChatScreen {
         };
         sessions.update(cx, |panel, cx| panel.set_chrome(chrome, cx));
 
-        let conversation = self.conversation(&composer, &layout, &t, cx).into_any_element();
-        let overlay = self.overlay(&sessions, &layout, &t, cx);
+        // Files hovering: the drop target in the box and the veil over the turns; both go
+        // when the drag ends. A sample's drag stays.
+        let dragging = composer.read(cx).incoming().is_some();
+        if dragging && !self.drag_held && !cx.has_active_drag() {
+            composer.update(cx, |c, cx| c.end_drag(cx));
+        }
+        if self.approval().is_some() {
+            if !self.card_focused {
+                window.focus(&self.approval_focus, cx);
+                self.card_focused = true;
+            }
+        } else {
+            self.card_focused = false;
+        }
+        // An open drawer takes typing into its search; a closed one gives focus back.
+        match (self.overlay, self.drawer_focused) {
+            (Some(Overlay::Sessions), false) => {
+                window.focus(&sessions.focus_handle(cx), cx);
+                self.drawer_focused = true;
+            }
+            (Some(Overlay::Sessions), true) => {}
+            (_, true) => {
+                self.drawer_focused = false;
+                window.focus(&composer.focus_handle(cx), cx);
+            }
+            _ => {}
+        }
+        let veil = dragging.then(|| div().absolute().top_0().left_0().right_0().bottom(px(if layout.compact() { 120.0 } else { 144.0 })).child(drop_veil(&Limits::DEFAULT, &t)));
+        let conversation = self.conversation(&composer, &layout, &t, cx).relative().children(veil).into_any_element();
+        let overlay = self.overlay(&sessions, &layout, &t, window, cx);
         let sessions = match layout.sessions {
             Sessions::Column(_) => Some(sessions.into_any_element()),
             Sessions::Icons => Some(self.icon_column(&layout, &t, cx).into_any_element()),
             Sessions::Drawer(_) => None,
         };
         let rail = match layout.rail {
-            Rail::Column(_) => Some(self.rail(&layout, &t).into_any_element()),
+            Rail::Column(_) => Some(self.rail(&layout, &t, window, cx).into_any_element()),
             Rail::Strip => Some(self.strip(&layout, &t, cx).into_any_element()),
             Rail::Folded | Rail::Sheet => None,
         };
         let row = self.split.row(&layout, sessions, conversation, rail, &t, cx);
-        div()
-            .key_context("Chat")
+        let (over, dropped) = (composer.clone(), composer.clone());
+        accept_files(
+            div().key_context("Chat"),
+            move |paths, _, cx| over.update(cx, |c, cx| c.drag_over(paths, cx)),
+            move |paths, _, cx| {
+                dropped.update(cx, |c, cx| {
+                    c.end_drag(cx);
+                    c.add_paths(paths, cx);
+                })
+            },
+        )
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|screen, event: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|screen, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "o" && event.keystroke.modifiers.secondary(cx) && screen.folder.is_none() {
+                    screen.open_folder(window, cx);
+                    cx.stop_propagation();
+                }
                 if event.keystroke.key == "escape" && screen.overlay.is_some() {
                     screen.show(None, cx);
                     cx.stop_propagation();
@@ -565,5 +735,6 @@ impl Render for ChatScreen {
             .when(layout.compact(), |s| s.child(self.top_bar(&layout, &t, cx)))
             .child(row)
             .children(overlay)
+            .children(self.folder.clone())
     }
 }

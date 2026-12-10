@@ -255,9 +255,9 @@ fn provider_row(row: &UsageRow, size: f32, t: &Waffle) -> Div {
 }
 
 /// The usage summary's sections, in order: the routing scene (`routing`, drawn by its own
-/// view), the folder, the providers with `waffle`-px meters, the session's changes. The rail
+/// view), the folder, "This turn" (`turn`, likewise), the providers with `waffle`-px meters, the session's changes. The rail
 /// puts them in its column, the sheet under its title.
-pub fn usage_sections(model: &UsageSummary, waffle: f32, routing: Option<AnyElement>, t: &Waffle) -> Vec<AnyElement> {
+pub fn usage_sections(model: &UsageSummary, waffle: f32, routing: Option<AnyElement>, turn: Option<AnyElement>, t: &Waffle) -> Vec<AnyElement> {
     let mut sections: Vec<AnyElement> = Vec::with_capacity(4);
     sections.extend(routing);
     sections.push(
@@ -277,6 +277,7 @@ pub fn usage_sections(model: &UsageSummary, waffle: f32, routing: Option<AnyElem
             )
             .into_any_element(),
     );
+    sections.extend(turn);
     sections.push(
         div()
             .flex()
@@ -354,7 +355,7 @@ pub fn usage_sheet(model: &UsageSummary, routing: Option<AnyElement>, l: &ChatLa
                         .child("×"),
                 ),
         )
-        .children(usage_sections(model, l.sheet_waffle(), routing, t));
+        .children(usage_sections(model, l.sheet_waffle(), routing, None, t));
     div()
         .id("usage-sheet-scrim")
         .absolute()

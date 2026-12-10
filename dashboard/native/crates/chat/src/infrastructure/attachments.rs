@@ -50,12 +50,24 @@ pub fn looks_like_text(head: &[u8]) -> bool {
 /// The tray the "Attachments" frames draw: a screenshot, a stylesheet, a PDF still being read
 /// and a recording over the size limit.
 pub fn sample_tray() -> Tray {
+    tray_of(false)
+}
+
+/// The wide frames' tray: the same, with 84 pasted lines after the stylesheet.
+pub fn sample_tray_wide() -> Tray {
+    tray_of(true)
+}
+
+fn tray_of(pasted: bool) -> Tray {
     let mut tray = Tray::new(Limits::DEFAULT);
     let image = |size| Ok(Probe { size: Bytes(size), folder: false, text: false });
     let shot = tray.begin("settings-dark.png");
     tray.probed(shot, image(1_200_000));
     let css = tray.begin("theme-tokens.css");
     tray.probed(css, Ok(Probe { size: Bytes(4_000), folder: false, text: true }));
+    if pasted {
+        tray.paste(84, Bytes(3_100));
+    }
     let pdf = tray.begin("ui-spec.pdf");
     tray.sized(pdf, Bytes(2_400_000));
     let mov = tray.begin("screen-recording.mov");

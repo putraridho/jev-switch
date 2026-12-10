@@ -40,6 +40,11 @@ pub struct Stage<S: Scene> {
     timing: Timing,
     sums: (Duration, Duration),
     stats: bool,
+    /// The shortest time between two frames, when the scene should not run at the display's
+    /// rate (a slow turn needs 30 a second, not 120).
+    interval: Option<Duration>,
+    /// Whether a timer is already waiting to ask for the next frame.
+    waiting: bool,
 }
 
 impl<S: Scene> Stage<S> {
@@ -60,7 +65,17 @@ impl<S: Scene> Stage<S> {
             timing: Timing::default(),
             sums: (Duration::ZERO, Duration::ZERO),
             stats: std::env::var_os("FLASHBOARD_DEPTH_STATS").is_some(),
+            interval: None,
+            waiting: false,
         }
+    }
+
+    /// The same stage held to at most `fps` frames a second: between frames nothing runs (a
+    /// timer, not the display, asks for the next one). Without it a moving scene draws at
+    /// the display's rate.
+    pub fn at_most(mut self, fps: u32) -> Self {
+        self.interval = Some(Duration::from_secs_f32(1.0 / fps.max(1) as f32));
+        self
     }
 
     /// The same stage with its still frame at `at` seconds.
@@ -152,12 +167,28 @@ pub fn view<S: Scene>(stage: &Entity<Stage<S>>) -> impl IntoElement {
             });
         },
         move |bounds, (), window, cx| {
-            let moving = b.update(cx, |stage, cx| {
+            let (moving, wait) = b.update(cx, |stage, cx| {
                 stage.paint(bounds, window, cx);
-                stage.scene.moving() && !stage.force_still
+                let wait = stage.interval.filter(|_| !stage.waiting);
+                stage.waiting |= wait.is_some();
+                (stage.scene.moving() && !stage.force_still, wait)
             });
-            if moving && !cx.reduce_motion() {
-                window.request_animation_frame();
+            if !moving || cx.reduce_motion() {
+                b.update(cx, |stage, _| stage.waiting = false);
+                return;
+            }
+            match wait {
+                None if b.read(cx).interval.is_some() => {}
+                None => window.request_animation_frame(),
+                Some(interval) => {
+                    let (handle, stage) = (window.window_handle(), b.downgrade());
+                    cx.spawn(async move |cx| {
+                        cx.background_executor().timer(interval).await;
+                        stage.update(cx, |stage, _| stage.waiting = false).ok();
+                        handle.update(cx, |_, window, _| window.refresh()).ok();
+                    })
+                    .detach();
+                }
             }
         },
     )

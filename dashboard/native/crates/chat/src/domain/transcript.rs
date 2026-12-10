@@ -507,6 +507,16 @@ impl Transcript {
         self.queued.iter()
     }
 
+    /// The message that goes back into the box: the last turn's, when the provider failed or
+    /// refused it ("Your message is back in the box.").
+    pub fn restored_draft(&self) -> Option<&str> {
+        let turn = self.turns.last()?;
+        match &turn.reply.as_ref()?.state {
+            ReplyState::Done(Outcome::Failed { .. } | Outcome::Refused { .. }) => Some(&turn.ask.text),
+            _ => None,
+        }
+    }
+
     /// Whether there is nothing in it yet (the welcome shows).
     pub fn is_empty(&self) -> bool {
         self.turns.is_empty()
@@ -787,5 +797,16 @@ mod tests {
         assert!(reply.any_failed());
         assert_eq!(reply.waiting_command().map(|c| &*c.line), Some("pnpm test"));
         assert_eq!(Step::Route(route()).verb(), "Route");
+    }
+
+    #[test]
+    fn a_failed_turn_puts_its_message_back_and_an_answered_one_does_not() {
+        let mut reply = Reply::routed(route(), at(14, 18));
+        let turn = |reply: Reply| Turn { id: TurnId(1), ask: message("Add a toggle"), reply: Some(reply) };
+        assert_eq!(Transcript::with_turns(head(), vec![turn(reply.clone())]).restored_draft(), None);
+        reply.state = ReplyState::Done(Outcome::Failed { reason: "Claude quit before finishing.".into(), worked: Duration::from_secs(5) });
+        assert_eq!(Transcript::with_turns(head(), vec![turn(reply.clone())]).restored_draft(), Some("Add a toggle"));
+        reply.state = ReplyState::Done(Outcome::Stopped { worked: Duration::from_secs(5) });
+        assert_eq!(Transcript::with_turns(head(), vec![turn(reply)]).restored_draft(), None);
     }
 }

@@ -15,7 +15,9 @@ use gpui::{
 use waffle::text::{line_counts, serif, tracked};
 use waffle::{face, root_font, Waffle};
 
+use super::notices;
 use crate::domain::layout::{ChatLayout, GUTTER};
+use crate::domain::outcomes::{self, StatusLine};
 use crate::domain::transcript::{elapsed, Message, Outcome, Reply, ReplyState, Step, Tone, Transcript};
 use crate::domain::welcome;
 
@@ -237,6 +239,8 @@ pub struct ReplyModel {
     pub closing: Option<(SharedString, Option<SharedString>)>,
     /// How it ended, for the notices (failed, stopped, refused, limit).
     pub outcome: Option<Outcome>,
+    /// The line under a reply that did not finish, with its buttons.
+    pub status: Option<StatusLine>,
 }
 
 /// One turn, worded.
@@ -300,7 +304,7 @@ impl ConversationModel {
             .map(|turn| TurnModel {
                 ask: ask(&turn.ask),
                 at: turn.ask.at.label(h24).into(),
-                reply: turn.reply.as_ref().map(|reply| reply_model(reply, narrow, h24)),
+                reply: turn.reply.as_ref().map(|reply| reply_model(reply, narrow, h24, ready)),
             })
             .collect();
         let thinking = transcript.live().and_then(|turn| turn.reply.as_ref()).and_then(|reply| match &reply.state {
@@ -339,7 +343,7 @@ fn ask(message: &Message) -> Inline {
     Inline::parse(&message.text)
 }
 
-fn reply_model(reply: &Reply, narrow: bool, h24: bool) -> ReplyModel {
+fn reply_model(reply: &Reply, narrow: bool, h24: bool, ready: &[&str]) -> ReplyModel {
     let steps = reply
         .steps
         .iter()
@@ -389,6 +393,7 @@ fn reply_model(reply: &Reply, narrow: bool, h24: bool) -> ReplyModel {
         body: blocks(&reply.body),
         closing,
         outcome,
+        status: outcomes::status_of(reply, ready),
     }
 }
 
@@ -499,7 +504,8 @@ fn reply(reply: &ReplyModel, layout: &ChatLayout, t: &Waffle) -> Div {
     let content = div().flex().flex_col()
         .child(div().flex().flex_col().gap(px(2.0)).children(reply.steps.iter().map(|step| step_row(step, layout, t))))
         .children(reply.body.iter().map(|b| block(b, layout, t)))
-        .children(reply.closing.as_ref().map(|(line, thoughts)| closing(line, thoughts, t)));
+        .children(reply.closing.as_ref().map(|(line, thoughts)| closing(line, thoughts, t)))
+        .children(reply.status.as_ref().map(|line| notices::status_line(&format!("status-{}", reply.at), line, layout.compact(), t)));
     if layout.gutter() {
         div().flex().px(px(16.0))
             .child(
@@ -552,8 +558,7 @@ pub fn turns(model: &Rc<ConversationModel>, rows: &Rc<[Row]>, list: &gpui::ListS
         let at = rows.get(ix).copied().unwrap_or(Row::Thinking);
         row(&model, at, if ix == 0 { 0.0 } else { gap }, &l, &theme).into_any_element()
     })
-    .with_sizing_behavior(gpui::ListSizingBehavior::Infer)
-    .w_full()
+    .size_full()
     .map(|list| if compact { list.pt(px(16.0)).px(px(16.0)).pb(px(12.0)) } else { list.pb(px(20.0)) });
     let fade = linear_gradient(180.0, linear_color_stop(t.paper, 0.0), linear_color_stop(t.paper.opacity(0.0), 1.0));
     div().relative().flex().flex_col().justify_end().flex_1().min_h_0().overflow_hidden()

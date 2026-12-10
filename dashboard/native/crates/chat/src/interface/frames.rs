@@ -1,0 +1,67 @@
+//! The states the design's frames open Chat in (a menu open, files hovering over the window,
+//! a card waiting), for the samples: [`open`] reads the [`Preview`] the ports carry and puts
+//! the composer and the sessions list in it. What it opens answers to the same keys and
+//! clicks as when you open it yourself; the live gateway never sets a preview.
+
+use std::time::Instant;
+
+use gpui::{Context, Entity, Window};
+
+use super::approval::{samples, ApprovalCard};
+use super::composer::Composer;
+use super::sessions::SessionsPanel;
+use crate::application::ports::Preview;
+use crate::infrastructure::attachments::{sample_tray, sample_tray_wide};
+
+/// The draft the attachment frames show.
+const ATTACH_DRAFT: &str = "Make dark mode match this screenshot. Tokens and the old spec are attached.";
+
+/// The search the "Session search" frame has typed.
+const SEARCH: &str = "dark";
+
+/// What a preview leaves for the screen to show: the overlays and a card the transcript
+/// does not hold.
+#[derive(Debug, Default)]
+pub struct Opened {
+    /// The sessions drawer is open.
+    pub sessions: bool,
+    /// The usage sheet is open.
+    pub usage: bool,
+    /// The working-folder picker is open.
+    pub folder: bool,
+    /// A card waiting for approval.
+    pub approval: Option<ApprovalCard>,
+}
+
+/// Puts `composer` and `sessions` in `preview`'s state and says what else is open.
+pub fn open<V: 'static>(
+    preview: Preview,
+    composer: &Entity<Composer>,
+    sessions: &Entity<SessionsPanel>,
+    window: &mut Window,
+    cx: &mut Context<V>,
+) -> Opened {
+    let mut opened = Opened::default();
+    match preview {
+        Preview::Live | Preview::Approval | Preview::AttachDropping | Preview::AttachSent | Preview::Question => {}
+        Preview::AttachMenu => composer.update(cx, |c, cx| c.toggle_menu(cx)),
+        Preview::AttachTray => composer.update(cx, |c, cx| {
+            c.load_tray(sample_tray_wide(), cx);
+            c.set_draft(ATTACH_DRAFT, window, cx);
+        }),
+        Preview::AttachTrayFour => composer.update(cx, |c, cx| {
+            c.load_tray(sample_tray(), cx);
+            c.set_draft(ATTACH_DRAFT, window, cx);
+        }),
+        Preview::ApprovalEdit => opened.approval = Some(samples::edit(Instant::now())),
+        Preview::ApprovalLong => opened.approval = Some(samples::long_command(Instant::now())),
+        Preview::SessionsDrawer => opened.sessions = true,
+        Preview::SessionSearch => {
+            opened.sessions = true;
+            sessions.update(cx, |panel, cx| panel.search(SEARCH, window, cx));
+        }
+        Preview::FolderPicker => opened.folder = true,
+        Preview::UsageSheet => opened.usage = true,
+    }
+    opened
+}

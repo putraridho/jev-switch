@@ -19,7 +19,8 @@ use gpui::{
 use waffle::theme::{face, Mode};
 use waffle::Waffle;
 
-use crate::domain::attachment::{Attachment, AttachmentId, Bytes, Incoming, Limits, MenuChoice, Probe, ReadError, Reader, Tray};
+pub use crate::domain::attachment::{Outgoing, Source};
+use crate::domain::attachment::{State, Attachment, AttachmentId, Bytes, Incoming, Limits, MenuChoice, Probe, ReadError, Reader, Tray};
 
 /// A chip's measures: the tray's (ChatFluid: h 56, a 48 px picture, 248 wide) or a sent
 /// message's (ChatAttach: h 48, a 32 px tag, as wide as its name).
@@ -48,13 +49,21 @@ pub struct ChipSize {
     /// A 1 px border in the layout (transparent unless refused), as the tray's chips have;
     /// without it a refused chip's outline is drawn over its edge, taking no room.
     pub border: bool,
+    /// The picture of an image, width and height (a file's tag stays `thumb` square).
+    pub image: (f32, f32),
+    /// The remove button is a small ink badge on the chip's top-right corner, shown on hover
+    /// (always on a refused chip, which blocks sending), not a × inside the chip.
+    pub badge: bool,
 }
 
 impl ChipSize {
     /// In the composer's tray.
-    pub const TRAY: Self = Self { height: 56.0, thumb: 48.0, tag_text: 11.0, tag_medium: false, name: (13.0, 22.0), meta: (12.0, 18.0), pad: (4.0, 8.0), radius: 6.0, width: Some(248.0), gap: 2.0, border: true };
+    pub const TRAY: Self = Self { height: 56.0, thumb: 48.0, tag_text: 11.0, tag_medium: false, name: (13.0, 22.0), meta: (12.0, 18.0), pad: (4.0, 8.0), radius: 6.0, width: Some(248.0), gap: 2.0, border: true, image: (48.0, 48.0), badge: false };
     /// Under a sent prompt.
-    pub const SENT: Self = Self { height: 48.0, thumb: 32.0, tag_text: 9.0, tag_medium: true, name: (12.0, 16.0), meta: (11.0, 16.0), pad: (8.0, 12.0), radius: 8.0, width: None, gap: 0.0, border: false };
+    pub const SENT: Self = Self { height: 48.0, thumb: 32.0, tag_text: 9.0, tag_medium: true, name: (12.0, 16.0), meta: (11.0, 16.0), pad: (8.0, 12.0), radius: 8.0, width: None, gap: 0.0, border: false, image: (32.0, 32.0), badge: false };
+    /// In the composer's tray at the wide classes (ChatAttach's `AttachChip`): 48 tall, a 64 × 48
+    /// picture, as wide as the name up to 260.
+    pub const WIDE: Self = Self { height: 48.0, thumb: 32.0, tag_text: 9.0, tag_medium: true, name: (12.0, 16.0), meta: (11.0, 16.0), pad: (8.0, 12.0), radius: 8.0, width: None, gap: 0.0, border: false, image: (64.0, 48.0), badge: true };
 }
 
 /// How an image attachment's picture is drawn.
@@ -83,6 +92,8 @@ pub struct ChipModel {
     pub refused: bool,
     /// A sent image's caption ("settings-dark.png · 1.2 MB").
     pub caption: SharedString,
+    /// Still being read: the wide chip shows its row of dots.
+    pub reading: bool,
 }
 
 impl ChipModel {
@@ -96,6 +107,7 @@ impl ChipModel {
             thumb,
             refused: attachment.refused(),
             caption: attachment.caption().into(),
+            reading: attachment.state == State::Reading,
         }
     }
 
@@ -133,15 +145,13 @@ pub fn tray(model: &TrayModel, on_remove: OnRemove, t: &Waffle) -> Option<Div> {
         return None;
     }
     let compact = model.compact;
-    Some(
-        div()
-            .flex()
-            .flex_wrap()
-            .gap(px(8.0))
-            .pt(px(8.0))
-            .px(px(8.0))
-            .children(model.chips.iter().map(|c| chip(c, ChipSize::TRAY, compact, Some(on_remove.clone()), t))),
-    )
+    let tray = div().flex().flex_wrap();
+    Some(if compact {
+        tray.gap(px(8.0)).pt(px(8.0)).px(px(8.0)).children(model.chips.iter().map(|c| chip(c, ChipSize::TRAY, true, Some(on_remove.clone()), t)))
+    } else {
+        // ChatAttach: chips 10 apart, padded 14 16 2, their badges reaching past the edge.
+        tray.items_start().gap(px(10.0)).pt(px(14.0)).px(px(16.0)).pb(px(2.0)).children(model.chips.iter().map(|c| chip(c, ChipSize::WIDE, false, Some(on_remove.clone()), t)))
+    })
 }
 
 /// One attachment: the picture or type tag, the name over the meta line, and × when it can
@@ -151,7 +161,7 @@ pub fn chip(model: &ChipModel, size: ChipSize, full: bool, on_remove: Option<OnR
     let ink = if model.refused { t.alert } else { t.ink };
     let muted = if model.refused { t.alert } else { t.muted };
     let picture = match &model.tag {
-        None => thumbnail(&model.thumb, size.thumb, size.thumb, 4.0, t).into_any_element(),
+        None => thumbnail(&model.thumb, size.image.0, size.image.1, if size.badge { 6.0 } else { 4.0 }, t).into_any_element(),
         Some(tag) => tag_box(tag.clone(), size, model.refused, t).into_any_element(),
     };
     let text = div()
@@ -171,7 +181,17 @@ pub fn chip(model: &ChipModel, size: ChipSize, full: bool, on_remove: Option<OnR
                 .text_ellipsis()
                 .child(model.name.clone()),
         )
-        .child(div().text_size(px(size.meta.0)).line_height(px(size.meta.1)).text_color(muted).child(model.meta.clone()));
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .text_size(px(size.meta.0))
+                .line_height(px(size.meta.1))
+                .text_color(muted)
+                .when(model.reading && size.badge, |d| d.child(reading_dots(6, t)))
+                .child(model.meta.clone()),
+        );
     let base = div()
         .id(("attachment", model.id.0 as usize))
         .flex()
@@ -179,21 +199,28 @@ pub fn chip(model: &ChipModel, size: ChipSize, full: bool, on_remove: Option<OnR
         .items_center()
         .gap(px(10.0))
         .h(px(size.height))
-        .pl(px(size.pad.0))
+        .pl(px(if size.badge && model.tag.is_none() { 0.0 } else { size.pad.0 }))
         .pr(px(size.pad.1))
         .relative()
+        .group("attachment-chip")
+        .when(size.badge, |c| c.max_w(px(260.0)))
         .rounded(px(size.radius))
         .when(full, |c| c.w_full())
         .when_some(size.width.filter(|_| !full), |c, w| c.w(px(w)))
         .when(!model.refused, |c| c.bg(t.chip))
+        .when(model.refused && size.badge, |c| c.bg(t.alert.opacity(0.05)))
         .when(size.border, |c| c.border_1().border_color(if model.refused { t.alert } else { gpui::transparent_black() }))
         .child(picture)
         .child(text)
-        .when(model.refused && !size.border, |c| c.child(outline(size.radius, t.alert)));
+        .when(model.refused && !size.border, |c| c.child(outline(size.radius, if size.badge { t.alert.opacity(0.3) } else { t.alert })));
     match on_remove {
         Some(on_remove) => {
             let id = model.id;
-            base.child(remove_button(id, on_remove, t))
+            if size.badge {
+                base.child(remove_badge(id, model.refused, on_remove, t))
+            } else {
+                base.child(remove_button(id, on_remove, t))
+            }
         }
         None => base,
     }
@@ -202,6 +229,18 @@ pub fn chip(model: &ChipModel, size: ChipSize, full: bool, on_remove: Option<OnR
 /// A 1 px outline over its parent's edge that takes no room (the design's inset shadow).
 fn outline(radius: f32, color: Hsla) -> Div {
     div().absolute().inset_0().rounded(px(radius)).border_1().border_color(color)
+}
+
+/// Reading's progress: ten 4 px dots, the first `done` filled, the rest rings.
+fn reading_dots(done: usize, t: &Waffle) -> Div {
+    div().flex().flex_none().gap(px(2.0)).children((0..10).map(move |i| {
+        let dot = div().size(px(4.0)).rounded(px(2.0));
+        if i < done {
+            dot.bg(t.ink)
+        } else {
+            dot.border(px(0.8)).border_color(t.faint)
+        }
+    }))
 }
 
 /// The chip's ×: 28 wide, 16 px, muted until hovered.
@@ -217,6 +256,29 @@ fn remove_button(id: AttachmentId, on_remove: OnRemove, t: &Waffle) -> Stateful<
         .text_color(t.muted)
         .cursor_pointer()
         .hover(move |s| s.text_color(hover))
+        .on_click(move |_, window, cx| on_remove(id, window, cx))
+        .child("×")
+}
+
+/// The wide chip's remove badge: a 20 px ink circle with a paper ×, 6 px out past the top-right
+/// corner; it shows when the chip is hovered, and stays on a refused chip.
+fn remove_badge(id: AttachmentId, always: bool, on_remove: OnRemove, t: &Waffle) -> Stateful<Div> {
+    div()
+        .id(("attachment-remove", id.0 as usize))
+        .absolute()
+        .top(px(-6.0))
+        .right(px(-6.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(20.0))
+        .rounded(px(10.0))
+        .bg(t.ink)
+        .text_color(t.paper)
+        .text_size(px(14.0))
+        .line_height(px(14.0))
+        .cursor_pointer()
+        .when(!always, |b| b.opacity(0.0).group_hover("attachment-chip", |s| s.opacity(1.0)))
         .on_click(move |_, window, cx| on_remove(id, window, cx))
         .child("×")
 }
@@ -566,26 +628,6 @@ pub fn dragging(cx: &App) -> bool {
     cx.has_active_drag()
 }
 
-/// Where an attachment's content is, for sending.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Source {
-    /// A file picked or dropped.
-    File(Arc<Path>),
-    /// Text pasted from the clipboard.
-    Pasted(Arc<str>),
-    /// A path in the working folder (nothing is copied).
-    Reference(Arc<str>),
-}
-
-/// An attachment leaving with a message, with where its content is.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Outgoing {
-    /// The attachment.
-    pub attachment: Attachment,
-    /// Its content's place; none for an attachment the view did not add (the samples).
-    pub source: Option<Source>,
-}
-
 /// What [`AttachTray::take_for_send`] hands over: the attachments, and what the sent
 /// message shows of them.
 #[derive(Clone, Debug)]
@@ -625,6 +667,13 @@ impl AttachTray {
         let mut view = Self { tray, sources: Vec::new(), model: TrayModel::default(), reader, theme: None };
         view.rebuild();
         view
+    }
+
+    /// Swaps in `tray` whole (the design's samples); nothing of the old one is kept.
+    pub fn replace(&mut self, tray: Tray, cx: &mut Context<Self>) {
+        self.tray = tray;
+        self.sources.clear();
+        self.changed(cx);
     }
 
     /// The tray, for the composer's model and for sending.
