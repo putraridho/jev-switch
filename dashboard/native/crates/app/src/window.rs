@@ -25,6 +25,7 @@ use crate::services::Services;
 use crate::shell::{Screens, Shell};
 use crate::tray::menu::TrayAction;
 use crate::tray::native::TrayEvent;
+use crate::tray::quit as tray_quit;
 use crate::tray::window::{self as tray_window, TrayWindow};
 use crate::tray::{self, TrayPorts};
 
@@ -91,6 +92,8 @@ struct Flashboard {
     last: Target,
     /// Where the main window was when it last closed.
     placement: Option<Bounds<Pixels>>,
+    /// A Changes sheet the first window opens with (`--changes`).
+    first_sheet: Option<changes::interface::sheet::OpenChanges>,
     main: Option<WindowHandle<Shell>>,
     tray_window: Option<WindowHandle<TrayWindow>>,
 }
@@ -127,9 +130,11 @@ pub fn start(cx: &mut App, services: Services, mode: Option<Mode>, opening: Open
         (Page::Agents, Start::Chat) => Start::Board,
         (_, start) => start,
     };
-    let Services { agents, control, usage, settings, tray, chat } = services;
+    let Services { agents, control, usage, settings, tray, chat, changes, agent_changes, first_sheet } = services;
     let chat = cx.new(|cx| flashboard_chat::interface::screen::ChatScreen::new(chat, mode, cx));
     let agents = cx.new(|cx| AgentsScreen::new(agents, control, mode, start, cx));
+    chat.update(cx, |chat, cx| chat.set_changes(changes, cx));
+    agents.update(cx, |agents, cx| agents.set_changes(agent_changes, cx));
     let usage = cx.new(|cx| UsagePage::new(usage, mode, cx));
     let settings = cx.new(|cx| {
         let mut screen = SettingsScreen::new(settings, opening.settings.unwrap_or(SettingsPage::Providers), mode, cx);
@@ -153,6 +158,7 @@ pub fn start(cx: &mut App, services: Services, mode: Option<Mode>, opening: Open
         size: opening.size,
         last,
         placement: None,
+        first_sheet,
         main: None,
         tray_window: None,
     });
@@ -213,6 +219,9 @@ pub fn show(cx: &mut App, target: Option<Target>) {
             shell.update(cx, |shell, cx| {
                 go(shell, &usage, target, window, cx);
                 shell.open_frame(window, cx);
+                if let Some(request) = cx.global_mut::<Flashboard>().first_sheet.take() {
+                    shell.show_changes(request, window, cx);
+                }
             });
             window.on_window_should_close(cx, close_requested);
             let flashboard = cx.global_mut::<Flashboard>();
@@ -245,8 +254,8 @@ fn close_requested(window: &mut Window, cx: &mut App) -> bool {
     let ports = ports(cx);
     let settings = ports.feed.settings();
     if !(settings.close_to_tray && tray::installed(cx) && tray::host_seen(cx)) {
-        cx.quit();
-        return true;
+        // Closing quits; a running turn is asked about first, and the window stays meanwhile.
+        return !request_quit(cx);
     }
     let flashboard = cx.global_mut::<Flashboard>();
     flashboard.placement = Some(window.bounds());
@@ -351,8 +360,59 @@ pub fn on_tray(event: TrayEvent, cx: &mut App) {
             let on = ports.feed.settings().notifications;
             ports.save(SettingsPatch { notifications: Some(!on), ..SettingsPatch::default() }, cx);
         }
-        TrayAction::Quit => cx.quit(),
+        TrayAction::Quit => {
+            request_quit(cx);
+        }
     }
+}
+
+/// The agents monitor, which knows which turns run and which agents wait.
+pub fn agents(cx: &App) -> gpui::Entity<AgentsScreen> {
+    app(cx).screens.0.clone()
+}
+
+/// Quits, unless a turn Flashboard runs would be stopped: then the confirm window opens and
+/// this returns `true` (a question is open, nothing quit).
+pub fn request_quit(cx: &mut App) -> bool {
+    let agents = agents(cx);
+    let prompt = {
+        let monitor = &agents.read(cx).monitor;
+        tray_quit::prompt(&tray_quit::running_turns(&monitor.rail()))
+    };
+    let Some(prompt) = prompt else {
+        cx.quit();
+        return false;
+    };
+    let mode = app(cx).mode;
+    open_quit_confirm(cx, prompt, mode);
+    true
+}
+
+/// Opens the quit confirm in the middle of the primary display.
+pub fn open_quit_confirm(cx: &mut App, prompt: tray_quit::Prompt, mode: Option<Mode>) {
+    let (w, h) = tray_quit::SIZE;
+    let bounds = match cx.primary_display() {
+        Some(display) => Bounds::centered(Some(display.id()), gpui::size(px(w), px(h)), cx),
+        None => Bounds { origin: point(px(0.0), px(0.0)), size: gpui::size(px(w), px(h)) },
+    };
+    cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: None,
+            kind: WindowKind::PopUp,
+            is_movable: false,
+            is_resizable: false,
+            is_minimizable: false,
+            app_id: Some(APP_ID.to_owned()),
+            ..Default::default()
+        },
+        move |window, cx| {
+            let view = cx.new(|cx| tray_quit::QuitConfirm::new(prompt, mode, window, cx));
+            window.focus(&view.focus_handle(cx), cx);
+            view
+        },
+    )
+    .detach_and_log_err(cx);
 }
 
 #[cfg(test)]

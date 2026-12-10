@@ -5,10 +5,12 @@
 //! changes; the native icon runs on the library's own thread on Linux, and its events reach
 //! the UI thread through a channel.
 
+pub mod badge;
 pub mod glance;
 pub mod host;
 pub mod menu;
 pub mod native;
+pub mod quit;
 pub mod window;
 
 use std::rc::Rc;

@@ -39,7 +39,7 @@ use jev_usage_core::ipc::ProviderKey;
 use waffle::Mode;
 
 const USAGE: &str =
-    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat conversation|long|empty|streaming|failed|approval|approval-edit|attach-menu|attach-tray|attach-tray-four|attach-dropping|attach-sent|sessions|session-search|folder-picker|usage-sheet] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics, + -detail on a Workspace page or -setup-install|signin|key|ready on providers] [--size <w>x<h>] [--palette <query>|_] [--cheatsheet on] [--platform mac|windows|linux] [--hidden] [--tray-window]";
+    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat conversation|long|empty|streaming|failed|approval|approval-edit|attach-menu|attach-tray|attach-tray-four|attach-dropping|attach-sent|sessions|session-search|folder-picker|usage-sheet|turns|turns-open|turns-hover|turns-sheet] [--changes all|commit|uncommitted|pushed|notpushed] [--branch rail|pushed|clean|notgit] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics, + -detail on a Workspace page or -setup-install|signin|key|ready on providers] [--size <w>x<h>] [--palette <query>|_] [--cheatsheet on] [--platform mac|windows|linux] [--hidden] [--tray-window] [--quit-confirm]";
 
 fn main() {
     let mut mode = std::env::var("JEV_THEME").ok().as_deref().and_then(Mode::parse);
@@ -47,7 +47,8 @@ fn main() {
     let mut sample: Option<Scenario> = None;
     let mut frame = Frame::default();
     let mut chat: Option<ChatScenario> = None;
-    let (mut hidden, mut tray_window) = (false, false);
+    let (mut sheet, mut branch): (Option<changes::domain::scope::Scope>, Option<changes::infrastructure::fixture::Sample>) = (None, None);
+    let (mut hidden, mut tray_window, mut quit_confirm) = (false, false, false);
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -63,11 +64,32 @@ fn main() {
                 tray_window = true;
                 continue;
             }
+            "--quit-confirm" => {
+                quit_confirm = true;
+                continue;
+            }
             _ => {}
         }
         let value = args.next().unwrap_or_default();
         match (arg.as_str(), value.as_str()) {
             ("--theme", value) => mode = Mode::parse(value),
+            // The Changes sheet open over the page at the design's branch: all, commit,
+            // uncommitted, pushed or notpushed; `--branch rail|pushed|clean|notgit` picks the
+            // branch Chat's rail shows.
+            ("--changes", name) => match changes::infrastructure::fixture::scope(name) {
+                Some(scope) => {
+                    sheet = Some(scope);
+                    sample.get_or_insert_default();
+                }
+                None => fail(),
+            },
+            ("--branch", name) => match changes::infrastructure::fixture::sample(name) {
+                Some(which) => {
+                    branch = Some(which);
+                    sample.get_or_insert_default();
+                }
+                None => fail(),
+            },
             // Design frames of the keyboard model: the palette with a query typed (`_` for none), the
             // cheatsheet, and the keys drawn for another system.
             ("--palette", query) => frame.layer = Some(Layer::Palette(query.trim_start_matches('_').to_owned())),
@@ -145,6 +167,13 @@ fn main() {
             Some(scenario) => Services::sample(scenario),
             None => Services::live(&handle).unwrap_or_else(|| Services::sample(Scenario::Normal)),
         };
+        if let Some(which) = branch {
+            services.changes = changes::infrastructure::fixture::ports(which, "~/src/jev-switch");
+        }
+        if let Some(scope) = sheet {
+            let ports = changes::infrastructure::fixture::ports(changes::infrastructure::fixture::Sample::Sheet, "~/src/jev-switch");
+            services.first_sheet = Some(changes::interface::sheet::OpenChanges { ports, opening: changes::interface::sheet::Opening { scope, file: Some("crates/approval/src/domain/permission_rule.rs".to_owned()) } });
+        }
         if let Some(scenario) = chat {
             services.chat = DesignChat::new(scenario).ports();
         }
@@ -161,9 +190,16 @@ fn main() {
         if live {
             follow_knocks(cx, knocks);
             follow_chat(cx);
+            follow_agents(cx);
             sync_login_entry(cx);
         }
-        if tray_window {
+        if quit_confirm {
+            // The design's frame: Claude working on the dark-mode toggle.
+            let turn = tray::quit::Turn { provider: "Claude".to_owned(), title: "Dark-mode toggle in Settings".to_owned() };
+            if let Some(prompt) = tray::quit::prompt(&[turn]) {
+                window::open_quit_confirm(cx, prompt, mode);
+            }
+        } else if tray_window {
             window::toggle_tray_window(cx, None);
         } else if !(hidden && tray::installed(cx)) {
             window::show(cx, None);
@@ -196,6 +232,24 @@ fn follow_chat(cx: &mut gpui::App) {
             settings: Box::new(move |_| ports.feed.settings()),
             window_shown: Box::new(window::shown),
             open_chat: Box::new(|cx| window::show(cx, Some(Target::Page(Page::Chat)))),
+        },
+    );
+}
+
+/// The dock or taskbar badge follows how many agents wait on the person, and an agent that
+/// finishes while no window shows is announced.
+fn follow_agents(cx: &mut gpui::App) {
+    let ports = window::ports(cx);
+    let agents = window::agents(cx);
+    notify::follow_agents(
+        cx,
+        &agents,
+        notify::AgentAlerts {
+            sink: Arc::new(jev_usage_io::notifier::NotifyRustSink),
+            badge: tray::badge::system(),
+            settings: Box::new(move |_| ports.feed.settings()),
+            window_shown: Box::new(window::shown),
+            open_agents: Box::new(|cx| window::show(cx, Some(Target::Page(Page::Agents)))),
         },
     );
 }

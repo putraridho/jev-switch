@@ -23,7 +23,7 @@ use crate::shell::Shell;
 mod keys {
     use gpui::actions;
 
-    actions!(flashboard, [GoUsage, GoChat, GoAgents, GoSettings, Back, Forward, NextRegion, PreviousRegion, RefreshUsage]);
+    actions!(flashboard, [GoUsage, GoChat, GoAgents, GoSettings, NewSession, Back, Forward, NextRegion, PreviousRegion, RefreshUsage]);
 }
 pub use keys::*;
 
@@ -158,6 +158,24 @@ impl Shell {
                 main: Some(open(true)),
             });
         }
+        for (id, title, meta) in self.chat.read(cx).session_places() {
+            let this = this.clone();
+            entries.push(Entry {
+                section: Section::Sessions,
+                title,
+                meta,
+                keys: Vec::new(),
+                urgent: false,
+                goal: Goal::Open(Rc::new(move |window: &mut Window, cx: &mut App| {
+                    this.update(cx, |shell, cx| {
+                        shell.open(Page::Chat, window, cx);
+                        shell.chat.update(cx, |chat, cx| chat.open_session(id, cx));
+                    })
+                    .ok();
+                })),
+                main: None,
+            });
+        }
         entries.extend(commands(command::keymap(cx), &self.contexts()));
         for group in SettingsGroup::ALL {
             for &page in group.pages() {
@@ -269,12 +287,22 @@ pub fn attach(root: Div, cx: &mut Context<Shell>) -> Div {
         shell.toggle_palette(Mode::All, 0, window, cx);
     }))
     .on_action(cx.listener(|shell, _: &GoTo, window, cx| {
-        shell.toggle_palette(Mode::Places, 0, window, cx);
+        // Chat has its own session search (the column's field, or the drawer); elsewhere the
+        // palette lists the agents and sessions.
+        if shell.section == Body::Chat && shell.layers.palette.is_none() {
+            shell.chat.update(cx, |chat, cx| chat.search_sessions(window, cx));
+        } else {
+            shell.toggle_palette(Mode::Places, 0, window, cx);
+        }
     }))
     .on_action(cx.listener(|shell, _: &Recent, window, cx| {
         shell.toggle_palette(Mode::Places, 1, window, cx);
     }))
     .on_action(cx.listener(|shell, _: &ShowCheatsheet, window, cx| shell.toggle_sheet(window, cx)))
+    .on_action(cx.listener(|shell, _: &NewSession, window, cx| {
+        shell.open(Page::Chat, window, cx);
+        shell.chat.update(cx, |chat, cx| chat.new_session(cx));
+    }))
     .on_action(cx.listener(|shell, _: &GoUsage, window, cx| shell.open(Page::Usage, window, cx)))
     .on_action(cx.listener(|shell, _: &GoChat, window, cx| shell.open(Page::Chat, window, cx)))
     .on_action(cx.listener(|shell, _: &GoAgents, window, cx| shell.open(Page::Agents, window, cx)))

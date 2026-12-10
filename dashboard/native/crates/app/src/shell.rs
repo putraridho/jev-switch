@@ -1,5 +1,6 @@
 //! The window's root view: the header, then the page on screen.
 
+use changes::interface::sheet::{ChangesSheet, OpenChanges, SheetEvent};
 use flashboard_agents::application::monitor::Screen;
 use flashboard_agents::interface::screen::{AgentsScreen, NextWaiting};
 use flashboard_chat::interface::screen::ChatScreen;
@@ -29,6 +30,8 @@ pub struct Shell {
     pub(crate) focus: FocusHandle,
     /// The palette and cheatsheet over the page, and the pages visited (`keymap.rs`).
     pub(crate) layers: crate::keymap::Layers,
+    /// The Changes sheet over the page, while it is open.
+    pub(crate) changes: Option<Entity<ChangesSheet>>,
 }
 
 /// The screens the shell holds: the agents monitor, Usage, Settings and Chat.
@@ -44,6 +47,8 @@ impl Shell {
                 shell.open(Page::Usage, window, cx);
                 shell.usage.update(cx, |usage, cx| usage.open(provider, window, cx));
             }
+            // "Use Codex in this chat" on the setup sheet's last step.
+            SettingsEvent::UseInChat(_) => shell.open(Page::Chat, window, cx),
         })
         .detach();
         // "Hide in Settings" on a provider's notice opens where providers are switched.
@@ -54,15 +59,42 @@ impl Shell {
             }
         })
         .detach();
+        // "Review changes" in Chat's rail and "Changes" in an agent's peek open the sheet.
+        cx.subscribe_in(&chat, window, |shell, _, request: &OpenChanges, window, cx| shell.show_changes(request.clone(), window, cx)).detach();
+        cx.subscribe_in(&agents, window, |shell, _, request: &OpenChanges, window, cx| shell.show_changes(request.clone(), window, cx)).detach();
         let mut layers = crate::keymap::Layers::default();
         layers.visit(section.active(false));
-        Self { section, agents, usage, settings, chat, mode, focus: cx.focus_handle(), layers }
+        Self { section, agents, usage, settings, chat, mode, focus: cx.focus_handle(), layers, changes: None }
+    }
+
+    /// Opens the Changes sheet over the page, under the header.
+    pub fn show_changes(&mut self, request: OpenChanges, window: &mut Window, cx: &mut Context<Self>) {
+        let t = Waffle::for_window(self.mode, window);
+        let sheet = cx.new(|cx| ChangesSheet::new(request.ports, request.opening, t, cx));
+        cx.subscribe_in(&sheet, window, |shell, _, event: &SheetEvent, window, cx| match event {
+            SheetEvent::Close => {
+                shell.changes = None;
+                shell.focus_page(window, cx);
+                cx.notify();
+            }
+        })
+        .detach();
+        window.focus(&sheet.focus_handle(cx), cx);
+        self.changes = Some(sheet);
+        cx.notify();
     }
 
     /// Shows `page` and moves the keyboard focus into it.
     pub fn open(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         self.layers.visit(page);
         self.section = Section::of(page);
+        self.changes = None;
+        self.focus_page(window, cx);
+        cx.notify();
+    }
+
+    /// Moves the keyboard focus into the page on screen.
+    fn focus_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.section == Section::Monitor {
             // The board, unless an agent is open in the peek (Ctrl J, `--peek`).
             let screen = if self.agents.read(cx).monitor.peeked().is_some() { Screen::Chat } else { Screen::Board };
@@ -75,7 +107,6 @@ impl Shell {
         } else {
             window.focus(&self.focus, cx);
         }
-        cx.notify();
     }
 
     fn next_waiting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -262,7 +293,11 @@ impl Render for Shell {
             .text_size(px(14.0))
             .line_height(px(20.0))
             .child(header)
-            .child(body)
+            .child(match self.changes.clone() {
+                // The sheet fills the window under the header.
+                Some(sheet) => div().relative().flex().flex_col().flex_1().min_h_0().child(body).child(div().absolute().inset_0().child(sheet)).into_any_element(),
+                None => body,
+            })
             .children(self.layers.views())
     }
 }

@@ -17,11 +17,18 @@ trap 'kill $xvfb 2>/dev/null || true' EXIT
 sleep 1
 shot() {
   name=$1; shift
+  # `--keys Tab,Tab`: key presses sent to the window before the capture (focus rings draw only
+  # for keyboard focus, which a still capture never has); not an option of the app.
+  keys=
+  case " $* " in *" --keys "*) keys=$(echo "$*" | sed 's/.*--keys \([^ ]*\).*/\1/'); set -- $(echo "$*" | sed 's/--keys [^ ]*//') ;; esac
   DISPLAY=$display JEV_REDUCED_MOTION=${JEV_REDUCED_MOTION:-1} "$bin" "$@" >/dev/null 2>&1 &
   app=$!
   sleep "${CAPTURE_WAIT:-4}"
   if ! kill -0 $app 2>/dev/null; then echo "capture: flashboard exited for $name" >&2; return 1; fi
   window=$(DISPLAY=$display timeout 10 xdotool search --sync --class flashboard | head -n 1)
+  if [ -n "$keys" ]; then
+    for key in $(echo "$keys" | tr ',' ' '); do DISPLAY=$display xdotool windowfocus "$window" key "$key"; sleep 0.4; done
+  fi
   DISPLAY=$display import -window "$window" "$out/$name.png"
   kill $app 2>/dev/null || true
   wait $app 2>/dev/null || true

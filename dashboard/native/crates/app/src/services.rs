@@ -4,17 +4,25 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use changes::application::ports::SessionLabel;
+use changes::infrastructure::{fixture as changes_fixture, live as changes_live};
+use changes::interface::sheet::OpenChanges;
 use flashboard_agents::application::ports::{AgentControl, AgentSource};
+use flashboard_agents::interface::screen::ChangesFor;
 use flashboard_agents::infrastructure::fixture::DesignFixture;
-use flashboard_agents::infrastructure::live::LiveAgents;
+use flashboard_agents::infrastructure::live::{LiveAgents, ServiceChats};
 use flashboard_chat::application::ports::ChatPorts;
 use flashboard_chat::infrastructure::fixture::{ChatScenario, DesignChat};
+use flashboard_chat::infrastructure::live::LiveChat;
 use flashboard_settings::application::ports::{SettingsPorts, System};
 use flashboard_usage::application::ports::UsagePorts;
 use flashboard_usage::infrastructure::fixture::{DesignTime, DesignUsage, Scenario};
 use flashboard_usage::infrastructure::live::{LiveUsage, SystemTime};
 use jev_usage_io::localtime::SystemLocalTime;
 use jev_usage_io::notifier::{DesktopNotifier, NotifyRustSink};
+
+/// The folder the design's Chat frames work in.
+const DESIGN_FOLDER: &str = "~/src/jev-switch";
 
 /// Every page's ports.
 pub struct Services {
@@ -30,6 +38,12 @@ pub struct Services {
     pub tray: crate::tray::TrayPorts,
     /// Chat's conversation, sessions and room.
     pub chat: ChatPorts,
+    /// The session's working folder, for Chat's Branch block and the Changes sheet.
+    pub changes: changes::application::ports::ChangesPorts,
+    /// Where each agent's branch is read, for the peek's Changes link.
+    pub agent_changes: ChangesFor,
+    /// A Changes sheet to open with the first window (`--changes`).
+    pub first_sheet: Option<OpenChanges>,
 }
 
 /// The app's version and whether this desktop has a tray.
@@ -51,6 +65,16 @@ impl System for App {
     }
 }
 
+/// The setup sheet over this machine: its commands run as processes, its key goes in the env
+/// file (a desktop with no home keeps the key in memory only, and says nothing is saved).
+fn live_setup() -> flashboard_settings::application::setup::SetupPorts {
+    use flashboard_settings::infrastructure::setup_live::{EnvFileKeys, ProcessCommands};
+    match EnvFileKeys::system() {
+        Some(keys) => flashboard_settings::application::setup::SetupPorts { commands: Arc::new(ProcessCommands), keys: Arc::new(keys) },
+        None => flashboard_settings::infrastructure::fixture::DesignSetup::ports(),
+    }
+}
+
 /// Where the desktop's tray is known: macOS and Windows always have one; a Linux desktop
 /// may not, and Flashboard can't tell before it tries.
 fn tray() -> Option<bool> {
@@ -62,7 +86,7 @@ fn tray() -> Option<bool> {
 }
 
 /// Settings' ports over a usage service `usage` (cloned per port) and its clock.
-fn settings<U>(usage: &U, time: Box<dyn flashboard_usage::application::ports::Time>, system: Box<dyn System>, workspace: flashboard_settings::application::workspace::WorkspacePorts) -> SettingsPorts
+fn settings<U>(usage: &U, time: Box<dyn flashboard_usage::application::ports::Time>, system: Box<dyn System>, workspace: flashboard_settings::application::workspace::WorkspacePorts, setup: flashboard_settings::application::setup::SetupPorts) -> SettingsPorts
 where
     U: Clone
         + flashboard_usage::application::ports::UsageFeed
@@ -77,6 +101,7 @@ where
         time,
         system,
         workspace,
+        setup,
     }
 }
 
@@ -90,8 +115,11 @@ impl Services {
             control: Box::new(agents),
             tray: crate::tray::TrayPorts::over(&usage, Box::new(DesignTime), Box::new(crate::tray::Steady)),
             chat: DesignChat::new(ChatScenario::default()).ports(),
+            changes: changes_fixture::ports(changes_fixture::Sample::Rail, DESIGN_FOLDER),
+            agent_changes: Box::new(|agent| changes_fixture::agent_ports(&agent.repo, &agent.title, &agent.provider)),
+            first_sheet: None,
             // The design draws a desktop with a tray.
-            settings: settings(&usage, Box::new(DesignTime), Box::new(flashboard_settings::infrastructure::fixture::DesignSystem), flashboard_settings::application::workspace::WorkspacePorts::of(flashboard_settings::infrastructure::fixture::DesignWorkspace::new())),
+            settings: settings(&usage, Box::new(DesignTime), Box::new(flashboard_settings::infrastructure::fixture::DesignSystem), flashboard_settings::application::workspace::WorkspacePorts::of(flashboard_settings::infrastructure::fixture::DesignWorkspace::new()), flashboard_settings::infrastructure::fixture::DesignSetup::ports()),
             usage: UsagePorts {
                 feed: Box::new(usage.clone()),
                 actions: Rc::new(usage.clone()),
@@ -115,14 +143,23 @@ impl Services {
         let usage = LiveUsage::new(started.handle, runtime.clone());
         // jev-code's turns and workers, followed in its state folder. Desktop chats join when
         // the app runs a chat service: pass it here as `ServiceChats::new(handle, runtime)`.
-        let agents = LiveAgents::start(jev_usage_io::engine_bridge::state_dir(), None);
+        // Chat has no live session yet, so its Branch block reads the folder the app runs in.
+        let folder = std::env::current_dir().unwrap_or_else(|_| ".".into());
+        let name = folder.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let folder_of = folder.clone();
+        let session = SessionLabel { title: "Chat".to_owned(), provider: "Claude".to_owned() };
+        // One chat service: Chat drives it, and the agents monitor follows the same chats.
+        let (chat, chat_service) = LiveChat::start(runtime, Some(&dir), Some(started.signal), Rc::new(usage.clone()));
+        let agents = LiveAgents::start(jev_usage_io::engine_bridge::state_dir(), Some(Arc::new(ServiceChats::new(chat_service, runtime.clone()))));
         Some(Self {
             agents: Box::new(agents.clone()),
             control: Box::new(agents),
             tray: crate::tray::TrayPorts::over(&usage, Box::new(SystemTime), Box::new(service)),
-            // Chat has no live gateway adapter yet: it shows the design's conversation.
-            chat: DesignChat::new(ChatScenario::default()).ports(),
-            settings: settings(&usage, Box::new(SystemTime), Box::new(App { tray: tray() }), flashboard_settings::application::workspace::WorkspacePorts::of(flashboard_settings::infrastructure::live::LiveWorkspace::here())),
+            chat: chat.ports(),
+            changes: changes_live::ports(&folder, session.clone()),
+            agent_changes: Box::new(move |agent| (agent.repo == name).then(|| changes_live::ports(&folder_of, SessionLabel { title: agent.title.clone(), provider: agent.provider.clone() }))),
+            first_sheet: None,
+            settings: settings(&usage, Box::new(SystemTime), Box::new(App { tray: tray() }), flashboard_settings::application::workspace::WorkspacePorts::of(flashboard_settings::infrastructure::chat_workspace::ChatWorkspace::here()), live_setup()),
             usage: UsagePorts {
                 feed: Box::new(usage.clone()),
                 actions: Rc::new(usage.clone()),
