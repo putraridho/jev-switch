@@ -2,17 +2,18 @@
 
 use flashboard_agents::application::monitor::Screen;
 use flashboard_agents::interface::screen::{AgentsScreen, NextWaiting, ToggleBoard};
+use flashboard_chat::interface::screen::ChatScreen;
 use flashboard_settings::interface::screen::{SettingsEvent, SettingsScreen};
 use flashboard_usage::interface::page::UsagePage;
 use gpui::{div, prelude::*, px, Context, Entity, FocusHandle, Focusable, FontWeight, Window};
-use waffle::fluid::{header_height, is_short, page_padding, Class};
-use waffle::hit::{hit_area, Axis};
+use waffle::fluid::is_short;
+use waffle::hit::{focusable_hit_area, Axis};
 use waffle::button::outline_icon_button;
 use waffle::icon::Icon;
 use waffle::text::{key_hint, serif, tracked};
 use waffle::{root_font, Mode, Waffle};
 
-use crate::nav::{Page, Section};
+use crate::nav::{legend_words, waiting_words, Freshness, HeaderLayout, Legend, Nav, Page, Section, Waiting};
 
 /// The gap between the nav pills.
 const PILL_GAP: f32 = 4.0;
@@ -23,17 +24,18 @@ pub struct Shell {
     agents: Entity<AgentsScreen>,
     usage: Entity<UsagePage>,
     settings: Entity<SettingsScreen>,
+    chat: Entity<ChatScreen>,
     mode: Option<Mode>,
     focus: FocusHandle,
 }
 
-/// The screens the shell holds: the agents monitor, Usage and Settings.
-pub type Screens = (Entity<AgentsScreen>, Entity<UsagePage>, Entity<SettingsScreen>);
+/// The screens the shell holds: the agents monitor, Usage, Settings and Chat.
+pub type Screens = (Entity<AgentsScreen>, Entity<UsagePage>, Entity<SettingsScreen>, Entity<ChatScreen>);
 
 impl Shell {
     /// A shell showing `section`, around the agents monitor, Usage and Settings.
     pub fn new(section: Section, screens: Screens, mode: Option<Mode>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (agents, usage, settings) = screens;
+        let (agents, usage, settings, chat) = screens;
         // "Details ›" on Settings opens that provider on Usage.
         cx.subscribe_in(&settings, window, |shell, _, event, window, cx| match *event {
             SettingsEvent::OpenProvider(provider) => {
@@ -42,18 +44,21 @@ impl Shell {
             }
         })
         .detach();
-        Self { section, agents, usage, settings, mode, focus: cx.focus_handle() }
+        Self { section, agents, usage, settings, chat, mode, focus: cx.focus_handle() }
     }
 
     /// Shows `page` and moves the keyboard focus into it.
     pub fn open(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         self.section = Section::of(page);
         if self.section == Section::Monitor {
-            let screen = if page == Page::Agents { Screen::Board } else { Screen::Chat };
+            // The board, unless an agent is open in the peek (Ctrl J, `--peek`).
+            let screen = if self.agents.read(cx).monitor.peeked().is_some() { Screen::Chat } else { Screen::Board };
             self.agents.update(cx, |agents, _| agents.monitor.show(screen));
             window.focus(&self.agents.focus_handle(cx), cx);
         } else if self.section == Section::Settings {
             window.focus(&self.settings.focus_handle(cx), cx);
+        } else if self.section == Section::Chat {
+            window.focus(&self.chat.focus_handle(cx), cx);
         } else {
             window.focus(&self.focus, cx);
         }
@@ -61,32 +66,26 @@ impl Shell {
     }
 
     fn next_waiting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open(Page::Chat, window, cx);
+        self.open(Page::Agents, window, cx);
         self.agents.update(cx, |agents, cx| {
             agents.next_waiting();
             cx.notify();
         });
     }
 
-    /// The header at the window's class ("Header · compact / medium / wide"): the wordmark,
-    /// what is waiting, the Usage page's legend and freshness, and the pages. On Usage it
-    /// shares the content's edges; the full-width pages keep 24 (14 at compact).
+    /// The header on the page on screen, at the window's size (`nav::HeaderLayout`): the
+    /// wordmark, the monitor's waiting line, the legend, Usage's freshness, and the pages.
     fn header(&self, t: &Waffle, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let viewport = window.viewport_size();
         let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
-        let class = Class::of(width);
+        let layout = HeaderLayout::of(self.section, width, is_short(height));
         let monitor = &self.agents.read(cx).monitor;
         let waiting = monitor.counts().waiting;
         let active = self.section.active(monitor.screen() == Screen::Board);
-        let usage_page = self.section == Section::Usage;
-        let pad = match (usage_page, class) {
-            (true, _) => page_padding(width),
-            (false, Class::Compact) => 14.0,
-            (false, _) => 24.0,
-        };
+        let usage = self.usage.read(cx);
         // A compact provider page puts back and the provider's name where the wordmark was.
-        let open_provider = (usage_page && class == Class::Compact).then(|| self.usage.read(cx).open_provider(cx)).flatten();
-        let provider_page = open_provider.is_some();
+        let compact = matches!(layout.nav, Nav::Segments { .. });
+        let open_provider = (self.section == Section::Usage && compact).then(|| usage.open_provider(cx)).flatten();
         let lead = match open_provider {
             Some(p) => div()
                 .flex()
@@ -101,94 +100,118 @@ impl Shell {
                 .into_any_element(),
             None => div().text_size(px(15.0)).font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child("Flashboard").into_any_element(),
         };
-        let header = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .h(px(header_height(class, is_short(height))))
-            .px(px(pad))
-            .border_b_1()
-            .border_color(t.rule)
-            .child(lead);
-        // Under wide the count goes short ("◆ 2"); a compact provider page leaves it out.
-        let waiting_line = (waiting > 0 && !provider_page).then(|| {
+        let waiting_line = (waiting > 0 && layout.waiting != Waiting::None).then(|| {
             div()
                 .id("waiting")
                 .flex()
                 .items_center()
                 .gap(px(8.0))
+                .ml(px(layout.gap))
                 .text_size(px(13.0))
                 .text_color(t.decide)
                 .whitespace_nowrap()
                 .cursor_pointer()
                 .child("◆")
-                .child(if class < Class::Wide { waiting.to_string() } else { format!("{waiting} waiting for you") })
-                .when(class >= Class::Wide, |line| line.child(key_hint("Ctrl J", t.faint)))
+                .child(waiting_words(waiting, layout.waiting))
+                .when(layout.waiting == Waiting::Full, |line| line.child(key_hint("Ctrl J", t.faint)))
                 .on_click(cx.listener(|this, _, window, cx| this.next_waiting(window, cx)))
         });
-        if class == Class::Compact {
-            // A segmented control on a chip; the freshness moves into the page. The board has no
-            // segment here (it doesn't fit): Ctrl ⇧ A still opens it.
-            let tight = width < 360.0;
-            let segments = Page::ALL.into_iter().filter(|page| *page != Page::Agents || active == Page::Agents).map(|page| {
-                let on = page == active;
-                let hover = t.ink;
+        let legend = match layout.legend {
+            Legend::None => None,
+            Legend::Mark => Some(usage.header_mark(t)),
+            Legend::MarkWords => Some(usage.header_legend(t)),
+            Legend::Glyph | Legend::GlyphWords => Some(
                 div()
-                    .id(page.label())
-                    .flex()
-                    .items_center()
-                    .h(px(28.0))
-                    .px(px(if tight { 8.0 } else { 12.0 }))
-                    .rounded(px(14.0))
                     .text_size(px(13.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .cursor_pointer()
-                    .when(on, |s| s.bg(t.ink).text_color(t.paper))
-                    .when(!on, |s| s.text_color(t.muted).hover(move |style| style.text_color(hover)))
-                    .child(page.label())
-                    .on_click(cx.listener(move |this, _, window, cx| this.open(page, window, cx)))
-            });
-            return header
-                .gap(px(12.0))
-                .children(waiting_line)
-                .child(div().ml_auto().flex().flex_none().p(px(2.0)).rounded(px(16.0)).bg(t.chip).children(segments));
+                    .text_color(t.muted)
+                    .whitespace_nowrap()
+                    .child(legend_words(usage.warn_at(), layout.legend == Legend::GlyphWords)),
+            ),
         }
-        let pills = Page::ALL.map(|page| {
-            let pill = div().py(px(6.0)).px(px(13.0)).rounded_full().child(page.label());
-            let pill = if page == active {
-                pill.bg(t.ink).text_color(t.paper)
-            } else {
-                let hover = t.ink;
-                pill.text_color(t.muted).group_hover("pill", move |style| style.text_color(hover))
-            };
-            hit_area(page.label(), "pill", PILL_GAP, Axis::Horizontal)
-                .child(pill)
-                .on_click(cx.listener(move |this, _, window, cx| this.open(page, window, cx)))
-        });
-        let usage = self.usage.read(cx);
-        let wide = class >= Class::Wide;
-        header
-            .gap(px(if wide { 24.0 } else { 12.0 }))
-            .children(waiting_line)
-            // The legend sits 32 from what comes before it.
-            .when(usage_page, |header| header.child(if wide { usage.header_legend(t).ml(px(8.0)) } else { usage.header_mark(t) }))
-            .child(
+        .map(|legend| legend.ml(px(layout.gap)));
+        let freshness = match layout.freshness {
+            Freshness::None => None,
+            Freshness::Button { gap, button_gap } => Some(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(if wide { 24.0 } else { 12.0 }))
-                    .ml_auto()
-                    .when(usage_page, |right| right.child(usage.header_freshness(t)))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(if wide { 8.0 } else { 12.0 }))
-                            .when(usage_page, |row| row.child(usage.header_refresh(t)))
-                            // Each pill's hit area reaches half the gap, so the row of pills sets none.
-                            .child(div().flex().mr(px(-PILL_GAP / 2.0)).children(pills)),
-                    ),
-            )
+                    .child(usage.header_freshness_at(width, t))
+                    .child(div().ml(px(gap)).mr(px(button_gap)).child(usage.header_refresh(t))),
+            ),
+            // "Updated 1 min ago  ↻", 12 clear of the pills on top of the row's 16.
+            Freshness::Glyph => Some(
+                div().flex().items_center().gap(px(14.0)).mr(px(28.0)).child(usage.header_freshness(t)).child(
+                    div()
+                        .id("header-refresh")
+                        .text_size(px(13.0))
+                        .text_color(t.ink)
+                        .cursor_pointer()
+                        .child("↻")
+                        .on_click(cx.listener(|this, _, _, cx| this.usage.read(cx).refresh_all())),
+                ),
+            ),
+        };
+        let nav = match layout.nav {
+            Nav::Segments { pad, gap, medium } => {
+                let segments = layout.shown(active).map(|page| {
+                    let on = page == active;
+                    let hover = t.ink;
+                    div()
+                        .id(page.label())
+                        .flex()
+                        .items_center()
+                        .h(px(28.0))
+                        .px(px(pad))
+                        .rounded(px(14.0))
+                        .text_size(px(13.0))
+                        .cursor_pointer()
+                        .when(on || medium, |s| s.font_weight(FontWeight::MEDIUM))
+                        .when(on, |s| s.bg(t.ink).text_color(t.paper))
+                        .when(!on, |s| s.text_color(t.muted).hover(move |style| style.text_color(hover)))
+                        .child(page.label())
+                        .on_click(cx.listener(move |this, _, window, cx| this.open(page, window, cx)))
+                });
+                div().flex().flex_none().gap(px(gap)).p(px(2.0)).rounded(px(16.0)).bg(t.chip).children(segments)
+            }
+            Nav::Pills { height: pill_height, pad, size, medium } => {
+                let pills = layout.shown(active).map(|page| {
+                    let pill = div()
+                        .flex()
+                        .items_center()
+                        .h(px(pill_height))
+                        .px(px(pad))
+                        .rounded_full()
+                        .text_size(px(size))
+                        .when(medium, |pill| pill.font_weight(FontWeight::MEDIUM))
+                        .child(page.label());
+                    let pill = if page == active {
+                        pill.bg(t.ink).text_color(t.paper)
+                    } else {
+                        let hover = t.ink;
+                        pill.text_color(t.muted).group_hover("pill", move |style| style.text_color(hover))
+                    };
+                    focusable_hit_area(page.label(), "pill", PILL_GAP, Axis::Horizontal, t)
+                        .child(pill)
+                        .on_click(cx.listener(move |this, _, window, cx| this.open(page, window, cx)))
+                });
+                // Each pill's hit area reaches half the gap past the drawn pill, on both ends
+                // of the row too, so the row hangs out by as much.
+                div().flex().flex_none().mx(px(-PILL_GAP / 2.0)).children(pills)
+            }
+        };
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(layout.height))
+            .pl(px(layout.pad_left))
+            .pr(px(layout.pad_right))
+            .border_b_1()
+            .border_color(t.rule)
+            .child(lead)
+            .children(waiting_line)
+            .children(legend)
+            .child(div().flex().items_center().ml_auto().pl(px(12.0)).children(freshness).child(nav))
     }
 }
 
@@ -204,15 +227,20 @@ impl Render for Shell {
         let header = self.header(&t, window, cx);
         let body = match self.section {
             Section::Monitor => self.agents.clone().into_any_element(),
+            Section::Chat => self.chat.clone().into_any_element(),
             Section::Usage => self.usage.clone().into_any_element(),
             Section::Settings => self.settings.clone().into_any_element(),
         };
         div()
             .key_context("Flashboard")
             .track_focus(&self.focus)
+            .map(waffle::focus::tab_navigation)
             // `Ctrl J` and `Ctrl ⇧ A` from a page the monitor is not on.
             .on_action(cx.listener(|this, _: &NextWaiting, window, cx| this.next_waiting(window, cx)))
-            .on_action(cx.listener(|this, _: &ToggleBoard, window, cx| this.open(Page::Agents, window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleBoard, window, cx| {
+                this.open(Page::Agents, window, cx);
+                this.agents.update(cx, |agents, _| agents.monitor.show(Screen::Board));
+            }))
             .flex()
             .flex_col()
             .size_full()

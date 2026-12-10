@@ -2,7 +2,11 @@
 //! window, the header (brand, the waiting count, the nav pills) and which page is on screen;
 //! each page is its own crate's view.
 
+pub mod bench;
+pub mod instance;
 pub mod nav;
+pub mod notify;
 pub mod services;
 pub mod shell;
+pub mod tray;
 pub mod window;

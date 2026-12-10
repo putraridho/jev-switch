@@ -35,3 +35,42 @@ settings-appearance-1440-light | --sample --theme light --settings appearance --
 settings-startup-1440-light | --sample --theme light --settings startup --size 1440x740
 settings-keyboard-1440-light | --sample --theme light --settings keyboard --size 1440x816
 settings-diagnostics-1440-light | --sample --theme light --settings diagnostics --size 1440x993
+usage-320-light | --sample --theme light --page usage --size 320x905
+usage-519-light | --sample --theme light --page usage --size 519x875
+usage-520-light | --sample --theme light --page usage --size 520x798
+detail-failed-compact-light | --scenario history-failed --theme light --provider claude --size 480x837
+state-providers-wide-light | --scenario provider-states --theme light --page usage --size 1024x640
+usage-899-light | --sample --theme light --page usage --size 899x866
+usage-900-light | --sample --theme light --page usage --size 900x744
+state-offline-wide-light | --scenario offline --theme light --page usage --size 1024x640
+usage-1279-light | --sample --theme light --page usage --size 1279x834
+usage-1280-light | --sample --theme light --page usage --size 1280x834
+usage-short-light | --sample --theme light --page usage --size 720x480
+usage-tall-light | --sample --theme light --page usage --size 400x1000
+settings-mcp-1440-light | --sample --theme light --settings mcp --size 1440x984
+state-normal-compact-light | --sample --theme light --page usage --size 360x640
+tray-window-light | --sample --theme light --tray-window
+state-logged-out-compact-light | --scenario logged-out --theme light --page usage --size 360x640
+state-not-installed-compact-light | --scenario not-installed --theme light --page usage --size 360x640
+state-stale-compact-light | --scenario claude-stale --theme light --page usage --size 360x640
+state-offline-compact-light | --scenario offline --theme light --page usage --size 360x640
+state-error-compact-light | --scenario server-error --theme light --page usage --size 360x640
+chat-conversation-compact-light | --chat conversation --theme light --size 360x760
+chat-conversation-medium-light | --chat conversation --theme light --size 720x800
+chat-conversation-wide-light | --chat conversation --theme light --size 1024x800
+chat-conversation-wideplus-light | --chat conversation --theme light --size 1440x900
+chat-conversation-wideplus-dark | --chat conversation --theme dark --size 1440x900
+chat-long-compact-light | --chat long --theme light --size 360x1540
+chat-long-wideplus-light | --chat long --theme light --size 1440x900
+chat-long-wideplus-dark | --chat long --theme dark --size 1440x900
+chat-empty-compact-light | --chat empty --theme light --size 360x760
+chat-empty-medium-light | --chat empty --theme light --size 720x800
+chat-empty-wideplus-light | --chat empty --theme light --size 1440x900
+chat-streaming-compact-light | --chat streaming --theme light --size 360x760
+chat-streaming-wideplus-light | --chat streaming --theme light --size 1440x900
+usage-1920-light | --sample --theme light --page usage --size 1920x900
+settings-perms-1440-light | --sample --theme light --settings permissions --size 1440x946
+settings-mcp-360-light | --sample --theme light --settings mcp --size 360x965
+# chat-splitter-states | (example) target/release/examples/split_preview --frame states
+# chat-resizable-wide-light | (example) target/release/examples/split_preview --frame wide (needs --page chat wiring in the app)
+# chat-usage-sheet-compact-light | (example) target/release/examples/split_preview --frame sheet; app: --sample --theme light --page chat --size 360x760 with the sheet open
