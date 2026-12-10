@@ -74,6 +74,7 @@ not-yet-asserted proof).
 | `/audit` | What was run, with which model | `audit_lists_each_turn_with_its_model` |
 | `/history` | Turns and tokens per day | `history_counts_the_turns_and_tokens_of_the_day` |
 | `/bench` | Rank models by your own turns | `bench_ranks_nothing_until_three_turns_are_recorded` |
+| `/health` | Providers over the last 24 hours | `health_sums_up_the_last_day_per_provider` |
 | `/replay` | Read a saved session back | `replay_reads_a_saved_session_back` |
 | `/status` | Project, routing and providers | `piped_stdin_still_works_line_by_line` |
 | `/cost` | Tokens and time used, by model | `cost_adds_up_the_session_by_model_and_cache` |

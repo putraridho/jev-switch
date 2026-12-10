@@ -10,7 +10,7 @@ use rusqlite::Connection;
 
 use crate::application::ports::{SavedAt, SessionStore};
 use crate::domain::session_meta::MetaStore;
-use crate::domain::saved_session::{ResumeError, SavedSession, SessionEntry, SessionInfo, saved_too_long_ago};
+use crate::domain::saved_session::{ResumeError, SavedSession, SessionEntry, SessionInfo};
 use crate::infrastructure::session_db;
 
 /// The project folder as it is keyed on disk: canonical when it can be.
@@ -94,7 +94,7 @@ fn project_rows(state_dir: &Path, project_dir: &Path) -> Result<Vec<session_db::
 
 /// The keys of every stored session of the project.
 pub fn session_files(state_dir: &Path, project_dir: &Path) -> Vec<PathBuf> {
-    project_rows(state_dir, project_dir).map(|rows| rows.into_iter().map(|r| r.key).collect()).unwrap_or_default()
+    session_db::open(state_dir).and_then(|db| session_db::keys_of_project(&db, &project_key(project_dir))).unwrap_or_default()
 }
 
 /// The most recently saved session of `project_dir` other than `current` (the one the
@@ -107,16 +107,10 @@ pub fn load_latest(
     current: Option<&Path>,
 ) -> Result<(PathBuf, SavedSession), ResumeError> {
     let db = session_db::open(state_dir).map_err(|e| db_error(&e))?;
-    let keys = session_db::keys_of_project(&db, &project_key(project_dir)).map_err(|e| db_error(&e))?;
-    for (key, saved_ms) in keys {
-        if Some(key.as_path()) == current || saved_too_long_ago(saved_ms, now_ms) {
-            continue;
-        }
-        if let Some(row) = session_db::get(&db, &key).map_err(|e| db_error(&e))? {
-            return Ok((row.key, row.saved));
-        }
-    }
-    Err(ResumeError::NotFound)
+    session_db::latest_of_project(&db, &project_key(project_dir), current, |s| !s.expired(now_ms))
+        .map_err(|e| db_error(&e))?
+        .map(|r| (r.key, r.saved))
+        .ok_or(ResumeError::NotFound)
 }
 
 /// Every usable saved session of `project_dir` other than `current`, newest first: the
@@ -159,7 +153,7 @@ pub fn scan_all(state_dir: &Path) -> Vec<(PathBuf, SavedSession, u64)> {
 
 /// Deletes the session stored under `key`; true when there was one.
 pub fn delete(state_dir: &Path, key: &Path) -> bool {
-    session_db::open(state_dir).and_then(|db| session_db::delete(&db, key)).unwrap_or(false)
+    session_db::open(state_dir).and_then(|mut db| session_db::delete(&mut db, key)).unwrap_or(false)
 }
 
 /// The keys of the sessions whose text (title, prompts, replies, tools) matches every word
@@ -195,17 +189,15 @@ pub fn summary(state_dir: &Path, key: &Path) -> Option<session_db::Summary> {
 /// Keep at most [`SAVED_KEEP`] sessions of the project: delete the oldest, never `current`.
 pub fn prune(state_dir: &Path, project_dir: &Path, current: &Path) {
     let marks = super::session_meta::load(state_dir);
-    let Ok(db) = session_db::open(state_dir) else { return };
+    let Ok(mut db) = session_db::open(state_dir) else { return };
     let keys: Vec<PathBuf> = session_db::keys_of_project(&db, &project_key(project_dir))
         .unwrap_or_default()
         .into_iter()
-        .map(|(key, _)| key)
         .filter(|k| !marks.is_pinned(k))
         .collect();
     let surplus = keys.len().saturating_sub(SAVED_KEEP);
-    for key in keys.iter().rev().filter(|k| k.as_path() != current).take(surplus) {
-        let _ = session_db::delete(&db, key);
-    }
+    let oldest: Vec<PathBuf> = keys.into_iter().rev().filter(|k| k.as_path() != current).take(surplus).collect();
+    let _ = session_db::delete_many(&mut db, &oldest);
 }
 
 /// What there is to resume for `project_dir` in `state_dir` (its most recent session), if

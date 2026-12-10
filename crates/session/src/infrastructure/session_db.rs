@@ -352,16 +352,35 @@ pub fn of_project(conn: &Connection, project: &str) -> std::io::Result<Vec<Row>>
     rows(conn, "SELECT key, body, rev FROM sessions WHERE project = ?1 ORDER BY saved_ms DESC, key DESC", &[&project])
 }
 
-/// The keys of every session of the project keyed `project`, newest first, with the time
-/// each was saved: what pruning and picking the latest need, read without the sessions.
-pub fn keys_of_project(conn: &Connection, project: &str) -> std::io::Result<Vec<(PathBuf, u64)>> {
-    let mut stmt = conn.prepare_cached("SELECT key, saved_ms FROM sessions WHERE project = ?1 ORDER BY saved_ms DESC, key DESC").map_err(io)?;
-    let found = stmt
-        .query_map(params![project], |r| Ok((PathBuf::from(r.get::<_, String>(0)?), to_u64(r.get(1)?))))
+/// The newest session of the project keyed `project` that is not under `skip` and that
+/// `keep` accepts. Walks the keys newest first and reads whole sessions one at a time, so it
+/// stops at the first match without reading the rest.
+pub fn latest_of_project(conn: &Connection, project: &str, skip: Option<&Path>, keep: impl Fn(&SavedSession) -> bool) -> std::io::Result<Option<Row>> {
+    let mut stmt = conn.prepare("SELECT key FROM sessions WHERE project = ?1 ORDER BY saved_ms DESC, key DESC").map_err(io)?;
+    let mut keys = stmt.query(params![project]).map_err(io)?;
+    while let Some(r) = keys.next().map_err(io)? {
+        let key = PathBuf::from(r.get::<_, String>(0).map_err(io)?);
+        if Some(key.as_path()) == skip {
+            continue;
+        }
+        if let Some(row) = get(conn, &key)?.filter(|row| keep(&row.saved)) {
+            return Ok(Some(row));
+        }
+    }
+    Ok(None)
+}
+
+/// The keys of every session of the project keyed `project`, newest first, without reading
+/// the sessions.
+pub fn keys_of_project(conn: &Connection, project: &str) -> std::io::Result<Vec<PathBuf>> {
+    let mut stmt = conn.prepare("SELECT key FROM sessions WHERE project = ?1 ORDER BY saved_ms DESC, key DESC").map_err(io)?;
+    let keys = stmt
+        .query_map(params![project], |r| r.get::<_, String>(0))
         .map_err(io)?
         .filter_map(Result::ok)
+        .map(PathBuf::from)
         .collect();
-    Ok(found)
+    Ok(keys)
 }
 
 /// Every session, newest first.
@@ -496,16 +515,42 @@ pub fn search(conn: &Connection, query: &str) -> std::io::Result<Vec<PathBuf>> {
     Ok(keys)
 }
 
-/// Deletes the session stored under `key` (and its marks). True when there was one.
-pub fn delete(conn: &Connection, key: &Path) -> std::io::Result<bool> {
-    let key = key_text(key);
-    let rowid: Option<i64> = conn.query_row("SELECT id FROM sessions WHERE key = ?1", params![key], |r| r.get(0)).optional().map_err(io)?;
+/// Deletes the session stored under `key` (and its marks), all or nothing. True when there
+/// was one.
+pub fn delete(conn: &mut Connection, key: &Path) -> std::io::Result<bool> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(io)?;
+    let found = delete_in(&tx, key)?;
+    tx.commit().map_err(io)?;
+    Ok(found)
+}
+
+/// Deletes every session in `keys` (and their marks) in one transaction: all of them go, or
+/// none. Returns how many there were.
+pub fn delete_many(conn: &mut Connection, keys: &[PathBuf]) -> std::io::Result<usize> {
+    if keys.is_empty() {
+        return Ok(0);
+    }
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(io)?;
+    let mut found = 0;
+    for key in keys {
+        if delete_in(&tx, key)? {
+            found += 1;
+        }
+    }
+    tx.commit().map_err(io)?;
+    Ok(found)
+}
+
+/// The statements of one delete. The caller holds the transaction.
+fn delete_in(conn: &Connection, key: &Path) -> std::io::Result<bool> {
+    let text = key_text(key);
+    let rowid: Option<i64> = conn.query_row("SELECT id FROM sessions WHERE key = ?1", params![text], |r| r.get(0)).optional().map_err(io)?;
     if let Some(rowid) = rowid {
         conn.execute("DELETE FROM sessions_text WHERE rowid = ?1", params![rowid]).map_err(io)?;
         conn.execute("DELETE FROM sessions_unindexed WHERE id = ?1", params![rowid]).map_err(io)?;
     }
-    let n = conn.execute("DELETE FROM sessions WHERE key = ?1", params![key]).map_err(io)?;
-    conn.execute("DELETE FROM marks WHERE key = ?1", params![crate::domain::session_meta::key_of(Path::new(&key))]).map_err(io)?;
+    let n = conn.execute("DELETE FROM sessions WHERE key = ?1", params![text]).map_err(io)?;
+    conn.execute("DELETE FROM marks WHERE key = ?1", params![crate::domain::session_meta::key_of(key)]).map_err(io)?;
     Ok(n > 0)
 }
 
@@ -591,8 +636,116 @@ mod tests {
         assert_eq!(state_of_key(&key), Some(state.clone()));
         assert_eq!(of_project(&db, "/p").unwrap().len(), 1);
         assert!(exists(&db, &key));
-        assert!(delete(&db, &key).unwrap());
+        assert!(delete(&mut db, &key).unwrap());
         assert!(get(&db, &key).unwrap().is_none());
+    }
+
+    fn count(db: &Connection, table: &str) -> i64 {
+        db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn delete_takes_the_search_text_and_marks_with_it() {
+        let state = temp("delete");
+        let mut db = open(&state).unwrap();
+        let keys: Vec<PathBuf> = (1..=3u64)
+            .map(|i| {
+                let key = state.join(format!("sessions/x/{i}-1.json"));
+                save(&mut db, &key, &saved("/p", &format!("task {i}"), "ok", i), None, |_| unreachable!()).unwrap();
+                key
+            })
+            .collect();
+        let mut m = MetaStore::default();
+        for key in &keys {
+            m.update(key, |meta| meta.pinned = true);
+        }
+        save_marks(&mut db, &m).unwrap();
+        refresh_index(&db).unwrap(); // saves index lazily: build the text the deletes must take
+
+        assert!(delete(&mut db, &keys[0]).unwrap());
+        assert_eq!((count(&db, "sessions"), count(&db, "sessions_text"), count(&db, "marks")), (2, 2, 2));
+        assert!(search(&db, "task").unwrap().iter().all(|k| k != &keys[0]));
+        assert!(!marks(&db).unwrap().is_pinned(&keys[0]));
+        assert!(!delete(&mut db, &keys[0]).unwrap(), "already gone");
+
+        assert_eq!(delete_many(&mut db, &keys).unwrap(), 2, "the missing one is not counted");
+        assert_eq!((count(&db, "sessions"), count(&db, "sessions_text"), count(&db, "marks")), (0, 0, 0));
+    }
+
+    #[test]
+    fn the_latest_of_a_project_skips_the_current_and_expired_ones() {
+        const DAY: u64 = 24 * 60 * 60 * 1000;
+        let now = 100 * DAY;
+        let state = temp("latest");
+        let mut db = open(&state).unwrap();
+        let mut put = |name: &str, project: &str, at: u64| {
+            let key = state.join(format!("sessions/x/{name}.json"));
+            save(&mut db, &key, &saved(project, name, "ok", at), None, |_| unreachable!()).unwrap();
+            key
+        };
+        let expired = put("expired", "/p", now - 20 * DAY);
+        let older = put("older", "/p", now - 2 * DAY);
+        let current = put("current", "/p", now - DAY);
+        put("elsewhere", "/q", now);
+        let fresh = |s: &SavedSession| !s.expired(now);
+        let latest = |skip: Option<&Path>| latest_of_project(&db, "/p", skip, fresh).unwrap().map(|r| r.key);
+        assert_eq!(latest(None), Some(current.clone()));
+        assert_eq!(latest(Some(&current)), Some(older.clone()));
+        assert_eq!(latest_of_project(&db, "/p", Some(&current), |s| s.expired(now)).unwrap().map(|r| r.key), Some(expired.clone()));
+        assert!(latest_of_project(&db, "/none", None, fresh).unwrap().is_none());
+        assert_eq!(keys_of_project(&db, "/p").unwrap(), vec![current.clone(), older.clone(), expired]);
+
+        delete_many(&mut db, &[older]).unwrap();
+        assert!(latest_of_project(&db, "/p", Some(&current), fresh).unwrap().is_none(), "only an expired one is left");
+    }
+
+    #[test]
+    fn a_second_writer_with_an_old_revision_overwrites_nothing() {
+        let state = temp("two-writers");
+        let mut a = open(&state).unwrap();
+        let mut b = open(&state).unwrap();
+        let key = state.join("sessions/abc/1-1.json");
+        let fork = state.join("sessions/abc/2-1.json");
+        save(&mut a, &key, &saved("/p", "start", "x", 1), None, |_| unreachable!()).unwrap();
+        let read_by_a = get(&a, &key).unwrap().unwrap().rev;
+        let read_by_b = get(&b, &key).unwrap().unwrap().rev;
+        assert_eq!(read_by_a, read_by_b);
+
+        let from_a = save(&mut a, &key, &saved("/p", "from a", "x", 2), Some(read_by_a), |_| unreachable!()).unwrap();
+        let from_b = save(&mut b, &key, &saved("/p", "from b", "x", 3), Some(read_by_b), |_| fork.clone()).unwrap();
+
+        assert_eq!(from_a.key, key);
+        assert_ne!(from_b.key, from_a.key);
+        assert_eq!(from_b, Written { key: fork.clone(), rev: 1 });
+        let kept = get(&b, &key).unwrap().unwrap();
+        assert_eq!((kept.rev, kept.saved.sessions.log()[0].prompt.as_str()), (from_a.rev, "from a"));
+        assert_eq!(get(&a, &fork).unwrap().unwrap().saved.sessions.log()[0].prompt, "from b");
+    }
+
+    #[test]
+    fn two_writers_at_once_wait_for_each_other() {
+        let state = temp("concurrent");
+        let db = open(&state).unwrap();
+        let start = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            for writer in 0..2u64 {
+                let (state, start) = (&state, &start);
+                scope.spawn(move || {
+                    let mut conn = open(state).unwrap();
+                    start.wait();
+                    for i in 0..20u64 {
+                        let key = state.join(format!("sessions/x/{i}-{writer}.json"));
+                        save(&mut conn, &key, &saved("/p", &format!("writer {writer} save {i}"), "ok", i), None, |_| unreachable!()).unwrap();
+                    }
+                });
+            }
+        });
+        refresh_index(&db).unwrap(); // saves index lazily: the first search builds the text
+        assert_eq!((count(&db, "sessions"), count(&db, "sessions_text")), (40, 40));
+        let matched: i64 = db
+            .query_row("SELECT count(*) FROM sessions s JOIN sessions_text t ON t.rowid = s.id AND t.key = s.key", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(matched, 40, "every session has its own text row");
     }
 
     #[test]
@@ -775,7 +928,7 @@ mod tests {
         // Search once so some text is built, then change a session and delete another.
         assert_eq!(search(&db, "lexer").unwrap(), vec![key(0)]);
         save(&mut db, &key(0), &saved("/p", "fix the tokenizer", "tokenizer fixed", 9), Some(revs[0]), |_| unreachable!()).unwrap();
-        delete(&db, &key(3)).unwrap();
+        delete(&mut db, &key(3)).unwrap();
         let queries = ["lexer", "tokenizer", "parser docs", "gone", "deleted", "tidy", "fix", "nothing"];
         let lazy: Vec<Vec<PathBuf>> = queries.iter().map(|q| search(&db, q).unwrap()).collect();
         // The same database indexed from scratch, as a save used to do.

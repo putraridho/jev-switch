@@ -1,8 +1,11 @@
 //! The trust, git, team and insight commands (`/commit`, `/pr`, `/profile`, `/team`,
-//! `/audit`, `/history`, `/bench`, `/replay`) and the hooks the turn loop calls for them
+//! `/audit`, `/history`, `/bench`, `/health`, `/replay`) and the hooks the turn loop calls for them
 //! (audit lines, the in-flight marker, shared team rules).
 
 use crate::render::Notice;
+use crate::render::provider_health;
+use jev_turn::domain::provider_day;
+use jev_turn::infrastructure::turn_log;
 use crate::repl::session::{Flow, Io, Repl};
 use jev_shared::domain::audit as audit_log;
 use jev_turn::infrastructure::audit;
@@ -145,10 +148,28 @@ impl Repl {
                 self.page_out(&bench::bench_report(&self.audit_entries(), self.engine.dir(),
                         self.engine.cache_book()));
             }
+            ExtCmd::Health => self.health(),
             ExtCmd::Replay(n) => self.replay(n),
             ExtCmd::Invalid(message) => self.console.out(&format!("{} {message}", Notice::Failed.paint(style))),
         }
         Flow::Continue
+    }
+
+    /// `/health`: the last 24 hours of the turn log, and what holds a provider back now.
+    fn health(&self) {
+        let now = self.now();
+        let rows = match self.engine.turn_log_path() {
+            Some(path) => turn_log::read_since(path, now.saturating_sub(provider_day::WINDOW_MS)),
+            None => Ok(Vec::new()),
+        };
+        match rows {
+            Ok(rows) => {
+                let day = provider_day::summarize(&rows, now);
+                let holds = crate::views::status_facts::providers::holds(&self.engine.runtime, now);
+                self.page_out(&provider_health::health_text(&day, &holds, &self.sheet_look()));
+            }
+            Err(e) => self.console.out(&format!("{} could not read the turn log: {e}", Notice::Failed.paint(self.out_style()))),
+        }
     }
 
     fn replay(&mut self, n: usize) {
@@ -464,6 +485,21 @@ prompts containing \"docs\" go to codex";
         std::fs::write(r.dir.join(".jev/team.json"), r#"{"routing":[{"contains":"docs","pin":"codex"}]}"#).unwrap();
         run(&mut r, "/team").await;
         assert!(r.out.text().contains("\"docs\" go to codex"), "{}", r.out.text());
+    }
+
+    #[tokio::test]
+    async fn health_sums_up_the_turn_log() {
+        let mut r = rig("health", ANSWER);
+        run(&mut r, "/health").await;
+        assert!(r.out.text().contains("No turns in the last 24 hours."), "{}", r.out.text());
+        let log = r.dir.join("code-turns.jsonl");
+        let now = jev_shared::infrastructure::jsonl_log::now_ms();
+        std::fs::write(&log, format!("{{\"ts_ms\":{now},\"provider\":\"claude\",\"ok\":true,\"attempt\":1,\"wall_ms\":2000}}\n")).unwrap();
+        r.repl.engine = r.repl.engine.with_turn_log(Some(log.to_string_lossy().into_owned()));
+        run(&mut r, "/health").await;
+        let text = r.out.text();
+        assert!(text.contains("Last 24 hours · 1 turn · 0 failovers"), "{text}");
+        assert!(text.contains("claude   1 attempt   1 ok  median 2s"), "{text}");
     }
 
     #[tokio::test]

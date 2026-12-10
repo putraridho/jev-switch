@@ -4,7 +4,17 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.47.0
+
 - **Codex turns send about 900 fewer tokens.** jev-code now runs Codex with its goals feature off (`--disable goals`). Its three goal tools let a task run on after the turn ends, which jev-code never does, and their schemas went out with every request.
+- **CI catches provider drift earlier.** A weekly check verifies the newest Claude Code and Codex CLIs still support jev-code's startup handshake, and each commit on `main` gets its own CI run instead of being canceled by a later push.
+- **`/health` shows how your providers are doing.** One place for the last 24 hours: turns and failovers, each provider's attempts, answers, failures by kind and median time, and which ones are cooling down, paused or blocked right now.
+- **Leftover orchestration configs are cleaned up.** Each orchestrated session left an `mcp-delegate-*.json` file in the state folder that nothing removed. When the delegate server starts it now deletes those of jev-code processes that have ended, and jev-claude's once they are a day old. The guide's Logs section also says how the `.jsonl` logs rotate.
+
+- **Deleting a session is all or nothing.** A session, its search text and its tags now go in one database transaction, so a crash partway can no longer leave a session search can't find or tags with no session. Cleaning up old sessions deletes them together the same way.
+- **Resuming reads less.** Finding the latest session of a folder (`-c`, the startup offer) now stops at the first match instead of reading every saved session of the folder, and keeping the newest 200 reads only their keys.
+
+- **`scripts/orch_report.py` reports on jev-code's workers.** It now reads `orchestration.jsonl` too: how many worker attempts there were, how each landed (tests passed, sent back for review, report only), failures by kind, which models ran them and the median time.
 
 ## 1.46.0
 
