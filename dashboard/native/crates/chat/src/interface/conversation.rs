@@ -1,1 +1,636 @@
 //! The conversation: turns at every width, long turns, empty and streaming.
+//!
+//! [`ConversationModel::build`] turns the transcript into what is drawn (every string worded
+//! and shared) once per change; [`turns`] and [`welcome`] draw it each frame without
+//! formatting anything. Numbers follow `ChatFluid.tsx`: a turn's speaker sits in a 120 px
+//! gutter when the column is 640 or wider, else above the turn; steps are 13/22, shell rows
+//! DM Mono 13 on the chip, body 16/26 (15/24 compact).
+
+use std::rc::Rc;
+
+use gpui::{
+    div, font, linear_color_stop, linear_gradient, prelude::*, px, Div, FontWeight, Hsla, SharedString, StyledText,
+    TextRun, UnderlineStyle,
+};
+use waffle::text::{line_counts, serif, tracked};
+use waffle::{face, root_font, Waffle};
+
+use crate::domain::layout::{ChatLayout, GUTTER};
+use crate::domain::transcript::{elapsed, Message, Outcome, Reply, ReplyState, Step, Tone, Transcript};
+use crate::domain::welcome;
+
+// ---------- inline text ----------
+
+/// How a run of inline text is drawn.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Mark {
+    /// Body text.
+    Plain,
+    /// `code`: DM Mono at 90% on the chip.
+    Code,
+    /// A path or link: italic, underlined.
+    Path,
+    /// Bold.
+    Bold,
+}
+
+/// A line of text with its marks, parsed once: the text without its markers and the byte
+/// length of each run.
+#[derive(Clone, Debug)]
+pub struct Inline {
+    text: SharedString,
+    runs: Rc<[(usize, Mark)]>,
+}
+
+impl Inline {
+    /// Reads Markdown-lite: `` `code` ``, `_path_` (at word edges), `**bold**`.
+    pub fn parse(source: &str) -> Self {
+        let mut text = String::with_capacity(source.len());
+        let mut runs: Vec<(usize, Mark)> = Vec::new();
+        let mut push = |piece: &str, mark: Mark, text: &mut String| {
+            if piece.is_empty() {
+                return;
+            }
+            text.push_str(piece);
+            match runs.last_mut() {
+                Some((len, last)) if *last == mark => *len += piece.len(),
+                _ => runs.push((piece.len(), mark)),
+            }
+        };
+        let mut rest = source;
+        while !rest.is_empty() {
+            let next = [("`", "`", Mark::Code), ("**", "**", Mark::Bold), ("_", "_", Mark::Path)]
+                .into_iter()
+                .filter_map(|(open, close, mark)| {
+                    let start = find_opening(rest, open, mark)?;
+                    let body = start + open.len();
+                    let end = find_closing(&rest[body..], close, mark)? + body;
+                    Some((start, body, end, end + close.len(), mark))
+                })
+                .min_by_key(|(start, ..)| *start);
+            match next {
+                Some((start, body, end, after, mark)) => {
+                    push(&rest[..start], Mark::Plain, &mut text);
+                    push(&rest[body..end], mark, &mut text);
+                    rest = &rest[after..];
+                }
+                None => {
+                    push(rest, Mark::Plain, &mut text);
+                    rest = "";
+                }
+            }
+        }
+        Self { text: text.into(), runs: runs.into() }
+    }
+
+    /// The text without markers.
+    pub fn text(&self) -> &SharedString {
+        &self.text
+    }
+
+    /// The runs: byte length and mark.
+    pub fn runs(&self) -> &[(usize, Mark)] {
+        &self.runs
+    }
+
+    /// The text drawn in `color`, bold runs at `bold`.
+    fn styled(&self, color: Hsla, t: &Waffle) -> StyledText {
+        let runs = self
+            .runs
+            .iter()
+            .map(|&(len, mark)| {
+                let base = root_font();
+                let (font, background, underline) = match mark {
+                    Mark::Plain => (base, None, None),
+                    Mark::Bold => (gpui::Font { weight: FontWeight::BOLD, ..base }, None, None),
+                    Mark::Code => (font(face::MONO_90), Some(t.chip), None),
+                    Mark::Path => (base.italic(), None, Some(UnderlineStyle { thickness: px(1.0), color: Some(color), wavy: false })),
+                };
+                TextRun { len, font, color, background_color: background, underline, strikethrough: None }
+            })
+            .collect();
+        StyledText::new(self.text.clone()).with_runs(runs)
+    }
+}
+
+/// Where an opening marker starts: a path's underscore only at a word's start.
+fn find_opening(text: &str, open: &str, mark: Mark) -> Option<usize> {
+    let mut from = 0;
+    while let Some(found) = text[from..].find(open).map(|i| i + from) {
+        let before = text[..found].chars().next_back();
+        if mark != Mark::Path || before.is_none_or(|c| c.is_whitespace() || c == '(') {
+            return Some(found);
+        }
+        from = found + open.len();
+    }
+    None
+}
+
+/// Where a closing marker starts in `text` (after the opening): a path's underscore only at
+/// a word's end.
+fn find_closing(text: &str, close: &str, mark: Mark) -> Option<usize> {
+    let mut from = 0;
+    while let Some(found) = text[from..].find(close).map(|i| i + from) {
+        let after = text[found + close.len()..].chars().next();
+        if found > 0 && (mark != Mark::Path || after.is_none_or(|c| c.is_whitespace() || ".,;:)!?".contains(c))) {
+            return Some(found);
+        }
+        from = found + close.len();
+    }
+    None
+}
+
+// ---------- blocks ----------
+
+/// A block of a reply's body.
+#[derive(Clone, Debug)]
+pub enum Block {
+    /// A paragraph.
+    Paragraph(Inline),
+    /// A bold heading and numbered items, 4 apart.
+    List {
+        /// The heading, if any.
+        heading: Option<Inline>,
+        /// Each item's number ("1.") and text.
+        items: Vec<(SharedString, Inline)>,
+    },
+}
+
+/// Splits a body into blocks at blank lines: a chunk of `**heading**` and `1. item` lines is
+/// a list, anything else a paragraph.
+pub fn blocks(body: &str) -> Vec<Block> {
+    body.split("\n\n")
+        .map(str::trim)
+        .filter(|chunk| !chunk.is_empty())
+        .map(|chunk| {
+            let mut heading = None;
+            let mut items = Vec::new();
+            for line in chunk.lines().map(str::trim) {
+                if let Some(title) = line.strip_prefix("**").and_then(|l| l.strip_suffix("**")) {
+                    heading = Some(Inline { text: SharedString::from(title.to_owned()), runs: Rc::from([(title.len(), Mark::Bold)]) });
+                } else if let Some((number, text)) = numbered(line) {
+                    items.push((SharedString::from(format!("{number}.")), Inline::parse(text)));
+                }
+            }
+            if items.is_empty() {
+                Block::Paragraph(Inline::parse(&chunk.replace('\n', " ")))
+            } else {
+                Block::List { heading, items }
+            }
+        })
+        .collect()
+}
+
+/// "3. text" → (3, "text").
+fn numbered(line: &str) -> Option<(u32, &str)> {
+    let (number, text) = line.split_once(". ")?;
+    Some((number.parse().ok()?, text))
+}
+
+// ---------- the model ----------
+
+/// A step row or a shell row, worded.
+#[derive(Clone, Debug)]
+pub enum StepModel {
+    /// "→ Read  2 files · searched 1   ✓".
+    Row {
+        /// The verb.
+        verb: &'static str,
+        /// The detail.
+        detail: SharedString,
+        /// Whether the detail is a path.
+        path: bool,
+        /// Faint words after the detail (the router's reason); dropped when narrow.
+        meta: Option<SharedString>,
+        /// The status at the end.
+        status: Option<(SharedString, Tone)>,
+        /// Line counts at the end, with "›".
+        lines: Option<(u32, u32)>,
+    },
+    /// A command on the chip.
+    Shell {
+        /// The command.
+        line: SharedString,
+        /// Its status.
+        status: SharedString,
+        /// The status's tone.
+        tone: Tone,
+    },
+}
+
+/// A reply, worded.
+#[derive(Clone, Debug)]
+pub struct ReplyModel {
+    /// The provider, in serif.
+    pub provider: SharedString,
+    /// The model, uppercase.
+    pub model: SharedString,
+    /// "2:18 PM".
+    pub at: SharedString,
+    /// "SONNET 5.5 · 2:18 PM" (the stacked speaker line).
+    pub tag: SharedString,
+    /// The steps.
+    pub steps: Vec<StepModel>,
+    /// The body's blocks.
+    pub body: Vec<Block>,
+    /// The closing line and the thoughts link, once answered.
+    pub closing: Option<(SharedString, Option<SharedString>)>,
+    /// How it ended, for the notices (failed, stopped, refused, limit).
+    pub outcome: Option<Outcome>,
+}
+
+/// One turn, worded.
+#[derive(Clone, Debug)]
+pub struct TurnModel {
+    /// What you sent.
+    pub ask: Inline,
+    /// When.
+    pub at: SharedString,
+    /// The reply.
+    pub reply: Option<ReplyModel>,
+}
+
+/// The streaming row under a live turn: "Thinking", the latest thought, the time.
+#[derive(Clone, Debug)]
+pub struct ThinkingModel {
+    /// The latest thought.
+    pub thought: SharedString,
+    /// "2m 32s".
+    pub elapsed: SharedString,
+}
+
+/// The welcome of a new session.
+#[derive(Clone, Debug)]
+pub struct WelcomeModel {
+    /// "Each turn goes to … are ready."
+    pub line: SharedString,
+}
+
+/// One row of the conversation's list: what each list item draws.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Row {
+    /// Turn `n`'s message.
+    Ask(usize),
+    /// Turn `n`'s reply.
+    Reply(usize),
+    /// The streaming row.
+    Thinking,
+    /// The welcome.
+    Welcome,
+}
+
+/// What the conversation draws, built once per change of the transcript or the layout.
+#[derive(Clone, Debug)]
+pub struct ConversationModel {
+    /// The turns, oldest first.
+    pub turns: Vec<TurnModel>,
+    /// The streaming row, while a turn is live.
+    pub thinking: Option<ThinkingModel>,
+    /// The welcome, when there are no turns.
+    pub welcome: Option<WelcomeModel>,
+}
+
+impl ConversationModel {
+    /// Words `transcript` for a column that is `narrow` or not, on a 24-hour clock or not;
+    /// `ready` names the providers that can take a turn (for the welcome).
+    pub fn build(transcript: &Transcript, narrow: bool, h24: bool, ready: &[&str]) -> Self {
+        let turns = transcript
+            .turns()
+            .iter()
+            .map(|turn| TurnModel {
+                ask: ask(&turn.ask),
+                at: turn.ask.at.label(h24).into(),
+                reply: turn.reply.as_ref().map(|reply| reply_model(reply, narrow, h24)),
+            })
+            .collect();
+        let thinking = transcript.live().and_then(|turn| turn.reply.as_ref()).and_then(|reply| match &reply.state {
+            // A command waiting for you shows on its row; nothing is thinking.
+            ReplyState::Streaming { .. } if reply.waiting_command().is_some() => None,
+            ReplyState::Streaming { thought, elapsed: took } => Some(ThinkingModel {
+                thought: thought.as_deref().map(|t| SharedString::from(t.to_owned())).unwrap_or_default(),
+                elapsed: elapsed(*took).into(),
+            }),
+            ReplyState::Done(_) => None,
+        });
+        let welcome = transcript.is_empty().then(|| WelcomeModel { line: welcome::line(ready).into() });
+        Self { turns, thinking, welcome }
+    }
+
+    /// The list's rows, top to bottom.
+    pub fn rows(&self) -> Vec<Row> {
+        if self.welcome.is_some() {
+            return vec![Row::Welcome];
+        }
+        let mut rows = Vec::with_capacity(self.turns.len() * 2 + 1);
+        for (n, turn) in self.turns.iter().enumerate() {
+            rows.push(Row::Ask(n));
+            if turn.reply.is_some() {
+                rows.push(Row::Reply(n));
+            }
+        }
+        if self.thinking.is_some() {
+            rows.push(Row::Thinking);
+        }
+        rows
+    }
+}
+
+fn ask(message: &Message) -> Inline {
+    Inline::parse(&message.text)
+}
+
+fn reply_model(reply: &Reply, narrow: bool, h24: bool) -> ReplyModel {
+    let steps = reply
+        .steps
+        .iter()
+        .map(|step| match step {
+            Step::Route(route) => StepModel::Row {
+                verb: step.verb(),
+                detail: format!("{} · {}", route.provider, route.model).into(),
+                path: false,
+                meta: (!narrow).then(|| route.why.to_string().into()),
+                status: None,
+                lines: None,
+            },
+            Step::Read(reading) => {
+                let (status, tone) = reading.status(narrow);
+                StepModel::Row {
+                    verb: step.verb(),
+                    detail: reading.detail(narrow).into(),
+                    path: false,
+                    meta: None,
+                    status: Some((status.into(), tone)),
+                    lines: None,
+                }
+            }
+            Step::Edit { path, added, removed } => StepModel::Row {
+                verb: step.verb(),
+                detail: path.to_string().into(),
+                path: true,
+                meta: None,
+                status: None,
+                lines: Some((*added, *removed)),
+            },
+            Step::Run(command) => StepModel::Shell { line: command.line.to_string().into(), status: command.status(narrow).into(), tone: command.tone() },
+        })
+        .collect();
+    let at = reply.at.label(h24);
+    let model = reply.model.to_uppercase();
+    let (closing, outcome) = match &reply.state {
+        ReplyState::Done(outcome) => (outcome.closing().map(|line| (line.into(), outcome.thoughts_link().map(Into::into))), Some(outcome.clone())),
+        ReplyState::Streaming { .. } => (None, None),
+    };
+    ReplyModel {
+        provider: reply.provider.to_string().into(),
+        tag: format!("{model} · {at}").into(),
+        model: model.into(),
+        at: at.into(),
+        steps,
+        body: blocks(&reply.body),
+        closing,
+        outcome,
+    }
+}
+
+// ---------- drawing ----------
+
+fn tone_color(tone: Tone, t: &Waffle) -> Hsla {
+    match tone {
+        Tone::Neutral => t.muted,
+        Tone::Ok => t.added,
+        Tone::Fail => t.alert,
+        Tone::Wait => t.stale,
+    }
+}
+
+/// Body text at the layout's size.
+fn body(layout: &ChatLayout) -> Div {
+    div().text_size(px(layout.body)).line_height(px(layout.line))
+}
+
+/// Your message: on the chip, r 8; "You" and the time in the gutter (14/600, 12 faint), or
+/// above the text (13/600 and the time flush right).
+fn you(turn: &TurnModel, layout: &ChatLayout, t: &Waffle) -> Div {
+    let text = body(layout).flex_1().min_w_0().child(turn.ask.styled(t.ink, t));
+    let card = div().bg(t.chip).rounded(px(8.0));
+    if layout.gutter() {
+        card.flex().py(px(14.0)).px(px(16.0))
+            .child(
+                div().w(px(GUTTER)).flex_none().flex().flex_col().gap(px(2.0))
+                    .child(div().text_size(px(14.0)).line_height(px(20.0)).font_weight(FontWeight::SEMIBOLD).child("You"))
+                    .child(div().text_size(px(12.0)).line_height(px(16.0)).text_color(t.faint).child(turn.at.clone())),
+            )
+            .child(text)
+    } else {
+        card.flex().flex_col().gap(px(4.0)).pt(px(10.0)).px(px(12.0)).pb(px(12.0))
+            .child(
+                div().flex().justify_between().items_baseline()
+                    .child(div().text_size(px(13.0)).line_height(px(18.0)).font_weight(FontWeight::SEMIBOLD).child("You"))
+                    .child(div().text_size(px(12.0)).line_height(px(16.0)).text_color(t.faint).child(turn.at.clone())),
+            )
+            .child(text)
+    }
+}
+
+/// A step row: "→", the verb (600, 44 wide), the detail (cut with "…"), the meta faint, the
+/// status flush right. 13/22, gap 10.
+fn step_row(step: &StepModel, layout: &ChatLayout, t: &Waffle) -> Div {
+    match step {
+        StepModel::Row { verb, detail, path, meta, status, lines } => {
+            let detail_el = if *path {
+                div().italic().underline().child(detail.clone())
+            } else {
+                div().child(detail.clone())
+            };
+            div().flex().items_baseline().gap(px(10.0)).text_size(px(13.0)).line_height(px(22.0))
+                .child(div().flex_none().text_color(t.faint).child("→"))
+                .child(div().flex_none().w(px(44.0)).font_weight(FontWeight::SEMIBOLD).child(*verb))
+                .child(
+                    div().flex().flex_1().min_w_0().overflow_hidden().whitespace_nowrap()
+                        .child(detail_el.flex_none())
+                        .children(meta.clone().map(|meta| div().flex_none().pl(px(4.0)).text_color(t.faint).child(meta))),
+                )
+                .children(status.clone().map(|(status, tone)| {
+                    div().flex_none().whitespace_nowrap().text_color(tone_color(tone, t)).when(tone == Tone::Fail, |s| s.font_weight(FontWeight::SEMIBOLD)).child(status)
+                }))
+                .children(lines.map(|(added, removed)| {
+                    line_counts(added, removed, t).gap(px(4.0)).child(div().text_size(px(12.0)).text_color(t.muted).child("›"))
+                }))
+        }
+        StepModel::Shell { line, status, tone } => {
+            let wait = *tone == Tone::Wait;
+            div().flex().items_baseline().gap(px(10.0)).mt(px(4.0)).py(px(7.0)).px(px(12.0)).rounded(px(6.0)).bg(t.chip)
+                .font_family(face::MONO).text_size(px(if layout.compact() { 12.0 } else { 13.0 })).line_height(px(18.0))
+                .child(div().flex_none().text_color(t.faint).child("$"))
+                .child(div().flex_1().min_w_0().truncate().child(line.clone()))
+                .child(
+                    div().flex_none().whitespace_nowrap().text_color(tone_color(*tone, t))
+                        .when(*tone == Tone::Fail, |s| s.font_weight(FontWeight::SEMIBOLD))
+                        .when(wait, |s| s.font_family(face::SANS).text_size(px(12.0)))
+                        .child(status.clone()),
+                )
+        }
+    }
+}
+
+fn block(block: &Block, layout: &ChatLayout, t: &Waffle) -> Div {
+    match block {
+        Block::Paragraph(text) => body(layout).child(text.styled(t.ink, t)),
+        Block::List { heading, items } => div().flex().flex_col().gap(px(4.0))
+            .children(heading.as_ref().map(|heading| body(layout).font_weight(FontWeight::BOLD).child(heading.text.clone())))
+            .children(items.iter().map(|(number, text)| {
+                body(layout).flex().gap(px(8.0))
+                    .child(div().flex_none().w(px(18.0)).font_weight(FontWeight::BOLD).child(number.clone()))
+                    .child(div().flex_1().min_w_0().child(text.styled(t.ink, t)))
+            })),
+    }
+}
+
+/// The closing line: 12/16 faint, then the thoughts link muted and underlined, wrapping.
+fn closing(line: &SharedString, thoughts: &Option<SharedString>, t: &Waffle) -> Div {
+    div().flex().flex_wrap().items_center().gap(px(6.0)).text_size(px(12.0)).line_height(px(16.0)).text_color(t.faint)
+        .child(line.clone())
+        .children(thoughts.clone().map(|link| div().text_color(t.muted).underline().child(link)))
+}
+
+/// A reply: the speaker in the gutter (serif 28/30, the model 11 tracked, the time), or
+/// above the turn; then the steps, the body and the closing line, 14 apart (10 stacked).
+fn reply(reply: &ReplyModel, layout: &ChatLayout, t: &Waffle) -> Div {
+    let content = div().flex().flex_col()
+        .child(div().flex().flex_col().gap(px(2.0)).children(reply.steps.iter().map(|step| step_row(step, layout, t))))
+        .children(reply.body.iter().map(|b| block(b, layout, t)))
+        .children(reply.closing.as_ref().map(|(line, thoughts)| closing(line, thoughts, t)));
+    if layout.gutter() {
+        div().flex().px(px(16.0))
+            .child(
+                div().w(px(GUTTER)).flex_none().flex().flex_col().gap(px(2.0))
+                    .child(serif(reply.provider.clone(), 28.0, 30.0))
+                    .child(tracked(&reply.model, 11.0, 0.6, t.muted).mt(px(2.0)).line_height(px(14.0)))
+                    .child(div().text_size(px(12.0)).line_height(px(16.0)).text_color(t.faint).child(reply.at.clone())),
+            )
+            .child(content.flex_1().min_w_0().gap(px(14.0)))
+    } else {
+        div().flex().flex_col().gap(px(10.0)).when(!layout.compact(), |r| r.px(px(4.0)))
+            .child(
+                div().flex().items_baseline().gap(px(8.0))
+                    .child(serif(reply.provider.clone(), 28.0, 30.0))
+                    .child(tracked(&reply.tag, 11.0, 0.6, t.muted)),
+            )
+            .child(content.gap(px(10.0)))
+    }
+}
+
+/// The streaming row: five dots fading out, "Thinking" (600), the thought italic and faint,
+/// the time muted. 13/20.
+fn thinking(row: &ThinkingModel, layout: &ChatLayout, t: &Waffle) -> Div {
+    div().flex().items_center().gap(px(10.0)).text_size(px(13.0)).line_height(px(20.0)).when(layout.gutter(), |r| r.px(px(16.0)))
+        .child(div().flex().flex_none().gap(px(3.0)).children([1.0, 1.0, 1.0, 0.45, 0.25].map(|o| div().size(px(5.0)).rounded(px(3.0)).bg(t.ink.opacity(o)))))
+        .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).child("Thinking"))
+        .child(div().flex_1().min_w_0().truncate().italic().text_color(t.faint).child(row.thought.clone()))
+        .child(div().flex_none().text_color(t.muted).child(row.elapsed.clone()))
+}
+
+/// Draws `row` of `model`, `gap` px below the row before it.
+fn row(model: &ConversationModel, row: Row, gap: f32, layout: &ChatLayout, t: &Waffle) -> Div {
+    let drawn = match row {
+        Row::Ask(n) => model.turns.get(n).map(|turn| you(turn, layout, t)),
+        Row::Reply(n) => model.turns.get(n).and_then(|turn| turn.reply.as_ref()).map(|r| reply(r, layout, t)),
+        Row::Thinking => model.thinking.as_ref().map(|row| thinking(row, layout, t)),
+        Row::Welcome => model.welcome.as_ref().map(|w| welcome(w, layout, t)),
+    };
+    div().pt(px(gap)).children(drawn)
+}
+
+/// The turns, oldest first, 24 apart (20 compact), in a virtual list held to the bottom:
+/// the newest at the bottom, scrolling up through the rest under a 40 px fade. Only the rows
+/// on screen are laid out. `list` is the screen's list state, reset with the model's rows.
+pub fn turns(model: &Rc<ConversationModel>, rows: &Rc<[Row]>, list: &gpui::ListState, layout: &ChatLayout, t: &Waffle) -> Div {
+    let compact = layout.compact();
+    let gap = if compact { 20.0 } else { 24.0 };
+    let (model, rows, l, theme) = (Rc::clone(model), Rc::clone(rows), *layout, *t);
+    let items = gpui::list(list.clone(), move |ix, _, _| {
+        let at = rows.get(ix).copied().unwrap_or(Row::Thinking);
+        row(&model, at, if ix == 0 { 0.0 } else { gap }, &l, &theme).into_any_element()
+    })
+    .with_sizing_behavior(gpui::ListSizingBehavior::Infer)
+    .w_full()
+    .map(|list| if compact { list.pt(px(16.0)).px(px(16.0)).pb(px(12.0)) } else { list.pb(px(20.0)) });
+    let fade = linear_gradient(180.0, linear_color_stop(t.paper, 0.0), linear_color_stop(t.paper.opacity(0.0), 1.0));
+    div().relative().flex().flex_col().justify_end().flex_1().min_h_0().overflow_hidden()
+        .child(items)
+        .child(div().absolute().top_0().left_0().right_0().h(px(40.0)).bg(fade))
+}
+
+/// The welcome: the question in serif, who is ready, and three starting points.
+pub fn welcome(model: &WelcomeModel, layout: &ChatLayout, t: &Waffle) -> Div {
+    let size = layout.welcome_title();
+    let suggestion = if layout.compact() { 14.0 } else { 15.0 };
+    div().flex().flex_col().gap(px(if layout.short { 10.0 } else { 16.0 })).pb(px(20.0))
+        .child(serif(welcome::TITLE, size, (size * 1.1).round()))
+        .child(body(layout).max_w(px(520.0)).text_color(t.muted).child(model.line.clone()))
+        .child(div().flex().flex_col().gap(px(4.0)).children(welcome::SUGGESTIONS.map(|s| {
+            div().flex().gap(px(10.0)).text_size(px(suggestion)).line_height(px(28.0))
+                .child(div().text_color(t.faint).child("→"))
+                .child(s)
+        })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::infrastructure::fixture::{transcript, ChatScenario};
+
+    fn marks(inline: &Inline) -> Vec<(&str, Mark)> {
+        let mut at = 0;
+        inline.runs().iter().map(|&(len, mark)| {
+            let piece = &inline.text()[at..at + len];
+            at += len;
+            (piece, mark)
+        }).collect()
+    }
+
+    #[test]
+    fn inline_marks_are_read() {
+        let line = Inline::parse("`Spinner` stays open. _owner-team.tsx_ and **Bugs** in snake_case_name");
+        assert_eq!(
+            marks(&line),
+            vec![
+                ("Spinner", Mark::Code),
+                (" stays open. ", Mark::Plain),
+                ("owner-team.tsx", Mark::Path),
+                (" and ", Mark::Plain),
+                ("Bugs", Mark::Bold),
+                (" in snake_case_name", Mark::Plain),
+            ]
+        );
+        assert_eq!(marks(&Inline::parse("a ` lone tick")), vec![("a ` lone tick", Mark::Plain)]);
+    }
+
+    #[test]
+    fn a_body_splits_into_paragraphs_and_lists() {
+        let blocks = blocks("First line\ncontinues.\n\n**Bugs**\n1. One\n2. Two\n\nLast?");
+        assert_eq!(blocks.len(), 3);
+        assert!(matches!(&blocks[0], Block::Paragraph(p) if p.text().as_ref() == "First line continues."));
+        assert!(matches!(&blocks[1], Block::List { heading: Some(h), items } if h.text().as_ref() == "Bugs" && items.len() == 2));
+    }
+
+    #[test]
+    fn the_long_turn_is_worded_as_drawn() {
+        let model = ConversationModel::build(&transcript(ChatScenario::Long), false, false, &[]);
+        let reply = model.turns[0].reply.as_ref().map(|r| (r.tag.clone(), r.steps.len(), r.body.len(), r.closing.clone()));
+        assert_eq!(
+            reply,
+            Some((
+                "GPT-6.1-SOL · 11:27 AM".into(),
+                4,
+                4,
+                Some(("Worked for 3m 04s · used 2% of Codex 5-hour ·".into(), Some("8 thoughts ›".into())))
+            ))
+        );
+        assert!(model.thinking.is_none() && model.welcome.is_none());
+        let streaming = ConversationModel::build(&transcript(ChatScenario::Streaming), true, false, &[]);
+        assert_eq!(streaming.thinking.map(|t| t.elapsed), Some("2m 32s".into()));
+        let empty = ConversationModel::build(&transcript(ChatScenario::Empty), true, false, &["Claude"]);
+        assert!(empty.welcome.is_some_and(|w| w.line.ends_with("Claude is ready.")));
+    }
+}
