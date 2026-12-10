@@ -1,7 +1,7 @@
 //! The Changes link of an agent's peek: the branch's name with its +/− in the meta line, and
 //! the underlined "Changes" that opens the sheet.
 
-use gpui::{div, prelude::*, px, App, Div, ElementId, SharedString, Stateful, Window};
+use gpui::{div, prelude::*, px, Div, ElementId, SharedString, Stateful};
 use waffle::theme::face;
 use waffle::Waffle;
 
@@ -18,7 +18,7 @@ pub fn branch_span(branch: &Branch, t: &Waffle) -> Div {
         .child(counts(branch.totals.added, branch.totals.removed, t))
 }
 
-/// The underlined "Changes" link.
-pub fn changes_link(id: impl Into<ElementId>, t: &Waffle, open: impl Fn(&mut Window, &mut App) + 'static) -> Stateful<Div> {
-    div().id(id.into()).cursor_pointer().text_color(t.ink).underline().on_click(move |_, window, cx| open(window, cx)).child("Changes")
+/// The underlined "Changes" link; the caller adds what pressing it does.
+pub fn changes_link(id: impl Into<ElementId>, t: &Waffle) -> Stateful<Div> {
+    div().id(id.into()).cursor_pointer().text_color(t.ink).underline().child("Changes")
 }

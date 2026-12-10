@@ -28,6 +28,9 @@ pub enum Sample {
     Nothing,
     /// A folder with no repository.
     NotGit,
+    /// The branch of an agent in the Agents peek: its name and the lines added and removed
+    /// against main, two commits ahead, pushed.
+    Agent(&'static str, u32, u32),
 }
 
 /// The design's git.
@@ -331,7 +334,57 @@ fn branch(sample: Sample) -> Result<Branch, GitError> {
             totals: Totals::default(),
         }),
         Sample::NotGit => Err(GitError::NotARepository),
+        Sample::Agent(name, added, removed) => Ok(Branch {
+            name: name.into(),
+            base: "main".into(),
+            upstream: upstream(name),
+            ahead_of_base: 2,
+            not_pushed: 0,
+            staged: 0,
+            not_staged: 0,
+            totals: Totals { added, removed },
+        }),
     }
+}
+
+/// The design's agents in the peek, by the folder each works in: the branch its meta line shows.
+const PEEK_BRANCHES: [(&str, &str, u32, u32); 2] = [("jev-router", "claude/uninstall-commands", 31, 2), ("lunagraph", "claude/fix-escape", 12, 4)];
+
+/// The scope a design frame opens at, by name: `all` (C1, C2), `commit` (C3), `uncommitted`
+/// (C4), `pushed`, `notpushed`.
+pub fn scope(name: &str) -> Option<Scope> {
+    match name {
+        "all" => Some(Scope::Everything),
+        "pushed" => Some(Scope::Pushed),
+        "notpushed" => Some(Scope::NotPushed),
+        "uncommitted" => Some(Scope::NotCommitted),
+        "commit" => Some(Scope::Commit(COMMITS[1].0.into())),
+        _ => None,
+    }
+}
+
+/// The branch a Chat frame's rail shows, by name: `rail` (one staged, one not, one commit not
+/// pushed), `pushed`, `clean` (equal to main), `notgit`.
+pub fn sample(name: &str) -> Option<Sample> {
+    match name {
+        "rail" => Some(Sample::Rail),
+        "pushed" => Some(Sample::Pushed),
+        "clean" => Some(Sample::Nothing),
+        "notgit" => Some(Sample::NotGit),
+        _ => None,
+    }
+}
+
+/// The ports of the agent working in repository `repo` in the design's peek frames, if the
+/// design gives it a branch.
+pub fn agent_ports(repo: &str, title: &str, provider: &str) -> Option<crate::application::ports::ChangesPorts> {
+    let (_, name, added, removed) = PEEK_BRANCHES.iter().find(|(known, ..)| *known == repo)?;
+    Some(crate::application::ports::ChangesPorts::new(
+        Arc::new(DesignGit::new(Sample::Agent(name, *added, *removed))),
+        repo.into(),
+        crate::application::ports::SessionLabel { title: title.into(), provider: provider.into() },
+        Arc::new(DesignClock),
+    ))
 }
 
 impl ReadBranch for DesignGit {

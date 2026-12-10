@@ -35,6 +35,16 @@ pub enum SheetEvent {
     Close,
 }
 
+/// Asked of the window by a view that has a "Review changes" button or a "Changes" link: open the
+/// sheet over `ports`' folder.
+#[derive(Clone)]
+pub struct OpenChanges {
+    /// What the sheet reads.
+    pub ports: ChangesPorts,
+    /// Where it opens.
+    pub opening: Opening,
+}
+
 /// Where the sheet opens.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Opening {
@@ -627,7 +637,7 @@ impl ChangesSheet {
             .flex()
             .flex_col()
             .flex_none()
-            .max_h(gpui::relative(0.5))
+            .max_h(gpui::relative(0.6))
             .border_t_1()
             .border_color(t.rule)
             .pt(px(14.0))
@@ -648,7 +658,7 @@ impl ChangesSheet {
     fn diff_column(&self, cx: &mut Context<Self>) -> Div {
         let (diff, sheet, t) = (Rc::clone(&self.diff), Self::weak(cx), self.t);
         let items = list(self.diff_list.clone(), move |ix, _, _| diff.render(ix, &sheet, &t)).size_full();
-        div().flex().flex_col().flex_1().min_w_0().overflow_hidden().pt(px(12.0)).pl(px(24.0)).pr(px(40.0)).child(items)
+        div().flex().flex_col().flex_1().min_w_0().overflow_hidden().pt(px(5.0)).pl(px(24.0)).pr(px(40.0)).child(items)
     }
 
     /// A message in the middle of the body.
