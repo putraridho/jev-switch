@@ -101,7 +101,7 @@ fn each_forbidden_api_lives_only_in_its_one_file() {
     failures.extend(only_in(&files, &n_http, &["crates/usage-io/src/http.rs"]));
     failures.extend(only_in(&files, &n_proc, &["crates/usage-io/src/proc.rs"]));
     failures.extend(only_in(&files, &n_bus, &["src-tauri/src/bus.rs"]));
-    failures.extend(only_in(&files, &n_notify, &["src-tauri/src/notifier.rs"]));
+    failures.extend(only_in(&files, &n_notify, &["crates/usage-io/src/notifier.rs"]));
     failures.extend(only_in(&files, &n_probe, &[]));
     failures.extend(only_in(&files, &n_path, &[]));
     assert!(failures.is_empty(), "{failures:#?}");

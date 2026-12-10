@@ -1,0 +1,59 @@
+//! The Usage page's parts of the window header: the warning-mark legend after the brand, and
+//! the freshness line with the refresh button before the nav.
+
+use gpui::{div, prelude::*, px, Div, FontWeight};
+use waffle::button::icon_button;
+use waffle::icon::Icon;
+use waffle::Waffle;
+
+/// What the freshness line says.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Freshness {
+    /// Nothing read yet.
+    Nothing,
+    /// A fetch is running.
+    Refreshing,
+    /// Every read provider is offline: when it last checked.
+    Offline(String),
+    /// "Updated 1 min ago", or "Last good read 2h 05m ago" when old.
+    Read {
+        /// The words.
+        text: String,
+        /// Past five minutes: the stale colour and a clock.
+        old: bool,
+    },
+}
+
+/// "◀ 80% warning mark": the legend for the triangles beside each waffle.
+pub fn legend(warn_at: u8, t: &Waffle) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .text_size(px(13.0))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(t.muted)
+        .whitespace_nowrap()
+        .child(Icon::Mark.draw(12.0, t.muted))
+        .child(format!("{warn_at}% warning mark"))
+}
+
+/// The freshness line and the refresh button, 24 apart; `on_refresh` runs on a click.
+pub fn status(freshness: &Freshness, on_refresh: impl Fn() + 'static, t: &Waffle) -> Div {
+    let line = div().flex().items_center().gap(px(6.0)).text_size(px(13.0)).whitespace_nowrap();
+    let line = match freshness {
+        Freshness::Nothing => line,
+        Freshness::Refreshing => line.text_color(t.muted).child(Icon::Spin.draw(14.0, t.muted)).child("Refreshing…"),
+        Freshness::Offline(at) => line.text_color(t.alert).child(format!("Offline · last checked {at}")),
+        Freshness::Read { text, old: false } => line.text_color(t.muted).child(text.clone()),
+        Freshness::Read { text, old: true } => {
+            line.text_color(t.stale).child(Icon::Clock.draw(14.0, t.stale)).child(text.clone())
+        }
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(24.0))
+        .child(line)
+        .child(icon_button("refresh", Icon::Refresh, t).on_click(move |_, _, _| on_refresh()))
+}

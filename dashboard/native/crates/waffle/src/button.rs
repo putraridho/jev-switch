@@ -1,7 +1,9 @@
-//! Buttons: h 32, pad 0 12, r 6, 13 px, with an optional key hint after the label.
+//! Buttons: h 32, r 6, 13 px, with an optional icon before the label and an optional key
+//! hint after it; and the bare icon button.
 
-use gpui::{div, prelude::*, px, Div, SharedString, Stateful};
+use gpui::{div, prelude::*, px, Div, FontWeight, SharedString, Stateful};
 
+use crate::icon::Icon;
 use crate::text::key_hint;
 use crate::theme::Waffle;
 
@@ -16,16 +18,33 @@ pub enum Look {
     CardPrimary,
     /// On the ink card: an on-ink muted border, paper text.
     CardDefault,
+    /// The Usage and Settings pages' outline button: a faint border, pad 0 16, medium weight.
+    Outline,
 }
 
-/// A button: h 32, pad 0 12, r 6, 13 px, with an optional key hint after the label.
+/// A button: h 32, pad 0 12 (0 16 for [`Look::Outline`]), r 6, 13 px, with an optional key
+/// hint after the label.
 pub fn button(id: impl Into<SharedString>, label: &str, hint: Option<&str>, look: Look, t: &Waffle) -> Stateful<Div> {
+    icon_label_button(id, None, label, hint, look, t)
+}
+
+/// A button with `icon` before the label ("Copy").
+pub fn icon_label_button(
+    id: impl Into<SharedString>,
+    icon: Option<Icon>,
+    label: &str,
+    hint: Option<&str>,
+    look: Look,
+    t: &Waffle,
+) -> Stateful<Div> {
     let (fill, border, text, hint_color) = match look {
         Look::Default => (Some(t.paper), t.rule, t.ink, t.faint),
         Look::Primary => (Some(t.ink), t.ink, t.paper, t.on_ink_muted),
         Look::CardPrimary => (Some(t.paper), t.paper, t.ink, t.faint),
         Look::CardDefault => (None, t.on_ink_muted, t.paper, t.on_ink_muted),
+        Look::Outline => (None, t.faint, t.ink, t.faint),
     };
+    let outline = look == Look::Outline;
     let base = div()
         .id(id.into())
         .flex()
@@ -33,7 +52,7 @@ pub fn button(id: impl Into<SharedString>, label: &str, hint: Option<&str>, look
         .items_center()
         .gap(px(8.0))
         .h(px(32.0))
-        .px(px(12.0))
+        .px(px(if outline { 16.0 } else { 12.0 }))
         .rounded(px(6.0))
         .border_1()
         .border_color(border)
@@ -41,6 +60,8 @@ pub fn button(id: impl Into<SharedString>, label: &str, hint: Option<&str>, look
         .text_color(text)
         .whitespace_nowrap()
         .cursor_pointer()
+        .when(outline, |b| b.font_weight(FontWeight::MEDIUM))
+        .children(icon.map(|icon| icon.draw(16.0, text)))
         .child(label.to_owned());
     let base = match fill {
         Some(fill) => base.bg(fill),
@@ -50,4 +71,20 @@ pub fn button(id: impl Into<SharedString>, label: &str, hint: Option<&str>, look
         Some(hint) => base.child(key_hint(hint, hint_color)),
         None => base,
     }
+}
+
+/// An icon-only button: 28 × 28, r 6, no border; the icon in ink, muted until hovered.
+pub fn icon_button(id: impl Into<SharedString>, icon: Icon, t: &Waffle) -> Stateful<Div> {
+    let hover = t.chip;
+    div()
+        .id(id.into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(28.0))
+        .rounded(px(6.0))
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover))
+        .child(icon.draw(16.0, t.ink))
 }

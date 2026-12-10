@@ -15,7 +15,7 @@ def compare(design: Path, capture: Path, out: Path) -> float:
     a = Image.open(design).convert("RGB")
     b = Image.open(capture).convert("RGB").resize(a.size)
     diff = ImageChops.difference(a, b).convert("L").point(lambda v: 255 if v > THRESHOLD else 0)
-    changed = sum(1 for v in diff.getdata() if v) / (a.width * a.height)
+    changed = sum(1 for v in diff.get_flattened_data() if v) / (a.width * a.height)
     faded = Image.blend(a, Image.new("RGB", a.size, "white"), 0.7)
     red = Image.new("RGB", a.size, (220, 30, 30))
     Image.composite(red, faded, diff).save(out / f"{design.stem}-diff.png")
@@ -29,7 +29,7 @@ def compare(design: Path, capture: Path, out: Path) -> float:
 def main() -> None:
     design_dir, capture_dir, out = (Path(p) for p in sys.argv[1:4])
     out.mkdir(parents=True, exist_ok=True)
-    for design in sorted(design_dir.glob("0[1-6]-*.png")):
+    for design in sorted(design_dir.glob("*.png")):
         capture = capture_dir / design.name
         if capture.exists():
             print(f"{design.stem}: {compare(design, capture, out) * 100:.2f}% of pixels differ")

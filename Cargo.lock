@@ -2341,11 +2341,13 @@ dependencies = [
 name = "jev-usage-io"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "flate2",
  "inotify",
  "jev-embed",
  "jev-usage-core",
  "jev-usage-io",
+ "notify-rust",
  "proptest",
  "reqwest",
  "rusqlite",

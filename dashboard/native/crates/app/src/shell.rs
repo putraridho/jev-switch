@@ -2,6 +2,7 @@
 
 use flashboard_agents::application::monitor::Screen;
 use flashboard_agents::interface::screen::{AgentsScreen, NextWaiting, ToggleBoard};
+use flashboard_usage::interface::page::UsagePage;
 use gpui::{div, prelude::*, px, Context, Entity, FocusHandle, Focusable, FontWeight, Window};
 use waffle::hit::{hit_area, Axis};
 use waffle::text::{key_hint, serif};
@@ -16,14 +17,21 @@ const PILL_GAP: f32 = 4.0;
 pub struct Shell {
     section: Section,
     agents: Entity<AgentsScreen>,
+    usage: Entity<UsagePage>,
     mode: Option<Mode>,
     focus: FocusHandle,
 }
 
 impl Shell {
-    /// A shell showing `section`, around the agents monitor `agents`.
-    pub fn new(section: Section, agents: Entity<AgentsScreen>, mode: Option<Mode>, cx: &mut Context<Self>) -> Self {
-        Self { section, agents, mode, focus: cx.focus_handle() }
+    /// A shell showing `section`, around the agents monitor and the Usage page.
+    pub fn new(
+        section: Section,
+        agents: Entity<AgentsScreen>,
+        usage: Entity<UsagePage>,
+        mode: Option<Mode>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self { section, agents, usage, mode, focus: cx.focus_handle() }
     }
 
     /// Shows `page` and moves the keyboard focus into it.
@@ -51,6 +59,7 @@ impl Shell {
         let monitor = &self.agents.read(cx).monitor;
         let waiting = monitor.counts().waiting;
         let active = self.section.active(monitor.screen() == Screen::Board);
+        let usage_page = self.section == Section::Usage;
         let pills = Page::ALL.map(|page| {
             let pill = div().py(px(6.0)).px(px(13.0)).rounded_full().child(page.label());
             let pill = if page == active {
@@ -89,8 +98,17 @@ impl Shell {
                         .on_click(cx.listener(|this, _, window, cx| this.next_waiting(window, cx))),
                 )
             })
-            // Each pill's hit area reaches half the gap, so the row of pills sets none.
-            .child(div().flex().ml_auto().mr(px(-PILL_GAP / 2.0)).children(pills))
+            .when(usage_page, |header| header.child(self.usage.read(cx).header_legend(t).ml(px(8.0))))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .ml_auto()
+                    .when(usage_page, |right| right.child(self.usage.read(cx).header_status(t)))
+                    // Each pill's hit area reaches half the gap, so the row of pills sets none.
+                    .child(div().flex().mr(px(-PILL_GAP / 2.0)).children(pills)),
+            )
     }
 }
 
@@ -119,7 +137,7 @@ impl Render for Shell {
         let header = self.header(&t, cx);
         let body = match self.section {
             Section::Monitor => self.agents.clone().into_any_element(),
-            Section::Usage => not_here_yet(Page::Usage, &t).into_any_element(),
+            Section::Usage => self.usage.clone().into_any_element(),
             Section::Settings => not_here_yet(Page::Settings, &t).into_any_element(),
         };
         div()

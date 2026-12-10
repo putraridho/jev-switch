@@ -1,0 +1,337 @@
+//! The page as plain values: what each column, meter and notice says. The views only lay
+//! these out, so every rule about what to show is here and tested without a window.
+
+use jev_usage_core::ipc::{
+    MeterView, Phase, ProviderKey, ProviderView, ReadingView, Severity, Settings, Snapshot, StaleCause, UsageView,
+};
+use jev_usage_core::quantity::Percent;
+use jev_usage_core::text;
+
+use super::copy::{self, Clock, Notice};
+use super::overview::{self, Arrangement};
+use super::waffle::Waffle;
+
+/// How a line under a meter is coloured.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Tone {
+    /// Muted text.
+    Muted,
+    /// The stale colour, with a clock.
+    Stale,
+}
+
+/// One window meter.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Meter {
+    /// "5-hour".
+    pub window: String,
+    /// The dots.
+    pub waffle: Waffle,
+    /// "62%", "—" for an elapsed window, `None` while checking.
+    pub value: Option<String>,
+    /// The number in the alert colour.
+    pub alert: bool,
+    /// The "Near limit" badge beside the window's name.
+    pub badge: bool,
+    /// The quiet line.
+    pub caption: String,
+    /// Its colour.
+    pub tone: Tone,
+}
+
+/// A balance figure.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Balance {
+    /// "$18.40".
+    pub amount: String,
+    /// "Available" or "Not usable".
+    pub caption: String,
+    /// The amount in the alert colour.
+    pub low: bool,
+}
+
+/// A provider-level line under the name.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Banner {
+    /// The sentence and the command to copy.
+    pub notice: Notice,
+    /// Stale (the stale colour, a clock), or a failure.
+    pub stale: bool,
+    /// A Retry button.
+    pub retry: bool,
+}
+
+/// One provider: a plan column at the top, or a block under "Other providers".
+#[derive(Clone, Debug, PartialEq)]
+pub struct Provider {
+    /// Which.
+    pub key: ProviderKey,
+    /// "Claude".
+    pub name: &'static str,
+    /// "Max 5x".
+    pub plan: Option<String>,
+    /// A stale or failure line.
+    pub banner: Option<Banner>,
+    /// Window meters.
+    pub meters: Vec<Meter>,
+    /// A balance.
+    pub balance: Option<Balance>,
+    /// Still asking for the first number.
+    pub checking: bool,
+}
+
+/// The whole page.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Page {
+    /// No snapshot yet.
+    Loading,
+    /// Every provider is hidden.
+    Empty,
+    /// The providers, in their places.
+    Shown {
+        /// Every read provider is failing because the computer is offline.
+        offline: bool,
+        /// Claude and Codex.
+        plans: Vec<Provider>,
+        /// The other providers with a source.
+        others: Vec<Provider>,
+        /// The names of the providers with no source, for one quiet block ("Grok, Antigravity").
+        unsupported: Vec<&'static str>,
+    },
+}
+
+/// Builds the page from the service's snapshot.
+pub fn page(snapshot: Option<&Snapshot>, settings: &Settings, clock: &Clock<'_>) -> Page {
+    let Some(snapshot) = snapshot else {
+        return Page::Loading;
+    };
+    let Arrangement { meters, others, unsupported } = overview::arrange(snapshot);
+    if meters.is_empty() && others.is_empty() && unsupported.is_empty() {
+        return Page::Empty;
+    }
+    let build = |item: &&ProviderView| provider(item, settings, clock);
+    Page::Shown {
+        offline: overview::all_offline(snapshot),
+        plans: meters.iter().map(build).collect(),
+        others: others.iter().map(build).collect(),
+        unsupported: unsupported.iter().map(|item| copy::name(item.provider)).collect(),
+    }
+}
+
+fn levels(settings: &Settings) -> (u8, u8) {
+    let whole = |bp: u16| u8::try_from((bp + 50) / 100).unwrap_or(100);
+    (whole(settings.warn_bp), whole(settings.critical_bp))
+}
+
+/// One provider's column or block.
+pub fn provider(item: &ProviderView, settings: &Settings, clock: &Clock<'_>) -> Provider {
+    let key = item.provider;
+    let (warn_at, critical_at) = levels(settings);
+    let reading: Option<&ReadingView> = match &item.usage {
+        UsageView::Known { reading } | UsageView::Stale { reading, .. } => Some(reading),
+        _ => None,
+    };
+    let failing = matches!(item.usage, UsageView::Stale { cause: StaleCause::Failing { .. }, .. });
+    let banner = banner(item, clock);
+    let mut meters = Vec::new();
+    let mut balance = None;
+    match reading {
+        Some(reading) => {
+            for view in &reading.meters {
+                match view {
+                    MeterView::Window { window, used_bp, resets_at, severity, phase, .. } => {
+                        let elapsed = *phase == Phase::Elapsed;
+                        let raised = !failing && !elapsed && matches!(severity, Severity::Warn | Severity::Critical);
+                        let used = u8::try_from(used_bp / 100).unwrap_or(100);
+                        meters.push(Meter {
+                            window: text::window_name(window),
+                            waffle: Waffle { used, raised, stale: failing, pending: false, warn_at, critical_at },
+                            value: Some(if elapsed {
+                                "—".to_owned()
+                            } else {
+                                text::percent(Percent::from_basis_points(u32::from(*used_bp)))
+                            }),
+                            alert: raised,
+                            badge: raised,
+                            caption: if failing {
+                                format!("Last good read {}", clock.age(reading.observed_at))
+                            } else {
+                                copy::caption(*resets_at, elapsed, raised, warn_at, clock)
+                            },
+                            tone: if failing { Tone::Stale } else { Tone::Muted },
+                        });
+                    }
+                    MeterView::Balance { currency, total_micros, usable, severity, .. } => {
+                        balance = Some(Balance {
+                            amount: text::money(*total_micros, *currency),
+                            caption: if *usable { "Available" } else { "Not usable" }.to_owned(),
+                            low: matches!(severity, Severity::Warn | Severity::Critical),
+                        });
+                    }
+                }
+            }
+        }
+        None => {
+            let pending = matches!(item.usage, UsageView::Pending);
+            for window in overview::expected_windows(key) {
+                meters.push(Meter {
+                    window: text::window_name(&window),
+                    waffle: Waffle::pending(warn_at, critical_at),
+                    value: None,
+                    alert: false,
+                    badge: false,
+                    caption: if pending { format!("Checking {}…", copy::name(key)) } else { "No reading yet".to_owned() },
+                    tone: Tone::Muted,
+                });
+            }
+        }
+    }
+    Provider {
+        key,
+        name: copy::name(key),
+        plan: reading.and_then(|r| r.plan.as_ref()).map(|label| text::plan_name(label.as_str())),
+        banner,
+        meters,
+        balance,
+        checking: matches!(item.usage, UsageView::Pending),
+    }
+}
+
+fn banner(item: &ProviderView, clock: &Clock<'_>) -> Option<Banner> {
+    let key = item.provider;
+    match &item.usage {
+        UsageView::Stale { cause, .. } => copy::stale_note(key, &item.usage, clock).map(|text| Banner {
+            notice: Notice { text, command: None },
+            stale: true,
+            retry: matches!(cause, StaleCause::Failing { .. }),
+        }),
+        UsageView::Unavailable { reason } => Some(Banner {
+            notice: copy::unavailable(*reason, key),
+            stale: false,
+            retry: copy::retryable(*reason, key),
+        }),
+        UsageView::NotConfigured { setup } => {
+            Some(Banner { notice: copy::setup(*setup, key), stale: false, retry: false })
+        }
+        UsageView::Pending | UsageView::Known { .. } | UsageView::Unsupported => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::copy::tests::{clock, NOW_MS};
+    use crate::domain::overview::tests::provider as view;
+    use crate::domain::waffle::Cell;
+    use jev_usage_core::ipc::{Currency, LimitStatus, Unavailable, WindowKind};
+    use jev_usage_core::label::Label;
+    use jev_usage_core::meter::MeterId;
+
+    fn window(kind: WindowKind, used: u16, severity: Severity, resets_in_s: u64) -> MeterView {
+        MeterView::Window {
+            id: MeterId::Window(kind.clone()),
+            window: kind,
+            used_bp: used * 100,
+            resets_at: Some(NOW_MS / 1000 + resets_in_s),
+            status: LimitStatus::Allowed,
+            severity,
+            phase: Phase::Current,
+        }
+    }
+
+    fn known(meters: Vec<MeterView>, plan: Option<&str>) -> UsageView {
+        UsageView::Known {
+            reading: ReadingView { observed_at: NOW_MS - 60_000, plan: plan.and_then(Label::parse), meters },
+        }
+    }
+
+    #[test]
+    fn a_plan_column_shows_its_windows_and_the_near_limit_one_raised() {
+        let item = view(
+            ProviderKey::Claude,
+            known(
+                vec![
+                    window(WindowKind::FiveHour, 62, Severity::Ok, 2 * 3600 + 14 * 60),
+                    window(WindowKind::SevenDay, 84, Severity::Warn, 3 * 86_400 + 6 * 3600),
+                ],
+                Some("max_5x"),
+            ),
+        );
+        let p = provider(&item, &Settings::defaults(), &clock());
+        assert_eq!(p.plan.as_deref(), Some("Max 5x"));
+        assert_eq!(p.meters[0].value.as_deref(), Some("62%"));
+        assert!(!p.meters[0].badge);
+        assert!(p.meters[1].badge && p.meters[1].alert);
+        assert_eq!(p.meters[1].caption, "Past the 80% mark. Resets in 3d\u{a0}6h");
+        assert_eq!(p.meters[1].waffle.cells()[81], Cell::Over);
+    }
+
+    #[test]
+    fn without_a_reading_the_windows_keep_their_place() {
+        let checking = provider(&view(ProviderKey::Codex, UsageView::Pending), &Settings::defaults(), &clock());
+        assert_eq!(checking.meters.len(), 2);
+        assert_eq!(checking.meters[0].caption, "Checking Codex…");
+        assert!(checking.checking);
+        let signed_out = provider(
+            &view(ProviderKey::Codex, UsageView::Unavailable { reason: Unavailable::NotLoggedIn }),
+            &Settings::defaults(),
+            &clock(),
+        );
+        assert_eq!(signed_out.meters[0].caption, "No reading yet");
+        let banner = signed_out.banner.unwrap();
+        assert_eq!(banner.notice.command, Some("codex login"));
+        assert!(!banner.retry);
+    }
+
+    #[test]
+    fn a_failing_reading_is_kept_quietly_with_retry() {
+        let usage = UsageView::Stale {
+            reading: ReadingView {
+                observed_at: NOW_MS - 3 * 60_000,
+                plan: None,
+                meters: vec![window(WindowKind::FiveHour, 90, Severity::Warn, 3600)],
+            },
+            since: NOW_MS,
+            cause: StaleCause::Failing { reason: Unavailable::Offline },
+        };
+        let p = provider(&view(ProviderKey::Claude, usage), &Settings::defaults(), &clock());
+        let meter = &p.meters[0];
+        assert!(!meter.alert && meter.waffle.stale && meter.tone == Tone::Stale);
+        assert_eq!(meter.caption, "Last good read 3m ago");
+        let banner = p.banner.unwrap();
+        assert!(banner.stale && banner.retry);
+    }
+
+    #[test]
+    fn balances_read_as_money() {
+        let balance = MeterView::Balance {
+            id: MeterId::Balance(Currency::Usd),
+            currency: Currency::Usd,
+            total_micros: 18_400_000,
+            granted_micros: None,
+            topped_up_micros: None,
+            usable: true,
+            severity: Severity::Ok,
+        };
+        let p = provider(&view(ProviderKey::DeepSeek, known(vec![balance], None)), &Settings::defaults(), &clock());
+        assert_eq!(p.balance, Some(Balance { amount: "$18.40".to_owned(), caption: "Available".to_owned(), low: false }));
+    }
+
+    #[test]
+    fn the_page_groups_and_says_when_it_is_empty_or_loading() {
+        let settings = Settings::defaults();
+        assert_eq!(page(None, &settings, &clock()), Page::Loading);
+        let snapshot = Snapshot {
+            generated_at: 0,
+            providers: vec![view(ProviderKey::Grok, UsageView::Unsupported), view(ProviderKey::Claude, UsageView::Pending)],
+            headline: None,
+        };
+        let Page::Shown { plans, unsupported, .. } = page(Some(&snapshot), &settings, &clock()) else {
+            panic!("shown")
+        };
+        assert_eq!(plans.len(), 1);
+        assert_eq!(unsupported, ["Grok"]);
+        let hidden = Snapshot { providers: Vec::new(), ..snapshot };
+        assert_eq!(page(Some(&hidden), &settings, &clock()), Page::Empty);
+    }
+}

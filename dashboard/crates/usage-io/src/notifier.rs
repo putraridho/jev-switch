@@ -93,7 +93,7 @@ pub const STILL_RUNNING: (&str, &str) = (
 pub fn still_running_hint() {
     std::thread::spawn(|| {
         if !NotifyRustSink.deliver(STILL_RUNNING.0, STILL_RUNNING.1, false) {
-            jev_usage_io::diag::emit(jev_usage_io::diag::DiagEvent::NotifyFailed);
+            crate::diag::emit(crate::diag::DiagEvent::NotifyFailed);
         }
     });
 }
@@ -125,7 +125,7 @@ impl Notifier for DesktopNotifier {
         let sink = Arc::clone(&self.sink);
         std::thread::spawn(move || {
             if !sink.deliver(&title, &body, critical) {
-                jev_usage_io::diag::emit(jev_usage_io::diag::DiagEvent::NotifyFailed);
+                crate::diag::emit(crate::diag::DiagEvent::NotifyFailed);
             }
         });
     }

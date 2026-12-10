@@ -1,12 +1,13 @@
 //! Opening the window: fonts, keys, a 1440 × 900 window (the size every number in the specs
 //! is given at) and the shell inside it.
 
-use flashboard_agents::application::ports::{AgentControl, AgentSource};
 use flashboard_agents::interface::screen::{self as agents, AgentsScreen, Start};
+use flashboard_usage::interface::page::UsagePage;
 use gpui::{prelude::*, px, App, Bounds, Focusable, WindowBounds, WindowOptions};
 use waffle::{fonts, Mode};
 
 use crate::nav::{Page, Section};
+use crate::services::Services;
 use crate::shell::Shell;
 
 /// What the window shows first.
@@ -24,8 +25,7 @@ pub const APP_ID: &str = "flashboard";
 /// Opens the Flashboard window.
 pub fn open(
     cx: &mut App,
-    source: Box<dyn AgentSource>,
-    control: Box<dyn AgentControl>,
+    services: Services,
     mode: Option<Mode>,
     opening: Opening,
 ) -> gpui::Result<()> {
@@ -43,9 +43,11 @@ pub fn open(
                 Page::Agents => Start::Board,
                 _ => opening.agents,
             };
-            let agents = cx.new(|cx| AgentsScreen::new(source, control, mode, start, cx));
+            let Services { agents, control, usage, usage_actions, time } = services;
+            let agents = cx.new(|cx| AgentsScreen::new(agents, control, mode, start, cx));
+            let usage = cx.new(|cx| UsagePage::new(usage, usage_actions, time, mode, cx));
             let focus = agents.focus_handle(cx);
-            let shell = cx.new(|cx| Shell::new(Section::of(opening.page), agents, mode, cx));
+            let shell = cx.new(|cx| Shell::new(Section::of(opening.page), agents, usage, mode, cx));
             match Section::of(opening.page) {
                 Section::Monitor => window.focus(&focus, cx),
                 _ => window.focus(&shell.focus_handle(cx), cx),

@@ -11,6 +11,7 @@ pub mod fonts;
 pub mod geometry;
 pub mod hatch;
 pub mod hit;
+pub mod icon;
 pub mod notch;
 pub mod text;
 pub mod theme;

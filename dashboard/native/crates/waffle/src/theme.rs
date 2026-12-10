@@ -42,8 +42,16 @@ pub struct Waffle {
     pub chip: Hsla,
     /// ◆ waiting for you, the waiting border, the header count.
     pub decide: Hsla,
-    /// ✗ stopped, removed lines.
+    /// ✗ stopped, removed lines, a failure, a number past the warn level.
     pub alert: Hsla,
+    /// A meter's dots past the warn level.
+    pub crit: Hsla,
+    /// A reading that is no longer current (with a clock).
+    pub stale: Hsla,
+    /// A hovered row.
+    pub hover: Hsla,
+    /// A pressed or selected row.
+    pub selected: Hsla,
     /// ✓ done, added lines.
     pub added: Hsla,
     /// Muted text on the ink card.
@@ -73,6 +81,10 @@ impl Waffle {
                 chip: c(0xefebe3),
                 decide: c(0x8a5a00),
                 alert: c(0xb3391c),
+                crit: c(0xd9573a),
+                stale: c(0x8a5a00),
+                hover: c(0xf2f0ec),
+                selected: c(0xe1dfdc),
                 added: c(0x2f6b27),
                 on_ink_muted: c(0xa29b90),
                 well: c(0x3a3a3f),
@@ -90,6 +102,10 @@ impl Waffle {
                 chip: c(0x262529),
                 decide: c(0xd9a441),
                 alert: c(0xe56e52),
+                crit: c(0xe0664a),
+                stale: c(0xd9a441),
+                hover: c(0x232326),
+                selected: c(0x343436),
                 added: c(0x9ccb8a),
                 on_ink_muted: c(0x625d54),
                 well: c(0x1b1b1e),

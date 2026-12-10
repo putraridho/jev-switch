@@ -15,7 +15,7 @@ pub mod events;
 pub mod hardening;
 pub use jev_usage_io::localtime;
 pub mod login_path;
-pub mod notifier;
+pub use jev_usage_io::notifier;
 pub mod tray;
 pub mod tray_icon;
 pub mod window;

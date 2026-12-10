@@ -1,0 +1,209 @@
+//! Every sentence the Usage page says about a provider: failures, what to set up, stale
+//! readings, and the quiet line under each meter. Tone: plain, specific, calm; sentence case;
+//! the fact, then the next step. No error codes, no "Something went wrong". Numbers, times and
+//! names come from `jev_usage_core::text`, the one formatter the tray shares.
+
+use jev_usage_core::ipc::{HourCycle, ProviderKey, Setup, StaleCause, Unavailable, UsageView};
+use jev_usage_core::text::{self, LocalTime};
+use jev_usage_core::time::{UnixMillis, UnixSeconds};
+
+/// A sentence, and the command to copy when one helps.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Notice {
+    /// What happened and what to do.
+    pub text: String,
+    /// A command or variable to copy.
+    pub command: Option<&'static str>,
+}
+
+impl Notice {
+    fn text(text: String) -> Self {
+        Self { text, command: None }
+    }
+
+    fn with(text: String, command: Option<&'static str>) -> Self {
+        Self { text, command }
+    }
+}
+
+/// The provider's name ("Claude").
+pub fn name(provider: ProviderKey) -> &'static str {
+    text::provider_name(provider)
+}
+
+/// The login command, the same strings as `engine_bridge::login_command`.
+pub fn login_command(provider: ProviderKey) -> Option<&'static str> {
+    match provider {
+        ProviderKey::Claude => Some("claude auth login"),
+        ProviderKey::Codex => Some("codex login"),
+        ProviderKey::DeepSeek | ProviderKey::Antigravity | ProviderKey::Grok => None,
+    }
+}
+
+/// What to tell the user about a failure.
+pub fn unavailable(reason: Unavailable, provider: ProviderKey) -> Notice {
+    let name = name(provider);
+    match reason {
+        Unavailable::NotInstalled => Notice::text(format!("{name} isn't installed on this computer.")),
+        // `agy` answers the same blank way when signed out and before any use.
+        Unavailable::NotLoggedIn if provider == ProviderKey::Antigravity => {
+            Notice::text("No Antigravity usage to show. Use agy once, and check you're signed in.".to_owned())
+        }
+        Unavailable::NotLoggedIn => Notice::with(format!("Not signed in to {name}."), login_command(provider)),
+        Unavailable::Offline => Notice::text(format!("Can't reach {name}. Check your connection.")),
+        Unavailable::Timeout => Notice::text(format!("{name} took too long to answer. It will try again.")),
+        Unavailable::RateLimited => Notice::text(format!("{name} asked us to slow down. It will try again later.")),
+        // DeepSeek has no login: the key to check is the variable it was read from.
+        Unavailable::Unauthorized => Notice::with(
+            format!("{name} didn't accept the saved credentials."),
+            if provider == ProviderKey::DeepSeek { Some("DEEPSEEK_API_KEY") } else { login_command(provider) },
+        ),
+        Unavailable::ServerError => Notice::text(format!("{name} had a problem on its side. It will try again.")),
+        Unavailable::Protocol => Notice::text(format!("{name} sent an answer this app doesn't understand.")),
+        Unavailable::Io => Notice::text(format!("Couldn't read {name}'s data on this computer.")),
+        Unavailable::Internal => Notice::text(format!("{name} could not be checked. It will try again.")),
+    }
+}
+
+/// What the user has to do first.
+pub fn setup(setup: Setup, provider: ProviderKey) -> Notice {
+    let name = name(provider);
+    match setup {
+        Setup::UseGateway => Notice::with(
+            format!("No {name} usage seen yet. Run jev-claude once and it appears here."),
+            Some("jev-claude"),
+        ),
+        Setup::AddDeepSeekKey => Notice::with(format!("Add a {name} key to see your balance."), Some("DEEPSEEK_API_KEY")),
+    }
+}
+
+/// Whether pressing Retry can help. Antigravity answers the same blank way before its first
+/// use as when signed out, so asking again can help there.
+pub fn retryable(reason: Unavailable, provider: ProviderKey) -> bool {
+    if provider == ProviderKey::Antigravity && reason == Unavailable::NotLoggedIn {
+        return true;
+    }
+    !matches!(reason, Unavailable::NotInstalled | Unavailable::NotLoggedIn | Unavailable::Unauthorized)
+}
+
+/// The two sentences of the quiet block for providers with no usage source.
+pub const NO_SOURCE: [&str; 2] = ["No source Flashboard can read yet.", "Flashboard shows no number rather than a guess."];
+
+/// How the page tells time: now, the user's zone and clock.
+#[derive(Clone, Copy)]
+pub struct Clock<'a> {
+    /// Now.
+    pub now: UnixMillis,
+    /// The user's zone.
+    pub local: &'a dyn LocalTime,
+    /// 12- or 24-hour.
+    pub hour: HourCycle,
+}
+
+impl Clock<'_> {
+    /// How long ago `at` was ("2h 05m ago").
+    pub fn age(&self, at: u64) -> String {
+        text::age(UnixMillis(at), self.now, self.local, self.hour)
+    }
+
+    /// The wall-clock time of `at` ("2:14 PM").
+    pub fn time_of_day(&self, at_ms: u64) -> String {
+        text::time_of_day(UnixMillis(at_ms).seconds(), self.local, self.hour)
+    }
+
+    fn reset(&self, at: u64) -> String {
+        text::reset_absolute(UnixSeconds(at), self.now.seconds(), self.local, self.hour)
+    }
+}
+
+/// The one quiet line of a stale provider: when it was last seen, and why it is old.
+pub fn stale_note(provider: ProviderKey, usage: &UsageView, clock: &Clock<'_>) -> Option<String> {
+    let UsageView::Stale { reading, cause, .. } = usage else {
+        return None;
+    };
+    let seen = clock.age(reading.observed_at);
+    let name = name(provider);
+    Some(match cause {
+        StaleCause::Failing { .. } => format!("Can't reach {name} · last seen {seen}"),
+        StaleCause::Quiet => format!("Last seen {seen} · updates when {name} is used"),
+    })
+}
+
+/// A countdown or time never splits across lines ("3d 6h", "9:00 AM").
+fn keep(text: &str) -> String {
+    text.replace(' ', "\u{a0}")
+}
+
+/// The quiet line under a window meter: when it resets, or that it is past the warn mark.
+pub fn caption(resets_at: Option<u64>, elapsed: bool, raised: bool, warn_at: u8, clock: &Clock<'_>) -> String {
+    let Some(resets_at) = resets_at else {
+        return "Reset time unknown".to_owned();
+    };
+    // The time itself never splits ("9:00 AM"); "Mon 9:00 AM" may break before it.
+    let at = clock.reset(resets_at).replace(" AM", "\u{a0}AM").replace(" PM", "\u{a0}PM");
+    let left = text::countdown(UnixSeconds(resets_at), clock.now.seconds());
+    match left {
+        Some(left) if !elapsed && raised => format!("Past the {warn_at}% mark. Resets in {}", keep(&left)),
+        // The countdown already says it is today: "Resets in 2h 14m · 4:30 PM".
+        Some(left) if !elapsed => format!("Resets in {} · {}", keep(&left), at.strip_prefix("today ").unwrap_or(&at)),
+        _ => format!("Reset {at} · waiting for your next request"),
+    }
+}
+
+/// The header's freshness: "Updated 40 s ago", "Updated 1 min ago", "Updated 2 h ago", and
+/// whether it is old enough (past five minutes) to say "Last good read" instead.
+pub fn freshness(at_ms: u64, clock: &Clock<'_>) -> (String, bool) {
+    let seconds = clock.now.0.saturating_sub(at_ms) / 1000;
+    let amount = match seconds {
+        0..=59 => format!("{seconds}\u{2009}s"),
+        60..=3599 => format!("{} min", seconds / 60),
+        _ => format!("{} h", seconds / 3600),
+    };
+    if seconds > 300 {
+        (format!("Last good read {}", clock.age(at_ms)), true)
+    } else {
+        (format!("Updated {amount} ago"), false)
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub(crate) use crate::infrastructure::fixture::{Jakarta, NOW_MS};
+
+    pub(crate) fn clock() -> Clock<'static> {
+        Clock { now: UnixMillis(NOW_MS), local: &Jakarta, hour: HourCycle::H12 }
+    }
+
+    #[test]
+    fn captions_say_when_the_window_resets() {
+        let c = clock();
+        let in_2h14m = NOW_MS / 1000 + 2 * 3600 + 14 * 60;
+        assert_eq!(caption(Some(in_2h14m), false, false, 80, &c), "Resets in 2h\u{a0}14m · 4:30\u{a0}PM");
+        let in_3d6h = NOW_MS / 1000 + 3 * 86_400 + 6 * 3600;
+        assert_eq!(caption(Some(in_3d6h), false, true, 80, &c), "Past the 80% mark. Resets in 3d\u{a0}6h");
+        assert_eq!(caption(None, false, false, 80, &c), "Reset time unknown");
+        let earlier = NOW_MS / 1000 - 600;
+        assert_eq!(caption(Some(earlier), true, false, 80, &c), "Reset today 2:06\u{a0}PM · waiting for your next request");
+    }
+
+    #[test]
+    fn notices_name_the_fix() {
+        assert_eq!(
+            unavailable(Unavailable::NotLoggedIn, ProviderKey::Codex),
+            Notice { text: "Not signed in to Codex.".to_owned(), command: Some("codex login") }
+        );
+        assert_eq!(unavailable(Unavailable::Unauthorized, ProviderKey::DeepSeek).command, Some("DEEPSEEK_API_KEY"));
+        assert!(retryable(Unavailable::NotLoggedIn, ProviderKey::Antigravity));
+        assert!(!retryable(Unavailable::NotLoggedIn, ProviderKey::Claude));
+        assert!(retryable(Unavailable::Offline, ProviderKey::Claude));
+    }
+
+    #[test]
+    fn freshness_turns_into_last_good_read_after_five_minutes() {
+        let c = clock();
+        assert_eq!(freshness(NOW_MS - 60_000, &c), ("Updated 1 min ago".to_owned(), false));
+        assert!(freshness(NOW_MS - 3 * 3600 * 1000, &c).1);
+    }
+}

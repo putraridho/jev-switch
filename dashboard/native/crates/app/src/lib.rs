@@ -3,5 +3,6 @@
 //! each page is its own crate's view.
 
 pub mod nav;
+pub mod services;
 pub mod shell;
 pub mod window;

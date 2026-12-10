@@ -20,6 +20,10 @@ gpui.workspace = true
 gpui_platform.workspace = true
 flashboard-waffle.workspace = true
 flashboard-agents.workspace = true
+flashboard-usage.workspace = true
+jev-usage-core.workspace = true
+jev-usage-io.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

@@ -13,6 +13,7 @@ pub mod envfile;
 pub mod fsutil;
 pub mod http;
 pub mod localtime;
+pub mod notifier;
 pub mod probe;
 pub mod proc;
 pub mod registry;
