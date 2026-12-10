@@ -12,6 +12,7 @@ use jev_session::domain::session::Sessions;
 use jev_approval::domain::mode::Mode;
 use jev_orchestration::application::ports::{Checks, QuickChecks};
 use crate::domain::outcomes::Outcomes;
+use jev_shared::application::deferred::Deferred;
 use crate::domain::verify_mode::VerifyMode;
 use jev_orchestration::domain::orchestration_gate::Setup;
 use jev_approval::domain::permission_rule;
@@ -164,9 +165,19 @@ impl Engine {
 
     /// What past turns came to (from the audit log), and whether accepted outcomes may
     /// reorder equal-tier models (the binary reads `JEV_LEARNED_ROUTING`).
-    pub fn with_outcomes(mut self, outcomes: Outcomes, learn: bool) -> Self {
-        self.quality.records = outcomes.records();
-        self.quality.outcomes = outcomes;
+    pub fn with_outcomes(self, outcomes: Outcomes, learn: bool) -> Self {
+        self.with_past(Deferred::ready(outcomes.into()), learn)
+    }
+
+    /// [`Engine::with_outcomes`] for outcomes still being worked out (reading a long audit
+    /// log on another thread): `make` is called, and waited for, by the first turn that
+    /// routes or records an outcome, so start-up does not wait for it.
+    pub fn with_outcomes_later(self, make: impl FnOnce() -> Outcomes + Send + 'static, learn: bool) -> Self {
+        self.with_past(Deferred::later(move || make().into()), learn)
+    }
+
+    fn with_past(mut self, past: Deferred<super::quality::Learned>, learn: bool) -> Self {
+        self.quality.past = past;
         self.quality.learn = learn;
         self
     }

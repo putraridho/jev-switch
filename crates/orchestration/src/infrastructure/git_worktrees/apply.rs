@@ -39,15 +39,21 @@ fn explain_apply_failure(plain: &str, three_way: &str) -> String {
 }
 
 impl GitWorktrees {
+    /// Where the main tree's index lives. It never moves while the repository exists, so git
+    /// is asked once (a failed ask is not kept, so the next apply asks again).
     fn index_path(&self) -> Option<PathBuf> {
+        if let Some(known) = self.index.get() {
+            return Some(known.clone());
+        }
         let rel = git(&self.repo, &["rev-parse", "--git-path", "index"], None).ok()?;
-        Some(self.repo.join(rel.trim()))
+        Some(self.index.get_or_init(|| self.repo.join(rel.trim())).clone())
     }
 
     /// A plain `git apply` first: it works on the working tree whatever is unstaged, as
-    /// long as the hunks fit. Only when it does not fit, `--3way`, which also merges into
-    /// text the planner changed but needs the index to match the files. On failure the
-    /// files and index are put back exactly.
+    /// long as the hunks fit, and it is all or nothing (without `--reject` git checks every
+    /// hunk before it writes any), so no separate `--check` run is needed. Only when it does
+    /// not fit, `--3way`, which also merges into text the planner changed but needs the index
+    /// to match the files. On failure the files and index are put back exactly.
     pub(super) fn apply_patch(&self, patch: &str, direction: Direction) -> Result<()> {
         let run = |extra: &[&str]| {
             let args: Vec<&str> = ["apply"]
@@ -59,7 +65,7 @@ impl GitWorktrees {
             git(&self.repo, &args, Some(patch))
         };
         let snapshot = Snapshot::take(&self.repo, self.index_path(), &patch_paths(patch));
-        let Err(plain) = run(&["--check"]).and_then(|_| run(&[])) else {
+        let Err(plain) = run(&[]) else {
             return Ok(());
         };
         match run(&["--3way"]) {

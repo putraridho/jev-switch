@@ -73,6 +73,12 @@ CREATE TABLE IF NOT EXISTS marks (
 CREATE VIRTUAL TABLE IF NOT EXISTS sessions_text USING fts5 (key UNINDEXED, text);
 ";
 
+/// The sessions whose search text is older than their body, by id. A save only notes the
+/// session here; the text is rebuilt when a search first needs it, so saving a long session
+/// each turn does not re-index all of it each turn. Not part of the layout number: an older
+/// program ignores the table (and does not know the index may lag).
+const UNINDEXED: &str = "CREATE TABLE IF NOT EXISTS sessions_unindexed (id INTEGER PRIMARY KEY);";
+
 /// One stored session.
 #[derive(Debug, Clone)]
 pub struct Row {
@@ -127,6 +133,7 @@ pub fn open(state_dir: &Path) -> std::io::Result<Connection> {
             path.display()
         )));
     }
+    conn.execute_batch(UNINDEXED).map_err(io)?;
     if version < SCHEMA {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(io)?;
         let again: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(io)?;
@@ -214,29 +221,58 @@ fn summary_of(key: &Path, saved: &SavedSession) -> (String, String, String) {
 
 /// Everything searchable about a session, one line per piece.
 fn search_text(saved: &SavedSession) -> String {
-    let mut lines = vec![saved.sessions.title().unwrap_or_default()];
-    for turn in saved.sessions.log() {
-        lines.push(turn.prompt.clone());
-        lines.push(turn.reply.clone());
-        lines.extend(turn.tools.iter().cloned());
+    let log = saved.sessions.log();
+    let size = log.iter().map(|t| t.prompt.len() + t.reply.len() + 2 + t.tools.iter().map(|x| x.len() + 1).sum::<usize>()).sum::<usize>();
+    let mut text = String::with_capacity(size + 256);
+    text.push_str(&saved.sessions.title().unwrap_or_default());
+    for turn in log {
+        for line in [&turn.prompt, &turn.reply].into_iter().chain(&turn.tools) {
+            text.push('\n');
+            text.push_str(line);
+        }
     }
-    lines.join("\n")
+    text
 }
 
 fn insert(conn: &Connection, key: &Path, saved: &SavedSession, rev: u64) -> std::io::Result<()> {
     let (title, providers, mark_key) = summary_of(key, saved);
     let key = key_text(key);
     let body = saved_session_wire::render_full(saved);
-    conn.execute(
+    conn.prepare_cached(
         "INSERT INTO sessions (key, project, saved_ms, turns, rev, body, title, providers, mark_key)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT (key) DO UPDATE SET project = excluded.project, saved_ms = excluded.saved_ms,
              turns = excluded.turns, rev = excluded.rev, body = excluded.body, title = excluded.title,
              providers = excluded.providers, mark_key = excluded.mark_key",
-        params![key, saved.project, to_i64(saved.saved_ms), to_i64(saved.sessions.turns() as u64), to_i64(rev), body, title, providers, mark_key],
     )
+    .and_then(|mut stmt| stmt.execute(params![key, saved.project, to_i64(saved.saved_ms), to_i64(saved.sessions.turns() as u64), to_i64(rev), body, title, providers, mark_key]))
     .map_err(io)?;
-    index_text(conn, &key, saved)
+    conn.prepare_cached("INSERT OR IGNORE INTO sessions_unindexed (id) SELECT id FROM sessions WHERE key = ?1")
+        .and_then(|mut stmt| stmt.execute(params![key]))
+        .map_err(io)?;
+    Ok(())
+}
+
+/// Rebuilds the search text of every session saved since it was last built, so a search sees
+/// every save. Cheap (one lookup) when nothing is waiting.
+fn refresh_index(conn: &Connection) -> std::io::Result<()> {
+    let waiting = conn.query_row("SELECT 1 FROM sessions_unindexed LIMIT 1", [], |_| Ok(())).optional().map_err(io)?;
+    if waiting.is_none() {
+        return Ok(());
+    }
+    let tx = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate).map_err(io)?;
+    let rows: Vec<(String, String)> = {
+        let mut stmt = tx.prepare("SELECT s.key, s.body FROM sessions_unindexed u JOIN sessions s ON s.id = u.id").map_err(io)?;
+        let found = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(io)?.filter_map(Result::ok).collect();
+        found
+    };
+    for (key, body) in rows {
+        if let Ok(saved) = saved_session_wire::parse(&body) {
+            index_text(&tx, &key, &saved)?;
+        }
+    }
+    tx.execute("DELETE FROM sessions_unindexed", []).map_err(io)?;
+    tx.commit().map_err(io)
 }
 
 /// (Re)writes the search text of the session under `key`. The text row shares the session
@@ -442,6 +478,7 @@ pub fn summary(conn: &Connection, key: &Path) -> std::io::Result<Option<Summary>
 /// (archived and empty ones left out): up to `limit`, skipping the first `offset`.
 pub fn search_page(conn: &Connection, query: &str, offset: usize, limit: usize) -> std::io::Result<Vec<Summary>> {
     let Some(expr) = match_expression(query) else { return Ok(Vec::new()) };
+    refresh_index(conn)?;
     let sql = format!(
         "SELECT {SUMMARY_COLUMNS} FROM sessions_text t JOIN sessions s ON s.id = t.rowid LEFT JOIN marks m ON m.key = s.mark_key
          WHERE sessions_text MATCH ?1 AND s.turns > 0 AND coalesce(m.archived, 0) = 0 ORDER BY t.rank LIMIT ?2 OFFSET ?3"
@@ -465,6 +502,7 @@ fn match_expression(query: &str) -> Option<String> {
 /// The keys of the sessions whose text matches every word of `query`, best first.
 pub fn search(conn: &Connection, query: &str) -> std::io::Result<Vec<PathBuf>> {
     let Some(expr) = match_expression(query) else { return Ok(Vec::new()) };
+    refresh_index(conn)?;
     let mut stmt = conn
         .prepare("SELECT key FROM sessions_text WHERE sessions_text MATCH ?1 ORDER BY rank")
         .map_err(io)?;
@@ -509,6 +547,7 @@ fn delete_in(conn: &Connection, key: &Path) -> std::io::Result<bool> {
     let rowid: Option<i64> = conn.query_row("SELECT id FROM sessions WHERE key = ?1", params![text], |r| r.get(0)).optional().map_err(io)?;
     if let Some(rowid) = rowid {
         conn.execute("DELETE FROM sessions_text WHERE rowid = ?1", params![rowid]).map_err(io)?;
+        conn.execute("DELETE FROM sessions_unindexed WHERE id = ?1", params![rowid]).map_err(io)?;
     }
     let n = conn.execute("DELETE FROM sessions WHERE key = ?1", params![text]).map_err(io)?;
     conn.execute("DELETE FROM marks WHERE key = ?1", params![crate::domain::session_meta::key_of(key)]).map_err(io)?;
@@ -621,6 +660,7 @@ mod tests {
             m.update(key, |meta| meta.pinned = true);
         }
         save_marks(&mut db, &m).unwrap();
+        refresh_index(&db).unwrap(); // saves index lazily: build the text the deletes must take
 
         assert!(delete(&mut db, &keys[0]).unwrap());
         assert_eq!((count(&db, "sessions"), count(&db, "sessions_text"), count(&db, "marks")), (2, 2, 2));
@@ -700,6 +740,7 @@ mod tests {
                 });
             }
         });
+        refresh_index(&db).unwrap(); // saves index lazily: the first search builds the text
         assert_eq!((count(&db, "sessions"), count(&db, "sessions_text")), (40, 40));
         let matched: i64 = db
             .query_row("SELECT count(*) FROM sessions s JOIN sessions_text t ON t.rowid = s.id AND t.key = s.key", [], |r| r.get(0))
@@ -872,5 +913,45 @@ mod tests {
         drop(db);
         let err = open(&state).unwrap_err().to_string();
         assert!(err.contains("newer version"), "{err}");
+    }
+
+
+    #[test]
+    fn a_lazy_index_finds_the_same_sessions_as_one_built_on_every_save() {
+        let state = temp("lazy");
+        let mut db = open(&state).unwrap();
+        let key = |n: u32| state.join(format!("sessions/x/{n}-1.json"));
+        let mut revs = Vec::new();
+        for (n, (prompt, reply)) in [("fix the lexer", "lexer fixed"), ("write docs", "docs about the parser"), ("tidy", "nothing"), ("gone", "deleted soon")].into_iter().enumerate() {
+            revs.push(save(&mut db, &key(n as u32), &saved("/p", prompt, reply, n as u64 + 1), None, |_| unreachable!()).unwrap().rev);
+        }
+        assert_eq!(search(&db, "lexer").unwrap(), vec![key(0)]);
+        save(&mut db, &key(0), &saved("/p", "fix the tokenizer", "tokenizer fixed", 9), Some(revs[0]), |_| unreachable!()).unwrap();
+        delete(&mut db, &key(3)).unwrap();
+        let queries = ["lexer", "tokenizer", "parser docs", "gone", "deleted", "tidy", "fix", "nothing"];
+        let lazy: Vec<Vec<PathBuf>> = queries.iter().map(|q| search(&db, q).unwrap()).collect();
+        db.execute("DELETE FROM sessions_text", []).unwrap();
+        for row in all(&db).unwrap() {
+            index_text(&db, &key_text(&row.key), &row.saved).unwrap();
+        }
+        let eager: Vec<Vec<PathBuf>> = queries.iter().map(|q| search(&db, q).unwrap()).collect();
+        assert_eq!(lazy, eager);
+        assert_eq!(lazy[0], Vec::<PathBuf>::new(), "the old words are gone");
+        assert_eq!(lazy[1], vec![key(0)]);
+        assert!(lazy[3].is_empty() && lazy[4].is_empty(), "a deleted session is not found");
+    }
+
+    #[test]
+    fn a_database_from_before_the_lazy_index_keeps_its_text() {
+        let state = temp("legacy-index");
+        let a = state.join("sessions/x/1-1.json");
+        {
+            let mut db = open(&state).unwrap();
+            save(&mut db, &a, &saved("/p", "fix the lexer", "done", 1), None, |_| unreachable!()).unwrap();
+            assert_eq!(search(&db, "lexer").unwrap(), vec![a.clone()]);
+            db.execute("DROP TABLE sessions_unindexed", []).unwrap();
+        }
+        let db = open(&state).unwrap();
+        assert_eq!(search(&db, "lexer").unwrap(), vec![a]);
     }
 }

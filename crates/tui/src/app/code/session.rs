@@ -15,13 +15,14 @@ use crate::repl::session::Repl;
 use crate::render as uifmt;
 use crate::views::status_facts as views;
 use super::loops::{edit_loop, pipe_loop};
-use super::setup::{engine_for, jev_client, router_for, start_runtime, ProbeMode};
+use super::setup::{engine_for, jev_client, router_for, start_runtime, PastOutcomes, ProbeMode};
 use super::term::Term;
 
 /// The front end's end of the channel from the session.
 pub(super) type FrontRx = tokio::sync::mpsc::UnboundedReceiver<FrontMsg>;
 
 pub(super) async fn session(args: &Args, dir: &Path, term: &Term, console: Console, state_dir: Option<PathBuf>, front_rx: Option<FrontRx>) -> i32 {
+    let past = PastOutcomes::start();
     if term.interactive() && term.out_style.enabled {
         let mut out = std::io::stdout();
         let _ = out.write_all(CLEAR_SCREEN.as_bytes());
@@ -39,7 +40,7 @@ pub(super) async fn session(args: &Args, dir: &Path, term: &Term, console: Conso
     }
     let home = std::env::var("HOME").ok();
     let mut repl = timeline.time(Phase::Engine, || {
-        let engine = engine_for(args, runtime, router, dir.to_path_buf(), console.can_ask(), console.can_question(), Some(saved)).with_persistence(state_dir.clone());
+        let engine = engine_for(args, runtime, router, dir.to_path_buf(), &console, Some(saved), past).with_persistence(state_dir.clone());
         let engine = if front_rx.is_some() { engine.with_streaming() } else { engine };
         Repl::new(engine, console.clone(), home.clone(), term.stdout_tty).with_state_dir(state_dir.clone())
     });

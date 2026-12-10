@@ -21,8 +21,11 @@ use crate::application::ports::{CheckRun, Checks, QuickChecks};
 pub const TEST_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// How much of the end of a failed run's output goes back to the planner.
 pub const OUTPUT_TAIL_CHARS: usize = 3_000;
-/// How often a running check looks at the clock and the cancel flag.
+/// How often a running check looks at the clock, the cancel flag and whether it ended.
 const POLL: Duration = Duration::from_millis(200);
+/// The first look comes this soon, and each gap doubles up to [`POLL`], so a quick check
+/// is seen ending within a few milliseconds rather than at the first 200 ms look.
+const FIRST_LOOK: Duration = Duration::from_millis(2);
 
 /// The project's own test commands, run for real.
 pub struct ProjectChecks {
@@ -112,6 +115,7 @@ fn run_with_timeout(dir: &Path, command: &str, timeout: Duration, stop: &dyn Fn(
         let mut out = File::options().create(true).truncate(true).read(true).write(true).open(&path).map_err(|e| e.to_string())?;
         let mut child = spawn(dir, command, &out).map_err(|e| e.to_string())?;
         let started = Instant::now();
+        let mut gap = FIRST_LOOK;
         let ended = loop {
             match child.try_wait() {
                 Ok(Some(status)) => break Some(status),
@@ -129,7 +133,8 @@ fn run_with_timeout(dir: &Path, command: &str, timeout: Duration, stop: &dyn Fn(
                 kill_group(&mut child);
                 break None;
             }
-            std::thread::sleep(POLL);
+            std::thread::sleep(gap);
+            gap = (gap * 2).min(POLL);
         };
         Ok(match ended {
             None => CheckRun::TimedOut { after: timeout },
@@ -202,5 +207,24 @@ mod tests {
         d.write("Cargo.toml", "");
         d.write("go.mod", "");
         assert_eq!(detected_test_command(d.path()).as_deref(), Some("cargo test && go test ./..."));
+    }
+
+    /// Timing harness: how long a check that ends at once, or after a short while, takes to be
+    /// seen as ended. `cargo test --release -p jev-orchestration check_latency -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn check_latency() {
+        let d = Dir::new();
+        for command in ["true", "sleep 0.05", "sleep 0.3", "sleep 1"] {
+            let best = (0..5)
+                .map(|_| {
+                    let started = Instant::now();
+                    assert_eq!(run_with_timeout(d.path(), command, Duration::from_secs(10), &never), CheckRun::Passed);
+                    started.elapsed()
+                })
+                .min()
+                .unwrap();
+            eprintln!("{command:>12}: best of 5 {best:?}");
+        }
     }
 }

@@ -28,3 +28,4 @@ pub(super) fn typed(a: &mut App, text: &str) {
 pub(super) fn screen(a: &App, width: usize) -> String {
     render(a, width, Instant::now(), OFF).rows.join("\n")
 }
+mod perf;

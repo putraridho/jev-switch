@@ -13,6 +13,7 @@ mod quality;
 mod reporting;
 mod routing;
 mod turn_log;
+mod bench_turn;
 
 /// What the user asked, without the note every non-Claude prompt ends with.
 fn asked(prompt: &str) -> &str {

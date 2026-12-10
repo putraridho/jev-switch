@@ -1,5 +1,7 @@
 //! How a tool call reads on its row in the transcript.
 
+use std::collections::HashSet;
+
 use serde_json::Value;
 
 /// How a call reads on its tool row: a shell command as `Bash <command>`, whichever field its
@@ -48,9 +50,13 @@ fn named_file(call: &Value) -> Option<&str> {
 pub(super) fn tool_row_diff(call: &Value) -> Option<(String, Vec<String>, Vec<String>)> {
     let diff = call["content"].as_array()?.iter().find(|c| c["type"] == "diff")?;
     let path = diff["path"].as_str()?.to_string();
-    let old: Vec<&str> = diff["oldText"].as_str().unwrap_or("").lines().collect();
-    let new: Vec<&str> = diff["newText"].as_str().unwrap_or("").lines().collect();
-    let removed = old.iter().filter(|l| !new.contains(l)).map(|l| (*l).to_string()).collect();
-    let added = new.iter().filter(|l| !old.contains(l)).map(|l| (*l).to_string()).collect();
-    Some((path, removed, added))
+    let (old, new) = (diff["oldText"].as_str().unwrap_or(""), diff["newText"].as_str().unwrap_or(""));
+    Some((path, lines_missing_from(old, new), lines_missing_from(new, old)))
+}
+
+/// The lines of `side` that appear nowhere in `other`, in order, repeats kept. A set of
+/// `other`'s lines keeps this linear: a scan per line was quadratic on a big file's edit.
+fn lines_missing_from(side: &str, other: &str) -> Vec<String> {
+    let other: HashSet<&str> = other.lines().collect();
+    side.lines().filter(|l| !other.contains(l)).map(String::from).collect()
 }

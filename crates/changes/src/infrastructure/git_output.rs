@@ -70,21 +70,54 @@ pub(in crate) fn parse_untracked_list(raw: &str) -> Vec<&str> {
     raw.split('\0').filter(|p| !p.is_empty() && !p.ends_with('/') && !p.contains('\u{FFFD}')).collect()
 }
 
-/// Run `git -C dir args...` (optionally on another index) and return stdout.
+/// How to run git in one repository: the guard arguments ([`jev_shared::infrastructure::git_guard::no_repo_programs`])
+/// come from reading the repository's config, which costs a git run of its own, so one
+/// operation builds a `Git` once and every call it makes reuses it. Never keep one across
+/// operations: the config may have been edited in between, and the guard must see that.
+pub(in crate) struct Git {
+    guard: Vec<String>,
+}
+
+impl Git {
+    /// The guard for the repository `dir` belongs to, read now.
+    pub(in crate) fn guarding(dir: &Path) -> Self {
+        Self { guard: jev_shared::infrastructure::git_guard::no_repo_programs(dir) }
+    }
+
+    /// No guard arguments, for read-only plumbing that runs no program (`rev-parse`).
+    pub(in crate) fn unguarded() -> Self {
+        Self { guard: Vec::new() }
+    }
+
+    /// Run `git -C dir args...` (optionally on another index) and return stdout.
+    pub(in crate) fn run(&self, dir: &Path, index: Option<&Path>, args: &[&str]) -> Option<Vec<u8>> {
+        let mut cmd = Command::new("git");
+        cmd.arg("-C").arg(dir).args(&self.guard).args(args).stdin(Stdio::null()).stderr(Stdio::null());
+        cmd.env("GIT_OPTIONAL_LOCKS", "0").env_remove("GIT_DIR").env_remove("GIT_WORK_TREE");
+        match index {
+            Some(i) => cmd.env("GIT_INDEX_FILE", i),
+            None => cmd.env_remove("GIT_INDEX_FILE"),
+        };
+        let out = cmd.output().ok()?;
+        out.status.success().then_some(out.stdout)
+    }
+
+    /// [`Git::run`], with stdout as text (invalid UTF-8 becomes U+FFFD; valid output is not copied).
+    pub(in crate) fn text(&self, dir: &Path, index: Option<&Path>, args: &[&str]) -> Option<String> {
+        self.run(dir, index, args).map(into_text)
+    }
+}
+
+fn into_text(bytes: Vec<u8>) -> String {
+    String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+}
+
 pub(in crate) fn git(dir: &Path, index: Option<&Path>, args: &[&str]) -> Option<Vec<u8>> {
-    let mut cmd = Command::new("git");
-    cmd.arg("-C").arg(dir).args(jev_shared::infrastructure::git_guard::no_repo_programs(dir)).args(args).stdin(Stdio::null()).stderr(Stdio::null());
-    cmd.env("GIT_OPTIONAL_LOCKS", "0").env_remove("GIT_DIR").env_remove("GIT_WORK_TREE");
-    match index {
-        Some(i) => cmd.env("GIT_INDEX_FILE", i),
-        None => cmd.env_remove("GIT_INDEX_FILE"),
-    };
-    let out = cmd.output().ok()?;
-    out.status.success().then_some(out.stdout)
+    Git::guarding(dir).run(dir, index, args)
 }
 
 pub(in crate) fn git_text(dir: &Path, index: Option<&Path>, args: &[&str]) -> Option<String> {
-    git(dir, index, args).map(|b| String::from_utf8_lossy(&b).into_owned())
+    git(dir, index, args).map(into_text)
 }
 
 /// A tree id looks like a hex object name (40 chars, or 64 with sha256).
@@ -121,6 +154,17 @@ mod tests {
         assert_eq!((by["t.bin"].status, by["t.bin"].added, by["t.bin"].removed), (ChangeStatus::Modified, 0, 0));
         assert!(parse_name_status("").is_empty() && parse_numstat("").is_empty());
         assert!(parse_name_status("R100\0only-one\0").is_empty(), "truncated output is dropped, not guessed");
+    }
+
+    #[test]
+    fn git_text_decodes_like_a_lossy_copy_and_keeps_valid_text_as_is() {
+        for raw in [&b"plain\0caf\xc3\xa9\0"[..], b"bad\xff\xfename\0ok\0", b"", b"\xe2\x82"] {
+            assert_eq!(into_text(raw.to_vec()), String::from_utf8_lossy(raw));
+        }
+        let valid = String::from("a b\0c").into_bytes();
+        let ptr = valid.as_ptr();
+        let text = into_text(valid);
+        assert_eq!(text.as_ptr(), ptr, "valid output is reused, not copied");
     }
 
     #[test]

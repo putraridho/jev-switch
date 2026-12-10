@@ -1,5 +1,12 @@
 //! Keyword-based security detection: the hard rule that sends security-sensitive requests to the strong model.
 
+use std::collections::HashSet;
+use std::sync::LazyLock;
+
+use super::word_hash::WordHash;
+
+type WordSet = HashSet<&'static str, WordHash>;
+
 /// Strong signals: vulnerability classes, secrets, crypto, auditing. Matched as
 /// whole words (lowercased, split on non-alphanumerics) so "author" or "HashMap"
 /// don't hit.
@@ -33,19 +40,61 @@ const SECURITY_WEAK_PREFIXES: &[&str] = &["authenticat", "authoriz", "sandbox"];
 /// Common non-security uses of weak words, removed before matching.
 const SECURITY_WEAK_EXCLUDES: &[&str] = &["design token", "color token", "css token", "theme token"];
 
-/// "securityLevel" → "security Level", so identifiers match like words. Keeps the
-/// original word too ("postMessage" also stays "postmessage").
-fn split_camel(text: &str) -> String {
-    let mut split = String::with_capacity(text.len() + 8);
+/// `text` with a space before each capital that follows a lowercase letter or digit
+/// ("securityLevel" → "security Level", so identifiers match like words), or `None` when no
+/// such place exists (the split text then equals `text`). The caller also keeps the original.
+fn camel_split(text: &str) -> Option<String> {
+    let mut split = String::new();
     let mut prev_lower = false;
-    for c in text.chars() {
+    let mut last = 0;
+    for (i, c) in text.char_indices() {
         if c.is_uppercase() && prev_lower {
+            if split.is_empty() {
+                split.reserve(text.len() + 8);
+            }
+            split.push_str(&text[last..i]);
             split.push(' ');
+            last = i;
         }
         prev_lower = c.is_lowercase() || c.is_ascii_digit();
-        split.push(c);
     }
-    format!("{text} {split}")
+    if last == 0 && split.is_empty() {
+        return None;
+    }
+    split.push_str(&text[last..]);
+    Some(split)
+}
+
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty())
+}
+
+fn word_set(list: &'static [&'static str]) -> WordSet {
+    list.iter().copied().collect()
+}
+
+static STRONG_WORDS: LazyLock<WordSet> = LazyLock::new(|| word_set(SECURITY_STRONG_WORDS));
+static WEAK_WORDS: LazyLock<WordSet> = LazyLock::new(|| word_set(SECURITY_WEAK_WORDS));
+
+fn hit(w: &str, set: &WordSet, prefixes: &[&str]) -> bool {
+    set.contains(w) || prefixes.iter().any(|p| w.starts_with(p))
+}
+
+/// Longest phrase or exclusion, in bytes: the most a match can reach across the seam.
+const LONGEST_SEAM: usize = 16;
+
+/// The text around the seam between a request and its copy ("{lower} {lower_split}"): the last
+/// and first bytes of the two halves, joined as they are there.
+fn seam(first: &str, second: &str) -> String {
+    let mut tail = first.len().saturating_sub(LONGEST_SEAM);
+    while !first.is_char_boundary(tail) {
+        tail += 1;
+    }
+    let mut head = LONGEST_SEAM.min(second.len());
+    while !second.is_char_boundary(head) {
+        head -= 1;
+    }
+    format!("{} {}", &first[tail..], &second[..head])
 }
 
 /// How security-sensitive a request is.
@@ -59,30 +108,37 @@ pub enum Security {
 }
 
 pub fn security_level(request: &str) -> Security {
-    let lower = split_camel(request).to_lowercase();
-    if SECURITY_STRONG_PHRASES.iter().any(|p| lower.contains(p)) {
+    let lower = request.to_lowercase();
+    let split = camel_split(request).map(|s| s.to_lowercase());
+    let second = split.as_deref().unwrap_or(&lower);
+    let joined = seam(&lower, second);
+    let has = |list: &[&str]| list.iter().any(|p| lower.contains(p) || joined.contains(p) || (split.is_some() && second.contains(p)));
+    if has(SECURITY_STRONG_PHRASES) {
         return Security::Strong;
     }
-    let words = |text: &str| -> Vec<String> {
-        text.split(|c: char| !c.is_alphanumeric())
-            .filter(|w| !w.is_empty())
-            .map(str::to_string)
-            .collect()
-    };
-    let hit = |w: &str, list: &[&str], prefixes: &[&str]| {
-        list.contains(&w) || prefixes.iter().any(|p| w.starts_with(p))
-    };
-    if words(&lower).iter().any(|w| hit(w, SECURITY_STRONG_WORDS, SECURITY_STRONG_PREFIXES)) {
+    if words(&lower).chain(split.iter().flat_map(|s| words(s))).any(|w| hit(w, &STRONG_WORDS, SECURITY_STRONG_PREFIXES)) {
         return Security::Strong;
     }
-    let mut weak_text = lower.clone();
-    for ex in SECURITY_WEAK_EXCLUDES {
-        weak_text = weak_text.replace(ex, " ");
+    if has(SECURITY_WEAK_EXCLUDES) {
+        return weak_excluding(&format!("{lower} {second}"));
     }
-    if words(&weak_text).iter().any(|w| hit(w, SECURITY_WEAK_WORDS, SECURITY_WEAK_PREFIXES)) {
+    if words(&lower).chain(split.iter().flat_map(|s| words(s))).any(|w| hit(w, &WEAK_WORDS, SECURITY_WEAK_PREFIXES)) {
         return Security::Weak;
     }
     Security::None
+}
+
+/// The weak signal of `lower` once the common non-security uses are blanked out.
+fn weak_excluding(lower: &str) -> Security {
+    let mut weak_text = lower.to_string();
+    for ex in SECURITY_WEAK_EXCLUDES {
+        weak_text = weak_text.replace(ex, " ");
+    }
+    if words(&weak_text).any(|w| hit(w, &WEAK_WORDS, SECURITY_WEAK_PREFIXES)) {
+        Security::Weak
+    } else {
+        Security::None
+    }
 }
 
 /// Chat mode's hard rule: any security signal goes to the strong model, because
@@ -94,12 +150,16 @@ pub fn is_security_sensitive(request: &str) -> bool {
 
 /// A short, context-dependent follow-up ("go on", "why?", "shorter please").
 pub fn is_short_follow_up(request: &str) -> bool {
-    request.split_whitespace().count() <= 8
+    request.split_whitespace().nth(8).is_none()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn split_camel(text: &str) -> String {
+        format!("{text} {}", camel_split(text).unwrap_or_else(|| text.to_string()))
+    }
 
     #[test]
     fn security_detection() {
@@ -147,6 +207,54 @@ mod tests {
             "thanks!",
         ] {
             assert_eq!(security_level(r), Security::None, "{r}");
+        }
+    }
+
+    /// The original implementation, kept to prove the fast one decides identically.
+    fn security_level_reference(request: &str) -> Security {
+        let lower = split_camel(request).to_lowercase();
+        if SECURITY_STRONG_PHRASES.iter().any(|p| lower.contains(p)) {
+            return Security::Strong;
+        }
+        let words = |text: &str| -> Vec<String> {
+            text.split(|c: char| !c.is_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .map(str::to_string)
+                .collect()
+        };
+        let hit = |w: &str, list: &[&str], prefixes: &[&str]| {
+            list.contains(&w) || prefixes.iter().any(|p| w.starts_with(p))
+        };
+        if words(&lower).iter().any(|w| hit(w, SECURITY_STRONG_WORDS, SECURITY_STRONG_PREFIXES)) {
+            return Security::Strong;
+        }
+        let mut weak_text = lower.clone();
+        for ex in SECURITY_WEAK_EXCLUDES {
+            weak_text = weak_text.replace(ex, " ");
+        }
+        if words(&weak_text).iter().any(|w| hit(w, SECURITY_WEAK_WORDS, SECURITY_WEAK_PREFIXES)) {
+            return Security::Weak;
+        }
+        Security::None
+    }
+
+    #[test]
+    fn the_fast_security_level_decides_like_the_reference() {
+        let pieces = [
+            "hash passwords with bcrypt", "verify a JWT token", "where are the design tokens", "color token and a login", "design",
+            "token", "api", "key", "KEY and API", "securityLevel", "postMessage", "the Session cache", "path travers", "javascript:",
+            "Σίσυφος ΑΣ", "ÉCOLE Éclair", "design Token", "plain words here", "HashMap", "authenticated user", "SANDBOX", "x",
+        ];
+        let mut cases: Vec<String> = pieces.iter().map(|p| p.to_string()).collect();
+        for (i, a) in pieces.iter().enumerate() {
+            for b in &pieces[i..] {
+                cases.push(format!("{a} {b}"));
+                cases.push(format!("{a}{b}"));
+                cases.push(format!("{b}\n{a} and {b}"));
+            }
+        }
+        for case in &cases {
+            assert_eq!(security_level(case), security_level_reference(case), "{case:?}");
         }
     }
 }

@@ -29,12 +29,20 @@ use crate::domain::new_file_diff::{count_lines, looks_binary, render_new_file, M
 use crate::domain::snapshot::{RepoMove, RepoState, Snapshot, Stamp};
 use crate::domain::turn_activity::TurnActivity;
 use crate::domain::untracked_merge::{merge_untracked, Merged};
-use crate::infrastructure::git_output::{build_files, git, git_text, is_object_id, parse_untracked_list};
+use crate::infrastructure::git_output::{build_files, is_object_id, parse_untracked_list, Git};
 use crate::infrastructure::git_temp_index::{copy_index_with, remove_temp_index, seed_index_from_entries, temp_index_path};
 
+/// A repository as one operation sees it: how to run git in it (the guard read once), its
+/// root, and where its own index is.
+struct Repo {
+    git: Git,
+    root: PathBuf,
+    index: PathBuf,
+}
+
 /// The repository root and where its own index is, in one git run.
-fn repo_paths(dir: &Path) -> Option<(PathBuf, PathBuf)> {
-    let out = git_text(dir, None, &["rev-parse", "--show-toplevel", "--git-path", "index"])?;
+fn repo_paths(git: &Git, dir: &Path) -> Option<(PathBuf, PathBuf)> {
+    let out = git.text(dir, None, &["rev-parse", "--show-toplevel", "--git-path", "index"])?;
     let (root, index) = out.split_once('\n')?;
     let (root, index) = (root.trim_end_matches('\r'), index.trim_end_matches(['\n', '\r']));
     if root.is_empty() || index.is_empty() {
@@ -44,8 +52,21 @@ fn repo_paths(dir: &Path) -> Option<(PathBuf, PathBuf)> {
     Some((PathBuf::from(root), if index.is_absolute() { index } else { dir.join(index) }))
 }
 
+/// [`Repo`] for `dir`. Reading the guard from the repository's config and asking where the
+/// root is are independent git runs (`rev-parse` runs no program, so it needs no guard), so
+/// they go side by side.
+fn open_repo(dir: &Path) -> Option<Repo> {
+    let (git, paths) = std::thread::scope(|s| {
+        let guard = s.spawn(|| Git::guarding(dir));
+        let paths = repo_paths(&Git::unguarded(), dir);
+        (guard.join().ok(), paths)
+    });
+    let (root, index) = paths?;
+    Some(Repo { git: git?, root, index })
+}
+
 pub(in crate) fn toplevel(dir: &Path) -> Option<PathBuf> {
-    repo_paths(dir).map(|(root, _)| root)
+    repo_paths(&Git::unguarded(), dir).map(|(root, _)| root)
 }
 
 /// The repository root of `dir`, for callers that apply patches against it.
@@ -63,8 +84,8 @@ fn stamp_of(root: &Path, rel: &str) -> Option<Stamp> {
 }
 
 /// The untracked, non-ignored files and their stamps. Reads no file content.
-fn untracked_manifest(root: &Path) -> Option<HashMap<String, Stamp>> {
-    let listing = git_text(root, None, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+fn untracked_manifest(git: &Git, root: &Path) -> Option<HashMap<String, Stamp>> {
+    let listing = git.text(root, None, &["ls-files", "--others", "--exclude-standard", "-z"])?;
     Some(parse_untracked_list(&listing).into_iter().filter_map(|p| Some((p.to_string(), stamp_of(root, p)?))).collect())
 }
 
@@ -82,37 +103,62 @@ pub(super) fn snapshot_with(dir: &Path, copy: impl FnOnce(&Path, &Path) -> std::
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos() as i128)
         .unwrap_or(0);
-    let (root, real) = repo_paths(dir)?;
+    let Repo { git, root, index: real } = open_repo(dir)?;
+    let (tree, untracked, repo) = std::thread::scope(|s| {
+        let untracked = s.spawn(|| untracked_manifest(&git, &root));
+        let repo = s.spawn(|| repo_state(&git, &root));
+        let tree = tracked_tree(&git, &root, &real, copy);
+        (tree, untracked.join().ok().flatten(), repo.join().ok())
+    });
+    Some(Snapshot { tree: tree?, untracked: untracked?, taken_ns, repo: repo? })
+}
+
+/// The tree object of the tracked files as they are in the working tree, built on a
+/// temporary copy of the real index.
+fn tracked_tree(git: &Git, root: &Path, real: &Path, copy: impl FnOnce(&Path, &Path) -> std::io::Result<u64>) -> Option<String> {
     let tmp = temp_index_path();
-    let seeded = !real.is_file() || copy_index_with(&real, &tmp, copy) || seed_index_from_entries(&root, &tmp).is_some();
+    let seeded = !real.is_file() || copy_index_with(real, &tmp, copy) || seed_index_from_entries(root, &tmp).is_some();
     let tree = seeded
-        .then(|| git(&root, Some(&tmp), &["add", "-u"]))
+        .then(|| git.run(root, Some(&tmp), &["add", "-u"]))
         .flatten()
-        .and_then(|_| git_text(&root, Some(&tmp), &["write-tree"]))
+        .and_then(|_| git.text(root, Some(&tmp), &["write-tree"]))
         .map(|t| t.trim().to_string())
         .filter(|t| is_object_id(t));
     remove_temp_index(tmp);
-    Some(Snapshot { tree: tree?, untracked: untracked_manifest(&root)?, taken_ns, repo: repo_state(&root) })
+    tree
 }
 
 /// HEAD commit and branch now. Missing pieces (no commit yet, detached) are `None`.
-fn repo_state(root: &Path) -> RepoState {
-    let one = |args: &[&str]| git_text(root, None, args).map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
-    RepoState { head: one(&["rev-parse", "-q", "--verify", "HEAD"]), branch: one(&["symbolic-ref", "-q", "--short", "HEAD"]) }
+fn repo_state(git: &Git, root: &Path) -> RepoState {
+    let one = |args: &[&str]| git.text(root, None, args).map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+    let (head, branch) = std::thread::scope(|s| {
+        let branch = s.spawn(|| one(&["symbolic-ref", "-q", "--short", "HEAD"]));
+        (one(&["rev-parse", "-q", "--verify", "HEAD"]), branch.join().ok().flatten())
+    });
+    RepoState { head, branch }
 }
 
 /// What changed between two snapshots. `Some` with no files when nothing did.
 pub fn summarize(dir: &Path, before: &Snapshot, after: &Snapshot) -> Option<ChangeSummary> {
-    let root = toplevel(dir)?;
+    let repo = open_repo(dir)?;
+    summarize_in(&repo, before, after)
+}
+
+fn summarize_in(repo: &Repo, before: &Snapshot, after: &Snapshot) -> Option<ChangeSummary> {
+    let Repo { git, root, .. } = repo;
     let tree_files = if before.tree == after.tree {
         Vec::new()
     } else {
-        let diff = |mode: &str| git_text(&root, None, &["diff", mode, "-z", "-M", "--no-ext-diff", "--no-textconv", &before.tree, &after.tree]);
-        build_files(&diff("--name-status")?, &diff("--numstat")?)
+        let diff = |mode: &str| git.text(root, None, &["diff", mode, "-z", "-M", "--no-ext-diff", "--no-textconv", &before.tree, &after.tree]);
+        let (name_status, numstat) = std::thread::scope(|s| {
+            let numstat = s.spawn(|| diff("--numstat"));
+            (diff("--name-status"), numstat.join().ok().flatten())
+        });
+        build_files(&name_status?, &numstat?)
     };
-    let Merged { mut files, added } = merge_untracked(tree_files, before, after, |p| stamp_of(&root, p));
+    let Merged { mut files, added } = merge_untracked(tree_files, before, after, |p| stamp_of(root, p));
     for f in files.iter_mut().filter(|f| f.status == ChangeStatus::Added && added.contains_key(&f.path)) {
-        f.added = new_file_lines(&root, &f.path);
+        f.added = new_file_lines(root, &f.path);
     }
     Some(ChangeSummary {
         files,
@@ -152,11 +198,12 @@ fn relative_to_root(root: &Path, dir: &Path, raw: &str) -> Option<String> {
 
 /// [`summarize`], then drop what other processes changed during the turn (see [`attribute`]).
 pub fn summarize_turn(dir: &Path, before: &Snapshot, after: &Snapshot, activity: &TurnActivity) -> Option<ChangeSummary> {
-    let mut summary = summarize(dir, before, after)?;
-    let root = toplevel(dir)?;
-    let own: HashSet<String> = activity.own.iter().filter_map(|w| relative_to_root(&root, dir, w)).collect();
+    let repo = open_repo(dir)?;
+    let mut summary = summarize_in(&repo, before, after)?;
+    let root = &repo.root;
+    let own: HashSet<String> = activity.own.iter().filter_map(|w| relative_to_root(root, dir, w)).collect();
     summary.files.retain(|f| !own.contains(&f.path));
-    let written: HashSet<String> = activity.written.iter().filter_map(|w| relative_to_root(&root, dir, w)).collect();
+    let written: HashSet<String> = activity.written.iter().filter_map(|w| relative_to_root(root, dir, w)).collect();
     let moved = (before.repo != after.repo).then(|| RepoMove { from: before.repo.clone(), to: after.repo.clone() });
     let opaque = activity.opaque || !activity.reported;
     let (files, outside) = attribute(std::mem::take(&mut summary.files), &written, opaque, moved);
@@ -169,7 +216,7 @@ pub fn summarize_turn(dir: &Path, before: &Snapshot, after: &Snapshot, activity:
 /// `git diff before after [-- path]` as plain text (no colour; the UI colours it), with
 /// the untracked files the turn added shown as new files. `path` is repository-relative.
 pub fn diff_text(dir: &Path, summary: &ChangeSummary, path: Option<&str>) -> Option<String> {
-    let root = toplevel(dir)?;
+    let Repo { git, root, .. } = open_repo(dir)?;
     let mut args = vec!["--literal-pathspecs", "-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", &summary.before, &summary.after];
     let mut mine: Vec<&str> = summary.files.iter().flat_map(|f| std::iter::once(f.path.as_str()).chain(f.old_path.as_deref())).collect();
     mine.retain(|p| path.is_none_or(|want| want == *p));
@@ -178,7 +225,7 @@ pub fn diff_text(dir: &Path, summary: &ChangeSummary, path: Option<&str>) -> Opt
     } else {
         args.push("--");
         args.extend(mine);
-        git_text(&root, None, &args)?
+        git.text(&root, None, &args)?
     };
     let mut added: Vec<&String> = summary.added_stamps.keys().filter(|p| path.is_none_or(|want| want == p.as_str())).collect();
     added.sort();

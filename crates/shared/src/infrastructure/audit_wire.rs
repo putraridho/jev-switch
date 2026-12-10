@@ -1,6 +1,8 @@
 //! JSON representation of the shared audit entries.
 
-use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
+
+use serde::{de, Deserialize, Deserializer, Serialize};
 
 use crate::domain::acceptance::{Acceptance, Quality, Rejection, Rework};
 use crate::domain::audit::{Entry, Event, Outcome, Surface, Verdict};
@@ -192,7 +194,9 @@ impl From<QualityWire> for Quality {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+/// Written as an internally tagged enum flattened into [`EntryWire`]; read through the flat
+/// [`LineWire`] instead (see there).
+#[derive(Serialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 enum EventWire {
     Turn {
@@ -262,7 +266,7 @@ impl From<EventWire> for Event {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize)]
 pub struct EntryWire {
     ts_ms: u64,
     project: String,
@@ -279,6 +283,92 @@ impl From<&Entry> for EntryWire {
 impl From<EntryWire> for Entry {
     fn from(value: EntryWire) -> Self {
         Self { ts_ms: value.ts_ms, project: value.project, event: value.event.into() }
+    }
+}
+
+/// One line as it is read: every field of every event side by side, strings borrowed from
+/// the line when they hold no escapes.
+///
+/// `#[serde(flatten)]` over an internally tagged enum makes serde buffer each line into an
+/// intermediate tree and walk it twice; on a long audit log that was most of jev-code's
+/// start-up. One flat pass reads the same lines into the same entries: a missing field a
+/// variant needs, an unknown event or a value of the wrong type still rejects the line.
+#[derive(Deserialize)]
+struct LineWire<'a> {
+    ts_ms: u64,
+    #[serde(borrow)]
+    project: Cow<'a, str>,
+    #[serde(borrow)]
+    event: Cow<'a, str>,
+    #[serde(borrow, default)]
+    model: Option<Cow<'a, str>>,
+    #[serde(default)]
+    outcome: Option<OutcomeWire>,
+    #[serde(default)]
+    elapsed_ms: Option<u64>,
+    #[serde(default)]
+    in_tokens: Option<u64>,
+    #[serde(default)]
+    out_tokens: Option<u64>,
+    #[serde(borrow, default)]
+    prompt: Option<Cow<'a, str>>,
+    #[serde(default)]
+    cached_tokens: Option<u64>,
+    #[serde(default)]
+    context_tokens: u64,
+    #[serde(default)]
+    tool_calls: u32,
+    #[serde(default)]
+    measurement: MeasurementWire,
+    #[serde(default)]
+    verdict: Option<VerdictWire>,
+    #[serde(default)]
+    quality: QualityWire,
+    #[serde(borrow, default)]
+    why: Option<Cow<'a, str>>,
+    #[serde(default)]
+    surface: SurfaceWire,
+    #[serde(borrow, default)]
+    path: Option<Cow<'a, str>>,
+    #[serde(borrow, default)]
+    name: Option<Cow<'a, str>>,
+}
+
+const EVENTS: &[&str] = &["turn", "export", "profile"];
+
+impl<'a> LineWire<'a> {
+    fn into_wire<E: de::Error>(self) -> Result<EntryWire, E> {
+        fn need<T, E: de::Error>(v: Option<T>, field: &'static str) -> Result<T, E> {
+            v.ok_or_else(|| E::missing_field(field))
+        }
+        let event = match &*self.event {
+            "turn" => EventWire::Turn {
+                model: need(self.model, "model")?.into_owned(),
+                outcome: need(self.outcome, "outcome")?,
+                elapsed_ms: need(self.elapsed_ms, "elapsed_ms")?,
+                in_tokens: self.in_tokens,
+                out_tokens: self.out_tokens,
+                prompt: need(self.prompt, "prompt")?.into_owned(),
+                cached_tokens: self.cached_tokens,
+                context_tokens: self.context_tokens,
+                tool_calls: self.tool_calls,
+                measurement: self.measurement,
+                verdict: self.verdict,
+                quality: self.quality,
+                why: self.why.map(Cow::into_owned),
+                surface: self.surface,
+            },
+            "export" => EventWire::Export { path: need(self.path, "path")?.into_owned() },
+            "profile" => EventWire::Profile { name: need(self.name, "name")?.into_owned() },
+            other => return Err(E::unknown_variant(other, EVENTS)),
+        };
+        Ok(EntryWire { ts_ms: self.ts_ms, project: self.project.into_owned(), event })
+    }
+}
+
+impl<'de> Deserialize<'de> for EntryWire {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        LineWire::deserialize(d)?.into_wire()
     }
 }
 

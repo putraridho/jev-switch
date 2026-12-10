@@ -84,3 +84,37 @@ fn a_conflicting_merge_leaves_the_tree_untouched() {
         "the index is as it was"
     );
 }
+
+/// Timing harness: a merge and its undo, 20 times, against the git calls an apply used to make
+/// (ask for the index path, `--check`, then apply). `cargo test --release -p jev-orchestration
+/// merge_timing -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn merge_timing() {
+    use super::super::runner::git;
+    let repo = temp_repo();
+    let wt = GitWorktrees::new(&repo, temp_dir("wt-root")).unwrap();
+    let w = wt.create("w1").unwrap().path;
+    std::fs::write(w.join("f.txt"), "a\nB-from-worker\nc\nd\ne\n").unwrap();
+    let patch = wt.diff(&w).unwrap();
+    let old = |reverse: bool| {
+        let r: &[&str] = if reverse { &["-R"] } else { &[] };
+        git(&repo, &["rev-parse", "--git-path", "index"], None).unwrap();
+        git(&repo, &[&["apply"], r, &["--check", "-"]].concat(), Some(&patch)).unwrap();
+        git(&repo, &[&["apply"], r, &["-"]].concat(), Some(&patch)).unwrap();
+    };
+    for round in 0..3 {
+        let started = std::time::Instant::now();
+        for _ in 0..20 {
+            old(false);
+            old(true);
+        }
+        let before = started.elapsed();
+        let started = std::time::Instant::now();
+        for _ in 0..20 {
+            wt.apply(&patch).unwrap();
+            wt.unapply(&patch).unwrap();
+        }
+        eprintln!("round {round}: 20 merges+undos, old git calls {before:?}, now {:?}", started.elapsed());
+    }
+}

@@ -1,7 +1,6 @@
 //! Read Codex's recorded plan limits without starting a provider process.
 
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -100,17 +99,7 @@ pub fn latest_plan_in(sessions_dir: &Path) -> Option<(PlanUsage, SystemTime)> {
     files.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
     for (modified, path) in files.into_iter().take(5) {
         let Ok(file) = File::open(path) else { continue };
-        let mut last = None;
-        for line in BufReader::new(file).lines() {
-            match line {
-                Ok(line) => {
-                    if let Some(plan) = plan_from_line(&line) {
-                        last = Some(plan);
-                    }
-                }
-                Err(_) => break,
-            }
-        }
+        let last = super::rollout_tail::last_line_with(file, plan_from_line);
         if let Some(plan) = last {
             return Some((plan, modified));
         }

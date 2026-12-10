@@ -99,3 +99,107 @@ fn an_old_line_with_only_a_verdict_still_counts() {
     let t = Outcomes::from_entries(&[line(Some(Verdict::Passed)), line(Some(Verdict::Failed)), line(None)]).by_model()[M].clone();
     assert_eq!((t.accepted, t.rejected, t.unverified), (1, 1, 1));
 }
+
+fn synthetic_entries(n: usize) -> Vec<Entry> {
+    let models = ["claude · claude-sonnet-5-5", "claude · claude-opus-5-5", "codex · gpt-6", "gemini · gemini-3-pro", "grok · grok-5", "deepseek · deepseek-v4"];
+    let tasks = ["feature", "bugfix", "docs", "security", "refactor", "", "test", "review"];
+    let projects = ["/home/u/a", "/home/u/b", "/home/u/c", "/srv/project-d"];
+    let acc = [Acceptance::Accepted, Acceptance::Unverified, rejected()];
+    let verdicts = [None, Some(Verdict::Passed), Some(Verdict::Failed)];
+    (0..n)
+        .map(|i| {
+            let quality = Quality { rework: if i % 17 == 0 { Rework::AfterRevert } else { Rework::None }, retries: (i % 3) as u32, ..q(tasks[i % tasks.len()], acc[i % 3], (i as u64 * 37) % 5000) };
+            let event = if i % 11 == 0 {
+                Event::Profile { name: "x".into() }
+            } else {
+                Event::Turn { model: models[(i * 7) % models.len()].into(), outcome: if i % 13 == 0 { Outcome::Failed } else { Outcome::Answered }, measurement: jev_shared::Measurement::Reported, elapsed_ms: 1, in_tokens: 1, out_tokens: 1, prompt: String::new(), cached_tokens: 0, context_tokens: 0, tool_calls: 0, verdict: verdicts[(i / 3) % 3], quality, why: None, surface: Default::default() }
+            };
+            Entry { ts_ms: i as u64, project: projects[(i * 5) % projects.len()].into(), event }
+        })
+        .collect()
+}
+
+fn snapshot(o: &Outcomes) -> Vec<(String, String, Tally)> {
+    o.iter().map(|(m, t, tally)| (m.to_string(), t.to_string(), tally.clone())).collect()
+}
+
+/// The tallies as the first version counted them: one map keyed by a fresh (model, task)
+/// pair per turn and the last turn removed on an undo, kept to check the borrowed lookups.
+fn reference(entries: &[Entry]) -> Vec<(String, String, Tally)> {
+    let mut by: BTreeMap<(String, String), Tally> = BTreeMap::new();
+    let mut last: HashMap<String, ((String, String), Acceptance, u64)> = HashMap::new();
+    for e in entries {
+        let Event::Turn { model, outcome, quality, verdict, .. } = &e.event else { continue };
+        let mut q = quality.clone();
+        if q.acceptance == Acceptance::Unverified {
+            q.acceptance = match verdict {
+                Some(Verdict::Passed) => Acceptance::Accepted,
+                Some(Verdict::Failed) => rejected(),
+                None => Acceptance::Unverified,
+            };
+        }
+        if model.is_empty() {
+            continue;
+        }
+        let key = (model.clone(), if q.task.is_empty() { UNKNOWN_TASK.to_string() } else { q.task.clone() });
+        if q.rework == Rework::AfterRevert {
+            if let Some((k, acc, tokens)) = last.remove(&e.project) {
+                let t = by.get_mut(&k).unwrap();
+                match acc {
+                    Acceptance::Rejected(_) => {}
+                    Acceptance::Accepted => {
+                        t.accepted = t.accepted.saturating_sub(1);
+                        t.rejected += 1;
+                    }
+                    Acceptance::Unverified => {
+                        t.unverified = t.unverified.saturating_sub(1);
+                        t.rejected += 1;
+                        t.checked_tokens += tokens;
+                    }
+                }
+            }
+        }
+        let acceptance = if *outcome == Outcome::Answered { q.acceptance } else { Acceptance::Unverified };
+        by.entry(key.clone()).or_default().add(&q, acceptance);
+        last.insert(e.project.clone(), (key, acceptance, q.spent_tokens));
+    }
+    by.into_iter().map(|((m, t), tally)| (m, t, tally)).collect()
+}
+
+#[test]
+fn from_entries_counts_what_the_first_version_counted() {
+    let entries = synthetic_entries(5000);
+    let fast = Outcomes::from_entries(&entries);
+    let expected = reference(&entries);
+    assert_eq!(snapshot(&fast), expected);
+    assert!(expected.iter().any(|r| r.2.rejected > 0 && r.2.unverified > 0 && r.2.rework > 0));
+    let mut by_hand = Outcomes::default();
+    for e in &entries {
+        let Event::Turn { model, outcome, quality, verdict, .. } = &e.event else { continue };
+        let acceptance = match (quality.acceptance, verdict) {
+            (Acceptance::Unverified, Some(Verdict::Passed)) => Acceptance::Accepted,
+            (Acceptance::Unverified, Some(Verdict::Failed)) => rejected(),
+            (a, _) => a,
+        };
+        by_hand.add_turn(&e.project, model, *outcome == Outcome::Answered, &Quality { acceptance, ..quality.clone() });
+    }
+    assert_eq!(snapshot(&by_hand), expected);
+    assert_eq!(fast.by_model(), by_hand.by_model());
+}
+
+#[test]
+#[ignore]
+fn time_from_entries() {
+    for n in [30_000, 100_000] {
+        let entries = synthetic_entries(n);
+        let best = (0..15)
+            .map(|_| {
+                let t = std::time::Instant::now();
+                std::hint::black_box(Outcomes::from_entries(std::hint::black_box(&entries)));
+                t.elapsed()
+            })
+            .min()
+            .unwrap();
+        println!("from_entries {n}: {best:?}");
+    }
+}

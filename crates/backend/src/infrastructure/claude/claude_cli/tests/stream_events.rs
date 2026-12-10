@@ -208,3 +208,42 @@ fn claude_compacting_its_conversation_is_said_with_how_much_it_held() {
     let manual = json!({"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual"}});
     assert_eq!(cli.parse_line(&manual.to_string()), vec![Event::Hint("Claude compacted this conversation; later turns send its summary instead".into())]);
 }
+
+#[test]
+fn a_stream_event_reads_the_same_from_a_line_as_from_its_value() {
+    let delta = |delta: &str| format!(r#"{{"type":"stream_event","event":{{"type":"content_block_delta","index":0,"delta":{delta}}},"session_id":"s","parent_tool_use_id":null}}"#);
+    let mut lines: Vec<String> = [
+        r#"{"type":"text_delta","text":"plain "}"#,
+        r#"{"type":"text_delta","text":"esc\n\"q\" é"}"#,
+        r#"{"type":"text_delta","text":""}"#,
+        r#"{"type":"text_delta","text":null}"#,
+        r#"{"type":"text_delta","text":7}"#,
+        r#"{"type":"text_delta"}"#,
+        r#"{"type":"text_delta","text":"a","text":"dup"}"#,
+        r#"{"type":"text_delta","text":"escaped type"}"#,
+        r#"{"type":"input_json_delta","partial_json":"{\"a\""}"#,
+        r#"{"type":"thinking_delta","thinking":"hmm"}"#,
+        r#"{"text":"no type"}"#,
+        r#"null"#,
+        r#"["text_delta","array"]"#,
+    ].iter().map(|d| delta(d)).collect();
+    lines.extend([
+        r#"{"type":"stream_event","parent_tool_use_id":"agent-1","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"subagent"}}}"#,
+        r#"{"type":"stream_event","parent_tool_use_id":7,"event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"odd parent"}}}"#,
+        r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"no parent field"}}}"#,
+        r#"{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}}"#,
+        r#"{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}"#,
+        r#"{"type":"stream_event","event":null}"#,
+        r#"{"type":"stream_event"}"#,
+        r#"{"type":"stream_event","event":["content_block_delta",{"type":"text_delta","text":"array"}]}"#,
+        r#"["stream_event",null,{"type":"content_block_delta","delta":{"type":"text_delta","text":"array"}}]"#,
+        r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"escaped"}}}"#,
+        r#"{"type":"stream_event","type":"assistant","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"dup type"}}}"#,
+        r#"not json"#,
+    ].map(String::from));
+    let b = backend();
+    for line in &lines {
+        let from_value = serde_json::from_str::<Value>(line).ok().filter(|ev| ev["type"] == "stream_event").map(|ev| super::stream_events::stream_delta(&ev)).unwrap_or_default();
+        assert_eq!(b.parse_line(line), from_value, "{line}");
+    }
+}

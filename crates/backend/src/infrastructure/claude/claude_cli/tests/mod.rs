@@ -13,6 +13,7 @@ mod elicitation;
 mod question_wire;
 mod stream_events;
 mod stream_input;
+mod perf;
 
 
 const TURN1: &str = fixture!("claude/turn1.jsonl");

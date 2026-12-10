@@ -144,6 +144,14 @@ impl Acp {
         std::mem::take(&mut self.outbound)
     }
 
+    /// One line the agent wrote: its events, none for a line that is not JSON.
+    pub fn parse_line(&mut self, line: &str) -> Vec<Event> {
+        if let Some(events) = self.answer_chunk_line(line) {
+            return events;
+        }
+        serde_json::from_str(line).map(|ev| self.parse(&ev)).unwrap_or_default()
+    }
+
     pub fn parse(&mut self, ev: &Value) -> Vec<Event> {
         if let Some(method) = ev["method"].as_str() {
             return match method {

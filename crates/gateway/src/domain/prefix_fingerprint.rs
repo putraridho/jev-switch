@@ -18,19 +18,10 @@ use std::sync::Mutex;
 /// so one chain is not enough; more than this and the match gets slow and noisy.
 const KEEP: usize = 12;
 
-/// One content block of a message: its hash and what the log shows of it.
-pub struct BlockFp {
-    pub hash: u64,
-    pub kind: String,
-    pub bytes: usize,
-    /// The first characters of its text, for text and thinking blocks.
-    pub text: Option<String>,
-}
-
+/// One message of a request: its hash and the hash of each of its content blocks.
 pub struct MessageFp {
     pub hash: u64,
-    pub role: Option<String>,
-    pub blocks: Vec<BlockFp>,
+    pub blocks: Vec<u64>,
 }
 
 /// A request reduced to what the comparison needs.
@@ -40,14 +31,14 @@ pub struct RequestFp {
     pub msgs: Vec<MessageFp>,
 }
 
-/// The message at the divergence point: its role and the first block that differs
-/// from the earlier request's message at the same position (if there was one).
+/// The message at the divergence point (its position in the request) and the first
+/// block that differs from the earlier request's message at the same position, if any.
+/// Describing that message and block for the log is the adapter's job: it has the body.
 pub struct Divergence {
-    pub role: Option<String>,
+    pub message: usize,
     pub blocks: usize,
     pub prev_blocks: Option<usize>,
     pub block_index: Option<usize>,
-    pub block: Option<BlockFp>,
 }
 
 pub struct PrefixDiff {
@@ -74,16 +65,10 @@ pub struct PrefixWatch {
     recent: Mutex<HashMap<String, VecDeque<Fp>>>,
 }
 
-fn describe_message(msg: Option<MessageFp>, old_blocks: Option<&Vec<u64>>) -> Option<Divergence> {
-    let msg = msg?;
-    let at = (0..msg.blocks.len()).find(|&j| old_blocks.and_then(|o| o.get(j)) != Some(&msg.blocks[j].hash));
-    Some(Divergence {
-        role: msg.role,
-        blocks: msg.blocks.len(),
-        prev_blocks: old_blocks.map(Vec::len),
-        block_index: at,
-        block: at.and_then(|j| msg.blocks.into_iter().nth(j)),
-    })
+fn describe_message(message: usize, blocks: Option<&Vec<u64>>, old_blocks: Option<&Vec<u64>>) -> Option<Divergence> {
+    let blocks = blocks?;
+    let at = (0..blocks.len()).find(|&j| old_blocks.and_then(|o| o.get(j)) != Some(&blocks[j]));
+    Some(Divergence { message, blocks: blocks.len(), prev_blocks: old_blocks.map(Vec::len), block_index: at })
 }
 
 impl PrefixWatch {
@@ -95,13 +80,8 @@ impl PrefixWatch {
     /// the most prefix, remember it, and describe the difference. Returns `None` for
     /// a request with no comparable predecessor.
     pub fn observe(&self, session: &str, class: &str, req: RequestFp) -> Option<PrefixDiff> {
-        let fp = Fp {
-            system: req.system,
-            tools: req.tools,
-            msgs: req.msgs.iter().map(|m| m.hash).collect(),
-            blocks: req.msgs.iter().map(|m| m.blocks.iter().map(|b| b.hash).collect()).collect(),
-        };
-        let mut messages: Vec<Option<MessageFp>> = req.msgs.into_iter().map(Some).collect();
+        let (msgs, blocks) = req.msgs.into_iter().map(|m| (m.hash, m.blocks)).unzip();
+        let fp = Fp { system: req.system, tools: req.tools, msgs, blocks };
         let key = format!("{session}|{class}");
         let mut all = self.recent.lock().unwrap();
         let list = all.entry(key).or_default();
@@ -113,7 +93,7 @@ impl PrefixWatch {
             let (sys, tools) = (p.system != fp.system, p.tools != fp.tools);
             let intact = !sys && !tools && n == p.msgs.len();
             let diverged = if !intact && !sys && !tools {
-                describe_message(messages.get_mut(n).and_then(Option::take), p.blocks.get(n))
+                describe_message(n, fp.blocks.get(n), p.blocks.get(n))
             } else {
                 None
             };
