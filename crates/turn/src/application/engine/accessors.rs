@@ -27,9 +27,14 @@ impl Engine {
     }
 
     /// The guards and the folder their settings are saved in: what `/budget`, `/privacy`,
-    /// `/failover` and `/health` act on.
+    /// `/failover` and `/scoreboard` act on.
     pub fn guards_and_settings(&mut self) -> (&mut crate::application::guards::Guards, Option<&Path>) {
         (&mut self.guards, self.settings.as_deref())
+    }
+
+    /// The file each attempt is logged to, which `/health` reads; `None` when logging is off.
+    pub fn turn_log_path(&self) -> Option<&str> {
+        self.turn_log.as_deref()
     }
 
     pub fn dir(&self) -> &Path {

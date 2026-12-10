@@ -1,7 +1,7 @@
 use super::*;
 use jev_providers::application::provider_registry::BlockReason;
 use crate::render::ProviderStatus;
-use super::super::providers::{avail_rows, complete_ctx, status_facts};
+use super::super::providers::{avail_rows, complete_ctx, holds, status_facts};
 
 #[test]
 fn rows_carry_the_probe_and_what_happened_since() {
@@ -19,6 +19,18 @@ fn rows_carry_the_probe_and_what_happened_since() {
     assert!(rows[4].detail.contains("/providers refresh"));
     assert_eq!(rows[0].status, ProviderStatus::Unknown, "blocked for this directory");
     assert!(rows[0].detail.contains("/new"));
+}
+
+#[test]
+fn holds_name_only_what_keeps_a_provider_back_now() {
+    assert!(holds(&runtime(), NOW).is_empty(), "{:?}", holds(&runtime(), NOW));
+    let mut rt = runtime();
+    rt.cool_down(Codex, Some("1760003600"), NOW);
+    rt.blocked.insert(Grok, BlockReason::Auth);
+    let held = holds(&rt, NOW);
+    assert_eq!(held.len(), 2, "{held:?}");
+    assert!(held[0].starts_with("codex cooling down for "), "{held:?}");
+    assert!(held[1].starts_with("grok blocked: its login failed"), "{held:?}");
 }
 
 #[test]

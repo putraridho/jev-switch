@@ -17,6 +17,7 @@ use serde::Deserialize;
 
 use jev_shared::domain::audit::{Entry, Event, Outcome};
 use crate::domain::outcomes::{Outcomes, Tally};
+use crate::domain::provider_day::median;
 use jev_routing::domain::cache_facts::CacheBook;
 use jev_routing::domain::track_record::{Rate, MIN_VERIFIED};
 use jev_shared::domain::wording::human_duration;
@@ -42,14 +43,6 @@ impl Rank {
 
 /// The least turns a model needs to be ranked: one lucky turn is not a record.
 pub const MIN_TURNS: u64 = 3;
-
-fn median(sorted: &[u64]) -> u64 {
-    match sorted.len() {
-        0 => 0,
-        n if n % 2 == 1 => sorted[n / 2],
-        n => (sorted[n / 2 - 1] + sorted[n / 2]) / 2,
-    }
-}
 
 /// Models with at least [`MIN_TURNS`] turns, best first: higher success, then faster median,
 /// then name (so the order never depends on hash order).
@@ -81,7 +74,7 @@ pub fn rank(entries: &[Entry]) -> Vec<Rank> {
         .filter(|(_, a)| a.turns >= MIN_TURNS)
         .map(|(model, mut a)| {
             a.times.sort_unstable();
-            Rank { model: model.to_string(), turns: a.turns, answered: a.answered, median_ms: median(&a.times), avg_out_tokens: a.out / a.turns, work: work.get(model).cloned().unwrap_or_default() }
+            Rank { model: model.to_string(), turns: a.turns, answered: a.answered, median_ms: median(&a.times).unwrap_or(0), avg_out_tokens: a.out / a.turns, work: work.get(model).cloned().unwrap_or_default() }
         })
         .collect();
     ranks.sort_by(|a, b| b.success_pct().cmp(&a.success_pct()).then(a.median_ms.cmp(&b.median_ms)).then(a.model.cmp(&b.model)));

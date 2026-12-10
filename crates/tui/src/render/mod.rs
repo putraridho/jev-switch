@@ -43,6 +43,7 @@ pub mod motion;
 pub mod permissions;
 pub mod picker;
 pub mod provider_view;
+pub mod provider_health;
 pub mod provider_picker;
 pub mod race;
 pub mod roles;

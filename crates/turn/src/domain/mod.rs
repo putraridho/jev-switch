@@ -11,6 +11,7 @@ pub mod effort;
 pub mod failover;
 pub mod failover_policy;
 pub mod privacy;
+pub mod provider_day;
 pub mod route_facts;
 pub mod schedule;
 pub mod scoreboard;

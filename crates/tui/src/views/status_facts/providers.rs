@@ -58,6 +58,30 @@ fn avail_row(a: &Availability, rt: &Runtime, now_ms: u64) -> AvailRow {
     row
 }
 
+/// What holds each provider back right now, for `/health`'s `Now:` line: a usage-limit
+/// cooldown, a block this session (in `/providers`' words), or why routing leaves a ready
+/// one out (a circuit-breaker pause, a lasting failure). Providers that are simply not set
+/// up are `/providers`' business.
+pub fn holds(rt: &Runtime, now_ms: u64) -> Vec<String> {
+    let rows = avail_rows(rt, now_ms);
+    rt.avail
+        .iter()
+        .zip(rows)
+        .filter_map(|(a, row)| {
+            let p = a.provider;
+            if let Some(left) = rt.cooldown_left(p, now_ms) {
+                Some(format!("{p} cooling down for {}", format_left(left)))
+            } else if rt.blocked.contains_key(&p) {
+                Some(format!("{p} blocked: {}", row.detail))
+            } else if a.state == State::Ready {
+                rt.exclusion(p, now_ms).map(|why| format!("{p}: {why}"))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
 /// The models routing may pick right now, as `provider:model`, in catalog order.
 fn usable_models(rt: &Runtime, now_ms: u64) -> Vec<(ProviderId, &'static str)> {
     let usable = rt.usable(now_ms);

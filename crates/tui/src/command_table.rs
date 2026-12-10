@@ -38,7 +38,7 @@ pub struct Cmd {
     pub hint: &'static str,
 }
 
-pub const COMMANDS: [Cmd; 62] = [
+pub const COMMANDS: [Cmd; 63] = [
     Cmd { name: "/model", args: "[target]", group: Group::Model, about: "Pin a model or provider, or `auto` to let the router choose", short: "Pin a model or provider", example: "/model codex:gpt-6.1-sol", hint: "auto|codex|claude:..." },
     Cmd { name: "/provider", args: "auto|off", group: Group::Model, about: "Route across providers (auto), or use Claude only (off)", short: "Route across providers or Claude only", example: "/provider off", hint: "auto|off" },
     Cmd { name: "/orchestrate", args: "[on|off]", group: Group::Model, about: "Let a planner split a big task across cheaper workers", short: "Orchestration: planner and workers", example: "/orchestrate on", hint: "on|off" },
@@ -80,6 +80,7 @@ pub const COMMANDS: [Cmd; 62] = [
     Cmd { name: "/audit", args: "[n]", group: Group::Info, about: "Show the audit log: what was run, with which model, when", short: "What was run, with which model", example: "/audit 10", hint: "[n]" },
     Cmd { name: "/history", args: "", group: Group::Info, about: "Show turns and tokens per day", short: "Turns and tokens per day", example: "", hint: "" },
     Cmd { name: "/bench", args: "", group: Group::Info, about: "Rank the models by how your own turns went", short: "Rank models by your own turns", example: "", hint: "" },
+    Cmd { name: "/health", args: "", group: Group::Info, about: "Show how each provider did in the last 24 hours", short: "Providers over the last 24 hours", example: "", hint: "" },
     Cmd { name: "/replay", args: "[n]", group: Group::Info, about: "Read a saved session back, turn by turn (n as in /resume)", short: "Read a saved session back", example: "/replay 2", hint: "[n]" },
     Cmd { name: "/status", args: "", group: Group::Info, about: "Show the project, routing, providers and the last turn", short: "Project, routing and providers", example: "", hint: "" },
     Cmd { name: "/cost", args: "", group: Group::Info, about: "Show tokens and time used this session, by model (also /usage)", short: "Tokens and time used, by model", example: "", hint: "" },

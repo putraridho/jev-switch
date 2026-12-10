@@ -4,6 +4,7 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **`/health` shows how your providers are doing.** One place for the last 24 hours: turns and failovers, each provider's attempts, answers, failures by kind and median time, and which ones are cooling down, paused or blocked right now.
 - **Leftover orchestration configs are cleaned up.** Each orchestrated session left an `mcp-delegate-*.json` file in the state folder that nothing removed. When the delegate server starts it now deletes those of jev-code processes that have ended, and jev-claude's once they are a day old. The guide's Logs section also says how the `.jsonl` logs rotate.
 
 - **Deleting a session is all or nothing.** A session, its search text and its tags now go in one database transaction, so a crash partway can no longer leave a session search can't find or tags with no session. Cleaning up old sessions deletes them together the same way.

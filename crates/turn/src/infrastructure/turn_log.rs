@@ -1,10 +1,61 @@
 //! The turn log: one JSON row per attempt, appended to the file `JEV_CODE_LOG` names.
 
+use std::io::{BufRead, BufReader};
+
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use jev_backend::infrastructure::outcome_wire::turn_row;
 use crate::application::ports::{AttemptRow, TurnLog};
+use crate::domain::provider_day::LoggedAttempt;
 use jev_shared::infrastructure::jsonl_log as log;
+
+/// The fields of a row that are read back; the rest of the line is ignored.
+#[derive(Deserialize)]
+struct ReadRow {
+    ts_ms: u64,
+    provider: String,
+    ok: bool,
+    #[serde(default)]
+    attempt: Option<u32>,
+    #[serde(default)]
+    error_kind: Option<String>,
+    #[serde(default)]
+    wall_ms: u64,
+}
+
+fn parse_row(line: &[u8], since_ms: u64) -> Option<LoggedAttempt> {
+    let row: ReadRow = serde_json::from_slice(line).ok()?;
+    if row.ts_ms < since_ms {
+        return None;
+    }
+    Some(LoggedAttempt {
+        ts_ms: row.ts_ms,
+        provider: row.provider.parse().ok()?,
+        attempt: row.attempt.unwrap_or(1),
+        ok: row.ok,
+        error_kind: row.error_kind,
+        wall_ms: row.wall_ms,
+    })
+}
+
+/// The attempts logged at or after `since_ms`, from the log at `path` and the one rotated
+/// aside before it (`<path>.1`), read a line at a time. A missing file holds nothing; lines
+/// that cannot be read as a row are skipped.
+pub fn read_since(path: &str, since_ms: u64) -> std::io::Result<Vec<LoggedAttempt>> {
+    let mut rows = Vec::new();
+    for file in [format!("{path}.1"), path.to_string()] {
+        let file = match std::fs::File::open(file) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        for line in BufReader::new(file).split(b'\n') {
+            rows.extend(parse_row(&line?, since_ms));
+        }
+    }
+    Ok(rows)
+}
 
 /// Append the row of one attempt to the log at `path`.
 fn append_attempt(path: &str, a: &AttemptRow<'_>) {
