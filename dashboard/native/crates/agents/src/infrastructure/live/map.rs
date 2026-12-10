@@ -10,7 +10,7 @@ use jev_chat_core::ipc::{
 use jev_usage_core::provider::ProviderKey;
 use jev_usage_core::text::provider_name;
 
-use super::wire::{StepFact, TurnFact, WorkerFact};
+use super::wire::{AskFact, AskFactKind, StepFact, TurnFact, WorkerFact};
 use crate::domain::wording::{self, Mode};
 use crate::domain::agent::{
     Agent, AgentId, AgentState, Approval, Ask, Block, Detail, Origin, Question, Span, Step,
@@ -166,9 +166,11 @@ pub fn destructive_part(command: &str) -> Option<String> {
 
 // ── Terminal ────────────────────────────────────────────────────────────────────────────
 
-/// A turn running in a terminal: watch only, with what its marker says.
-pub fn turn_agent(id: AgentId, turn: &TurnFact) -> Timed {
+/// A turn running in a terminal, with what its marker says: working, or waiting on the
+/// question it posted (`ask`), which the monitor can answer.
+pub fn turn_agent(id: AgentId, turn: &TurnFact, ask: Option<&AskFact>) -> Timed {
     let title = if turn.prompt.trim().is_empty() { wording::TERMINAL_TITLE.to_owned() } else { turn.prompt.trim().to_owned() };
+    let state = ask.map_or(AgentState::Working, |ask| AgentState::WaitingForYou(terminal_ask(&ask.kind)));
     Timed {
         agent: Agent {
             title,
@@ -176,11 +178,38 @@ pub fn turn_agent(id: AgentId, turn: &TurnFact) -> Timed {
             model: wording::AUTO_MODEL.to_owned(),
             repo: folder_name(&turn.project),
             summary: wording::TERMINAL_SUMMARY.to_owned(),
+            state,
             ..base(id, Origin::Terminal)
         },
         started_ms: turn.started_ms,
-        waiting_ms: None,
+        waiting_ms: ask.map(|ask| ask.asked_ms),
         ended_ms: None,
+    }
+}
+
+/// jev-code's mode word, as the cards name it; an unknown one reads as Ask (it asked).
+fn terminal_mode(word: &str) -> Mode {
+    match word {
+        "edit" => Mode::Edit,
+        "plan" => Mode::Plan,
+        "auto" => Mode::Auto,
+        _ => Mode::Ask,
+    }
+}
+
+/// The card for a terminal turn's posted question. Of several questions, the first is asked
+/// here; the rest are skipped when it is answered.
+fn terminal_ask(kind: &AskFactKind) -> Ask {
+    match kind {
+        AskFactKind::Approval { tool, summary, mode, blocked_path, always } => {
+            let command = summary.trim().to_owned();
+            let (explanation, policy) = wording::approval_words(tool, blocked_path.as_deref(), terminal_mode(mode));
+            Ask::Approval(Approval { short: cut(&command, 24), destructive: destructive_part(&command), command, explanation, policy, can_always: always.is_some() })
+        }
+        AskFactKind::Questions(questions) => {
+            let (text, choices) = questions.first().cloned().unwrap_or_default();
+            Ask::Question(Question { short: cut(&text, 32), text, choices, note: String::new() })
+        }
     }
 }
 

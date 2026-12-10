@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use super::tail::LineTail;
-use super::wire::{self, OwnerFact, StepFact, TurnFact, WorkerFact};
+use super::wire::{self, AskFact, OwnerFact, SettledBy, StepFact, TurnFact, WorkerFact};
 
 /// The most log steps kept per worker (the turn view shows the latest); the list is cut
 /// back to this once it holds twice as many.
@@ -98,6 +98,11 @@ pub struct TerminalScan {
     workers_stamp: Stamp,
     turns: Vec<(TurnFact, bool)>,
     workers: BTreeMap<String, Followed>,
+    asks_stamp: Stamp,
+    /// The questions terminal turns wait on, by process then number.
+    asks: Vec<AskFact>,
+    /// Who settled the questions answered lately, by stem.
+    settled: BTreeMap<String, SettledBy>,
 }
 
 impl TerminalScan {
@@ -111,6 +116,16 @@ impl TerminalScan {
         self.turns.iter().filter(|(_, alive)| *alive).map(|(turn, _)| turn)
     }
 
+    /// The question the turn of process `pid` waits on now (its oldest open one).
+    pub fn ask_of(&self, pid: u32) -> Option<&AskFact> {
+        self.asks.iter().find(|ask| ask.pid == pid)
+    }
+
+    /// Who settled the question with this stem, when it was settled lately.
+    pub fn settled_by(&self, stem: &str) -> Option<SettledBy> {
+        self.settled.get(stem).copied()
+    }
+
     /// The workers on record.
     pub fn workers(&self) -> impl Iterator<Item = &Followed> {
         self.workers.values()
@@ -120,6 +135,7 @@ impl TerminalScan {
     pub fn poll(&mut self, liveness: &dyn Liveness) -> bool {
         let mut changed = self.poll_turns(liveness);
         changed |= self.poll_workers(liveness);
+        changed |= self.poll_asks();
         changed
     }
 
@@ -143,6 +159,36 @@ impl TerminalScan {
             changed |= now != *alive;
             *alive = now;
         }
+        changed
+    }
+
+    /// Lists `asks/` again when it changed: the open questions and the settled notes.
+    fn poll_asks(&mut self) -> bool {
+        let dir = self.state.join("asks");
+        let now = stamp_dir(&dir);
+        if now == self.asks_stamp {
+            return false;
+        }
+        self.asks_stamp = now;
+        let mut asks: Vec<AskFact> = Vec::new();
+        let mut settled = BTreeMap::new();
+        for path in list(&dir, |name| name.ends_with(".json")) {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
+            if let Some(stem) = name.strip_suffix(".settled.json") {
+                if let Some(by) = std::fs::read(&path).ok().and_then(|b| wire::parse_settled(&b)) {
+                    settled.insert(stem.to_owned(), by);
+                }
+            } else if !name.ends_with(".answer.json") {
+                // The file's name must be the question's own: a stray copy is not trusted.
+                if let Some(ask) = std::fs::read(&path).ok().and_then(|b| wire::parse_ask(&b)).filter(|a| name == format!("{}.json", a.stem())) {
+                    asks.push(ask);
+                }
+            }
+        }
+        asks.sort_by_key(|a| (a.pid, a.n));
+        let changed = asks != self.asks || settled != self.settled;
+        self.asks = asks;
+        self.settled = settled;
         changed
     }
 
@@ -276,6 +322,27 @@ mod tests {
         assert!(!scan.poll(&live), "nothing changed");
         assert!(scan.poll(&Fake(vec![])), "its process ended");
         assert_eq!(scan.turns().count(), 0);
+    }
+
+    #[test]
+    fn a_turns_open_question_and_who_settled_the_last_one_are_read() {
+        let state = scratch("asks");
+        std::fs::create_dir_all(state.join("asks")).unwrap();
+        let mut scan = TerminalScan::new(state.clone());
+        scan.poll(&Fake(vec![]));
+        assert!(scan.ask_of(10).is_none());
+        std::fs::write(state.join("asks/10-2.json"), r#"{"v":1,"pid":10,"n":2,"asked_ms":5,"kind":"approval","tool":"Bash","summary":"rm x","mode":"ask"}"#).unwrap();
+        std::fs::write(state.join("asks/10-1.settled.json"), r#"{"v":1,"by":"terminal"}"#).unwrap();
+        std::fs::write(state.join("asks/10-9.json"), r#"{"v":1,"pid":10,"n":2,"asked_ms":5,"kind":"approval","tool":"Bash","summary":"stray","mode":"ask"}"#).unwrap();
+        scan.asks_stamp = None;
+        assert!(scan.poll(&Fake(vec![])));
+        assert_eq!(scan.ask_of(10).map(AskFact::stem).as_deref(), Some("10-2"));
+        assert_eq!(scan.asks.len(), 1, "a file named for another question is not read");
+        assert_eq!(scan.settled_by("10-1"), Some(SettledBy::Terminal));
+        std::fs::remove_file(state.join("asks/10-2.json")).unwrap();
+        scan.asks_stamp = None;
+        assert!(scan.poll(&Fake(vec![])));
+        assert!(scan.ask_of(10).is_none());
     }
 
     #[cfg(target_os = "linux")]
