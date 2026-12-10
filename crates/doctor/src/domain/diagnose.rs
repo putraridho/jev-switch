@@ -16,6 +16,7 @@ use jev_providers::domain::login_hints::DEFAULT_ENV_PATH;
 use jev_providers::domain::readiness_view::ReadinessView;
 use jev_shared::ProviderId;
 
+pub mod claude_effort_checks;
 mod jev_checks;
 mod machine_checks;
 pub mod provider_checks;
@@ -25,6 +26,7 @@ mod state_checks;
 #[cfg(test)]
 mod tests;
 
+use claude_effort_checks::{claude_effort_check, ClaudeEffortSettings};
 use jev_checks::{jev_key_check, jev_reachable_check};
 use machine_checks::{env_perms_check, git_check, state_dir_check};
 use provider_checks::{beta_left_out_check, no_provider_check, provider_check};
@@ -92,6 +94,8 @@ pub struct Inputs {
     pub handshake: Vec<String>,
     /// Beta providers automatic routing leaves out (not named in `JEV_BETA_PROVIDERS`).
     pub beta_left_out: Vec<ProviderId>,
+    /// The effort keys of each Claude Code settings file that sets any.
+    pub claude_effort: Vec<ClaudeEffortSettings>,
 }
 
 
@@ -114,6 +118,7 @@ pub fn diagnose(inputs: &Inputs) -> Report {
     checks.extend(blocked_check(&inputs.blocked));
     checks.extend(readiness_checks(&inputs.readiness));
     checks.extend(handshake_check(&inputs.handshake));
+    checks.extend(claude_effort_check(&inputs.claude_effort));
 
     checks.sort_by_key(|c| Reverse(c.severity));
 

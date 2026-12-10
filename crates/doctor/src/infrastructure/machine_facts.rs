@@ -1,4 +1,5 @@
-//! Probes of the machine for the doctor: the Jev ping, `git`, the state directory, the key file.
+//! Probes of the machine for the doctor: the Jev ping, `git`, the state directory, the key file,
+//! Claude Code's effort settings.
 //! Every probe is bounded and a failure becomes a fact, never a panic.
 
 use std::path::Path;
@@ -91,4 +92,38 @@ mod tests {
         assert!(!file_has_keys(""));
         assert!(!file_has_keys("# A=1\n\nB=\nC=\"\"\nno equals\n"));
     }
+}
+
+/// Claude Code's managed settings file on this system.
+fn managed_claude_settings() -> Option<std::path::PathBuf> {
+    if cfg!(target_os = "macos") {
+        Some("/Library/Application Support/ClaudeCode/managed-settings.json".into())
+    } else if cfg!(windows) {
+        Some(r"C:\Program Files\ClaudeCode\managed-settings.json".into())
+    } else {
+        Some("/etc/claude-code/managed-settings.json".into())
+    }
+}
+
+/// The effort keys of every Claude Code settings file that sets one: managed, user (in
+/// `CLAUDE_CONFIG_DIR` or `~/.claude`), and the project's shared and local files. A file
+/// that is missing or not JSON sets nothing.
+pub fn claude_effort_settings(dir: &Path) -> Vec<crate::domain::diagnose::claude_effort_checks::ClaudeEffortSettings> {
+    let user_dir = std::env::var_os("CLAUDE_CONFIG_DIR").map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".claude")));
+    let files = [
+        (managed_claude_settings(), true),
+        (user_dir.map(|d| d.join("settings.json")), false),
+        (Some(dir.join(".claude/settings.json")), false),
+        (Some(dir.join(".claude/settings.local.json")), false),
+    ];
+    files
+        .into_iter()
+        .filter_map(|(path, managed)| {
+            let path = path?;
+            let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).ok()?).ok()?;
+            let key = |k: &str| json.get(k).and_then(serde_json::Value::as_str).map(str::to_string);
+            let (max, locked) = (key("maxEffortLevel"), key("lockedEffortLevel"));
+            (max.is_some() || locked.is_some()).then(|| crate::domain::diagnose::claude_effort_checks::ClaudeEffortSettings { source: path.display().to_string(), max, locked, managed })
+        })
+        .collect()
 }
