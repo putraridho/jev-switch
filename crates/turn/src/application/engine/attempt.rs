@@ -1,6 +1,6 @@
 //! The model chosen for one attempt, and one started attempt with what came of it.
 
-use jev_backend::{McpAttachment, ModelSwap, TurnError, TurnOutcome};
+use jev_backend::{BlockedBy, McpAttachment, ModelSwap, TurnError, TurnOutcome};
 use jev_catalog::domain::model_table::ModelSpec;
 use jev_routing::domain::decide::RoutingState;
 use crate::domain::route_facts::RouteFacts;
@@ -54,6 +54,15 @@ pub(super) struct Attempt {
     pub(super) saved_rule: bool,
     /// The backend served a different model than requested (the AI Controller's swap notice).
     pub(super) swap: Option<ModelSwap>,
+    /// The attempt answered, but the answer says its environment stopped it (see
+    /// [`jev_backend::domain::blocked_answer`]); another provider may do the work.
+    pub(super) blocked: Option<BlockedBy>,
+    /// A blocked answer's events, not shown yet: shown if the answer is kept after all.
+    pub(super) unshown: Vec<jev_backend::Event>,
+    /// Text of this attempt already reached the screen as it streamed.
+    pub(super) shown_live: bool,
+    /// The blocked answer, kept after the turn moved on, in case nothing else can do it.
+    pub(super) kept_answer: Option<TurnOutcome>,
 }
 
 impl Attempt {
@@ -62,5 +71,15 @@ impl Attempt {
     pub(super) fn failure(&self) -> Option<String> {
         let err = self.result.as_ref().err()?;
         Some(crate::domain::failover::failed_words(self.chosen.spec.provider, &err.kind))
+    }
+
+    /// A blocked answer becomes the failure it is, and is kept in case nothing else can do the
+    /// work. Text already streamed to the screen counts as discarded.
+    pub(super) fn set_aside(&mut self, by: BlockedBy) {
+        if let Ok(out) = &self.result {
+            let err = TurnError::new(jev_backend::ErrorKind::Blocked(by), out.text.clone()).with_usage(out.usage);
+            self.kept_answer = std::mem::replace(&mut self.result, Err(err)).ok();
+            self.discarded = self.shown_live;
+        }
     }
 }

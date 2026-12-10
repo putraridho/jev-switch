@@ -168,8 +168,8 @@ fn a_turn_without_token_usage_finishes_with_consumption_unavailable() {
         assert_eq!(item("item/started", mcp), vec![Event::Tool("delegate write parser".into())]);
         let mcp_done = json!({"type": "mcpToolCall", "id": "m", "server": "jev", "tool": "delegate", "status": "completed", "result": {"content": [{"type": "text", "text": "worker w1: done"}]}});
         assert_eq!(item("item/completed", mcp_done), vec![Event::ToolResult { ok: true, text: "worker w1: done".into(), exit: None }]);
-        let mcp_failed = json!({"type": "mcpToolCall", "id": "m", "server": "jev", "tool": "delegate", "status": "failed", "error": {"message": "no"}});
-        assert!(matches!(item("item/completed", mcp_failed)[0], Event::ToolResult { ok: false, .. }));
+        let mcp_failed = json!({"type": "mcpToolCall", "id": "m", "server": "jev", "tool": "delegate", "status": "failed", "error": {"message": "user cancelled MCP tool call"}});
+        assert_eq!(item("item/completed", mcp_failed), vec![Event::ToolResult { ok: false, text: "user cancelled MCP tool call".into(), exit: None }], "the reason a call failed reaches the turn");
 
         assert_eq!(item("item/started", json!({"type": "webSearch", "id": "w", "query": "rust 1.83 release"})), vec![Event::Tool("web_search rust 1.83 release".into())]);
         assert_eq!(item("item/completed", json!({"type": "webSearch", "id": "w", "query": "q"})), vec![Event::ToolResult { ok: true, text: String::new(), exit: None }]);

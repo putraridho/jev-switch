@@ -62,6 +62,7 @@ pub fn failure_label(kind: &ErrorKind) -> &'static str {
         ErrorKind::Network => "network",
         ErrorKind::Denied => "denied",
         ErrorKind::ToolDenied => "tool denied",
+        ErrorKind::Blocked(by) => by.label(),
         ErrorKind::Other => "error",
     }
 }

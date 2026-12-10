@@ -175,6 +175,15 @@ fn tool_denied_text(provider: &str, model: &str) -> KindText {
     }
 }
 
+fn blocked_text(provider: &str, by: jev_backend::BlockedBy) -> KindText {
+    KindText {
+        inline: format!("{provider} couldn't do it ({})", by.label()),
+        hint: None,
+        block_title: "The model said it couldn't do this",
+        steps: vec!["Send it again, or pick another model: `/model`".into(), "See what can run now: `/providers`".into()],
+    }
+}
+
 fn other_text(provider: &str, model: &str) -> KindText {
     KindText {
         inline: format!("{provider}:{model} failed"),
@@ -196,6 +205,7 @@ fn kind_text(kind: &ErrorKind, provider: &str, model: &str) -> KindText {
         ErrorKind::Network => network_text(provider, model),
         ErrorKind::Denied => denied_text(provider, model),
         ErrorKind::ToolDenied => tool_denied_text(provider, model),
+        ErrorKind::Blocked(by) => blocked_text(provider, *by),
         ErrorKind::Other => other_text(provider, model),
     }
 }

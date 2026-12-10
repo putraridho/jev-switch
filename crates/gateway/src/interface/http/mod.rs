@@ -13,3 +13,5 @@ mod auxiliary_tests;
 mod golden_rig;
 #[cfg(test)]
 mod golden_tests;
+#[cfg(test)]
+mod reroute_tests;

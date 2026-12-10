@@ -3,7 +3,7 @@ use std::time::Instant;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
-use jev_catalog::domain::model_table::{MODEL_CHEAP, MODEL_MID};
+use jev_catalog::domain::model_table::{MODEL_CHEAP, MODEL_MID, MODEL_STRONG};
 use crate::domain::auxiliary_cooldown::AUXILIARY_COOLDOWN;
 
 use super::golden_rig::{anthropic_answers, jev_answers, Rig};
@@ -85,7 +85,7 @@ async fn auxiliary_cooldowns_do_not_change_main_forks_subagents_or_explicit_mode
     let mut explicit: Value = serde_json::from_str(REQUEST).unwrap();
     explicit["model"] = json!(MODEL_CHEAP);
     rig.send("explicit", None, "auxiliary", &explicit.to_string()).await;
-    assert_eq!(models(&rig), [MODEL_CHEAP, MODEL_MID, MODEL_MID, MODEL_MID, MODEL_MID, MODEL_CHEAP]);
+    assert_eq!(models(&rig), [MODEL_CHEAP, MODEL_MID, MODEL_MID, MODEL_STRONG, MODEL_MID, MODEL_STRONG, MODEL_MID, MODEL_STRONG, MODEL_CHEAP]);
 }
 
 #[tokio::test]
