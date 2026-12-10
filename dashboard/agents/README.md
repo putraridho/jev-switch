@@ -15,15 +15,15 @@ plug in behind the `AgentSource` and `AgentControl` ports.
 
 ## Keys
 
-| Key | Does |
-| --- | --- |
-| Ctrl J | Open the next agent waiting for you. From the composer: send, then open the next one. |
-| Ctrl ⇧ A | Toggle the overview board. |
-| ↑ ↓, Enter | Move through the rail; open the selected agent in the peek. |
-| Alt A / Alt D | Allow once / deny the approval in the peek. |
-| 1 2 3 | Pick a suggested answer (when nothing is typed). |
-| Ctrl ↵ | Open the peeked agent as the main chat. |
-| Esc | Close the peek. |
+| Key           | Does                                                                                  |
+| ------------- | ------------------------------------------------------------------------------------- |
+| Ctrl J        | Open the next agent waiting for you. From the composer: send, then open the next one. |
+| Ctrl ⇧ A      | Toggle the overview board.                                                            |
+| ↑ ↓, Enter    | Move through the rail; open the selected agent in the peek.                           |
+| Alt A / Alt D | Allow once / deny the approval in the peek.                                           |
+| 1 2 3         | Pick a suggested answer (when nothing is typed).                                      |
+| Ctrl ↵        | Open the peeked agent as the main chat.                                               |
+| Esc           | Close the peek.                                                                       |
 
 ## Layout
 
