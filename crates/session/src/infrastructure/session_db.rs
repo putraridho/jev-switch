@@ -214,27 +214,31 @@ fn summary_of(key: &Path, saved: &SavedSession) -> (String, String, String) {
 
 /// Everything searchable about a session, one line per piece.
 fn search_text(saved: &SavedSession) -> String {
-    let mut lines = vec![saved.sessions.title().unwrap_or_default()];
-    for turn in saved.sessions.log() {
-        lines.push(turn.prompt.clone());
-        lines.push(turn.reply.clone());
-        lines.extend(turn.tools.iter().cloned());
+    let log = saved.sessions.log();
+    let size = log.iter().map(|t| t.prompt.len() + t.reply.len() + 2 + t.tools.iter().map(|x| x.len() + 1).sum::<usize>()).sum::<usize>();
+    let mut text = String::with_capacity(size + 256);
+    text.push_str(&saved.sessions.title().unwrap_or_default());
+    for turn in log {
+        for line in [&turn.prompt, &turn.reply].into_iter().chain(&turn.tools) {
+            text.push('\n');
+            text.push_str(line);
+        }
     }
-    lines.join("\n")
+    text
 }
 
 fn insert(conn: &Connection, key: &Path, saved: &SavedSession, rev: u64) -> std::io::Result<()> {
     let (title, providers, mark_key) = summary_of(key, saved);
     let key = key_text(key);
     let body = saved_session_wire::render_full(saved);
-    conn.execute(
+    conn.prepare_cached(
         "INSERT INTO sessions (key, project, saved_ms, turns, rev, body, title, providers, mark_key)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT (key) DO UPDATE SET project = excluded.project, saved_ms = excluded.saved_ms,
              turns = excluded.turns, rev = excluded.rev, body = excluded.body, title = excluded.title,
              providers = excluded.providers, mark_key = excluded.mark_key",
-        params![key, saved.project, to_i64(saved.saved_ms), to_i64(saved.sessions.turns() as u64), to_i64(rev), body, title, providers, mark_key],
     )
+    .and_then(|mut stmt| stmt.execute(params![key, saved.project, to_i64(saved.saved_ms), to_i64(saved.sessions.turns() as u64), to_i64(rev), body, title, providers, mark_key]))
     .map_err(io)?;
     index_text(conn, &key, saved)
 }
@@ -314,6 +318,18 @@ fn rows(conn: &Connection, sql: &str, args: &[&dyn rusqlite::ToSql]) -> std::io:
 /// Every session of the project keyed `project`, newest first.
 pub fn of_project(conn: &Connection, project: &str) -> std::io::Result<Vec<Row>> {
     rows(conn, "SELECT key, body, rev FROM sessions WHERE project = ?1 ORDER BY saved_ms DESC, key DESC", &[&project])
+}
+
+/// The keys of every session of the project keyed `project`, newest first, with the time
+/// each was saved: what pruning and picking the latest need, read without the sessions.
+pub fn keys_of_project(conn: &Connection, project: &str) -> std::io::Result<Vec<(PathBuf, u64)>> {
+    let mut stmt = conn.prepare_cached("SELECT key, saved_ms FROM sessions WHERE project = ?1 ORDER BY saved_ms DESC, key DESC").map_err(io)?;
+    let found = stmt
+        .query_map(params![project], |r| Ok((PathBuf::from(r.get::<_, String>(0)?), to_u64(r.get(1)?))))
+        .map_err(io)?
+        .filter_map(Result::ok)
+        .collect();
+    Ok(found)
 }
 
 /// Every session, newest first.

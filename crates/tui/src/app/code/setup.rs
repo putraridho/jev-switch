@@ -17,6 +17,8 @@ use jev_providers::application::provider_registry::{ProbeCache, Runtime};
 use jev_judgment::application::judge::Router;
 use jev_judgment::domain::thresholds::CODE_STRONG_THRESHOLD;
 use jev_turn::application::engine::Engine;
+use jev_turn::domain::outcomes::Outcomes;
+use jev_turn::infrastructure::audit;
 use jev_judgment::infrastructure::typesafe_http::TypeSafe;
 use crate::render as uifmt;
 
@@ -65,15 +67,51 @@ pub(super) async fn start_runtime(console: &Console, mode: ProbeMode) -> (Runtim
     started
 }
 
+/// What past turns came to (`Outcomes` from the audit log), worked out on a thread of its
+/// own. Reading a long audit log is the slowest step of start-up, and it needs nothing the run
+/// sets up after the settings are applied, so it starts first and overlaps the Jev client, the
+/// provider probe and the saved state; the engine waits for it in [`engine_for`]. The thread
+/// hands the outcomes over before it frees the entries, so that is off the critical path too.
+pub(super) struct PastOutcomes(std::sync::mpsc::Receiver<Outcomes>);
+
+impl PastOutcomes {
+    /// Start reading the audit log of this machine's state directory. Call it after the
+    /// layered settings reached the process environment (they can move the state directory).
+    pub(super) fn start() -> Self {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let load = move || {
+            let entries = Self::entries();
+            let _ = tx.send(Outcomes::from_entries(&entries));
+        };
+        if std::thread::Builder::new().name("past-outcomes".into()).spawn(load).is_ok() {
+            return Self(rx);
+        }
+        // No thread to be had: read it here, as start-up always did.
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let _ = tx.send(Outcomes::from_entries(&Self::entries()));
+        Self(rx)
+    }
+
+    fn entries() -> Vec<jev_shared::domain::audit::Entry> {
+        log::state_dir().map(|d| audit::read(&audit::path_in(&d))).unwrap_or_default()
+    }
+
+    /// The outcomes; none when the read could not finish.
+    fn wait(self) -> Outcomes {
+        self.0.recv().unwrap_or_default()
+    }
+}
+
 /// Settings come from the environment or `~/.jev-router.env`, like every other setting.
-/// `can_ask`: the console can put an approval question to a person
-/// ([`Console::can_ask`]); otherwise the CLIs run without the host prompt protocol.
-/// `can_question`: the console can also show the model's own questions
-/// ([`Console::can_question`]); only then is Claude's `AskUserQuestion` left on.
+/// `console`: whether it can put an approval question to a person ([`Console::can_ask`];
+/// otherwise the CLIs run without the host prompt protocol) and whether it can also show the
+/// model's own questions ([`Console::can_question`]; only then is Claude's `AskUserQuestion` left on).
+/// `past`: what past turns came to, loading since [`PastOutcomes::start`].
 /// `session`: what the last session left (`/mode`, `/model`, `/effort`, `/verify`,
 /// `/orchestrate`, `/provider`, `/thinking`) for an interactive session; a one-shot run
 /// nobody can answer passes `None` and starts from the flags and the environment alone.
-pub(super) fn engine_for(args: &Args, runtime: Runtime, router: Router, dir: PathBuf, can_ask: bool, can_question: bool, session: Option<Saved>) -> Engine {
+pub(super) fn engine_for(args: &Args, runtime: Runtime, router: Router, dir: PathBuf, console: &Console, session: Option<Saved>, past: PastOutcomes) -> Engine {
+    let (can_ask, can_question) = (console.can_ask(), console.can_question());
     let is_session = session.is_some();
     let saved = session.unwrap_or_default();
     let mut runtime = runtime;
@@ -93,7 +131,7 @@ pub(super) fn engine_for(args: &Args, runtime: Runtime, router: Router, dir: Pat
         .with_verify(verify, Some(checks.clone()), Some(checks))
         .with_verify_reuse(jev_orchestration::domain::orchestration_gate::env_choice(envfile::lookup("JEV_VERIFY_REUSE").as_deref()) == Some(true))
         .with_outcomes(
-            jev_turn::domain::outcomes::Outcomes::from_entries(&log::state_dir().map(|d| jev_turn::infrastructure::audit::read(&jev_turn::infrastructure::audit::path_in(&d))).unwrap_or_default()),
+            past.wait(),
             jev_orchestration::domain::orchestration_gate::env_choice(envfile::lookup("JEV_LEARNED_ROUTING").as_deref()) != Some(false),
         )
         .with_orch_setup(
@@ -113,4 +151,47 @@ pub(super) fn engine_for(args: &Args, runtime: Runtime, router: Router, dir: Pat
 
 pub(super) fn router_for(ts: TypeSafe) -> Router {
     Router::new(ts, 1.0).with_jev_timeout_from(&jev_shared::infrastructure::system_host::SystemHost).with_strong_threshold(envfile::lookup_f64("CODE_STRONG_THRESHOLD", CODE_STRONG_THRESHOLD))
+}
+
+#[cfg(test)]
+mod tests {
+    use jev_shared::domain::audit::{Entry, Event, Outcome, Surface};
+    use jev_turn::domain::outcomes::Outcomes;
+    use jev_turn::infrastructure::audit;
+
+    /// What [`super::PastOutcomes`] takes off start-up's critical path: reading a long audit
+    /// log into outcomes. `cargo test --release -p jev-tui past_outcomes_timing -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn past_outcomes_timing() {
+        let dir = jev_testkit::temp_folder::Dir::new();
+        let path = audit::path_in(dir.path());
+        let models = ["claude/opus", "codex/gpt-6", "gemini/pro", "grok/4", "deepseek/v4"];
+        for i in 0..20_000u64 {
+            let event = Event::Turn {
+                model: models[i as usize % models.len()].into(),
+                outcome: if i % 9 == 0 { Outcome::Failed } else { Outcome::Answered },
+                measurement: Default::default(),
+                elapsed_ms: 4_000 + i % 3_000,
+                in_tokens: 20_000 + i,
+                out_tokens: 900,
+                prompt: format!("fix the failing test in src/module_{i}.rs and explain why it broke"),
+                cached_tokens: 12_000,
+                context_tokens: 30_000,
+                tool_calls: 7,
+                verdict: None,
+                quality: Default::default(),
+                why: None,
+                surface: Surface::Tui,
+            };
+            audit::append(&path, &Entry { ts_ms: 1_700_000_000_000 + i * 60_000, project: "/home/someone/project".into(), event });
+        }
+        let mut best = std::time::Duration::MAX;
+        for _ in 0..5 {
+            let t = std::time::Instant::now();
+            std::hint::black_box(Outcomes::from_entries(&audit::read(&path)));
+            best = best.min(t.elapsed());
+        }
+        println!("20000-turn audit log into outcomes: {best:?}");
+    }
 }

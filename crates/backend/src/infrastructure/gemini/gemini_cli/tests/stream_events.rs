@@ -93,3 +93,48 @@ fn consumption_requires_numeric_input_and_output_but_zero_is_reported() {
             assert!(b.parse_line(r#"{"event":"unknown"}"#).is_empty());
         }
     }
+
+#[test]
+fn a_message_reads_the_same_from_a_line_as_from_its_value() {
+    let lines = [
+        r#"{"type":"init","session_id":"s1"}"#,
+        r#"{"type":"message","role":"assistant","content":"plain ","delta":true}"#,
+        r#"{"type":"message","role":"assistant","content":"esc\n\"q\" é","delta":true}"#,
+        r#"{"type":"message","role":"assistant","content":"","delta":true}"#,
+        r#"{"type":"message","role":"assistant","content":"whole"}"#,
+        r#"{"type":"message","role":"assistant","content":"str delta","delta":"true"}"#,
+        r#"{"type":"message","role":"user","content":"question","delta":true}"#,
+        r#"{"type":"message","role":7,"content":"odd role","delta":true}"#,
+        r#"{"type":"message","role":"assistant","content":7,"delta":true}"#,
+        r#"{"type":"message","role":"assistant","delta":true}"#,
+        r#"{"type":"message","role":"assistant","content":"a","content":"dup","delta":true}"#,
+        r#"{"type":"tool_use","role":"assistant","content":"x","tool_name":"read_file","parameters":{"file_path":"/a"}}"#,
+        r#"{"type":"message","role":"assistant","content":"after","delta":true}"#,
+        r#"["message","assistant","as an array",true]"#,
+        r#"not json"#,
+        r#"{"type":"result","status":"success","stats":{"input_tokens":1,"output_tokens":2}}"#,
+    ];
+    let (by_line, by_value) = (gemini(), gemini());
+    for line in lines {
+        let from_value = serde_json::from_str::<Value>(line).map(|ev| by_value.gemini_events(&ev)).unwrap_or_default();
+        assert_eq!(by_line.parse_line(line), from_value, "{line}");
+    }
+}
+
+#[test]
+#[ignore]
+fn time_gemini_stream() {
+    let lines: Vec<String> = (0..50_000)
+        .map(|i| serde_json::json!({"type":"message","timestamp":"2026-11-17T10:00:02.100Z","role":"assistant","content":format!("word {i} with \"quotes\" and more text "),"delta":true}).to_string())
+        .collect();
+    let best = |parse: &dyn Fn(&GeminiBackend, &str) -> Vec<Event>| (0..5).map(|_| {
+        let cli = gemini();
+        let t = std::time::Instant::now();
+        let n: usize = lines.iter().map(|l| parse(&cli, l).len()).sum();
+        assert_eq!(n, 50_000);
+        t.elapsed()
+    }).min().unwrap();
+    let by_value = best(&|cli, l| serde_json::from_str::<Value>(l).map(|ev| cli.gemini_events(&ev)).unwrap_or_default());
+    let by_line = best(&|cli, l| cli.parse_line(l));
+    println!("50k gemini message lines: as Value {by_value:?}, borrowed {by_line:?}");
+}

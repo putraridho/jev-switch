@@ -75,7 +75,7 @@ impl Backend for DeepSeekBackend {
     }
 
     fn parse_line(&self, line: &str) -> Vec<Event> {
-        serde_json::from_str(line).map(|ev| self.acp().parse(&ev)).unwrap_or_default()
+        self.acp().parse_line(line)
     }
 
     fn interactive(&self) -> bool {

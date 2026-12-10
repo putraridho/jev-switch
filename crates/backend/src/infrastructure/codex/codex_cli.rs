@@ -103,16 +103,11 @@ impl CodexBackend {
         self
     }
 
-    /// The size of the thread's last request, when its rollout records one.
-    fn last_request_tokens(&self, thread_id: Option<&str>) -> Option<u64> {
-        super::codex_context::context_tokens_in(self.sessions_dir.as_deref()?, thread_id?)
+    /// What the rollout records about the thread's last request: its size and the window
+    /// Codex reported for the model that served it. One read of the rollout gives both.
+    fn last_request(&self, thread_id: Option<&str>) -> Option<super::codex_context::RequestFacts> {
+        super::codex_context::latest_request(self.sessions_dir.as_deref()?, thread_id?)
     }
-
-    /// The window Codex reported for the model that served the thread's last request.
-    fn reported_window(&self, thread_id: Option<&str>) -> Option<u32> {
-        Usage::narrow(super::codex_context::window_tokens_in(self.sessions_dir.as_deref()?, thread_id?))
-    }
-
 
     /// A poisoned lock only means another thread panicked mid-update; the state is
     /// plain data and the next `thread.started` resets it, so keep going.
@@ -170,8 +165,9 @@ impl Backend for CodexBackend {
                     let state = self.state();
                     (state.answer.clone(), state.thread_id.clone())
                 };
-                let last_request = self.last_request_tokens(session_id.as_deref());
-                let window = self.reported_window(session_id.as_deref());
+                let facts = self.last_request(session_id.as_deref());
+                let last_request = facts.map(|f| f.input_tokens);
+                let window = Usage::narrow(facts.and_then(|f| f.window_tokens));
                 vec![Event::Finished(Finish { text, session_id, usage: usage_of(&ev["usage"], last_request, window) })]
             }
             Some("turn.failed") => vec![Event::Failed { message: failure_message(&ev) }],

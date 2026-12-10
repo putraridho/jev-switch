@@ -214,12 +214,22 @@ impl Guards {
         Ok(Restricted { usable: current, notes, blocked })
     }
 
+    /// The privacy policy's verdict on `text` (and the `attached` files). With no rules no
+    /// path in it can matter, so the text is not scanned for paths: that scan is most of the
+    /// cost of checking a long catch-up or handoff, for a verdict that is the same either way.
+    fn check(&self, root: &Path, text: &str, attached: &[std::path::PathBuf]) -> Verdict {
+        if self.privacy.rule_count() == 0 {
+            return self.privacy.check(root, "", &[], self.home.as_deref());
+        }
+        self.privacy.check(root, text, attached, self.home.as_deref())
+    }
+
     /// The privacy policy's verdict on this turn: the prompt, and for each provider that is
     /// behind, the catch-up it would get with it.
     pub fn verdict(&self, turn: &TurnFacts) -> Verdict {
-        let mut verdict = self.privacy.check(turn.root, turn.prompt, turn.attached, self.home.as_deref());
+        let mut verdict = self.check(turn.root, turn.prompt, turn.attached);
         for (provider, text) in turn.catch_ups {
-            let theirs = self.privacy.check(turn.root, &format!("{text}\n{}", turn.prompt), turn.attached, self.home.as_deref());
+            let theirs = self.check(turn.root, &format!("{text}\n{}", turn.prompt), turn.attached);
             verdict.take_denial(*provider, &theirs);
         }
         verdict
@@ -244,7 +254,7 @@ impl Guards {
     /// have it). The Jev classifier is a cloud service too, so it is not asked otherwise.
     pub fn may_leave(&self, root: &Path, text: &str, attached: &[std::path::PathBuf]) -> bool {
         use crate::domain::privacy::{locality, Locality};
-        let verdict = self.privacy.check(root, text, attached, self.home.as_deref());
+        let verdict = self.check(root, text, attached);
         jev_shared::ALL_PROVIDERS.into_iter().filter(|p| locality(*p) == Locality::Cloud).any(|p| verdict.permits(p))
     }
 
@@ -263,7 +273,7 @@ impl Guards {
     /// waits as a turn of its own, where routing decides), else with its secrets blanked and
     /// the audit log told, as for a prompt.
     pub fn steer_text(&self, root: &Path, text: &str, provider: ProviderId, model: &str, now_ms: u64) -> Option<String> {
-        self.privacy.check(root, text, &[], self.home.as_deref()).permits(provider).then(|| self.outgoing(text, provider, model, now_ms).prompt)
+        self.check(root, text, &[]).permits(provider).then(|| self.outgoing(text, provider, model, now_ms).prompt)
     }
 
     /// `text` with its secrets blanked as a prompt's are, nothing audited (for a file a model
@@ -274,7 +284,7 @@ impl Guards {
 
     /// Whether the privacy policy lets `text` go to `provider` (nothing is audited or changed).
     pub fn text_permitted(&self, root: &Path, text: &str, provider: ProviderId) -> bool {
-        self.privacy.check(root, text, &[], self.home.as_deref()).permits(provider)
+        self.check(root, text, &[]).permits(provider)
     }
 
     /// Note in the audit log that the policy kept the prompt from providers.

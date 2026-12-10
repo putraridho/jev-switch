@@ -1,8 +1,13 @@
 //! Claude Code's stream-json output, one event kind at a time.
 
+use std::borrow::Cow;
+
+use serde::de::IgnoredAny;
+use serde::Deserialize;
 use serde_json::Value;
 
 use super::tool_summary::tool_summary;
+use crate::infrastructure::json_object::Object;
 use crate::infrastructure::usage_measurement::measurement_of;
 use crate::{Event, Finish, PlanUsage, PlanWindow, Usage};
 use jev_shared::domain::limit_notice::is_limit_message;
@@ -77,15 +82,60 @@ pub(super) fn assistant_events(ev: &Value) -> Vec<Event> {
 /// text deltas: a subagent's text, thinking and tool input stay out. The whole message still
 /// arrives as `assistant` and is what the turn commits.
 pub(super) fn stream_delta(ev: &Value) -> Vec<Event> {
-    if !ev["parent_tool_use_id"].is_null() {
-        return Vec::new();
-    }
     let inner = &ev["event"];
-    if inner["type"] != "content_block_delta" || inner["delta"]["type"] != "text_delta" {
+    let is_text = inner["type"] == "content_block_delta" && inner["delta"]["type"] == "text_delta";
+    answer_delta(ev["parent_tool_use_id"].is_null(), is_text, inner["delta"]["text"].as_str().unwrap_or(""))
+}
+
+/// The answer text a `stream_event` adds: only a text delta of the main agent's own message
+/// (a subagent's carries its `parent_tool_use_id`), and only when it has text.
+fn answer_delta(main_agent: bool, is_text: bool, text: &str) -> Vec<Event> {
+    if !main_agent || !is_text || text.is_empty() {
         return Vec::new();
     }
-    let text = inner["delta"]["text"].as_str().unwrap_or("");
-    (!text.is_empty()).then(|| Event::TextDelta(text.to_string())).into_iter().collect()
+    vec![Event::TextDelta(text.to_string())]
+}
+
+/// A `stream_event` line read straight into borrowed fields: deltas are most of a turn's lines,
+/// and this costs a fraction of a full [`Value`] tree. `None` for any other line, and for any
+/// shape the borrowed read does not take (an escaped `type`, a duplicate key, a field of
+/// another type), which [`stream_delta`] then reads from the line's [`Value`] instead.
+pub(super) fn stream_delta_line(line: &str) -> Option<Vec<Event>> {
+    let Object(StreamLine { kind, parent_tool_use_id, event }) = serde_json::from_str(line).ok()?;
+    if kind != "stream_event" {
+        return None;
+    }
+    let Some(Object(event)) = event else { return Some(Vec::new()) };
+    let delta = event.delta.map(|Object(d)| d);
+    let is_text = event.kind == Some("content_block_delta") && delta.as_ref().is_some_and(|d| d.kind == Some("text_delta"));
+    let text = delta.as_ref().and_then(|d| d.text.as_deref()).unwrap_or("");
+    Some(answer_delta(parent_tool_use_id.is_none(), is_text, text))
+}
+
+#[derive(Deserialize)]
+struct StreamLine<'a> {
+    #[serde(rename = "type")]
+    kind: &'a str,
+    /// `None` when null or absent, the only case [`stream_delta`] reads as the main agent's.
+    parent_tool_use_id: Option<IgnoredAny>,
+    #[serde(borrow)]
+    event: Option<Object<StreamInner<'a>>>,
+}
+
+#[derive(Deserialize)]
+struct StreamInner<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Option<&'a str>,
+    #[serde(borrow)]
+    delta: Option<Object<StreamDelta<'a>>>,
+}
+
+#[derive(Deserialize)]
+struct StreamDelta<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Option<&'a str>,
+    #[serde(borrow)]
+    text: Option<Cow<'a, str>>,
 }
 
 fn lines_of(v: &Value) -> Vec<String> {

@@ -19,6 +19,16 @@ use super::turns::{ReqEnd, Turns};
 /// Cap on the text a tap keeps while parsing; usage fields are tiny, content is not.
 const TAP_BUF_MAX: usize = 8 * 1024 * 1024;
 
+/// How Anthropic starts the `content_block_delta` events that make up nearly all of
+/// a stream; they carry nothing the tap records.
+const DELTA_PREFIX: &[u8] = br#"{"type":"content_block_delta""#;
+
+/// Whether an SSE `data:` payload is a content delta, judged from its first bytes so
+/// the thousands of them in an answer are skipped without being parsed.
+fn is_text_delta(data: &[u8]) -> bool {
+    data.starts_with(DELTA_PREFIX)
+}
+
 /// One usage record per /v1/messages request. Writes a line when the response ends
 /// or is dropped, so aborted requests are logged too, with `complete: false`.
 pub struct UsageTap {
@@ -119,18 +129,37 @@ impl UsageTap {
             }
             return;
         }
-        self.buf.extend_from_slice(chunk);
-        while let Some(i) = self.buf.iter().position(|&b| b == b'\n') {
-            let line: Vec<u8> = self.buf.drain(..=i).collect();
+        // Scan whole lines with a moving cursor, then keep only the unfinished tail. With
+        // no tail left from the last chunk, the chunk is read where it is, not copied.
+        let mut buf = std::mem::take(&mut self.buf);
+        let carried = !buf.is_empty();
+        if carried {
+            buf.extend_from_slice(chunk);
+        }
+        let text: &[u8] = if carried { &buf } else { chunk };
+        let mut start = 0;
+        while let Some(n) = text[start..].iter().position(|&b| b == b'\n') {
+            let line = &text[start..start + n];
+            start += n + 1;
             if let Some(data) = line.strip_prefix(b"data:") {
-                if let Ok(ev) = serde_json::from_slice::<Value>(data.trim_ascii()) {
+                let data = data.trim_ascii();
+                if is_text_delta(data) {
+                    continue;
+                }
+                if let Ok(ev) = serde_json::from_slice::<Value>(data) {
                     self.event(&ev);
                 }
             }
         }
-        if self.buf.len() > TAP_BUF_MAX {
-            self.buf.clear();
+        if carried {
+            buf.drain(..start);
+        } else {
+            buf.extend_from_slice(&chunk[start..]);
         }
+        if buf.len() > TAP_BUF_MAX {
+            buf.clear();
+        }
+        self.buf = buf;
     }
 
     /// Merge `usage` into the record. `message_delta` repeats and updates the counts.
@@ -269,5 +298,89 @@ mod tests {
         t.encoded = Some("gzip".into());
         t.feed(b"\x1f\x8b garbage");
         assert!(t.usage.is_empty() && t.buf.is_empty());
+    }
+
+    /// A realistic Anthropic SSE answer of about `size` bytes: mostly text deltas.
+    fn sse_stream(size: usize) -> String {
+        let mut s = String::from("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_01\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":1200,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":9000,\"output_tokens\":1}}}\n\n");
+        s.push_str("event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n");
+        s.push_str("event: ping\ndata: {\"type\": \"ping\"}\n\n");
+        let mut i = 0;
+        while s.len() < size {
+            s.push_str(&format!("event: content_block_delta\ndata: {{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{{\"type\":\"text_delta\",\"text\":\"word {i} and \\\"quoted\\\" more text\"}}}}\n\n"));
+            i += 1;
+        }
+        s.push_str("event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n");
+        s.push_str("event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Read\",\"input\":{}}}\n\n");
+        s.push_str("event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\": \\\"a\\\"}\"}}\n\n");
+        s.push_str("event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":4321}}\n\n");
+        s.push_str("event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n");
+        s
+    }
+
+    /// The tap's SSE parsing before line cursors and delta skipping: every `data:` line
+    /// parsed as a `Value`, each line drained into its own `Vec`.
+    fn feed_before(t: &mut UsageTap, chunk: &[u8]) {
+        t.buf.extend_from_slice(chunk);
+        while let Some(i) = t.buf.iter().position(|&b| b == b'\n') {
+            let line: Vec<u8> = t.buf.drain(..=i).collect();
+            if let Some(data) = line.strip_prefix(b"data:") {
+                if let Ok(ev) = serde_json::from_slice::<Value>(data.trim_ascii()) {
+                    t.event(&ev);
+                }
+            }
+        }
+        if t.buf.len() > TAP_BUF_MAX {
+            t.buf.clear();
+        }
+    }
+
+    fn summary(t: &UsageTap) -> String {
+        format!("{:?} {:?} {:?} {:?} {:?} {:?} {:?} {} {:?}", t.usage, t.message_id, t.model, t.stop_reason, t.blocks, t.tools_called, t.error, t.stopped, t.buf)
+    }
+
+    #[test]
+    fn feed_reads_what_full_parsing_read() {
+        let mut streams = vec![sse_stream(4 * 1024)];
+        // Spaced deltas (not skipped by prefix, still parsed), a delta-looking error, CRLF lines, an unterminated tail.
+        streams.push(format!("{}data: {{\"type\": \"content_block_delta\",\"index\":0}}\r\ndata: {{\"type\":\"error\",\"error\":{{\"type\":\"overloaded_error\",\"message\":\"busy\"}}}}\r\ndata: {{\"type\":\"message_st", sse_stream(1024)));
+        for stream in &streams {
+            for size in [1, 7, 64, 300, 16 * 1024] {
+                let (mut before, mut after) = (tap(), tap());
+                before.sse = true;
+                after.sse = true;
+                for chunk in stream.as_bytes().chunks(size) {
+                    feed_before(&mut before, chunk);
+                    after.feed(chunk);
+                }
+                assert_eq!(summary(&before), summary(&after), "chunk size {size}");
+            }
+        }
+    }
+
+    /// `cargo test --release -p jev-gateway feed_timing -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn feed_timing() {
+        let stream = sse_stream(200 * 1024);
+        // Upstream chunks are mostly one event each; a slow client sees them batched.
+        let events: Vec<&[u8]> = stream.as_bytes().split_inclusive(|&b| b == b'\n').collect();
+        let batched: Vec<&[u8]> = stream.as_bytes().chunks(16 * 1024).collect();
+        for (name, chunks) in [("one event per chunk", &events), ("16 KB chunks", &batched)] {
+            for (label, before) in [("before", true), ("after", false)] {
+                let mut best = std::time::Duration::MAX;
+                for _ in 0..50 {
+                    let mut t = tap();
+                    t.sse = true;
+                    let start = Instant::now();
+                    for chunk in chunks {
+                        if before { feed_before(&mut t, chunk) } else { t.feed(chunk) }
+                    }
+                    best = best.min(start.elapsed());
+                    assert!(t.stopped && t.tools_called == ["Read"]);
+                }
+                eprintln!("feed 200 KB SSE, {name}, {label}: best {best:?}");
+            }
+        }
     }
 }

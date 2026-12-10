@@ -26,6 +26,8 @@ pub struct GitWorktrees {
     /// The top level of the repository: workers start there, and merges apply there.
     repo: PathBuf,
     root: PathBuf,
+    /// The main tree's index file, found on the first apply (`index_path`).
+    index: std::sync::OnceLock<PathBuf>,
 }
 
 impl GitWorktrees {
@@ -38,7 +40,7 @@ impl GitWorktrees {
                 dir.display()
             )
         )?;
-        Ok(Self { repo: PathBuf::from(top.trim()), root })
+        Ok(Self { repo: PathBuf::from(top.trim()), root, index: std::sync::OnceLock::new() })
     }
 }
 

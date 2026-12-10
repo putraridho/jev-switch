@@ -66,8 +66,14 @@ impl SavedSession {
 
     /// Is this too old to offer at time `now_ms`?
     pub fn expired(&self, now_ms: u64) -> bool {
-        now_ms.saturating_sub(self.saved_ms) > SAVED_MAX_AGE_MS
+        saved_too_long_ago(self.saved_ms, now_ms)
     }
+}
+
+/// Is a session saved at `saved_ms` too old to offer at time `now_ms`? (Read from the
+/// save time alone, so a store can tell without reading the session.)
+pub fn saved_too_long_ago(saved_ms: u64, now_ms: u64) -> bool {
+    now_ms.saturating_sub(saved_ms) > SAVED_MAX_AGE_MS
 }
 
 /// One saved session as the `/resume` list shows it.

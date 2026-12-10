@@ -12,6 +12,7 @@ mod permission;
 mod runner;
 mod session;
 mod tool_rows;
+mod perf;
 
 pub(super) fn request(mode: Mode, session: Option<&str>) -> TurnRequest {
     TurnRequest {

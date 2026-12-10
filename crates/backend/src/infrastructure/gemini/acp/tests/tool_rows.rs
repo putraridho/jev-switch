@@ -68,3 +68,48 @@ fn a_call_that_finishes_after_a_newer_one_started_reports_no_result_on_the_wrong
     let own = acp.parse(&update(json!({"sessionUpdate":"tool_call_update","toolCallId":"b","status":"completed"})));
     assert_eq!(own, vec![Event::ToolResult { ok: true, text: String::new(), exit: None }]);
 }
+
+#[test]
+fn a_diff_leaves_out_shared_lines_as_a_line_by_line_scan_would() {
+    use super::super::tool_row::tool_row_diff;
+    let scan = |side: &str, other: &str| -> Vec<String> {
+        let other: Vec<&str> = other.lines().collect();
+        side.lines().filter(|l| !other.contains(l)).map(String::from).collect()
+    };
+    let texts = ["", "a", "a\nb\nb\nc", "b\na\n\nb\nd\n", "x\r\ny\nx", "c\nc\na", "\n\n\nz"];
+    for old in texts {
+        for new in texts {
+            let call = json!({"content":[{"type":"diff","path":"/p","oldText":old,"newText":new}]});
+            let (_, removed, added) = tool_row_diff(&call).unwrap();
+            assert_eq!((removed, added), (scan(old, new), scan(new, old)), "{old:?} -> {new:?}");
+        }
+    }
+}
+
+#[test]
+fn an_answer_chunk_reads_the_same_from_a_line_as_from_its_value() {
+    let lines = [
+        r#"{"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"plain "}}}}"#,
+        r#"{"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"esc\n\"q\" é"}}}}"#,
+        r#"{"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":""}}}}"#,
+        r#"{"method":"session/update","params":{"sessionId":"other","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"elsewhere"}}}}"#,
+        r#"{"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"image","data":"x"}}}}"#,
+        r#"{"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":7}}}}"#,
+        r#"{"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"a","text":"dup"}}}}"#,
+        r#"{"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"hmm"}}}}"#,
+        r#"{"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"c","name":"run_command","rawInput":{"CommandLine":"ls"}}}}"#,
+        r#"{"method":"other/thing","id":9,"params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"no"}}}}"#,
+        r#"["session/update",["s",["agent_message_chunk",["text","as arrays"]]]]"#,
+        r#"{"method":"session/update","params":{"sessionId":"s","update":["agent_message_chunk",{"type":"text","text":"array"}]}}"#,
+        r#"not json"#,
+    ];
+    let (mut by_line, mut by_value) = (Acp::default(), Acp::default());
+    setup(&mut by_line, Mode::Auto, None);
+    setup(&mut by_value, Mode::Auto, None);
+    for line in lines {
+        let from_value = serde_json::from_str::<Value>(line).map(|ev| by_value.parse(&ev)).unwrap_or_default();
+        assert_eq!(by_line.parse_line(line), from_value, "{line}");
+        assert_eq!(by_line.drain(), by_value.drain(), "{line}");
+    }
+    assert_eq!(by_line.parse_line(r#"{"id":5,"result":{"stopReason":"end_turn"}}"#), by_value.parse(&json!({"id":5,"result":{"stopReason":"end_turn"}})));
+}

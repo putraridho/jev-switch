@@ -19,7 +19,7 @@ use crate::domain::request_signals::project_of;
 use crate::domain::haiku_adaptation::haiku_declined;
 use crate::infrastructure::anthropic_wire::set_model;
 use crate::infrastructure::auxiliary_cooldown::retry_after;
-use crate::infrastructure::haiku_adaptation::adapt_for_haiku;
+use crate::infrastructure::haiku_adaptation::haiku_body;
 use crate::infrastructure::prefix_fingerprint::observe_request;
 use crate::infrastructure::prompt_text::{last_user_prompt, recent_context};
 use crate::infrastructure::request_signals::{find_cwd, request_params};
@@ -99,13 +99,10 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
             if p.model == MODEL_CHEAP {
                 fallback = Some(set_model(&bytes, MODEL_MID));
             }
-            bytes = set_model(&bytes, p.model);
-            if let (MODEL_CHEAP, Some(j)) = (p.model, &json) {
-                let mut adapted = j.clone();
-                adapted["model"] = Value::String(MODEL_CHEAP.into());
-                adapt_for_haiku(&mut adapted);
-                bytes = serde_json::to_vec(&adapted).map(Bytes::from).unwrap_or(bytes);
-                for_haiku = true;
+            // A Haiku body is re-serialised from `json` once the usage record has read it.
+            for_haiku = p.model == MODEL_CHEAP && json.is_some();
+            if !for_haiku {
+                bytes = set_model(&bytes, p.model);
             }
         }
         tap = app.usage_path.clone().map(|path| {
@@ -126,7 +123,6 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
                     "client": header(&parts.headers, "user-agent"),
                     "messages": j.and_then(|j| j.get("messages")).and_then(Value::as_array).map(Vec::len),
                     "tools": j.and_then(|j| j.get("tools")).and_then(Value::as_array).map(Vec::len),
-                    "req_bytes": bytes.len(),
                     "prefix": j.map(|j| observe_request(&tracking.prefix, &meta.session, match meta.class.as_str() { "main" | "auxiliary" | "subagent" => &meta.class, _ => "other" }, j)),
                 }),
                 tracking.turns.clone(),
@@ -135,6 +131,12 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
                 meta.class.clone(),
             )
         });
+        if let (true, Some(j)) = (for_haiku, json) {
+            bytes = haiku_body(j, MODEL_CHEAP, bytes.len()).map(Bytes::from).unwrap_or_else(|_| set_model(&bytes, MODEL_CHEAP));
+        }
+        if let Some(t) = &mut tap {
+            t.set("req_bytes", json!(bytes.len()));
+        }
     }
 
     let logged = tap.is_some();
@@ -258,5 +260,87 @@ mod tests {
         headers.remove("x-api-key");
         headers.insert("authorization", "Bearer token".parse().unwrap());
         assert!(should_route_messages(&Method::POST, "/v1/messages", &headers));
+    }
+
+    /// A realistic ~2 MB Claude Code request: system prompt with the project directory,
+    /// 40 tools with schemas, 300 messages of tool calls and results, a reminder-laden prompt.
+    fn big_request() -> Vec<u8> {
+        let filler = |n: usize, seed: usize| (0..n).map(|i| format!("line {seed}-{i}: fn main() {{ println!(\"héllo \\\"q\\\"\"); }}\n")).collect::<String>();
+        let tools: Vec<Value> = (0..40).map(|i| json!({"name": format!("Tool{i}"), "description": filler(20, i), "input_schema": {"type": "object", "properties": {"a": {"type": "string", "description": filler(5, i)}}}})).collect();
+        let mut messages = vec![json!({"role": "user", "content": [{"type": "text", "text": "<system-reminder>ctx</system-reminder>\nfix the upload route"}]})];
+        for i in 0..150 {
+            messages.push(json!({"role": "assistant", "content": [{"type": "text", "text": "Let me look."}, {"type": "tool_use", "id": format!("t{i}"), "name": "Read", "input": {"file_path": format!("/src/f{i}.rs")}}]}));
+            messages.push(json!({"role": "user", "content": [{"type": "tool_result", "tool_use_id": format!("t{i}"), "content": filler(160, i)}]}));
+        }
+        messages.push(json!({"role": "system", "content": "mid-conversation note"}));
+        messages.push(json!({"role": "user", "content": [{"type": "text", "text": "<system-reminder>todo list</system-reminder>"}, {"type": "text", "text": "now add a test for it"}]}));
+        let req = json!({
+            "model": "jev-code", "max_tokens": 32000, "stream": true, "temperature": 1,
+            "thinking": {"type": "adaptive"}, "context_management": {"edits": [{"type": "clear_thinking_20251015", "keep": "all"}]},
+            "output_config": {"effort": "high"}, "metadata": {"user_id": "u"},
+            "system": [{"type": "text", "text": "You are Claude Code."}, {"type": "text", "text": format!("{}\n# Environment\n - Primary working directory: /home/u/app\n", filler(300, 0)), "cache_control": {"type": "ephemeral"}}],
+            "tools": tools, "messages": messages,
+        });
+        // Claude Code puts "model" first; serde_json sorts keys, so splice it to the front as sent.
+        let body = serde_json::to_string(&req).unwrap().replacen(",\"model\":\"jev-code\"", "", 1);
+        format!("{{\"model\":\"jev-code\",{}", &body[1..]).into_bytes()
+    }
+
+    /// `cargo test --release -p jev-gateway bench_forward_body -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn bench_forward_body() {
+        let bytes = Bytes::from(big_request());
+        let best = |name: &str, f: &mut dyn FnMut()| {
+            let mut best = std::time::Duration::MAX;
+            for _ in 0..20 {
+                let t = Instant::now();
+                f();
+                best = best.min(t.elapsed());
+            }
+            eprintln!("{name:<28} {best:?}");
+        };
+        eprintln!("request bytes: {}", bytes.len());
+        let json: Value = serde_json::from_slice(&bytes).unwrap();
+        best("parse Value", &mut || drop(std::hint::black_box(serde_json::from_slice::<Value>(&bytes).unwrap())));
+        best("last_user_prompt", &mut || drop(std::hint::black_box(last_user_prompt(&json))));
+        best("recent_context", &mut || drop(std::hint::black_box(recent_context(&json))));
+        best("find_cwd", &mut || drop(std::hint::black_box(find_cwd(&json))));
+        best("request_params", &mut || drop(std::hint::black_box(request_params(&json))));
+        best("set_model x2", &mut || {
+            std::hint::black_box(set_model(&bytes, MODEL_MID));
+            std::hint::black_box(set_model(&bytes, MODEL_CHEAP));
+        });
+        let old_set_model = |m: &str| {
+            let needle = "\"model\":\"jev-code\"";
+            let text = String::from_utf8_lossy(&bytes);
+            let i = text.find(needle).unwrap();
+            let mut out = String::with_capacity(text.len());
+            out.push_str(&text[..i]);
+            out.push_str(&format!("\"model\":\"{m}\""));
+            out.push_str(&text[i + needle.len()..]);
+            Bytes::from(out)
+        };
+        best("OLD set_model x2", &mut || {
+            std::hint::black_box(old_set_model(MODEL_MID));
+            std::hint::black_box(old_set_model(MODEL_CHEAP));
+        });
+        best("plain copy", &mut || drop(std::hint::black_box(bytes.to_vec())));
+        best("OLD haiku path total", &mut || {
+            let routed = old_set_model(MODEL_CHEAP);
+            let mut adapted = json.clone();
+            adapted["model"] = Value::String(MODEL_CHEAP.into());
+            crate::infrastructure::haiku_adaptation::adapt_for_haiku(&mut adapted);
+            drop(std::hint::black_box(serde_json::to_vec(&adapted).map(Bytes::from).unwrap_or(routed)));
+        });
+        // The request is moved in, so each run gets its own copy, made outside the timing.
+        let mut best_body = std::time::Duration::MAX;
+        for _ in 0..20 {
+            let owned = json.clone();
+            let t = Instant::now();
+            drop(std::hint::black_box(haiku_body(owned, MODEL_CHEAP, bytes.len()).map(Bytes::from)));
+            best_body = best_body.min(t.elapsed());
+        }
+        eprintln!("{:<28} {best_body:?}", "haiku path total");
     }
 }

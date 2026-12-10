@@ -68,37 +68,59 @@ pub fn allowed_by(rules: &[String], tool: &str, command: Option<&str>) -> bool {
     if tool != "Bash" {
         return false;
     }
-    let specs: Vec<&str> = rules.iter().filter_map(|r| r.strip_prefix("Bash(")?.strip_suffix(')')).collect();
+    let specs = || rules.iter().filter_map(|r| r.strip_prefix("Bash(")?.strip_suffix(')'));
     let Some(command) = command else { return false };
+    if specs().next().is_none() {
+        return false;
+    }
     let Ok(segments) = split_chain(command) else { return false };
-    !specs.is_empty()
-        && segments.iter().all(|segment| {
-            let words: Vec<&str> = segment.iter().map(|w| w.text.as_str()).collect();
-            specs.iter().any(|spec| bash_spec_matches(spec, &words))
-        })
+    let mut words: Vec<&str> = Vec::new();
+    let mut joined = String::new();
+    segments.iter().all(|segment| {
+        words.clear();
+        words.extend(segment.iter().map(|w| w.text.as_str()));
+        joined.clear();
+        specs().any(|spec| bash_spec_matches(spec, &words, &mut joined))
+    })
 }
 
 /// One simple command's words against the part of a `Bash(...)` rule in parentheses.
-fn bash_spec_matches(spec: &str, words: &[&str]) -> bool {
+/// `joined` caches the words joined by spaces for the wildcard form: empty until a wildcard
+/// rule first needs it, then reused by the rest of the rules for this command.
+fn bash_spec_matches(spec: &str, words: &[&str], joined: &mut String) -> bool {
     if let Some(prefix) = spec.strip_suffix(":*") {
-        let want: Vec<&str> = prefix.split_whitespace().collect();
-        return !want.is_empty() && words.len() >= want.len() && words[..want.len()] == want[..];
+        let mut want = prefix.split_whitespace().peekable();
+        if want.peek().is_none() {
+            return false;
+        }
+        let mut have = words.iter();
+        return want.all(|w| have.next() == Some(&w));
     }
     if spec.contains('*') {
-        return wildcard_matches(spec, &words.join(" "));
+        if joined.is_empty() && !words.is_empty() {
+            for (i, word) in words.iter().enumerate() {
+                if i > 0 {
+                    joined.push(' ');
+                }
+                joined.push_str(word);
+            }
+        }
+        return wildcard_matches(spec, joined);
     }
     spec.split_whitespace().eq(words.iter().copied())
 }
 
 /// `*` matches any run of characters (spaces too); everything else matches itself.
+/// `pattern` holds at least one `*`.
 fn wildcard_matches(pattern: &str, text: &str) -> bool {
-    let parts: Vec<&str> = pattern.split('*').collect();
-    let (first, last) = (parts[0], parts[parts.len() - 1]);
+    let mut parts = pattern.split('*');
+    let first = parts.next().unwrap_or("");
+    let last = parts.next_back().unwrap_or("");
     if !text.starts_with(first) || text.len() < first.len() + last.len() || !text[first.len()..].ends_with(last) {
         return false;
     }
     let mut rest = &text[first.len()..text.len() - last.len()];
-    for part in &parts[1..parts.len() - 1] {
+    for part in parts {
         match rest.find(part) {
             Some(at) => rest = &rest[at + part.len()..],
             None => return false,

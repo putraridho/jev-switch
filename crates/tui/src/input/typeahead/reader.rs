@@ -19,18 +19,23 @@ use crate::console::terminal_ui::Console;
 const ESC_WAIT_MS: i32 = 40;
 
 /// Apply one chunk of input to the draft through the console; true when Esc was pressed.
+/// The field is redrawn once for the chunk, with the draft as the chunk leaves it: a pasted
+/// block of many lines is one redraw, not one per line (each redraw lays out the whole draft).
 #[cfg(any(test, unix, windows))]
 pub(super) fn handle_chunk(console: &Console, draft: &mut Draft, chunk: &[u8]) -> bool {
     let mut esc = false;
+    let mut changed = false;
     for key in keys(chunk) {
         match draft.apply(key) {
             Effect::Nothing => {}
-            Effect::Changed => console.set_draft(&draft.text),
+            Effect::Changed => changed = true,
             Effect::Queued(message) => {
+                changed = false;
                 console.set_draft("");
                 console.queue_message(message, false);
             }
             Effect::Stop(message) => {
+                changed = false;
                 console.set_draft("");
                 if let Some(m) = message {
                     console.queue_message(m, true);
@@ -38,6 +43,9 @@ pub(super) fn handle_chunk(console: &Console, draft: &mut Draft, chunk: &[u8]) -
                 esc = true;
             }
         }
+    }
+    if changed {
+        console.set_draft(&draft.text);
     }
     esc
 }

@@ -27,6 +27,10 @@ use crate::domain::turn_request::TurnRequest;
 /// After the CLI has answered or died, how long to wait for it to be reaped.
 const REAP_WAIT: Duration = Duration::from_secs(2);
 
+/// How much of the CLI's stdout one read takes: a Linux pipe's whole capacity, so a busy CLI
+/// is drained in a few large reads rather than many 8 KiB ones.
+const STDOUT_BUFFER: usize = 64 << 10;
+
 /// Wait for the child to be reaped, killing it if it will not exit.
 async fn reap(child: &mut Child) -> Option<std::process::ExitStatus> {
     match tokio::time::timeout(REAP_WAIT, child.wait()).await {
@@ -126,7 +130,7 @@ async fn run_child(
     let mut pump = Pump {
         failure_log,
         backend,
-        reader: BufReader::new(stdout),
+        reader: BufReader::with_capacity(STDOUT_BUFFER, stdout),
         raw: Vec::new(),
         idle: idle_timeout,
         on_event,
