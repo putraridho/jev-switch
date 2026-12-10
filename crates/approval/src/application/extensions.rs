@@ -60,6 +60,8 @@ pub enum ExtCmd {
     Hooks,
     /// `/settings`: the layered settings and profiles ([`jev_tui::app::layered_settings`]).
     Settings,
+    /// `/settings files`: layered settings and profiles.
+    SettingsFiles,
     /// `/hooks trust`: let this project's own hooks run.
     TrustHooks,
 }
@@ -94,7 +96,8 @@ pub fn parse_command(head: &str, rest: Option<&str>) -> Option<Result<ExtCmd, St
             }
         }
         ("/settings", None) => Ok(ExtCmd::Settings),
-        ("/settings", Some(_)) => Err("usage: /settings".into()),
+        ("/settings", Some("files")) => Ok(ExtCmd::SettingsFiles),
+        ("/settings", Some(_)) => Err("usage: /settings [files]".into()),
         ("/hooks", None) => Ok(ExtCmd::Hooks),
         ("/hooks", Some("trust")) => Ok(ExtCmd::TrustHooks),
         ("/hooks", Some(_)) => Err("usage: /hooks [trust]".into()),

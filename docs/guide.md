@@ -720,8 +720,10 @@ manages extension folders with a SHA-256 for every file (`jev-extension.json`).
 `~/.config/jev-code/config.env`, `profiles/<name>.env` (chosen with
 `--profile <name>` or `JEV_PROFILE`) and `.jev/config.env` (a few harmless names only; a project
 may turn `JEV_PROVIDERS` and `JEV_ORCHESTRATE` off but never on) hold
-`KEY=VALUE` settings; the environment wins, keys and tokens are refused there. `/settings` shows
-each value and which file it came from.
+`KEY=VALUE` settings; the environment wins, keys and tokens are refused there. `/settings` opens
+a searchable settings picker on the full screen; choose a setting to open its control. Inline it
+prints the available commands and file settings. `/settings files` shows file values and their
+sources; `/config` shows current session values and the paths to settings files.
 
 #### Saved sessions
 
