@@ -42,7 +42,7 @@ Still to do here: the live agent source (today the monitor shows the samples).
 | Provider detail · History failed · compact | to build with the responsive classes |
 | First run · compact, wide (light, dark) | built (1.8%, 1.1%, 1.1%; `--scenario first-run`). Start at login writes the autostart entry through `jev_usage_io::autostart`, now shared with the Tauri shell |
 | Usage stale, Usage error, Usage elapsed + refreshing · wide | built (3.8%, 2.4%, 2.3%; `--scenario stale|error|elapsed-refreshing`). Open: the design shows a plan name before the first reading, which the service does not know yet |
-| Usage states · compact | to build |
+| Usage states · compact | built (4.2%; `--scenario mixed`). Open: this frame says "Reset 12:23 PM" where the wide one says "Reset today 12:23 PM"; the wide wording is kept |
 | Usage · 320, 519, 520, 899, 900, 1279, 1280, 1920, 720×480 short, 400×1000 tall | to build: the edges of each class |
 | Responsive v1 · title + columns, UNote ×7, Fluid rules (Usage), UNote · v2 gaps | reference for the responsive build |
 | 3D · Usage backdrop · dark 86%, light 40% | to build, per the locked 3D brief |

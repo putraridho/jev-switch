@@ -40,12 +40,15 @@ pub enum Scenario {
     /// "Usage elapsed + refreshing": Claude's 5-hour window has ended, Codex and Antigravity
     /// are being checked for the first time, and every provider refreshes.
     ElapsedRefreshing,
+    /// "Usage states · compact": an ended window, Codex unreachable, DeepSeek's key refused
+    /// and Antigravity being checked, while every provider refreshes.
+    Mixed,
 }
 
 impl Scenario {
     /// Every scenario.
-    pub const ALL: [Self; 6] =
-        [Self::Normal, Self::HistoryFailed, Self::Stale, Self::Error, Self::FirstRun, Self::ElapsedRefreshing];
+    pub const ALL: [Self; 7] =
+        [Self::Normal, Self::HistoryFailed, Self::Stale, Self::Error, Self::FirstRun, Self::ElapsedRefreshing, Self::Mixed];
 
     /// Its name on the command line.
     pub fn name(self) -> &'static str {
@@ -56,6 +59,7 @@ impl Scenario {
             Self::Error => "error",
             Self::FirstRun => "first-run",
             Self::ElapsedRefreshing => "elapsed-refreshing",
+            Self::Mixed => "mixed",
         }
     }
 
@@ -308,9 +312,11 @@ fn stale(reading: ReadingView, cause: StaleCause) -> UsageView {
     UsageView::Stale { since: reading.observed_at, reading, cause }
 }
 
-/// Each provider's usage in `scenario`, in the design's order.
-fn usages(scenario: Scenario) -> [(ProviderKey, UsageView); 5] {
-    let claude = || {
+/// Claude and Codex as the design draws them in each state.
+mod states {
+    use super::*;
+
+    pub fn claude() -> UsageView {
         known(
             Some("max_5x"),
             vec![
@@ -318,8 +324,32 @@ fn usages(scenario: Scenario) -> [(ProviderKey, UsageView); 5] {
                 window(WindowKind::SevenDay, 84, Severity::Warn, 3 * D + 6 * H),
             ],
         )
-    };
-    let codex = || {
+    }
+
+    /// Not used for two hours.
+    pub fn claude_quiet() -> UsageView {
+        stale(
+            reading(
+                Some("max_5x"),
+                2 * H + 5 * MIN,
+                vec![
+                    window(WindowKind::FiveHour, 50, Severity::Ok, 2 * H + 14 * MIN),
+                    window(WindowKind::SevenDay, 37, Severity::Ok, 2 * D + 15 * H),
+                ],
+            ),
+            StaleCause::Quiet,
+        )
+    }
+
+    /// Its 5-hour window ended at 12:23 PM.
+    pub fn claude_elapsed() -> UsageView {
+        known(
+            Some("max_5x"),
+            vec![elapsed(WindowKind::FiveHour, 62, H + 53 * MIN), window(WindowKind::SevenDay, 37, Severity::Ok, 2 * D + 15 * H)],
+        )
+    }
+
+    pub fn codex() -> UsageView {
         known(
             Some("plus"),
             vec![
@@ -327,60 +357,53 @@ fn usages(scenario: Scenario) -> [(ProviderKey, UsageView); 5] {
                 window(WindowKind::SevenDay, 47, Severity::Ok, 4 * D + 2 * H),
             ],
         )
-    };
-    let deepseek = || known(None, vec![balance(18_400_000)]);
-    let (claude, codex, deepseek) = match scenario {
-        Scenario::Normal | Scenario::HistoryFailed => (claude(), codex(), deepseek()),
-        Scenario::Stale => (
-            stale(
-                reading(
-                    Some("max_5x"),
-                    2 * H + 5 * MIN,
-                    vec![
-                        window(WindowKind::FiveHour, 50, Severity::Ok, 2 * H + 14 * MIN),
-                        window(WindowKind::SevenDay, 37, Severity::Ok, 2 * D + 15 * H),
-                    ],
-                ),
-                StaleCause::Quiet,
-            ),
-            stale(
-                reading(
-                    Some("plus"),
-                    2 * MIN,
-                    vec![
-                        window(WindowKind::FiveHour, 23, Severity::Ok, 3 * H + 40 * MIN),
-                        window(WindowKind::SevenDay, 61, Severity::Ok, 4 * D + 2 * H),
-                    ],
-                ),
-                StaleCause::Failing { reason: Unavailable::Offline },
-            ),
-            UsageView::Known { reading: reading(None, 14 * MIN, vec![balance(18_400_000)]) },
-        ),
-        Scenario::Error => (
-            UsageView::Unavailable { reason: Unavailable::Offline },
-            codex(),
-            UsageView::Unavailable { reason: Unavailable::Unauthorized },
-        ),
-        Scenario::FirstRun => (
-            UsageView::NotConfigured { setup: Setup::UseGateway },
-            UsageView::Unavailable { reason: Unavailable::NotLoggedIn },
-            UsageView::NotConfigured { setup: Setup::AddDeepSeekKey },
-        ),
-        Scenario::ElapsedRefreshing => (
-            known(
-                Some("max_5x"),
+    }
+
+    /// Unreachable for two minutes, its last reading kept.
+    pub fn codex_unreachable() -> UsageView {
+        stale(
+            reading(
+                Some("plus"),
+                2 * MIN,
                 vec![
-                    elapsed(WindowKind::FiveHour, 62, H + 53 * MIN),
-                    window(WindowKind::SevenDay, 37, Severity::Ok, 2 * D + 15 * H),
+                    window(WindowKind::FiveHour, 23, Severity::Ok, 3 * H + 40 * MIN),
+                    window(WindowKind::SevenDay, 61, Severity::Ok, 4 * D + 2 * H),
                 ],
             ),
-            UsageView::Pending,
-            deepseek(),
+            StaleCause::Failing { reason: Unavailable::Offline },
+        )
+    }
+
+    pub fn deepseek() -> UsageView {
+        known(None, vec![balance(18_400_000)])
+    }
+
+    pub fn deepseek_refused() -> UsageView {
+        UsageView::Unavailable { reason: Unavailable::Unauthorized }
+    }
+}
+
+/// Each provider's usage in `scenario`, in the design's order.
+fn usages(scenario: Scenario) -> [(ProviderKey, UsageView); 5] {
+    use states::*;
+    let unavailable = |reason| UsageView::Unavailable { reason };
+    let (claude, codex, deepseek, antigravity) = match scenario {
+        Scenario::Normal | Scenario::HistoryFailed => (claude(), codex(), deepseek(), unavailable(Unavailable::NotLoggedIn)),
+        Scenario::Stale => (
+            claude_quiet(),
+            codex_unreachable(),
+            UsageView::Known { reading: reading(None, 14 * MIN, vec![balance(18_400_000)]) },
+            unavailable(Unavailable::NotLoggedIn),
         ),
-    };
-    let antigravity = match scenario {
-        Scenario::ElapsedRefreshing | Scenario::FirstRun => UsageView::Pending,
-        _ => UsageView::Unavailable { reason: Unavailable::NotLoggedIn },
+        Scenario::Error => (unavailable(Unavailable::Offline), codex(), deepseek_refused(), unavailable(Unavailable::NotLoggedIn)),
+        Scenario::FirstRun => (
+            UsageView::NotConfigured { setup: Setup::UseGateway },
+            unavailable(Unavailable::NotLoggedIn),
+            UsageView::NotConfigured { setup: Setup::AddDeepSeekKey },
+            UsageView::Pending,
+        ),
+        Scenario::ElapsedRefreshing => (claude_elapsed(), UsageView::Pending, deepseek(), UsageView::Pending),
+        Scenario::Mixed => (claude_elapsed(), codex_unreachable(), deepseek_refused(), UsageView::Pending),
     };
     [
         (ProviderKey::Claude, claude),
@@ -393,7 +416,7 @@ fn usages(scenario: Scenario) -> [(ProviderKey, UsageView); 5] {
 
 /// The snapshot `scenario` draws.
 pub fn design_snapshot(scenario: Scenario) -> Snapshot {
-    let refreshing = scenario == Scenario::ElapsedRefreshing;
+    let refreshing = matches!(scenario, Scenario::ElapsedRefreshing | Scenario::Mixed);
     Snapshot {
         generated_at: NOW_MS,
         providers: usages(scenario).into_iter().map(|(key, usage)| provider(key, usage, refreshing)).collect(),

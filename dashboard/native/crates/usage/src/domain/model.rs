@@ -52,13 +52,24 @@ pub struct Balance {
     pub low: bool,
 }
 
+/// Why a provider has a line under its name.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Why {
+    /// Its reading is old (the stale colour, a clock).
+    Stale,
+    /// It can't be read (a failure).
+    Unavailable,
+    /// It isn't set up yet.
+    Setup,
+}
+
 /// A provider-level line under the name.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Banner {
     /// The sentence and the command to copy.
     pub notice: Notice,
-    /// Stale (the stale colour, a clock), or a failure.
-    pub stale: bool,
+    /// Why.
+    pub why: Why,
     /// A Retry button.
     pub retry: bool,
 }
@@ -235,16 +246,16 @@ fn banner(item: &ProviderView, clock: &Clock<'_>) -> Option<Banner> {
     match &item.usage {
         UsageView::Stale { cause, .. } => copy::stale_note(key, &item.usage, clock).map(|text| Banner {
             notice: Notice { text, command: None },
-            stale: true,
+            why: Why::Stale,
             retry: matches!(cause, StaleCause::Failing { .. }),
         }),
         UsageView::Unavailable { reason } => Some(Banner {
             notice: copy::unavailable(*reason, key),
-            stale: false,
+            why: Why::Unavailable,
             retry: copy::retryable(*reason, key),
         }),
         UsageView::NotConfigured { setup } => {
-            Some(Banner { notice: copy::setup(*setup, key), stale: false, retry: false })
+            Some(Banner { notice: copy::setup(*setup, key), why: Why::Setup, retry: false })
         }
         UsageView::Pending | UsageView::Known { .. } | UsageView::Unsupported => None,
     }
@@ -332,7 +343,7 @@ mod tests {
         assert!(!meter.alert && meter.waffle.stale && meter.tone == Tone::Stale);
         assert_eq!(meter.caption, "Last good read 3m ago");
         let banner = p.banner.unwrap();
-        assert!(banner.stale && banner.retry);
+        assert!(banner.why == Why::Stale && banner.retry);
     }
 
     #[test]

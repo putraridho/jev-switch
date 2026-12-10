@@ -22,7 +22,7 @@ use crate::application::ports::{Time, UsageActions, UsageFeed, UsageHistory, Usa
 use crate::domain::copy::{self, Clock, Notice, NO_SOURCE};
 use crate::domain::first_run;
 use crate::domain::sizes::{Arrangement, DetailSizes, FirstRunSizes, Others, Sizes};
-use crate::domain::model::{self, Banner, Page, Provider};
+use crate::domain::model::{self, Banner, Page, Provider, Why};
 use crate::domain::overview;
 use crate::domain::waffle::Waffle as Dots;
 
@@ -242,7 +242,7 @@ impl UsagePage {
                     .border_color(t.rule)
                     .rounded(px(8.0))
                     .child(self.heading(p, true, t, cx))
-                    .children(banner);
+                    .children(banner.map(|b| b.my(px(8.0))));
                 for (index, m) in p.meters.iter().enumerate() {
                     if index > 0 {
                         card = card.child(div().h(px(1.0)).flex_none().bg(t.rule));
@@ -297,7 +297,7 @@ impl UsagePage {
             );
         }
         match &p.banner {
-            Some(banner) if !banner.stale => block
+            Some(banner) if banner.why != Why::Stale => block
                 .child(div().text_size(px(14.0)).line_height(px(20.0)).child(banner.notice.text.clone()))
                 .children(banner.notice.command.map(|c| command(c, t)))
                 .when(banner.retry, |b| b.child(div().mt(px(4.0)).child(retry_button(p.key, &self.actions, t)))),
@@ -311,7 +311,14 @@ impl UsagePage {
     fn other_row(&self, p: &Provider, last: bool, t: &Waffle, cx: &mut Context<Self>) -> Div {
         let (detail, tone) = match (&p.balance, &p.banner) {
             (Some(b), _) => (Some(b.caption.clone()), t.muted),
-            (None, Some(banner)) => (Some(banner.notice.text.clone()), if banner.stale { t.stale } else { t.muted }),
+            (None, Some(banner)) => {
+                let tone = match banner.why {
+                    Why::Stale => t.stale,
+                    Why::Unavailable => t.alert,
+                    Why::Setup => t.muted,
+                };
+                (Some(banner.notice.text.clone()), tone)
+            }
             (None, None) if p.checking => (Some(format!("Checking {}…", p.name)), t.muted),
             (None, None) => (p.meters.first().map(|m| m.caption.clone()), t.muted),
         };
@@ -417,7 +424,16 @@ impl Render for UsagePage {
         let title = div().text_size(px(14.0)).line_height(px(20.0)).font_weight(FontWeight::SEMIBOLD).child("Usage at a glance");
         // Compact moves the freshness and refresh out of the header, beside the title.
         let title = if compact {
-            div().flex().items_center().justify_between().gap(px(12.0)).min_h(px(28.0)).child(title).child(div().flex().items_center().gap(px(6.0)).child(self.header_freshness(&t)).child(self.header_refresh(&t)))
+            // While refreshing the line says so, and the button steps aside.
+            let refresh = (self.freshness() != Freshness::Refreshing).then(|| self.header_refresh(&t));
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
+                .min_h(px(28.0))
+                .child(title)
+                .child(div().flex().items_center().gap(px(6.0)).child(self.header_freshness(&t)).children(refresh))
         } else {
             title
         };

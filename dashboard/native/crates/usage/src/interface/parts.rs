@@ -11,7 +11,7 @@ use waffle::Waffle;
 
 use super::meter::big;
 use crate::application::ports::UsageActions;
-use crate::domain::model::{Banner, Provider};
+use crate::domain::model::{Banner, Provider, Why};
 
 /// A 13 px muted line.
 pub fn muted_line(text: &str, t: &Waffle) -> Div {
@@ -94,7 +94,8 @@ pub const BANNER_LINE: f32 = 28.0;
 
 /// A provider's stale or failure line, with Retry when it helps and the command to copy.
 pub fn banner(key: ProviderKey, banner: &Banner, actions: &Rc<dyn UsageActions>, t: &Waffle) -> Div {
-    let color = if banner.stale { t.stale } else { t.alert };
+    let stale = banner.why == Why::Stale;
+    let color = if stale { t.stale } else { t.alert };
     div()
         .flex()
         .flex_col()
@@ -108,7 +109,7 @@ pub fn banner(key: ProviderKey, banner: &Banner, actions: &Rc<dyn UsageActions>,
                 .text_size(px(13.0))
                 .line_height(px(20.0))
                 .text_color(color)
-                .child(if banner.stale { Icon::Clock } else { Icon::Warn }.draw(14.0, color))
+                .child(if stale { Icon::Clock } else { Icon::Warn }.draw(14.0, color))
                 .child(banner.notice.text.clone())
                 .when(banner.retry, |line| line.child(div().ml(px(4.0)).child(small_retry_button(key, actions, t)))),
         )

@@ -22,3 +22,4 @@ usage-elapsed-wide-light | --scenario elapsed-refreshing --theme light --page us
 first-run-wide-light | --scenario first-run --theme light --page usage --size 1024x789
 first-run-compact-light | --scenario first-run --theme light --page usage --size 480x720
 first-run-wide-dark | --scenario first-run --theme dark --page usage --size 1024x789
+usage-states-compact-light | --scenario mixed --theme light --page usage --size 480x919
