@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The menu bar icon is the size of its neighbours.** The filled Flashboard square filled almost the whole menu bar slot and looked heavier than every icon beside it. It is now an outline of the mark, 13 pt tall with room around it like the system's own icons, and still keeps its two diagonal stripes.
+
 ## 0.5.10
 
 - **Dependencies are on their latest versions.** Tauri 2.13, Svelte 5.60, Vite 8.4 and the rest of the frontend and Rust packages; TypeScript 7 now type-checks the app. Nothing changes in how Flashboard behaves.
