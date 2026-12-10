@@ -73,7 +73,7 @@ jobs:
     name: update (${{ matrix.name }})
     needs: plan
     runs-on: ubuntu-latest
-    container: mcr.microsoft.com/playwright:v1.61.1-noble
+    container: mcr.microsoft.com/playwright:v1.65.2-noble
     strategy:
       fail-fast: true
       matrix:

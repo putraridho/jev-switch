@@ -192,7 +192,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.screens == '1'
     runs-on: ubuntu-latest
-    container: mcr.microsoft.com/playwright:v1.61.1-noble
+    container: mcr.microsoft.com/playwright:v1.65.2-noble
     strategy:
       fail-fast: false
       matrix:
