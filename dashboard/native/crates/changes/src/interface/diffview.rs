@@ -1,0 +1,278 @@
+//! The diff column: every file as a card, flattened into rows so only the ones on screen are
+//! built. The Waffle diff keeps rows on paper: a changed line carries a 2 px bar and a sign in
+//! added or alert, removed code is muted, context comments faint, and unchanged runs fold into
+//! one chip row with the enclosing signature.
+
+use std::sync::Arc;
+
+use gpui::{div, prelude::*, px, transparent_black, AnyElement, Div, FontWeight, SharedString, Stateful, WeakEntity};
+use waffle::text::key_hint;
+use waffle::theme::face;
+use waffle::Waffle;
+
+use super::parts::{counts, dot};
+use super::sheet::ChangesSheet;
+use crate::domain::changes::{ChangeSet, Staging};
+use crate::domain::diff::{DiffLine, FileChange, FileDiff, LineKind};
+use crate::domain::words;
+
+/// What one row of the column is.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Kind {
+    /// The file's header.
+    Header,
+    /// Unchanged lines left out before a hunk.
+    Fold {
+        /// The hunk it precedes.
+        hunk: u32,
+        /// How many lines.
+        lines: u32,
+    },
+    /// A line of a hunk.
+    Line {
+        /// Which hunk.
+        hunk: u32,
+        /// Which line of it.
+        line: u32,
+    },
+    /// A sentence under the header: nothing to show, or the diff was cut.
+    Note,
+}
+
+/// One row of the column.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Item {
+    /// Which file (in list order).
+    pub file: u32,
+    /// What the row is.
+    pub kind: Kind,
+    /// The last row of its card: it closes the border.
+    pub last: bool,
+}
+
+/// The column's rows and the facts they are drawn from.
+pub struct DiffView {
+    changes: Arc<ChangeSet>,
+    items: Vec<Item>,
+    starts: Vec<usize>,
+    open: Vec<bool>,
+    viewed: Vec<bool>,
+}
+
+impl DiffView {
+    /// Flattens `changes`: `open[i]` says whether file `i` shows its lines, `viewed[i]` whether
+    /// it is marked.
+    pub fn build(changes: Arc<ChangeSet>, open: Vec<bool>, viewed: Vec<bool>) -> Self {
+        let mut items = Vec::new();
+        let mut starts = Vec::with_capacity(open.len());
+        for (at, is_open) in open.iter().enumerate() {
+            let Some((_, file)) = changes.get(at) else { break };
+            starts.push(items.len());
+            let file_ix = at as u32;
+            items.push(Item { file: file_ix, kind: Kind::Header, last: !*is_open });
+            if !*is_open {
+                continue;
+            }
+            let folds = file.folds();
+            for (h, hunk) in file.hunks.iter().enumerate() {
+                if folds[h] > 0 {
+                    items.push(Item { file: file_ix, kind: Kind::Fold { hunk: h as u32, lines: folds[h] }, last: false });
+                }
+                items.extend((0..hunk.lines.len()).map(|line| Item { file: file_ix, kind: Kind::Line { hunk: h as u32, line: line as u32 }, last: false }));
+            }
+            if file.hunks.is_empty() || file.cut {
+                items.push(Item { file: file_ix, kind: Kind::Note, last: false });
+            }
+            if let Some(end) = items.last_mut() {
+                end.last = true;
+            }
+        }
+        Self { changes, items, starts, open, viewed }
+    }
+
+    /// How many rows.
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    /// There are no rows.
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    /// The row where file `file` starts.
+    pub fn start_of(&self, file: usize) -> usize {
+        self.starts.get(file).copied().unwrap_or(0)
+    }
+
+    /// Whether file `file` shows its lines.
+    pub fn is_open(&self, file: usize) -> bool {
+        self.open.get(file).copied().unwrap_or(false)
+    }
+
+    /// Draws row `ix`.
+    pub fn render(&self, ix: usize, sheet: &WeakEntity<ChangesSheet>, t: &Waffle) -> AnyElement {
+        let Some(item) = self.items.get(ix).copied() else { return div().into_any_element() };
+        let Some((staging, file)) = self.changes.get(item.file as usize) else { return div().into_any_element() };
+        let first = item.kind == Kind::Header;
+        // Cards stand 8 px apart.
+        let gap = if first && item.file > 0 { 8.0 } else { 0.0 };
+        let body = match item.kind {
+            Kind::Header => header(item.file as usize, file, staging, self.is_open(item.file as usize), self.viewed.get(item.file as usize).copied().unwrap_or(false), item.last, sheet, t).into_any_element(),
+            Kind::Fold { hunk, lines } => fold(lines, file.hunks.get(hunk as usize).map_or("", |h| &h.signature), t).into_any_element(),
+            Kind::Line { hunk, line } => match file.hunks.get(hunk as usize).and_then(|h| h.lines.get(line as usize)) {
+                Some(row) => {
+                    let after = self.items.get(ix + 1).is_some_and(|next| matches!(next.kind, Kind::Line { .. }) && next.file == item.file);
+                    let before = ix > 0 && matches!(self.items[ix - 1].kind, Kind::Line { .. });
+                    code(row, !before, !after, t).into_any_element()
+                }
+                None => div().into_any_element(),
+            },
+            Kind::Note => note(file, t).into_any_element(),
+        };
+        div().pt(px(gap)).child(shell(body, first, item.last, t)).into_any_element()
+    }
+}
+
+/// One row of a card: the card's side borders, its top on the first row and its bottom on the last.
+fn shell(content: AnyElement, first: bool, last: bool, t: &Waffle) -> Div {
+    let row = div().border_l_1().border_r_1().border_color(t.rule).overflow_hidden().child(content);
+    let row = if first { row.border_t_1().rounded_t(px(8.0)) } else { row };
+    if last {
+        row.border_b_1().rounded_b(px(8.0))
+    } else {
+        row
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn header(file_ix: usize, file: &FileDiff, staging: Option<Staging>, open: bool, viewed: bool, last: bool, sheet: &WeakEntity<ChangesSheet>, t: &Waffle) -> Stateful<Div> {
+    let toggle = sheet.clone();
+    let name: Div = match &file.change {
+        FileChange::Renamed(from) => div()
+            .flex()
+            .flex_none()
+            .gap(px(8.0))
+            .font_family(face::MONO)
+            .child(div().text_color(t.muted).child(SharedString::from(from.rsplit('/').next().unwrap_or(from).to_owned())))
+            .child(div().text_color(t.faint).child("→"))
+            .child(div().child(SharedString::from(file.name().to_owned()))),
+        FileChange::Deleted => div().flex_none().font_family(face::MONO).text_color(t.muted).line_through().child(SharedString::from(file.name().to_owned())),
+        _ => div().flex_none().font_family(face::MONO).child(SharedString::from(file.name().to_owned())),
+    };
+    let meta = if file.is_large() { words::large_meta(file) } else { words::header_meta(file, staging.map(Staging::word)) };
+    let show_diff = file.is_large() && !open;
+    let right = if file.binary.is_some() {
+        div().text_color(t.faint).child(words::change_tag(file)).into_any_element()
+    } else {
+        counts(file.added, file.removed, t).into_any_element()
+    };
+    let sheet_for_view = sheet.clone();
+    let sheet_for_more = sheet.clone();
+    let sheet_for_diff = sheet.clone();
+    let viewed_control = div()
+        .id(SharedString::from(format!("viewed-{file_ix}")))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(6.0))
+        .cursor_pointer()
+        .text_color(t.muted)
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            let _ = sheet_for_view.update(cx, |sheet, cx| sheet.toggle_viewed(file_ix, window, cx));
+        })
+        .child(dot(viewed, 8.0, t))
+        .child(if viewed { div().child("Viewed") } else { div().flex().gap(px(3.2)).child("Mark viewed").child(key_hint("V", t.faint)) });
+    div()
+        .id(SharedString::from(format!("file-{file_ix}")))
+        .flex()
+        .items_center()
+        .gap(px(10.0))
+        .px(px(12.0))
+        .py(px(8.0))
+        .text_size(px(12.0))
+        .line_height(px(20.0))
+        .cursor_pointer()
+        .when(!last, |h| h.border_b_1().border_color(t.rule))
+        .on_click(move |_, window, cx| {
+            let _ = toggle.update(cx, |sheet, cx| sheet.toggle_open(file_ix, window, cx));
+        })
+        .child(div().w(px(12.0)).flex_none().text_color(t.faint).child(if open { "▾" } else { "▸" }))
+        .child(name)
+        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(t.faint).child(SharedString::from(meta)))
+        .child(div().flex_1())
+        .when(show_diff, |h| {
+            h.child(
+                div()
+                    .id(SharedString::from(format!("show-{file_ix}")))
+                    .flex_none()
+                    .text_color(t.ink)
+                    .underline()
+                    .on_click(move |_, window, cx| {
+                        cx.stop_propagation();
+                        let _ = sheet_for_diff.update(cx, |sheet, cx| sheet.toggle_open(file_ix, window, cx));
+                    })
+                    .child(words::SHOW_DIFF),
+            )
+        })
+        .child(right)
+        .when(file.binary.is_none() && !matches!(file.change, FileChange::Deleted), |h| h.child(viewed_control))
+        .child(
+            div()
+                .id(SharedString::from(format!("more-{file_ix}")))
+                .flex_none()
+                .text_color(t.faint)
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    let _ = sheet_for_more.update(cx, |sheet, cx| sheet.copy_path(file_ix, cx));
+                })
+                .child("⋯"),
+        )
+}
+
+/// "↕ 67 unchanged lines  pub fn allowed_by(…)".
+fn fold(lines: u32, signature: &str, t: &Waffle) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(10.0))
+        .px(px(12.0))
+        .py(px(4.0))
+        .bg(t.chip)
+        .text_size(px(12.0))
+        .line_height(px(20.0))
+        .text_color(t.faint)
+        .child("↕")
+        .child(words::unchanged(lines))
+        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_family(face::MONO).text_color(t.muted).child(SharedString::from(signature.to_owned())))
+}
+
+/// A line: both numbers in faint, the bar and sign, then the code. Rows stay on paper.
+fn code(line: &DiffLine, first: bool, last: bool, t: &Waffle) -> Div {
+    let (sign, color, text_color) = match line.kind {
+        LineKind::Added => ("+", t.added, t.ink),
+        LineKind::Removed => ("−", t.alert, t.muted),
+        LineKind::Context => ("", transparent_black(), if line.is_comment() { t.faint } else { t.ink }),
+    };
+    let number = |n: Option<u32>| div().w(px(44.0)).flex_none().text_right().text_color(t.faint).child(n.map_or_else(SharedString::default, |n| SharedString::from(n.to_string())));
+    let text: SharedString = if line.text.contains('\t') { line.text.replace('\t', "    ").into() } else { SharedString::from(line.text.clone()) };
+    div()
+        .flex()
+        .h(px(20.0 + if first { 4.0 } else { 0.0 } + if last { 4.0 } else { 0.0 }))
+        .pt(px(if first { 4.0 } else { 0.0 }))
+        .pb(px(if last { 4.0 } else { 0.0 }))
+        .font_family(face::MONO)
+        .text_size(px(12.0))
+        .line_height(px(20.0))
+        .child(number(line.old))
+        .child(number(line.new))
+        .child(div().w(px(28.0)).ml(px(8.0)).flex_none().text_center().border_l_2().border_color(color).text_color(color).child(sign))
+        .child(div().whitespace_nowrap().text_color(text_color).child(text))
+}
+
+/// What stands where there are no lines to show.
+fn note(file: &FileDiff, t: &Waffle) -> Div {
+    let text = if file.cut { words::CUT_NOTICE } else { words::NO_LINES };
+    div().px(px(12.0)).py(px(8.0)).text_size(px(12.0)).line_height(px(20.0)).text_color(t.faint).font_weight(FontWeight::NORMAL).child(text)
+}
