@@ -1,6 +1,8 @@
-//! How full Codex's context window is after a turn, read from the thread's rollout file.
+//! How full Codex's context window is after a turn, read from the thread's rollout file. The
+//! app server's `thread/tokenUsage/updated` names the last request itself; this is the
+//! fallback for a turn where it did not.
 //!
-//! `codex exec --json` reports one `usage` per turn: the sum over every model request the
+//! Codex's turn `usage` is the sum over every model request the
 //! turn made. An agent turn re-sends the conversation on each tool call, so forty calls on
 //! a 50K conversation report about 2M input tokens, which is no measure of the context.
 //! The rollout (`$CODEX_HOME/sessions/YYYY/MM/DD/rollout-<time>-<thread id>.jsonl`) records

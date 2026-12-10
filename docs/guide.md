@@ -930,7 +930,7 @@ session without replacing it, and a one-shot `-p` never reads it. Without a kept
 the starting mode; any other value (`bypassPermissions` included) is ignored. Modes apply in full
 on Claude, in one-shot `-p` runs too. DeepSeek, Gemini CLI and
 Grok auto-accept edits only in `edit` and `auto`; in `ask` and `plan` they make no edits (they
-cannot ask). Codex is read-only in `plan` and keeps its workspace sandbox otherwise. Orchestration
+cannot ask). Codex is read-only in `plan` and `ask` and keeps its workspace sandbox otherwise. Orchestration
 never runs in `plan`, and its `merge` tool is approved without asking only in `edit` and `auto`.
 
 #### Permissions
@@ -939,7 +939,7 @@ Edits are auto-accepted on Claude in the default `edit` mode.
 In `ask` and `edit` modes, anything else that needs approval (a command, a read outside the project, a write to
 `.claude/settings.local.json`) is asked to you in the terminal on Claude (which `jev-code` starts
 with `--input-format stream-json --permission-prompt-tool stdio`, so it asks its host instead of
-denying), and over ACP on DeepSeek, Grok and Antigravity:
+denying), over ACP on DeepSeek, Grok and Antigravity, and over Codex's `app-server` protocol on Codex:
 
     ── ALLOW THIS COMMAND? ──────────────────────────────────────────
 
@@ -985,8 +985,16 @@ it and ExitPlanMode in plan mode. Claude Code's default set adds tools that cann
 workers); their schemas cost about 8k tokens on every request and again in the prompt cache at
 every model switch. `CODE_CLAUDE_TOOLS=all` restores the default set; a list such as
 `Bash,Read,Edit,Write,Glob,Grep,Agent,Skill` picks your own.
-Codex, Gemini and Grok have no host approval protocol here: Codex runs in a workspace-write
-sandbox (`CODEX_SANDBOX`, never full access) and decides for itself. Use it inside a git repo.
+Codex runs in a workspace-write sandbox (`CODEX_SANDBOX`, never full access) and asks only for
+what its sandbox or the MCP server's settings keep for a person: an edit or a command outside the
+workspace, a command that wants the network or more access, an MCP tool that needs approval. jev-code
+runs `codex app-server` (not `codex exec`, which refuses every such request) with the approval
+policy `on-request` in `ask`, `edit` and `auto`, and `never` in `plan`. In `ask` Codex runs
+read-only, so every edit and every command that writes is asked; commands that only read run
+without asking. In `auto` the requests are allowed without asking. A command is judged as `Bash`
+and a one-file patch as `Edit`, by the same rules as Claude's; an MCP tool as
+`mcp__<server>__<tool>`. Questions go to you, never to a reviewer model your own Codex config
+names. Gemini and Grok have no host approval protocol here. Use Codex inside a git repo.
 jev-code lets that sandbox use the network and open local ports, so `vitest`, a dev server,
 `gh` and `git push` work; file writes stay confined to the workspace. `CODEX_NETWORK=off` closes
 both, and then those commands fail ("listen EPERM").
@@ -1150,8 +1158,8 @@ planner; with no planner available the turn runs normally and the
 `[route]` line says why. Every worker attempt is a row in `<state dir>/orchestration.jsonl`
 (planner, worker, Jev's signals, ok, wall time, how it landed, files changed, usage);
 `python3 -I scripts/orch_report.py` sums them up: attempts, how each landed (tests passed,
-sent back for review, report only), failures by kind, worker models and the median time. Codex attaching the tool through `-c mcp_servers...` overrides was
-checked against `codex exec --help` only, not run.
+sent back for review, report only), failures by kind, worker models and the median time. Codex attaches the tool through `-c mcp_servers...` overrides of
+`codex app-server`.
 
 When a provider CLI's output line is a failure, the line itself (secrets masked, cut at 4000
 characters) is also appended to `<state dir>/provider-failures.jsonl` as
@@ -1296,7 +1304,7 @@ yet inside a real editor:
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Transcript      | jev keeps its own conversation per editor session and gives each provider a catch-up of turns it missed; the editor's transcript is display only                                                                                | Images, audio and embedded files in a prompt (linked files work)                               |
 | Cancellation    | `session/cancel` stops the running CLI; the turn ends `cancelled` and never fails over                                                                                                                                          |                                                                                                |
-| Approvals       | Claude's tool requests are asked as the editor's own permission prompts (allow, always, reject); anything else is a refusal, and a cancelled prompt cancels the turn. An approval back in under 400 ms is called out as not read by a person. A turn routed to Codex (or another CLI with no approval protocol) sends no questions: the turn says so in Ask and Edit mode | Gating Codex's edits and commands from the editor: it runs in its own workspace sandbox        |
+| Approvals       | Claude's tool requests are asked as the editor's own permission prompts (allow, always, reject); anything else is a refusal, and a cancelled prompt cancels the turn. An approval back in under 400 ms is called out as not read by a person. Codex asks for what its sandbox keeps for a person, as the same prompts. A turn routed to a CLI with no approval protocol sends no questions: the turn says so in Ask and Edit mode | Gating the commands Codex runs inside its own workspace sandbox        |
 | Modes           | ask, edit, plan, auto; auto says at the start of each turn that nobody is asked                                                                                                                                                 | A mode change during a turn (it applies to the next one)                                       |
 | Restart         | Each session starts fresh                                                                                                                                                                                                       | Reloading a session after the editor restarts                                                  |
 | Rollback        | In a git repository, tracked files an earlier turn changed and that were put back are named; every provider session is dropped and the next model is told                                                                       | Tested by deleting files, not yet with T3's checkpoints                                        |
