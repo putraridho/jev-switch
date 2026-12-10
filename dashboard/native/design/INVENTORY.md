@@ -36,8 +36,10 @@ Still to do here: the live agent source (today the monitor shows the samples).
 | Header · compact, medium, wide (light), wide (dark) | to build with the responsive classes |
 | Usage · wide+ · light | built (1.0% pixel difference, the backdrop and header nav aside) |
 | Usage · compact (light, dark), medium, wide (light, dark) | to build: responsive classes |
-| Provider detail · wide (light, dark), medium, compact | building: chart geometry, history port and words done; the view next |
-| Provider detail · History failed · wide, compact | building, with the detail page |
+| Provider detail · wide (light, dark) | built (2.5% pixel difference: the newer header and the sample's data) |
+| Provider detail · medium, compact | to build with the responsive classes |
+| Provider detail · History failed · wide | built (2.7%) |
+| Provider detail · History failed · compact | to build with the responsive classes |
 | First run · compact, wide (light, dark) | to build |
 | Usage stale, Usage error, Usage elapsed + refreshing · wide | to build (the rules exist in the model; the frames' layout to match) |
 | Usage states · compact | to build |
