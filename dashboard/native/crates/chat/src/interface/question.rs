@@ -107,6 +107,12 @@ impl QuestionView {
         cx.notify();
     }
 
+    /// The link the question offers can't be opened: the card says why.
+    pub fn link_refused(&mut self, why: String, cx: &mut Context<Self>) {
+        self.error = Some(why.into());
+        cx.notify();
+    }
+
     /// Each field's value as it stands.
     fn values(&self, cx: &App) -> Vec<String> {
         self.inputs

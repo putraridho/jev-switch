@@ -736,7 +736,11 @@ impl ChatScreen {
     /// form up with the reason.
     fn on_question(&mut self, view: &Entity<QuestionView>, event: &QuestionEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
-            QuestionEvent::OpenLink(url) => cx.open_url(url),
+            // The link comes from an MCP server: only a web address opens, never another scheme.
+            QuestionEvent::OpenLink(url) => match jev_usage_io::weblink::web_address(url) {
+                Ok(url) => cx.open_url(url),
+                Err(why) => view.update(cx, |card, cx| card.link_refused(why, cx)),
+            },
             QuestionEvent::Reply(reply) => {
                 let question = view.read(cx).question().clone();
                 let answer = self.ports.ask.answer(&question, reply.clone());
