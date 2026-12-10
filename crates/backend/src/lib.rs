@@ -12,6 +12,7 @@ pub use jev_approval::domain::mode::Mode;
 pub use jev_approval::domain::permission_request::{Decision, PermissionRequest};
 pub use jev_shared::{Measurement, ProviderId, Usage};
 pub use application::ports::*;
+pub use domain::blocked_answer::BlockedBy;
 pub use domain::effort::Effort;
 pub use domain::elicitation::*;
 pub use domain::error_kind::ErrorKind;

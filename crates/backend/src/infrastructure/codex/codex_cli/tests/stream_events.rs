@@ -154,6 +154,8 @@ fn consumption_requires_numeric_input_and_output_but_zero_is_reported() {
         assert_eq!(b.parse_line(mcp_start), vec![Event::Tool("delegate write parser".into())]);
         let mcp_done = r#"{"type":"item.completed","item":{"type":"mcp_tool_call","tool":"delegate","status":"completed","result":"worker w1: done"}}"#;
         assert_eq!(b.parse_line(mcp_done), vec![Event::ToolResult { ok: true, text: "worker w1: done".into(), exit: None }]);
+        let mcp_cancelled = r#"{"type":"item.completed","item":{"type":"mcp_tool_call","tool":"list_issues","status":"failed","error":{"message":"user cancelled MCP tool call"}}}"#;
+        assert_eq!(b.parse_line(mcp_cancelled), vec![Event::ToolResult { ok: false, text: "user cancelled MCP tool call".into(), exit: None }], "the reason a call failed reaches the turn");
 
         let search_start = r#"{"type":"item.started","item":{"type":"web_search","query":"rust 1.83 release"}}"#;
         assert_eq!(b.parse_line(search_start), vec![Event::Tool("web_search rust 1.83 release".into())]);

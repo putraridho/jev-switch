@@ -1,4 +1,5 @@
 pub mod effort;
+pub mod blocked_answer;
 pub mod elicitation;
 pub mod error_kind;
 pub mod error_text;

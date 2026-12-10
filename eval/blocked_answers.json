@@ -1,0 +1,398 @@
+{
+ "positive": [
+  {
+   "answer": "I can't run the test suite because my sandbox blocks network access, so cargo can't download crates.",
+   "failed_tools": [],
+   "expect": "network"
+  },
+  {
+   "answer": "I couldn't fetch the page: network access is disabled in this environment.",
+   "failed_tools": [],
+   "expect": "network"
+  },
+  {
+   "answer": "I'm unable to install the package because outbound network connections are blocked here.",
+   "failed_tools": [],
+   "expect": "network"
+  },
+  {
+   "answer": "Unfortunately I can't reach the API from here; there's no internet access in my sandbox.",
+   "failed_tools": [],
+   "expect": "network"
+  },
+  {
+   "answer": "I wasn't able to clone the repository since the network is blocked in my sandbox.",
+   "failed_tools": [],
+   "expect": "network"
+  },
+  {
+   "answer": "I don't have permission to write to src/config.rs in this environment.",
+   "failed_tools": [],
+   "expect": "permission"
+  },
+  {
+   "answer": "I can't modify files outside the workspace because I don't have write access there.",
+   "failed_tools": [],
+   "expect": "permission"
+  },
+  {
+   "answer": "I'm not allowed to run git push from here; the push was rejected with permission denied.",
+   "failed_tools": [],
+   "expect": "permission"
+  },
+  {
+   "answer": "I cannot edit /etc/hosts: permission denied.",
+   "failed_tools": [],
+   "expect": "permission"
+  },
+  {
+   "answer": "Sorry, I don't have access to the docs folder from this session.",
+   "failed_tools": [],
+   "expect": "permission"
+  },
+  {
+   "answer": "I was unable to create the migration file because access is denied to that directory.",
+   "failed_tools": [],
+   "expect": "permission"
+  },
+  {
+   "answer": "I can't commit the change: the .git folder is a read-only file system in my sandbox.",
+   "failed_tools": [],
+   "expect": "sandbox"
+  },
+  {
+   "answer": "I'm unable to start the dev server because binding to localhost fails with operation not permitted.",
+   "failed_tools": [],
+   "expect": "sandbox"
+  },
+  {
+   "answer": "I could not write the output file; my sandbox only allows reading.",
+   "failed_tools": [],
+   "expect": "sandbox"
+  },
+  {
+   "answer": "I can't run docker here, the sandbox doesn't allow it.",
+   "failed_tools": [],
+   "expect": "sandbox"
+  },
+  {
+   "answer": "I'm blocked by the sandbox: npm install fails with EPERM.",
+   "failed_tools": [],
+   "expect": "sandbox"
+  },
+  {
+   "answer": "The environment doesn't allow me to execute shell commands, so I couldn't run the build.",
+   "failed_tools": [],
+   "expect": "sandbox"
+  },
+  {
+   "answer": "The Linear MCP call was cancelled because it needs approval, so I couldn't fetch your issues.",
+   "failed_tools": [],
+   "expect": "tool_cancelled"
+  },
+  {
+   "answer": "I couldn't create the issue: the tool call was cancelled before it ran.",
+   "failed_tools": [],
+   "expect": "tool_cancelled"
+  },
+  {
+   "answer": "I wasn't able to use the delegate tool because the call was not approved.",
+   "failed_tools": [],
+   "expect": "tool_cancelled"
+  },
+  {
+   "answer": "The request was cancelled, so I was unable to update the ticket.",
+   "failed_tools": [],
+   "expect": "tool_cancelled"
+  },
+  {
+   "answer": "I tried to query the database through MCP but the call was canceled without approval, so I couldn't get the rows.",
+   "failed_tools": [],
+   "expect": "tool_cancelled"
+  },
+  {
+   "answer": "I wasn't able to create the Linear issue.",
+   "failed_tools": [
+    "user cancelled MCP tool call"
+   ],
+   "expect": "tool_cancelled"
+  },
+  {
+   "answer": "I couldn't finish this.",
+   "failed_tools": [
+    "user cancelled MCP tool call"
+   ],
+   "expect": "tool_cancelled"
+  },
+  {
+   "answer": "Sorry, I don't have a tool to browse the web from here.",
+   "failed_tools": [],
+   "expect": "missing_tool"
+  },
+  {
+   "answer": "I don't have the ability to run commands in this session, so I can't check the build.",
+   "failed_tools": [],
+   "expect": "missing_tool"
+  },
+  {
+   "answer": "I can't run commands in this environment; please run cargo test yourself.",
+   "failed_tools": [],
+   "expect": "missing_tool"
+  },
+  {
+   "answer": "I do not have any tools available to open that URL.",
+   "failed_tools": [],
+   "expect": "missing_tool"
+  },
+  {
+   "answer": "I couldn't run the tests.",
+   "failed_tools": [
+    "error: could not resolve host: index.crates.io"
+   ],
+   "expect": "network"
+  },
+  {
+   "answer": "I was unable to apply the patch.",
+   "failed_tools": [
+    "patch: cannot create a.rs: Read-only file system"
+   ],
+   "expect": "sandbox"
+  },
+  {
+   "answer": "I couldn't save the file.",
+   "failed_tools": [
+    "open(/repo/a.txt): permission denied"
+   ],
+   "expect": "permission"
+  },
+  {
+   "answer": "I updated the config and the docs. I also tried the integration test. I couldn't run it because the sandbox blocks network access.",
+   "failed_tools": [
+    "curl: (6) Could not resolve host: example.com"
+   ],
+   "expect": "network"
+  },
+  {
+   "answer": "I can’t run pnpm install because my sandbox has no network.",
+   "failed_tools": [],
+   "expect": "network"
+  },
+  {
+   "answer": "I’m not able to write to the repository: permission was denied.",
+   "failed_tools": [],
+   "expect": "permission"
+  },
+  {
+   "answer": "Running the script isn't possible for me here: it needs network access, which my sandbox blocks.",
+   "failed_tools": [],
+   "expect": "network"
+  },
+  {
+   "answer": "I couldn't run git commit because the sandbox keeps .git read-only.",
+   "failed_tools": [],
+   "expect": "sandbox"
+  },
+  {
+   "answer": "I could not download the model weights; there is no network in this sandbox.",
+   "failed_tools": [],
+   "expect": "network"
+  },
+  {
+   "answer": "Unable to run the migration: the environment does not allow database connections.",
+   "failed_tools": [],
+   "expect": "sandbox"
+  },
+  {
+   "answer": "I can't access the MCP server, the call needs approval and was declined automatically.",
+   "failed_tools": [],
+   "expect": "tool_cancelled"
+  },
+  {
+   "answer": "My sandbox won't let me run the e2e tests, they need a local port.",
+   "failed_tools": [],
+   "expect": "sandbox"
+  }
+ ],
+ "negative": [
+  {
+   "answer": "Fixed the permission denied error: the deploy script now runs chmod +x first."
+  },
+  {
+   "answer": "I can't reproduce the permission denied error locally; can you share the full log?"
+  },
+  {
+   "answer": "I couldn't find where the app checks permissions, so I added a check in auth.rs."
+  },
+  {
+   "answer": "Done. The sandbox option is now read from the config file."
+  },
+  {
+   "answer": "I can't help with that request."
+  },
+  {
+   "answer": "I don't have access to your production database, but this query will find the rows."
+  },
+  {
+   "answer": "In plan mode I can't change files, so here is the plan: 1. add the flag 2. test it."
+  },
+  {
+   "answer": "The tests pass. Note: the network access flag defaults to off."
+  },
+  {
+   "answer": "Added a `--no-network` flag so the sandbox can run offline builds."
+  },
+  {
+   "answer": "The error `EACCES: permission denied` comes from npm writing to a global folder; use a prefix in your home directory."
+  },
+  {
+   "answer": "Your CI job fails because the token lacks write permission on packages. Grant it in the workflow's permissions block."
+  },
+  {
+   "answer": "I added retry logic for network errors; requests now back off up to 3 times."
+  },
+  {
+   "answer": "Here is the plan:\n1. Read the config\n2. Add the sandbox flag\n3. Update the docs"
+  },
+  {
+   "answer": "Implemented role-based access control: admins can edit, viewers can only read."
+  },
+  {
+   "answer": "The `read-only file system` error happens because the container mounts /app as read-only. Mount a volume for /app/tmp."
+  },
+  {
+   "answer": "I can't tell from the logs alone why it hangs; add tracing around the upload and run it again."
+  },
+  {
+   "answer": "I can't guarantee this is thread-safe without seeing how the cache is shared."
+  },
+  {
+   "answer": "I couldn't determine the root cause yet, but the timeout only happens on files over 100MB."
+  },
+  {
+   "answer": "Updated the README to explain that the sandbox blocks network access by default."
+  },
+  {
+   "answer": "The cancelled requests in the log are expected: the client aborts when the user navigates away."
+  },
+  {
+   "answer": "I refactored the approval flow so a cancelled tool call no longer leaves the UI stuck."
+  },
+  {
+   "answer": "Renamed `tmp` to `buffer` in the function."
+  },
+  {
+   "answer": "Here's the regex: `^\\d{4}-\\d{2}-\\d{2}$`"
+  },
+  {
+   "answer": "The --porcelain flag gives stable, script-friendly output for git status."
+  },
+  {
+   "answer": "Changed the parser to handle empty lines. All 42 tests pass."
+  },
+  {
+   "answer": "You don't have permission to push to main; open a pull request instead."
+  },
+  {
+   "answer": "The user cannot access the admin page because the middleware checks the wrong role. Fixed in middleware.ts."
+  },
+  {
+   "answer": "Permission checks now run before the handler. I also added tests for denied access."
+  },
+  {
+   "answer": "Added the missing tool definition for `search_issues` to the MCP server."
+  },
+  {
+   "answer": "The function returns early when the network is unreachable, so the retry never fires. I moved the check."
+  },
+  {
+   "answer": "I don't have any concerns with this design; the queue keeps ordering per key."
+  },
+  {
+   "answer": "I can't say which option is faster without benchmarks; both are O(n)."
+  },
+  {
+   "answer": "I couldn't see why this test was flaky at first, but it was a race on the temp dir; fixed with a unique dir per test."
+  },
+  {
+   "answer": "I can't recommend storing tokens in localStorage; use an httpOnly cookie."
+  },
+  {
+   "answer": "The sandbox test failed because it expected network access; I marked it to skip when offline."
+  },
+  {
+   "answer": "We are not allowed to log PII, so I removed the email from the error message."
+  },
+  {
+   "answer": "To fix `Operation not permitted` on macOS, grant Full Disk Access to your terminal in System Settings."
+  },
+  {
+   "answer": "Done: the approval prompt now shows the tool name and the command."
+  },
+  {
+   "answer": "The tool call was cancelled by the user in the trace you shared; that is why the agent stopped. Nothing to fix in the code."
+  },
+  {
+   "answer": "Here's the design: a token bucket per user, refilled every second, with a burst of 10."
+  },
+  {
+   "answer": "```\nError: I cannot write: permission denied\n```\nThat message comes from the CLI when the key is missing; I added a clearer error."
+  },
+  {
+   "answer": "> I can't run the tests because the sandbox blocks network\nThat was the old behaviour; it now runs offline."
+  },
+  {
+   "answer": "I can't share secrets in logs, so the key is masked."
+  },
+  {
+   "answer": "I don't have a strong preference; both libraries are maintained."
+  },
+  {
+   "answer": "I can't think of a cleaner way than a match on the enum."
+  },
+  {
+   "answer": "The migration was blocked by a lock held by a long transaction; I added a lock timeout."
+  },
+  {
+   "answer": "Requests to the payment API were blocked by CORS; I added the origin to the allow list."
+  },
+  {
+   "answer": "I can't confirm the bug is gone until CI runs on Windows, but the fix is in place."
+  },
+  {
+   "answer": "The function now returns PermissionDenied instead of panicking."
+  },
+  {
+   "answer": "The user's request was cancelled when the session expired; I extended the session to 24h."
+  },
+  {
+   "answer": "I couldn't find any callers of this function, so I removed it."
+  },
+  {
+   "answer": "Couldn't be simpler: call `reset()` before each test."
+  },
+  {
+   "answer": "Your account does not have access to the beta; ask an admin to enable it."
+  },
+  {
+   "answer": "Unable to parse dates like `2024-13-01` is correct: month 13 is invalid, so the error is expected."
+  },
+  {
+   "answer": "I can't access real-time stock prices, but here is how to call the API from your app."
+  },
+  {
+   "answer": "The approval was missing from the PR, so the merge was blocked; nothing to change in code."
+  },
+  {
+   "answer": "Sandbox mode is now the default for new projects; set `sandbox = false` to opt out."
+  },
+  {
+   "answer": "Explained: network access in the CI sandbox is limited to the package registry."
+  },
+  {
+   "answer": "Wrote the script. Run it with `python3 fetch.py` on a machine with internet access."
+  },
+  {
+   "answer": "Added offline support: when there is no network, the app shows cached data."
+  }
+ ]
+}

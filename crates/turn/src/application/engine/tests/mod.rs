@@ -1,6 +1,7 @@
 //! The engine under test, with fake CLIs and a recording UI; the tests follow their subjects.
 
 mod approval;
+mod blocked;
 mod cancel;
 mod cache_facts;
 mod changes;

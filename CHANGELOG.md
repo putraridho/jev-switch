@@ -4,6 +4,10 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **"I can't, my sandbox blocks it" now moves the turn to another provider.** When a model answers that its own environment stopped it (its sandbox, a missing permission, a tool call that was cancelled for approval, no network, a tool it doesn't have), jev-code treats that answer as a failure and reroutes the turn, showing a one-line note such as `✗ codex couldn't do it (no network) → trying claude` in place of the refusal. The next model sees what was tried and what already ran. If nothing else can take the turn, you get the original answer. Answers that only talk about permissions in your code, policy refusals, plan mode, and turns where you refused a tool are left alone; on 130 labelled answers the check flagged no false positives.
+- **jev-claude reroutes when Sonnet or Opus can't serve a request.** A rate limit, overload or server error on the model the gateway chose is retried once on the other one before Claude Code sees an error, and an overloaded Haiku now falls back to Sonnet too.
+- **Codex's reason for a failed MCP call reaches jev-code.** A failed MCP tool call now carries Codex's own message (such as "user cancelled MCP tool call") instead of an empty result.
+
 ## 1.47.0
 
 - **Codex turns send about 900 fewer tokens.** jev-code now runs Codex with its goals feature off (`--disable goals`). Its three goal tools let a task run on after the turn ends, which jev-code never does, and their schemas went out with every request.

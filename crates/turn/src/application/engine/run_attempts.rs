@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use jev_backend::{Event, ProviderId};
+use jev_backend::{BlockedBy, ErrorKind, Event, ProviderId};
 use jev_shared::{Measurement, Usage};
 use jev_session::domain::turn_status::TurnStatus;
 use jev_changes::domain::snapshot::Snapshot;
@@ -40,6 +40,8 @@ impl Engine {
         let mut tried: Vec<Tried> = Vec::new();
         let mut tool_calls = 0u32;
         let mut steered: Vec<String> = Vec::new();
+        let mut next: Option<super::attempt::Chosen> = None;
+        let mut kept: Option<Attempt> = None;
         loop {
             if cancel.is_cancelled() {
                 let report = self.cancelled_report(prompt, last_failure.as_ref(), attempts, ui);
@@ -47,7 +49,7 @@ impl Engine {
             }
             let now = (self.now)();
             let failed = last_failure.as_ref().and_then(Attempt::failure);
-            let chosen = match self.choose(ChooseInput {
+            let chosen = match next.take().map(Ok).unwrap_or_else(|| self.choose(ChooseInput {
                 judged: &judged,
                 signals: signals.as_ref(),
                 prompt,
@@ -57,9 +59,12 @@ impl Engine {
                 pin_released,
                 failed: failed.as_deref(),
                 now,
-            }) {
+            })) {
                 Ok(c) => c,
                 Err(e) => {
+                    if let Some(blocked) = kept.take().or_else(|| last_failure.take_if(|a| a.kept_answer.is_some())) {
+                        return TurnReport { tool_calls, ..self.keep_blocked_answer(&with_steered(prompt, &steered), blocked, attempts, ui) };
+                    }
                     let message = self.no_route_message(&e, now, &excluded, &tried);
                     match &e {
                         NoRoute::PinUnusable { what } => ui.no_route(&NoRouteInfo::Pin { what }, &message),
@@ -103,7 +108,31 @@ impl Engine {
                 let shown = text.lines().next().unwrap_or_default();
                 ui.note(&format!("not passed on to {provider} (your privacy rules), so this model does not have what you added during the turn: {shown}"));
             }
-            let attempt = self.run_attempt(chosen, &with_steered(prompt, &allowed), ui, cancel).await;
+            let mut attempt = self.run_attempt(chosen, &with_steered(prompt, &allowed), ui, cancel).await;
+            if let (Some(by), false) = (attempt.blocked, attempt.cancelled) {
+                let reroute = self.reroute_target(ChooseInput {
+                    judged: &judged,
+                    signals: signals.as_ref(),
+                    prompt,
+                    base: &base,
+                    excluded: &excluded,
+                    attempts,
+                    pin_released,
+                    failed: None,
+                    now: (self.now)(),
+                }, provider, by);
+                match reroute {
+                    Some(chosen) => {
+                        attempt.set_aside(by);
+                        next = Some(chosen);
+                    }
+                    None => {
+                        for e in std::mem::take(&mut attempt.unshown) {
+                            ui.event(&e);
+                        }
+                    }
+                }
+            }
             steered.extend(attempt.steered.iter().cloned());
             tool_calls = tool_calls.saturating_add(attempt.tools.len() as u32);
             self.turn_activity.add_tools(&attempt.tools);
@@ -187,9 +216,14 @@ impl Engine {
                         ui.note(&released);
                         notes.push(released);
                     }
-                    last_failure = Some(attempt);
+                    if let Some(previous) = last_failure.replace(attempt).filter(|a| a.kept_answer.is_some()) {
+                        kept.get_or_insert(previous);
+                    }
                 }
                 retryable => {
+                    if let Some(blocked) = kept.take().or_else(|| last_failure.take_if(|a| a.kept_answer.is_some())) {
+                        return TurnReport { tool_calls, ..self.keep_blocked_answer(&with_steered(prompt, &steered), blocked, attempts, ui) };
+                    }
                     let tail = if retryable.is_some() { capped_tail(attempts, &tried) } else { String::new() };
                     let message = format!("[error] {} {} failed: {}{tail}", spec.provider, spec.id, err.message);
                     ui.failover(&Failover {
@@ -211,5 +245,32 @@ impl Engine {
                 }
             }
         }
+    }
+
+    /// Where a turn whose answer was blocked goes next: another provider that routing would
+    /// choose with every model of the blocked one set aside, when the `/failover` cap allows
+    /// one more attempt. `None` keeps the answer, so the person never loses it to a reroute
+    /// that cannot happen.
+    fn reroute_target(&mut self, input: ChooseInput<'_>, provider: ProviderId, by: BlockedBy) -> Option<super::attempt::Chosen> {
+        if !self.guards.failover.allows_another(input.attempts) {
+            return None;
+        }
+        let mut excluded = input.excluded.clone();
+        excluded.extend(jev_catalog::domain::model_table::every_model_of(provider));
+        let failed = crate::domain::failover::failed_words(provider, &ErrorKind::Blocked(by));
+        let pin_released = input.pin_released || self.user_pin_on(provider).is_some();
+        self.choose(ChooseInput { excluded: &excluded, failed: Some(&failed), pin_released, ..input }).ok()
+    }
+
+    /// Nothing else could take a turn after its answer was blocked: the turn ends with that
+    /// answer after all, shown now if it was held back, as if it had been kept at once.
+    fn keep_blocked_answer(&mut self, prompt: &str, mut attempt: Attempt, attempts: u32, ui: &mut dyn Ui) -> TurnReport {
+        let out = attempt.kept_answer.take().expect("only a kept answer is restored");
+        ui.note(&format!("no other model could take this turn, so this is {}'s answer", attempt.chosen.spec.provider));
+        for e in std::mem::take(&mut attempt.unshown) {
+            ui.event(&e);
+        }
+        attempt.result = Ok(out.clone());
+        self.finish(prompt, attempt, out, attempts)
     }
 }
