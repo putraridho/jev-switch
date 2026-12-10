@@ -41,10 +41,13 @@ pub(super) fn chat_rows(app: &App, width: usize, height: usize, now: Instant, st
 /// The newest `height` rows of the conversation (or the stretch scrolled to), cut to `width`.
 /// Rows that just arrived ink in, top to bottom, while the screen moves.
 fn transcript_rows(app: &App, width: usize, height: usize, now: Instant, style: Style) -> Vec<String> {
-    let rows = app.transcript.window(height).into_iter().map(|l| truncate_to_width(&l, width));
+    let rows = app.transcript.window_cut(height, width).into_iter();
     if app.motion.is_still() {
         return rows.collect();
     }
     let lk = crate::render::look::Look::new(style);
-    rows.zip(app.transcript.ages(height, now)).map(|(row, age)| age.map_or_else(|| row.clone(), |since| app.motion.ink_row(&row, since, &lk))).collect()
+    rows.zip(app.transcript.ages(height, now)).map(|(row, age)| match age {
+        Some(since) => app.motion.ink_row(&row, since, &lk),
+        None => row,
+    }).collect()
 }

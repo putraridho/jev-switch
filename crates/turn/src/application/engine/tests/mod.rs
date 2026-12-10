@@ -1,6 +1,7 @@
 //! The engine under test, with fake CLIs and a recording UI; the tests follow their subjects.
 
 mod approval;
+mod blocked;
 mod cancel;
 mod cache_facts;
 mod changes;
@@ -12,6 +13,7 @@ mod quality;
 mod reporting;
 mod routing;
 mod turn_log;
+mod bench_turn;
 
 /// What the user asked, without the note every non-Claude prompt ends with.
 fn asked(prompt: &str) -> &str {

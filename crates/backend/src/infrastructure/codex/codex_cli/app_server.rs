@@ -158,8 +158,10 @@ impl CodexBackend {
             "cached_input_tokens": total["cachedInputTokens"],
             "output_tokens": total["outputTokens"],
         });
-        let last_request = token_usage["last"]["inputTokens"].as_u64().or_else(|| self.last_request_tokens(thread));
-        let window = Usage::narrow(token_usage["modelContextWindow"].as_u64()).or_else(|| self.reported_window(thread));
+        let (reported, reported_window) = (token_usage["last"]["inputTokens"].as_u64(), Usage::narrow(token_usage["modelContextWindow"].as_u64()));
+        let facts = if reported.is_none() || reported_window.is_none() { self.last_request(thread) } else { None };
+        let last_request = reported.or_else(|| facts.map(|f| f.input_tokens));
+        let window = reported_window.or_else(|| Usage::narrow(facts.and_then(|f| f.window_tokens)));
         usage_of(&usage, last_request, window)
     }
 

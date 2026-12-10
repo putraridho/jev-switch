@@ -163,7 +163,7 @@ impl Engine {
             context_tokens,
             plan_utilization: &plan,
             now_ms: now,
-            records: (self.quality.learn && !self.quality.records.is_empty()).then_some(&self.quality.records),
+            records: self.quality.learn.then(|| &self.quality.past.get().records).filter(|r| !r.is_empty()),
             video: routing::situation::mentions_video(prompt),
         };
         let mut state = base.clone();

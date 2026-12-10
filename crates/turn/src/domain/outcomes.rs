@@ -87,18 +87,46 @@ impl Tally {
 }
 
 /// The turn just before, per project, so an undo found later can take its acceptance back.
+/// Its strings are rewritten in place for each new turn, so a project already seen costs no
+/// allocation.
 #[derive(Debug, Clone)]
 struct Last {
-    key: (String, String),
+    model: String,
+    task: String,
     acceptance: Acceptance,
     spent_tokens: u64,
 }
 
-/// Every model's tallies by task type.
+impl Last {
+    fn new(model: &str, task: &str, acceptance: Acceptance, spent_tokens: u64) -> Self {
+        Self { model: model.to_owned(), task: task.to_owned(), acceptance, spent_tokens }
+    }
+
+    fn replace(&mut self, model: &str, task: &str, acceptance: Acceptance, spent_tokens: u64) {
+        self.model.clear();
+        self.model.push_str(model);
+        self.task.clear();
+        self.task.push_str(task);
+        self.acceptance = acceptance;
+        self.spent_tokens = spent_tokens;
+    }
+}
+
+/// Every model's tallies by task type. Keyed model first, then task type, so a lookup can
+/// borrow both names and only a model or task never seen before allocates; iterating gives
+/// the same (model, task) order a map keyed by the pair would.
 #[derive(Debug, Clone, Default)]
 pub struct Outcomes {
-    by: BTreeMap<(String, String), Tally>,
+    by: BTreeMap<String, BTreeMap<String, Tally>>,
     last: HashMap<String, Last>,
+}
+
+/// The value under `key`, inserted as the default when missing; the key is copied only then.
+fn entry_mut<'a, V: Default>(map: &'a mut BTreeMap<String, V>, key: &str) -> &'a mut V {
+    if !map.contains_key(key) {
+        map.insert(key.to_owned(), V::default());
+    }
+    map.get_mut(key).expect("inserted above")
 }
 
 impl Outcomes {
@@ -107,15 +135,12 @@ impl Outcomes {
         let mut out = Self::default();
         for e in entries {
             let Event::Turn { model, outcome, quality, verdict, .. } = &e.event else { continue };
-            let mut quality = quality.clone();
-            if quality.acceptance == Acceptance::Unverified {
-                quality.acceptance = match verdict {
-                    Some(Verdict::Passed) => Acceptance::Accepted,
-                    Some(Verdict::Failed) => Acceptance::Rejected(Rejection::VerificationFailed),
-                    None => Acceptance::Unverified,
-                };
-            }
-            out.add_turn(&e.project, model, *outcome == Outcome::Answered, &quality);
+            let acceptance = match (quality.acceptance, verdict) {
+                (Acceptance::Unverified, Some(Verdict::Passed)) => Acceptance::Accepted,
+                (Acceptance::Unverified, Some(Verdict::Failed)) => Acceptance::Rejected(Rejection::VerificationFailed),
+                (acceptance, _) => acceptance,
+            };
+            out.count(&e.project, model, *outcome == Outcome::Answered, quality, acceptance);
         }
         out
     }
@@ -124,22 +149,33 @@ impl Outcomes {
     /// never accepted. A turn that redid work the person had undone takes the acceptance of
     /// the turn before it back.
     pub fn add_turn(&mut self, project: &str, model: &str, answered: bool, q: &Quality) {
+        self.count(project, model, answered, q, q.acceptance);
+    }
+
+    /// [`Self::add_turn`] with the turn's acceptance given apart from its quality.
+    fn count(&mut self, project: &str, model: &str, answered: bool, q: &Quality, acceptance: Acceptance) {
         if model.is_empty() {
             return;
         }
         let task = if q.task.is_empty() { UNKNOWN_TASK } else { q.task.as_str() };
-        let key = (model.to_string(), task.to_string());
         if q.rework == Rework::AfterRevert {
             self.reject_last(project);
         }
-        let acceptance = if answered { q.acceptance } else { Acceptance::Unverified };
-        self.by.entry(key.clone()).or_default().add(q, acceptance);
-        self.last.insert(project.to_string(), Last { key, acceptance, spent_tokens: q.spent_tokens });
+        let acceptance = if answered { acceptance } else { Acceptance::Unverified };
+        entry_mut(entry_mut(&mut self.by, model), task).add(q, acceptance);
+        match self.last.get_mut(project) {
+            Some(last) => last.replace(model, task, acceptance, q.spent_tokens),
+            None => {
+                self.last.insert(project.to_owned(), Last::new(model, task, acceptance, q.spent_tokens));
+            }
+        }
     }
 
+    /// Take back the acceptance of `project`'s last turn. The caller records the turn that
+    /// redid it as the new last turn right after, so the old one is never taken back twice.
     fn reject_last(&mut self, project: &str) {
-        let Some(last) = self.last.remove(project) else { return };
-        let Some(t) = self.by.get_mut(&last.key) else { return };
+        let Some(last) = self.last.get(project) else { return };
+        let Some(t) = self.by.get_mut(last.model.as_str()).and_then(|tasks| tasks.get_mut(last.task.as_str())) else { return };
         match last.acceptance {
             Acceptance::Rejected(_) => {}
             Acceptance::Accepted => {
@@ -156,14 +192,15 @@ impl Outcomes {
 
     /// Every (model, task type) with its tally.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str, &Tally)> {
-        self.by.iter().map(|((m, t), tally)| (m.as_str(), t.as_str(), tally))
+        self.by.iter().flat_map(|(m, tasks)| tasks.iter().map(move |(t, tally)| (m.as_str(), t.as_str(), tally)))
     }
 
     /// One model's tally over all its task types.
     pub fn by_model(&self) -> BTreeMap<&str, Tally> {
         let mut out: BTreeMap<&str, Tally> = BTreeMap::new();
-        for ((m, _), t) in &self.by {
-            out.entry(m.as_str()).or_default().merge(t);
+        for (m, tasks) in &self.by {
+            let total = out.entry(m.as_str()).or_default();
+            tasks.values().for_each(|t| total.merge(t));
         }
         out
     }
@@ -171,7 +208,7 @@ impl Outcomes {
     /// The part routing reads: models whose provider and task type are known.
     pub fn records(&self) -> TrackRecords {
         let mut out = TrackRecords::default();
-        for ((model, task), t) in &self.by {
+        for (model, task, t) in self.iter() {
             let Some((provider, id)) = model.split_once(" · ") else { continue };
             let (Ok(provider), Ok(task)) = (provider.parse::<ProviderId>(), task.parse::<TaskType>()) else { continue };
             out.insert(provider, id, task, TrackRecord { verified: t.verified(), accepted: t.accepted, tokens_per_accepted: t.tokens_per_accepted() });

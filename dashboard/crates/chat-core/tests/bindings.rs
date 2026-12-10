@@ -18,7 +18,9 @@ mod bindings {
     use jev_chat_core::ipc::{
         ChatAttachResult, ChatAttachment, ChatAttachmentKind, ChatBackgroundSession,
         ChatCatalogModel, ChatDecision, ChatDirListing, ChatEdit, ChatEvent, ChatHistoryEntry,
-        ChatHistoryPage, ChatMessage, ChatMode, ChatPermissionPrompt, ChatPermissionReply, ChatPin,
+        ChatElicitationAction, ChatElicitationField, ChatElicitationPrompt, ChatElicitationReply,
+        ChatElicitationValue, ChatFieldKind, ChatHistoryPage, ChatMessage, ChatMode,
+        ChatPermissionPrompt, ChatPermissionReply, ChatPin,
         ChatProviderStatus, ChatQueuedMessage, ChatRole, ChatRouteInfo, ChatSessionMark,
         ChatSessionState, ChatToolCall, ChatTurnStatus, ChatUsage,
     };
@@ -85,6 +87,12 @@ mod bindings {
         export_one::<ChatMessage>(&mut files);
         export_one::<ChatPermissionPrompt>(&mut files);
         export_one::<ChatPermissionReply>(&mut files);
+        export_one::<ChatElicitationPrompt>(&mut files);
+        export_one::<ChatElicitationField>(&mut files);
+        export_one::<ChatFieldKind>(&mut files);
+        export_one::<ChatElicitationAction>(&mut files);
+        export_one::<ChatElicitationValue>(&mut files);
+        export_one::<ChatElicitationReply>(&mut files);
         export_one::<ChatProviderStatus>(&mut files);
         export_one::<ChatCatalogModel>(&mut files);
         export_one::<ChatDirListing>(&mut files);

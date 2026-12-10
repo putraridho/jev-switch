@@ -5,6 +5,8 @@
 ## 0.5.12
 
 - **Codex approval prompts now show up in Flashboard.** Flashboard now runs Codex over `codex app-server` instead of noninteractive `codex exec`, so shell, file, permission, and MCP tool approval requests show up in the approval card in Ask and Edit mode (and run automatically in Auto mode) instead of failing with `"interactive approval is unavailable in exec mode"`. Failed MCP calls also retain their error message.
+- **Blocked turns reroute automatically.** When a model reports its own sandbox, network, or permissions stopped it, Flashboard retries the turn on another provider.
+- **MCP server questions travel through the shared chat bridge.** Elicitation prompts from Claude and Codex are forwarded as typed events through `jev-chat-io`.
 
 ## 0.5.11
 

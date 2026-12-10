@@ -117,7 +117,7 @@ impl Backend for GrokBackend {
 
     fn parse_line(&self, line: &str) -> Vec<Event> {
         match self.acp() {
-            Some(mut acp) => serde_json::from_str(line).map(|ev| acp.parse(&ev)).unwrap_or_default(),
+            Some(mut acp) => acp.parse_line(line),
             None => stream_events::parse_line(line),
         }
     }

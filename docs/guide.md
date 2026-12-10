@@ -253,8 +253,12 @@ one.
 Failed requests print a `[warn]` line to `gateway.out`, with the full cause chain (DNS, refused
 connection, TLS). A connection that can't be established is retried twice (250 ms, then 1 s);
 the usage row records `retries`. Nothing is retried once a request has reached Anthropic. If Haiku rejects a background
-request (400/413/422) or rate-limits it (429), the gateway retries it once on Sonnet as the client sent it and
-records `fallback_from` (model, status, error) on the usage row.
+request (400/413/422), rate-limits it (429) or is overloaded (5xx, 529), the gateway retries it once on Sonnet as the
+client sent it. A routed request on Sonnet or Opus that gets a 429, 5xx or 529 is retried once on the other one
+(Sonnet to Opus, Opus to Sonnet; one-shot auxiliary requests never move up to Opus), so Claude Code sees an error only
+when both fail. Nothing has streamed at that point and Claude Code runs every tool itself, so a retry repeats no work.
+Either way the usage row records `fallback_from` (model, status, error) and `gateway.out` says
+`rerouted from <model> to <model>`.
 
 One-shot auxiliary requests also pause each model that returns 429 across sessions and turns.
 The local pause defaults to 60 seconds, or uses a numeric `Retry-After` bounded to 1–300 seconds;
@@ -811,6 +815,7 @@ the failed model for the rest of the turn, so a turn always ends:
 | refused access: HTTP 403, "permission denied", "forbidden", an organisation, region or account block             | the provider is skipped (`refused access`)              | nothing lasting; a new turn can retry it        |
 | network or server error: connection refused or reset, DNS, TLS, timeouts, "overloaded", HTTP 500/502/503/504/529 | that model is skipped (`hit a network or server error`) | nothing lasting                                 |
 | empty answer, stall, or an error nothing above recognises                                                        | that model is skipped                                   | empty answers and stalls feed the breaker below |
+| an answer saying its own environment stopped it (sandbox, permission, a cancelled tool call, no network, no tool) | the provider is skipped (`couldn't do it (sandbox)`)    | nothing lasting                                 |
 
 After two failures from the same provider in one turn its remaining models are skipped too. By
 default a turn tries every usable model this way until one answers or nothing usable is left; it
@@ -822,6 +827,21 @@ then ends with every model it tried and why each failed, and points at `/provide
   Tried codex gpt-6.1-sol (limit)
   Tried antigravity gemini-4-argon (error: segmentation fault)
 ```
+
+**Answers that are really failures.** A model sometimes answers instead of failing: "I can't run
+the tests because my sandbox has no network", "I don't have permission to write to src/", "the
+MCP call was cancelled because it needs approval". Another provider's environment usually allows
+the same work, so jev-code treats such an answer as a failure and moves the turn on, showing only
+a one-line note (`✗ codex couldn't do it (no network) → trying claude · claude-opus-5-5`). It counts
+only when the model says in the first person that it could not act and names its environment
+as the reason (or a tool call of the attempt failed against the same wall), in an answer of at
+most 2,000 characters whose first two sentences say so. Answers about permissions or sandboxes in
+your code, policy refusals, things no model can reach (your accounts, production systems),
+plan mode, and anything after you or a hook refused a tool call never count. The next model gets
+the attempt's answer and the files and commands it touched in its catch-up, so it carries on
+instead of repeating them. When no other provider can take the turn, or the `/failover` cap is
+reached, the original answer is shown after all. `eval/blocked_answers.json` holds the labelled
+answers the check is measured on (`cargo test --test blocked_answer_eval`).
 
 A failed attempt's output is never shown as an answer. Two things never move on: pressing Esc
 (you stopped the turn), and a run that stopped empty after a tool was denied because nobody could
@@ -1009,8 +1029,10 @@ it gets a hint naming the setting. Plan mode stays read-only and closed either w
 
 #### MCP elicitation
 
-On Claude, an MCP server can pause a tool call to ask you a question through
-elicitation. jev-code shows the server's name, its message and a form in place of the input
+On Claude and Codex, an MCP server can pause a tool call to ask you a question through
+elicitation. Antigravity, Grok and the DeepSeek Harness speak ACP, which has no elicitation, so
+their servers cannot ask. A Codex MCP tool that needs approval is asked as a tool approval
+instead (see Permissions). jev-code shows the server's name, its message and a form in place of the input
 box. Tool permission rules and `auto` mode never answer these questions for you.
 
 Type a field's answer, or use ↑/↓ for a boolean or a choice. Enter advances to the next field;

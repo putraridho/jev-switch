@@ -10,7 +10,6 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use serde_json::Value;
 use tokio::process::Command;
 
 use crate::{classify_common, Backend, Decision, ErrorKind, Event, PermissionRequest, ProviderId, TurnRequest};
@@ -126,10 +125,9 @@ impl Backend for GeminiBackend {
     }
 
     fn parse_line(&self, line: &str) -> Vec<Event> {
-        let Ok(ev) = serde_json::from_str::<Value>(line) else { return vec![] };
         match self.flavor {
-            Flavor::GeminiCli => self.gemini_events(&ev),
-            Flavor::Antigravity => self.acp.lock().unwrap_or_else(PoisonError::into_inner).parse(&ev),
+            Flavor::GeminiCli => self.gemini_line(line),
+            Flavor::Antigravity => self.acp.lock().unwrap_or_else(PoisonError::into_inner).parse_line(line),
         }
     }
 

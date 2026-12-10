@@ -1,5 +1,7 @@
 //! Why a turn failed.
 
+use super::blocked_answer::BlockedBy;
+
 /// Why a turn failed, as far as the caller needs to react differently.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ErrorKind {
@@ -32,6 +34,10 @@ pub enum ErrorKind {
     /// tool rules in a non-interactive run). Another model would hit the same rule, so the
     /// turn ends and says how to allow the tool.
     ToolDenied,
+    /// The model answered that it could not do the work because of its own environment (its
+    /// sandbox, permissions, a cancelled tool call, no network, a missing tool). Another
+    /// provider's environment usually allows it, so the turn moves to another provider.
+    Blocked(BlockedBy),
     /// Anything no rule recognises. A turn still moves on to another model.
     Other,
 }

@@ -13,7 +13,7 @@ use std::sync::{Mutex, MutexGuard};
 use serde_json::Value;
 use tokio::process::Command;
 
-use crate::{Backend, Decision, ElicitationAnswer, ElicitationRequest, ErrorKind, Event, McpAttachment, PermissionRequest, ProviderId, TurnRequest, Usage};
+use crate::{Backend, Decision, ElicitationAnswer, ElicitationRequest, ErrorKind, Event, McpAttachment, PermissionRequest, ProviderId, TurnRequest};
 
 pub mod app_server;
 mod command;
@@ -116,16 +116,11 @@ impl CodexBackend {
         self
     }
 
-    /// The size of the thread's last request, when its rollout records one.
-    fn last_request_tokens(&self, thread_id: Option<&str>) -> Option<u64> {
-        super::codex_context::context_tokens_in(self.sessions_dir.as_deref()?, thread_id?)
+    /// What the rollout records about the thread's last request: its size and the window
+    /// Codex reported for the model that served it. One read of the rollout gives both.
+    fn last_request(&self, thread_id: Option<&str>) -> Option<super::codex_context::RequestFacts> {
+        super::codex_context::latest_request(self.sessions_dir.as_deref()?, thread_id?)
     }
-
-    /// The window Codex reported for the model that served the thread's last request.
-    fn reported_window(&self, thread_id: Option<&str>) -> Option<u32> {
-        Usage::narrow(super::codex_context::window_tokens_in(self.sessions_dir.as_deref()?, thread_id?))
-    }
-
 
     /// A poisoned lock only means another thread panicked mid-update; the state is
     /// plain data and the next turn resets it, so keep going.

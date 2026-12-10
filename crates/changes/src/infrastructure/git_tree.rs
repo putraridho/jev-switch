@@ -8,7 +8,7 @@ use crate::domain::change_set::ChangeSummary;
 use crate::domain::snapshot::Snapshot;
 use crate::domain::turn_activity::TurnActivity;
 use crate::domain::undo_report::UndoError;
-use crate::infrastructure::git_output::{git_text, parse_ls_tree_paths};
+use crate::infrastructure::git_output::{git_text, parse_ls_tree_paths, Git};
 use crate::infrastructure::git_working_tree as tree;
 use crate::infrastructure::undo_files;
 
@@ -44,10 +44,11 @@ impl WorkingTree for GitWorkingTree {
 
     fn paths_in_tree(&self, root: &Path, tree: &str, wanted: &[&str]) -> Option<HashSet<String>> {
         let mut found = HashSet::new();
+        let git = Git::guarding(root);
         for chunk in wanted.chunks(200) {
             let mut args = vec!["--literal-pathspecs", "ls-tree", "-z", tree, "--"];
             args.extend(chunk);
-            found.extend(parse_ls_tree_paths(&git_text(root, None, &args)?));
+            found.extend(parse_ls_tree_paths(&git.text(root, None, &args)?));
         }
         Some(found)
     }

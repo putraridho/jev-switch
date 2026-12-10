@@ -44,6 +44,9 @@ pub(super) struct EngineApprover<'a> {
     /// Set once an "always" answer saved its rule: the settings file is then jev-code's own
     /// write, not the turn's change.
     pub(super) saved_rule: std::sync::atomic::AtomicBool,
+    /// Set once the person or a hook refused a tool call: what the model then says it could not
+    /// do is what they asked for, and another model would be refused the same.
+    pub(super) said_no: std::sync::atomic::AtomicBool,
 }
 
 impl EngineApprover<'_> {
@@ -53,6 +56,7 @@ impl EngineApprover<'_> {
                 lock_ui(self.ui).event(&Event::Hint(warning.clone()));
             }
             if let Some(reason) = outcome.refused {
+                self.said_no.store(true, std::sync::atomic::Ordering::SeqCst);
                 lock_ui(self.ui).event(&Event::Hint(format!("a hook refused {}: {reason}", req.tool)));
                 return Decision::Deny { reason };
             }
@@ -88,7 +92,11 @@ impl EngineApprover<'_> {
             self.saved_rule.store(true, std::sync::atomic::Ordering::SeqCst);
         }
         lock_ui(self.ui).permission_settled(req, &settled);
-        settled_decision(&settled).unwrap_or_else(|| {
+        let decision = settled_decision(&settled);
+        if matches!(decision, Some(Decision::Deny { .. })) {
+            self.said_no.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        decision.unwrap_or_else(|| {
             self.cancel.cancel();
             Decision::Deny { reason: "the user interrupted the turn".into() }
         })

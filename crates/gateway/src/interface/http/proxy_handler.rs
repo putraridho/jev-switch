@@ -11,15 +11,15 @@ use axum::http::{HeaderMap, HeaderName, Method, Response, StatusCode};
 use futures_util::StreamExt as _;
 use serde_json::{json, Value};
 
-use jev_catalog::domain::model_table::{MODEL_CHEAP, MODEL_MID};
+use jev_catalog::domain::model_table::MODEL_CHEAP;
 use crate::application::app_state::App;
 use crate::application::turns::Turns;
 use crate::application::usage_tap::UsageTap;
 use crate::domain::request_signals::project_of;
-use crate::domain::haiku_adaptation::haiku_declined;
-use crate::infrastructure::anthropic_wire::set_model;
+use crate::domain::model_reroute::reroute_to;
+use crate::infrastructure::anthropic_wire::{set_model, set_model_in_json};
 use crate::infrastructure::auxiliary_cooldown::retry_after;
-use crate::infrastructure::haiku_adaptation::adapt_for_haiku;
+use crate::infrastructure::haiku_adaptation::haiku_body;
 use crate::infrastructure::prefix_fingerprint::observe_request;
 use crate::infrastructure::prompt_text::{last_user_prompt, recent_context};
 use crate::infrastructure::request_signals::{find_cwd, request_params};
@@ -53,7 +53,7 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
 
     let mut tap = None;
     let mut for_haiku = false;
-    let mut fallback: Option<Bytes> = None;
+    let mut reroute_base: Option<(Bytes, &'static str, bool)> = None;
     let mut auxiliary_model = None;
     let mut auxiliary_cooldown = None;
     if should_route_messages(&parts.method, parts.uri.path(), &parts.headers) {
@@ -96,16 +96,10 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
         let model = picked.as_ref().map(|p| p.model.to_string()).unwrap_or_else(|| requested.clone());
         let orch_planner = app.sessions.lock().await.get(&meta.session).and_then(|s| s.orch_planner);
         if let Some(p) = &picked {
-            if p.model == MODEL_CHEAP {
-                fallback = Some(set_model(&bytes, MODEL_MID));
-            }
-            bytes = set_model(&bytes, p.model);
-            if let (MODEL_CHEAP, Some(j)) = (p.model, &json) {
-                let mut adapted = j.clone();
-                adapted["model"] = Value::String(MODEL_CHEAP.into());
-                adapt_for_haiku(&mut adapted);
-                bytes = serde_json::to_vec(&adapted).map(Bytes::from).unwrap_or(bytes);
-                for_haiku = true;
+            reroute_base = Some((bytes.clone(), p.model, p.auxiliary_one_shot));
+            for_haiku = p.model == MODEL_CHEAP && json.is_some();
+            if !for_haiku {
+                bytes = set_model_in_json(&bytes, p.model);
             }
         }
         tap = app.usage_path.clone().map(|path| {
@@ -126,8 +120,7 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
                     "client": header(&parts.headers, "user-agent"),
                     "messages": j.and_then(|j| j.get("messages")).and_then(Value::as_array).map(Vec::len),
                     "tools": j.and_then(|j| j.get("tools")).and_then(Value::as_array).map(Vec::len),
-                    "req_bytes": bytes.len(),
-                    "prefix": j.map(|j| observe_request(&tracking.prefix, &meta.session, match meta.class.as_str() { "main" | "auxiliary" | "subagent" => &meta.class, _ => "other" }, j)),
+                    "prefix": j.map(|j| observe_request(&tracking.prefix, &meta.session, prefix_class(&meta.class), j)),
                 }),
                 tracking.turns.clone(),
                 meta.session.clone(),
@@ -135,6 +128,12 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
                 meta.class.clone(),
             )
         });
+        if let (true, Some(j)) = (for_haiku, json) {
+            bytes = haiku_body(j, MODEL_CHEAP, bytes.len()).map(Bytes::from).unwrap_or_else(|_| set_model(&bytes, MODEL_CHEAP));
+        }
+        if let Some(t) = &mut tap {
+            t.set("req_bytes", json!(bytes.len()));
+        }
     }
 
     let logged = tap.is_some();
@@ -158,15 +157,18 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
             cooldown.reject_rate_limited(model, retry_after(resp.headers()), Instant::now());
         }
     }
-    let fallback_available = auxiliary_cooldown.as_ref().is_none_or(|cooldown| cooldown.available(MODEL_MID, Instant::now()));
-    if let (Some(retry), true) = (fallback, fallback_available && haiku_declined(resp.status().as_u16())) {
-        let status = resp.status().as_u16();
+    let status = resp.status().as_u16();
+    let reroute = reroute_base
+        .and_then(|(base, from, auxiliary)| reroute_to(from, status, auxiliary).map(|to| (base, from, to)))
+        .filter(|(_, _, to)| auxiliary_cooldown.as_ref().is_none_or(|cooldown| cooldown.available(to, Instant::now())));
+    if let Some((base, from, to)) = reroute {
+        let retry = set_model_in_json(&base, to);
         let body = resp.bytes().await.unwrap_or_default();
         let msg = serde_json::from_slice::<Value>(&body).ok().and_then(|v| v["error"]["message"].as_str().map(str::to_string)).unwrap_or_default();
-        eprintln!("[warn] {MODEL_CHEAP} rejected a request ({status}): {msg} — retrying on {MODEL_MID}");
+        eprintln!("[warn] rerouted from {from} to {to}: {from} could not serve the request ({status}: {msg})");
         if let Some(t) = &mut tap {
-            t.set("fallback_from", json!({ "model": MODEL_CHEAP, "status": status, "error": msg }));
-            t.set("model", json!(MODEL_MID));
+            t.set("fallback_from", json!({ "model": from, "status": status, "error": msg }));
+            t.set("model", json!(to));
             t.set("adapted", json!(false));
         }
         resp = match send_upstream(app, &parts, &path_q, &retry, false, logged).await.0 {
@@ -181,7 +183,7 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
         };
         if resp.status() == StatusCode::TOO_MANY_REQUESTS {
             if let Some(cooldown) = &mut auxiliary_cooldown {
-                cooldown.reject_rate_limited(MODEL_MID, retry_after(resp.headers()), Instant::now());
+                cooldown.reject_rate_limited(to, retry_after(resp.headers()), Instant::now());
             }
         }
     }
@@ -210,6 +212,14 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
         None => Body::from_stream(stream),
     };
     Ok(out.body(body)?)
+}
+
+/// The class a request counts under for the cache-break diagnostics.
+fn prefix_class(class: &str) -> &str {
+    match class {
+        "main" | "auxiliary" | "subagent" => class,
+        _ => "other",
+    }
 }
 
 /// The LLM-judged `correction_p` is opt-in (`JEV_CORRECTION_CHECK=1`): on 276 logged
@@ -244,7 +254,8 @@ pub(super) fn header<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
+    use jev_catalog::domain::model_table::MODEL_MID;
     use super::*;
 
     #[test]
@@ -258,5 +269,89 @@ mod tests {
         headers.remove("x-api-key");
         headers.insert("authorization", "Bearer token".parse().unwrap());
         assert!(should_route_messages(&Method::POST, "/v1/messages", &headers));
+    }
+
+    /// A realistic ~2 MB Claude Code request: system prompt with the project directory,
+    /// 40 tools with schemas, 300 messages of tool calls and results, a reminder-laden prompt.
+    pub(in crate::interface::http) fn big_request() -> Vec<u8> {
+        let filler = |n: usize, seed: usize| (0..n).map(|i| format!("line {seed}-{i}: fn main() {{ println!(\"héllo \\\"q\\\"\"); }}\n")).collect::<String>();
+        let tools: Vec<Value> = (0..40).map(|i| json!({"name": format!("Tool{i}"), "description": filler(20, i), "input_schema": {"type": "object", "properties": {"a": {"type": "string", "description": filler(5, i)}}}})).collect();
+        let mut messages = vec![json!({"role": "user", "content": [{"type": "text", "text": "<system-reminder>ctx</system-reminder>\nfix the upload route"}]})];
+        for i in 0..150 {
+            messages.push(json!({"role": "assistant", "content": [{"type": "text", "text": "Let me look."}, {"type": "tool_use", "id": format!("t{i}"), "name": "Read", "input": {"file_path": format!("/src/f{i}.rs")}}]}));
+            messages.push(json!({"role": "user", "content": [{"type": "tool_result", "tool_use_id": format!("t{i}"), "content": filler(160, i)}]}));
+        }
+        messages.push(json!({"role": "system", "content": "mid-conversation note"}));
+        messages.push(json!({"role": "user", "content": [{"type": "text", "text": "<system-reminder>todo list</system-reminder>"}, {"type": "text", "text": "now add a test for it"}]}));
+        let req = json!({
+            "model": "jev-code", "max_tokens": 32000, "stream": true, "temperature": 1,
+            "thinking": {"type": "adaptive"}, "context_management": {"edits": [{"type": "clear_thinking_20251015", "keep": "all"}]},
+            "output_config": {"effort": "high"}, "metadata": {"user_id": "u"},
+            "system": [{"type": "text", "text": "You are Claude Code."}, {"type": "text", "text": format!("{}\n# Environment\n - Primary working directory: /home/u/app\n", filler(300, 0)), "cache_control": {"type": "ephemeral"}}],
+            "tools": tools, "messages": messages,
+        });
+        let body = serde_json::to_string(&req).unwrap().replacen(",\"model\":\"jev-code\"", "", 1);
+        format!("{{\"model\":\"jev-code\",{}", &body[1..]).into_bytes()
+    }
+
+    /// `cargo test --release -p jev-gateway bench_forward_body -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn bench_forward_body() {
+        let bytes = Bytes::from(big_request());
+        let best = |name: &str, f: &mut dyn FnMut()| {
+            let mut best = std::time::Duration::MAX;
+            for _ in 0..20 {
+                let t = Instant::now();
+                f();
+                best = best.min(t.elapsed());
+            }
+            eprintln!("{name:<28} {best:?}");
+        };
+        eprintln!("request bytes: {}", bytes.len());
+        let json: Value = serde_json::from_slice(&bytes).unwrap();
+        best("parse Value", &mut || drop(std::hint::black_box(serde_json::from_slice::<Value>(&bytes).unwrap())));
+        best("last_user_prompt", &mut || drop(std::hint::black_box(last_user_prompt(&json))));
+        best("recent_context", &mut || drop(std::hint::black_box(recent_context(&json))));
+        best("find_cwd", &mut || drop(std::hint::black_box(find_cwd(&json))));
+        best("request_params", &mut || drop(std::hint::black_box(request_params(&json))));
+        best("set_model x2", &mut || {
+            std::hint::black_box(set_model(&bytes, MODEL_MID));
+            std::hint::black_box(set_model(&bytes, MODEL_CHEAP));
+        });
+        let old_set_model = |m: &str| {
+            let needle = "\"model\":\"jev-code\"";
+            let text = String::from_utf8_lossy(&bytes);
+            let i = text.find(needle).unwrap();
+            let mut out = String::with_capacity(text.len());
+            out.push_str(&text[..i]);
+            out.push_str(&format!("\"model\":\"{m}\""));
+            out.push_str(&text[i + needle.len()..]);
+            Bytes::from(out)
+        };
+        best("set_model_in_json x2", &mut || {
+            std::hint::black_box(set_model_in_json(&bytes, MODEL_MID));
+            std::hint::black_box(set_model_in_json(&bytes, MODEL_CHEAP));
+        });
+        best("OLD set_model x2", &mut || {
+            std::hint::black_box(old_set_model(MODEL_MID));
+            std::hint::black_box(old_set_model(MODEL_CHEAP));
+        });
+        best("plain copy", &mut || drop(std::hint::black_box(bytes.to_vec())));
+        best("OLD haiku path total", &mut || {
+            let routed = old_set_model(MODEL_CHEAP);
+            let mut adapted = json.clone();
+            adapted["model"] = Value::String(MODEL_CHEAP.into());
+            crate::infrastructure::haiku_adaptation::adapt_for_haiku(&mut adapted);
+            drop(std::hint::black_box(serde_json::to_vec(&adapted).map(Bytes::from).unwrap_or(routed)));
+        });
+        let mut best_body = std::time::Duration::MAX;
+        for _ in 0..20 {
+            let owned = json.clone();
+            let t = Instant::now();
+            drop(std::hint::black_box(haiku_body(owned, MODEL_CHEAP, bytes.len()).map(Bytes::from)));
+            best_body = best_body.min(t.elapsed());
+        }
+        eprintln!("{:<28} {best_body:?}", "haiku path total");
     }
 }

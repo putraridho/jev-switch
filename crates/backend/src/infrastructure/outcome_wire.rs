@@ -19,6 +19,7 @@ pub fn error_kind_name(kind: &ErrorKind) -> &'static str {
         ErrorKind::Network => "network",
         ErrorKind::Denied => "denied",
         ErrorKind::ToolDenied => "tool_denied",
+        ErrorKind::Blocked(_) => "blocked",
         ErrorKind::Other => "other",
     }
 }

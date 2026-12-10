@@ -11,6 +11,7 @@ mod prompt_files;
 mod questions;
 mod run_turn;
 mod steering;
+mod perf;
 
 fn scratch_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("jev-prompt-test-{}-{name}", std::process::id()));

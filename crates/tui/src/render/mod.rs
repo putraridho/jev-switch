@@ -57,6 +57,8 @@ pub mod style;
 pub mod summary;
 #[cfg(any(test, feature = "testing"))]
 pub mod test_facts;
+#[cfg(test)]
+mod perf_tests;
 pub mod text;
 pub mod width;
 pub mod workflows;

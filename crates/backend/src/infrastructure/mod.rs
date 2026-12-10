@@ -4,6 +4,7 @@ pub mod deepseek;
 pub mod gemini;
 pub mod grok;
 pub mod json_file;
+mod json_object;
 pub mod mcp_claude_approval;
 pub mod mcp_discovery;
 mod mcp_elicitation_wire;

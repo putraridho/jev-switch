@@ -67,6 +67,8 @@ jev-gateway = { path = "crates/gateway" }
 jev-tui = { path = "crates/tui" }
 jev-calibration = { path = "crates/calibration" }
 jev-acp = { path = "crates/acp" }
+# The global allocator of every binary (set in src/lib.rs).
+mimalloc = { version = "0.1", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
@@ -128,10 +130,18 @@ path = "src/bin/delegate_mcp.rs"
 [profile.dev]
 debug = "line-tables-only"
 
+# Releases: whole-program optimisation. Fat LTO lets rustc inline across the many context
+# crates (serde paths, width scanning, the gateway's request path), and one codegen unit
+# gives LLVM the whole crate at once. Slower to build, so `local` below opts out.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+
 # What `scripts/install.sh` builds for this machine: release speed, but incremental, so
 # reinstalling after a small change recompiles only what changed. Releases use `release`.
 [profile.local]
 inherits = "release"
+lto = false
 incremental = true
 codegen-units = 256
 

@@ -196,6 +196,17 @@ function applyEvent(event: ChatEvent): void {
         state = { ...state, pending_permission: null };
       }
       return;
+    case "elicitation_requested":
+      state = { ...state, pending_elicitation: event.prompt };
+      announce.say(`Question from ${event.prompt.server}`);
+      return;
+    case "elicitation_cleared":
+      if (state.pending_elicitation?.request_id === event.request_id) {
+        const next: ChatSessionState = { ...state };
+        delete next.pending_elicitation;
+        state = next;
+      }
+      return;
   }
 }
 

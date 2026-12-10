@@ -1,9 +1,13 @@
 //! Gemini CLI `stream-json` events, one match arm per event kind.
 
+use std::borrow::Cow;
+
+use serde::Deserialize;
 use serde_json::Value;
 
 use super::{GeminiBackend, Pending, EMPTY_ANSWER};
 use crate::infrastructure::claude::claude_cli::tool_summary::tool_summary;
+use crate::infrastructure::json_object::Object;
 use crate::infrastructure::usage_measurement::measurement_of;
 use crate::{Event, Finish, Usage};
 
@@ -42,24 +46,53 @@ pub(super) fn tool_failure(message: Option<&str>) -> Option<Event> {
     (!message.is_empty()).then(|| Event::Hint(format!("\u{2717} tool failed: {}", message.chars().take(200).collect::<String>())))
 }
 
+/// A `message` line, as far as [`GeminiBackend::gemini_line`] reads it. Any other shape (a
+/// missing field, another type, a duplicate key, an array) fails to deserialize and the line is read
+/// as a [`Value`] instead, so this never decides differently from [`GeminiBackend::gemini_events`].
+#[derive(Deserialize)]
+struct MessageLine<'a> {
+    #[serde(rename = "type")]
+    kind: &'a str,
+    role: &'a str,
+    #[serde(borrow)]
+    content: Cow<'a, str>,
+    delta: Option<bool>,
+}
+
 impl GeminiBackend {
+    /// One Gemini CLI line. A `message` (most of a turn: one per streamed piece of the
+    /// answer) is read straight into borrowed fields, which costs a fraction of a full
+    /// [`Value`] tree; every other line goes through [`GeminiBackend::gemini_events`].
+    pub(super) fn gemini_line(&self, line: &str) -> Vec<Event> {
+        match serde_json::from_str::<Object<MessageLine>>(line) {
+            Ok(Object(m)) if m.kind == "message" => self.message(m.role, &m.content, m.delta == Some(true)),
+            _ => serde_json::from_str::<Value>(line).map(|ev| self.gemini_events(&ev)).unwrap_or_default(),
+        }
+    }
+
+    /// A `message`: the assistant's text joins the answer so far, and a streamed piece is shown.
+    fn message(&self, role: &str, text: &str, delta: bool) -> Vec<Event> {
+        if role != "assistant" {
+            return vec![];
+        }
+        self.pending().text.push_str(text);
+        if delta && !text.is_empty() {
+            return vec![Event::TextDelta(text.to_string())];
+        }
+        vec![]
+    }
+
     /// Gemini CLI `--output-format stream-json`: `init`, `message`, `tool_use`,
     /// `tool_result`, `error` and a final `result`.
     pub(super) fn gemini_events(&self, ev: &Value) -> Vec<Event> {
+        if ev["type"] == "message" {
+            let role = ev["role"].as_str().unwrap_or("");
+            return self.message(role, ev["content"].as_str().unwrap_or(""), ev["delta"] == true);
+        }
         let mut pending = self.pending();
         match ev["type"].as_str() {
             Some("init") => {
                 *pending = Pending { session_id: ev["session_id"].as_str().map(String::from), ..Pending::default() };
-                vec![]
-            }
-            Some("message") => {
-                if ev["role"] == "assistant" {
-                    let text = ev["content"].as_str().unwrap_or("");
-                    pending.text.push_str(text);
-                    if ev["delta"] == true && !text.is_empty() {
-                        return vec![Event::TextDelta(text.to_string())];
-                    }
-                }
                 vec![]
             }
             Some("tool_use") => {
