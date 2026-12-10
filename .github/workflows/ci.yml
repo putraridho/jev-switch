@@ -10,9 +10,11 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same branch cancels the run still going.
+# A newer push to a pull request's branch cancels the run still going. On main every commit
+# gets its own group, so back-to-back merges each finish a full run: the release workflows
+# refuse a commit ci has not passed in full, and a cancelled run left that commit unreleasable.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
 env:

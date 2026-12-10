@@ -539,6 +539,7 @@ spends a little of the Claude plan, and a `/rename` always wins; `JEV_TITLE=off`
 | `/quit`                                               | exit (also `/exit`)                                                                                                                                                                                                                                                                                                                                                       |
 | `/help`                                               | commands and keys                                                                                                                                                                                                                                                                                                                                                         |
 | `/status`                                             | project, routing, pin, ready providers with plan use, cooldowns, last turn                                                                                                                                                                                                                                                                                                |
+| `/health`                                             | how each provider did in the last 24 hours (from the turn log): attempts, answers, failures by kind, median time, turns and failovers, and which providers are cooling down, paused or blocked now                                                                                                                                                                        |
 | `/cost`                                               | tokens and time of this session by model, and how full each plan window is (also `/usage`)                                                                                                                                                                                                                                                                                |
 | `/config`                                             | the effective settings and the files they live in (keys show only as set / not set)                                                                                                                                                                                                                                                                                       |
 | `/providers [refresh\|probe]`                         | what was detected and why each provider can or cannot run, with the readiness rung each has reached; `refresh` probes again, `probe` runs the capability check (no prompt, no quota)                                                                                                                                                                                      |
@@ -1041,6 +1042,12 @@ with a message saying no one is there to answer.
 signals, attempt number and failover notes). A crash writes a short note to
 `<state dir>/panic.log`; the terminal is restored first and no Rust message is printed.
 
+The `.jsonl` logs in the state folder keep one old copy each: when a log reaches 50 MB it is
+renamed to `<name>.1`, replacing the previous `.1`, and a new one starts, so anything older
+than that copy is gone. `JEV_LOG_MAX_MB` changes the size (`0` turns rotation off). Leftover
+orchestration configs (`mcp-delegate-*.json`) are removed when the delegate server next
+starts: those of a jev-code process that has ended, and jev-claude's once a day old.
+
 Provider names, tiers and context windows in the catalog come from the vendors' pages as of
 2026-12-01; how each task's models are ordered is below.
 
@@ -1141,8 +1148,9 @@ workers only once `JEV_BETA_PROVIDERS` opts them in. Planners can be claude and 
 deepseek once opted in: gemini and grok cannot take the tool yet, so they are never chosen as
 planner; with no planner available the turn runs normally and the
 `[route]` line says why. Every worker attempt is a row in `<state dir>/orchestration.jsonl`
-(planner, worker, Jev's signals, ok, wall time, files changed, usage); `scripts/orch_report.py`
-does not read it yet. Codex attaching the tool through `-c mcp_servers...` overrides was
+(planner, worker, Jev's signals, ok, wall time, how it landed, files changed, usage);
+`python3 -I scripts/orch_report.py` sums them up: attempts, how each landed (tests passed,
+sent back for review, report only), failures by kind, worker models and the median time. Codex attaching the tool through `-c mcp_servers...` overrides was
 checked against `codex exec --help` only, not run.
 
 When a provider CLI's output line is a failure, the line itself (secrets masked, cut at 4000
@@ -1219,7 +1227,7 @@ text.
 - Experimental `JEV_VERIFY_REUSE=on` can reuse a check reported by the model. It is off by
   default: tool calls and results are not reliably correlated, so concurrent or background
   tools can lead to an incorrect pass.
-- A failed check is shown, counted in `/health`, and put in front of your next prompt as
+- A failed check is shown, counted in `/scoreboard`, and put in front of your next prompt as
   "[verification failed] ...", once, so the next model starts from what broke.
 - The audit log records, per turn, the task type, the acceptance, how long the check took,
   retries (failovers), rework (the same files edited again right after a failed check or an

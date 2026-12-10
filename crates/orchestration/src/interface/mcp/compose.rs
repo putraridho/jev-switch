@@ -12,6 +12,7 @@ use tokio::task::JoinSet;
 
 use super::json_rpc::{handle, Server};
 use super::lazy_delegator::{Lazy, PolicyFor};
+use crate::infrastructure::stale_configs::{config_owner_alive, remove_stale_delegate_configs};
 use crate::infrastructure::worker_file::has_leftovers;
 use jev_shared::infrastructure::jsonl_log as log;
 use jev_shared::ProviderId;
@@ -56,7 +57,11 @@ pub async fn run(policy_for: PolicyFor) -> Result<()> {
         None => std::env::current_dir()?,
     };
     let lazy = Arc::new(Lazy { dir, planner, avoid, cell: OnceCell::new(), policy_for });
-    if log::state_dir().is_some_and(|s| has_leftovers(&s)) {
+    let state = log::state_dir();
+    if let Some(state) = &state {
+        remove_stale_delegate_configs(state, &config_owner_alive, std::time::SystemTime::now());
+    }
+    if state.is_some_and(|s| has_leftovers(&s)) {
         let warm = lazy.clone();
         tokio::spawn(async move {
             let _ = warm.delegator().await;

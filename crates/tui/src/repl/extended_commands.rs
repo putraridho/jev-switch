@@ -1,5 +1,5 @@
 //! The trust, git, team and insight commands (`/commit`, `/pr`, `/profile`, `/team`, `/audit`,
-//! `/history`, `/bench`, `/replay`): what each line means. Kept apart from
+//! `/history`, `/bench`, `/health`, `/replay`): what each line means. Kept apart from
 //! [`crate::command`] so that file only gains one variant; the names, help text and
 //! completion are in the command table in [`crate::render`], like every other command.
 
@@ -25,6 +25,8 @@ pub enum ExtCmd {
     History,
     /// `/bench`: which model served best.
     Bench,
+    /// `/health`: how each provider did in the last 24 hours.
+    Health,
     /// `/replay [n]`: read a saved session (the n-th of `/resume`'s list, newest is 1).
     Replay(usize),
     /// A command word with an argument it does not take, or one it cannot read.
@@ -61,10 +63,11 @@ pub fn parse(head: &str, rest: &str) -> Option<ExtCmd> {
             (Some(name), false) => name.parse().map_or_else(|e: jev_approval::domain::profile::UnknownProfile| ExtCmd::Invalid(e.to_string()), |p| ExtCmd::Profile(Some(p))),
             _ => usage(head),
         },
-        "/team" | "/history" | "/bench" if arg.is_some() => usage(head),
+        "/team" | "/history" | "/bench" | "/health" if arg.is_some() => usage(head),
         "/team" => ExtCmd::Team,
         "/history" => ExtCmd::History,
         "/bench" => ExtCmd::Bench,
+        "/health" => ExtCmd::Health,
         "/audit" | "/replay" if extra => usage(head),
         "/audit" => count(arg, AUDIT_DEFAULT).map_or_else(|| usage(head), ExtCmd::Audit),
         "/replay" => count(arg, 1).map_or_else(|| usage(head), ExtCmd::Replay),
@@ -112,6 +115,8 @@ mod tests {
         assert_eq!(ext("/team"), ExtCmd::Team);
         assert_eq!(ext("/history"), ExtCmd::History);
         assert_eq!(ext("/bench"), ExtCmd::Bench);
+        assert_eq!(ext("/health"), ExtCmd::Health);
+        assert_eq!(ext("/health now"), ExtCmd::Invalid("usage: /health".into()));
         assert_eq!(ext("/history now"), ExtCmd::Invalid("usage: /history".into()));
     }
 

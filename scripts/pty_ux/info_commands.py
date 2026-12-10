@@ -47,6 +47,11 @@ def history_counts_the_turns_and_tokens_of_the_day(w):
 
 
 @scenario
+def health_sums_up_the_last_day_per_provider(w):
+    session(w, "health", 2, lambda p: sheet(p, "/health", "Last 24 hours · 2 turns · 0 failovers", "claude", "2 attempts", "2 ok"))
+
+
+@scenario
 def bench_ranks_nothing_until_three_turns_are_recorded(w):
     session(w, "bench-two", 2, lambda p: sheet(p, "/bench", "No ranking yet: a model needs 3 recorded turns", "33% of input read from cache"))
 

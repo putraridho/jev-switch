@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Does orchestrate mode save money? Reads the gateway logs and compares each
+"""Does orchestrate mode save money? Also sums up jev-code's worker attempts
+(`orchestration.jsonl`): how they landed, which models ran them, how long they took.
+Reads the gateway logs and compares each
 orchestrated task's actual cost with the same tokens priced as if Sonnet had done
 all of it. A task is the typed prompt plus the follow-up turns (subagent hand-backs,
 the planner's review) up to the user's next prompt.
@@ -87,6 +89,37 @@ def tokens_cost(u):
     )
 
 
+def worker_summary(rows):
+    """jev-code's worker attempts (`orchestration.jsonl`, one row per attempt) summed up: how
+    many, how many answered, how each landed (`tests_passed`, `review_tests_failed`, …; rows
+    from before landings were logged count as `unknown`), per worker model, and the median wall
+    time. Rows that are not worker attempts are skipped."""
+    rows = [r for r in rows if r.get("kind") == "delegate"]
+    walls = [w for w in (number(r.get("wall_ms")) for r in rows) if w is not None]
+    models = collections.Counter(f"{r.get('provider') or '?'}:{r.get('model') or '?'}" for r in rows)
+    return {
+        "attempts": len(rows),
+        "ok": sum(1 for r in rows if r.get("ok") is True),
+        "read_only": sum(1 for r in rows if r.get("read_only") is True),
+        "landings": collections.Counter(r.get("landing") or "unknown" for r in rows),
+        "errors": collections.Counter(r.get("error_kind") for r in rows if r.get("ok") is not True and r.get("error_kind")),
+        "models": models,
+        "median_wall_s": statistics.median(walls) / 1000 if walls else None,
+    }
+
+
+def print_workers(summary):
+    if not summary["attempts"]:
+        return
+    s = summary
+    print(f"jev-code workers: {s['attempts']} attempts, {s['ok']} answered, {s['read_only']} read-only"
+          + (f", median {s['median_wall_s']:.0f}s" if s["median_wall_s"] is not None else ""))
+    print(f"  landed: {dict(s['landings'].most_common())}")
+    if s["errors"]:
+        print(f"  failed: {dict(s['errors'].most_common())}")
+    print(f"  models: {dict(s['models'].most_common())}")
+
+
 def read_jsonl(path):
     try:
         with open(path) as f:
@@ -170,6 +203,8 @@ def main():
     planners = collections.Counter(c.get("planner") for c in checks if c.get("trigger"))
     if planners:
         print(f"planner models picked by Jev: {dict(planners)}")
+    print_workers(worker_summary(
+        r for r in read_jsonl(f"{a.state}/orchestration.jsonl") if r.get("ts_ms", 0) >= since_ms and keep(r.get("session"))))
 
     print(f"\norchestrated tasks with usage: {len(orch)}")
     if not orch:
