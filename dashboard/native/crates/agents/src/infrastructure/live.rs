@@ -194,7 +194,7 @@ impl LiveAgents {
 
     /// Leaves `answer` for the question terminal agent `id` waits on; `None` when `id` is not a
     /// terminal turn waiting on one.
-    fn answer_terminal(&self, id: AgentId, answer: impl FnOnce(&AskFact) -> serde_json::Value) -> Option<answer::Sent> {
+    fn answer_terminal(&self, id: AgentId, answer: impl FnOnce(&AskFact) -> answer::Answer) -> Option<answer::Delivery> {
         let dir = self.asks_dir.as_deref()?;
         let board = self.shared.board();
         let (pid, _) = board.ids.turn(id)?;

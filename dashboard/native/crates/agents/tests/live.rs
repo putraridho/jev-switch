@@ -186,6 +186,6 @@ fn a_terminal_turns_posted_question_waits_and_is_answered_from_here() {
     assert_eq!(approval.policy, "Auto mode · outside the workspace");
     assert!(!approval.can_always);
     live.decide(turn.id, Decision::Deny, "move it to /tmp");
-    let answer: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(state.join("asks/4242-1.answer.json")).unwrap()).unwrap();
-    assert_eq!(answer, serde_json::json!({ "v": 1, "answer": "deny", "note": "move it to /tmp" }));
+    let answer = std::fs::read_to_string(state.join("asks/4242-1.answer.json")).unwrap();
+    assert_eq!(answer, r#"{"answer":"deny","v":1,"note":"move it to /tmp"}"#);
 }
