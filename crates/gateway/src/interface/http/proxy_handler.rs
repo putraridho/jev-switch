@@ -11,12 +11,12 @@ use axum::http::{HeaderMap, HeaderName, Method, Response, StatusCode};
 use futures_util::StreamExt as _;
 use serde_json::{json, Value};
 
-use jev_catalog::domain::model_table::{MODEL_CHEAP, MODEL_MID};
+use jev_catalog::domain::model_table::MODEL_CHEAP;
 use crate::application::app_state::App;
 use crate::application::turns::Turns;
 use crate::application::usage_tap::UsageTap;
 use crate::domain::request_signals::project_of;
-use crate::domain::haiku_adaptation::haiku_declined;
+use crate::domain::model_reroute::reroute_to;
 use crate::infrastructure::anthropic_wire::{set_model, set_model_in_json};
 use crate::infrastructure::auxiliary_cooldown::retry_after;
 use crate::infrastructure::haiku_adaptation::haiku_body;
@@ -53,7 +53,7 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
 
     let mut tap = None;
     let mut for_haiku = false;
-    let mut fallback: Option<Bytes> = None;
+    let mut reroute_base: Option<(Bytes, &'static str, bool)> = None;
     let mut auxiliary_model = None;
     let mut auxiliary_cooldown = None;
     if should_route_messages(&parts.method, parts.uri.path(), &parts.headers) {
@@ -96,9 +96,7 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
         let model = picked.as_ref().map(|p| p.model.to_string()).unwrap_or_else(|| requested.clone());
         let orch_planner = app.sessions.lock().await.get(&meta.session).and_then(|s| s.orch_planner);
         if let Some(p) = &picked {
-            if p.model == MODEL_CHEAP {
-                fallback = Some(bytes.clone());
-            }
+            reroute_base = Some((bytes.clone(), p.model, p.auxiliary_one_shot));
             for_haiku = p.model == MODEL_CHEAP && json.is_some();
             if !for_haiku {
                 bytes = set_model_in_json(&bytes, p.model);
@@ -159,18 +157,20 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
             cooldown.reject_rate_limited(model, retry_after(resp.headers()), Instant::now());
         }
     }
-    let fallback_available = auxiliary_cooldown.as_ref().is_none_or(|cooldown| cooldown.available(MODEL_MID, Instant::now()));
-    if let (Some(retry), true) = (fallback, fallback_available && haiku_declined(resp.status().as_u16())) {
-        let status = resp.status().as_u16();
+    let status = resp.status().as_u16();
+    let reroute = reroute_base
+        .and_then(|(base, from, auxiliary)| reroute_to(from, status, auxiliary).map(|to| (base, from, to)))
+        .filter(|(_, _, to)| auxiliary_cooldown.as_ref().is_none_or(|cooldown| cooldown.available(to, Instant::now())));
+    if let Some((base, from, to)) = reroute {
+        let retry = set_model_in_json(&base, to);
         let body = resp.bytes().await.unwrap_or_default();
         let msg = serde_json::from_slice::<Value>(&body).ok().and_then(|v| v["error"]["message"].as_str().map(str::to_string)).unwrap_or_default();
-        eprintln!("[warn] {MODEL_CHEAP} rejected a request ({status}): {msg} — retrying on {MODEL_MID}");
+        eprintln!("[warn] rerouted from {from} to {to}: {from} could not serve the request ({status}: {msg})");
         if let Some(t) = &mut tap {
-            t.set("fallback_from", json!({ "model": MODEL_CHEAP, "status": status, "error": msg }));
-            t.set("model", json!(MODEL_MID));
+            t.set("fallback_from", json!({ "model": from, "status": status, "error": msg }));
+            t.set("model", json!(to));
             t.set("adapted", json!(false));
         }
-        let retry = set_model_in_json(&retry, MODEL_MID);
         resp = match send_upstream(app, &parts, &path_q, &retry, false, logged).await.0 {
             Ok(r) => r,
             Err(e) => {
@@ -183,7 +183,7 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
         };
         if resp.status() == StatusCode::TOO_MANY_REQUESTS {
             if let Some(cooldown) = &mut auxiliary_cooldown {
-                cooldown.reject_rate_limited(MODEL_MID, retry_after(resp.headers()), Instant::now());
+                cooldown.reject_rate_limited(to, retry_after(resp.headers()), Instant::now());
             }
         }
     }
@@ -255,6 +255,7 @@ pub(super) fn header<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use jev_catalog::domain::model_table::MODEL_MID;
     use super::*;
 
     #[test]

@@ -15,3 +15,5 @@ mod golden_rig;
 mod latency_bench;
 #[cfg(test)]
 mod golden_tests;
+#[cfg(test)]
+mod reroute_tests;

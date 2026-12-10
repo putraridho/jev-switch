@@ -132,6 +132,7 @@ impl Backend for ScriptedCli {
             }
             Some(("TOOL", t)) => Event::Tool(t.into()),
             Some(("RESULT", t)) => Event::ToolResult { ok: t != "failed", text: String::new(), exit: None },
+            Some(("FAILED", t)) => Event::ToolResult { ok: false, text: t.into(), exit: None },
             Some(("TEXT", t)) => Event::Text(t.into()),
             Some(("SWAP", t)) => match t.split_once('|') {
                 Some((served, requested)) => Event::ModelSwap(crate::ModelSwap { served: served.into(), requested: requested.into() }),
