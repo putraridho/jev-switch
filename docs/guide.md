@@ -216,7 +216,9 @@ every `/v1/messages` request, including ones you send to Sonnet or Opus directly
     `resp_bytes`.
 - `turns.jsonl`: one line per user turn, summing its requests (`requests`, `by_class`,
   `models`, `tokens`, `tools`, `errors`, `wall_ms`, `ended`: `end_turn`, `max_tokens`,
-  `aborted`, `error` or `superseded`) plus the **outcome signals**, in `followup`,
+  `aborted`, `error` or `superseded`; `stopped_by`: `user`, `session` or `system` when a Stop
+  ended it, as the jev-orchestrate mod heard it; `tokens.cache_creation_1h_input_tokens`: the
+  cache writes kept for an hour) plus the **outcome signals**, in `followup`,
   describing how the user reacted to the _previous_ turn:
   - `gap_ms`: time from the previous answer to this prompt.
   - `similarity`: word overlap with the previous prompt (near 1 = asked again).
@@ -914,7 +916,9 @@ auth/session edits) overrides Jev's task label and never goes to DeepSeek or Gro
 
 `Shift-Tab` at the prompt (or `/mode ask|edit|plan|auto`) cycles how much a turn may do
 without asking; an empty prompt line shows the current one. `ask` asks before every edit and
-command, `edit` (the default) accepts edits and asks about commands, `plan` only reads and
+command, `edit` (the default) accepts edits and asks about commands (a plain `mv` that stays
+inside the project, touches no hidden folder and replaces no file counts as an edit and prints
+`✓ allowed (rename inside the project)`), `plan` only reads and
 proposes a plan, and `auto` allows tool requests without asking, including commands that delete,
 install, or send data and access outside the project. It prints `✓ auto-allowed ...` for each
 request and does not save permission rules. No mode uses
