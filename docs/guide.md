@@ -1141,8 +1141,9 @@ workers only once `JEV_BETA_PROVIDERS` opts them in. Planners can be claude and 
 deepseek once opted in: gemini and grok cannot take the tool yet, so they are never chosen as
 planner; with no planner available the turn runs normally and the
 `[route]` line says why. Every worker attempt is a row in `<state dir>/orchestration.jsonl`
-(planner, worker, Jev's signals, ok, wall time, files changed, usage); `scripts/orch_report.py`
-does not read it yet. Codex attaching the tool through `-c mcp_servers...` overrides was
+(planner, worker, Jev's signals, ok, wall time, how it landed, files changed, usage);
+`python3 -I scripts/orch_report.py` sums them up: attempts, how each landed (tests passed,
+sent back for review, report only), failures by kind, worker models and the median time. Codex attaching the tool through `-c mcp_servers...` overrides was
 checked against `codex exec --help` only, not run.
 
 When a provider CLI's output line is a failure, the line itself (secrets masked, cut at 4000

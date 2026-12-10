@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **`scripts/orch_report.py` reports on jev-code's workers.** It now reads `orchestration.jsonl` too: how many worker attempts there were, how each landed (tests passed, sent back for review, report only), failures by kind, which models ran them and the median time.
+
 ## 1.46.0
 
 - **Claude turns send about 8k fewer tokens.** jev-code now offers Claude only the built-in tools a coding turn uses (Bash, Read, Edit, Write, Glob, Grep, WebFetch, WebSearch, plus AskUserQuestion and ExitPlanMode where they apply). Claude Code's default set carried tools that cannot work inside jev-code, such as ScheduleWakeup and Workflow, and took a session's first request from about 6.4k to 14.8k tokens, rewritten to the prompt cache at every model switch. Set `CODE_CLAUDE_TOOLS=all` to get Agent, Skill and the rest back, or list the tools you want.
