@@ -1,4 +1,5 @@
-//! The XDG autostart entry: the one file written outside the state directory (DESIGN 9.13).
+//! The autostart entry: the one file written outside the state directory (DESIGN 9.13). Both
+//! Flashboard shells call [`apply`] when the setting changes.
 
 use std::path::Path;
 
@@ -42,7 +43,7 @@ pub fn reconcile(enabled: bool, exec: &Path, config_home: &Path) -> Result<(), A
     let dir = config_home.join("autostart");
     let path = dir.join(FILE_NAME);
     if !enabled {
-        return match jev_usage_io::fsutil::remove_file(&path) {
+        return match crate::fsutil::remove_file(&path) {
             Ok(()) => Ok(()),
             Err(_) => Err(AutostartError::Write),
         };
@@ -58,10 +59,10 @@ pub fn reconcile(enabled: bool, exec: &Path, config_home: &Path) -> Result<(), A
     let text = desktop_entry(exec_str);
     // The autostart folder is shared with other apps: create it when missing, but never
     // change the mode of one that is there.
-    if !dir.is_dir() && jev_usage_io::fsutil::ensure_private_dir(&dir).is_err() {
+    if !dir.is_dir() && crate::fsutil::ensure_private_dir(&dir).is_err() {
         return Err(AutostartError::Write);
     }
-    match jev_usage_io::fsutil::write_private_atomic(&path, text.as_bytes()) {
+    match crate::fsutil::write_private_atomic(&path, text.as_bytes()) {
         Ok(()) => Ok(()),
         Err(_) => Err(AutostartError::Write),
     }
@@ -113,17 +114,17 @@ fn apply_platform(enabled: bool, exec: &Path) -> Result<(), AutostartError> {
     let dir = home.join("Library").join("LaunchAgents");
     let path = dir.join("dev.jev.flashboard.plist");
     if !enabled {
-        return jev_usage_io::fsutil::remove_file(&path).map_err(|_| AutostartError::Write);
+        return crate::fsutil::remove_file(&path).map_err(|_| AutostartError::Write);
     }
     let exec_str = exec.to_str().ok_or(AutostartError::InvalidExec)?;
     if exec_str.contains(['\n', '\r']) || !exec.is_file() {
         return Err(AutostartError::InvalidExec);
     }
-    if !dir.is_dir() && jev_usage_io::fsutil::ensure_private_dir(&dir).is_err() {
+    if !dir.is_dir() && crate::fsutil::ensure_private_dir(&dir).is_err() {
         return Err(AutostartError::Write);
     }
     let text = launch_agent_plist(exec_str);
-    jev_usage_io::fsutil::write_private_atomic(&path, text.as_bytes())
+    crate::fsutil::write_private_atomic(&path, text.as_bytes())
         .map_err(|_| AutostartError::Write)
 }
 
@@ -141,17 +142,17 @@ fn apply_platform(enabled: bool, exec: &Path) -> Result<(), AutostartError> {
         .join("Startup");
     let path = dir.join("Flashboard.cmd");
     if !enabled {
-        return jev_usage_io::fsutil::remove_file(&path).map_err(|_| AutostartError::Write);
+        return crate::fsutil::remove_file(&path).map_err(|_| AutostartError::Write);
     }
     let exec_str = exec.to_str().ok_or(AutostartError::InvalidExec)?;
     if exec_str.contains(['\n', '\r', '"']) || !exec.is_file() {
         return Err(AutostartError::InvalidExec);
     }
-    if !dir.is_dir() && jev_usage_io::fsutil::ensure_private_dir(&dir).is_err() {
+    if !dir.is_dir() && crate::fsutil::ensure_private_dir(&dir).is_err() {
         return Err(AutostartError::Write);
     }
     let text = format!("@echo off\r\nstart \"\" \"{exec_str}\" --hidden\r\n");
-    jev_usage_io::fsutil::write_private_atomic(&path, text.as_bytes())
+    crate::fsutil::write_private_atomic(&path, text.as_bytes())
         .map_err(|_| AutostartError::Write)
 }
 
@@ -169,6 +170,6 @@ pub fn apply(enabled: bool) {
         Err(_) => Err(AutostartError::InvalidExec),
     };
     if result.is_err() {
-        jev_usage_io::diag::emit(jev_usage_io::diag::DiagEvent::AutostartFailed);
+        crate::diag::emit(crate::diag::DiagEvent::AutostartFailed);
     }
 }

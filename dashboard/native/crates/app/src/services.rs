@@ -33,7 +33,8 @@ impl Services {
             usage: UsagePorts {
                 feed: Box::new(usage.clone()),
                 actions: Rc::new(usage.clone()),
-                history: Rc::new(usage),
+                history: Rc::new(usage.clone()),
+                settings: Rc::new(usage),
                 time: Box::new(DesignTime),
             },
         }
@@ -57,7 +58,8 @@ impl Services {
             usage: UsagePorts {
                 feed: Box::new(usage.clone()),
                 actions: Rc::new(usage.clone()),
-                history: Rc::new(usage),
+                history: Rc::new(usage.clone()),
+                settings: Rc::new(usage),
                 time: Box::new(SystemTime),
             },
         })

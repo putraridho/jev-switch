@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use jev_usage_core::ipc::{
     CommandError, Currency, HistoryPoint, HistoryQuery, HistoryRange, HistorySeries, LimitStatus, MeterView, Phase,
-    ProviderKey, ProviderView, ReadingView, RefreshView, SeriesUnit, Settings, Severity, Snapshot, StaleCause, Unavailable,
+    ProviderKey, ProviderView, ReadingView, RefreshView, SeriesUnit, Settings, SettingsPatch, Setup, Severity, Snapshot,
+    StaleCause, Unavailable,
     UsageView, WindowKind,
 };
 use jev_usage_core::label::Label;
@@ -15,7 +16,9 @@ use jev_usage_core::meter::MeterId;
 use jev_usage_core::text::{LocalStamp, LocalTime};
 use jev_usage_core::time::{UnixMillis, UnixSeconds};
 
-use crate::application::ports::{Changed, HistoryAnswer, Time, UsageActions, UsageFeed, UsageHistory};
+use crate::application::ports::{
+    Changed, HistoryAnswer, SettingsAnswer, Time, UsageActions, UsageFeed, UsageHistory, UsageSettings,
+};
 
 /// Monday 14 Dec 2026, 2:16 PM in Jakarta (UTC+7).
 pub const NOW_MS: u64 = 1_797_232_560_000;
@@ -32,6 +35,8 @@ pub enum Scenario {
     Stale,
     /// "Usage error": Claude offline before its first reading, DeepSeek's key refused.
     Error,
+    /// "First run": nothing set up yet, Antigravity being checked.
+    FirstRun,
     /// "Usage elapsed + refreshing": Claude's 5-hour window has ended, Codex and Antigravity
     /// are being checked for the first time, and every provider refreshes.
     ElapsedRefreshing,
@@ -39,7 +44,8 @@ pub enum Scenario {
 
 impl Scenario {
     /// Every scenario.
-    pub const ALL: [Self; 5] = [Self::Normal, Self::HistoryFailed, Self::Stale, Self::Error, Self::ElapsedRefreshing];
+    pub const ALL: [Self; 6] =
+        [Self::Normal, Self::HistoryFailed, Self::Stale, Self::Error, Self::FirstRun, Self::ElapsedRefreshing];
 
     /// Its name on the command line.
     pub fn name(self) -> &'static str {
@@ -48,6 +54,7 @@ impl Scenario {
             Self::HistoryFailed => "history-failed",
             Self::Stale => "stale",
             Self::Error => "error",
+            Self::FirstRun => "first-run",
             Self::ElapsedRefreshing => "elapsed-refreshing",
         }
     }
@@ -62,6 +69,7 @@ impl Scenario {
 #[derive(Clone)]
 pub struct DesignUsage {
     snapshot: Arc<Mutex<Snapshot>>,
+    settings: Arc<Mutex<Settings>>,
     history_fails: bool,
 }
 
@@ -70,6 +78,11 @@ impl DesignUsage {
     pub fn new(scenario: Scenario) -> Self {
         Self {
             snapshot: Arc::new(Mutex::new(design_snapshot(scenario))),
+            settings: Arc::new(Mutex::new(Settings {
+                hour_cycle: jev_usage_core::ipc::HourCycle::H12,
+                first_run_seen: scenario != Scenario::FirstRun,
+                ..Settings::defaults()
+            })),
             history_fails: scenario == Scenario::HistoryFailed,
         }
     }
@@ -87,7 +100,7 @@ impl UsageFeed for DesignUsage {
     }
 
     fn settings(&self) -> Settings {
-        Settings { hour_cycle: jev_usage_core::ipc::HourCycle::H12, ..Settings::defaults() }
+        self.settings.lock().map(|s| s.clone()).unwrap_or_else(|_| Settings::defaults())
     }
 
     fn changed(&self) -> Changed {
@@ -105,6 +118,17 @@ impl UsageActions for DesignUsage {
 impl UsageHistory for DesignUsage {
     fn history(&self, query: HistoryQuery) -> HistoryAnswer {
         let answer = if self.history_fails { Err(CommandError::Io) } else { Ok(design_history(&query)) };
+        Box::pin(std::future::ready(answer))
+    }
+}
+
+impl UsageSettings for DesignUsage {
+    fn update(&self, patch: SettingsPatch) -> SettingsAnswer {
+        // Kept in memory, checked like the service checks it.
+        let answer = match self.settings.lock() {
+            Ok(mut settings) => settings.apply(patch).inspect(|new| *settings = new.clone()),
+            Err(_) => Err(CommandError::Internal),
+        };
         Box::pin(std::future::ready(answer))
     }
 }
@@ -337,6 +361,11 @@ fn usages(scenario: Scenario) -> [(ProviderKey, UsageView); 5] {
             codex(),
             UsageView::Unavailable { reason: Unavailable::Unauthorized },
         ),
+        Scenario::FirstRun => (
+            UsageView::NotConfigured { setup: Setup::UseGateway },
+            UsageView::Unavailable { reason: Unavailable::NotLoggedIn },
+            UsageView::NotConfigured { setup: Setup::AddDeepSeekKey },
+        ),
         Scenario::ElapsedRefreshing => (
             known(
                 Some("max_5x"),
@@ -350,7 +379,7 @@ fn usages(scenario: Scenario) -> [(ProviderKey, UsageView); 5] {
         ),
     };
     let antigravity = match scenario {
-        Scenario::ElapsedRefreshing => UsageView::Pending,
+        Scenario::ElapsedRefreshing | Scenario::FirstRun => UsageView::Pending,
         _ => UsageView::Unavailable { reason: Unavailable::NotLoggedIn },
     };
     [

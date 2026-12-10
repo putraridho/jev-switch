@@ -2,13 +2,15 @@
 //! tokio runtime the app owns; its watch channels work from any executor, so GPUI awaits them
 //! directly.
 
-use jev_usage_core::ipc::{HistoryQuery, ProviderKey, RefreshTarget, Settings, Snapshot};
+use jev_usage_core::ipc::{HistoryQuery, ProviderKey, RefreshTarget, Settings, SettingsPatch, Snapshot};
 use jev_usage_core::text::LocalTime;
 use jev_usage_core::time::UnixMillis;
 use jev_usage_io::localtime::SystemLocalTime;
 use jev_usage_io::service::ServiceHandle;
 
-use crate::application::ports::{Changed, HistoryAnswer, Time, UsageActions, UsageFeed, UsageHistory};
+use crate::application::ports::{
+    Changed, HistoryAnswer, SettingsAnswer, Time, UsageActions, UsageFeed, UsageHistory, UsageSettings,
+};
 
 /// The running service.
 #[derive(Clone)]
@@ -68,6 +70,21 @@ impl UsageHistory for LiveUsage {
         let handle = self.handle.clone();
         // The service answers on its own task; the channels it uses work from any executor.
         Box::pin(async move { handle.history(query).await })
+    }
+}
+
+impl UsageSettings for LiveUsage {
+    fn update(&self, patch: SettingsPatch) -> SettingsAnswer {
+        let handle = self.handle.clone();
+        let autostart = patch.autostart.is_some();
+        Box::pin(async move {
+            let settings = handle.update_settings(patch).await?;
+            // The entry outside the state folder follows the saved setting.
+            if autostart {
+                jev_usage_io::autostart::apply(settings.autostart);
+            }
+            Ok(settings)
+        })
     }
 }
 

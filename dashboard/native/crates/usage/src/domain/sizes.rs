@@ -211,6 +211,45 @@ impl DetailSizes {
     }
 }
 
+/// The first-run screen's sizes: a centred 560 px column with the page's padding.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FirstRunSizes {
+    /// One column with Continue as a footer that stays in view.
+    pub compact: bool,
+    /// The side padding.
+    pub pad: f32,
+    /// Above the heading.
+    pub top: f32,
+    /// The heading's size.
+    pub title: f32,
+    /// Its line.
+    pub title_line: f32,
+    /// Between the column's sections.
+    pub gap: f32,
+    /// Above "Providers", under its rule.
+    pub providers_top: f32,
+    /// Above Start at login, under its rule.
+    pub login_top: f32,
+}
+
+impl FirstRunSizes {
+    /// The column, without its padding.
+    pub const COLUMN: f32 = 560.0;
+
+    /// The sizes of a window `width` × `height`: the design's 56 above a 48 px heading from
+    /// medium up; compact and short windows tighten both.
+    pub fn at(width: f32, height: f32) -> Self {
+        let compact = Class::of(width) == Class::Compact;
+        let (title, title_line) = match (is_short(height), compact) {
+            (true, _) => (32.0, 36.0),
+            (false, true) => (40.0, 44.0),
+            (false, false) => (48.0, 56.0),
+        };
+        let (top, gap, providers_top, login_top) = if compact { (24.0, 20.0, 12.0, 16.0) } else { (56.0, 24.0, 16.0, 20.0) };
+        Self { compact, pad: page_padding(width), top, title, title_line, gap, providers_top, login_top }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -243,5 +282,16 @@ mod tests {
     fn a_short_window_tightens() {
         let short = Sizes::at(720.0, 480.0);
         assert_eq!((short.top, short.gap, short.pitch, short.number), (16.0, 12.0, 10.0, 48.0));
+    }
+
+    #[test]
+    fn the_first_run_column_breathes_with_the_width() {
+        let wide = FirstRunSizes::at(1024.0, 789.0);
+        assert!(!wide.compact);
+        assert_eq!((wide.pad, wide.top, wide.title, wide.title_line), (page_padding(1024.0), 56.0, 48.0, 56.0));
+        let compact = FirstRunSizes::at(360.0, 640.0);
+        assert!(compact.compact);
+        assert_eq!((compact.top, compact.title), (24.0, 40.0));
+        assert_eq!(FirstRunSizes::at(1024.0, 500.0).title, 32.0);
     }
 }

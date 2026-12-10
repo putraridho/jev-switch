@@ -4,7 +4,8 @@
 //! adapter in `jev-usage-io`.
 
 pub mod app;
-pub mod autostart;
+/// The autostart entry, shared with Flashboard native.
+pub use jev_usage_io::autostart;
 pub mod browser;
 pub mod bus;
 pub mod chat_choices;

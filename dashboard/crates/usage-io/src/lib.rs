@@ -6,6 +6,7 @@
 //! starts a process, and only `http` talks to the network. Errors are closed enums; the one
 //! diagnostic channel is `diag::emit`.
 
+pub mod autostart;
 pub mod clock;
 pub mod diag;
 pub mod engine_bridge;

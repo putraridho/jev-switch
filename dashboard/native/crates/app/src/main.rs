@@ -6,7 +6,8 @@
 //! by default).
 //! `--sample` shows the design's sample data at the design's moment instead of the live
 //! services (for comparing with the frames); `--scenario <name>` picks which of the design's
-//! Usage frames it draws (normal, history-failed, stale, error, elapsed-refreshing) and implies
+//! Usage frames it draws (normal, history-failed, stale, error, first-run,
+//! elapsed-refreshing) and implies
 //! `--sample`.
 
 use flashboard_agents::domain::agent::AgentId;
@@ -19,7 +20,7 @@ use jev_usage_core::ipc::ProviderKey;
 use waffle::Mode;
 
 const USAGE: &str =
-    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|elapsed-refreshing] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--provider <name>] [--size <w>x<h>]";
+    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--provider <name>] [--size <w>x<h>]";
 
 fn main() {
     let mut mode = std::env::var("JEV_THEME").ok().as_deref().and_then(Mode::parse);

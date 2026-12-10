@@ -1,11 +1,12 @@
 //! What the Usage page needs from outside: the service's read model and settings, a way to
-//! hear that they changed, a way to ask for fresh numbers, a meter's history, and the clock.
+//! hear that they changed, a way to ask for fresh numbers, a meter's history, changing a
+//! setting, and the clock.
 
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
 
-use jev_usage_core::ipc::{CommandError, HistoryQuery, HistorySeries, ProviderKey, Settings, Snapshot};
+use jev_usage_core::ipc::{CommandError, HistoryQuery, HistorySeries, ProviderKey, Settings, SettingsPatch, Snapshot};
 use jev_usage_core::text::LocalTime;
 use jev_usage_core::time::UnixMillis;
 
@@ -43,6 +44,16 @@ pub trait UsageHistory {
     fn history(&self, query: HistoryQuery) -> HistoryAnswer;
 }
 
+/// A settings answer: the settings now in force, or why the change was refused.
+pub type SettingsAnswer = Pin<Box<dyn Future<Output = Result<Settings, CommandError>> + Send>>;
+
+/// Changing a setting (the first run's Start at login and Continue). On failure nothing
+/// changes.
+pub trait UsageSettings {
+    /// Applies `patch`, saves it, and answers with the new settings.
+    fn update(&self, patch: SettingsPatch) -> SettingsAnswer;
+}
+
 /// Now and the user's zone.
 pub trait Time {
     /// Now.
@@ -60,6 +71,8 @@ pub struct UsagePorts {
     pub actions: Rc<dyn UsageActions>,
     /// A meter's history.
     pub history: Rc<dyn UsageHistory>,
+    /// Changing a setting.
+    pub settings: Rc<dyn UsageSettings>,
     /// The clock.
     pub time: Box<dyn Time>,
 }

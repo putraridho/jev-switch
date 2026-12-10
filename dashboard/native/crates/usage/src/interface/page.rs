@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Div, Entity, FocusHandle, FontWeight, Window};
-use jev_usage_core::ipc::ProviderKey;
+use jev_usage_core::ipc::{ProviderKey, SettingsPatch, Snapshot};
 use waffle::button::{icon_label_button, small_button, Look};
 use waffle::icon::Icon;
 use waffle::text::serif;
@@ -13,13 +13,15 @@ use waffle::fluid::{Class, CONTENT_MAX};
 use waffle::{Mode, Waffle};
 
 use super::detail::{self, History};
+use super::first_run as first_run_view;
 use super::keys::{Back, DETAIL};
 use super::meter::{self, big};
 use super::parts::{balance_block, banner, command, copy_button, muted_line, name_line, retry_button, BANNER_LINE};
 use super::status::{self, Freshness};
-use crate::application::ports::{Time, UsageActions, UsageFeed, UsageHistory, UsagePorts};
+use crate::application::ports::{Time, UsageActions, UsageFeed, UsageHistory, UsagePorts, UsageSettings};
 use crate::domain::copy::{self, Clock, Notice, NO_SOURCE};
-use crate::domain::sizes::{Arrangement, DetailSizes, Others, Sizes};
+use crate::domain::first_run;
+use crate::domain::sizes::{Arrangement, DetailSizes, FirstRunSizes, Others, Sizes};
 use crate::domain::model::{self, Banner, Page, Provider};
 use crate::domain::overview;
 use crate::domain::waffle::Waffle as Dots;
@@ -34,8 +36,11 @@ pub struct UsagePage {
     feed: Box<dyn UsageFeed>,
     actions: Rc<dyn UsageActions>,
     history: Rc<dyn UsageHistory>,
+    settings: Rc<dyn UsageSettings>,
     time: Box<dyn Time>,
     mode: Option<Mode>,
+    /// A setting the first run could not save.
+    problem: Option<&'static str>,
     /// The provider page that is open, if any.
     detail: Option<Entity<History>>,
     focus: FocusHandle,
@@ -44,7 +49,7 @@ pub struct UsagePage {
 impl UsagePage {
     /// A page over the service's `ports`.
     pub fn new(ports: UsagePorts, mode: Option<Mode>, cx: &mut Context<Self>) -> Self {
-        let UsagePorts { feed, actions, history, time } = ports;
+        let UsagePorts { feed, actions, history, settings, time } = ports;
         // Redraw on every change of the snapshot or the settings...
         let changes = feed.changed();
         cx.spawn(async move |this, cx| {
@@ -68,7 +73,7 @@ impl UsagePage {
             }
         })
         .detach();
-        Self { feed, actions, history, time, mode, detail: None, focus: cx.focus_handle() }
+        Self { feed, actions, history, settings, time, mode, problem: None, detail: None, focus: cx.focus_handle() }
     }
 
     /// Opens `provider`'s page.
@@ -105,6 +110,44 @@ impl UsagePage {
         cx.notify();
     }
 
+    /// Saves `patch`, saying `refused` under the switch if it cannot be saved. The new settings
+    /// arrive through the feed; the page redraws once the answer is in either way.
+    fn save(&mut self, patch: SettingsPatch, refused: &'static str, cx: &mut Context<Self>) {
+        let answer = self.settings.update(patch);
+        cx.spawn(async move |this, cx| {
+            let saved = answer.await.is_ok();
+            let _ = this.update(cx, |page, cx| {
+                page.problem = (!saved).then_some(refused);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Whether the first-run screen shows instead of the overview.
+    fn first_run(&self) -> bool {
+        first_run::shown(self.feed.snapshot().as_ref(), &self.feed.settings())
+    }
+
+    fn first_run_screen(&self, snapshot: &Snapshot, window: &Window, t: &Waffle, cx: &mut Context<Self>) -> AnyElement {
+        let viewport = window.viewport_size();
+        let sizes = FirstRunSizes::at(f32::from(viewport.width), f32::from(viewport.height));
+        let rows = first_run::rows(snapshot);
+        let autostart = self.feed.settings().autostart;
+        let parts = first_run_view::Parts {
+            rows: &rows,
+            autostart,
+            problem: self.problem,
+            toggle: Box::new(cx.listener(move |page, _, _, cx| {
+                page.save(SettingsPatch { autostart: Some(!autostart), ..SettingsPatch::default() }, first_run::AUTOSTART_REFUSED, cx);
+            })),
+            proceed: Box::new(cx.listener(|page, _, _, cx| {
+                page.save(SettingsPatch { first_run_seen: Some(true), ..SettingsPatch::default() }, first_run::CONTINUE_REFUSED, cx);
+            })),
+        };
+        first_run_view::screen(parts, &sizes, t)
+    }
+
     fn clock(&self) -> (Clock<'_>, jev_usage_core::ipc::Settings) {
         let settings = self.feed.settings();
         (Clock { now: self.time.now(), local: self.time.local(), hour: settings.hour_cycle }, settings)
@@ -117,7 +160,8 @@ impl UsagePage {
 
     /// The header's freshness line.
     pub fn freshness(&self) -> Freshness {
-        let Some(snapshot) = self.feed.snapshot() else {
+        // Nothing has been read yet on the first run.
+        let Some(snapshot) = self.feed.snapshot().filter(|_| !self.first_run()) else {
             return Freshness::Nothing;
         };
         let (clock, _) = self.clock();
@@ -333,6 +377,10 @@ impl Render for UsagePage {
         let t = Waffle::for_window(self.mode, window);
         let snapshot = self.feed.snapshot();
         let (clock, settings) = self.clock();
+        if let Some(snapshot) = snapshot.as_ref().filter(|s| first_run::shown(Some(s), &settings)) {
+            let screen = self.first_run_screen(snapshot, window, &t, cx);
+            return div().id("usage-first-run").flex().flex_col().flex_1().min_h_0().child(screen);
+        }
         let page = model::page(snapshot.as_ref(), &settings, &clock);
         if let (Some(history), Page::Shown { plans, others, .. }) = (self.detail.clone(), &page) {
             let key = history.read(cx).provider();

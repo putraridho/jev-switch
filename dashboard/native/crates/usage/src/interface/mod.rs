@@ -2,6 +2,7 @@
 
 pub mod chart;
 pub mod detail;
+pub mod first_run;
 pub mod meter;
 pub mod page;
 pub mod parts;
