@@ -40,7 +40,7 @@ use jev_usage_core::ipc::ProviderKey;
 use waffle::Mode;
 
 const USAGE: &str =
-    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat conversation|long|empty|streaming|failed|approval|approval-edit|attach-menu|attach-tray|attach-tray-four|attach-dropping|attach-sent|sessions|session-search|folder-picker|usage-sheet|turns|turns-open|turns-hover|turns-sheet] [--changes all|commit|uncommitted|pushed|notpushed] [--branch rail|pushed|clean|notgit] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics, + -detail on a Workspace page or -setup-install|signin|key|ready on providers] [--size <w>x<h>] [--palette <query>|_] [--cheatsheet on] [--platform mac|windows|linux] [--hidden] [--tray-window] [--quit-confirm] [--bench-frames <n>]";
+    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat <sample>] [--changes all|commit|uncommitted|pushed|notpushed] [--branch rail|pushed|clean|notgit] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics, + -detail on a Workspace page or -setup-install|signin|key|ready on providers] [--size <w>x<h>] [--palette <query>|_] [--cheatsheet on] [--platform mac|windows|linux] [--hidden] [--tray-window] [--quit-confirm] [--bench-frames <n>]";
 
 fn main() {
     let mut mode = std::env::var("JEV_THEME").ok().as_deref().and_then(Mode::parse);
@@ -292,6 +292,7 @@ fn sync_login_entry(cx: &mut gpui::App) {
 }
 
 fn fail() -> ! {
-    eprintln!("{USAGE}");
+    let samples: Vec<&str> = ChatScenario::ALL.iter().map(|(_, name)| *name).collect();
+    eprintln!("{USAGE}\n  <sample>: {}", samples.join("|"));
     std::process::exit(2);
 }
