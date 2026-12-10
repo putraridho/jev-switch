@@ -64,6 +64,11 @@ impl Monitor {
         board::rail_order(&self.agents)
     }
 
+    /// The agents in board order.
+    pub fn board(&self) -> Vec<&Agent> {
+        board::board_order(&self.agents)
+    }
+
     /// The counts per group.
     pub fn counts(&self) -> Counts {
         Counts::of(&self.agents)

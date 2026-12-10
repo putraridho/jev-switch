@@ -9,8 +9,8 @@ pub const MAX_DOTS: usize = 12;
 /// The most background agents that run at once (spec: `BACKGROUND_MAX`).
 pub const BACKGROUND_MAX: usize = 8;
 
-/// A group of the rail, in the order the rail shows them.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// A group of the rail, declared (and so ordered) as the rail shows them.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum Group {
     /// Agents that ask the person something.
     WaitingForYou,
@@ -48,8 +48,7 @@ impl Group {
 pub fn rail_order(agents: &[Agent]) -> Vec<&Agent> {
     let mut ordered: Vec<&Agent> = agents.iter().collect();
     ordered.sort_by(|a, b| {
-        let group = |agent: &Agent| Group::ALL.iter().position(|g| *g == Group::of(&agent.state));
-        group(a).cmp(&group(b)).then_with(|| {
+        Group::of(&a.state).cmp(&Group::of(&b.state)).then_with(|| {
             if a.state.is_waiting() && b.state.is_waiting() {
                 b.waiting_secs.cmp(&a.waiting_secs)
             } else {
@@ -57,6 +56,16 @@ pub fn rail_order(agents: &[Agent]) -> Vec<&Agent> {
             }
         })
     });
+    ordered
+}
+
+/// The agents in board order: the rail's groups, each oldest first (the longest wait, the
+/// longest run), as frames 02 and 05 lay the cards out.
+pub fn board_order(agents: &[Agent]) -> Vec<&Agent> {
+    let mut ordered = rail_order(agents);
+    let age = |agent: &Agent| if agent.state.is_waiting() { agent.waiting_secs } else { agent.elapsed_secs };
+    // Stable: equal ages keep the rail's order.
+    ordered.sort_by(|a, b| Group::of(&a.state).cmp(&Group::of(&b.state)).then_with(|| age(b).cmp(&age(a))));
     ordered
 }
 
@@ -286,6 +295,17 @@ mod tests {
             agent(5, AgentState::Working, 0),
         ];
         let ids: Vec<u32> = rail_order(&agents).iter().map(|a| a.id.0).collect();
+        assert_eq!(ids, vec![4, 3, 2, 5, 1]);
+    }
+
+    #[test]
+    fn the_board_puts_the_longest_run_first_in_each_group() {
+        let mut long = agent(2, AgentState::Working, 0);
+        long.elapsed_secs = 1980;
+        let mut short = agent(5, AgentState::Working, 0);
+        short.elapsed_secs = 840;
+        let agents = vec![agent(1, stopped(), 0), short, agent(3, question(), 120), long, agent(4, approval(), 540)];
+        let ids: Vec<u32> = board_order(&agents).iter().map(|a| a.id.0).collect();
         assert_eq!(ids, vec![4, 3, 2, 5, 1]);
     }
 

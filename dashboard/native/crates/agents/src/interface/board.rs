@@ -46,7 +46,7 @@ pub fn board(monitor: &Monitor, t: &Waffle, cx: &mut Context<AgentsScreen>) -> D
                     },
                 ))),
         );
-    let agents = monitor.rail();
+    let agents = monitor.board();
     let rows = agents.chunks(COLUMNS).map(|row| {
         let mut cells: Vec<Div> = row.iter().map(|agent| card(agent, t, cx)).collect();
         while cells.len() < COLUMNS {

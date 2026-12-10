@@ -13,6 +13,12 @@ doctest = false
 [dependencies]
 gpui.workspace = true
 flashboard-waffle.workspace = true
+jev-chat-core.workspace = true
+jev-chat-io.workspace = true
+jev-usage-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

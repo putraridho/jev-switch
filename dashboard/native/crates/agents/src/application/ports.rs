@@ -6,6 +6,14 @@ use crate::domain::agent::{Agent, AgentId};
 pub trait AgentSource {
     /// Every agent now, in no particular order.
     fn agents(&self) -> Vec<Agent>;
+
+    /// A number that moves whenever [`Self::agents`] would answer differently (a live source
+    /// follows its agents off the UI thread). A view polls it, which costs an atomic read,
+    /// and calls `agents` only when it moved. A source that changes only when steered keeps
+    /// the default.
+    fn generation(&self) -> u64 {
+        0
+    }
 }
 
 /// How the person answers an approval.

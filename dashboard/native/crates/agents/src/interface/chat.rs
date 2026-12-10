@@ -2,8 +2,9 @@
 
 use gpui::{div, font, prelude::*, px, Context, Div, SharedString, StyledText, TextRun};
 
+use waffle::approval::{self, Action, CardColors, HeadType, Surface};
 use waffle::button::{button, Look};
-use waffle::text::{serif, tracked};
+use waffle::text::{key_hint, serif, tracked};
 use waffle::{face, Waffle};
 
 use super::screen::AgentsScreen;
@@ -201,39 +202,26 @@ pub fn peek(monitor: &Monitor, agent: &Agent, t: &Waffle, cx: &mut Context<Agent
     }
 }
 
-fn card(t: &Waffle) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(12.0))
-        .pt(px(16.0))
-        .px(px(16.0))
-        .pb(px(14.0))
-        .rounded(px(10.0))
-        .bg(t.ink)
-        .text_color(t.paper)
+/// The agents monitor's approval card: an inverse Waffle approval card, r 10, pad 16 16 14.
+fn card(t: &Waffle) -> (Div, CardColors) {
+    let colors = CardColors::new(Surface::Inverse, t);
+    (approval::card(&colors).pt(px(16.0)).px(px(16.0)).pb(px(14.0)).rounded(px(10.0)), colors)
 }
 
-fn card_head(agent: &Agent, words: &str, note: &str, t: &Waffle) -> Div {
-    div()
-        .flex()
-        .items_baseline()
-        .gap(px(8.0))
-        .text_size(px(15.0))
-        .child(div().font_family(face::SERIF).text_size(px(21.0)).child(agent.provider.clone()))
-        .child(words.to_owned())
-        .child(div().ml_auto().text_size(px(12.0)).text_color(t.on_ink_muted).child(note.to_owned()))
-}
+/// The card's head: the provider in serif 21, 8 px before what it wants.
+const HEAD: HeadType = HeadType { name: 21.0, gap: 8.0, words_drop: 0.0, note_drop: 0.0 };
 
 fn question_card(agent: &Agent, question: &Question, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Div {
-    card(t)
-        .child(card_head(agent, "asks you", &question.note, t))
+    let (card, colors) = card(t);
+    card.child(approval::head(agent.provider.clone(), "asks you", question.note.clone(), HEAD, &colors))
         .child(div().text_size(px(15.0)).line_height(px(23.0)).child(question.text.clone()))
         .child(div().flex().items_center().gap(px(8.0)).children(question.choices.iter().enumerate().map(
             |(index, choice)| {
-                let look = if index == 0 { Look::CardPrimary } else { Look::CardDefault };
+                let kind = if index == 0 { Action::Primary } else { Action::Ghost };
                 let number = (index + 1).to_string();
-                button(SharedString::from(format!("choice-{index}")), choice, Some(&number), look, t).on_click(
+                approval::action(SharedString::from(format!("choice-{index}")), choice, kind, &colors, t)
+                    .child(key_hint(&number, colors.hint(kind)))
+                    .on_click(
                     cx.listener(move |this, _, _, cx| {
                         this.choose(index);
                         cx.notify();
@@ -243,40 +231,6 @@ fn question_card(agent: &Agent, question: &Question, t: &Waffle, cx: &mut Contex
         )))
 }
 
-/// The command in its well: "$ " muted, the destructive part in well alert, the rest in
-/// well text.
-fn command_well(approval: &Approval, t: &Waffle) -> Div {
-    let prompt = "$ ";
-    let (destructive, rest) = match approval.destructive.as_deref() {
-        Some(part) if approval.command.starts_with(part) => (part, &approval.command[part.len()..]),
-        _ => ("", approval.command.as_str()),
-    };
-    let run = |len: usize, color| TextRun {
-        len,
-        font: font(face::MONO),
-        color,
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
-    let runs = [
-        run(prompt.len(), t.on_ink_muted),
-        run(destructive.len(), t.well_alert),
-        run(rest.len(), t.well_text),
-    ]
-    .into_iter()
-    .filter(|run| run.len > 0)
-    .collect();
-    div()
-        .py(px(10.0))
-        .px(px(12.0))
-        .rounded(px(6.0))
-        .bg(t.well)
-        .text_size(px(13.0))
-        .line_height(px(20.0))
-        .child(StyledText::new(format!("{prompt}{destructive}{rest}")).with_runs(runs))
-}
-
 fn approval_card(agent: &Agent, approval: &Approval, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Div {
     let decide = |decision: Decision| {
         cx.listener(move |this: &mut AgentsScreen, _: &gpui::ClickEvent, _: &mut gpui::Window, cx: &mut Context<AgentsScreen>| {
@@ -284,14 +238,17 @@ fn approval_card(agent: &Agent, approval: &Approval, t: &Waffle, cx: &mut Contex
             cx.notify();
         })
     };
-    card(t)
-        .child(card_head(agent, "wants to run a command", &approval.policy, t))
-        .child(command_well(approval, t))
+    let (card, colors) = card(t);
+    let act = |id: &'static str, label: &str, hint: Option<&str>, kind: Action| {
+        approval::action(id, label, kind, &colors, t).children(hint.map(|hint| key_hint(hint, colors.hint(kind))))
+    };
+    card.child(approval::head(agent.provider.clone(), "wants to run a command", approval.policy.clone(), HEAD, &colors))
+        .child(approval::command_well(&approval.command, approval.destructive.as_deref(), &colors))
         .child(
             div()
                 .text_size(px(12.5))
                 .line_height(px(18.0))
-                .text_color(t.on_ink_muted)
+                .text_color(colors.muted)
                 .child(approval.explanation.clone()),
         )
         .child(
@@ -299,14 +256,14 @@ fn approval_card(agent: &Agent, approval: &Approval, t: &Waffle, cx: &mut Contex
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .child(button("allow-once", "Allow once", Some("Alt A"), Look::CardPrimary, t).on_click(decide(Decision::AllowOnce)))
+                .child(act("allow-once", "Allow once", Some("Alt A"), Action::Primary).on_click(decide(Decision::AllowOnce)))
                 .when(approval.can_always, |row| {
                     row.child(
-                        button("allow-always", "Always allow this command", None, Look::CardDefault, t)
+                        act("allow-always", "Always allow this command", None, Action::Ghost)
                             .on_click(decide(Decision::AllowAlways)),
                     )
                 })
-                .child(button("deny", "Deny", Some("Alt D"), Look::CardDefault, t).ml_auto().on_click(decide(Decision::Deny))),
+                .child(act("deny", "Deny", Some("Alt D"), Action::Ghost).ml_auto().on_click(decide(Decision::Deny))),
         )
 }
 
