@@ -154,14 +154,16 @@ pub fn caption(resets_at: Option<u64>, elapsed: bool, raised: bool, warn_at: u8,
 /// A reading older than this is old: the header says "Last good read", a balance says when.
 const OLD_AFTER_S: u64 = 300;
 
-/// How long ago `at_ms` was in the header's words ("40 s ago", "14 min ago", "2 h ago"), and
-/// whether that is old.
-fn ago(at_ms: u64, clock: &Clock<'_>) -> (String, bool) {
+/// How long ago `at_ms` was in the header's words ("40 s ago", "14 min ago", "2 h ago",
+/// "2 days ago"), and whether that is old.
+pub fn ago(at_ms: u64, clock: &Clock<'_>) -> (String, bool) {
     let seconds = clock.now.0.saturating_sub(at_ms) / 1000;
     let amount = match seconds {
         0..=59 => format!("{seconds}\u{2009}s"),
         60..=3599 => format!("{} min", seconds / 60),
-        _ => format!("{} h", seconds / 3600),
+        3600..=86_399 => format!("{} h", seconds / 3600),
+        86_400..=172_799 => "1 day".to_owned(),
+        _ => format!("{} days", seconds / 86_400),
     };
     (format!("{amount} ago"), seconds > OLD_AFTER_S)
 }

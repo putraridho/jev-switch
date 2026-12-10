@@ -15,16 +15,17 @@ use flashboard_agents::interface::screen::Start;
 use flashboard_native::nav::Page;
 use flashboard_native::services::Services;
 use flashboard_native::window::{self, Opening, DESIGN_SIZE};
+use flashboard_settings::domain::page::Page as SettingsPage;
 use flashboard_usage::infrastructure::fixture::Scenario;
 use jev_usage_core::ipc::ProviderKey;
 use waffle::Mode;
 
 const USAGE: &str =
-    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--provider <name>] [--size <w>x<h>]";
+    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics] [--size <w>x<h>]";
 
 fn main() {
     let mut mode = std::env::var("JEV_THEME").ok().as_deref().and_then(Mode::parse);
-    let mut opening = Opening { page: Page::Chat, agents: Start::Chat, provider: None, size: DESIGN_SIZE };
+    let mut opening = Opening { page: Page::Chat, agents: Start::Chat, provider: None, settings: None, size: DESIGN_SIZE };
     let mut sample: Option<Scenario> = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -57,6 +58,13 @@ fn main() {
                     None => fail(),
                 }
             }
+            ("--settings", slug) => match SettingsPage::parse(slug) {
+                Some(page) => {
+                    opening.page = Page::Settings;
+                    opening.settings = Some(page);
+                }
+                None => fail(),
+            },
             ("--size", value) => match value.split_once('x').map(|(w, h)| (w.parse::<f32>(), h.parse::<f32>())) {
                 Some((Ok(w), Ok(h))) if w >= 320.0 && h >= 320.0 => opening.size = (w, h),
                 _ => fail(),

@@ -22,6 +22,10 @@ pub enum Look {
     Outline,
     /// No border, no fill: ink text, medium weight ("Copy details").
     Text,
+    /// A destructive action offered: an alert border and alert text ("Reset to defaults…").
+    Danger,
+    /// A destructive action confirmed: an alert fill, white text ("Reset limits & alerts").
+    DangerFill,
 }
 
 /// A button: h 32, pad 0 12 (0 16 for [`Look::Outline`]), r 6, 13 px, with an optional key
@@ -46,8 +50,11 @@ pub fn icon_label_button(
         Look::CardDefault => (None, t.on_ink_muted, t.paper, t.on_ink_muted),
         Look::Outline => (None, t.faint, t.ink, t.faint),
         Look::Text => (None, gpui::transparent_black(), t.ink, t.faint),
+        Look::Danger => (None, t.alert, t.alert, t.alert),
+        Look::DangerFill => (Some(t.alert), t.alert, gpui::white(), gpui::white()),
     };
     let outline = matches!(look, Look::Outline | Look::Text);
+    let medium = outline || matches!(look, Look::Danger | Look::DangerFill);
     let base = div()
         .id(id.into())
         .flex()
@@ -63,7 +70,7 @@ pub fn icon_label_button(
         .text_color(text)
         .whitespace_nowrap()
         .cursor_pointer()
-        .when(outline, |b| b.font_weight(FontWeight::MEDIUM))
+        .when(medium, |b| b.font_weight(FontWeight::MEDIUM))
         .children(icon.map(|icon| icon.draw(16.0, text)))
         .child(label.to_owned());
     let base = match fill {

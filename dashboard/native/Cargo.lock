@@ -1422,6 +1422,7 @@ name = "flashboard-native"
 version = "0.1.0"
 dependencies = [
  "flashboard-agents",
+ "flashboard-settings",
  "flashboard-usage",
  "flashboard-waffle",
  "gpui",
@@ -1429,6 +1430,16 @@ dependencies = [
  "jev-usage-core",
  "jev-usage-io",
  "tokio",
+]
+
+[[package]]
+name = "flashboard-settings"
+version = "0.1.0"
+dependencies = [
+ "flashboard-usage",
+ "flashboard-waffle",
+ "gpui",
+ "jev-usage-core",
 ]
 
 [[package]]

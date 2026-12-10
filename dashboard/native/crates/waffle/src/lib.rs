@@ -7,6 +7,7 @@
 //! window; the GPUI pieces only paint what it returns.
 
 pub mod button;
+pub mod dialog;
 pub mod fluid;
 pub mod fonts;
 pub mod geometry;
@@ -15,7 +16,9 @@ pub mod hit;
 pub mod icon;
 pub mod menu;
 pub mod notch;
+pub mod seg;
 pub mod switch;
+pub mod tag;
 pub mod text;
 pub mod theme;
 

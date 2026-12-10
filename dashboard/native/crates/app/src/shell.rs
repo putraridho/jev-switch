@@ -2,6 +2,7 @@
 
 use flashboard_agents::application::monitor::Screen;
 use flashboard_agents::interface::screen::{AgentsScreen, NextWaiting, ToggleBoard};
+use flashboard_settings::interface::screen::{SettingsEvent, SettingsScreen};
 use flashboard_usage::interface::page::UsagePage;
 use gpui::{div, prelude::*, px, Context, Entity, FocusHandle, Focusable, FontWeight, Window};
 use waffle::fluid::{header_height, is_short, page_padding, Class};
@@ -21,20 +22,27 @@ pub struct Shell {
     section: Section,
     agents: Entity<AgentsScreen>,
     usage: Entity<UsagePage>,
+    settings: Entity<SettingsScreen>,
     mode: Option<Mode>,
     focus: FocusHandle,
 }
 
+/// The screens the shell holds: the agents monitor, Usage and Settings.
+pub type Screens = (Entity<AgentsScreen>, Entity<UsagePage>, Entity<SettingsScreen>);
+
 impl Shell {
-    /// A shell showing `section`, around the agents monitor and the Usage page.
-    pub fn new(
-        section: Section,
-        agents: Entity<AgentsScreen>,
-        usage: Entity<UsagePage>,
-        mode: Option<Mode>,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        Self { section, agents, usage, mode, focus: cx.focus_handle() }
+    /// A shell showing `section`, around the agents monitor, Usage and Settings.
+    pub fn new(section: Section, screens: Screens, mode: Option<Mode>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let (agents, usage, settings) = screens;
+        // "Details ›" on Settings opens that provider on Usage.
+        cx.subscribe_in(&settings, window, |shell, _, event, window, cx| match *event {
+            SettingsEvent::OpenProvider(provider) => {
+                shell.open(Page::Usage, window, cx);
+                shell.usage.update(cx, |usage, cx| usage.open(provider, window, cx));
+            }
+        })
+        .detach();
+        Self { section, agents, usage, settings, mode, focus: cx.focus_handle() }
     }
 
     /// Shows `page` and moves the keyboard focus into it.
@@ -44,6 +52,8 @@ impl Shell {
             let screen = if page == Page::Agents { Screen::Board } else { Screen::Chat };
             self.agents.update(cx, |agents, _| agents.monitor.show(screen));
             window.focus(&self.agents.focus_handle(cx), cx);
+        } else if self.section == Section::Settings {
+            window.focus(&self.settings.focus_handle(cx), cx);
         } else {
             window.focus(&self.focus, cx);
         }
@@ -60,7 +70,7 @@ impl Shell {
 
     /// The header at the window's class ("Header · compact / medium / wide"): the wordmark,
     /// what is waiting, the Usage page's legend and freshness, and the pages. On Usage it
-    /// shares the content's edges; the full-width pages keep 24.
+    /// shares the content's edges; the full-width pages keep 24 (14 at compact).
     fn header(&self, t: &Waffle, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let viewport = window.viewport_size();
         let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
@@ -69,7 +79,11 @@ impl Shell {
         let waiting = monitor.counts().waiting;
         let active = self.section.active(monitor.screen() == Screen::Board);
         let usage_page = self.section == Section::Usage;
-        let pad = if usage_page { page_padding(width) } else { 24.0 };
+        let pad = match (usage_page, class) {
+            (true, _) => page_padding(width),
+            (false, Class::Compact) => 14.0,
+            (false, _) => 24.0,
+        };
         // A compact provider page puts back and the provider's name where the wordmark was.
         let open_provider = (usage_page && class == Class::Compact).then(|| self.usage.read(cx).open_provider(cx)).flatten();
         let provider_page = open_provider.is_some();
@@ -113,9 +127,10 @@ impl Shell {
                 .on_click(cx.listener(|this, _, window, cx| this.next_waiting(window, cx)))
         });
         if class == Class::Compact {
-            // A segmented control on a chip; the freshness moves into the page.
+            // A segmented control on a chip; the freshness moves into the page. The board has no
+            // segment here (it doesn't fit): Ctrl ⇧ A still opens it.
             let tight = width < 360.0;
-            let segments = Page::ALL.map(|page| {
+            let segments = Page::ALL.into_iter().filter(|page| *page != Page::Agents || active == Page::Agents).map(|page| {
                 let on = page == active;
                 let hover = t.ink;
                 div()
@@ -183,19 +198,6 @@ impl Focusable for Shell {
     }
 }
 
-/// A page that has not moved to the native app yet.
-fn not_here_yet(page: Page, t: &Waffle) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .gap(px(8.0))
-        .pt(px(24.0))
-        .px(px(32.0))
-        .child(serif(page.label(), 44.0, 48.0))
-        .child(div().text_color(t.muted).child("This page is still in the web app."))
-}
-
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Waffle::for_window(self.mode, window);
@@ -203,7 +205,7 @@ impl Render for Shell {
         let body = match self.section {
             Section::Monitor => self.agents.clone().into_any_element(),
             Section::Usage => self.usage.clone().into_any_element(),
-            Section::Settings => not_here_yet(Page::Settings, &t).into_any_element(),
+            Section::Settings => self.settings.clone().into_any_element(),
         };
         div()
             .key_context("Flashboard")

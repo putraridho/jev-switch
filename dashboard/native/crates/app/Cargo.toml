@@ -21,6 +21,7 @@ gpui_platform.workspace = true
 flashboard-waffle.workspace = true
 flashboard-agents.workspace = true
 flashboard-usage.workspace = true
+flashboard-settings.workspace = true
 jev-usage-core.workspace = true
 jev-usage-io.workspace = true
 tokio.workspace = true

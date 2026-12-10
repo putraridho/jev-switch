@@ -10,7 +10,7 @@ bin="$here/target/release/flashboard"
 frames="$here/design/frames.txt"
 mkdir -p "$out"
 display=:${CAPTURE_DISPLAY:-77}
-Xvfb "$display" -screen 0 1600x1000x24 -nolisten tcp >/dev/null 2>&1 &
+Xvfb "$display" -screen 0 1600x1400x24 -nolisten tcp >/dev/null 2>&1 &
 xvfb=$!
 trap 'kill $xvfb 2>/dev/null || true' EXIT
 sleep 1

@@ -2,6 +2,9 @@
 //! every number in the specs is given at) and the shell inside it.
 
 use flashboard_agents::interface::screen::{self as agents, AgentsScreen, Start};
+use flashboard_settings::domain::page::Page as SettingsPage;
+use flashboard_settings::interface::keys as settings_keys;
+use flashboard_settings::interface::screen::SettingsScreen;
 use flashboard_usage::interface::keys as usage_keys;
 use flashboard_usage::interface::page::UsagePage;
 use jev_usage_core::ipc::ProviderKey;
@@ -21,6 +24,8 @@ pub struct Opening {
     pub agents: Start,
     /// A provider's page open on Usage.
     pub provider: Option<ProviderKey>,
+    /// The Settings page open; `None` opens Settings' index at compact, else Providers.
+    pub settings: Option<SettingsPage>,
     /// The window's size in px.
     pub size: (f32, f32),
 }
@@ -41,6 +46,7 @@ pub fn open(
     fonts::load(cx)?;
     agents::bind_keys(cx);
     usage_keys::bind(cx);
+    settings_keys::bind(cx);
     let bounds = Bounds::centered(None, gpui::size(px(opening.size.0), px(opening.size.1)), cx);
     cx.open_window(
         WindowOptions {
@@ -53,18 +59,27 @@ pub fn open(
                 Page::Agents => Start::Board,
                 _ => opening.agents,
             };
-            let Services { agents, control, usage } = services;
+            let Services { agents, control, usage, settings } = services;
             let agents = cx.new(|cx| AgentsScreen::new(agents, control, mode, start, cx));
             let usage = cx.new(|cx| UsagePage::new(usage, mode, cx));
             if let Some(provider) = opening.provider {
                 usage.update(cx, |page, cx| page.open(provider, window, cx));
             }
-            let focus = agents.focus_handle(cx);
-            let shell = cx.new(|cx| Shell::new(Section::of(opening.page), agents, usage, mode, cx));
-            match Section::of(opening.page) {
-                Section::Monitor => window.focus(&focus, cx),
-                _ => window.focus(&shell.focus_handle(cx), cx),
-            }
+            let settings = cx.new(|cx| {
+                let mut screen = SettingsScreen::new(settings, opening.settings.unwrap_or(SettingsPage::Providers), mode, cx);
+                if opening.settings.is_none() {
+                    screen.show_index(cx);
+                }
+                screen
+            });
+            let focus = match Section::of(opening.page) {
+                Section::Monitor => Some(agents.focus_handle(cx)),
+                Section::Settings => Some(settings.focus_handle(cx)),
+                Section::Usage => None,
+            };
+            let shell = cx.new(|cx| Shell::new(Section::of(opening.page), (agents, usage, settings), mode, window, cx));
+            let focus = focus.unwrap_or_else(|| shell.focus_handle(cx));
+            window.focus(&focus, cx);
             shell
         },
     )

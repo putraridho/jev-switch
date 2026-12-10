@@ -1,7 +1,7 @@
 //! The Waffle Design System's tokens, by name (the spec's "Colour and type"). Code uses the
 //! names; the hex values live only here.
 
-use gpui::{font, rgb, Font, FontFallbacks, Hsla, Window, WindowAppearance};
+use gpui::{font, rgb, rgba, Font, FontFallbacks, Hsla, Window, WindowAppearance};
 
 /// Light or dark.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -64,12 +64,21 @@ pub struct Waffle {
     pub well_alert: Hsla,
     /// The ring of a hollow step dot.
     pub empty_dot: Hsla,
+    /// The desk under Settings' paper panels.
+    pub desk: Hsla,
+    /// A search match's highlight.
+    pub mark: Hsla,
+    /// Behind a dialog, a drawer or a sheet.
+    pub scrim: Hsla,
+    /// The faint shadow of a raised menu or a sticky bar.
+    pub sheet: Hsla,
 }
 
 impl Waffle {
     /// The tokens for `mode`.
     pub fn new(mode: Mode) -> Self {
         let c = |hex: u32| -> Hsla { rgb(hex).into() };
+        let a = |hex: u32| -> Hsla { rgba(hex).into() };
         match mode {
             Mode::Light => Self {
                 mode,
@@ -91,6 +100,10 @@ impl Waffle {
                 well_text: c(0xfaf8f4),
                 well_alert: c(0xef8a72),
                 empty_dot: c(0xcfc9bc),
+                desk: c(0xf1eee7),
+                mark: c(0xf2e2a9),
+                scrim: a(0x26262a3d),
+                sheet: a(0x26262a0f),
             },
             Mode::Dark => Self {
                 mode,
@@ -112,6 +125,10 @@ impl Waffle {
                 well_text: c(0xece9e2),
                 well_alert: c(0xe56e52),
                 empty_dot: c(0x4a4844),
+                desk: c(0x141416),
+                mark: c(0x5b4a1a),
+                scrim: a(0x0000008f),
+                sheet: a(0x00000040),
             },
         }
     }

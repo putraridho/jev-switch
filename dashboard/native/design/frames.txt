@@ -23,3 +23,15 @@ first-run-wide-light | --scenario first-run --theme light --page usage --size 10
 first-run-compact-light | --scenario first-run --theme light --page usage --size 480x720
 first-run-wide-dark | --scenario first-run --theme dark --page usage --size 1024x789
 usage-states-compact-light | --scenario mixed --theme light --page usage --size 480x919
+settings-providers-1440-light | --sample --theme light --settings providers --size 1440x970
+settings-limits-1024-light | --sample --theme light --settings limits --size 1024x1001
+settings-limits-720-light | --sample --theme light --settings limits --size 720x1053
+settings-index-360-light | --sample --theme light --page settings --size 360x1024
+settings-limits-360-dark | --sample --theme dark --settings limits --size 360x1242
+settings-limits-320-light | --sample --theme light --settings limits --size 320x1320
+settings-limits-short-light | --sample --theme light --settings limits --size 720x480
+settings-limits-1024-dark | --sample --theme dark --settings limits --size 1024x1001
+settings-appearance-1440-light | --sample --theme light --settings appearance --size 1440x732
+settings-startup-1440-light | --sample --theme light --settings startup --size 1440x740
+settings-keyboard-1440-light | --sample --theme light --settings keyboard --size 1440x816
+settings-diagnostics-1440-light | --sample --theme light --settings diagnostics --size 1440x993

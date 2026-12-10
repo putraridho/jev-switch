@@ -1,0 +1,20 @@
+[package]
+name = "flashboard-settings"
+description = "Flashboard's Settings: providers, limits and alerts, appearance, startup and tray, keyboard, the workspace's tools, and diagnostics."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "flashboard_settings"
+doctest = false
+
+[dependencies]
+gpui.workspace = true
+flashboard-waffle.workspace = true
+flashboard-usage.workspace = true
+jev-usage-core.workspace = true
+
+[lints]
+workspace = true
