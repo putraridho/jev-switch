@@ -267,7 +267,7 @@ impl UsagePage {
             Some(b) => Some(banner(p.key, b, self.hide_in_settings(p, t, cx), &self.actions, t)),
             None => banner_row.then(|| div().min_h(px(BANNER_LINE))),
         };
-        let balance = p.balance.as_ref().map(|b| balance_block(&b.amount, &b.caption, b.low, sizes.number, t));
+        let balance = p.balance.as_ref().map(|b| balance_block(&b.amount, &b.caption, b.low, sizes.balance, t));
         match sizes.arrangement {
             Arrangement::Small => {
                 let mut card = div()
@@ -319,7 +319,7 @@ impl UsagePage {
     fn other(&self, p: &Provider, sizes: &Sizes, t: &Waffle, cx: &mut Context<Self>) -> Div {
         let block = div().flex().flex_col().min_w_0().gap(px(8.0)).items_start().child(self.heading(p, false, t, cx));
         if let Some(b) = &p.balance {
-            return block.child(big(&b.amount, "", sizes.number, b.low, t)).child(muted_line(&b.caption, t));
+            return block.child(big(&b.amount, "", sizes.balance, b.low, t)).child(muted_line(&b.caption, t));
         }
         if p.checking {
             // A small empty grid while the first number is asked for.

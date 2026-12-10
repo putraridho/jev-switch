@@ -139,7 +139,8 @@ fn paint(
     let at = |x: f32, y: f32| point(bounds.origin.x + px(x * scale), bounds.origin.y + px(y * scale));
     // Hairlines stay at least 1 device px when the grid is drawn small.
     let stroke = (1.5_f32).max(1.0 / scale);
-    let ring = 8.0 - stroke / 2.0;
+    // The design shrinks the ring as the stroke thickens, so a tiny grid keeps its holes closed.
+    let ring = 8.0 - (stroke - 1.5).max(0.0) / 2.0 - stroke / 2.0;
     let circle = |path: &mut PathBuilder, cx: f32, cy: f32, r: f32| {
         path.move_to(at(cx + r, cy));
         path.arc_to(point(px(r * scale), px(r * scale)), px(0.0), false, true, at(cx - r, cy));
@@ -234,7 +235,8 @@ pub fn big(value: &str, unit: &str, size: f32, alert: bool, t: &Tokens) -> Div {
 
 /// The quiet line under a meter, with a clock when stale; it wraps in a narrow column.
 pub fn caption(text: &str, tone: Tone, t: &Tokens) -> Div {
-    let words = div().min_w_0().child(text.to_owned());
+    // Chrome fits a line the width of its box to within a pixel; gpui's measure is a hair wider, so the box gets 2 px of slack.
+    let words = div().min_w_0().mr(px(-2.0)).child(text.to_owned());
     let line = div().flex().items_start().gap(px(6.0)).text_size(px(13.0)).line_height(px(20.0));
     match tone {
         Tone::Muted => line.text_color(t.muted).child(words),

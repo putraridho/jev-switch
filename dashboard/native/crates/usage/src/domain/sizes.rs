@@ -47,6 +47,9 @@ pub struct Sizes {
     pub pitch: f32,
     /// The big number (and a balance's amount).
     pub number: f32,
+    /// A balance's amount: the number, except that a medium window's balance grows faster than
+    /// its meters' number (40 at 520, 56 at 720, 64 from 800), as the design draws it.
+    pub balance: f32,
     /// Between a provider's two meters.
     pub meter_gap: f32,
     /// Between the two plan providers.
@@ -117,6 +120,7 @@ impl Sizes {
                 arrangement: Arrangement::Small,
                 pitch: clamp_vw(6.0, 0.625, 4.0, 8.0, width),
                 number: space(32.0, 5.0, 16.0, 40.0, width),
+                balance: 0.0,
                 meter_gap: 0.0,
                 provider_gap: 16.0,
                 card_pad: if width < TIGHT { 12.0 } else { 16.0 },
@@ -137,6 +141,7 @@ impl Sizes {
                 arrangement: Arrangement::Side,
                 pitch: clamp_vw(8.0, 2.0, -2.4, 12.0, width),
                 number: space(40.0, 12.0, -22.4, 64.0, width),
+                balance: 0.0,
                 meter_gap: space(16.0, 2.0, 5.6, 20.0, width),
                 provider_gap: 32.0,
                 card_pad: 16.0,
@@ -157,6 +162,7 @@ impl Sizes {
                 arrangement: Arrangement::Stacked { roomy: false },
                 pitch: clamp_vw(16.0, 2.0, -1.4, 24.0, width),
                 number: space(48.0, 4.2, 10.0, 64.0, width),
+                balance: 0.0,
                 meter_gap: space(32.0, 10.0, -96.0, 48.0, width),
                 provider_gap: 48.0,
                 card_pad: 16.0,
@@ -177,6 +183,7 @@ impl Sizes {
                 arrangement: Arrangement::Stacked { roomy: width >= ROOMY },
                 pitch: clamp_vw(16.0, 2.0, -1.4, 24.0, width),
                 number: space(48.0, 4.2, 10.0, 64.0, width),
+                balance: 0.0,
                 meter_gap: space(32.0, 10.0, -96.0, 48.0, width),
                 provider_gap: 48.0,
                 card_pad: 16.0,
@@ -204,6 +211,7 @@ impl Sizes {
             sizes.others_pad = sizes.others_pad.min(16.0);
             sizes.others_heading_gap = sizes.others_heading_gap.min(12.0);
         }
+        sizes.balance = if class == Class::Medium && sizes.number >= 64.0 { space(40.0, 8.0, -1.6, 64.0, width) } else { sizes.number };
         sizes
     }
 
