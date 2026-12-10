@@ -25,6 +25,18 @@ pub(super) fn indented(text: &str) -> String {
 }
 
 impl Inner {
+    /// Takes the approval question off the screen: tells the front, or erases its rows when
+    /// it is the last thing on a terminal that takes escape sequences. `false`: none was open.
+    pub(super) fn close_question(&mut self) -> bool {
+        let Some(rows) = self.asking.take() else { return false };
+        if let Some(front) = self.front.clone() {
+            front.send(FrontMsg::ApprovalGone);
+        } else if rows > 0 && self.cfg.err_style.enabled {
+            let _ = self.err.write_all(erase_rows_above(rows).as_bytes());
+        }
+        true
+    }
+
     /// The approval question laid out for the terminal as it is right now.
     pub(super) fn question(&self, tool: &str, review: &Review, always: Option<&str>, note: Option<&str>) -> uifmt::Prompt {
         uifmt::permission_prompt(&uifmt::Question {

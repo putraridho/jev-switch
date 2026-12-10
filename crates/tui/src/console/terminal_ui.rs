@@ -167,6 +167,8 @@ struct Inner {
     show_thinking: bool,
     /// With a front: the thoughts of this turn the chat left out, for the closing row.
     thoughts: usize,
+    /// The approval on screen was answered in Flashboard: its answer line says so.
+    answered_elsewhere: bool,
 }
 
 /// The terminal output. Cheap to clone; every clone writes through the same lock.

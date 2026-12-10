@@ -74,7 +74,7 @@ pub use failure::{error_block, failover_block, failover_note, next_steps_for, no
 pub use color::{ColorDepth, Rgb};
 pub use notice::{notice, Notice};
 pub use markdown::{answer_text, AnswerLayout};
-pub use permissions::{allowed_by_setting, auto_allowed, denied_without_asking, remembered_allowed, permission_answered, permission_prompt, permissions_text, Prompt, Question};
+pub use permissions::{allowed_by_setting, answered_elsewhere, questions_answered_elsewhere, auto_allowed, denied_without_asking, remembered_allowed, permission_answered, permission_prompt, permissions_text, Prompt, Question};
 pub use provider_view::{provider_glyphs, providers_table, AvailRow, ProviderStatus};
 pub use roles::edit::{edit_preview, edit_preview_at, EDIT_PREVIEW_LINES};
 pub use roles::group::{tool_group_live_row, tool_group_row, ToolGroup, ToolKind};

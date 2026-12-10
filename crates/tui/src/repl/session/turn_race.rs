@@ -12,6 +12,9 @@ use crate::console::terminal_ui::Console;
 use crate::input::typeahead::TypeAhead;
 use jev_turn::application::cancel::Cancel;
 use jev_turn::application::engine::Engine;
+use jev_turn::application::ports::Ui;
+use jev_turn::application::remote_answers::RemoteAnswers;
+use jev_turn::infrastructure::ask_files::AskFiles;
 use jev_turn::application::turn_report::TurnReport;
 use jev_session::domain::turn_status::TurnStatus;
 
@@ -158,6 +161,19 @@ async fn stop_pressed(interrupt: &mut dyn Interrupt, console: &Console, ahead: O
     }
 }
 
+/// The turn's UI: the console, with every question it asks also posted in the state folder
+/// so Flashboard's Agents monitor can answer it (the first answer wins). A console that
+/// cannot ask, or a run with no state folder, posts nothing.
+fn turn_ui(engine: &Engine, console: &Console) -> Box<dyn Ui> {
+    match engine.state_dir() {
+        Some(dir) if console.can_ask() => {
+            let board = Arc::new(AskFiles::new(dir));
+            Box::new(RemoteAnswers::new(console.clone(), board, Arc::new(jev_shared::infrastructure::jsonl_log::now_ms), std::process::id()))
+        }
+        _ => Box::new(console.clone()),
+    }
+}
+
 /// Run one turn that Ctrl-C (or Esc) can stop. The status line shows while it runs and is
 /// gone when this returns. With type-ahead on, keys typed meanwhile queue messages on the
 /// console; a Ctrl-C stop drops that queue (Esc keeps it: it is how a message is sent now).
@@ -168,10 +184,10 @@ pub async fn run_turn(engine: &mut Engine, console: &Console, prompt: &str, inte
     console.begin_turn();
     let _ticker = console.ticker();
     let ahead = console.type_ahead().then(|| TypeAhead::start(console.clone()));
-    let mut ui = console.clone();
+    let mut ui = turn_ui(engine, console);
     let mut stopped_by: Option<StopKey> = None;
     let report = {
-        let turn = engine.run_cancellable(prompt, &mut ui, &cancel);
+        let turn = engine.run_cancellable(prompt, ui.as_mut(), &cancel);
         tokio::pin!(turn);
         tokio::select! {
             report = &mut turn => Some(report),

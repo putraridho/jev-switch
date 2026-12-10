@@ -173,6 +173,31 @@ pub fn permission_answered(settled: &Settled, style: Style) -> String {
     }
 }
 
+/// An answer line for a question answered in Flashboard: `✓ allowed · answered in Flashboard`.
+pub fn answered_elsewhere(line: &str, style: Style) -> String {
+    let lk = Look::new(style);
+    let (first, rest) = line.split_once('\n').map_or((line, None), |(a, b)| (a, Some(b)));
+    let first = format!("{first}{}", lk.secondary(&format!(" \u{b7} {}", jev_turn::domain::open_ask::FROM_FLASHBOARD)));
+    match rest {
+        Some(rest) => format!("{first}\n{rest}"),
+        None => first,
+    }
+}
+
+/// The line for the model's questions answered in Flashboard: what was chosen, and where.
+pub fn questions_answered_elsewhere(answers: &[jev_approval::domain::question::Answer], style: Style) -> String {
+    use jev_approval::domain::question::Answer;
+    let lk = Look::new(style);
+    let said: Vec<String> = answers
+        .iter()
+        .map(|a| match a {
+            Answer::Picked { labels, other } => labels.iter().cloned().chain(other.clone()).collect::<Vec<_>>().join(", "),
+            Answer::Declined | Answer::NobodyThere => "skipped".to_string(),
+        })
+        .collect();
+    format!("{} {}", lk.added("\u{2713}"), lk.secondary(&format!("{} \u{b7} {}", one_line(&said.join("; ")), jev_turn::domain::open_ask::FROM_FLASHBOARD)))
+}
+
 pub use jev_approval::domain::permission_request::{allowed_by_setting, auto_allowed, denied_without_asking, remembered_allowed};
 
 /// One rule on the `/permissions` screen and where it comes from.
