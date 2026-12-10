@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.45.0
+
 Following Claude Code 2.1.334 to 2.1.341.
 
 - **Renames inside the project no longer stop an Edit-mode turn.** Claude Code now asks before every `mv` in its accept-edits mode. In `edit` mode jev-code accepts a plain `mv` that stays inside the project, touches no hidden folder (`.git`, `.claude`, `.env`) and replaces no file, the same as an edit, and prints `✓ allowed (rename inside the project)`. Any other `mv` is still asked.
