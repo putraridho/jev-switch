@@ -17,6 +17,8 @@ pub struct KeyRow {
     pub singles: Vec<Stroke>,
     /// Whether the keys differ from the defaults ("↺ Reset" instead of "Default").
     pub changed: bool,
+    /// The default key as one hint ("F6"), for "Changed from F6" under a changed row.
+    pub default_hint: Option<String>,
 }
 
 /// The rows of `group`, in the catalog's order.
@@ -32,6 +34,7 @@ pub fn rows(keymap: &Keymap, group: Group) -> Vec<KeyRow> {
                 keys: keys.into_iter().map(|b| b.stroke.clone()).collect(),
                 singles: singles.into_iter().map(|b| b.stroke.clone()).collect(),
                 changed: keymap.changed(def.action),
+                default_hint: def.keys_for(keymap.platform().is_mac()).first().and_then(|text| Stroke::parse(text).ok()).map(|stroke| stroke.inline(keymap.platform())),
             }
         })
         .collect()
@@ -82,6 +85,16 @@ pub fn single_help(on: bool) -> &'static str {
     }
 }
 
+/// The clash the design shows (frame 08): "Next agent waiting for you" being given the keys of
+/// the side list.
+pub fn design_clash(keymap: &Keymap) -> Option<Recording> {
+    let stroke = Stroke::parse(command::catalog::find(command::catalog::id::TOGGLE_SIDE)?.keys.first()?).ok()?;
+    match press(keymap, command::catalog::id::NEXT_WAITING, stroke) {
+        Press::Refuse(stroke, refusal) => Some(Recording { action: command::catalog::id::NEXT_WAITING, refused: Some((stroke, refusal)) }),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,6 +127,17 @@ mod tests {
             Press::Refuse(_, Refusal::Clash(def)) => assert_eq!(def.title, "Command palette"),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn the_design_clash_names_the_side_list() {
+        let keymap = Keymap::defaults(Platform::Linux);
+        let clash = design_clash(&keymap).expect("a clash");
+        match clash.refused {
+            Some((_, Refusal::Clash(def))) => assert_eq!(def.title, "Show or hide the side list"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(rows(&keymap, Group::Everywhere)[0].default_hint.as_deref(), Some("Ctrl K"));
     }
 
     #[test]

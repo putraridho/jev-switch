@@ -16,6 +16,7 @@ pub mod setup;
 mod skills;
 pub mod screen;
 mod startup;
+mod updates;
 mod workspace;
 
 pub use appearance::forced;

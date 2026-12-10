@@ -5,3 +5,4 @@ pub mod chat_workspace;
 pub mod fixture;
 pub mod live;
 pub mod setup_live;
+pub mod updates_live;

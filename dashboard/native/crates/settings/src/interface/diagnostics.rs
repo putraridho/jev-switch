@@ -60,7 +60,11 @@ impl SettingsScreen {
         vec![
             panel(
                 Head::titled("Flashboard"),
-                div().child(self.entry_row(Entry::Version, "", l, t, cx).min_h(48.0).last(true).render(l, t)),
+                div()
+                    .child(self.entry_row(Entry::Version, "", l, t, cx).min_h(48.0).render(l, t))
+                    .child(self.entry_row(Entry::Updates, "", l, t, cx).render(l, t))
+                    .child(self.entry_row(Entry::AutoUpdate, "", l, t, cx).render(l, t))
+                    .child(self.entry_row(Entry::History, "", l, t, cx).last(true).render(l, t)),
                 l,
                 t,
             )

@@ -86,7 +86,7 @@ impl SettingsScreen {
                     .into_any_element(),
             )
         } else if hint {
-            Some(div().text_size(px(12.0)).text_color(t.muted).child("Ctrl F").into_any_element())
+            Some(div().text_size(px(12.0)).text_color(t.muted).child(command::hint(cx, command::catalog::id::SEARCH_SETTINGS).unwrap_or_default()).into_any_element())
         } else {
             None
         };

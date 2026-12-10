@@ -275,6 +275,34 @@ pub fn found_line(front: Option<&FrontMatter>) -> (&'static str, bool) {
     }
 }
 
+/// Where the text typed into "Folder or SKILL.md" / "Git URL" points.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Origin {
+    /// A folder holding `SKILL.md`, or the file.
+    Folder,
+    /// A git repository, written out far enough to ask for.
+    Git,
+    /// The start of a git address: nothing to ask for yet.
+    GitTyping,
+}
+
+/// What `text` points at: an address that starts `https://`, `http://`, `ssh://` or `git@` is a
+/// git repository (complete once it has a host and a path), anything else a path.
+pub fn origin(text: &str) -> Origin {
+    let text = text.trim();
+    let after = ["https://", "http://", "ssh://"].iter().find_map(|scheme| text.strip_prefix(scheme));
+    let complete = match (after, text.strip_prefix("git@")) {
+        (Some(rest), _) => rest.split_once('/').is_some_and(|(host, path)| !host.is_empty() && !path.is_empty()),
+        (None, Some(rest)) => rest.split_once(':').is_some_and(|(host, path)| !host.is_empty() && !path.is_empty()),
+        (None, None) => return Origin::Folder,
+    };
+    if complete {
+        Origin::Git
+    } else {
+        Origin::GitTyping
+    }
+}
+
 /// Where a new skill is added.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AddTo {
@@ -365,5 +393,17 @@ mod tests {
         let mut s = skill("a", true, "x", 0);
         s.files = (0..9).map(|i| Arc::from(format!("f{i}"))).collect();
         assert_eq!(s.files_line(), "9 files");
+    }
+
+    #[test]
+    fn an_address_is_git_once_it_has_a_host_and_a_path() {
+        assert_eq!(origin("~/skills/review"), Origin::Folder);
+        assert_eq!(origin("/home/me/SKILL.md"), Origin::Folder);
+        assert_eq!(origin("https://github.com/acme/skills"), Origin::Git);
+        assert_eq!(origin(" git@github.com:acme/skills.git "), Origin::Git);
+        assert_eq!(origin("ssh://git@host/acme/skills"), Origin::Git);
+        assert_eq!(origin("https://github.c"), Origin::GitTyping);
+        assert_eq!(origin("https://"), Origin::GitTyping);
+        assert_eq!(origin("git@github.com:"), Origin::GitTyping);
     }
 }

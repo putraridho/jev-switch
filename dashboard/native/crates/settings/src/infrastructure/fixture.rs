@@ -9,6 +9,7 @@ use crate::application::workspace::{Change, Refused, WorkspaceEditor, WorkspaceS
 use jev_usage_core::ipc::ProviderKey;
 
 use crate::application::setup::{Commands, Failure, Keys, Previous, Run, SetupPorts};
+use crate::application::updates::{Failed, Found, HistorySize, Installed, Storage, Updates};
 use crate::domain::setup::{Live, Phase, Sheet, Step};
 use crate::domain::mcp::{Provider, Server, Source, State, Transport};
 use crate::domain::permissions::{Group as RuleGroup, Rule};
@@ -351,5 +352,40 @@ mod tests {
         assert_eq!(w.check("linear"), Ok(State::Connected));
         assert!(w.read_skill("~/Downloads/strict-review").is_ok());
         assert!(DesignWorkspace::without_servers().with(|s| s.catalog.servers.is_empty()));
+    }
+}
+
+/// The design's About rows: the newest release was checked a little while ago, a check says
+/// the same again, the history holds 2.4 MB in 18,240 samples.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DesignAbout;
+
+impl DesignAbout {
+    /// How long before the design's moment the check ended.
+    const CHECKED_AGO_MS: u64 = 5 * 60 * 1_000;
+
+    /// The ports, over one sample.
+    pub fn ports() -> (Arc<dyn Updates>, Arc<dyn Storage>) {
+        (Arc::new(Self), Arc::new(Self))
+    }
+}
+
+impl Updates for DesignAbout {
+    fn check(&self) -> Result<Found, Failed> {
+        Ok(Found::Newest)
+    }
+
+    fn install(&self) -> Result<Installed, Failed> {
+        Err(Failed)
+    }
+
+    fn checked(&self) -> Option<u64> {
+        Some(flashboard_usage::infrastructure::fixture::NOW_MS - Self::CHECKED_AGO_MS)
+    }
+}
+
+impl Storage for DesignAbout {
+    fn history(&self) -> Option<HistorySize> {
+        Some(HistorySize { bytes: 2_400_000, samples: 18_240 })
     }
 }

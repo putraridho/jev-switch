@@ -16,4 +16,5 @@ pub mod setup;
 pub mod skills;
 pub mod status;
 pub mod summary;
+pub mod updates;
 pub mod workspace;

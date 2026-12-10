@@ -43,4 +43,8 @@ pub struct SettingsPorts {
     pub workspace: crate::application::workspace::WorkspacePorts,
     /// Running the provider setup sheet's install and sign-in, and keeping its key.
     pub setup: crate::application::setup::SetupPorts,
+    /// Looking for a newer release and installing it (About).
+    pub updates: std::sync::Arc<dyn crate::application::updates::Updates>,
+    /// How big the history is (About).
+    pub storage: std::sync::Arc<dyn crate::application::updates::Storage>,
 }

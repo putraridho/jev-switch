@@ -40,6 +40,7 @@ fn flip(entry: Entry, on: bool) -> SettingsPatch {
         Entry::Autostart => SettingsPatch { autostart: Some(on), ..none },
         Entry::CloseToTray => SettingsPatch { close_to_tray: Some(on), ..none },
         Entry::SingleKeys => SettingsPatch { shortcuts: Some(on), ..none },
+        Entry::AutoUpdate => SettingsPatch { auto_update: Some(on), ..none },
         _ => none,
     }
 }
@@ -102,6 +103,12 @@ impl SettingsScreen {
                 self.toggle(entry, settings.close_to_tray && tray, tray, t, cx)
             }
             Entry::SingleKeys => self.toggle(entry, settings.shortcuts, true, t, cx),
+            Entry::AutoUpdate => self.toggle(entry, settings.auto_update, true, t, cx),
+            Entry::Updates => {
+                row = row.help(self.updates_help(t));
+                self.updates_button(t, cx)
+            }
+            Entry::History => self.history_text(t),
             Entry::Theme => {
                 let names = THEMES.map(theme_name);
                 let set: fn(Theme) -> SettingsPatch = |theme| SettingsPatch { theme: Some(theme), ..SettingsPatch::default() };

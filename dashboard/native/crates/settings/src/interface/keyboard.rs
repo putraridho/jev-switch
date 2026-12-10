@@ -22,18 +22,23 @@ pub struct KeyEdit {
     recording: Option<Recording>,
     /// Takes the key presses while a row records.
     focus: FocusHandle,
+    /// Why `keymap.json` could not be opened, said under the page.
+    open_error: Option<String>,
+    /// The recording is a design state shown without the keyboard: it stays until a key or
+    /// click of the person's changes it.
+    pinned: bool,
 }
 
 impl KeyEdit {
     /// The first group listed, nothing recorded.
     pub fn new<T>(cx: &mut Context<T>) -> Self {
-        Self { group: Group::Everywhere, recording: None, focus: cx.focus_handle() }
+        Self { group: Group::Everywhere, recording: None, focus: cx.focus_handle(), open_error: None, pinned: false }
     }
 
     /// Stops recording (and answers keys again) when the page was left or the recorder lost
     /// the keyboard: the keys must never stay paused.
     pub fn guard(&mut self, on_page: bool, window: &Window, cx: &mut App) {
-        if self.recording.is_some() && !(on_page && self.focus.is_focused(window)) {
+        if !self.pinned && self.recording.is_some() && !(on_page && self.focus.is_focused(window)) {
             self.recording = None;
             command::pause(cx, false);
         }
@@ -41,7 +46,16 @@ impl KeyEdit {
 }
 
 impl SettingsScreen {
+    /// The design's clash state (`--settings keyboard-clash`): the keys of "Next agent waiting
+    /// for you" being recorded, and refused because the side list has them. Nothing is saved.
+    pub(super) fn show_clash(&mut self, cx: &mut Context<Self>) {
+        self.keys.recording = crate::domain::keys::design_clash(command::keymap(cx));
+        self.keys.pinned = self.keys.recording.is_some();
+        cx.notify();
+    }
+
     fn record(&mut self, action: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.keys.pinned = false;
         self.keys.recording = Some(Recording { action, refused: None });
         command::pause(cx, true);
         window.focus(&self.keys.focus, cx);
@@ -49,6 +63,7 @@ impl SettingsScreen {
     }
 
     fn stop_recording(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.keys.pinned = false;
         self.keys.recording = None;
         command::pause(cx, false);
         window.focus(&self.focus_handle(cx), cx);
@@ -185,7 +200,10 @@ impl SettingsScreen {
                     cancel.update(cx, |screen, cx| screen.stop_recording(window, cx)).ok();
                 }))
         });
-        div().flex().flex_col().border_t_1().border_color(t.rule).child(line).children(message).into_any_element()
+        let was = (row.changed && recording.is_none()).then(|| row.default_hint.clone()).flatten().map(|hint| {
+            div().text_size(px(12.0)).text_color(t.muted).pb(px(10.0)).mt(px(-6.0)).child(format!("Changed from {hint}"))
+        });
+        div().flex().flex_col().border_t_1().border_color(t.rule).child(line).children(message).children(was).into_any_element()
     }
 
     pub(super) fn keyboard_page(&mut self, l: &Layout, t: &Waffle, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -246,7 +264,20 @@ impl SettingsScreen {
             .pb(px(8.0))
             .text_size(px(12.5))
             .text_color(t.muted)
-            .child(div().flex_1().min_w(px(200.0)).child("While recording: Esc cancels, Backspace removes the shortcut. Keys the system owns are refused with the reason."))
+            .child(div().flex_1().min_w(px(200.0)).child(self.keys.open_error.clone().unwrap_or_else(|| "While recording: Esc cancels, Backspace removes the shortcut. Keys the system owns are refused with the reason.".to_owned())))
+            .child(
+                div()
+                    .id("open-keymap-file")
+                    .focus_ring(Ring::on_paper(t))
+                    .text_color(t.ink)
+                    .underline()
+                    .cursor_pointer()
+                    .child("Open keymap.json")
+                    .on_click(cx.listener(|screen, _, _, cx| {
+                        screen.keys.open_error = command::open_file(cx).err();
+                        cx.notify();
+                    })),
+            )
             .child(
                 div()
                     .id("reset-all-keys")

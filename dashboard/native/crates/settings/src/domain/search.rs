@@ -7,6 +7,7 @@ use jev_usage_core::ipc::Settings;
 
 use super::keys::single_help;
 use super::page::Page;
+use super::updates;
 
 /// A setting that has a row of its own.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -37,6 +38,12 @@ pub enum Entry {
     SingleKeys,
     /// Diagnostics: the version.
     Version,
+    /// Diagnostics: looking for a newer release.
+    Updates,
+    /// Diagnostics: looking for one on its own after startup.
+    AutoUpdate,
+    /// Diagnostics: the history's size.
+    History,
     /// Diagnostics: where the numbers come from.
     Sources,
     /// Diagnostics: whether there is a tray.
@@ -54,7 +61,7 @@ pub struct Facts<'a> {
 
 impl Entry {
     /// Every entry, in page order.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 18] = [
         Self::LiveCheck,
         Self::Marks,
         Self::Notifications,
@@ -68,6 +75,9 @@ impl Entry {
         Self::CloseToTray,
         Self::SingleKeys,
         Self::Version,
+        Self::Updates,
+        Self::AutoUpdate,
+        Self::History,
         Self::Sources,
         Self::Tray,
     ];
@@ -80,7 +90,7 @@ impl Entry {
             Self::Theme | Self::Zoom | Self::Clock => Page::Appearance,
             Self::Autostart | Self::CloseToTray => Page::Startup,
             Self::SingleKeys => Page::Keyboard,
-            Self::Version | Self::Sources | Self::Tray => Page::Diagnostics,
+            Self::Version | Self::Updates | Self::AutoUpdate | Self::History | Self::Sources | Self::Tray => Page::Diagnostics,
         }
     }
 
@@ -100,6 +110,9 @@ impl Entry {
             Self::CloseToTray => "Keep running in the tray when the window closes",
             Self::SingleKeys => "Single-key shortcuts",
             Self::Version => "Version",
+            Self::Updates => updates::LABEL,
+            Self::AutoUpdate => updates::AUTO_LABEL,
+            Self::History => updates::HISTORY_LABEL,
             Self::Sources => "Sources",
             Self::Tray => "Tray",
         }
@@ -120,6 +133,9 @@ impl Entry {
             Self::CloseToTray if tray => "Closing the window hides it; quit from the tray menu.",
             Self::CloseToTray => "No tray is available here.",
             Self::SingleKeys => single_help(facts.settings.shortcuts),
+            Self::Updates => updates::IDLE_HELP,
+            Self::AutoUpdate => updates::AUTO_HELP,
+            Self::History => updates::HISTORY_HELP,
             Self::Sources => "Where each number comes from, and when it was last read.",
             Self::Tray => "Needed to keep running when the window closes.",
             Self::NotifyWarn | Self::NotifyCritical | Self::Clock | Self::Version => return None,

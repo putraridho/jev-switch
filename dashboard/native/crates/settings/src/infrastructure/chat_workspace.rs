@@ -19,7 +19,7 @@ use jev_chat_io::workspace as io;
 use crate::application::workspace::{Change, Refused, WorkspaceEditor, WorkspaceSource};
 use crate::domain::mcp::{AddTo, Provider, Server, Source, State, Transport};
 use crate::domain::permissions::{Group as RuleGroup, Rule};
-use crate::domain::skills::{front_matter, Scope, Skill};
+use crate::domain::skills::{front_matter, origin, Origin, Scope, Skill};
 use crate::domain::workspace::{Catalog, Places};
 
 /// How many lines of a `SKILL.md` the details show.
@@ -206,6 +206,16 @@ fn failed(why: String) -> Refused {
     Refused::Failed(why)
 }
 
+/// Where the text typed for a new skill points: a folder or file, or a git repository.
+fn skill_source(text: &str) -> Result<core::SkillSource, Refused> {
+    let text = text.trim().to_owned();
+    match origin(&text) {
+        Origin::Folder => Ok(core::SkillSource::Path { path: text }),
+        Origin::Git => Ok(core::SkillSource::Git { url: text, skill: None }),
+        Origin::GitTyping => Err(failed("Keep typing the repository's address.".to_owned())),
+    }
+}
+
 impl WorkspaceSource for ChatWorkspace {
     fn places(&self) -> Places {
         Places { home: self.home.to_string_lossy().as_ref().into(), folder: self.folder.to_string_lossy().as_ref().into() }
@@ -217,7 +227,7 @@ impl WorkspaceSource for ChatWorkspace {
     }
 
     fn read_skill(&self, path: &str) -> Result<String, Refused> {
-        let found = io::read_skill(&core::SkillSource::Path { path: path.trim().to_owned() }).map_err(failed)?;
+        let found = io::read_skill(&skill_source(path)?).map_err(failed)?;
         Ok(io::preview(&self.folder, &found).body)
     }
 }
@@ -238,7 +248,7 @@ impl WorkspaceEditor for ChatWorkspace {
                 io::mcp_remove(&self.folder, self.orchestrate, &name, Some(scope)).map(|_| ()).map_err(failed)
             }
             Change::AddSkill { from, name, to } => {
-                let found = io::read_skill(&core::SkillSource::Path { path: from }).map_err(failed)?;
+                let found = io::read_skill(&skill_source(&from)?).map_err(failed)?;
                 let target = match to {
                     crate::domain::skills::AddTo::Project => core::SkillTarget::Project,
                     crate::domain::skills::AddTo::You => core::SkillTarget::User,

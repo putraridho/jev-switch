@@ -91,6 +91,8 @@ pub struct SettingsScreen {
     pub(super) workspace: super::workspace::Workspace,
     /// The Keyboard page's group and recorder.
     pub(super) keys: super::keyboard::KeyEdit,
+    /// About's update and history rows.
+    pub(super) about: super::updates::About,
 }
 
 impl Focusable for SettingsScreen {
@@ -104,7 +106,7 @@ impl EventEmitter<SettingsEvent> for SettingsScreen {}
 impl SettingsScreen {
     /// A screen over `ports`, opening on `page`.
     pub fn new(ports: SettingsPorts, page: Page, mode: Option<Mode>, cx: &mut Context<Self>) -> Self {
-        let SettingsPorts { feed, settings, actions, time, system, workspace, setup } = ports;
+        let SettingsPorts { feed, settings, actions, time, system, workspace, setup, updates, storage } = ports;
         let setup_key = cx.new(|cx| {
             let mut field = waffle::field::TextField::new("Paste your key", mode, cx);
             field.set_masked(true, cx);
@@ -113,7 +115,8 @@ impl SettingsScreen {
         cx.subscribe(&setup_key, |screen, _, event: &waffle::field::FieldEvent, cx| screen.on_key_field(event, cx)).detach();
         let changes = feed.changed();
         Self::watch(changes, cx);
-        Self {
+        let live = !system.design_moment();
+        let mut screen = Self {
             saved_pinned: system.design_moment(),
             feed,
             settings,
@@ -142,7 +145,13 @@ impl SettingsScreen {
             search: super::search::Search::new(cx),
             workspace: super::workspace::Workspace::new(workspace, cx),
             keys: super::keyboard::KeyEdit::new(cx),
+            about: super::updates::About::new(updates, storage),
+        };
+        screen.load_history(cx);
+        if live {
+            screen.auto_check(cx);
         }
+        screen
     }
 
     /// Redraws at each change of the feed; once it ends, Diagnostics says it can't read the
@@ -175,6 +184,9 @@ impl SettingsScreen {
         self.picker_open = false;
         self.marks.leave();
         self.scroll.set_offset(gpui::point(px(0.0), px(0.0)));
+        if page == Page::Diagnostics {
+            self.load_history(cx);
+        }
         cx.notify();
     }
 
@@ -185,8 +197,8 @@ impl SettingsScreen {
     }
 
     /// The states [`Self::show_state`] knows, for the app's `--settings <page>-<state>` option.
-    pub const DESIGN_STATES: [&'static str; 13] = [
-        "detail", "add", "signin", "remove", "empty", "setup-install", "setup-signin", "setup-key", "setup-ready", "card-install", "card-signin", "card-key", "card-ready",
+    pub const DESIGN_STATES: [&'static str; 14] = [
+        "detail", "add", "signin", "remove", "empty", "setup-install", "setup-signin", "setup-key", "setup-ready", "card-install", "card-signin", "card-key", "card-ready", "clash",
     ];
 
     /// Opens one of the design's states of the page: `detail` (a row of MCP servers, skills or
@@ -203,6 +215,7 @@ impl SettingsScreen {
                     self.setup_prefill = Some("sk-xxxxxxxxxxxxxxxx3f9a");
                 }
             }
+            None if state == "clash" => self.show_clash(cx),
             None => self.workspace.show_design_state(self.page, state),
         }
         cx.notify();
