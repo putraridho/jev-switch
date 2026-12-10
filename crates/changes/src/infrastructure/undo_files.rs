@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use crate::domain::undo_report::UndoError;
-use crate::infrastructure::git_output::git;
+use crate::infrastructure::git_output::Git;
 use crate::infrastructure::git_temp_index::{remove_temp_index, temp_index_path};
 
 /// True when `target` really lies inside `root_canon`, looking through symlinks: the
@@ -55,13 +55,14 @@ pub(in crate) fn restore_paths(root: &Path, tree: &str, paths: &[&str]) -> Resul
         return Ok(());
     }
     let tmp = temp_index_path();
-    let result = git(root, Some(&tmp), &["read-tree", tree])
+    let git = Git::guarding(root);
+    let result = git.run(root, Some(&tmp), &["read-tree", tree])
         .ok_or_else(|| UndoError::Failed("could not read the old tree".into()))
         .and_then(|_| {
             paths.chunks(200).try_for_each(|chunk| {
                 let mut args = vec!["checkout-index", "-f", "--"];
                 args.extend(chunk);
-                git(root, Some(&tmp), &args).map(drop).ok_or_else(|| UndoError::Failed("git could not put the old files back".into()))
+                git.run(root, Some(&tmp), &args).map(drop).ok_or_else(|| UndoError::Failed("git could not put the old files back".into()))
             })
         });
     remove_temp_index(tmp);

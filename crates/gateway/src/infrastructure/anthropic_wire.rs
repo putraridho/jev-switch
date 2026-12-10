@@ -35,9 +35,52 @@ pub fn set_model(body: &Bytes, model: &str) -> Bytes {
     }
 }
 
+/// How far into the body [`set_model_in_json`] looks for the model: Claude Code sends it first.
+const MODEL_WINDOW: usize = 4096;
+
+/// [`set_model`] for a body that is known to be valid UTF-8 (it parsed as JSON), so it need
+/// not be validated again, a pass over every byte of a multi-megabyte body. Same output.
+pub fn set_model_in_json(body: &Bytes, model: &str) -> Bytes {
+    let needle = format!("\"model\":\"{ALIAS}\"");
+    let head = &body[..body.len().min(MODEL_WINDOW)];
+    match head.windows(needle.len()).position(|w| w == needle.as_bytes()) {
+        Some(i) => {
+            let replacement = format!("\"model\":\"{model}\"");
+            let mut out = Vec::with_capacity(body.len() - needle.len() + replacement.len());
+            out.extend_from_slice(&body[..i]);
+            out.extend_from_slice(replacement.as_bytes());
+            out.extend_from_slice(&body[i + needle.len()..]);
+            Bytes::from(out)
+        }
+        None => set_model(body, model),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn set_model_in_json_matches_set_model() {
+        let late = format!("{{\"x\":\"{}\",\"model\":\"jev-code\",\"y\":1}}", "é".repeat(MODEL_WINDOW));
+        let split = format!("{{\"x\":\"{}\"model\":\"jev-co", "a".repeat(MODEL_WINDOW - 20));
+        for body in [
+            "{\"model\":\"jev-code\",\"stream\":true}".to_string(),
+            "{\"model\":\"jev-code\"}".to_string(),
+            "{\"stream\":true,\"model\":\"jev-code\",\"x\":\"hé ✓ \\\"model\\\":\\\"jev-code\\\"\"}".to_string(),
+            "{\"model\": \"jev-code\",\"stream\":true}".to_string(),
+            "{\"model\":\"other\"}".to_string(),
+            late,
+            split,
+            "{\"a\":1}".to_string(),
+            String::new(),
+        ] {
+            let body = Bytes::from(body);
+            for model in ["m", "claude-haiku-4-5", "a-much-longer-model-name-than-the-alias"] {
+                assert_eq!(set_model_in_json(&body, model), set_model(&body, model), "{}", String::from_utf8_lossy(&body[..body.len().min(80)]));
+            }
+        }
+    }
 
     #[test]
     fn only_the_model_value_changes() {

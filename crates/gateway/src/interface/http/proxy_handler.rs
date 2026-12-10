@@ -17,7 +17,7 @@ use crate::application::turns::Turns;
 use crate::application::usage_tap::UsageTap;
 use crate::domain::request_signals::project_of;
 use crate::domain::haiku_adaptation::haiku_declined;
-use crate::infrastructure::anthropic_wire::set_model;
+use crate::infrastructure::anthropic_wire::{set_model, set_model_in_json};
 use crate::infrastructure::auxiliary_cooldown::retry_after;
 use crate::infrastructure::haiku_adaptation::haiku_body;
 use crate::infrastructure::prefix_fingerprint::observe_request;
@@ -53,6 +53,7 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
 
     let mut tap = None;
     let mut for_haiku = false;
+    // The body as sent, kept (a cheap handle) for the Sonnet retry of a Haiku request that is declined.
     let mut fallback: Option<Bytes> = None;
     let mut auxiliary_model = None;
     let mut auxiliary_cooldown = None;
@@ -97,12 +98,12 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
         let orch_planner = app.sessions.lock().await.get(&meta.session).and_then(|s| s.orch_planner);
         if let Some(p) = &picked {
             if p.model == MODEL_CHEAP {
-                fallback = Some(set_model(&bytes, MODEL_MID));
+                fallback = Some(bytes.clone());
             }
             // A Haiku body is re-serialised from `json` once the usage record has read it.
             for_haiku = p.model == MODEL_CHEAP && json.is_some();
             if !for_haiku {
-                bytes = set_model(&bytes, p.model);
+                bytes = set_model_in_json(&bytes, p.model);
             }
         }
         tap = app.usage_path.clone().map(|path| {
@@ -123,7 +124,7 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
                     "client": header(&parts.headers, "user-agent"),
                     "messages": j.and_then(|j| j.get("messages")).and_then(Value::as_array).map(Vec::len),
                     "tools": j.and_then(|j| j.get("tools")).and_then(Value::as_array).map(Vec::len),
-                    "prefix": j.map(|j| observe_request(&tracking.prefix, &meta.session, match meta.class.as_str() { "main" | "auxiliary" | "subagent" => &meta.class, _ => "other" }, j)),
+                    "prefix": j.map(|j| observe_request(&tracking.prefix, &meta.session, prefix_class(&meta.class), j)),
                 }),
                 tracking.turns.clone(),
                 meta.session.clone(),
@@ -171,6 +172,7 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
             t.set("model", json!(MODEL_MID));
             t.set("adapted", json!(false));
         }
+        let retry = set_model_in_json(&retry, MODEL_MID);
         resp = match send_upstream(app, &parts, &path_q, &retry, false, logged).await.0 {
             Ok(r) => r,
             Err(e) => {
@@ -214,6 +216,14 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
     Ok(out.body(body)?)
 }
 
+/// The class a request counts under for the cache-break diagnostics.
+fn prefix_class(class: &str) -> &str {
+    match class {
+        "main" | "auxiliary" | "subagent" => class,
+        _ => "other",
+    }
+}
+
 /// The LLM-judged `correction_p` is opt-in (`JEV_CORRECTION_CHECK=1`): on 276 logged
 /// turns it did not correlate with aborts, quick follow-ups or model switches, so it
 /// is not worth a classifier call per turn until it is validated against real labels.
@@ -246,7 +256,7 @@ pub(super) fn header<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     #[test]
@@ -264,7 +274,7 @@ mod tests {
 
     /// A realistic ~2 MB Claude Code request: system prompt with the project directory,
     /// 40 tools with schemas, 300 messages of tool calls and results, a reminder-laden prompt.
-    fn big_request() -> Vec<u8> {
+    pub(in crate::interface::http) fn big_request() -> Vec<u8> {
         let filler = |n: usize, seed: usize| (0..n).map(|i| format!("line {seed}-{i}: fn main() {{ println!(\"héllo \\\"q\\\"\"); }}\n")).collect::<String>();
         let tools: Vec<Value> = (0..40).map(|i| json!({"name": format!("Tool{i}"), "description": filler(20, i), "input_schema": {"type": "object", "properties": {"a": {"type": "string", "description": filler(5, i)}}}})).collect();
         let mut messages = vec![json!({"role": "user", "content": [{"type": "text", "text": "<system-reminder>ctx</system-reminder>\nfix the upload route"}]})];
@@ -321,6 +331,10 @@ mod tests {
             out.push_str(&text[i + needle.len()..]);
             Bytes::from(out)
         };
+        best("set_model_in_json x2", &mut || {
+            std::hint::black_box(set_model_in_json(&bytes, MODEL_MID));
+            std::hint::black_box(set_model_in_json(&bytes, MODEL_CHEAP));
+        });
         best("OLD set_model x2", &mut || {
             std::hint::black_box(old_set_model(MODEL_MID));
             std::hint::black_box(old_set_model(MODEL_CHEAP));

@@ -140,3 +140,25 @@ fn review_round_one_cases() {
     assert_ne!(task("bagaimana kalau kita menambahkan cache di depan api"), TaskType::Explain);
     assert_eq!(task("the upload doesn\u{2019}t work anymore after last night's deploy of the new storage adapter and only for files larger than ten megabytes"), TaskType::HardDebug);
 }
+
+#[test]
+fn the_fast_judge_decides_like_the_reference() {
+    let pieces = [
+        "please", "can you", "pls pls", "Let's", "tolong", "add", "fix", "and then update", "to build", "build", "update it", "Where is", "how does",
+        "explain", "walk me through", "review", "sanity check", "look over", "rename", "typo", "remove unused", "the login token", "session", "crash",
+        "not working", "doesn't work", "doesn\u{2019}t work", "react component", "css", "the retry policy", "x", "jelaskan", "bikin", "Ünïcode ÉÉ",
+        "the build is broken", "support", "move it", "a b c d e f g h i j k l m n o p q r s t u v w x y z",
+    ];
+    let mut cases: Vec<String> = pieces.iter().map(|p| p.to_string()).collect();
+    cases.push(String::new());
+    for a in &pieces {
+        for b in &pieces {
+            cases.push(format!("{a} {b}"));
+            cases.push(format!("{a}, {b} the thing in cards.ts"));
+            cases.push(format!("please {a}! {b}?"));
+        }
+    }
+    for case in &cases {
+        assert_eq!(judge(case), reference::judge(case), "{case:?}");
+    }
+}

@@ -137,3 +137,22 @@ fn perf_parts_of_a_500_turn_save() {
     let mut rev = None;
     eprintln!("PERF db save: {:?}", best(10, || { rev = Some(crate::infrastructure::session_db::save(&mut db, &key, &saved, rev, |_| unreachable!()).unwrap().rev); }));
 }
+
+#[test]
+#[ignore]
+fn perf_save_at_turn_10_100_500() {
+    let state = temp("at-turn");
+    let project = state.join("proj");
+    std::fs::create_dir_all(&project).unwrap();
+    let key_text = session_file::project_key(&project);
+    for turns in [10, 100, 500] {
+        let saved = session_of(&key_text, 5_000 + turns as u64, turns);
+        let path = session_file::new_session_file(&state, &project, 5_000 + turns as u64);
+        let mut rev = None;
+        let mut times = (0..10)
+            .map(|_| { let t = Instant::now(); rev = Some(session_file::save(&state, &path, &saved, rev).unwrap().rev); t.elapsed() })
+            .collect::<Vec<_>>();
+        times.sort();
+        eprintln!("PERF save at turn {turns}: best {:?}, median {:?}", times[0], times[5]);
+    }
+}

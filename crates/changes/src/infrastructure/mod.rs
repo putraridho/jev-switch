@@ -9,3 +9,5 @@ mod attribution_tests;
 mod temp_index_tests;
 #[cfg(test)]
 mod working_tree_tests;
+#[cfg(test)]
+mod turn_perf_tests;
