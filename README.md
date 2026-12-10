@@ -3,9 +3,9 @@
 A routing layer for coding agents.
 
 **`jev-code`** is a terminal coding agent that sends each turn to the best provider CLI you can
-actually use — Claude Code and Codex by default, with Antigravity (Gemini), Grok and DeepSeek in
-beta — on the subscriptions you already have, and fails over to the next one when a provider
-hits its limit. It needs no API key of its own. **`jev-claude`**
+actually use — Claude Code, Codex, Antigravity (Gemini), Grok and DeepSeek — on the subscriptions
+you already have, and fails over to the next one when a provider hits its limit. It needs no API
+key of its own. **`jev-claude`**
 is a smaller gateway that routes inside stock Claude Code, switching between Haiku, Sonnet and
 Opus per turn.
 
@@ -40,7 +40,7 @@ notarized by Apple, so a copy downloaded in a browser has to be allowed once in 
 ([how](dashboard/README.md#macos-installing-from-the-dmg-instead)). To build from a clone instead, run `./scripts/install.sh`. More in
 the [guide](docs/guide.md#install) and [dashboard/README.md](dashboard/README.md).
 
-You also need at least one provider CLI installed and signed in: Claude Code or Codex.
+You also need at least one provider CLI installed and signed in: Claude Code, Codex, Antigravity (Gemini), Grok, or DeepSeek.
 
 ## Quick start
 
@@ -66,10 +66,9 @@ updates.
 ## Data flow & privacy
 
 Each turn's prompt and context go to whichever provider CLI the turn is routed to — that is the
-model actually doing the work, on a subscription you already have. By default `jev-code` routes
-only to the CLIs verified end to end (Claude Code and Codex); Antigravity, Grok and DeepSeek are
-beta and are picked automatically only if you name them in `JEV_BETA_PROVIDERS` (a pin with
-`/model` reaches them any time).
+model actually doing the work, on a subscription you already have. `jev-code` routes across every
+provider CLI that is installed and ready (Claude Code, Codex, Antigravity, Grok and DeepSeek;
+security work never goes to DeepSeek or Grok).
 
 **No key, no classifier calls.** With neither `JEV_API_KEY` nor `TYPESAFE_API_KEY` set, nothing
 goes to a routing service. Instead, local keyword rules judge each request on your machine: a

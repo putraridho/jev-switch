@@ -168,21 +168,6 @@ impl Engine {
         self.turn_log_writer.append(path, &row);
     }
 
-    /// When beta providers that automatic routing leaves out could take this `task`, the
-    /// sentence naming them and how to opt in; otherwise empty.
-    fn beta_hint(&self, task: catalog::TaskType, now: u64, excluded: &HashSet<(ProviderId, String)>) -> String {
-        let usable = self.runtime.usable(now).without(excluded);
-        let mut names: Vec<&str> = Vec::new();
-        for m in catalog::models().iter().filter(|m| usable.contains(m) && catalog::allowed_for(task, m)) {
-            if !self.runtime.overrides.auto_routes(m.provider) && !names.contains(&m.provider.as_str()) {
-                names.push(m.provider.as_str());
-            }
-        }
-        let Some(first) = names.first() else { return String::new() };
-        let list = names.join(",");
-        format!(" Automatic routing leaves out beta providers ({list}): set JEV_BETA_PROVIDERS={list} in ~/.jev-router.env, or pin one with /model {first}.")
-    }
-
     /// Plain words for "no model can take this turn", never a guess at one.
     /// Why nothing could be started. After failed attempts (`tried`), the message says which
     /// models were tried and why each failed.
@@ -197,11 +182,7 @@ impl Engine {
                 }
                 NoRoute::NothingUsable { .. } => "every usable model failed or was skipped".to_string(),
             };
-            let hint = match e {
-                NoRoute::NothingUsable { task } => self.beta_hint(*task, now, excluded),
-                _ => String::new(),
-            };
-            return format!("{}{hint}", exhausted_message(&reason, tried));
+            return exhausted_message(&reason, tried);
         }
         match e {
             NoRoute::Refused { why } => format!("[error] Nothing was sent: {why}."),
@@ -217,7 +198,6 @@ impl Engine {
                         ready.push(m.provider);
                     }
                 }
-                let beta = self.beta_hint(*task, now, excluded);
                 let ready = if ready.is_empty() {
                     "none".to_string()
                 } else {
@@ -229,7 +209,7 @@ impl Engine {
                     ""
                 };
                 let failed = if excluded.is_empty() { "" } else { " Models that failed this turn are skipped for the rest of it." };
-                format!("[error] Nothing can take this {task} turn.{security}{failed} Providers able to run now: {ready}.{beta} {PROVIDERS_HINT}")
+                format!("[error] Nothing can take this {task} turn.{security}{failed} Providers able to run now: {ready}. {PROVIDERS_HINT}")
             }
         }
     }

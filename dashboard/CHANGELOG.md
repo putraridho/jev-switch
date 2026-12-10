@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.5.13
+
+- **Every ready provider routes automatically in chat.** Antigravity (Gemini), Grok and DeepSeek are no longer gated behind `JEV_BETA_PROVIDERS`: automatic routing and failover use any installed, ready provider out of the box (security work still never goes to DeepSeek or Grok).
+
 ## 0.5.12
 
 - **Codex approval prompts now show up in Flashboard.** Flashboard now runs Codex over `codex app-server` instead of noninteractive `codex exec`, so shell, file, permission, and MCP tool approval requests show up in the approval card in Ask and Edit mode (and run automatically in Auto mode) instead of failing with `"interactive approval is unavailable in exec mode"`. Failed MCP calls also retain their error message.

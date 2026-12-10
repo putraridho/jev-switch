@@ -1,6 +1,5 @@
 use super::*;
 use jev_shared::ProviderId::{self, Claude, Codex, DeepSeek, Gemini, Grok};
-use jev_shared::Verification;
 
 mod catalog;
 mod overrides;

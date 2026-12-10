@@ -63,7 +63,7 @@ use jev_providers::domain::availability::{Availability, State};
 use jev_backend::testing::{Attached, ScriptedCli, SessionId};
 use jev_backend::Backend;
 use jev_backend::classify_common;
-use jev_catalog::domain::model_table::{chain_with, pick, Overrides, Allowances, TaskType, Usable};
+use jev_catalog::domain::model_table::{default_chain, pick, Allowances, TaskType, Usable};
 use jev_judgment::domain::security::Security;
 use jev_judgment::infrastructure::typesafe_http::TypeSafe;
 use ProviderId::{Claude, Codex, DeepSeek, Gemini, Grok};
@@ -277,13 +277,9 @@ fn new_task(task: TaskType) -> ProviderWant {
 const LONG: &str = "please look at the whole module and change how errors are reported to callers";
 
 /// The provider the catalog puts first for `task` when only `ready` are usable.
-/// The provider routing picks first for `task` among `ready`, over the same chain the test
-/// runtime routes on (every beta provider opted in; see `Runtime::for_tests`).
 fn first_choice(task: TaskType, ready: &[ProviderId]) -> ProviderId {
     let usable = Usable::all_of(ready.iter().copied());
-    let overrides = Overrides::default().with_beta(Some("all"));
-    let chain = chain_with(task, false, &overrides);
-    pick(&chain, task, &usable, &Allowances::default(), 0).expect("usable").spec.provider
+    pick(&default_chain(task, false), task, &usable, &Allowances::default(), 0).expect("usable").spec.provider
 }
 
 use jev_testkit::git_repo::git;

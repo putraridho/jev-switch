@@ -93,8 +93,7 @@ fn the_route_line_names_the_measured_evidence_behind_a_first_pick() {
     assert_eq!(d.spec.id, "claude-opus-5-5");
     assert!(d.reason.ends_with("first turn; best measured for hard debug: Terminal-Bench 4.0 65% (Vals AI, Dec 2026)"), "{}", d.reason);
     let docs = f.run(&mut RoutingState::default(), Some(&sig(TaskType::Docs)), NEW_TASK_WORDS).unwrap();
-    assert_eq!(docs.spec.id, "claude-sonnet-5-5", "{}", docs.reason);
-    assert!(docs.reason.contains("best measured for docs"), "{}", docs.reason);
+    assert!(docs.reason.contains("tied on measured score for docs, cheaper per task"), "{}", docs.reason);
 }
 
 #[test]

@@ -510,10 +510,9 @@ async fn a_named_mcp_server_no_available_provider_has_still_runs() {
 
 #[tokio::test]
 async fn a_named_mcp_server_on_an_ineligible_provider_does_not_block_auto_routing() {
-    let mut r = rig(&[Codex, Gemini]);
-    r.engine.runtime.overrides = Overrides::default();
-    r.engine.mcp_discovery = linear_on(vec![Gemini]);
-    let report = r.turn("Use Linear to find my issues", want(TaskType::Feature)).await;
+    let mut r = rig(&[Codex, Grok]);
+    r.engine.mcp_discovery = linear_on(vec![Grok]);
+    let report = r.turn("Use Linear to find my issues", want(TaskType::Security)).await;
     assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
     assert_eq!(report.provider, Some(Codex));
     assert_eq!(report.attempts, 1);
@@ -521,11 +520,10 @@ async fn a_named_mcp_server_on_an_ineligible_provider_does_not_block_auto_routin
 
 #[tokio::test]
 async fn failover_keeps_routing_when_the_remaining_mcp_provider_is_ineligible() {
-    let mut r = rig(&[Claude, Codex, Gemini]);
-    r.engine.runtime.overrides = Overrides::default();
-    r.engine.mcp_discovery = linear_on(vec![Claude, Gemini]);
+    let mut r = rig(&[Claude, Codex, Grok]);
+    r.engine.mcp_discovery = linear_on(vec![Claude, Grok]);
     r.script(Claude, QUOTA);
-    let report = r.turn("Use Linear to find my issues", want(TaskType::Feature)).await;
+    let report = r.turn("Use Linear to find my issues", want(TaskType::Security)).await;
     assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
     assert_eq!(report.provider, Some(Codex));
     assert_eq!(report.attempts, 2);
@@ -575,40 +573,17 @@ async fn mcp_access_failure_respects_attempt_limit() {
 }
 
 #[tokio::test]
-async fn by_default_failover_never_reaches_a_beta_provider_that_was_not_opted_in() {
+async fn failover_reaches_any_ready_provider_automatically_without_opt_in() {
     let mut r = rig(&[Claude, Codex, Gemini]);
-    r.engine.runtime.overrides = Overrides::default();
     r.script(Claude, AUTH);
     r.script(Codex, AUTH);
+    r.script(Gemini, OK);
     let report = r.turn("add a retry to the client", want(TaskType::Feature)).await;
-    assert_ne!(report.status, TurnStatus::Answered, "{}", report.message);
-    let started = r.started();
-    assert!(!started.is_empty());
-    assert!(started.iter().all(|s| s.provider != Gemini), "Gemini is beta and not opted in: {:?}", started.iter().map(|s| s.provider).collect::<Vec<_>>());
-}
-
-#[tokio::test]
-async fn with_only_beta_providers_ready_the_error_says_how_to_opt_them_in() {
-    let mut r = rig(&[Gemini]);
-    r.engine.runtime.overrides = Overrides::default();
-    let report = r.turn("add a retry to the client", want(TaskType::Feature)).await;
-    assert_ne!(report.status, TurnStatus::Answered, "{}", report.message);
-    assert!(r.started().is_empty());
-    assert!(report.message.contains("JEV_BETA_PROVIDERS=antigravity") && report.message.contains("/model antigravity"), "{}", report.message);
-}
-
-#[tokio::test]
-async fn a_turn_that_runs_out_after_failing_names_the_beta_opt_in_but_never_for_barred_security_work() {
-    let mut r = rig(&[Claude, Gemini]);
-    r.engine.runtime.overrides = Overrides::default();
-    r.script(Claude, AUTH);
-    let report = r.turn("add a retry to the client", want(TaskType::Feature)).await;
-    assert_ne!(report.status, TurnStatus::Answered, "{}", report.message);
-    assert!(report.message.contains("Tried: claude") && report.message.contains("JEV_BETA_PROVIDERS=antigravity"), "{}", report.message);
+    assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
+    assert_eq!(report.provider, Some(Gemini));
 
     let mut r = rig(&[DeepSeek, Grok]);
-    r.engine.runtime.overrides = Overrides::default();
     let report = r.turn("rotate the auth secrets", want(TaskType::Security)).await;
     assert_ne!(report.status, TurnStatus::Answered, "{}", report.message);
-    assert!(!report.message.contains("JEV_BETA_PROVIDERS"), "security never goes to deepseek or grok: {}", report.message);
+    assert!(r.started().is_empty(), "security never goes to deepseek or grok");
 }

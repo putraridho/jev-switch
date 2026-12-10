@@ -57,12 +57,12 @@ pub struct WorkerView<'a> {
 }
 
 /// Models Jev's chain for the task lists that may be workers, then every other eligible
-/// model of a provider automatic routing may pick, strongest tier first. The tail is only used
-/// when the chain has no usable worker (the Security and Review chains are all Top tier).
+/// model, strongest tier first. The tail is only used when the chain has no usable
+/// worker (the Security and Review chains are all Top tier).
 fn candidate_lists(task: TaskType, floor: Tier, overrides: &Overrides) -> [Vec<&'static ModelSpec>; 2] {
     let ok = |s: &&'static ModelSpec| worker_eligible(s, floor) && allowed_for(task, s);
     let chain: Vec<_> = chain_with(task, false, overrides).into_iter().filter(ok).collect();
-    let mut rest: Vec<_> = models().iter().filter(ok).filter(|s| overrides.auto_routes(s.provider)).collect();
+    let mut rest: Vec<_> = models().iter().filter(ok).collect();
     rest.sort_by_key(|s| std::cmp::Reverse(s.tier));
     [chain, rest]
 }
@@ -166,16 +166,12 @@ mod tests {
     }
 
     #[test]
-    fn a_fallback_worker_is_never_a_beta_provider_that_was_not_opted_in() {
+    fn every_ready_provider_can_be_picked_as_a_worker_by_default() {
         let mut world = World::new(&[Claude, Gemini]);
         world.util.insert(Claude, 0.3);
-        for task in [TaskType::Review, TaskType::HardDebug, TaskType::Security, TaskType::Feature] {
-            assert_eq!(world.pick(&BriefSignals::editing(task)).map(|s| s.provider), Ok(Claude), "{task}");
-        }
-        let only_beta = World::new(&[DeepSeek, Grok]);
-        assert!(only_beta.pick(&BriefSignals::editing(TaskType::Feature)).is_err(), "neither is opted in");
-        world.overrides = Overrides::default().with_beta(Some("antigravity"));
-        assert_eq!(world.pick(&BriefSignals::editing(TaskType::Review)).map(|s| s.provider), Ok(Gemini), "opted in and least busy");
+        assert_eq!(world.pick(&BriefSignals::editing(TaskType::Review)).map(|s| s.provider), Ok(Gemini), "least busy provider is eligible without opt-in");
+        let only_grok = World::new(&[Grok]);
+        assert_eq!(only_grok.pick(&BriefSignals::editing(TaskType::Feature)).map(|s| s.provider), Ok(Grok));
     }
 
     #[test]

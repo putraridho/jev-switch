@@ -26,7 +26,6 @@ pub async fn gather(runtime: &Runtime, dir: &Path) -> Inputs {
         fundings: runtime.fundings.clone(),
         readiness: runtime.readiness_views(now_ms()),
         handshake: Vec::new(),
-        beta_left_out: ALL_PROVIDERS.iter().copied().filter(|p| !runtime.overrides.auto_routes(*p)).collect(),
         claude_effort: claude_effort_settings(dir),
     }
 }

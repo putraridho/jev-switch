@@ -4,6 +4,10 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.48.1
+
+- **Every ready provider is routed automatically without `JEV_BETA_PROVIDERS`.** Antigravity (Gemini), Grok and DeepSeek are no longer gated as beta providers: automatic routing, failover and orchestration workers and planners use any installed, ready provider out of the box (security work still never goes to DeepSeek or Grok). `JEV_BETA_PROVIDERS` and the `jev-code doctor` beta-left-out check are removed.
+
 ## 1.48.0
 
 - **Codex approval prompts now show up in jev-code and Flashboard.** jev-code used to run Codex through `codex exec`, which can't ask anyone: when a turn needed approval (an MCP tool, a command outside the sandbox, an edit outside the workspace), Codex cancelled or refused it on the spot and nothing was shown. jev-code now talks to `codex app-server`, which sends those requests to jev-code and waits. You get the same approve/deny card as for Claude, and your answer goes back to Codex. Each mode sets Codex's approval policy: `ask` runs Codex read-only, so every edit and any command that writes asks first; `edit` keeps its workspace sandbox and asks for anything outside it; `auto` approves those requests for you; `plan` never asks and refuses anything that needs approval. MCP servers that ask for information are shown as a form, as they are for Claude.
