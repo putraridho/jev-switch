@@ -65,6 +65,11 @@ class Scope(unittest.TestCase):
         self.assertEqual(got["flashboard"], "jev-chat-core jev-chat-io jev-dashboard")
         self.assertEqual(got["pty"], "0")
 
+    def test_the_agents_monitor_runs_only_its_own_step(self):
+        got = run("dashboard/agents/src/interface/chat.rs")
+        self.assertEqual((got["agents"], got["engine"], got["flashboard"], got["ui"], got["pty"]), ("1", "", "", "0", "0"))
+        self.assertEqual(run("docs/guide.md")["agents"], "0")
+
     def test_ui_files_pick_their_specs(self):
         got = run("dashboard/src/lib/components/chat/Composer.svelte")
         self.assertEqual((got["ui"], got["specs"], got["engine"]), ("1", "chat.spec.ts", ""))

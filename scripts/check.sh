@@ -27,7 +27,7 @@ fi
 # CI runs every step, but a pull request's run (JEV_CHECK_SCOPE=ci) skips the areas the branch
 # did not touch. A local run tests what this branch changed since origin/main
 # (scripts/gate_scope.py); JEV_CHECK_ALL=1 runs every step locally too.
-full=1 engine='' flashboard='' ui=1 pty=1 specs=''
+full=1 engine='' flashboard='' ui=1 pty=1 agents=1 specs=''
 if [ "${JEV_CHECK_ALL:-}" != 1 ] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     if [ -z "${CI:-}" ]; then
         eval "$(python3 -I scripts/gate_scope.py)"
@@ -36,11 +36,13 @@ if [ "${JEV_CHECK_ALL:-}" != 1 ] && git rev-parse --is-inside-work-tree >/dev/nu
     fi
 fi
 # JEV_CHECK_STEPS runs only the named steps, so CI can spread the gate over parallel jobs:
-# engine-clippy, engine-tests, flashboard, ui, pty, scripts (default: all of them).
+# engine-clippy, engine-tests, flashboard, agents, ui, pty, scripts (default: all of them).
 want() { case " ${JEV_CHECK_STEPS:-all} " in *" all "* | *" $1 "*) return 0 ;; esac; return 1; }
 want flashboard || flashboard=''
 want ui || ui=0
 want pty || pty=0
+want agents || agents=0
+[ "$full" = 1 ] && want agents && agents=1
 if [ "$full" = 1 ]; then
     echo '==> Scope: every step'
 else
@@ -48,6 +50,7 @@ else
     echo "    engine: ${engine:-none}"
     echo "    flashboard crates: ${flashboard:-none}"
     echo "    UI: $([ "$ui" = 1 ] && echo yes || echo no), terminal UX: $([ "$pty" = 1 ] && echo yes || echo no), screens: ${specs:-none}"
+    echo "    agents monitor: $([ "$agents" = 1 ] && echo yes || echo no)"
 fi
 pkg_args() { for name in "$@"; do printf -- '-p %s ' "$name"; done; }
 
@@ -121,6 +124,16 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 fi
 else
     echo '==> Flashboard crates: unchanged, skipped'
+fi
+
+# The agents monitor is its own Cargo workspace on a newer toolchain (dashboard/agents/README.md).
+echo '==> Agents monitor (GPUI): clippy and tests'
+if [ "$agents" != 1 ]; then
+    echo 'Unchanged or checked elsewhere, skipped.'
+elif [ "$(uname -s)" = Linux ] && ! pkg-config --exists xkbcommon-x11 wayland-client 2>/dev/null; then
+    echo 'Skipping the agents monitor: the xkbcommon-x11 and wayland development files are not installed.'
+else
+    (cd dashboard/agents && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked)
 fi
 
 echo '==> Flashboard UI: types, lint and unit tests'

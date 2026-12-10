@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A preview of the agents monitor, in a native window.** `flashboard-agents` shows every running agent at once: a rail grouped into Waiting for you, Working and Stopped, a wide peek that answers a question or an approval without leaving the chat you have open, and an overview board of every agent as a card. Ctrl J opens the next agent waiting (and sends what you typed), Alt A / Alt D allow or deny, ↑ ↓ and Enter move through the rail, Esc closes the peek and Ctrl ⇧ A toggles the board. It is built with GPUI from the Waffle design, light and dark; for now it shows the design's sample agents, and live agents come next.
+
 ## 0.5.10
 
 - **Dependencies are on their latest versions.** Tauri 2.13, Svelte 5.60, Vite 8.4 and the rest of the frontend and Rust packages; TypeScript 7 now type-checks the app. Nothing changes in how Flashboard behaves.

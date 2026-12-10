@@ -1,0 +1,33 @@
+//! What the monitor needs from outside: where agents come from, and how to steer them.
+
+use crate::domain::agent::{Agent, AgentId};
+
+/// Where the agents come from (the desktop chat service, terminal sessions, or a fixture).
+pub trait AgentSource {
+    /// Every agent now, in no particular order.
+    fn agents(&self) -> Vec<Agent>;
+}
+
+/// How the person answers an approval.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Decision {
+    /// Run it this once.
+    AllowOnce,
+    /// Run it, and stop asking for this command.
+    AllowAlways,
+    /// Do not run it.
+    Deny,
+}
+
+/// Steering a desktop agent. Terminal agents are watch only, so callers never steer them;
+/// an implementation may ignore a call for an agent that is not waiting.
+pub trait AgentControl {
+    /// Answers the agent's question (or adds a note to a decision) with `text`.
+    fn answer(&mut self, id: AgentId, text: &str);
+    /// Settles the agent's approval, with an optional note for the agent.
+    fn decide(&mut self, id: AgentId, decision: Decision, note: &str);
+    /// Stops a working agent.
+    fn stop(&mut self, id: AgentId);
+    /// Runs a stopped agent's turn again with routing on Auto.
+    fn retry_on_auto(&mut self, id: AgentId);
+}
