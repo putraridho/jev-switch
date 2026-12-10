@@ -26,66 +26,66 @@ not-yet-asserted proof).
 
 | Command | What it does | Proves it |
 |---|---|---|
-| `/new` | New session | drive.py /new |
-| `/clear` | Clear the screen, new session | drive.py /clear |
+| `/new` | New session | `new_starts_a_session_without_the_old_title` |
+| `/clear` | Clear the screen, new session | `clear_starts_a_new_session_without_the_old_title` |
 | `/rename` | Name this session | `rename_names_the_session_in_the_header_and_in_resume` |
 | `/resume` | Resume a session | `continue_resumes_the_saved_session` |
-| `/sessions` | Saved sessions of every project | drive.py /sessions |
-| `/project` | Project map, checks and notes | drive.py /project |
-| `/edit` | Write the message in your editor | drive.py /edit |
+| `/sessions` | Saved sessions of every project | `sessions_lists_the_saved_session_with_its_turns` |
+| `/project` | Project map, checks and notes | `project_reports_the_folder_it_has_no_checks_for_and_keeps_a_note` |
+| `/edit` | Write the message in your editor | `edit_sends_what_the_editor_wrote` |
 | `/diff` | Review what the agent changed | `diff_and_undo_review_what_a_turn_changed` |
 | `/undo` | Undo the last turn's file changes | `diff_and_undo_review_what_a_turn_changed` |
 | `/rewind` | Go back to before an earlier turn | `rewind_asks_before_putting_files_back` |
 | `/mode` | How much the agent may do unasked | `the_permission_mode_carries_over_to_the_next_session` |
 | `/permissions` | Tool calls allowed without asking | `permissions_command_lists_adds_and_removes_rules` |
 | `/quit` | Quit | `piped_stdin_still_works_line_by_line` |
-| `/profile` | Set a permission profile | drive.py /profile |
+| `/profile` | Set a permission profile | `profile_switches_the_mode_and_the_choice_is_shown` |
 
 ## Context & output
 
 | Command | What it does | Proves it |
 |---|---|---|
-| `/compact` | Compact the conversation | drive.py /compact |
-| `/context` | How full the context window is | drive.py /context |
-| `/copy` | Copy the last answer | drive.py /copy |
-| `/export` | Save the conversation as Markdown | drive.py /export |
+| `/compact` | Compact the conversation | `compact_summarises_and_the_next_message_starts_from_the_summary` |
+| `/context` | How full the context window is | `context_shows_the_window_and_the_turns_so_far` |
+| `/copy` | Copy the last answer | `copy_puts_the_last_answer_on_the_clipboard` |
+| `/export` | Save the conversation as Markdown | `export_saves_the_session_as_markdown_with_the_answer` |
 
 ## Project
 
 | Command | What it does | Proves it |
 |---|---|---|
-| `/init` | Write AGENTS.md for this project | drive.py /init |
-| `/memory` | Edit the project's instructions | drive.py /memory |
-| `/review` | Review uncommitted changes for bugs | drive.py /review |
-| `/recipe` | Recipes: saved sequences of steps | drive.py /recipe |
+| `/init` | Write AGENTS.md for this project | `init_asks_the_model_to_write_agents_md` |
+| `/memory` | Edit the project's instructions | `memory_opens_the_projects_instructions_in_the_editor` |
+| `/review` | Review uncommitted changes for bugs | `review_runs_in_plan_mode_on_the_uncommitted_changes` |
+| `/recipe` | Recipes: saved sequences of steps | `recipe_lists_a_recipe_and_runs_one_turn_per_step` |
 | `/skill` | Skills | `skill_starts_lists_shows_and_completes_a_skill` |
-| `/extensions` | Custom commands, skills and recipes | drive.py /extensions |
-| `/hooks` | Hooks that run on tool calls | drive.py /hooks |
+| `/extensions` | Custom commands, skills and recipes | `extensions_lists_a_custom_command_and_runs_it` |
+| `/hooks` | Hooks that run on tool calls | `hooks_stay_off_until_trusted_and_then_can_refuse_a_tool` |
 | `/commit` | Commit the changes | `commit_proposes_a_message_in_a_card_and_esc_commits_nothing` |
-| `/pr` | Prepare a pull request | drive.py /pr |
-| `/team` | The repo's shared team rules | drive.py /team |
+| `/pr` | Prepare a pull request | `pr_on_the_main_branch_asks_for_a_branch_first` |
+| `/team` | The repo's shared team rules | `team_shows_the_shared_rules_and_caps_the_profile` |
 
 ## Info
 
 | Command | What it does | Proves it |
 |---|---|---|
 | `/help` | Help, or search it | `help_lists_every_command_and_the_keys` |
-| `/settings` | Settings and where they come from | drive.py /settings |
-| `/audit` | What was run, with which model | drive.py /audit |
-| `/history` | Turns and tokens per day | drive.py /history |
-| `/bench` | Rank models by your own turns | drive.py /bench |
-| `/replay` | Read a saved session back | drive.py /replay |
+| `/settings` | Settings and where they come from | `settings_names_the_file_each_value_came_from` |
+| `/audit` | What was run, with which model | `audit_lists_each_turn_with_its_model` |
+| `/history` | Turns and tokens per day | `history_counts_the_turns_and_tokens_of_the_day` |
+| `/bench` | Rank models by your own turns | `bench_ranks_nothing_until_three_turns_are_recorded` |
+| `/replay` | Read a saved session back | `replay_reads_a_saved_session_back` |
 | `/status` | Project, routing and providers | `piped_stdin_still_works_line_by_line` |
-| `/cost` | Tokens and time used, by model | drive.py /cost |
-| `/cache` | Cache hit rate per provider | drive.py /cache |
+| `/cost` | Tokens and time used, by model | `cost_adds_up_the_session_by_model_and_cache` |
+| `/cache` | Cache hit rate per provider | `cache_reports_the_hit_rate_and_what_is_warm` |
 | `/worker` | Watch a worker | `agents_and_orchestration_views_show_recorded_workers` |
 | `/agents` | The workers and their state | `agents_and_orchestration_views_show_recorded_workers` |
 | `/orchestration` | Orchestration state and flow | `workflows_shows_orchestration_and_is_in_the_menu` |
-| `/budget` | Spend, quota and caps | drive.py /budget |
-| `/privacy` | Privacy rules and audit trail | drive.py /privacy |
-| `/failover` | How a turn fails over | drive.py /failover |
-| `/scoreboard` | How each provider did | drive.py /scoreboard |
-| `/config` | Effective settings | drive.py /config |
+| `/budget` | Spend, quota and caps | `budget_sets_a_cap_that_the_sheet_and_the_next_start_show` |
+| `/privacy` | Privacy rules and audit trail | `privacy_local_only_switches_on_and_the_sheet_says_so` |
+| `/failover` | How a turn fails over | `failover_changes_how_many_models_a_turn_may_try` |
+| `/scoreboard` | How each provider did | `scoreboard_counts_answers_per_provider` |
+| `/config` | Effective settings | `config_shows_the_effective_settings_without_the_key_value` |
 | `/providers` | Providers and what was detected | `the_banner_is_one_line_naming_the_ready_providers` |
 | `/mcp` | MCP servers | `mcp_picker_shows_health_opens_a_card_and_logs_in` |
 | `/tips` | Tips | `help_search_tips_cheat_sheet_and_whatsnew_teach_the_tool` |
@@ -94,4 +94,4 @@ not-yet-asserted proof).
 | `/doctor` | Check the setup | `doctor_exit_codes` |
 | `/update` | Update jev-code | `update_shows_the_new_commits_asks_then_pulls_and_reinstalls` |
 | `/uninstall` | Uninstall jev-code; settings, API key, sessions and audit log stay | `applying_removes_only_the_planned_files_and_the_mod` |
-| `/terminal-setup` | Make Shift-Enter add a new line | drive.py /terminal-setup |
+| `/terminal-setup` | Make Shift-Enter add a new line | `terminal_setup_names_the_terminal_and_the_snippet` |
