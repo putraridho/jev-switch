@@ -45,7 +45,7 @@ use super::*;
     #[test]
     fn new_turn_command_sets_dir_sandbox_and_model() {
         let cmd = backend().command(&req(None));
-        assert_eq!(args(&cmd), ["exec", "--json", "-C", "/tmp/proj", "-s", "workspace-write", "-m", "gpt-x"]);
+        assert_eq!(args(&cmd), ["exec", "--json", "-C", "/tmp/proj", "-s", "workspace-write", "-m", "gpt-x", "--disable", "goals"]);
         assert_eq!(cmd.as_std().get_current_dir(), Some(std::path::Path::new("/tmp/proj")));
         assert_eq!(cmd.as_std().get_program(), "codex");
     }
@@ -55,7 +55,7 @@ use super::*;
         let cmd = backend().command(&req(Some("thread-1")));
         assert_eq!(
             args(&cmd),
-            ["exec", "resume", "--json", "-m", "gpt-x", "-c", "sandbox_mode=\"workspace-write\"", "thread-1", "-"]
+            ["exec", "resume", "--json", "-m", "gpt-x", "-c", "sandbox_mode=\"workspace-write\"", "--disable", "goals", "thread-1", "-"]
         );
         assert_eq!(cmd.as_std().get_current_dir(), Some(std::path::Path::new("/tmp/proj")));
     }
