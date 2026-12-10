@@ -1,0 +1,101 @@
+//! The pieces both Usage views use: a provider's name line, its notice with the command to
+//! copy and Retry, a balance, a quiet line.
+
+use std::rc::Rc;
+
+use gpui::{div, prelude::*, px, AnyElement, ClipboardItem, Div, FontWeight, SharedString, Stateful};
+use jev_usage_core::ipc::ProviderKey;
+use waffle::button::{icon_label_button, Look};
+use waffle::icon::Icon;
+use waffle::Waffle;
+
+use super::meter::big;
+use crate::application::ports::UsageActions;
+use crate::domain::model::{Banner, Provider};
+
+/// A 13 px muted line.
+pub fn muted_line(text: &str, t: &Waffle) -> Div {
+    div().text_size(px(13.0)).line_height(px(20.0)).text_color(t.muted).child(text.to_owned())
+}
+
+/// A balance: the amount as a big number, its caption below.
+pub fn balance_block(amount: &str, caption: &str, low: bool, t: &Waffle) -> Div {
+    div().flex().flex_col().gap(px(8.0)).child(big(amount, "", 64.0, low, t)).child(muted_line(caption, t))
+}
+
+/// The plan, as the design writes it beside a name: 12 px medium, tracked, uppercase, muted.
+pub fn plan_tag(plan: &str, t: &Waffle) -> Div {
+    waffle::text::tracked(plan, 12.0, 0.48, t.muted).font_weight(FontWeight::MEDIUM)
+}
+
+/// "Claude  MAX 5X": the name 14/600 and the plan on one baseline.
+pub fn name_line(p: &Provider, t: &Waffle) -> Div {
+    div()
+        .flex()
+        .items_end()
+        .gap(px(8.0))
+        .h(px(20.0))
+        .child(div().text_size(px(14.0)).font_weight(FontWeight::SEMIBOLD).child(p.name))
+        .children(p.plan.as_ref().map(|plan| plan_tag(plan, t).pb(px(1.0))))
+}
+
+/// Retry for one provider.
+pub fn retry_button(key: ProviderKey, actions: &Rc<dyn UsageActions>, t: &Waffle) -> AnyElement {
+    let actions = Rc::clone(actions);
+    icon_label_button(SharedString::from(format!("retry-{key:?}")), None, "Retry", None, Look::Outline, t)
+        .on_click(move |_, _, _| actions.retry(key))
+        .into_any_element()
+}
+
+/// `button`, putting `text` on the clipboard when pressed.
+pub fn copy_button(button: Stateful<Div>, text: String) -> Stateful<Div> {
+    button.on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))
+}
+
+/// A command in a mono chip, with Copy beside it.
+pub fn command(command: &'static str, t: &Waffle) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .child(
+            div()
+                .px(px(12.0))
+                .h(px(32.0))
+                .flex()
+                .items_center()
+                .rounded(px(6.0))
+                .bg(t.chip)
+                .font_family(waffle::face::MONO)
+                .text_size(px(13.0))
+                .whitespace_nowrap()
+                .child(command),
+        )
+        .child(copy_button(
+            icon_label_button(SharedString::from(format!("copy-{command}")), Some(Icon::Copy), "Copy", None, Look::Outline, t),
+            command.to_owned(),
+        ))
+}
+
+/// A provider's stale or failure line, with Retry when it helps and the command to copy.
+pub fn banner(key: ProviderKey, banner: &Banner, actions: &Rc<dyn UsageActions>, t: &Waffle) -> Div {
+    let color = if banner.stale { t.stale } else { t.alert };
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .min_h(px(28.0))
+                .text_size(px(13.0))
+                .line_height(px(20.0))
+                .text_color(color)
+                .child(if banner.stale { Icon::Clock } else { Icon::Warn }.draw(14.0, color))
+                .child(banner.notice.text.clone())
+                .when(banner.retry, |line| line.child(div().ml(px(4.0)).child(retry_button(key, actions, t)))),
+        )
+        .children(banner.notice.command.map(|c| command(c, t)))
+}

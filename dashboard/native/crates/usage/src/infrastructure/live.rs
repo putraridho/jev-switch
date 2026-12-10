@@ -2,13 +2,13 @@
 //! tokio runtime the app owns; its watch channels work from any executor, so GPUI awaits them
 //! directly.
 
-use jev_usage_core::ipc::{ProviderKey, RefreshTarget, Settings, Snapshot};
+use jev_usage_core::ipc::{HistoryQuery, ProviderKey, RefreshTarget, Settings, Snapshot};
 use jev_usage_core::text::LocalTime;
 use jev_usage_core::time::UnixMillis;
 use jev_usage_io::localtime::SystemLocalTime;
 use jev_usage_io::service::ServiceHandle;
 
-use crate::application::ports::{Changed, Time, UsageActions, UsageFeed};
+use crate::application::ports::{Changed, HistoryAnswer, Time, UsageActions, UsageFeed, UsageHistory};
 
 /// The running service.
 #[derive(Clone)]
@@ -60,6 +60,14 @@ impl UsageActions for LiveUsage {
 
     fn retry(&self, provider: ProviderKey) {
         self.refresh(RefreshTarget::Provider { provider });
+    }
+}
+
+impl UsageHistory for LiveUsage {
+    fn history(&self, query: HistoryQuery) -> HistoryAnswer {
+        let handle = self.handle.clone();
+        // The service answers on its own task; the channels it uses work from any executor.
+        Box::pin(async move { handle.history(query).await })
     }
 }
 

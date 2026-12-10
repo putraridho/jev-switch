@@ -19,7 +19,8 @@ shot() {
   DISPLAY=$display "$bin" "$@" >/dev/null 2>&1 &
   app=$!
   sleep "${CAPTURE_WAIT:-4}"
-  window=$(DISPLAY=$display xdotool search --sync --class flashboard | head -n 1)
+  if ! kill -0 $app 2>/dev/null; then echo "capture: flashboard exited for $name" >&2; return 1; fi
+  window=$(DISPLAY=$display timeout 10 xdotool search --sync --class flashboard | head -n 1)
   DISPLAY=$display import -window "$window" "$out/$name.png"
   kill $app 2>/dev/null || true
   wait $app 2>/dev/null || true

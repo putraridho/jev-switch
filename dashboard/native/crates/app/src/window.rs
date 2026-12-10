@@ -1,8 +1,10 @@
-//! Opening the window: fonts, keys, a 1440 × 900 window (the size every number in the specs
-//! is given at) and the shell inside it.
+//! Opening the window: fonts, keys, the window (1440 × 900 unless asked otherwise, the size
+//! every number in the specs is given at) and the shell inside it.
 
 use flashboard_agents::interface::screen::{self as agents, AgentsScreen, Start};
+use flashboard_usage::interface::keys as usage_keys;
 use flashboard_usage::interface::page::UsagePage;
+use jev_usage_core::ipc::ProviderKey;
 use gpui::{prelude::*, px, App, Bounds, Focusable, WindowBounds, WindowOptions};
 use waffle::{fonts, Mode};
 
@@ -11,13 +13,20 @@ use crate::services::Services;
 use crate::shell::Shell;
 
 /// What the window shows first.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Opening {
     /// The page.
     pub page: Page,
     /// Where the agents monitor starts.
     pub agents: Start,
+    /// A provider's page open on Usage.
+    pub provider: Option<ProviderKey>,
+    /// The window's size in px.
+    pub size: (f32, f32),
 }
+
+/// The size every number in the specs is given at.
+pub const DESIGN_SIZE: (f32, f32) = (1440.0, 900.0);
 
 /// The app's id on Linux (the window class) and its title.
 pub const APP_ID: &str = "flashboard";
@@ -31,7 +40,8 @@ pub fn open(
 ) -> gpui::Result<()> {
     fonts::load(cx)?;
     agents::bind_keys(cx);
-    let bounds = Bounds::centered(None, gpui::size(px(1440.0), px(900.0)), cx);
+    usage_keys::bind(cx);
+    let bounds = Bounds::centered(None, gpui::size(px(opening.size.0), px(opening.size.1)), cx);
     cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -43,9 +53,12 @@ pub fn open(
                 Page::Agents => Start::Board,
                 _ => opening.agents,
             };
-            let Services { agents, control, usage, usage_actions, time } = services;
+            let Services { agents, control, usage } = services;
             let agents = cx.new(|cx| AgentsScreen::new(agents, control, mode, start, cx));
-            let usage = cx.new(|cx| UsagePage::new(usage, usage_actions, time, mode, cx));
+            let usage = cx.new(|cx| UsagePage::new(usage, mode, cx));
+            if let Some(provider) = opening.provider {
+                usage.update(cx, |page, cx| page.open(provider, window, cx));
+            }
             let focus = agents.focus_handle(cx);
             let shell = cx.new(|cx| Shell::new(Section::of(opening.page), agents, usage, mode, cx));
             match Section::of(opening.page) {

@@ -1,10 +1,11 @@
 //! What the Usage page needs from outside: the service's read model and settings, a way to
-//! hear that they changed, a way to ask for fresh numbers, and the clock.
+//! hear that they changed, a way to ask for fresh numbers, a meter's history, and the clock.
 
 use std::future::Future;
 use std::pin::Pin;
+use std::rc::Rc;
 
-use jev_usage_core::ipc::{ProviderKey, Settings, Snapshot};
+use jev_usage_core::ipc::{CommandError, HistoryQuery, HistorySeries, ProviderKey, Settings, Snapshot};
 use jev_usage_core::text::LocalTime;
 use jev_usage_core::time::UnixMillis;
 
@@ -33,6 +34,15 @@ pub trait UsageActions {
     fn retry(&self, provider: ProviderKey);
 }
 
+/// A history answer: the series, or why there is none.
+pub type HistoryAnswer = Pin<Box<dyn Future<Output = Result<HistorySeries, CommandError>> + Send>>;
+
+/// A meter's readings over a range (the detail page's chart).
+pub trait UsageHistory {
+    /// The series `query` asks for.
+    fn history(&self, query: HistoryQuery) -> HistoryAnswer;
+}
+
 /// Now and the user's zone.
 pub trait Time {
     /// Now.
@@ -40,4 +50,16 @@ pub trait Time {
 
     /// The user's zone.
     fn local(&self) -> &dyn LocalTime;
+}
+
+/// Every port the Usage page uses, handed over together.
+pub struct UsagePorts {
+    /// The read model.
+    pub feed: Box<dyn UsageFeed>,
+    /// Refreshing it.
+    pub actions: Rc<dyn UsageActions>,
+    /// A meter's history.
+    pub history: Rc<dyn UsageHistory>,
+    /// The clock.
+    pub time: Box<dyn Time>,
 }

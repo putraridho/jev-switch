@@ -102,22 +102,43 @@ pub fn big(value: &str, unit: &str, size: f32, alert: bool, t: &Tokens) -> Div {
         })
 }
 
-/// The quiet line under a meter, with a clock when stale.
+/// The quiet line under a meter, with a clock when stale; it wraps in a narrow column.
 pub fn caption(text: &str, tone: Tone, t: &Tokens) -> Div {
-    let line = div().flex().items_center().gap(px(6.0)).text_size(px(13.0)).line_height(px(20.0));
+    let words = div().min_w_0().child(text.to_owned());
+    let line = div().flex().items_start().gap(px(6.0)).text_size(px(13.0)).line_height(px(20.0));
     match tone {
-        Tone::Muted => line.text_color(t.muted).child(text.to_owned()),
-        Tone::Stale => line.text_color(t.stale).child(Icon::Clock.draw(14.0, t.stale)).child(text.to_owned()),
+        Tone::Muted => line.text_color(t.muted).child(words),
+        Tone::Stale => line.text_color(t.stale).child(div().pt(px(3.0)).child(Icon::Clock.draw(14.0, t.stale))).child(words),
     }
 }
 
-/// A large meter, stacked: label (min h 24), waffle, then the number and caption 16 below.
-pub fn large(meter: &Meter, t: &Tokens) -> Div {
-    let number = meter.value.as_deref().map(|value| big(value, if value == "—" { "" } else { "used" }, 64.0, meter.alert, t));
+/// How big a stacked meter is drawn.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Size {
+    /// The Usage page's columns: a 24 px pitch and a 64 px number.
+    Large,
+    /// The detail page's pair: a 16 px pitch and a 48 px number.
+    Stack,
+}
+
+impl Size {
+    /// (pitch, number size, gap, space above the number).
+    const fn metrics(self) -> (f32, f32, f32, f32) {
+        match self {
+            Self::Large => (PITCH, 64.0, 16.0, 16.0),
+            Self::Stack => (16.0, 48.0, 12.0, 8.0),
+        }
+    }
+}
+
+/// A meter, stacked: label (min h 24), waffle, then the number and caption.
+pub fn stacked(meter: &Meter, size: Size, t: &Tokens) -> Div {
+    let (pitch, number_size, gap, above) = size.metrics();
+    let number = meter.value.as_deref().map(|value| big(value, if value == "—" { "" } else { "used" }, number_size, meter.alert, t));
     div()
         .flex()
         .flex_col()
-        .gap(px(16.0))
+        .gap(px(gap))
         .min_w_0()
         .child(
             div()
@@ -131,14 +152,6 @@ pub fn large(meter: &Meter, t: &Tokens) -> Div {
                 .child(meter.window.clone())
                 .when(meter.badge, |row| row.child(badge(t))),
         )
-        .child(waffle(meter.waffle, PITCH, t))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(4.0))
-                .mt(px(16.0))
-                .children(number)
-                .child(caption(&meter.caption, meter.tone, t)),
-        )
+        .child(waffle(meter.waffle, pitch, t))
+        .child(div().flex().flex_col().gap(px(4.0)).mt(px(above)).children(number).child(caption(&meter.caption, meter.tone, t)))
 }

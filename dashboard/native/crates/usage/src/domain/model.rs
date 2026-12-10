@@ -2,12 +2,14 @@
 //! these out, so every rule about what to show is here and tested without a window.
 
 use jev_usage_core::ipc::{
-    MeterView, Phase, ProviderKey, ProviderView, ReadingView, Severity, Settings, Snapshot, StaleCause, UsageView,
+    Currency, MeterView, Phase, ProviderKey, ProviderView, ReadingView, Severity, Settings, Snapshot, StaleCause, UsageView,
 };
+use jev_usage_core::meter::MeterId;
 use jev_usage_core::quantity::Percent;
 use jev_usage_core::text;
 
 use super::copy::{self, Clock, Notice};
+use super::history::Levels;
 use super::overview::{self, Arrangement};
 use super::waffle::Waffle;
 
@@ -61,6 +63,19 @@ pub struct Banner {
     pub retry: bool,
 }
 
+/// A meter whose history can be drawn: the detail page's meter choice.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HistoryMeter {
+    /// The service's key for it.
+    pub id: MeterId,
+    /// "5-hour", "Balance".
+    pub name: String,
+    /// A window's warn and critical marks; `None` for a balance.
+    pub levels: Option<Levels>,
+    /// A balance's currency.
+    pub currency: Currency,
+}
+
 /// One provider: a plan column at the top, or a block under "Other providers".
 #[derive(Clone, Debug, PartialEq)]
 pub struct Provider {
@@ -78,6 +93,8 @@ pub struct Provider {
     pub balance: Option<Balance>,
     /// Still asking for the first number.
     pub checking: bool,
+    /// The meters of its latest reading, for the history.
+    pub history: Vec<HistoryMeter>,
 }
 
 /// The whole page.
@@ -135,11 +152,19 @@ pub fn provider(item: &ProviderView, settings: &Settings, clock: &Clock<'_>) -> 
     let banner = banner(item, clock);
     let mut meters = Vec::new();
     let mut balance = None;
+    let mut history = Vec::new();
+    let marks = Levels { warn_bp: settings.warn_bp, critical_bp: settings.critical_bp };
     match reading {
         Some(reading) => {
             for view in &reading.meters {
                 match view {
-                    MeterView::Window { window, used_bp, resets_at, severity, phase, .. } => {
+                    MeterView::Window { id, window, used_bp, resets_at, severity, phase, .. } => {
+                        history.push(HistoryMeter {
+                            id: id.clone(),
+                            name: text::window_name(window),
+                            levels: Some(marks),
+                            currency: Currency::Other,
+                        });
                         let elapsed = *phase == Phase::Elapsed;
                         let raised = !failing && !elapsed && matches!(severity, Severity::Warn | Severity::Critical);
                         let used = u8::try_from(used_bp / 100).unwrap_or(100);
@@ -161,7 +186,13 @@ pub fn provider(item: &ProviderView, settings: &Settings, clock: &Clock<'_>) -> 
                             tone: if failing { Tone::Stale } else { Tone::Muted },
                         });
                     }
-                    MeterView::Balance { currency, total_micros, usable, severity, .. } => {
+                    MeterView::Balance { id, currency, total_micros, usable, severity, .. } => {
+                        history.push(HistoryMeter {
+                            id: id.clone(),
+                            name: "Balance".to_owned(),
+                            levels: None,
+                            currency: *currency,
+                        });
                         balance = Some(Balance {
                             amount: text::money(*total_micros, *currency),
                             caption: if *usable { "Available" } else { "Not usable" }.to_owned(),
@@ -194,6 +225,7 @@ pub fn provider(item: &ProviderView, settings: &Settings, clock: &Clock<'_>) -> 
         meters,
         balance,
         checking: matches!(item.usage, UsageView::Pending),
+        history,
     }
 }
 

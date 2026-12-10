@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use flashboard_agents::application::ports::{AgentControl, AgentSource};
 use flashboard_agents::infrastructure::fixture::DesignFixture;
-use flashboard_usage::application::ports::{Time, UsageActions, UsageFeed};
+use flashboard_usage::application::ports::UsagePorts;
 use flashboard_usage::infrastructure::fixture::{DesignTime, DesignUsage};
 use flashboard_usage::infrastructure::live::{LiveUsage, SystemTime};
 use jev_usage_io::localtime::SystemLocalTime;
@@ -18,25 +18,25 @@ pub struct Services {
     pub agents: Box<dyn AgentSource>,
     /// Steering them.
     pub control: Box<dyn AgentControl>,
-    /// The usage read model.
-    pub usage: Box<dyn UsageFeed>,
-    /// Refreshing it.
-    pub usage_actions: Rc<dyn UsageActions>,
-    /// The clock the pages tell time by.
-    pub time: Box<dyn Time>,
+    /// The usage service.
+    pub usage: UsagePorts,
 }
 
 impl Services {
-    /// The design's samples, at the design's moment.
-    pub fn sample() -> Self {
+    /// The design's samples, at the design's moment; `history_fails` draws the "History
+    /// failed" frames.
+    pub fn sample(history_fails: bool) -> Self {
         let agents = DesignFixture::new();
-        let usage = DesignUsage::new();
+        let usage = if history_fails { DesignUsage::history_failing() } else { DesignUsage::new() };
         Self {
             agents: Box::new(agents.clone()),
             control: Box::new(agents),
-            usage: Box::new(usage.clone()),
-            usage_actions: Rc::new(usage),
-            time: Box::new(DesignTime),
+            usage: UsagePorts {
+                feed: Box::new(usage.clone()),
+                actions: Rc::new(usage.clone()),
+                history: Rc::new(usage),
+                time: Box::new(DesignTime),
+            },
         }
     }
 
@@ -55,9 +55,12 @@ impl Services {
         Some(Self {
             agents: Box::new(agents.clone()),
             control: Box::new(agents),
-            usage: Box::new(usage.clone()),
-            usage_actions: Rc::new(usage),
-            time: Box::new(SystemTime),
+            usage: UsagePorts {
+                feed: Box::new(usage.clone()),
+                actions: Rc::new(usage.clone()),
+                history: Rc::new(usage),
+                time: Box::new(SystemTime),
+            },
         })
     }
 }

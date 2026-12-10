@@ -4,18 +4,21 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui::{div, prelude::*, px, AnyElement, Context, Div, FontWeight, SharedString, Window};
+use gpui::{div, prelude::*, px, AnyElement, Context, Div, Entity, FocusHandle, FontWeight, Window};
 use jev_usage_core::ipc::ProviderKey;
 use waffle::button::{icon_label_button, Look};
 use waffle::icon::Icon;
 use waffle::text::serif;
-use waffle::{face, Mode, Waffle};
+use waffle::{Mode, Waffle};
 
+use super::detail::{self, History};
+use super::keys::{Back, DETAIL};
 use super::meter::{self, big};
+use super::parts::{balance_block, banner, command, muted_line, name_line, retry_button};
 use super::status::{self, Freshness};
-use crate::application::ports::{Time, UsageActions, UsageFeed};
+use crate::application::ports::{Time, UsageActions, UsageFeed, UsageHistory, UsagePorts};
 use crate::domain::copy::{self, Clock, NO_SOURCE};
-use crate::domain::model::{self, Banner, Page, Provider};
+use crate::domain::model::{self, Page, Provider};
 use crate::domain::overview;
 
 /// How often the page redraws on its own, so "1 min ago" and the countdowns move.
@@ -25,19 +28,18 @@ const TICK: Duration = Duration::from_secs(20);
 pub struct UsagePage {
     feed: Box<dyn UsageFeed>,
     actions: Rc<dyn UsageActions>,
+    history: Rc<dyn UsageHistory>,
     time: Box<dyn Time>,
     mode: Option<Mode>,
+    /// The provider page that is open, if any.
+    detail: Option<Entity<History>>,
+    focus: FocusHandle,
 }
 
 impl UsagePage {
-    /// A page over `feed`, refreshing through `actions`, telling time with `time`.
-    pub fn new(
-        feed: Box<dyn UsageFeed>,
-        actions: Rc<dyn UsageActions>,
-        time: Box<dyn Time>,
-        mode: Option<Mode>,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    /// A page over the service's `ports`.
+    pub fn new(ports: UsagePorts, mode: Option<Mode>, cx: &mut Context<Self>) -> Self {
+        let UsagePorts { feed, actions, history, time } = ports;
         // Redraw on every change of the snapshot or the settings...
         let changes = feed.changed();
         cx.spawn(async move |this, cx| {
@@ -61,7 +63,30 @@ impl UsagePage {
             }
         })
         .detach();
-        Self { feed, actions, time, mode }
+        Self { feed, actions, history, time, mode, detail: None, focus: cx.focus_handle() }
+    }
+
+    /// Opens `provider`'s page.
+    pub fn open(&mut self, provider: ProviderKey, window: &mut Window, cx: &mut Context<Self>) {
+        let history = cx.new(|_| History::new(provider, Rc::clone(&self.history), self.mode));
+        cx.observe(&history, |_, _, cx| cx.notify()).detach();
+        self.detail = Some(history);
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// Escape: closes the open menu first, then the provider's page.
+    fn back(&mut self, cx: &mut Context<Self>) {
+        let menu_closed = self.detail.as_ref().is_some_and(|history| history.update(cx, |h, cx| h.close_menu(cx)));
+        if !menu_closed {
+            self.close(cx);
+        }
+    }
+
+    /// Back to the overview.
+    pub fn close(&mut self, cx: &mut Context<Self>) {
+        self.detail = None;
+        cx.notify();
     }
 
     fn clock(&self) -> (Clock<'_>, jev_usage_core::ipc::Settings) {
@@ -103,57 +128,28 @@ impl UsagePage {
         status::status(&self.freshness(), move || actions.refresh_all(), t)
     }
 
-    fn retry_button(&self, key: ProviderKey, t: &Waffle) -> AnyElement {
-        let actions = Rc::clone(&self.actions);
-        icon_label_button(SharedString::from(format!("retry-{key:?}")), None, "Retry", None, Look::Outline, t)
-            .on_click(move |_, _, _| actions.retry(key))
-            .into_any_element()
-    }
-
-    fn command(&self, command: &'static str, t: &Waffle, cx: &mut Context<Self>) -> Div {
+    /// The name line as the way into the provider's page: on hover the name underlines and
+    /// an arrow slides in (its room is always kept, so nothing shifts).
+    fn heading(&self, p: &Provider, t: &Waffle, cx: &mut Context<Self>) -> AnyElement {
+        let key = p.key;
+        let group = format!("heading-{key:?}");
+        let faint = t.faint;
         div()
+            .id(gpui::SharedString::from(group.clone()))
+            .group(group.clone())
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(px(6.0))
+            .cursor_pointer()
+            .child(name_line(p, t))
             .child(
                 div()
-                    .px(px(12.0))
-                    .h(px(32.0))
-                    .flex()
-                    .items_center()
-                    .rounded(px(6.0))
-                    .bg(t.chip)
-                    .font_family(face::MONO)
-                    .text_size(px(13.0))
-                    .whitespace_nowrap()
-                    .child(command),
+                    .invisible()
+                    .group_hover(group, |style| style.visible())
+                    .child(Icon::Arrow.draw(14.0, faint)),
             )
-            .child(
-                icon_label_button(SharedString::from(format!("copy-{command}")), Some(Icon::Copy), "Copy", None, Look::Outline, t)
-                    .on_click(cx.listener(move |_, _, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(command.to_owned())))),
-            )
-    }
-
-    fn banner(&self, key: ProviderKey, banner: &Banner, t: &Waffle, cx: &mut Context<Self>) -> Div {
-        let color = if banner.stale { t.stale } else { t.alert };
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(8.0))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .min_h(px(28.0))
-                    .text_size(px(13.0))
-                    .line_height(px(20.0))
-                    .text_color(color)
-                    .child(if banner.stale { Icon::Clock } else { Icon::Warn }.draw(14.0, color))
-                    .child(banner.notice.text.clone())
-                    .when(banner.retry, |line| line.child(div().ml(px(4.0)).child(self.retry_button(key, t)))),
-            )
-            .children(banner.notice.command.map(|command| self.command(command, t, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| this.open(key, window, cx)))
+            .into_any_element()
     }
 
     fn plan_column(&self, p: &Provider, t: &Waffle, cx: &mut Context<Self>) -> Div {
@@ -163,19 +159,19 @@ impl UsagePage {
             .flex_1()
             .min_w_0()
             .gap(px(16.0))
-            .child(name_line(p, t))
-            .children(p.banner.as_ref().map(|b| self.banner(p.key, b, t, cx)))
+            .child(self.heading(p, t, cx))
+            .children(p.banner.as_ref().map(|b| banner(p.key, b, &self.actions, t)))
             .child(
                 div()
                     .flex()
                     .gap(px(48.0))
-                    .children(p.meters.iter().map(|m| meter::large(m, t).flex_1()))
+                    .children(p.meters.iter().map(|m| meter::stacked(m, meter::Size::Large, t).flex_1()))
                     .children(p.balance.as_ref().map(|b| balance_block(&b.amount, &b.caption, b.low, t))),
             )
     }
 
     fn other(&self, p: &Provider, t: &Waffle, cx: &mut Context<Self>) -> Div {
-        let block = div().flex().flex_col().flex_1().min_w_0().gap(px(8.0)).items_start().child(name_line(p, t));
+        let block = div().flex().flex_col().flex_1().min_w_0().gap(px(8.0)).items_start().child(self.heading(p, t, cx));
         if let Some(b) = &p.balance {
             return block.child(big(&b.amount, "", 64.0, b.low, t)).child(muted_line(&b.caption, t));
         }
@@ -185,33 +181,12 @@ impl UsagePage {
         match &p.banner {
             Some(banner) if !banner.stale => block
                 .child(div().text_size(px(14.0)).line_height(px(20.0)).child(banner.notice.text.clone()))
-                .children(banner.notice.command.map(|command| self.command(command, t, cx)))
-                .when(banner.retry, |b| b.child(div().mt(px(4.0)).child(self.retry_button(p.key, t)))),
-            Some(banner) => block.child(self.banner(p.key, banner, t, cx)),
-            None => block.children(p.meters.iter().map(|m| meter::large(m, t))),
+                .children(banner.notice.command.map(|c| command(c, t)))
+                .when(banner.retry, |b| b.child(div().mt(px(4.0)).child(retry_button(p.key, &self.actions, t)))),
+            Some(b) => block.child(banner(p.key, b, &self.actions, t)),
+            None => block.children(p.meters.iter().map(|m| meter::stacked(m, meter::Size::Large, t))),
         }
     }
-}
-
-fn muted_line(text: &str, t: &Waffle) -> Div {
-    div().text_size(px(13.0)).line_height(px(20.0)).text_color(t.muted).child(text.to_owned())
-}
-
-fn balance_block(amount: &str, caption: &str, low: bool, t: &Waffle) -> Div {
-    div().flex().flex_col().gap(px(8.0)).child(big(amount, "", 64.0, low, t)).child(muted_line(caption, t))
-}
-
-/// "Claude  MAX 5X": the name 14/600, the plan 12/500 uppercase muted, on one baseline.
-fn name_line(p: &Provider, t: &Waffle) -> Div {
-    div()
-        .flex()
-        .items_end()
-        .gap(px(8.0))
-        .h(px(20.0))
-        .child(div().text_size(px(14.0)).font_weight(FontWeight::SEMIBOLD).child(p.name))
-        .children(p.plan.as_ref().map(|plan| {
-            waffle::text::tracked(plan, 12.0, 0.48, t.muted).font_weight(FontWeight::MEDIUM).pb(px(1.0))
-        }))
 }
 
 impl Render for UsagePage {
@@ -220,6 +195,27 @@ impl Render for UsagePage {
         let snapshot = self.feed.snapshot();
         let (clock, settings) = self.clock();
         let page = model::page(snapshot.as_ref(), &settings, &clock);
+        if let (Some(history), Page::Shown { plans, others, .. }) = (self.detail.clone(), &page) {
+            let key = history.read(cx).provider();
+            if let Some(p) = plans.iter().chain(others).find(|p| p.key == key) {
+                let column = history.update(cx, |h, cx| {
+                    h.sync(&p.history, cx);
+                    h.column(&clock, window, cx)
+                });
+                let back = cx.listener(|this, _, _, cx| this.close(cx));
+                return div()
+                    .id("usage-detail")
+                    .key_context(DETAIL)
+                    .track_focus(&self.focus)
+                    .on_action(cx.listener(|this, _: &Back, _, cx| this.back(cx)))
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(detail::page(p, column.into_any_element(), &self.actions, back, &t));
+            }
+        }
         let body = div().flex().flex_col().gap(px(24.0)).pt(px(56.0)).px(px(72.0)).pb(px(40.0)).child(
             div().text_size(px(14.0)).line_height(px(20.0)).font_weight(FontWeight::SEMIBOLD).child("Usage at a glance"),
         );

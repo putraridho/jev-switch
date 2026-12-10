@@ -3,7 +3,7 @@
 //! the fact, then the next step. No error codes, no "Something went wrong". Numbers, times and
 //! names come from `jev_usage_core::text`, the one formatter the tray shares.
 
-use jev_usage_core::ipc::{HourCycle, ProviderKey, Setup, StaleCause, Unavailable, UsageView};
+use jev_usage_core::ipc::{CommandError, HourCycle, ProviderKey, Setup, StaleCause, Unavailable, UsageView};
 use jev_usage_core::text::{self, LocalTime};
 use jev_usage_core::time::{UnixMillis, UnixSeconds};
 
@@ -111,8 +111,9 @@ impl Clock<'_> {
         text::time_of_day(UnixMillis(at_ms).seconds(), self.local, self.hour)
     }
 
-    fn reset(&self, at: u64) -> String {
-        text::reset_absolute(UnixSeconds(at), self.now.seconds(), self.local, self.hour)
+    /// A moment in words: "today 14:00", "tomorrow 02:00", "Thu 02:00", "13 Dec 12:33".
+    pub fn moment(&self, at_s: u64) -> String {
+        text::reset_absolute(UnixSeconds(at_s), self.now.seconds(), self.local, self.hour)
     }
 }
 
@@ -140,7 +141,7 @@ pub fn caption(resets_at: Option<u64>, elapsed: bool, raised: bool, warn_at: u8,
         return "Reset time unknown".to_owned();
     };
     // The time itself never splits ("9:00 AM"); "Mon 9:00 AM" may break before it.
-    let at = clock.reset(resets_at).replace(" AM", "\u{a0}AM").replace(" PM", "\u{a0}PM");
+    let at = clock.moment(resets_at).replace(" AM", "\u{a0}AM").replace(" PM", "\u{a0}PM");
     let left = text::countdown(UnixSeconds(resets_at), clock.now.seconds());
     match left {
         Some(left) if !elapsed && raised => format!("Past the {warn_at}% mark. Resets in {}", keep(&left)),
@@ -163,6 +164,59 @@ pub fn freshness(at_ms: u64, clock: &Clock<'_>) -> (String, bool) {
         (format!("Last good read {}", clock.age(at_ms)), true)
     } else {
         (format!("Updated {amount} ago"), false)
+    }
+}
+
+/// Where the history's numbers come from, under the chart.
+pub fn source_line(provider: ProviderKey) -> &'static str {
+    match provider {
+        ProviderKey::Claude => "Source: gateway log (updates when you use jev-claude)",
+        ProviderKey::Codex => "Source: the Codex app-server (asked every few minutes)",
+        ProviderKey::DeepSeek => "Source: DeepSeek balance (asked every few minutes)",
+        ProviderKey::Antigravity => "Source: agy /usage (asked every 15 minutes)",
+        ProviderKey::Grok => "Source: none yet",
+    }
+}
+
+/// The words of a failed history load: the heading, why (the readings beside it stay live,
+/// the controls keep their values), and the line "Copy details" puts on the clipboard.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HistoryFailure {
+    /// "History isn't available right now."
+    pub title: &'static str,
+    /// The explanation.
+    pub body: String,
+    /// For a bug report.
+    pub details: String,
+}
+
+/// What was asked when the history failed.
+#[derive(Clone, Copy, Debug)]
+pub struct HistoryAsk<'a> {
+    /// The provider.
+    pub provider: ProviderKey,
+    /// "5-hour".
+    pub meter: &'a str,
+    /// "Day".
+    pub range: &'a str,
+}
+
+/// The failure's words; `where_` says where the live readings are ("on the left", "above").
+pub fn history_failure(error: CommandError, where_: &str, ask: HistoryAsk<'_>) -> HistoryFailure {
+    let (cause, code) = match error {
+        CommandError::Io => ("Flashboard couldn't read its history file", "io"),
+        CommandError::StoreUnavailable => ("The history store isn't open", "store_unavailable"),
+        CommandError::Busy => ("The history store is busy", "busy"),
+        CommandError::NotEnabled => ("History is switched off", "not_enabled"),
+        CommandError::InvalidArgument => ("Flashboard asked for a range it can't draw", "invalid_argument"),
+        CommandError::Internal => ("Flashboard couldn't load the history", "internal"),
+    };
+    HistoryFailure {
+        title: "History isn't available right now.",
+        body: format!(
+            "The readings {where_} are current. {cause}, so there is nothing to draw. Range and meter keep your choice."
+        ),
+        details: format!("History for {} {}, {}: {code}", name(ask.provider), ask.meter, ask.range),
     }
 }
 
@@ -198,6 +252,17 @@ pub(crate) mod tests {
         assert!(retryable(Unavailable::NotLoggedIn, ProviderKey::Antigravity));
         assert!(!retryable(Unavailable::NotLoggedIn, ProviderKey::Claude));
         assert!(retryable(Unavailable::Offline, ProviderKey::Claude));
+    }
+
+    #[test]
+    fn a_failed_history_says_the_readings_still_hold() {
+        let ask = HistoryAsk { provider: ProviderKey::Claude, meter: "5-hour", range: "Day" };
+        let words = history_failure(CommandError::Io, "on the left", ask);
+        assert_eq!(
+            words.body,
+            "The readings on the left are current. Flashboard couldn't read its history file, so there is nothing to draw. Range and meter keep your choice."
+        );
+        assert_eq!(words.details, "History for Claude 5-hour, Day: io");
     }
 
     #[test]

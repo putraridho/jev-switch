@@ -5,15 +5,16 @@
 use std::sync::{Arc, Mutex};
 
 use jev_usage_core::ipc::{
-    Currency, LimitStatus, MeterView, Phase, ProviderKey, ProviderView, ReadingView, RefreshView, Settings, Severity,
-    Snapshot, Unavailable, UsageView, WindowKind,
+    CommandError, Currency, HistoryPoint, HistoryQuery, HistoryRange, HistorySeries, LimitStatus, MeterView, Phase,
+    ProviderKey, ProviderView, ReadingView, RefreshView, SeriesUnit, Settings, Severity, Snapshot, Unavailable,
+    UsageView, WindowKind,
 };
 use jev_usage_core::label::Label;
 use jev_usage_core::meter::MeterId;
 use jev_usage_core::text::{LocalStamp, LocalTime};
 use jev_usage_core::time::{UnixMillis, UnixSeconds};
 
-use crate::application::ports::{Changed, Time, UsageActions, UsageFeed};
+use crate::application::ports::{Changed, HistoryAnswer, Time, UsageActions, UsageFeed, UsageHistory};
 
 /// Monday 14 Dec 2026, 2:16 PM in Jakarta (UTC+7).
 pub const NOW_MS: u64 = 1_797_232_560_000;
@@ -22,6 +23,7 @@ pub const NOW_MS: u64 = 1_797_232_560_000;
 #[derive(Clone)]
 pub struct DesignUsage {
     snapshot: Arc<Mutex<Snapshot>>,
+    history_fails: bool,
 }
 
 impl Default for DesignUsage {
@@ -33,7 +35,12 @@ impl Default for DesignUsage {
 impl DesignUsage {
     /// The design's providers.
     pub fn new() -> Self {
-        Self { snapshot: Arc::new(Mutex::new(design_snapshot())) }
+        Self { snapshot: Arc::new(Mutex::new(design_snapshot())), history_fails: false }
+    }
+
+    /// The same providers, with a history that cannot be read ("History failed").
+    pub fn history_failing() -> Self {
+        Self { history_fails: true, ..Self::new() }
     }
 }
 
@@ -56,6 +63,82 @@ impl UsageActions for DesignUsage {
     fn refresh_all(&self) {}
 
     fn retry(&self, _: ProviderKey) {}
+}
+
+impl UsageHistory for DesignUsage {
+    fn history(&self, query: HistoryQuery) -> HistoryAnswer {
+        let answer = if self.history_fails { Err(CommandError::Io) } else { Ok(design_history(&query)) };
+        Box::pin(std::future::ready(answer))
+    }
+}
+
+/// The frame's chart: 5-hour windows climbing to their peaks and resetting, a gap where the
+/// computer slept, the current window at today's 62%; the 7-day window's slow climb to 84%;
+/// a balance spent down from $25.30 to $18.40.
+pub fn design_history(query: &HistoryQuery) -> HistorySeries {
+    const H: u64 = 3600;
+    const D: u64 = 86_400;
+    let now = NOW_MS / 1000;
+    let span = match query.range {
+        HistoryRange::Day => D,
+        HistoryRange::Week => 7 * D,
+        HistoryRange::Month => 30 * D,
+        HistoryRange::Quarter => 90 * D,
+    };
+    let from = now - span;
+    // The windows' lengths and when the current one ends (the snapshot's resets).
+    let (unit, length, current_end, now_value, peaks): (SeriesUnit, u64, u64, i64, &[i64]) = match &query.meter_id {
+        MeterId::Window(WindowKind::SevenDay) => (SeriesUnit::BasisPoints, 7 * D, now + 3 * D + 6 * H, 8400, &[7100, 6600]),
+        MeterId::Window(_) => (SeriesUnit::BasisPoints, 5 * H, now + 2 * H + 14 * 60, 6200, &[5200, 6000, 6800, 5200, 5400]),
+        MeterId::Balance(_) => (SeriesUnit::Micros, 30 * D, now + 30 * D, 18_400_000, &[25_300_000]),
+    };
+    let step = (span / 240).max(length / 10).max(60);
+    let asleep = (from + span * 4 / 10, from + span / 2);
+    let mut points = Vec::new();
+    let mut resets = Vec::new();
+    let mut end = current_end;
+    let mut index = 0usize;
+    while end > from {
+        let start = end.saturating_sub(length);
+        if end <= now && end >= from {
+            resets.push(end);
+        }
+        let peak = if end > now { now_value } else { peaks.get(index % peaks.len().max(1)).copied().unwrap_or(5000) };
+        let last = end.min(now);
+        let (low, high) = match unit {
+            SeriesUnit::BasisPoints => (200, peak),
+            SeriesUnit::Micros => (peak, 25_300_000),
+        };
+        let mut t = start.max(from);
+        // A window that has ended has no reading at its reset: the next one starts there.
+        let ended = end <= now;
+        while t < last || (!ended && t == last) {
+            if !(asleep.0..asleep.1).contains(&t) {
+                // Usage climbs over its window; a balance is spent down.
+                let done = i64::try_from((t - start) * 1000 / (last - start).max(1)).unwrap_or(1000);
+                let v = match unit {
+                    SeriesUnit::BasisPoints => low + (high - low) * done / 1000,
+                    SeriesUnit::Micros => high - (high - low) * done / 1000,
+                };
+                points.push(HistoryPoint { t, v, lo: v, hi: v });
+            }
+            t += step;
+        }
+        end = start;
+        index += 1;
+    }
+    points.sort_by_key(|p| p.t);
+    resets.sort_unstable();
+    HistorySeries {
+        provider: ProviderKey::Claude,
+        meter_id: query.meter_id.clone(),
+        from,
+        to: now,
+        unit,
+        points,
+        gap_s: step * 3,
+        resets,
+    }
 }
 
 /// The fixed moment and zone.

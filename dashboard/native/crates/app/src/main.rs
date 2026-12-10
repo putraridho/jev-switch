@@ -2,27 +2,32 @@
 //!
 //! Options: `--theme light|dark` (else `JEV_THEME`, else the system's), `--page
 //! usage|chat|agents|settings` (the page it opens on) and `--peek next|<agent id>` (an agent
-//! opened in the Chat page's peek). `--sample` shows the design's sample data at the design's
-//! moment instead of the live services (for comparing with the frames).
+//! opened in the Chat page's peek), `--provider <name>` (that provider's page on Usage), `--size <w>x<h>` (the window, 1440x900
+//! by default).
+//! `--sample` shows the design's sample data at the design's moment instead of the live
+//! services (for comparing with the frames); `--history-failed` makes its history fail.
 
 use flashboard_agents::domain::agent::AgentId;
 use flashboard_agents::interface::screen::Start;
 use flashboard_native::nav::Page;
 use flashboard_native::services::Services;
-use flashboard_native::window::{self, Opening};
+use flashboard_native::window::{self, Opening, DESIGN_SIZE};
+use jev_usage_core::ipc::ProviderKey;
 use waffle::Mode;
 
 const USAGE: &str =
-    "usage: flashboard [--sample] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>]";
+    "usage: flashboard [--sample [--history-failed]] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--provider <name>] [--size <w>x<h>]";
 
 fn main() {
     let mut mode = std::env::var("JEV_THEME").ok().as_deref().and_then(Mode::parse);
-    let mut opening = Opening { page: Page::Chat, agents: Start::Chat };
+    let mut opening = Opening { page: Page::Chat, agents: Start::Chat, provider: None, size: DESIGN_SIZE };
     let mut sample = false;
+    let mut history_fails = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
-        if arg == "--sample" {
+        if arg == "--sample" || arg == "--history-failed" {
             sample = true;
+            history_fails |= arg == "--history-failed";
             continue;
         }
         let value = args.next().unwrap_or_default();
@@ -37,6 +42,19 @@ fn main() {
                 Ok(id) => opening.agents = Start::Peek(AgentId(id)),
                 Err(_) => fail(),
             },
+            ("--provider", name) => {
+                match ProviderKey::ALL.into_iter().find(|key| jev_usage_core::text::provider_name(*key).eq_ignore_ascii_case(name)) {
+                    Some(key) => {
+                        opening.page = Page::Usage;
+                        opening.provider = Some(key);
+                    }
+                    None => fail(),
+                }
+            }
+            ("--size", value) => match value.split_once('x').map(|(w, h)| (w.parse::<f32>(), h.parse::<f32>())) {
+                Some((Ok(w), Ok(h))) if w >= 320.0 && h >= 320.0 => opening.size = (w, h),
+                _ => fail(),
+            },
             _ => fail(),
         }
     }
@@ -50,7 +68,7 @@ fn main() {
     };
     let handle = runtime.handle().clone();
     gpui_platform::application().with_assets(waffle::icon::Assets).run(move |cx| {
-        let services = if sample { Services::sample() } else { Services::live(&handle).unwrap_or_else(Services::sample) };
+        let services = if sample { Services::sample(history_fails) } else { Services::live(&handle).unwrap_or_else(|| Services::sample(false)) };
         if let Err(error) = window::open(cx, services, mode, opening) {
             eprintln!("flashboard: {error:#}");
             cx.quit();

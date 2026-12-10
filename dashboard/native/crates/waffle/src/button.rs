@@ -20,6 +20,8 @@ pub enum Look {
     CardDefault,
     /// The Usage and Settings pages' outline button: a faint border, pad 0 16, medium weight.
     Outline,
+    /// No border, no fill: ink text, medium weight ("Copy details").
+    Text,
 }
 
 /// A button: h 32, pad 0 12 (0 16 for [`Look::Outline`]), r 6, 13 px, with an optional key
@@ -43,8 +45,9 @@ pub fn icon_label_button(
         Look::CardPrimary => (Some(t.paper), t.paper, t.ink, t.faint),
         Look::CardDefault => (None, t.on_ink_muted, t.paper, t.on_ink_muted),
         Look::Outline => (None, t.faint, t.ink, t.faint),
+        Look::Text => (None, gpui::transparent_black(), t.ink, t.faint),
     };
-    let outline = look == Look::Outline;
+    let outline = matches!(look, Look::Outline | Look::Text);
     let base = div()
         .id(id.into())
         .flex()
@@ -73,6 +76,11 @@ pub fn icon_label_button(
     }
 }
 
+/// A small button (h 28, pad 0 12), as the design's notices and failure cards use.
+pub fn small_button(id: impl Into<SharedString>, label: &str, look: Look, t: &Waffle) -> Stateful<Div> {
+    icon_label_button(id, None, label, None, look, t).h(px(28.0)).px(px(12.0))
+}
+
 /// An icon-only button: 28 × 28, r 6, no border; the icon in ink, muted until hovered.
 pub fn icon_button(id: impl Into<SharedString>, icon: Icon, t: &Waffle) -> Stateful<Div> {
     let hover = t.chip;
@@ -84,6 +92,45 @@ pub fn icon_button(id: impl Into<SharedString>, icon: Icon, t: &Waffle) -> State
         .justify_center()
         .size(px(28.0))
         .rounded(px(6.0))
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover))
+        .child(icon.draw(16.0, t.ink))
+}
+
+/// A choice in a row of pills (the history's range): h 28, pad 0 12, r 14, 13 px medium; the
+/// current one ink with paper text, the others muted until hovered.
+pub fn pill(id: impl Into<SharedString>, label: &str, current: bool, t: &Waffle) -> Stateful<Div> {
+    let hover = t.ink;
+    div()
+        .id(id.into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(28.0))
+        .px(px(12.0))
+        .rounded(px(14.0))
+        .text_size(px(13.0))
+        .font_weight(FontWeight::MEDIUM)
+        .whitespace_nowrap()
+        .cursor_pointer()
+        .when(current, |p| p.bg(t.ink).text_color(t.paper))
+        .when(!current, |p| p.text_color(t.muted).hover(move |style| style.text_color(hover)))
+        .child(label.to_owned())
+}
+
+/// A small icon button with a faint border (the detail page's back): 28 × 28, r 6.
+pub fn outline_icon_button(id: impl Into<SharedString>, icon: Icon, t: &Waffle) -> Stateful<Div> {
+    let hover = t.hover;
+    div()
+        .id(id.into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(28.0))
+        .rounded(px(6.0))
+        .border_1()
+        .border_color(t.faint)
         .cursor_pointer()
         .hover(move |style| style.bg(hover))
         .child(icon.draw(16.0, t.ink))

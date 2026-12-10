@@ -7,3 +7,6 @@
 05-board-light | --sample --theme light --page agents
 06-approval-light | --sample --theme light --page chat --peek 1
 usage-wide-light | --sample --theme light --page usage
+detail-wide-light | --sample --theme light --provider claude --size 1024x768
+detail-failed-wide-light | --history-failed --theme light --provider claude --size 1024x768
+detail-wide-dark | --sample --theme dark --provider claude --size 1024x768
