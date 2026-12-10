@@ -56,12 +56,14 @@
               type="button"
               onclick={() => {
                 onsort(i);
-              }}>{@render heading(column.label, i === sortIndex)}</button
+              }}
             >
+              {@render heading(column.label, i === sortIndex)}
+            </button>
           {:else}
-            <span class="plain"
-              >{@render heading(column.label, i === sortIndex)}</span
-            >
+            <span class="plain">
+              {@render heading(column.label, i === sortIndex)}
+            </span>
           {/if}
         </th>
       {/each}
@@ -76,8 +78,10 @@
             class:numeric={column.numeric}
             class:strong={column.tone === "strong"}
             class:muted={column.tone === "muted" || cell?.tone === "muted"}
-            class:alert={cell?.tone === "alert"}>{cell?.text ?? ""}</td
+            class:alert={cell?.tone === "alert"}
           >
+            {cell?.text ?? ""}
+          </td>
         {/each}
       </tr>
     {/each}

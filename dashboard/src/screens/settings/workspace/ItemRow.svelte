@@ -43,12 +43,12 @@
 
 <li>
   <div class="item-row" class:selected class:dimmed data-name={name}>
-    {#if mark !== null}<span class="mark" id="{uid}-mark"
-        ><StatusMark
+    {#if mark !== null}<span class="mark" id="{uid}-mark">
+        <StatusMark
           kind={mark}
           {...markLabel === undefined ? {} : { label: markLabel }}
-        /></span
-      >{/if}
+        />
+      </span>{/if}
     <button
       type="button"
       class="open"

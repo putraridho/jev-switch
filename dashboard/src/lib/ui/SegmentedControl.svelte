@@ -89,8 +89,10 @@
 {#snippet text(option: Choice<Value>)}
   {#if option.short !== undefined}<span class="long">{option.label}</span><span
       class="short"
-      aria-hidden="true">{option.short}</span
-    >{:else}{option.label}{/if}
+      aria-hidden="true"
+    >
+      {option.short}
+    </span>{:else}{option.label}{/if}
 {/snippet}
 
 {#if kind === "nav"}
@@ -111,8 +113,10 @@
         disabled={disabled || option.disabled === true}
         onclick={() => {
           onchange(option.value);
-        }}>{@render text(option)}</button
+        }}
       >
+        {@render text(option)}
+      </button>
     {/each}
   </nav>
 {:else}

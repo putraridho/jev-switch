@@ -132,8 +132,10 @@
         x={frame.left - 8}
         y={tick.at}
         text-anchor="end"
-        dominant-baseline="middle">{tick.label}</text
+        dominant-baseline="middle"
       >
+        {tick.label}
+      </text>
     {/each}
     {#each model.xTicks as tick, i (tick.at)}
       <text
@@ -144,8 +146,10 @@
           ? "start"
           : i === model.xTicks.length - 1
             ? "end"
-            : "middle"}>{tick.label}</text
+            : "middle"}
       >
+        {tick.label}
+      </text>
     {/each}
     {#each model.thresholds as line (line.kind)}
       <line
@@ -159,8 +163,10 @@
         class="threshold-word {line.kind}"
         x={frame.width - frame.right - 2}
         y={line.y - 4}
-        text-anchor="end">{line.label}</text
+        text-anchor="end"
       >
+        {line.label}
+      </text>
     {/each}
     {#if model.band !== null}<path class="band" d={model.band} />{/if}
     <path class="area" d={model.area} />
@@ -221,8 +227,9 @@
   <div class="visually-hidden">
     <table id="{uid}-table">
       <caption>{description}</caption>
-      <thead><tr><th scope="col">Time</th><th scope="col">Value</th></tr></thead
-      >
+      <thead>
+        <tr><th scope="col">Time</th><th scope="col">Value</th></tr>
+      </thead>
       <tbody>
         {#each rows as row (row.t)}
           <tr><td>{row.when}</td><td>{row.value}</td></tr>

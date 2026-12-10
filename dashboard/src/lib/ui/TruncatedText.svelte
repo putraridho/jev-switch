@@ -21,9 +21,9 @@
 </script>
 
 <span class="truncated" class:mono title={text}>
-  {#if parts === null}<span class="head">{text}</span>{:else}<span class="head"
-      >{parts[0]}</span
-    ><span class="tail">{parts[1]}</span>{/if}
+  {#if parts === null}<span class="head">{text}</span>{:else}<span class="head">
+      {parts[0]}
+    </span><span class="tail">{parts[1]}</span>{/if}
 </span>
 
 <style>

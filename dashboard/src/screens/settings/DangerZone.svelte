@@ -32,8 +32,10 @@
     class="danger"
     onclick={() => {
       confirming = true;
-    }}>Reset to defaults…</button
+    }}
   >
+    Reset to defaults…
+  </button>
 </div>
 
 {#if confirming}
@@ -54,10 +56,11 @@
           <div class="change">
             <dt>{row.label}</dt>
             <dd>
-              <s class="from"><span class="sr-only">from </span>{row.from}</s
-              ><span class="arrow" aria-hidden="true">→</span><strong
-                ><span class="sr-only">to </span>{row.to}</strong
-              >
+              <s class="from">
+                <span class="sr-only">from </span>{row.from}
+              </s><span class="arrow" aria-hidden="true">→</span><strong>
+                <span class="sr-only">to </span>{row.to}
+              </strong>
             </dd>
           </div>
         {/each}
@@ -70,14 +73,18 @@
         data-autofocus
         onclick={() => {
           confirming = false;
-        }}>Cancel</button
+        }}
       >
+        Cancel
+      </button>
       <button
         type="button"
         class="primary danger-fill"
         disabled={rows.length === 0}
-        onclick={() => void reset()}>{info.title}</button
+        onclick={() => void reset()}
       >
+        {info.title}
+      </button>
     {/snippet}
   </Dialog>
 {/if}

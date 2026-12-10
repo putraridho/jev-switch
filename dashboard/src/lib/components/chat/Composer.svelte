@@ -289,14 +289,14 @@
         pickPin(value);
       }}
     >
-      <span class="mark" aria-hidden="true"
-        >{key === value ? "✓" : ready ? "" : "○"}</span
-      >
-      <span class="choice-text"
-        ><span class="choice-name">{name}</span><span class="choice-help"
-          >{help}</span
-        ></span
-      >
+      <span class="mark" aria-hidden="true">
+        {key === value ? "✓" : ready ? "" : "○"}
+      </span>
+      <span class="choice-text">
+        <span class="choice-name">{name}</span><span class="choice-help">
+          {help}
+        </span>
+      </span>
     </button>
     {#if !ready}
       <button
@@ -306,10 +306,11 @@
           modelOpen = false;
           router.go({ name: "settings" });
         }}
-        ><span aria-hidden="true">Set up</span><span class="visually-hidden"
-          >Set up {name}</span
-        ></button
       >
+        <span aria-hidden="true">Set up</span><span class="visually-hidden">
+          Set up {name}
+        </span>
+      </button>
     {/if}
   </div>
 {/snippet}
@@ -342,19 +343,21 @@
 
 {#snippet sendButtons()}
   {#if session.busy}
-    <button type="button" class="stop" onclick={onstop}
-      >Stop<span class="kbd" aria-hidden="true">Esc</span></button
-    >
+    <button type="button" class="stop" onclick={onstop}>
+      Stop<span class="kbd" aria-hidden="true">Esc</span>
+    </button>
   {/if}
   <!-- While a turn runs with nothing written, Stop stands alone (fb-design streaming);
        Queue appears once there is something to queue (chat-queued). -->
   {#if !session.busy || canSubmit}
-    <button type="submit" class="primary send" disabled={!canSubmit}
-      >{session.busy ? "Queue" : "Send"}{#if canSubmit}<span
+    <button type="submit" class="primary send" disabled={!canSubmit}>
+      {session.busy ? "Queue" : "Send"}{#if canSubmit}<span
           class="kbd"
-          aria-hidden="true">↵</span
-        >{/if}</button
-    >
+          aria-hidden="true"
+        >
+          ↵
+        </span>{/if}
+    </button>
   {/if}
 {/snippet}
 
@@ -413,18 +416,18 @@
   {/if}
   {#if dropCount !== null}
     <div class="drop-target" aria-hidden="true">
-      <span class="drop-count"
-        >{dropCount === 1
+      <span class="drop-count">
+        {dropCount === 1
           ? "1 file"
           : dropCount > 1
             ? `${String(dropCount)} files`
-            : "Files"}</span
-      >
-      <span class="drop-hint"
-        >join this message{dropImages > 0
+            : "Files"}
+      </span>
+      <span class="drop-hint">
+        join this message{dropImages > 0
           ? ` · ${dropImages === 1 ? "1 image goes" : `${String(dropImages)} images go`} to a model that sees images`
-          : ""}</span
-      >
+          : ""}
+      </span>
     </div>
   {/if}
   <div class="foot">
@@ -452,9 +455,9 @@
       disabled={starting}
       onclick={() => fileInput?.click()}
     >
-      <svg viewBox="0 0 16 16" aria-hidden="true"
-        ><path d="M8 3v10M3 8h10" /></svg
-      >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M8 3v10M3 8h10" />
+      </svg>
     </button>
 
     <!-- Narrow: the mode as a word, and ⋯ for the rest; both open the sheet. -->
@@ -465,8 +468,10 @@
       aria-label={`Mode: ${mode?.name ?? ""}. Change mode and model`}
       onclick={() => {
         sheetOpen = true;
-      }}>{mode?.name}<span aria-hidden="true" class="caret">▾</span></button
+      }}
     >
+      {mode?.name}<span aria-hidden="true" class="caret">▾</span>
+    </button>
     <button
       type="button"
       class="narrow-only more"
@@ -476,10 +481,11 @@
       onclick={() => {
         sheetOpen = true;
       }}
-      ><svg viewBox="0 0 16 16" aria-hidden="true"
-        ><path d="M3.5 8h.01 M8 8h.01 M12.5 8h.01" /></svg
-      ></button
     >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M3.5 8h.01 M8 8h.01 M12.5 8h.01" />
+      </svg>
+    </button>
 
     <div class="wide-only modes" role="group" aria-label="Permission mode">
       {#each modes as m (m.value)}
@@ -488,13 +494,15 @@
           aria-pressed={session.mode === m.value}
           onclick={() => {
             void chat.setMode(m.value);
-          }}>{m.name}</button
+          }}
         >
+          {m.name}
+        </button>
       {/each}
     </div>
-    <span class="wide-only help" class:note={help.note} aria-live="polite"
-      >{help.text}</span
-    >
+    <span class="wide-only help" class:note={help.note} aria-live="polite">
+      {help.text}
+    </span>
     <span class="spacer"></span>
     <div class="wide-only settings">
       <!-- Model: a button that opens the model popover (chat-pickers-wide). -->
@@ -509,8 +517,10 @@
           bind:this={modelButton}
           onclick={() => {
             modelOpen = !modelOpen;
-          }}>{pinLabel}<span aria-hidden="true" class="caret">▾</span></button
+          }}
         >
+          {pinLabel}<span aria-hidden="true" class="caret">▾</span>
+        </button>
       </span>
       <label class="orchestrate">
         <input
@@ -573,11 +583,11 @@
           }}
         />
         <span class="sheet-switch" aria-hidden="true"></span>
-        <span class="choice-text"
-          ><span class="choice-name">Orchestrate</span><span class="choice-help"
-            >A planner may split big tasks across workers</span
-          ></span
-        >
+        <span class="choice-text">
+          <span class="choice-name">Orchestrate</span><span class="choice-help">
+            A planner may split big tasks across workers
+          </span>
+        </span>
       </label>
     </div>
   {/if}
@@ -606,11 +616,11 @@
             }}
           />
           <span class="mark" aria-hidden="true"></span>
-          <span class="choice-text"
-            ><span class="choice-name">{m.name}</span><span class="choice-help"
-              >{m.help}</span
-            ></span
-          >
+          <span class="choice-text">
+            <span class="choice-name">{m.name}</span><span class="choice-help">
+              {m.help}
+            </span>
+          </span>
         </label>
       {/each}
     </fieldset>
@@ -627,11 +637,11 @@
           }}
         />
         <span class="mark" aria-hidden="true"></span>
-        <span class="choice-text"
-          ><span class="choice-name">Auto</span><span class="choice-help"
-            >Router picks per turn</span
-          ></span
-        >
+        <span class="choice-text">
+          <span class="choice-name">Auto</span><span class="choice-help">
+            Router picks per turn
+          </span>
+        </span>
       </label>
       {#each pinProviders as prov (prov)}
         {@const s = providerStatus(prov)}
@@ -648,11 +658,13 @@
               }}
             />
             <span class="mark" aria-hidden="true"></span>
-            <span class="choice-text"
-              ><span class="choice-name">{providerName[prov]}</span><span
-                class="choice-help">{s.line}</span
-              ></span
-            >
+            <span class="choice-text">
+              <span class="choice-name">{providerName[prov]}</span><span
+                class="choice-help"
+              >
+                {s.line}
+              </span>
+            </span>
           </label>
           {#if !s.ready}
             <button
@@ -662,10 +674,13 @@
                 sheetOpen = false;
                 router.go({ name: "settings" });
               }}
-              ><span aria-hidden="true">Set up</span><span
-                class="visually-hidden">Set up {providerName[prov]}</span
-              ></button
             >
+              <span aria-hidden="true">Set up</span><span
+                class="visually-hidden"
+              >
+                Set up {providerName[prov]}
+              </span>
+            </button>
           {/if}
         </div>
         {#each modelsOf(session.models, prov) as id (id)}
@@ -700,11 +715,11 @@
         }}
       />
       <span class="sheet-switch" aria-hidden="true"></span>
-      <span class="choice-text"
-        ><span class="choice-name">Orchestrate</span><span class="choice-help"
-          >A planner may split big tasks across workers</span
-        ></span
-      >
+      <span class="choice-text">
+        <span class="choice-name">Orchestrate</span><span class="choice-help">
+          A planner may split big tasks across workers
+        </span>
+      </span>
     </label>
   </div>
 </BottomSheet>

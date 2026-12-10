@@ -70,19 +70,19 @@
           }}
         />
         <!-- The page's own title says the name to screen readers. -->
-        <span class="provider" aria-hidden="true"
-          ><TruncatedText text={detail.name} /></span
-        >
-        {#if detail.plan}<span class="plan-tag" aria-hidden="true"
-            ><PlanTag plan={planName(detail.plan)} /></span
-          >{/if}
+        <span class="provider" aria-hidden="true">
+          <TruncatedText text={detail.name} />
+        </span>
+        {#if detail.plan}<span class="plan-tag" aria-hidden="true">
+            <PlanTag plan={planName(detail.plan)} />
+          </span>{/if}
       </span>
     {:else}
       <span class="wordmark">Flashboard</span>
     {/if}
-    <span class="legend" title="{warnAtPct}% warning mark"
-      ><WarningLegend {warnAtPct} /></span
-    >
+    <span class="legend" title="{warnAtPct}% warning mark">
+      <WarningLegend {warnAtPct} />
+    </span>
     <span class="spacer"></span>
     {#if !onChat}<span class="status"><UsageStatus /></span>{/if}
     <span class="views">

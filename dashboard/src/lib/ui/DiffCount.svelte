@@ -15,11 +15,12 @@
 </script>
 
 <span class="diff" role="img" aria-label={spoken}>
-  {#if added > 0 || removed === 0}<span class="added" aria-hidden="true"
-      >+{added}</span
-    >{/if}
-  {#if removed > 0}<span class="removed" aria-hidden="true">−{removed}</span
-    >{/if}
+  {#if added > 0 || removed === 0}<span class="added" aria-hidden="true">
+      +{added}
+    </span>{/if}
+  {#if removed > 0}<span class="removed" aria-hidden="true">
+      −{removed}
+    </span>{/if}
 </span>
 
 <style>

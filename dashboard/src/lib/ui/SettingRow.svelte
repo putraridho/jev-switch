@@ -73,22 +73,22 @@
 >
   <div class="text">
     {#if tag}
-      <span class="label-line"
-        ><span class="label" id={ids.labelId}
-          ><Highlight text={label} query={highlight} /></span
-        >{@render tag()}</span
-      >
+      <span class="label-line">
+        <span class="label" id={ids.labelId}>
+          <Highlight text={label} query={highlight} />
+        </span>{@render tag()}
+      </span>
     {:else}
-      <span class="label" id={ids.labelId}
-        ><Highlight text={label} query={highlight} /></span
-      >
+      <span class="label" id={ids.labelId}>
+        <Highlight text={label} query={highlight} />
+      </span>
     {/if}
-    {#if helper !== undefined}<span class="helper" id={ids.helperId}
-        >{#if helperView && highlight === ""}{@render helperView()}{:else}<Highlight
+    {#if helper !== undefined}<span class="helper" id={ids.helperId}>
+        {#if helperView && highlight === ""}{@render helperView()}{:else}<Highlight
             text={helper}
             query={highlight}
-          />{/if}</span
-      >{/if}
+          />{/if}
+      </span>{/if}
     {#if meta}<span class="meta">{@render meta()}</span>{/if}
   </div>
   {#if control}<div class="control">{@render control(ids)}</div>{/if}

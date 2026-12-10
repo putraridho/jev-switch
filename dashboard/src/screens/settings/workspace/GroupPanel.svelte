@@ -23,13 +23,13 @@
     <h2 class="title" id="{uid}-title">
       <span>{title}</span>
       {#if tag !== undefined}<span class="tag">{tag}</span>{/if}
-      {#if file !== ""}<span class="file"
-          ><span class="sr-only">in </span><TruncatedText
+      {#if file !== ""}<span class="file">
+          <span class="sr-only">in </span><TruncatedText
             text={file}
             middle
             mono
-          /></span
-        >{/if}
+          />
+        </span>{/if}
     </h2>
     {#if purpose !== ""}<p class="purpose">{purpose}</p>{/if}
   </div>

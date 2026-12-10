@@ -32,8 +32,10 @@
       aria-label="Change the workspace folder, now {folder}"
       onclick={() => {
         picking = true;
-      }}>Change</button
+      }}
     >
+      Change
+    </button>
   </span>
 </span>
 {#if picking}

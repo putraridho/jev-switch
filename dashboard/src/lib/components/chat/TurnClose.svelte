@@ -24,8 +24,10 @@
     <p class="line">
       {parts.join(" · ")}{#if parts.length > 0 && showSteps}<span
           class="sep"
-          aria-hidden="true">·</span
-        >{/if}{#if showSteps}<button
+          aria-hidden="true"
+        >
+          ·
+        </span>{/if}{#if showSteps}<button
           type="button"
           class="link"
           aria-haspopup="dialog"
@@ -33,12 +35,14 @@
           onclick={() => {
             onopensteps?.();
           }}
-          >{stepsLabel(steps)}<span class="chev" aria-hidden="true">›</span
-          ></button
-        >{/if}{#if (parts.length > 0 || showSteps) && thoughts.length > 0}<span
+        >
+          {stepsLabel(steps)}<span class="chev" aria-hidden="true">›</span>
+        </button>{/if}{#if (parts.length > 0 || showSteps) && thoughts.length > 0}<span
           class="sep"
-          aria-hidden="true">·</span
-        >{/if}{#if thoughts.length > 0}<button
+          aria-hidden="true"
+        >
+          ·
+        </span>{/if}{#if thoughts.length > 0}<button
           type="button"
           class="thoughts"
           aria-expanded={open}
@@ -46,12 +50,15 @@
           onclick={() => {
             open = !open;
           }}
-          >{thoughtsLabel(thoughts.length)}<span
+        >
+          {thoughtsLabel(thoughts.length)}<span
             class="chev"
             class:open
-            aria-hidden="true">›</span
-          ></button
-        >{/if}
+            aria-hidden="true"
+          >
+            ›
+          </span>
+        </button>{/if}
     </p>
     {#if open}
       <ol class="list" id={uid}>

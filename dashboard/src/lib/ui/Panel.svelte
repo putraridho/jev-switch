@@ -44,8 +44,9 @@
             this={`h${String(level)}`}
             id="{uid}-title"
             class="title"
-            >{#if icon}{@render icon()}{/if}{title}</svelte:element
-          >{/if}
+          >
+            {#if icon}{@render icon()}{/if}{title}
+          </svelte:element>{/if}
         {#if purpose !== undefined}<p class="purpose">{purpose}</p>{/if}
       </div>
       {#if action}<div class="action">{@render action()}</div>{/if}

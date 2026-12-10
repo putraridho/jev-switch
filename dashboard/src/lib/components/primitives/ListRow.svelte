@@ -46,8 +46,9 @@
     <span
       class="number"
       class:alert={severity === "warn" || severity === "critical"}
-      >{percent(usedBp)}</span
     >
+      {percent(usedBp)}
+    </span>
   {/if}
 </button>
 

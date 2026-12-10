@@ -27,9 +27,9 @@
 {#if age.stale}
   <span class="stale"><StatusBadge kind="stale" label={lastGood} /></span>
 {:else}
-  <span class="freshness"
-    >{#if rest !== age.text}<span class="lead">{lead}</span>{/if}{rest}</span
-  >
+  <span class="freshness">
+    {#if rest !== age.text}<span class="lead">{lead}</span>{/if}{rest}
+  </span>
 {/if}
 
 <style>

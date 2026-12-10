@@ -71,8 +71,9 @@
   <h2>Panels and setting rows</h2>
   <div class="desk">
     <Panel title="Size and time" purpose="Zoom and how times are written.">
-      {#snippet action()}<button type="button" class="small text">Reset</button
-        >{/snippet}
+      {#snippet action()}<button type="button" class="small text">
+          Reset
+        </button>{/snippet}
       <SettingRow
         label="Zoom"
         helper="Ctrl and + or - also works; Ctrl and 0 resets."
@@ -187,29 +188,29 @@
       />{/each}
   </div>
   <div class="row">
-    <span class="file"
-      ><TruncatedText text="Settings.svelte" mono /><DiffCount
+    <span class="file">
+      <TruncatedText text="Settings.svelte" mono /><DiffCount
         added={42}
         removed={7}
-      /></span
-    >
+      />
+    </span>
     <DiffCount added={3} removed={0} />
   </div>
 
   <h2>Long names</h2>
   <div class="names">
-    <span class="name-row"
-      ><TruncatedText
+    <span class="name-row">
+      <TruncatedText
         text="Add a dark mode toggle to the settings page and make it persist"
-      /><span class="tag">2 h</span></span
-    >
-    <span class="name-row"
-      ><TruncatedText
+      /><span class="tag">2 h</span>
+    </span>
+    <span class="name-row">
+      <TruncatedText
         text="~/src/jev-switch/dashboard/src/lib/components"
         middle
         mono
-      /></span
-    >
+      />
+    </span>
   </div>
 
   <h2>Interaction states</h2>
@@ -222,9 +223,9 @@
   </div>
   <div class="names">
     <button type="button" class="list-row">Router weights for refactors</button>
-    <button type="button" class="list-row" aria-current="true"
-      >Selected session</button
-    >
+    <button type="button" class="list-row" aria-current="true">
+      Selected session
+    </button>
   </div>
 
   <h2>Overlays and toasts</h2>
@@ -233,26 +234,34 @@
       type="button"
       onclick={() => {
         overlay = "dialog";
-      }}>Open dialog</button
+      }}
     >
+      Open dialog
+    </button>
     <button
       type="button"
       onclick={() => {
         overlay = "sheet";
-      }}>Open bottom sheet</button
+      }}
     >
+      Open bottom sheet
+    </button>
     <button
       type="button"
       onclick={() => {
         overlay = "drawer";
-      }}>Open drawer</button
+      }}
     >
+      Open drawer
+    </button>
     <button
       type="button"
       onclick={() => {
         toasts.show({ message: "Saved", tone: "success" });
-      }}>Toast: saved</button
+      }}
     >
+      Toast: saved
+    </button>
     <button
       type="button"
       onclick={() => {
@@ -261,23 +270,26 @@
           tone: "error",
           action: { label: "Retry", run: () => undefined },
         });
-      }}>Toast: error</button
+      }}
     >
+      Toast: error
+    </button>
   </div>
 </section>
 
 <Dialog title="Remove playwright?" open={overlay === "dialog"} onclose={close}>
   <p>It comes out of .mcp.json. Running turns keep it until they end.</p>
-  {#snippet actions()}<button type="button" data-autofocus onclick={close}
-      >Cancel</button
-    ><button type="button" class="primary" onclick={close}>Remove</button
-    >{/snippet}
+  {#snippet actions()}<button type="button" data-autofocus onclick={close}>
+      Cancel
+    </button><button type="button" class="primary" onclick={close}>
+      Remove
+    </button>{/snippet}
 </Dialog>
 <BottomSheet label="Provider" open={overlay === "sheet"} onclose={close}>
   <div class="menu">
-    <button type="button" class="text" data-autofocus onclick={close}
-      >Copy command</button
-    >
+    <button type="button" class="text" data-autofocus onclick={close}>
+      Copy command
+    </button>
     <button type="button" class="text" onclick={close}>Retry now</button>
     <button type="button" class="text" onclick={close}>Hide provider</button>
   </div>

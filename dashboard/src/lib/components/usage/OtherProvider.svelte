@@ -109,19 +109,19 @@
       <p class="muted more">Flashboard shows no number rather than a guess.</p>
     {:else if state.state === "pending"}
       <div class="checking">
-        <span class="pulse"
-          ><LoadingWaffle
+        <span class="pulse">
+          <LoadingWaffle
             size="fluid"
             announcement="Checking {providerName[key]}"
-          /></span
-        >
+          />
+        </span>
         <p class="muted">Checking {providerName[key]}…</p>
       </div>
     {:else if copy !== null}
       <p class:alert={state.state === "unavailable" && viewport.compact}>
-        {#if named !== null}No <span class="echo"
-            >{`${providerName[key]} `}</span
-          >{named}{:else}{copy.text}{/if}
+        {#if named !== null}No <span class="echo">
+            {`${providerName[key]} `}
+          </span>{named}{:else}{copy.text}{/if}
       </p>
       {#if copy.command !== undefined && !viewport.compact}<CommandLine
           command={copy.command}

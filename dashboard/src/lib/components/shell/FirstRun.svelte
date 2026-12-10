@@ -74,9 +74,9 @@
           <span class="glyph" aria-hidden="true">{row.glyph}</span>
           <div class="words">
             <p class="line">
-              <strong>{row.name}</strong><span class="status"
-                >· {row.status}</span
-              >
+              <strong>{row.name}</strong><span class="status">
+                · {row.status}
+              </span>
             </p>
             <p class="next">{row.next}</p>
           </div>

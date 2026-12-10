@@ -180,15 +180,16 @@
       Routing{#if planning}<span class="mode"> · planning</span>{/if}
     </h2>
     {#if planning && running > 0}
-      <span class="live"
-        ><span aria-hidden="true">●</span>
+      <span class="live">
+        <span aria-hidden="true">●</span>
         {running}
-        {running === 1 ? "worker" : "workers"} running</span
-      >
+        {running === 1 ? "worker" : "workers"} running
+      </span>
     {:else if live !== null}
-      <span class="live"
-        ><span aria-hidden="true">●</span> {providerName[live]} answering</span
-      >
+      <span class="live">
+        <span aria-hidden="true">●</span>
+        {providerName[live]} answering
+      </span>
     {:else if drawn}
       <span class="hint">Drag to turn</span>
     {/if}
@@ -198,9 +199,9 @@
       <canvas bind:this={canvas} aria-hidden="true"></canvas>
       {#each labels as label (label.key)}
         {#if label.key === "planner" && live !== null}
-          <span class="tag below planner" aria-hidden="true" use:place={label}
-            ><span class="role">planner</span>{providerName[live]}</span
-          >
+          <span class="tag below planner" aria-hidden="true" use:place={label}>
+            <span class="role">planner</span>{providerName[live]}
+          </span>
         {:else if label.key.startsWith("worker-")}
           {@const worker = workerOf(label.key)}
           <span
@@ -209,10 +210,11 @@
             data-state={worker?.state}
             aria-hidden="true"
             use:place={label}
-            ><span class="brief">{worker?.brief}</span><span class="pct"
-              >{worker === undefined ? "" : WORKER_WORD[worker.state]}</span
-            ></span
           >
+            <span class="brief">{worker?.brief}</span><span class="pct">
+              {worker === undefined ? "" : WORKER_WORD[worker.state]}
+            </span>
+          </span>
         {:else}
           {@const star = starOf(label.key)}
           <span
@@ -222,9 +224,10 @@
             class:below={label.below}
             aria-hidden="true"
             use:place={label}
-            >{star === undefined ? "" : providerName[star.provider]}
-            <span class="pct">{tagDetail(label.key)}</span></span
           >
+            {star === undefined ? "" : providerName[star.provider]}
+            <span class="pct">{tagDetail(label.key)}</span>
+          </span>
         {/if}
       {/each}
       {#if you}
@@ -234,8 +237,8 @@
   {/if}
   <p class="counts">
     <span class="visually-hidden">{summary}</span>
-    <span aria-hidden="true"
-      >{#if planning}{workers.length}
+    <span aria-hidden="true">
+      {#if planning}{workers.length}
         {workers.length === 1
           ? "worker"
           : "workers"}{#each ["running", "done", "failed"] as const as state (state)}{@const n =
@@ -244,8 +247,8 @@
         {routes.length}
         {routes.length === 1 ? "turn" : "turns"}: {counts
           .map((c) => `${providerName[c.provider]} ${String(c.count)}`)
-          .join(" · ")}{/if}</span
-    >
+          .join(" · ")}{/if}
+    </span>
   </p>
 </section>
 

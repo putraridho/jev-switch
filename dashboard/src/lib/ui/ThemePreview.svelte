@@ -27,11 +27,11 @@
 <span class="preview">
   {#each layers as layer, at (layer)}
     <span class="screen" class:clipped={at === 1} data-theme-scope={layer}>
-      <span class="bar"
-        ><span class="wordmark"></span><span class="grow"></span><span
+      <span class="bar">
+        <span class="wordmark"></span><span class="grow"></span><span
           class="pill"
-        ></span><span class="pill"></span><span class="pill on"></span></span
-      >
+        ></span><span class="pill"></span><span class="pill on"></span>
+      </span>
       <span class="dots">
         {#each dots as dot, i (i)}<span class="dot {dot}"></span>{/each}
       </span>

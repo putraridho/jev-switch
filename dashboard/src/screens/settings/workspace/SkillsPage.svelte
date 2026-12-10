@@ -242,15 +242,18 @@
       type="button"
       disabled={area.reloading || list === null}
       onclick={() => void workspace.reloadSkills()}
-      >{area.reloading ? "Reloading…" : "↻ Reload all"}</button
     >
+      {area.reloading ? "Reloading…" : "↻ Reload all"}
+    </button>
   {/if}
   <button
     type="button"
     class="primary"
     disabled={detail?.kind === "add" || list === null}
-    onclick={startAdd}>{viewport.compact ? "+ Add" : "+ Add skill"}</button
+    onclick={startAdd}
   >
+    {viewport.compact ? "+ Add" : "+ Add skill"}
+  </button>
 {/snippet}
 
 {#snippet itemDetail(skill: SkillView)}
@@ -293,12 +296,14 @@
           class="danger lead"
           onclick={() => {
             removing = skill;
-          }}>Remove skill…</button
+          }}
         >
+          Remove skill…
+        </button>
       {/if}
-      <button type="button" onclick={() => void copyText(skillFolder(skill))}
-        >Copy path</button
-      >
+      <button type="button" onclick={() => void copyText(skillFolder(skill))}>
+        Copy path
+      </button>
     {/snippet}
   </DetailFrame>
 {/snippet}
@@ -479,12 +484,12 @@
         <div class="well">
           <span class="mono strong">{chosenName}</span>
           <span class="small">{preview.description}</span>
-          <span class="small"
-            >{preview.files}
+          <span class="small">
+            {preview.files}
             {preview.files === 1 ? "file" : "files"}{preview.skipped > 0
               ? `, ${String(preview.skipped)} left out (not text)`
-              : ""}</span
-          >
+              : ""}
+          </span>
         </div>
       </div>
     {/if}
@@ -495,14 +500,18 @@
         class="text"
         onclick={() => {
           settingsNav.closeDetail();
-        }}>Cancel</button
+        }}
       >
+        Cancel
+      </button>
       <button
         type="button"
         class="primary"
         disabled={adding}
-        onclick={() => void add()}>{adding ? "Adding…" : "Add skill"}</button
+        onclick={() => void add()}
       >
+        {adding ? "Adding…" : "Add skill"}
+      </button>
     {/snippet}
   </DetailFrame>
 {/snippet}
@@ -532,12 +541,12 @@
         about="Skills are instructions an agent picks up when a task fits, such as how to review a pull request. Add one from a folder, a git URL or skills.sh."
       >
         {#snippet actions()}
-          <button type="button" class="primary" onclick={startAdd}
-            >+ Add skill</button
-          >
-          <button type="button" onclick={() => void workspace.reloadSkills()}
-            >↻ Reload</button
-          >
+          <button type="button" class="primary" onclick={startAdd}>
+            + Add skill
+          </button>
+          <button type="button" onclick={() => void workspace.reloadSkills()}>
+            ↻ Reload
+          </button>
         {/snippet}
       </ListState>
     {:else}
@@ -555,13 +564,13 @@
         }}
       />
       {#if area.reloading}
-        <Banner
-          ><StatusChip kind="checking" label="" /> Reading every skill from disk again…</Banner
-        >
+        <Banner>
+          <StatusChip kind="checking" label="" /> Reading every skill from disk again…
+        </Banner>
       {:else if area.result !== null}
         <Banner tone={area.result.ok ? "added" : "alert"}>
-          {#if area.result.ok}<span class="ok-mark" aria-hidden="true"
-              >✓
+          {#if area.result.ok}<span class="ok-mark" aria-hidden="true">
+              ✓
             </span>{/if}{area.result.message}
           {#snippet action()}
             <button
@@ -569,8 +578,10 @@
               class="small text"
               onclick={() => {
                 workspace.dismiss("skills");
-              }}>Dismiss</button
+              }}
             >
+              Dismiss
+            </button>
           {/snippet}
         </Banner>
       {/if}
@@ -596,15 +607,15 @@
               }}
             >
               {#snippet sub()}
-                {#if changed.includes(skill.name)}<Tag tone="stale"
-                    >◆ Changed</Tag
-                  >{:else if skill.scope === "plugin" && skill.plugin !== null}<Tag
-                    >{skill.plugin}</Tag
-                  >{/if}
+                {#if changed.includes(skill.name)}<Tag tone="stale">
+                    ◆ Changed
+                  </Tag>{:else if skill.scope === "plugin" && skill.plugin !== null}<Tag>
+                    {skill.plugin}
+                  </Tag>{/if}
                 {#if skill.problem !== null}
-                  <span class="reason alert"
-                    ><span aria-hidden="true">✗ </span>{skill.problem}</span
-                  >
+                  <span class="reason alert">
+                    <span aria-hidden="true">✗ </span>{skill.problem}
+                  </span>
                 {:else}
                   <span class="reason">{skill.description}</span>
                 {/if}
@@ -665,13 +676,17 @@
         data-autofocus
         onclick={() => {
           removing = null;
-        }}>Cancel</button
+        }}
       >
+        Cancel
+      </button>
       <button
         type="button"
         class="primary danger-fill"
-        onclick={() => void remove(skill)}>Remove skill</button
+        onclick={() => void remove(skill)}
       >
+        Remove skill
+      </button>
     {/snippet}
   </Dialog>
 {/if}

@@ -34,8 +34,9 @@
 <label class="waffle-switch" class:start={placement === "start"}>
   <span class="words">
     <span class="name" class:strong id="{uid}-name">{label}</span>
-    {#if hint !== undefined}<span class="hint" id="{uid}-hint">{hint}</span
-      >{/if}
+    {#if hint !== undefined}<span class="hint" id="{uid}-hint">
+        {hint}
+      </span>{/if}
   </span>
   <span class="control">
     <input

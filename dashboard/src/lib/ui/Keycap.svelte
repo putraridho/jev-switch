@@ -16,10 +16,9 @@
 {#if spoken === undefined}
   <kbd class:dimmed>{key}</kbd>
 {:else}
-  <kbd class:dimmed
-    ><span aria-hidden="true">{key}</span><span class="spoken">{spoken}</span
-    ></kbd
-  >
+  <kbd class:dimmed>
+    <span aria-hidden="true">{key}</span><span class="spoken">{spoken}</span>
+  </kbd>
 {/if}
 
 <style>

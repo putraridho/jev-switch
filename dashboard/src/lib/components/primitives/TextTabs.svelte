@@ -47,8 +47,10 @@
       onkeydown={move}
       onclick={() => {
         onchange(tab.value);
-      }}>{tab.label}</button
+      }}
     >
+      {tab.label}
+    </button>
   {/each}
 </div>
 <div role="tabpanel" id="{uid}-panel" aria-labelledby="{uid}-{value}">

@@ -149,9 +149,9 @@
   <span class="line" aria-hidden="true"></span>
   <span class="grip" aria-hidden="true">
     {#if collapsed}
-      <svg viewBox="0 0 8 12" class="chevron"
-        ><path d="M2.5 2 6 6l-3.5 4" /></svg
-      >
+      <svg viewBox="0 0 8 12" class="chevron">
+        <path d="M2.5 2 6 6l-3.5 4" />
+      </svg>
     {/if}
   </span>
 </div>

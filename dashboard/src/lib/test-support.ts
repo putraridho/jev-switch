@@ -22,7 +22,9 @@ export function stubResizeObserver(): void {
 }
 
 /** jsdom has no popover API: `showPopover` and `hidePopover` do nothing, so a popover
- * stays in the tree unpainted (query it with `hidden: true`). */
+ * stays in the tree unpainted (query it with `hidden: true`). jsdom's default stylesheet
+ * hides every popover that is not open, and it never opens one, so a rule shows them
+ * all: a hidden element can't take focus. */
 export function stubPopover(): void {
   for (const name of ["showPopover", "hidePopover"] as const) {
     if (!(name in HTMLElement.prototype)) {
@@ -31,5 +33,11 @@ export function stubPopover(): void {
         value: (): void => undefined,
       });
     }
+  }
+  if (!document.head.querySelector("style[data-stub-popover]")) {
+    const style = document.createElement("style");
+    style.setAttribute("data-stub-popover", "");
+    style.textContent = "[popover] { display: block; }";
+    document.head.append(style);
   }
 }

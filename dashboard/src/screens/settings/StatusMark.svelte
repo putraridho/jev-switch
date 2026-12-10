@@ -20,11 +20,11 @@
   };
 </script>
 
-<span class="mark" data-kind={kind} aria-hidden={label === undefined}
-  >{#if label === undefined}{marks[kind]}{:else}<span aria-hidden="true"
-      >{marks[kind]}</span
-    ><span class="sr-only">{label}</span>{/if}</span
->
+<span class="mark" data-kind={kind} aria-hidden={label === undefined}>
+  {#if label === undefined}{marks[kind]}{:else}<span aria-hidden="true">
+      {marks[kind]}
+    </span><span class="sr-only">{label}</span>{/if}
+</span>
 
 <style>
   .mark {

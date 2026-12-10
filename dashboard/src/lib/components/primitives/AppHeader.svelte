@@ -18,9 +18,9 @@
 
 <header>
   <div class="group">
-    {#if wordmark}{@render wordmark()}{:else}<span class="wordmark"
-        >Flashboard</span
-      >{/if}
+    {#if wordmark}{@render wordmark()}{:else}<span class="wordmark">
+        Flashboard
+      </span>{/if}
     {#if warnAtPct !== null}<WarningLegend {warnAtPct} />{/if}
   </div>
   {#if children}<div class="group">{@render children()}</div>{/if}

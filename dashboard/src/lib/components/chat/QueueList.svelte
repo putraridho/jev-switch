@@ -15,9 +15,9 @@
 {#if items.length > 0}
   <section class="queue" aria-label="Queued messages">
     <div class="head">
-      <span
-        ><strong>Queued · {items.length}</strong> · sent after this turn, in order</span
-      >
+      <span>
+        <strong>Queued · {items.length}</strong> · sent after this turn, in order
+      </span>
       <span class="hint">Esc stops the turn and sends the first now</span>
     </div>
     <ol>
@@ -31,18 +31,21 @@
             onclick={() => {
               onedit(item.id);
             }}
-            ><span aria-hidden="true">Edit</span><span class="visually-hidden"
-              >Edit queued message {idx + 1}</span
-            ></button
           >
+            <span aria-hidden="true">Edit</span><span class="visually-hidden">
+              Edit queued message {idx + 1}
+            </span>
+          </button>
           <button
             type="button"
             class="text small x"
             aria-label={`Remove queued message ${String(idx + 1)}`}
             onclick={() => {
               onremove(item.id);
-            }}>×</button
+            }}
           >
+            ×
+          </button>
         </li>
       {/each}
     </ol>

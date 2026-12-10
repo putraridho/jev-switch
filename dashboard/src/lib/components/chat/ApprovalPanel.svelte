@@ -127,11 +127,11 @@
       <div class="change-body">
         {#each shownLines as line, k (k)}
           <div class="change-line {line.kind}">
-            <span class="sign" aria-hidden="true"
-              >{line.kind === "rem" ? "−" : "+"}</span
-            ><span class="visually-hidden"
-              >{line.kind === "rem" ? "removed:" : "added:"}</span
-            >
+            <span class="sign" aria-hidden="true">
+              {line.kind === "rem" ? "−" : "+"}
+            </span><span class="visually-hidden">
+              {line.kind === "rem" ? "removed:" : "added:"}
+            </span>
             {line.text}
           </div>
         {/each}
@@ -143,10 +143,11 @@
             onclick={() => {
               wholeChange = !wholeChange;
             }}
-            >{wholeChange
-              ? "Show less ↑"
-              : `${String(hiddenLines)} more ${hiddenLines === 1 ? "line" : "lines"} · Show the whole change ↓`}</button
           >
+            {wholeChange
+              ? "Show less ↑"
+              : `${String(hiddenLines)} more ${hiddenLines === 1 ? "line" : "lines"} · Show the whole change ↓`}
+          </button>
         {/if}
       </div>
     </div>
@@ -172,15 +173,17 @@
         aria-expanded={showAll}
         onclick={() => {
           showAll = !showAll;
-        }}>{showAll ? "Show less" : "Show all"}</button
+        }}
       >
+        {showAll ? "Show less" : "Show all"}
+      </button>
     </div>
   {/if}
   {#if prompt.blocked_path}
     <p class="blocked">
-      <span aria-hidden="true">✗&nbsp;</span><strong
-        >Outside your working folder:</strong
-      >
+      <span aria-hidden="true">✗&nbsp;</span><strong>
+        Outside your working folder:
+      </strong>
       {prompt.blocked_path}. This can't be remembered, so only once or no.
     </p>
   {/if}
@@ -190,8 +193,10 @@
       class="allow"
       onclick={() => {
         answer("allow");
-      }}>Allow once<span class="kbd" aria-hidden="true">↵</span></button
+      }}
     >
+      Allow once<span class="kbd" aria-hidden="true">↵</span>
+    </button>
     {#if always}
       <button
         type="button"
@@ -199,10 +204,9 @@
         onclick={() => {
           answer("allow_always");
         }}
-        >Always allow{prompt.always_label
-          ? ` ${prompt.always_label}`
-          : ""}</button
       >
+        Always allow{prompt.always_label ? ` ${prompt.always_label}` : ""}
+      </button>
     {/if}
     <span class="spacer"></span>
     <button
@@ -211,8 +215,10 @@
       bind:this={deny}
       onclick={() => {
         answer("deny");
-      }}>Deny<span class="kbd on-ink" aria-hidden="true">Esc</span></button
+      }}
     >
+      Deny<span class="kbd on-ink" aria-hidden="true">Esc</span>
+    </button>
   </div>
   <p class="safety">
     {prompt.blocked_path

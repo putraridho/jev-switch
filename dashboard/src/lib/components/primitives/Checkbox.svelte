@@ -49,11 +49,12 @@
     </span>
   </span>
   <span class="words">
-    <span class="name" class:strong={hint !== undefined} id="{uid}-name"
-      >{label}</span
-    >
-    {#if hint !== undefined}<span class="hint" id="{uid}-hint">{hint}</span
-      >{/if}
+    <span class="name" class:strong={hint !== undefined} id="{uid}-name">
+      {label}
+    </span>
+    {#if hint !== undefined}<span class="hint" id="{uid}-hint">
+        {hint}
+      </span>{/if}
   </span>
 </label>
 

@@ -86,8 +86,10 @@
     class:end={align === "end"}
     role="tooltip"
     id={uid}
-    bind:this={tip}>{text}</span
+    bind:this={tip}
   >
+    {text}
+  </span>
 </span>
 
 <style>

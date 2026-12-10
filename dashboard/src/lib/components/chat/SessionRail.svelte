@@ -177,11 +177,11 @@
       }}
     >
       <span class="path">{workspace === "" ? "." : workspace}</span>
-      <span class="change"
-        ><span aria-hidden="true">Change</span><span class="visually-hidden"
-          >Change working folder</span
-        ></span
-      >
+      <span class="change">
+        <span aria-hidden="true">Change</span><span class="visually-hidden">
+          Change working folder
+        </span>
+      </span>
     </button>
   </section>
 
@@ -197,12 +197,13 @@
             aria-haspopup="dialog"
             title="Open earlier turns"
             onclick={onopenturns}
-            >{turnCount === 1
-              ? "1 turn"
-              : `All ${String(turnCount)} turns`}<span aria-hidden="true"
-              >›</span
-            ></button
           >
+            {turnCount === 1 ? "1 turn" : `All ${String(turnCount)} turns`}<span
+              aria-hidden="true"
+            >
+              ›
+            </span>
+          </button>
         {/if}
       </div>
       {#if turn.tools.length > 0}
@@ -242,11 +243,11 @@
           <li data-state={w.state}>
             <span class="mark" aria-hidden="true">{teamMark[w.state]}</span>
             <span class="id">{w.id || `w${String(i + 1)}`}</span>
-            <span class="what"
-              >{w.provider ? `${w.provider} · ` : ""}{w.state === "failed"
+            <span class="what">
+              {w.provider ? `${w.provider} · ` : ""}{w.state === "failed"
                 ? "failed"
-                : w.brief}</span
-            >
+                : w.brief}
+            </span>
           </li>
         {/each}
       </ul>
@@ -256,9 +257,10 @@
   <section class="block">
     <div class="label-row">
       <h2 class="label">Providers</h2>
-      <span class="legend"
-        ><span aria-hidden="true">▸</span> {warnPct}% warning mark</span
-      >
+      <span class="legend">
+        <span aria-hidden="true">▸</span>
+        {warnPct}% warning mark
+      </span>
     </div>
     <ul class="providers">
       {#each rows as row (row.key)}
@@ -288,13 +290,13 @@
             />
           {/if}
           <div class="who">
-            <span class="name"
-              >{providerName[row.key]}{#if row.key === answering}<span
+            <span class="name">
+              {providerName[row.key]}{#if row.key === answering}<span
                   class="now"
                 >
-                  · answering</span
-                >{/if}</span
-            >
+                  · answering
+                </span>{/if}
+            </span>
             <span class="line" class:limited={row.limited}>{row.line}</span>
           </div>
           {#if row.usage}
@@ -302,10 +304,13 @@
               class="pct"
               class:alert={row.usage.meter.severity === "warn" ||
                 row.usage.meter.severity === "critical"}
-              >{percent(row.usage.meter.used_bp).replace(/%$/, "")}<span
-                class="unit">%</span
-              ></span
             >
+              {percent(row.usage.meter.used_bp).replace(/%$/, "")}<span
+                class="unit"
+              >
+                %
+              </span>
+            </span>
           {/if}
         </li>
       {/each}
@@ -319,9 +324,9 @@
         {#each changed as file (file.path)}
           <li>
             <span class="file">{file.path}</span>
-            <span class="delta"
-              ><DiffCount added={file.added} removed={file.removed} /></span
-            >
+            <span class="delta">
+              <DiffCount added={file.added} removed={file.removed} />
+            </span>
           </li>
         {/each}
       </ul>

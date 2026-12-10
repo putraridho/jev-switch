@@ -189,10 +189,11 @@
       if (open) close();
       else void show(event.detail === 0);
     }}
-    >{#if glyph === undefined}{label}{:else}<span aria-hidden="true"
-        >{glyph}</span
-      >{/if}</button
   >
+    {#if glyph === undefined}{label}{:else}<span aria-hidden="true">
+        {glyph}
+      </span>{/if}
+  </button>
   {#if open}
     <div
       class="layer"
@@ -232,14 +233,14 @@
             }}
           >
             <span>{item.label}</span>
-            {#if item.shortcut !== undefined}<kbd aria-hidden="true"
-                >{item.shortcut}</kbd
-              >{/if}
+            {#if item.shortcut !== undefined}<kbd aria-hidden="true">
+                {item.shortcut}
+              </kbd>{/if}
           </button>
         {/each}
-        <button type="button" class="cancel" tabindex="-1" onclick={close}
-          >Cancel</button
-        >
+        <button type="button" class="cancel" tabindex="-1" onclick={close}>
+          Cancel
+        </button>
       </div>
     </div>
   {/if}

@@ -110,14 +110,15 @@
       if (open) close();
       else void show();
     }}
-    ><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"
-      ><circle cx="3.5" cy="8" r="1.2" /><circle cx="8" cy="8" r="1.2" /><circle
+  >
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      <circle cx="3.5" cy="8" r="1.2" /><circle cx="8" cy="8" r="1.2" /><circle
         cx="12.5"
         cy="8"
         r="1.2"
-      /></svg
-    ></button
-  >
+      />
+    </svg>
+  </button>
   {#if open && !viewport.compact}
     <div
       class="box"
@@ -137,8 +138,10 @@
           class:destructive={item.destructive}
           onclick={() => {
             pick(item);
-          }}>{item.label}</button
+          }}
         >
+          {item.label}
+        </button>
       {/each}
     </div>
   {/if}
@@ -154,8 +157,10 @@
           {...at === 0 ? { "data-autofocus": "" } : {}}
           onclick={() => {
             pick(item);
-          }}>{item.label}</button
+          }}
         >
+          {item.label}
+        </button>
       {/each}
     </div>
   </BottomSheet>

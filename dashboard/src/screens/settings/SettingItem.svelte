@@ -190,9 +190,9 @@
     {#snippet meta()}
       <span class="meta-line">
         <StatusChip kind={status.kind} label={status.word} />
-        <span class="when" class:alert={status.alert} title={status.when}
-          >{status.when}</span
-        >
+        <span class="when" class:alert={status.alert} title={status.when}>
+          {status.when}
+        </span>
       </span>
     {/snippet}
     {#snippet control(ids: RowIds)}
@@ -204,8 +204,10 @@
             aria-label="Details for {providerName[provider]}"
             onclick={() => {
               router.go({ name: "provider", provider });
-            }}>Details ›</button
+            }}
           >
+            Details ›
+          </button>
         {/if}
         {@render sw(
           ids,
@@ -243,12 +245,16 @@
         uses a little of your plan.
       </p>
       {#snippet actions()}
-        <button type="button" data-autofocus onclick={() => void closeConfirm()}
-          >Cancel</button
+        <button
+          type="button"
+          data-autofocus
+          onclick={() => void closeConfirm()}
         >
-        <button type="button" class="primary" onclick={() => void turnOn()}
-          >Turn on</button
-        >
+          Cancel
+        </button>
+        <button type="button" class="primary" onclick={() => void turnOn()}>
+          Turn on
+        </button>
       {/snippet}
     </Dialog>
   {/if}
@@ -392,9 +398,9 @@
 {:else if id === "version"}
   <SettingRow {label} highlight={query} variant="fact">
     {#snippet control()}
-      <span class="value mono"
-        >{diag.state === "ready" ? diag.value.app_version : "…"}</span
-      >
+      <span class="value mono">
+        {diag.state === "ready" ? diag.value.app_version : "…"}
+      </span>
     {/snippet}
   </SettingRow>
 {:else if id === "updates"}
@@ -431,20 +437,23 @@
         <button
           type="button"
           class="small"
-          onclick={() => void updater.install()}>Install {u.version}</button
+          onclick={() => void updater.install()}
         >
+          Install {u.version}
+        </button>
       {:else}
         <button
           type="button"
           class="small"
           disabled={u.phase === "checking" || u.phase === "installing"}
           onclick={() => void updater.check()}
-          >{u.phase === "checking"
+        >
+          {u.phase === "checking"
             ? "Checking…"
             : u.phase === "installing"
               ? `Installing ${u.version}…`
-              : "Check now"}</button
-        >
+              : "Check now"}
+        </button>
       {/if}
     {/snippet}
   </SettingRow>
@@ -463,11 +472,11 @@
 {:else if id === "history"}
   <SettingRow {label} {helper} highlight={query}>
     {#snippet control()}
-      <span class="value"
-        >{diag.state === "ready"
+      <span class="value">
+        {diag.state === "ready"
           ? `${bytesLabel(diag.value.history_bytes)} · ${diag.value.history_samples.toLocaleString("en-US")} samples`
-          : "…"}</span
-      >
+          : "…"}
+      </span>
     {/snippet}
   </SettingRow>
 {:else if id === "sources"}
@@ -481,9 +490,9 @@
         variant="source"
       >
         {#snippet control()}
-          <span class="source"
-            ><StatusChip kind={state.kind} label={state.text} /></span
-          >
+          <span class="source">
+            <StatusChip kind={state.kind} label={state.text} />
+          </span>
         {/snippet}
       </SettingRow>
     {/each}

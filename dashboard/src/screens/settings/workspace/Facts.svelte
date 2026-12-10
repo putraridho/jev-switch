@@ -18,9 +18,11 @@
     <div class="fact">
       <dt>{row.term}</dt>
       <dd>
-        <span class:mono={row.mono === true}>{row.value}</span
-        >{#if row.note !== undefined}<span class="note">{` · ${row.note}`}</span
-          >{/if}
+        <span class:mono={row.mono === true}>
+          {row.value}
+        </span>{#if row.note !== undefined}<span class="note">
+            {` · ${row.note}`}
+          </span>{/if}
       </dd>
     </div>
   {/each}

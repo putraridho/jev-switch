@@ -92,20 +92,21 @@
 </script>
 
 {#snippet runsMark(runs: number)}
-  {#if runs > 1}<span class="runs"
-      >{runs}<span aria-hidden="true">×</span><span class="visually-hidden"
-        >&nbsp;runs</span
-      ></span
-    >{/if}
+  {#if runs > 1}<span class="runs">
+      {runs}<span aria-hidden="true">×</span><span class="visually-hidden">
+        &nbsp;runs
+      </span>
+    </span>{/if}
 {/snippet}
 
 {#snippet status(state: StepState, text: string)}
   {#if state !== "plain" || text !== ""}
-    <span class="status" data-state={state}
-      >{#if mark[state]}<span aria-hidden="true">{mark[state]}</span>
-      {/if}<span class="visually-hidden">&nbsp;{spoken[state]}&nbsp;</span
-      >{#if text}<span class="status-text">{text}</span>{/if}</span
-    >
+    <span class="status" data-state={state}>
+      {#if mark[state]}<span aria-hidden="true">{mark[state]}</span>
+      {/if}<span class="visually-hidden">
+        &nbsp;{spoken[state]}&nbsp;
+      </span>{#if text}<span class="status-text">{text}</span>{/if}
+    </span>
   {/if}
 {/snippet}
 
@@ -134,11 +135,11 @@
   {@const shown = file.tools.some((t) => t.edit !== null)}
   <details class="open-row file" class:inert={!shown}>
     <summary class="row sub-row">
-      <span class="detail"
-        ><span class="path"
-          ><TruncatedText text={file.path ?? ""} middle /></span
-        ></span
-      >
+      <span class="detail">
+        <span class="path">
+          <TruncatedText text={file.path ?? ""} middle />
+        </span>
+      </span>
       {#if file.state === "failed" || file.state === "running"}
         {@render status(file.state, "")}
       {/if}
@@ -158,11 +159,11 @@
       <li class="row">
         <span class="arrow" aria-hidden="true">→</span>
         <span class="verb">Route</span>
-        <span class="detail"
-          >{route.detail}{#if route.meta}<span class="meta"
-              >&nbsp;{route.meta}</span
-            >{/if}</span
-        >
+        <span class="detail">
+          {route.detail}{#if route.meta}<span class="meta">
+              &nbsp;{route.meta}
+            </span>{/if}
+        </span>
       </li>
     {/if}
     {#each rows as row, idx (idx)}
@@ -174,12 +175,14 @@
             <summary class="row">
               <span class="arrow" aria-hidden="true">→</span>
               <span class="verb">{line.verb}</span>
-              <span class="detail"
-                ><span class="wide-only">{line.details.join(" · ")}</span><span
+              <span class="detail">
+                <span class="wide-only">{line.details.join(" · ")}</span><span
                   class="narrow-only"
-                  aria-hidden="true">{narrow.details.join(" · ")}</span
-                ></span
-              >
+                  aria-hidden="true"
+                >
+                  {narrow.details.join(" · ")}
+                </span>
+              </span>
               {@render status(row.state, readStatus(row))}
               <span class="chev" aria-hidden="true">›</span>
             </summary>
@@ -189,14 +192,14 @@
                 {@const what = classify(t)}
                 <li>
                   {#if what.kind === "read" && what.read === "command"}
-                    <span class="sub-summary mono"
-                      ><span class="dollar" aria-hidden="true">$</span>
-                      {readTarget(t)}</span
-                    >
+                    <span class="sub-summary mono">
+                      <span class="dollar" aria-hidden="true">$</span>
+                      {readTarget(t)}
+                    </span>
                   {:else if what.kind === "read" && what.read === "file"}
-                    <span class="sub-summary path"
-                      ><TruncatedText text={readTarget(t)} middle /></span
-                    >
+                    <span class="sub-summary path">
+                      <TruncatedText text={readTarget(t)} middle />
+                    </span>
                   {:else}
                     <span class="sub-summary">{t.summary}</span>
                   {/if}
@@ -239,11 +242,11 @@
             <summary class="row">
               <span class="arrow" aria-hidden="true">→</span>
               <span class="verb">Edit</span>
-              <span class="detail"
-                >{#if row.path}<span class="path"
-                    ><TruncatedText text={row.path} middle /></span
-                  >{/if}</span
-              >
+              <span class="detail">
+                {#if row.path}<span class="path">
+                    <TruncatedText text={row.path} middle />
+                  </span>{/if}
+              </span>
               {#if row.state === "failed" || row.state === "running"}
                 {@render status(row.state, "")}
               {/if}
@@ -285,11 +288,11 @@
             <span class="arrow" aria-hidden="true">⇉</span>
             <span class="detail brief">{hand.brief}</span>
             {#if hand.who}<span class="who">{hand.who}</span>{/if}
-            <span class="hand-state" data-state={row.state}
-              ><span aria-hidden="true">{handMark[row.state]}</span>{handWord[
+            <span class="hand-state" data-state={row.state}>
+              <span aria-hidden="true">{handMark[row.state]}</span>{handWord[
                 row.state
-              ]}</span
-            >
+              ]}
+            </span>
           </div>
         {:else if row.kind === "bookkeeping"}
           {@const line = bookkeepingLine(row)}
@@ -320,11 +323,13 @@
           <div class="row">
             <span class="arrow" aria-hidden="true">→</span>
             <span class="verb">{waitingVerb}</span>
-            <span class="detail"
-              >{#if waitingVerb === "Tool"}{waiting.summary}{:else}<span
-                  class="path">{waiting.summary}</span
-                >{/if}</span
-            >
+            <span class="detail">
+              {#if waitingVerb === "Tool"}{waiting.summary}{:else}<span
+                  class="path"
+                >
+                  {waiting.summary}
+                </span>{/if}
+            </span>
             <span class="status" data-state="waiting">Waiting for you</span>
           </div>
         {/if}

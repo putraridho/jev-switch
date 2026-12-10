@@ -292,15 +292,18 @@
       type="button"
       disabled={area.reloading || list === null}
       onclick={() => void workspace.reloadMcp()}
-      >{area.reloading ? "Reloading…" : "↻ Reload all"}</button
     >
+      {area.reloading ? "Reloading…" : "↻ Reload all"}
+    </button>
   {/if}
   <button
     type="button"
     class="primary"
     disabled={detail?.kind === "add" || list === null}
-    onclick={startAdd}>{viewport.compact ? "+ Add" : "+ Add server"}</button
+    onclick={startAdd}
   >
+    {viewport.compact ? "+ Add" : "+ Add server"}
+  </button>
 {/snippet}
 
 {#snippet itemDetail(server: McpServerView)}
@@ -325,8 +328,10 @@
         <button
           type="button"
           class="text again"
-          onclick={() => void signIn(server)}>Open the page again</button
+          onclick={() => void signIn(server)}
         >
+          Open the page again
+        </button>
       </div>
       <Facts
         rows={[
@@ -346,18 +351,18 @@
     {:else}
       <div class="status">
         <StatusChip kind={status.kind} label={status.word} />
-        <span class="small"
-          >{list?.checked === true
+        <span class="small">
+          {list?.checked === true
             ? "checked just now"
-            : "read from the configs, not checked yet"}</span
-        >
+            : "read from the configs, not checked yet"}
+        </span>
       </div>
       {#if server.health === "needs_approval"}
         <p class="small">
           Claude starts a server from this project's file only once you approve
-          it. Approving saves it in <span class="mono"
-            >.claude/settings.local.json</span
-          >, on this computer only.
+          it. Approving saves it in <span class="mono">
+            .claude/settings.local.json
+          </span>, on this computer only.
         </p>
       {/if}
       {@const managed = managedNote(server)}
@@ -389,17 +394,18 @@
           class="text"
           onclick={() => {
             signing = null;
-          }}>Cancel</button
+          }}
         >
+          Cancel
+        </button>
         <button
           type="button"
           class="primary"
           disabled={area.reloading}
           onclick={() => void checkAgain(server.name)}
-          >{area.reloading
-            ? "Checking…"
-            : "I've signed in · check again"}</button
         >
+          {area.reloading ? "Checking…" : "I've signed in · check again"}
+        </button>
       {:else}
         {#if server.removable_from.length > 0}
           <button
@@ -407,24 +413,28 @@
             class="danger lead"
             onclick={() => {
               askRemove(server);
-            }}>Remove server…</button
+            }}
           >
+            Remove server…
+          </button>
         {/if}
         {#if server.login_scopes.length > 0 && server.health === "needs_login"}
-          <button type="button" onclick={() => void signIn(server)}
-            >Sign in</button
-          >
+          <button type="button" onclick={() => void signIn(server)}>
+            Sign in
+          </button>
         {/if}
         {#if server.health === "needs_approval"}
-          <button type="button" onclick={() => void approve(server.name)}
-            >Approve for Claude</button
-          >
+          <button type="button" onclick={() => void approve(server.name)}>
+            Approve for Claude
+          </button>
         {/if}
         <button
           type="button"
           disabled={area.reloading}
-          onclick={() => void workspace.reloadMcp()}>↻ Reload</button
+          onclick={() => void workspace.reloadMcp()}
         >
+          ↻ Reload
+        </button>
       {/if}
     {/snippet}
   </DetailFrame>
@@ -526,14 +536,18 @@
         class="text"
         onclick={() => {
           settingsNav.closeDetail();
-        }}>Cancel</button
+        }}
       >
+        Cancel
+      </button>
       <button
         type="button"
         class="primary"
         disabled={adding}
-        onclick={() => void add()}>{adding ? "Adding…" : "Add server"}</button
+        onclick={() => void add()}
       >
+        {adding ? "Adding…" : "Add server"}
+      </button>
     {/snippet}
   </DetailFrame>
 {/snippet}
@@ -563,12 +577,12 @@
         about="MCP servers give the agents tools such as GitHub, a browser or your database. Add one for this project, or add it in Claude or Codex and press Reload."
       >
         {#snippet actions()}
-          <button type="button" class="primary" onclick={startAdd}
-            >+ Add server</button
-          >
-          <button type="button" onclick={() => void workspace.reloadMcp()}
-            >↻ Reload</button
-          >
+          <button type="button" class="primary" onclick={startAdd}>
+            + Add server
+          </button>
+          <button type="button" onclick={() => void workspace.reloadMcp()}>
+            ↻ Reload
+          </button>
         {/snippet}
       </ListState>
     {:else}
@@ -593,8 +607,10 @@
             <button
               type="button"
               class="small"
-              onclick={() => void approve(null)}>Approve and check</button
+              onclick={() => void approve(null)}
             >
+              Approve and check
+            </button>
           {/snippet}
         </Banner>
       {/if}
@@ -611,8 +627,8 @@
         </Banner>
       {:else if area.result !== null}
         <Banner tone={area.result.ok ? "added" : "alert"}>
-          {#if area.result.ok}<span class="ok-mark" aria-hidden="true"
-              >✓
+          {#if area.result.ok}<span class="ok-mark" aria-hidden="true">
+              ✓
             </span>{/if}{area.result.message}
           {#snippet action()}
             <button
@@ -620,8 +636,10 @@
               class="small text"
               onclick={() => {
                 workspace.dismiss("mcp");
-              }}>Dismiss</button
+              }}
             >
+              Dismiss
+            </button>
           {/snippet}
         </Banner>
       {/if}
@@ -634,8 +652,10 @@
             onclick={() => {
               text = "";
               filter = "all";
-            }}>Show all</button
+            }}
           >
+            Show all
+          </button>
         </p>
       {/if}
       {#each groups as group (group.key)}
@@ -661,16 +681,18 @@
               }}
             >
               {#snippet sub()}
-                {#if changed.includes(server.name)}<Tag tone="stale"
-                    >◆ Changed</Tag
-                  >{/if}
+                {#if changed.includes(server.name)}<Tag tone="stale">
+                    ◆ Changed
+                  </Tag>{/if}
                 {#if source !== null}<Tag>{source}</Tag>{/if}
                 <span
                   class="reason"
                   class:alert={shown.health === "failed"}
                   class:stale={shown.health === "needs_login" ||
-                    shown.health === "needs_approval"}>{mcpSummary(shown)}</span
+                    shown.health === "needs_approval"}
                 >
+                  {mcpSummary(shown)}
+                </span>
               {/snippet}
               {#snippet actions()}
                 {#if !viewport.compact && !area.reloading}
@@ -679,22 +701,28 @@
                       type="button"
                       class="small"
                       aria-label="Sign in to {server.name}"
-                      onclick={() => void signIn(server)}>Sign in</button
+                      onclick={() => void signIn(server)}
                     >
+                      Sign in
+                    </button>
                   {:else if server.health === "needs_approval"}
                     <button
                       type="button"
                       class="small"
                       aria-label="Approve {server.name} for Claude"
-                      onclick={() => void approve(server.name)}>Approve</button
+                      onclick={() => void approve(server.name)}
                     >
+                      Approve
+                    </button>
                   {:else if server.health === "failed"}
                     <button
                       type="button"
                       class="small"
                       aria-label="Retry {server.name}"
-                      onclick={() => void workspace.reloadMcp()}>↻ Retry</button
+                      onclick={() => void workspace.reloadMcp()}
                     >
+                      ↻ Retry
+                    </button>
                   {/if}
                 {/if}
                 <RowMenu
@@ -740,13 +768,13 @@
   >
     <p>
       {#if scope === undefined || scope === "project"}
-        It's taken out of this project's <span class="mono"
-          >{list?.project_file ?? ".mcp.json"}</span
-        >.
+        It's taken out of this project's <span class="mono">
+          {list?.project_file ?? ".mcp.json"}
+        </span>.
       {:else}
-        It's taken out of {scopeName[scope]}'s config (<span class="mono"
-          >{scopeFile(scope, "")}</span
-        >).
+        It's taken out of {scopeName[scope]}'s config (<span class="mono">
+          {scopeFile(scope, "")}
+        </span>).
       {/if}
       A turn that is running keeps it until the turn ends. The rest of the file is
       left as it is.
@@ -771,13 +799,17 @@
         data-autofocus
         onclick={() => {
           removing = null;
-        }}>Cancel</button
+        }}
       >
+        Cancel
+      </button>
       <button
         type="button"
         class="primary danger-fill"
-        onclick={() => void remove(server)}>Remove server</button
+        onclick={() => void remove(server)}
       >
+        Remove server
+      </button>
     {/snippet}
   </Dialog>
 {/if}

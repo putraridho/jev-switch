@@ -55,14 +55,15 @@
     class="small"
     disabled={usage.refreshing}
     onclick={() => void refreshAll()}
-    >{usage.refreshing ? "Checking…" : "↻ Check all"}</button
   >
+    {usage.refreshing ? "Checking…" : "↻ Check all"}
+  </button>
 {/snippet}
 
 {#snippet refreshDiag()}
-  <button type="button" class="small" onclick={() => void diagnostics.load()}
-    >↻ Refresh</button
-  >
+  <button type="button" class="small" onclick={() => void diagnostics.load()}>
+    ↻ Refresh
+  </button>
 {/snippet}
 
 <PageHead {page} />
@@ -155,8 +156,10 @@
       <button
         type="button"
         class="strong"
-        onclick={() => void diagnostics.load()}>↻ Retry</button
+        onclick={() => void diagnostics.load()}
       >
+        ↻ Retry
+      </button>
     </div>
   {:else}
     <Panel title="Flashboard">

@@ -47,9 +47,9 @@
     focused = false;
   }}
 >
-  <span class="mark" aria-hidden="true"
-    >{toast.tone === "success" ? "✓" : toast.tone === "error" ? "✕" : "·"}</span
-  >
+  <span class="mark" aria-hidden="true">
+    {toast.tone === "success" ? "✓" : toast.tone === "error" ? "✕" : "·"}
+  </span>
   <span class="message">{toast.message}</span>
   {#if toast.action !== null}
     {@const action = toast.action}
@@ -59,8 +59,10 @@
       onclick={() => {
         ondismiss(toast.id);
         action.run();
-      }}>{action.label}</button
+      }}
     >
+      {action.label}
+    </button>
   {/if}
   <button
     type="button"
@@ -68,8 +70,10 @@
     aria-label="Close"
     onclick={() => {
       ondismiss(toast.id);
-    }}>×</button
+    }}
   >
+    ×
+  </button>
 </div>
 
 <style>

@@ -122,11 +122,13 @@
       >
         {#each groups as group (group.key)}
           <div class="menu-group" role="group" aria-label={group.label}>
-            <span class="menu-label" aria-hidden="true"
-              >{group.label}{#if group.key === "workspace"}<span
-                  class="menu-folder">{folder}</span
-                >{/if}</span
-            >
+            <span class="menu-label" aria-hidden="true">
+              {group.label}{#if group.key === "workspace"}<span
+                  class="menu-folder"
+                >
+                  {folder}
+                </span>{/if}
+            </span>
             {#each group.pages as page (page)}
               {@const meta = navMeta(page)}
               <button
@@ -145,8 +147,10 @@
                 <span class="meta">
                   {#if meta.mark !== null}<StatusMark kind={meta.mark} />{/if}
                   {#if meta.count !== null}<span
-                      class:mono={page === "diagnostics"}>{meta.count}</span
-                    >{/if}
+                      class:mono={page === "diagnostics"}
+                    >
+                      {meta.count}
+                    </span>{/if}
                 </span>
               </button>
             {/each}

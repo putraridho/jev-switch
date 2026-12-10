@@ -176,8 +176,10 @@
     type="button"
     class="primary"
     disabled={detail?.kind === "add" || list === null}
-    onclick={startAdd}>{viewport.compact ? "+ Add" : "+ Add rule"}</button
+    onclick={startAdd}
   >
+    {viewport.compact ? "+ Add" : "+ Add rule"}
+  </button>
 {/snippet}
 
 {#snippet itemDetail(rule: PermissionRuleView)}
@@ -210,12 +212,14 @@
         <button
           type="button"
           class="danger lead"
-          onclick={() => void remove(rule)}>Remove rule</button
+          onclick={() => void remove(rule)}
         >
+          Remove rule
+        </button>
       {/if}
-      <button type="button" onclick={() => void copyText(rule.rule)}
-        >Copy rule</button
-      >
+      <button type="button" onclick={() => void copyText(rule.rule)}>
+        Copy rule
+      </button>
     {/snippet}
   </DetailFrame>
 {/snippet}
@@ -308,14 +312,18 @@
         class="text"
         onclick={() => {
           settingsNav.closeDetail();
-        }}>Cancel</button
+        }}
       >
+        Cancel
+      </button>
       <button
         type="button"
         class="primary"
         disabled={adding}
-        onclick={() => void add()}>{adding ? "Adding…" : "Add rule"}</button
+        onclick={() => void add()}
       >
+        {adding ? "Adding…" : "Add rule"}
+      </button>
     {/snippet}
   </DetailFrame>
 {/snippet}
@@ -345,9 +353,9 @@
         about="When you choose Always allow in Chat, the rule lands here. You can also add one yourself: a command, or a folder agents may edit or read."
       >
         {#snippet actions()}
-          <button type="button" class="primary" onclick={startAdd}
-            >+ Add rule</button
-          >
+          <button type="button" class="primary" onclick={startAdd}>
+            + Add rule
+          </button>
         {/snippet}
       </ListState>
     {:else}
@@ -392,13 +400,13 @@
                 : undefined}
             >
               {#snippet sub()}
-                <span class="reason"
-                  >{meaning.plain}{#if !rule.editable}<span class="faint"
-                      >{` · Edit in ${rule.source}`}</span
-                    >{:else if meaning.note !== null}<span class="faint"
-                      >{` · ${meaning.note}`}</span
-                    >{/if}</span
-                >
+                <span class="reason">
+                  {meaning.plain}{#if !rule.editable}<span class="faint">
+                      {` · Edit in ${rule.source}`}
+                    </span>{:else if meaning.note !== null}<span class="faint">
+                      {` · ${meaning.note}`}
+                    </span>{/if}
+                </span>
               {/snippet}
               {#snippet actions()}
                 {#if rule.editable}

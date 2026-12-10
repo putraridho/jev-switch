@@ -32,12 +32,17 @@
       class="help {tone}"
       id="{target}-help"
       role={tone === "alert" ? "alert" : undefined}
-      >{#if tone === "added"}<span aria-hidden="true">✓&nbsp;</span
-        >{:else if tone === "alert"}<span aria-hidden="true">✗&nbsp;</span
-        >{/if}{help}{#if confirm !== undefined}<span class="added confirm"
-          ><span aria-hidden="true">✓&nbsp;</span>{confirm}</span
-        >{/if}</span
     >
+      {#if tone === "added"}<span aria-hidden="true">
+          ✓&nbsp;
+        </span>{:else if tone === "alert"}<span aria-hidden="true">
+          ✗&nbsp;
+        </span>{/if}{help}{#if confirm !== undefined}<span
+          class="added confirm"
+        >
+          <span aria-hidden="true">✓&nbsp;</span>{confirm}
+        </span>{/if}
+    </span>
   {/if}
 </div>
 

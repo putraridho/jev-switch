@@ -29,9 +29,9 @@
         />
         <span class="text">
           <span class="label">{option.label}</span>
-          {#if option.detail !== undefined}<span class="detail"
-              >{option.detail}</span
-            >{/if}
+          {#if option.detail !== undefined}<span class="detail">
+              {option.detail}
+            </span>{/if}
         </span>
       </label>
     {/each}

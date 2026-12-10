@@ -191,9 +191,9 @@
               />
             {/each}
             {#each ticks as tick (tick)}
-              <text class="tick" x={x(tick)} y={89} text-anchor="middle"
-                >{tick}</text
-              >
+              <text class="tick" x={x(tick)} y={89} text-anchor="middle">
+                {tick}
+              </text>
             {/each}
           </g>
           {#each markers as item (item.mark)}
@@ -227,8 +227,10 @@
                 class="label"
                 x={labelShift(item.mark)}
                 y={11}
-                text-anchor="middle">{item.label}</text
+                text-anchor="middle"
               >
+                {item.label}
+              </text>
               <circle class="hit" cx="0" cy="27" r="14" />
               <circle class="handle" cx="0" cy="27" r="11" />
               <path class="arrow" d="M -3.75 24 L 3.75 24 L 0 30.5 Z" />
@@ -283,12 +285,12 @@
       <MiniWaffle percent={preview.percent} warn={shown.warn} />
       <div class="preview-text">
         <span class="preview-label">Preview: {preview.label}</span>
-        <span class="preview-value" class:over={preview.percent >= shown.warn}
-          >{preview.percent}%</span
-        >
-        <span class="preview-note"
-          >{previewSentence(preview.percent, shown)}</span
-        >
+        <span class="preview-value" class:over={preview.percent >= shown.warn}>
+          {preview.percent}%
+        </span>
+        <span class="preview-note">
+          {previewSentence(preview.percent, shown)}
+        </span>
       </div>
     </div>
   </div>

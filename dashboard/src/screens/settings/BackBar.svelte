@@ -12,9 +12,9 @@
 </script>
 
 <div class="bar">
-  <button type="button" class="back text" data-back onclick={onback}
-    ><span class="chev" aria-hidden="true">‹</span>{to}</button
-  >
+  <button type="button" class="back text" data-back onclick={onback}>
+    <span class="chev" aria-hidden="true">‹</span>{to}
+  </button>
   <span class="grow"></span>
   <SavedTag />
 </div>

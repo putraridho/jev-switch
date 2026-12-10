@@ -45,8 +45,10 @@
       onclick={() => {
         settingsNav.setQuery("");
         input?.focus();
-      }}>✕</button
+      }}
     >
+      ✕
+    </button>
   {:else if hint}
     <kbd class="hint" aria-hidden="true">Ctrl F</kbd>
   {/if}

@@ -82,8 +82,10 @@
         type="button"
         onclick={() => {
           router.go({ name: "settings" });
-        }}>Open Settings</button
-      >{/snippet}
+        }}
+      >
+        Open Settings
+      </button>{/snippet}
     <EmptyState
       title="Nothing to watch yet."
       body="Every provider is hidden. Turn one on in Settings."
@@ -95,9 +97,9 @@
            last readings stay, dimmed. -->
       <div class="offline-banner" role="status">
         <p>You're offline. Showing the last readings.</p>
-        <button type="button" class="small" onclick={() => void refreshAll()}
-          >Retry now</button
-        >
+        <button type="button" class="small" onclick={() => void refreshAll()}>
+          Retry now
+        </button>
       </div>
     {/if}
     {#if arranged.meters.length > 0}

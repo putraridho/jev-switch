@@ -516,8 +516,10 @@
     viewBox="{-box / 2} {-box / 2} {box} {box}"
     width={box}
     height={box}
-    aria-hidden="true">{@render glyph(kind, kind === "running" ? 2.6 : 4)}</svg
+    aria-hidden="true"
   >
+    {@render glyph(kind, kind === "running" ? 2.6 : 4)}
+  </svg>
 {/snippet}
 
 {#snippet controls()}
@@ -527,37 +529,47 @@
       class="icon"
       aria-label="Zoom out"
       title="Zoom out (−)"
-      onclick={zoomOut}>−</button
+      onclick={zoomOut}
     >
+      −
+    </button>
     <button
       type="button"
       class="icon"
       aria-label="Zoom in"
       title="Zoom in (+)"
-      onclick={zoomIn}>+</button
+      onclick={zoomIn}
     >
+      +
+    </button>
     <button
       type="button"
       class="icon"
       aria-label="Rotate"
       title="Rotate (R, or Shift-drag)"
-      onclick={rotate}>↻</button
+      onclick={rotate}
     >
+      ↻
+    </button>
     <button
       type="button"
       class="icon"
       aria-label="Reset view"
       title="Reset (0, or double-click)"
-      onclick={reset}>⟲</button
+      onclick={reset}
     >
+      ⟲
+    </button>
     {#if !expanded}
       <button
         type="button"
         class="icon"
         aria-label={`Open turn map, ${String(steps.length)} steps`}
         title="Open the larger map"
-        onclick={expand}>⤢</button
+        onclick={expand}
       >
+        ⤢
+      </button>
     {/if}
   </div>
 {/snippet}
@@ -600,21 +612,23 @@
             width={width - 2 * m}
             height={height - 2 * m}
           />
-          <text class="end" class:rail={!expanded} x={m + 8} y={height - m - 7}
-            >start</text
-          >
+          <text class="end" class:rail={!expanded} x={m + 8} y={height - m - 7}>
+            start
+          </text>
           <text
             class="end"
             class:rail={!expanded}
             class:live
             x={width - m - 8}
             y={height - m - 7}
-            text-anchor="end">now</text
+            text-anchor="end"
           >
+            now
+          </text>
           <g class="clusters" class:live>
             {#each drawn as d (keyOf(d.mark))}
-              <g transform="translate({f(d.at.x)} {f(d.at.y)})"
-                ><g
+              <g transform="translate({f(d.at.x)} {f(d.at.y)})">
+                <g
                   class="cluster"
                   class:hot={d.mark.kind === "running" ||
                     d.mark.kind === "failed"}
@@ -628,8 +642,8 @@
                       r={f(c.r * (expanded ? 1.2 : 1))}
                     />
                   {/each}
-                </g></g
-              >
+                </g>
+              </g>
             {/each}
           </g>
           <g class="lines" class:rail={!expanded} class:live>
@@ -663,8 +677,9 @@
               x={f(name.at.x)}
               y={f(name.at.y + 4)}
               text-anchor="middle"
-              >{name.name}<tspan class="count" dx="4">{name.count}</tspan></text
             >
+              {name.name}<tspan class="count" dx="4">{name.count}</tspan>
+            </text>
           {/each}
           {#each drawn as d (keyOf(d.mark))}
             <g
@@ -674,14 +689,17 @@
               data-kind={d.mark.kind}
               data-mark={d.mark.index}
               transform={markTransform(d)}
-              >{@render glyph(d.mark.kind, d.mark.r)}</g
             >
+              {@render glyph(d.mark.kind, d.mark.r)}
+            </g>
             {#if expanded && d.mark.steps.length >= 3 && d.mark.kind !== "running"}
               <text
                 class="count"
                 x={f(d.at.x + d.ext + 2)}
-                y={f(d.at.y - d.ext + 3)}>{d.mark.steps.length}</text
+                y={f(d.at.y - d.ext + 3)}
               >
+                {d.mark.steps.length}
+              </text>
             {/if}
           {/each}
           {#if active}
@@ -704,15 +722,19 @@
       use:placeCard={{ p: active.at, ext: active.ext }}
     >
       <div class="card-head">
-        <span class="card-title"
-          >{@render legendMark(active.mark.kind)}{card.title}</span
-        ><span class="range">{card.range}</span>
+        <span class="card-title">
+          {@render legendMark(active.mark.kind)}{card.title}
+        </span><span class="range">{card.range}</span>
       </div>
       {#if card.detail}<div class="detail">{card.detail}</div>{/if}
       <div class="meta">
         {#if card.added + card.removed > 0}{`${card.meta} · `}<span
-            class="added">{`+${String(card.added)} `}</span
-          ><span class="removed">−{card.removed}</span>{:else}{card.meta}{/if}
+            class="added"
+          >
+            {`+${String(card.added)} `}
+          </span><span class="removed">
+            −{card.removed}
+          </span>{:else}{card.meta}{/if}
       </div>
       <div class="meta">{card.phase}</div>
     </div>
@@ -769,8 +791,10 @@
           data-autofocus
           onclick={() => {
             open = false;
-          }}>Close</button
+          }}
         >
+          Close
+        </button>
       {/snippet}
     </Dialog>
   </div>

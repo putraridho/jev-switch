@@ -904,22 +904,28 @@
             aria-pressed={sendAtOn}
             onclick={() => {
               sendAtOff = sendAtOn ? m.id : null;
-            }}>Send at {limits[wait.key]}</button
+            }}
           >
+            Send at {limits[wait.key]}
+          </button>
         {/if}
         <button
           type="button"
           onclick={() => {
             void retry(m);
-          }}>Try again now</button
+          }}
         >
+          Try again now
+        </button>
         {#if setup}
           <button
             type="button"
             onclick={() => {
               router.go({ name: "settings" });
-            }}>Set up {providerName[setup.provider]}</button
+            }}
           >
+            Set up {providerName[setup.provider]}
+          </button>
         {/if}
       </div>
     {/if}
@@ -934,11 +940,11 @@
     role={latest && m.status !== "cancelled" ? "alert" : undefined}
   >
     <p class="outcome-line">
-      <span class="outcome-mark" aria-hidden="true"
-        >{m.status === "cancelled" ? "■" : "✗"}</span
-      >
-      <span class="outcome-text"
-        ><strong>{outcomeLine[m.status]}</strong>
+      <span class="outcome-mark" aria-hidden="true">
+        {m.status === "cancelled" ? "■" : "✗"}
+      </span>
+      <span class="outcome-text">
+        <strong>{outcomeLine[m.status]}</strong>
         {#if m.status === "failed"}
           {m.content || "The provider stopped answering."}
           {#if latest && chat.draft.trim() !== ""}Your message is back in the
@@ -958,8 +964,8 @@
                 : `${providerName[p.provider]}: ${p.detail}`,
             )
             .join(" · ")}
-        {/if}</span
-      >
+        {/if}
+      </span>
     </p>
     {#if latest}
       {@const other = otherProvider(m)}
@@ -970,24 +976,30 @@
             class="small"
             onclick={() => {
               void send("Continue from where you stopped.", []);
-            }}>Continue from here</button
+            }}
           >
+            Continue from here
+          </button>
         {:else}
           <button
             type="button"
             class="small first"
             onclick={() => {
               void retry(m);
-            }}>{m.status === "no_route" ? "Try again" : "Retry"}</button
+            }}
           >
+            {m.status === "no_route" ? "Try again" : "Retry"}
+          </button>
           {#if other !== null && m.status === "failed"}
             <button
               type="button"
               class="small"
               onclick={() => {
                 void retry(m, other);
-              }}>Retry on {providerName[other]}</button
+              }}
             >
+              Retry on {providerName[other]}
+            </button>
           {/if}
           {#if m.status === "no_route"}
             <button
@@ -995,8 +1007,10 @@
               class="small text"
               onclick={() => {
                 router.go({ name: "settings" });
-              }}>Set up providers</button
+              }}
             >
+              Set up providers
+            </button>
           {:else}
             <button
               type="button"
@@ -1005,8 +1019,10 @@
                 void copyText(details(m)).then((ok) => {
                   copied = ok ? m.id : null;
                 });
-              }}>{copied === m.id ? "Copied" : "Copy details"}</button
+              }}
             >
+              {copied === m.id ? "Copied" : "Copy details"}
+            </button>
           {/if}
         {/if}
       </div>
@@ -1033,8 +1049,10 @@
       aria-haspopup="dialog"
       onclick={() => {
         openSessions();
-      }}><ChatGlyph name="sidebar" /></button
+      }}
     >
+      <ChatGlyph name="sidebar" />
+    </button>
     <button
       type="button"
       class="icon-btn outlined"
@@ -1042,8 +1060,10 @@
       title="New session"
       onclick={() => {
         void newSession();
-      }}><ChatGlyph name="plus" /></button
+      }}
     >
+      <ChatGlyph name="plus" />
+    </button>
     <button
       type="button"
       class="icon-btn"
@@ -1052,8 +1072,10 @@
       aria-haspopup="dialog"
       onclick={() => {
         openSessions(true);
-      }}><ChatGlyph name="search" /></button
+      }}
     >
+      <ChatGlyph name="search" />
+    </button>
   </nav>
 
   <!-- Wide+: the sessions column. -->
@@ -1136,9 +1158,9 @@
           <!-- Opening a saved session: the same working line, in the chat it will fill. -->
           <div class="skeleton" role="status" aria-busy="true">
             <p class="loading-line" dir="auto">
-              <span class="dots" aria-hidden="true"
-                ><span></span><span></span><span></span></span
-              >
+              <span class="dots" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </span>
               Opening {openingTitle}
             </p>
             <span class="bar"></span><span class="bar"></span><span class="bar"
@@ -1148,9 +1170,9 @@
           <!-- ChatStates loading: a working line, four bars. -->
           <div class="skeleton" role="status" aria-busy="true">
             <h1 id="view-title" tabindex="-1" class="loading-line">
-              <span class="dots" aria-hidden="true"
-                ><span></span><span></span><span></span></span
-              >
+              <span class="dots" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </span>
               Starting the agent
             </h1>
             <span class="bar"></span><span class="bar"></span><span class="bar"
@@ -1175,8 +1197,10 @@
                     class="text"
                     onclick={() => {
                       suggest(text);
-                    }}><span aria-hidden="true">→</span>{text}</button
+                    }}
                   >
+                    <span aria-hidden="true">→</span>{text}
+                  </button>
                 </li>
               {/each}
             </ul>
@@ -1191,10 +1215,11 @@
             onclick={() => {
               void drawEarlier();
             }}
-            >Show earlier turns <span class="earlier-count"
-              >({shownFrom} more)</span
-            ></button
           >
+            Show earlier turns <span class="earlier-count">
+              ({shownFrom} more)
+            </span>
+          </button>
         {/if}
         {#each openingTitle === null ? shown : [] as msg, at (msg.id)}
           {@const idx = shownFrom + at}
@@ -1205,9 +1230,9 @@
                   {#each addressRuns(msg.content) as run, r (r)}{@const web =
                       run.address
                         ? webHref(run.text)
-                        : null}{#if web !== null}<WebLink href={web}
-                        >{run.text}</WebLink
-                      >{:else}{run.text}{/if}{/each}
+                        : null}{#if web !== null}<WebLink href={web}>
+                        {run.text}
+                      </WebLink>{:else}{run.text}{/if}{/each}
                 </div>
               {/if}
               {#if msg.attachments.length > 0}
@@ -1287,9 +1312,9 @@
               />
             {:else}
               <p class="choosing">
-                <span class="dots" aria-hidden="true"
-                  ><span></span><span></span><span></span></span
-                >
+                <span class="dots" aria-hidden="true">
+                  <span></span><span></span><span></span>
+                </span>
                 Choosing who answers{ready.length > 0
                   ? `: ${ready.join(", ")}`
                   : ""}
@@ -1305,10 +1330,10 @@
           </ChatTurn>
           {#if !chat.state.pending_permission}
             <p class="thinking" aria-live="off">
-              <span class="dots" aria-hidden="true"
-                ><span></span><span></span><span></span><span></span><span
-                ></span></span
-              >
+              <span class="dots" aria-hidden="true">
+                <span></span><span></span><span></span><span></span><span
+                ></span>
+              </span>
               <strong>Thinking</strong>
               {#if thinking}<em class="thought">{thinking}</em>{:else}<span
                   class="thought"
@@ -1333,11 +1358,12 @@
           onclick={() => {
             toLatest(true);
           }}
-          ><ChatGlyph name="down" />{#if follow.unseen}<span
+        >
+          <ChatGlyph name="down" />{#if follow.unseen}<span
               class="jump-dot"
               aria-hidden="true"
-            ></span>{/if}</button
-        >
+            ></span>{/if}
+        </button>
       {/if}
       <div class="measure dock-inner">
         <QueueList
@@ -1358,8 +1384,10 @@
               class="text small"
               onclick={() => {
                 router.go({ name: "overview" });
-              }}>Usage</button
+              }}
             >
+              Usage
+            </button>
           </div>
         {/if}
         {#if errorText}
@@ -1373,8 +1401,10 @@
                 class="small retry"
                 onclick={() => {
                   void submitPrompt();
-                }}>Retry</button
+                }}
               >
+                Retry
+              </button>
             {/if}
           </div>
         {/if}
@@ -1436,12 +1466,12 @@
           stale={row.usage?.stale ?? true}
           decorative
         />
-        <span class="strip-pct" class:alert={limits[row.key] !== undefined}
-          >{row.usage ? percent(row.usage.meter.used_bp) : "–"}</span
-        >
-        <span class="strip-name"
-          >{shortName[row.key] ?? providerName[row.key]}</span
-        >
+        <span class="strip-pct" class:alert={limits[row.key] !== undefined}>
+          {row.usage ? percent(row.usage.meter.used_bp) : "–"}
+        </span>
+        <span class="strip-name">
+          {shortName[row.key] ?? providerName[row.key]}
+        </span>
       </span>
     {/each}
     {#if stripMore > 0}<span class="strip-more">+{stripMore}</span>{/if}
@@ -1514,15 +1544,19 @@
       data-autofocus
       onclick={() => {
         chat.cancelQuit();
-      }}>Keep running</button
+      }}
     >
+      Keep running
+    </button>
     <button
       type="button"
       class="danger"
       onclick={() => {
         void chat.quit();
-      }}>Stop and quit</button
+      }}
     >
+      Stop and quit
+    </button>
   {/snippet}
 </Dialog>
 

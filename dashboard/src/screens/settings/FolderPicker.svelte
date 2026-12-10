@@ -64,8 +64,10 @@
           <button
             type="button"
             class="list-row dir"
-            onclick={() => void open(parent)}>‹ Up to {base(parent)}</button
+            onclick={() => void open(parent)}
           >
+            ‹ Up to {base(parent)}
+          </button>
         </li>
       {/if}
       {#each listing.dirs as dir (dir)}
@@ -73,8 +75,10 @@
           <button
             type="button"
             class="list-row dir"
-            onclick={() => void open(dir)}>{base(dir)} ›</button
+            onclick={() => void open(dir)}
           >
+            {base(dir)} ›
+          </button>
         </li>
       {/each}
     </ul>
@@ -86,8 +90,10 @@
       class="primary"
       data-autofocus
       disabled={listing === null || busy}
-      onclick={() => void use()}>Use this folder</button
+      onclick={() => void use()}
     >
+      Use this folder
+    </button>
   {/snippet}
 </Dialog>
 

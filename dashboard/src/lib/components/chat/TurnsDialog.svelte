@@ -77,16 +77,20 @@
           title="Earlier turn ([)"
           onclick={() => {
             go(-1);
-          }}>‹ Earlier</button
+          }}
         >
+          ‹ Earlier
+        </button>
         <button
           type="button"
           disabled={at >= turns.length - 1}
           title="Later turn (])"
           onclick={() => {
             go(1);
-          }}>Later ›</button
+          }}
         >
+          Later ›
+        </button>
         <button type="button" data-autofocus onclick={onclose}>Close</button>
       {/snippet}
     </Dialog>

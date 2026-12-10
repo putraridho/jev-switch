@@ -37,8 +37,10 @@
     aria-label="Sessions"
     title="Sessions"
     aria-haspopup="dialog"
-    onclick={onsessions}><ChatGlyph name="sidebar" /></button
+    onclick={onsessions}
   >
+    <ChatGlyph name="sidebar" />
+  </button>
   <div class="head-text">
     {#if started}
       <h1 id="view-title" tabindex="-1" {title} dir="auto">{title}</h1>
@@ -53,8 +55,10 @@
     aria-label="Usage and this session"
     title="Usage and this session"
     aria-haspopup="dialog"
-    onclick={onusage}><ChatGlyph name="waffle" /></button
+    onclick={onusage}
   >
+    <ChatGlyph name="waffle" />
+  </button>
 </header>
 
 <style>

@@ -31,11 +31,13 @@
   <header class="who">
     <span class="name" class:serif={role === "assistant"}>{who}</span>
     {#if model !== null || time !== null}
-      <span class="meta"
-        >{#if model}<span class="model">{model}</span
-          >{/if}{#if model && time}<span class="dot" aria-hidden="true">·</span
-          >{/if}{#if time}<span class="time">{time}</span>{/if}</span
-      >
+      <span class="meta">
+        {#if model}<span class="model">
+            {model}
+          </span>{/if}{#if model && time}<span class="dot" aria-hidden="true">
+            ·
+          </span>{/if}{#if time}<span class="time">{time}</span>{/if}
+      </span>
     {/if}
   </header>
   <div class="body" dir="auto">{@render children()}</div>

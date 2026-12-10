@@ -27,10 +27,10 @@
       {result.total === 0 ? "No results" : resultTitle(result, query)}
     </h1>
     {#if result.total > 0}
-      <span class="note"
-        >in {result.pages.length}
-        {result.pages.length === 1 ? "page" : "pages"} · change them right here</span
-      >
+      <span class="note">
+        in {result.pages.length}
+        {result.pages.length === 1 ? "page" : "pages"} · change them right here
+      </span>
     {/if}
   </div>
   <p class="sr-only" role="status">
@@ -53,15 +53,19 @@
             class="text suggestion"
             onclick={() => {
               settingsNav.setQuery(word);
-            }}>“{word}”</button
-          >{/each}.
+            }}
+          >
+            “{word}”
+          </button>{/each}.
       </p>
       <button
         type="button"
         onclick={() => {
           settingsNav.setQuery("");
-        }}>Clear search</button
+        }}
       >
+        Clear search
+      </button>
     </div>
   {:else}
     {#each result.pages as group (group.page)}
@@ -72,8 +76,10 @@
           aria-label="Open {pages[group.page].title}"
           onclick={() => {
             ongo(group.page);
-          }}>Open ›</button
+          }}
         >
+          Open ›
+        </button>
       {/snippet}
       {#snippet glyph()}<Glyph page={group.page} />{/snippet}
       <Panel title={pages[group.page].title} action={open} icon={glyph} ruled>
@@ -91,9 +97,9 @@
               }}
             >
               <span class="name"><Highlight text={item.name} {query} /></span>
-              <span class="detail"
-                ><Highlight text={item.detail} {query} /></span
-              >
+              <span class="detail">
+                <Highlight text={item.detail} {query} />
+              </span>
             </button>
           {/if}
         {/each}

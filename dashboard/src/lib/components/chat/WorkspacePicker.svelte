@@ -120,8 +120,10 @@
       class="primary"
       onclick={() => {
         void applyWorkspace(dirInput);
-      }}>Use folder</button
+      }}
     >
+      Use folder
+    </button>
   </div>
   {#if pickerError}
     <p class="error-line" role="alert">{pickerError}</p>
@@ -134,8 +136,10 @@
           class="dir up text"
           onclick={() => {
             if (listing?.parent) void browseDir(listing.parent);
-          }}><span aria-hidden="true">↑</span> Up one folder</button
+          }}
         >
+          <span aria-hidden="true">↑</span> Up one folder
+        </button>
       {/if}
       {#each listing.dirs as dir (dir)}
         <button
@@ -144,8 +148,10 @@
           title={dir}
           onclick={() => {
             void browseDir(dir);
-          }}><span class="dir-name">{folderName(dir)}</span>/</button
+          }}
         >
+          <span class="dir-name">{folderName(dir)}</span>/
+        </button>
       {/each}
     </div>
   {/if}
@@ -163,9 +169,9 @@
     <div class="picker-main">{@render pickerBody()}</div>
     <div class="picker-foot">
       <span>Agents can only touch files inside this folder.</span>
-      <button type="button" class="small text" onclick={closePicker}
-        >Close</button
-      >
+      <button type="button" class="small text" onclick={closePicker}>
+        Close
+      </button>
     </div>
   </section>
 {/if}
@@ -181,9 +187,9 @@
     <section class="picker sheet" aria-label="Choose workspace folder">
       <div class="picker-head">
         <p class="picker-title">Working folder</p>
-        <button type="button" class="small text" onclick={closePicker}
-          >Close</button
-        >
+        <button type="button" class="small text" onclick={closePicker}>
+          Close
+        </button>
       </div>
       {@render pickerBody()}
       <p class="picker-note">Agents can only touch files inside this folder.</p>

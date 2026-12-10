@@ -412,9 +412,9 @@
     <h2>Tooltip and menu</h2>
     <div class="row tall">
       <Tooltip text="Resets today at 6:40 PM">
-        {#snippet children(id)}<button type="button" aria-describedby={id}
-            >Hover or focus</button
-          >{/snippet}
+        {#snippet children(id)}<button type="button" aria-describedby={id}>
+            Hover or focus
+          </button>{/snippet}
       </Tooltip>
       <Menu
         label="Provider menu"
@@ -439,9 +439,9 @@
     </div>
     <h2>Dialogs</h2>
     <div class="row">
-      <button type="button" onclick={() => (dialog = "confirm")}
-        >Open confirm</button
-      >
+      <button type="button" onclick={() => (dialog = "confirm")}>
+        Open confirm
+      </button>
       <button type="button" onclick={() => (dialog = "info")}>Open info</button>
     </div>
     {#if dialog !== null}

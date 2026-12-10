@@ -31,27 +31,25 @@
 
 <span class="status" class:busy>
   {#if busy}
-    <span class="age busy"
-      ><span class="spinner" aria-hidden="true"></span>Refreshing…</span
-    >
+    <span class="age busy">
+      <span class="spinner" aria-hidden="true"></span>Refreshing…
+    </span>
   {:else if offline && newest !== null}
     <!-- system-state-offline-wide.png -->
-    <span class="age failed"
-      >Offline · last checked {timeOfDay(
-        newest,
-        settings.value.hour_cycle,
-      )}</span
-    >
+    <span class="age failed">
+      Offline · last checked {timeOfDay(newest, settings.value.hour_cycle)}
+    </span>
   {:else if usage.refreshFailed && newest !== null}
     <!-- states-toasts-wideplus.png: "◆ Refresh failed · Updated 2:14 PM". -->
-    <span class="age failed"
-      ><span class="diamond" aria-hidden="true"></span>Refresh failed · Updated {timeOfDay(
+    <span class="age failed">
+      <span class="diamond" aria-hidden="true"></span>Refresh failed · Updated {timeOfDay(
         newest,
         settings.value.hour_cycle,
-      )}</span
-    >
-  {:else if newest !== null}<span class="age"><Freshness atMs={newest} /></span
-    >{/if}
+      )}
+    </span>
+  {:else if newest !== null}<span class="age">
+      <Freshness atMs={newest} />
+    </span>{/if}
   {#if refresh}
     <IconButton
       label="Refresh"

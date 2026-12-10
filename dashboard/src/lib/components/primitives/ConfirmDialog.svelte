@@ -31,13 +31,17 @@
     {#if cancelLabel !== null}<button
         type="button"
         data-autofocus
-        onclick={oncancel}>{cancelLabel}</button
-      >{/if}
+        onclick={oncancel}
+      >
+        {cancelLabel}
+      </button>{/if}
     <button
       type="button"
       class="primary"
       data-autofocus={cancelLabel === null ? true : undefined}
-      onclick={onconfirm}>{confirmLabel}</button
+      onclick={onconfirm}
     >
+      {confirmLabel}
+    </button>
   {/snippet}
 </Dialog>

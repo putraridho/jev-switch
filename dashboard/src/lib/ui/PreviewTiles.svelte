@@ -31,9 +31,9 @@
   <legend>{legend}</legend>
   {#each options as option (option.value)}
     <label class="tile" class:on={value === option.value}>
-      <span class="picture" aria-hidden="true"
-        >{@render preview(option.value)}</span
-      >
+      <span class="picture" aria-hidden="true">
+        {@render preview(option.value)}
+      </span>
       <span class="choice">
         <input
           type="radio"

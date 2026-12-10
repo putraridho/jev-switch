@@ -38,13 +38,15 @@
           onchange(option.value);
         }}
       />
-      <span
-        >{option.count === undefined
+      <span>
+        {option.count === undefined
           ? option.label
           : `${option.label} `}{#if option.count !== undefined}<span
-            class="count">{option.count}</span
-          >{/if}</span
-      >
+            class="count"
+          >
+            {option.count}
+          </span>{/if}
+      </span>
     </label>
   {/each}
 </fieldset>

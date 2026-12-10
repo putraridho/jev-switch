@@ -134,15 +134,19 @@
               class="small"
               onclick={() => {
                 if (meter !== undefined) void load(meter.id, range);
-              }}>Retry</button
+              }}
             >
+              Retry
+            </button>
             <button
               type="button"
               class="small text"
               onclick={() => {
                 void copyText(words.details);
-              }}>Copy details</button
+              }}
             >
+              Copy details
+            </button>
           </div>
         </div>
       {:else if loaded.series.points.length === 0}

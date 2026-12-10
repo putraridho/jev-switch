@@ -59,11 +59,11 @@
               <Glyph {page} />
               <span class="name">{pages[page].title}</span>
               {#if result !== null}
-                {#if count > 0}<span class="hits"
-                    >{count}<span class="sr-only">
-                      {count === 1 ? "match" : "matches"}</span
-                    ></span
-                  >{/if}
+                {#if count > 0}<span class="hits">
+                    {count}<span class="sr-only">
+                      {count === 1 ? "match" : "matches"}
+                    </span>
+                  </span>{/if}
               {:else}
                 <span class="meta">
                   {#if meta.mark !== null}<StatusMark
@@ -71,8 +71,10 @@
                       label={markWords[meta.mark]}
                     />{/if}
                   {#if meta.count !== null}<span
-                      class:mono={page === "diagnostics"}>{meta.count}</span
-                    >{/if}
+                      class:mono={page === "diagnostics"}
+                    >
+                      {meta.count}
+                    </span>{/if}
                 </span>
               {/if}
             </button>

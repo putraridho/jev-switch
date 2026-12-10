@@ -232,20 +232,22 @@
         onopen(entry.path);
       }}
     >
-      <span class="session-title" dir="auto"
-        ><Highlight
+      <span class="session-title" dir="auto">
+        <Highlight
           text={entry.path === chat.state.session_path
             ? currentTitle
             : entry.title}
           query={query.trim()}
-        /></span
-      >
-      <span class="session-meta"
-        >{meta(entry)} ·
-        <span class="mono">{folderName(entry.project)}</span
-        >{#each entry.tags as tag (tag)}<span class="tag">#{tag}</span
-          >{/each}</span
-      >
+        />
+      </span>
+      <span class="session-meta">
+        {meta(entry)} ·
+        <span class="mono">
+          {folderName(entry.project)}
+        </span>{#each entry.tags as tag (tag)}<span class="tag">
+            #{tag}
+          </span>{/each}
+      </span>
     </button>
     {#if entry.pinned}<span class="pin" aria-hidden="true">◆</span>{/if}
     <span class="row-menu">
@@ -294,18 +296,20 @@
   {#if variant === "column"}
     <div class="head">
       <h2>Sessions</h2>
-      <button type="button" class="small" onclick={onnew}
-        ><span aria-hidden="true">New</span><span
+      <button type="button" class="small" onclick={onnew}>
+        <span aria-hidden="true">New</span><span
           class="hint"
-          aria-hidden="true">{chord("N")}</span
-        ><span class="visually-hidden">New session</span></button
-      >
+          aria-hidden="true"
+        >
+          {chord("N")}
+        </span><span class="visually-hidden">New session</span>
+      </button>
     </div>
   {/if}
   <div class="search">
-    <svg viewBox="0 0 16 16" aria-hidden="true"
-      ><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg
-    >
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" />
+    </svg>
     <input
       type="search"
       placeholder="Search sessions"
@@ -315,17 +319,19 @@
       bind:value={query}
       aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
     />
-    {#if query === ""}<span class="hint key" aria-hidden="true"
-        >{chord("K")}</span
-      >{:else}<button
+    {#if query === ""}<span class="hint key" aria-hidden="true">
+        {chord("K")}
+      </span>{:else}<button
         type="button"
         class="clear"
         aria-label="Clear search"
         onclick={() => {
           query = "";
           search?.focus();
-        }}>×</button
-      >{/if}
+        }}
+      >
+        ×
+      </button>{/if}
   </div>
   {#if query.trim().length > 0 && matchCount > 0}
     <p class="count" role="status">
@@ -334,11 +340,11 @@
     </p>
   {/if}
   {#if variant === "drawer"}
-    <button type="button" class="primary new" onclick={onnew}
-      >New session<span class="hint on-ink" aria-hidden="true"
-        >{chord("N")}</span
-      ></button
-    >
+    <button type="button" class="primary new" onclick={onnew}>
+      New session<span class="hint on-ink" aria-hidden="true">
+        {chord("N")}
+      </span>
+    </button>
   {/if}
   {#if !chat.historyLoaded}
     <!-- ChatStates loading: six rows of bars while the saved sessions load. -->
@@ -373,14 +379,16 @@
               }}
             >
               <span class="session-title" dir="auto">{entry.title}</span>
-              <span class="session-meta"
-                ><span
+              <span class="session-meta">
+                <span
                   class="state"
                   data-state={backgroundState(entry)}
-                  aria-hidden="true">{stateMark[backgroundState(entry)]}</span
-                >{backgroundMeta(entry)} ·
-                <span class="mono">{folderName(entry.workspace)}</span></span
-              >
+                  aria-hidden="true"
+                >
+                  {stateMark[backgroundState(entry)]}
+                </span>{backgroundMeta(entry)} ·
+                <span class="mono">{folderName(entry.workspace)}</span>
+              </span>
             </button>
           </li>
         {/each}
@@ -392,9 +400,9 @@
         <li class="item">
           <span class="session" aria-current="true">
             <span class="session-title" dir="auto">{unsaved.title}</span>
-            <span class="session-meta"
-              >{unsaved.meta} · <span class="mono">{unsaved.folder}</span></span
-            >
+            <span class="session-meta">
+              {unsaved.meta} · <span class="mono">{unsaved.folder}</span>
+            </span>
           </span>
         </li>
       </ul>
@@ -416,8 +424,10 @@
             onclick={() => {
               query = "";
               search?.focus();
-            }}>Clear</button
+            }}
           >
+            Clear
+          </button>
         </p>
       {:else if unsaved === null && chat.historyLoaded}
         <p class="note">Your first message starts a session.</p>
@@ -430,8 +440,10 @@
         use:whenSeen
         onclick={() => {
           void loadMore();
-        }}>Older sessions</button
+        }}
       >
+        Older sessions
+      </button>
     {/if}
     {#if chat.archived.length > 0 && query.trim().length === 0}
       <button
@@ -440,8 +452,10 @@
         aria-expanded={showArchived}
         onclick={() => {
           showArchived = !showArchived;
-        }}>Archived · {chat.archived.length}</button
+        }}
       >
+        Archived · {chat.archived.length}
+      </button>
       {#if showArchived}
         <ul class="history-list">
           {#each chat.archived as entry (entry.path)}
@@ -468,9 +482,9 @@
       saveTag();
     }}
   >
-    <label for="tag-input"
-      >One word, shared with the terminal's /sessions.</label
-    >
+    <label for="tag-input">
+      One word, shared with the terminal's /sessions.
+    </label>
     <input
       id="tag-input"
       type="text"
@@ -484,8 +498,10 @@
       type="button"
       onclick={() => {
         tagging = null;
-      }}>Cancel</button
+      }}
     >
+      Cancel
+    </button>
     <button type="submit" form="tag-form" class="primary">Tag</button>
   {/snippet}
 </Dialog>

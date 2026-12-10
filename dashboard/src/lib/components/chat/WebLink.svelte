@@ -28,8 +28,10 @@
   onclick={open}
   onauxclick={(event) => {
     if (event.button === 1) open(event);
-  }}>{@render children()}</a
+  }}
 >
+  {@render children()}
+</a>
 
 <style>
   .web-link {

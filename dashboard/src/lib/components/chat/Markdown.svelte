@@ -35,24 +35,31 @@
   nodes: readonly Inline[],
 )}{#each nodes as node, i (i)}{#if node.kind === "text"}{@render plainText(
         node.text,
-      )}{:else if node.kind === "code"}<code class="md-inline-code"
-        >{node.text}</code
-      >{:else if node.kind === "strong"}<strong
-        >{@render inlines(node.children)}</strong
-      >{:else if node.kind === "em"}<em>{@render inlines(node.children)}</em
-      >{:else}{@const web = webHref(node.href)}{#if web !== null}<WebLink
-          href={web}>{@render inlines(node.children)}</WebLink
-        >{:else}<span class="md-link">{@render inlines(node.children)}</span
-        >{/if}{#if plain(node.children) !== node.href}<span class="md-href"
-          >{` (${node.href})`}</span
-        >{/if}{/if}{/each}{/snippet}
+      )}{:else if node.kind === "code"}<code class="md-inline-code">
+        {node.text}
+      </code>{:else if node.kind === "strong"}<strong>
+        {@render inlines(node.children)}
+      </strong>{:else if node.kind === "em"}<em>
+        {@render inlines(node.children)}
+      </em>{:else}{@const web = webHref(node.href)}{#if web !== null}<WebLink
+          href={web}
+        >
+          {@render inlines(node.children)}
+        </WebLink>{:else}<span class="md-link">
+          {@render inlines(node.children)}
+        </span>{/if}{#if plain(node.children) !== node.href}<span
+          class="md-href"
+        >
+          {` (${node.href})`}
+        </span>{/if}{/if}{/each}{/snippet}
 
 {#snippet plainText(
   value: string,
 )}{#each addressRuns(value) as run, r (r)}{@const web = run.address
       ? webHref(run.text)
-      : null}{#if web !== null}<WebLink href={web}>{run.text}</WebLink
-      >{:else}{run.text}{/if}{/each}{/snippet}
+      : null}{#if web !== null}<WebLink href={web}>
+        {run.text}
+      </WebLink>{:else}{run.text}{/if}{/each}{/snippet}
 
 {#snippet blockList(items: readonly Block[])}
   {#each items as block, i (i)}
@@ -75,8 +82,10 @@
               void copyText(block.text).then((ok) => {
                 copied = ok ? i : null;
               });
-            }}>{copied === i ? "Copied" : "Copy"}</button
+            }}
           >
+            {copied === i ? "Copied" : "Copy"}
+          </button>
         </div>
         <pre
           class="md-code"
@@ -90,8 +99,9 @@
         <ol class="md-list ordered" start={block.start} role="list">
           {#each block.items as item, j (j)}
             <li dir="auto">
-              <span class="md-num" aria-hidden="true">{block.start + j}.</span
-              ><span class="md-item">{@render inlines(item)}</span>
+              <span class="md-num" aria-hidden="true">
+                {block.start + j}.
+              </span><span class="md-item">{@render inlines(item)}</span>
             </li>
           {/each}
         </ol>
@@ -101,17 +111,19 @@
             {@const task = taskItem(item)}
             {#if task}
               <li class="task" data-done={task.done}>
-                <span class="md-box" aria-hidden="true"
-                  >{task.done ? "☑" : "☐"}</span
-                ><span class="visually-hidden"
-                  >{task.done ? "Done:" : "To do:"}</span
-                ><span class="md-item">{@render inlines(task.rest)}</span>
+                <span class="md-box" aria-hidden="true">
+                  {task.done ? "☑" : "☐"}
+                </span><span class="visually-hidden">
+                  {task.done ? "Done:" : "To do:"}
+                </span><span class="md-item">{@render inlines(task.rest)}</span>
               </li>
             {:else}
               <li>
                 <span class="md-num" aria-hidden="true">•</span><span
-                  class="md-item">{@render inlines(item)}</span
+                  class="md-item"
                 >
+                  {@render inlines(item)}
+                </span>
               </li>
             {/if}
           {/each}
@@ -130,9 +142,9 @@
             {#each block.header.slice(1) as head, k (k)}
               <div class="md-card-row">
                 <span class="md-card-key">{@render inlines(head)}</span>
-                <span class="md-card-value"
-                  >{@render inlines(row[k + 1] ?? [])}</span
-                >
+                <span class="md-card-value">
+                  {@render inlines(row[k + 1] ?? [])}
+                </span>
               </div>
             {/each}
           </div>
