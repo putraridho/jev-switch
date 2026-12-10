@@ -1,4 +1,4 @@
-//! The live Workspace adapter: the same code the Svelte app's commands call
+//! The live Workspace adapter: the shared workspace code
 //! (`jev_chat_io::workspace`), so Flashboard reads and writes the same files: `.mcp.json` and
 //! the provider CLIs' own configs for MCP servers, the skills folders, and Claude's
 //! `settings.local.json` for permission rules. Every call blocks; the screen makes them on the

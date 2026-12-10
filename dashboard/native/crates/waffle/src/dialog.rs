@@ -9,7 +9,7 @@
 use gpui::{
     deferred, div, prelude::*, AnimationExt, AnyElement, BoxShadow, Div, FontWeight, SharedString, Stateful,
 };
-use crate::zoom::px;
+use crate::zoom::{px, Borders as _};
 
 use crate::button::{icon_label_button, Look};
 use crate::motion::Enter;
@@ -40,26 +40,60 @@ pub(crate) fn shadow(y: f32, blur: f32, alpha: f32) -> Vec<BoxShadow> {
     vec![BoxShadow::new(px(0.0), px(y), gpui::black().opacity(alpha)).blur_radius(px(blur / 2.0))]
 }
 
+/// The wide card's metrics: what differs between the design's dialogs.
+#[derive(Clone, Copy, Debug)]
+pub struct Card {
+    /// The card's width.
+    pub width: f32,
+    /// The corner radius.
+    pub radius: f32,
+    /// The gap between title, body and actions.
+    pub gap: f32,
+    /// The title's line height.
+    pub title_line: f32,
+    /// The body's line height.
+    pub body_line: f32,
+    /// The space above the actions, besides the gap.
+    pub actions_top: f32,
+    /// A 1 px rule around the card instead of the raised shadow.
+    pub ruled: bool,
+}
+
+impl Card {
+    /// "Dialog & menu · wide 1024": 400 wide, raised on a shadow.
+    pub const STANDARD: Self = Self { width: 400.0, radius: 8.0, gap: 8.0, title_line: 32.0, body_line: 20.0, actions_top: 16.0, ruled: false };
+    /// Settings' dialogs (SettingsV3 `Dialog`): 420 wide, ruled, no shadow.
+    pub const SETTINGS: Self = Self { width: 420.0, radius: 10.0, gap: 12.0, title_line: 30.0, body_line: 21.0, actions_top: 8.0, ruled: true };
+}
+
 /// `dialog` over the element it is a child of (which must be `relative`), dismissed by
 /// pressing the scrim when `on_scrim` is given.
 pub fn dialog(dialog: Dialog, compact: bool, on_scrim: Option<OnScrim>, t: &Waffle) -> impl IntoElement {
+    dialog_as(Card::STANDARD, dialog, compact, on_scrim, t)
+}
+
+/// [`dialog`] with the metrics of `card` (wide only; compact is the same for every dialog).
+pub fn dialog_as(card: Card, dialog: Dialog, compact: bool, on_scrim: Option<OnScrim>, t: &Waffle) -> impl IntoElement {
     let Dialog { title, body, actions } = dialog;
-    let card = div()
+    let wide = !compact;
+    let card_view = div()
         .id("dialog-card")
         .flex()
         .flex_col()
-        .gap(px(8.0))
-        .when(compact, |card| card.flex_1().min_w_0().p(px(16.0)))
-        .when(!compact, |card| card.flex_none().w(px(400.0)).max_w_full().p(px(24.0)))
-        .rounded(px(8.0))
+        .gap(px(if wide { card.gap } else { 8.0 }))
+        .when(compact, |c| c.flex_1().min_w_0().p(px(16.0)))
+        .when(wide, |c| c.flex_none().w(px(card.width)).max_w_full().p(px(24.0)))
+        .rounded(px(if wide { card.radius } else { 8.0 }))
         .bg(t.paper)
         .text_color(t.ink)
-        .shadow(raised_shadow())
+        .when(!(wide && card.ruled), |c| c.shadow(raised_shadow()))
+        .when(wide && card.ruled, |c| c.border_w(1.0).border_color(t.rule))
         .occlude()
         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(if compact { serif(title, 20.0, 28.0) } else { serif(title, 24.0, 32.0) })
-        .child(div().flex().flex_col().gap(px(10.0)).text_size(px(14.0)).line_height(px(20.0)).text_color(t.muted).child(body))
-        .child(actions_row(actions, compact));
+        .child(if compact { serif(title, 20.0, 28.0) } else { serif(title, 24.0, card.title_line) })
+        .child(div().flex().flex_col().gap(px(10.0)).text_size(px(14.0)).line_height(px(if wide { card.body_line } else { 20.0 })).text_color(t.muted).child(body))
+        .child(actions_row(actions, compact, if wide { card.actions_top } else { 16.0 }));
+    let card = card_view;
     let enter = Enter::Dialog;
     let card = card.with_animation("dialog-enter", enter.animation(), move |card, p| {
         card.opacity(enter.opacity(p)).relative().top(px(enter.offset(p, 0.0)))
@@ -99,6 +133,12 @@ pub fn scrim_layer(id: &'static str, content: impl IntoElement, on_scrim: Option
         .child(div().absolute().inset_0().child(content))
 }
 
+/// `content` laid over the element it is a child of and `above` px higher, so a scrim in it
+/// also covers what sits over that element (the window's header).
+pub fn lifted(above: f32, content: impl IntoElement) -> Div {
+    div().absolute().top(px(-above)).left_0().right_0().bottom_0().child(content)
+}
+
 /// A dialog's button as the frames draw it: wide, h 32, pad 0 14, 13 px medium; compact,
 /// h 40, 14 px, the full width. [`Look::Default`] is the Cancel: a 1.5 px faint border, no
 /// fill. The other looks keep their fill ([`Look::Primary`] ink, [`Look::DangerFill`] alert).
@@ -115,8 +155,8 @@ pub fn action(id: impl Into<SharedString>, label: &str, look: Look, compact: boo
     }
 }
 
-fn actions_row(actions: Vec<AnyElement>, compact: bool) -> Div {
-    let row = div().flex().gap(px(8.0)).mt(px(16.0));
+fn actions_row(actions: Vec<AnyElement>, compact: bool, top: f32) -> Div {
+    let row = div().flex().gap(px(8.0)).mt(px(top));
     if compact {
         row.flex_col_reverse().children(actions)
     } else {

@@ -9,7 +9,8 @@ use waffle::zoom::Borders;
 use waffle::px;
 use jev_usage_core::ipc::{ProviderKey, Settings, SettingsPatch, Snapshot};
 use waffle::button::{button, Look};
-use waffle::dialog::{dialog, Dialog};
+use waffle::dialog::{dialog_as, lifted, Card, Dialog};
+use waffle::fluid::header_height;
 use waffle::text::serif;
 use waffle::{Mode, Waffle};
 
@@ -397,13 +398,17 @@ impl SettingsScreen {
             .on_click(cx.listener(|screen, _, _, cx| screen.answer(false, cx)));
         let yes = full(button("dialog-yes", action, None, look, t)).on_click(cx.listener(|screen, _, _, cx| screen.answer(true, cx)));
         let dismiss = cx.entity().downgrade();
-        Some(dialog(
-            Dialog { title, body, actions: vec![cancel.into_any_element(), yes.into_any_element()] },
-            compact,
-            Some(Box::new(move |_, cx: &mut App| {
-                let _ = dismiss.update(cx, |screen, cx| screen.answer(false, cx));
-            })),
-            t,
+        Some(lifted(
+            header_height(l.class, l.short),
+            dialog_as(
+                Card::SETTINGS,
+                Dialog { title, body, actions: vec![cancel.into_any_element(), yes.into_any_element()] },
+                compact,
+                Some(Box::new(move |_, cx: &mut App| {
+                    let _ = dismiss.update(cx, |screen, cx| screen.answer(false, cx));
+                })),
+                t,
+            ),
         ))
     }
 }
@@ -421,7 +426,8 @@ impl SettingsScreen {
         self.sync_key_field(window, cx);
         if self.card_only {
             if let Some(card) = self.setup_card_alone(&t) {
-                return div().size_full().child(card).into_any_element();
+                // The design's card frames show the card alone: it covers the host's header too.
+                return div().absolute().inset_0().child(card).into_any_element();
             }
         }
         let viewport = waffle::viewport(window);

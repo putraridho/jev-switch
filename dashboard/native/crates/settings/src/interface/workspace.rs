@@ -275,9 +275,11 @@ impl Workspace {
         match (state, ws) {
             ("add", _) => self.list_mut(ws).show(Side::Add),
             ("signin", WsPage::Mcp) => self.list_mut(ws).show(Side::SignIn("linear".into())),
+            // The design removes the failing Codex server, whose row the list shows selected.
             ("remove", WsPage::Mcp) => {
-                self.show_design_detail(page);
-                self.confirm = Some(Removal::Server("github".into()));
+                const NAME: &str = "postgres-staging-read-replica-eu-west";
+                self.list_mut(ws).show(Side::Item(NAME.into()));
+                self.confirm = Some(Removal::Server(NAME.into()));
             }
             ("remove", WsPage::Skills) => {
                 self.show_design_detail(page);
@@ -1170,16 +1172,20 @@ impl SettingsScreen {
         let cancel = full(action("ws-remove-cancel", "Cancel", Look::Default, t)).on_click(self.workspace.act(|screen, _, _| screen.workspace.confirm = None));
         let yes = full(action("ws-remove-yes", label, Look::DangerFill, t)).on_click(self.workspace.act(|screen, _, cx| screen.remove_confirmed(cx)));
         let dismiss = self.workspace.this.clone();
-        Some(waffle::dialog::dialog(
-            waffle::dialog::Dialog { title: title.into(), body, actions: vec![cancel.into_any_element(), yes.into_any_element()] },
-            compact,
-            Some(Box::new(move |_, cx: &mut App| {
-                let _ = dismiss.update(cx, |screen, cx| {
-                    screen.workspace.confirm = None;
-                    cx.notify();
-                });
-            })),
-            t,
+        Some(waffle::dialog::lifted(
+            waffle::fluid::header_height(l.class, l.short),
+            waffle::dialog::dialog_as(
+                waffle::dialog::Card::SETTINGS,
+                waffle::dialog::Dialog { title: title.into(), body, actions: vec![cancel.into_any_element(), yes.into_any_element()] },
+                compact,
+                Some(Box::new(move |_, cx: &mut App| {
+                    let _ = dismiss.update(cx, |screen, cx| {
+                        screen.workspace.confirm = None;
+                        cx.notify();
+                    });
+                })),
+                t,
+            ),
         ))
     }
 

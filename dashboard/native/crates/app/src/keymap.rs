@@ -227,12 +227,20 @@ impl Shell {
 
     /// Opens the palette in `mode` with the `nth` entry highlighted, or closes it when open.
     fn toggle_palette(&mut self, mode: Mode, nth: usize, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<Palette>> {
+        self.toggle_palette_of(mode, nth, None, window, cx)
+    }
+
+    /// [`Self::toggle_palette`] over the design's sample entries for `sample` (a design frame's query), when given.
+    fn toggle_palette_of(&mut self, mode: Mode, nth: usize, sample: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<Palette>> {
         if self.layers.palette.take().is_some() {
             cx.notify();
             return None;
         }
         self.layers.sheet = None;
-        let entries = self.palette_entries(cx);
+        let entries = match sample {
+            Some(query) => command::infrastructure::fixture::palette(command::keymap(cx), query),
+            None => self.palette_entries(cx),
+        };
         let theme = self.mode;
         let palette = cx.new(|cx| Palette::open(entries, mode, theme, window, cx));
         cx.subscribe_in(&palette, window, |shell, _, event, _, cx| match event {
@@ -320,7 +328,7 @@ impl Shell {
         };
         match layer {
             Layer::Palette(query) => {
-                if let Some(palette) = self.toggle_palette(Mode::All, 0, window, cx) {
+                if let Some(palette) = self.toggle_palette_of(Mode::All, 0, Some(&query), window, cx) {
                     palette.update(cx, |palette, cx| palette.set_query(&query, window, cx));
                 }
             }

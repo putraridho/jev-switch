@@ -5,7 +5,8 @@
 use flashboard_agents::domain::agent::{Agent, AgentState, Origin};
 use gpui::{div, prelude::*, App, Context, FocusHandle, Focusable, IntoElement, Render, SharedString, Window};
 use waffle::button::Look;
-use waffle::dialog::{action, dialog, Dialog};
+use waffle::dialog::{action, overlay, raised_shadow};
+use waffle::zoom::{px, Borders as _};
 use waffle::focus::{FocusRing as _, Ring};
 use waffle::{root_font, Mode, Waffle};
 
@@ -101,7 +102,25 @@ impl Render for QuitConfirm {
             .track_focus(&self.stop)
             .focus_ring(Ring::on_paper(&t))
             .on_click(|_, _, cx| Self::stop_and_quit(cx));
-        let body = div().child(SharedString::from(self.prompt.body.clone())).into_any_element();
+        // CoverageSheets "4 · Quit while a turn runs": 400 wide, a sans title, buttons 32 high.
+        let card = div()
+            .id("quit-card")
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .w(px(400.0))
+            .max_w_full()
+            .px(px(20.0))
+            .py(px(18.0))
+            .rounded(px(8.0))
+            .bg(t.paper)
+            .border_w(1.0)
+            .border_color(t.rule)
+            .shadow(raised_shadow())
+            .child(div().text_size(px(16.0)).line_height(px(24.0)).font_weight(gpui::FontWeight::SEMIBOLD).child(SharedString::from(self.prompt.title)))
+            .child(div().text_size(px(14.0)).line_height(px(22.0)).text_color(t.muted).child(SharedString::from(self.prompt.body.clone())))
+            .child(div().flex().gap(px(8.0)).justify_end().child(keep.px(px(12.0))).child(stop.px(px(12.0))));
+        let card = div().size_full().flex().items_center().justify_center().child(card);
         let (keep_focus, stop_focus) = (self.keep.clone(), self.stop.clone());
         div()
             .id("quit-confirm")
@@ -118,7 +137,7 @@ impl Render for QuitConfirm {
                 "enter" | "space" if keep_focus.is_focused(window) => Self::keep_running(window),
                 _ => {}
             })
-            .child(dialog(Dialog { title: SharedString::from(self.prompt.title), body, actions: vec![keep.into_any_element(), stop.into_any_element()] }, false, None, &t))
+            .child(overlay("quit", card, None, 10, &t))
     }
 }
 
