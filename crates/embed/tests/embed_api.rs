@@ -21,3 +21,16 @@ fn the_session_marks_and_workspace_exports_keep_their_signatures() {
     let _: fn(&jev_embed::workspace::RuleRequest) -> Result<String, String> = jev_embed::workspace::compose_rule;
     let _: fn(&jev_embed::workspace::Places, &str, bool) -> Result<(), String> = jev_embed::workspace::set_skill_enabled;
 }
+
+#[test]
+fn an_mcp_question_can_be_read_and_answered_from_outside() {
+    let field = jev_embed::ElicitationField {
+        name: "n".into(), title: "N".into(), description: String::new(), required: true,
+        kind: jev_embed::FieldKind::Integer, default: String::new(), min: None, max: None, min_length: None, max_length: None,
+    };
+    let _: fn(&jev_embed::ElicitationField, &str) -> Result<Option<jev_embed::ElicitationValue>, String> = jev_embed::ElicitationField::parse;
+    assert_eq!(field.parse("7"), Ok(Some(jev_embed::ElicitationValue::Integer(7))));
+    let kind = jev_embed::ElicitationKind::Form(vec![field]);
+    let _ = jev_embed::ElicitationRequest { id: "1".into(), server: "s".into(), message: "m".into(), kind };
+    let _ = jev_embed::ElicitationAnswer::Accept(vec![("n".into(), jev_embed::ElicitationValue::Integer(7))]);
+}
