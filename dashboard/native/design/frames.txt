@@ -188,3 +188,34 @@ manysessions-compact-light | --chat many-sessions-drawer --theme light --size 36
 manysessions-wideplus-light | --chat many-sessions --theme light --size 1440x900
 loading-compact-light | --chat loading --theme light --size 360x760
 loading-wideplus-light | --chat loading --theme light --size 1440x900
+changes-state-clean-light | --changes clean --theme light --page chat --size 1440x900
+changes-state-clean-dark | --changes clean --theme dark --page chat --size 1440x900
+changes-state-noupstream-light | --changes noupstream --theme light --page chat --size 1440x900
+changes-state-noupstream-dark | --changes noupstream --theme dark --page chat --size 1440x900
+changes-state-detached-light | --changes detached --theme light --page chat --size 1440x900
+changes-state-detached-dark | --changes detached --theme dark --page chat --size 1440x900
+changes-state-nobase-light | --changes nobase --theme light --page chat --size 1440x900
+changes-state-nobase-dark | --changes nobase --theme dark --page chat --size 1440x900
+changes-state-merging-light | --changes merging --theme light --page chat --size 1440x900
+changes-state-merging-dark | --changes merging --theme dark --page chat --size 1440x900
+changes-state-headers-light | --changes headers --theme light --page chat --size 1440x900
+changes-state-headers-dark | --changes headers --theme dark --page chat --size 1440x900
+changes-state-huge-light | --changes huge --theme light --page chat --size 1440x900
+changes-state-huge-dark | --changes huge --theme dark --page chat --size 1440x900
+changes-state-toobig-light | --changes toobig --theme light --page chat --size 1440x900
+changes-state-toobig-dark | --changes toobig --theme dark --page chat --size 1440x900
+changes-state-gitmissing-light | --changes gitmissing --theme light --page chat --size 1440x900
+changes-state-gitmissing-dark | --changes gitmissing --theme dark --page chat --size 1440x900
+changes-state-gitfailed-light | --changes gitfailed --theme light --page chat --size 1440x900
+changes-state-gitfailed-dark | --changes gitfailed --theme dark --page chat --size 1440x900
+changes-state-notgit-light | --changes notgit --theme light --page chat --size 1440x900
+changes-state-notgit-dark | --changes notgit --theme dark --page chat --size 1440x900
+changes-state-reading-light | --changes reading --theme light --page chat --size 1440x900
+changes-state-reading-dark | --changes reading --theme dark --page chat --size 1440x900
+outcome-noroute-compact-light | --chat no-route --theme light --size 360x760
+outcome-noroute-wide-light | --chat no-route --theme light --size 1024x800
+limit-compact-light | --chat limit --theme light --size 360x760
+limit-wideplus-light | --chat limit --theme light --size 1440x900
+limit-wideplus-dark | --chat limit --theme dark --size 1440x900
+senderror-compact-light | --chat send-error --theme light --size 360x760
+senderror-wide-light | --chat send-error --theme light --size 1024x800
