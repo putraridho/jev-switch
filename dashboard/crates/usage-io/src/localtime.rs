@@ -1,4 +1,4 @@
-//! Local time for tray and notification text (DESIGN 7.8). T15 writes the body.
+//! Local time for the text the apps show: tray, notifications and the pages (DESIGN 7.8).
 
 use jev_usage_core::text::{LocalStamp, LocalTime};
 use jev_usage_core::time::UnixSeconds;

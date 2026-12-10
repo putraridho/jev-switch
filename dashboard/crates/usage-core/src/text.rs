@@ -5,8 +5,8 @@ use crate::alerts::Alert;
 use crate::ipc::{HourCycle, Snapshot};
 use crate::meter::WindowKind;
 use crate::provider::ProviderKey;
-use crate::quantity::Percent;
-use crate::time::UnixSeconds;
+use crate::quantity::{Currency, Percent};
+use crate::time::{UnixMillis, UnixSeconds};
 
 /// A wall-clock moment in the user's zone, as plain numbers.
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
@@ -201,6 +201,72 @@ pub fn tray_reset(
         date(target, target.year != current.year)
     }
 }
+/// "79.9 %": one decimal, cut, a space before the sign (the meter's detail).
+pub fn percent_detail(p: Percent) -> String {
+    let tenths = p.basis_points() / 10;
+    format!("{}.{} %", tenths / 10, tenths % 10)
+}
+
+/// The wall-clock time of an instant: "12:33" or "12:33 PM".
+pub fn time_of_day(at: UnixSeconds, local: &dyn LocalTime, hour: HourCycle) -> String {
+    clock(local.local(at), hour)
+}
+
+/// How long ago: "just now", "5m ago", "2h 05m ago", "yesterday 21:10", then a date.
+pub fn age(at: UnixMillis, now: UnixMillis, local: &dyn LocalTime, hour: HourCycle) -> String {
+    let delta = now.0.saturating_sub(at.0);
+    if delta < 60_000 {
+        return "just now".to_owned();
+    }
+    let minutes = delta / 60_000;
+    if minutes < 60 {
+        return format!("{minutes}m ago");
+    }
+    let then = local.local(at.seconds());
+    let current = local.local(now.seconds());
+    match day_number(current).saturating_sub(day_number(then)) {
+        0 => format!("{}h {:02}m ago", minutes / 60, minutes % 60),
+        1 => format!("yesterday {}", clock(then, hour)),
+        _ => format!("{} {}", date(then, then.year != current.year), clock(then, hour)),
+    }
+}
+
+/// A balance with two decimals: "$18.40", "CN¥12.00", or "12.00 balance" for another unit.
+pub fn money(micros: i64, currency: Currency) -> String {
+    let cents = micros.unsigned_abs().saturating_add(5_000) / 10_000;
+    let whole = (cents / 100).to_string();
+    let mut grouped = String::with_capacity(whole.len().saturating_add(whole.len() / 3));
+    for (index, digit) in whole.chars().enumerate() {
+        if index > 0 && whole.len().saturating_sub(index) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    let amount = format!("{grouped}.{:02}", cents % 100);
+    let sign = if micros < 0 && cents > 0 { "-" } else { "" };
+    match currency {
+        Currency::Usd => format!("{sign}${amount}"),
+        Currency::Cny => format!("{sign}CN¥{amount}"),
+        Currency::Other => format!("{sign}{amount} balance"),
+    }
+}
+
+/// A plan label as people write it: "max_5x" becomes "Max 5x", "free" becomes "Free".
+pub fn plan_name(label: &str) -> String {
+    let mut words = label.split('_').filter(|word| !word.is_empty());
+    let Some(first) = words.next() else {
+        return String::new();
+    };
+    let mut chars = first.chars();
+    let mut out: String = chars.next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+    out.push_str(chars.as_str());
+    for word in words {
+        out.push(' ');
+        out.push_str(word);
+    }
+    out
+}
+
 /// "16 Dec 12:31": always date and time.
 pub fn stale_stamp(at: UnixSeconds, local: &dyn LocalTime, hour: HourCycle) -> String {
     let s = local.local(at);

@@ -13,119 +13,28 @@ pub const MAIN_WINDOW: &str = "main";
 /// The product name: window title, tray tooltip, notifications (DESIGN 1a).
 pub const PRODUCT_NAME: &str = "Flashboard";
 
-/// The app's own private folder (settings, history, the chat's choices), created when
-/// missing; `None` when there is none to use.
-fn app_dir() -> Option<PathBuf> {
-    // `dashboard-dev` in a debug build, so a development run never shares the installed
-    // app's files (F09). Without a home, the per-user runtime folder, never a shared /tmp
-    // path another user could create first (F29).
-    let dashboard_dir = jev_usage_io::engine_bridge::dashboard_dir().or_else(|| {
-        std::env::var_os("XDG_RUNTIME_DIR")
-            .filter(|d| !d.is_empty())
-            .map(|d| PathBuf::from(d).join("jev-dashboard"))
-    })?;
-    if jev_usage_io::fsutil::ensure_private_dir(&dashboard_dir).is_err() {
-        jev_usage_io::diag::emit(jev_usage_io::diag::DiagEvent::StoreFailed {
-            error: jev_usage_core::port::StoreError::Unavailable,
-        });
-        return None;
-    }
-    Some(dashboard_dir)
-}
-
-/// Builds the service dependencies and starts the service; returns the usage signal sender
-/// when set up so the chat service can notify usage refresh on completed turns.
+/// Starts the usage service (its wiring is `jev_usage_io::wiring`) with desktop
+/// notifications, hands it to the app and forwards its snapshots to the window; returns the
+/// signal sender the chat service uses to say a turn finished.
 fn start_service(
     app: &tauri::AppHandle,
     dashboard_dir: &Path,
 ) -> Option<tokio::sync::mpsc::Sender<SourceId>> {
-    let store_path = dashboard_dir.join("history.db");
-    let settings_path = dashboard_dir.join("settings.json");
-    let usage_log = jev_usage_io::engine_bridge::usage_log_path();
-
-    let Ok(store) = jev_usage_io::store::SqliteStore::open(&store_path) else {
-        jev_usage_io::diag::emit(jev_usage_io::diag::DiagEvent::StoreFailed {
-            error: jev_usage_core::port::StoreError::Unavailable,
-        });
-        return None;
-    };
-    let store = Arc::new(store);
-    let settings = Arc::new(jev_usage_io::settings_file::JsonSettingsStore::new(
-        settings_path,
-    ));
-
     let clock: Arc<dyn jev_usage_core::time::Clock> = Arc::new(jev_usage_io::clock::SystemClock);
-    let timer: Arc<dyn jev_usage_io::timer::WallTimer> =
-        Arc::new(jev_usage_io::timer::SystemTimer::new());
-    let jitter: Arc<dyn jev_usage_io::service::Jitter> =
-        Arc::new(jev_usage_io::service::SystemJitter);
-
-    // The usage CLIs run in the app's own private folder, never wherever it was started (F28).
-    let workdir = dashboard_dir.to_path_buf();
-    let runner = Arc::new(jev_usage_io::proc::ProcRunner::system(workdir));
-    let probe: Arc<dyn jev_usage_io::probe::LoginProbe> =
-        Arc::new(jev_usage_io::probe::CliProbe::new(Arc::clone(&runner)));
-    let facts = jev_usage_io::probe::FactsCell::new(jev_usage_io::probe::LoginFacts::unknown());
-
-    let Ok(http) = jev_usage_io::http::HttpClient::new() else {
-        return None;
-    };
-    let http = Arc::new(http);
-    let keys: Arc<dyn Fn() -> jev_usage_io::secrets::KeySources + Send + Sync> =
-        Arc::new(jev_usage_io::secrets::KeySources::system);
-
-    let inputs = jev_usage_io::registry::RegistryInputs {
-        usage_log: usage_log.clone(),
-        facts: Arc::clone(&facts),
-        clock: Arc::clone(&clock),
-        runner: Arc::clone(&runner),
-        http: Arc::clone(&http),
-        keys,
-    };
-    let sources = jev_usage_io::registry::build(&inputs);
-    let backfill = jev_usage_io::registry::backfill_job(usage_log.clone(), Arc::clone(&store));
-
     let notifier: Arc<dyn jev_usage_core::port::Notifier> =
         Arc::new(crate::notifier::DesktopNotifier::new(
             Arc::new(crate::localtime::SystemLocalTime),
-            Arc::clone(&clock),
+            clock,
             Arc::new(crate::notifier::NotifyRustSink),
         ));
-
-    let (signal_tx, signal_rx) = tokio::sync::mpsc::channel::<SourceId>(64);
-    let chat_signal = signal_tx.clone();
-
-    let deps = jev_usage_io::service::ServiceDeps {
-        clock,
-        timer,
-        jitter,
-        sources,
-        probe,
-        facts,
-        store,
-        settings,
-        notifier,
-        signals: signal_rx,
-        backfill,
-    };
-
     let runtime_handle = tauri::async_runtime::handle();
-    let rt = runtime_handle.inner();
-    let handle = jev_usage_io::service::spawn(deps, rt);
-    crate::events::forward_snapshots(app.clone(), handle.subscribe());
-    app.manage(handle);
-
-    if let Some(log) = usage_log {
-        let guard = jev_usage_io::watch::watch_file(
-            &log,
-            SourceId::ClaudeGatewayLog,
-            signal_tx,
-            jev_usage_io::watch::WatchOptions::default(),
-            rt,
-        );
+    let started = jev_usage_io::wiring::start(dashboard_dir, notifier, runtime_handle.inner())?;
+    crate::events::forward_snapshots(app.clone(), started.handle.subscribe());
+    app.manage(started.handle);
+    if let Some(guard) = started.watch {
         app.manage(guard);
     }
-    Some(chat_signal)
+    Some(started.signal)
 }
 
 /// Starts the chat with the mode, Orchestrate switch and pin saved in the app's folder (in
@@ -360,7 +269,7 @@ pub fn run() {
             _ => {}
         })
         .setup(move |app| {
-            let dashboard_dir = app_dir();
+            let dashboard_dir = jev_usage_io::wiring::app_dir();
             let usage_signal = dashboard_dir
                 .as_deref()
                 .and_then(|dir| start_service(app.handle(), dir));

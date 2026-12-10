@@ -13,7 +13,7 @@ pub mod cli;
 pub mod commands;
 pub mod events;
 pub mod hardening;
-pub mod localtime;
+pub use jev_usage_io::localtime;
 pub mod login_path;
 pub mod notifier;
 pub mod tray;
