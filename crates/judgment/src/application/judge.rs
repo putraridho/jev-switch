@@ -21,7 +21,7 @@ use crate::domain::thresholds::JEV_TIMEOUT_MS;
 use crate::domain::want::Decision;
 use crate::application::ports::JevTransport;
 use jev_shared::application::host::Host;
-use crate::application::wire::{choice_question, decode_choice, decode_noul, noul_question, ChoiceAnswer};
+use crate::application::wire::{decode_choice, decode_noul, noul_question, ChoiceAnswer};
 
 /// The key a single-question call files its question under.
 const SOLO: &str = "q";
@@ -71,14 +71,6 @@ impl Router {
         self.with_jev_timeout(std::time::Duration::from_millis(ms))
     }
 
-    /// One Choice judgment over `state`. `criteria` is a JSON object mapping each
-    /// option name to its description (string, or an object with `what`/`not_for`/
-    /// `examples` when options risk confusion).
-    async fn choice(&self, state: Value, instructions: &str, criteria: Value) -> Result<ChoiceAnswer> {
-        let answers = self.ask_one(state, choice_question(instructions, criteria)).await?;
-        decode_choice(&answers, SOLO)
-    }
-
     /// One Noul (yes/no) judgment; returns P(true) in 0..=1.
     async fn noul(&self, state: Value, instructions: &str, criteria: Value) -> Result<f64> {
         self.noul_question(state, noul_question(instructions, criteria)).await
@@ -120,30 +112,8 @@ impl Router {
     /// The single routing judgment, shared by `route` (production) and `tune`
     /// (calibration) so both evaluate the exact same question.
     pub async fn classify(&self, request: &str, recent_context: &str) -> Result<ChoiceAnswer> {
-        self.choice(
-                json!({ "request": judged_text(request), "recent_context": recent_context }),
-                "What does this coding request need from the model?",
-                json!({
-                    "simple": {
-                        "what": "a direct lookup, formatting, a short edit, a factual answer, or a small self-contained snippet: a one-liner, regex, command, config file, or a short standard function (under ~20 lines) with no multi-step reasoning",
-                        "not_for": "anything needing planning, debugging across files, or tradeoff analysis; or any security-sensitive code (auth, crypto, signatures, passwords, tokens, input sanitization, injection)",
-                        "examples": ["rename a variable", "what does this flag do", "format this JSON", "write a one-line regex", "check if a string is a palindrome", "write a Dockerfile for a Node app", "find the largest file in a directory"]
-                    },
-                    "standard": {
-                        "what": "everyday coding that needs more than a short snippet but stays within one file or component: a module, class, script, middleware, CLI, tests, a small refactor, or debugging a specific error in given code",
-                        "not_for": "one-liners, lookups, or short standard functions (simple), or work spanning many files or systems, architecture, or tradeoffs (reasoning)",
-                        "examples": ["write a CLI that parses a CSV and prints a column average", "add pagination to this endpoint", "why does this async function return undefined", "write unit tests for this function"]
-                    },
-                    "reasoning": {
-                        "what": "multi-step problem solving, system design, planning, debugging across files or systems, math or logic, or tradeoff analysis",
-                        "examples": ["why does the upload hang on large files", "design the retry and backoff strategy", "refactor this module to remove the cycle"]
-                    },
-                    "unclear": {
-                        "what": "ambiguous, mixed, or under-specified; not clearly simple, standard, or reasoning"
-                    }
-                }),
-            )
-            .await
+        let answers = self.ask_one(questions::request_state(request, recent_context), questions::code_tier_question()).await?;
+        decode_choice(&answers, SOLO)
     }
 
     /// A-priori routing from the request text (+ recent context), for a request

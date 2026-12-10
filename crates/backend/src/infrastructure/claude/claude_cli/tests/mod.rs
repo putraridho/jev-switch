@@ -31,6 +31,7 @@ fn backend() -> ClaudeBackend {
         provider: ProviderId::Claude,
         env: vec![],
         allowed_tools: None,
+        builtin_tools: builtin_tools::BuiltinTools::All,
         mcp_config: None,
         mcp_name: None,
         interactive: false,

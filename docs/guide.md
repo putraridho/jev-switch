@@ -740,7 +740,7 @@ file named by `JEV_ROUTER_ENV`) or an environment variable, which wins. The exam
 need nothing to start (the Jev key is optional): `JEV_API_KEY` (or `TYPESAFE_API_KEY`),
 `JEV_PROVIDERS`, `JEV_BETA_PROVIDERS`,
 `JEV_ORCHESTRATE`, `JEV_ALLOW_CREDITS`, `JEV_TIMEOUT_MS`, `CODE_IDLE_TIMEOUT_SECS`,
-`DEEPSEEK_API_KEY`, `CODE_PERMISSION_MODE`, `CODE_ALLOWED_TOOLS`, binary paths, and more.
+`DEEPSEEK_API_KEY`, `CODE_PERMISSION_MODE`, `CODE_ALLOWED_TOOLS`, `CODE_CLAUDE_TOOLS`, binary paths, and more.
 With Gemini running through the Antigravity CLI, jev-code asks `agy -p /usage` for the quota in
 the background (no tokens, updater off, at most every five minutes); `JEV_GEMINI_USAGE=off` stops
 that.
@@ -977,6 +977,13 @@ can be asked (`-p`, piped input) Claude Code runs as plain `claude -p` with your
 denies what they do not allow itself; the denial hint goes to stderr, never into the answer.
 In an interactive session the model is told (a fixed `--append-system-prompt`) that it runs
 inside jev-code, that approvals are asked automatically, and not to suggest Claude Code UI keys.
+Claude (and DeepSeek through its CLI) is offered a lean set of built-in tools: Bash, Read,
+Edit, Write, Glob, Grep, WebFetch and WebSearch, plus AskUserQuestion when the screen can show
+it and ExitPlanMode in plan mode. Claude Code's default set adds tools that cannot work here
+(ScheduleWakeup, Workflow, ReportFindings) and others jev covers itself (Agent, beside jev's
+workers); their schemas cost about 8k tokens on every request and again in the prompt cache at
+every model switch. `CODE_CLAUDE_TOOLS=all` restores the default set; a list such as
+`Bash,Read,Edit,Write,Glob,Grep,Agent,Skill` picks your own.
 Codex, Gemini and Grok have no host approval protocol here: Codex runs in a workspace-write
 sandbox (`CODEX_SANDBOX`, never full access) and decides for itself. Use it inside a git repo.
 jev-code lets that sandbox use the network and open local ports, so `vitest`, a dev server,
