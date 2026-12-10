@@ -65,6 +65,17 @@ async fn board_answer(board: &dyn AskBoard, id: &AskId) -> crate::domain::open_a
     }
 }
 
+/// Resolves with the board's answers to the `asked` questions of `id`. An answer of another
+/// kind (an approval's) cannot settle questions, so it waits for a real one.
+async fn board_question_answers(board: &dyn AskBoard, id: &AskId, asked: usize) -> Vec<QuestionAnswer> {
+    loop {
+        if let Some(answers) = board_answer(board, id).await.question_answers(asked) {
+            return answers;
+        }
+        tokio::time::sleep(POLL).await;
+    }
+}
+
 /// Takes the question down when the answer is dropped unanswered (the CLI withdrew it, the
 /// turn stopped): whatever ends the wait, the board never keeps a question nobody waits on.
 struct Posted {
@@ -182,15 +193,7 @@ impl<U: Ui + 'static> Ui for RemoteAnswers<U> {
                     posted.settle(AnsweredBy::Terminal);
                     answers
                 }
-                answers = async {
-                    loop {
-                        if let Some(answers) = board_answer(board.as_ref(), &ask.id).await.question_answers(asked) {
-                            return answers;
-                        }
-                        // An approval's answer to a question cannot settle it: wait for a real one.
-                        tokio::time::sleep(POLL).await;
-                    }
-                } => {
+                answers = board_question_answers(board.as_ref(), &ask.id, asked) => {
                     posted.settle(AnsweredBy::Flashboard);
                     lock(&inner).questions_answered_elsewhere(&req, &answers);
                     answers
