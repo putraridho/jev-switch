@@ -1,0 +1,25 @@
+[package]
+name = "flashboard-native"
+description = "Flashboard in a native GPUI window: the shell (header, nav, window) around every screen."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "flashboard"
+path = "src/main.rs"
+test = false
+
+[lib]
+name = "flashboard_native"
+doctest = false
+
+[dependencies]
+gpui.workspace = true
+gpui_platform.workspace = true
+flashboard-waffle.workspace = true
+flashboard-agents.workspace = true
+
+[lints]
+workspace = true

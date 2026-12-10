@@ -2,7 +2,7 @@
 src/lib/ipc/bindings/
 # Build output and tool state.
 dist/
-agents/target/
+native/target/
 dist-gallery/
 node_modules/
 coverage/

@@ -1,0 +1,32 @@
+#!/bin/sh
+# Renders each design frame's state in a virtual X display (larger than the window, so it is not clamped) and saves a PNG per frame.
+# The frames and the options for each come from design/frames.txt.
+# usage: scripts/capture.sh <out-dir> [name-prefix]   (needs Xvfb, xdotool, ImageMagick's `import`, a Vulkan driver)
+set -eu
+out=${1:?out dir}
+only=${2:-}
+here=$(cd "$(dirname "$0")/.." && pwd)
+bin="$here/target/release/flashboard"
+frames="$here/design/frames.txt"
+mkdir -p "$out"
+display=:${CAPTURE_DISPLAY:-77}
+Xvfb "$display" -screen 0 1600x1000x24 -nolisten tcp >/dev/null 2>&1 &
+xvfb=$!
+trap 'kill $xvfb 2>/dev/null || true' EXIT
+sleep 1
+shot() {
+  name=$1; shift
+  DISPLAY=$display "$bin" "$@" >/dev/null 2>&1 &
+  app=$!
+  sleep "${CAPTURE_WAIT:-4}"
+  window=$(DISPLAY=$display xdotool search --sync --class flashboard | head -n 1)
+  DISPLAY=$display import -window "$window" "$out/$name.png"
+  kill $app 2>/dev/null || true
+  wait $app 2>/dev/null || true
+}
+grep -v '^#' "$frames" | while IFS='|' read -r name options; do
+  name=$(echo "$name" | tr -d ' ')
+  case $name in "$only"*) ;; *) continue ;; esac
+  # shellcheck disable=SC2086 # the options are words
+  shot "$name" $options
+done

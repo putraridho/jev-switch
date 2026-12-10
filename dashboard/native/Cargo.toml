@@ -1,0 +1,25 @@
+# Flashboard, native: the whole app in GPUI. Its own workspace because GPUI 0.3 needs a newer
+# Rust than the root workspace pins (see README). The usage and chat backends are the same
+# crates the Tauri app uses, by path.
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["x11", "wayland"] }
+flashboard-waffle = { path = "crates/waffle" }
+flashboard-agents = { path = "crates/agents" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[profile.release]
+debug = false

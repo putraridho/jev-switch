@@ -1,0 +1,18 @@
+[package]
+name = "flashboard-agents"
+description = "Flashboard's agents monitor: every running agent at once (the Chat rail and peek, and the Agents board)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "flashboard_agents"
+doctest = false
+
+[dependencies]
+gpui.workspace = true
+flashboard-waffle.workspace = true
+
+[lints]
+workspace = true

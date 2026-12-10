@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **A preview of the agents monitor, in a native window.** `flashboard-agents` shows every running agent at once: a rail grouped into Waiting for you, Working and Stopped, a wide peek that answers a question or an approval without leaving the chat you have open, and an overview board of every agent as a card. Ctrl J opens the next agent waiting (and sends what you typed), Alt A / Alt D allow or deny, ↑ ↓ and Enter move through the rail, Esc closes the peek and Ctrl ⇧ A toggles the board. It is built with GPUI from the Waffle design, light and dark; for now it shows the design's sample agents, and live agents come next.
+- **Flashboard is moving to a native Rust app.** `flashboard` (in `dashboard/native`, built with GPUI) opens the new window page by page, drawn from the Waffle design; the web app stays until every page has moved. First come Chat and Agents: every running agent at once, in a rail grouped into Waiting for you, Working and Stopped, a wide peek that answers a question or an approval without leaving the chat you have open, and an overview board of every agent as a card with its state in the card's notched corner. Ctrl J opens the next agent waiting (and sends what you typed), Alt A / Alt D allow or deny, ↑ ↓ and Enter move through the rail, Esc closes the peek and Ctrl ⇧ A toggles the board. For now it shows sample agents; live ones come next.
 
 ## 0.5.10
 

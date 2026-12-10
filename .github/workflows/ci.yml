@@ -32,20 +32,20 @@ jobs:
       pty: ${{ steps.scope.outputs.pty }}
       ui: ${{ steps.scope.outputs.ui }}
       screens: ${{ steps.scope.outputs.screens }}
-      agents: ${{ steps.scope.outputs.agents }}
+      native: ${{ steps.scope.outputs.native }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - id: scope
         run: |
-          full=1 engine='' flashboard='' ui=1 pty=1 screens=1 agents=1
+          full=1 engine='' flashboard='' ui=1 pty=1 screens=1 native=1
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             eval "$(python3 -I scripts/gate_scope.py --ci)"
           fi
           if [ "$full" = 1 ] || [ -n "$flashboard" ]; then flashboard=1; else flashboard=0; fi
-          if [ "$full" = 1 ]; then agents=1; fi
-          printf 'full=%s\nflashboard=%s\npty=%s\nui=%s\nscreens=%s\nagents=%s\n' "$full" "$flashboard" "$pty" "$ui" "$screens" "$agents" | tee -a "$GITHUB_OUTPUT"
+          if [ "$full" = 1 ]; then native=1; fi
+          printf 'full=%s\nflashboard=%s\npty=%s\nui=%s\nscreens=%s\nnative=%s\n' "$full" "$flashboard" "$pty" "$ui" "$screens" "$native" | tee -a "$GITHUB_OUTPUT"
       - run: scripts/check.sh
         env:
           JEV_CHECK_STEPS: scripts
@@ -110,23 +110,23 @@ jobs:
           version: 1
       - run: scripts/check.sh
 
-  # The agents monitor (dashboard/agents): its own workspace, on the toolchain its
+  # Flashboard native (dashboard/native, GPUI): its own workspace, on the toolchain its
   # rust-toolchain.toml names (rustup installs it on first use).
-  agents:
-    name: flashboard agents monitor (GPUI, ubuntu-latest)
+  native:
+    name: flashboard native (GPUI, ubuntu-latest)
     needs: scope
-    if: needs.scope.outputs.agents == '1'
+    if: needs.scope.outputs.native == '1'
     runs-on: ubuntu-latest
     env:
       JEV_CHECK_SCOPE: ${{ github.event_name == 'pull_request' && 'ci' || '' }}
-      JEV_CHECK_STEPS: agents
+      JEV_CHECK_STEPS: native
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: ./.github/actions/rust
         with:
-          key: agents
+          key: native
       - uses: awalsh128/cache-apt-pkgs-action@v1
         with:
           packages: libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev libx11-xcb-dev libxcb1-dev

@@ -1,0 +1,58 @@
+//! Opening the window: fonts, keys, a 1440 × 900 window (the size every number in the specs
+//! is given at) and the shell inside it.
+
+use flashboard_agents::application::ports::{AgentControl, AgentSource};
+use flashboard_agents::interface::screen::{self as agents, AgentsScreen, Start};
+use gpui::{prelude::*, px, App, Bounds, Focusable, WindowBounds, WindowOptions};
+use waffle::{fonts, Mode};
+
+use crate::nav::{Page, Section};
+use crate::shell::Shell;
+
+/// What the window shows first.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Opening {
+    /// The page.
+    pub page: Page,
+    /// Where the agents monitor starts.
+    pub agents: Start,
+}
+
+/// The app's id on Linux (the window class) and its title.
+pub const APP_ID: &str = "flashboard";
+
+/// Opens the Flashboard window.
+pub fn open(
+    cx: &mut App,
+    source: Box<dyn AgentSource>,
+    control: Box<dyn AgentControl>,
+    mode: Option<Mode>,
+    opening: Opening,
+) -> gpui::Result<()> {
+    fonts::load(cx)?;
+    agents::bind_keys(cx);
+    let bounds = Bounds::centered(None, gpui::size(px(1440.0), px(900.0)), cx);
+    cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            app_id: Some(APP_ID.to_owned()),
+            ..Default::default()
+        },
+        move |window, cx| {
+            let start = match opening.page {
+                Page::Agents => Start::Board,
+                _ => opening.agents,
+            };
+            let agents = cx.new(|cx| AgentsScreen::new(source, control, mode, start, cx));
+            let focus = agents.focus_handle(cx);
+            let shell = cx.new(|cx| Shell::new(Section::of(opening.page), agents, mode, cx));
+            match Section::of(opening.page) {
+                Section::Monitor => window.focus(&focus, cx),
+                _ => window.focus(&shell.focus_handle(cx), cx),
+            }
+            shell
+        },
+    )
+    .detach_and_log_err(cx);
+    Ok(())
+}

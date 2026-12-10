@@ -1,0 +1,8 @@
+# The frames the native app is compared against: the PNG name in this folder, then the
+# `flashboard` options that put the window in that state. scripts/capture.sh reads this.
+01-rail-peek-dark | --theme dark --page chat --peek 2
+02-board-dark | --theme dark --page agents
+03-approval-dark | --theme dark --page chat --peek 1
+04-rail-peek-light | --theme light --page chat --peek 2
+05-board-light | --theme light --page agents
+06-approval-light | --theme light --page chat --peek 1
