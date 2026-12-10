@@ -1,9 +1,11 @@
 //! The segmented control: a chip track with one paper segment chosen (zoom, clock, filters).
+//! Each segment is a tab stop; Space or Enter chooses the focused one.
 
 use std::rc::Rc;
 
 use gpui::{div, prelude::*, px, App, Div, FontWeight, SharedString, Window};
 
+use crate::focus::{focusable, Ring, Tints};
 use crate::theme::{face, Waffle};
 
 /// Picks the segment at an index.
@@ -23,6 +25,9 @@ pub struct SegLook {
 /// Segments labelled `items`, `chosen` on paper; pressing one calls `choose` with its index.
 pub fn seg(id: &str, items: &[&str], chosen: usize, look: SegLook, choose: Choose, t: &Waffle) -> Div {
     let height = look.height.unwrap_or(32.0);
+    let pressed = Tints::of(t).pressed;
+    // The track shows through a segment that isn't chosen, so the ring's gap is the track's.
+    let ring = Ring::on(t.chip, t.ink);
     div()
         .flex()
         .flex_none()
@@ -34,8 +39,7 @@ pub fn seg(id: &str, items: &[&str], chosen: usize, look: SegLook, choose: Choos
         .children(items.iter().enumerate().map(|(index, label)| {
             let on = index == chosen;
             let choose = Rc::clone(&choose);
-            div()
-                .id(SharedString::from(format!("{id}-{index}")))
+            focusable(div().id(SharedString::from(format!("{id}-{index}"))), ring)
                 .flex()
                 .items_center()
                 .justify_center()
@@ -48,7 +52,7 @@ pub fn seg(id: &str, items: &[&str], chosen: usize, look: SegLook, choose: Choos
                 .when(look.full, |s| s.flex_1())
                 .when(look.mono, |s| s.font_family(face::MONO))
                 .when(on, |s| s.bg(t.paper).text_color(t.ink).font_weight(FontWeight::SEMIBOLD).border_1().border_color(t.rule))
-                .when(!on, |s| s.text_color(t.muted).hover(|s| s.text_color(t.ink)))
+                .when(!on, |s| s.text_color(t.muted).hover(|s| s.text_color(t.ink)).active(move |s| s.text_color(t.ink).bg(pressed)))
                 .on_click(move |_, window, cx| choose(index, window, cx))
                 .child((*label).to_owned())
         }))

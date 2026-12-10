@@ -3,15 +3,19 @@
 //! The text and its edits live in [`buffer::Buffer`]; this is the view and the platform glue.
 //! The caller draws the box around it and listens for [`FieldEvent`]s.
 
+pub mod area;
 pub mod buffer;
+pub mod edit;
+pub mod lines;
+mod paint;
 
 use std::ops::Range;
 
 use gpui::{
-    div, fill, point, prelude::*, px, relative, size, App, Bounds, ClipboardItem, Context, CursorStyle,
+    div, point, prelude::*, px, relative, App, Bounds, ClipboardItem, Context, CursorStyle,
     ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
     GlobalElementId, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, PaintQuad, Pixels, Point,
-    ShapedLine, SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window,
+    ShapedLine, SharedString, Style, UTF16Selection, Window,
 };
 
 use crate::theme::{Mode, Waffle};
@@ -33,6 +37,7 @@ pub const CONTEXT: &str = "WaffleField";
 
 /// Binds the text field's keys (⌘ on macOS, Ctrl elsewhere).
 pub fn bind_keys(cx: &mut App) {
+    area::bind_keys(cx);
     let c = Some(CONTEXT);
     cx.bind_keys([
         KeyBinding::new("backspace", Backspace, c),
@@ -342,41 +347,20 @@ impl Element for Line {
         let style = window.text_style();
         let empty = field.buffer.text().is_empty();
         let shown: SharedString = if empty { field.placeholder.clone() } else { field.buffer.text().to_owned().into() };
-        let run = TextRun {
-            len: shown.len(),
-            font: style.font(),
-            color: if empty { t.faint } else { t.ink },
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
-        let runs = match field.buffer.marked() {
-            Some(marked) if !empty => [
-                TextRun { len: marked.start, ..run.clone() },
-                TextRun {
-                    len: marked.end - marked.start,
-                    underline: Some(UnderlineStyle { color: Some(run.color), thickness: px(1.0), wavy: false }),
-                    ..run.clone()
-                },
-                TextRun { len: shown.len() - marked.end, ..run },
-            ]
-            .into_iter()
-            .filter(|r| r.len > 0)
-            .collect(),
-            _ => vec![run],
-        };
+        let marked = if empty { None } else { field.buffer.marked() };
+        let runs = paint::runs(shown.len(), marked, if empty { t.faint } else { t.ink }, style.font());
         let font_size = style.font_size.to_pixels(window.rem_size());
         let line = window.text_system().shape_line(shown, font_size, &runs, None);
         let selected = field.buffer.selected();
         let (caret, selection) = if empty || selected.is_empty() {
             let x = if empty { px(0.0) } else { line.x_for_index(field.buffer.caret()) };
-            (Some(fill(Bounds::new(point(bounds.left() + x, bounds.top() + px(2.0)), size(px(1.0), bounds.size.height - px(4.0))), t.ink)), None)
+            (Some(paint::caret(point(bounds.left() + x, bounds.top()), bounds.size.height, &t)), None)
         } else {
             let corners = Bounds::from_corners(
                 point(bounds.left() + line.x_for_index(selected.start), bounds.top()),
                 point(bounds.left() + line.x_for_index(selected.end), bounds.bottom()),
             );
-            (None, Some(fill(corners, t.ink.opacity(0.16))))
+            (None, Some(paint::selection(corners, &t)))
         };
         Shaped { line: Some(line), caret, selection }
     }

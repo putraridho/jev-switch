@@ -1,0 +1,240 @@
+//! Paints a [`DrawList`] with GPUI quads and shaped text, in one pass.
+//!
+//! GPUI snaps every quad to whole device pixels, so a dot smaller than a pixel would vanish
+//! or flicker as it moves. The painter snaps each dot itself and gives the snapped box the
+//! same coverage the exact dot would have (opacity times area), so the field keeps its
+//! brightness and does not shimmer.
+
+use std::sync::Arc;
+
+use gpui::{
+    font, point, px, quad, size, App, PathBuilder, Bounds, BorderStyle, Font, FontStyle, FontWeight, Hsla, Pixels, Point, Rgba, ShapedLine,
+    SharedString, TextAlign, TextRun, Window,
+};
+use waffle::theme::face;
+
+use crate::application::Measure;
+use crate::domain::draw::{Blend, DrawList, Face, Mark};
+
+/// The most labels kept shaped between frames (a scene has a dozen).
+const SHAPED_CAP: usize = 64;
+
+#[derive(Clone, Debug, PartialEq)]
+struct TextKey {
+    text: Arc<str>,
+    face: Face,
+    size: u32,
+    color: u32,
+}
+
+/// Paints draw lists. Holds the palette and the labels it has shaped, so a frame that shows
+/// the same labels shapes nothing.
+pub struct Painter {
+    palette: Vec<Hsla>,
+    rgb: Vec<[f32; 3]>,
+    shaped: Vec<(TextKey, ShapedLine)>,
+    widths: Vec<(Arc<str>, Face, u32, f32)>,
+}
+
+impl Painter {
+    /// A painter for `palette` (a draw list's `ink` indexes it).
+    pub fn new(palette: Vec<Hsla>) -> Self {
+        let rgb = palette.iter().map(|&c| to_rgb(c)).collect();
+        Self { palette, rgb, shaped: Vec::new(), widths: Vec::new() }
+    }
+
+    /// The palette as red, green, blue (0 to 1), for the light pass.
+    pub fn rgb(&self) -> &[[f32; 3]] {
+        &self.rgb
+    }
+
+    /// Changes the palette (a theme change).
+    pub fn set_palette(&mut self, palette: Vec<Hsla>) {
+        if palette != self.palette {
+            self.rgb = palette.iter().map(|&c| to_rgb(c)).collect();
+            self.palette = palette;
+            self.shaped.clear();
+        }
+    }
+
+    /// Paints `list` with its (0, 0) at `origin`.
+    pub fn paint(&mut self, list: &DrawList, origin: Point<Pixels>, window: &mut Window, cx: &mut App) {
+        let scale = window.scale_factor();
+        let device = 1.0 / scale;
+        let (ox, oy) = (f32::from(origin.x), f32::from(origin.y));
+        let transparent = Hsla::transparent_black();
+        let lifted = list.lift.len() == list.len();
+        for i in 0..list.len() {
+            let Some(&base) = self.palette.get(list.ink[i] as usize) else { continue };
+            let base = match (lifted, list.blend[i]) {
+                (true, Blend::Add) => lift(self.rgb[list.ink[i] as usize], list.lift[i]),
+                _ => base,
+            };
+            let (cx_, cy_, s) = (ox + list.x[i], oy + list.y[i], list.size[i]);
+            let mut alpha = list.alpha[i];
+            match list.mark[i] {
+                Mark::Ring => {
+                    let (b, w) = snapped(cx_, cy_, s, scale);
+                    let line = (list.stroke[i] * scale).max(0.01);
+                    let drawn = line.round().max(1.0);
+                    alpha *= (line / drawn).min(1.0) * coverage(s * scale, w);
+                    let r = px(s / 2.0);
+                    window.paint_quad(quad(b, r, transparent, px(drawn * device), with_alpha(base, alpha), BorderStyle::Solid));
+                }
+                Mark::Triangle => {
+                    let mut path = PathBuilder::fill();
+                    path.move_to(point(px(cx_), px(cy_ - 1.2 * s)));
+                    path.line_to(point(px(cx_ + 1.1 * s), px(cy_ + 0.8 * s)));
+                    path.line_to(point(px(cx_ - 1.1 * s), px(cy_ + 0.8 * s)));
+                    path.close();
+                    if let Ok(path) = path.build() {
+                        window.paint_path(path, with_alpha(base, alpha));
+                    }
+                }
+                mark => {
+                    let (b, w) = snapped(cx_, cy_, s, scale);
+                    alpha *= coverage(s * scale, w);
+                    let r = if mark == Mark::Disc && w > 1.5 { px(w * device / 2.0) } else { px(0.0) };
+                    window.paint_quad(quad(b, r, with_alpha(base, alpha), px(0.0), transparent, BorderStyle::Solid));
+                }
+            }
+        }
+        for t in &list.texts {
+            let Some(&base) = self.palette.get(t.ink as usize) else { continue };
+            let color = with_alpha(base, t.alpha);
+            let key = TextKey { text: t.text.clone(), face: t.face, size: t.size.to_bits(), color: pack(color) };
+            let line = match self.shaped.iter().position(|(k, _)| *k == key) {
+                Some(found) => &self.shaped[found].1,
+                None => {
+                    if self.shaped.len() >= SHAPED_CAP {
+                        self.shaped.clear();
+                    }
+                    let shaped = shape(window, &t.text, t.face, t.size, color);
+                    self.shaped.push((key, shaped));
+                    &self.shaped[self.shaped.len() - 1].1
+                }
+            };
+            let height = line.ascent + line.descent;
+            let at = point(px(ox + t.x), px(oy + t.y) - line.ascent);
+            // A paint error only means a glyph could not be rasterised; the frame goes on.
+            line.paint(at, height, TextAlign::Left, None, window, cx).ok();
+        }
+    }
+
+    /// A [`Measure`] backed by this painter's width cache and `window`'s text system.
+    pub fn measure<'a>(&'a mut self, window: &'a Window) -> impl Measure + 'a {
+        Measurer { painter: self, window }
+    }
+}
+
+struct Measurer<'a> {
+    painter: &'a mut Painter,
+    window: &'a Window,
+}
+
+impl Measure for Measurer<'_> {
+    fn width(&mut self, text: &str, face: Face, size: f32) -> f32 {
+        let bits = size.to_bits();
+        let widths = &mut self.painter.widths;
+        if let Some((_, _, _, w)) = widths.iter().find(|(t, f, s, _)| &**t == text && *f == face && *s == bits) {
+            return *w;
+        }
+        let w = f32::from(shape(self.window, text, face, size, Hsla::black()).width);
+        if widths.len() >= SHAPED_CAP {
+            widths.clear();
+        }
+        widths.push((Arc::from(text), face, bits, w));
+        w
+    }
+}
+
+fn shape(window: &Window, text: &str, face: Face, size: f32, color: Hsla) -> ShapedLine {
+    let run = TextRun { len: text.len(), font: font_of(face), color, background_color: None, underline: None, strikethrough: None };
+    window.text_system().shape_line(SharedString::from(text.to_owned()), px(size), &[run], None)
+}
+
+fn font_of(face: Face) -> Font {
+    let (family, weight, style) = match face {
+        Face::SansMedium => (face::SANS, FontWeight::MEDIUM, FontStyle::Normal),
+        Face::Serif => (face::SERIF, FontWeight::NORMAL, FontStyle::Normal),
+        Face::SerifItalic => (face::SERIF, FontWeight::NORMAL, FontStyle::Italic),
+        Face::Mono => (face::MONO, FontWeight::NORMAL, FontStyle::Normal),
+    };
+    let mut f = font(family);
+    f.weight = weight;
+    f.style = style;
+    f
+}
+
+/// The box a dot of diameter `s` centred at (`x`, `y`) covers once snapped to device pixels
+/// (at least one), and its width in device pixels.
+#[inline]
+fn snapped(x: f32, y: f32, s: f32, scale: f32) -> (Bounds<Pixels>, f32) {
+    let half = s * scale / 2.0;
+    let (dx, dy) = (x * scale, y * scale);
+    let mut l = (dx - half).round();
+    let mut r = (dx + half).round();
+    if r <= l {
+        l = dx.floor();
+        r = l + 1.0;
+    }
+    let mut t = (dy - half).round();
+    let mut b = (dy + half).round();
+    if b <= t {
+        t = dy.floor();
+        b = t + 1.0;
+    }
+    let inv = 1.0 / scale;
+    (Bounds { origin: point(px(l * inv), px(t * inv)), size: size(px((r - l) * inv), px((b - t) * inv)) }, r - l)
+}
+
+/// How much opacity a dot `exact` device pixels across keeps when drawn `drawn` across: the
+/// ratio of the areas, so a sub-pixel dot is a faint pixel rather than a bright one.
+#[inline]
+fn coverage(exact: f32, drawn: f32) -> f32 {
+    let k = exact / drawn.max(1.0);
+    (k * k).min(1.0)
+}
+
+fn to_rgb(c: Hsla) -> [f32; 3] {
+    let c = Rgba::from(c);
+    [c.r, c.g, c.b]
+}
+
+/// A palette colour with light added under it, as an opaque colour.
+#[inline]
+fn lift(c: [f32; 3], under: [f32; 3]) -> Hsla {
+    Rgba { r: (c[0] + under[0]).min(1.0), g: (c[1] + under[1]).min(1.0), b: (c[2] + under[2]).min(1.0), a: 1.0 }.into()
+}
+
+#[inline]
+fn with_alpha(mut c: Hsla, a: f32) -> Hsla {
+    c.a *= a.clamp(0.0, 1.0);
+    c
+}
+
+fn pack(c: Hsla) -> u32 {
+    let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+    (q(c.h) << 24) | (q(c.s) << 16) | (q(c.l) << 8) | q(c.a)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tiny_dots_keep_their_coverage() {
+        let (b, w) = snapped(10.3, 10.3, 0.5, 1.0);
+        assert_eq!(w, 1.0);
+        assert_eq!(f32::from(b.size.width), 1.0);
+        assert!((coverage(0.5, w) - 0.25).abs() < 1e-6);
+        assert_eq!(coverage(3.0, 3.0), 1.0);
+    }
+
+    #[test]
+    fn snaps_to_device_pixels_on_hidpi() {
+        let (b, w) = snapped(10.0, 10.0, 3.0, 2.0);
+        assert_eq!(w, 6.0);
+        assert_eq!((f32::from(b.origin.x), f32::from(b.size.width)), (8.5, 3.0));
+    }
+}

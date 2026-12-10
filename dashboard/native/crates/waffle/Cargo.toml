@@ -14,5 +14,8 @@ doctest = false
 gpui.workspace = true
 unicode-segmentation.workspace = true
 
+[dev-dependencies]
+gpui_platform.workspace = true
+
 [lints]
 workspace = true

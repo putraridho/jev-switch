@@ -36,13 +36,19 @@ pub fn clamp_vw(min: f32, vw: f32, offset: f32, max: f32, width: f32) -> f32 {
 }
 
 /// The page's side padding, which the header shares: 16 at 583 px and under, 48 at 1024, 72
-/// from 1362.
+/// from 1362, on whole pixels as the design draws it (39 at 899, 66 at 1280).
 pub fn page_padding(width: f32) -> f32 {
-    clamp_vw(16.0, 7.2, -26.0, 72.0, width)
+    clamp_vw(16.0, 7.2, -26.0, 72.0, width).round()
 }
 
 /// The widest the content gets (1440 with its padding); wider windows centre it.
 pub const CONTENT_MAX: f32 = 1296.0;
+
+/// The distance from the window's side to the content: the page's padding, or more once the
+/// content is capped and centred (312 at 1920). The header aligns to the same edges.
+pub fn content_edge(width: f32) -> f32 {
+    page_padding(width).max((width - CONTENT_MAX) / 2.0)
+}
 
 /// A short window (560 px tall or less) tightens its vertical rhythm.
 pub fn is_short(height: f32) -> bool {
@@ -70,8 +76,13 @@ mod tests {
     }
 
     #[test]
+    fn wide_windows_centre_the_content() {
+        assert_eq!([content_edge(1024.0), content_edge(1440.0), content_edge(1920.0)], [48.0, 72.0, 312.0]);
+    }
+
+    #[test]
     fn the_padding_follows_the_rules_table() {
-        let at = |w: f32| page_padding(w).round();
-        assert_eq!([at(320.0), at(583.0), at(720.0), at(1024.0), at(1280.0), at(1440.0)], [16.0, 16.0, 26.0, 48.0, 66.0, 72.0]);
+        let at = page_padding;
+        assert_eq!([at(320.0), at(583.0), at(720.0), at(899.0), at(1024.0), at(1280.0), at(1440.0)], [16.0, 16.0, 26.0, 39.0, 48.0, 66.0, 72.0]);
     }
 }

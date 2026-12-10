@@ -6,22 +6,28 @@
 //! unavailable hatch, the safe polygon) is plain arithmetic in [`geometry`], tested without a
 //! window; the GPUI pieces only paint what it returns.
 
+pub mod approval;
 pub mod button;
 pub mod dialog;
 pub mod field;
 pub mod fluid;
+pub mod focus;
 pub mod fonts;
 pub mod geometry;
 pub mod hatch;
 pub mod hit;
 pub mod icon;
 pub mod menu;
+pub mod motion;
 pub mod notch;
 pub mod seg;
+pub mod sheet;
+pub mod split;
 pub mod switch;
 pub mod tag;
 pub mod text;
 pub mod theme;
+pub mod toast;
 
 pub use theme::{face, root_font, Mode, Waffle};
 

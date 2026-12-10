@@ -1,7 +1,12 @@
 //! The Waffle Design System's tokens, by name (the spec's "Colour and type"). Code uses the
 //! names; the hex values live only here.
 
+use std::sync::LazyLock;
+
 use gpui::{font, rgb, rgba, Font, FontFallbacks, Hsla, Window, WindowAppearance};
+
+/// Each mode's tokens, converted to `Hsla` once: every view asks for them every frame.
+static TOKENS: LazyLock<[Waffle; 2]> = LazyLock::new(|| [Waffle::build(Mode::Light), Waffle::build(Mode::Dark)]);
 
 /// Light or dark.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -76,7 +81,16 @@ pub struct Waffle {
 
 impl Waffle {
     /// The tokens for `mode`.
+    #[inline]
     pub fn new(mode: Mode) -> Self {
+        match mode {
+            Mode::Light => TOKENS[0],
+            Mode::Dark => TOKENS[1],
+        }
+    }
+
+    /// The tokens for `mode`, from their hex values.
+    fn build(mode: Mode) -> Self {
         let c = |hex: u32| -> Hsla { rgb(hex).into() };
         let a = |hex: u32| -> Hsla { rgba(hex).into() };
         match mode {
@@ -167,4 +181,18 @@ pub mod face {
     pub const SERIF: &str = "Instrument Serif";
     /// The state marks (◆ ● ✓ ✗ → ▸ ⇧ ↵), which the faces above do not carry.
     pub const MARKS: &str = "Waffle Marks";
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_kept_tokens_are_each_modes_own() {
+        for mode in [Mode::Light, Mode::Dark] {
+            let (kept, built) = (Waffle::new(mode), Waffle::build(mode));
+            assert_eq!(kept.mode, mode);
+            assert_eq!((kept.paper, kept.ink, kept.sheet), (built.paper, built.ink, built.sheet));
+        }
+    }
 }
