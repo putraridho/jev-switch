@@ -10,4 +10,4 @@ doctest = false
 
 [dependencies]
 serde_json = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["net"] }

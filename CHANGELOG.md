@@ -4,6 +4,10 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.44.1
+
+- **Dependencies are on their latest versions.** reqwest 0.13 (rustls with the system certificate verifier), toml 1.2, rustyline 19 and the rest of the Rust crates; nothing changes in how jev-code behaves.
+
 ## 1.44.0
 
 - **Claude's questions to you show as a card.** When Claude asks you to choose with its `AskUserQuestion` tool, the full-screen UI shows the question with numbered options and an "Other…" row for your own text: press a number, or use the arrows and Enter; for several choices, Space toggles and Enter sends; Esc skips. Permission modes never answer for you. Where nobody can answer (the classic UI, `jev-acp`, workers, `-p`), the tool stays off as before.

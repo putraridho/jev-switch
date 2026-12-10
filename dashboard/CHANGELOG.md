@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.5.10
+
+- **Dependencies are on their latest versions.** Tauri 2.13, Svelte 5.60, Vite 8.4 and the rest of the frontend and Rust packages; TypeScript 7 now type-checks the app. Nothing changes in how Flashboard behaves.
+
 ## 0.5.9
 
 - **The chat you have open is listed under Working too.** Sessions listed only the chats left running behind; the open one stayed in its day group even while its turn ran, so with two chats working only one showed as working. Every chat with a turn running is now under Working, the open one first and marked as current, and moves back to its day when the turn ends.
