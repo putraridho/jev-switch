@@ -223,8 +223,9 @@ pub fn big(value: &str, unit: &str, size: f32, alert: bool, t: &Tokens) -> Div {
         .gap(px(8.0))
         .child(serif(value.to_owned(), size, size).text_color(if alert { t.alert } else { t.ink }).whitespace_nowrap())
         .when(!unit.is_empty(), |row| {
-            // DM Sans 13 sits on the serif's baseline about a fifth of the size up.
-            row.child(div().pb(px(size * 0.08)).text_size(px(13.0)).text_color(t.muted).child(unit.to_owned()))
+            // DM Sans 13 sits on the serif's baseline: its box is lifted by the serif's descent
+            // (0.133 of the size) less the unit's own (3.4 px).
+            row.child(div().pb(px((size * 0.133 - 3.4).max(0.0))).text_size(px(13.0)).text_color(t.muted).child(unit.to_owned()))
         })
 }
 

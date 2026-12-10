@@ -75,6 +75,8 @@ pub struct Banner {
     pub notice: Notice,
     /// Why.
     pub why: Why,
+    /// A "Hide in Settings" link: the provider will not get better by itself.
+    pub hide: bool,
     /// A Retry button.
     pub retry: bool,
 }
@@ -275,15 +277,17 @@ fn banner(item: &ProviderView, clock: &Clock<'_>) -> Option<Banner> {
         UsageView::Stale { cause, .. } => copy::stale_note(key, &item.usage, clock).map(|text| Banner {
             notice: Notice { text, command: None },
             why: Why::Stale,
+            hide: false,
             retry: matches!(cause, StaleCause::Failing { .. }),
         }),
         UsageView::Unavailable { reason } => Some(Banner {
             notice: copy::unavailable(*reason, key),
             why: Why::Unavailable,
+            hide: copy::hideable(*reason),
             retry: copy::retryable(*reason),
         }),
         UsageView::NotConfigured { setup } => {
-            Some(Banner { notice: copy::setup(*setup, key), why: Why::Setup, retry: false })
+            Some(Banner { notice: copy::setup(*setup, key), why: Why::Setup, hide: false, retry: false })
         }
         UsageView::Pending | UsageView::Known { .. } | UsageView::Unsupported => None,
     }

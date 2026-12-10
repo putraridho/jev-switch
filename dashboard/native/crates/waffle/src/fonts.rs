@@ -4,10 +4,12 @@ use std::borrow::Cow;
 
 use gpui::App;
 
-const FONTS: [&[u8]; 9] = [
+const FONTS: [&[u8]; 11] = [
     include_bytes!("../assets/fonts/DMSans-Regular.ttf"),
     include_bytes!("../assets/fonts/DMSans-Medium.ttf"),
     include_bytes!("../assets/fonts/DMSans-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/DMSans-Italic.ttf"),
+    include_bytes!("../assets/fonts/DMSans-MediumItalic.ttf"),
     include_bytes!("../assets/fonts/DMMono-Regular.ttf"),
     include_bytes!("../assets/fonts/DMMono90-Regular.ttf"),
     include_bytes!("../assets/fonts/DMMono96-Regular.ttf"),

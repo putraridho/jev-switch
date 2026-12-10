@@ -1,10 +1,12 @@
 //! The current chat (the middle column) and the peek (the wide pane on the right).
 
-use gpui::{div, font, prelude::*, px, Context, Div, SharedString, StyledText, TextRun};
+use command::catalog::id;
+use gpui::{div, font, prelude::*, px, Context, Div, FocusHandle, SharedString, StyledText, TextRun};
 
 use waffle::approval::{self, Action, CardColors, HeadType, Surface};
 use waffle::button::{button, Look};
 use waffle::text::{button_hint, serif, tracked};
+use waffle::focus::Ring;
 use waffle::{face, Waffle};
 
 use super::screen::AgentsScreen;
@@ -42,6 +44,16 @@ fn composer_box(t: &Waffle) -> Div {
         .rounded(px(10.0))
 }
 
+/// The peek's focus targets: where focus lands when an agent that waits on you opens.
+pub struct Handles<'a> {
+    /// The reply box.
+    pub reply: &'a FocusHandle,
+    /// The approval card.
+    pub card: &'a FocusHandle,
+    /// Whether the card has focus now (its default choice then shows the ring).
+    pub card_focused: bool,
+}
+
 /// The middle column: the chat open here, its title on top and its latest turn at the bottom.
 pub fn current_chat(monitor: &Monitor, t: &Waffle) -> Div {
     let column = div()
@@ -55,7 +67,7 @@ pub fn current_chat(monitor: &Monitor, t: &Waffle) -> Div {
         .px(px(40.0))
         .overflow_hidden();
     let Some(agent) = monitor.current() else {
-        return column.child(div().text_color(t.faint).child("No chat open. New chat: Ctrl N."));
+        return column.child(div().text_color(t.faint).child("No chat open."));
     };
     let status = match &agent.state {
         AgentState::Working => format!("working {}", board::short_elapsed(agent.elapsed_secs)),
@@ -98,7 +110,7 @@ pub fn current_chat(monitor: &Monitor, t: &Waffle) -> Div {
 
 /// The peek: 760 wide, a rule on the left. Bar, title, meta, body, and a footer for
 /// agents that can be steered.
-pub fn peek(monitor: &Monitor, agent: &Agent, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Div {
+pub fn peek(monitor: &Monitor, agent: &Agent, handles: &Handles, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Div {
     let (mark, mark_color) = state_mark(&agent.state, t);
     let status = match &agent.state {
         AgentState::WaitingForYou(Ask::Question(_)) => {
@@ -127,13 +139,13 @@ pub fn peek(monitor: &Monitor, agent: &Agent, t: &Waffle, cx: &mut Context<Agent
                 .flex()
                 .gap(px(6.0))
                 .ml_auto()
-                .child(button("peek-next", "Next", Some("Ctrl J"), Look::Default, t).on_click(cx.listener(
+                .child(button("peek-next", "Next", command::hint(cx, id::NEXT_WAITING).as_deref(), Look::Default, t).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.monitor.open_next_waiting();
                         cx.notify();
                     },
                 )))
-                .child(button("peek-main", "Open as main", Some("Ctrl ↵"), Look::Default, t).on_click(cx.listener(
+                .child(button("peek-main", "Open as main", command::hint(cx, id::OPEN_AS_MAIN).as_deref(), Look::Default, t).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.monitor.open_as_main();
                         cx.notify();
@@ -184,7 +196,15 @@ pub fn peek(monitor: &Monitor, agent: &Agent, t: &Waffle, cx: &mut Context<Agent
         .children(turn_blocks(&agent.turn, (15.0, 24.0), t));
     match &agent.state {
         AgentState::WaitingForYou(Ask::Question(question)) => body = body.child(question_card(agent, question, t, cx)),
-        AgentState::WaitingForYou(Ask::Approval(approval)) => body = body.child(approval_card(agent, approval, t, cx).mt(px(1.0))),
+        AgentState::WaitingForYou(Ask::Approval(approval)) => {
+            body = body.child(
+                approval_card(agent, approval, handles.card_focused, t, cx)
+                    .mt(px(1.0))
+                    .id("approval-card")
+                    .key_context(command::catalog::APPROVAL_CARD)
+                    .track_focus(handles.card),
+            )
+        }
         AgentState::Working | AgentState::Stopped { .. } => {}
     }
     let column = div()
@@ -201,7 +221,7 @@ pub fn peek(monitor: &Monitor, agent: &Agent, t: &Waffle, cx: &mut Context<Agent
         .child(meta)
         .child(body);
     if steerable(agent) {
-        column.child(footer(monitor, agent, t, cx))
+        column.child(footer(monitor, agent, handles.reply, t, cx))
     } else {
         column
     }
@@ -242,7 +262,7 @@ fn question_card(agent: &Agent, question: &Question, t: &Waffle, cx: &mut Contex
         )))
 }
 
-fn approval_card(agent: &Agent, approval: &Approval, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Div {
+fn approval_card(agent: &Agent, approval: &Approval, card_focused: bool, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Div {
     let decide = |decision: Decision| {
         cx.listener(move |this: &mut AgentsScreen, _: &gpui::ClickEvent, _: &mut gpui::Window, cx: &mut Context<AgentsScreen>| {
             this.decide(decision);
@@ -253,6 +273,12 @@ fn approval_card(agent: &Agent, approval: &Approval, t: &Waffle, cx: &mut Contex
     let act = |id: &'static str, label: &str, hint: Option<&str>, kind: Action| {
         approval::action(id, label, kind, &colors, t).children(hint.map(|hint| button_hint(hint, colors.hint(kind))))
     };
+    // The choice Enter presses shows the ring while the card has focus (a call outside the
+    // folder starts on Deny).
+    let ring = Ring::on(colors.fill, colors.text).shadows();
+    let deny_first = approval.destructive.is_some();
+    let (allow_hint, always_hint, deny_hint) =
+        (command::hints(cx, id::ALLOW), command::hints(cx, id::ALLOW_ALWAYS), command::hints(cx, id::DENY));
     card.child(approval::head(agent.provider.clone(), "wants to run a command", approval.policy.clone(), HEAD, &colors).pb(px(HEAD_EXTRA + 1.0)))
         .child(approval::command_well(&approval.command, approval.destructive.as_deref(), &colors))
         .child(
@@ -267,39 +293,53 @@ fn approval_card(agent: &Agent, approval: &Approval, t: &Waffle, cx: &mut Contex
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .child(act("allow-once", "Allow once", Some("Alt A"), Action::Primary).on_click(decide(Decision::AllowOnce)))
+                .child(
+                    act("allow-once", "Allow once", allow_hint.as_deref(), Action::Primary)
+                        .when(card_focused && !deny_first, |button| button.shadow(ring.clone()))
+                        .on_click(decide(Decision::AllowOnce)),
+                )
                 .when(approval.can_always, |row| {
                     row.child(
-                        act("allow-always", "Always allow this command", None, Action::Ghost)
+                        act("allow-always", "Always allow this command", always_hint.as_deref(), Action::Ghost)
                             .on_click(decide(Decision::AllowAlways)),
                     )
                 })
-                .child(act("deny", "Deny", Some("Alt D"), Action::Ghost).ml_auto().on_click(decide(Decision::Deny))),
+                .child(
+                    act("deny", "Deny", deny_hint.as_deref(), Action::Ghost)
+                        .ml_auto()
+                        .when(card_focused && deny_first, |button| button.shadow(ring.clone()))
+                        .on_click(decide(Decision::Deny)),
+                ),
         )
 }
 
 /// The footer: the composer and a hint line.
-fn footer(monitor: &Monitor, agent: &Agent, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Div {
+fn footer(monitor: &Monitor, agent: &Agent, reply: &FocusHandle, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Div {
     let approval = matches!(agent.state, AgentState::WaitingForYou(Ask::Approval(_)));
     let draft = monitor.draft();
+    let next = command::hint(cx, id::NEXT_WAITING).unwrap_or_default();
     let (placeholder, action, look, hint) = match &agent.state {
         AgentState::WaitingForYou(Ask::Approval(_)) => (
             "Deny with a note, like \"move it to /tmp instead\"".to_owned(),
             "Deny + next",
             Look::Default,
-            "Alt A allows · Alt D denies · Ctrl J moves to the next one waiting",
+            format!(
+                "{} allows · {} denies · {next} moves to the next one waiting",
+                command::hint(cx, id::ALLOW).unwrap_or_default(),
+                command::hint(cx, id::DENY).unwrap_or_default()
+            ),
         ),
         AgentState::WaitingForYou(Ask::Question(_)) => (
             "Write an answer, or pick one above".to_owned(),
             "Send + next",
             Look::Primary,
-            "Enter sends · Ctrl J sends and opens the next one waiting",
+            format!("Enter sends · {next} sends and opens the next one waiting"),
         ),
         AgentState::Working | AgentState::Stopped { .. } => (
             format!("{} is working. You can write the next message.", agent.provider),
             "Send",
             Look::Primary,
-            "Enter sends",
+            "Enter sends".to_owned(),
         ),
     };
     let text = if draft.is_empty() {
@@ -314,7 +354,7 @@ fn footer(monitor: &Monitor, agent: &Agent, t: &Waffle, cx: &mut Context<AgentsS
             .child(div().w(px(1.5)).h(px(17.0)).bg(t.ink))
     };
     let more = monitor.more_waiting();
-    let send_hint = if approval || agent.state.is_waiting() { Some("Ctrl J") } else { None };
+    let send_hint = (approval || agent.state.is_waiting()).then(|| next.clone());
     div()
         .flex()
         .flex_col()
@@ -324,7 +364,14 @@ fn footer(monitor: &Monitor, agent: &Agent, t: &Waffle, cx: &mut Context<AgentsS
         .pb(px(18.0))
         .border_t_1()
         .border_color(t.rule)
-        .child(composer_box(t).child(text).child(button("send", action, send_hint, look, t).on_click(cx.listener(
+        .child(
+            composer_box(t)
+                .id("reply")
+                .key_context("ReplyBox")
+                .track_focus(reply)
+                .on_key_down(cx.listener(AgentsScreen::on_reply_key))
+                .child(text)
+                .child(button("send", action, send_hint.as_deref(), look, t).on_click(cx.listener(
             |this, _, _, cx| {
                 this.send_and_next();
                 cx.notify();

@@ -283,7 +283,7 @@ pub fn page(
 ) -> Div {
     let Parts { provider: p, history, freshness, actions } = parts;
     let look = MeterLook::detail(sizes);
-    let banner = p.banner.as_ref().map(|b| banner(p.key, b, actions, t));
+    let banner = p.banner.as_ref().map(|b| banner(p.key, b, None, actions, t));
     let balance = p.balance.as_ref().map(|b| balance_block(&b.amount, &b.caption, b.low, 64.0, t));
     let body = div().flex().flex_col().pt(px(sizes.top)).px(px(sizes.pad)).pb(px(if sizes.layout == DetailLayout::Compact { 24.0 } else { 40.0 }));
     let title = || {

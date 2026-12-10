@@ -139,8 +139,18 @@ pub enum Toolbar {
     Inline,
     /// 440–599: two rows (Model, Orchestrate and the drop hint on the second).
     Wrap,
-    /// Compact, or under 440: + · mode select · ⋯ · Send.
+    /// Compact: + · mode select · ⋯ · Send.
     Menu,
+    /// Under 440 beside the panels (the 520 edge): + · Ask Edit Plan Auto · ⋯ · Send.
+    Modes,
+}
+
+impl Toolbar {
+    /// One row with the model and Orchestrate in the ⋯ menu: the tray and the text box
+    /// take their compact measures.
+    pub fn narrow(self) -> bool {
+        matches!(self, Self::Menu | Self::Modes)
+    }
 }
 
 /// A splitter's place and state: on the panel edge `x` px from the left of the panels' row.
@@ -263,7 +273,7 @@ impl ChatLayout {
             cw if cw >= 720.0 => Toolbar::Full,
             cw if cw >= 600.0 => Toolbar::Inline,
             cw if cw >= 440.0 => Toolbar::Wrap,
-            _ => Toolbar::Menu,
+            _ => Toolbar::Modes,
         };
         Self {
             class,
@@ -345,7 +355,7 @@ mod tests {
         let cases: [(f32, f32, Class, Sessions, Rail, f32, f32, bool, Toolbar, f32); 10] = [
             (320.0, 640.0, Compact, Sessions::Drawer(272.0), Rail::Sheet, 16.0, 288.0, false, Toolbar::Menu, 28.0),
             (519.0, 760.0, Compact, Sessions::Drawer(360.0), Rail::Sheet, 20.0, 479.0, false, Toolbar::Menu, 28.0),
-            (520.0, 760.0, Medium, Sessions::Drawer(320.0), Rail::Strip, 20.0, 424.0, false, Toolbar::Menu, 28.0),
+            (520.0, 760.0, Medium, Sessions::Drawer(320.0), Rail::Strip, 20.0, 424.0, false, Toolbar::Modes, 28.0),
             (899.0, 800.0, Medium, Sessions::Drawer(320.0), Rail::Strip, 31.0, 760.0, true, Toolbar::Full, 32.0),
             (900.0, 800.0, Wide, Sessions::Icons, Rail::Column(280.0), 31.0, 510.0, false, Toolbar::Wrap, 32.0),
             (1279.0, 800.0, Wide, Sessions::Icons, Rail::Column(304.0), 42.0, 760.0, true, Toolbar::Full, 40.0),

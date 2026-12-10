@@ -36,6 +36,9 @@ pub enum Mark {
     Bold,
 }
 
+/// A thin space (about 3 px at body size): the chip's side padding.
+const CHIP_PAD: &str = "\u{2009}";
+
 /// A line of text with its marks, parsed once: the text without its markers and the byte
 /// length of each run.
 #[derive(Clone, Debug)]
@@ -73,7 +76,14 @@ impl Inline {
             match next {
                 Some((start, body, end, after, mark)) => {
                     push(&rest[..start], Mark::Plain, &mut text);
-                    push(&rest[body..end], mark, &mut text);
+                    if mark == Mark::Code {
+                        // The design's chip pads 4 px a side: a thin space inside each edge.
+                        push(CHIP_PAD, mark, &mut text);
+                        push(&rest[body..end], mark, &mut text);
+                        push(CHIP_PAD, mark, &mut text);
+                    } else {
+                        push(&rest[body..end], mark, &mut text);
+                    }
                     rest = &rest[after..];
                 }
                 None => {
@@ -600,7 +610,8 @@ mod tests {
         assert_eq!(
             marks(&line),
             vec![
-                ("Spinner", Mark::Code),
+                // A code chip carries a thin space each side, its side padding.
+                ("\u{2009}Spinner\u{2009}", Mark::Code),
                 (" stays open. ", Mark::Plain),
                 ("owner-team.tsx", Mark::Path),
                 (" and ", Mark::Plain),

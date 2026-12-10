@@ -151,7 +151,7 @@ impl Composer {
         });
         let tray = cx.new(|cx| {
             let mut tray = AttachTray::new(Tray::new(Limits::DEFAULT), Arc::new(DiskReader));
-            tray.set_compact(model.toolbar == Toolbar::Menu, cx);
+            tray.set_compact(model.toolbar.narrow(), cx);
             tray.set_theme(theme, cx);
             tray
         });
@@ -177,7 +177,7 @@ impl Composer {
         let placeholder = composer::placeholder(model.activity, model.toolbar).into_owned();
         let starting = model.activity == Activity::Starting;
         let height = height(&model);
-        let compact = model.toolbar == Toolbar::Menu;
+        let compact = model.toolbar.narrow();
         self.tray.update(cx, |tray, cx| tray.set_compact(compact, cx));
         self.area.update(cx, |area, cx| {
             area.set_placeholder(placeholder, cx);
@@ -535,7 +535,7 @@ impl Composer {
             ),
             Action::Stop => row.child(stop(false, t, cx)),
             Action::Queue => {
-                let compact = self.model.toolbar == Toolbar::Menu;
+                let compact = self.model.toolbar.narrow();
                 row.gap(px(6.0)).child(stop(compact, t, cx)).child(ink("composer-queue", composer::QUEUE, t, cx))
             }
         }
@@ -638,7 +638,7 @@ impl Composer {
         let short = self.model.short;
         let spacer = || div().flex_1();
         match self.model.toolbar {
-            Toolbar::Menu => div()
+            Toolbar::Menu | Toolbar::Modes => div()
                 .flex()
                 .items_center()
                 .gap(px(6.0))
@@ -646,7 +646,8 @@ impl Composer {
                 .pt(px(if short { 4.0 } else { 6.0 }))
                 .pb(px(if short { 6.0 } else { 8.0 }))
                 .child(self.plus(t, cx))
-                .child(self.mode_select(t, cx))
+                .when(self.model.toolbar == Toolbar::Menu, |row| row.child(self.mode_select(t, cx)))
+                .when(self.model.toolbar == Toolbar::Modes, |row| row.child(self.modes(t, cx)))
                 .child(
                     round("composer-more", t)
                         .text_color(t.muted)
@@ -720,7 +721,7 @@ impl Render for Composer {
         let action = self.action(cx);
         let draft = !self.area.read(cx).text().is_empty() || self.model.attachments;
         let short = self.model.short;
-        let wide_tray = self.model.attachments && self.model.toolbar != Toolbar::Menu;
+        let wide_tray = self.model.attachments && !self.model.toolbar.narrow();
         let area = self.area.clone();
         let focus: Rc<FocusHandle> = Rc::new(area.focus_handle(cx));
         let menu = self.menu.clone().map(|model| {

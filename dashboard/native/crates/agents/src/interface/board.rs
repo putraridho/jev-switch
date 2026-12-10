@@ -39,7 +39,7 @@ pub fn board(monitor: &Monitor, t: &Waffle, cx: &mut Context<AgentsScreen>) -> D
                 .pb(px(4.0))
                 .ml_auto()
                 .child(button("scope", "Desktop + terminal", None, Look::Default, t))
-                .child(button("back", "Back to chat", Some("Ctrl ⇧ A"), Look::Default, t).on_click(cx.listener(
+                .child(button("back", "Back to chat", command::hint(cx, command::catalog::id::CHAT).as_deref(), Look::Default, t).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.monitor.toggle_board();
                         cx.notify();
@@ -163,8 +163,8 @@ fn card_footer(agent: &Agent, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Div
     };
     let footer = match &agent.state {
         AgentState::WaitingForYou(Ask::Approval(_)) => footer
-            .child(button(key("allow"), "Allow", Some("Alt A"), Look::Primary, t).on_click(decide(Decision::AllowOnce)))
-            .child(button(key("deny"), "Deny", Some("Alt D"), Look::Default, t).on_click(decide(Decision::Deny))),
+            .child(button(key("allow"), "Allow", None, Look::Primary, t).on_click(decide(Decision::AllowOnce)))
+            .child(button(key("deny"), "Deny", None, Look::Default, t).on_click(decide(Decision::Deny))),
         AgentState::WaitingForYou(Ask::Question(_)) => footer.child(
             button(key("answer"), "Answer", Some("Space"), Look::Primary, t).on_click(cx.listener(move |this, _, _, cx| {
                 this.monitor.open(id);

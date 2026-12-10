@@ -11,13 +11,13 @@ bin="${CAPTURE_BIN:-$here/target/release/flashboard}"
 frames="$here/design/frames.txt"
 mkdir -p "$out"
 display=:${CAPTURE_DISPLAY:-77}
-Xvfb "$display" -screen 0 1600x1400x24 -nolisten tcp >/dev/null 2>&1 &
+Xvfb "$display" -screen 0 2400x1600x24 -nolisten tcp >/dev/null 2>&1 &
 xvfb=$!
 trap 'kill $xvfb 2>/dev/null || true' EXIT
 sleep 1
 shot() {
   name=$1; shift
-  DISPLAY=$display "$bin" "$@" >/dev/null 2>&1 &
+  DISPLAY=$display JEV_REDUCED_MOTION=${JEV_REDUCED_MOTION:-1} "$bin" "$@" >/dev/null 2>&1 &
   app=$!
   sleep "${CAPTURE_WAIT:-4}"
   if ! kill -0 $app 2>/dev/null; then echo "capture: flashboard exited for $name" >&2; return 1; fi

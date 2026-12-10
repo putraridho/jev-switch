@@ -2,13 +2,16 @@
 //! the board (the Agents page), with the keys from the spec. The window's header and nav are
 //! the shell's.
 
-use gpui::{div, prelude::*, App, Context, FocusHandle, Focusable, KeyBinding, KeyDownEvent, Window};
+use std::time::{Duration, Instant};
+
+use gpui::{div, prelude::*, App, Context, FocusHandle, Focusable, KeyDownEvent, Window};
 use waffle::{Mode, Waffle};
 
 use super::{board, chat, rail};
 use crate::application::monitor::{steerable, Monitor, Screen};
 use crate::application::ports::{AgentControl, AgentSource, Decision};
 use crate::domain::agent::{AgentId, AgentState, Ask};
+use crate::domain::place::Place;
 
 /// The keys' actions. GPUI's `actions!` expands to JSON schema code that names
 /// `serde_json::Value`, which the dashboard's clippy settings disallow for app code, and its
@@ -21,14 +24,16 @@ pub mod keys {
         agents,
         [
             NextWaiting,
-            ToggleBoard,
             SelectPrevious,
             SelectNext,
+            SelectFirst,
+            SelectLast,
             Confirm,
             ClosePeek,
             Allow,
+            AllowAlways,
             Deny,
-            Backspace,
+            PressChoice,
             OpenAsMain,
         ]
     );
@@ -67,6 +72,21 @@ pub struct AgentsScreen {
     seen: u64,
     /// Polls since the view last repainted for the elapsed clocks.
     quiet_polls: u8,
+    /// The peek's reply box: focus lands here when a question opens.
+    reply: FocusHandle,
+    /// The peek's approval card: focus lands here when an approval opens.
+    card: FocusHandle,
+    /// The agent the peek showed when focus was last moved for it, and when.
+    settled: Option<(AgentId, Instant)>,
+}
+
+/// Keys pressed this soon after an approval card appears are ignored, so typing ahead cannot
+/// approve a call you have not read.
+pub const ARM_DELAY: Duration = Duration::from_millis(250);
+
+/// Whether keys answer a card shown at `shown`, at `now`.
+pub fn armed(shown: Instant, now: Instant) -> bool {
+    now.duration_since(shown) >= ARM_DELAY
 }
 
 impl AgentsScreen {
@@ -106,6 +126,9 @@ impl AgentsScreen {
             focus: cx.focus_handle(),
             seen,
             quiet_polls: 0,
+            reply: cx.focus_handle(),
+            card: cx.focus_handle(),
+            settled: None,
         }
     }
 
@@ -167,20 +190,28 @@ impl AgentsScreen {
         }
     }
 
-    fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    /// What the keys do in the reply box: type, delete, and (for a question with nothing typed)
+    /// a digit picks that suggested answer.
+    pub(super) fn on_reply_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let keys = &event.keystroke;
         if keys.modifiers.control || keys.modifiers.alt || keys.modifiers.platform {
             return;
         }
-        let Some(typed) = keys.key_char.as_deref() else {
-            return;
-        };
         let Some(agent) = self.monitor.peeked() else {
             return;
         };
         if !steerable(agent) {
             return;
         }
+        if keys.key == "backspace" {
+            self.monitor.backspace();
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        let Some(typed) = keys.key_char.as_deref() else {
+            return;
+        };
         let question = matches!(agent.state, AgentState::WaitingForYou(Ask::Question(_)));
         let choice = typed.parse::<usize>().ok().filter(|n| (1..=9).contains(n));
         match choice {
@@ -190,15 +221,79 @@ impl AgentsScreen {
         cx.stop_propagation();
         cx.notify();
     }
+
+    /// Moves keyboard focus when the peek shows another agent: an approval takes it on its
+    /// card, a question in its reply box; closing the peek gives it back to the list.
+    fn settle_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let peeked = self.monitor.peeked().map(|agent| (agent.id, steerable(agent), &agent.state));
+        if peeked.map(|p| p.0) == self.settled.map(|s| s.0) {
+            return;
+        }
+        match peeked {
+            Some((id, true, AgentState::WaitingForYou(Ask::Approval(_)))) => {
+                self.settled = Some((id, Instant::now()));
+                window.focus(&self.card, cx);
+            }
+            Some((id, true, AgentState::WaitingForYou(Ask::Question(_)))) => {
+                self.settled = Some((id, Instant::now()));
+                window.focus(&self.reply, cx);
+            }
+            Some((id, ..)) => self.settled = Some((id, Instant::now())),
+            None => {
+                self.settled = None;
+                if self.reply.contains_focused(window, cx) || self.card.contains_focused(window, cx) {
+                    window.focus(&self.focus, cx);
+                }
+            }
+        }
+    }
+
+    /// Whether the card's keys answer yet.
+    fn armed(&self) -> bool {
+        self.settled.is_none_or(|(_, shown)| armed(shown, Instant::now()))
+    }
+
+    /// The decision Enter presses on a card: Allow once, or Deny when the call reaches
+    /// outside the folder.
+    fn default_decision(&self) -> Decision {
+        match self.monitor.peeked().map(|agent| &agent.state) {
+            Some(AgentState::WaitingForYou(Ask::Approval(approval))) if approval.destructive.is_some() => Decision::Deny,
+            _ => Decision::AllowOnce,
+        }
+    }
+
+    /// A key's answer to the peeked approval, once the card is armed.
+    fn answer(&mut self, decision: Decision, cx: &mut Context<Self>) {
+        if self.armed() {
+            self.decide(decision);
+        }
+        cx.notify();
+    }
+
+    /// What the palette lists: every agent, in rail order.
+    pub fn places(&self) -> Vec<Place> {
+        self.monitor.rail().into_iter().map(Place::of).collect()
+    }
+
+    /// Opens agent `id` in the peek, or as the main chat.
+    pub fn go_to(&mut self, id: AgentId, main: bool) {
+        self.monitor.show(Screen::Chat);
+        self.monitor.open(id);
+        if main {
+            self.monitor.open_as_main();
+        }
+    }
 }
 
 impl Render for AgentsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.settle_focus(window, cx);
         let t = Waffle::for_window(self.mode, window);
+        let handles = chat::Handles { reply: &self.reply, card: &self.card, card_focused: self.card.is_focused(window) };
         let body = match self.monitor.screen() {
             Screen::Board => board::board(&self.monitor, &t, cx),
             Screen::Chat => {
-                let peek = self.monitor.peeked().map(|agent| chat::peek(&self.monitor, agent, &t, cx));
+                let peek = self.monitor.peeked().map(|agent| chat::peek(&self.monitor, agent, &handles, &t, cx));
                 div()
                     .flex()
                     .flex_1()
@@ -212,13 +307,8 @@ impl Render for AgentsScreen {
         div()
             .key_context("Agents")
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::on_key_down))
             .on_action(cx.listener(|this, _: &NextWaiting, _, cx| {
                 this.next_waiting();
-                cx.notify();
-            }))
-            .on_action(cx.listener(|this, _: &ToggleBoard, _, cx| {
-                this.monitor.toggle_board();
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| {
@@ -227,6 +317,14 @@ impl Render for AgentsScreen {
             }))
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| {
                 this.monitor.move_selection(1);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &SelectFirst, _, cx| {
+                this.monitor.move_selection(isize::MIN / 2);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &SelectLast, _, cx| {
+                this.monitor.move_selection(isize::MAX / 2);
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &Confirm, _, cx| {
@@ -241,20 +339,20 @@ impl Render for AgentsScreen {
                 this.monitor.close_peek();
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &Allow, _, cx| {
-                this.decide(Decision::AllowOnce);
-                cx.notify();
-            }))
-            .on_action(cx.listener(|this, _: &Deny, _, cx| {
-                this.decide(Decision::Deny);
-                cx.notify();
+            .on_action(cx.listener(|this, _: &Allow, _, cx| this.answer(Decision::AllowOnce, cx)))
+            .on_action(cx.listener(|this, _: &AllowAlways, _, cx| this.answer(Decision::AllowAlways, cx)))
+            .on_action(cx.listener(|this, _: &Deny, _, cx| this.answer(Decision::Deny, cx)))
+            .on_action(cx.listener(|this, _: &PressChoice, window, cx| {
+                // Enter presses the focused choice; with a button focused, the button does.
+                if this.card.is_focused(window) {
+                    let decision = this.default_decision();
+                    this.answer(decision, cx);
+                } else {
+                    cx.propagate();
+                }
             }))
             .on_action(cx.listener(|this, _: &OpenAsMain, _, cx| {
                 this.monitor.open_as_main();
-                cx.notify();
-            }))
-            .on_action(cx.listener(|this, _: &Backspace, _, cx| {
-                this.monitor.backspace();
                 cx.notify();
             }))
             .flex()
@@ -268,22 +366,4 @@ impl Focusable for AgentsScreen {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
     }
-}
-
-/// The keys from the spec. `Ctrl J` and `Ctrl ⇧ A` work from every page, so they have no
-/// context; the shell answers them when the monitor is not on screen.
-pub fn bind_keys(cx: &mut App) {
-    let context = Some("Agents");
-    cx.bind_keys([
-        KeyBinding::new("ctrl-j", NextWaiting, None),
-        KeyBinding::new("ctrl-shift-a", ToggleBoard, None),
-        KeyBinding::new("up", SelectPrevious, context),
-        KeyBinding::new("down", SelectNext, context),
-        KeyBinding::new("enter", Confirm, context),
-        KeyBinding::new("escape", ClosePeek, context),
-        KeyBinding::new("alt-a", Allow, context),
-        KeyBinding::new("alt-d", Deny, context),
-        KeyBinding::new("backspace", Backspace, context),
-        KeyBinding::new("ctrl-enter", OpenAsMain, context),
-    ]);
 }

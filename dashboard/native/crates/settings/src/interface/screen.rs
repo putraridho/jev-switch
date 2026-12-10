@@ -196,6 +196,10 @@ impl SettingsScreen {
 
     /// Saves `patch`; "Saved" shows once the service has it, a sentence if it refused.
     pub(super) fn save(&mut self, patch: SettingsPatch, cx: &mut Context<Self>) {
+        // The single-key switch takes effect on the keys at once.
+        if let Some(on) = patch.shortcuts {
+            command::set_singles(cx, on);
+        }
         let answer = self.settings.update(patch);
         cx.spawn(async move |this, cx| {
             let saved = answer.await.is_ok();

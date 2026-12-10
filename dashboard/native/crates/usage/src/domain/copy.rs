@@ -84,6 +84,13 @@ pub fn retryable(reason: Unavailable) -> bool {
     reason != Unavailable::Unauthorized
 }
 
+/// Whether the notice offers "Hide in Settings" ("State CLI-not-found", "State error"): the
+/// provider is missing or failing on its side, so waiting will not fix it. Signing in has its
+/// command, and a stale reading mends itself.
+pub fn hideable(reason: Unavailable) -> bool {
+    matches!(reason, Unavailable::NotInstalled | Unavailable::ServerError)
+}
+
 /// The two sentences of the quiet block for providers with no usage source.
 pub const NO_SOURCE: [&str; 2] = ["No source Flashboard can read yet.", "Flashboard shows no number rather than a guess."];
 
@@ -341,6 +348,8 @@ pub(crate) mod tests {
         assert!(retryable(Unavailable::NotLoggedIn));
         assert!(retryable(Unavailable::NotInstalled));
         assert!(!retryable(Unavailable::Unauthorized));
+        assert!(hideable(Unavailable::NotInstalled) && hideable(Unavailable::ServerError));
+        assert!(!hideable(Unavailable::NotLoggedIn) && !hideable(Unavailable::Offline));
         assert!(retryable(Unavailable::Offline));
     }
 

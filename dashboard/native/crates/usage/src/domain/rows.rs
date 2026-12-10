@@ -41,7 +41,7 @@ mod tests {
     use crate::domain::copy::Notice;
 
     fn banner(why: Why, retry: bool) -> Banner {
-        Banner { notice: Notice { text: String::new(), command: None }, why, retry }
+        Banner { notice: Notice { text: String::new(), command: None }, why, hide: false, retry }
     }
 
     #[test]

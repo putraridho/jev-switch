@@ -41,7 +41,7 @@ pub fn rail(monitor: &Monitor, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Di
         if members.is_empty() {
             continue;
         }
-        column = column.child(group_label(group, counts.in_group(group), t));
+        column = column.child(group_label(group, counts.in_group(group), command::hint(cx, command::catalog::id::NEXT_WAITING).as_deref(), t));
         for agent in members {
             let selected = monitor.selected() == Some(agent.id);
             column = column.child(rail_row(agent, selected, t, cx));
@@ -59,8 +59,8 @@ pub fn rail(monitor: &Monitor, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Di
             .border_color(t.rule)
             .text_size(px(13.0))
             .text_color(t.muted)
-            .child("History")
-            .child(key_hint("Ctrl K", t.faint))
+            .child("Go to")
+            .children(command::hint(cx, command::catalog::id::GO_TO).map(|hint| key_hint(&hint, t.faint)))
             .child(div().ml_auto().child(format!("{} live", counts.live()))),
     )
 }
@@ -68,7 +68,7 @@ pub fn rail(monitor: &Monitor, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Di
 /// The elapsed time's least width: the title ends 8 px before it.
 const ELAPSED_MIN: f32 = 28.0;
 
-fn group_label(group: Group, count: usize, t: &Waffle) -> Div {
+fn group_label(group: Group, count: usize, next: Option<&str>, t: &Waffle) -> Div {
     div()
         .flex()
         .items_center()
@@ -78,7 +78,7 @@ fn group_label(group: Group, count: usize, t: &Waffle) -> Div {
         .pb(px(6.0))
         .child(tracked(group.label(), 11.0, 1.1, t.faint))
         .child(mono(count.to_string(), 11.0, t.faint))
-        .when(group == Group::WaitingForYou, |row| row.child(key_hint("Ctrl J", t.faint).ml_auto()))
+        .when(group == Group::WaitingForYou, |row| row.children(next.map(|hint| key_hint(hint, t.faint).ml_auto())))
 }
 
 /// "Codex · lunagraph · here": sans with the repo in mono, on one line.

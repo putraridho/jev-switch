@@ -16,7 +16,7 @@ use super::detail::{self, History};
 use super::first_run as first_run_view;
 use super::keys::{Back, DETAIL};
 use super::meter::{self, big};
-use super::parts::{balance_block, banner, command, copy_button, muted_line, name_line, retry_button, BANNER_LINE};
+use super::parts::{balance_block, banner, command, copy_button, hide_link, muted_line, name_line, retry_button, BANNER_LINE};
 use super::status::{self, Freshness};
 use crate::application::ports::{Time, UsageActions, UsageFeed, UsageHistory, UsagePorts, UsageSettings};
 use crate::domain::copy::{self, Clock, Notice, NO_SOURCE};
@@ -32,6 +32,13 @@ const TICK: Duration = Duration::from_secs(20);
 /// The pitch of the small grid beside "Checking Antigravity…".
 const CHECKING_PITCH: f32 = 7.0;
 
+/// What the page asks of the window around it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum UsageEvent {
+    /// "Hide in Settings" on a provider's notice: open Settings where providers are switched.
+    HideInSettings(ProviderKey),
+}
+
 /// The page's view.
 pub struct UsagePage {
     feed: Box<dyn UsageFeed>,
@@ -46,6 +53,8 @@ pub struct UsagePage {
     detail: Option<Entity<History>>,
     focus: FocusHandle,
 }
+
+impl gpui::EventEmitter<UsageEvent> for UsagePage {}
 
 impl UsagePage {
     /// A page over the service's `ports`.
@@ -237,12 +246,22 @@ impl UsagePage {
             .into_any_element()
     }
 
+    /// "Hide in Settings" under a provider's notice, when the notice offers it.
+    fn hide_in_settings(&self, p: &Provider, t: &Waffle, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let key = p.key;
+        p.banner.as_ref().filter(|b| b.hide).map(|_| {
+            hide_link(gpui::SharedString::from(format!("hide-{key:?}")), t)
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(UsageEvent::HideInSettings(key))))
+                .into_any_element()
+        })
+    }
+
     /// A plan provider: its column (medium and up) or its card (compact). When a column
     /// beside it has a banner (`banner_row`), an empty line keeps both columns' meters level.
     fn plan(&self, p: &Provider, sizes: &Sizes, banner_row: bool, t: &Waffle, cx: &mut Context<Self>) -> Div {
         let look = meter::MeterLook::of(sizes);
         let banner = match &p.banner {
-            Some(b) => Some(banner(p.key, b, &self.actions, t)),
+            Some(b) => Some(banner(p.key, b, self.hide_in_settings(p, t, cx), &self.actions, t)),
             None => banner_row.then(|| div().min_h(px(BANNER_LINE))),
         };
         let balance = p.balance.as_ref().map(|b| balance_block(&b.amount, &b.caption, b.low, sizes.number, t));
@@ -317,8 +336,18 @@ impl UsagePage {
             Some(banner) if banner.why != Why::Stale => block
                 .child(div().text_size(px(14.0)).line_height(px(20.0)).child(banner.notice.text.clone()))
                 .children(banner.notice.command.map(|c| command(c, t)))
-                .when(banner.retry, |b| b.child(div().mt(px(4.0)).child(retry_button(p.key, &self.actions, t)))),
-            Some(b) => block.child(banner(p.key, b, &self.actions, t)),
+                .when(banner.retry || banner.hide, |b| {
+                    b.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .mt(px(4.0))
+                            .when(banner.retry, |row| row.child(retry_button(p.key, &self.actions, t)))
+                            .children(self.hide_in_settings(p, t, cx)),
+                    )
+                }),
+            Some(b) => block.child(banner(p.key, b, self.hide_in_settings(p, t, cx), &self.actions, t)),
             None => block.children(p.meters.iter().map(|m| meter::meter(m, meter::MeterLook::of(sizes), t))),
         }
     }
@@ -361,7 +390,9 @@ impl UsagePage {
                 .flex_1()
                 .min_w_0()
                 .child(self.heading(p, false, t, cx))
-                .children(detail.map(|d| div().text_size(px(13.0)).line_height(px(20.0)).text_color(tone).child(d))),
+                .children(detail.map(|d| div().text_size(px(13.0)).line_height(px(20.0)).text_color(tone).child(d)))
+                // The link's own padding hangs out to the left, so its words line up with the text.
+                .children(self.hide_in_settings(p, t, cx).map(|link| div().ml(px(-12.0)).child(link))),
             last,
             t,
         )

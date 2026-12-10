@@ -9,11 +9,9 @@
 
 use std::rc::Rc;
 
-use flashboard_agents::interface::screen::{self as agents, AgentsScreen, Start};
+use flashboard_agents::interface::screen::{AgentsScreen, Start};
 use flashboard_settings::domain::page::Page as SettingsPage;
-use flashboard_settings::interface::keys as settings_keys;
 use flashboard_settings::interface::screen::SettingsScreen;
-use flashboard_usage::interface::keys as usage_keys;
 use flashboard_usage::interface::page::UsagePage;
 use gpui::{
     point, prelude::*, px, App, Bounds, Focusable, Global, Pixels, QuitMode, Window, WindowBounds, WindowHandle, WindowKind,
@@ -103,17 +101,12 @@ fn app(cx: &App) -> &Flashboard {
     cx.global::<Flashboard>()
 }
 
-/// Loads the fonts, binds the keys and makes the pages over `services`, without opening a
+/// Loads the fonts, starts the keymap and makes the pages over `services`, without opening a
 /// window; [`show`] opens one. Windows close without quitting: the main window's close
 /// button decides ([`close_requested`]).
 pub fn start(cx: &mut App, services: Services, mode: Option<Mode>, opening: Opening) -> gpui::Result<()> {
     fonts::load(cx)?;
     cx.set_text_rendering_mode(gpui::TextRenderingMode::Grayscale);
-    agents::bind_keys(cx);
-    usage_keys::bind(cx);
-    settings_keys::bind(cx);
-    waffle::field::bind_keys(cx);
-    waffle::menu::bind_keys(cx);
     waffle::motion::init(cx);
     cx.set_quit_mode(QuitMode::Explicit);
     // A closed window's handle is dropped; with no window left the service slows down.
@@ -149,6 +142,9 @@ pub fn start(cx: &mut App, services: Services, mode: Option<Mode>, opening: Open
         screen
     });
     crate::notify::follow_monitor(cx, &agents);
+    // Every key: the commands from the keymap (and `keymap.json`), and the fixed ones.
+    let singles = tray.feed.settings().shortcuts;
+    crate::keymap::start(cx, singles, jev_usage_io::wiring::app_dir());
     let last = opening.provider.map_or(Target::Page(opening.page), Target::Provider);
     cx.set_global(Flashboard {
         screens: (agents, usage, settings, chat),
@@ -214,7 +210,10 @@ pub fn show(cx: &mut App, target: Option<Target>) {
             let (agents, usage, settings, chat) = screens;
             let page = target.page();
             let shell = cx.new(|cx| Shell::new(Section::of(page), (agents.clone(), usage.clone(), settings.clone(), chat.clone()), mode, window, cx));
-            shell.update(cx, |shell, cx| go(shell, &usage, target, window, cx));
+            shell.update(cx, |shell, cx| {
+                go(shell, &usage, target, window, cx);
+                shell.open_frame(window, cx);
+            });
             window.on_window_should_close(cx, close_requested);
             let flashboard = cx.global_mut::<Flashboard>();
             flashboard.main = window.window_handle().downcast::<Shell>();

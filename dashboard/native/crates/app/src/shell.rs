@@ -1,10 +1,10 @@
 //! The window's root view: the header, then the page on screen.
 
 use flashboard_agents::application::monitor::Screen;
-use flashboard_agents::interface::screen::{AgentsScreen, NextWaiting, ToggleBoard};
+use flashboard_agents::interface::screen::{AgentsScreen, NextWaiting};
 use flashboard_chat::interface::screen::ChatScreen;
 use flashboard_settings::interface::screen::{SettingsEvent, SettingsScreen};
-use flashboard_usage::interface::page::UsagePage;
+use flashboard_usage::interface::page::{UsageEvent, UsagePage};
 use gpui::{div, prelude::*, px, Context, Entity, FocusHandle, Focusable, FontWeight, Window};
 use waffle::fluid::is_short;
 use waffle::hit::{focusable_hit_area, Axis};
@@ -20,13 +20,15 @@ const PILL_GAP: f32 = 4.0;
 
 /// The root view.
 pub struct Shell {
-    section: Section,
-    agents: Entity<AgentsScreen>,
-    usage: Entity<UsagePage>,
-    settings: Entity<SettingsScreen>,
-    chat: Entity<ChatScreen>,
-    mode: Option<Mode>,
-    focus: FocusHandle,
+    pub(crate) section: Section,
+    pub(crate) agents: Entity<AgentsScreen>,
+    pub(crate) usage: Entity<UsagePage>,
+    pub(crate) settings: Entity<SettingsScreen>,
+    pub(crate) chat: Entity<ChatScreen>,
+    pub(crate) mode: Option<Mode>,
+    pub(crate) focus: FocusHandle,
+    /// The palette and cheatsheet over the page, and the pages visited (`keymap.rs`).
+    pub(crate) layers: crate::keymap::Layers,
 }
 
 /// The screens the shell holds: the agents monitor, Usage, Settings and Chat.
@@ -44,11 +46,22 @@ impl Shell {
             }
         })
         .detach();
-        Self { section, agents, usage, settings, chat, mode, focus: cx.focus_handle() }
+        // "Hide in Settings" on a provider's notice opens where providers are switched.
+        cx.subscribe_in(&usage, window, |shell, _, event, window, cx| match *event {
+            UsageEvent::HideInSettings(_) => {
+                shell.open(Page::Settings, window, cx);
+                shell.settings.update(cx, |settings, cx| settings.open(flashboard_settings::domain::page::Page::Providers, cx));
+            }
+        })
+        .detach();
+        let mut layers = crate::keymap::Layers::default();
+        layers.visit(section.active(false));
+        Self { section, agents, usage, settings, chat, mode, focus: cx.focus_handle(), layers }
     }
 
     /// Shows `page` and moves the keyboard focus into it.
     pub fn open(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        self.layers.visit(page);
         self.section = Section::of(page);
         if self.section == Section::Monitor {
             // The board, unless an agent is open in the peek (Ctrl J, `--peek`).
@@ -100,6 +113,7 @@ impl Shell {
                 .into_any_element(),
             None => div().text_size(px(15.0)).font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child("Flashboard").into_any_element(),
         };
+        let next_hint = command::hint(cx, command::catalog::id::NEXT_WAITING);
         let waiting_line = (waiting > 0 && layout.waiting != Waiting::None).then(|| {
             div()
                 .id("waiting")
@@ -113,7 +127,7 @@ impl Shell {
                 .cursor_pointer()
                 .child("◆")
                 .child(waiting_words(waiting, layout.waiting))
-                .when(layout.waiting == Waiting::Full, |line| line.child(key_hint("Ctrl J", t.faint)))
+                .when(layout.waiting == Waiting::Full, |line| line.children(next_hint.map(|hint| key_hint(&hint, t.faint))))
                 .on_click(cx.listener(|this, _, window, cx| this.next_waiting(window, cx)))
         });
         let legend = match layout.legend {
@@ -235,12 +249,10 @@ impl Render for Shell {
             .key_context("Flashboard")
             .track_focus(&self.focus)
             .map(waffle::focus::tab_navigation)
-            // `Ctrl J` and `Ctrl ⇧ A` from a page the monitor is not on.
+            // "Next waiting" from a page the monitor is not on, and the keymap's commands.
             .on_action(cx.listener(|this, _: &NextWaiting, window, cx| this.next_waiting(window, cx)))
-            .on_action(cx.listener(|this, _: &ToggleBoard, window, cx| {
-                this.open(Page::Agents, window, cx);
-                this.agents.update(cx, |agents, _| agents.monitor.show(Screen::Board));
-            }))
+            .map(|root| crate::keymap::attach(root, cx))
+            .relative()
             .flex()
             .flex_col()
             .size_full()
@@ -251,5 +263,6 @@ impl Render for Shell {
             .line_height(px(20.0))
             .child(header)
             .child(body)
+            .children(self.layers.views())
     }
 }

@@ -94,8 +94,25 @@ pub fn command(command: &'static str, t: &Waffle) -> Div {
 /// The height of a banner's line (a small button's height).
 pub const BANNER_LINE: f32 = 28.0;
 
-/// A provider's stale or failure line, with Retry when it helps and the command to copy.
-pub fn banner(key: ProviderKey, banner: &Banner, actions: &Rc<dyn UsageActions>, t: &Waffle) -> Div {
+/// "Hide in Settings": a quiet underlined action (13/500 muted), `link` already wired.
+pub fn hide_link(id: impl Into<SharedString>, t: &Waffle) -> Stateful<Div> {
+    div()
+        .id(id.into())
+        .flex()
+        .items_center()
+        .h(px(32.0))
+        .px(px(12.0))
+        .text_size(px(13.0))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(t.muted)
+        .underline()
+        .cursor_pointer()
+        .child("Hide in Settings")
+}
+
+/// A provider's stale or failure line, with Retry when it helps, "Hide in Settings" when it
+/// is offered (`hide`, from [`hide_link`]) and the command to copy.
+pub fn banner(key: ProviderKey, banner: &Banner, hide: Option<AnyElement>, actions: &Rc<dyn UsageActions>, t: &Waffle) -> Div {
     let stale = banner.why == Why::Stale;
     let color = if stale { t.stale } else { t.alert };
     div()
@@ -114,7 +131,8 @@ pub fn banner(key: ProviderKey, banner: &Banner, actions: &Rc<dyn UsageActions>,
                 .text_color(color)
                 .child(if stale { Icon::Clock } else { Icon::Warn }.draw(14.0, color))
                 .child(banner.notice.text.clone())
-                .when(banner.retry, |line| line.child(div().ml(px(4.0)).child(small_retry_button(key, actions, t)))),
+                .when(banner.retry, |line| line.child(div().ml(px(4.0)).child(small_retry_button(key, actions, t))))
+                .children(hide),
         )
         .children(banner.notice.command.map(|c| command(c, t)))
 }

@@ -23,6 +23,7 @@ flashboard-agents.workspace = true
 flashboard-usage.workspace = true
 flashboard-settings.workspace = true
 flashboard-chat.workspace = true
+flashboard-command.workspace = true
 jev-usage-core.workspace = true
 jev-usage-io.workspace = true
 tokio.workspace = true

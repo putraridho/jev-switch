@@ -31,8 +31,9 @@ pub mod keys {
     /// The key context of the Settings screen.
     pub const SCREEN: &str = "Settings";
 
-    /// Binds Settings' keys.
+    /// Binds Settings' fixed keys: Escape goes back. "Search settings" is a command, so the
+    /// keymap in `flashboard-command` binds it.
     pub fn bind(cx: &mut App) {
-        cx.bind_keys([KeyBinding::new("escape", Back, Some(SCREEN)), KeyBinding::new(waffle::secondary!("f"), FocusSearch, Some(SCREEN))]);
+        cx.bind_keys([KeyBinding::new("escape", Back, Some(SCREEN))]);
     }
 }

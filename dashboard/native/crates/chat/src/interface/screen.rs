@@ -20,7 +20,7 @@ use jev_usage_core::ipc::ProviderKey;
 use waffle::text::serif;
 use waffle::{Mode, Waffle};
 
-use super::approval::{approval_card, bind_keys, Answer, ApprovalCard, Request};
+use super::approval::{approval_card, Answer, ApprovalCard, Request};
 use super::attach::{accept_files, drop_veil};
 use super::composer::{Composer, ComposerEvent, ComposerModel};
 use super::conversation::{self, ConversationModel, Row};
@@ -151,7 +151,6 @@ impl ChatScreen {
             folder: None,
             drawer_focused: false,
         };
-        bind_keys(cx);
         screen.track_waiting();
         screen.summary = Rc::new(screen.usage_summary());
         screen.routing = screen.routing_model();

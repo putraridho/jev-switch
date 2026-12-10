@@ -4,6 +4,7 @@
 
 pub mod bench;
 pub mod instance;
+pub mod keymap;
 pub mod nav;
 pub mod notify;
 pub mod services;

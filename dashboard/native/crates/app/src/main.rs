@@ -26,6 +26,7 @@ use flashboard_chat::infrastructure::fixture::{ChatScenario, DesignChat};
 use std::sync::Arc;
 
 use flashboard_native::instance::{self, Claim};
+use flashboard_native::keymap::{Frame, Layer};
 use flashboard_native::nav::Page;
 use flashboard_native::notify::{self, ChatNotifier};
 use flashboard_native::services::Services;
@@ -38,12 +39,13 @@ use jev_usage_core::ipc::ProviderKey;
 use waffle::Mode;
 
 const USAGE: &str =
-    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat conversation|long|empty|streaming|failed|approval|approval-edit|attach-menu|attach-tray|attach-tray-four|attach-dropping|attach-sent|sessions|session-search|folder-picker|usage-sheet] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics, + -detail on a Workspace page or -setup-install|signin|key|ready on providers] [--size <w>x<h>] [--hidden] [--tray-window]";
+    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat conversation|long|empty|streaming|failed|approval|approval-edit|attach-menu|attach-tray|attach-tray-four|attach-dropping|attach-sent|sessions|session-search|folder-picker|usage-sheet] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics, + -detail on a Workspace page or -setup-install|signin|key|ready on providers] [--size <w>x<h>] [--palette <query>|_] [--cheatsheet on] [--platform mac|windows|linux] [--hidden] [--tray-window]";
 
 fn main() {
     let mut mode = std::env::var("JEV_THEME").ok().as_deref().and_then(Mode::parse);
     let mut opening = Opening { page: Page::Chat, agents: Start::Chat, provider: None, settings: None, detail: None, size: DESIGN_SIZE };
     let mut sample: Option<Scenario> = None;
+    let mut frame = Frame::default();
     let mut chat: Option<ChatScenario> = None;
     let (mut hidden, mut tray_window) = (false, false);
     let mut args = std::env::args().skip(1);
@@ -66,6 +68,11 @@ fn main() {
         let value = args.next().unwrap_or_default();
         match (arg.as_str(), value.as_str()) {
             ("--theme", value) => mode = Mode::parse(value),
+            // Design frames of the keyboard model: the palette with a query typed (`_` for none), the
+            // cheatsheet, and the keys drawn for another system.
+            ("--palette", query) => frame.layer = Some(Layer::Palette(query.trim_start_matches('_').to_owned())),
+            ("--cheatsheet", _) => frame.layer = Some(Layer::Cheatsheet),
+            ("--platform", name) => frame.platform = Some(command::Platform::parse(name).unwrap_or_else(|| fail())),
             ("--scenario", name) => match Scenario::parse(name) {
                 Some(scenario) => sample = Some(scenario),
                 None => fail(),
@@ -133,6 +140,7 @@ fn main() {
     let handle = runtime.handle().clone();
     gpui_platform::application().with_assets(waffle::icon::Assets).run(move |cx| {
         let live = sample.is_none();
+        cx.set_global(frame);
         let mut services = match sample {
             Some(scenario) => Services::sample(scenario),
             None => Services::live(&handle).unwrap_or_else(|| Services::sample(Scenario::Normal)),

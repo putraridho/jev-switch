@@ -13,6 +13,7 @@ doctest = false
 [dependencies]
 gpui.workspace = true
 flashboard-waffle.workspace = true
+flashboard-command.workspace = true
 flashboard-usage.workspace = true
 jev-usage-core.workspace = true
 serde.workspace = true

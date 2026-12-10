@@ -11,8 +11,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    div, font, linear_color_stop, linear_gradient, prelude::*, px, App, Context, Div, FocusHandle, Font, FontWeight,
-    Hsla, KeyBinding, SharedString, Stateful, StyledText, TextRun, Window,
+    div, font, linear_color_stop, linear_gradient, prelude::*, px, Context, Div, FocusHandle, Font, FontWeight,
+    Hsla, SharedString, Stateful, StyledText, TextRun, Window,
 };
 
 use waffle::approval::{self, Action, CardColors, HeadType, Surface};
@@ -285,16 +285,8 @@ pub const APPROVAL_CONTEXT: &str = "ChatApproval";
 /// The key context of an MCP question.
 pub const QUESTION_CONTEXT: &str = "ChatQuestion";
 
-/// Binds the cards' keys: ↵ allows once, Esc denies; on a question ↵ declines (the default
-/// button) and Esc cancels.
-pub fn bind_keys(cx: &mut App) {
-    cx.bind_keys([
-        KeyBinding::new("enter", AllowOnce, Some(APPROVAL_CONTEXT)),
-        KeyBinding::new("escape", Deny, Some(APPROVAL_CONTEXT)),
-        KeyBinding::new("enter", Decline, Some(QUESTION_CONTEXT)),
-        KeyBinding::new("escape", Cancel, Some(QUESTION_CONTEXT)),
-    ]);
-}
+// The cards' keys (↵ allows once, Esc denies; on a question ↵ declines and Esc cancels, and
+// the digits) are bound by the keymap in `flashboard-command`, which names these actions.
 
 // ---------- views ----------
 
