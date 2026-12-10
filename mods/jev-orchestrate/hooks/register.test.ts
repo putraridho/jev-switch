@@ -270,3 +270,25 @@ test('argument parsing', () => {
   expect(parseArgs('off')).toBe('off')
   expect(parseArgs('later')).toBe('usage')
 })
+
+test('a Stop ends the orchestrated turn and tells the gateway who sent it', async ($, on) => {
+  const statuses: unknown[] = []
+  const sent = engine(on, { trigger: true, statuses })
+  on('session.stop', (_, e) => ({ isTurnRunning: e.isTurnRunning }))
+  await start($)
+  await $.prompt.submit(typed(BIG))
+  expect(JSON.stringify(statuses.at(-1))).toContain('planning')
+
+  await $.session.stop({ isTurnRunning: true, source: 'session', via: 'client' })
+  expect(JSON.stringify(statuses.at(-1))).toContain('orchestrate: on')
+  const stop = sent.find(r => r.url.endsWith('/jev/stop'))
+  expect(JSON.parse(stop?.body ?? '{}')).toEqual({ session: 'sess-1', source: 'session' })
+})
+
+test('a Stop with no turn running sends nothing', async ($, on) => {
+  const sent = engine(on, { trigger: true })
+  on('session.stop', (_, e) => ({ isTurnRunning: e.isTurnRunning }))
+  await start($)
+  await $.session.stop({ isTurnRunning: false })
+  expect(sent.some(r => r.url.endsWith('/jev/stop'))).toBe(false)
+})

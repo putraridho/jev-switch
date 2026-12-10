@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Map, Value};
 
 use crate::domain::request_signals::{project_of, similarity};
+use crate::domain::stop_source::StopSource;
 use jev_shared::application::host::Host;
 
 /// Token fields summed into turn records.
@@ -63,6 +64,8 @@ struct TurnAgg {
     tools: BTreeMap<String, u32>,
     errors: u32,
     aborted: bool,
+    /// Who stopped the turn, when the jev-orchestrate mod reported a Stop.
+    stopped_by: Option<StopSource>,
     last_end_ms: u64,
     /// Background outcome checks still running; the turn is written once they land.
     pending: u32,
@@ -160,6 +163,7 @@ impl Turns {
             tools: BTreeMap::new(),
             errors: 0,
             aborted: false,
+            stopped_by: None,
             last_end_ms: now_ms,
             pending: 0,
             closing: None,
@@ -251,6 +255,15 @@ impl Turns {
         }
     }
 
+    /// A Stop ended this session's turn: note who sent it on every turn still open, so the
+    /// turn log can tell a person's Esc from another session or an app stopping it.
+    pub fn mark_stopped(&self, session: &str, source: StopSource) {
+        let mut g = self.lock();
+        for a in g.open.values_mut().filter(|a| a.session == session) {
+            a.stopped_by = Some(source);
+        }
+    }
+
     fn write_turn(&self, a: TurnAgg, ended: Option<String>) {
         let Some(path) = &self.path else { return };
         let ended = ended.unwrap_or_else(|| {
@@ -271,6 +284,7 @@ impl Turns {
                 "decision": a.decision, "followup": a.followup,
                 "requests": a.requests, "by_class": a.by_class, "models": a.models,
                 "tokens": a.tokens, "tools": a.tools, "errors": a.errors, "ended": ended,
+                "stopped_by": a.stopped_by.map(StopSource::name),
             })
             .to_string(),
         );
@@ -302,6 +316,17 @@ mod tests {
         let g = turns.lock();
         let tokens = &g.open.values().next().unwrap().tokens;
         assert_eq!((tokens.get("cache_creation_input_tokens"), tokens.get(CACHE_WRITE_1H_FIELD)), (Some(&600), Some(&400)));
+    }
+
+    #[test]
+    fn a_stop_names_who_sent_it_on_the_sessions_open_turn_only() {
+        let turns = Turns::new(None, Arc::new(jev_shared::infrastructure::system_host::SystemHost));
+        turns.observe("s", Some("p1"), "main", || None, "m", Some("hi"), 1);
+        turns.observe("other", Some("p9"), "main", || None, "m", Some("hi"), 1);
+        turns.mark_stopped("s", StopSource::Session);
+        let g = turns.lock();
+        let by_session = |s: &str| g.open.values().find(|a| a.session == s).unwrap().stopped_by;
+        assert_eq!((by_session("s"), by_session("other")), (Some(StopSource::Session), None));
     }
 
     fn end<'a>(pid: &'a str, usage: &'a Map<String, Value>, stop: &'a str) -> ReqEnd<'a> {
