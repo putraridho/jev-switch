@@ -81,19 +81,6 @@ fn file_has_keys(text: &str) -> bool {
 }
 
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn file_has_keys_ignores_comments_blanks_and_empty_values() {
-        assert!(file_has_keys("JEV_API_KEY=abc\n"));
-        assert!(file_has_keys("# note\nexport X='y'\n"));
-        assert!(!file_has_keys(""));
-        assert!(!file_has_keys("# A=1\n\nB=\nC=\"\"\nno equals\n"));
-    }
-}
-
 /// Claude Code's managed settings file on this system.
 fn managed_claude_settings() -> Option<std::path::PathBuf> {
     if cfg!(target_os = "macos") {
@@ -126,4 +113,17 @@ pub fn claude_effort_settings(dir: &Path) -> Vec<crate::domain::diagnose::claude
             (max.is_some() || locked.is_some()).then(|| crate::domain::diagnose::claude_effort_checks::ClaudeEffortSettings { source: path.display().to_string(), max, locked, managed })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_has_keys_ignores_comments_blanks_and_empty_values() {
+        assert!(file_has_keys("JEV_API_KEY=abc\n"));
+        assert!(file_has_keys("# note\nexport X='y'\n"));
+        assert!(!file_has_keys(""));
+        assert!(!file_has_keys("# A=1\n\nB=\nC=\"\"\nno equals\n"));
+    }
 }
