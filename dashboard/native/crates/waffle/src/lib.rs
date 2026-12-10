@@ -8,6 +8,7 @@
 
 pub mod button;
 pub mod dialog;
+pub mod field;
 pub mod fluid;
 pub mod fonts;
 pub mod geometry;
@@ -23,3 +24,17 @@ pub mod text;
 pub mod theme;
 
 pub use theme::{face, root_font, Mode, Waffle};
+
+/// A key binding with the platform's command key: `secondary!("f")` is `cmd-f` on macOS and
+/// `ctrl-f` elsewhere (GPUI's own `secondary-` prefix needs the OS at parse time, which
+/// `KeyBinding::new` doesn't pass).
+#[macro_export]
+macro_rules! secondary {
+    ($key:literal) => {
+        if cfg!(target_os = "macos") {
+            concat!("cmd-", $key)
+        } else {
+            concat!("ctrl-", $key)
+        }
+    };
+}

@@ -72,6 +72,8 @@ pub struct Head {
     pub purpose: Option<SharedString>,
     /// A button on the right.
     pub right: Option<AnyElement>,
+    /// A glyph before the title.
+    pub mark: Option<AnyElement>,
 }
 
 impl Head {
@@ -83,6 +85,12 @@ impl Head {
     /// With the line under the title.
     pub fn purpose(mut self, purpose: impl Into<SharedString>) -> Self {
         self.purpose = Some(purpose.into());
+        self
+    }
+
+    /// With a glyph before the title.
+    pub fn mark(mut self, mark: impl IntoElement) -> Self {
+        self.mark = Some(mark.into_any_element());
         self
     }
 
@@ -122,7 +130,15 @@ pub fn panel(head: Head, body: Div, l: &Layout, t: &Waffle) -> Div {
                             .min_w_0()
                             .gap(px(2.0))
                             .children(head.title.map(|title| {
-                                div().text_size(px(15.0)).line_height(px(22.0)).font_weight(FontWeight::SEMIBOLD).child(title)
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .text_size(px(15.0))
+                                    .line_height(px(22.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .children(head.mark)
+                                    .child(title)
                             }))
                             .children(head.purpose.map(|purpose| {
                                 div().text_size(px(13.0)).line_height(px(20.0)).text_color(t.muted).child(purpose)

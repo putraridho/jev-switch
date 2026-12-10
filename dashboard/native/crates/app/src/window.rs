@@ -47,6 +47,7 @@ pub fn open(
     agents::bind_keys(cx);
     usage_keys::bind(cx);
     settings_keys::bind(cx);
+    waffle::field::bind_keys(cx);
     let bounds = Bounds::centered(None, gpui::size(px(opening.size.0), px(opening.size.1)), cx);
     cx.open_window(
         WindowOptions {

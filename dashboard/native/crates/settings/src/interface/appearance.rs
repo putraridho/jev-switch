@@ -1,19 +1,18 @@
 //! Appearance: the theme tiles, the zoom and the clock.
 
-use std::rc::Rc;
 
 use gpui::{div, prelude::*, px, relative, AnyElement, Context, Div, FontWeight, Hsla, SharedString};
 use jev_usage_core::ipc::{SettingsPatch, Theme};
-use waffle::seg::{seg, Choose, SegLook};
 use waffle::theme::face;
 use waffle::{Mode, Waffle};
 
-use super::parts::{panel, Head, Row};
+use super::parts::{panel, Head};
 use super::screen::SettingsScreen;
-use crate::domain::appearance::{chosen, clock_example, theme_purpose, CLOCKS, THEMES, ZOOMS, ZOOM_LABELS};
+use crate::domain::appearance::{theme_purpose, THEMES};
 use crate::domain::layout::Layout;
+use crate::domain::search::Entry;
 use crate::domain::page::Page;
-use crate::domain::reset::{clock_name, theme_name};
+use crate::domain::reset::theme_name;
 
 /// The mode a theme forces; System follows the window.
 pub fn forced(theme: Theme) -> Option<Mode> {
@@ -89,15 +88,6 @@ fn tile(theme: Theme, on: bool, width: f32, compact: bool, t: &Waffle) -> Div {
 }
 
 impl SettingsScreen {
-    fn chooser<T: Copy + 'static>(&self, list: &'static [T], set: fn(T) -> SettingsPatch, cx: &mut Context<Self>) -> Choose {
-        let this = cx.entity().downgrade();
-        Rc::new(move |index, _, cx| {
-            if let Some(value) = list.get(index).copied() {
-                this.update(cx, |screen, cx| screen.save(set(value), cx)).ok();
-            }
-        })
-    }
-
     pub(super) fn appearance_page(&mut self, l: &Layout, t: &Waffle, window: &gpui::Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let settings = self.current();
         let compact = l.compact();
@@ -117,16 +107,6 @@ impl SettingsScreen {
             );
         }
         let system_dark = Waffle::for_window(None, window).mode == Mode::Dark;
-        let look = SegLook { full: compact, ..SegLook::default() };
-        let zoom = seg("zoom", &ZOOM_LABELS, chosen(&ZOOMS, &settings.zoom_pct), SegLook { mono: true, ..look }, self.chooser(&ZOOMS, |z| SettingsPatch { zoom_pct: Some(z), ..SettingsPatch::default() }, cx), t);
-        let clocks = CLOCKS.map(clock_name);
-        let clock = seg("clock", &clocks, chosen(&CLOCKS, &settings.hour_cycle), look, self.chooser(&CLOCKS, |h| SettingsPatch { hour_cycle: Some(h), ..SettingsPatch::default() }, cx), t);
-        let clock_help = div()
-            .child("Resets read ")
-            .child(div().font_family(face::MONO).text_color(t.ink).child(clock_example(settings.hour_cycle)))
-            .child(format!(" with {} here.", clock_name(settings.hour_cycle)))
-            .flex()
-            .flex_wrap();
         vec![
             panel(Head::titled("Theme").purpose(theme_purpose(system_dark)), tiles, l, t).into_any_element(),
             panel(
@@ -134,8 +114,8 @@ impl SettingsScreen {
                 div()
                     .flex()
                     .flex_col()
-                    .child(Row::new("Zoom").help("Ctrl and + or − also works; Ctrl and 0 resets.").control(zoom).stack(compact).render(l, t))
-                    .child(Row::new("Clock").help(clock_help).control(clock).stack(compact).last(true).render(l, t)),
+                    .child(self.entry_row(Entry::Zoom, "", l, t, cx).render(l, t))
+                    .child(self.entry_row(Entry::Clock, "", l, t, cx).last(true).render(l, t)),
                 l,
                 t,
             )

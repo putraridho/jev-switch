@@ -1,7 +1,7 @@
 //! Finding a page at each width: the left nav (wide and up), the page picker (medium), and
 //! at compact the index with a summary per page and the back bar over a drilled-in page.
 
-use gpui::{deferred, div, prelude::*, px, AnyElement, Context, Div, FontWeight, SharedString};
+use gpui::{deferred, div, prelude::*, px, AnyElement, Context, Div, FontWeight, SharedString, Window};
 use waffle::text::serif;
 use waffle::theme::face;
 use waffle::Waffle;
@@ -10,6 +10,7 @@ use super::parts::{glyph, saved, tone};
 use super::screen::SettingsScreen;
 use crate::domain::layout::{Layout, NAV_WIDTH};
 use crate::domain::page::{Group, Page};
+use crate::domain::search::Entry;
 use crate::domain::status::Health;
 use crate::domain::summary::summary;
 
@@ -35,8 +36,8 @@ impl SettingsScreen {
     }
 
     /// The left nav: each group's heading, then its pages; the open one on paper.
-    pub(super) fn nav(&self, _: &Layout, t: &Waffle, cx: &mut Context<Self>) -> Div {
-        let mut nav = div().flex().flex_col().flex_none().w(px(NAV_WIDTH)).gap(px(18.0));
+    pub(super) fn nav(&self, hits: &[(Page, Vec<Entry>)], searching: bool, window: &Window, t: &Waffle, cx: &mut Context<Self>) -> Div {
+        let mut nav = div().flex().flex_col().flex_none().w(px(NAV_WIDTH)).gap(px(18.0)).child(self.search_box(32.0, true, window, t, cx));
         for group in Group::ALL {
             let mut block = div()
                 .flex()
@@ -44,8 +45,9 @@ impl SettingsScreen {
                 .gap(px(1.0))
                 .child(div().px(px(10.0)).pb(px(6.0)).text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).text_color(t.muted).child(group.name()));
             for &page in group.pages() {
-                let chosen = page == self.page;
-                let meta = self.meta(page, t);
+                let chosen = page == self.page && !searching;
+                let meta = if searching { self.hit_chip(page, hits, t) } else { self.meta(page, t) };
+                let dim = searching && meta.is_none();
                 block = block.child(
                     div()
                         .id(SharedString::from(format!("nav-{page:?}")))
@@ -59,6 +61,7 @@ impl SettingsScreen {
                         .cursor_pointer()
                         .when(chosen, |item| item.bg(t.paper).border_1().border_color(t.rule).font_weight(FontWeight::SEMIBOLD))
                         .when(!chosen, |item| item.border_1().border_color(gpui::transparent_black()).hover(|item| item.bg(t.hover)))
+                        .when(dim, |item| item.text_color(t.faint).opacity(0.6))
                         .child(glyph(page.glyph(), 16.0, if chosen { t.ink } else { t.muted }, t))
                         .child(div().flex_1().min_w_0().truncate().child(page.title()))
                         .children(meta.map(|m| div().flex().gap(px(5.0)).text_size(px(12.0)).font_weight(FontWeight::NORMAL).text_color(t.muted).child(m)))
@@ -71,7 +74,7 @@ impl SettingsScreen {
     }
 
     /// The page picker (medium): the open page's group and title; its menu lists them all.
-    pub(super) fn picker(&self, _: &Layout, t: &Waffle, cx: &mut Context<Self>) -> Div {
+    pub(super) fn picker(&self, l: &Layout, window: &Window, t: &Waffle, cx: &mut Context<Self>) -> Div {
         let page = self.page;
         let open = self.picker_open;
         let trigger = div()
@@ -145,11 +148,12 @@ impl SettingsScreen {
             }
             deferred(menu).with_priority(5)
         });
-        div().relative().flex().items_center().gap(px(12.0)).pb(px(20.0)).child(trigger).children(menu)
+        let search = div().flex_none().w(px(if l.width < 640.0 { 160.0 } else { 220.0 })).child(self.search_box(32.0, false, window, t, cx));
+        div().relative().flex().items_center().gap(px(12.0)).pb(px(20.0)).child(trigger).child(div().flex_1()).child(search).children(menu)
     }
 
     /// The compact index: "Settings", then each group as a card of its pages with a summary.
-    pub(super) fn index(&self, _: &Layout, t: &Waffle, cx: &mut Context<Self>) -> Div {
+    pub(super) fn index(&self, l: &Layout, window: &Window, t: &Waffle, cx: &mut Context<Self>) -> Div {
         let settings = self.current();
         let rows = self.provider_rows();
         let version = self.system.version();
@@ -159,7 +163,12 @@ impl SettingsScreen {
             .flex_1()
             .min_w_0()
             .gap(px(18.0))
-            .child(div().pt(px(16.0)).child(serif("Settings", 32.0, 35.0)));
+            .child(div().flex().flex_col().gap(px(12.0)).pt(px(16.0)).child(serif("Settings", 32.0, 35.0)).child(self.search_box(40.0, false, window, t, cx)));
+        let query = self.query(cx);
+        if !query.is_empty() {
+            let hits = self.hits(&query);
+            return index.child(div().flex().flex_col().child(self.results_head(&query, &hits, l, t)).child(div().flex().flex_col().gap(px(16.0)).children(self.results(&query, &hits, l, t, cx))));
+        }
         for group in Group::ALL {
             let mut card = div().flex().flex_col().bg(t.paper).border_1().border_color(t.rule).rounded(px(10.0)).overflow_hidden();
             for (i, &page) in group.pages().iter().enumerate() {

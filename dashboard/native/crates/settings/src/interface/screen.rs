@@ -62,6 +62,8 @@ pub struct SettingsScreen {
     /// The marks being edited on Limits & alerts.
     pub(super) marks: super::limits::MarksEdit,
     focus: FocusHandle,
+    /// The search field.
+    pub(super) search: super::search::Search,
 }
 
 impl Focusable for SettingsScreen {
@@ -105,6 +107,7 @@ impl SettingsScreen {
             problem: None,
             marks: super::limits::MarksEdit::new(cx),
             focus: cx.focus_handle(),
+            search: super::search::Search::new(cx),
         }
     }
 
@@ -283,11 +286,21 @@ impl Render for SettingsScreen {
         let t = Waffle::for_window(self.mode.or(super::forced(self.current().theme)), window);
         let viewport = window.viewport_size();
         let l = Layout::at(f32::from(viewport.width), f32::from(viewport.height));
+        if std::mem::take(&mut self.search.leave) {
+            window.focus(&self.focus, cx);
+        }
+        let query = self.query(cx);
+        let searching = !query.is_empty();
+        let hits = self.hits(&query);
         let index = l.compact() && !self.drilled;
         let column = if index {
-            self.index(&l, &t, cx)
+            self.index(&l, window, &t, cx)
         } else {
-            let body = self.body(&l, &t, window, cx);
+            let (head, body) = if searching {
+                (self.results_head(&query, &hits, &l, &t), self.results(&query, &hits, &l, &t, cx))
+            } else {
+                (self.head(&l, &t), self.body(&l, &t, window, cx))
+            };
             let problem = self.problem.map(|text| div().text_size(px(13.0)).text_color(t.alert).child(text));
             div()
                 .flex()
@@ -296,8 +309,8 @@ impl Render for SettingsScreen {
                 .min_w_0()
                 .max_w(px(CONTENT_MAX))
                 .when(l.compact(), |c| c.child(self.back_bar(&l, &t, cx)))
-                .when(l.medium(), |c| c.child(self.picker(&l, &t, cx)))
-                .child(self.head(&l, &t))
+                .when(l.medium(), |c| c.child(self.picker(&l, window, &t, cx)))
+                .child(head)
                 .child(div().flex().flex_col().gap(px(l.gap())).children(problem).children(body))
         };
         let frame = div()
@@ -307,7 +320,7 @@ impl Render for SettingsScreen {
             .pt(px(l.top()))
             .pb(px(l.bottom()))
             .px(px(l.pad))
-            .when(l.nav, |f| f.child(self.nav(&l, &t, cx)))
+            .when(l.nav, |f| f.child(self.nav(&hits, searching, window, &t, cx)))
             .child(column);
         div()
             .id("settings")
@@ -316,6 +329,7 @@ impl Render for SettingsScreen {
             .on_action(cx.listener(|screen, _: &super::keys::Back, _, cx| {
                 screen.back(cx);
             }))
+            .on_action(cx.listener(|screen, _: &super::keys::FocusSearch, window, cx| screen.focus_search(window, cx)))
             .relative()
             .flex()
             .flex_col()

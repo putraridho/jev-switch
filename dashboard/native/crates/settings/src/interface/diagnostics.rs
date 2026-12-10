@@ -8,11 +8,11 @@ use waffle::Waffle;
 use super::parts::{panel, status, Head, Row};
 use super::screen::SettingsScreen;
 use crate::domain::layout::Layout;
+use crate::domain::search::Entry;
 use crate::domain::providers::{source, source_status};
-use crate::domain::status::Health;
 
 impl SettingsScreen {
-    pub(super) fn diagnostics_page(&mut self, l: &Layout, t: &Waffle, _: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn diagnostics_page(&mut self, l: &Layout, t: &Waffle, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let rows = self.provider_rows();
         let (clock, _) = self.clock();
         let last = rows.len().saturating_sub(1);
@@ -27,15 +27,10 @@ impl SettingsScreen {
         }));
         let actions = std::rc::Rc::clone(&self.actions);
         let refresh = small_button("sources-refresh", "↻ Refresh", Look::Outline, t).on_click(move |_, _, _| actions.refresh_all());
-        let tray = match self.system.tray() {
-            Some(true) => status(Health::Ok, "Available", t),
-            Some(false) => status(Health::Off, "Not available", t),
-            None => status(Health::Unknown, "Can't tell", t),
-        };
         vec![
             panel(
                 Head::titled("Flashboard"),
-                div().child(Row::new("Version").control(div().font_family(face::MONO).text_size(px(13.0)).child(self.system.version())).min_h(48.0).last(true).render(l, t)),
+                div().child(self.entry_row(Entry::Version, "", l, t, cx).min_h(48.0).last(true).render(l, t)),
                 l,
                 t,
             )
@@ -43,7 +38,7 @@ impl SettingsScreen {
             panel(Head::titled("Sources").purpose("Where each number comes from, and when it was last read.").right(refresh), sources, l, t).into_any_element(),
             panel(
                 Head::titled("This system"),
-                div().child(Row::new("Tray").help("Needed to keep running when the window closes.").control(tray).last(true).render(l, t)),
+                div().child(self.entry_row(Entry::Tray, "", l, t, cx).last(true).render(l, t)),
                 l,
                 t,
             )

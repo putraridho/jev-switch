@@ -9,15 +9,15 @@ use gpui::{
     MouseDownEvent, MouseMoveEvent, Pixels, SharedString, Window,
 };
 use jev_usage_core::ipc::{Settings, SettingsPatch, Snapshot};
-use waffle::switch::switch;
 use waffle::theme::face;
 use waffle::Waffle;
 
-use super::parts::{panel, subheading, Head, Row};
+use super::parts::{panel, subheading, Head};
 use super::screen::SettingsScreen;
 use crate::domain::layout::Layout;
 use crate::domain::marks::{self, Cell as Spot, Dot, Marks, Refused};
 use crate::domain::page::Page;
+use crate::domain::search::Entry;
 
 /// Which mark.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -376,45 +376,15 @@ impl SettingsScreen {
             .child(preview);
 
         let on = settings.notifications;
-        let flip = |id: &'static str, value: bool, set: fn(bool) -> SettingsPatch, t: &Waffle, cx: &mut Context<Self>| {
-            switch(id, value, t).on_click(cx.listener(move |screen, _, _, cx| screen.save(set(!value), cx)))
-        };
         let notifications = div()
             .flex()
             .flex_col()
-            .child(
-                Row::new("Send notifications")
-                    .help(if on { "The switches below choose which ones." } else { "Off: nothing below is sent." })
-                    .control(flip("notify-all", on, |v| SettingsPatch { notifications: Some(v), ..SettingsPatch::default() }, t, cx))
-                    .render(l, t),
-            )
+            .child(self.entry_row(Entry::Notifications, "", l, t, cx).render(l, t))
             .child(subheading("Usage", !on, t))
-            .child(
-                Row::new("When a provider passes the warning mark")
-                    .control(flip("notify-warn", settings.notify_warn, |v| SettingsPatch { notify_warn: Some(v), ..SettingsPatch::default() }, t, cx))
-                    .indent()
-                    .dim(!on)
-                    .min_h(48.0)
-                    .render(l, t),
-            )
-            .child(
-                Row::new("When a provider passes the critical mark")
-                    .control(flip("notify-critical", settings.notify_critical, |v| SettingsPatch { notify_critical: Some(v), ..SettingsPatch::default() }, t, cx))
-                    .indent()
-                    .dim(!on)
-                    .min_h(48.0)
-                    .render(l, t),
-            )
+            .child(self.entry_row(Entry::NotifyWarn, "", l, t, cx).indent().dim(!on).min_h(48.0).render(l, t))
+            .child(self.entry_row(Entry::NotifyCritical, "", l, t, cx).indent().dim(!on).min_h(48.0).render(l, t))
             .child(subheading("Chat", !on, t))
-            .child(
-                Row::new("Tell me when Chat is waiting for me")
-                    .help("An approval or a question, only while the window is hidden.")
-                    .control(flip("notify-chat", settings.notify_chat_waiting, |v| SettingsPatch { notify_chat_waiting: Some(v), ..SettingsPatch::default() }, t, cx))
-                    .indent()
-                    .dim(!on)
-                    .last(true)
-                    .render(l, t),
-            );
+            .child(self.entry_row(Entry::NotifyChat, "", l, t, cx).indent().dim(!on).last(true).render(l, t));
         vec![
             panel(Head::titled("Marks").purpose("Drag a marker along the rail, or type the number."), marks_body, l, t).into_any_element(),
             panel(Head::titled("Notifications").purpose("Each alert comes once per window, never repeated."), notifications, l, t).into_any_element(),

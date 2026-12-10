@@ -1459,6 +1459,7 @@ name = "flashboard-waffle"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "unicode-segmentation",
 ]
 
 [[package]]

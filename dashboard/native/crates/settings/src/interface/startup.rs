@@ -1,14 +1,13 @@
 //! Startup & tray: start at login, and what closing the window does.
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Div};
-use jev_usage_core::ipc::SettingsPatch;
-use waffle::switch::switch;
 use waffle::theme::face;
 use waffle::Waffle;
 
-use super::parts::{glyph, panel, status, Head, Row};
+use super::parts::{glyph, panel, status, Head};
 use super::screen::SettingsScreen;
 use crate::domain::layout::Layout;
+use crate::domain::search::Entry;
 use crate::domain::page::Page;
 use crate::domain::status::Health;
 
@@ -90,30 +89,18 @@ fn tray_art(tray: bool, l: &Layout, t: &Waffle) -> Div {
 
 impl SettingsScreen {
     pub(super) fn startup_page(&mut self, l: &Layout, t: &Waffle, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let settings = self.current();
         let tray = self.system.tray().unwrap_or(true);
-        let autostart = settings.autostart;
-        let close_to_tray = settings.close_to_tray && tray;
-        let login = switch("autostart", autostart, t).on_click(self.saver(move |_| SettingsPatch { autostart: Some(!autostart), ..SettingsPatch::default() }, cx));
-        let keep = switch("close-to-tray", close_to_tray, t).when(tray, |s| s.on_click(self.saver(move |_| SettingsPatch { close_to_tray: Some(!close_to_tray), ..SettingsPatch::default() }, cx)));
         vec![
             panel(
                 Head::titled("When you log in"),
-                div().child(Row::new("Start at login").help("Opens quietly and waits in the tray.").control(login).last(true).render(l, t)),
+                div().child(self.entry_row(Entry::Autostart, "", l, t, cx).last(true).render(l, t)),
                 l,
                 t,
             )
             .into_any_element(),
             panel(
                 Head::titled("When you close the window").purpose("The tray keeps Flashboard close without a window in the way."),
-                div().flex().flex_col().child(tray_art(tray, l, t)).child(
-                    Row::new("Keep running in the tray when the window closes")
-                        .help(if tray { "Closing the window hides it; quit from the tray menu." } else { "No tray is available here." })
-                        .control(keep)
-                        .dim(!tray)
-                        .last(true)
-                        .render(l, t),
-                ),
+                div().flex().flex_col().child(tray_art(tray, l, t)).child(self.entry_row(Entry::CloseToTray, "", l, t, cx).last(true).render(l, t)),
                 l,
                 t,
             )

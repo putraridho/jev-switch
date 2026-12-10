@@ -8,8 +8,9 @@ use waffle::tag::chip;
 use waffle::Waffle;
 
 use super::parts::{panel, status, Head, Row};
-use super::screen::{Confirm, SettingsEvent, SettingsScreen};
+use super::screen::{SettingsEvent, SettingsScreen};
 use crate::domain::layout::Layout;
+use crate::domain::search::Entry;
 use crate::domain::page::Page;
 
 impl SettingsScreen {
@@ -67,25 +68,11 @@ impl SettingsScreen {
         if let Some(button) = check_all {
             shown = shown.right(button);
         }
-        let live = self.current().claude_live_check;
-        let live_switch = switch("live-check", live, t).on_click(cx.listener(move |screen, _, _, cx| {
-            if live {
-                screen.save(SettingsPatch { claude_live_check: Some(false), ..SettingsPatch::default() }, cx);
-            } else {
-                screen.ask(Confirm::LiveCheck, cx);
-            }
-        }));
         vec![
             panel(shown, list, l, t).into_any_element(),
             panel(
                 Head::titled("Claude live check").purpose("Asks Claude directly instead of only reading its local data."),
-                div().child(
-                    Row::new("Check Claude live")
-                        .help("Uses one small request per check, so a little of your plan. Flashboard asks before turning it on.")
-                        .control(live_switch)
-                        .last(true)
-                        .render(l, t),
-                ),
+                div().child(self.entry_row(Entry::LiveCheck, "", l, t, cx).last(true).render(l, t)),
                 l,
                 t,
             )

@@ -21,6 +21,7 @@ flashboard-usage = { path = "crates/usage" }
 jev-usage-core = { path = "../crates/usage-core" }
 jev-usage-io = { path = "../crates/usage-io" }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "sync", "macros"] }
+unicode-segmentation = "=1.14.0"
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 
 [workspace.lints.rust]

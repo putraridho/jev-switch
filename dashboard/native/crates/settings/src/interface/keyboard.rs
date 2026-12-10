@@ -1,15 +1,14 @@
 //! Keyboard: the single-key switch and every shortcut, as keycaps.
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Div};
-use jev_usage_core::ipc::SettingsPatch;
-use waffle::switch::switch;
 use waffle::tag::keycap;
 use waffle::Waffle;
 
-use super::parts::{panel, Head, Row};
+use super::parts::{panel, Head};
 use super::screen::SettingsScreen;
-use crate::domain::keys::{single_help, Shortcut, ALWAYS, SINGLE};
+use crate::domain::keys::{Shortcut, ALWAYS, SINGLE};
 use crate::domain::layout::Layout;
+use crate::domain::search::Entry;
 
 /// The shortcuts, one per ruled line: the keys, then what they do.
 fn key_list(list: &[Shortcut], dim: bool, l: &Layout, t: &Waffle) -> Div {
@@ -34,7 +33,6 @@ fn key_list(list: &[Shortcut], dim: bool, l: &Layout, t: &Waffle) -> Div {
 impl SettingsScreen {
     pub(super) fn keyboard_page(&mut self, l: &Layout, t: &Waffle, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let on = self.current().shortcuts;
-        let toggle = switch("single-keys", on, t).on_click(self.saver(move |_| SettingsPatch { shortcuts: Some(!on), ..SettingsPatch::default() }, cx));
         vec![
             panel(
                 Head::titled("Single keys").purpose("One key, no Ctrl. Quick, but easy to press by accident."),
@@ -42,7 +40,7 @@ impl SettingsScreen {
                     .flex()
                     .flex_col()
                     .mb(px(6.0))
-                    .child(Row::new("Single-key shortcuts").help(single_help(on)).control(toggle).last(true).render(l, t))
+                    .child(self.entry_row(Entry::SingleKeys, "", l, t, cx).last(true).render(l, t))
                     .child(key_list(&SINGLE, !on, l, t)),
                 l,
                 t,

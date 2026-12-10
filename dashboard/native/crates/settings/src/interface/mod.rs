@@ -2,12 +2,14 @@
 
 mod appearance;
 mod diagnostics;
+mod entries;
 mod keyboard;
 mod limits;
 mod nav;
 mod parts;
 mod providers;
 mod reset;
+mod search;
 pub mod screen;
 mod startup;
 mod workspace;
@@ -20,13 +22,13 @@ pub use appearance::forced;
 pub mod keys {
     use gpui::{actions, App, KeyBinding};
 
-    actions!(settings, [Back]);
+    actions!(settings, [Back, FocusSearch]);
 
     /// The key context of the Settings screen.
     pub const SCREEN: &str = "Settings";
 
     /// Binds Settings' keys.
     pub fn bind(cx: &mut App) {
-        cx.bind_keys([KeyBinding::new("escape", Back, Some(SCREEN))]);
+        cx.bind_keys([KeyBinding::new("escape", Back, Some(SCREEN)), KeyBinding::new(waffle::secondary!("f"), FocusSearch, Some(SCREEN))]);
     }
 }
