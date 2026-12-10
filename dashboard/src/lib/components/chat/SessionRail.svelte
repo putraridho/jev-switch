@@ -43,7 +43,13 @@
       rows: readonly StepRow[];
       /** The calls behind the rows, drawn as the turn's star map. */
       tools: readonly ChatToolCall[];
+      /** Still running (the default); false for the last finished turn. */
+      live?: boolean;
     } | null;
+    /** The session's finished turns, for the link to the turns dialog. */
+    turnCount?: number;
+    /** Opens the turns dialog (at the latest finished turn). */
+    onopenturns?: () => void;
     /** The time a limited provider is back, by provider ("4:10 PM"). */
     limits?: Partial<Record<ProviderKey, string>>;
     /** Inside a sheet or drawer: no padding or border of its own. */
@@ -64,6 +70,8 @@
     tokens = "",
     warnPct = 80,
     turn = null,
+    turnCount = 0,
+    onopenturns,
     limits = {},
     embedded = false,
     routes = [],
@@ -74,7 +82,9 @@
   // An orchestrated turn's team (ChatStates TEAM): the planner, then each worker's latest
   // try by its id ("w1 Codex"), marked by state.
   const team = $derived.by(() => {
-    const list = (turn?.rows ?? []).flatMap((row) => {
+    // A finished turn's team is over: shown only while the turn runs.
+    const rows = turn && (turn.live ?? true) ? turn.rows : [];
+    const list = rows.flatMap((row) => {
       if (row.kind !== "handoff") return [];
       const match = /^(.*?)\s+·\s+(w\d+)\s+(\S.*)$/.exec(row.brief);
       const brief = (match?.[1] ?? row.brief).replace(/\s*·\s*try \d+$/, "");
@@ -176,10 +186,32 @@
   </section>
 
   {#if turn}
+    {@const live = turn.live ?? true}
     <section class="block">
-      <h2 class="label">This turn</h2>
+      <div class="label-row">
+        <h2 class="label">{live ? "This turn" : "Last turn"}</h2>
+        {#if onopenturns && turnCount > 0}
+          <button
+            type="button"
+            class="turns-link"
+            aria-haspopup="dialog"
+            title="Open earlier turns"
+            onclick={onopenturns}
+            >{turnCount === 1
+              ? "1 turn"
+              : `All ${String(turnCount)} turns`}<span aria-hidden="true"
+              >›</span
+            ></button
+          >
+        {/if}
+      </div>
       {#if turn.tools.length > 0}
-        <TurnStars tools={turn.tools} time={turn.time} live />
+        <TurnStars
+          tools={turn.tools}
+          time={turn.time}
+          {live}
+          onexpand={live ? undefined : onopenturns}
+        />
       {/if}
       <dl class="turn">
         <dt>Time</dt>
@@ -467,6 +499,32 @@
   .legend {
     color: var(--color-muted);
     font-size: var(--text-micro);
+  }
+  /* "All 8 turns ›": a quiet text link at the right of the turn's label, its 32 px target
+     kept by an invisible overhang. */
+  .turns-link {
+    position: relative;
+    display: inline-flex;
+    gap: var(--space-1);
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-muted);
+    font: inherit;
+    font-size: var(--text-micro);
+    line-height: var(--text-micro-line);
+  }
+  .turns-link:hover {
+    color: var(--color-ink);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .turns-link::after {
+    content: "";
+    position: absolute;
+    inset: calc((var(--text-micro-line) - var(--control-h)) / 2) 0;
   }
   .pct {
     font-family: var(--font-serif);

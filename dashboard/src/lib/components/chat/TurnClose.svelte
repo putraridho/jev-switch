@@ -1,22 +1,41 @@
-<!-- A finished turn's closing row: "Worked for 42s · used 2% of Claude 5-hour · 3 thoughts ›".
-     The thoughts stay folded until asked for. -->
+<!-- A finished turn's closing row: "Worked for 42s · used 2% of Claude 5-hour · 12 steps ›
+     · 3 thoughts ›". The steps open the turn in the turns dialog; the thoughts stay folded
+     until asked for. -->
 <script lang="ts">
   import { thoughtsLabel } from "../../chat/thoughts";
+  import { stepsLabel } from "../../chat/turns";
 
   interface Props {
     parts: readonly string[];
     thoughts: readonly string[];
+    /** The turn's steps; with `onopensteps`, a link that opens the turn's map. */
+    steps?: number;
+    onopensteps?: () => void;
   }
 
-  const { parts, thoughts }: Props = $props();
+  const { parts, thoughts, steps = 0, onopensteps }: Props = $props();
   const uid = $props.id();
   let open = $state(false);
+  const showSteps = $derived(steps > 0 && onopensteps !== undefined);
 </script>
 
-{#if parts.length > 0 || thoughts.length > 0}
+{#if parts.length > 0 || thoughts.length > 0 || showSteps}
   <div class="close">
     <p class="line">
-      {parts.join(" · ")}{#if parts.length > 0 && thoughts.length > 0}<span
+      {parts.join(" · ")}{#if parts.length > 0 && showSteps}<span
+          class="sep"
+          aria-hidden="true">·</span
+        >{/if}{#if showSteps}<button
+          type="button"
+          class="link"
+          aria-haspopup="dialog"
+          title="Open this turn's map"
+          onclick={() => {
+            onopensteps?.();
+          }}
+          >{stepsLabel(steps)}<span class="chev" aria-hidden="true">›</span
+          ></button
+        >{/if}{#if (parts.length > 0 || showSteps) && thoughts.length > 0}<span
           class="sep"
           aria-hidden="true">·</span
         >{/if}{#if thoughts.length > 0}<button
@@ -58,7 +77,8 @@
   .sep {
     margin-inline: var(--space-1);
   }
-  .thoughts {
+  .thoughts,
+  .link {
     display: inline;
     min-width: 0;
     min-height: 0;

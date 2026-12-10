@@ -272,6 +272,36 @@ pub fn hide_to_tray<R: Runtime>(app: &AppHandle<R>) {
     let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
         return;
     };
+    // A full-screen window lives in its own Space: hiding it there leaves a black screen with
+    // only the menu bar. Leave full screen first (macOS animates it), then hide.
+    if window.is_fullscreen().unwrap_or(false) {
+        let _ = window.set_fullscreen(false);
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let began = std::time::Instant::now();
+            while began.elapsed() < LEAVE_FULLSCREEN_WAIT {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                let out = app
+                    .get_webview_window(MAIN_WINDOW)
+                    .is_none_or(|w| !w.is_fullscreen().unwrap_or(false));
+                if out {
+                    break;
+                }
+            }
+            hide_to_tray_now(&app);
+        });
+        return;
+    }
+    hide_to_tray_now(app);
+}
+
+/// How long to wait for a full-screen window to finish leaving full screen before hiding it.
+const LEAVE_FULLSCREEN_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+fn hide_to_tray_now<R: Runtime>(app: &AppHandle<R>) {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+        return;
+    };
     remember_size(app);
     let _ = window.hide();
     if let Some(svc) = service(app) {

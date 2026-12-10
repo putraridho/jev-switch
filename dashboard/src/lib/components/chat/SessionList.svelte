@@ -122,12 +122,25 @@
     };
   }
 
-  // A session still working out of sight is listed once, under "Working".
+  // Every chat with a turn running, the open one first, then the ones left behind: listed
+  // once, under "Working", as it is in the rail's team rows.
+  const working = $derived.by((): readonly ChatBackgroundSession[] => {
+    if (!chat.state.busy) return background;
+    return [
+      {
+        chat_id: chat.state.chat_id,
+        title: currentTitle,
+        session_path: chat.state.session_path,
+        workspace: chat.state.workspace,
+        busy: true,
+        waiting: chat.state.pending_permission !== null,
+      },
+      ...background,
+    ];
+  });
   const elsewhere = $derived(
     new Set(
-      background.flatMap((b) =>
-        b.session_path === null ? [] : [b.session_path],
-      ),
+      working.flatMap((b) => (b.session_path === null ? [] : [b.session_path])),
     ),
   );
   const groups = $derived.by(() => {
@@ -343,14 +356,17 @@
     </div>
   {/if}
   <nav class="history" aria-label="Saved sessions">
-    {#if background.length > 0 && query.trim().length === 0}
+    {#if working.length > 0 && query.trim().length === 0}
       <h3 class="group">Working</h3>
       <ul class="history-list">
-        {#each background as entry (entry.chat_id)}
+        {#each working as entry (entry.chat_id)}
           <li class="item">
             <button
               type="button"
               class="session"
+              aria-current={entry.chat_id === chat.state.chat_id
+                ? "true"
+                : undefined}
               title={entry.title}
               onclick={() => {
                 onshow(entry.chat_id);
@@ -370,7 +386,7 @@
         {/each}
       </ul>
     {/if}
-    {#if unsaved !== null && query.trim().length === 0}
+    {#if unsaved !== null && !chat.state.busy && query.trim().length === 0}
       <h3 class="group">This session</h3>
       <ul class="history-list">
         <li class="item">

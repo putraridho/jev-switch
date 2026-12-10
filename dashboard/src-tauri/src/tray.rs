@@ -1,9 +1,8 @@
-//! The tray: menu rows and icon (DESIGN 9.11, 7.7). Linux hosts deliver menus, not clicks, so
+//! The tray: menu rows and the Flashboard mark as its icon (DESIGN 9.11, 7.7). Linux hosts deliver menus, not clicks, so
 //! everything is in the menu; a left click (where a host delivers one) shows or hides the
 //! window.
 
-use crate::tray_icon::{render, IconSpec};
-use jev_usage_core::assess::Severity;
+use crate::tray_icon::render;
 use jev_usage_core::ipc::{RefreshTarget, Route, Settings, SettingsPatch, Snapshot};
 use jev_usage_core::provider::ProviderKey;
 use jev_usage_core::text::{LocalTime, TrayRow};
@@ -23,8 +22,6 @@ const TRAY_ID: &str = "flashboard";
 pub struct TrayModel {
     /// The menu's provider rows.
     pub rows: Vec<TrayRow>,
-    /// The icon.
-    pub icon: IconSpec,
     /// The state of the Notifications checkbox.
     pub notifications: bool,
     /// "Chat · Claude is waiting for you" while a turn waits on the person.
@@ -95,8 +92,7 @@ fn provider_slot(p: ProviderKey) -> usize {
     ProviderKey::ALL.iter().position(|k| *k == p).unwrap_or(0)
 }
 
-/// Pure: rows from `core::text::tray_rows`, icon from the headline (5 % steps; the level as
-/// a shape), and the chat's wait.
+/// Pure: rows from `core::text::tray_rows` and the chat's wait.
 pub fn model(
     snapshot: &Snapshot,
     settings: &Settings,
@@ -105,26 +101,16 @@ pub fn model(
     chat_waiting: Option<String>,
 ) -> TrayModel {
     let rows = jev_usage_core::text::tray_rows(snapshot, now, local, settings.hour_cycle);
-    let icon = match &snapshot.headline {
-        Some(headline) => IconSpec {
-            used_step: u8::try_from((headline.used_bp / 500).min(20)).unwrap_or(20),
-            level: headline.severity,
-        },
-        None => IconSpec {
-            used_step: 0,
-            level: Severity::Unknown,
-        },
-    };
     TrayModel {
         rows,
-        icon,
         notifications: settings.notifications,
         chat_waiting,
     }
 }
 
-fn icon_image(spec: IconSpec) -> tauri::image::Image<'static> {
-    tauri::image::Image::new_owned(render(spec, 64), 64, 64)
+/// The Flashboard mark, flat white (a template image on macOS).
+fn icon_image() -> tauri::image::Image<'static> {
+    tauri::image::Image::new_owned(render(64), 64, 64)
 }
 
 fn build_menu<R: Runtime>(
@@ -165,16 +151,13 @@ pub fn installed<R: Runtime>(app: &AppHandle<R>) -> bool {
 pub fn install<R: Runtime>(app: &AppHandle<R>) -> Result<(), TrayError> {
     let start = TrayModel {
         rows: Vec::new(),
-        icon: IconSpec {
-            used_step: 0,
-            level: Severity::Unknown,
-        },
         notifications: true,
         chat_waiting: None,
     };
     let menu = build_menu(app, &start).map_err(|_| TrayError::Unavailable)?;
     tauri::tray::TrayIconBuilder::with_id(TRAY_ID)
-        .icon(icon_image(start.icon))
+        .icon(icon_image())
+        .icon_as_template(true)
         .tooltip(crate::app::PRODUCT_NAME)
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -233,23 +216,20 @@ fn last_model() -> &'static Mutex<Option<TrayModel>> {
     LAST.get_or_init(|| Mutex::new(None))
 }
 
-/// Touches the menu and icon only when `next` differs from the model last applied.
+/// Touches the menu only when `next` differs from the model last applied (the icon is fixed).
 pub fn apply<R: Runtime>(app: &AppHandle<R>, next: TrayModel) {
-    let previous = {
+    {
         let mut last = last_model()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if last.as_ref() == Some(&next) {
             return;
         }
-        last.replace(next.clone())
-    };
+        last.replace(next.clone());
+    }
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };
-    if previous.as_ref().map(|p| p.icon) != Some(next.icon) {
-        let _ = tray.set_icon(Some(icon_image(next.icon)));
-    }
     if let Ok(menu) = build_menu(app, &next) {
         let _ = tray.set_menu(Some(menu));
     }
@@ -319,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    fn the_icon_follows_the_headline_and_unknown_is_dashed() {
+    fn the_menu_follows_the_settings_and_the_chats_wait() {
         let local = crate::localtime::SystemLocalTime;
         let empty = Snapshot {
             generated_at: 0,
@@ -327,7 +307,6 @@ mod tests {
             headline: None,
         };
         let m = model(&empty, &Settings::defaults(), UnixSeconds(0), &local, None);
-        assert_eq!(m.icon.level, Severity::Unknown);
         assert!(m.notifications);
         let waiting = model(
             &empty,

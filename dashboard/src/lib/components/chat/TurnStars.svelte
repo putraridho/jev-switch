@@ -66,9 +66,17 @@
     time?: string;
     /** The large view inside the dialog. */
     expanded?: boolean;
+    /** Opens the larger map elsewhere (the turns dialog) instead of this plate's own. */
+    onexpand?: (() => void) | undefined;
   }
 
-  const { tools, live = false, time = "", expanded = false }: Props = $props();
+  const {
+    tools,
+    live = false,
+    time = "",
+    expanded = false,
+    onexpand,
+  }: Props = $props();
 
   const uid = $props.id();
   const mode = $derived(expanded ? "expanded" : "rail");
@@ -241,7 +249,8 @@
     touched = false;
   }
   const expand = (): void => {
-    open = true;
+    if (onexpand) onexpand();
+    else open = true;
   };
 
   function focusMark(index: number): void {

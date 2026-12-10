@@ -29,6 +29,8 @@
   import StepRows from "../lib/components/chat/StepRows.svelte";
   import TurnClose from "../lib/components/chat/TurnClose.svelte";
   import TurnNotes from "../lib/components/chat/TurnNotes.svelte";
+  import TurnsDialog from "../lib/components/chat/TurnsDialog.svelte";
+  import { pastTurns, turnIndexOf, type PastTurn } from "../lib/chat/turns";
   import WorkspacePicker from "../lib/components/chat/WorkspacePicker.svelte";
   import ChatGlyph from "../lib/components/chat/ChatGlyph.svelte";
   import ChatHead from "../lib/components/chat/ChatHead.svelte";
@@ -372,17 +374,51 @@
     const at = arrived(lastUser.id);
     return at === null ? null : workedFor(clock.now - at);
   });
-  const turnInfo = $derived(
-    chat.state.busy
-      ? {
-          time: elapsed ?? "—",
-          steps: stepCounts(liveRows),
-          plan: "",
-          rows: liveRows,
-          tools: chat.state.streaming_tools,
-        }
-      : null,
-  );
+  // The finished turns, which the turns dialog opens again (from a reply's "12 steps ›" or
+  // the rail); `turnsAt` is the one it shows, null while it is closed.
+  const turns = $derived(pastTurns(messages));
+  let turnsAt = $state<number | null>(null);
+  function openTurn(index: number): void {
+    if (index >= 0 && index < turns.length) turnsAt = index;
+  }
+  /** How long a finished turn worked ("42s"), from its prompt to its reply. */
+  function turnWorked(turn: PastTurn): string | null {
+    const end = arrived(turn.reply.id);
+    const start = turn.previous ? arrived(turn.previous.id) : null;
+    return end !== null && start !== null && end - start >= 1000
+      ? workedFor(end - start)
+      : null;
+  }
+  function turnWho(turn: PastTurn): string {
+    const m = turn.reply;
+    const name = m.provider ? providerName[m.provider] : "Router";
+    return m.model ? `${name} · ${modelLabel(m.provider, m.model)}` : name;
+  }
+
+  // The rail's turn: the running one, else the last finished one (so it stays to look at).
+  const turnInfo = $derived.by(() => {
+    if (chat.state.busy) {
+      return {
+        time: elapsed ?? "—",
+        steps: stepCounts(liveRows),
+        plan: "",
+        rows: liveRows,
+        tools: chat.state.streaming_tools,
+        live: true,
+      };
+    }
+    const last = turns.at(-1);
+    if (last === undefined) return null;
+    const rows = groupSteps(last.reply.tool_calls, false);
+    return {
+      time: turnWorked(last) ?? timeOf(last.reply.id) ?? "—",
+      steps: stepCounts(rows),
+      plan: "",
+      rows,
+      tools: last.reply.tool_calls,
+      live: false,
+    };
+  });
   const thinking = $derived(latestThought(chat.state.streaming_thinking));
 
   // Something to send (words or attachments), and nothing in the tray still being read.
@@ -802,6 +838,10 @@
     tokens={sessionTokens}
     warnPct={Math.round(settings.value.warn_bp / 100)}
     turn={turnInfo}
+    turnCount={turns.length}
+    onopenturns={() => {
+      openTurn(turns.length - 1);
+    }}
     {limits}
     {embedded}
     routes={recentRoutes(messages)}
@@ -1208,6 +1248,10 @@
               <TurnClose
                 parts={closingParts(msg, messages[idx - 1])}
                 thoughts={splitThoughts(msg.thinking)}
+                steps={msg.tool_calls.length}
+                onopensteps={() => {
+                  openTurn(turnIndexOf(turns, msg.id));
+                }}
               />
             </ChatTurn>
           {/if}
@@ -1513,6 +1557,18 @@
   }}
   onfallbackfocus={focusPrompt}
 />
+
+{#if turnsAt !== null}
+  <TurnsDialog
+    {turns}
+    start={turnsAt}
+    worked={turnWorked}
+    who={turnWho}
+    onclose={() => {
+      turnsAt = null;
+    }}
+  />
+{/if}
 
 <style>
   .chat {

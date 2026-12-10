@@ -914,6 +914,29 @@ describe("Chat screen: turns, queue, approvals and sessions", () => {
     stop();
   });
 
+  it("lists the open chat under Working too while its turn runs, and every working chat once", async () => {
+    const opened = await open("streaming");
+    const stop = opened.stop;
+    expect(chat.state.busy).toBe(true);
+    const sessions = screen.getByRole("complementary", { name: "Sessions" });
+    // Nothing left behind yet: the open chat alone is working, and it is listed.
+    expect(within(sessions).getByText("Working")).toBeTruthy();
+    const working = within(sessions).getByRole("button", { name: /Working…/ });
+    expect(working.getAttribute("aria-current")).toBe("true");
+
+    // Leave it running and open a new one: the first moves behind, still one row.
+    const newButton = screen.getAllByRole("button", { name: /^New/ })[0];
+    if (newButton === undefined) throw new Error("no New button");
+    await userEvent.click(newButton);
+    await waitFor(() => {
+      expect(chat.state.busy).toBe(false);
+    });
+    expect(
+      within(sessions).getAllByRole("button", { name: /Working…/ }),
+    ).toHaveLength(1);
+    stop();
+  });
+
   it("asks before quitting while a turn runs, then quits", async () => {
     const opened = await open("streaming");
     const client = opened.client;
