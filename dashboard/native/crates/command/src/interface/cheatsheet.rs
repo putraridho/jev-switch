@@ -1,7 +1,9 @@
 //! The cheatsheet (Mod / or ?): the keys of this screen first, then the ones that work
 //! everywhere, in the platform's words and the person's own bindings, with a filter field.
 
-use gpui::{deferred, div, prelude::*, px, App, Context, EventEmitter, FocusHandle, Focusable, Window};
+use gpui::{deferred, div, prelude::*, App, Context, EventEmitter, FocusHandle, Focusable, Window};
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::field::{FieldEvent, TextField};
 use waffle::text::serif;
 use waffle::{Mode as Theme, Waffle};
@@ -89,7 +91,7 @@ impl Cheatsheet {
             .gap(px(12.0))
             .min_h(px(34.0))
             .py(px(5.0))
-            .border_t_1()
+            .border_t_w(1.0)
             .border_color(t.rule)
             .child(div().flex_1().min_w_0().text_size(px(13.0)).line_height(px(18.0)).text_color(if dim { t.faint } else { t.ink }).child(line.title))
             .child(match line.word {
@@ -126,7 +128,7 @@ impl Render for Cheatsheet {
             .px(px(24.0))
             .pt(px(20.0))
             .pb(px(16.0))
-            .border_b_1()
+            .border_b_w(1.0)
             .border_color(t.rule)
             .child(serif("Keyboard shortcuts", 30.0, 36.0))
             .child(div().text_size(px(12.5)).text_color(t.muted).child(format!("{} keys · {} first", platform.name(), self.screen)))
@@ -139,7 +141,7 @@ impl Render for Cheatsheet {
                     .w(px(240.0))
                     .h(px(32.0))
                     .px(px(10.0))
-                    .border_1()
+                    .border_w(1.0)
                     .border_color(t.rule)
                     .rounded(px(6.0))
                     .text_size(px(13.0))
@@ -154,7 +156,7 @@ impl Render for Cheatsheet {
             .gap(px(8.0))
             .px(px(24.0))
             .py(px(12.0))
-            .border_t_1()
+            .border_t_w(1.0)
             .border_color(t.rule)
             .text_size(px(12.5))
             .text_color(t.muted)
@@ -178,11 +180,11 @@ impl Render for Cheatsheet {
             .flex_col()
             .w(px(1120.0))
             .max_w_full()
-            .h(px((f32::from(window.viewport_size().height) - 144.0).clamp(240.0, 756.0)))
+            .h(px((f32::from(waffle::viewport(window).height) - 144.0).clamp(240.0, 756.0)))
             .overflow_hidden()
             .bg(t.paper)
             .text_color(t.ink)
-            .border_1()
+            .border_w(1.0)
             .border_color(t.rule)
             .rounded(px(12.0))
             .shadow(waffle::dialog::raised_shadow())

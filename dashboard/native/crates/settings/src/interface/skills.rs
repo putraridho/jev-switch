@@ -4,7 +4,9 @@
 use waffle::focus::FocusRing as _;
 use std::sync::Arc;
 
-use gpui::{div, prelude::*, px, AnyElement, Context, Div, FontWeight, SharedString, Window};
+use gpui::{div, prelude::*, AnyElement, Context, Div, FontWeight, SharedString, Window};
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::button::Look;
 use waffle::seg::{seg, SegLook};
 use waffle::switch::switch;
@@ -177,7 +179,7 @@ impl SettingsScreen {
                     .py(px(10.0))
                     .px(px(12.0))
                     .rounded(px(8.0))
-                    .border_1()
+                    .border_w(1.0)
                     .border_color(t.rule)
                     .text_size(px(12.0))
                     .line_height(px(18.0))

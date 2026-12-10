@@ -1,7 +1,9 @@
 //! The current chat (the middle column) and the peek (the wide pane on the right).
 
 use command::catalog::id;
-use gpui::{div, font, prelude::*, px, Context, Div, FocusHandle, SharedString, StyledText, TextRun};
+use gpui::{div, font, prelude::*, Context, Div, FocusHandle, SharedString, StyledText, TextRun};
+use waffle::zoom::Borders;
+use waffle::px;
 
 use waffle::approval::{self, Action, CardColors, HeadType, Surface};
 use waffle::button::{button, Look};
@@ -39,7 +41,7 @@ fn composer_box(t: &Waffle) -> Div {
         .pr(px(12.0))
         .pb(px(12.0))
         .pl(px(14.0))
-        .border_1()
+        .border_w(1.0)
         .border_color(t.rule)
         .rounded(px(10.0))
 }
@@ -175,7 +177,7 @@ pub fn peek(monitor: &Monitor, agent: &Agent, branch: Option<&changes::domain::b
         .pt(px(6.0))
         .px(px(32.0))
         .pb(px(16.0))
-        .border_b_1()
+        .border_b_w(1.0)
         .border_color(t.rule)
         .text_size(px(13.0))
         .text_color(t.muted)
@@ -224,7 +226,7 @@ pub fn peek(monitor: &Monitor, agent: &Agent, branch: Option<&changes::domain::b
         .w(px(760.0))
         .h_full()
         .overflow_hidden()
-        .border_l_1()
+        .border_l_w(1.0)
         .border_color(t.rule)
         .child(bar)
         .child(title)
@@ -372,7 +374,7 @@ fn footer(monitor: &Monitor, agent: &Agent, reply: &FocusHandle, t: &Waffle, cx:
         .pt(px(14.0))
         .px(px(32.0))
         .pb(px(18.0))
-        .border_t_1()
+        .border_t_w(1.0)
         .border_color(t.rule)
         .child(
             composer_box(t)

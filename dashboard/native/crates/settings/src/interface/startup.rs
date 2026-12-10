@@ -1,6 +1,8 @@
 //! Startup & tray: start at login, and what closing the window does.
 
-use gpui::{div, prelude::*, px, AnyElement, Context, Div};
+use gpui::{div, prelude::*, AnyElement, Context, Div};
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::theme::face;
 use waffle::Waffle;
 
@@ -37,13 +39,13 @@ fn tray_art(tray: bool, l: &Layout, t: &Waffle) -> Div {
         .px(px(8.0))
         .rounded(px(6.0))
         .bg(t.paper)
-        .border_1()
+        .border_w(1.0)
         .border_color(t.rule)
         .text_size(px(11.0))
         .line_height(px(15.0))
         .child("Open Flashboard")
         .child(div().text_color(t.muted).child("Claude 62% · Codex 31%"))
-        .child(div().pt(px(4.0)).border_t_1().border_color(t.rule).child("Quit"));
+        .child(div().pt(px(4.0)).border_t_w(1.0).border_color(t.rule).child("Quit"));
     let picture = div()
         .flex()
         .flex_col()
@@ -52,7 +54,7 @@ fn tray_art(tray: bool, l: &Layout, t: &Waffle) -> Div {
         .p(px(10.0))
         .rounded(px(8.0))
         .bg(t.desk)
-        .border_1()
+        .border_w(1.0)
         .border_color(t.rule)
         .when(compact, |p| p.w_full())
         .when(!compact, |p| p.w(px(220.0)))
@@ -79,7 +81,7 @@ fn tray_art(tray: bool, l: &Layout, t: &Waffle) -> Div {
         .gap(px(16.0))
         .pt(px(14.0))
         .pb(px(16.0))
-        .border_b_1()
+        .border_b_w(1.0)
         .border_color(t.rule)
         .when(compact, |a| a.flex_col())
         .when(!compact, |a| a.items_center())

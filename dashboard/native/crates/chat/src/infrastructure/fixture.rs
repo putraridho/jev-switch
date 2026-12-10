@@ -18,12 +18,13 @@ use crate::application::ports::{
 use crate::domain::pick::{Catalog, CatalogProvider, Pin};
 use crate::domain::question::{Field, Form, Kind, Question, Reply as QuestionReply};
 use crate::domain::constellation::{Family, Mark, Phase, TurnShape};
-use crate::domain::outcomes::{self, Failure};
+use crate::domain::outcomes::{self, Banner, Failure};
+use flashboard_usage::domain::copy::Clock;
 use crate::domain::room::{FileChange, Footprint, ProviderRoom};
 use crate::domain::sessions::{Day, FolderError, FolderLister, Session};
 use crate::domain::transcript::{
     ClockTime, Command, CommandState, Message, Outcome, PlanShare, Reading, Reply, ReplyState, Route, SessionHead,
-    SessionId, Step, Transcript, Turn, TurnId,
+    SessionId, Step, Text, Transcript, Turn, TurnId,
 };
 
 /// Which of the design's Chat frames the sample draws.
@@ -72,11 +73,37 @@ pub enum ChatScenario {
     TurnsSheet,
     /// "Team + MCP question": the linear server asks which team and priority.
     Question,
+    /// "Routing without WebGL": the PR review streaming, the rail in words only.
+    StreamingNoScene,
+    /// "Queue, drop, refusals · Drag over": files over the window while a turn runs.
+    DragOver,
+    /// "Queue, drop, refusals · Attachment errors": files that cannot be sent in the tray.
+    AttachRefused,
+    /// "Loading": a session is opening and its turns are being read.
+    Loading,
+    /// "Many sessions": the long list with pinned, older and archived sessions, inline.
+    ManySessions,
+    /// "Many sessions": the same list in the drawer (compact and medium).
+    ManySessionsDrawer,
+    /// "Loading, overlays, pickers · Pickers": the mode and model picker open.
+    Pickers,
+    /// "Turn outcomes · Stopped": you stopped the turn; the partial reply is kept.
+    Stopped,
+    /// "Approval variants · long command": a long command outside the folder waits.
+    ApprovalLong,
+    /// "Queue, drop, refusals · Queued": two messages wait behind a running turn.
+    Queued,
+    /// "Rich reply": a table, headings, a numbered list, code and a task list.
+    Rich,
+    /// "Right-to-left text": Arabic and Hebrew beside English.
+    Rtl,
+    /// "Limit + send error": Claude is at its limit until 4:10 PM, the banner above the box.
+    Limit,
 }
 
 impl ChatScenario {
     /// Every scenario with its name on the command line.
-    pub const ALL: [(Self, &'static str); 21] = [
+    pub const ALL: [(Self, &'static str); 34] = [
         (Self::Conversation, "conversation"),
         (Self::Long, "long"),
         (Self::Empty, "empty"),
@@ -98,6 +125,19 @@ impl ChatScenario {
         (Self::TurnsHover, "turns-hover"),
         (Self::TurnsSheet, "turns-sheet"),
         (Self::Question, "question"),
+        (Self::Stopped, "stopped"),
+        (Self::ApprovalLong, "approval-long"),
+        (Self::Queued, "queued"),
+        (Self::Rich, "rich"),
+        (Self::Rtl, "rtl"),
+        (Self::DragOver, "drag-over"),
+        (Self::Pickers, "pickers"),
+        (Self::Loading, "loading"),
+        (Self::ManySessions, "many-sessions"),
+        (Self::ManySessionsDrawer, "many-sessions-drawer"),
+        (Self::AttachRefused, "attach-refused"),
+        (Self::StreamingNoScene, "streaming-no-3d"),
+        (Self::Limit, "limit"),
     ];
 
     /// Reads a name from [`Self::ALL`].
@@ -146,6 +186,73 @@ fn dark_mode_failed() -> Transcript {
     Transcript::with_turns(head, vec![turn])
 }
 
+/// The dark-mode turn after you stopped it part-way through its reply.
+fn dark_mode_stopped() -> Transcript {
+    let transcript = dark_mode(false);
+    let head = transcript.head().clone();
+    let mut turn = transcript.turns()[0].clone();
+    if let Some(reply) = turn.reply.as_mut() {
+        reply.steps.truncate(3);
+        reply.body = "Settings now has a Theme control with System, Light and Dark. It writes to the existing settings store, so the".to_owned();
+        reply.state = ReplyState::Done(Outcome::Stopped { worked: Duration::from_secs(31) });
+    }
+    Transcript::with_turns(head, vec![turn])
+}
+
+/// The dark-mode turn waiting to run a long command outside the working folder.
+fn dark_mode_long_command() -> Transcript {
+    let transcript = dark_mode(true);
+    let head = transcript.head().clone();
+    let mut turn = transcript.turns()[0].clone();
+    if let Some(reply) = turn.reply.as_mut() {
+        reply.steps.truncate(2);
+        reply.steps.push(run("cat > /etc/hosts.d/flashboard.conf <<'EOF' …", CommandState::WaitingForYou));
+    }
+    Transcript::with_turns(head, vec![turn])
+}
+
+/// The dark-mode turn running its tests, with two messages queued behind it when `queue`.
+fn dark_mode_running(queue: bool) -> Transcript {
+    let transcript = dark_mode(true);
+    let head = transcript.head().clone();
+    let mut turn = transcript.turns()[0].clone();
+    if let Some(reply) = turn.reply.as_mut() {
+        reply.steps[3] = run("pnpm test --filter settings", CommandState::Running);
+        reply.state = ReplyState::Streaming { thought: Some("Running the settings tests before I explain the change…".into()), elapsed: Duration::from_secs(38) };
+    }
+    let waiting: &[&str] = if queue { &["Also make the toggle remember System when the OS changes", "Then update the screenshot in the README"] } else { &[] };
+    Transcript::with_turns(head, vec![turn]).with_queue(waiting.iter().map(|text| Message { text: (*text).into(), at: at(14, 19) }))
+}
+
+/// A reply with everything the agent can write: headings, a table, a numbered list, code and
+/// a task list.
+fn router_weightings() -> Transcript {
+    let head = SessionHead { id: SessionId(21), title: Some("Compare the three router weightings".into()), started: Some(at(9, 40)), folder: "~/src/jev-switch".into() };
+    let steps = vec![route("Codex", "gpt-6.1-sol", "analysis · 91% sure"), Step::Read(Reading { files: 412, searches: 0, commands: 2, reading: 0, failed: 0 })];
+    let body = "### Results on 412 turns\n\n| Weighting | Accepted | Retries | Plan used |\n| :-- | --: | --: | --: |\n| Balanced (now) | 86% | 41 | 62% |\n| Cost-first | 79% | 77 | 38% |\n| Quality-first | 91% | 22 | 88% |\n\n### What I'd use\n\n1. Keep **Balanced** as the default; it loses 5 points of acceptance against Quality-first but uses a third less plan.\n2. Switch refactors to Quality-first, where retries cost the most:\n\n```toml\n[router.weights]\ndefault  = \"balanced\"\nrefactor = { profile = \"quality-first\", min_context = 200_000, fallback = [\"codex\", \"claude\"] }\n```\n\n- [x] Weights file read\n- [ ] Apply the change (needs Edit mode)\n";
+    let state = ReplyState::Done(Outcome::Answered { worked: Duration::from_secs(108), plan: Some(PlanShare { percent: 1, provider: "Codex".into(), window: "5-hour".into() }), thoughts: 6 });
+    let reply = Reply { provider: "Codex".into(), model: "gpt-6.1-sol".into(), at: at(9, 42), steps, body: body.to_owned(), state, suggestions: Vec::new(), thoughts: design_thoughts(6) };
+    let ask = Message { text: "Compare the three router weightings on last week's turns. Table please, and the config I should use.".into(), at: at(9, 40) };
+    Transcript::with_turns(head, vec![Turn { id: TurnId(1), ask, reply: Some(reply) }])
+}
+
+/// A session in Arabic that ends on an English message with a Hebrew phrase (UI-17).
+fn right_to_left() -> Transcript {
+    let head = SessionHead { id: SessionId(22), title: Some("زر الوضع الداكن في صفحة الإعدادات".into()), started: Some(at(14, 18)), folder: "~/src/jev-switch".into() };
+    let steps = vec![
+        route("Claude", "Sonnet 5.5", "feature change · 88% sure"),
+        Step::Read(Reading { files: 2, searches: 1, commands: 0, reading: 0, failed: 0 }),
+        Step::Edit { path: "src/screens/Settings.svelte".into(), added: 14, removed: 2 },
+        run("pnpm test --filter settings", exited(0, 1400)),
+    ];
+    let body = "أضفت عنصر **المظهر** بثلاثة خيارات: النظام والفاتح والداكن. الخيار يُحفظ في `settings.json` ويتبع `prefers-color-scheme` عند اختيار النظام.\n\n١. شغّلت اختبارات الإعدادات: نجحت كلها (١٢ من ١٢).\n";
+    let state = ReplyState::Done(Outcome::Answered { worked: Duration::from_secs(42), plan: Some(PlanShare { percent: 2, provider: "Claude".into(), window: "5-hour".into() }), thoughts: 3 });
+    let reply = Reply { provider: "Claude".into(), model: "Sonnet 5.5".into(), at: at(14, 19), steps, body: body.to_owned(), state, suggestions: Vec::new(), thoughts: design_thoughts(3) };
+    let first = Message { text: "أضف زرًا للوضع الداكن إلى صفحة الإعدادات، واشرح لي ما الذي غيّرته في الملفات.".into(), at: at(14, 18) };
+    let second = Message { text: "Thanks. Now the tray window too — חלון המגש as the Hebrew users call it.".into(), at: at(14, 21) };
+    Transcript::with_turns(head, vec![Turn { id: TurnId(1), ask: first, reply: Some(reply) }, Turn { id: TurnId(2), ask: second, reply: None }])
+}
+
 fn dark_mode(waiting: bool) -> Transcript {
     let head = SessionHead { id: DARK_MODE, title: Some("Dark-mode toggle in Settings".into()), started: Some(at(14, 18)), folder: "~/src/jev-switch".into() };
     let tests = if waiting { CommandState::WaitingForYou } else { exited(0, 1400) };
@@ -167,7 +274,7 @@ fn dark_mode(waiting: bool) -> Transcript {
             }),
         )
     };
-    let reply = Reply { provider: "Claude".into(), model: "Sonnet 5.5".into(), at: at(14, 18), steps, body, state, suggestions: Vec::new() };
+    let reply = Reply { provider: "Claude".into(), model: "Sonnet 5.5".into(), at: at(14, 18), steps, body, state, suggestions: Vec::new(), thoughts: design_thoughts(3) };
     let ask = Message { text: "Add a dark-mode toggle to the Settings page and explain what you changed.".into(), at: at(14, 18) };
     Transcript::with_turns(head, vec![Turn { id: TurnId(1), ask, reply: Some(reply) }])
 }
@@ -222,6 +329,7 @@ fn eight_turns() -> Transcript {
         body: body.to_owned(),
         state,
         suggestions: Vec::new(),
+        thoughts: design_thoughts(2),
     };
     let ask = |text: &str, at: ClockTime| Message { text: text.into(), at };
     let first = dark_mode(false).turns()[0].clone();
@@ -272,6 +380,7 @@ fn eight_turns() -> Transcript {
                 body: "Added under Unreleased: “Settings has a Theme control: System, Light or Dark.”".to_owned(),
                 state: ReplyState::Done(Outcome::Answered { worked: Duration::ZERO, plan: None, thoughts: 0 }),
                 suggestions: Vec::new(),
+                thoughts: Vec::new(),
             }),
         },
         // Its command waits for you; the sample leaves the turn closed so the composer stays
@@ -299,6 +408,21 @@ const REVIEW: &str = "PR 2598 adds the team model control to the owner settings.
 
 Want me to post these as review comments on the PR?";
 
+/// The first `count` of the sample reasoning, a thought each.
+fn design_thoughts(count: usize) -> Vec<Text> {
+    const THOUGHTS: [&str; 8] = [
+        "The PR touches the owner-team modal and its confirmation flow.",
+        "The modal should close after onConfirmationRequired resolves, not before.",
+        "tsc fails in two files; both come from the new Owner type.",
+        "The spacing of the confirm button differs from the other dialogs.",
+        "Loading and error states are missing from the team list.",
+        "The test only covers the happy path.",
+        "A focus trap is needed when the modal opens.",
+        "Group the findings by severity, blocking ones first.",
+    ];
+    THOUGHTS.iter().take(count).map(|t| Text::from(*t)).collect()
+}
+
 fn pr_review(streaming: bool) -> Transcript {
     let head = SessionHead { id: PR_REVIEW, title: Some("Strict review of PR 2598".into()), started: Some(at(11, 24)), folder: "~/Playground/jitera-frontend-core".into() };
     let ask = Message { text: "Please strictly review this PR, esp. the UI/UX consistency _github.com/Jitera-Product/jitera-frontend-core/pull/2598_".into(), at: at(11, 24) };
@@ -315,6 +439,7 @@ fn pr_review(streaming: bool) -> Transcript {
                 elapsed: Duration::from_secs(152),
             },
             suggestions: Vec::new(),
+            thoughts: Vec::new(),
         }
     } else {
         Reply {
@@ -334,6 +459,7 @@ fn pr_review(streaming: bool) -> Transcript {
                 thoughts: 8,
             }),
             suggestions: vec!["Yes, post them".into()],
+            thoughts: design_thoughts(8),
         }
     };
     Transcript::with_turns(head, vec![Turn { id: TurnId(1), ask, reply: Some(reply) }])
@@ -375,6 +501,14 @@ pub fn transcript(scenario: ChatScenario) -> Transcript {
         ChatScenario::Failed => dark_mode_failed(),
         ChatScenario::Approval | ChatScenario::ApprovalEdit => dark_mode(true),
         ChatScenario::Question => dark_mode_asking(),
+        ChatScenario::Limit => dark_mode(false),
+        ChatScenario::Stopped => dark_mode_stopped(),
+        ChatScenario::ApprovalLong => dark_mode_long_command(),
+        ChatScenario::Queued => dark_mode_running(true),
+        ChatScenario::DragOver => dark_mode_running(false),
+        ChatScenario::Pickers | ChatScenario::AttachRefused | ChatScenario::ManySessions | ChatScenario::ManySessionsDrawer => dark_mode(false),
+        ChatScenario::Rich => router_weightings(),
+        ChatScenario::Rtl => right_to_left(),
         ChatScenario::AttachMenu
         | ChatScenario::AttachTray
         | ChatScenario::AttachTrayFour
@@ -386,8 +520,8 @@ pub fn transcript(scenario: ChatScenario) -> Transcript {
         | ChatScenario::UsageSheet => dark_mode(false),
         ChatScenario::Turns | ChatScenario::TurnsOpen | ChatScenario::TurnsHover | ChatScenario::TurnsSheet => eight_turns(),
         ChatScenario::Long => pr_review(false),
-        ChatScenario::Streaming => pr_review(true),
-        ChatScenario::Empty => Transcript::new(SessionHead { id: NEW, title: None, started: None, folder: "~/src/jev-switch".into() }),
+        ChatScenario::Streaming | ChatScenario::StreamingNoScene => pr_review(true),
+        ChatScenario::Empty | ChatScenario::Loading => Transcript::new(SessionHead { id: NEW, title: None, started: None, folder: "~/src/jev-switch".into() }),
     }
 }
 
@@ -447,12 +581,56 @@ pub fn preview(scenario: ChatScenario) -> Preview {
         ChatScenario::TurnsHover => Preview::TurnsHover,
         ChatScenario::TurnsSheet => Preview::TurnsSheet,
         ChatScenario::Question => Preview::Question,
+        ChatScenario::ApprovalLong => Preview::ApprovalLong,
+        ChatScenario::Queued => Preview::Queued,
+        ChatScenario::DragOver => Preview::AttachDropping,
+        ChatScenario::Pickers => Preview::Pickers,
+        ChatScenario::Loading => Preview::Loading,
+        ChatScenario::ManySessionsDrawer => Preview::SessionsDrawer,
+        ChatScenario::AttachRefused => Preview::AttachRefused,
+        ChatScenario::Rtl => Preview::Rtl,
+        ChatScenario::StreamingNoScene => Preview::NoScene,
         _ => Preview::Live,
     }
 }
 
 /// The day the samples call today.
 pub const TODAY: Day = 20_432;
+
+/// The long list of "Many sessions": two pinned, a day or two each, 188 folded behind "Older
+/// sessions" and 14 archived.
+pub fn many_sessions() -> Vec<Session> {
+    let entry = |id: u64, title: &str, providers: &[&str], folder: &str, days_ago: Day| Session {
+        id: SessionId(id),
+        title: (!title.starts_with("Untitled")).then(|| title.into()),
+        first_message: "can you look at the flaky…".into(),
+        providers: providers.iter().map(|p| (*p).into()).collect(),
+        folder: folder.into(),
+        last_active: TODAY - days_ago,
+        pinned: false,
+        archived: false,
+        from_terminal: false,
+        tags: Vec::new(),
+    };
+    let pin = |session: Session| Session { pinned: true, ..session };
+    let mut list = vec![
+        pin(entry(1, "Release checklist for every Flashboard build, with the screenshots and the notarisation steps", &["Claude"], "jev-switch", 9)),
+        pin(entry(4, "Router weights for refactors", &["Codex"], "jev-switch", 4)),
+        entry(3, "Strict review of PR 2598", &["Codex"], "jitera-frontend-core", 0),
+        entry(2, "Dark-mode toggle in Settings", &["Claude"], "jev-switch", 0),
+        entry(5, "Why is Antigravity cold-starting?", &["Antigravity"], "jev-switch", 0),
+        Session { from_terminal: false, ..entry(6, "Untitled", &[], "jev-switch", 0) },
+        entry(7, "Fix flaky watch test on macOS", &["Claude", "Codex"], "jev-switch", 1),
+        entry(8, "Explain the usage-io crate", &["DeepSeek"], "usage-io", 1),
+        entry(9, "Gateway: retry budget per provider when the upstream returns 529", &["Codex"], "gateway", 1),
+        entry(10, "Release notes for 1.15", &["Claude"], "jev-switch", 5),
+        entry(11, "Port the gateway to axum 0.9", &["Codex"], "gateway", 6),
+        Session { from_terminal: true, ..entry(12, "Terminal: Shift-Enter in foot", &["Claude"], "jev-switch", 6) },
+    ];
+    list.extend((0..188).map(|n| entry(100 + n, &format!("Older session {}", n + 1), &["Claude"], "jev-switch", 40 + n as Day)));
+    list.extend((0..14).map(|n| Session { archived: true, ..entry(400 + n, &format!("Archived session {}", n + 1), &["Claude"], "jev-switch", 20 + n as Day) }));
+    list
+}
 
 /// The design's session list.
 pub fn sessions() -> Vec<Session> {
@@ -492,12 +670,16 @@ pub struct DesignChat {
     pin: Rc<RefCell<Pin>>,
     /// The question a server asks, until it is answered.
     asked: Rc<RefCell<Option<Question>>>,
+    /// Claude is at its limit (the "limit" frame).
+    limited: bool,
+    /// The long sessions list of "Many sessions".
+    many: bool,
 }
 
 impl DesignChat {
     /// The samples, drawing `scenario`.
     pub fn new(scenario: ChatScenario) -> Self {
-        Self { transcript: Rc::new(RefCell::new(Arc::new(transcript(scenario)))), preview: preview(scenario), folder: Rc::new(RefCell::new(PathBuf::from(SAMPLE_FOLDER))), archived: Rc::default(), pin: Rc::default(), asked: Rc::new(RefCell::new((scenario == ChatScenario::Question).then(linear_question))) }
+        Self { transcript: Rc::new(RefCell::new(Arc::new(transcript(scenario)))), preview: preview(scenario), folder: Rc::new(RefCell::new(PathBuf::from(SAMPLE_FOLDER))), archived: Rc::default(), pin: Rc::default(), asked: Rc::new(RefCell::new((scenario == ChatScenario::Question).then(linear_question))), limited: scenario == ChatScenario::Limit, many: matches!(scenario, ChatScenario::ManySessions | ChatScenario::ManySessionsDrawer) }
     }
 
     fn change(&self, edit: impl FnOnce(&mut Transcript)) {
@@ -520,6 +702,7 @@ impl DesignChat {
             sessions: Rc::new(self.clone()),
             room: Box::new(self.clone()),
             choices: Rc::new(self.clone()),
+            drafts: Rc::new(super::drafts::MemoryDrafts::default()),
         }
     }
 }
@@ -571,6 +754,25 @@ impl Room for DesignChat {
 
     fn warn_at(&self) -> u8 {
         80
+    }
+
+    /// The design's: Claude is back at 4:10 PM, Auto sends turns to Codex and Antigravity.
+    fn limit(&self) -> Option<Banner> {
+        use jev_usage_core::ipc::HourCycle;
+        use jev_usage_core::provider::ProviderKey;
+        use jev_usage_core::text::{LocalStamp, LocalTime};
+        use jev_usage_core::time::{UnixMillis, UnixSeconds};
+        /// The zone where it is always 4:10 PM on the sample's day.
+        struct FourTen;
+        impl LocalTime for FourTen {
+            fn local(&self, _: UnixSeconds) -> LocalStamp {
+                LocalStamp { year: 2026, month: 12, day: 10, weekday: 3, hour: 16, minute: 10 }
+            }
+        }
+        self.limited.then(|| {
+            let clock = Clock { now: UnixMillis(1_000_000), local: &FourTen, hour: HourCycle::H12 };
+            outcomes::at_limit(ProviderKey::Claude, Some(2_000), &[ProviderKey::Codex, ProviderKey::Antigravity], &clock)
+        })
     }
 
     /// The design's twelve: Claude 8, Codex 3, Antigravity 1.
@@ -678,7 +880,8 @@ impl Ask for DesignChat {
 impl Sessions for DesignChat {
     fn list(&self) -> Vec<Session> {
         let archived = self.archived.borrow();
-        sessions().into_iter().map(|session| Session { archived: session.archived || archived.contains(&session.id), ..session }).collect()
+        let all = if self.many { many_sessions() } else { sessions() };
+        all.into_iter().map(|session| Session { archived: session.archived || archived.contains(&session.id), ..session }).collect()
     }
 
     fn today(&self) -> Day {
@@ -714,6 +917,30 @@ impl Sessions for DesignChat {
 mod tests {
     use super::*;
     use crate::application::ports::Mode;
+
+    #[test]
+    fn the_coverage_scenarios_build_and_keep_their_names() {
+        for (scenario, name) in ChatScenario::ALL {
+            assert_eq!(ChatScenario::parse(name), Some(scenario));
+            let _ = transcript(scenario);
+        }
+        assert_eq!(transcript(ChatScenario::Queued).queued().len(), 2);
+        assert_eq!(transcript(ChatScenario::DragOver).queued().len(), 0);
+        assert!(transcript(ChatScenario::Queued).is_live());
+        assert_eq!(preview(ChatScenario::StreamingNoScene), Preview::NoScene);
+        let many = many_sessions();
+        assert_eq!(many.iter().filter(|s| s.pinned).count(), 2);
+        assert_eq!(many.iter().filter(|s| s.archived).count(), 14);
+    }
+
+    #[test]
+    fn a_stopped_turn_names_the_edited_file_by_its_short_name() {
+        let stopped = transcript(ChatScenario::Stopped);
+        let reply = stopped.turns()[0].reply.as_ref().unwrap_or_else(|| panic!("a reply"));
+        let line = outcomes::status_of(reply, &["Claude", "Codex"]).unwrap_or_else(|| panic!("a status"));
+        assert!(format!("{line:?}").contains("Settings.svelte stays"), "{line:?}");
+        assert!(!format!("{line:?}").contains("src/screens"));
+    }
 
     #[test]
     fn every_scenario_draws_its_frame() {

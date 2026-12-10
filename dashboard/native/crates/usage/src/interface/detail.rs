@@ -4,7 +4,9 @@
 
 use std::rc::Rc;
 
-use gpui::{div, prelude::*, px, AnyElement, Context, Div, FontWeight, SharedString, Window};
+use gpui::{div, prelude::*, AnyElement, Context, Div, FontWeight, SharedString, Window};
+use waffle::zoom::Borders;
+use waffle::px;
 use jev_usage_core::ipc::{CommandError, HistoryQuery, HistoryRange, HistorySeries, ProviderKey};
 use jev_usage_core::meter::MeterId;
 use waffle::button::{outline_icon_button, pill, small_button, Look};
@@ -202,7 +204,7 @@ impl History {
                     .gap(px(8.0))
                     .h(px(200.0))
                     .px(px(if sizes.layout == DetailLayout::Compact { 20.0 } else { 24.0 }))
-                    .border_1()
+                    .border_w(1.0)
                     .border_dashed()
                     .border_color(t.rule)
                     .rounded(px(8.0))
@@ -250,9 +252,9 @@ impl History {
         let where_ = if sizes.layout == DetailLayout::Beside { "on the left" } else { "above" };
         let column = div().flex().flex_col().min_w_0().gap(px(16.0)).border_color(t.rule);
         let column = match sizes.layout {
-            DetailLayout::Beside => column.flex_1().pl(px(32.0)).border_l_1(),
-            DetailLayout::Below => column.mt(px(8.0)).pt(px(24.0)).border_t_1(),
-            DetailLayout::Compact => column.pt(px(20.0)).border_t_1(),
+            DetailLayout::Beside => column.flex_1().pl(px(32.0)).border_l_w(1.0),
+            DetailLayout::Below => column.mt(px(8.0)).pt(px(24.0)).border_t_w(1.0),
+            DetailLayout::Compact => column.pt(px(20.0)).border_t_w(1.0),
         };
         column
             .child(self.controls(sizes, &t, cx))

@@ -11,9 +11,11 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gpui::{
-    canvas, div, linear_color_stop, linear_gradient, prelude::*, px, relative, Div, ElementId, FontWeight, StyledText,
+    canvas, div, linear_color_stop, linear_gradient, prelude::*, relative, Div, ElementId, FontWeight, StyledText,
     Window,
 };
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::Waffle;
 
 use super::rich::{Paragraph, RichSizes};
@@ -113,7 +115,7 @@ impl TableModel {
             }
             let runs = p.runs(t.ink, weight, true, t);
             let layout = window.text_system().layout_line(p.text().as_ref(), px(size), &runs, None);
-            f32::from(layout.width)
+            waffle::unzoomed(f32::from(layout.width))
         };
         let widths: Rc<[f32]> = (0..self.columns())
             .map(|column| {
@@ -169,7 +171,7 @@ fn grid(id: ElementId, model: &TableModel, size: f32, window: &Window, t: &Waffl
             .flex()
             .w_full()
             .when(head, |r| r.bg(t.chip))
-            .when(!head, |r| r.border_t_1().border_color(t.rule))
+            .when(!head, |r| r.border_t_w(1.0).border_color(t.rule))
             .children((0..model.columns()).map(|column| {
                 let align = model.align.get(column).copied().unwrap_or_default();
                 let weight = if head { FontWeight::SEMIBOLD } else { cell_weight(column) };
@@ -183,7 +185,7 @@ fn grid(id: ElementId, model: &TableModel, size: f32, window: &Window, t: &Waffl
     let width = Rc::clone(&model.width);
     let measure = canvas(
         move |bounds, window, _| {
-            let w = f32::from(bounds.size.width);
+            let w = waffle::unzoomed(f32::from(bounds.size.width));
             if (w - width.get()).abs() > 0.5 {
                 width.set(w);
                 window.refresh();
@@ -197,7 +199,7 @@ fn grid(id: ElementId, model: &TableModel, size: f32, window: &Window, t: &Waffl
     let fade = linear_gradient(90.0, linear_color_stop(t.paper.opacity(0.0), 0.0), linear_color_stop(t.paper, 1.0));
     div()
         .relative()
-        .border_1()
+        .border_w(1.0)
         .border_color(t.rule)
         .rounded(px(6.0))
         .overflow_hidden()
@@ -228,7 +230,7 @@ fn cards(model: &TableModel, t: &Waffle) -> Div {
             .gap(px(2.0))
             .py(px(PAD.0))
             .px(px(PAD.1))
-            .border_1()
+            .border_w(1.0)
             .border_color(t.rule)
             .rounded(px(6.0))
             .bg(t.paper)

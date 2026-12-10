@@ -1,6 +1,7 @@
 //! The overview board: every agent as a card, 3 × 2, cells sharing the height.
 
-use gpui::{div, prelude::*, px, Context, Div, SharedString};
+use gpui::{div, prelude::*, Context, Div, SharedString};
+use waffle::px;
 
 use waffle::button::{button, Look};
 use waffle::notch::notched_card;

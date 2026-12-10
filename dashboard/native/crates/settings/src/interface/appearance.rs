@@ -2,7 +2,9 @@
 
 
 use waffle::focus::FocusRing as _;
-use gpui::{div, prelude::*, px, relative, AnyElement, Context, Div, FontWeight, Hsla, SharedString};
+use gpui::{div, prelude::*, relative, AnyElement, Context, Div, FontWeight, Hsla, SharedString};
+use waffle::zoom::Borders;
+use waffle::px;
 use jev_usage_core::ipc::{SettingsPatch, Theme};
 use waffle::theme::face;
 use waffle::{Mode, Waffle};
@@ -33,7 +35,7 @@ fn sample(p: &Waffle, width: f32, compact: bool) -> Div {
     for i in 0..36 {
         let on = i >= 12 || i % 12 < 7;
         let d = div().size(px(dot)).rounded(px(dot / 2.0));
-        dots = dots.child(if on { d.bg(if i < 12 && i % 12 >= 5 { p.alert } else { p.ink }) } else { d.border_1().border_color(p.faint) });
+        dots = dots.child(if on { d.bg(if i < 12 && i % 12 >= 5 { p.alert } else { p.ink }) } else { d.border_w(1.0).border_color(p.faint) });
     }
     div()
         .flex()
@@ -80,9 +82,9 @@ fn tile(theme: Theme, on: bool, width: f32, compact: bool, t: &Waffle) -> Div {
                 .h(px(if compact { 70.0 } else { 96.0 }))
                 .rounded(px(8.0))
                 .overflow_hidden()
-                .border_1()
+                .border_w(1.0)
                 .border_color(if on { t.ink } else { t.rule })
-                .when(on, |b| b.border_2())
+                .when(on, |b| b.border_w(2.0))
                 .child(face),
         )
         .child(div().flex().items_center().gap(px(7.0)).text_size(px(13.0)).when(on, |r| r.font_weight(FontWeight::SEMIBOLD)).child(radio).child(theme_name(theme)))

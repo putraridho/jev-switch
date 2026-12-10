@@ -11,9 +11,11 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    div, font, linear_color_stop, linear_gradient, prelude::*, px, Context, Div, FocusHandle, Font, FontWeight,
+    div, font, linear_color_stop, linear_gradient, prelude::*, Context, Div, FocusHandle, Font, FontWeight,
     Hsla, SharedString, Stateful, StyledText, TextRun, Window,
 };
+use waffle::zoom::Borders;
+use waffle::px;
 
 use waffle::approval::{self, Action, CardColors, HeadType, Surface};
 
@@ -372,7 +374,7 @@ pub(super) fn focus_ring(child: Stateful<Div>, gap: Hsla, ring: Hsla, full: bool
         .m(px(-4.0))
         .p(px(2.0))
         .rounded(px(10.0))
-        .border_2()
+        .border_w(2.0)
         .border_color(ring)
         .when(full, |ring| ring.w_full())
         .child(div().flex().flex_1().rounded(px(6.0)).bg(gap).child(child))
@@ -416,11 +418,12 @@ pub fn approval_card<V: 'static>(
     let act = |id: &'static str, label: &str, hint: Option<&str>, kind: Action| {
         fit(approval::action(id, label, kind, &c, t), compact).children(hint.map(|hint| kbd(hint, c.hint(kind))))
     };
-    let allow = act("approval-allow-once", "Allow once", Some("↵"), Action::Primary).on_click(answer(Answer::AllowOnce));
+    let (allow_key, deny_key) = (command::hint(cx, command::catalog::id::CHAT_ALLOW_ONCE), command::hint(cx, command::catalog::id::CHAT_DENY));
+    let allow = act("approval-allow-once", "Allow once", allow_key.as_deref(), Action::Primary).on_click(answer(Answer::AllowOnce));
     let always = card
         .always_label()
         .map(|label| act("approval-allow-always", &label, None, Action::Ghost).on_click(answer(Answer::AllowAlways)));
-    let deny = act("approval-deny", "Deny", Some("Esc"), Action::Ghost).on_click(answer(Answer::Deny));
+    let deny = act("approval-deny", "Deny", deny_key.as_deref(), Action::Ghost).on_click(answer(Answer::Deny));
     let deny: Div = match card.focus() {
         Focus::Deny => focus_ring(deny, c.fill, c.text, compact),
         Focus::Heading => div().flex().when(compact, |d| d.w_full()).child(deny),
@@ -520,7 +523,7 @@ fn edit_well(edit: &EditPreview, compact: bool, c: &CardColors) -> Div {
         .p_0()
         .overflow_hidden()
         .when(compact, |well| well.text_size(px(12.0)))
-        .child(div().flex().justify_between().gap(px(8.0)).py(px(6.0)).px(px(12.0)).border_b_1().border_color(rule).child(path).child(counts))
+        .child(div().flex().justify_between().gap(px(8.0)).py(px(6.0)).px(px(12.0)).border_b_w(1.0).border_color(rule).child(path).child(counts))
         .child(
             div()
                 .flex()
@@ -623,7 +626,7 @@ pub fn question_card<V: 'static>(
     let decline = fit(button("question-decline", "Decline", None, Look::Default, t), compact)
         .border_color(t.faint)
         .on_click(reply(Reply::Decline));
-    let cancel = fit(button("question-cancel", "Cancel", None, Look::Default, t), compact).child(kbd("Esc", t.faint)).on_click(reply(Reply::Cancel));
+    let cancel = fit(button("question-cancel", "Cancel", None, Look::Default, t), compact).children(command::hint(cx, command::catalog::id::CHAT_CANCEL).map(|key| kbd(&key, t.faint))).on_click(reply(Reply::Cancel));
     let actions = actions_row(compact)
         .child(send)
         .child(focus_ring(decline, t.paper, t.ink, compact))
@@ -636,7 +639,7 @@ pub fn question_card<V: 'static>(
         .gap(px(12.0))
         .p(px(if compact { 14.0 } else { 16.0 }))
         .rounded(px(8.0))
-        .border_1()
+        .border_w(1.0)
         .border_color(t.faint)
         .bg(t.paper)
         .text_color(t.ink)

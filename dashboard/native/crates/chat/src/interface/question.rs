@@ -9,8 +9,10 @@
 use std::time::{Duration, Instant};
 
 use gpui::{
-    div, prelude::*, px, AnyElement, App, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, SharedString, StyledText, Task, Window,
+    div, prelude::*, AnyElement, App, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, SharedString, StyledText, Task, Window,
 };
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::button::{button, Look};
 use waffle::field::{FieldEvent, TextField};
 use waffle::menu::{menu, menu_row, select_field};
@@ -217,7 +219,7 @@ impl QuestionView {
                     .h(px(36.0))
                     .px(px(10.0))
                     .rounded(px(6.0))
-                    .border_1()
+                    .border_w(1.0)
                     .border_color(if focused { t.ink } else { t.rule })
                     .text_size(px(14.0))
                     .child(input.clone())
@@ -282,7 +284,7 @@ impl Render for QuestionView {
             .border_color(t.faint)
             .on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.answer(Reply::Decline, cx)));
         let cancel = fit(button("question-cancel", "Cancel", None, Look::Default, &t), compact)
-            .child(super::approval::kbd("Esc", t.faint))
+            .children(command::hint(cx, command::catalog::id::CHAT_CANCEL).map(|key| super::approval::kbd(&key, t.faint)))
             .on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.answer(Reply::Cancel, cx)));
         let actions = actions_row(compact)
             .children(send)
@@ -296,7 +298,7 @@ impl Render for QuestionView {
             .gap(px(12.0))
             .p(px(if compact { 14.0 } else { 16.0 }))
             .rounded(px(8.0))
-            .border_1()
+            .border_w(1.0)
             .border_color(t.faint)
             .bg(t.paper)
             .text_color(t.ink)

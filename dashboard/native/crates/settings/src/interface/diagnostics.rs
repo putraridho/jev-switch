@@ -1,6 +1,7 @@
 //! Diagnostics: the version, where each number comes from, and whether this system has a tray.
 
-use gpui::{div, prelude::*, px, AnyElement, Context, FontWeight};
+use gpui::{div, prelude::*, AnyElement, Context, FontWeight};
+use waffle::px;
 use waffle::button::{button, small_button, Look};
 use waffle::theme::face;
 use waffle::Waffle;

@@ -1,7 +1,9 @@
 //! The first-run screen: the heading, one row per provider, Start at login and Continue, in
 //! a centred column; at compact Continue is a full-width footer that stays in view.
 
-use gpui::{div, prelude::*, px, AnyElement, App, ClickEvent, Div, FontWeight, Window};
+use gpui::{div, prelude::*, AnyElement, App, ClickEvent, Div, FontWeight, Window};
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::button::{button, Look};
 use waffle::icon::Icon;
 use waffle::switch::switch;
@@ -47,7 +49,7 @@ pub fn screen(parts: Parts<'_>, sizes: &FirstRunSizes, t: &Waffle) -> AnyElement
         .flex()
         .flex_col()
         .pt(px(sizes.providers_top))
-        .border_t_1()
+        .border_t_w(1.0)
         .border_color(t.rule)
         .child(div().py(px(4.0)).text_size(px(14.0)).line_height(px(NAME_LINE)).font_weight(FontWeight::SEMIBOLD).child(first_run::PROVIDERS))
         .children(rows.iter().enumerate().map(|(index, row)| provider_row(row, index < last, t)));
@@ -57,7 +59,7 @@ pub fn screen(parts: Parts<'_>, sizes: &FirstRunSizes, t: &Waffle) -> AnyElement
         .justify_between()
         .gap(px(16.0))
         .pt(px(sizes.login_top))
-        .border_t_1()
+        .border_t_w(1.0)
         .border_color(t.rule)
         .child(
             div()
@@ -91,7 +93,7 @@ pub fn screen(parts: Parts<'_>, sizes: &FirstRunSizes, t: &Waffle) -> AnyElement
             .pt(px(12.0))
             .pb(px(16.0))
             .px(px(sizes.pad))
-            .border_t_1()
+            .border_t_w(1.0)
             .border_color(t.rule)
             .bg(t.paper)
             .child(go.flex_1().justify_center());
@@ -133,7 +135,7 @@ fn provider_row(row: &Row, rule_below: bool, t: &Waffle) -> Div {
         .items_start()
         .gap(px(12.0))
         .py(px(12.0))
-        .when(rule_below, |r| r.border_b_1().border_color(t.rule))
+        .when(rule_below, |r| r.border_b_w(1.0).border_color(t.rule))
         .child(div().flex_none().pt(px(2.0)).child(mark(row.standing, t)))
         .child(
             div()

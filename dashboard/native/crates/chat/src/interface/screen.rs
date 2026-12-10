@@ -13,9 +13,12 @@ use std::sync::Arc;
 use flashboard_usage::domain::waffle::{Waffle as Meter, SIDE};
 use flashboard_usage::interface::meter::waffle as waffle_meter;
 use gpui::{
-    div, prelude::*, px, AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent, ListAlignment, ListState,
+    div, prelude::*, AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent, ListAlignment, ListState,
     SharedString, Window, WindowId,
 };
+use gpui::FollowMode;
+use waffle::zoom::Borders;
+use waffle::px;
 use jev_usage_core::ipc::ProviderKey;
 use waffle::text::serif;
 use waffle::{Mode, Waffle};
@@ -34,7 +37,7 @@ use super::frames;
 use super::constellation;
 use super::routing::{self, Look, RoutingModel};
 use super::models::{self, ModelEvent, ModelMenu, OpenSetup};
-use super::notices::{queue_list, QueueAction};
+use super::notices::{self, queue_list, QueueAction};
 use super::question::{QuestionEvent, QuestionView};
 use super::sessions::{Chrome, FolderChrome, FolderEvent, FolderPickerView, SessionsEvent, SessionsPanel};
 use super::split::{usage_sections, usage_sheet, ChangedFile, PanelSplit, UsageRow, UsageSummary};
@@ -43,13 +46,15 @@ use crate::domain::attachment::{Bytes, Incoming, Limits};
 use crate::domain::composer::Activity;
 use crate::domain::permission::Waiting;
 use crate::domain::pick::Pin;
-use crate::domain::outcomes::queue_title;
+use crate::domain::follow::Unseen;
+use crate::domain::outcomes::{queue_title, Banner};
+use crate::domain::thoughts::Unfolded;
 use crate::domain::question::Question;
 use crate::domain::constellation::TurnShape;
 use crate::domain::layout::{ChatLayout, PanelSizes, Rail, Sessions, Viewport};
 use crate::domain::room::{self, Footprint, ProviderRoom};
 use crate::domain::sessions::{drawer_width, RowAction, SessionId};
-use crate::domain::transcript::{Reply, Transcript};
+use crate::domain::transcript::{Outcome, Reply, ReplyState, Transcript};
 
 /// The column width under which steps shorten ("ran 1", no command time, no route reason).
 const NARROW_UNDER: f32 = 400.0;
@@ -93,6 +98,14 @@ pub struct ChatScreen {
     footprint: Footprint,
     built: Option<Built>,
     list: ListState,
+    /// Something arrived while the reader was up the page.
+    unseen: Unseen,
+    /// The draft of the session just opened, for the box to take on the next frame.
+    opened_draft: Option<String>,
+    /// The provider at its limit, as the banner above the box words it.
+    limit: Option<Banner>,
+    /// The turns whose thoughts are open.
+    unfolded: Rc<Unfolded>,
     summary: Rc<UsageSummary>,
     routing: RoutingModel,
     turn: Option<TurnShape>,
@@ -113,6 +126,10 @@ pub struct ChatScreen {
     focus: FocusHandle,
     /// The state the frames open in, until the first window applies it.
     preview: Preview,
+    /// How the rail's 3D scenes are shown: moving, still, or left out (no GPU path).
+    look: Look,
+    /// A session is opening: the conversation shows the placeholder instead of its turns.
+    loading: bool,
     /// A card the transcript does not hold (the samples' edit and long command).
     preview_card: Option<ApprovalCard>,
     /// When the waiting command appeared: keys answer its card a quarter second later.
@@ -171,6 +188,10 @@ impl ChatScreen {
             footprint,
             built: None,
             list: ListState::new(0, ListAlignment::Bottom, px(800.0)).measure_all(),
+            unseen: Unseen::default(),
+            limit: None,
+            opened_draft: None,
+            unfolded: Rc::default(),
             summary: Rc::new(UsageSummary {
                 folder: SharedString::default(),
                 warning: SharedString::default(),
@@ -192,6 +213,8 @@ impl ChatScreen {
             mode,
             focus: cx.focus_handle(),
             preview,
+            look: if preview == Preview::NoScene { Look::Off } else { Look::Moving },
+            loading: preview == Preview::Loading,
             preview_card: None,
             waiting_since: None,
             approval_focus: cx.focus_handle(),
@@ -212,9 +235,12 @@ impl ChatScreen {
         };
         cx.subscribe(&screen.outline.clone(), Self::on_outline).detach();
         cx.subscribe(&screen.outline_sheet.clone(), Self::on_outline).detach();
+        // The transcript follows new output while it shows its end, and lets go when you scroll up.
+        screen.list.set_follow_mode(FollowMode::Tail);
         screen.waiting = screen.ports.approve.waiting();
         screen.asked = screen.ports.ask.question();
         screen.track_waiting();
+        screen.limit = screen.ports.room.limit();
         screen.summary = Rc::new(screen.usage_summary());
         screen.routing = screen.routing_model();
         screen.turn = screen.ports.room.turn_shape();
@@ -271,7 +297,10 @@ impl ChatScreen {
         let mode = self.mode;
         let composer = cx.new(|cx| Composer::new(ComposerModel::default(), mode, window, cx));
         // A turn that failed puts its message back in the box.
-        let draft = draft.filter(|d| !d.is_empty()).or_else(|| self.transcript.restored_draft().map(str::to_owned));
+        let draft = draft
+            .filter(|d| !d.is_empty())
+            .or_else(|| self.transcript.restored_draft().map(str::to_owned))
+            .or_else(|| self.ports.drafts.load(self.transcript.head().id));
         if let Some(draft) = draft {
             composer.update(cx, |composer, cx| composer.set_draft(&draft, window, cx));
         }
@@ -321,6 +350,14 @@ impl ChatScreen {
             Preview::TurnsHover => self.outline.update(cx, |outline, cx| outline.show(Some(2), cx)),
             Preview::TurnsSheet => self.overlay = Some(Overlay::Turns),
             _ => {}
+        }
+        if preview == Preview::Pickers {
+            // The popover rises from the Model chip, whose place is known after the first paint.
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(std::time::Duration::from_millis(600)).await;
+                this.update_in(cx, |screen, window, cx| screen.open_models(window, cx)).ok();
+            })
+            .detach();
         }
         if preview == Preview::AttachDropping {
             self.drag_held = true;
@@ -390,6 +427,39 @@ impl ChatScreen {
         }
     }
 
+    /// Opens `turn`'s thoughts, or folds them.
+    fn toggle_thoughts(&mut self, turn: crate::domain::transcript::TurnId, cx: &mut Context<Self>) {
+        Rc::make_mut(&mut self.unfolded).toggle(turn);
+        // The reply's row changed height: only it is measured again.
+        let at = self.built.as_ref().and_then(|built| built.model.turns.iter().position(|t| t.id == turn)).and_then(|n| self.reply_row(n));
+        if let Some(ix) = at {
+            self.list.remeasure_items(ix..ix + 1);
+        }
+        cx.notify();
+    }
+
+    /// The row of turn `turn`'s reply.
+    fn reply_row(&self, turn: usize) -> Option<usize> {
+        self.built.as_ref()?.rows.iter().position(|row| *row == Row::Reply(turn))
+    }
+
+    /// The button back to the latest output, floating over the end of the turns: a mark on it
+    /// when something arrived meanwhile.
+    fn jump_button(&self, t: &Waffle, cx: &mut Context<Self>) -> Div {
+        let unseen = self.unseen.is_set();
+        let button = waffle::button::outline_icon_button("chat-jump-latest", waffle::icon::Icon::Chev, t)
+            .bg(t.paper)
+            .shadow_md()
+            .when(unseen, |b| b.border_color(t.ink))
+            .on_click(cx.listener(|screen, _, _, cx| {
+                screen.list.set_follow_mode(FollowMode::Tail);
+                screen.unseen.reset();
+                cx.notify();
+            }));
+        let dot = unseen.then(|| div().absolute().top(px(-2.0)).right(px(-2.0)).size(px(8.0)).rounded(px(4.0)).bg(t.ink).border_2().border_color(t.paper));
+        div().absolute().left_0().right_0().bottom(px(8.0)).flex().justify_center().child(div().relative().child(button).children(dot))
+    }
+
     /// `[` and `]`: the previous and next turn.
     fn step_turn(&mut self, forward: bool, cx: &mut Context<Self>) {
         if let Some(outline) = self.turn_outline.clone() {
@@ -401,7 +471,7 @@ impl ChatScreen {
     /// Opens the working-folder picker on the session's folder: a popover under the rail's
     /// Change at wide widths, a sheet at compact. Esc, Close and the scrim close it.
     pub fn open_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let compact = f32::from(window.viewport_size().width) < 520.0;
+        let compact = f32::from(waffle::viewport(window).width) < 520.0;
         let chrome = if compact { FolderChrome::Sheet { top: 56.0 } } else { FolderChrome::Popover { top: 140.0, right: 24.0 } };
         let (path, lister, home, mode) = (self.ports.folder.path(), self.ports.folder.lister(), self.ports.folder.home(), self.mode);
         let picker = cx.new(|cx| FolderPickerView::new(path, lister, home, chrome, mode, window, cx));
@@ -458,9 +528,9 @@ impl ChatScreen {
             return;
         }
         let chip = self.parts.as_ref().and_then(|parts| parts.composer.read(cx).model_chip());
-        let size = window.viewport_size();
+        let size = waffle::viewport(window);
         let chrome = match chip {
-            Some(chip) if f32::from(size.width) >= 520.0 => models::Chrome::Popover { right: f32::from(size.width - chip.right()), bottom: f32::from(size.height - chip.top()) + 8.0 },
+            Some(chip) if f32::from(size.width) >= 520.0 => models::Chrome::Popover { right: f32::from(size.width) - waffle::unzoomed(f32::from(chip.right())), bottom: f32::from(size.height) - waffle::unzoomed(f32::from(chip.top())) + 8.0 },
             _ => models::Chrome::Sheet,
         };
         let (rows, mode, orchestrate, theme) = (self.model_rows(), self.turn_mode, self.orchestrate, self.mode);
@@ -551,7 +621,23 @@ impl ChatScreen {
 
     /// Reads the feed again (after a change, or an action on the samples).
     fn refresh(&mut self, cx: &mut Context<Self>) {
+        let (before, shown) = (Arc::clone(&self.transcript), self.transcript.head().id);
         self.transcript = self.ports.feed.transcript();
+        if self.transcript.head().id != shown {
+            // The box keeps what you typed here, and shows what you left in the other one.
+            if let Some(parts) = &self.parts {
+                let typed = parts.composer.read(cx).draft(cx).to_owned();
+                self.ports.drafts.keep(shown, &typed);
+            }
+            let opened = self.transcript.head().id;
+            self.opened_draft = Some(self.ports.drafts.load(opened).or_else(|| self.transcript.restored_draft().map(str::to_owned)).unwrap_or_default());
+            // Another session opens at its latest turn, its thoughts folded.
+            self.list.set_follow_mode(FollowMode::Tail);
+            self.unfolded = Rc::default();
+            self.unseen.reset();
+        } else {
+            self.unseen.note(self.list.is_following_tail(), !Arc::ptr_eq(&before, &self.transcript));
+        }
         self.providers = self.ports.room.providers();
         self.footprint = self.ports.room.footprint();
         // The list marks the session the feed shows (another one opened, or a first turn saved it).
@@ -573,6 +659,7 @@ impl ChatScreen {
         self.waiting = self.ports.approve.waiting();
         self.asked = self.ports.ask.question();
         self.track_waiting();
+        self.limit = self.ports.room.limit();
         self.summary = Rc::new(self.usage_summary());
         self.routing = self.routing_model();
         self.turn = self.ports.room.turn_shape();
@@ -622,7 +709,7 @@ impl ChatScreen {
     /// Mod B: folds the sessions column away or brings it back where it can be resized (wide+);
     /// elsewhere opens or closes the sessions drawer.
     pub fn toggle_side_list(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let size = window.viewport_size();
+        let size = waffle::viewport(window);
         let layout = self.split.layout(Viewport::new(f32::from(size.width), f32::from(size.height)));
         if layout.handles[0].is_some() {
             self.split.toggle_fold(crate::domain::layout::Panel::Sessions, cx);
@@ -666,7 +753,11 @@ impl ChatScreen {
             ComposerEvent::Orchestrate(on) => self.orchestrate = *on,
             ComposerEvent::PickModel | ComposerEvent::More => self.open_models(window, cx),
             ComposerEvent::Recall => self.recall_last(window, cx),
-            ComposerEvent::Attach | ComposerEvent::Changed => {}
+            ComposerEvent::Changed => {
+                let typed = self.parts.as_ref().map(|parts| parts.composer.read(cx).draft(cx).to_owned()).unwrap_or_default();
+                self.ports.drafts.keep(session, &typed);
+            }
+            ComposerEvent::Attach => {}
         }
     }
 
@@ -802,8 +893,13 @@ impl ChatScreen {
         let ready = room::ready(&self.providers);
         let model = Rc::new(ConversationModel::build(&self.transcript, narrow, self.h24, &ready));
         let rows: Rc<[Row]> = model.rows().into();
-        // Every row may have changed: the list measures them again, still held to the bottom.
+        // Every row may have changed: the list measures them again, still held to the bottom
+        // while it follows the end, and where the reader left it when they scrolled up.
+        let (following, reading) = (self.list.is_following_tail(), self.list.logical_scroll_top());
         self.list.reset(rows.len());
+        if !following {
+            self.list.scroll_to(reading);
+        }
         self.turn_outline = Outline::of(&self.transcript, self.h24).map(Rc::new);
         self.built = Some(Built { transcript: Arc::clone(&self.transcript), narrow, model: Rc::clone(&model), rows: Rc::clone(&rows) });
         (model, rows)
@@ -862,13 +958,13 @@ impl ChatScreen {
 
     /// The rail's routing block; `short` for the short-window height.
     fn routing_block(&self, short: bool, id: &'static str, t: &Waffle, window: &mut Window, cx: &mut App) -> AnyElement {
-        routing::routing(id, &self.routing, Look::Moving, if short { 150.0 } else { 250.0 }, t, window, cx)
+        routing::routing(id, &self.routing, self.look, if short { 150.0 } else { 250.0 }, t, window, cx)
     }
 
     /// The rail's "This turn" block, when the session has a turn to draw.
     fn turn_block(&self, short: bool, t: &Waffle, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
         let shape = self.turn.as_ref()?;
-        Some(constellation::this_turn("rail-turn", shape, if short { 120.0 } else { 170.0 }, t, window, cx))
+        Some(constellation::this_turn("rail-turn", shape, if short { 120.0 } else { 170.0 }, self.look, t, window, cx))
     }
 
     fn meter(&self, used: u8) -> Meter {
@@ -922,7 +1018,7 @@ impl ChatScreen {
 
     /// A 36 px square button with a rule border.
     fn icon_box(id: &'static str, child: impl IntoElement, t: &Waffle) -> gpui::Stateful<Div> {
-        div().id(id).flex().flex_none().items_center().justify_center().size(px(36.0)).border_1().border_color(t.rule).rounded(px(6.0)).cursor_pointer().child(child)
+        div().id(id).flex().flex_none().items_center().justify_center().size(px(36.0)).border_w(1.0).border_color(t.rule).rounded(px(6.0)).cursor_pointer().child(child)
     }
 
     fn sessions_button(&self, t: &Waffle, cx: &mut Context<Self>) -> impl IntoElement {
@@ -934,7 +1030,7 @@ impl ChatScreen {
     fn top_bar(&self, layout: &ChatLayout, t: &Waffle, cx: &mut Context<Self>) -> Div {
         let usage = Self::icon_box("chat-usage", div().children(self.session_meter().map(|m| Self::mini_waffle(m, 16.0, t))), t)
             .on_click(cx.listener(|screen, _, _, cx| screen.show(Some(Overlay::Usage), cx)));
-        div().flex().flex_none().items_center().gap(px(12.0)).h(px(layout.header)).px(px(12.0)).border_b_1().border_color(t.rule)
+        div().flex().flex_none().items_center().gap(px(12.0)).h(px(layout.header)).px(px(12.0)).border_b_w(1.0).border_color(t.rule)
             .child(self.sessions_button(t, cx))
             .child(
                 div().id("chat-title").flex().flex_1().min_w_0().justify_center().items_baseline().gap(px(6.0))
@@ -972,7 +1068,7 @@ impl ChatScreen {
     /// card while a command waits, else the composer.
     fn bottom(&self, composer: &Entity<Composer>, layout: &ChatLayout, t: &Waffle, cx: &mut Context<Self>) -> Div {
         let suggestions = self.transcript.suggestions().iter().enumerate().map(|(i, s)| {
-            div().id(("chat-suggestion", i)).flex().flex_none().self_start().items_center().h(px(28.0)).px(px(12.0)).rounded(px(14.0)).border_1().border_color(t.rule).text_size(px(13.0)).text_color(t.muted).cursor_pointer().child(SharedString::from(s.to_string()))
+            div().id(("chat-suggestion", i)).flex().flex_none().self_start().items_center().h(px(28.0)).px(px(12.0)).rounded(px(14.0)).border_w(1.0).border_color(t.rule).text_size(px(13.0)).text_color(t.muted).cursor_pointer().child(SharedString::from(s.to_string()))
         });
         let queued: Vec<SharedString> = self.transcript.queued().map(|m| SharedString::from(m.text.to_string())).collect();
         let queue = (!queued.is_empty()).then(|| {
@@ -980,6 +1076,11 @@ impl ChatScreen {
                 Box::new(cx.listener(move |screen, _: &gpui::ClickEvent, window, cx| screen.take_back(position + 1, what == QueueAction::Edit, window, cx)))
             };
             queue_list(queue_title(queued.len()), &queued, layout.compact(), t, &press)
+        });
+        // At its limit: the banner over the box, unless the turn's own card says so already.
+        let no_room = self.transcript.turns().last().and_then(|turn| turn.reply.as_ref()).is_some_and(|reply| matches!(reply.state, ReplyState::Done(Outcome::LimitHit { .. })));
+        let limit = self.limit.as_ref().filter(|_| !no_room).map(|banner| {
+            notices::banner("limit-banner", banner, t).id("chat-limit").cursor_pointer().on_click(cx.listener(|screen, _, _, cx| screen.show(Some(Overlay::Usage), cx)))
         });
         let action: AnyElement = if let Some(question) = self.question.as_ref().filter(|_| self.asked.is_some()) {
             question.clone().into_any_element()
@@ -992,7 +1093,7 @@ impl ChatScreen {
                 None => composer.clone().into_any_element(),
             }
         };
-        div().flex().flex_col().flex_none().gap(px(10.0)).when(layout.compact(), |b| b.px(px(12.0)).pb(px(12.0))).children(suggestions).children(queue).child(action)
+        div().flex().flex_col().flex_none().gap(px(10.0)).when(layout.compact(), |b| b.px(px(12.0)).pb(px(12.0))).children(suggestions).children(queue).children(limit).child(action)
     }
 
     /// The conversation: head, turns and bottom in the reading column, centred.
@@ -1003,7 +1104,21 @@ impl ChatScreen {
                 self.list.scroll_to(gpui::ListOffset { item_ix: ix, offset_in_item: px(0.0) });
             }
         }
-        let turns = conversation::turns(&model, &rows, &self.list, layout, t);
+        let following = self.list.is_following_tail();
+        self.unseen.note(following, false);
+        let this = cx.entity().downgrade();
+        let view = conversation::View {
+            unfolded: Rc::clone(&self.unfolded),
+            on_thoughts: Rc::new(move |turn, _, cx| {
+                let _ = this.update(cx, |screen, cx| screen.toggle_thoughts(turn, cx));
+            }),
+        };
+        let jump = (!following && !self.transcript.is_empty()).then(|| self.jump_button(t, cx));
+        let mut turns = conversation::turns(&model, &rows, &self.list, &view, layout, t).children(jump);
+        if self.loading {
+            let opening = super::notices::opening(crate::domain::outcomes::opening(LOADING_TITLE), crate::domain::outcomes::reading(LOADING_TURNS), t);
+            turns = div().flex().flex_col().justify_end().flex_1().min_h_0().when(layout.compact(), |c| c.px(px(16.0))).child(opening);
+        }
         let empty = self.transcript.is_empty();
         let (outline, current) = (self.turn_outline.clone(), self.current_turn());
         self.outline.update(cx, |view, cx| view.set(outline.clone(), current, cx));
@@ -1031,7 +1146,7 @@ impl ChatScreen {
         div().flex().flex_col().items_center().gap(px(8.0)).pt(px(if layout.short { 10.0 } else { 20.0 }))
             .child(slot("chat-icon-sessions").child(Self::sessions_glyph(t)).on_click(cx.listener(|screen, _, _, cx| screen.show(Some(Overlay::Sessions), cx))))
             .child(
-                slot("chat-icon-new").border_1().border_color(t.faint).text_size(px(20.0)).font_weight(FontWeight::LIGHT).child("+")
+                slot("chat-icon-new").border_w(1.0).border_color(t.faint).text_size(px(20.0)).font_weight(FontWeight::LIGHT).child("+")
                     .on_click(cx.listener(|screen, _, _, cx| {
                         screen.ports.sessions.create();
                         screen.refresh(cx);
@@ -1079,12 +1194,18 @@ impl ChatScreen {
             Overlay::Usage if layout.compact() => Some(usage_sheet(&self.summary, Some(self.routing_block(true, "sheet-routing", t, window, cx)), self.branch_block(t, cx), layout, close, t).into_any_element()),
             Overlay::Usage => {
                 let body = div().flex().flex_col().gap(px(28.0)).children(usage_sections(&self.summary, layout.rail_waffle(), Some(self.routing_block(layout.short, "overlay-routing", t, window, cx)), self.branch_block(t, cx), self.turn_block(layout.short, t, window, cx), t));
-                let sheet = super::notices::overlay_sheet("Usage", crate::domain::layout::rail_default(layout.width).max(320.0), body, t);
+                let sheet = super::notices::overlay_sheet("This session", (layout.width - 56.0).min(340.0), body, t);
                 Some(div().id("chat-rail-overlay").absolute().inset_0().child(sheet).on_click(move |_, window, cx| close(window, cx)).into_any_element())
             }
         }
     }
 }
+
+/// The session the "Loading" frames are opening.
+const LOADING_TITLE: &str = "Fix flaky watch test on macOS";
+
+/// How many turns it reads.
+const LOADING_TURNS: usize = 18;
 
 /// The last part of a folder path ("jev-switch" for "~/src/jev-switch").
 fn folder_name(path: &str) -> &str {
@@ -1107,10 +1228,13 @@ impl Focusable for ChatScreen {
 impl Render for ChatScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Waffle::for_window(self.mode, window);
-        let size = window.viewport_size();
+        let size = waffle::viewport(window);
         let layout = self.split.layout(Viewport::new(f32::from(size.width), f32::from(size.height)));
         // Each component hears about a change of its own model only.
         let (composer, sessions) = self.parts(window, cx);
+        if let Some(text) = self.opened_draft.take() {
+            composer.update(cx, |composer, cx| composer.set_draft(&text, window, cx));
+        }
         let model = self.composer_model(&layout);
         if *composer.read(cx).model() != model {
             composer.update(cx, |c, cx| c.set_model(model, cx));

@@ -245,6 +245,7 @@ mod tests {
             body: String::new(),
             state: ReplyState::Done(Outcome::Answered { worked: Duration::from_secs(5), plan: None, thoughts: 0 }),
             suggestions: Vec::new(),
+            thoughts: Vec::new(),
         };
         if waiting_or_failed == Some(Status::Failed) {
             reply.state = ReplyState::Done(Outcome::Failed { reason: "x".into(), worked: Duration::ZERO });

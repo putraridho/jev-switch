@@ -21,11 +21,14 @@ use depth::domain::points::Lens;
 use depth::domain::seed::Seeded;
 use depth::domain::vec3::Vec3;
 use depth::interface::stage::{self, Stage};
-use gpui::{div, prelude::*, px, AnyElement, App, Entity, SharedString, Window};
+use gpui::{div, prelude::*, AnyElement, App, Entity, SharedString, Window};
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::text::tracked;
 use waffle::{Mode, Waffle};
 
 use super::routing::{palette, ACCENT, FAINT, INK, MUTED};
+use super::routing::Look;
 use crate::domain::constellation::{end_word, Family, TurnShape};
 
 /// The mocks' phase span, kept exact (see the routing scene).
@@ -360,7 +363,11 @@ pub fn scene(stage: &Entity<TurnStage>, shape: &TurnShape, t: &Waffle, cx: &mut 
 
 /// The rail's "This turn" block: its label, the scene (`height` tall, on the desk tone, in a
 /// rule), then Time, Steps and Plan. The scene's state lives in the window under `id`.
-pub fn this_turn(id: &'static str, shape: &TurnShape, height: f32, t: &Waffle, window: &mut Window, cx: &mut App) -> AnyElement {
+pub fn this_turn(id: &'static str, shape: &TurnShape, height: f32, look: Look, t: &Waffle, window: &mut Window, cx: &mut App) -> AnyElement {
+    if look == Look::Off {
+        // No scene: the label and the lines say it in words.
+        return div().flex().flex_col().gap(px(6.0)).text_size(px(13.0)).child(tracked("This turn", 12.0, 0.6, t.muted).line_height(px(16.0))).children(lines(shape, t)).into_any_element();
+    }
     let holder = window.use_keyed_state(id, cx, |_, _| None::<Entity<TurnStage>>);
     let existing = holder.read(cx).clone();
     let stage = match existing {
@@ -374,13 +381,18 @@ pub fn this_turn(id: &'static str, shape: &TurnShape, height: f32, t: &Waffle, w
     let inner = scene(&stage, shape, t, cx);
     div().flex().flex_col().gap(px(6.0)).text_size(px(13.0))
         .child(tracked("This turn", 12.0, 0.6, t.muted).line_height(px(16.0)))
-        .child(div().h(px(height)).overflow_hidden().bg(t.desk).border_1().border_color(t.rule).rounded(px(10.0)).child(inner))
-        .children(shape.lines().map(|(label, value)| {
-            div().flex().gap(px(12.0))
-                .child(div().w(px(44.0)).flex_none().text_color(t.faint).child(label))
-                .child(div().child(SharedString::from(value.to_string())))
-        }))
+        .child(div().h(px(height)).overflow_hidden().bg(t.desk).border_w(1.0).border_color(t.rule).rounded(px(10.0)).child(inner))
+        .children(lines(shape, t))
         .into_any_element()
+}
+
+/// The rows under the scene: Time, Steps and Plan.
+fn lines(shape: &TurnShape, t: &Waffle) -> [gpui::Div; 3] {
+    shape.lines().map(|(label, value)| {
+        div().flex().gap(px(12.0))
+            .child(div().w(px(44.0)).flex_none().text_color(t.faint).child(label))
+            .child(div().child(SharedString::from(value.to_string())))
+    })
 }
 
 #[cfg(test)]

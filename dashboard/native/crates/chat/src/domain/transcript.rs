@@ -330,11 +330,13 @@ impl Outcome {
         }
     }
 
-    /// "3 thoughts ›" ("1 thought ›"); `None` when none were recorded or the turn did not
-    /// answer.
-    pub fn thoughts_link(&self) -> Option<String> {
+    /// "3 thoughts ›" ("1 thought ›"), or "3 thoughts ▾" while they are `open`; `None` when
+    /// none were recorded or the turn did not answer.
+    pub fn thoughts_link(&self, open: bool) -> Option<String> {
         match self {
-            Self::Answered { thoughts, .. } if *thoughts > 0 => Some(format!("{} ›", counted(*thoughts, "thought", "thoughts"))),
+            Self::Answered { thoughts, .. } if *thoughts > 0 => {
+                Some(format!("{} {}", counted(*thoughts, "thought", "thoughts"), if open { "▾" } else { "›" }))
+            }
             _ => None,
         }
     }
@@ -371,6 +373,9 @@ pub struct Reply {
     pub state: ReplyState,
     /// Replies the agent offers you ("Yes, post them"), shown over the composer once it ends.
     pub suggestions: Vec<Text>,
+    /// What it thought before answering, one thought a paragraph (see [`super::thoughts`]):
+    /// what the "n thoughts ›" link unfolds.
+    pub thoughts: Vec<Text>,
 }
 
 impl Reply {
@@ -384,6 +389,7 @@ impl Reply {
             body: String::new(),
             state: ReplyState::Streaming { thought: None, elapsed: Duration::ZERO },
             suggestions: Vec::new(),
+            thoughts: Vec::new(),
         }
     }
 
@@ -740,7 +746,8 @@ mod tests {
         let plan = PlanShare { percent: 2, provider: "Claude".into(), window: "5-hour".into() };
         let answered = Outcome::Answered { worked: Duration::from_secs(42), plan: Some(plan), thoughts: 3 };
         assert_eq!(answered.closing().as_deref(), Some("Worked for 42s · used 2% of Claude 5-hour ·"));
-        assert_eq!(answered.thoughts_link().as_deref(), Some("3 thoughts ›"));
+        assert_eq!(answered.thoughts_link(false).as_deref(), Some("3 thoughts ›"));
+        assert_eq!(answered.thoughts_link(true).as_deref(), Some("3 thoughts ▾"));
         assert_eq!(Outcome::Stopped { worked: Duration::from_secs(4) }.closing(), None);
     }
 

@@ -75,6 +75,21 @@ fn tray_of(pasted: bool) -> Tray {
     tray
 }
 
+/// The tray of "Attachment errors": a recording over the size limit, a screenshot that was
+/// moved, a file that cannot be opened and a log that is fine.
+pub fn sample_tray_refused() -> Tray {
+    let mut tray = Tray::new(Limits::DEFAULT);
+    let mov = tray.begin("toggle-flicker-recording.mov");
+    tray.probed(mov, Ok(Probe { size: Bytes(212_000_000), folder: false, text: false }));
+    let moved = tray.begin("old-screenshot.png");
+    tray.probed(moved, Err(ReadError::Missing));
+    let locked = tray.begin("id_ed25519");
+    tray.probed(locked, Err(ReadError::Unopenable));
+    let log = tray.begin("tauri-dev.log");
+    tray.probed(log, Ok(Probe { size: Bytes(38_000), folder: false, text: true }));
+    tray
+}
+
 /// What the "Attach · Sent" frame's message carries: the screenshot, the stylesheet and 84
 /// pasted lines.
 pub fn sample_sent() -> Vec<Attachment> {

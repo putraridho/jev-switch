@@ -17,6 +17,7 @@ use crate::domain::permission::Waiting;
 use crate::domain::question::Question;
 use crate::domain::room::{FileChange, Footprint};
 use crate::domain::steps::{self, EditDiff, Ending, ToolCall};
+use crate::domain::thoughts;
 use crate::domain::transcript::{
     ClockTime, Command, CommandState, Message, Outcome, Reply, ReplyState, Route, SessionHead, Step, Text, Transcript, Turn, TurnId,
 };
@@ -105,8 +106,8 @@ fn first_line(text: &str, max: usize) -> String {
 
 /// The last non-empty line of the streamed reasoning: what the agent is thinking now.
 fn latest_thought(thinking: &str) -> Option<Text> {
-    let line = thinking.lines().map(str::trim).rev().find(|l| !l.is_empty())?;
-    Some(Text::from(first_line(line, THOUGHT_CHARS)))
+    let line = thoughts::latest(thinking)?;
+    Some(Text::from(first_line(&line, THOUGHT_CHARS)))
 }
 
 fn tool_calls(calls: &[ChatToolCall]) -> Vec<ToolCall> {
@@ -154,7 +155,8 @@ fn finished(message: &ChatMessage, stamps: &Stamps) -> Reply {
     let mut steps = vec![Step::Route(route.clone())];
     steps.extend(steps::steps(&tool_calls(&message.tool_calls), ending));
     let worked = stamps.took.get(&message.id).copied().unwrap_or_default();
-    let thoughts = u32::from(message.thinking.as_deref().is_some_and(|t| !t.trim().is_empty()));
+    let thought_list = thoughts::split(message.thinking.as_deref().unwrap_or_default());
+    let thoughts = u32::try_from(thought_list.len()).unwrap_or(u32::MAX);
     let (body, outcome) = match message.status {
         ChatTurnStatus::Answered => (message.content.clone(), Outcome::Answered { worked, plan: None, thoughts }),
         ChatTurnStatus::Failed => {
@@ -175,6 +177,7 @@ fn finished(message: &ChatMessage, stamps: &Stamps) -> Reply {
         body,
         state: ReplyState::Done(outcome),
         suggestions: Vec::new(),
+        thoughts: thought_list,
     }
 }
 
@@ -198,6 +201,7 @@ fn streaming(state: &ChatSessionState, ask_at: ClockTime, stamps: &Stamps, now: 
         body: state.streaming_text.clone(),
         state: ReplyState::Streaming { thought: latest_thought(&state.streaming_thinking), elapsed: stamps.elapsed(now) },
         suggestions: Vec::new(),
+        thoughts: Vec::new(),
     })
 }
 
@@ -392,7 +396,7 @@ mod tests {
         let reply = streaming.transcript.turns()[0].reply.as_ref().expect("routed");
         assert_eq!(&*reply.provider, "Codex");
         assert_eq!(reply.body, "Reading the diff");
-        assert!(matches!(&reply.state, ReplyState::Streaming { thought: Some(t), .. } if &**t == "Checking the modal"));
+        assert!(matches!(&reply.state, ReplyState::Streaming { thought: Some(t), .. } if &**t == "first Checking the modal"));
         assert!(matches!(&reply.steps[2], Step::Run(Command { state: CommandState::Running, .. })));
         s.pending_permission = Some(ChatPermissionPrompt {
             request_id: "perm_1".into(),

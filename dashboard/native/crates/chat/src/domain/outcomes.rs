@@ -265,7 +265,8 @@ pub fn status_of(reply: &Reply, ready: &[&str]) -> Option<StatusLine> {
                 Step::Edit { added, removed, .. } => (a + added, r + removed),
                 _ => (a, r),
             });
-            let stop = Stopped { partial: !reply.body.is_empty(), edited: edits.iter().map(|e| (*e).to_owned()).collect(), lines };
+            let short = |path: &str| path.rsplit('/').next().unwrap_or(path).to_owned();
+            let stop = Stopped { partial: !reply.body.is_empty(), edited: edits.iter().map(|e| short(e)).collect(), lines };
             Some(stopped(&stop))
         }
         Outcome::Answered { .. } | Outcome::LimitHit { .. } => None,

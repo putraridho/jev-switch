@@ -4,6 +4,8 @@
 pub mod attachment;
 pub mod composer;
 pub mod constellation;
+pub mod drafts;
+pub mod follow;
 pub mod layout;
 pub mod outline;
 pub mod outcomes;
@@ -14,5 +16,6 @@ pub mod rich;
 pub mod room;
 pub mod sessions;
 pub mod steps;
+pub mod thoughts;
 pub mod transcript;
 pub mod welcome;

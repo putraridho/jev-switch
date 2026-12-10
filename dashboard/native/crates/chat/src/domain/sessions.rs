@@ -399,13 +399,6 @@ impl RowAction {
         }
     }
 
-    /// Its key hint, if it has one.
-    pub fn hint(self) -> Option<&'static str> {
-        match self {
-            Self::Archive => Some("⌫"),
-            Self::Pin | Self::Rename | Self::Tag | Self::Export | Self::Unarchive => None,
-        }
-    }
 }
 
 /// The longest tag.
@@ -1030,8 +1023,6 @@ mod tests {
         assert_eq!(RowAction::Pin.label(true), "Unpin");
         let labels: Vec<_> = RowAction::ALL.iter().map(|a| a.label(false)).collect();
         assert_eq!(labels, ["Pin", "Rename…", "Tag…", "Export as Markdown", "Archive"]);
-        assert_eq!(RowAction::Archive.hint(), Some("⌫"));
-        assert_eq!(RowAction::Rename.hint(), None);
         assert_eq!(sessions_count(1), "1 session");
     }
 

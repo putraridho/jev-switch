@@ -1,6 +1,7 @@
 //! Providers: which ones Usage shows, where each stands, and the Claude live check.
 
-use gpui::{div, prelude::*, px, AnyElement, Context, FontWeight, SharedString};
+use gpui::{div, prelude::*, AnyElement, Context, FontWeight, SharedString};
+use waffle::px;
 use jev_usage_core::ipc::SettingsPatch;
 use waffle::button::{small_button, Look};
 use waffle::switch::switch;

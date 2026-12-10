@@ -2,7 +2,9 @@
 //! page that shows each matching row live, grouped by page.
 
 use waffle::focus::FocusRing as _;
-use gpui::{div, prelude::*, px, AnyElement, Context, Div, Entity, Focusable, FontWeight, Window};
+use gpui::{div, prelude::*, AnyElement, Context, Div, Entity, Focusable, FontWeight, Window};
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::button::{button, small_button, Look};
 use waffle::field::{FieldEvent, TextField};
 use waffle::tag::chip;
@@ -98,9 +100,9 @@ impl SettingsScreen {
             .px(px(10.0))
             .rounded(px(6.0))
             .bg(t.paper)
-            .border_1()
+            .border_w(1.0)
             .border_color(if focused || !empty { t.ink } else { t.faint })
-            .when(focused, |b| b.border_2().px(px(9.0)))
+            .when(focused, |b| b.border_w(2.0).px(px(9.0)))
             .text_size(px(13.0))
             .line_height(px(18.0))
             .child(div().text_size(px(12.0)).text_color(t.faint).child("⌕"))
@@ -150,7 +152,7 @@ impl SettingsScreen {
                     .flex()
                     .flex_col()
                     .mt(px(10.0))
-                    .border_t_1()
+                    .border_t_w(1.0)
                     .border_color(t.rule)
                     .children(entries.iter().enumerate().map(|(i, entry)| self.entry_row(*entry, query, l, t, cx).last(i == last).render(l, t)));
                 let head = Head::titled(page.title()).mark(glyph(page.glyph(), 16.0, t.ink, t)).right(open);

@@ -10,9 +10,11 @@
 use std::hash::{Hash, Hasher};
 
 use gpui::{
-    canvas, div, font, point, prelude::*, px, relative, size, Bounds, DispatchPhase, Div, ElementId, FontWeight, Hitbox, HitboxBehavior, Hsla, MouseMoveEvent,
+    canvas, div, font, point, prelude::*, relative, size, Bounds, DispatchPhase, Div, ElementId, FontWeight, Hitbox, HitboxBehavior, Hsla, MouseMoveEvent,
     PathBuilder, Pixels, Point, SharedString, TextAlign, TextRun,
 };
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::focus::{focusable, Ring};
 use waffle::icon::Icon;
 use waffle::text::serif;
@@ -42,7 +44,8 @@ const LABEL_RISE: f32 = 34.0;
 /// The dot (0 to 99) under `at`, a point inside a waffle drawn at `scale`; `None` outside the
 /// grid or past its edge.
 pub fn dot_at(at: Point<Pixels>, scale: f32) -> Option<usize> {
-    let pitch = PITCH * scale;
+    // The pointer is in device pixels; the pitch is a design size.
+    let pitch = PITCH * scale * waffle::zoom();
     let (x, y) = (f32::from(at.x) / pitch, f32::from(at.y) / pitch);
     let side = SIDE as f32;
     if !(0.0..side).contains(&x) || !(0.0..side).contains(&y) {
@@ -206,7 +209,7 @@ fn badge(t: &Tokens) -> Div {
         .h(px(24.0))
         .px(px(10.0))
         .rounded(px(14.0))
-        .border_1()
+        .border_w(1.0)
         .border_color(t.alert)
         .text_color(t.alert)
         .text_size(px(12.0))

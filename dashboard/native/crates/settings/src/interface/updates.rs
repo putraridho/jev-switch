@@ -5,7 +5,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{div, prelude::*, px, Context, IntoElement};
+use gpui::{div, prelude::*, Context, IntoElement};
+use waffle::px;
 use waffle::button::{small_button, Look};
 use waffle::theme::face;
 use waffle::Waffle;

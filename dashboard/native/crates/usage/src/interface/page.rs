@@ -4,7 +4,9 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui::{div, prelude::*, px, AnyElement, Context, Div, Entity, FocusHandle, FontWeight, Window};
+use gpui::{div, prelude::*, AnyElement, Context, Div, Entity, FocusHandle, FontWeight, Window};
+use waffle::zoom::Borders;
+use waffle::px;
 use jev_usage_core::ipc::{ProviderKey, SettingsPatch, Snapshot};
 use waffle::button::{icon_label_button, small_button, Look};
 use waffle::icon::Icon;
@@ -140,7 +142,7 @@ impl UsagePage {
     }
 
     fn first_run_screen(&self, snapshot: &Snapshot, window: &Window, t: &Waffle, cx: &mut Context<Self>) -> AnyElement {
-        let viewport = window.viewport_size();
+        let viewport = waffle::viewport(window);
         let sizes = FirstRunSizes::at(f32::from(viewport.width), f32::from(viewport.height));
         let rows = first_run::rows(snapshot);
         let autostart = self.feed.settings().autostart;
@@ -273,7 +275,7 @@ impl UsagePage {
                     .pt(px(12.0))
                     .px(px(sizes.card_pad))
                     .pb(px(4.0))
-                    .border_1()
+                    .border_w(1.0)
                     .border_color(t.rule)
                     .rounded(px(8.0))
                     .child(self.heading(p, true, t, cx))
@@ -409,7 +411,7 @@ fn row(content: Div, last: bool, t: &Waffle) -> Div {
         .gap(px(12.0))
         .min_h(px(56.0))
         .py(px(8.0))
-        .when(!last, |r| r.border_b_1().border_color(t.rule))
+        .when(!last, |r| r.border_b_w(1.0).border_color(t.rule))
         .child(content)
 }
 
@@ -440,7 +442,7 @@ impl Render for UsagePage {
         if let (Some(history), Page::Shown { plans, others, .. }) = (self.detail.clone(), &page) {
             let key = history.read(cx).provider();
             if let Some(p) = plans.iter().chain(others).find(|p| p.key == key) {
-                let viewport = window.viewport_size();
+                let viewport = waffle::viewport(window);
                 let sizes = DetailSizes::at(f32::from(viewport.width));
                 let column = history.update(cx, |h, cx| {
                     h.sync(&p.history, cx);
@@ -466,7 +468,7 @@ impl Render for UsagePage {
                     .child(detail::page(parts, &sizes, back, &t));
             }
         }
-        let viewport = window.viewport_size();
+        let viewport = waffle::viewport(window);
         let sizes = Sizes::at(f32::from(viewport.width), f32::from(viewport.height));
         let compact = sizes.class == Class::Compact;
         let title = div().text_size(px(14.0)).line_height(px(20.0)).font_weight(FontWeight::SEMIBOLD).child("Usage at a glance");
@@ -563,7 +565,7 @@ impl Render for UsagePage {
                         .gap(px(sizes.others_heading_gap))
                         .mt(px(sizes.others_top))
                         .pt(px(sizes.others_pad))
-                        .border_t_1()
+                        .border_t_w(1.0)
                         .border_color(t.rule)
                         .child(heading)
                         .child(

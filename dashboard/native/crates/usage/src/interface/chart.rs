@@ -3,7 +3,8 @@
 //! (stale) lines with their words at the right, and the times along the bottom. One canvas
 //! draws the lines; the words are laid out around it, so they use the app's own type.
 
-use gpui::{canvas, div, point, prelude::*, px, Bounds, Div, Hsla, PathBuilder, Pixels, Window};
+use gpui::{canvas, div, point, prelude::*, Bounds, Div, Hsla, PathBuilder, Pixels, Window};
+use waffle::px;
 use waffle::geometry::Pt;
 use waffle::Waffle;
 
@@ -63,10 +64,12 @@ pub fn chart(chart: Chart, height: f32, t: &Waffle) -> Div {
 }
 
 fn paint(chart: &Chart, c: &Colors, bounds: Bounds<Pixels>, window: &mut Window) {
-    let left = f32::from(bounds.origin.x) + LEFT;
-    let top = f32::from(bounds.origin.y) + TOP;
-    let width = f32::from(bounds.size.width) - LEFT - RIGHT;
-    let height = f32::from(bounds.size.height) - TOP - BOTTOM;
+    // The margins are design pixels; the bounds come from GPUI in device pixels.
+    let zoomed = |n: f32| f32::from(px(n));
+    let left = f32::from(bounds.origin.x) + zoomed(LEFT);
+    let top = f32::from(bounds.origin.y) + zoomed(TOP);
+    let width = f32::from(bounds.size.width) - zoomed(LEFT) - zoomed(RIGHT);
+    let height = f32::from(bounds.size.height) - zoomed(TOP) - zoomed(BOTTOM);
     let at = |p: Pt| point(px(left + p.x * width), px(top + p.y * height));
     let across = |y: f32, builder: PathBuilder, color: Hsla, window: &mut Window| {
         let mut path = builder;

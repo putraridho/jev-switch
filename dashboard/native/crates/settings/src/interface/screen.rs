@@ -4,7 +4,9 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui::{div, prelude::*, px, relative, AnyElement, App, Context, Div, EventEmitter, FocusHandle, Focusable, ScrollHandle, SharedString, Window};
+use gpui::{div, prelude::*, relative, AnyElement, App, Context, Div, EventEmitter, FocusHandle, Focusable, ScrollHandle, SharedString, Window};
+use waffle::zoom::Borders;
+use waffle::px;
 use jev_usage_core::ipc::{ProviderKey, Settings, SettingsPatch, Snapshot};
 use waffle::button::{button, Look};
 use waffle::dialog::{dialog, Dialog};
@@ -364,7 +366,7 @@ impl SettingsScreen {
             .items_center()
             .gap(px(12.0))
             .bg(t.desk)
-            .border_b_1()
+            .border_b_w(1.0)
             .border_color(t.rule)
             .shadow(vec![gpui::BoxShadow { color: t.sheet, offset: gpui::point(px(0.0), px(6.0)), blur_radius: px(12.0), spread_radius: px(-10.0), inset: false }])
             .child(div().text_size(px(15.0)).font_weight(gpui::FontWeight::SEMIBOLD).child(page.title()))
@@ -422,7 +424,7 @@ impl SettingsScreen {
                 return div().size_full().child(card).into_any_element();
             }
         }
-        let viewport = window.viewport_size();
+        let viewport = waffle::viewport(window);
         let l = Layout::at(f32::from(viewport.width), f32::from(viewport.height));
         if std::mem::take(&mut self.search.leave) {
             window.focus(&self.focus, cx);

@@ -5,7 +5,9 @@ use jev_usage_core::ipc::{MeterView, ProviderView, Snapshot, UsageView};
 use jev_usage_core::text::{countdown, plan_name, provider_name, window_name, LocalTime};
 use jev_usage_core::time::UnixSeconds;
 
+use crate::domain::outcomes::{at_limit, Banner};
 use crate::domain::pick::Catalog;
+use flashboard_usage::domain::copy::Clock;
 use crate::domain::room::{without_reading, ProviderRoom};
 
 /// What a provider that is not set up says.
@@ -49,6 +51,29 @@ fn room(provider: &ProviderView, now_ms: u64, catalog: &Catalog) -> ProviderRoom
             ProviderRoom { name: name.into(), line: line.into(), used: usable.then_some(0) }
         }
     }
+}
+
+/// The banner for the first provider whose fullest window is full (as Svelte reads it: 100 %
+/// of a window): when it is back, and where Auto sends turns meanwhile.
+pub fn limit_banner(snapshot: &Snapshot, clock: &Clock<'_>, catalog: &Catalog) -> Option<Banner> {
+    let full = |provider: &ProviderView| -> Option<Option<u64>> {
+        let (UsageView::Known { reading } | UsageView::Stale { reading, .. }) = &provider.usage else { return None };
+        reading
+            .meters
+            .iter()
+            .filter_map(|meter| match meter {
+                MeterView::Window { used_bp, resets_at, .. } if *used_bp >= 10_000 => Some(*resets_at),
+                _ => None,
+            })
+            .min_by_key(|resets| resets.unwrap_or(u64::MAX))
+    };
+    let enabled = || snapshot.providers.iter().filter(|provider| provider.enabled);
+    let (limited, resets_at) = enabled().find_map(|provider| full(provider).map(|resets| (provider.provider, resets)))?;
+    let others: Vec<_> = enabled()
+        .filter(|provider| provider.provider != limited && room(provider, clock.now.0, catalog).ready())
+        .map(|provider| provider.provider)
+        .collect();
+    Some(at_limit(limited, resets_at, &others, clock))
 }
 
 /// Every provider the user has not hidden, in the usage service's order.
@@ -141,5 +166,30 @@ mod tests {
             }
         }
         assert_eq!(rooms(&snapshot, 0, &Utc, &Catalog::default()).len(), 1);
+    }
+
+    struct Noon;
+    impl LocalTime for Noon {
+        fn local(&self, _: UnixSeconds) -> jev_usage_core::text::LocalStamp {
+            jev_usage_core::text::LocalStamp { year: 2026, month: 1, day: 1, weekday: 0, hour: 12, minute: 0 }
+        }
+    }
+
+    fn banner(providers: Vec<ProviderView>) -> Option<Banner> {
+        let clock = Clock { now: jev_usage_core::time::UnixMillis(0), local: &Noon, hour: jev_usage_core::ipc::HourCycle::H12 };
+        limit_banner(&Snapshot { generated_at: 1, providers, headline: None }, &clock, &Catalog::default())
+    }
+
+    #[test]
+    fn a_full_window_is_a_limit_and_the_others_take_the_turns() {
+        let full = known(ProviderKey::Claude, None, vec![window(6_000, WindowKind::SevenDay, None), window(10_000, WindowKind::FiveHour, Some(3_600))]);
+        let open = known(ProviderKey::Codex, None, vec![window(3_000, WindowKind::FiveHour, None)]);
+        let text = banner(vec![full.clone(), open.clone()]).map(|b| b.text);
+        assert_eq!(text.as_deref(), Some("Claude is at its limit until 12:00 PM. Auto sends turns to Codex."));
+        assert_eq!(banner(vec![full.clone()]).map(|b| b.text).as_deref(), Some("Claude is at its limit until 12:00 PM. Auto has no other provider to send turns to."));
+        assert!(banner(vec![open]).is_none(), "nothing is full");
+        let mut hidden = full;
+        hidden.enabled = false;
+        assert!(banner(vec![hidden]).is_none());
     }
 }

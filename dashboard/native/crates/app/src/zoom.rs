@@ -4,13 +4,38 @@
 use std::rc::Rc;
 
 use flashboard_settings::domain::appearance::ZOOMS;
-use gpui::{px, App};
+use std::sync::atomic::{AtomicU16, Ordering};
+
+use gpui::{px, App, Window};
 use jev_usage_core::ipc::SettingsPatch;
 
 use crate::tray::TrayPorts;
 
 /// GPUI's default rem, in px: what a window's rem size is at 100 %.
 const BASE_REM: f32 = 16.0;
+
+/// A zoom forced from the command line (`--zoom 150`), for captures and checks; 0 when none.
+static FORCED: AtomicU16 = AtomicU16::new(0);
+
+/// Forces the zoom to `percent` whatever the saved setting says, for this run.
+pub fn force(percent: u16) {
+    FORCED.store(percent, Ordering::Relaxed);
+}
+
+/// The zoom in effect: the forced one, else the saved `saved`.
+fn effective(saved: u16) -> u16 {
+    match FORCED.load(Ordering::Relaxed) {
+        0 => saved,
+        forced => forced,
+    }
+}
+
+/// Makes `percent` the zoom every size is drawn at, and `window`'s rem size follow it.
+pub fn adopt(window: &mut Window, saved: u16) {
+    let percent = effective(saved);
+    waffle::set_zoom(waffle::zoom::factor_of(percent));
+    window.set_rem_size(rem(percent));
+}
 
 /// A zoom command.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -55,19 +80,23 @@ pub fn apply(cx: &mut App, ports: &TrayPorts, step: Step) -> u16 {
     target
 }
 
-/// Keeps every window's rem size at the saved zoom for as long as the app runs.
+/// Keeps the zoom factor and every window's rem size at the saved zoom for as long as the app
+/// runs, drawing the windows again when it changes (no restart).
 pub fn follow(cx: &mut App, ports: Rc<TrayPorts>) {
     cx.spawn(async move |cx| {
         let mut applied: Option<u16> = None;
         loop {
-            let percent = ports.feed.settings().zoom_pct;
+            let percent = effective(ports.feed.settings().zoom_pct);
             let changed = ports.feed.changed();
             if applied != Some(percent) {
                 applied = Some(percent);
                 cx.update(|cx| {
+                    waffle::set_zoom(waffle::zoom::factor_of(percent));
                     for window in cx.windows() {
                         window.update(cx, |_, window, _| window.set_rem_size(rem(percent))).ok();
                     }
+                    // Every size is drawn with the new factor: draw every window again.
+                    cx.refresh_windows();
                 });
             }
             if !changed.await {

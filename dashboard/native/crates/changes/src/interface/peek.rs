@@ -1,7 +1,8 @@
 //! The Changes link of an agent's peek: the branch's name with its +/− in the meta line, and
 //! the underlined "Changes" that opens the sheet.
 
-use gpui::{div, prelude::*, px, Div, ElementId, SharedString, Stateful};
+use gpui::{div, prelude::*, Div, ElementId, SharedString, Stateful};
+use waffle::px;
 use waffle::theme::face;
 use waffle::Waffle;
 

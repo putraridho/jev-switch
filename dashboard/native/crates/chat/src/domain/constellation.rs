@@ -194,7 +194,7 @@ mod tests {
     }
 
     fn reply(steps: Vec<Step>, state: ReplyState) -> Reply {
-        Reply { provider: "Claude".into(), model: "".into(), at: Default::default(), steps, body: String::new(), state, suggestions: Vec::new() }
+        Reply { provider: "Claude".into(), model: "".into(), at: Default::default(), steps, body: String::new(), state, suggestions: Vec::new(), thoughts: Vec::new() }
     }
 
     fn run(line: &str, state: CommandState) -> Step {

@@ -26,24 +26,28 @@ use jev_chat_core::ipc::ChatSessionMark;
 use jev_chat_io::service::{default_workspace, ChatServiceHandle};
 use jev_usage_core::ipc::CommandError;
 use jev_usage_core::port::SourceId;
+use flashboard_usage::domain::copy::Clock;
 use jev_usage_core::text::LocalTime;
+use jev_usage_core::time::UnixMillis;
 use jev_usage_io::localtime::SystemLocalTime;
 use tokio::sync::{mpsc, watch};
 
 use self::drain::{Feeds, Listing};
 use self::map::Snapshot;
 use crate::application::ports::{
-    Approve, Ask, ChatPorts, Changed, Choices, Standing, ConversationFeed, Decision, Draft, Preview, QuestionAnswer, Room, SendAnswer, SendError, Sender, Sessions, Stop,
+    Approve, Ask, ChatPorts, Changed, Choices, DraftStore, Standing, ConversationFeed, Decision, Draft, Preview, QuestionAnswer, Room, SendAnswer, SendError, Sender, Sessions, Stop,
     WorkingFolder,
 };
 use crate::domain::attachment::Source;
 use crate::domain::constellation::TurnShape;
+use crate::domain::outcomes::Banner;
 use crate::domain::permission::Waiting;
 use crate::domain::pick::{Catalog, Pin};
 use crate::domain::question::{Question, Refusal, Reply as QuestionReply};
 use crate::domain::room::{Footprint, ProviderRoom};
 use crate::domain::sessions::{Day, FolderLister, RowAction, Session, SessionId};
 use crate::domain::transcript::{Text, Transcript};
+use crate::infrastructure::drafts::{FileDrafts, MemoryDrafts};
 use crate::infrastructure::folders::DiskFolders;
 
 pub use self::sessions::{id_of_chat, id_of_path};
@@ -69,6 +73,8 @@ pub struct LiveChat {
     usage: Rc<dyn flashboard_usage::application::ports::UsageFeed>,
     local: Arc<dyn LocalTime>,
     home: Option<PathBuf>,
+    /// The drafts of each session: in memory, or in the app's folder when `start` has one.
+    drafts: Rc<dyn DraftStore>,
 }
 
 impl LiveChat {
@@ -91,7 +97,11 @@ impl LiveChat {
         let workspace = default_workspace(std::env::current_dir().ok(), home.clone());
         // Questions from MCP servers are shown here, so the service waits for the answer.
         let service = ChatServiceHandle::start(workspace, choices, usage_signal, runtime.clone()).with_elicitation_prompts();
-        (Self::over(service.clone(), runtime, usage, home), service)
+        let mut chat = Self::over(service.clone(), runtime, usage, home);
+        if let Some(dir) = app_dir {
+            chat.drafts = Rc::new(FileDrafts::in_dir(dir));
+        }
+        (chat, service)
     }
 
     /// Chat over a running `service`.
@@ -104,7 +114,7 @@ impl LiveChat {
         let local: Arc<dyn LocalTime> = Arc::new(SystemLocalTime);
         let home_text = home.as_ref().map(|h| h.to_string_lossy().into_owned());
         let Feeds { snapshot, listing, listing_tx } = drain::start(runtime, service.clone(), home_text, Arc::clone(&local));
-        Self { service, runtime: runtime.clone(), seen: Rc::new(RefCell::new(snapshot)), listing: Rc::new(RefCell::new(listing)), listed: listing_tx, usage, local, home }
+        Self { service, runtime: runtime.clone(), seen: Rc::new(RefCell::new(snapshot)), listing: Rc::new(RefCell::new(listing)), listed: listing_tx, usage, local, home, drafts: Rc::new(MemoryDrafts::default()) }
     }
 
     /// Every port, over this service. Chat opens in no preview: this is the real thing.
@@ -120,6 +130,7 @@ impl LiveChat {
             sessions: Rc::new(self.clone()),
             room: Box::new(self.clone()),
             choices: Rc::new(self.clone()),
+            drafts: Rc::clone(&self.drafts),
         }
     }
 
@@ -354,6 +365,12 @@ impl Room for LiveChat {
 
     fn footprint(&self) -> Footprint {
         self.now().footprint.clone()
+    }
+
+    fn limit(&self) -> Option<Banner> {
+        let snapshot = self.usage.shared_snapshot()?;
+        let clock = Clock { now: UnixMillis(clock::now_millis()), local: &*self.local, hour: self.usage.settings().hour_cycle };
+        room::limit_banner(&snapshot, &clock, &self.now().catalog)
     }
 
     fn recent_turns(&self) -> Vec<Text> {

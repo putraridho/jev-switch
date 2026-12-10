@@ -1,6 +1,8 @@
 //! Small pieces the views share: the viewed dot, the caps label, counts.
 
-use gpui::{div, prelude::*, px, Div, Hsla, SharedString};
+use gpui::{div, prelude::*, Div, Hsla, SharedString};
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::text::{mono, tracked};
 use waffle::Waffle;
 
@@ -12,7 +14,7 @@ pub fn dot(filled: bool, size: f32, t: &Waffle) -> Div {
     if filled {
         dot.bg(t.ink)
     } else {
-        dot.border_1().border_color(t.empty_dot)
+        dot.border_w(1.0).border_color(t.empty_dot)
     }
 }
 

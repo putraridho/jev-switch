@@ -2,8 +2,10 @@
 //! tables. The Waffle pieces every screen shares (text, buttons) come from `waffle`.
 
 use gpui::{
-    div, AnyElement, font, prelude::*, px, Div, FontWeight, Hsla, StyledText, TextRun,
+    div, AnyElement, font, prelude::*, Div, FontWeight, Hsla, StyledText, TextRun,
 };
+use waffle::zoom::Borders;
+use waffle::px;
 
 use waffle::text::{line_counts, mono, tracked};
 use waffle::{face, Waffle};
@@ -62,7 +64,7 @@ pub fn dots(dots: &[Dot], t: &Waffle) -> Div {
             Dot::Done => base.bg(t.ink),
             Dot::Waiting => base.bg(t.decide),
             Dot::Failed => base.bg(t.alert),
-            Dot::NotReached => base.border_1().border_color(t.empty_dot),
+            Dot::NotReached => base.border_w(1.0).border_color(t.empty_dot),
         }
     }))
 }
@@ -142,7 +144,7 @@ pub fn table(headers: &[String], rows: &[Vec<String>], t: &Waffle) -> Div {
     };
     let header = div()
         .flex()
-        .border_b_1()
+        .border_b_w(1.0)
         .border_color(t.rule)
         .pb(px(6.0))
         .children(headers.iter().enumerate().map(|(index, label)| cell(index).child(tracked(label, 11.0, 1.1, t.faint))));
@@ -154,7 +156,7 @@ pub fn table(headers: &[String], rows: &[Vec<String>], t: &Waffle) -> Div {
         .children(rows.iter().map(|row| {
             div()
                 .flex()
-                .border_b_1()
+                .border_b_w(1.0)
                 .border_color(t.rule)
                 .py(px(7.0))
                 .children(row.iter().enumerate().map(|(index, text)| {

@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use crate::domain::attachment::Outgoing;
 use crate::domain::constellation::TurnShape;
+use crate::domain::outcomes::Banner;
 use crate::domain::permission::Waiting;
 use crate::domain::pick::{Catalog, Pin};
 use crate::domain::question::{Question, Refusal, Reply as QuestionReply};
@@ -218,6 +219,12 @@ pub trait Room {
         Vec::new()
     }
 
+    /// The banner above the box while a provider is at its limit ("Claude is at its limit
+    /// until 4:10 PM. Auto sends turns to Codex."); `None` when none is (the default).
+    fn limit(&self) -> Option<Banner> {
+        None
+    }
+
     /// The open session's last turn as the "This turn" constellation draws it; `None` when
     /// the session has no turn yet.
     fn turn_shape(&self) -> Option<TurnShape> {
@@ -308,6 +315,28 @@ pub enum Preview {
     TurnsHover,
     /// The title chip's list is open as a sheet.
     TurnsSheet,
+    /// A turn runs and the box holds the next message to queue.
+    Queued,
+    /// The right-to-left session, with a Hebrew draft in the box.
+    Rtl,
+    /// The rail without its 3D scenes (the GPU path is not available): words only.
+    NoScene,
+    /// The mode and model picker is open.
+    Pickers,
+    /// The tray holds files that cannot be sent (too big, moved, unreadable).
+    AttachRefused,
+    /// A session is opening: its turns are being read from the shared history.
+    Loading,
+}
+
+/// The message you were typing in each session, kept for when you come back to it.
+pub trait DraftStore {
+    /// `session`'s draft, if one was kept.
+    fn load(&self, session: SessionId) -> Option<String>;
+
+    /// Keeps `text` as `session`'s draft; blank text forgets it. May be called at every
+    /// keystroke, so it returns at once (a slow disk is the adapter's to hide).
+    fn keep(&self, session: SessionId, text: &str);
 }
 
 /// Every port Chat uses, handed over together.
@@ -332,4 +361,6 @@ pub struct ChatPorts {
     pub room: Box<dyn Room>,
     /// The model pin.
     pub choices: Rc<dyn Choices>,
+    /// The drafts of each session.
+    pub drafts: Rc<dyn DraftStore>,
 }

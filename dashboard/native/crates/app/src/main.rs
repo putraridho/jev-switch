@@ -78,6 +78,7 @@ fn main() {
         let value = args.next().unwrap_or_default();
         match (arg.as_str(), value.as_str()) {
             ("--theme", value) => mode = Mode::parse(value),
+            ("--zoom", value) => flashboard_native::zoom::force(value.parse().unwrap_or_else(|_| fail())),
             ("--bench-frames", value) => bench_frames = Some(value.parse().unwrap_or_else(|_| fail())),
             // The Changes sheet open over the page at the design's branch: all, commit,
             // uncommitted, pushed or notpushed; `--branch rail|pushed|clean|notgit` picks the
@@ -227,6 +228,9 @@ fn main() {
             bench::run(cx, frames);
         }
     });
+    // A blocking task (a CLI read) must not keep the process alive after quit: give the
+    // services' runtime two seconds, then leave.
+    runtime.shutdown_timeout(std::time::Duration::from_secs(2));
 }
 
 /// Each later launch brings the window forward.

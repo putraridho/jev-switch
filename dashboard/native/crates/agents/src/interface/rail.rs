@@ -1,6 +1,8 @@
 //! The agents rail: every agent, grouped waiting, working and stopped, on the Chat page.
 
-use gpui::{div, font, prelude::*, px, Context, Div, FontWeight, SharedString, StyledText, TextRun};
+use gpui::{div, font, prelude::*, Context, Div, FontWeight, SharedString, StyledText, TextRun};
+use waffle::zoom::Borders;
+use waffle::px;
 
 use waffle::button::{button, Look};
 use waffle::text::{key_hint, mono, tracked};
@@ -23,7 +25,7 @@ pub fn rail(monitor: &Monitor, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Di
         .w(px(300.0))
         .h_full()
         .overflow_hidden()
-        .border_r_1()
+        .border_r_w(1.0)
         .border_color(t.rule)
         .child(
             div()
@@ -55,7 +57,7 @@ pub fn rail(monitor: &Monitor, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Di
             .mt_auto()
             .py(px(12.0))
             .px(px(24.0))
-            .border_t_1()
+            .border_t_w(1.0)
             .border_color(t.rule)
             .text_size(px(13.0))
             .text_color(t.muted)
@@ -122,7 +124,7 @@ fn rail_row(agent: &Agent, selected: bool, t: &Waffle, cx: &mut Context<AgentsSc
         .pr(px(16.0))
         .pb(px(9.0))
         .pl(px(22.0))
-        .border_l_2()
+        .border_l_w(2.0)
         .border_color(if selected { t.ink } else { gpui::transparent_black() })
         .rounded_r(px(6.0))
         .when(selected, |row| row.bg(t.chip))

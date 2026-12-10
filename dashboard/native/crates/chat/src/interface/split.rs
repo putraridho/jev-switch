@@ -9,9 +9,11 @@
 use std::rc::Rc;
 
 use gpui::{
-    div, prelude::*, px, AnyElement, App, BoxShadow, Context, Div, Entity, FontWeight, SharedString, Stateful, Subscription, Task,
+    div, prelude::*, AnyElement, App, BoxShadow, Context, Div, Entity, FontWeight, SharedString, Stateful, Subscription, Task,
     Window,
 };
+use waffle::zoom::Borders;
+use waffle::px;
 use flashboard_usage::domain::waffle::{Waffle as Meter, SIDE};
 use flashboard_usage::interface::meter::waffle as waffle_meter;
 use waffle::hatch::hatch;
@@ -131,11 +133,11 @@ impl PanelSplit {
         };
         let mut row = div().relative().flex().flex_1().min_h_0().w_full();
         if let (Some(width), Some(sessions)) = (left, sessions) {
-            row = row.child(column(width, t).border_r_1().child(sessions));
+            row = row.child(column(width, t).border_r_w(1.0).child(sessions));
         }
         row = row.child(div().flex().flex_col().flex_1().min_w_0().h_full().child(conversation));
         if let (Some(width), Some(rail)) = (right, rail) {
-            row = row.child(column(width, t).border_l_1().child(rail));
+            row = row.child(column(width, t).border_l_w(1.0).child(rail));
         }
         for handle in l.handles.into_iter().flatten() {
             let index = usize::from(handle.panel == Panel::Rail);

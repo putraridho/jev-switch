@@ -1,35 +1,18 @@
 # Flashboard native
 
-Flashboard in Rust, in a native window built with [GPUI](https://gpui.rs). Every screen is
-drawn from the Waffle Design System frames in Lunagraph, not from the web app. It replaces the
-Svelte and Tauri app one page at a time; the web app is removed once every page has moved.
+Flashboard 1.0, in Rust, in a native window built with [GPUI](https://gpui.rs). Every screen is
+drawn from the Waffle Design System frames in Lunagraph. It replaced the Svelte and Tauri app.
 
 ```bash
 cd dashboard/native
-cargo run --release -- --theme dark --page chat --peek next
+cargo run --release -- --theme dark --page chat
 ```
 
-| Option                                 | Does                                                   |
-| -------------------------------------- | ------------------------------------------------------ |
-| `--theme light\|dark`                  | The theme. Without it: `JEV_THEME`, then the system's. |
-| `--page usage\|chat\|agents\|settings` | The page it opens on.                                  |
-| `--peek next\|<agent id>`              | An agent opened in the Chat page's peek.               |
-
-Pages so far: Chat (the agents rail, the current chat and the peek) and Agents (the overview
-board). They show the design's sample agents until the live sources plug in behind the
-`AgentSource` and `AgentControl` ports.
-
-## Keys
-
-| Key           | Does                                                                                  |
-| ------------- | ------------------------------------------------------------------------------------- |
-| Ctrl J        | Open the next agent waiting for you. From the composer: send, then open the next one. |
-| Ctrl ⇧ A      | Toggle the overview board.                                                            |
-| ↑ ↓, Enter    | Move through the rail; open the selected agent in the peek.                           |
-| Alt A / Alt D | Allow once / deny the approval in the peek.                                           |
-| 1 2 3         | Pick a suggested answer (when nothing is typed).                                      |
-| Ctrl ↵        | Open the peeked agent as the main chat.                                               |
-| Esc           | Close the peek.                                                                       |
+Options are listed at the top of `crates/app/src/main.rs` (`--theme`, `--page`, `--size`,
+`--sample` and the design-frame options such as `--settings`, `--chat`, `--changes`). Pages:
+Usage, Chat, Agents and Settings, on the live services. The keys are in
+[docs/shortcuts.md](../../docs/shortcuts.md#flashboard-the-desktop-app) and come from one list,
+`crates/command/src/domain/catalog.rs`.
 
 ## Layout
 
@@ -42,10 +25,12 @@ One crate per job, so each changes for one reason:
 - `crates/agents`: the agents monitor, in the layers of `docs/architecture/DDD.md`: `domain`
   (agents, states and the board's rules, pure), `application` (the monitor and its ports),
   `infrastructure` (the design fixture) and `interface` (the GPUI views).
-- `crates/app`: the window and the shell around the pages (header, nav), and the `flashboard`
-  binary.
+- `crates/usage`, `settings`, `chat`, `changes`, `command` and `depth`: the Usage page, Settings, Chat,
+  the Changes sheet, the keyboard model, and the 3D scenes.
+- `crates/app`: the window and the shell around the pages (header, nav), the services, the tray and
+  the `flashboard` binary.
 
-The usage and chat backends are the crates the Tauri app already uses (`dashboard/crates/*`),
+The usage and chat backends are the shared crates in `dashboard/crates/*`,
 by path, not copies.
 
 ## Why its own workspace

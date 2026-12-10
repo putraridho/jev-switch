@@ -3,7 +3,8 @@
 
 use std::rc::Rc;
 
-use gpui::{div, prelude::*, px, Context, HighlightStyle, SharedString, StyledText};
+use gpui::{div, prelude::*, Context, HighlightStyle, SharedString, StyledText};
+use waffle::px;
 use jev_usage_core::ipc::{SettingsPatch, Theme};
 use waffle::button::{small_button, Look};
 use waffle::seg::{seg, Choose, SegLook};

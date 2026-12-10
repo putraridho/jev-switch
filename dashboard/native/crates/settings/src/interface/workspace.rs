@@ -10,9 +10,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    deferred, div, prelude::*, px, AnyElement, App, ClickEvent, Context, Div, Entity, Focusable, FontWeight, Hsla, SharedString, Stateful,
+    deferred, div, prelude::*, AnyElement, App, ClickEvent, Context, Div, Entity, Focusable, FontWeight, Hsla, SharedString, Stateful,
     StyledText, TextRun, WeakEntity, Window,
 };
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::button::{button, small_button, Look};
 use waffle::field::{FieldEvent, TextField};
 use waffle::seg::{seg, SegLook};
@@ -459,7 +461,7 @@ pub(super) fn banner(words: impl IntoElement, bar: Hsla, action: Option<AnyEleme
         .px(px(14.0))
         .rounded(px(8.0))
         .bg(t.paper)
-        .border_1()
+        .border_w(1.0)
         .border_color(t.rule)
         .overflow_hidden()
         .text_size(px(13.0))
@@ -483,7 +485,7 @@ pub(super) fn form_field(label: &'static str, control: impl IntoElement, help: O
 
 /// Radio choices in a ruled box: each a name and a line in mono; pressing one calls `pick`.
 pub(super) fn radios(id: &str, items: &[(&str, String)], chosen: usize, pick: waffle::seg::Choose, t: &Waffle) -> Div {
-    div().flex().flex_col().border_1().border_color(t.rule).rounded(px(8.0)).overflow_hidden().children(items.iter().enumerate().map(|(i, (name, line))| {
+    div().flex().flex_col().border_w(1.0).border_color(t.rule).rounded(px(8.0)).overflow_hidden().children(items.iter().enumerate().map(|(i, (name, line))| {
         let on = i == chosen;
         let pick = Rc::clone(&pick);
         div()
@@ -494,7 +496,7 @@ pub(super) fn radios(id: &str, items: &[(&str, String)], chosen: usize, pick: wa
             .py(px(10.0))
             .px(px(12.0))
             .cursor_pointer()
-            .when(i > 0, |r| r.border_t_1().border_color(t.rule))
+            .when(i > 0, |r| r.border_t_w(1.0).border_color(t.rule))
             .when(on, |r| r.bg(t.hover))
             .on_click(move |_, window, cx| pick(i, window, cx))
             .child(
@@ -555,9 +557,9 @@ pub(super) fn field_box(field: &Entity<TextField>, height: f32, icon: bool, mono
         .px(px(10.0))
         .rounded(px(6.0))
         .bg(t.paper)
-        .border_1()
+        .border_w(1.0)
         .border_color(if focused { t.ink } else { t.faint })
-        .when(focused, |b| b.border_2().px(px(9.0)))
+        .when(focused, |b| b.border_w(2.0).px(px(9.0)))
         .text_size(px(13.0))
         .line_height(px(18.0))
         .when(mono, |b| b.font_family(face::MONO))
@@ -817,7 +819,7 @@ impl SettingsScreen {
             .mt(px(10.0))
             // The panel pads its body; the rows run to its edges.
             .mx(px(-x))
-            .border_t_1()
+            .border_t_w(1.0)
             .border_color(t.rule)
             .children(group.rows.into_iter().enumerate().map(|(i, row)| {
                 let chosen = selected == Some(&*row.key);
@@ -859,7 +861,7 @@ impl SettingsScreen {
             .py(px(10.0))
             .px(px(l.panel_pad()))
             .cursor_pointer()
-            .when(!last, |r| r.border_b_1().border_color(t.rule))
+            .when(!last, |r| r.border_b_w(1.0).border_color(t.rule))
             .when(chosen, |r| r.bg(t.selected).child(div().absolute().left_0().top_0().bottom_0().w(px(3.0)).bg(t.ink)))
             .when(!chosen, |r| r.hover(|r| r.bg(t.hover)))
             .when(row.dim, |r| r.opacity(0.55))
@@ -924,7 +926,7 @@ impl SettingsScreen {
                     .p(px(6.0))
                     .rounded(px(10.0))
                     .bg(t.paper)
-                    .border_1()
+                    .border_w(1.0)
                     .border_color(t.rule)
                     .shadow_lg()
                     .occlude()
@@ -1009,7 +1011,7 @@ impl SettingsScreen {
                 .flex()
                 .gap(px(8.0))
                 .when(compact, |f| f.flex_col_reverse().pt(px(16.0)))
-                .when(!compact, |f| f.justify_end().py(px(14.0)).px(px(20.0)).border_t_1().border_color(t.rule))
+                .when(!compact, |f| f.justify_end().py(px(14.0)).px(px(20.0)).border_t_w(1.0).border_color(t.rule))
                 .children(view.footer.into_iter().enumerate().map(|(i, b)| {
                     let b = if compact { b.w_full().justify_center() } else { b };
                     if push && i == 0 {
@@ -1020,10 +1022,10 @@ impl SettingsScreen {
                 }))
         });
         if compact {
-            let card = div().flex().flex_col().bg(t.paper).border_1().border_color(t.rule).rounded(px(10.0)).pt(px(14.0)).pb(px(16.0)).px(px(14.0)).child(body);
+            let card = div().flex().flex_col().bg(t.paper).border_w(1.0).border_color(t.rule).rounded(px(10.0)).pt(px(14.0)).pb(px(16.0)).px(px(14.0)).child(body);
             return div().flex().flex_col().gap(px(16.0)).child(card).children(footer);
         }
-        div().flex().flex_col().w_full().min_w_0().bg(t.paper).border_1().border_color(t.rule).rounded(px(10.0)).child(body).children(footer)
+        div().flex().flex_col().w_full().min_w_0().bg(t.paper).border_w(1.0).border_color(t.rule).rounded(px(10.0)).child(body).children(footer)
     }
 
     /// What `ws`'s side holds now, drawn; `None` when it shows nothing.

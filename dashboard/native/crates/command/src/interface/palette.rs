@@ -6,9 +6,11 @@
 use std::rc::Rc;
 
 use gpui::{
-    deferred, div, prelude::*, px, App, Context, EventEmitter, FocusHandle, Focusable, FontWeight, HighlightStyle, ScrollHandle, SharedString,
+    deferred, div, prelude::*, App, Context, EventEmitter, FocusHandle, Focusable, FontWeight, HighlightStyle, ScrollHandle, SharedString,
     StyledText, UnderlineStyle, Window,
 };
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::field::{FieldEvent, TextField};
 use waffle::menu::Highlight;
 use waffle::theme::face;
@@ -248,7 +250,7 @@ impl Palette {
             .gap(px(14.0))
             .px(px(16.0))
             .py(px(10.0))
-            .border_t_1()
+            .border_t_w(1.0)
             .border_color(t.rule)
             .text_size(px(12.0))
             .text_color(t.muted)
@@ -314,11 +316,11 @@ impl Render for Palette {
             .flex_col()
             .w(px(680.0))
             .max_w_full()
-            .max_h(px(f32::from(window.viewport_size().height) - 104.0 - 24.0))
+            .max_h(px(f32::from(waffle::viewport(window).height) - 104.0 - 24.0))
             .overflow_hidden()
             .bg(t.paper)
             .text_color(t.ink)
-            .border_1()
+            .border_w(1.0)
             .border_color(t.rule)
             .rounded(px(12.0))
             .shadow(waffle::dialog::raised_shadow())
@@ -331,7 +333,7 @@ impl Render for Palette {
                     .h(px(56.0))
                     .pl(px(20.0))
                     .pr(px(16.0))
-                    .border_b_1()
+                    .border_b_w(1.0)
                     .border_color(t.rule)
                     .child(div().text_size(px(16.0)).text_color(t.faint).child("⌕"))
                     .child(div().flex_1().min_w_0().text_size(px(16.0)).line_height(px(20.0)).child(self.field.clone()))

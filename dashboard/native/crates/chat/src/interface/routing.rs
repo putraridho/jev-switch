@@ -29,9 +29,11 @@ use depth::domain::spin::{Spin, REST};
 use depth::domain::vec3::Vec3;
 use depth::interface::stage::{self, Stage};
 use gpui::{
-    div, prelude::*, px, AnyElement, App, Entity, FontWeight, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString,
+    div, prelude::*, AnyElement, App, Entity, FontWeight, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString,
     Window,
 };
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::text::tracked;
 use waffle::{Mode, Waffle};
 
@@ -1014,10 +1016,10 @@ pub fn scene(stage: &Entity<RoutingStage>, model: &RoutingModel, t: &Waffle, loo
         .id("routing-scene")
         .size_full()
         .on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, _, cx| {
-            down.update(cx, |s, _| s.scene_mut().grab(f32::from(e.position.x)));
+            down.update(cx, |s, _| s.scene_mut().grab(waffle::unzoomed(f32::from(e.position.x))));
         })
         .on_mouse_move(move |e: &MouseMoveEvent, window, cx| {
-            let x = f32::from(e.position.x);
+            let x = waffle::unzoomed(f32::from(e.position.x));
             let held = e.pressed_button == Some(MouseButton::Left);
             if moved.update(cx, |s, _| s.scene_mut().pull(x, held)) {
                 window.refresh();
@@ -1074,7 +1076,7 @@ pub fn routing(id: &'static str, model: &RoutingModel, look: Look, height: f32, 
         };
         let inner = scene(&stage, model, t, look, cx);
         block = block.child(
-            div().h(px(height)).mx(px(-8.0)).overflow_hidden().bg(t.desk).border_1().border_color(t.rule).rounded(px(10.0)).child(inner),
+            div().h(px(height)).mx(px(-8.0)).overflow_hidden().bg(t.desk).border_w(1.0).border_color(t.rule).rounded(px(10.0)).child(inner),
         );
     }
     block

@@ -1,7 +1,9 @@
 //! Finding a page at each width: the left nav (wide and up), the page picker (medium), and
 //! at compact the index with a summary per page and the back bar over a drilled-in page.
 
-use gpui::{deferred, div, prelude::*, px, AnyElement, Context, Div, FontWeight, SharedString, Window};
+use gpui::{deferred, div, prelude::*, AnyElement, Context, Div, FontWeight, SharedString, Window};
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::text::serif;
 use waffle::theme::face;
 use waffle::focus::FocusRing as _;
@@ -100,7 +102,7 @@ impl SettingsScreen {
             .px(px(12.0))
             .rounded(px(8.0))
             .bg(t.paper)
-            .border_1()
+            .border_w(1.0)
             .border_color(if open { t.ink } else { t.rule })
             .text_size(px(14.0))
             .min_w_0()
@@ -128,7 +130,7 @@ impl SettingsScreen {
                 .p(px(8.0))
                 .rounded(px(10.0))
                 .bg(t.paper)
-                .border_1()
+                .border_w(1.0)
                 .border_color(t.rule)
                 .shadow_lg()
                 .occlude();
@@ -196,7 +198,7 @@ impl SettingsScreen {
             .gap(px(18.0))
             .child(div().flex().flex_col().gap(px(12.0)).pt(px(16.0)).child(serif("Settings", 32.0, 35.0)).child(self.search_box(40.0, false, window, t, cx)));
         for group in Group::ALL {
-            let mut card = div().flex().flex_col().bg(t.paper).border_1().border_color(t.rule).rounded(px(10.0)).overflow_hidden();
+            let mut card = div().flex().flex_col().bg(t.paper).border_w(1.0).border_color(t.rule).rounded(px(10.0)).overflow_hidden();
             for (i, &page) in group.pages().iter().enumerate() {
                 let line = summary(page, &settings, &rows, &version).or_else(|| self.workspace_summary(page)).map(|s| {
                     div()
@@ -223,7 +225,7 @@ impl SettingsScreen {
                         .px(px(14.0))
                         .cursor_pointer()
                         .hover(|row| row.bg(t.hover))
-                        .when(i > 0, |row| row.border_t_1().border_color(t.rule))
+                        .when(i > 0, |row| row.border_t_w(1.0).border_color(t.rule))
                         .child(glyph(page.glyph(), 18.0, t.ink, t))
                         .child(
                             div()

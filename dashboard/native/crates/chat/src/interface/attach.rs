@@ -13,9 +13,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    anchored, canvas, deferred, div, img, point, prelude::*, px, Anchor, AnchoredPositionMode, Animation, AnimationExt, AnyElement, App, Bounds, Context,
+    anchored, canvas, deferred, div, img, point, prelude::*, Anchor, AnchoredPositionMode, Animation, AnimationExt, AnyElement, App, Bounds, Context,
     Div, EventEmitter, ExternalPaths, FontWeight, Hsla, ObjectFit, PathBuilder, Pixels, SharedString, Stateful, Window,
 };
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::theme::{face, Mode};
 use waffle::Waffle;
 
@@ -209,7 +211,7 @@ pub fn chip(model: &ChipModel, size: ChipSize, full: bool, on_remove: Option<OnR
         .when_some(size.width.filter(|_| !full), |c, w| c.w(px(w)))
         .when(!model.refused, |c| c.bg(t.chip))
         .when(model.refused && size.badge, |c| c.bg(t.alert.opacity(0.05)))
-        .when(size.border, |c| c.border_1().border_color(if model.refused { t.alert } else { gpui::transparent_black() }))
+        .when(size.border, |c| c.border_w(1.0).border_color(if model.refused { t.alert } else { gpui::transparent_black() }))
         .child(picture)
         .child(text)
         .when(model.refused && !size.border, |c| c.child(outline(size.radius, if size.badge { t.alert.opacity(0.3) } else { t.alert })));
@@ -228,7 +230,7 @@ pub fn chip(model: &ChipModel, size: ChipSize, full: bool, on_remove: Option<OnR
 
 /// A 1 px outline over its parent's edge that takes no room (the design's inset shadow).
 fn outline(radius: f32, color: Hsla) -> Div {
-    div().absolute().inset_0().rounded(px(radius)).border_1().border_color(color)
+    div().absolute().inset_0().rounded(px(radius)).border_w(1.0).border_color(color)
 }
 
 /// Reading's progress: ten 4 px dots, the first `done` filled, the rest rings.
@@ -292,7 +294,7 @@ fn tag_box(tag: SharedString, size: ChipSize, refused: bool, t: &Waffle) -> Div 
         .justify_center()
         .size(px(size.thumb))
         .rounded(px(4.0))
-        .border_1()
+        .border_w(1.0)
         .border_color(if refused { t.alert } else { t.rule })
         .bg(t.paper)
         .font_family(face::MONO)
@@ -379,7 +381,7 @@ pub fn attach_menu(model: &MenuModel, on_choose: OnChoose, t: &Waffle) -> Div {
         .w(px(340.0))
         .p(px(6.0))
         .rounded(px(10.0))
-        .border_1()
+        .border_w(1.0)
         .border_color(t.faint)
         .bg(t.paper)
         .children(MenuChoice::ALL.iter().enumerate().map(|(i, &choice)| {
@@ -456,12 +458,12 @@ const DROP_RADIUS: f32 = 10.0;
 
 /// Ink dots every [`DOT_STEP`] px along the rounded edge, shifted by two steps over a cycle.
 fn paint_dots(bounds: Bounds<Pixels>, phase: f32, ink: Hsla, window: &mut Window) {
-    let (x0, y0) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
-    let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+    // The box is in device pixels, the dots in design pixels.
+    let (w, h) = (waffle::unzoomed(f32::from(bounds.size.width)), waffle::unzoomed(f32::from(bounds.size.height)));
     let mut path = PathBuilder::fill();
     for (x, y) in edge_dots(w, h, DROP_RADIUS, DOT_STEP, phase * 2.0 * DOT_STEP) {
         let r = DOT / 2.0;
-        let c = point(px(x0 + x), px(y0 + y));
+        let c = point(bounds.origin.x + px(x), bounds.origin.y + px(y));
         path.move_to(point(c.x + px(r), c.y));
         path.arc_to(point(px(r), px(r)), px(0.0), false, true, point(c.x - px(r), c.y));
         path.arc_to(point(px(r), px(r)), px(0.0), false, true, point(c.x + px(r), c.y));
@@ -568,10 +570,11 @@ pub fn drop_veil(limits: &Limits, t: &Waffle) -> Div {
         .items_center()
         .justify_center()
         .gap(px(8.0))
+        .px(px(24.0))
         .bg(t.paper.opacity(0.82))
         .child(div().flex().gap(px(10.0)).mb(px(6.0)).child(stand_in(72.0, 52.0, 6.0, t)).child(tag("CSS")).child(tag("PDF")))
         .child(div().font_family(face::SERIF).text_size(px(40.0)).line_height(px(44.0)).text_color(t.ink).child(Incoming::TITLE))
-        .child(div().text_size(px(13.0)).line_height(px(17.0)).text_color(t.muted).child(limits.describe()))
+        .child(div().text_size(px(13.0)).line_height(px(17.0)).text_color(t.muted).text_center().child(limits.describe()))
 }
 
 /// What a sent message carries, under its prompt.

@@ -7,9 +7,11 @@
 //! the screen what was chosen through [`ModelEvent`]s; the screen keeps the pin.
 
 use gpui::{
-    div, point, prelude::*, px, relative, AnyElement, BoxShadow, ClickEvent, Context, Div, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent,
+    div, point, prelude::*, relative, AnyElement, BoxShadow, ClickEvent, Context, Div, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent,
     MouseButton, SharedString, Stateful, Window,
 };
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::hatch::hatch;
 use waffle::sheet::sheet;
 use waffle::switch::switch;
@@ -201,7 +203,7 @@ impl ModelMenu {
             .min_h(px(44.0))
             .px(px(10.0))
             .mt(px(4.0))
-            .border_t_1()
+            .border_t_w(1.0)
             .border_color(t.rule)
             .cursor_pointer()
             .child(switch("model-orchestrate-switch", on, t))
@@ -272,7 +274,7 @@ impl ModelMenu {
 impl Render for ModelMenu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Waffle::for_window(self.theme, window);
-        let height = f32::from(window.viewport_size().height);
+        let height = f32::from(waffle::viewport(window).height);
         let body = |view: &Self, sheet: bool, cx: &mut Context<Self>| -> Div {
             div()
                 .flex()
@@ -303,7 +305,7 @@ impl Render for ModelMenu {
                             .py(px(12.0))
                             .px(px(8.0))
                             .bg(t.paper)
-                            .border_1()
+                            .border_w(1.0)
                             .border_color(t.rule)
                             .rounded(px(8.0))
                             .shadow(shadow)

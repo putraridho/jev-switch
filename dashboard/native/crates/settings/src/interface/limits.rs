@@ -5,9 +5,11 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    canvas, div, prelude::*, px, AnyElement, Bounds, Context, Div, FocusHandle, FontWeight, KeyDownEvent, MouseButton,
+    canvas, div, prelude::*, AnyElement, Bounds, Context, Div, FocusHandle, FontWeight, KeyDownEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, Pixels, SharedString, Window,
 };
+use waffle::zoom::Borders;
+use waffle::px;
 use jev_usage_core::ipc::{Settings, SettingsPatch, Snapshot};
 use waffle::theme::face;
 use waffle::Waffle;
@@ -130,7 +132,7 @@ fn mini_waffle(value: u8, warn: u8, size: f32, t: &Waffle) -> Div {
         grid = grid.child(div().flex().children(row.iter().map(|cell| {
             let dot = div().flex_none().size(px(d)).m(px(pitch * 0.17)).rounded(px(pitch));
             match cell {
-                Spot::Empty => dot.border_1().border_color(t.faint),
+                Spot::Empty => dot.border_w(1.0).border_color(t.faint),
                 Spot::Used => dot.bg(t.ink),
                 Spot::Past => dot.bg(t.crit),
             }
@@ -226,7 +228,7 @@ impl SettingsScreen {
 
     fn drag_to(&mut self, x: Pixels, width: f32, start: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(bounds) = self.marks.rail.get() else { return };
-        let pct = marks::pct_at(f32::from(x - bounds.origin.x), width);
+        let pct = marks::pct_at(waffle::unzoomed(f32::from(x - bounds.origin.x)), width);
         let saved = marks_of(&self.current());
         let current = self.marks.dragged.map_or(saved, |(_, m)| m);
         let which = match self.marks.dragged {
@@ -283,13 +285,13 @@ impl SettingsScreen {
                         .size(px(22.0))
                         .rounded(px(11.0))
                         .bg(t.paper)
-                        .when(!ring, |m| m.border_1().border_color(t.rule))
+                        .when(!ring, |m| m.border_w(1.0).border_color(t.rule))
                         .text_size(px(11.0))
                         .text_color(color)
                         // The focus ring: 2 px of paper, then 2 px of ink, outside the marker.
                         .when(ring, |m| {
                             m.child(div().absolute().top(px(-2.0)).left(px(-2.0)).size(px(26.0)).rounded(px(13.0)).bg(t.paper))
-                                .child(div().absolute().top(px(-4.0)).left(px(-4.0)).size(px(30.0)).rounded(px(15.0)).border_2().border_color(t.ink))
+                                .child(div().absolute().top(px(-4.0)).left(px(-4.0)).size(px(30.0)).rounded(px(15.0)).border_w(2.0).border_color(t.ink))
                         })
                         .child(div().relative().child("▼")),
                 )
@@ -360,9 +362,9 @@ impl SettingsScreen {
                     .px(px(10.0))
                     .rounded(px(6.0))
                     .bg(t.paper)
-                    .border_1()
+                    .border_w(1.0)
                     .border_color(border)
-                    .when(focused, |b| b.border_2())
+                    .when(focused, |b| b.border_w(2.0))
                     .cursor_text()
                     .on_click(cx.listener(move |_, _, window, cx| window.focus(&focus_on_click, cx)))
                     .on_key_down(cx.listener(move |screen, e: &KeyDownEvent, _, cx| screen.key(which, e, cx)))
@@ -422,8 +424,8 @@ impl SettingsScreen {
         let preview = div()
             .flex()
             .gap(px(12.0))
-            .when(side, |p| p.flex_1().min_w_0().flex_col().items_start().pt(px(6.0)).pl(px(24.0)).border_l_1().border_color(t.rule))
-            .when(!side, |p| p.items_center().pt(px(12.0)).border_t_1().border_color(t.rule).w_full())
+            .when(side, |p| p.flex_1().min_w_0().flex_col().items_start().pt(px(6.0)).pl(px(24.0)).border_l_w(1.0).border_color(t.rule))
+            .when(!side, |p| p.items_center().pt(px(12.0)).border_t_w(1.0).border_color(t.rule).w_full())
             .child(mini_waffle(value, shown.warn, size, t))
             .child(
                 div()

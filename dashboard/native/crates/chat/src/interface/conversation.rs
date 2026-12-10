@@ -9,16 +9,20 @@
 use std::rc::Rc;
 
 use gpui::{
-    div, font, linear_color_stop, linear_gradient, prelude::*, px, Div, FontWeight, Hsla, SharedString, StyledText,
+    div, font, App, Window, ElementId, linear_color_stop, linear_gradient, prelude::*, Div, FontWeight, Hsla, SharedString, StyledText,
     TextRun, UnderlineStyle,
 };
+use waffle::px;
 use waffle::text::{line_counts, serif, tracked};
 use waffle::{face, root_font, Waffle};
 
 use super::notices;
+use super::rich::{self, RichModel, RichSizes};
+use crate::domain::rich::{direction_of, Direction, Document};
 use crate::domain::layout::{ChatLayout, GUTTER};
 use crate::domain::outcomes::{self, StatusLine};
-use crate::domain::transcript::{elapsed, Message, Outcome, Reply, ReplyState, Step, Tone, Transcript};
+use crate::domain::thoughts::Unfolded;
+use crate::domain::transcript::{elapsed, Message, Outcome, Reply, ReplyState, Step, Tone, Transcript, TurnId};
 use crate::domain::welcome;
 
 // ---------- inline text ----------
@@ -152,53 +156,6 @@ fn find_closing(text: &str, close: &str, mark: Mark) -> Option<usize> {
     None
 }
 
-// ---------- blocks ----------
-
-/// A block of a reply's body.
-#[derive(Clone, Debug)]
-pub enum Block {
-    /// A paragraph.
-    Paragraph(Inline),
-    /// A bold heading and numbered items, 4 apart.
-    List {
-        /// The heading, if any.
-        heading: Option<Inline>,
-        /// Each item's number ("1.") and text.
-        items: Vec<(SharedString, Inline)>,
-    },
-}
-
-/// Splits a body into blocks at blank lines: a chunk of `**heading**` and `1. item` lines is
-/// a list, anything else a paragraph.
-pub fn blocks(body: &str) -> Vec<Block> {
-    body.split("\n\n")
-        .map(str::trim)
-        .filter(|chunk| !chunk.is_empty())
-        .map(|chunk| {
-            let mut heading = None;
-            let mut items = Vec::new();
-            for line in chunk.lines().map(str::trim) {
-                if let Some(title) = line.strip_prefix("**").and_then(|l| l.strip_suffix("**")) {
-                    heading = Some(Inline { text: SharedString::from(title.to_owned()), runs: Rc::from([(title.len(), Mark::Bold)]) });
-                } else if let Some((number, text)) = numbered(line) {
-                    items.push((SharedString::from(format!("{number}.")), Inline::parse(text)));
-                }
-            }
-            if items.is_empty() {
-                Block::Paragraph(Inline::parse(&chunk.replace('\n', " ")))
-            } else {
-                Block::List { heading, items }
-            }
-        })
-        .collect()
-}
-
-/// "3. text" → (3, "text").
-fn numbered(line: &str) -> Option<(u32, &str)> {
-    let (number, text) = line.split_once(". ")?;
-    Some((number.parse().ok()?, text))
-}
-
 // ---------- the model ----------
 
 /// A step row or a shell row, worded.
@@ -244,9 +201,11 @@ pub struct ReplyModel {
     /// The steps.
     pub steps: Vec<StepModel>,
     /// The body's blocks.
-    pub body: Vec<Block>,
-    /// The closing line and the thoughts link, once answered.
-    pub closing: Option<(SharedString, Option<SharedString>)>,
+    pub body: RichModel,
+    /// The closing line and the thoughts link (folded and unfolded wording), once answered.
+    pub closing: Option<(SharedString, Option<(SharedString, SharedString)>)>,
+    /// What it thought, a thought each, for the link to unfold.
+    pub thoughts: Vec<SharedString>,
     /// How it ended, for the notices (failed, stopped, refused, limit).
     pub outcome: Option<Outcome>,
     /// The line under a reply that did not finish, with its buttons.
@@ -256,8 +215,13 @@ pub struct ReplyModel {
 /// One turn, worded.
 #[derive(Clone, Debug)]
 pub struct TurnModel {
+    /// Its identity in the session.
+    pub id: TurnId,
     /// What you sent.
     pub ask: Inline,
+    /// What you sent when it runs right to left: laid out like a reply's paragraphs, since
+    /// plain text measures right-to-left runs backwards (UI-17).
+    pub ask_rtl: Option<RichModel>,
     /// When.
     pub at: SharedString,
     /// The reply.
@@ -312,7 +276,9 @@ impl ConversationModel {
             .turns()
             .iter()
             .map(|turn| TurnModel {
+                id: turn.id,
                 ask: ask(&turn.ask),
+                ask_rtl: (direction_of(&turn.ask.text) == Direction::Rtl).then(|| RichModel::new(&Document::parse(&turn.ask.text))),
                 at: turn.ask.at.label(h24).into(),
                 reply: turn.reply.as_ref().map(|reply| reply_model(reply, narrow, h24, ready)),
             })
@@ -391,7 +357,10 @@ fn reply_model(reply: &Reply, narrow: bool, h24: bool, ready: &[&str]) -> ReplyM
     let at = reply.at.label(h24);
     let model = reply.model.to_uppercase();
     let (closing, outcome) = match &reply.state {
-        ReplyState::Done(outcome) => (outcome.closing().map(|line| (line.into(), outcome.thoughts_link().map(Into::into))), Some(outcome.clone())),
+        ReplyState::Done(outcome) => {
+            let link = outcome.thoughts_link(false).zip(outcome.thoughts_link(true)).map(|(folded, open)| (folded.into(), open.into()));
+            (outcome.closing().map(|line| (line.into(), link)), Some(outcome.clone()))
+        }
         ReplyState::Streaming { .. } => (None, None),
     };
     ReplyModel {
@@ -400,8 +369,9 @@ fn reply_model(reply: &Reply, narrow: bool, h24: bool, ready: &[&str]) -> ReplyM
         model: model.into(),
         at: at.into(),
         steps,
-        body: blocks(&reply.body),
+        body: RichModel::new(&Document::parse(&reply.body)),
         closing,
+        thoughts: reply.thoughts.iter().map(|thought| SharedString::from(thought.to_string())).collect(),
         outcome,
         status: outcomes::status_of(reply, ready),
     }
@@ -425,8 +395,11 @@ fn body(layout: &ChatLayout) -> Div {
 
 /// Your message: on the chip, r 8; "You" and the time in the gutter (14/600, 12 faint), or
 /// above the text (13/600 and the time flush right).
-fn you(turn: &TurnModel, layout: &ChatLayout, t: &Waffle) -> Div {
-    let text = body(layout).flex_1().min_w_0().child(turn.ask.styled(t.ink, t));
+fn you(turn: &TurnModel, layout: &ChatLayout, window: &Window, t: &Waffle) -> Div {
+    let text = match &turn.ask_rtl {
+        Some(rich) => rich::column(&SharedString::from(format!("ask-{}", turn.id.0)), rich, RichSizes::of(layout), window, t).flex_1().min_w_0(),
+        None => body(layout).flex_1().min_w_0().child(turn.ask.styled(t.ink, t)),
+    };
     let card = div().bg(t.chip).rounded(px(8.0));
     if layout.gutter() {
         card.flex().py(px(14.0)).px(px(16.0))
@@ -488,33 +461,48 @@ fn step_row(step: &StepModel, layout: &ChatLayout, t: &Waffle) -> Div {
     }
 }
 
-fn block(block: &Block, layout: &ChatLayout, t: &Waffle) -> Div {
-    match block {
-        Block::Paragraph(text) => body(layout).child(text.styled(t.ink, t)),
-        Block::List { heading, items } => div().flex().flex_col().gap(px(4.0))
-            .children(heading.as_ref().map(|heading| body(layout).font_weight(FontWeight::BOLD).child(heading.text.clone())))
-            .children(items.iter().map(|(number, text)| {
-                body(layout).flex().gap(px(8.0))
-                    .child(div().flex_none().w(px(18.0)).font_weight(FontWeight::BOLD).child(number.clone()))
-                    .child(div().flex_1().min_w_0().child(text.styled(t.ink, t)))
-            })),
-    }
+/// What pressing a "n thoughts ›" link does, given the turn.
+pub type OnThoughts = Rc<dyn Fn(TurnId, &mut Window, &mut App)>;
+
+/// What the rows answer to besides the model: which thoughts are unfolded, and what pressing
+/// a "n thoughts ›" link does.
+#[derive(Clone)]
+pub struct View {
+    /// The turns whose thoughts are open.
+    pub unfolded: Rc<Unfolded>,
+    /// A thoughts link was pressed.
+    pub on_thoughts: OnThoughts,
 }
 
-/// The closing line: 12/16 faint, then the thoughts link muted and underlined, wrapping.
-fn closing(line: &SharedString, thoughts: &Option<SharedString>, t: &Waffle) -> Div {
-    div().flex().flex_wrap().items_center().gap(px(6.0)).text_size(px(12.0)).line_height(px(16.0)).text_color(t.faint)
-        .child(line.clone())
-        .children(thoughts.clone().map(|link| div().text_color(t.muted).underline().child(link)))
+/// The closing line: 12/16 faint, then the thoughts link muted and underlined, wrapping. The
+/// link folds and unfolds the thoughts under it (a rule at their start, 13/20 italic muted).
+fn closing(turn: &TurnModel, reply: &ReplyModel, view: &View, t: &Waffle) -> Option<Div> {
+    let (line, link) = reply.closing.as_ref()?;
+    let id = turn.id;
+    let open = view.unfolded.is_open(id);
+    let link = link.as_ref().map(|(folded, unfolded)| {
+        let on_thoughts = Rc::clone(&view.on_thoughts);
+        div().id(ElementId::Integer(id.0)).text_color(t.muted).underline().cursor_pointer().child(if open { unfolded.clone() } else { folded.clone() })
+            .on_click(move |_, window, cx| on_thoughts(id, window, cx))
+    });
+    let list = (open && !reply.thoughts.is_empty()).then(|| {
+        div().flex().flex_col().gap(px(8.0)).mt(px(8.0)).pl(px(16.0)).border_l_1().border_color(t.rule).text_size(px(13.0)).line_height(px(20.0)).italic().text_color(t.muted)
+            .children(reply.thoughts.iter().map(|thought| div().child(thought.clone())))
+    });
+    Some(
+        div().flex().flex_col()
+            .child(div().flex().flex_wrap().items_center().gap(px(6.0)).text_size(px(12.0)).line_height(px(16.0)).text_color(t.faint).child(line.clone()).children(link))
+            .children(list),
+    )
 }
 
 /// A reply: the speaker in the gutter (serif 28/30, the model 11 tracked, the time), or
 /// above the turn; then the steps, the body and the closing line, 14 apart (10 stacked).
-fn reply(reply: &ReplyModel, layout: &ChatLayout, t: &Waffle) -> Div {
+fn reply(turn: &TurnModel, reply: &ReplyModel, view: &View, layout: &ChatLayout, window: &Window, t: &Waffle) -> Div {
     let content = div().flex().flex_col()
         .child(div().flex().flex_col().gap(px(2.0)).children(reply.steps.iter().map(|step| step_row(step, layout, t))))
-        .children(reply.body.iter().map(|b| block(b, layout, t)))
-        .children(reply.closing.as_ref().map(|(line, thoughts)| closing(line, thoughts, t)))
+        .children(rich::blocks(&SharedString::from(format!("reply-{}", turn.id.0)), &reply.body, RichSizes::of(layout), window, t))
+        .children(closing(turn, reply, view, t))
         .children(reply.status.as_ref().map(|line| notices::status_line(&format!("status-{}", reply.at), line, layout.compact(), t)));
     if layout.gutter() {
         div().flex().px(px(16.0))
@@ -547,10 +535,10 @@ fn thinking(row: &ThinkingModel, layout: &ChatLayout, t: &Waffle) -> Div {
 }
 
 /// Draws `row` of `model`, `gap` px below the row before it.
-fn row(model: &ConversationModel, row: Row, gap: f32, layout: &ChatLayout, t: &Waffle) -> Div {
+fn row(model: &ConversationModel, row: Row, gap: f32, view: &View, layout: &ChatLayout, window: &Window, t: &Waffle) -> Div {
     let drawn = match row {
-        Row::Ask(n) => model.turns.get(n).map(|turn| you(turn, layout, t)),
-        Row::Reply(n) => model.turns.get(n).and_then(|turn| turn.reply.as_ref()).map(|r| reply(r, layout, t)),
+        Row::Ask(n) => model.turns.get(n).map(|turn| you(turn, layout, window, t)),
+        Row::Reply(n) => model.turns.get(n).and_then(|turn| turn.reply.as_ref().map(|r| reply(turn, r, view, layout, window, t))),
         Row::Thinking => model.thinking.as_ref().map(|row| thinking(row, layout, t)),
         Row::Welcome => model.welcome.as_ref().map(|w| welcome(w, layout, t)),
     };
@@ -560,13 +548,13 @@ fn row(model: &ConversationModel, row: Row, gap: f32, layout: &ChatLayout, t: &W
 /// The turns, oldest first, 24 apart (20 compact), in a virtual list held to the bottom:
 /// the newest at the bottom, scrolling up through the rest under a 40 px fade. Only the rows
 /// on screen are laid out. `list` is the screen's list state, reset with the model's rows.
-pub fn turns(model: &Rc<ConversationModel>, rows: &Rc<[Row]>, list: &gpui::ListState, layout: &ChatLayout, t: &Waffle) -> Div {
+pub fn turns(model: &Rc<ConversationModel>, rows: &Rc<[Row]>, list: &gpui::ListState, view: &View, layout: &ChatLayout, t: &Waffle) -> Div {
     let compact = layout.compact();
     let gap = if compact { 20.0 } else { 24.0 };
-    let (model, rows, l, theme) = (Rc::clone(model), Rc::clone(rows), *layout, *t);
-    let items = gpui::list(list.clone(), move |ix, _, _| {
+    let (model, rows, l, theme, view) = (Rc::clone(model), Rc::clone(rows), *layout, *t, view.clone());
+    let items = gpui::list(list.clone(), move |ix, window, _| {
         let at = rows.get(ix).copied().unwrap_or(Row::Thinking);
-        row(&model, at, if ix == 0 { 0.0 } else { gap }, &l, &theme).into_any_element()
+        row(&model, at, if ix == 0 { 0.0 } else { gap }, &view, &l, window, &theme).into_any_element()
     })
     .size_full()
     .map(|list| if compact { list.pt(px(16.0)).px(px(16.0)).pb(px(12.0)) } else { list.pb(px(20.0)) });
@@ -623,24 +611,16 @@ mod tests {
     }
 
     #[test]
-    fn a_body_splits_into_paragraphs_and_lists() {
-        let blocks = blocks("First line\ncontinues.\n\n**Bugs**\n1. One\n2. Two\n\nLast?");
-        assert_eq!(blocks.len(), 3);
-        assert!(matches!(&blocks[0], Block::Paragraph(p) if p.text().as_ref() == "First line continues."));
-        assert!(matches!(&blocks[1], Block::List { heading: Some(h), items } if h.text().as_ref() == "Bugs" && items.len() == 2));
-    }
-
-    #[test]
     fn the_long_turn_is_worded_as_drawn() {
         let model = ConversationModel::build(&transcript(ChatScenario::Long), false, false, &[]);
-        let reply = model.turns[0].reply.as_ref().map(|r| (r.tag.clone(), r.steps.len(), r.body.len(), r.closing.clone()));
+        let reply = model.turns[0].reply.as_ref().map(|r| (r.tag.clone(), r.steps.len(), r.body.blocks().len(), r.closing.clone()));
         assert_eq!(
             reply,
             Some((
                 "GPT-6.1-SOL · 11:27 AM".into(),
                 4,
-                4,
-                Some(("Worked for 3m 04s · used 2% of Codex 5-hour ·".into(), Some("8 thoughts ›".into())))
+                6,
+                Some(("Worked for 3m 04s · used 2% of Codex 5-hour ·".into(), Some(("8 thoughts ›".into(), "8 thoughts ▾".into()))))
             ))
         );
         assert!(model.thinking.is_none() && model.welcome.is_none());

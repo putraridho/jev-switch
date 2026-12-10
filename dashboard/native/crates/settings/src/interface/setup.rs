@@ -9,7 +9,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{deferred, Focusable as _, div, prelude::*, px, AnyElement, App, Context, Div, Entity, FontWeight, SharedString, Stateful, Window};
+use gpui::{deferred, Focusable as _, div, prelude::*, AnyElement, App, Context, Div, Entity, FontWeight, SharedString, Stateful, Window};
+use waffle::zoom::Borders;
+use waffle::px;
 use jev_usage_core::ipc::{ProviderKey, ReadingView, UsageView};
 use waffle::button::{button, Look};
 use waffle::field::{FieldEvent, TextField};
@@ -77,7 +79,7 @@ pub fn card(sheet: &Sheet, live: &Live, reading: Option<&ReadingView>, key: Opti
         .p(px(24.0))
         .rounded(px(12.0))
         .bg(t.paper)
-        .border_1()
+        .border_w(1.0)
         .border_color(t.rule)
         .text_color(t.ink)
         .text_size(px(14.0))
@@ -110,7 +112,7 @@ pub fn card(sheet: &Sheet, live: &Live, reading: Option<&ReadingView>, key: Opti
                     .flex_col()
                     .gap(px(8.0))
                     .pt(px(12.0))
-                    .border_t_1()
+                    .border_t_w(1.0)
                     .border_color(t.rule)
                     .child(div().text_size(px(13.0)).line_height(px(20.0)).text_color(t.muted).child(question))
                     .child(command_box(command, t))
@@ -208,7 +210,7 @@ fn key_field(sheet: &Sheet, live: &Live, field: &Entity<TextField>, t: &Waffle) 
                 .h(px(40.0))
                 .px(px(12.0))
                 .rounded(px(6.0))
-                .border_1()
+                .border_w(1.0)
                 .border_color(t.ink)
                 .font_family(waffle::theme::face::MONO)
                 .text_size(px(13.0))
@@ -229,7 +231,7 @@ fn ready_card(provider: ProviderKey, reading: Option<&ReadingView>, t: &Waffle) 
         let mut row = div().flex().gap(px(2.0)).h(px(CELL));
         for x in 0..5 {
             let dot = div().flex_none().size(px(4.0)).rounded(px(2.0));
-            let dot = if y * 5 + x < full { dot.bg(t.ink) } else { dot.border_1().border_color(t.faint) };
+            let dot = if y * 5 + x < full { dot.bg(t.ink) } else { dot.border_w(1.0).border_color(t.faint) };
             row = row.child(div().flex_none().size(px(CELL)).child(dot));
         }
         grid = grid.child(row);
@@ -240,7 +242,7 @@ fn ready_card(provider: ProviderKey, reading: Option<&ReadingView>, t: &Waffle) 
         .gap(px(14.0))
         .p(px(12.0))
         .rounded(px(8.0))
-        .border_1()
+        .border_w(1.0)
         .border_color(t.rule)
         .child(grid)
         .child(

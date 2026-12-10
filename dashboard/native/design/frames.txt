@@ -149,3 +149,42 @@ setup-ready-dark | --sample --theme dark --settings providers-card-ready --size 
 setup-ready-light | --sample --theme light --settings providers-card-ready --size 332x460
 chat-question-wide-light | --chat question --theme light --size 1280x800
 chat-question-compact-light | --chat question --theme light --size 360x760
+# 3d-r2-light | (example, ref rendered from the JSX in headless Chrome) target/debug/examples/routing --theme light --live claude --at 5 --size 1280x800 (0.09%)
+# 3d-r3-dark | (example) routing --theme dark --live none --at 5 --size 1280x800 (0.59%)
+# 3d-t2-light | (example) routing --scene turn --theme light --at 4 --size 1280x800 (0.05%)
+# 3d-t3-dark | (example) routing --scene turn --theme dark --at 4 --hover 6 --size 1280x800 (0.54%)
+# 3d-t4-light | (example) routing --scene turn --theme light --at 4 --hover 17 --size 1280x800 (0.39%)
+outcome-failed-wide-light | --chat failed --theme light --size 1024x800
+outcome-stopped-compact-light | --chat stopped --theme light --size 360x760
+outcome-stopped-wide-light | --chat stopped --theme light --size 1024x800
+approval-edit-compact-light | --chat approval-edit --theme light --size 360x800
+approval-edit-wide-light | --chat approval-edit --theme light --size 1024x800
+approval-edit-wide-dark | --chat approval-edit --theme dark --size 1024x800
+approval-long-compact-light | --chat approval-long --theme light --size 360x800
+approval-long-compact-dark | --chat approval-long --theme dark --size 360x800
+approval-long-wide-light | --chat approval-long --theme light --size 1024x800
+queued-compact-light | --chat queued --theme light --size 360x760
+queued-wide-light | --chat queued --theme light --size 1440x900
+rich-compact-light | --chat rich --theme light --size 360x1400
+rich-wideplus-light | --chat rich --theme light --size 1440x1000
+rich-wideplus-dark | --chat rich --theme dark --size 1440x1000
+rtl-compact-light | --chat rtl --theme light --size 360x760
+rtl-compact-dark | --chat rtl --theme dark --size 360x760
+dark-conversation-compact | --chat conversation --theme dark --size 360x760
+dark-conversation-medium | --chat conversation --theme dark --size 720x800
+zoom200-conversation-1024x800 | --chat conversation --theme light --size 1024x800 --zoom 200
+zoom200-long-1440x900 | --chat long --theme light --size 1440x900 --zoom 200
+chat-limit-light | --chat limit --theme light --size 1024x800
+streaming-no-3d-light | --chat streaming-no-3d --theme light --size 1440x900
+streaming-still-dark | --chat streaming --theme dark --size 1440x900
+dragover-compact-light | --chat drag-over --theme light --size 360x760
+dragover-wide-light | --chat drag-over --theme light --size 1440x900
+railoverlay-medium-light | --chat usage-sheet --theme light --size 720x800
+pickers-compact-light | --chat pickers --theme light --size 360x800
+pickers-wide-light | --chat pickers --theme light --size 1024x800
+attacherr-compact-light | --chat attach-refused --theme light --size 360x900
+attacherr-wideplus-light | --chat attach-refused --theme light --size 1440x900
+manysessions-compact-light | --chat many-sessions-drawer --theme light --size 360x800
+manysessions-wideplus-light | --chat many-sessions --theme light --size 1440x900
+loading-compact-light | --chat loading --theme light --size 360x760
+loading-wideplus-light | --chat loading --theme light --size 1440x900

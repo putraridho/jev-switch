@@ -1,6 +1,7 @@
 //! A page's reset zone and the question it asks first.
 
-use gpui::{div, prelude::*, px, AnyElement, Context, FontWeight};
+use gpui::{div, prelude::*, AnyElement, Context, FontWeight};
+use waffle::px;
 use jev_usage_core::ipc::Settings;
 use waffle::Waffle;
 

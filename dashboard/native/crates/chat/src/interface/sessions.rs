@@ -13,9 +13,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{
-    anchored, canvas, deferred, div, point, prelude::*, px, relative, Anchor, AnyElement, App, BoxShadow, ClickEvent, Context, Div, Entity, EventEmitter,
+    anchored, canvas, deferred, div, point, prelude::*, relative, Anchor, AnyElement, App, BoxShadow, ClickEvent, Context, Div, Entity, EventEmitter,
     FocusHandle, Focusable, FontWeight, HighlightStyle, MouseButton, PathBuilder, SharedString, Stateful, StyledText, Task, Window,
 };
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::button::{button, Look};
 use waffle::field::{FieldEvent, TextField};
 use waffle::text::{serif, tracked};
@@ -447,7 +449,7 @@ impl SessionsPanel {
             .h(px(32.0))
             .px(px(pad_x))
             .rounded(px(6.0))
-            .border_1()
+            .border_w(1.0)
             .border_color(if focused || !empty { t.ink } else { t.rule })
             .text_size(px(13.0))
             .line_height(px(18.0))
@@ -477,7 +479,7 @@ impl SessionsPanel {
                     .h(px(32.0))
                     .px(px(pad_x))
                     .rounded(px(6.0))
-                    .border_1()
+                    .border_w(1.0)
                     .border_color(if error.is_some() { t.alert } else { t.ink })
                     .text_size(px(13.0))
                     .line_height(px(18.0))
@@ -512,7 +514,7 @@ impl SessionsPanel {
             .justify_center()
             .size(px(24.0))
             .rounded(px(4.0))
-            .border_1()
+            .border_w(1.0)
             .border_color(t.rule)
             .bg(t.paper)
             .text_size(px(13.0))
@@ -597,7 +599,6 @@ impl SessionsPanel {
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover))
                 .child(action.label(pinned))
-                .children(action.hint().map(|k| div().text_size(px(11.0)).text_color(t.muted).child(k)))
                 .on_click(cx.listener(move |panel, _: &ClickEvent, window, cx| panel.act(id, action, window, cx)))
                 .into_any_element()
         });
@@ -608,7 +609,7 @@ impl SessionsPanel {
             .flex_col()
             .p(px(4.0))
             .bg(t.paper)
-            .border_1()
+            .border_w(1.0)
             .border_color(t.rule)
             .rounded(px(8.0))
             .shadow(raised(t, 8.0, 24.0))
@@ -719,7 +720,7 @@ impl SessionsPanel {
             .gap(px(12.0))
             .py(px(if short { 12.0 } else { 20.0 }))
             .px(px(16.0))
-            .border_r_1()
+            .border_r_w(1.0)
             .border_color(t.rule)
             .overflow_hidden()
             .child(
@@ -754,7 +755,7 @@ impl SessionsPanel {
             .py(px(14.0))
             .px(px(12.0))
             .bg(t.paper)
-            .border_r_1()
+            .border_r_w(1.0)
             .border_color(t.rule)
             .shadow(raised(t, 8.0, 32.0))
             .overflow_hidden()
@@ -800,7 +801,7 @@ impl SessionsPanel {
                     .h(px(44.0))
                     .pl(px(16.0))
                     .pr(px(8.0))
-                    .border_b_1()
+                    .border_b_w(1.0)
                     .border_color(t.rule)
                     .child(div().text_size(px(15.0)).font_weight(FontWeight::SEMIBOLD).child("Sessions"))
                     .child(div().flex_1())
@@ -1009,7 +1010,7 @@ impl FolderPickerView {
                     .h(px(32.0))
                     .px(px(10.0))
                     .rounded(px(6.0))
-                    .border_1()
+                    .border_w(1.0)
                     .border_color(t.ink)
                     .font_family(face::MONO)
                     .text_size(px(13.0))
@@ -1058,7 +1059,7 @@ impl FolderPickerView {
                     .h(px(row))
                     .px(px(8.0))
                     .rounded(px(4.0))
-                    .when(ruled, |d| d.border_t_1().border_color(t.rule))
+                    .when(ruled, |d| d.border_t_w(1.0).border_color(t.rule))
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover))
                     .child(div().min_w_0().truncate().child(name.clone()))
@@ -1083,7 +1084,7 @@ impl FolderPickerView {
             .flex()
             .flex_col()
             .bg(t.paper)
-            .border_1()
+            .border_w(1.0)
             .border_color(t.rule)
             .rounded(px(8.0))
             .shadow(raised(t, 8.0, 24.0))
@@ -1107,7 +1108,7 @@ impl FolderPickerView {
                     .py(px(8.0))
                     .pr(px(8.0))
                     .pl(px(16.0))
-                    .border_t_1()
+                    .border_t_w(1.0)
                     .border_color(t.rule)
                     .child(div().text_size(px(12.0)).line_height(px(16.0)).text_color(t.muted).child(FOLDER_NOTE))
                     .child(text_button("folder-close", "Close", t).font_weight(FontWeight::MEDIUM).on_click(emit(FolderEvent::Close, cx))),
@@ -1150,7 +1151,7 @@ impl FolderPickerView {
                     .pt(px(12.0))
                     .px(px(16.0))
                     .pb(px(16.0))
-                    .border_t_1()
+                    .border_t_w(1.0)
                     .border_color(t.rule)
                     .text_size(px(12.0))
                     .line_height(px(16.0))

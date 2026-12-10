@@ -1,7 +1,8 @@
 //! The Usage page's parts of the window header: the warning-mark legend after the brand, and
 //! the freshness line and the refresh button before the nav.
 
-use gpui::{div, prelude::*, px, Div, FontWeight};
+use gpui::{div, prelude::*, Div, FontWeight};
+use waffle::px;
 use waffle::button::icon_button;
 use waffle::icon::Icon;
 use waffle::Waffle;

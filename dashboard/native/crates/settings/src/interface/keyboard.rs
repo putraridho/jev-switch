@@ -5,7 +5,9 @@ use command::domain::keymap::Refusal;
 use command::interface::caps::{caps, Look as CapLook};
 use command::interface::record::stroke_of;
 use command::Group;
-use gpui::{div, prelude::*, px, AnyElement, App, Context, FocusHandle, Focusable, KeyDownEvent, SharedString, Window};
+use gpui::{div, prelude::*, AnyElement, App, Context, FocusHandle, Focusable, KeyDownEvent, SharedString, Window};
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::button::{button, Look};
 use waffle::focus::{FocusRing, Ring};
 use waffle::Waffle;
@@ -122,7 +124,7 @@ impl SettingsScreen {
                             .p(px(3.0))
                             .min_w(px(28.0))
                             .min_h(px(28.0))
-                            .border_1()
+                            .border_w(1.0)
                             .border_dashed()
                             .border_color(t.faint)
                             .rounded(px(7.0))
@@ -203,7 +205,7 @@ impl SettingsScreen {
         let was = (row.changed && recording.is_none()).then(|| row.default_hint.clone()).flatten().map(|hint| {
             div().text_size(px(12.0)).text_color(t.muted).pb(px(10.0)).mt(px(-6.0)).child(format!("Changed from {hint}"))
         });
-        div().flex().flex_col().border_t_1().border_color(t.rule).child(line).children(message).children(was).into_any_element()
+        div().flex().flex_col().border_t_w(1.0).border_color(t.rule).child(line).children(message).children(was).into_any_element()
     }
 
     pub(super) fn keyboard_page(&mut self, l: &Layout, t: &Waffle, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -258,7 +260,7 @@ impl SettingsScreen {
             .flex_wrap()
             .items_center()
             .gap(px(16.0))
-            .border_t_1()
+            .border_t_w(1.0)
             .border_color(t.rule)
             .pt(px(12.0))
             .pb(px(8.0))

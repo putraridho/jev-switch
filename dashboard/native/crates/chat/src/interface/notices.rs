@@ -6,7 +6,9 @@
 //! Each view takes its own view model, built once per change by `domain::outcomes` (every
 //! sentence lives there), and draws with Waffle tokens only. The Chat screen composes them.
 
-use gpui::{div, prelude::*, px, relative, AnyElement, Div, FontWeight, Hsla, SharedString, StyledText, TextRun};
+use gpui::{div, prelude::*, relative, AnyElement, Div, FontWeight, Hsla, SharedString, StyledText, TextRun};
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::button::{icon_label_button, Look};
 use waffle::text::{line_counts, serif};
 use waffle::{root_font, Waffle};
@@ -132,7 +134,7 @@ pub fn no_route_card(card: &NoRoute, compact: bool, t: &Waffle) -> Div {
         .flex_col()
         .gap(px(10.0))
         .p(px(if compact { 14.0 } else { 16.0 }))
-        .border_1()
+        .border_w(1.0)
         .border_color(t.rule)
         .rounded(px(8.0))
         .child(
@@ -188,7 +190,7 @@ pub fn banner(id: &str, banner: &Banner, t: &Waffle) -> Div {
         .pb(px(8.0))
         .pl(px(12.0))
         .rounded(px(6.0))
-        .border_1()
+        .border_w(1.0)
         .border_color(if fail { t.alert } else { t.rule })
         .text_size(px(13.0))
         .line_height(px(18.0))
@@ -320,7 +322,7 @@ pub fn overlay_sheet(title: impl Into<SharedString>, width: f32, body: impl Into
             .w(px(width))
             .h_full()
             .bg(t.paper)
-            .border_l_1()
+            .border_l_w(1.0)
             .border_color(t.rule)
             .flex()
             .flex_col()

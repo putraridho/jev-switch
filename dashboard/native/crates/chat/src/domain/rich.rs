@@ -18,12 +18,14 @@
 mod block;
 mod direction;
 mod inline;
+mod links;
 #[cfg(test)]
 mod tests;
 
 use std::ops::Range;
 
 pub use direction::{direction_of, first_strong, Direction};
+pub use links::{address_ranges, linked, web_href, Link};
 
 /// The inline styles of a span of text, as a set.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]

@@ -84,6 +84,16 @@ impl Def {
 
 /// The names of the commands other crates ask hints for.
 pub mod id {
+    /// Chat's approval card: run the command this once.
+    pub const CHAT_ALLOW_ONCE: &str = "chat_approval::AllowOnce";
+    /// Chat's approval card: don't run it.
+    pub const CHAT_DENY: &str = "chat_approval::Deny";
+    /// Chat's question card: cancel the question.
+    pub const CHAT_CANCEL: &str = "chat_approval::Cancel";
+    /// Chat's message box: edit your last message (empty box).
+    pub const CHAT_EDIT_LAST: &str = "chat_composer::EditLast";
+    /// Chat's message box: stop the turn when no text is selected.
+    pub const CHAT_STOP_TURN: &str = "chat_composer::StopTurn";
     /// Opens the command palette.
     pub const PALETTE: &str = "command::OpenPalette";
     /// Opens the palette on agents and sessions.

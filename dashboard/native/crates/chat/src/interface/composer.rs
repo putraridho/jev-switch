@@ -13,9 +13,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    canvas, div, point, prelude::*, px, ClipboardEntry, KeyDownEvent, PathBuilder, PathPromptOptions, App, Context, Div, Entity, EventEmitter, FocusHandle,
+    canvas, div, point, prelude::*, ClipboardEntry, KeyDownEvent, PathBuilder, PathPromptOptions, App, Context, Div, Entity, EventEmitter, FocusHandle,
     Focusable, FontWeight, SharedString, Stateful, Subscription, Window,
 };
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::button::{button, Look};
 use waffle::field::area::{Height, TextArea};
 use waffle::field::FieldEvent;
@@ -354,13 +356,12 @@ impl Composer {
     /// the app's keystroke interceptor): ↑ in an empty box recalls the last message, and
     /// Ctrl C stops a live turn when no text is selected. True when the key was taken.
     fn intercepted(&mut self, keystroke: &gpui::Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let (key, modifiers) = (keystroke.key.as_str(), keystroke.modifiers);
         if self.menu.is_some() || !self.area.focus_handle(cx).is_focused(window) {
             return false;
         }
-        if key == "up" && !modifiers.modified() && composer::recalls(self.area.read(cx).is_blank(), self.model.attachments) {
+        if super::keys::pressed(cx, command::catalog::id::CHAT_EDIT_LAST, keystroke) && composer::recalls(self.area.read(cx).is_blank(), self.model.attachments) {
             cx.emit(ComposerEvent::Recall);
-        } else if key == "c" && modifiers.control && !modifiers.shift && !modifiers.alt && composer::ctrl_c_stops(self.model.activity, self.area.read(cx).has_selection()) {
+        } else if super::keys::pressed(cx, command::catalog::id::CHAT_STOP_TURN, keystroke) && composer::ctrl_c_stops(self.model.activity, self.area.read(cx).has_selection()) {
             cx.emit(ComposerEvent::Stop);
         } else {
             return false;
@@ -503,7 +504,7 @@ fn round_over(id: &'static str, hover: gpui::Hsla, t: &Waffle) -> Stateful<Div> 
         .justify_center()
         .size(px(BUTTON))
         .rounded(px(BUTTON / 2.0))
-        .border_1()
+        .border_w(1.0)
         .border_color(t.rule)
         .cursor_pointer()
         .hover(move |s| s.bg(hover))
@@ -543,7 +544,7 @@ impl Composer {
                     .justify_center()
                     .size(px(BUTTON))
                     .rounded(px(6.0))
-                    .border_1()
+                    .border_w(1.0)
                     .border_color(t.faint)
                     .cursor_pointer()
                     .on_click(on_click)
@@ -790,7 +791,7 @@ impl Render for Composer {
             .flex_col()
             .flex_none()
             .w_full()
-            .border_1()
+            .border_w(1.0)
             .border_color(if wide_tray { t.ink } else if draft { t.faint } else { t.rule })
             .rounded(px(8.0))
             .bg(t.paper)

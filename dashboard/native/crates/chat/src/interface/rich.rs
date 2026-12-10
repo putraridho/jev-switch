@@ -15,17 +15,19 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::{
-    div, font, linear_color_stop, linear_gradient, point, prelude::*, px, relative, size, AnyElement, App,
+    div, font, linear_color_stop, linear_gradient, point, prelude::*, relative, size, AnyElement, App,
     AvailableSpace, Bounds, ClipboardItem, Div, Element, ElementId, FontFeatures, FontStyle, FontWeight, GlobalElementId,
-    Hsla, InspectorElementId, LayoutId, Pixels, ShapedLine, SharedString, StrikethroughStyle, Style, StyledText,
+    Hsla, InspectorElementId, InteractiveText, LayoutId, Pixels, ShapedLine, SharedString, StrikethroughStyle, Style, StyledText,
     TextAlign, TextRun, UnderlineStyle, Window,
 };
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::button::{button, Look};
 use waffle::{face, root_font, Waffle};
 
 use super::table::{self, TableModel};
 use crate::domain::layout::ChatLayout;
-use crate::domain::rich::{Block, Code, Direction, Document, ListMarker, Marks, Run, Text};
+use crate::domain::rich::{linked, Block, Code, Direction, Document, Link, ListMarker, Marks, Run, Text};
 
 /// A task box's width (☑, ☐), as the design's fallback face sets it.
 const TASK_BOX: f32 = 14.5;
@@ -78,13 +80,30 @@ pub struct Paragraph {
     text: SharedString,
     runs: Rc<[Run]>,
     rtl: bool,
+    /// Where it opens a web page.
+    links: Rc<[Link]>,
+    /// Names it among the clickable text on screen.
+    id: u64,
+}
+
+/// Counts the paragraphs that have links, to name each one.
+static NEXT_LINKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Opens `address` in the person's browser when it is a web address; anything else is left
+/// alone.
+fn open_link(address: &str, cx: &mut App) {
+    if let Ok(address) = jev_usage_io::weblink::web_address(address) {
+        cx.open_url(address);
+    }
 }
 
 impl Paragraph {
     /// `text` of `source`, styled.
     pub fn new(text: &Text, source: &str) -> Self {
         let (display, runs) = text.styled(source);
-        Self { text: display.into(), runs: runs.into(), rtl: text.direction == Direction::Rtl }
+        let (runs, links) = linked(&display, runs, source);
+        let id = if links.is_empty() { 0 } else { NEXT_LINKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) };
+        Self { text: display.into(), runs: runs.into(), rtl: text.direction == Direction::Rtl, links: links.into(), id }
     }
 
     /// Its display text.
@@ -113,8 +132,18 @@ impl Paragraph {
     pub fn element(&self, color: Hsla, weight: FontWeight, size: f32, line: f32, t: &Waffle) -> AnyElement {
         if self.rtl {
             RtlText { text: self.text.clone(), runs: self.runs(color, weight, false, t), size: px(size), line: px(line) }.into_any_element()
-        } else {
+        } else if self.links.is_empty() {
             self.styled(color, weight, false, t).into_any_element()
+        } else {
+            let ranges = self.links.iter().map(|link| link.range.clone()).collect();
+            let links = Rc::clone(&self.links);
+            InteractiveText::new(ElementId::Integer(self.id), self.styled(color, weight, false, t))
+                .on_click(ranges, move |at, _, cx| {
+                    if let Some(link) = links.get(at) {
+                        open_link(&link.href, cx);
+                    }
+                })
+                .into_any_element()
         }
     }
 }
@@ -315,7 +344,7 @@ fn quote(paragraphs: &[Paragraph], sizes: RichSizes, t: &Waffle) -> Div {
         .flex_col()
         .gap(px(sizes.gap))
         .border_color(t.rule)
-        .map(|d| if rtl { d.border_r_2().pr(px(12.0)) } else { d.border_l_2().pl(px(12.0)) })
+        .map(|d| if rtl { d.border_r_w(2.0).pr(px(12.0)) } else { d.border_l_w(2.0).pl(px(12.0)) })
         .children(paragraphs.iter().map(|p| prose(sizes, p.rtl).child(p.element(t.muted, FontWeight::NORMAL, sizes.body, sizes.line, t))))
 }
 
@@ -356,7 +385,7 @@ fn code(id: BlockId<'_>, model: &CodeModel, sizes: RichSizes, t: &Waffle) -> Div
     div()
         .flex()
         .flex_col()
-        .border_1()
+        .border_w(1.0)
         .border_color(t.rule)
         .rounded(px(6.0))
         .overflow_hidden()

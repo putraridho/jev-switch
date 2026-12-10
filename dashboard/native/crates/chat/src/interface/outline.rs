@@ -6,17 +6,19 @@
 //! Numbers follow `ChatFluid.tsx` (`OutlineTicks`, `OutlineCard`).
 
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    div, prelude::*, px, AnyElement, App, Context, Div, EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, KeyDownEvent, MouseButton, ScrollHandle,
+    div, prelude::*, AnyElement, App, Context, Div, EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, KeyDownEvent, MouseButton, ScrollHandle,
     SharedString, Window,
 };
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::text::tracked;
 use waffle::theme::face;
 use waffle::{Mode, Waffle};
 
-use crate::domain::outline::{Entry, Outline, Status, CARD_MAX_SHARE, CARD_SCROLLS_OVER, CARD_WIDTH, CLOSE_AFTER, HIT_WIDTH, OPEN_AFTER, TICK_HEIGHT};
+use crate::domain::outline::{Entry, Outline, Status, CARD_MAX_SHARE, CARD_SCROLLS_OVER, CARD_WIDTH, CLOSE_AFTER, HIT_WIDTH, OPEN_AFTER, TICK_HEIGHT, TICK_CURRENT, TICK_OTHER};
 
 /// What the outline asks of the screen.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -46,12 +48,39 @@ fn tick_color(status: Status, current: bool, t: &Waffle) -> Hsla {
     }
 }
 
+/// The current tick's change of length: the turn that stopped being current, and how far the
+/// change has gone (0 to 1) since the current turn moved.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Moving {
+    from: usize,
+    progress: f32,
+}
+
+/// A tick's length while the current turn moves: the one that stopped being current shrinks
+/// and the new current grows, the others stay.
+fn tick_length(tick: &crate::domain::outline::Tick, moving: Option<Moving>) -> f32 {
+    match moving {
+        Some(m) if tick.current => TICK_OTHER + (TICK_CURRENT - TICK_OTHER) * m.progress,
+        Some(m) if tick.turn == m.from => TICK_CURRENT - (TICK_CURRENT - TICK_OTHER) * m.progress,
+        _ => tick.length(),
+    }
+}
+
 /// The rail at rest: a 32 px wide hit area, ticks 2 px high with a 10 px tail, the current one 18.
-fn ticks(outline: &Outline, current: usize, t: &Waffle) -> Div {
+fn ticks(outline: &Outline, current: usize, moving: Option<Moving>, t: &Waffle) -> Div {
     let gap = outline.pitch() - TICK_HEIGHT;
     div().flex().flex_col().flex_none().w(px(HIT_WIDTH)).py(px(6.0)).gap(px(gap)).rounded(px(6.0)).children(outline.ticks(current).into_iter().map(|tick| {
-        div().flex_none().ml(px(6.0)).h(px(TICK_HEIGHT)).w(px(tick.length())).rounded(px(1.0)).bg(tick_color(tick.status, tick.current, t))
+        // The tick that stopped being current keeps the ink while it shrinks.
+        let ink = tick.current || moving.is_some_and(|m| m.tick_was(tick.turn));
+        div().flex_none().ml(px(6.0)).h(px(TICK_HEIGHT)).w(px(tick_length(&tick, moving))).rounded(px(1.0)).bg(tick_color(tick.status, ink, t))
     }))
+}
+
+impl Moving {
+    /// Whether turn `turn` is the one that was current.
+    fn tick_was(&self, turn: usize) -> bool {
+        self.from == turn && self.progress < 0.5
+    }
 }
 
 /// One row of the card.
@@ -108,7 +137,7 @@ fn footer(t: &Waffle) -> Div {
         .px(px(10.0))
         .pb(px(4.0))
         .mt(px(4.0))
-        .border_t_1()
+        .border_t_w(1.0)
         .border_color(t.rule)
         .text_size(px(12.0))
         .text_color(t.faint)
@@ -136,7 +165,7 @@ pub fn sheet(list: impl IntoElement, top: f32, close: super::split::Close, t: &W
                 .occlude()
                 .flex_none()
                 .bg(t.paper)
-                .border_b_1()
+                .border_b_w(1.0)
                 .border_color(t.rule)
                 .rounded_b(px(12.0))
                 .pt(px(4.0))
@@ -168,6 +197,8 @@ pub struct OutlineView {
     scroll: ScrollHandle,
     /// The card scrolls to the current row when it opens.
     reveal: bool,
+    /// The turn that was current before the last move, and when the tick's length began to change.
+    moved: Option<(usize, Instant)>,
 }
 
 impl EventEmitter<OutlineEvent> for OutlineView {}
@@ -181,7 +212,7 @@ impl Focusable for OutlineView {
 impl OutlineView {
     /// An outline with no turns yet, drawn in `mode`'s tokens (else the system's).
     pub fn new(mode: Option<Mode>, presentation: Presentation, cx: &mut Context<Self>) -> Self {
-        Self { outline: None, current: 0, mode, presentation, open: presentation == Presentation::Sheet, held: None, cursor: 0, by_keys: false, dismissed: false, epoch: 0, focus: cx.focus_handle(), scroll: ScrollHandle::new(), reveal: true }
+        Self { outline: None, current: 0, mode, presentation, open: presentation == Presentation::Sheet, held: None, cursor: 0, by_keys: false, dismissed: false, epoch: 0, focus: cx.focus_handle(), scroll: ScrollHandle::new(), reveal: true, moved: None }
     }
 
     /// The turns and the current one; the view repaints only when they changed.
@@ -192,6 +223,9 @@ impl OutlineView {
             _ => false,
         };
         if self.current != current || !same {
+            if self.current != current && same {
+                self.moved = Some((self.current, Instant::now()));
+            }
             self.outline = outline;
             self.current = current;
             cx.notify();
@@ -303,7 +337,7 @@ impl OutlineView {
         card.w(px(CARD_WIDTH))
             .max_h(gpui::relative(CARD_MAX_SHARE))
             .bg(t.paper)
-            .border_1()
+            .border_w(1.0)
             .border_color(t.rule)
             .rounded(px(8.0))
             .shadow(t.card_shadow())
@@ -341,12 +375,20 @@ impl Render for OutlineView {
         if self.open {
             return self.card(&outline, &t, cx);
         }
+        // The current tick's length changes over 120 ms; with reduced motion it just changes.
+        let moving = self.moved.and_then(|(from, since)| {
+            let progress = (since.elapsed().as_secs_f32() / waffle::motion::FAST.as_secs_f32()).min(1.0);
+            (progress < 1.0 && !cx.reduce_motion()).then(|| {
+                window.request_animation_frame();
+                Moving { from, progress: waffle::motion::ease(progress) }
+            })
+        });
         div()
             .id("outline-rail")
             .track_focus(&self.focus)
             .tab_stop(true)
             .cursor_pointer()
-            .child(ticks(&outline, self.current, &t))
+            .child(ticks(&outline, self.current, moving, &t))
             .on_hover(cx.listener(|view, hovered: &bool, _, cx| {
                 if *hovered {
                     view.later(OPEN_AFTER, true, cx);
@@ -363,4 +405,25 @@ impl Render for OutlineView {
 /// open), centred between the top and 120 px above the bottom.
 pub fn rail_frame(view: &gpui::Entity<OutlineView>, open: bool) -> Div {
     div().absolute().left(px(if open { 12.0 } else { 8.0 })).top_0().bottom(px(120.0)).flex().items_center().child(view.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::outline::Tick;
+
+    fn tick(turn: usize, current: bool) -> Tick {
+        Tick { turn, status: Status::Done, current }
+    }
+
+    #[test]
+    fn the_current_tick_changes_length_over_the_move() {
+        let moving = |progress| Some(Moving { from: 2, progress });
+        assert_eq!(tick_length(&tick(3, true), moving(0.0)), TICK_OTHER);
+        assert_eq!(tick_length(&tick(3, true), moving(1.0)), TICK_CURRENT);
+        assert_eq!(tick_length(&tick(2, false), moving(0.0)), TICK_CURRENT);
+        assert_eq!(tick_length(&tick(2, false), moving(1.0)), TICK_OTHER);
+        assert_eq!(tick_length(&tick(5, false), moving(0.5)), TICK_OTHER);
+        assert_eq!(tick_length(&tick(3, true), None), TICK_CURRENT);
+    }
 }

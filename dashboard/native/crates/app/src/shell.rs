@@ -6,7 +6,9 @@ use flashboard_agents::interface::screen::{AgentsScreen, NextWaiting};
 use flashboard_chat::interface::screen::ChatScreen;
 use flashboard_settings::interface::screen::{SettingsEvent, SettingsScreen};
 use flashboard_usage::interface::page::{UsageEvent, UsagePage};
-use gpui::{div, prelude::*, px, Context, Entity, FocusHandle, Focusable, FontWeight, Window};
+use gpui::{div, prelude::*, Context, Entity, FocusHandle, Focusable, FontWeight, Window};
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::fluid::is_short;
 use waffle::hit::{focusable_hit_area, Axis};
 use waffle::button::outline_icon_button;
@@ -73,7 +75,7 @@ impl Shell {
         let mut layers = crate::keymap::Layers::default();
         layers.visit(section.active(false));
         // Every window follows the saved zoom, from its first frame.
-        window.set_rem_size(crate::zoom::rem(crate::window::ports(cx).feed.settings().zoom_pct));
+        crate::zoom::adopt(window, crate::window::ports(cx).feed.settings().zoom_pct);
         let toasts = waffle::toast::stack(mode, cx);
         let mut shell = Self { section, agents, usage, settings, chat, mode, focus: cx.focus_handle(), layers, changes: None, toasts };
         shell.greet_first(cx);
@@ -142,7 +144,7 @@ impl Shell {
     /// The header on the page on screen, at the window's size (`nav::HeaderLayout`): the
     /// wordmark, the monitor's waiting line, the legend, Usage's freshness, and the pages.
     fn header(&self, t: &Waffle, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let viewport = window.viewport_size();
+        let viewport = waffle::viewport(window);
         let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
         let layout = HeaderLayout::of(self.section, width, is_short(height));
         let monitor = &self.agents.read(cx).monitor;
@@ -273,7 +275,7 @@ impl Shell {
             .h(px(layout.height))
             .pl(px(layout.pad_left))
             .pr(px(layout.pad_right))
-            .border_b_1()
+            .border_b_w(1.0)
             .border_color(t.rule)
             .child(lead)
             .children(waiting_line)

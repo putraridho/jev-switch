@@ -5,7 +5,9 @@
 
 use std::sync::Arc;
 
-use gpui::{div, prelude::*, px, transparent_black, AnyElement, Div, FontWeight, SharedString, Stateful, WeakEntity};
+use gpui::{div, prelude::*, transparent_black, AnyElement, Div, FontWeight, SharedString, Stateful, WeakEntity};
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::text::key_hint;
 use waffle::theme::face;
 use waffle::Waffle;
@@ -136,10 +138,10 @@ impl DiffView {
 
 /// One row of a card: the card's side borders, its top on the first row and its bottom on the last.
 fn shell(content: AnyElement, first: bool, last: bool, t: &Waffle) -> Div {
-    let row = div().border_l_1().border_r_1().border_color(t.rule).overflow_hidden().child(content);
-    let row = if first { row.border_t_1().rounded_t(px(8.0)) } else { row };
+    let row = div().border_l_w(1.0).border_r_w(1.0).border_color(t.rule).overflow_hidden().child(content);
+    let row = if first { row.border_t_w(1.0).rounded_t(px(8.0)) } else { row };
     if last {
-        row.border_b_1().rounded_b(px(8.0))
+        row.border_b_w(1.0).rounded_b(px(8.0))
     } else {
         row
     }
@@ -194,7 +196,7 @@ fn header(file_ix: usize, file: &FileDiff, staging: Option<Staging>, open: bool,
         .text_size(px(12.0))
         .line_height(px(20.0))
         .cursor_pointer()
-        .when(!last, |h| h.border_b_1().border_color(t.rule))
+        .when(!last, |h| h.border_b_w(1.0).border_color(t.rule))
         .on_click(move |_, window, cx| {
             let _ = toggle.update(cx, |sheet, cx| sheet.toggle_open(file_ix, window, cx));
         })
@@ -267,7 +269,7 @@ fn code(line: &DiffLine, first: bool, last: bool, t: &Waffle) -> Div {
         .line_height(px(20.0))
         .child(number(line.old))
         .child(number(line.new))
-        .child(div().w(px(28.0)).ml(px(8.0)).flex_none().text_center().border_l_2().border_color(color).text_color(color).child(sign))
+        .child(div().w(px(28.0)).ml(px(8.0)).flex_none().text_center().border_l_w(2.0).border_color(color).text_color(color).child(sign))
         .child(div().whitespace_nowrap().text_color(text_color).child(text))
 }
 

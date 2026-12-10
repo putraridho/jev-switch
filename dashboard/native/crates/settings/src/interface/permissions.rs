@@ -3,7 +3,8 @@
 
 use std::sync::Arc;
 
-use gpui::{div, prelude::*, px, Context, SharedString, Window};
+use gpui::{div, prelude::*, Context, SharedString, Window};
+use waffle::px;
 use waffle::button::Look;
 use waffle::seg::{seg, SegLook};
 use waffle::Waffle;

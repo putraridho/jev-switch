@@ -11,9 +11,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    div, list, prelude::*, px, AnyElement, ClipboardItem, Context, Div, EventEmitter, FocusHandle, Focusable, KeyDownEvent, ListAlignment, ListOffset,
+    div, list, prelude::*, AnyElement, ClipboardItem, Context, Div, EventEmitter, FocusHandle, Focusable, KeyDownEvent, ListAlignment, ListOffset,
     ListState, SharedString, Stateful, WeakEntity, Window,
 };
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::button::{button, disabled_button, Look};
 use waffle::text::{mono, serif};
 use waffle::theme::face;
@@ -411,7 +413,7 @@ impl ChangesSheet {
     fn scope_pill(&self, cx: &mut Context<Self>) -> Div {
         let t = &self.t;
         let chosen = self.scope.pill();
-        div().flex().flex_none().gap(px(2.0)).p(px(2.0)).border_1().border_color(t.rule).rounded_full().text_size(px(12.0)).line_height(px(18.0)).children(Scope::PILLS.into_iter().enumerate().map(|(at, scope)| {
+        div().flex().flex_none().gap(px(2.0)).p(px(2.0)).border_w(1.0).border_color(t.rule).rounded_full().text_size(px(12.0)).line_height(px(18.0)).children(Scope::PILLS.into_iter().enumerate().map(|(at, scope)| {
             let on = chosen == Some(at);
             let target = scope.clone();
             div()
@@ -438,7 +440,7 @@ impl ChangesSheet {
             .pl(px(12.0))
             .pr(px(4.0))
             .py(px(4.0))
-            .border_1()
+            .border_w(1.0)
             .border_color(t.rule)
             .rounded_full()
             .text_size(px(12.0))
@@ -478,7 +480,7 @@ impl ChangesSheet {
             .gap(px(20.0))
             .px(px(40.0))
             .pb(px(14.0))
-            .border_b_1()
+            .border_b_w(1.0)
             .border_color(t.rule)
             .child(
                 div()
@@ -638,7 +640,7 @@ impl ChangesSheet {
             .flex_col()
             .flex_none()
             .max_h(gpui::relative(0.6))
-            .border_t_1()
+            .border_t_w(1.0)
             .border_color(t.rule)
             .pt(px(14.0))
             .pb(px(16.0))
@@ -724,7 +726,7 @@ impl Render for ChangesSheet {
                         .pt(px(16.0))
                         .px(px(16.0))
                         .overflow_hidden()
-                        .border_r_1()
+                        .border_r_w(1.0)
                         .border_color(t.rule)
                         .child(self.files_column(cx))
                         .child(self.commits_column(cx)),
@@ -736,7 +738,7 @@ impl Render for ChangesSheet {
                 .flex()
                 .flex_1()
                 .min_h_0()
-                .child(div().flex().flex_col().flex_none().w(px(320.0)).justify_end().px(px(16.0)).overflow_hidden().border_r_1().border_color(t.rule).child(self.commits_column(cx)))
+                .child(div().flex().flex_col().flex_none().w(px(320.0)).justify_end().px(px(16.0)).overflow_hidden().border_r_w(1.0).border_color(t.rule).child(self.commits_column(cx)))
                 .child(self.empty_body())
         } else {
             self.empty_body()

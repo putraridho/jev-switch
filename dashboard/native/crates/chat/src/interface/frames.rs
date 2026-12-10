@@ -11,10 +11,19 @@ use super::approval::{samples, ApprovalCard};
 use super::composer::Composer;
 use super::sessions::SessionsPanel;
 use crate::application::ports::Preview;
-use crate::infrastructure::attachments::{sample_tray, sample_tray_wide};
+use crate::infrastructure::attachments::{sample_tray, sample_tray_refused, sample_tray_wide};
 
 /// The draft the attachment frames show.
 const ATTACH_DRAFT: &str = "Make dark mode match this screenshot. Tokens and the old spec are attached.";
+
+/// The draft the "Attachment errors" frames show.
+const REFUSED_DRAFT: &str = "Here's the recording and the build. Why does the toggle flicker?";
+
+/// The next message the "Queued" frame has typed while a turn runs.
+const QUEUED_DRAFT: &str = "Use the same toggle in the tray window";
+
+/// The Hebrew draft of the "Right-to-left text" frame.
+const RTL_DRAFT: &str = "תוסיף את אותו מתג גם לחלון המגש, בבקשה.";
 
 /// The search the "Session search" frame has typed.
 const SEARCH: &str = "dark";
@@ -43,7 +52,11 @@ pub fn open<V: 'static>(
 ) -> Opened {
     let mut opened = Opened::default();
     match preview {
-        Preview::Live | Preview::Approval | Preview::AttachDropping | Preview::AttachSent | Preview::Question => {}
+        Preview::Live | Preview::Approval | Preview::AttachDropping | Preview::AttachSent | Preview::Question | Preview::NoScene | Preview::Pickers | Preview::Loading => {}
+        Preview::AttachRefused => composer.update(cx, |c, cx| {
+            c.load_tray(sample_tray_refused(), cx);
+            c.set_draft(REFUSED_DRAFT, window, cx);
+        }),
         // The outline's frames are opened by the screen, which owns the outline.
         Preview::Turns | Preview::TurnsOpen | Preview::TurnsHover | Preview::TurnsSheet => {}
         Preview::AttachMenu => composer.update(cx, |c, cx| c.toggle_menu(cx)),
@@ -64,6 +77,8 @@ pub fn open<V: 'static>(
         }
         Preview::FolderPicker => opened.folder = true,
         Preview::UsageSheet => opened.usage = true,
+        Preview::Queued => composer.update(cx, |c, cx| c.set_draft(QUEUED_DRAFT, window, cx)),
+        Preview::Rtl => composer.update(cx, |c, cx| c.set_draft(RTL_DRAFT, window, cx)),
     }
     opened
 }

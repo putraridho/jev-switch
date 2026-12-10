@@ -4,7 +4,9 @@
 
 use std::rc::Rc;
 
-use gpui::{div, prelude::*, px, AnyElement, App, Div, SharedString, Window};
+use gpui::{div, prelude::*, AnyElement, App, Div, SharedString, Window};
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::button::{button, Look};
 use waffle::hatch::hatch;
 use waffle::text::{mono, tracked};
@@ -67,7 +69,7 @@ fn not_git(folder: &str, t: &Waffle) -> Div {
             div()
                 .relative()
                 .rounded(px(6.0))
-                .border_1()
+                .border_w(1.0)
                 .border_color(t.rule)
                 .overflow_hidden()
                 .child(hatch(t.rule).absolute().inset_0())

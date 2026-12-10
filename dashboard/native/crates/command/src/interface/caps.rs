@@ -1,6 +1,8 @@
 //! Keycaps and inline hints, drawn from strokes in the platform's own words.
 
-use gpui::{div, prelude::*, px, Div, SharedString};
+use gpui::{div, prelude::*, Div, SharedString};
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::theme::face;
 use waffle::Waffle;
 
@@ -30,9 +32,9 @@ pub fn cap(label: impl Into<SharedString>, look: Look, t: &Waffle) -> Div {
         .h(px(22.0))
         .px(px(6.0))
         .rounded(px(5.0))
-        .border_1()
+        .border_w(1.0)
         .border_color(if on_row { gpui::transparent_black() } else { t.rule })
-        .when(!on_row, |c| c.border_b_2())
+        .when(!on_row, |c| c.border_b_w(2.0))
         .bg(if on_row { gpui::hsla(0.0, 0.0, 0.5, 0.18) } else { t.paper })
         .font_family(face::MONO)
         .text_size(px(11.5))

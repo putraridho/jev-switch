@@ -1,7 +1,9 @@
 //! The pieces every Settings page is made of: the paper panel, the row, the dashed reset
 //! zone, the dot glyph, the status mark and the "Saved" tag.
 
-use gpui::{div, prelude::*, px, AnyElement, Div, FontWeight, Hsla, SharedString};
+use gpui::{div, prelude::*, AnyElement, Div, FontWeight, Hsla, SharedString};
+use waffle::zoom::Borders;
+use waffle::px;
 use waffle::button::{button, Look};
 use waffle::theme::face;
 use waffle::Waffle;
@@ -149,7 +151,7 @@ pub fn panel(head: Head, body: Div, l: &Layout, t: &Waffle) -> Div {
         .flex_col()
         .min_w_0()
         .bg(t.paper)
-        .border_1()
+        .border_w(1.0)
         .border_color(t.rule)
         .rounded(px(10.0))
         .when(titled, |p| {
@@ -304,7 +306,7 @@ impl Row {
             .when(self.stack, |r| r.flex_col())
             .when(!self.stack && self.top, |r| r.items_start())
             .when(!self.stack && !self.top, |r| r.items_center())
-            .when(!self.last, |r| r.border_b_1().border_color(t.rule))
+            .when(!self.last, |r| r.border_b_w(1.0).border_color(t.rule))
             .when(self.indent, |r| r.ml(px(if l.compact() { 14.0 } else { 22.0 })))
             .when(self.dim, |r| r.opacity(0.45))
             .child(words)
@@ -337,7 +339,7 @@ pub fn reset_zone(area: &str, what: &str, reset: impl IntoElement, l: &Layout, t
         .when(compact, |z| z.flex_col())
         .when(!compact, |z| z.items_center().py(px(16.0)).px(px(20.0)))
         .when(compact, |z| z.p(px(14.0)))
-        .border_1()
+        .border_w(1.0)
         .border_dashed()
         .border_color(t.faint)
         .rounded(px(10.0))

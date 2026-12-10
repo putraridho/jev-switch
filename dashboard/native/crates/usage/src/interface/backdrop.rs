@@ -12,7 +12,8 @@ use depth::domain::points::{Lens, RingRule};
 use depth::domain::seed::Seeded;
 use depth::domain::vec3::Vec3;
 use depth::interface::stage::{self, Stage};
-use gpui::{div, prelude::*, px, AnyElement, App, Entity, Hsla, Window};
+use gpui::{div, prelude::*, AnyElement, App, Entity, Hsla, Window};
+use waffle::px;
 use jev_usage_core::ipc::Snapshot;
 use waffle::{Mode, Waffle};
 

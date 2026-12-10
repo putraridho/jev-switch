@@ -3,7 +3,8 @@
 
 use std::rc::Rc;
 
-use gpui::{div, prelude::*, px, AnyElement, ClipboardItem, Div, FontWeight, SharedString, Stateful};
+use gpui::{div, prelude::*, AnyElement, ClipboardItem, Div, FontWeight, SharedString, Stateful};
+use waffle::px;
 use jev_usage_core::ipc::ProviderKey;
 use waffle::button::{button, icon_label_button, small_button, Look};
 use waffle::icon::Icon;
