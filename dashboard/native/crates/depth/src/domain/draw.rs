@@ -157,6 +157,19 @@ impl DrawList {
         self.blend.contains(&Blend::Add)
     }
 
+    /// Moves every dot of `other` onto the end of this list (blends and lifts as they are),
+    /// leaving `other` empty with its memory kept. Labels stay where they are.
+    pub fn append(&mut self, other: &mut DrawList) {
+        self.x.append(&mut other.x);
+        self.y.append(&mut other.y);
+        self.size.append(&mut other.size);
+        self.alpha.append(&mut other.alpha);
+        self.stroke.append(&mut other.stroke);
+        self.ink.append(&mut other.ink);
+        self.mark.append(&mut other.mark);
+        self.blend.append(&mut other.blend);
+    }
+
     /// Adds a label.
     pub fn text(&mut self, text: Text) {
         self.texts.push(text);
@@ -166,6 +179,17 @@ impl DrawList {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn append_moves_the_dots_in_order() {
+        let (mut a, mut b) = (DrawList::default(), DrawList::default());
+        a.dot(1.0, 0.0, 1.0, 1.0, 0, Mark::Square, 0.0);
+        b.set_blend(Blend::Add);
+        b.dot(2.0, 0.0, 1.0, 1.0, 1, Mark::Disc, 0.0);
+        a.append(&mut b);
+        assert_eq!((a.x.clone(), a.blend.clone(), a.ink.clone()), (vec![1.0, 2.0], vec![Blend::Over, Blend::Add], vec![0, 1]));
+        assert!(b.is_empty());
+    }
 
     #[test]
     fn clear_keeps_memory() {

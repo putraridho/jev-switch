@@ -174,6 +174,15 @@ pub fn pause(cx: &mut App, paused: bool) {
     }
 }
 
+/// Opens `keymap.json` in the default app, making it first (with a commented header) when it
+/// does not exist. Says what went wrong, in a sentence, when it cannot.
+pub fn open_file(cx: &mut App) -> Result<(), String> {
+    let store = cx.try_global::<Live>().and_then(|live| live.store.clone()).ok_or_else(|| "There is no place to keep a keymap file here.".to_owned())?;
+    let path = store.editable().map_err(|error| format!("keymap.json could not be made: {error}"))?;
+    cx.open_url(&format!("file://{}", path.display()));
+    Ok(())
+}
+
 /// What in `keymap.json` could not be used.
 pub fn problems(cx: &App) -> &[String] {
     cx.try_global::<Live>().map_or(&[], |live| &live.problems)

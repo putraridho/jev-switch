@@ -147,3 +147,5 @@ setup-signin-dark | --sample --theme dark --settings providers-card-signin --siz
 setup-key-dark | --sample --theme dark --settings providers-card-key --size 332x460
 setup-ready-dark | --sample --theme dark --settings providers-card-ready --size 332x460
 setup-ready-light | --sample --theme light --settings providers-card-ready --size 332x460
+chat-question-wide-light | --chat question --theme light --size 1280x800
+chat-question-compact-light | --chat question --theme light --size 360x760

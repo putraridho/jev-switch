@@ -3,3 +3,4 @@
 pub mod palette;
 pub mod ports;
 pub mod sheet;
+pub mod welcome;

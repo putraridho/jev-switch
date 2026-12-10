@@ -21,6 +21,10 @@ pub trait KeymapStore: Send + Sync {
     /// Keeps `keymap`'s changes from the defaults. On failure nothing changes.
     fn save(&self, keymap: &Keymap) -> std::io::Result<()>;
 
+    /// Where the stored changes can be edited by hand, making the file when there is none (with
+    /// a header that says how it reads).
+    fn editable(&self) -> std::io::Result<std::path::PathBuf>;
+
     /// A token that differs whenever the stored changes do (a file's modified time), cheap
     /// enough to ask every second.
     fn stamp(&self) -> Option<u128>;

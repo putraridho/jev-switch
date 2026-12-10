@@ -38,7 +38,7 @@ pub struct Stage<S: Scene> {
     still_at: f32,
     force_still: bool,
     timing: Timing,
-    sums: (Duration, Duration),
+    sums: (Duration, Duration, Duration),
     stats: bool,
     /// The shortest time between two frames, when the scene should not run at the display's
     /// rate (a slow turn needs 30 a second, not 120).
@@ -63,7 +63,7 @@ impl<S: Scene> Stage<S> {
             still_at,
             force_still: false,
             timing: Timing::default(),
-            sums: (Duration::ZERO, Duration::ZERO),
+            sums: (Duration::ZERO, Duration::ZERO, Duration::ZERO),
             stats: std::env::var_os("FLASHBOARD_DEPTH_STATS").is_some(),
             interval: None,
             waiting: false,
@@ -127,7 +127,9 @@ impl<S: Scene> Stage<S> {
             let mut measure = self.painter.measure(window);
             self.scene.draw(frame, &mut measure, &mut self.list);
         }
+        let lit = Instant::now();
         self.light.run(&mut self.list, self.painter.rgb(), self.ground, frame.width, frame.height);
+        self.sums.2 += lit.elapsed();
         self.sums.0 += started.elapsed();
     }
 
@@ -144,7 +146,7 @@ impl<S: Scene> Stage<S> {
         self.timing.paint = self.sums.1 / n;
         if self.stats && self.timing.frames.is_multiple_of(20) {
             let t = self.timing;
-            eprintln!("depth: {} frames, {} dots, draw {:?}, paint {:?} (means)", t.frames, t.dots, t.draw, t.paint);
+            eprintln!("depth: {} frames, {} dots ({} culled), draw {:?} (light {:?}), paint {:?} (means)", t.frames, t.dots, self.painter.culled(), t.draw, self.sums.2 / n, t.paint);
         }
     }
 }

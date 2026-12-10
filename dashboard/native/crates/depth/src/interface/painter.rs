@@ -13,8 +13,11 @@ use gpui::{
 };
 use waffle::theme::face;
 
-use crate::application::Measure;
+use crate::application::{parallel, Measure};
 use crate::domain::draw::{Blend, DrawList, Face, Mark};
+
+/// The opacity under which a dot cannot change a pixel (half a step of an 8-bit channel).
+const FAINT: f32 = 1.0 / 512.0;
 
 /// The most labels kept shaped between frames (a scene has a dozen).
 const SHAPED_CAP: usize = 64;
@@ -34,18 +37,26 @@ pub struct Painter {
     rgb: Vec<[f32; 3]>,
     shaped: Vec<(TextKey, ShapedLine)>,
     widths: Vec<(Arc<str>, Face, u32, f32)>,
+    culled: usize,
+    /// The last frame's dots, ready for GPUI; kept so a frame allocates nothing.
+    prepared: Vec<Prepared>,
 }
 
 impl Painter {
     /// A painter for `palette` (a draw list's `ink` indexes it).
     pub fn new(palette: Vec<Hsla>) -> Self {
         let rgb = palette.iter().map(|&c| to_rgb(c)).collect();
-        Self { palette, rgb, shaped: Vec::new(), widths: Vec::new() }
+        Self { palette, rgb, shaped: Vec::new(), widths: Vec::new(), culled: 0, prepared: Vec::new() }
     }
 
     /// The palette as red, green, blue (0 to 1), for the light pass.
     pub fn rgb(&self) -> &[[f32; 3]] {
         &self.rgb
+    }
+
+    /// How many dots the last [`Self::paint`] skipped (off the canvas or too faint to show).
+    pub fn culled(&self) -> usize {
+        self.culled
     }
 
     /// Changes the palette (a theme change).
@@ -57,48 +68,47 @@ impl Painter {
         }
     }
 
-    /// Paints `list` with its (0, 0) at `origin`.
+    /// Paints `list` with its (0, 0) at `origin`. The quads are worked out first, on as many
+    /// threads as the list is worth; only handing them to GPUI is left to this thread.
     pub fn paint(&mut self, list: &DrawList, origin: Point<Pixels>, window: &mut Window, cx: &mut App) {
-        let scale = window.scale_factor();
-        let device = 1.0 / scale;
-        let (ox, oy) = (f32::from(origin.x), f32::from(origin.y));
+        let clip = window.content_mask().bounds;
+        let frame = Frame {
+            palette: &self.palette,
+            rgb: &self.rgb,
+            scale: window.scale_factor(),
+            origin: (f32::from(origin.x), f32::from(origin.y)),
+            clip: (f32::from(clip.origin.x), f32::from(clip.origin.y), f32::from(clip.right()), f32::from(clip.bottom())),
+        };
+        self.prepared.clear();
+        self.prepared.resize(list.len(), Prepared::SKIP);
+        parallel::each_run(&mut self.prepared, |start, run| prepare(&frame, list, start, run));
         let transparent = Hsla::transparent_black();
-        let lifted = list.lift.len() == list.len();
-        for i in 0..list.len() {
-            let Some(&base) = self.palette.get(list.ink[i] as usize) else { continue };
-            let base = match (lifted, list.blend[i]) {
-                (true, Blend::Add) => lift(self.rgb[list.ink[i] as usize], list.lift[i]),
-                _ => base,
-            };
-            let (cx_, cy_, s) = (ox + list.x[i], oy + list.y[i], list.size[i]);
-            let mut alpha = list.alpha[i];
-            match list.mark[i] {
-                Mark::Ring => {
-                    let (b, w) = snapped(cx_, cy_, s, scale);
-                    let line = (list.stroke[i] * scale).max(0.01);
-                    let drawn = line.round().max(1.0);
-                    alpha *= (line / drawn).min(1.0) * coverage(s * scale, w);
-                    let r = px(s / 2.0);
-                    window.paint_quad(quad(b, r, transparent, px(drawn * device), with_alpha(base, alpha), BorderStyle::Solid));
-                }
-                Mark::Triangle => {
-                    let mut path = PathBuilder::fill();
-                    path.move_to(point(px(cx_), px(cy_ - 1.2 * s)));
-                    path.line_to(point(px(cx_ + 1.1 * s), px(cy_ + 0.8 * s)));
-                    path.line_to(point(px(cx_ - 1.1 * s), px(cy_ + 0.8 * s)));
-                    path.close();
-                    if let Ok(path) = path.build() {
-                        window.paint_path(path, with_alpha(base, alpha));
+        let mut culled = 0usize;
+        // One layer: the dots share one place in GPUI's draw order and are drawn in the order
+        // they were painted, so GPUI does not work out each dot's order against all the others
+        // (the bulk of a quad's cost; a field of tens of thousands of dots is what layers are for).
+        window.paint_layer(|window| {
+            for prepared in &self.prepared {
+                match prepared.kind {
+                    Kind::Skip => culled += 1,
+                    Kind::Fill => window.paint_quad(quad(prepared.bounds, prepared.radius, prepared.color, px(0.0), transparent, BorderStyle::Solid)),
+                    Kind::Ring => window.paint_quad(quad(prepared.bounds, prepared.radius, transparent, prepared.border, prepared.color, BorderStyle::Solid)),
+                    Kind::Triangle => {
+                        // `bounds` holds the centre and the size of the mark.
+                        let (cx_, cy_, s) = (f32::from(prepared.bounds.origin.x), f32::from(prepared.bounds.origin.y), f32::from(prepared.bounds.size.width));
+                        let mut path = PathBuilder::fill();
+                        path.move_to(point(px(cx_), px(cy_ - 1.2 * s)));
+                        path.line_to(point(px(cx_ + 1.1 * s), px(cy_ + 0.8 * s)));
+                        path.line_to(point(px(cx_ - 1.1 * s), px(cy_ + 0.8 * s)));
+                        path.close();
+                        if let Ok(path) = path.build() {
+                            window.paint_path(path, prepared.color);
+                        }
                     }
                 }
-                mark => {
-                    let (b, w) = snapped(cx_, cy_, s, scale);
-                    alpha *= coverage(s * scale, w);
-                    let r = if mark == Mark::Disc && w > 1.5 { px(w * device / 2.0) } else { px(0.0) };
-                    window.paint_quad(quad(b, r, with_alpha(base, alpha), px(0.0), transparent, BorderStyle::Solid));
-                }
             }
-        }
+        });
+        self.culled = culled;
         for t in &list.texts {
             let Some(&base) = self.palette.get(t.ink as usize) else { continue };
             let color = with_alpha(base, t.alpha);
@@ -115,7 +125,7 @@ impl Painter {
                 }
             };
             let height = line.ascent + line.descent;
-            let at = point(px(ox + t.x), px(oy + t.y) - line.ascent);
+            let at = point(px(frame.origin.0 + t.x), px(frame.origin.1 + t.y) - line.ascent);
             // A paint error only means a glyph could not be rasterised; the frame goes on.
             line.paint(at, height, TextAlign::Left, None, window, cx).ok();
         }
@@ -145,6 +155,87 @@ impl Measure for Measurer<'_> {
         }
         widths.push((Arc::from(text), face, bits, w));
         w
+    }
+}
+
+/// What a frame's dots are worked out against.
+struct Frame<'a> {
+    palette: &'a [Hsla],
+    rgb: &'a [[f32; 3]],
+    /// Device pixels per logical pixel.
+    scale: f32,
+    /// Where the list's (0, 0) is.
+    origin: (f32, f32),
+    /// The canvas's box: left, top, right, bottom.
+    clip: (f32, f32, f32, f32),
+}
+
+/// What a dot is painted as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    /// Nothing: off the canvas, too faint, or no colour.
+    Skip,
+    /// A filled quad (square or disc).
+    Fill,
+    /// A ring: a border and no fill.
+    Ring,
+    /// Waffle's failure mark, a path.
+    Triangle,
+}
+
+/// One dot, ready for GPUI.
+#[derive(Clone, Copy, Debug)]
+struct Prepared {
+    kind: Kind,
+    bounds: Bounds<Pixels>,
+    radius: Pixels,
+    border: Pixels,
+    /// The fill, or the ring's colour.
+    color: Hsla,
+}
+
+impl Prepared {
+    const SKIP: Self = Self { kind: Kind::Skip, bounds: Bounds { origin: Point { x: Pixels::ZERO, y: Pixels::ZERO }, size: gpui::Size { width: Pixels::ZERO, height: Pixels::ZERO } }, radius: Pixels::ZERO, border: Pixels::ZERO, color: Hsla { h: 0.0, s: 0.0, l: 0.0, a: 0.0 } };
+}
+
+/// Works out dots `start..start + out.len()` of `list` into `out`. Pure.
+fn prepare(frame: &Frame, list: &DrawList, start: usize, out: &mut [Prepared]) {
+    let (scale, (ox, oy), (left, top, right, bottom)) = (frame.scale, frame.origin, frame.clip);
+    let device = 1.0 / scale;
+    let lifted = list.lift.len() == list.len();
+    for (k, slot) in out.iter_mut().enumerate() {
+        let i = start + k;
+        let Some(&base) = frame.palette.get(list.ink[i] as usize) else { continue };
+        let base = match (lifted, list.blend[i]) {
+            (true, Blend::Add) => lift(frame.rgb[list.ink[i] as usize], list.lift[i]),
+            _ => base,
+        };
+        let (x, y, s) = (ox + list.x[i], oy + list.y[i], list.size[i]);
+        let mut alpha = list.alpha[i];
+        // Off the canvas, or too faint to change one 8-bit channel: not worth a quad.
+        let reach = s + list.stroke[i];
+        if alpha < FAINT || x + reach < left || x - reach > right || y + reach < top || y - reach > bottom {
+            continue;
+        }
+        match list.mark[i] {
+            Mark::Ring => {
+                let (bounds, w) = snapped(x, y, s, scale);
+                let line = (list.stroke[i] * scale).max(0.01);
+                let drawn = line.round().max(1.0);
+                alpha *= (line / drawn).min(1.0) * coverage(s * scale, w);
+                *slot = Prepared { kind: Kind::Ring, bounds, radius: px(s / 2.0), border: px(drawn * device), color: with_alpha(base, alpha) };
+            }
+            Mark::Triangle => {
+                let bounds = Bounds { origin: point(px(x), px(y)), size: size(px(s), px(s)) };
+                *slot = Prepared { kind: Kind::Triangle, bounds, radius: px(0.0), border: px(0.0), color: with_alpha(base, alpha) };
+            }
+            mark => {
+                let (bounds, w) = snapped(x, y, s, scale);
+                alpha *= coverage(s * scale, w);
+                let radius = if mark == Mark::Disc && w > 1.5 { px(w * device / 2.0) } else { px(0.0) };
+                *slot = Prepared { kind: Kind::Fill, bounds, radius, border: px(0.0), color: with_alpha(base, alpha) };
+            }
+        }
     }
 }
 
@@ -221,6 +312,43 @@ fn pack(c: Hsla) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn frame<'a>(palette: &'a [Hsla], rgb: &'a [[f32; 3]]) -> Frame<'a> {
+        Frame { palette, rgb, scale: 1.0, origin: (0.0, 0.0), clip: (0.0, 0.0, 100.0, 100.0) }
+    }
+
+    #[test]
+    fn faint_and_off_canvas_dots_are_skipped_and_the_rest_filled() {
+        let palette = [Hsla::black()];
+        let rgb = [[0.0; 3]];
+        let mut list = DrawList::default();
+        list.dot(50.0, 50.0, 2.0, 0.5, 0, Mark::Disc, 0.0); // shown
+        list.dot(50.0, 50.0, 2.0, 0.001, 0, Mark::Disc, 0.0); // too faint
+        list.dot(500.0, 50.0, 2.0, 0.5, 0, Mark::Disc, 0.0); // off the canvas
+        list.dot(60.0, 60.0, 8.0, 0.5, 0, Mark::Ring, 1.0); // a ring
+        let mut out = vec![Prepared::SKIP; list.len()];
+        prepare(&frame(&palette, &rgb), &list, 0, &mut out);
+        assert_eq!(out.iter().map(|p| p.kind).collect::<Vec<_>>(), [Kind::Fill, Kind::Skip, Kind::Skip, Kind::Ring]);
+    }
+
+    #[test]
+    fn working_out_two_halves_is_working_out_the_whole() {
+        let palette = [Hsla::black()];
+        let rgb = [[0.0; 3]];
+        let mut list = DrawList::default();
+        for i in 0..40 {
+            list.dot(i as f32 * 2.5, 30.0 + i as f32, 0.4 + i as f32 * 0.1, 0.05 + i as f32 * 0.02, 0, Mark::Square, 0.0);
+        }
+        let f = frame(&palette, &rgb);
+        let mut whole = vec![Prepared::SKIP; 40];
+        prepare(&f, &list, 0, &mut whole);
+        let mut halves = vec![Prepared::SKIP; 40];
+        let (a, b) = halves.split_at_mut(17);
+        prepare(&f, &list, 0, a);
+        prepare(&f, &list, 17, b);
+        let key = |p: &Prepared| (p.kind, f32::from(p.bounds.origin.x), f32::from(p.bounds.size.width), p.color.a);
+        assert_eq!(whole.iter().map(key).collect::<Vec<_>>(), halves.iter().map(key).collect::<Vec<_>>());
+    }
 
     #[test]
     fn tiny_dots_keep_their_coverage() {

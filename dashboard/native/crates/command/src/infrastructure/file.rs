@@ -42,12 +42,28 @@ struct Section {
     bindings: BTreeMap<String, Option<Target>>,
 }
 
+/// The comment lines `keymap.json` starts with (the file allows `//` lines).
+const HEADER: &str = "// Flashboard keymap. Each section is a key context (leave it out for every screen) and the keys it changes.\n\
+// A key mapped to a command name binds it; a key mapped to null frees a default. `secondary-` is Mod:\n\
+// the Command key on a Mac, Ctrl on Windows and Linux. Settings > Keyboard lists every command name.\n\
+// Example: [{ \"context\": \"Agents\", \"bindings\": { \"j\": null, \"n\": \"agents::SelectNext\" } }]\n";
+
+/// `text` without its `//` comment lines.
+fn without_comments(text: &str) -> String {
+    let mut kept = String::with_capacity(text.len());
+    for line in text.lines().filter(|line| !line.trim_start().starts_with("//")) {
+        kept.push_str(line);
+        kept.push('\n');
+    }
+    kept
+}
+
 /// Reads `text` over the defaults of `platform`. A broken file leaves the defaults and says
 /// so; a broken line leaves the rest.
 pub fn parse(text: &str, platform: Platform) -> Loaded {
     let mut keymap = Keymap::defaults(platform);
     let mut problems = Vec::new();
-    let sections: Vec<Section> = match serde_json::from_str(text) {
+    let sections: Vec<Section> = match serde_json::from_str(&without_comments(text)) {
         Ok(sections) => sections,
         Err(error) => {
             problems.push(format!("keymap.json is not a list of sections: {error}"));
@@ -87,7 +103,8 @@ pub fn render(keymap: &Keymap) -> String {
     }
     let sections: Vec<Section> =
         sections.into_iter().map(|(context, bindings)| Section { context: context.map(str::to_owned), bindings }).collect();
-    let mut text = serde_json::to_string_pretty(&sections).unwrap_or_else(|_| "[]".to_owned());
+    let mut text = String::from(HEADER);
+    text.push_str(&serde_json::to_string_pretty(&sections).unwrap_or_else(|_| "[]".to_owned()));
     text.push('\n');
     text
 }
@@ -107,6 +124,18 @@ impl KeymapFile {
     /// Where the file is.
     pub fn path(&self) -> &std::path::Path {
         &self.path
+    }
+
+    /// Makes sure there is a file to open: a missing one is created with its commented header
+    /// and no changes. Says where it is.
+    pub fn ensure(&self) -> std::io::Result<PathBuf> {
+        if !self.path.exists() {
+            if let Some(folder) = self.path.parent() {
+                std::fs::create_dir_all(folder)?;
+            }
+            std::fs::write(&self.path, format!("{HEADER}[]\n"))?;
+        }
+        Ok(self.path.clone())
     }
 }
 
@@ -129,6 +158,10 @@ impl KeymapStore for KeymapFile {
         let temporary = self.path.with_extension("json.tmp");
         std::fs::write(&temporary, render(keymap))?;
         std::fs::rename(&temporary, &self.path)
+    }
+
+    fn editable(&self) -> std::io::Result<PathBuf> {
+        self.ensure()
     }
 
     fn stamp(&self) -> Option<u128> {
@@ -177,6 +210,22 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_file_is_made_with_its_header_and_reads_as_the_defaults() {
+        let folder = std::env::temp_dir().join(format!("flashboard-keymap-{}", std::process::id()));
+        let file = KeymapFile::new(folder.join("keymap.json"), LINUX);
+        let path = file.ensure().expect("created");
+        let text = std::fs::read_to_string(&path).expect("written");
+        assert!(text.starts_with("// Flashboard keymap"));
+        let loaded = file.load();
+        assert!(loaded.problems.is_empty() && loaded.keymap.changes().is_empty(), "{:?}", loaded.problems);
+        // Asking again leaves a file the person has edited alone.
+        std::fs::write(&path, "// mine\n[]\n").expect("edited");
+        file.ensure().expect("exists");
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "// mine\n[]\n");
+        std::fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
     fn a_file_that_is_not_json_leaves_the_defaults_and_says_so() {
         let loaded = parse("{ nope", LINUX);
         assert_eq!(loaded.problems.len(), 1);
@@ -192,7 +241,7 @@ mod tests {
         let back = parse(&text, LINUX);
         assert!(back.problems.is_empty(), "{:?}", back.problems);
         assert_eq!(back.keymap.changes(), keymap.changes());
-        assert_eq!(render(&Keymap::defaults(LINUX)), "[]\n");
+        assert_eq!(render(&Keymap::defaults(LINUX)), format!("{HEADER}[]\n"));
     }
 
     #[test]

@@ -9,22 +9,38 @@ use std::sync::Arc;
 
 use command::application::palette::{commands, Entry, Goal, Mode, Section};
 use command::application::ports::KeymapStore;
+use command::application::welcome::{greeting, Greeted};
 use command::infrastructure::file::KeymapFile;
+use command::infrastructure::greeted::GreetedFile;
 use command::interface::cheatsheet::{Cheatsheet, CheatsheetEvent};
 use command::interface::palette::{Cheatsheet as ShowCheatsheet, GoTo, OpenPalette, Palette, PaletteEvent, Recent};
 use command::Platform;
+use jev_usage_core::ipc::ProviderKey;
 use flashboard_settings::domain::page::{Group as SettingsGroup, Page as SettingsPage};
 use gpui::{prelude::*, AnyElement, App, Context, Div, Entity, FocusHandle, Focusable, Global, Window};
 
 use crate::nav::{Page, Section as Body};
 use crate::shell::Shell;
+use crate::zoom::{self, Step};
 
 #[allow(clippy::disallowed_types, missing_docs)]
 mod keys {
     use gpui::actions;
 
-    actions!(flashboard, [GoUsage, GoChat, GoAgents, GoSettings, NewSession, Back, Forward, NextRegion, PreviousRegion, RefreshUsage]);
+    actions!(
+        flashboard,
+        [GoUsage, GoChat, GoAgents, GoSettings, NewSession, Back, Forward, NextRegion, PreviousRegion, RefreshUsage, ToggleSideList, ZoomIn, ZoomOut, ZoomReset]
+    );
 }
+
+/// Usage's single keys: a provider's page (`1` to `5`, in `ProviderKey::ALL` order).
+#[allow(clippy::disallowed_types, missing_docs)]
+mod usage_keys {
+    use gpui::actions;
+
+    actions!(usage, [OpenProvider1, OpenProvider2, OpenProvider3, OpenProvider4, OpenProvider5]);
+}
+use usage_keys::*;
 pub use keys::*;
 
 /// The keys that are not commands: text editing, menus, the palette's arrows, and each page's
@@ -111,7 +127,8 @@ impl Shell {
         match self.section {
             Body::Monitor => vec![AGENTS, APPROVAL_CARD],
             Body::Settings => vec![SETTINGS],
-            Body::Chat | Body::Usage => Vec::new(),
+            Body::Chat => vec!["Chat"],
+            Body::Usage => Vec::new(),
         }
     }
 
@@ -265,6 +282,30 @@ impl Shell {
         }
     }
 
+    /// Mod B: the side list of the screen on show (Chat's sessions, the agents rail).
+    fn toggle_side_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.section {
+            Body::Chat => self.chat.update(cx, |chat, cx| chat.toggle_side_list(window, cx)),
+            Body::Monitor => self.agents.update(cx, |agents, cx| agents.toggle_rail(cx)),
+            Body::Usage | Body::Settings => {}
+        }
+    }
+
+    /// Mod +, Mod −, Mod 0: the saved zoom steps and every window follows; a toast says where
+    /// it landed.
+    fn zoom(&mut self, step: Step, cx: &mut Context<Self>) {
+        let ports = crate::window::ports(cx);
+        let percent = zoom::apply(cx, &ports, step);
+        self.say(zoom::words(percent), cx);
+    }
+
+    /// Usage's `1` to `5`: the `nth` provider's page.
+    fn open_provider(&mut self, nth: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(provider) = ProviderKey::ALL.get(nth).copied() else { return };
+        self.open(Page::Usage, window, cx);
+        self.usage.update(cx, |usage, cx| usage.open(provider, window, cx));
+    }
+
     /// Opens what a design frame asked for.
     pub(crate) fn open_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(layer) = cx.try_global::<Frame>().and_then(|frame| frame.layer.clone()) else {
@@ -312,4 +353,52 @@ pub fn attach(root: Div, cx: &mut Context<Shell>) -> Div {
     .on_action(cx.listener(|shell, _: &NextRegion, window, cx| shell.next_region(window, cx)))
     .on_action(cx.listener(|shell, _: &PreviousRegion, window, cx| shell.next_region(window, cx)))
     .on_action(cx.listener(|shell, _: &RefreshUsage, _, cx| shell.usage.read(cx).refresh_all()))
+    .on_action(cx.listener(|shell, _: &ToggleSideList, window, cx| shell.toggle_side_list(window, cx)))
+    .on_action(cx.listener(|shell, _: &ZoomIn, _, cx| shell.zoom(Step::In, cx)))
+    .on_action(cx.listener(|shell, _: &ZoomOut, _, cx| shell.zoom(Step::Out, cx)))
+    .on_action(cx.listener(|shell, _: &ZoomReset, _, cx| shell.zoom(Step::Reset, cx)))
+    .on_action(cx.listener(|shell, _: &OpenProvider1, window, cx| shell.open_provider(0, window, cx)))
+    .on_action(cx.listener(|shell, _: &OpenProvider2, window, cx| shell.open_provider(1, window, cx)))
+    .on_action(cx.listener(|shell, _: &OpenProvider3, window, cx| shell.open_provider(2, window, cx)))
+    .on_action(cx.listener(|shell, _: &OpenProvider4, window, cx| shell.open_provider(3, window, cx)))
+    .on_action(cx.listener(|shell, _: &OpenProvider5, window, cx| shell.open_provider(4, window, cx)))
+}
+
+/// The first-launch toast's marker, held until the shell shows it.
+struct Greeting(Arc<dyn Greeted>);
+
+impl Global for Greeting {}
+
+/// Arranges the one toast about keys for the first launch of a live app ("Ctrl K for every
+/// command, ? for keys"): the next shell made shows it once.
+pub fn greet(cx: &mut App) {
+    if let Some(folder) = jev_usage_io::wiring::app_dir() {
+        cx.set_global(Greeting(Arc::new(GreetedFile::new(folder.join("keyboard-greeting")))));
+    }
+}
+
+impl Shell {
+    /// Shows the first-launch greeting when it is arranged and has not been seen: the marker is
+    /// read and written off the UI thread.
+    pub(crate) fn greet_first(&mut self, cx: &mut Context<Self>) {
+        let Some(Greeting(greeted)) = cx.try_global::<Greeting>().map(|g| Greeting(Arc::clone(&g.0))) else { return };
+        cx.remove_global::<Greeting>();
+        cx.spawn(async move |shell, cx| {
+            let reader = Arc::clone(&greeted);
+            if cx.background_spawn(async move { reader.seen() }).await {
+                return;
+            }
+            let said = shell.update(cx, |shell, cx| match greeting(command::keymap(cx)) {
+                Some(words) => {
+                    shell.say(words, cx);
+                    true
+                }
+                None => false,
+            });
+            if said.unwrap_or(false) {
+                cx.background_spawn(async move { greeted.mark() }).await;
+            }
+        })
+        .detach();
+    }
 }

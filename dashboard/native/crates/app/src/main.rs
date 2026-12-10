@@ -25,6 +25,7 @@ use flashboard_agents::interface::screen::Start;
 use flashboard_chat::infrastructure::fixture::{ChatScenario, DesignChat};
 use std::sync::Arc;
 
+use flashboard_native::bench;
 use flashboard_native::instance::{self, Claim};
 use flashboard_native::keymap::{Frame, Layer};
 use flashboard_native::nav::Page;
@@ -39,7 +40,7 @@ use jev_usage_core::ipc::ProviderKey;
 use waffle::Mode;
 
 const USAGE: &str =
-    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat conversation|long|empty|streaming|failed|approval|approval-edit|attach-menu|attach-tray|attach-tray-four|attach-dropping|attach-sent|sessions|session-search|folder-picker|usage-sheet|turns|turns-open|turns-hover|turns-sheet] [--changes all|commit|uncommitted|pushed|notpushed] [--branch rail|pushed|clean|notgit] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics, + -detail on a Workspace page or -setup-install|signin|key|ready on providers] [--size <w>x<h>] [--palette <query>|_] [--cheatsheet on] [--platform mac|windows|linux] [--hidden] [--tray-window] [--quit-confirm]";
+    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat conversation|long|empty|streaming|failed|approval|approval-edit|attach-menu|attach-tray|attach-tray-four|attach-dropping|attach-sent|sessions|session-search|folder-picker|usage-sheet|turns|turns-open|turns-hover|turns-sheet] [--changes all|commit|uncommitted|pushed|notpushed] [--branch rail|pushed|clean|notgit] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics, + -detail on a Workspace page or -setup-install|signin|key|ready on providers] [--size <w>x<h>] [--palette <query>|_] [--cheatsheet on] [--platform mac|windows|linux] [--hidden] [--tray-window] [--quit-confirm] [--bench-frames <n>]";
 
 fn main() {
     let mut mode = std::env::var("JEV_THEME").ok().as_deref().and_then(Mode::parse);
@@ -49,6 +50,7 @@ fn main() {
     let mut chat: Option<ChatScenario> = None;
     let (mut sheet, mut branch): (Option<changes::domain::scope::Scope>, Option<changes::infrastructure::fixture::Sample>) = (None, None);
     let (mut hidden, mut tray_window, mut quit_confirm) = (false, false, false);
+    let mut bench_frames: Option<usize> = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -68,11 +70,15 @@ fn main() {
                 quit_confirm = true;
                 continue;
             }
+            // Check for (or install) a newer release from the terminal, then exit.
+            "--check-update" => flashboard_native::updater::run_and_exit(false),
+            "--update" | "update" => flashboard_native::updater::run_and_exit(true),
             _ => {}
         }
         let value = args.next().unwrap_or_default();
         match (arg.as_str(), value.as_str()) {
             ("--theme", value) => mode = Mode::parse(value),
+            ("--bench-frames", value) => bench_frames = Some(value.parse().unwrap_or_else(|_| fail())),
             // The Changes sheet open over the page at the design's branch: all, commit,
             // uncommitted, pushed or notpushed; `--branch rail|pushed|clean|notgit` picks the
             // branch Chat's rail shows.
@@ -144,6 +150,13 @@ fn main() {
             _ => fail(),
         }
     }
+    // A launch from the desktop inherits the system's PATH only: take the login shell's, so
+    // the provider CLIs (claude, codex, agy, grok) are found. Still single-threaded here.
+    if sample.is_none() {
+        // Before any thread starts: no core dumps, umask 022, a panic that names no path.
+        jev_usage_io::hardening::apply();
+        jev_usage_io::login_path::adopt();
+    }
     // A second launch only knocks on the first and leaves, before any window or service
     // starts. Its arguments go nowhere.
     let knocks = match sample.is_none().then(instance::claim).flatten() {
@@ -188,6 +201,11 @@ fn main() {
             eprintln!("flashboard: no tray icon ({why})");
         }
         if live {
+            flashboard_native::exit::follow(cx, &handle);
+            flashboard_native::appearance::follow(cx, window::ports(cx));
+            flashboard_native::zoom::follow(cx, window::ports(cx));
+            flashboard_native::keymap::greet(cx);
+            jev_usage_io::diag::emit(jev_usage_io::diag::DiagEvent::Started);
             follow_knocks(cx, knocks);
             follow_chat(cx);
             follow_agents(cx);
@@ -203,6 +221,10 @@ fn main() {
             window::toggle_tray_window(cx, None);
         } else if !(hidden && tray::installed(cx)) {
             window::show(cx, None);
+        }
+        // The frame probe: draw this many frames as fast as possible, print p50/p95, quit.
+        if let Some(frames) = bench_frames {
+            bench::run(cx, frames);
         }
     });
 }

@@ -163,13 +163,35 @@ impl Waffle {
         vec![layer(self.shadow, 24.0, 64.0), layer(self.shadow_near, 2.0, 8.0)]
     }
 
-    /// The tokens for `window`: `mode` when the user chose one (`--theme`, `JEV_THEME`), else
-    /// the system's appearance.
+    /// The tokens for `window`: `mode` when it was forced (`--theme`, `JEV_THEME`), else the
+    /// theme chosen in Settings ([`choose`]), else the system's appearance.
     pub fn for_window(mode: Option<Mode>, window: &Window) -> Self {
-        Self::new(mode.unwrap_or(match window.appearance() {
+        Self::new(mode.or_else(chosen).unwrap_or(match window.appearance() {
             WindowAppearance::Dark | WindowAppearance::VibrantDark => Mode::Dark,
             WindowAppearance::Light | WindowAppearance::VibrantLight => Mode::Light,
         }))
+    }
+}
+
+/// The theme Settings chose: 0 follows the system, 1 is light, 2 is dark.
+static CHOSEN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Sets the theme every window follows when none was forced: `None` follows the system.
+pub fn choose(mode: Option<Mode>) {
+    let code = match mode {
+        None => 0,
+        Some(Mode::Light) => 1,
+        Some(Mode::Dark) => 2,
+    };
+    CHOSEN.store(code, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The theme Settings chose, `None` when it follows the system.
+pub fn chosen() -> Option<Mode> {
+    match CHOSEN.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => Some(Mode::Light),
+        2 => Some(Mode::Dark),
+        _ => None,
     }
 }
 

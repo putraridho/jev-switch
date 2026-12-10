@@ -15,6 +15,7 @@ use flashboard_chat::application::ports::ChatPorts;
 use flashboard_chat::infrastructure::fixture::{ChatScenario, DesignChat};
 use flashboard_chat::infrastructure::live::LiveChat;
 use flashboard_settings::application::ports::{SettingsPorts, System};
+use flashboard_settings::infrastructure::updates_live::{LiveStorage, LiveUpdates};
 use flashboard_usage::application::ports::UsagePorts;
 use flashboard_usage::infrastructure::fixture::{DesignTime, DesignUsage, Scenario};
 use flashboard_usage::infrastructure::live::{LiveUsage, SystemTime};
@@ -85,8 +86,11 @@ fn tray() -> Option<bool> {
     }
 }
 
+/// About's ports: looking for a newer release, and how big the history is.
+type About = (Arc<dyn flashboard_settings::application::updates::Updates>, Arc<dyn flashboard_settings::application::updates::Storage>);
+
 /// Settings' ports over a usage service `usage` (cloned per port) and its clock.
-fn settings<U>(usage: &U, time: Box<dyn flashboard_usage::application::ports::Time>, system: Box<dyn System>, workspace: flashboard_settings::application::workspace::WorkspacePorts, setup: flashboard_settings::application::setup::SetupPorts) -> SettingsPorts
+fn settings<U>(usage: &U, time: Box<dyn flashboard_usage::application::ports::Time>, system: Box<dyn System>, workspace: flashboard_settings::application::workspace::WorkspacePorts, setup: flashboard_settings::application::setup::SetupPorts, about: About) -> SettingsPorts
 where
     U: Clone
         + flashboard_usage::application::ports::UsageFeed
@@ -102,6 +106,8 @@ where
         system,
         workspace,
         setup,
+        updates: about.0,
+        storage: about.1,
     }
 }
 
@@ -119,7 +125,7 @@ impl Services {
             agent_changes: Box::new(|agent| changes_fixture::agent_ports(&agent.repo, &agent.title, &agent.provider)),
             first_sheet: None,
             // The design draws a desktop with a tray.
-            settings: settings(&usage, Box::new(DesignTime), Box::new(flashboard_settings::infrastructure::fixture::DesignSystem), flashboard_settings::application::workspace::WorkspacePorts::of(flashboard_settings::infrastructure::fixture::DesignWorkspace::new()), flashboard_settings::infrastructure::fixture::DesignSetup::ports()),
+            settings: settings(&usage, Box::new(DesignTime), Box::new(flashboard_settings::infrastructure::fixture::DesignSystem), flashboard_settings::application::workspace::WorkspacePorts::of(flashboard_settings::infrastructure::fixture::DesignWorkspace::new()), flashboard_settings::infrastructure::fixture::DesignSetup::ports(), flashboard_settings::infrastructure::fixture::DesignAbout::ports()),
             usage: UsagePorts {
                 feed: Box::new(usage.clone()),
                 actions: Rc::new(usage.clone()),
@@ -150,16 +156,18 @@ impl Services {
         let session = SessionLabel { title: "Chat".to_owned(), provider: "Claude".to_owned() };
         // One chat service: Chat drives it, and the agents monitor follows the same chats.
         let (chat, chat_service) = LiveChat::start(runtime, Some(&dir), Some(started.signal), Rc::new(usage.clone()));
+        // Quitting stops the chat's turns and the service.
+        crate::exit::arm(runtime.clone(), service.clone(), chat_service.clone());
         let agents = LiveAgents::start(jev_usage_io::engine_bridge::state_dir(), Some(Arc::new(ServiceChats::new(chat_service, runtime.clone()))));
         Some(Self {
             agents: Box::new(agents.clone()),
             control: Box::new(agents),
-            tray: crate::tray::TrayPorts::over(&usage, Box::new(SystemTime), Box::new(service)),
+            tray: crate::tray::TrayPorts::over(&usage, Box::new(SystemTime), Box::new(service.clone())),
             chat: chat.ports(),
             changes: changes_live::ports(&folder, session.clone()),
             agent_changes: Box::new(move |agent| (agent.repo == name).then(|| changes_live::ports(&folder_of, SessionLabel { title: agent.title.clone(), provider: agent.provider.clone() }))),
             first_sheet: None,
-            settings: settings(&usage, Box::new(SystemTime), Box::new(App { tray: tray() }), flashboard_settings::application::workspace::WorkspacePorts::of(flashboard_settings::infrastructure::chat_workspace::ChatWorkspace::here()), live_setup()),
+            settings: settings(&usage, Box::new(SystemTime), Box::new(App { tray: tray() }), flashboard_settings::application::workspace::WorkspacePorts::of(flashboard_settings::infrastructure::chat_workspace::ChatWorkspace::here()), live_setup(), (Arc::new(LiveUpdates::new(runtime.clone())), Arc::new(LiveStorage::new(service, runtime.clone())))),
             usage: UsagePorts {
                 feed: Box::new(usage.clone()),
                 actions: Rc::new(usage.clone()),

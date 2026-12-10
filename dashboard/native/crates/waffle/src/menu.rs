@@ -214,20 +214,17 @@ use keys::*;
 /// The key context of an open action menu.
 pub const CONTEXT: &str = "WaffleMenu";
 
-/// Binds the action menu's keys: arrows, Home, End, Enter or Space to choose, Escape or Tab
-/// to close.
+/// Binds the action menu's keys that are not commands: Home, End, Space to choose, Tab to
+/// close. The arrows, Enter and Escape are commands of the keymap (`flashboard-command`'s
+/// catalog, group Pickers), so they can be remapped.
 pub fn bind_keys(cx: &mut gpui::App) {
     let c = Some(CONTEXT);
     cx.bind_keys([
-        gpui::KeyBinding::new("down", Next, c),
-        gpui::KeyBinding::new("up", Previous, c),
         gpui::KeyBinding::new("home", First, c),
         gpui::KeyBinding::new("end", Last, c),
         gpui::KeyBinding::new("pageup", First, c),
         gpui::KeyBinding::new("pagedown", Last, c),
-        gpui::KeyBinding::new("enter", Choose, c),
         gpui::KeyBinding::new("space", Choose, c),
-        gpui::KeyBinding::new("escape", Dismiss, c),
         gpui::KeyBinding::new("tab", Dismiss, c),
     ]);
 }

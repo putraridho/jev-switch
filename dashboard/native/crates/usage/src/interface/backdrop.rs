@@ -171,7 +171,7 @@ pub fn backdrop(snapshot: Option<&Snapshot>, t: &Waffle, window: &mut Window, cx
     let stage = match existing {
         Some(stage) => stage,
         None => {
-            let created = cx.new(|_| Stage::new(Backdrop::new(heat, dark), palette(t), t.paper, STILL_AT));
+            let created = cx.new(|_| Stage::new(Backdrop::new(heat, dark), palette(t), t.paper, STILL_AT).at_most(depth::application::AMBIENT_FPS));
             holder.update(cx, |h, _| *h = Some(created.clone()));
             created
         }

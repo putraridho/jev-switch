@@ -210,6 +210,8 @@ pub fn show(cx: &mut App, target: Option<Target>) {
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             app_id: Some(APP_ID.to_owned()),
+            titlebar: Some(gpui::TitlebarOptions { title: Some("Flashboard".into()), ..Default::default() }),
+            window_min_size: Some(gpui::size(px(MIN_SIZE.0), px(MIN_SIZE.1))),
             ..Default::default()
         },
         move |window, cx| {
@@ -222,6 +224,12 @@ pub fn show(cx: &mut App, target: Option<Target>) {
                 if let Some(request) = cx.global_mut::<Flashboard>().first_sheet.take() {
                     shell.show_changes(request, window, cx);
                 }
+            });
+            // How long the window took to draw its first frame (the smoke test's budget).
+            let began = std::time::Instant::now();
+            window.on_next_frame(move |_, _| {
+                let took_ms = u32::try_from(began.elapsed().as_millis()).unwrap_or(u32::MAX);
+                jev_usage_io::diag::emit(jev_usage_io::diag::DiagEvent::WindowReady { took_ms });
             });
             window.on_window_should_close(cx, close_requested);
             let flashboard = cx.global_mut::<Flashboard>();
@@ -265,6 +273,9 @@ fn close_requested(window: &mut Window, cx: &mut App) -> bool {
     }
     true
 }
+
+/// The smallest the main window goes (the narrowest class the pages lay out for).
+const MIN_SIZE: (f32, f32) = (320.0, 400.0);
 
 /// The tray window's gap to the screen's edge and to the icon.
 const EDGE: f32 = 8.0;

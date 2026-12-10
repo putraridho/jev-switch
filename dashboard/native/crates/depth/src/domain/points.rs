@@ -110,10 +110,16 @@ impl Lens {
 
     /// Projects every dot of `pts` into `out`, in order.
     pub fn render(&self, pts: &Points, out: &mut DrawList) {
+        self.render_range(pts, 0..pts.len(), out);
+    }
+
+    /// Projects the dots `range` of `pts` into `out`, in order: a part of [`Lens::render`],
+    /// so parts can be projected side by side and joined.
+    pub fn render_range(&self, pts: &Points, range: std::ops::Range<usize>, out: &mut DrawList) {
         let c = &self.camera;
         let (ex, ey, ez) = (c.eye.x, c.eye.y, c.eye.z);
         let (f, r, u) = (c.forward, c.right, c.up);
-        for i in 0..pts.len() {
+        for i in range {
             let (dx, dy, dz) = (pts.x[i] - ex, pts.y[i] - ey, pts.z[i] - ez);
             let z = dx * f.x + dy * f.y + dz * f.z;
             if z < NEAR {

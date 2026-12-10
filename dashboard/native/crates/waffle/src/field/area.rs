@@ -145,6 +145,11 @@ impl TextArea {
         self.lines.is_blank()
     }
 
+    /// Some of the text is selected (Ctrl C copies it rather than stopping a turn).
+    pub fn has_selection(&self) -> bool {
+        !self.lines.selection_text().is_empty()
+    }
+
     /// Replaces the text, the caret at its end (emits [`FieldEvent::Changed`] when it differs).
     pub fn set_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.lines.text() != text {

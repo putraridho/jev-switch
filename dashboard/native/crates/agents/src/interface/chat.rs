@@ -151,7 +151,7 @@ pub fn peek(monitor: &Monitor, agent: &Agent, branch: Option<&changes::domain::b
                         cx.notify();
                     },
                 )))
-                .child(button("peek-close", "Close", Some("Esc"), Look::Default, t).on_click(cx.listener(
+                .child(button("peek-close", "Close", command::hint(cx, id::CLOSE_PEEK).as_deref(), Look::Default, t).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.monitor.close_peek();
                         cx.notify();

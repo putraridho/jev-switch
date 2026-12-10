@@ -88,6 +88,8 @@ pub struct AgentsScreen {
     changes_of: Option<ChangesFor>,
     /// The branch each peeked agent works on, kept current while it is in view.
     branches: HashMap<AgentId, (ChangesPorts, Entity<BranchWatch>)>,
+    /// The rail is hidden (Mod B), the peek takes its room.
+    rail_hidden: bool,
 }
 
 /// The Changes ports of the folder an agent works in, if it is a place git can be read.
@@ -146,6 +148,7 @@ impl AgentsScreen {
             settled: None,
             changes_of: None,
             branches: HashMap::new(),
+            rail_hidden: false,
         }
     }
 
@@ -225,6 +228,12 @@ impl AgentsScreen {
     /// Runs `id` again on Auto.
     pub fn retry(&mut self, id: AgentId) {
         self.monitor.retry(id, self.control.as_mut(), self.source.as_ref());
+    }
+
+    /// Shows or hides the agents rail (Mod B).
+    pub fn toggle_rail(&mut self, cx: &mut Context<Self>) {
+        self.rail_hidden = !self.rail_hidden;
+        cx.notify();
     }
 
     /// Opens the next agent waiting for you on the Chat page, or, with a draft in the
@@ -347,7 +356,7 @@ impl Render for AgentsScreen {
                     .flex_1()
                     .min_h_0()
                     .overflow_hidden()
-                    .child(rail::rail(&self.monitor, &t, cx))
+                    .children((!self.rail_hidden).then(|| rail::rail(&self.monitor, &t, cx)))
                     .child(chat::current_chat(&self.monitor, &t))
                     .children(peek)
             }

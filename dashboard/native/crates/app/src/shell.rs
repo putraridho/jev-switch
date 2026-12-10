@@ -32,6 +32,8 @@ pub struct Shell {
     pub(crate) layers: crate::keymap::Layers,
     /// The Changes sheet over the page, while it is open.
     pub(crate) changes: Option<Entity<ChangesSheet>>,
+    /// The toasts over the page (zoom, the first-launch keys).
+    pub(crate) toasts: Entity<waffle::toast::Toasts>,
 }
 
 /// The screens the shell holds: the agents monitor, Usage, Settings and Chat.
@@ -62,9 +64,27 @@ impl Shell {
         // "Review changes" in Chat's rail and "Changes" in an agent's peek open the sheet.
         cx.subscribe_in(&chat, window, |shell, _, request: &OpenChanges, window, cx| shell.show_changes(request.clone(), window, cx)).detach();
         cx.subscribe_in(&agents, window, |shell, _, request: &OpenChanges, window, cx| shell.show_changes(request.clone(), window, cx)).detach();
+        // "Set up" on a provider that is not ready in Chat's model picker opens where providers are set up.
+        cx.subscribe_in(&chat, window, |shell, _, _: &flashboard_chat::interface::models::OpenSetup, window, cx| {
+            shell.open(Page::Settings, window, cx);
+            shell.settings.update(cx, |settings, cx| settings.open(flashboard_settings::domain::page::Page::Providers, cx));
+        })
+        .detach();
         let mut layers = crate::keymap::Layers::default();
         layers.visit(section.active(false));
-        Self { section, agents, usage, settings, chat, mode, focus: cx.focus_handle(), layers, changes: None }
+        // Every window follows the saved zoom, from its first frame.
+        window.set_rem_size(crate::zoom::rem(crate::window::ports(cx).feed.settings().zoom_pct));
+        let toasts = waffle::toast::stack(mode, cx);
+        let mut shell = Self { section, agents, usage, settings, chat, mode, focus: cx.focus_handle(), layers, changes: None, toasts };
+        shell.greet_first(cx);
+        shell
+    }
+
+    /// Shows a toast saying `words`.
+    pub(crate) fn say(&mut self, words: impl Into<gpui::SharedString>, cx: &mut Context<Self>) {
+        self.toasts.update(cx, |toasts, cx| {
+            toasts.push(waffle::toast::Toast::new(words).tone(waffle::toast::Tone::Info), cx);
+        });
     }
 
     /// Opens the Changes sheet over the page, under the header.
@@ -86,6 +106,8 @@ impl Shell {
 
     /// Shows `page` and moves the keyboard focus into it.
     pub fn open(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        // One title per page ("Flashboard: Settings"), what the window list and a screen reader say.
+        window.set_window_title(&format!("Flashboard: {}", page.label()));
         self.layers.visit(page);
         self.section = Section::of(page);
         self.changes = None;
@@ -277,7 +299,7 @@ impl Render for Shell {
             Section::Settings => self.settings.clone().into_any_element(),
         };
         div()
-            .key_context("Flashboard")
+            .key_context(if self.section == Section::Usage { "Flashboard UsageScreen" } else { "Flashboard" })
             .track_focus(&self.focus)
             .map(waffle::focus::tab_navigation)
             // "Next waiting" from a page the monitor is not on, and the keymap's commands.
@@ -299,5 +321,6 @@ impl Render for Shell {
                 None => body,
             })
             .children(self.layers.views())
+            .child(self.toasts.clone())
     }
 }

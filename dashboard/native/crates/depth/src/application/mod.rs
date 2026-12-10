@@ -1,6 +1,12 @@
-//! The ports a scene and its labels use.
+//! The ports a scene and its labels use, and the threads a big field is projected on.
+
+pub mod parallel;
 
 use crate::domain::draw::{DrawList, Face};
+
+/// The most frames a second an ambient scene draws (the Usage backdrop, Chat's routing scenes):
+/// they turn a few degrees a second, so 30 look the same as 120 and cost a quarter of the work.
+pub const AMBIENT_FPS: u32 = 30;
 
 /// What a scene is told each frame.
 #[derive(Clone, Copy, Debug, PartialEq)]

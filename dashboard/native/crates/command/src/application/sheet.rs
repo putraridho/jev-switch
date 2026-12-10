@@ -111,8 +111,13 @@ pub fn blocks(keymap: &Keymap, active: &[&str], screen: &str, filter: &str) -> V
             .filter(|line| wanted(line.title))
             .map(|line| Line { title: line.title, keys: line.keys.iter().filter_map(|k| Stroke::parse(k).ok()).collect(), singles: Vec::new(), word: line.word })
             .collect();
-        if !lines.is_empty() {
-            here.push(Block { title: (*title).to_owned(), lines });
+        if lines.is_empty() {
+            continue;
+        }
+        // The group's own commands and its fixed keys are one block.
+        match here.iter_mut().find(|block| block.title == *title) {
+            Some(block) => block.lines.splice(0..0, lines).for_each(drop),
+            None => here.push(Block { title: (*title).to_owned(), lines }),
         }
     }
     here
@@ -128,6 +133,16 @@ mod tests {
         let keymap = Keymap::defaults(Platform::Linux);
         let titles: Vec<String> = blocks(&keymap, &["Agents", "ApprovalCard"], "Agents", "").into_iter().map(|b| b.title).collect();
         assert_eq!(titles, ["This screen · Agents", "Answering", "Everywhere", "Composer", "Pickers and menus"]);
+    }
+
+    #[test]
+    fn a_groups_commands_and_its_fixed_keys_share_one_block() {
+        let keymap = Keymap::defaults(Platform::Linux);
+        let blocks = blocks(&keymap, &["Chat"], "Chat", "");
+        assert_eq!(blocks.iter().filter(|b| b.title == "Composer").count(), 1);
+        let composer = blocks.iter().find(|b| b.title == "Composer").expect("a composer block");
+        assert_eq!(composer.lines[0].title, "Send, new line");
+        assert!(composer.lines.len() > 1, "the composer's commands follow");
     }
 
     #[test]

@@ -11,11 +11,17 @@ pub enum Group {
     Lists,
     /// Plain keys on approval and question cards.
     Answering,
+    /// Keys in Chat's and the peek's message box.
+    Composer,
+    /// Keys in pickers and menus.
+    Pickers,
+    /// Single keys that mean something on one screen.
+    Screens,
 }
 
 impl Group {
     /// Every group, in the order they are drawn.
-    pub const ALL: [Self; 3] = [Self::Everywhere, Self::Lists, Self::Answering];
+    pub const ALL: [Self; 6] = [Self::Everywhere, Self::Lists, Self::Answering, Self::Composer, Self::Pickers, Self::Screens];
 
     /// The group's name.
     pub const fn title(self) -> &'static str {
@@ -23,6 +29,9 @@ impl Group {
             Self::Everywhere => "Everywhere",
             Self::Lists => "Lists",
             Self::Answering => "Answering",
+            Self::Composer => "Composer",
+            Self::Pickers => "Pickers",
+            Self::Screens => "Screens",
         }
     }
 
@@ -32,6 +41,9 @@ impl Group {
             Self::Everywhere => "Work while you type",
             Self::Lists => "Agents rail and board",
             Self::Answering => "Approval and question cards",
+            Self::Composer => "Chat and the peek's reply box",
+            Self::Pickers => "Model, mode, folder, menus, the palette",
+            Self::Screens => "Single keys on one screen",
         }
     }
 }
@@ -108,6 +120,24 @@ pub mod id {
     pub const CHAT: &str = "flashboard::GoChat";
     /// Goes to Agents.
     pub const AGENTS: &str = "flashboard::GoAgents";
+    /// Shows or hides the side list (Chat's sessions, the agents rail).
+    pub const TOGGLE_SIDE: &str = "flashboard::ToggleSideList";
+    /// Zooms in one step.
+    pub const ZOOM_IN: &str = "flashboard::ZoomIn";
+    /// Zooms out one step.
+    pub const ZOOM_OUT: &str = "flashboard::ZoomOut";
+    /// Back to 100 %.
+    pub const ZOOM_RESET: &str = "flashboard::ZoomReset";
+    /// Opens a provider's page on Usage: this is the first of five (`OpenProvider1` … `5`).
+    pub const OPEN_PROVIDER: &str = "usage::OpenProvider1";
+    /// Moves down in a menu or picker.
+    pub const MENU_NEXT: &str = "waffle_menu::Next";
+    /// Moves up in a menu or picker.
+    pub const MENU_PREVIOUS: &str = "waffle_menu::Previous";
+    /// Chooses the highlighted row of a menu or picker.
+    pub const MENU_CHOOSE: &str = "waffle_menu::Choose";
+    /// Closes a menu or picker.
+    pub const MENU_DISMISS: &str = "waffle_menu::Dismiss";
     /// Focuses Settings' search.
     pub const SEARCH_SETTINGS: &str = "settings::FocusSearch";
 }
@@ -118,6 +148,10 @@ pub const AGENTS: &str = "Agents";
 pub const APPROVAL_CARD: &str = "ApprovalCard";
 /// The key context of Settings.
 pub const SETTINGS: &str = "Settings";
+/// The key context of the Usage screen.
+pub const USAGE_SCREEN: &str = "UsageScreen";
+/// The key context of an open menu or picker.
+pub const MENU: &str = "WaffleMenu";
 /// The key context of Chat's approval card.
 pub const CHAT_APPROVAL: &str = "ChatApproval";
 /// The key context of Chat's MCP question card.
@@ -139,6 +173,9 @@ const fn def(
 const E: Group = Group::Everywhere;
 const L: Group = Group::Lists;
 const A: Group = Group::Answering;
+const C: Group = Group::Composer;
+const P: Group = Group::Pickers;
+const S: Group = Group::Screens;
 
 /// Every command, in the order the cheatsheet and the keymap page list them.
 pub const CATALOG: &[Def] = &[
@@ -154,10 +191,14 @@ pub const CATALOG: &[Def] = &[
     Def { mac: Some(&["secondary-["]), ..def("flashboard::Back", "Back", E, None, &["alt-left"], &[]) },
     Def { mac: Some(&["secondary-]"]), ..def("flashboard::Forward", "Forward", E, None, &["alt-right"], &[]) },
     def(id::SEARCH_SETTINGS, "Search settings", E, Some(SETTINGS), &["secondary-f"], &[]),
+    def(id::TOGGLE_SIDE, "Show or hide the side list", E, None, &["secondary-b"], &[]),
     def(id::NEXT_REGION, "Next region", E, None, &["f6"], &[]),
     def("flashboard::PreviousRegion", "Previous region", E, None, &["shift-f6"], &[]),
     def(id::CHEATSHEET, "Keyboard shortcuts", E, None, &["secondary-/"], &["?"]),
     def(id::REFRESH, "Refresh usage", E, None, &["secondary-r"], &["r"]),
+    def(id::ZOOM_IN, "Zoom in", E, None, &["secondary-+", "secondary-="], &[]),
+    def(id::ZOOM_OUT, "Zoom out", E, None, &["secondary--"], &[]),
+    def(id::ZOOM_RESET, "Reset zoom", E, None, &["secondary-0"], &[]),
     def("agents::SelectNext", "Next in the list", L, Some(AGENTS), &["down"], &["j"]),
     def("agents::SelectPrevious", "Previous in the list", L, Some(AGENTS), &["up"], &["k"]),
     def("agents::SelectFirst", "First in the list", L, Some(AGENTS), &["home"], &["g"]),
@@ -173,6 +214,19 @@ pub const CATALOG: &[Def] = &[
     def("chat_approval::Deny", "Chat: deny", A, Some(CHAT_APPROVAL), &["escape"], &["3"]),
     def("chat_approval::Decline", "Chat: decline the question", A, Some(CHAT_QUESTION), &["enter"], &[]),
     def("chat_approval::Cancel", "Chat: cancel the question", A, Some(CHAT_QUESTION), &["escape"], &[]),
+    def("chat_composer::AttachFiles", "Attach files", C, Some("Chat"), &["secondary-u"], &[]),
+    def("chat_composer::ChooseModel", "Choose the model", C, Some("Chat"), &["secondary-shift-m"], &[]),
+    def("chat_composer::StopTurn", "Stop the turn when no text is selected", C, Some("Chat"), &["ctrl-c"], &[]),
+    def("chat_composer::EditLast", "Edit your last message (empty box)", C, Some("Chat"), &["up"], &[]),
+    def(id::MENU_NEXT, "Next in a menu or picker", P, Some(MENU), &["down"], &[]),
+    def(id::MENU_PREVIOUS, "Previous in a menu or picker", P, Some(MENU), &["up"], &[]),
+    def(id::MENU_CHOOSE, "Choose in a menu or picker", P, Some(MENU), &["enter"], &[]),
+    def(id::MENU_DISMISS, "Close a menu or picker", P, Some(MENU), &["escape"], &[]),
+    def(id::OPEN_PROVIDER, "Usage: open Claude", S, Some(USAGE_SCREEN), &[], &["1"]),
+    def("usage::OpenProvider2", "Usage: open Codex", S, Some(USAGE_SCREEN), &[], &["2"]),
+    def("usage::OpenProvider3", "Usage: open DeepSeek", S, Some(USAGE_SCREEN), &[], &["3"]),
+    def("usage::OpenProvider4", "Usage: open Antigravity", S, Some(USAGE_SCREEN), &[], &["4"]),
+    def("usage::OpenProvider5", "Usage: open Grok", S, Some(USAGE_SCREEN), &[], &["5"]),
 ];
 
 /// The command GPUI action `action` runs.
