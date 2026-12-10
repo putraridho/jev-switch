@@ -218,3 +218,28 @@ fn the_note_is_short_stable_and_steers_away_from_claude_code_ui() {
     let note = |v: &[String]| v[v.iter().position(|x| x == "--append-system-prompt").unwrap() + 1].clone();
     assert_eq!(note(&a), note(&b), "byte-identical every turn");
 }
+
+#[test]
+fn the_lean_tool_set_is_offered_with_what_the_mode_and_screen_need() {
+    use jev_approval::domain::mode::Mode;
+    let lean = |b: ClaudeBackend| ClaudeBackend { builtin_tools: builtin_tools::BuiltinTools::Lean, ..b };
+    let tools_of = |b: &ClaudeBackend, mode: Mode| {
+        let a = args(&b.command(&TurnRequest { mode, ..req(None) }));
+        a.iter().position(|x| x == "--tools").map(|at| a[at + 1].clone())
+    };
+    let base = "Bash,Read,Edit,Write,Glob,Grep,WebFetch,WebSearch";
+    assert_eq!(tools_of(&lean(backend()), Mode::Edit).as_deref(), Some(base));
+    assert_eq!(tools_of(&lean(session()), Mode::Ask).as_deref(), Some(base));
+    assert_eq!(tools_of(&lean(backend().asking_questions()), Mode::Edit), Some(format!("{base},AskUserQuestion")));
+    assert_eq!(tools_of(&lean(session()), Mode::Plan), Some(format!("{base},ExitPlanMode")));
+    assert_eq!(tools_of(&backend(), Mode::Edit), None, "`all` passes no --tools");
+}
+
+#[test]
+fn mcp_tools_stay_allowed_beside_the_lean_set() {
+    let mut b = ClaudeBackend { builtin_tools: builtin_tools::BuiltinTools::Lean, ..session() };
+    b.attach_mcp(&attachment());
+    let a = args(&b.command(&req(None)));
+    assert!(a.windows(2).any(|w| w[0] == "--tools" && !w[1].contains("mcp__")), "{a:?}");
+    assert!(a.windows(2).any(|w| w == ["--allowedTools", "mcp__jev"]), "{a:?}");
+}

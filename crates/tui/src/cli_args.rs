@@ -268,6 +268,7 @@ ENVIRONMENT (each may also be a KEY=VALUE line in ~/.jev-router.env):
   JEV_CODE_LOG               turn log file (default <state dir>/code-turns.jsonl)
   CODE_PERMISSION_MODE       starting mode: ask|edit|plan|auto, or default|acceptEdits (default edit)
   CODE_ALLOWED_TOOLS         extra tools Claude Code may use, e.g. \"Bash(cargo test) Bash(git status)\"
+  CODE_CLAUDE_TOOLS          Claude Code built-in tools offered (default: a lean coding set; \"all\" for its own default)
   CLAUDE_BIN, CODEX_BIN, GROK_BIN, CODEX_SANDBOX   binary paths and the Codex sandbox
   CODEX_NETWORK              off: no network or local ports for Codex commands (default on)
   CODEX_GIT_WRITE            on: Codex may write .git, so it can commit (also opens git hooks)

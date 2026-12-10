@@ -11,6 +11,33 @@ pub(super) fn request_state(request: &str, recent_context: &str) -> Value {
     json!({ "request": crate::domain::request::judged_text(request), "recent_context": recent_context })
 }
 
+/// Code mode's tier question: what the request needs from the model. Shared by `classify`
+/// (asked alone, as `tune` calibrates it) and the `code_want` batch.
+pub(super) fn code_tier_question() -> Value {
+    choice_question(
+        "What does this coding request need from the model?",
+        json!({
+            "simple": {
+                "what": "a direct lookup, formatting, a short edit, a factual answer, or a small self-contained snippet: a one-liner, regex, command, config file, or a short standard function (under ~20 lines) with no multi-step reasoning",
+                "not_for": "anything needing planning, debugging across files, or tradeoff analysis; or any security-sensitive code (auth, crypto, signatures, passwords, tokens, input sanitization, injection)",
+                "examples": ["rename a variable", "what does this flag do", "format this JSON", "write a one-line regex", "check if a string is a palindrome", "write a Dockerfile for a Node app", "find the largest file in a directory"]
+            },
+            "standard": {
+                "what": "everyday coding that needs more than a short snippet but stays within one file or component: a module, class, script, middleware, CLI, tests, a small refactor, or debugging a specific error in given code",
+                "not_for": "one-liners, lookups, or short standard functions (simple), or work spanning many files or systems, architecture, or tradeoffs (reasoning)",
+                "examples": ["write a CLI that parses a CSV and prints a column average", "add pagination to this endpoint", "why does this async function return undefined", "write unit tests for this function"]
+            },
+            "reasoning": {
+                "what": "multi-step problem solving, system design, planning, debugging across files or systems, math or logic, or tradeoff analysis",
+                "examples": ["why does the upload hang on large files", "design the retry and backoff strategy", "refactor this module to remove the cycle"]
+            },
+            "unclear": {
+                "what": "ambiguous, mixed, or under-specified; not clearly simple, standard, or reasoning"
+            }
+        }),
+    )
+}
+
 pub(super) fn needs_changes_question() -> Value {
     noul_question(
         "Does fulfilling this request require modifying files or running commands in the project?",
@@ -144,6 +171,7 @@ pub(super) fn task_type_question() -> Value {
 
 /// The questions of one provider judgment, keyed as `decode_provider_want` reads them.
 pub(super) const Q_TASK: &str = "task_type";
+pub(super) const Q_TIER: &str = "code_tier";
 pub(super) const Q_CONTINUES: &str = "continues";
 pub(super) const Q_EDIT: &str = "needs_changes";
 pub(super) const Q_SECURITY: &str = "security_review";
