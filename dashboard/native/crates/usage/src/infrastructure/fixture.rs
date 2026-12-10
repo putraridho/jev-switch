@@ -43,12 +43,43 @@ pub enum Scenario {
     /// "Usage states · compact": an ended window, Codex unreachable, DeepSeek's key refused
     /// and Antigravity being checked, while every provider refreshes.
     Mixed,
+    /// "State logged-out": Claude signed out, Codex read.
+    LoggedOut,
+    /// "State CLI-not-found": Claude's CLI isn't on this computer.
+    NotInstalled,
+    /// "State stale": Claude unreachable, its reading from two hours ago kept.
+    ClaudeStale,
+    /// "State offline": the computer is offline; every provider keeps its last reading.
+    Offline,
+    /// "State error": Claude had a problem on its side.
+    ServerError,
+    /// "States per provider": Claude stale, Codex signed out, DeepSeek failing on its side,
+    /// Antigravity not installed.
+    ProviderStates,
+    /// "Provider setup · v1": Claude connected, Codex not installed, DeepSeek without a key,
+    /// Antigravity signed out; each Retry moves a provider one setup step on, as if the user
+    /// had run the command.
+    Setup,
 }
 
 impl Scenario {
     /// Every scenario.
-    pub const ALL: [Self; 7] =
-        [Self::Normal, Self::HistoryFailed, Self::Stale, Self::Error, Self::FirstRun, Self::ElapsedRefreshing, Self::Mixed];
+    pub const ALL: [Self; 14] = [
+        Self::Normal,
+        Self::HistoryFailed,
+        Self::Stale,
+        Self::Error,
+        Self::FirstRun,
+        Self::ElapsedRefreshing,
+        Self::Mixed,
+        Self::LoggedOut,
+        Self::NotInstalled,
+        Self::ClaudeStale,
+        Self::Offline,
+        Self::ServerError,
+        Self::ProviderStates,
+        Self::Setup,
+    ];
 
     /// Its name on the command line.
     pub fn name(self) -> &'static str {
@@ -60,6 +91,13 @@ impl Scenario {
             Self::FirstRun => "first-run",
             Self::ElapsedRefreshing => "elapsed-refreshing",
             Self::Mixed => "mixed",
+            Self::LoggedOut => "logged-out",
+            Self::NotInstalled => "not-installed",
+            Self::ClaudeStale => "claude-stale",
+            Self::Offline => "offline",
+            Self::ServerError => "server-error",
+            Self::ProviderStates => "provider-states",
+            Self::Setup => "setup",
         }
     }
 
@@ -75,6 +113,7 @@ pub struct DesignUsage {
     snapshot: Arc<Mutex<Snapshot>>,
     settings: Arc<Mutex<Settings>>,
     history_fails: bool,
+    setup_steps: bool,
 }
 
 impl DesignUsage {
@@ -88,6 +127,7 @@ impl DesignUsage {
                 ..Settings::defaults()
             })),
             history_fails: scenario == Scenario::HistoryFailed,
+            setup_steps: scenario == Scenario::Setup,
         }
     }
 }
@@ -116,7 +156,16 @@ impl UsageFeed for DesignUsage {
 impl UsageActions for DesignUsage {
     fn refresh_all(&self) {}
 
-    fn retry(&self, _: ProviderKey) {}
+    fn retry(&self, key: ProviderKey) {
+        if !self.setup_steps {
+            return;
+        }
+        if let Ok(mut snapshot) = self.snapshot.lock() {
+            if let Some(view) = snapshot.providers.iter_mut().find(|p| p.provider == key) {
+                view.usage = states::set_up_one_step(key, &view.usage);
+            }
+        }
+    }
 }
 
 impl UsageHistory for DesignUsage {
@@ -141,6 +190,9 @@ impl UsageSettings for DesignUsage {
 /// computer slept, the current window at today's 62%; the 7-day window's slow climb to 84%;
 /// a balance spent down from $25.30 to $18.40.
 pub fn design_history(query: &HistoryQuery) -> HistorySeries {
+    if query.range == HistoryRange::Day && matches!(query.meter_id, MeterId::Window(WindowKind::FiveHour)) {
+        return design_day(query);
+    }
     let now = NOW_MS / 1000;
     let span = match query.range {
         HistoryRange::Day => D,
@@ -200,6 +252,48 @@ pub fn design_history(query: &HistoryQuery) -> HistorySeries {
         unit,
         points,
         gap_s: step * 3,
+        resets,
+    }
+}
+
+/// `UChart`'s day, as the detail frames draw it: five 5-hour windows from yesterday's 12:33 PM
+/// to today's, climbing to 52, 60, 68, 52 and 54 %, the third after the computer slept (it
+/// resumes at 48 %). Each span is a fraction of the day; each climb takes its steps at
+/// `(i + 1) / (steps + 0.5)` of the span and holds to the span's end.
+fn design_day(query: &HistoryQuery) -> HistorySeries {
+    const PEAKS: [i64; 5] = [52, 60, 68, 52, 54];
+    const SPANS: [(f64, f64); 5] = [(0.0, 0.2), (0.2, 0.4), (0.5, 0.6), (0.6, 0.8), (0.8, 1.0)];
+    let to = NOW_MS / 1000 - (H + 43 * MIN);
+    let from = to - D;
+    let at = |fraction: f64| from + (fraction * D as f64).round() as u64;
+    let mut points = Vec::new();
+    let mut resets = Vec::new();
+    for (k, (&(a, b), &peak)) in SPANS.iter().zip(&PEAKS).enumerate() {
+        let (steps, start) = if k == 2 { (4, 48) } else { (9, 2) };
+        let mut push = |t: u64, percent: f64| {
+            let v = (percent * 100.0).round() as i64;
+            points.push(HistoryPoint { t, v, lo: v, hi: v });
+        };
+        push(at(a), start as f64);
+        let mut v = start as f64;
+        for i in 0..steps {
+            v = start as f64 + (peak - start) as f64 * f64::from(i + 1) / f64::from(steps);
+            push(at(a + (b - a) * f64::from(i + 1) / (f64::from(steps) + 0.5)), v);
+        }
+        // The value holds to the span's end; the next window starts there, after its reset.
+        push(at(b) - 1, v);
+        if b < 1.0 && SPANS.get(k + 1).is_some_and(|next| next.0 == b) {
+            resets.push(at(b));
+        }
+    }
+    HistorySeries {
+        provider: query.provider,
+        meter_id: query.meter_id.clone(),
+        from,
+        to,
+        unit: SeriesUnit::BasisPoints,
+        points,
+        gap_s: H,
         resets,
     }
 }
@@ -374,12 +468,52 @@ mod states {
         )
     }
 
+    /// Unreachable for two hours, its last reading kept.
+    pub fn claude_unreachable() -> UsageView {
+        stale(
+            reading(
+                Some("max_5x"),
+                2 * H,
+                vec![
+                    window(WindowKind::FiveHour, 62, Severity::Ok, 2 * H + 14 * MIN),
+                    window(WindowKind::SevenDay, 84, Severity::Warn, 3 * D + 6 * H),
+                ],
+            ),
+            StaleCause::Failing { reason: Unavailable::Offline },
+        )
+    }
+
+    /// `usage`'s reading kept since 12:31 PM, while the computer is offline.
+    pub fn offline(usage: UsageView) -> UsageView {
+        match usage {
+            UsageView::Known { reading } | UsageView::Stale { reading, .. } => stale(
+                ReadingView { observed_at: NOW_MS - (H + 45 * MIN) * 1000, ..reading },
+                StaleCause::Failing { reason: Unavailable::Offline },
+            ),
+            other => other,
+        }
+    }
+
     pub fn deepseek() -> UsageView {
         known(None, vec![balance(18_400_000)])
     }
 
     pub fn deepseek_refused() -> UsageView {
         UsageView::Unavailable { reason: Unavailable::Unauthorized }
+    }
+
+    /// The setup step after `usage`: installed, then signed in (a fresh 5-hour window at 0%),
+    /// or a key added (refused first, then working).
+    pub fn set_up_one_step(key: ProviderKey, usage: &UsageView) -> UsageView {
+        match usage {
+            UsageView::Unavailable { reason: Unavailable::NotInstalled } => UsageView::Unavailable { reason: Unavailable::NotLoggedIn },
+            UsageView::Unavailable { reason: Unavailable::NotLoggedIn } => {
+                known(if key == ProviderKey::Codex { Some("plus") } else { None }, vec![window(WindowKind::FiveHour, 0, Severity::Ok, 5 * H)])
+            }
+            UsageView::NotConfigured { setup: Setup::AddDeepSeekKey } => deepseek_refused(),
+            UsageView::Unavailable { reason: Unavailable::Unauthorized } => deepseek(),
+            other => other.clone(),
+        }
     }
 }
 
@@ -404,6 +538,28 @@ fn usages(scenario: Scenario) -> [(ProviderKey, UsageView); 5] {
         ),
         Scenario::ElapsedRefreshing => (claude_elapsed(), UsageView::Pending, deepseek(), UsageView::Pending),
         Scenario::Mixed => (claude_elapsed(), codex_unreachable(), deepseek_refused(), UsageView::Pending),
+        Scenario::LoggedOut => (unavailable(Unavailable::NotLoggedIn), codex(), deepseek(), unavailable(Unavailable::NotLoggedIn)),
+        Scenario::NotInstalled => (unavailable(Unavailable::NotInstalled), codex(), deepseek(), unavailable(Unavailable::NotLoggedIn)),
+        Scenario::ClaudeStale => (claude_unreachable(), codex(), deepseek(), unavailable(Unavailable::NotLoggedIn)),
+        Scenario::Offline => (
+            offline(claude()),
+            offline(codex()),
+            offline(deepseek()),
+            unavailable(Unavailable::Offline),
+        ),
+        Scenario::ServerError => (unavailable(Unavailable::ServerError), codex(), deepseek(), unavailable(Unavailable::NotLoggedIn)),
+        Scenario::ProviderStates => (
+            claude_unreachable(),
+            unavailable(Unavailable::NotLoggedIn),
+            unavailable(Unavailable::ServerError),
+            unavailable(Unavailable::NotInstalled),
+        ),
+        Scenario::Setup => (
+            claude(),
+            unavailable(Unavailable::NotInstalled),
+            UsageView::NotConfigured { setup: Setup::AddDeepSeekKey },
+            unavailable(Unavailable::NotLoggedIn),
+        ),
     };
     [
         (ProviderKey::Claude, claude),
@@ -421,5 +577,39 @@ pub fn design_snapshot(scenario: Scenario) -> Snapshot {
         generated_at: NOW_MS,
         providers: usages(scenario).into_iter().map(|(key, usage)| provider(key, usage, refreshing)).collect(),
         headline: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::copy::tests::clock;
+    use crate::domain::history::{self, Ask, Levels};
+    use crate::domain::overview;
+
+    #[test]
+    fn every_scenario_reads_back_from_its_name() {
+        for scenario in Scenario::ALL {
+            assert_eq!(Scenario::parse(scenario.name()), Some(scenario));
+        }
+    }
+
+    #[test]
+    fn offline_keeps_every_reading_and_only_offline_is_offline() {
+        assert!(overview::all_offline(&design_snapshot(Scenario::Offline)));
+        assert!(!overview::all_offline(&design_snapshot(Scenario::ClaudeStale)));
+    }
+
+    #[test]
+    fn the_day_chart_draws_the_designs_five_windows() {
+        let query = HistoryQuery { provider: ProviderKey::Claude, meter_id: MeterId::Window(WindowKind::FiveHour), range: HistoryRange::Day };
+        let series = design_history(&query);
+        let ask = Ask { levels: Some(Levels { warn_bp: 8000, critical_bp: 9500 }), currency: Currency::Usd, range: HistoryRange::Day, narrow: false };
+        let chart = history::chart(&series, ask, &clock());
+        assert_eq!(chart.runs.len(), 5);
+        let words: Vec<String> = chart.x_ticks.into_iter().map(|t| t.label).collect();
+        assert_eq!(words, ["12:33 PM", "8:33 PM", "4:33 AM", "12:33 PM"]);
+        // The sleep: nothing between 40% and 50% of the day.
+        assert!((chart.runs[2].line[0].x - 0.5).abs() < 1e-3 && (chart.runs[1].line.last().map_or(0.0, |p| p.x) - 0.4).abs() < 1e-3);
     }
 }

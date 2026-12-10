@@ -145,7 +145,8 @@ fn provider_row(row: &Row, rule_below: bool, t: &Waffle) -> Div {
                     div()
                         .flex()
                         .flex_wrap()
-                        .gap(px(4.0))
+                        // The width of the space before "·" in the design's one line of text.
+                        .gap(px(3.0))
                         .text_size(px(14.0))
                         .line_height(px(NAME_LINE))
                         .child(div().font_weight(FontWeight::SEMIBOLD).text_color(t.ink).child(row.name))

@@ -13,10 +13,14 @@ doctest = false
 [dependencies]
 gpui.workspace = true
 flashboard-waffle.workspace = true
+flashboard-depth.workspace = true
 jev-usage-core.workspace = true
 jev-usage-io.workspace = true
 tokio.workspace = true
 chrono.workspace = true
+
+[dev-dependencies]
+gpui_platform.workspace = true
 
 [lints]
 workspace = true

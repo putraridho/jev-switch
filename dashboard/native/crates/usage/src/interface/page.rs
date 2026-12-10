@@ -21,9 +21,10 @@ use super::status::{self, Freshness};
 use crate::application::ports::{Time, UsageActions, UsageFeed, UsageHistory, UsagePorts, UsageSettings};
 use crate::domain::copy::{self, Clock, Notice, NO_SOURCE};
 use crate::domain::first_run;
-use crate::domain::sizes::{Arrangement, DetailSizes, FirstRunSizes, Others, Sizes};
+use crate::domain::sizes::{self, Arrangement, DetailSizes, FirstRunSizes, Others, Sizes};
 use crate::domain::model::{self, Banner, Page, Provider, Why};
 use crate::domain::overview;
+use crate::domain::rows::{self, RowTone};
 use crate::domain::waffle::Waffle as Dots;
 
 /// How often the page redraws on its own, so "1 min ago" and the countdowns move.
@@ -158,8 +159,13 @@ impl UsagePage {
         u8::try_from((self.feed.settings().warn_bp + 50) / 100).unwrap_or(80)
     }
 
-    /// The header's freshness line.
+    /// The header's freshness line, in full.
     pub fn freshness(&self) -> Freshness {
+        self.freshness_fit(false)
+    }
+
+    /// The freshness line, without "Updated" when there is `short` room.
+    fn freshness_fit(&self, short: bool) -> Freshness {
         // Nothing has been read yet on the first run.
         let Some(snapshot) = self.feed.snapshot().filter(|_| !self.first_run()) else {
             return Freshness::Nothing;
@@ -171,7 +177,7 @@ impl UsagePage {
             Some(at) if overview::all_offline(&snapshot) => Freshness::Offline(clock.time_of_day(at)),
             Some(at) => {
                 let (text, old) = copy::freshness(at, &clock);
-                Freshness::Read { text, old }
+                Freshness::Read { text: sizes::fit_freshness(&text, short).to_owned(), old }
             }
             None => Freshness::Nothing,
         }
@@ -192,10 +198,20 @@ impl UsagePage {
         status::freshness(&self.freshness(), t)
     }
 
+    /// The header's freshness line in a window `width` px wide (short where room is tight).
+    pub fn header_freshness_at(&self, width: f32, t: &Waffle) -> Div {
+        status::freshness(&self.freshness_fit(sizes::short_words(width)), t)
+    }
+
     /// The header's refresh button.
     pub fn header_refresh(&self, t: &Waffle) -> impl IntoElement {
         let actions = Rc::clone(&self.actions);
         status::refresh(move || actions.refresh_all(), t)
+    }
+
+    /// Reads every provider again (the Settings header's "↻").
+    pub fn refresh_all(&self) {
+        self.actions.refresh_all();
     }
 
     /// The name line as the way into the provider's page: on hover an arrow comes in (its
@@ -236,7 +252,7 @@ impl UsagePage {
                     .flex()
                     .flex_col()
                     .pt(px(12.0))
-                    .px(px(16.0))
+                    .px(px(sizes.card_pad))
                     .pb(px(4.0))
                     .border_1()
                     .border_color(t.rule)
@@ -268,6 +284,7 @@ impl UsagePage {
                 .child(
                     div()
                         .grid()
+                        .group(meter::CARD)
                         .grid_cols(u16::try_from(p.meters.len().max(1)).unwrap_or(2))
                         .gap(px(sizes.meter_gap))
                         .children(p.meters.iter().map(|m| meter::meter(m, look, t)))
@@ -312,12 +329,12 @@ impl UsagePage {
         let (detail, tone) = match (&p.balance, &p.banner) {
             (Some(b), _) => (Some(b.caption.clone()), t.muted),
             (None, Some(banner)) => {
-                let tone = match banner.why {
-                    Why::Stale => t.stale,
-                    Why::Unavailable => t.alert,
-                    Why::Setup => t.muted,
+                let tone = match rows::tone(banner) {
+                    RowTone::Stale => t.stale,
+                    RowTone::Alert => t.alert,
+                    RowTone::Muted => t.muted,
                 };
-                (Some(banner.notice.text.clone()), tone)
+                (Some(rows::notice(&banner.notice.text, p.name).into_owned()), tone)
             }
             (None, None) if p.checking => (Some(format!("Checking {}…", p.name)), t.muted),
             (None, None) => (p.meters.first().map(|m| m.caption.clone()), t.muted),
@@ -433,7 +450,7 @@ impl Render for UsagePage {
                 .gap(px(12.0))
                 .min_h(px(28.0))
                 .child(title)
-                .child(div().flex().items_center().gap(px(6.0)).child(self.header_freshness(&t)).children(refresh))
+                .child(div().flex().items_center().gap(px(6.0)).child(status::freshness(&self.freshness_fit(sizes.short_words), &t)).children(refresh))
         } else {
             title
         };
@@ -446,7 +463,7 @@ impl Render for UsagePage {
             .gap(px(sizes.gap))
             .pt(px(sizes.top))
             .px(px(sizes.pad))
-            .pb(px(if compact { 24.0 } else { 40.0 }))
+            .pb(px(sizes.bottom))
             .child(title);
         let body = match page {
             Page::Loading => body.child(muted_line("Checking your providers…", &t)),
@@ -507,9 +524,9 @@ impl Render for UsagePage {
                     Others::Grid(columns) => div()
                         .flex()
                         .flex_col()
-                        .gap(px(if sizes.class == Class::WidePlus { 24.0 } else { 20.0 }))
+                        .gap(px(sizes.others_heading_gap))
                         .mt(px(sizes.others_top))
-                        .pt(px(24.0))
+                        .pt(px(sizes.others_pad))
                         .border_t_1()
                         .border_color(t.rule)
                         .child(heading)

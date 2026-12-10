@@ -35,8 +35,10 @@ pub fn name_line(p: &Provider, t: &Waffle) -> Div {
         .items_end()
         .gap(px(8.0))
         .h(px(20.0))
-        .child(div().text_size(px(14.0)).font_weight(FontWeight::SEMIBOLD).child(p.name))
-        .children(p.plan.as_ref().map(|plan| plan_tag(plan, t).pb(px(1.0))))
+        .min_w_0()
+        .child(div().flex_none().text_size(px(14.0)).font_weight(FontWeight::SEMIBOLD).child(p.name))
+        // A long plan is cut at the column's edge rather than pushing past it.
+        .children(p.plan.as_ref().map(|plan| plan_tag(plan, t).pb(px(1.0)).flex_shrink_1().min_w_0().overflow_hidden()))
 }
 
 /// Retry for one provider.
@@ -103,6 +105,7 @@ pub fn banner(key: ProviderKey, banner: &Banner, actions: &Rc<dyn UsageActions>,
         .child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap(px(8.0))
                 .min_h(px(BANNER_LINE))

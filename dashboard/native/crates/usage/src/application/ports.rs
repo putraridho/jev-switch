@@ -5,6 +5,7 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use jev_usage_core::ipc::{CommandError, HistoryQuery, HistorySeries, ProviderKey, Settings, SettingsPatch, Snapshot};
 use jev_usage_core::text::LocalTime;
@@ -18,6 +19,13 @@ pub type Changed = Pin<Box<dyn Future<Output = bool> + Send>>;
 pub trait UsageFeed {
     /// The latest snapshot; `None` until the service has built its first.
     fn snapshot(&self) -> Option<Snapshot>;
+
+    /// The latest snapshot, shared: what a view reads several times a frame. A feed that keeps
+    /// its snapshot hands out the same `Arc` until the next change, so a call costs a reference
+    /// count instead of a deep copy; the default copies once, through [`UsageFeed::snapshot`].
+    fn shared_snapshot(&self) -> Option<Arc<Snapshot>> {
+        self.snapshot().map(Arc::new)
+    }
 
     /// The thresholds, clock and hidden providers the page reads.
     fn settings(&self) -> Settings;

@@ -77,13 +77,11 @@ pub fn setup(setup: Setup, provider: ProviderKey) -> Notice {
     }
 }
 
-/// Whether pressing Retry can help. Antigravity answers the same blank way before its first
-/// use as when signed out, so asking again can help there.
-pub fn retryable(reason: Unavailable, provider: ProviderKey) -> bool {
-    if provider == ProviderKey::Antigravity && reason == Unavailable::NotLoggedIn {
-        return true;
-    }
-    !matches!(reason, Unavailable::NotInstalled | Unavailable::NotLoggedIn | Unavailable::Unauthorized)
+/// Whether pressing Retry can help. After signing in or installing the CLI, Retry checks
+/// again at once (the design's "State logged-out" and "State CLI-not-found"); refused
+/// credentials need a new key or login first, so they offer only the command.
+pub fn retryable(reason: Unavailable) -> bool {
+    reason != Unavailable::Unauthorized
 }
 
 /// The two sentences of the quiet block for providers with no usage source.
@@ -135,19 +133,39 @@ fn keep(text: &str) -> String {
     text.replace(' ', "\u{a0}")
 }
 
+/// The quiet line under a window meter, at both widths.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Caption {
+    /// Medium and up: "Reset today 12:23 PM · waiting for your next request".
+    pub wide: String,
+    /// A compact card leaves "today" out of an ended window's reset: "Reset 12:23 PM · …".
+    pub compact: String,
+}
+
+impl Caption {
+    /// A line that reads the same at every width.
+    pub fn same_at_every_width(text: String) -> Self {
+        Self { compact: text.clone(), wide: text }
+    }
+}
+
 /// The quiet line under a window meter: when it resets, or that it is past the warn mark.
-pub fn caption(resets_at: Option<u64>, elapsed: bool, raised: bool, warn_at: u8, clock: &Clock<'_>) -> String {
+pub fn caption(resets_at: Option<u64>, elapsed: bool, raised: bool, warn_at: u8, clock: &Clock<'_>) -> Caption {
     let Some(resets_at) = resets_at else {
-        return "Reset time unknown".to_owned();
+        return Caption::same_at_every_width("Reset time unknown".to_owned());
     };
     // The time itself never splits ("9:00 AM"); "Mon 9:00 AM" may break before it.
     let at = clock.moment(resets_at).replace(" AM", "\u{a0}AM").replace(" PM", "\u{a0}PM");
+    let time = at.strip_prefix("today ").unwrap_or(&at);
     let left = text::countdown(UnixSeconds(resets_at), clock.now.seconds());
     match left {
-        Some(left) if !elapsed && raised => format!("Past the {warn_at}% mark. Resets in {}", keep(&left)),
+        Some(left) if !elapsed && raised => Caption::same_at_every_width(format!("Past the {warn_at}% mark. Resets in {}", keep(&left))),
         // The countdown already says it is today: "Resets in 2h 14m · 4:30 PM".
-        Some(left) if !elapsed => format!("Resets in {} · {}", keep(&left), at.strip_prefix("today ").unwrap_or(&at)),
-        _ => format!("Reset {at} · waiting for your next request"),
+        Some(left) if !elapsed => Caption::same_at_every_width(format!("Resets in {} · {time}", keep(&left))),
+        _ => Caption {
+            wide: format!("Reset {at} · waiting for your next request"),
+            compact: format!("Reset {time} · waiting for your next request"),
+        },
     }
 }
 
@@ -254,12 +272,17 @@ pub(crate) mod tests {
     fn captions_say_when_the_window_resets() {
         let c = clock();
         let in_2h14m = NOW_MS / 1000 + 2 * 3600 + 14 * 60;
-        assert_eq!(caption(Some(in_2h14m), false, false, 80, &c), "Resets in 2h\u{a0}14m · 4:30\u{a0}PM");
+        assert_eq!(caption(Some(in_2h14m), false, false, 80, &c).wide, "Resets in 2h\u{a0}14m · 4:30\u{a0}PM");
         let in_3d6h = NOW_MS / 1000 + 3 * 86_400 + 6 * 3600;
-        assert_eq!(caption(Some(in_3d6h), false, true, 80, &c), "Past the 80% mark. Resets in 3d\u{a0}6h");
-        assert_eq!(caption(None, false, false, 80, &c), "Reset time unknown");
+        assert_eq!(caption(Some(in_3d6h), false, true, 80, &c).compact, "Past the 80% mark. Resets in 3d\u{a0}6h");
+        assert_eq!(caption(None, false, false, 80, &c).wide, "Reset time unknown");
         let earlier = NOW_MS / 1000 - 600;
-        assert_eq!(caption(Some(earlier), true, false, 80, &c), "Reset today 2:06\u{a0}PM · waiting for your next request");
+        let ended = caption(Some(earlier), true, false, 80, &c);
+        assert_eq!(ended.wide, "Reset today 2:06\u{a0}PM · waiting for your next request");
+        assert_eq!(ended.compact, "Reset 2:06\u{a0}PM · waiting for your next request");
+        // Another day keeps its day at every width.
+        let yesterday = caption(Some(NOW_MS / 1000 - 86_400), true, false, 80, &c);
+        assert_eq!(yesterday.wide, yesterday.compact);
     }
 
     #[test]
@@ -269,9 +292,10 @@ pub(crate) mod tests {
             Notice { text: "Not signed in to Codex.".to_owned(), command: Some("codex login") }
         );
         assert_eq!(unavailable(Unavailable::Unauthorized, ProviderKey::DeepSeek).command, Some("DEEPSEEK_API_KEY"));
-        assert!(retryable(Unavailable::NotLoggedIn, ProviderKey::Antigravity));
-        assert!(!retryable(Unavailable::NotLoggedIn, ProviderKey::Claude));
-        assert!(retryable(Unavailable::Offline, ProviderKey::Claude));
+        assert!(retryable(Unavailable::NotLoggedIn));
+        assert!(retryable(Unavailable::NotInstalled));
+        assert!(!retryable(Unavailable::Unauthorized));
+        assert!(retryable(Unavailable::Offline));
     }
 
     #[test]

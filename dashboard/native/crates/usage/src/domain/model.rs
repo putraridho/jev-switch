@@ -37,6 +37,9 @@ pub struct Meter {
     pub badge: bool,
     /// The quiet line.
     pub caption: String,
+    /// The quiet line in a compact card ("Reset 12:23 PM" where the wider pages say
+    /// "Reset today 12:23 PM").
+    pub compact_caption: String,
     /// Its colour.
     pub tone: Tone,
 }
@@ -137,9 +140,17 @@ pub fn page(snapshot: Option<&Snapshot>, settings: &Settings, clock: &Clock<'_>)
     if meters.is_empty() && others.is_empty() && unsupported.is_empty() {
         return Page::Empty;
     }
-    let build = |item: &&ProviderView| provider(item, settings, clock);
+    let offline = overview::all_offline(snapshot);
+    let build = |item: &&ProviderView| {
+        let mut p = provider(item, settings, clock);
+        // Offline is app-wide: the page's one "Retry now" replaces each provider's Retry.
+        if let Some(banner) = p.banner.as_mut().filter(|_| offline) {
+            banner.retry = false;
+        }
+        p
+    };
     Page::Shown {
-        offline: overview::all_offline(snapshot),
+        offline,
         plans: meters.iter().map(build).collect(),
         others: others.iter().map(build).collect(),
         unsupported: unsupported.iter().map(|item| copy::name(item.provider)).collect(),
@@ -180,6 +191,11 @@ pub fn provider(item: &ProviderView, settings: &Settings, clock: &Clock<'_>) -> 
                         let raised = !failing && !elapsed && matches!(severity, Severity::Warn | Severity::Critical);
                         // A window that has ended is empty until the next request starts one.
                         let used = if elapsed { 0 } else { u8::try_from(used_bp / 100).unwrap_or(100) };
+                        let caption = if failing {
+                            copy::Caption::same_at_every_width(format!("Last good read {}", clock.age(reading.observed_at)))
+                        } else {
+                            copy::caption(*resets_at, elapsed, raised, warn_at, clock)
+                        };
                         meters.push(Meter {
                             window: text::window_name(window),
                             waffle: Waffle { used, raised, stale: failing, pending: false, warn_at, critical_at },
@@ -190,11 +206,8 @@ pub fn provider(item: &ProviderView, settings: &Settings, clock: &Clock<'_>) -> 
                             }),
                             alert: raised,
                             badge: raised,
-                            caption: if failing {
-                                format!("Last good read {}", clock.age(reading.observed_at))
-                            } else {
-                                copy::caption(*resets_at, elapsed, raised, warn_at, clock)
-                            },
+                            caption: caption.wide,
+                            compact_caption: caption.compact,
                             tone: if failing { Tone::Stale } else { Tone::Muted },
                         });
                     }
@@ -217,13 +230,15 @@ pub fn provider(item: &ProviderView, settings: &Settings, clock: &Clock<'_>) -> 
         None => {
             let pending = matches!(item.usage, UsageView::Pending);
             for window in overview::expected_windows(key) {
+                let caption = if pending { format!("Checking {}…", copy::name(key)) } else { "No reading yet".to_owned() };
                 meters.push(Meter {
                     window: text::window_name(&window),
                     waffle: Waffle::pending(warn_at, critical_at),
                     value: None,
                     alert: false,
                     badge: false,
-                    caption: if pending { format!("Checking {}…", copy::name(key)) } else { "No reading yet".to_owned() },
+                    compact_caption: caption.clone(),
+                    caption,
                     tone: Tone::Muted,
                 });
             }
@@ -252,7 +267,7 @@ fn banner(item: &ProviderView, clock: &Clock<'_>) -> Option<Banner> {
         UsageView::Unavailable { reason } => Some(Banner {
             notice: copy::unavailable(*reason, key),
             why: Why::Unavailable,
-            retry: copy::retryable(*reason, key),
+            retry: copy::retryable(*reason),
         }),
         UsageView::NotConfigured { setup } => {
             Some(Banner { notice: copy::setup(*setup, key), why: Why::Setup, retry: false })
@@ -324,7 +339,7 @@ mod tests {
         assert_eq!(signed_out.meters[0].caption, "No reading yet");
         let banner = signed_out.banner.unwrap();
         assert_eq!(banner.notice.command, Some("codex login"));
-        assert!(!banner.retry);
+        assert!(banner.retry, "after `codex login`, Retry checks again");
     }
 
     #[test]
@@ -344,6 +359,41 @@ mod tests {
         assert_eq!(meter.caption, "Last good read 3m ago");
         let banner = p.banner.unwrap();
         assert!(banner.why == Why::Stale && banner.retry);
+    }
+
+    #[test]
+    fn an_ended_window_drops_today_in_a_compact_card() {
+        let ended = MeterView::Window {
+            id: MeterId::Window(WindowKind::FiveHour),
+            window: WindowKind::FiveHour,
+            used_bp: 6200,
+            resets_at: Some(NOW_MS / 1000 - 600),
+            status: LimitStatus::Allowed,
+            severity: Severity::Ok,
+            phase: Phase::Elapsed,
+        };
+        let p = provider(&view(ProviderKey::Claude, known(vec![ended], None)), &Settings::defaults(), &clock());
+        assert_eq!(p.meters[0].caption, "Reset today 2:06\u{a0}PM · waiting for your next request");
+        assert_eq!(p.meters[0].compact_caption, "Reset 2:06\u{a0}PM · waiting for your next request");
+    }
+
+    #[test]
+    fn offline_leaves_one_retry_for_the_whole_page() {
+        let offline = UsageView::Stale {
+            reading: ReadingView { observed_at: NOW_MS - 60_000, plan: None, meters: vec![] },
+            since: NOW_MS,
+            cause: StaleCause::Failing { reason: Unavailable::Offline },
+        };
+        let snapshot = Snapshot {
+            generated_at: 0,
+            providers: vec![view(ProviderKey::Claude, offline.clone()), view(ProviderKey::Codex, offline)],
+            headline: None,
+        };
+        let Page::Shown { offline, plans, .. } = page(Some(&snapshot), &Settings::defaults(), &clock()) else {
+            panic!("shown")
+        };
+        assert!(offline);
+        assert!(plans.iter().all(|p| p.banner.as_ref().is_some_and(|b| !b.retry)));
     }
 
     #[test]

@@ -34,13 +34,14 @@ pub fn legend(warn_at: u8, t: &Waffle) -> Div {
         .font_weight(FontWeight::MEDIUM)
         .text_color(t.muted)
         .whitespace_nowrap()
-        .child(Icon::Mark.draw(12.0, t.muted))
+        // The icon's triangle is 10 × 12 at 16; its box's 3 px sides are trimmed.
+        .child(div().mx(px(-3.0)).child(Icon::Mark.draw(16.0, t.muted)))
         .child(format!("{warn_at}% warning mark"))
 }
 
 /// The warning mark alone, for a medium header (the legend's words would crowd it).
 pub fn mark(t: &Waffle) -> Div {
-    div().flex().items_center().justify_center().size(px(24.0)).child(Icon::Mark.draw(12.0, t.muted))
+    div().flex().items_center().justify_center().size(px(24.0)).child(Icon::Mark.draw(16.0, t.muted))
 }
 
 /// The freshness line ("Updated 1 min ago", "Refreshing…", the stale and offline lines).

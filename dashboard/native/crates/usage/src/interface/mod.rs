@@ -1,5 +1,6 @@
 //! The GPUI views, drawn from the Waffle design (`Flashboard · Dashboard`, Usage frames).
 
+pub mod backdrop;
 pub mod chart;
 pub mod detail;
 pub mod first_run;

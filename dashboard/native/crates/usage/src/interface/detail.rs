@@ -201,7 +201,7 @@ impl History {
                     .justify_center()
                     .gap(px(8.0))
                     .h(px(200.0))
-                    .px(px(24.0))
+                    .px(px(if sizes.layout == DetailLayout::Compact { 20.0 } else { 24.0 }))
                     .border_1()
                     .border_dashed()
                     .border_color(t.rule)
