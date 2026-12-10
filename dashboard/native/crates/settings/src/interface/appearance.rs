@@ -1,6 +1,7 @@
 //! Appearance: the theme tiles, the zoom and the clock.
 
 
+use waffle::focus::FocusRing as _;
 use gpui::{div, prelude::*, px, relative, AnyElement, Context, Div, FontWeight, Hsla, SharedString};
 use jev_usage_core::ipc::{SettingsPatch, Theme};
 use waffle::theme::face;
@@ -99,6 +100,7 @@ impl SettingsScreen {
             tiles = tiles.child(
                 div()
                     .id(SharedString::from(format!("theme-{}", theme_name(theme))))
+                    .focus_ring(waffle::focus::Ring::inside(t))
                     .flex_1()
                     .min_w_0()
                     .cursor_pointer()

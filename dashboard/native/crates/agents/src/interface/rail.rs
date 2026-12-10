@@ -7,7 +7,7 @@ use waffle::text::{key_hint, mono, tracked};
 use waffle::{face, Waffle};
 
 use super::screen::AgentsScreen;
-use super::widgets::state_mark;
+use super::widgets::{state_glyph, state_mark};
 use crate::application::monitor::Monitor;
 use crate::domain::agent::{Agent, AgentState, Origin};
 use crate::domain::board::{self, Group};
@@ -65,6 +65,9 @@ pub fn rail(monitor: &Monitor, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Di
     )
 }
 
+/// The elapsed time's least width: the title ends 8 px before it.
+const ELAPSED_MIN: f32 = 28.0;
+
 fn group_label(group: Group, count: usize, t: &Waffle) -> Div {
     div()
         .flex()
@@ -99,7 +102,7 @@ fn who_line(agent: &Agent, t: &Waffle) -> StyledText {
 }
 
 fn rail_row(agent: &Agent, selected: bool, t: &Waffle, cx: &mut Context<AgentsScreen>) -> impl IntoElement {
-    let (mark, mark_color) = state_mark(&agent.state, t);
+    let (_, mark_color) = state_mark(&agent.state, t);
     let elapsed = if agent.state.is_waiting() { agent.waiting_secs } else { agent.elapsed_secs };
     let activity_color = match agent.state {
         AgentState::WaitingForYou(_) => t.decide,
@@ -133,9 +136,9 @@ fn rail_row(agent: &Agent, selected: bool, t: &Waffle, cx: &mut Context<AgentsSc
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .child(div().w(px(16.0)).flex_none().flex().justify_center().text_size(px(12.0)).text_color(mark_color).child(mark))
+                .child(div().w(px(16.0)).flex_none().flex().justify_center().text_size(px(12.0)).text_color(mark_color).child(state_glyph(&agent.state, t)))
                 .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().child(agent.title.clone()))
-                .child(mono(board::short_elapsed(elapsed), 11.5, t.faint).flex_none()),
+                .child(mono(board::short_elapsed(elapsed), 11.5, t.faint).flex_none().min_w(px(ELAPSED_MIN)).text_right()),
         )
         .child(line(18.0).ml(px(24.0)).text_size(px(12.5)).line_height(px(18.0)).child(who_line(agent, t)))
         .child(

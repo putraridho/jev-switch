@@ -1,6 +1,7 @@
 //! Search: the field (in the nav, beside the picker, atop the compact index), and the results
 //! page that shows each matching row live, grouped by page.
 
+use waffle::focus::FocusRing as _;
 use gpui::{div, prelude::*, px, AnyElement, Context, Div, Entity, Focusable, FontWeight, Window};
 use waffle::button::{button, small_button, Look};
 use waffle::field::{FieldEvent, TextField};
@@ -75,6 +76,7 @@ impl SettingsScreen {
             Some(
                 div()
                     .id("search-clear")
+                    .focus_ring(waffle::focus::Ring::inside(t))
                     .px(px(2.0))
                     .text_size(px(12.0))
                     .text_color(t.muted)

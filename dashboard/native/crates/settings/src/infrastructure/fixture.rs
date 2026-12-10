@@ -4,7 +4,11 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use crate::application::ports::System;
 use crate::application::workspace::{Change, Refused, WorkspaceEditor, WorkspaceSource};
+use jev_usage_core::ipc::ProviderKey;
+
+use crate::domain::setup::{Phase, Sheet, Step};
 use crate::domain::mcp::{Provider, Server, Source, State, Transport};
 use crate::domain::permissions::{Group as RuleGroup, Rule};
 use crate::domain::skills::{Scope, Skill};
@@ -146,6 +150,42 @@ fn catalog() -> Catalog {
         rule("Bash(rg:*)", RuleGroup::Yours, None),
     ];
     Catalog { servers, skills, rules }
+}
+
+/// The app the design's frames show: version 0.9.2 on a desktop with a tray, in
+/// `~/src/jev-switch`.
+#[derive(Clone, Copy, Debug)]
+pub struct DesignSystem;
+
+impl System for DesignSystem {
+    fn version(&self) -> String {
+        "0.9.2".to_owned()
+    }
+
+    fn tray(&self) -> Option<bool> {
+        Some(true)
+    }
+
+    fn folder(&self) -> Option<String> {
+        Some("~/src/jev-switch".to_owned())
+    }
+
+    fn design_moment(&self) -> bool {
+        true
+    }
+}
+
+/// The sheet of the design's frame for `step`: Codex installing, Antigravity waiting for its
+/// sign-in, DeepSeek's key refused, Claude ready.
+pub fn design_sheet(step: &str) -> Option<Sheet> {
+    let (provider, step, phase) = match step {
+        "install" => (ProviderKey::Codex, Step::Install, Phase::Checking),
+        "signin" => (ProviderKey::Codex, Step::SignIn, Phase::Waiting),
+        "key" => (ProviderKey::DeepSeek, Step::Key, Phase::Refused),
+        "ready" => (ProviderKey::Claude, Step::Ready, Phase::Waiting),
+        _ => return None,
+    };
+    Some(Sheet { provider, step, phase })
 }
 
 /// The preview the design's add form shows.

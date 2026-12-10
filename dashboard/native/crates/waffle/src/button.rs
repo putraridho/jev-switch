@@ -5,7 +5,7 @@ use gpui::{div, prelude::*, px, Div, FontWeight, Hsla, SharedString, Stateful};
 
 use crate::focus::{focusable, Ring, Tints};
 use crate::icon::Icon;
-use crate::text::key_hint;
+use crate::text::button_hint;
 use crate::theme::Waffle;
 
 /// How a button is drawn.
@@ -156,7 +156,7 @@ fn frame(id: impl Into<SharedString>, icon: Option<Icon>, label: &str, hint: Opt
         None => base,
     };
     match hint {
-        Some(hint) => base.child(key_hint(hint, paint.hint)),
+        Some(hint) => base.child(button_hint(hint, paint.hint)),
         None => base,
     }
 }

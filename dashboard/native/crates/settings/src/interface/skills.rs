@@ -1,6 +1,7 @@
 //! Skills: the rows with their switches, the details, the add form and the removal question,
 //! drawn with the Workspace pattern.
 
+use waffle::focus::FocusRing as _;
 use std::sync::Arc;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Div, FontWeight, SharedString, Window};
@@ -37,6 +38,7 @@ impl SettingsScreen {
         let reloaded = self.workspace.reloaded.as_ref()?;
         let dismiss = div()
             .id("ws-banner-dismiss")
+            .focus_ring(waffle::focus::Ring::inside(t))
             .flex_none()
             .text_size(px(13.0))
             .underline()

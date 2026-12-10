@@ -19,6 +19,10 @@ use crate::domain::marks::{self, Cell as Spot, Dot, Marks, Refused};
 use crate::domain::page::Page;
 use crate::domain::search::Entry;
 
+/// How much the rail's column gives up to the preview beside it: the design's two flex items
+/// both shrink to fit, and the rail (468 wide at 1024) ends 8 px narrower than it asks.
+const RAIL_SQUEEZE: f32 = 8.0;
+
 /// Which mark.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Which {
@@ -429,7 +433,7 @@ impl SettingsScreen {
                     .gap(px(2.0))
                     .max_w(px(150.0))
                     .child(div().text_size(px(12.0)).text_color(t.muted).child(format!("Preview: {label}")))
-                    .child(div().font_family(face::SERIF).text_size(px(28.0)).line_height(px(30.0)).text_color(if value >= shown.warn { t.alert } else { t.ink }).child(format!("{value}%")))
+                    .child(div().font_family(face::SERIF).text_size(px(28.0)).line_height(px(28.0)).text_color(if value >= shown.warn { t.alert } else { t.ink }).child(format!("{value}%")))
                     .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(t.muted).child(marks::preview(value, shown.warn))),
             );
         let marks_body = div()
@@ -439,7 +443,7 @@ impl SettingsScreen {
             .pt(px(16.0))
             .pb(px(18.0))
             .when(!side, |b| b.flex_col())
-            .child(div().flex().flex_col().flex_none().gap(px(16.0)).w(px(rail_width)).child(rail).child(boxes))
+            .child(div().flex().flex_col().flex_none().gap(px(16.0)).w(px(rail_width - if side { RAIL_SQUEEZE } else { 0.0 })).child(rail).child(boxes))
             .child(preview);
 
         let on = settings.notifications;

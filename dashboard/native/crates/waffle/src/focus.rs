@@ -92,11 +92,27 @@ impl Ring {
     }
 }
 
+/// A 1 px line drawn outside a piece's edge, as the design's `box-shadow: 0 0 0 1px` does (a
+/// selected row or segment): unlike a border it takes no room from the piece.
+pub fn hairline(color: Hsla) -> BoxShadow {
+    BoxShadow::new(px(0.0), px(0.0), color).spread_radius(px(1.0))
+}
+
 /// Makes `element` a tab stop that draws `ring` while it has keyboard focus. The element
 /// needs an id (a `Stateful` element), as GPUI keeps the focus in the element's state.
 pub fn focusable<E: InteractiveElement>(element: E, ring: Ring) -> E {
     element.tab_index(0).focus_visible(move |style| style.shadow(ring.shadows()))
 }
+
+/// `.focus_ring(ring)` in a builder chain, for any element with an id.
+pub trait FocusRing: InteractiveElement + Sized {
+    /// Makes the element a tab stop that draws `ring` while it has keyboard focus.
+    fn focus_ring(self, ring: Ring) -> Self {
+        focusable(self, ring)
+    }
+}
+
+impl<E: InteractiveElement> FocusRing for E {}
 
 /// The window root's Tab handling: Tab moves focus to the next tab stop, ⇧ Tab to the one
 /// before, in the order they are drawn. A piece that uses Tab itself (a text field that

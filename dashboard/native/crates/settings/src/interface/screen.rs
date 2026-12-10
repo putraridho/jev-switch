@@ -59,6 +59,8 @@ pub struct SettingsScreen {
     pub(super) setup: Option<crate::domain::setup::Sheet>,
     /// When a change was last saved, for "Saved".
     pub(super) saved_at: Option<Instant>,
+    /// The design's frames show "Saved" without a change: until the first real save.
+    saved_pinned: bool,
     /// A change the service refused.
     pub(super) problem: Option<&'static str>,
     /// The marks being edited on Limits & alerts.
@@ -88,6 +90,7 @@ impl SettingsScreen {
         let changes = feed.changed();
         Self::watch(changes, cx);
         Self {
+            saved_pinned: system.design_moment(),
             feed,
             settings,
             actions,
@@ -149,6 +152,19 @@ impl SettingsScreen {
         cx.notify();
     }
 
+    /// The states [`Self::show_state`] knows, for the app's `--settings <page>-<state>` option.
+    pub const DESIGN_STATES: [&'static str; 5] = ["detail", "setup-install", "setup-signin", "setup-key", "setup-ready"];
+
+    /// Opens one of the design's states of the page: `detail` (a row of MCP servers, skills or
+    /// rules open) or `setup-<install|signin|key|ready>` (the provider setup sheet).
+    pub fn show_state(&mut self, state: &str, cx: &mut Context<Self>) {
+        match state.strip_prefix("setup-") {
+            Some(step) => self.setup = crate::infrastructure::fixture::design_sheet(step),
+            None => self.workspace.show_design_detail(self.page),
+        }
+        cx.notify();
+    }
+
     /// Escape: closes the dialog, then the picker, then (compact) goes back to the index.
     pub fn back(&mut self, cx: &mut Context<Self>) -> bool {
         let handled = if self.workspace.back(self.page) || self.confirm.take().is_some() || self.setup.take().is_some() || std::mem::take(&mut self.picker_open) {
@@ -186,6 +202,7 @@ impl SettingsScreen {
             let _ = this.update(cx, |screen, cx| {
                 screen.problem = (!saved).then_some("Couldn't save that change. Try again.");
                 screen.saved_at = saved.then(Instant::now);
+                screen.saved_pinned = false;
                 cx.notify();
             });
             if saved {
@@ -197,7 +214,7 @@ impl SettingsScreen {
     }
 
     pub(super) fn just_saved(&self) -> bool {
-        self.saved_at.is_some_and(|at| at.elapsed() < SAVED_FOR)
+        (self.saved_pinned && matches!(self.page, Page::Limits | Page::Appearance)) || self.saved_at.is_some_and(|at| at.elapsed() < SAVED_FOR)
     }
 
     /// A listener that saves the patch `make` builds from the current settings.

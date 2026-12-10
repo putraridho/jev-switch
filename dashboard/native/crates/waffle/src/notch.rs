@@ -2,16 +2,16 @@
 //! the top-left corner, so the state sits in the outline instead of on top of it. One notch
 //! per card, only for state; the notch never holds an icon, a number or a second mark.
 
-use gpui::{canvas, div, point, prelude::*, px, Bounds, Div, Hsla, PathBuilder, Pixels, SharedString};
+use gpui::{canvas, div, point, prelude::*, px, Bounds, Div, Hsla, PathBuilder, Pixels};
 
 use crate::geometry::{Notch, Outline, Pt, Segment};
 
 /// The marks' glyphs sit small in their em box; this size fills the 14 px mark box.
 const MARK_SIZE: f32 = 15.0;
 
-/// A card with a notched outline in `border` and `mark` (in `mark_color`) sitting in the
-/// notch. The caller adds the padding and content; the card draws no border of its own.
-pub fn notched_card(mark: impl Into<SharedString>, mark_color: Hsla, border: Hsla) -> Div {
+/// A card with a notched outline in `border` and `mark` (a glyph in `mark_color`, or a drawn
+/// shape) sitting in the notch. The caller adds the padding and content; the card draws no border of its own.
+pub fn notched_card(mark: impl IntoElement, mark_color: Hsla, border: Hsla) -> Div {
     let notch = Notch::WAFFLE;
     let half = notch.mark / 2.0;
     div()
@@ -39,7 +39,7 @@ pub fn notched_card(mark: impl Into<SharedString>, mark_color: Hsla, border: Hsl
                 .text_size(px(MARK_SIZE))
                 .line_height(px(notch.mark))
                 .text_color(mark_color)
-                .child(mark.into()),
+                .child(mark),
         )
 }
 

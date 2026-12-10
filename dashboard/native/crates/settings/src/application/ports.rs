@@ -19,6 +19,12 @@ pub trait System {
     fn folder(&self) -> Option<String> {
         None
     }
+
+    /// Whether this is the design's fixed moment (the samples): its frames of Limits &
+    /// alerts and Appearance show the "Saved" tag, which a real run shows only after a change.
+    fn design_moment(&self) -> bool {
+        false
+    }
 }
 
 /// Every port Settings uses, handed over together.

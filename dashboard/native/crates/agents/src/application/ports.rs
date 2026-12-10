@@ -14,6 +14,12 @@ pub trait AgentSource {
     fn generation(&self) -> u64 {
         0
     }
+
+    /// What the person left typed in `id`'s composer, which the monitor puts back when it
+    /// opens that agent's peek at start. Most sources keep no drafts.
+    fn saved_draft(&self, _id: AgentId) -> Option<String> {
+        None
+    }
 }
 
 /// How the person answers an approval.

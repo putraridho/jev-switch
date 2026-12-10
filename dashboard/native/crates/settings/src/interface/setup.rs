@@ -4,6 +4,7 @@
 //!
 //! The card itself ([`card`]) takes the sheet and draws it, so another screen can host it.
 
+use waffle::focus::FocusRing as _;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -40,6 +41,7 @@ pub fn card(sheet: &Sheet, reading: Option<&ReadingView>, on: &OnAction, t: &Waf
         .child(
             div()
                 .id("setup-close")
+                .focus_ring(waffle::focus::Ring::inside(t))
                 .text_size(px(16.0))
                 .line_height(px(20.0))
                 .text_color(t.faint)
@@ -275,6 +277,7 @@ impl SettingsScreen {
         Some(
             div()
                 .id(SharedString::from(format!("setup-{provider:?}")))
+                .focus_ring(waffle::focus::Ring::inside(t))
                 .flex_none()
                 .text_size(px(13.0))
                 .line_height(px(20.0))
@@ -301,7 +304,9 @@ impl SettingsScreen {
     pub(super) fn setup_sheet(&mut self, t: &Waffle, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let sheet = self.setup?;
         let usage = self.usage_of(sheet.provider);
+        let design = self.system.design_moment();
         let sheet = match (&usage, sheet.phase) {
+            _ if design => sheet,
             (_, Phase::Checking) | (None, _) => sheet,
             (Some(usage), _) => sheet.observe(setup::standing(sheet.provider, usage)),
         };

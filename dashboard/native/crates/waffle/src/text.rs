@@ -23,6 +23,15 @@ pub fn key_hint(text: &str, color: Hsla) -> Div {
     mono(text.to_owned(), 11.0, color)
 }
 
+/// The space the design leaves between a button's label and its key hint, on top of the 8 px
+/// gap: the label's text ends in a space (13 px DM Sans).
+pub const HINT_SPACE: f32 = 3.2;
+
+/// A key hint at the end of a button: [`key_hint`], set [`HINT_SPACE`] past the gap.
+pub fn button_hint(text: &str, color: Hsla) -> Div {
+    key_hint(text, color).ml(px(HINT_SPACE))
+}
+
 /// An uppercase label with letter spacing (`tracking` px after each letter), which GPUI
 /// text has no setting for, so each letter is its own box.
 pub fn tracked(text: &str, size: f32, tracking: f32, color: Hsla) -> Div {

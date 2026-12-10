@@ -2,7 +2,7 @@
 //! tables. The Waffle pieces every screen shares (text, buttons) come from `waffle`.
 
 use gpui::{
-    div, font, prelude::*, px, Div, FontWeight, Hsla, StyledText, TextRun,
+    div, AnyElement, font, prelude::*, px, Div, FontWeight, Hsla, StyledText, TextRun,
 };
 
 use waffle::text::{line_counts, mono, tracked};
@@ -18,6 +18,22 @@ pub fn state_mark(state: &AgentState, t: &Waffle) -> (&'static str, Hsla) {
         AgentState::Stopped { .. } => ("✗", t.alert),
     }
 }
+
+/// The state mark as an element: the glyph for waiting and stopped, and for a working agent a
+/// drawn 6 px dot (the design's dot is smaller than the marks face's ●).
+pub fn state_glyph(state: &AgentState, t: &Waffle) -> AnyElement {
+    let (mark, color) = state_mark(state, t);
+    match state {
+        AgentState::Working => div().size(px(WORKING_DOT)).flex_none().rounded_full().bg(color).into_any_element(),
+        AgentState::WaitingForYou(_) | AgentState::Stopped { .. } => mark.into_any_element(),
+    }
+}
+
+/// The working dot's diameter.
+const WORKING_DOT: f32 = 6.0;
+
+/// How much taller a prose line is for the code inside it.
+const CODE_LINE_EXTRA: f32 = 1.0;
 
 /// The colour that tells an agent's state in words (the waiting and stopped status lines).
 pub fn state_tone(state: &AgentState, t: &Waffle) -> Hsla {
@@ -175,6 +191,8 @@ pub fn turn_blocks(blocks: &[Block], prose_size: (f32, f32), t: &Waffle) -> Vec<
             Block::Prose(spans) => div()
                 .text_size(px(prose_size.0))
                 .line_height(px(prose_size.1))
+                // A line with inline code stands a pixel taller than its plain neighbours.
+                .when(spans.iter().any(|span| span.literal), |block| block.pb(px(CODE_LINE_EXTRA)))
                 .child(prose(spans, t.ink)),
             Block::Table { headers, rows } => table(headers, rows, t),
         })

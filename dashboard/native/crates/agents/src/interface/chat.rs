@@ -4,7 +4,7 @@ use gpui::{div, font, prelude::*, px, Context, Div, SharedString, StyledText, Te
 
 use waffle::approval::{self, Action, CardColors, HeadType, Surface};
 use waffle::button::{button, Look};
-use waffle::text::{key_hint, serif, tracked};
+use waffle::text::{button_hint, serif, tracked};
 use waffle::{face, Waffle};
 
 use super::screen::AgentsScreen;
@@ -23,6 +23,9 @@ fn speaker(agent: &Agent, tag: &str, t: &Waffle) -> Div {
         .child(serif(agent.provider.clone(), 26.0, 30.0))
         .child(tracked(tag, 11.0, 0.88, t.faint))
 }
+
+/// GPUI sets Instrument Serif a pixel lower in its line than the design's browser does.
+const SERIF_RISE: f32 = 1.0;
 
 /// A composer box: 1px rule, r 10, pad 12 12 12 14, gap 10.
 fn composer_box(t: &Waffle) -> Div {
@@ -77,11 +80,11 @@ pub fn current_chat(monitor: &Monitor, t: &Waffle) -> Div {
     column
         .child(
             div()
-                .child(serif(agent.title.clone(), 34.0, 38.0))
+                .child(serif(agent.title.clone(), 34.0, 38.0).relative().top(px(-SERIF_RISE)))
                 .child(div().text_size(px(12.5)).child(meta)),
         )
         .child(div().flex_1())
-        .child(speaker(agent, &agent.model, t))
+        .child(speaker(agent, &agent.model, t).relative().top(px(SERIF_RISE)))
         .children(turn_blocks(&agent.turn, (14.5, 23.0), t))
         .child(
             composer_box(t)
@@ -145,6 +148,8 @@ pub fn peek(monitor: &Monitor, agent: &Agent, t: &Waffle, cx: &mut Context<Agent
         );
     let title = div().pt(px(12.0)).px(px(32.0)).child(
         serif(agent.title.clone(), 34.0, 38.0)
+            .relative()
+            .top(px(-SERIF_RISE))
             .h(px(38.0))
             .overflow_hidden()
             .whitespace_nowrap()
@@ -179,7 +184,7 @@ pub fn peek(monitor: &Monitor, agent: &Agent, t: &Waffle, cx: &mut Context<Agent
         .children(turn_blocks(&agent.turn, (15.0, 24.0), t));
     match &agent.state {
         AgentState::WaitingForYou(Ask::Question(question)) => body = body.child(question_card(agent, question, t, cx)),
-        AgentState::WaitingForYou(Ask::Approval(approval)) => body = body.child(approval_card(agent, approval, t, cx)),
+        AgentState::WaitingForYou(Ask::Approval(approval)) => body = body.child(approval_card(agent, approval, t, cx).mt(px(1.0))),
         AgentState::Working | AgentState::Stopped { .. } => {}
     }
     let column = div()
@@ -211,16 +216,22 @@ fn card(t: &Waffle) -> (Div, CardColors) {
 /// The card's head: the provider in serif 21, 8 px before what it wants.
 const HEAD: HeadType = HeadType { name: 21.0, gap: 8.0, words_drop: 0.0, note_drop: 0.0 };
 
+/// The head's line box is taller than its glyphs: the design's baseline-aligned row of a 21 px
+/// serif and 15 px words stands 2 px higher than GPUI's.
+const HEAD_EXTRA: f32 = 2.0;
+
+/// The question's 15 px text sits on 23 px lines, and the design's block is 1 px taller.
+const QUESTION_EXTRA: f32 = 1.0;
+
 fn question_card(agent: &Agent, question: &Question, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Div {
     let (card, colors) = card(t);
-    card.child(approval::head(agent.provider.clone(), "asks you", question.note.clone(), HEAD, &colors))
-        .child(div().text_size(px(15.0)).line_height(px(23.0)).child(question.text.clone()))
+    card.child(approval::head(agent.provider.clone(), "asks you", question.note.clone(), HEAD, &colors).pb(px(HEAD_EXTRA)))
+        .child(div().text_size(px(15.0)).line_height(px(23.0)).pb(px(QUESTION_EXTRA)).child(question.text.clone()))
         .child(div().flex().items_center().gap(px(8.0)).children(question.choices.iter().enumerate().map(
             |(index, choice)| {
-                let kind = if index == 0 { Action::Primary } else { Action::Ghost };
+                let look = if index == 0 { Look::CardPrimary } else { Look::CardDefault };
                 let number = (index + 1).to_string();
-                approval::action(SharedString::from(format!("choice-{index}")), choice, kind, &colors, t)
-                    .child(key_hint(&number, colors.hint(kind)))
+                button(SharedString::from(format!("choice-{index}")), choice, Some(&number), look, t)
                     .on_click(
                     cx.listener(move |this, _, _, cx| {
                         this.choose(index);
@@ -240,9 +251,9 @@ fn approval_card(agent: &Agent, approval: &Approval, t: &Waffle, cx: &mut Contex
     };
     let (card, colors) = card(t);
     let act = |id: &'static str, label: &str, hint: Option<&str>, kind: Action| {
-        approval::action(id, label, kind, &colors, t).children(hint.map(|hint| key_hint(hint, colors.hint(kind))))
+        approval::action(id, label, kind, &colors, t).children(hint.map(|hint| button_hint(hint, colors.hint(kind))))
     };
-    card.child(approval::head(agent.provider.clone(), "wants to run a command", approval.policy.clone(), HEAD, &colors))
+    card.child(approval::head(agent.provider.clone(), "wants to run a command", approval.policy.clone(), HEAD, &colors).pb(px(HEAD_EXTRA + 1.0)))
         .child(approval::command_well(&approval.command, approval.destructive.as_deref(), &colors))
         .child(
             div()

@@ -26,6 +26,24 @@ pub fn tone(tone: Tone, t: &Waffle) -> Hsla {
     }
 }
 
+/// The login mark ◌ drawn as a ring of eight dots: the design's glyph is a small dotted
+/// circle that the bundled faces do not have.
+const RING: f32 = 9.0;
+
+/// A status glyph in `color`: bold text, and for ◌ (needs you) the dotted ring.
+pub fn status_glyph(glyph: &'static str, color: Hsla) -> Div {
+    if glyph != "◌" {
+        return div().flex_none().font_weight(FontWeight::BOLD).text_color(color).child(glyph);
+    }
+    let dot = 1.5;
+    let radius = (RING - dot) / 2.0;
+    let dots = (0..8).map(move |k| {
+        let angle = k as f32 * std::f32::consts::FRAC_PI_4;
+        div().absolute().size(px(dot)).rounded_full().bg(color).left(px(radius + radius * angle.cos())).top(px(radius + radius * angle.sin()))
+    });
+    div().relative().flex_none().size(px(RING)).self_center().children(dots)
+}
+
 /// A status: its bold glyph, then the words, in its tone.
 pub fn status(health: Health, text: impl Into<SharedString>, t: &Waffle) -> Div {
     div()
@@ -34,7 +52,7 @@ pub fn status(health: Health, text: impl Into<SharedString>, t: &Waffle) -> Div 
         .min_w_0()
         .text_size(px(13.0))
         .text_color(tone(health.tone(), t))
-        .child(div().flex_none().font_weight(FontWeight::BOLD).child(health.glyph()))
+        .child(status_glyph(health.glyph(), tone(health.tone(), t)))
         .child(div().min_w_0().truncate().child(text.into()))
 }
 

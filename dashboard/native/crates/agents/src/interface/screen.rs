@@ -35,6 +35,12 @@ pub mod keys {
 }
 pub use keys::*;
 
+/// How often the monitor looks at its source.
+const RELOAD_EVERY: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Quiet polls between repaints of working agents' clocks (two 500 ms polls: a second).
+const POLLS_PER_REPAINT: u8 = 2;
+
 /// Which agent the monitor opens on.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Start {
@@ -57,6 +63,10 @@ pub struct AgentsScreen {
     control: Box<dyn AgentControl>,
     mode: Option<Mode>,
     focus: FocusHandle,
+    /// The source's generation the monitor last read.
+    seen: u64,
+    /// Polls since the view last repainted for the elapsed clocks.
+    quiet_polls: u8,
 }
 
 impl AgentsScreen {
@@ -75,12 +85,45 @@ impl AgentsScreen {
             Start::Peek(id) => monitor.open(id),
             Start::Board => monitor.toggle_board(),
         }
+        if let Some(draft) = monitor.peeked().and_then(|agent| source.saved_draft(agent.id)) {
+            monitor.type_text(&draft);
+        }
+        let seen = source.generation();
+        // The board reads its source again when the source says it changed, and repaints about
+        // once a second while agents work so their elapsed clocks move. It ends with the entity.
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(RELOAD_EVERY).await;
+            if this.update(cx, |screen, cx| screen.poll(cx)).is_err() {
+                return;
+            }
+        })
+        .detach();
         Self {
             monitor,
             source,
             control,
             mode,
             focus: cx.focus_handle(),
+            seen,
+            quiet_polls: 0,
+        }
+    }
+
+    /// One look at the source: reload and repaint when its generation moved, else repaint on
+    /// every second poll while any agent works.
+    fn poll(&mut self, cx: &mut Context<Self>) {
+        let generation = self.source.generation();
+        if generation != self.seen {
+            self.seen = generation;
+            self.quiet_polls = 0;
+            self.monitor.reload(self.source.as_ref());
+            cx.notify();
+        } else if self.monitor.counts().working > 0 {
+            self.quiet_polls += 1;
+            if self.quiet_polls >= POLLS_PER_REPAINT {
+                self.quiet_polls = 0;
+                cx.notify();
+            }
         }
     }
 

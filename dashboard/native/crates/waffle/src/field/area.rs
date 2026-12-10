@@ -153,6 +153,14 @@ impl TextArea {
         }
     }
 
+    /// Types `text` at the caret, over the selection (a menu's "@").
+    pub fn insert(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.edit(window, cx, |l| {
+            l.replace(None, text);
+            true
+        });
+    }
+
     /// Takes the text out and empties the area (a message sent).
     pub fn take(&mut self, window: &mut Window, cx: &mut Context<Self>) -> String {
         let text = self.lines.take();

@@ -4,9 +4,10 @@
 use gpui::{deferred, div, prelude::*, px, AnyElement, Context, Div, FontWeight, SharedString, Window};
 use waffle::text::serif;
 use waffle::theme::face;
+use waffle::focus::FocusRing as _;
 use waffle::Waffle;
 
-use super::parts::{glyph, saved, scope_line, tone};
+use super::parts::{glyph, saved, scope_line, status_glyph, tone};
 use super::screen::SettingsScreen;
 use crate::domain::layout::{Layout, NAV_WIDTH};
 use crate::domain::page::{Group, Page};
@@ -24,7 +25,7 @@ impl SettingsScreen {
             Page::Providers => {
                 let rows = self.provider_rows();
                 let worst = rows.iter().filter(|r| r.shown).map(|r| r.health).find(|h| !matches!(h, Health::Ok | Health::None))?;
-                Some(div().font_weight(FontWeight::BOLD).text_color(tone(worst.tone(), t)).child(worst.glyph()).into_any_element())
+                Some(status_glyph(worst.glyph(), tone(worst.tone(), t)).into_any_element())
             }
             Page::Diagnostics => Some(div().font_family(face::MONO).child(self.system.version()).into_any_element()),
             Page::Mcp | Page::Skills | Page::Permissions => self.workspace_meta(page, t),
@@ -62,6 +63,7 @@ impl SettingsScreen {
                 block = block.child(
                     div()
                         .id(SharedString::from(format!("nav-{page:?}")))
+                        .focus_ring(waffle::focus::Ring::inside(t))
                         .flex()
                         .items_center()
                         .gap(px(10.0))
@@ -70,8 +72,8 @@ impl SettingsScreen {
                         .rounded(px(7.0))
                         .text_size(px(14.0))
                         .cursor_pointer()
-                        .when(chosen, |item| item.bg(t.paper).border_1().border_color(t.rule).font_weight(FontWeight::SEMIBOLD))
-                        .when(!chosen, |item| item.border_1().border_color(gpui::transparent_black()).hover(|item| item.bg(t.hover)))
+                        .when(chosen, |item| item.bg(t.paper).shadow(vec![waffle::focus::hairline(t.rule)]).font_weight(FontWeight::SEMIBOLD))
+                        .when(!chosen, |item| item.hover(|item| item.bg(t.hover)))
                         .when(dim, |item| item.text_color(t.faint).opacity(0.6))
                         .child(glyph(page.glyph(), 16.0, if chosen { t.ink } else { t.muted }, t))
                         .child(div().flex_1().min_w_0().truncate().child(page.title()))
@@ -90,6 +92,7 @@ impl SettingsScreen {
         let open = self.picker_open;
         let trigger = div()
             .id("settings-picker")
+            .focus_ring(waffle::focus::Ring::inside(t))
             .flex()
             .items_center()
             .gap(px(10.0))
@@ -154,6 +157,7 @@ impl SettingsScreen {
                     block = block.child(
                         div()
                             .id(SharedString::from(format!("picker-{item:?}")))
+                            .focus_ring(waffle::focus::Ring::inside(t))
                             .flex()
                             .items_center()
                             .gap(px(10.0))
@@ -200,18 +204,22 @@ impl SettingsScreen {
                         .gap(px(4.0))
                         .min_w_0()
                         .text_size(px(12.0))
+                        .line_height(px(18.0))
+                        .relative()
+                        .top(px(1.5))
                         .text_color(t.muted)
-                        .children(s.mark.map(|m| div().flex_none().font_weight(FontWeight::BOLD).text_color(tone(m.tone(), t)).child(m.glyph())))
+                        .children(s.mark.map(|m| status_glyph(m.glyph(), tone(m.tone(), t))))
                         .child(div().min_w_0().truncate().child(s.text))
                 });
                 card = card.child(
                     div()
                         .id(SharedString::from(format!("index-{page:?}")))
+                        .focus_ring(waffle::focus::Ring::inside(t))
                         .flex()
                         .items_center()
                         .gap(px(12.0))
-                        .min_h(px(58.0))
-                        .py(px(8.0))
+                        .pt(px(8.0))
+                        .pb(px(if i == 0 { 8.0 } else { 9.0 }))
                         .px(px(14.0))
                         .cursor_pointer()
                         .hover(|row| row.bg(t.hover))
@@ -224,7 +232,7 @@ impl SettingsScreen {
                                 .flex_1()
                                 .min_w_0()
                                 .gap(px(2.0))
-                                .child(div().text_size(px(15.0)).font_weight(FontWeight::MEDIUM).child(page.title()))
+                                .child(div().text_size(px(15.0)).line_height(px(22.5)).font_weight(FontWeight::MEDIUM).child(page.title()))
                                 .children(line),
                         )
                         .child(div().text_size(px(18.0)).text_color(t.faint).child("›"))
@@ -235,7 +243,9 @@ impl SettingsScreen {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(6.0))
+                    // The design's groups are 17 px apart under a header 18 px away.
+                    .when(group != Group::ALL[0], |block| block.mt(px(-1.0)))
+                    .gap(px(7.0))
                     .child(
                         div()
                             .flex()
@@ -265,6 +275,7 @@ impl SettingsScreen {
             .child(
                 div()
                     .id("settings-back")
+                    .focus_ring(waffle::focus::Ring::inside(t))
                     .flex()
                     .items_center()
                     .gap(px(4.0))

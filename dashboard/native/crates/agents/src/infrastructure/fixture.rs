@@ -23,6 +23,9 @@ pub const RELEASE: AgentId = AgentId(5);
 /// "Review PR 1128 search feedback": Codex, stopped on its usage limit.
 pub const SEARCH_FEEDBACK: AgentId = AgentId(6);
 
+/// The answer typed in the uninstall question's composer in the design frames.
+const UNINSTALL_DRAFT: &str = "Commit it, release tomorrow with the escape fix";
+
 /// The design's agents, shared between clones so a clone can be the source while another
 /// steers.
 #[derive(Clone, Debug)]
@@ -54,6 +57,10 @@ impl DesignFixture {
 impl AgentSource for DesignFixture {
     fn agents(&self) -> Vec<Agent> {
         self.agents.borrow().clone()
+    }
+
+    fn saved_draft(&self, id: AgentId) -> Option<String> {
+        (id == UNINSTALL).then(|| UNINSTALL_DRAFT.to_owned())
     }
 }
 

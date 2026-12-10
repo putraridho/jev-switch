@@ -11,46 +11,11 @@ use jev_usage_core::provider::ProviderKey;
 use jev_usage_core::text::provider_name;
 
 use super::wire::{StepFact, TurnFact, WorkerFact};
+use crate::domain::wording::{self, Mode};
 use crate::domain::agent::{
     Agent, AgentId, AgentState, Approval, Ask, Block, Detail, Origin, Question, Span, Step,
     StepResult, Verb,
 };
-
-/// What the person reads where the files say nothing better.
-mod copy {
-    /// A terminal turn's provider: jev-code routes it, the marker does not say to whom.
-    pub const TERMINAL_PROVIDER: &str = "jev-code";
-    /// …and its model.
-    pub const AUTO_MODEL: &str = "Auto";
-    /// A desktop chat routed automatically.
-    pub const AUTO_PROVIDER: &str = "Auto";
-    /// A terminal turn with no prompt on its marker.
-    pub const TERMINAL_TITLE: &str = "Terminal session";
-    /// What a terminal turn is doing: the marker only says it runs.
-    pub const TERMINAL_SUMMARY: &str = "Running a turn in a terminal.";
-    /// A chat with nothing said yet.
-    pub const NEW_SESSION: &str = "New session";
-    /// A worker that has made no tool call yet.
-    pub const WORKER_STARTING: &str = "Starting.";
-    /// A worker whose server is gone while it ran.
-    pub const SERVER_GONE: &str = "its server stopped";
-    /// A desktop chat working with nothing streamed yet.
-    pub const WORKING: &str = "Working on it.";
-    /// A chat whose last turn answered.
-    pub const DONE: &str = "done";
-    /// A chat whose last turn failed.
-    pub const FAILED: &str = "failed";
-    /// A chat no model could take.
-    pub const NO_ROUTE: &str = "no model could take it";
-    /// A chat the person stopped.
-    pub const CANCELLED: &str = "stopped by you";
-    /// The rail's short form of an approval in a chat behind the front one.
-    pub const BEHIND_SHORT: &str = "an approval";
-    /// What the monitor can say about that approval: the service shows only the front chat.
-    pub const BEHIND_EXPLANATION: &str = "This chat runs behind the open one. Allow or Deny brings it to the front first.";
-    /// The policy part when the command reaches outside the workspace.
-    pub const OUTSIDE: &str = "outside the workspace";
-}
 
 /// An agent with the moments its clocks count from, so elapsed time is measured when it is
 /// read rather than when the files were.
@@ -203,14 +168,14 @@ pub fn destructive_part(command: &str) -> Option<String> {
 
 /// A turn running in a terminal: watch only, with what its marker says.
 pub fn turn_agent(id: AgentId, turn: &TurnFact) -> Timed {
-    let title = if turn.prompt.trim().is_empty() { copy::TERMINAL_TITLE.to_owned() } else { turn.prompt.trim().to_owned() };
+    let title = if turn.prompt.trim().is_empty() { wording::TERMINAL_TITLE.to_owned() } else { turn.prompt.trim().to_owned() };
     Timed {
         agent: Agent {
             title,
-            provider: copy::TERMINAL_PROVIDER.to_owned(),
-            model: copy::AUTO_MODEL.to_owned(),
+            provider: wording::TERMINAL_PROVIDER.to_owned(),
+            model: wording::AUTO_MODEL.to_owned(),
             repo: folder_name(&turn.project),
-            summary: copy::TERMINAL_SUMMARY.to_owned(),
+            summary: wording::TERMINAL_SUMMARY.to_owned(),
             ..base(id, Origin::Terminal)
         },
         started_ms: turn.started_ms,
@@ -289,17 +254,17 @@ pub fn worker_agent(id: AgentId, worker: &WorkerFact, alive: bool, activity: Opt
     let summary = match (said, activity) {
         (Some(text), _) => cut(&first_paragraph(text), 160),
         (None, Some((_, latest))) if !latest.is_empty() => latest.clone(),
-        _ => copy::WORKER_STARTING.to_owned(),
+        _ => wording::WORKER_STARTING.to_owned(),
     };
     let tools = u32::try_from(rows.len()).unwrap_or(u32::MAX);
-    let title = if worker.title.trim().is_empty() { format!("Worker {}", worker.id) } else { worker.title.trim().to_owned() };
+    let title = if worker.title.trim().is_empty() { wording::worker_title(&worker.id) } else { worker.title.trim().to_owned() };
     Some(Timed {
         agent: Agent {
             title,
             provider: provider_label(&worker.provider),
             model: model_label(&worker.model),
             repo: folder_name(&worker.repo),
-            state: if alive { AgentState::Working } else { AgentState::Stopped { reason: copy::SERVER_GONE.to_owned() } },
+            state: if alive { AgentState::Working } else { AgentState::Stopped { reason: wording::SERVER_GONE.to_owned() } },
             step_count: activity.map_or(tools, |(count, _)| (*count).max(tools)),
             recent: rows.iter().skip(rows.len().saturating_sub(RECENT)).map(|row| Step { kind: Detail::Code, ..row.clone() }).collect(),
             turn: worker_turn(steps, &rows),
@@ -354,25 +319,19 @@ impl ChatClocks {
     }
 }
 
-fn mode_word(mode: ChatMode) -> &'static str {
+fn mode_of(mode: ChatMode) -> Mode {
     match mode {
-        ChatMode::Ask => "Ask mode",
-        ChatMode::Edit => "Edit mode",
-        ChatMode::Plan => "Plan mode",
-        ChatMode::Auto => "Auto mode",
+        ChatMode::Ask => Mode::Ask,
+        ChatMode::Edit => Mode::Edit,
+        ChatMode::Plan => Mode::Plan,
+        ChatMode::Auto => Mode::Auto,
     }
 }
 
 /// The approval card for a permission prompt.
 pub fn approval(prompt: &ChatPermissionPrompt, mode: ChatMode) -> Approval {
     let command = prompt.summary.trim().to_owned();
-    let (explanation, policy) = match &prompt.blocked_path {
-        Some(path) => (
-            format!("{} reaches {path}, outside the workspace, so it asked.", prompt.tool),
-            format!("{} · {}", mode_word(mode), copy::OUTSIDE),
-        ),
-        None => (format!("{} needs your approval in {}.", prompt.tool, mode_word(mode)), mode_word(mode).to_owned()),
-    };
+    let (explanation, policy) = wording::approval_words(&prompt.tool, prompt.blocked_path.as_deref(), mode_of(mode));
     Approval {
         short: cut(&command, 24),
         destructive: destructive_part(&command),
@@ -398,8 +357,8 @@ fn chat_route(st: &ChatSessionState) -> (String, String) {
 
 fn pin_route(pin: &ChatPin) -> (String, String) {
     match pin {
-        ChatPin::Auto => (copy::AUTO_PROVIDER.to_owned(), String::new()),
-        ChatPin::Provider { provider } => (provider_name(*provider).to_owned(), copy::AUTO_MODEL.to_owned()),
+        ChatPin::Auto => (wording::AUTO_PROVIDER.to_owned(), String::new()),
+        ChatPin::Provider { provider } => (provider_name(*provider).to_owned(), wording::AUTO_MODEL.to_owned()),
         ChatPin::Model { provider, model } => (provider_name(*provider).to_owned(), model_label(model)),
     }
 }
@@ -409,7 +368,7 @@ fn chat_title(st: &ChatSessionState) -> String {
         st.messages
             .iter()
             .find(|m| m.role == ChatRole::User)
-            .map_or_else(|| copy::NEW_SESSION.to_owned(), |m| cut(m.content.lines().find(|l| !l.trim().is_empty()).unwrap_or(""), 80))
+            .map_or_else(|| wording::NEW_SESSION.to_owned(), |m| cut(m.content.lines().find(|l| !l.trim().is_empty()).unwrap_or(""), 80))
     })
 }
 
@@ -467,7 +426,7 @@ fn front_chat(id: AgentId, st: &ChatSessionState, clocks: &mut ChatClocks, now_m
         AgentState::WaitingForYou(Ask::Approval(approval)) => approval.explanation.clone(),
         AgentState::Working => {
             let line = text.lines().rev().find(|l| !l.trim().is_empty()).or_else(|| st.notes.last().map(String::as_str));
-            line.map_or_else(|| copy::WORKING.to_owned(), |l| cut(&l.replace('`', ""), 160))
+            line.map_or_else(|| wording::WORKING.to_owned(), |l| cut(&l.replace('`', ""), 160))
         }
         _ => cut(&first_paragraph(text), 160),
     };
@@ -497,7 +456,7 @@ fn front_chat(id: AgentId, st: &ChatSessionState, clocks: &mut ChatClocks, now_m
 /// question waits for the person; a failed or stopped one is stopped.
 fn settled_state(reply: Option<&ChatMessage>) -> AgentState {
     let Some(reply) = reply else {
-        return AgentState::Stopped { reason: copy::DONE.to_owned() };
+        return AgentState::Stopped { reason: wording::DONE.to_owned() };
     };
     let reason = match reply.status {
         ChatTurnStatus::Answered => {
@@ -516,11 +475,11 @@ fn settled_state(reply: Option<&ChatMessage>) -> AgentState {
                     },
                 }));
             }
-            copy::DONE
+            wording::DONE
         }
-        ChatTurnStatus::Failed => copy::FAILED,
-        ChatTurnStatus::NoRoute => copy::NO_ROUTE,
-        ChatTurnStatus::Cancelled => copy::CANCELLED,
+        ChatTurnStatus::Failed => wording::FAILED,
+        ChatTurnStatus::NoRoute => wording::NO_ROUTE,
+        ChatTurnStatus::Cancelled => wording::CANCELLED,
     };
     AgentState::Stopped { reason: reason.to_owned() }
 }
@@ -530,16 +489,16 @@ fn behind_chat(id: AgentId, chat: &ChatBackgroundSession, mode: ChatMode, pin: &
     let state = if chat.waiting {
         AgentState::WaitingForYou(Ask::Approval(Approval {
             command: String::new(),
-            short: copy::BEHIND_SHORT.to_owned(),
+            short: wording::BEHIND_SHORT.to_owned(),
             destructive: None,
-            explanation: copy::BEHIND_EXPLANATION.to_owned(),
-            policy: mode_word(mode).to_owned(),
+            explanation: wording::BEHIND_EXPLANATION.to_owned(),
+            policy: mode_of(mode).word().to_owned(),
             can_always: false,
         }))
     } else if chat.busy {
         AgentState::Working
     } else {
-        AgentState::Stopped { reason: copy::DONE.to_owned() }
+        AgentState::Stopped { reason: wording::DONE.to_owned() }
     };
     let clock = clocks.tick(chat.chat_id, chat.busy, chat.waiting, now_ms);
     let (provider, model) = pin_route(pin);
@@ -550,8 +509,8 @@ fn behind_chat(id: AgentId, chat: &ChatBackgroundSession, mode: ChatMode, pin: &
             model,
             repo: folder_name(&chat.workspace),
             summary: match &state {
-                AgentState::WaitingForYou(_) => copy::BEHIND_EXPLANATION.to_owned(),
-                AgentState::Working => copy::WORKING.to_owned(),
+                AgentState::WaitingForYou(_) => wording::BEHIND_EXPLANATION.to_owned(),
+                AgentState::Working => wording::WORKING.to_owned(),
                 AgentState::Stopped { .. } => String::new(),
             },
             state,

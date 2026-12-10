@@ -4,6 +4,7 @@
 //! page drilled into at compact. Reading and changing go through the Workspace ports on the
 //! background executor; the page shows what was read last.
 
+use waffle::focus::FocusRing as _;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -254,6 +255,17 @@ impl Workspace {
         &mut self.lists[ws.index()]
     }
 
+    /// The design's open details on `page`: github, svelte-a11y, the first rule.
+    pub(super) fn show_design_detail(&mut self, page: Page) {
+        let Some(ws) = WsPage::of(page) else { return };
+        let side = match ws {
+            WsPage::Mcp => Side::Item("github".into()),
+            WsPage::Skills => Side::Item("svelte-a11y".into()),
+            WsPage::Perms => Side::First,
+        };
+        self.list_mut(ws).show(side);
+    }
+
     /// Closes `ws`'s details.
     pub(super) fn close(&mut self, ws: WsPage, placement: Placement) {
         self.list_mut(ws).close(placement);
@@ -395,6 +407,9 @@ pub(super) fn mark(health: Health, t: &Waffle) -> AnyElement {
         Health::Off | Health::Missing => (health.glyph(), false),
         _ => (health.glyph(), true),
     };
+    if health == Health::NeedsYou {
+        return super::parts::status_glyph(glyph, tone(health.tone(), t)).into_any_element();
+    }
     div().text_size(px(13.0)).text_color(tone(health.tone(), t)).when(bold, |d| d.font_weight(FontWeight::BOLD)).child(glyph).into_any_element()
 }
 
@@ -810,6 +825,7 @@ impl SettingsScreen {
         });
         div()
             .id(SharedString::from(format!("ws-row-{}-{}", ws.index(), row.key)))
+            .focus_ring(waffle::focus::Ring::inside(t))
             .group(group)
             .relative()
             .flex()
@@ -849,6 +865,7 @@ impl SettingsScreen {
         };
         let dots = div()
             .id(SharedString::from(format!("ws-more-{}-{key}", ws.index())))
+            .focus_ring(waffle::focus::Ring::inside(t))
             .flex()
             .items_center()
             .justify_center()
@@ -897,6 +914,7 @@ impl SettingsScreen {
                         let MenuItem { label, danger, act } = item;
                         div()
                             .id(SharedString::from(format!("ws-menu-{i}")))
+                            .focus_ring(waffle::focus::Ring::inside(t))
                             .flex()
                             .items_center()
                             .h(px(32.0))
@@ -937,6 +955,7 @@ impl SettingsScreen {
                 .child(
                     div()
                         .id("ws-detail-close")
+                        .focus_ring(waffle::focus::Ring::inside(t))
                         .flex()
                         .flex_none()
                         .items_center()
@@ -1093,6 +1112,7 @@ impl SettingsScreen {
                     div().flex().items_center().h(px(44.0)).child(
                         div()
                             .id("ws-page-back")
+                            .focus_ring(waffle::focus::Ring::inside(t))
                             .flex()
                             .items_center()
                             .gap(px(4.0))
@@ -1168,6 +1188,7 @@ impl SettingsScreen {
         let undo = toast.undo.clone().map(|rule| {
             div()
                 .id("ws-toast-undo")
+                .focus_ring(waffle::focus::Ring::inside(t))
                 .flex_none()
                 .font_weight(FontWeight::SEMIBOLD)
                 .underline()
@@ -1204,7 +1225,7 @@ impl SettingsScreen {
                 .flex()
                 .items_center()
                 .gap(px(5.0))
-                .children(meta.mark.map(|m| div().font_weight(FontWeight::BOLD).text_color(tone(m.tone(), t)).child(m.glyph())))
+                .children(meta.mark.map(|m| super::parts::status_glyph(m.glyph(), tone(m.tone(), t))))
                 .child(meta.count.to_string())
                 .into_any_element(),
         )

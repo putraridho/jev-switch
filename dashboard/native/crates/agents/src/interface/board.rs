@@ -8,7 +8,7 @@ use waffle::text::{mono, serif};
 use waffle::{face, Waffle};
 
 use super::screen::AgentsScreen;
-use super::widgets::{dots, result_mark, state_mark, state_tone};
+use super::widgets::{dots, result_mark, state_glyph, state_mark, state_tone};
 use crate::application::monitor::{steerable, Monitor};
 use crate::application::ports::Decision;
 use crate::domain::agent::{Agent, AgentState, Ask, Origin, StepResult};
@@ -74,7 +74,7 @@ pub fn board(monitor: &Monitor, t: &Waffle, cx: &mut Context<AgentsScreen>) -> D
 }
 
 fn card(agent: &Agent, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Div {
-    let (mark, mark_color) = state_mark(&agent.state, t);
+    let (_, mark_color) = state_mark(&agent.state, t);
     let (status, since) = match &agent.state {
         AgentState::WaitingForYou(_) => (board::status_words(&agent.state), agent.waiting_secs),
         _ => (board::status_words(&agent.state), agent.elapsed_secs),
@@ -126,7 +126,7 @@ fn card(agent: &Agent, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Div {
             .child(div().flex_none().text_color(end_color).child(end))
     }));
     let border = if agent.state.is_waiting() { t.decide } else { t.rule };
-    notched_card(mark, mark_color, border)
+    notched_card(state_glyph(&agent.state, t), mark_color, border)
         .flex()
         .flex_col()
         .gap(px(10.0))
@@ -137,7 +137,7 @@ fn card(agent: &Agent, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Div {
         .child(top)
         .child(serif(agent.title.clone(), 24.0, 28.0).h(px(28.0)).flex_none().overflow_hidden().whitespace_nowrap().text_ellipsis())
         .child(progress)
-        .child(div().h(px(40.0)).flex_none().overflow_hidden().text_size(px(13.5)).line_height(px(20.0)).child(agent.summary.clone()))
+        .child(div().h(px(40.0)).flex_none().overflow_hidden().relative().top(px(-1.0)).text_size(px(13.5)).line_height(px(20.0)).child(agent.summary.clone()))
         .child(rows)
         .child(card_footer(agent, t, cx))
 }
