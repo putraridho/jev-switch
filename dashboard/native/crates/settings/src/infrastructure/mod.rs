@@ -1,5 +1,5 @@
-//! Adapters for Settings' own ports: the Workspace pages' design samples, and the live reader
-//! of Chat's folder's files.
+//! Adapters for Settings' own ports: the design samples, the live Workspace pages (over the chat
+//! service's workspace files), provider setup and updates.
 
 pub mod chat_workspace;
 pub mod fixture;
