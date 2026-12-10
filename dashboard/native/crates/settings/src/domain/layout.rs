@@ -76,6 +76,15 @@ impl Layout {
         }
     }
 
+    /// How far the page scrolls before its head is out of sight and the condensed head
+    /// sticks at the top: the space above, the title, the line under it and the gap below.
+    pub fn head_scrolled(&self) -> f32 {
+        self.top() + (self.title() * 1.1).round() + 4.0 + 20.0 + if self.short { 14.0 } else { 20.0 }
+    }
+
+    /// The condensed head's height.
+    pub const STICKY: f32 = 52.0;
+
     /// Below the page.
     pub fn bottom(&self) -> f32 {
         if self.compact() {
@@ -129,5 +138,6 @@ mod tests {
         let compact = Layout::at(320.0, 1320.0);
         assert!(compact.compact() && compact.pad == 10.0 && compact.top() == 4.0);
         assert_eq!(Layout::at(720.0, 480.0).title(), 30.0);
+        assert_eq!(plus.head_scrolled(), 28.0 + 44.0 + 24.0 + 20.0);
     }
 }

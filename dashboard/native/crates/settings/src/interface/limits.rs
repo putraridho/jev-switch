@@ -30,7 +30,12 @@ pub enum Which {
 
 /// The marks being edited: typed into a box, or dragged along the rail.
 pub struct MarksEdit {
+    /// The number boxes' keyboard focus, warning first.
     focus: [FocusHandle; 2],
+    /// The markers' keyboard focus, warning first.
+    markers: [FocusHandle; 2],
+    /// The page just opened: the warning marker takes the keyboard.
+    arrive: bool,
     typed: Option<(Which, String)>,
     dragged: Option<(Which, Marks)>,
     rail: Rc<Cell<Option<Bounds<Pixels>>>>,
@@ -40,17 +45,36 @@ pub struct MarksEdit {
 impl MarksEdit {
     /// Nothing edited yet.
     pub fn new<T>(cx: &mut Context<T>) -> Self {
-        Self { focus: [cx.focus_handle(), cx.focus_handle()], typed: None, dragged: None, rail: Rc::default(), watching: false }
+        Self {
+            focus: [cx.focus_handle(), cx.focus_handle()],
+            markers: [cx.focus_handle(), cx.focus_handle()],
+            arrive: true,
+            typed: None,
+            dragged: None,
+            rail: Rc::default(),
+            watching: false,
+        }
     }
 
-    /// Drops what was not saved (the page was left).
+    /// Drops what was not saved (the page was left); next time the page opens, the warning
+    /// marker takes the keyboard again.
     pub fn leave(&mut self) {
         self.typed = None;
         self.dragged = None;
+        self.arrive = true;
     }
 
     fn handle(&self, which: Which) -> &FocusHandle {
         &self.focus[usize::from(which == Which::Critical)]
+    }
+
+    fn marker(&self, which: Which) -> &FocusHandle {
+        &self.markers[usize::from(which == Which::Critical)]
+    }
+
+    /// The marker shows its focus ring: it, or its number box, has the keyboard.
+    fn ringed(&self, which: Which, window: &Window) -> bool {
+        self.marker(which).is_focused(window) || self.handle(which).is_focused(window)
     }
 
     /// The marks on screen, and a typed value that breaks the rule.
@@ -171,7 +195,32 @@ impl SettingsScreen {
         cx.notify();
     }
 
-    fn drag_to(&mut self, x: Pixels, width: f32, start: bool, cx: &mut Context<Self>) {
+    /// Arrow keys on a focused marker: left and down lower it by 1, right and up raise it,
+    /// Page Down and Page Up by 5; it saves at once, kept in order.
+    fn marker_key(&mut self, which: Which, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let step: i16 = match event.keystroke.key.as_str() {
+            "left" | "down" => -1,
+            "right" | "up" => 1,
+            "pagedown" => -5,
+            "pageup" => 5,
+            _ => return,
+        };
+        let saved = marks_of(&self.current());
+        let now = match which {
+            Which::Warn => saved.warn,
+            Which::Critical => saved.critical,
+        };
+        let pct = u8::try_from((i16::from(now) + step).clamp(0, 100)).unwrap_or(now);
+        let next = moved(saved, which, pct);
+        self.marks.typed = None;
+        if next != saved {
+            self.save(patch(next), cx);
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    fn drag_to(&mut self, x: Pixels, width: f32, start: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(bounds) = self.marks.rail.get() else { return };
         let pct = marks::pct_at(f32::from(x - bounds.origin.x), width);
         let saved = marks_of(&self.current());
@@ -184,6 +233,9 @@ impl SettingsScreen {
         };
         self.marks.typed = None;
         self.marks.dragged = Some((which, moved(current, which, pct)));
+        if start {
+            window.focus(self.marks.marker(which), cx);
+        }
         cx.notify();
     }
 
@@ -196,11 +248,18 @@ impl SettingsScreen {
         }
     }
 
-    fn rail(&self, shown: Marks, refused: bool, width: f32, compact: bool, t: &Waffle, cx: &mut Context<Self>) -> impl IntoElement {
+    #[allow(clippy::too_many_arguments)]
+    fn rail(&self, shown: Marks, refused: bool, width: f32, compact: bool, window: &Window, t: &Waffle, cx: &mut Context<Self>) -> impl IntoElement {
         let held = self.marks.dragged.map(|(which, _)| which);
-        let marker = |pct: u8, label: &'static str, color: gpui::Hsla, ghost: bool, ring: bool| {
+        let ring_of = |which: Which| held == Some(which) || self.marks.ringed(which, window);
+        let marker = |which: Which, pct: u8, label: &'static str, color: gpui::Hsla, ghost: bool, cx: &mut Context<Self>| {
+            let ring = ring_of(which);
+            let handle = self.marks.marker(which).clone();
             let lean = if shown.close() { if pct == shown.warn.min(shown.critical) { -9.0 } else { 9.0 } } else { 0.0 };
             div()
+                .id(label)
+                .track_focus(&handle)
+                .on_key_down(cx.listener(move |screen, e: &KeyDownEvent, _, cx| screen.marker_key(which, e, cx)))
                 .absolute()
                 .top_0()
                 .left(px(marks::x(f32::from(pct), width) - 30.0))
@@ -213,18 +272,22 @@ impl SettingsScreen {
                 .child(div().ml(px(lean * 2.0)).text_size(px(11.0)).font_weight(FontWeight::SEMIBOLD).text_color(color).whitespace_nowrap().child(label))
                 .child(
                     div()
+                        .relative()
                         .flex()
                         .items_center()
                         .justify_center()
                         .size(px(22.0))
                         .rounded(px(11.0))
                         .bg(t.paper)
-                        .border_1()
-                        .border_color(t.rule)
-                        .when(ring, |m| m.border_2().border_color(t.ink))
+                        .when(!ring, |m| m.border_1().border_color(t.rule))
                         .text_size(px(11.0))
                         .text_color(color)
-                        .child("▼"),
+                        // The focus ring: 2 px of paper, then 2 px of ink, outside the marker.
+                        .when(ring, |m| {
+                            m.child(div().absolute().top(px(-2.0)).left(px(-2.0)).size(px(26.0)).rounded(px(13.0)).bg(t.paper))
+                                .child(div().absolute().top(px(-4.0)).left(px(-4.0)).size(px(30.0)).rounded(px(15.0)).border_2().border_color(t.ink))
+                        })
+                        .child(div().relative().child("▼")),
                 )
                 .child(div().w(px(1.5)).h(px(14.0)).bg(color))
         };
@@ -251,14 +314,14 @@ impl SettingsScreen {
             .h(px(96.0))
             .cursor_pointer()
             .child(canvas(move |bounds, _, _| cell.set(Some(bounds)), |_, _, _, _| {}).absolute().inset_0())
-            .child(marker(shown.warn, "Warning", t.ink, false, held == Some(Which::Warn)))
-            .child(marker(shown.critical, "Critical", t.alert, refused, held == Some(Which::Critical)))
+            .child(marker(Which::Warn, shown.warn, "Warning", t.ink, false, cx))
+            .child(marker(Which::Critical, shown.critical, "Critical", t.alert, refused, cx))
             .child(rail_dots)
             .child(ticks)
-            .on_mouse_down(MouseButton::Left, cx.listener(move |screen, e: &MouseDownEvent, _, cx| screen.drag_to(e.position.x, width, true, cx)))
-            .on_mouse_move(cx.listener(move |screen, e: &MouseMoveEvent, _, cx| {
+            .on_mouse_down(MouseButton::Left, cx.listener(move |screen, e: &MouseDownEvent, window, cx| screen.drag_to(e.position.x, width, true, window, cx)))
+            .on_mouse_move(cx.listener(move |screen, e: &MouseMoveEvent, window, cx| {
                 if screen.marks.dragged.is_some() && e.pressed_button == Some(MouseButton::Left) {
-                    screen.drag_to(e.position.x, width, false, cx);
+                    screen.drag_to(e.position.x, width, false, window, cx);
                 }
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(|screen, _, _, cx| screen.drop_marker(cx)))
@@ -325,7 +388,10 @@ impl SettingsScreen {
         let side = !l.compact() && inner > 560.0;
         let rail_width = if side { inner - 180.0 } else { inner };
         let help_line = marks::help(refused, saved_marks);
-        let rail = self.rail(shown, refused.is_some(), rail_width, l.compact(), t, cx);
+        if std::mem::take(&mut self.marks.arrive) {
+            window.focus(self.marks.marker(Which::Warn), cx);
+        }
+        let rail = self.rail(shown, refused.is_some(), rail_width, l.compact(), window, t, cx);
         let boxes = div()
             .flex()
             .flex_wrap()
@@ -352,13 +418,14 @@ impl SettingsScreen {
         let preview = div()
             .flex()
             .gap(px(12.0))
-            .when(side, |p| p.flex_col().items_start().pt(px(6.0)).pl(px(24.0)).border_l_1().border_color(t.rule))
+            .when(side, |p| p.flex_1().min_w_0().flex_col().items_start().pt(px(6.0)).pl(px(24.0)).border_l_1().border_color(t.rule))
             .when(!side, |p| p.items_center().pt(px(12.0)).border_t_1().border_color(t.rule).w_full())
             .child(mini_waffle(value, shown.warn, size, t))
             .child(
                 div()
                     .flex()
                     .flex_col()
+                    .min_w_0()
                     .gap(px(2.0))
                     .max_w(px(150.0))
                     .child(div().text_size(px(12.0)).text_color(t.muted).child(format!("Preview: {label}")))

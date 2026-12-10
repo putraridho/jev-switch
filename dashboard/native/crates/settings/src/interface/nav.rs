@@ -6,13 +6,16 @@ use waffle::text::serif;
 use waffle::theme::face;
 use waffle::Waffle;
 
-use super::parts::{glyph, saved, tone};
+use super::parts::{glyph, saved, scope_line, tone};
 use super::screen::SettingsScreen;
 use crate::domain::layout::{Layout, NAV_WIDTH};
 use crate::domain::page::{Group, Page};
 use crate::domain::search::Entry;
 use crate::domain::status::Health;
 use crate::domain::summary::summary;
+
+/// The nav's scope line is as tall as DM Mono's normal line at 12 px.
+const SCOPE_LINE: f32 = 18.0;
 
 impl SettingsScreen {
     /// What sits at the right of a page's nav item: a status mark or a count.
@@ -24,6 +27,7 @@ impl SettingsScreen {
                 Some(div().font_weight(FontWeight::BOLD).text_color(tone(worst.tone(), t)).child(worst.glyph()).into_any_element())
             }
             Page::Diagnostics => Some(div().font_family(face::MONO).child(self.system.version()).into_any_element()),
+            Page::Mcp | Page::Skills | Page::Permissions => self.workspace_meta(page, t),
             _ => None,
         }
     }
@@ -38,12 +42,19 @@ impl SettingsScreen {
     /// The left nav: each group's heading, then its pages; the open one on paper.
     pub(super) fn nav(&self, hits: &[(Page, Vec<Entry>)], searching: bool, window: &Window, t: &Waffle, cx: &mut Context<Self>) -> Div {
         let mut nav = div().flex().flex_col().flex_none().w(px(NAV_WIDTH)).gap(px(18.0)).child(self.search_box(32.0, true, window, t, cx));
+        let folder = self.system.folder();
         for group in Group::ALL {
-            let mut block = div()
-                .flex()
-                .flex_col()
-                .gap(px(1.0))
-                .child(div().px(px(10.0)).pb(px(6.0)).text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).text_color(t.muted).child(group.name()));
+            let scope = folder.as_deref().filter(|_| group.scoped()).map(|f| scope_line(f, true, t).line_height(px(SCOPE_LINE)));
+            let mut block = div().flex().flex_col().gap(px(1.0)).child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.0))
+                    .px(px(10.0))
+                    .pb(px(6.0))
+                    .child(div().text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).text_color(t.muted).child(group.name()))
+                    .children(scope),
+            );
             for &page in group.pages() {
                 let chosen = page == self.page && !searching;
                 let meta = if searching { self.hit_chip(page, hits, t) } else { self.meta(page, t) };
@@ -101,6 +112,7 @@ impl SettingsScreen {
                 cx.notify();
             }));
         let menu = open.then(|| {
+            let folder = self.system.folder();
             let mut menu = div()
                 .id("settings-picker-menu")
                 .absolute()
@@ -122,7 +134,21 @@ impl SettingsScreen {
                     .flex()
                     .flex_col()
                     .gap(px(1.0))
-                    .child(div().px(px(8.0)).pt(px(2.0)).pb(px(4.0)).text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).text_color(t.muted).child(group.name()));
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.0))
+                            .px(px(8.0))
+                            .pt(px(2.0))
+                            .pb(px(4.0))
+                            .text_size(px(12.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.muted)
+                            .child(group.name())
+                            .children(folder.as_deref().filter(|_| group.scoped()).map(|f| {
+                                div().min_w_0().truncate().font_family(face::MONO).font_weight(FontWeight::NORMAL).child(SharedString::from(f.to_owned()))
+                            })),
+                    );
                 for &item in group.pages() {
                     let chosen = item == page;
                     block = block.child(
@@ -153,10 +179,11 @@ impl SettingsScreen {
     }
 
     /// The compact index: "Settings", then each group as a card of its pages with a summary.
-    pub(super) fn index(&self, l: &Layout, window: &Window, t: &Waffle, cx: &mut Context<Self>) -> Div {
+    pub(super) fn index(&self, window: &Window, t: &Waffle, cx: &mut Context<Self>) -> Div {
         let settings = self.current();
         let rows = self.provider_rows();
         let version = self.system.version();
+        let folder = self.system.folder();
         let mut index = div()
             .flex()
             .flex_col()
@@ -164,15 +191,10 @@ impl SettingsScreen {
             .min_w_0()
             .gap(px(18.0))
             .child(div().flex().flex_col().gap(px(12.0)).pt(px(16.0)).child(serif("Settings", 32.0, 35.0)).child(self.search_box(40.0, false, window, t, cx)));
-        let query = self.query(cx);
-        if !query.is_empty() {
-            let hits = self.hits(&query);
-            return index.child(div().flex().flex_col().child(self.results_head(&query, &hits, l, t)).child(div().flex().flex_col().gap(px(16.0)).children(self.results(&query, &hits, l, t, cx))));
-        }
         for group in Group::ALL {
             let mut card = div().flex().flex_col().bg(t.paper).border_1().border_color(t.rule).rounded(px(10.0)).overflow_hidden();
             for (i, &page) in group.pages().iter().enumerate() {
-                let line = summary(page, &settings, &rows, &version).map(|s| {
+                let line = summary(page, &settings, &rows, &version).or_else(|| self.workspace_summary(page)).map(|s| {
                     div()
                         .flex()
                         .gap(px(4.0))
@@ -214,7 +236,16 @@ impl SettingsScreen {
                     .flex()
                     .flex_col()
                     .gap(px(6.0))
-                    .child(div().px(px(4.0)).text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(t.muted).child(group.name()))
+                    .child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .gap(px(8.0))
+                            .min_w_0()
+                            .px(px(4.0))
+                            .child(div().flex_none().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(t.muted).child(group.name()))
+                            .children(folder.as_deref().filter(|_| group.scoped()).map(|f| scope_line(f, true, t))),
+                    )
                     .child(card),
             );
         }
@@ -227,8 +258,8 @@ impl SettingsScreen {
             .flex()
             .items_center()
             .gap(px(8.0))
+            .flex_none()
             .h(px(44.0))
-            .mx(px(-l.pad))
             .px(px(l.pad))
             .bg(t.desk)
             .child(
@@ -244,7 +275,8 @@ impl SettingsScreen {
                     .cursor_pointer()
                     .child(div().text_size(px(20.0)).text_color(t.muted).child("‹"))
                     .child("Settings")
-                    .on_click(cx.listener(|screen, _, _, cx| {
+                    .on_click(cx.listener(|screen, _, window, cx| {
+                        screen.clear_search(window, cx);
                         screen.drilled = false;
                         cx.notify();
                     })),

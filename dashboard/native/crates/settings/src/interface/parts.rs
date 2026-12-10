@@ -3,11 +3,17 @@
 
 use gpui::{div, prelude::*, px, AnyElement, Div, FontWeight, Hsla, SharedString};
 use waffle::button::{button, Look};
+use waffle::theme::face;
 use waffle::Waffle;
 
+use crate::domain::folder::CHANGE;
 use crate::domain::layout::Layout;
 use crate::domain::page::Glyph;
 use crate::domain::status::{Health, Tone};
+
+/// The line height the design's pages inherit (1.5 em): what a line is tall where the design
+/// sets none.
+pub const NORMAL_LINE: f32 = 1.5;
 
 /// The colour of a status tone.
 pub fn tone(tone: Tone, t: &Waffle) -> Hsla {
@@ -47,6 +53,21 @@ pub fn glyph(glyph: Glyph, size: f32, color: Hsla, t: &Waffle) -> Div {
         grid = grid.child(row);
     }
     grid
+}
+
+/// The Workspace group's scope: its folder in mono, then "Change" (12 px in the nav and the
+/// index, 13 px under a page's title).
+pub fn scope_line(folder: &str, small: bool, t: &Waffle) -> Div {
+    let size = if small { 12.0 } else { 13.0 };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .min_w_0()
+        .text_size(px(size))
+        .text_color(t.ink)
+        .child(div().min_w_0().truncate().font_family(face::MONO).child(SharedString::from(folder.to_owned())))
+        .child(div().flex_none().underline().child(CHANGE))
 }
 
 /// "✓ Saved", in the added green.

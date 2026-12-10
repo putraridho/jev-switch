@@ -4,7 +4,7 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui::{div, prelude::*, px, AnyElement, App, Context, Div, EventEmitter, FocusHandle, Focusable, SharedString, Window};
+use gpui::{div, prelude::*, px, relative, AnyElement, App, Context, Div, EventEmitter, FocusHandle, Focusable, ScrollHandle, SharedString, Window};
 use jev_usage_core::ipc::{ProviderKey, Settings, SettingsPatch, Snapshot};
 use waffle::button::{button, Look};
 use waffle::dialog::{dialog, Dialog};
@@ -14,7 +14,7 @@ use waffle::{Mode, Waffle};
 use flashboard_usage::application::ports::{Time, UsageActions, UsageFeed, UsageSettings};
 use flashboard_usage::domain::copy::Clock;
 
-use super::parts::saved;
+use super::parts::{saved, NORMAL_LINE};
 use crate::application::ports::{SettingsPorts, System};
 use crate::domain::layout::{Layout, CONTENT_MAX, NAV_GAP};
 use crate::domain::page::Page;
@@ -55,6 +55,8 @@ pub struct SettingsScreen {
     pub(super) picker_open: bool,
     /// The question on screen.
     pub(super) confirm: Option<Confirm>,
+    /// The provider setup sheet on screen.
+    pub(super) setup: Option<crate::domain::setup::Sheet>,
     /// When a change was last saved, for "Saved".
     pub(super) saved_at: Option<Instant>,
     /// A change the service refused.
@@ -62,8 +64,13 @@ pub struct SettingsScreen {
     /// The marks being edited on Limits & alerts.
     pub(super) marks: super::limits::MarksEdit,
     focus: FocusHandle,
+    /// Where the page is scrolled to.
+    pub(super) scroll: ScrollHandle,
+    /// The feed ended: nothing more will come, so the app's status can't be read.
+    pub(super) status_lost: bool,
     /// The search field.
     pub(super) search: super::search::Search,
+    pub(super) workspace: super::workspace::Workspace,
 }
 
 impl Focusable for SettingsScreen {
@@ -77,21 +84,9 @@ impl EventEmitter<SettingsEvent> for SettingsScreen {}
 impl SettingsScreen {
     /// A screen over `ports`, opening on `page`.
     pub fn new(ports: SettingsPorts, page: Page, mode: Option<Mode>, cx: &mut Context<Self>) -> Self {
-        let SettingsPorts { feed, settings, actions, time, system } = ports;
+        let SettingsPorts { feed, settings, actions, time, system, workspace } = ports;
         let changes = feed.changed();
-        cx.spawn(async move |this, cx| {
-            let mut next = changes;
-            while next.await {
-                let Ok(fresh) = this.update(cx, |screen, cx| {
-                    cx.notify();
-                    screen.feed.changed()
-                }) else {
-                    break;
-                };
-                next = fresh;
-            }
-        })
-        .detach();
+        Self::watch(changes, cx);
         Self {
             feed,
             settings,
@@ -103,12 +98,39 @@ impl SettingsScreen {
             drilled: true,
             picker_open: false,
             confirm: None,
+            setup: None,
             saved_at: None,
             problem: None,
             marks: super::limits::MarksEdit::new(cx),
             focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+            status_lost: false,
             search: super::search::Search::new(cx),
+            workspace: super::workspace::Workspace::new(workspace, cx),
         }
+    }
+
+    /// Redraws at each change of the feed; once it ends, Diagnostics says it can't read the
+    /// app's status.
+    pub(super) fn watch(changes: flashboard_usage::application::ports::Changed, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let mut next = changes;
+            while next.await {
+                let Ok(fresh) = this.update(cx, |screen, cx| {
+                    screen.status_lost = false;
+                    cx.notify();
+                    screen.feed.changed()
+                }) else {
+                    return;
+                };
+                next = fresh;
+            }
+            let _ = this.update(cx, |screen, cx| {
+                screen.status_lost = true;
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Opens `page` (at compact, drilled into).
@@ -117,6 +139,7 @@ impl SettingsScreen {
         self.drilled = true;
         self.picker_open = false;
         self.marks.leave();
+        self.scroll.set_offset(gpui::point(px(0.0), px(0.0)));
         cx.notify();
     }
 
@@ -128,7 +151,7 @@ impl SettingsScreen {
 
     /// Escape: closes the dialog, then the picker, then (compact) goes back to the index.
     pub fn back(&mut self, cx: &mut Context<Self>) -> bool {
-        let handled = if self.confirm.take().is_some() || std::mem::take(&mut self.picker_open) {
+        let handled = if self.workspace.back(self.page) || self.confirm.take().is_some() || self.setup.take().is_some() || std::mem::take(&mut self.picker_open) {
             true
         } else if self.drilled {
             self.drilled = false;
@@ -219,7 +242,7 @@ impl SettingsScreen {
             Page::Startup => self.startup_page(l, t, cx),
             Page::Keyboard => self.keyboard_page(l, t, cx),
             Page::Diagnostics => self.diagnostics_page(l, t, cx),
-            Page::Mcp | Page::Skills | Page::Permissions => vec![super::workspace::not_yet(l, t).into_any_element()],
+            Page::Mcp | Page::Skills | Page::Permissions => self.workspace_page(l, t, window, cx),
         }
     }
 
@@ -240,12 +263,36 @@ impl SettingsScreen {
                     .flex_1()
                     .gap(px(4.0))
                     .min_w_0()
-                    .when(l.compact(), |w| w.w_full())
+                    .when(l.compact() && !matches!(page, Page::Mcp | Page::Skills | Page::Permissions), |w| w.w_full())
                     .when(!l.compact(), |w| w.min_w(px(240.0)))
                     .child(serif(page.title(), l.title(), (l.title() * 1.1).round()))
-                    .child(div().text_size(px(14.0)).line_height(px(20.0)).text_color(t.muted).child(page.purpose())),
+                    .child(div().text_size(px(14.0)).line_height(px(20.0)).text_color(t.muted).child(page.purpose()))
+                    .children(self.workspace_scope(t)),
             )
             .when(saved_here, |h| h.child(saved(t)))
+            .children(self.workspace_actions(l, t))
+    }
+
+    /// The condensed head a scrolled page keeps at the top: its title, its group, "Saved".
+    fn sticky_head(&self, l: &Layout, t: &Waffle) -> Div {
+        let page = self.page;
+        div()
+            .absolute()
+            .top_0()
+            .left(px(if l.nav { 0.0 } else { l.pad }))
+            .w(px(l.room.min(CONTENT_MAX)))
+            .h(px(Layout::STICKY))
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .bg(t.desk)
+            .border_b_1()
+            .border_color(t.rule)
+            .shadow(vec![gpui::BoxShadow { color: t.sheet, offset: gpui::point(px(0.0), px(6.0)), blur_radius: px(12.0), spread_radius: px(-10.0), inset: false }])
+            .child(div().text_size(px(15.0)).font_weight(gpui::FontWeight::SEMIBOLD).child(page.title()))
+            .child(div().text_size(px(13.0)).text_color(t.muted).child(page.where_line()))
+            .child(div().flex_1())
+            .when(self.just_saved(), |h| h.child(saved(t)))
     }
 
     fn dialog(&self, l: &Layout, t: &Waffle, cx: &mut Context<Self>) -> Option<impl IntoElement> {
@@ -292,9 +339,11 @@ impl Render for SettingsScreen {
         let query = self.query(cx);
         let searching = !query.is_empty();
         let hits = self.hits(&query);
-        let index = l.compact() && !self.drilled;
+        // Compact: the index, or a page (or the search's results) drilled into.
+        let index = l.compact() && !self.drilled && !searching;
+        let back = l.compact() && !index;
         let column = if index {
-            self.index(&l, window, &t, cx)
+            self.index(window, &t, cx)
         } else {
             let (head, body) = if searching {
                 (self.results_head(&query, &hits, &l, &t), self.results(&query, &hits, &l, &t, cx))
@@ -307,21 +356,53 @@ impl Render for SettingsScreen {
                 .flex_col()
                 .flex_1()
                 .min_w_0()
-                .max_w(px(CONTENT_MAX))
-                .when(l.compact(), |c| c.child(self.back_bar(&l, &t, cx)))
+                .max_w(px(self.column_max(&l, cx)))
                 .when(l.medium(), |c| c.child(self.picker(&l, window, &t, cx)))
+                .when(l.compact() && searching, |c| c.child(div().pb(px(14.0)).child(self.search_box(40.0, false, window, &t, cx))))
                 .child(head)
                 .child(div().flex().flex_col().gap(px(l.gap())).children(problem).children(body))
         };
-        let frame = div()
+        // The page scrolls on its own; the nav (wide and up) and the back bar (compact) stay.
+        let scrolled = -f32::from(self.scroll.offset().y);
+        let sticky = !l.compact() && !index && !searching && scrolled > l.head_scrolled();
+        let nav = l.nav.then(|| {
+            div()
+                .id("settings-nav")
+                .flex_none()
+                .overflow_y_scroll()
+                .pt(px(l.top()))
+                .pb(px(l.bottom()))
+                .pl(px(l.pad))
+                .pr(px(NAV_GAP))
+                .child(self.nav(&hits, searching, window, &t, cx))
+        });
+        let page = div()
+            .id("settings-scroll")
+            .track_scroll(&self.scroll)
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .when(!back, |f| f.pt(px(l.top())))
+                    .pb(px(l.bottom()))
+                    .pr(px(l.pad))
+                    .when(!l.nav, |f| f.pl(px(l.pad)))
+                    .child(column)
+                    .children(self.workspace_side(&l, &t, window, cx)),
+            );
+        let main = div()
+            .relative()
             .flex()
-            .items_start()
-            .gap(px(NAV_GAP))
-            .pt(px(l.top()))
-            .pb(px(l.bottom()))
-            .px(px(l.pad))
-            .when(l.nav, |f| f.child(self.nav(&hits, searching, window, &t, cx)))
-            .child(column);
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .when(back, |m| m.pt(px(l.top())).child(self.back_bar(&l, &t, cx)))
+            .child(page)
+            .when(sticky, |m| m.child(self.sticky_head(&l, &t)));
         div()
             .id("settings")
             .key_context(super::keys::SCREEN)
@@ -336,7 +417,10 @@ impl Render for SettingsScreen {
             .flex_1()
             .min_h_0()
             .bg(t.desk)
-            .child(div().id("settings-scroll").flex_1().min_h_0().overflow_y_scroll().child(frame))
+            .line_height(relative(NORMAL_LINE))
+            .child(div().flex().flex_1().min_h_0().children(nav).child(main))
             .children(self.dialog(&l, &t, cx))
+            .children(self.workspace_overlay(&l, &t, window, cx))
+            .children(self.setup_sheet(&t, cx))
     }
 }

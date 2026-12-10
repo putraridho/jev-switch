@@ -105,6 +105,11 @@ impl Page {
         Self::ALL.into_iter().find(|page| page.slug().eq_ignore_ascii_case(slug))
     }
 
+    /// Beside its title in the condensed head a scrolled page keeps: "in Usage".
+    pub fn where_line(self) -> String {
+        format!("in {}", self.group().name())
+    }
+
     /// The line under the title.
     pub fn purpose(self) -> &'static str {
         match self {
@@ -165,6 +170,7 @@ mod tests {
         assert_eq!(listed, Page::ALL);
         assert_eq!(Page::Skills.group(), Group::Workspace);
         assert!(Group::Workspace.scoped() && !Group::App.scoped());
+        assert_eq!(Page::Limits.where_line(), "in Usage");
     }
 
     #[test]

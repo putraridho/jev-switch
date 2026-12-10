@@ -56,7 +56,7 @@ impl SettingsScreen {
                 Row::new(label)
                     .help(row.hint)
                     .meta(meta)
-                    .control(div().flex().flex_none().items_center().gap(px(8.0)).children(details).child(toggle))
+                    .control(div().flex().flex_none().items_center().gap(px(8.0)).children(self.setup_link(key, t, cx)).children(details).child(toggle))
                     .top(compact)
                     .last(i == last)
                     .render(l, t),

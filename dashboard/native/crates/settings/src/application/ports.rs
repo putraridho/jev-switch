@@ -1,6 +1,6 @@
 //! The ports Settings uses. The settings, the snapshot, refreshing and the clock are the usage
-//! service's own ports (`flashboard_usage::application::ports`); this adds what only the About
-//! page asks: the app's version and whether this desktop has a tray.
+//! service's own ports (`flashboard_usage::application::ports`); this adds the app's own facts:
+//! its version, whether this desktop has a tray, and the folder the Workspace pages apply to.
 
 use std::rc::Rc;
 
@@ -13,6 +13,12 @@ pub trait System {
 
     /// Whether this desktop shows a tray; `None` when that can't be told.
     fn tray(&self) -> Option<bool>;
+
+    /// The folder the Workspace pages apply to, as the user reads it (`~/src/jev-switch`,
+    /// see `domain::folder::tilde`); `None` when there is none, and the line is left out.
+    fn folder(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Every port Settings uses, handed over together.
@@ -27,4 +33,6 @@ pub struct SettingsPorts {
     pub time: Box<dyn Time>,
     /// The app and this system.
     pub system: Box<dyn System>,
+    /// Chat's folder's MCP servers, skills and permission rules.
+    pub workspace: crate::application::workspace::WorkspacePorts,
 }

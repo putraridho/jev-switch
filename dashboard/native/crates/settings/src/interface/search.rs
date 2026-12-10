@@ -61,7 +61,7 @@ impl SettingsScreen {
         cx.notify();
     }
 
-    fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search.field.update(cx, |field, cx| field.set_text("", window, cx));
     }
 
@@ -147,7 +147,7 @@ impl SettingsScreen {
                 let rows = div()
                     .flex()
                     .flex_col()
-                    .mt(px(6.0))
+                    .mt(px(10.0))
                     .border_t_1()
                     .border_color(t.rule)
                     .children(entries.iter().enumerate().map(|(i, entry)| self.entry_row(*entry, query, l, t, cx).last(i == last).render(l, t)));
