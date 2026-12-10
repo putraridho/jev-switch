@@ -1,0 +1,7 @@
+{"id":1,"result":{"userAgent":"jev-code/0.175.0 (Mac OS 26.1.0; arm64)","codexHome":"/Users/me/.codex","platformFamily":"unix","platformOs":"macos"}}
+{"id":2,"result":{"thread":{"id":"01a1e5a6-da7c-7f33-be63-ddf860f3d824","status":{"type":"idle"}},"approvalPolicy":"on-request","approvalsReviewer":"user","cwd":"/tmp/proj","model":"gpt-6.1-sol","modelProvider":"openai","sandbox":{"type":"workspaceWrite"}}}
+{"method":"configWarning","params":{"summary":"Model metadata for `gpt-6.1-sol` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.","details":null}}
+{"id":3,"result":{"turn":{"id":"01a1e5a6-dc01-7a10-8c2d-3e4f5a6b7c8d","items":[],"status":"inProgress"}}}
+{"method":"error","params":{"threadId":"01a1e5a6-da7c-7f33-be63-ddf860f3d824","turnId":"01a1e5a6-dc01-7a10-8c2d-3e4f5a6b7c8d","willRetry":true,"error":{"message":"Reconnecting... 2/5 (stream disconnected)"}}}
+{"method":"error","params":{"threadId":"01a1e5a6-da7c-7f33-be63-ddf860f3d824","turnId":"01a1e5a6-dc01-7a10-8c2d-3e4f5a6b7c8d","willRetry":false,"error":{"message":"The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account."}}}
+{"method":"turn/completed","params":{"threadId":"01a1e5a6-da7c-7f33-be63-ddf860f3d824","turn":{"id":"01a1e5a6-dc01-7a10-8c2d-3e4f5a6b7c8d","items":[],"status":"failed","error":{"message":"The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account."}}}}

@@ -1,0 +1,125 @@
+//! Regression: Codex's approval questions reach jev's approver and the answers go back.
+//! `codex exec` rejected them all (an MCP tool approval was cancelled), so a turn that needed
+//! one never showed a prompt in jev-code or Flashboard.
+
+use super::*;
+use crate::{Decision, ElicitationAnswer, ElicitationKind, ElicitationValue};
+
+/// A server request on thread `t`.
+fn ask(b: &CodexBackend, id: serde_json::Value, method: &str, params: serde_json::Value) -> Vec<Event> {
+    let mut params = params;
+    params["threadId"] = json!("t");
+    b.parse_line(&json!({"id": id, "method": method, "params": params}).to_string())
+}
+
+fn permission(events: &[Event]) -> &crate::PermissionRequest {
+    match events {
+        [Event::PermissionRequest(req)] => req,
+        other => panic!("not one permission request: {other:?}"),
+    }
+}
+
+fn answer(line: &str) -> serde_json::Value {
+    serde_json::from_str(line).unwrap()
+}
+
+#[test]
+fn backend_keeps_stdin_open_for_the_answers() {
+    assert!(backend().interactive());
+}
+
+#[test]
+fn an_mcp_tool_approval_is_asked_as_that_tool_and_the_answer_goes_back() {
+    let b = backend();
+    open_thread(&b, &req(None));
+    let meta = json!({"codex_approval_kind": "mcp_tool_call", "tool_name": "create_issue", "tool_params": {"title": "Login broken"}});
+    let events = ask(&b, json!(7), "mcpServer/elicitation/request", json!({"serverName": "linear", "mode": "form", "message": "Allow the linear MCP server to run tool \"create_issue\"?", "requestedSchema": {"type": "object", "properties": {}}, "_meta": meta}));
+    let req = permission(&events);
+    assert_eq!(req.tool, "mcp__linear__create_issue", "judged like Claude's MCP tools");
+    assert_eq!(req.input.str_field("title"), Some("Login broken"));
+    assert_eq!(answer(&b.permission_response(req, &Decision::Allow).unwrap()), json!({"id": 7, "result": {"action": "accept", "content": null}}));
+    assert_eq!(b.permission_response(req, &Decision::Allow), None, "answered once");
+
+    let events = ask(&b, json!(8), "mcpServer/elicitation/request", json!({"serverName": "linear", "mode": "form", "message": "?", "requestedSchema": {}, "_meta": meta}));
+    let denied = b.permission_response(permission(&events), &Decision::Deny { reason: "no".into() }).unwrap();
+    assert_eq!(answer(&denied)["result"]["action"], "decline");
+}
+
+#[test]
+fn a_command_approval_is_judged_as_bash_without_the_shell_wrapper() {
+    let b = backend();
+    open_thread(&b, &req(None));
+    let events = ask(&b, json!("req-1"), "item/commandExecution/requestApproval", json!({"itemId": "c1", "turnId": "x", "startedAtMs": 0, "command": "/bin/bash -lc 'npm install'", "reason": "needs the network"}));
+    let req = permission(&events);
+    assert_eq!((req.tool.as_str(), req.input.str_field("command")), ("Bash", Some("npm install")));
+    for (decision, sent) in [(Decision::Allow, "accept"), (Decision::AllowAlways, "acceptForSession"), (Decision::Deny { reason: "no".into() }, "decline")] {
+        let b = backend();
+        open_thread(&b, &crate::TurnRequest { ..super::req(None) });
+        let events = ask(&b, json!("req-1"), "item/commandExecution/requestApproval", json!({"itemId": "c1", "command": "ls"}));
+        let line = b.permission_response(permission(&events), &decision).unwrap();
+        assert_eq!(answer(&line), json!({"id": "req-1", "result": {"decision": sent}}), "{decision:?}");
+    }
+}
+
+#[test]
+fn a_patch_approval_names_the_file_from_its_item_and_the_root_it_wants() {
+    let b = backend();
+    open_thread(&b, &req(None));
+    let patch = |paths: &[&str]| note("item/started", json!({"item": {"type": "fileChange", "id": "p1", "status": "inProgress", "changes": paths.iter().map(|p| json!({"path": p, "kind": "update", "diff": ""})).collect::<Vec<_>>()}}));
+    b.parse_line(&patch(&["/outside/a.rs"]));
+    let events = ask(&b, json!(3), "item/fileChange/requestApproval", json!({"itemId": "p1", "grantRoot": "/outside"}));
+    let req = permission(&events);
+    assert_eq!((req.tool.as_str(), req.input.str_field("file_path"), req.blocked_path.as_deref()), ("Edit", Some("/outside/a.rs"), Some("/outside")));
+    assert_eq!(answer(&b.permission_response(req, &Decision::Allow).unwrap())["result"]["decision"], "accept");
+
+    b.parse_line(&patch(&["/p/a.rs", "/p/b.rs"]));
+    let events = ask(&b, json!(4), "item/fileChange/requestApproval", json!({"itemId": "p1"}));
+    assert_eq!(permission(&events).tool, "codex_apply_patch", "several files are one question, not an edit of one");
+}
+
+#[test]
+fn a_permissions_request_grants_what_was_asked_for_the_turn_or_nothing() {
+    let b = backend();
+    open_thread(&b, &req(None));
+    let asked = json!({"network": {"enabled": true}});
+    let events = ask(&b, json!(5), "item/permissions/requestApproval", json!({"itemId": "i", "cwd": "/tmp/proj", "permissions": asked}));
+    let line = b.permission_response(permission(&events), &Decision::Allow).unwrap();
+    assert_eq!(answer(&line)["result"], json!({"permissions": asked, "scope": "turn"}));
+    let events = ask(&b, json!(6), "item/permissions/requestApproval", json!({"itemId": "i", "cwd": "/tmp/proj", "permissions": asked}));
+    let line = b.permission_response(permission(&events), &Decision::Deny { reason: "no".into() }).unwrap();
+    assert_eq!(answer(&line)["result"], json!({"permissions": {}, "scope": "turn"}));
+}
+
+#[test]
+fn another_elicitation_asks_the_person_and_returns_the_form() {
+    let b = backend();
+    open_thread(&b, &req(None));
+    let schema = json!({"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]});
+    let events = ask(&b, json!(9), "mcpServer/elicitation/request", json!({"serverName": "deploy", "mode": "form", "message": "Which app?", "requestedSchema": schema}));
+    let [Event::ElicitationRequest(req)] = events.as_slice() else { panic!("{events:?}") };
+    assert_eq!((req.server.as_str(), req.message.as_str()), ("deploy", "Which app?"));
+    assert!(matches!(&req.kind, ElicitationKind::Form(fields) if fields[0].name == "name"));
+    let line = b.elicitation_response(req, &ElicitationAnswer::Accept(vec![("name".into(), ElicitationValue::Text("api".into()))])).unwrap();
+    assert_eq!(answer(&line), json!({"id": 9, "result": {"action": "accept", "content": {"name": "api"}}}));
+}
+
+#[test]
+fn a_question_the_server_settled_itself_is_withdrawn_once() {
+    let b = backend();
+    open_thread(&b, &req(None));
+    ask(&b, json!(11), "item/commandExecution/requestApproval", json!({"itemId": "c", "command": "ls"}));
+    let resolved = note("serverRequest/resolved", json!({"requestId": 11}));
+    assert_eq!(b.parse_line(&resolved), vec![Event::PermissionWithdrawn { id: "11".into() }]);
+    assert!(b.parse_line(&resolved).is_empty(), "already gone");
+}
+
+#[test]
+fn a_question_jev_cannot_answer_is_refused_at_once_rather_than_left_hanging() {
+    let b = backend();
+    open_thread(&b, &req(None));
+    assert!(ask(&b, json!(12), "item/tool/requestUserInput", json!({"itemId": "q", "questions": [], "isBlocking": true})).is_empty());
+    let sent = b.take_responses();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let refusal = answer(sent[0].trim_end());
+    assert_eq!((refusal["id"].as_i64(), refusal["error"]["code"].as_i64()), (Some(12), Some(-32601)));
+}

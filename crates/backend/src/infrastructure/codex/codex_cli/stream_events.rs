@@ -162,10 +162,3 @@ pub(super) fn started_events(item: &Value) -> Vec<Event> {
         _ => vec![],
     }
 }
-
-pub(super) fn failure_message(ev: &Value) -> String {
-    match ev["error"]["message"].as_str() {
-        Some(m) if !m.trim().is_empty() => m.to_string(),
-        _ => "codex reported an error".to_string(),
-    }
-}
