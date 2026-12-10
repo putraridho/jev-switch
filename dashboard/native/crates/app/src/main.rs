@@ -32,16 +32,17 @@ use flashboard_native::services::Services;
 use flashboard_native::tray;
 use flashboard_native::window::{self, Opening, Target, DESIGN_SIZE};
 use flashboard_settings::domain::page::Page as SettingsPage;
+use flashboard_settings::interface::screen::SettingsScreen;
 use flashboard_usage::infrastructure::fixture::Scenario;
 use jev_usage_core::ipc::ProviderKey;
 use waffle::Mode;
 
 const USAGE: &str =
-    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat conversation|long|empty|streaming|approval] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics] [--size <w>x<h>] [--hidden] [--tray-window]";
+    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat conversation|long|empty|streaming|failed|approval|approval-edit|attach-menu|attach-tray|attach-tray-four|attach-dropping|attach-sent|sessions|session-search|folder-picker|usage-sheet] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics, + -detail on a Workspace page or -setup-install|signin|key|ready on providers] [--size <w>x<h>] [--hidden] [--tray-window]";
 
 fn main() {
     let mut mode = std::env::var("JEV_THEME").ok().as_deref().and_then(Mode::parse);
-    let mut opening = Opening { page: Page::Chat, agents: Start::Chat, provider: None, settings: None, size: DESIGN_SIZE };
+    let mut opening = Opening { page: Page::Chat, agents: Start::Chat, provider: None, settings: None, detail: None, size: DESIGN_SIZE };
     let mut sample: Option<Scenario> = None;
     let mut chat: Option<ChatScenario> = None;
     let (mut hidden, mut tray_window) = (false, false);
@@ -95,13 +96,18 @@ fn main() {
                     None => fail(),
                 }
             }
-            ("--settings", slug) => match SettingsPage::parse(slug) {
-                Some(page) => {
-                    opening.page = Page::Settings;
-                    opening.settings = Some(page);
+            ("--settings", slug) => {
+                let (name, state) = slug.split_once('-').map_or((slug, None), |(name, state)| (name, Some(state)));
+                let known = state.map(|state| SettingsScreen::DESIGN_STATES.into_iter().find(|known| *known == state));
+                match (SettingsPage::parse(name), known) {
+                    (Some(page), None | Some(Some(_))) => {
+                        opening.page = Page::Settings;
+                        opening.settings = Some(page);
+                        opening.detail = known.flatten();
+                    }
+                    _ => fail(),
                 }
-                None => fail(),
-            },
+            }
             ("--size", value) => match value.split_once('x').map(|(w, h)| (w.parse::<f32>(), h.parse::<f32>())) {
                 Some((Ok(w), Ok(h))) if w >= 320.0 && h >= 320.0 => opening.size = (w, h),
                 _ => fail(),

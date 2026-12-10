@@ -12,10 +12,10 @@ detail-failed-wide-light | --scenario history-failed --theme light --provider cl
 detail-wide-dark | --sample --theme dark --provider claude --size 1024x768
 usage-1024-light | --sample --theme light --page usage --size 1024x768
 usage-720-light | --sample --theme light --page usage --size 720x800
-usage-480-light | --sample --theme light --page usage --size 480x720
-usage-480-dark | --sample --theme dark --page usage --size 480x720
-detail-720-light | --sample --theme light --provider claude --size 720x800
-detail-480-light | --sample --theme light --provider claude --size 480x720
+usage-480-light | --sample --theme light --page usage --size 480x895
+usage-480-dark | --sample --theme dark --page usage --size 480x875
+detail-720-light | --sample --theme light --provider claude --size 720x957
+detail-480-light | --sample --theme light --provider claude --size 480x817
 usage-stale-wide-light | --scenario stale --theme light --page usage --size 1024x797
 usage-error-wide-light | --scenario error --theme light --page usage --size 1024x797
 usage-elapsed-wide-light | --scenario elapsed-refreshing --theme light --page usage --size 1024x774
@@ -72,5 +72,43 @@ usage-1920-light | --sample --theme light --page usage --size 1920x900
 settings-perms-1440-light | --sample --theme light --settings permissions --size 1440x946
 settings-mcp-360-light | --sample --theme light --settings mcp --size 360x965
 # chat-splitter-states | (example) target/release/examples/split_preview --frame states
-# chat-resizable-wide-light | (example) target/release/examples/split_preview --frame wide (needs --page chat wiring in the app)
 # chat-usage-sheet-compact-light | (example) target/release/examples/split_preview --frame sheet; app: --sample --theme light --page chat --size 360x760 with the sheet open
+chat-approval-compact-light | --chat approval --theme light --size 360x760
+chat-approval-wide-light | --chat approval --theme light --size 1024x800
+chat-approval-edit-wide-light | --chat approval-edit --theme light --size 1024x800
+chat-attach-menu-light | --chat attach-menu --theme light --size 1440x900
+chat-attach-tray-light | --chat attach-tray --theme light --size 1440x900
+chat-attach-dropping-light | --chat attach-dropping --theme light --size 1440x900
+chat-attach-sent-light | --chat attach-sent --theme light --size 1440x900
+chat-attachments-compact-light | --chat attach-tray-four --theme light --size 360x900
+chat-attachments-wideplus-light | --chat attach-tray --theme light --size 1440x900
+chat-usage-sheet-compact-light | --chat usage-sheet --theme light --size 360x760
+# composer-empty-full-dark | (example) composer_preview
+# composer-senderror-1024-light | (example) composer_preview
+# dashboard-hover-meter | (pointer state, an older arrangement than "Usage · wide+": drive with xdotool over a waffle dot; the detail card opens under the meter)
+# dashboard-keyboard-focus | (Tab to the first waffle: ring; the card shows on focus in the design, in the app on hover only)
+# dashboard-pressed-clicked | (button and heading press looks come from waffle::button)
+# dashboard-refreshing | (the elapsed-refreshing scenario shows "Refreshing…", the same header)
+chat-sessions-compact-light | --chat sessions --theme light --size 360x760
+chat-sessions-medium-light | --chat sessions --theme light --size 720x800
+chat-session-search-compact-light | --chat session-search --theme light --size 360x640
+chat-folder-picker-compact-light | --chat folder-picker --theme light --size 360x640
+chat-folder-picker-wide-light | --chat folder-picker --theme light --size 1024x640
+chat-edge-320-light | --chat conversation --theme light --size 320x640
+chat-edge-519-light | --chat conversation --theme light --size 519x760
+chat-edge-520-light | --chat conversation --theme light --size 520x760
+chat-edge-899-light | --chat conversation --theme light --size 899x800
+chat-edge-900-light | --chat conversation --theme light --size 900x800
+chat-edge-720x480-light | --chat conversation --theme light --size 720x480
+chat-edge-400x1000-light | --chat long --theme light --size 400x1000
+chat-edge-1279-light | --chat conversation --theme light --size 1279x800
+chat-edge-1280-light | --chat conversation --theme light --size 1280x800
+chat-edge-1920-light | --chat long --theme light --size 1920x1080
+chat-failed-compact-light | --chat failed --theme light --size 360x760
+chat-resizable-wide-light | --chat conversation --theme light --size 1440x900
+settings-mcp-detail-720-light | --sample --theme light --settings mcp-detail --size 720x800
+settings-skills-detail-1440-light | --sample --theme light --settings skills-detail --size 1440x896
+setup-install-light | --sample --theme light --settings providers-setup-install --size 720x800
+setup-signin-light | --sample --theme light --settings providers-setup-signin --size 720x800
+# 3d-r1-dark | (example) target/debug/examples/routing --theme dark --live claude --at 0.9 --size 1280x800 (top 800 px of the canvas frame; 0.40%)
+# 3d-t1-dark | (example) target/debug/examples/routing --scene turn --theme dark --live claude --at 6 --size 1280x800 (top 800 px; 1.30%)

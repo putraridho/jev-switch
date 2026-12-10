@@ -2,11 +2,12 @@
 # Renders each design frame's state in a virtual X display (larger than the window, so it is not clamped) and saves a PNG per frame.
 # The frames and the options for each come from design/frames.txt.
 # usage: scripts/capture.sh <out-dir> [name-prefix]   (needs Xvfb, xdotool, ImageMagick's `import`, a Vulkan driver)
+# CAPTURE_BIN picks another binary (e.g. target/debug/flashboard), CAPTURE_DISPLAY the X display, CAPTURE_WAIT the seconds to wait.
 set -eu
 out=${1:?out dir}
 only=${2:-}
 here=$(cd "$(dirname "$0")/.." && pwd)
-bin="$here/target/release/flashboard"
+bin="${CAPTURE_BIN:-$here/target/release/flashboard}"
 frames="$here/design/frames.txt"
 mkdir -p "$out"
 display=:${CAPTURE_DISPLAY:-77}

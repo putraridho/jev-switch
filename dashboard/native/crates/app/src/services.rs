@@ -62,7 +62,7 @@ fn tray() -> Option<bool> {
 }
 
 /// Settings' ports over a usage service `usage` (cloned per port) and its clock.
-fn settings<U>(usage: &U, time: Box<dyn flashboard_usage::application::ports::Time>, tray: Option<bool>, workspace: flashboard_settings::application::workspace::WorkspacePorts) -> SettingsPorts
+fn settings<U>(usage: &U, time: Box<dyn flashboard_usage::application::ports::Time>, system: Box<dyn System>, workspace: flashboard_settings::application::workspace::WorkspacePorts) -> SettingsPorts
 where
     U: Clone
         + flashboard_usage::application::ports::UsageFeed
@@ -75,7 +75,7 @@ where
         settings: Rc::new(usage.clone()),
         actions: Rc::new(usage.clone()),
         time,
-        system: Box::new(App { tray }),
+        system,
         workspace,
     }
 }
@@ -91,7 +91,7 @@ impl Services {
             tray: crate::tray::TrayPorts::over(&usage, Box::new(DesignTime), Box::new(crate::tray::Steady)),
             chat: DesignChat::new(ChatScenario::default()).ports(),
             // The design draws a desktop with a tray.
-            settings: settings(&usage, Box::new(DesignTime), Some(true), flashboard_settings::application::workspace::WorkspacePorts::of(flashboard_settings::infrastructure::fixture::DesignWorkspace::new())),
+            settings: settings(&usage, Box::new(DesignTime), Box::new(flashboard_settings::infrastructure::fixture::DesignSystem), flashboard_settings::application::workspace::WorkspacePorts::of(flashboard_settings::infrastructure::fixture::DesignWorkspace::new())),
             usage: UsagePorts {
                 feed: Box::new(usage.clone()),
                 actions: Rc::new(usage.clone()),
@@ -122,7 +122,7 @@ impl Services {
             tray: crate::tray::TrayPorts::over(&usage, Box::new(SystemTime), Box::new(service)),
             // Chat has no live gateway adapter yet: it shows the design's conversation.
             chat: DesignChat::new(ChatScenario::default()).ports(),
-            settings: settings(&usage, Box::new(SystemTime), tray(), flashboard_settings::application::workspace::WorkspacePorts::of(flashboard_settings::infrastructure::live::LiveWorkspace::here())),
+            settings: settings(&usage, Box::new(SystemTime), Box::new(App { tray: tray() }), flashboard_settings::application::workspace::WorkspacePorts::of(flashboard_settings::infrastructure::live::LiveWorkspace::here())),
             usage: UsagePorts {
                 feed: Box::new(usage.clone()),
                 actions: Rc::new(usage.clone()),

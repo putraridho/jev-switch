@@ -38,7 +38,7 @@ fn main() {
 
 /// What `page` opens.
 fn opening(page: &str, size: (f32, f32)) -> Option<Opening> {
-    let mut opening = Opening { page: Page::Chat, agents: Start::Chat, provider: None, settings: None, size };
+    let mut opening = Opening { page: Page::Chat, agents: Start::Chat, provider: None, settings: None, detail: None, size };
     let (name, inner) = page.split_once(':').map_or((page, None), |(name, inner)| (name, Some(inner)));
     opening.page = Page::ALL.into_iter().find(|p| p.label().eq_ignore_ascii_case(name))?;
     match (opening.page, inner) {

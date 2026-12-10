@@ -41,6 +41,9 @@ pub struct Opening {
     pub provider: Option<ProviderKey>,
     /// The Settings page open; `None` opens Settings' index at compact, else Providers.
     pub settings: Option<SettingsPage>,
+    /// A state of the Settings page to open in (`--settings mcp-detail`, `providers-setup-key`):
+    /// the part of the slug after the page's name.
+    pub detail: Option<&'static str>,
     /// The window's size in px.
     pub size: (f32, f32),
 }
@@ -139,6 +142,9 @@ pub fn start(cx: &mut App, services: Services, mode: Option<Mode>, opening: Open
         let mut screen = SettingsScreen::new(settings, opening.settings.unwrap_or(SettingsPage::Providers), mode, cx);
         if opening.settings.is_none() {
             screen.show_index(cx);
+        }
+        if let Some(state) = opening.detail {
+            screen.show_state(state, cx);
         }
         screen
     });
