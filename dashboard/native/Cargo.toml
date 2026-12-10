@@ -16,6 +16,7 @@ gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["x11", "wayland"] }
 flashboard-waffle = { path = "crates/waffle" }
 flashboard-agents = { path = "crates/agents" }
+flashboard-chat = { path = "crates/chat" }
 flashboard-settings = { path = "crates/settings" }
 flashboard-usage = { path = "crates/usage" }
 jev-usage-core = { path = "../crates/usage-core" }

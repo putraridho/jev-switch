@@ -1418,6 +1418,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "flashboard-chat"
+version = "0.1.0"
+dependencies = [
+ "flashboard-waffle",
+ "gpui",
+]
+
+[[package]]
 name = "flashboard-native"
 version = "0.1.0"
 dependencies = [
