@@ -4,6 +4,10 @@
 
 - **Flashboard is moving to a native Rust app.** `flashboard` (in `dashboard/native`, built with GPUI) opens the new window page by page, drawn from the Waffle design; the web app stays until every page has moved. First come Chat and Agents: every running agent at once, in a rail grouped into Waiting for you, Working and Stopped, a wide peek that answers a question or an approval without leaving the chat you have open, and an overview board of every agent as a card with its state in the card's notched corner. Ctrl J opens the next agent waiting (and sends what you typed), Alt A / Alt D allow or deny, ↑ ↓ and Enter move through the rail, Esc closes the peek and Ctrl ⇧ A toggles the board. For now it shows sample agents; live ones come next.
 
+## 0.5.11
+
+- **The menu bar icon is the size of its neighbours.** The filled Flashboard square filled almost the whole menu bar slot and looked heavier than every icon beside it. It is now an outline of the mark, 13 pt tall with room around it like the system's own icons, and still keeps its two diagonal stripes.
+
 ## 0.5.10
 
 - **Dependencies are on their latest versions.** Tauri 2.13, Svelte 5.60, Vite 8.4 and the rest of the frontend and Rust packages; TypeScript 7 now type-checks the app. Nothing changes in how Flashboard behaves.

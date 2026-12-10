@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use crate::domain::diagnose::Inputs;
-use super::machine_facts::{env_file_facts, in_git_repo, jev_status, state_dir_writable};
+use super::machine_facts::{claude_effort_settings, env_file_facts, in_git_repo, jev_status, state_dir_writable};
 use jev_providers::application::provider_registry::{BlockReason, Runtime};
 use jev_providers::infrastructure::cooldown_file;
 use jev_shared::domain::duration_text::format_left;
@@ -27,6 +27,7 @@ pub async fn gather(runtime: &Runtime, dir: &Path) -> Inputs {
         readiness: runtime.readiness_views(now_ms()),
         handshake: Vec::new(),
         beta_left_out: ALL_PROVIDERS.iter().copied().filter(|p| !runtime.overrides.auto_routes(*p)).collect(),
+        claude_effort: claude_effort_settings(dir),
     }
 }
 

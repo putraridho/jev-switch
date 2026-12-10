@@ -16,6 +16,11 @@ pub fn auto_allowed(summary: &str) -> String {
     format!("\u{2713} auto-allowed {}", one_line(summary))
 }
 
+/// The line shown when Edit mode accepted a rename inside the project like an edit.
+pub fn rename_allowed(summary: &str) -> String {
+    format!("\u{2713} allowed (rename inside the project) {}", one_line(summary))
+}
+
 /// The line shown when `CODE_ALLOWED_TOOLS` allowed a call without asking.
 pub fn allowed_by_setting(summary: &str) -> String {
     format!("\u{2713} allowed (CODE_ALLOWED_TOOLS) {}", one_line(summary))

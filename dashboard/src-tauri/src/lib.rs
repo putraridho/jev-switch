@@ -18,7 +18,6 @@ pub use jev_usage_io::localtime;
 pub mod login_path;
 pub use jev_usage_io::notifier;
 pub mod tray;
-pub mod tray_icon;
 pub mod window;
 
 /// Starts Flashboard and returns when it exits.

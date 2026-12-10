@@ -1,4 +1,4 @@
-//! Shell leaf modules: autostart, tray icon, CLI, local time, the chat's saved choices.
+//! Shell leaf modules: autostart, CLI, local time, the chat's saved choices.
 
 #![allow(
     clippy::unwrap_used,
@@ -11,7 +11,7 @@
     clippy::disallowed_macros
 )]
 
-use jev_dashboard::{autostart, chat_choices, cli, tray_icon};
+use jev_dashboard::{autostart, chat_choices, cli};
 
 #[test]
 fn desktop_entry_quotes_the_executable() {
@@ -30,31 +30,6 @@ fn cli_parses_hidden_anywhere() {
     assert!(cli::parse(["--hidden".to_owned()].into_iter()).hidden);
     assert!(cli::parse(["x".to_owned(), "--hidden".to_owned()].into_iter()).hidden);
     assert!(!cli::parse(["--Hidden".to_owned()].into_iter()).hidden);
-}
-
-#[test]
-fn tray_icon_render_is_deterministic_and_sized() {
-    assert_eq!(tray_icon::render(64), tray_icon::render(64));
-    assert_eq!(tray_icon::render(64).len(), 64 * 64 * 4);
-    assert_eq!(tray_icon::render(32).len(), 32 * 32 * 4);
-}
-
-#[test]
-fn tray_icon_is_the_mark_in_flat_white_with_its_two_gaps() {
-    let n = 64;
-    let buf = tray_icon::render(64);
-    let alpha = |x: usize, y: usize| buf[(y * n + x) * 4 + 3];
-    // Every drawn pixel is white; only alpha carries the shape (a template image).
-    assert!(buf.chunks(4).all(|p| p[3] == 0 || p[..3] == [255, 255, 255]));
-    // The margin stays clear.
-    assert_eq!(alpha(1, 32), 0);
-    // The mark spans 4..60 (56 px, 1.75 px a unit of its 32); points on the diagonal x = y.
-    let at = |u: usize| 4 + u * 7 / 4;
-    assert_eq!(alpha(at(2), at(2)), 255, "corner triangle");
-    assert_eq!(alpha(at(6), at(6)), 0, "first gap");
-    assert_eq!(alpha(at(10), at(10)), 255, "band");
-    assert_eq!(alpha(at(14), at(14)), 0, "second gap");
-    assert_eq!(alpha(at(24), at(24)), 255, "far triangle");
 }
 
 #[test]

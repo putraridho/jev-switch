@@ -23,6 +23,7 @@ use crate::{
     classify, Backend, Decision, ErrorKind, Event, McpAttachment, PermissionRequest, ProviderId, TurnRequest,
 };
 
+pub mod builtin_tools;
 mod command;
 mod elicitation_wire;
 pub mod mcp_config;
@@ -33,7 +34,7 @@ mod stream_input;
 pub mod tool_summary;
 
 use permission_wire::{permission_request, withdrawn_request};
-use stream_events::{assistant_events, plan_of, result_event, stream_delta, user_events};
+use stream_events::{assistant_events, compaction_note, plan_of, result_event, stream_delta, user_events};
 
 #[cfg(test)]
 mod tests;
@@ -70,6 +71,8 @@ pub struct ClaudeBackend {
     /// Extra environment for the child, e.g. `ANTHROPIC_BASE_URL` for DeepSeek.
     pub env: Vec<(String, String)>,
     pub allowed_tools: Option<String>,
+    /// The built-in tools offered to the model (`--tools`), from `CODE_CLAUDE_TOOLS`.
+    pub builtin_tools: builtin_tools::BuiltinTools,
     /// MCP config file passed with `--mcp-config` (the orchestration planner's delegate tool).
     pub mcp_config: Option<PathBuf>,
     /// The attached server's name, to allow its tools without a prompt.
@@ -101,6 +104,7 @@ impl ClaudeBackend {
             provider,
             env,
             allowed_tools: jev_shared::infrastructure::env_file::lookup("CODE_ALLOWED_TOOLS"),
+            builtin_tools: builtin_tools::BuiltinTools::from_setting(jev_shared::infrastructure::env_file::lookup(builtin_tools::SETTING).as_deref()),
             mcp_config: None,
             mcp_name: None,
             interactive: false,
@@ -206,6 +210,7 @@ impl Backend for ClaudeBackend {
                 "\u{2717} denied {} \u{2014} allow it via CODE_ALLOWED_TOOLS or your Claude Code settings",
                 ev["tool_name"].as_str().unwrap_or("tool")
             ))],
+            Some("system") if ev["subtype"] == "compact_boundary" => vec![compaction_note(&ev)],
             Some("result") => vec![result_event(&ev)],
             Some("control_request") => elicitation_wire::request(&ev).map(Event::ElicitationRequest)
                 .or_else(|| question_wire::request(&ev).map(Event::QuestionRequest))

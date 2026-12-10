@@ -2,10 +2,10 @@
 //! everything is in the menu; a left click (where a host delivers one) shows or hides the
 //! window.
 
-use crate::tray_icon::render;
 use jev_usage_core::ipc::{RefreshTarget, Route, Settings, SettingsPatch, Snapshot};
 use jev_usage_core::provider::ProviderKey;
 use jev_usage_core::text::{LocalTime, TrayRow};
+use jev_usage_core::tray_icon::{render, SIZE};
 use jev_usage_core::time::UnixSeconds;
 use jev_usage_io::service::ServiceHandle;
 use std::sync::{Mutex, OnceLock};
@@ -108,9 +108,9 @@ pub fn model(
     }
 }
 
-/// The Flashboard mark, flat white (a template image on macOS).
+/// The Flashboard mark as a flat outline glyph (a template image on macOS).
 fn icon_image() -> tauri::image::Image<'static> {
-    tauri::image::Image::new_owned(render(64), 64, 64)
+    tauri::image::Image::new_owned(render(SIZE), SIZE, SIZE)
 }
 
 fn build_menu<R: Runtime>(

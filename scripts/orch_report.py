@@ -20,7 +20,7 @@ import statistics
 import sys
 
 # Relative price per token type, Anthropic's usual ratios (input = 1).
-IN, CACHE_WRITE, CACHE_READ, OUT = 1.0, 1.25, 0.1, 5.0
+IN, CACHE_WRITE, CACHE_WRITE_1H, CACHE_READ, OUT = 1.0, 1.25, 2.0, 0.1, 5.0
 # Relative price per model family, Sonnet = 1, as Claude Code's own cost estimate
 # (`claude -p` total_cost_usd) prices the same calls: Opus 2.0x, Fable 4.0x (cache write
 # and output; Fable's cache read is ~2x), Haiku ~0.05x. Measured 2026-11-16 with small
@@ -70,10 +70,18 @@ def vetoes(checks):
     return sorted(held, key=lambda c: -score(c))
 
 
+def write_1h(u):
+    """Cache writes kept for an hour (2x input), as the gateway's turn log or the API's
+    nested `cache_creation` reports them; the rest of the writes are five-minute (1.25x)."""
+    nested = (u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens", 0)
+    return min(u.get("cache_creation_1h_input_tokens", nested), u.get("cache_creation_input_tokens", 0))
+
+
 def tokens_cost(u):
     return (
         u.get("input_tokens", 0) * IN
-        + u.get("cache_creation_input_tokens", 0) * CACHE_WRITE
+        + (u.get("cache_creation_input_tokens", 0) - write_1h(u)) * CACHE_WRITE
+        + write_1h(u) * CACHE_WRITE_1H
         + u.get("cache_read_input_tokens", 0) * CACHE_READ
         + u.get("output_tokens", 0) * OUT
     )

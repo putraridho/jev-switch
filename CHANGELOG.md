@@ -4,6 +4,21 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.46.0
+
+- **Claude turns send about 8k fewer tokens.** jev-code now offers Claude only the built-in tools a coding turn uses (Bash, Read, Edit, Write, Glob, Grep, WebFetch, WebSearch, plus AskUserQuestion and ExitPlanMode where they apply). Claude Code's default set carried tools that cannot work inside jev-code, such as ScheduleWakeup and Workflow, and took a session's first request from about 6.4k to 14.8k tokens, rewritten to the prompt cache at every model switch. Set `CODE_CLAUDE_TOOLS=all` to get Agent, Skill and the rest back, or list the tools you want.
+- **jev-claude waits less for its routing judgment.** The gateway asked Jev three separate questions per turn and then, for a turn headed to Opus, a fourth after they came back. It now asks them all in one request, as jev-code already did: one round trip per routing decision, and the request text is sent once instead of up to four times.
+
+## 1.45.0
+
+Following Claude Code 2.1.334 to 2.1.341.
+
+- **Renames inside the project no longer stop an Edit-mode turn.** Claude Code now asks before every `mv` in its accept-edits mode. In `edit` mode jev-code accepts a plain `mv` that stays inside the project, touches no hidden folder (`.git`, `.claude`, `.env`) and replaces no file, the same as an edit, and prints `✓ allowed (rename inside the project)`. Any other `mv` is still asked.
+- **jev-code says when Claude compacts the conversation.** Claude Code now compacts long `-p` sessions on 1M models near 400K tokens by itself. Each time it does, the turn shows a note with how much the conversation held, so a shorter context is no surprise.
+- **Cache writes are priced as Anthropic bills them.** Spend in `/budget` and the cap counted tokens written to the prompt cache as plain input. They now cost 1.25x input for the five-minute cache and 2x for the one-hour cache, which is the one Claude Code uses. `scripts/orch_report.py` does the same, and jev-claude's `turns.jsonl` adds `cache_creation_1h_input_tokens`.
+- **jev-claude records who stopped a turn.** When a Stop ends a turn, the jev-orchestrate mod clears the "orchestrating" status at once and the gateway's `turns.jsonl` line says `stopped_by`: `user`, `session` (another Claude session) or `system` (an app or service).
+- **`doctor` says when Claude Code overrides your effort.** If your organization locks Claude Code's effort (`lockedEffortLevel`) or a settings file caps it below high (`maxEffortLevel`), the check says so, because the effort jev-code passes then does not apply to Claude turns.
+
 ## 1.44.1
 
 - **Dependencies are on their latest versions.** reqwest 0.13 (rustls with the system certificate verifier), toml 1.2, rustyline 19 and the rest of the Rust crates; nothing changes in how jev-code behaves.

@@ -60,6 +60,7 @@ pub(super) async fn fake_server(reply: fn(&str) -> (u16, &'static str, String)) 
 /// Jev answers every question asked: `frontend` for the choice, a fixed probability per noul.
 pub(super) fn jev_answers(body: &str) -> (u16, &'static str, String) {
     let req: Value = serde_json::from_str(body).unwrap();
+    eprintln!("JEVDBG {}", req["questions"].as_object().unwrap().keys().cloned().collect::<Vec<_>>().join(","));
     let mut answers = serde_json::Map::new();
     for (name, q) in req["questions"].as_object().unwrap() {
         let a = if q["type"] == "choice" {

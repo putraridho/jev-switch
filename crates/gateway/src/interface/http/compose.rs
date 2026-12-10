@@ -17,7 +17,7 @@ use jev_judgment::domain::thresholds::{CODE_STRONG_THRESHOLD, ORCH_TRIGGER_P, TO
 use jev_judgment::infrastructure::typesafe_http::TypeSafe;
 use jev_shared::infrastructure::jsonl_log as log;
 
-use super::check_handlers::{orchestrate_check, worker_check};
+use super::check_handlers::{orchestrate_check, stop_notice, worker_check};
 use super::guard::{guard_request, validate_bind_addresses, GatewayGuard};
 use super::proxy_handler::proxy;
 
@@ -84,6 +84,7 @@ pub async fn run() -> Result<()> {
         .route("/healthz", get(|| async { "ok" }))
         .route("/jev/orchestrate", post(orchestrate_check))
         .route("/jev/worker", post(worker_check))
+        .route("/jev/stop", post(stop_notice))
         .fallback(any(proxy))
         .layer(middleware::from_fn_with_state(GatewayGuard { loopback, permits: Arc::new(Semaphore::new(max_inflight)) }, guard_request))
         .with_state(app);

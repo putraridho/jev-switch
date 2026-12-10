@@ -1,4 +1,5 @@
-//! `POST /jev/orchestrate` and `POST /jev/worker`: the checks the jev-orchestrate mod calls.
+//! `POST /jev/orchestrate`, `POST /jev/worker` and `POST /jev/stop`: what the jev-orchestrate
+//! mod calls.
 
 use std::sync::Arc;
 
@@ -8,6 +9,7 @@ use serde_json::{json, Value};
 use jev_catalog::domain::model_table::MODEL_TOP;
 use crate::application::app_state::App;
 use crate::domain::prompt_text::{is_harness_message, user_words};
+use crate::domain::stop_source::StopSource;
 use jev_judgment::domain::orchestration::Orchestration;
 use jev_orchestration::domain::orchestration_gate::{orch_gate, Gate};
 use jev_shared::infrastructure::jsonl_log as log;
@@ -133,6 +135,23 @@ pub(super) async fn worker_check(State(app): State<Arc<App>>, Json(c): Json<Work
         }));
     }
     Json(json!({ "model": model, "reason": reason }))
+}
+
+#[derive(serde::Deserialize)]
+pub(super) struct StopNotice {
+    pub(super) session: String,
+    #[serde(default)]
+    pub(super) source: Option<String>,
+}
+
+/// `POST /jev/stop`, sent by the jev-orchestrate mod when a Stop ends a turn: the turn log
+/// records who stopped it. A session the gateway has not seen is ignored.
+pub(super) async fn stop_notice(State(app): State<Arc<App>>, Json(n): Json<StopNotice>) -> Json<Value> {
+    let turns = app.sessions.lock().await.get(&n.session).map(|s| s.tracking.turns.clone());
+    if let Some(turns) = &turns {
+        turns.mark_stopped(&n.session, StopSource::parse(n.source.as_deref()));
+    }
+    Json(json!({ "recorded": turns.is_some() }))
 }
 
 #[cfg(test)]

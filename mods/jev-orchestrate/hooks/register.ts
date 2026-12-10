@@ -116,6 +116,19 @@ async function workerModel($: EngineInterface, prompt: string, toolUseId: string
   }
 }
 
+/// Tell the gateway a Stop ended this session's turn, and who sent it, for its turn log.
+/// Fire and forget: a gateway that is down or slow changes nothing.
+async function reportStop($: EngineInterface, source: string | undefined): Promise<void> {
+  const send = (async () => {
+    await $.http.fetch(`${await gatewayUrl($)}/jev/stop`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ session: await $.session.id(), source: source ?? 'user' }),
+    })
+  })()
+  await Promise.race([send.catch(() => undefined), $.clock.sleep(CHECK_TIMEOUT_MS)])
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -176,6 +189,26 @@ export const register: Register = on => {
       // Bookkeeping only: never fail a spawn over the status line.
     }
     return started
+  })
+
+  // A Stop ends the orchestrated turn at once: the status line stops saying "planning", and
+  // the gateway's turn log records who stopped it (a person, another session, an app).
+  // Noted before the first await, as Claude Code asks of a session.stop hook.
+  on('session.stop', async ($, e, next) => {
+    const result = next(e)
+    if (e.isTurnRunning) {
+      try {
+        if (await read($, active)) {
+          await update($, active, () => false)
+          if ((await read($, workers)).running.length === 0) await update($, workers, () => NO_WORKERS)
+          await showStatus($)
+        }
+        if (await isJevCode($)) await reportStop($, e.source)
+      } catch {
+        // Bookkeeping only: never get in the way of a Stop.
+      }
+    }
+    return result
   })
 
   // A worker's turn carries its agentId; the main loop's carries none. Only the main

@@ -67,6 +67,7 @@ impl From<UsageWire> for Usage {
             context_tokens: wire.context_tokens,
             measurement: wire.measurement.into(),
             cache_written_tokens: None,
+            cache_written_1h_tokens: None,
             window_tokens: None }
     }
 }

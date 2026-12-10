@@ -7,11 +7,16 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Map, Value};
 
 use crate::domain::request_signals::{project_of, similarity};
+use crate::domain::stop_source::StopSource;
 use jev_shared::application::host::Host;
 
 /// Token fields summed into turn records.
 const TOKEN_FIELDS: [&str; 4] =
     ["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"];
+
+/// The share of `cache_creation_input_tokens` written to the one-hour cache (from the nested
+/// `cache_creation.ephemeral_1h_input_tokens`), which costs more than the five-minute cache.
+const CACHE_WRITE_1H_FIELD: &str = "cache_creation_1h_input_tokens";
 
 pub struct NewTurn {
     /// The user's previous prompt in this session, if any.
@@ -59,6 +64,8 @@ struct TurnAgg {
     tools: BTreeMap<String, u32>,
     errors: u32,
     aborted: bool,
+    /// Who stopped the turn, when the jev-orchestrate mod reported a Stop.
+    stopped_by: Option<StopSource>,
     last_end_ms: u64,
     /// Background outcome checks still running; the turn is written once they land.
     pending: u32,
@@ -156,6 +163,7 @@ impl Turns {
             tools: BTreeMap::new(),
             errors: 0,
             aborted: false,
+            stopped_by: None,
             last_end_ms: now_ms,
             pending: 0,
             closing: None,
@@ -218,6 +226,9 @@ impl Turns {
                 *a.tokens.entry(f).or_default() += n;
             }
         }
+        if let Some(n) = r.usage.get("cache_creation").and_then(|c| c.get("ephemeral_1h_input_tokens")).and_then(Value::as_u64) {
+            *a.tokens.entry(CACHE_WRITE_1H_FIELD).or_default() += n;
+        }
         for t in r.tools {
             *a.tools.entry(t.clone()).or_default() += 1;
         }
@@ -244,6 +255,15 @@ impl Turns {
         }
     }
 
+    /// A Stop ended this session's turn: note who sent it on every turn still open, so the
+    /// turn log can tell a person's Esc from another session or an app stopping it.
+    pub fn mark_stopped(&self, session: &str, source: StopSource) {
+        let mut g = self.lock();
+        for a in g.open.values_mut().filter(|a| a.session == session) {
+            a.stopped_by = Some(source);
+        }
+    }
+
     fn write_turn(&self, a: TurnAgg, ended: Option<String>) {
         let Some(path) = &self.path else { return };
         let ended = ended.unwrap_or_else(|| {
@@ -264,6 +284,7 @@ impl Turns {
                 "decision": a.decision, "followup": a.followup,
                 "requests": a.requests, "by_class": a.by_class, "models": a.models,
                 "tokens": a.tokens, "tools": a.tools, "errors": a.errors, "ended": ended,
+                "stopped_by": a.stopped_by.map(StopSource::name),
             })
             .to_string(),
         );
@@ -282,6 +303,30 @@ mod tests {
         turns.observe("s", Some("p1"), "subagent", || Some("/home/u/app".to_string()), "m", None, 2);
         assert_eq!(turns.lock().open.values().next().unwrap().cwd.as_deref(), Some("/home/u/app"));
         turns.finish_request(end("p1", &usage, "end_turn"));
+    }
+
+    #[test]
+    fn one_hour_cache_writes_are_summed_beside_all_writes() {
+        let turns = Turns::new(None, Arc::new(jev_shared::infrastructure::system_host::SystemHost));
+        let usage = json!({"cache_creation_input_tokens": 300, "cache_creation": {"ephemeral_5m_input_tokens": 100, "ephemeral_1h_input_tokens": 200}});
+        let usage = usage.as_object().unwrap();
+        turns.observe("s", Some("p1"), "main", || None, "m", Some("hi"), 1);
+        turns.finish_request(end("p1", usage, "tool_use"));
+        turns.finish_request(end("p1", usage, "tool_use"));
+        let g = turns.lock();
+        let tokens = &g.open.values().next().unwrap().tokens;
+        assert_eq!((tokens.get("cache_creation_input_tokens"), tokens.get(CACHE_WRITE_1H_FIELD)), (Some(&600), Some(&400)));
+    }
+
+    #[test]
+    fn a_stop_names_who_sent_it_on_the_sessions_open_turn_only() {
+        let turns = Turns::new(None, Arc::new(jev_shared::infrastructure::system_host::SystemHost));
+        turns.observe("s", Some("p1"), "main", || None, "m", Some("hi"), 1);
+        turns.observe("other", Some("p9"), "main", || None, "m", Some("hi"), 1);
+        turns.mark_stopped("s", StopSource::Session);
+        let g = turns.lock();
+        let by_session = |s: &str| g.open.values().find(|a| a.session == s).unwrap().stopped_by;
+        assert_eq!((by_session("s"), by_session("other")), (Some(StopSource::Session), None));
     }
 
     fn end<'a>(pid: &'a str, usage: &'a Map<String, Value>, stop: &'a str) -> ReqEnd<'a> {

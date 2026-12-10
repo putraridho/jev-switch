@@ -34,6 +34,9 @@ impl ClaudeBackend {
         }
         let sources = setting_sources(jev_approval::infrastructure::claude_settings_file::local_settings_trusted(&jev_shared::infrastructure::system_host::SystemHost, &req.dir), req.trust_project_settings);
         cmd.args(["--setting-sources", sources, "--permission-mode", req.mode.claude_flag()]);
+        if let Some(tools) = self.builtin_tools.arg(req.mode, self.questions) {
+            cmd.args(["--tools", &tools]);
+        }
         if let Some(effort) = self.effort.filter(|_| self.provider == crate::ProviderId::Claude) {
             cmd.args(["--effort", effort.name()]);
         }

@@ -18,6 +18,9 @@ pub struct Usage {
     pub output_tokens: u64,
     pub context_tokens: Option<u64>,
     pub cache_written_tokens: Option<u32>,
+    /// The share of `cache_written_tokens` kept for an hour, which costs more to write than
+    /// the five-minute cache (Claude Code writes its prompt cache this way).
+    pub cache_written_1h_tokens: Option<u32>,
     pub window_tokens: Option<u32> }
 
 impl Usage {

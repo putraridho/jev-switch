@@ -10,6 +10,7 @@ use jev_approval::application::extension_hooks::Hooks;
 use jev_approval::domain::mode::Mode;
 use jev_approval::domain::always_plan;
 use jev_approval::domain::permission_request;
+use jev_approval::domain::project_rename;
 use jev_approval::domain::permission_rule;
 use jev_approval::domain::grantable::Places;
 use crate::application::cancel::Cancel;
@@ -63,6 +64,10 @@ impl EngineApprover<'_> {
         }
         if self.mode != Mode::Plan && permission_rule::allowed_by(self.allowed_tools, &req.tool, req.input.str_field("command")) {
             lock_ui(self.ui).event(&Event::Hint(permission_request::allowed_by_setting(&req.summary)));
+            return Decision::Allow;
+        }
+        if self.mode == Mode::Edit && req.tool == "Bash" && req.input.str_field("command").is_some_and(|c| project_rename::is_project_rename(c, places)) {
+            lock_ui(self.ui).event(&Event::Hint(permission_request::rename_allowed(&req.summary)));
             return Decision::Allow;
         }
         if self.mode == Mode::Auto {
