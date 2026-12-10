@@ -11,18 +11,18 @@ license = "Apache-2.0"
 
 [workspace.dependencies]
 tokio = { version = "1", features = ["time", "macros", "rt-multi-thread", "io-std", "io-util", "process", "sync", "signal"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "rustls-tls-native-roots", "stream"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls", "stream"] }
 axum = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 indexmap = "2"
 shlex = "2"
-toml = { version = "0.8", default-features = false, features = ["parse"] }
+toml = { version = "1.2", default-features = false, features = ["parse"] }
 anyhow = "1"
 futures-util = { version = "0.3", default-features = false }
-rustyline = "14"
+rustyline = "19"
 unicode-width = "=0.2.3"
-unicode-segmentation = "=1.13.3"
+unicode-segmentation = "=1.14.0"
 crossterm = { version = "0.29", features = ["event-stream", "bracketed-paste"] }
 libc = "0.2"
 rusqlite = { version = "=0.43.0", features = ["bundled"] }

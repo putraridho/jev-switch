@@ -156,8 +156,7 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> Result<(), TrayError> {
     };
     let menu = build_menu(app, &start).map_err(|_| TrayError::Unavailable)?;
     tauri::tray::TrayIconBuilder::with_id(TRAY_ID)
-        .icon(icon_image())
-        .icon_as_template(true)
+        .icon_templated(icon_image())
         .tooltip(crate::app::PRODUCT_NAME)
         .menu(&menu)
         .show_menu_on_left_click(false)

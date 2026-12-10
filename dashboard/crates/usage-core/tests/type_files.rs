@@ -69,7 +69,7 @@ fn mentions(ty: &Type, out: &mut Vec<String>) {
         Type::Paren(p) => mentions(&p.elem, out),
         Type::Group(g) => mentions(&g.elem, out),
         Type::Tuple(t) => t.elems.iter().for_each(|e| mentions(e, out)),
-        Type::BareFn(f) => {
+        Type::FnPtr(f) => {
             f.inputs.iter().for_each(|arg| mentions(&arg.ty, out));
             if let ReturnType::Type(_, ty) = &f.output {
                 mentions(ty, out);
@@ -114,7 +114,7 @@ fn path_mentions(path: &syn::Path, out: &mut Vec<String>) {
                 }
             }
             PathArguments::Parenthesized(args) => {
-                args.inputs.iter().for_each(|input| mentions(input, out));
+                args.inputs.iter().for_each(|input| mentions(&input.ty, out));
                 if let ReturnType::Type(_, ty) = &args.output {
                     mentions(ty, out);
                 }

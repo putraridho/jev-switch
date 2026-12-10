@@ -15,8 +15,8 @@ bindings = ["dep:ts-rs", "jev-usage-core/bindings"]
 
 [dependencies]
 jev-usage-core = { path = "../usage-core" }
-serde = { version = "=1.0.229", features = ["derive"] }
-ts-rs = { version = "=10.1.0", optional = true }
+serde = { version = "=1.0.230", features = ["derive"] }
+ts-rs = { version = "=12.0.1", optional = true }
 
 # The same table in all app crates (DESIGN 5 invariant 3, 11.1).
 [lints.rust]

@@ -15,15 +15,15 @@ doctest = false
 bindings = ["dep:ts-rs"]
 
 [dependencies]
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 zeroize = "=1.9.2"
-ts-rs = { version = "=10.1.0", optional = true }
+ts-rs = { version = "=12.0.1", optional = true }
 
 [dev-dependencies]
 proptest = "=1.12.0"
 static_assertions = "=1.1.0"
-syn = { version = "=2.0.119", features = ["full"] }
+syn = { version = "=3.0.10", features = ["full"] }
 
 # The same table in all three app crates (DESIGN 5 invariant 3, 11.1); a test compares them.
 [lints.rust]
