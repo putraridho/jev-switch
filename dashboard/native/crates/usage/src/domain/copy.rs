@@ -151,19 +151,37 @@ pub fn caption(resets_at: Option<u64>, elapsed: bool, raised: bool, warn_at: u8,
     }
 }
 
-/// The header's freshness: "Updated 40 s ago", "Updated 1 min ago", "Updated 2 h ago", and
-/// whether it is old enough (past five minutes) to say "Last good read" instead.
-pub fn freshness(at_ms: u64, clock: &Clock<'_>) -> (String, bool) {
+/// A reading older than this is old: the header says "Last good read", a balance says when.
+const OLD_AFTER_S: u64 = 300;
+
+/// How long ago `at_ms` was in the header's words ("40 s ago", "14 min ago", "2 h ago"), and
+/// whether that is old.
+fn ago(at_ms: u64, clock: &Clock<'_>) -> (String, bool) {
     let seconds = clock.now.0.saturating_sub(at_ms) / 1000;
     let amount = match seconds {
         0..=59 => format!("{seconds}\u{2009}s"),
         60..=3599 => format!("{} min", seconds / 60),
         _ => format!("{} h", seconds / 3600),
     };
-    if seconds > 300 {
-        (format!("Last good read {}", clock.age(at_ms)), true)
-    } else {
-        (format!("Updated {amount} ago"), false)
+    (format!("{amount} ago"), seconds > OLD_AFTER_S)
+}
+
+/// The header's freshness: "Updated 40 s ago", "Updated 1 min ago", "Updated 2 h ago", and
+/// whether it is old enough (past five minutes) to say "Last good read" instead.
+pub fn freshness(at_ms: u64, clock: &Clock<'_>) -> (String, bool) {
+    match ago(at_ms, clock) {
+        (_, true) => (format!("Last good read {}", clock.age(at_ms)), true),
+        (amount, false) => (format!("Updated {amount}"), false),
+    }
+}
+
+/// The line under a balance: whether it can be spent, and when it was read once that is old
+/// ("Available · checked 14 min ago").
+pub fn balance_caption(usable: bool, observed_at: u64, clock: &Clock<'_>) -> String {
+    let state = if usable { "Available" } else { "Not usable" };
+    match ago(observed_at, clock) {
+        (amount, true) => format!("{state} · checked {amount}"),
+        (_, false) => state.to_owned(),
     }
 }
 
@@ -270,5 +288,13 @@ pub(crate) mod tests {
         let c = clock();
         assert_eq!(freshness(NOW_MS - 60_000, &c), ("Updated 1 min ago".to_owned(), false));
         assert!(freshness(NOW_MS - 3 * 3600 * 1000, &c).1);
+    }
+
+    #[test]
+    fn an_old_balance_says_when_it_was_checked() {
+        let c = clock();
+        assert_eq!(balance_caption(true, NOW_MS - 60_000, &c), "Available");
+        assert_eq!(balance_caption(true, NOW_MS - 14 * 60_000, &c), "Available · checked 14 min ago");
+        assert_eq!(balance_caption(false, NOW_MS - 60_000, &c), "Not usable");
     }
 }

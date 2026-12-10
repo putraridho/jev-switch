@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use gpui::{div, prelude::*, px, AnyElement, ClipboardItem, Div, FontWeight, SharedString, Stateful};
 use jev_usage_core::ipc::ProviderKey;
-use waffle::button::{icon_label_button, Look};
+use waffle::button::{button, icon_label_button, small_button, Look};
 use waffle::icon::Icon;
 use waffle::Waffle;
 
@@ -41,10 +41,22 @@ pub fn name_line(p: &Provider, t: &Waffle) -> Div {
 
 /// Retry for one provider.
 pub fn retry_button(key: ProviderKey, actions: &Rc<dyn UsageActions>, t: &Waffle) -> AnyElement {
+    retry(key, actions, button(retry_id(key), "Retry", None, Look::Outline, t))
+}
+
+/// The small Retry beside a provider's banner line.
+pub fn small_retry_button(key: ProviderKey, actions: &Rc<dyn UsageActions>, t: &Waffle) -> AnyElement {
+    retry(key, actions, small_button(retry_id(key), "Retry", Look::Outline, t))
+}
+
+fn retry_id(key: ProviderKey) -> SharedString {
+    SharedString::from(format!("retry-{key:?}"))
+}
+
+/// `button`, retrying `key` when pressed.
+fn retry(key: ProviderKey, actions: &Rc<dyn UsageActions>, button: Stateful<Div>) -> AnyElement {
     let actions = Rc::clone(actions);
-    icon_label_button(SharedString::from(format!("retry-{key:?}")), None, "Retry", None, Look::Outline, t)
-        .on_click(move |_, _, _| actions.retry(key))
-        .into_any_element()
+    button.on_click(move |_, _, _| actions.retry(key)).into_any_element()
 }
 
 /// `button`, putting `text` on the clipboard when pressed.
@@ -77,6 +89,9 @@ pub fn command(command: &'static str, t: &Waffle) -> Div {
         ))
 }
 
+/// The height of a banner's line (a small button's height).
+pub const BANNER_LINE: f32 = 28.0;
+
 /// A provider's stale or failure line, with Retry when it helps and the command to copy.
 pub fn banner(key: ProviderKey, banner: &Banner, actions: &Rc<dyn UsageActions>, t: &Waffle) -> Div {
     let color = if banner.stale { t.stale } else { t.alert };
@@ -89,13 +104,13 @@ pub fn banner(key: ProviderKey, banner: &Banner, actions: &Rc<dyn UsageActions>,
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .min_h(px(28.0))
+                .min_h(px(BANNER_LINE))
                 .text_size(px(13.0))
                 .line_height(px(20.0))
                 .text_color(color)
                 .child(if banner.stale { Icon::Clock } else { Icon::Warn }.draw(14.0, color))
                 .child(banner.notice.text.clone())
-                .when(banner.retry, |line| line.child(div().ml(px(4.0)).child(retry_button(key, actions, t)))),
+                .when(banner.retry, |line| line.child(div().ml(px(4.0)).child(small_retry_button(key, actions, t)))),
         )
         .children(banner.notice.command.map(|c| command(c, t)))
 }

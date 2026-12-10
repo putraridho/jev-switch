@@ -15,16 +15,19 @@ use waffle::{Mode, Waffle};
 use super::detail::{self, History};
 use super::keys::{Back, DETAIL};
 use super::meter::{self, big};
-use super::parts::{balance_block, banner, command, copy_button, muted_line, name_line, retry_button};
+use super::parts::{balance_block, banner, command, copy_button, muted_line, name_line, retry_button, BANNER_LINE};
 use super::status::{self, Freshness};
 use crate::application::ports::{Time, UsageActions, UsageFeed, UsageHistory, UsagePorts};
 use crate::domain::copy::{self, Clock, Notice, NO_SOURCE};
 use crate::domain::sizes::{Arrangement, DetailSizes, Others, Sizes};
 use crate::domain::model::{self, Banner, Page, Provider};
 use crate::domain::overview;
+use crate::domain::waffle::Waffle as Dots;
 
 /// How often the page redraws on its own, so "1 min ago" and the countdowns move.
 const TICK: Duration = Duration::from_secs(20);
+/// The pitch of the small grid beside "Checking Antigravity…".
+const CHECKING_PITCH: f32 = 7.0;
 
 /// The page's view.
 pub struct UsagePage {
@@ -174,10 +177,14 @@ impl UsagePage {
             .into_any_element()
     }
 
-    /// A plan provider: its column (medium and up) or its card (compact).
-    fn plan(&self, p: &Provider, sizes: &Sizes, t: &Waffle, cx: &mut Context<Self>) -> Div {
+    /// A plan provider: its column (medium and up) or its card (compact). When a column
+    /// beside it has a banner (`banner_row`), an empty line keeps both columns' meters level.
+    fn plan(&self, p: &Provider, sizes: &Sizes, banner_row: bool, t: &Waffle, cx: &mut Context<Self>) -> Div {
         let look = meter::MeterLook::of(sizes);
-        let banner = p.banner.as_ref().map(|b| banner(p.key, b, &self.actions, t));
+        let banner = match &p.banner {
+            Some(b) => Some(banner(p.key, b, &self.actions, t)),
+            None => banner_row.then(|| div().min_h(px(BANNER_LINE))),
+        };
         let balance = p.balance.as_ref().map(|b| balance_block(&b.amount, &b.caption, b.low, sizes.number, t));
         match sizes.arrangement {
             Arrangement::Small => {
@@ -205,8 +212,7 @@ impl UsagePage {
                 .flex_col()
                 .min_w_0()
                 .gap(px(sizes.meter_gap))
-                .child(self.heading(p, false, t, cx))
-                .children(banner)
+                .child(title(self.heading(p, false, t, cx), banner))
                 .children(p.meters.iter().map(|m| meter::meter(m, look, t)))
                 .children(balance),
             Arrangement::Stacked { .. } => div()
@@ -214,8 +220,7 @@ impl UsagePage {
                 .flex_col()
                 .min_w_0()
                 .gap(px(16.0))
-                .child(self.heading(p, false, t, cx))
-                .children(banner)
+                .child(title(self.heading(p, false, t, cx), banner))
                 .child(
                     div()
                         .grid()
@@ -234,7 +239,18 @@ impl UsagePage {
             return block.child(big(&b.amount, "", sizes.number, b.low, t)).child(muted_line(&b.caption, t));
         }
         if p.checking {
-            return block.child(muted_line(&format!("Checking {}…", p.name), t));
+            // A small empty grid while the first number is asked for.
+            let pending = meter::waffle(Dots::pending(0, 0), CHECKING_PITCH, false, t);
+            return block.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .text_size(px(13.0))
+                    .text_color(t.muted)
+                    .child(pending)
+                    .child(format!("Checking {}…", p.name)),
+            );
         }
         match &p.banner {
             Some(banner) if !banner.stale => block
@@ -386,9 +402,14 @@ impl Render for UsagePage {
                         .child(self.retry_all_button(&t))
                 });
                 let plans_block = if compact {
-                    div().flex().flex_col().gap(px(sizes.provider_gap)).children(plans.iter().map(|p| self.plan(p, &sizes, &t, cx)))
+                    div().flex().flex_col().gap(px(sizes.provider_gap)).children(plans.iter().map(|p| self.plan(p, &sizes, false, &t, cx)))
                 } else {
-                    div().grid().grid_cols(2).gap(px(sizes.provider_gap)).children(plans.iter().map(|p| self.plan(p, &sizes, &t, cx)))
+                    let banner_row = plans.iter().any(|p| p.banner.is_some());
+                    div()
+                        .grid()
+                        .grid_cols(2)
+                        .gap(px(sizes.provider_gap))
+                        .children(plans.iter().map(|p| self.plan(p, &sizes, banner_row, &t, cx)))
                 };
                 let heading = div()
                     .text_size(px(13.0))
@@ -454,4 +475,9 @@ impl UsagePage {
             .on_click(move |_, _, _| actions.refresh_all())
             .into_any_element()
     }
+}
+
+/// A plan column's name with its banner under it, 12 apart (the meters keep their own gap).
+fn title(heading: impl IntoElement, banner: Option<Div>) -> Div {
+    div().flex().flex_col().gap(px(12.0)).child(heading).children(banner)
 }

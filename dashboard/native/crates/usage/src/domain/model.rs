@@ -167,7 +167,8 @@ pub fn provider(item: &ProviderView, settings: &Settings, clock: &Clock<'_>) -> 
                         });
                         let elapsed = *phase == Phase::Elapsed;
                         let raised = !failing && !elapsed && matches!(severity, Severity::Warn | Severity::Critical);
-                        let used = u8::try_from(used_bp / 100).unwrap_or(100);
+                        // A window that has ended is empty until the next request starts one.
+                        let used = if elapsed { 0 } else { u8::try_from(used_bp / 100).unwrap_or(100) };
                         meters.push(Meter {
                             window: text::window_name(window),
                             waffle: Waffle { used, raised, stale: failing, pending: false, warn_at, critical_at },
@@ -195,7 +196,7 @@ pub fn provider(item: &ProviderView, settings: &Settings, clock: &Clock<'_>) -> 
                         });
                         balance = Some(Balance {
                             amount: text::money(*total_micros, *currency),
-                            caption: if *usable { "Available" } else { "Not usable" }.to_owned(),
+                            caption: copy::balance_caption(*usable, reading.observed_at, clock),
                             low: matches!(severity, Severity::Warn | Severity::Critical),
                         });
                     }

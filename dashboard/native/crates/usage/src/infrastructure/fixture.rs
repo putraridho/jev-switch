@@ -1,12 +1,13 @@
-//! The design's sample providers (the "Usage · wide+" frame): Claude Max 5x at 62% and 84%,
-//! Codex Plus at 31% and 47%, a DeepSeek balance, Antigravity signed out and Grok with no
-//! source, read a minute ago, at a fixed moment in a fixed zone so every caption matches.
+//! The design's sample providers, at a fixed moment in a fixed zone so every caption matches.
+//! The normal frame ("Usage · wide+"): Claude Max 5x at 62% and 84%, Codex Plus at 31% and
+//! 47%, a DeepSeek balance, Antigravity signed out and Grok with no source, read a minute
+//! ago. Each [`Scenario`] is another of the design's Usage frames.
 
 use std::sync::{Arc, Mutex};
 
 use jev_usage_core::ipc::{
     CommandError, Currency, HistoryPoint, HistoryQuery, HistoryRange, HistorySeries, LimitStatus, MeterView, Phase,
-    ProviderKey, ProviderView, ReadingView, RefreshView, SeriesUnit, Settings, Severity, Snapshot, Unavailable,
+    ProviderKey, ProviderView, ReadingView, RefreshView, SeriesUnit, Settings, Severity, Snapshot, StaleCause, Unavailable,
     UsageView, WindowKind,
 };
 use jev_usage_core::label::Label;
@@ -19,6 +20,44 @@ use crate::application::ports::{Changed, HistoryAnswer, Time, UsageActions, Usag
 /// Monday 14 Dec 2026, 2:16 PM in Jakarta (UTC+7).
 pub const NOW_MS: u64 = 1_797_232_560_000;
 
+/// Which of the design's Usage frames the sample draws.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Scenario {
+    /// "Usage · wide+": every provider read a minute ago.
+    #[default]
+    Normal,
+    /// "Provider detail · History failed": the normal providers, with no history.
+    HistoryFailed,
+    /// "Usage stale": Claude quiet for two hours, Codex unreachable, a balance read 14 min ago.
+    Stale,
+    /// "Usage error": Claude offline before its first reading, DeepSeek's key refused.
+    Error,
+    /// "Usage elapsed + refreshing": Claude's 5-hour window has ended, Codex and Antigravity
+    /// are being checked for the first time, and every provider refreshes.
+    ElapsedRefreshing,
+}
+
+impl Scenario {
+    /// Every scenario.
+    pub const ALL: [Self; 5] = [Self::Normal, Self::HistoryFailed, Self::Stale, Self::Error, Self::ElapsedRefreshing];
+
+    /// Its name on the command line.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::HistoryFailed => "history-failed",
+            Self::Stale => "stale",
+            Self::Error => "error",
+            Self::ElapsedRefreshing => "elapsed-refreshing",
+        }
+    }
+
+    /// The scenario with that name.
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|scenario| scenario.name() == name)
+    }
+}
+
 /// The sample service. Clones share their state.
 #[derive(Clone)]
 pub struct DesignUsage {
@@ -26,21 +65,19 @@ pub struct DesignUsage {
     history_fails: bool,
 }
 
-impl Default for DesignUsage {
-    fn default() -> Self {
-        Self::new()
+impl DesignUsage {
+    /// The design's providers as `scenario` draws them.
+    pub fn new(scenario: Scenario) -> Self {
+        Self {
+            snapshot: Arc::new(Mutex::new(design_snapshot(scenario))),
+            history_fails: scenario == Scenario::HistoryFailed,
+        }
     }
 }
 
-impl DesignUsage {
-    /// The design's providers.
-    pub fn new() -> Self {
-        Self { snapshot: Arc::new(Mutex::new(design_snapshot())), history_fails: false }
-    }
-
-    /// The same providers, with a history that cannot be read ("History failed").
-    pub fn history_failing() -> Self {
-        Self { history_fails: true, ..Self::new() }
+impl Default for DesignUsage {
+    fn default() -> Self {
+        Self::new(Scenario::Normal)
     }
 }
 
@@ -76,8 +113,6 @@ impl UsageHistory for DesignUsage {
 /// computer slept, the current window at today's 62%; the 7-day window's slow climb to 84%;
 /// a balance spent down from $25.30 to $18.40.
 pub fn design_history(query: &HistoryQuery) -> HistorySeries {
-    const H: u64 = 3600;
-    const D: u64 = 86_400;
     let now = NOW_MS / 1000;
     let span = match query.range {
         HistoryRange::Day => D,
@@ -179,6 +214,10 @@ impl LocalTime for Jakarta {
     }
 }
 
+const MIN: u64 = 60;
+const H: u64 = 3600;
+const D: u64 = 86_400;
+
 fn window(kind: WindowKind, used: u16, severity: Severity, resets_in_s: u64) -> MeterView {
     MeterView::Window {
         id: MeterId::Window(kind.clone()),
@@ -191,14 +230,39 @@ fn window(kind: WindowKind, used: u16, severity: Severity, resets_in_s: u64) -> 
     }
 }
 
-fn provider(key: ProviderKey, usage: UsageView) -> ProviderView {
+/// A window that ended `ago_s` ago and has not restarted: it waits for the next request.
+fn elapsed(kind: WindowKind, used: u16, ago_s: u64) -> MeterView {
+    MeterView::Window {
+        id: MeterId::Window(kind.clone()),
+        window: kind,
+        used_bp: used * 100,
+        resets_at: Some(NOW_MS / 1000 - ago_s),
+        status: LimitStatus::Allowed,
+        severity: Severity::Ok,
+        phase: Phase::Elapsed,
+    }
+}
+
+fn balance(total_micros: i64) -> MeterView {
+    MeterView::Balance {
+        id: MeterId::Balance(Currency::Usd),
+        currency: Currency::Usd,
+        total_micros,
+        granted_micros: None,
+        topped_up_micros: None,
+        usable: true,
+        severity: Severity::Ok,
+    }
+}
+
+fn provider(key: ProviderKey, usage: UsageView, refreshing: bool) -> ProviderView {
     ProviderView {
         provider: key,
         enabled: true,
         usage,
         refresh: RefreshView {
-            in_flight: false,
-            last_attempt_at: Some(NOW_MS - 60_000),
+            in_flight: refreshing,
+            last_attempt_at: Some(NOW_MS - MIN * 1000),
             next_at: None,
             free_refresh: true,
             live_check: false,
@@ -207,55 +271,103 @@ fn provider(key: ProviderKey, usage: UsageView) -> ProviderView {
     }
 }
 
-fn known(plan: Option<&str>, meters: Vec<MeterView>) -> UsageView {
-    UsageView::Known { reading: ReadingView { observed_at: NOW_MS - 60_000, plan: plan.and_then(Label::parse), meters } }
+/// A reading taken `ago_s` ago.
+fn reading(plan: Option<&str>, ago_s: u64, meters: Vec<MeterView>) -> ReadingView {
+    ReadingView { observed_at: NOW_MS - ago_s * 1000, plan: plan.and_then(Label::parse), meters }
 }
 
-/// The frame's snapshot.
-pub fn design_snapshot() -> Snapshot {
-    const H: u64 = 3600;
-    const D: u64 = 86_400;
+fn known(plan: Option<&str>, meters: Vec<MeterView>) -> UsageView {
+    UsageView::Known { reading: reading(plan, MIN, meters) }
+}
+
+fn stale(reading: ReadingView, cause: StaleCause) -> UsageView {
+    UsageView::Stale { since: reading.observed_at, reading, cause }
+}
+
+/// Each provider's usage in `scenario`, in the design's order.
+fn usages(scenario: Scenario) -> [(ProviderKey, UsageView); 5] {
+    let claude = || {
+        known(
+            Some("max_5x"),
+            vec![
+                window(WindowKind::FiveHour, 62, Severity::Ok, 2 * H + 14 * MIN),
+                window(WindowKind::SevenDay, 84, Severity::Warn, 3 * D + 6 * H),
+            ],
+        )
+    };
+    let codex = || {
+        known(
+            Some("plus"),
+            vec![
+                window(WindowKind::FiveHour, 31, Severity::Ok, 3 * H + 40 * MIN),
+                window(WindowKind::SevenDay, 47, Severity::Ok, 4 * D + 2 * H),
+            ],
+        )
+    };
+    let deepseek = || known(None, vec![balance(18_400_000)]);
+    let (claude, codex, deepseek) = match scenario {
+        Scenario::Normal | Scenario::HistoryFailed => (claude(), codex(), deepseek()),
+        Scenario::Stale => (
+            stale(
+                reading(
+                    Some("max_5x"),
+                    2 * H + 5 * MIN,
+                    vec![
+                        window(WindowKind::FiveHour, 50, Severity::Ok, 2 * H + 14 * MIN),
+                        window(WindowKind::SevenDay, 37, Severity::Ok, 2 * D + 15 * H),
+                    ],
+                ),
+                StaleCause::Quiet,
+            ),
+            stale(
+                reading(
+                    Some("plus"),
+                    2 * MIN,
+                    vec![
+                        window(WindowKind::FiveHour, 23, Severity::Ok, 3 * H + 40 * MIN),
+                        window(WindowKind::SevenDay, 61, Severity::Ok, 4 * D + 2 * H),
+                    ],
+                ),
+                StaleCause::Failing { reason: Unavailable::Offline },
+            ),
+            UsageView::Known { reading: reading(None, 14 * MIN, vec![balance(18_400_000)]) },
+        ),
+        Scenario::Error => (
+            UsageView::Unavailable { reason: Unavailable::Offline },
+            codex(),
+            UsageView::Unavailable { reason: Unavailable::Unauthorized },
+        ),
+        Scenario::ElapsedRefreshing => (
+            known(
+                Some("max_5x"),
+                vec![
+                    elapsed(WindowKind::FiveHour, 62, H + 53 * MIN),
+                    window(WindowKind::SevenDay, 37, Severity::Ok, 2 * D + 15 * H),
+                ],
+            ),
+            UsageView::Pending,
+            deepseek(),
+        ),
+    };
+    let antigravity = match scenario {
+        Scenario::ElapsedRefreshing => UsageView::Pending,
+        _ => UsageView::Unavailable { reason: Unavailable::NotLoggedIn },
+    };
+    [
+        (ProviderKey::Claude, claude),
+        (ProviderKey::Codex, codex),
+        (ProviderKey::DeepSeek, deepseek),
+        (ProviderKey::Antigravity, antigravity),
+        (ProviderKey::Grok, UsageView::Unsupported),
+    ]
+}
+
+/// The snapshot `scenario` draws.
+pub fn design_snapshot(scenario: Scenario) -> Snapshot {
+    let refreshing = scenario == Scenario::ElapsedRefreshing;
     Snapshot {
         generated_at: NOW_MS,
-        providers: vec![
-            provider(
-                ProviderKey::Claude,
-                known(
-                    Some("max_5x"),
-                    vec![
-                        window(WindowKind::FiveHour, 62, Severity::Ok, 2 * H + 14 * 60),
-                        window(WindowKind::SevenDay, 84, Severity::Warn, 3 * D + 6 * H),
-                    ],
-                ),
-            ),
-            provider(
-                ProviderKey::Codex,
-                known(
-                    Some("plus"),
-                    vec![
-                        window(WindowKind::FiveHour, 31, Severity::Ok, 3 * H + 40 * 60),
-                        window(WindowKind::SevenDay, 47, Severity::Ok, 4 * D + 2 * H),
-                    ],
-                ),
-            ),
-            provider(
-                ProviderKey::DeepSeek,
-                known(
-                    None,
-                    vec![MeterView::Balance {
-                        id: MeterId::Balance(Currency::Usd),
-                        currency: Currency::Usd,
-                        total_micros: 18_400_000,
-                        granted_micros: None,
-                        topped_up_micros: None,
-                        usable: true,
-                        severity: Severity::Ok,
-                    }],
-                ),
-            ),
-            provider(ProviderKey::Antigravity, UsageView::Unavailable { reason: Unavailable::NotLoggedIn }),
-            provider(ProviderKey::Grok, UsageView::Unsupported),
-        ],
+        providers: usages(scenario).into_iter().map(|(key, usage)| provider(key, usage, refreshing)).collect(),
         headline: None,
     }
 }

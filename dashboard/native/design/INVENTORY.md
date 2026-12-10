@@ -33,15 +33,15 @@ Still to do here: the live agent source (today the monitor shows the samples).
 | Interaction states | building: hover and press are in; keyboard focus rings to do |
 | Dashboard · Default | built (as "Usage · wide+") |
 | Dashboard · Hover meter, Keyboard focus, Pressed & clicked, Refreshing | to build: the per-state looks |
-| Header · compact, medium, wide (light), wide (dark) | to build with the responsive classes |
+| Header · compact, medium, wide (light), wide (dark) | built (`waffle::fluid` classes; the shell keeps its Agents pill and waiting count) |
 | Usage · wide+ · light | built (1.0% pixel difference, the backdrop and header nav aside) |
-| Usage · compact (light, dark), medium, wide (light, dark) | to build: responsive classes |
+| Usage · compact (light, dark), medium, wide (light, dark) | built (`domain::sizes`: list, side and stacked arrangements) |
 | Provider detail · wide (light, dark) | built (2.5% pixel difference: the newer header and the sample's data) |
-| Provider detail · medium, compact | to build with the responsive classes |
+| Provider detail · medium, compact | built (`DetailSizes`: beside, below, compact) |
 | Provider detail · History failed · wide | built (2.7%) |
 | Provider detail · History failed · compact | to build with the responsive classes |
 | First run · compact, wide (light, dark) | to build |
-| Usage stale, Usage error, Usage elapsed + refreshing · wide | to build (the rules exist in the model; the frames' layout to match) |
+| Usage stale, Usage error, Usage elapsed + refreshing · wide | built (3.8%, 2.4%, 2.3%; `--scenario stale|error|elapsed-refreshing`). Open: the design shows a plan name before the first reading, which the service does not know yet |
 | Usage states · compact | to build |
 | Usage · 320, 519, 520, 899, 900, 1279, 1280, 1920, 720×480 short, 400×1000 tall | to build: the edges of each class |
 | Responsive v1 · title + columns, UNote ×7, Fluid rules (Usage), UNote · v2 gaps | reference for the responsive build |

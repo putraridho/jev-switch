@@ -7,7 +7,7 @@ use std::sync::Arc;
 use flashboard_agents::application::ports::{AgentControl, AgentSource};
 use flashboard_agents::infrastructure::fixture::DesignFixture;
 use flashboard_usage::application::ports::UsagePorts;
-use flashboard_usage::infrastructure::fixture::{DesignTime, DesignUsage};
+use flashboard_usage::infrastructure::fixture::{DesignTime, DesignUsage, Scenario};
 use flashboard_usage::infrastructure::live::{LiveUsage, SystemTime};
 use jev_usage_io::localtime::SystemLocalTime;
 use jev_usage_io::notifier::{DesktopNotifier, NotifyRustSink};
@@ -23,11 +23,10 @@ pub struct Services {
 }
 
 impl Services {
-    /// The design's samples, at the design's moment; `history_fails` draws the "History
-    /// failed" frames.
-    pub fn sample(history_fails: bool) -> Self {
+    /// The design's samples, at the design's moment, with Usage as `scenario` draws it.
+    pub fn sample(scenario: Scenario) -> Self {
         let agents = DesignFixture::new();
-        let usage = if history_fails { DesignUsage::history_failing() } else { DesignUsage::new() };
+        let usage = DesignUsage::new(scenario);
         Self {
             agents: Box::new(agents.clone()),
             control: Box::new(agents),
