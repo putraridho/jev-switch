@@ -135,6 +135,36 @@ jobs:
           version: 1
       - run: scripts/check.sh
 
+  # The same workspace on the two other systems Flashboard ships for: it builds and its tests
+  # pass. Clippy runs on Linux only (above); what differs per system is cfg'd code, which a
+  # build and the tests already compile and run. The toolchain is the one rust-toolchain.toml
+  # names; rustup installs it on first use.
+  native-platforms:
+    name: flashboard native (GPUI, ${{ matrix.os }})
+    needs: scope
+    if: needs.scope.outputs.native == '1'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+        working-directory: dashboard/native
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: dashboard/native
+          key: native-${{ matrix.os }}
+      - run: cargo build --all-targets --locked
+        env:
+          RUSTFLAGS: -D warnings
+      - run: cargo test --locked
+        env:
+          RUSTFLAGS: -D warnings
+
   # The real app, built and started the way a user starts it: a headless Wayland session, a
   # private bus, a PATH holding only the stub provider CLIs (what a GUI app launched from the
   # dock gets), and checks that it fetches, draws its window, stores nothing it should not

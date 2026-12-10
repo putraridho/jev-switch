@@ -1,9 +1,9 @@
-"""Checks a mounted Flashboard .dmg against the window tauri.conf.json asks for.
+"""Checks a mounted Flashboard .dmg against the window packager.json asks for.
 
-    python3 -I scripts/check_dmg.py <mountpoint> <tauri.conf.json>
+    python3 -I scripts/check_dmg.py <mountpoint> <packager.json>
 
-Finder keeps the window's layout in the image's .DS_Store. When Tauri skips Finder (it does
-under CI unless TAURI_BUNDLER_DMG_IGNORE_CI is set) there is no .DS_Store, the background is
+Finder keeps the window's layout in the image's .DS_Store. When cargo-packager skips Finder (it
+does when the CI variable is `true`; packaging/package.sh clears it) there is no .DS_Store, the background is
 lost and Finder sorts the icons by name. This catches that before a release ships it.
 Needs the `ds_store` package (pip install ds_store) to read the icon positions.
 """
@@ -14,15 +14,15 @@ from pathlib import Path
 
 
 def expected(conf: Path) -> dict[str, tuple[int, int]]:
-    """Where tauri.conf.json places the app and the Applications link."""
+    """Where packager.json places the app and the Applications link."""
     config = json.loads(conf.read_text())
-    dmg = config["bundle"]["macOS"]["dmg"]
+    dmg = config["dmg"]
 
     def at(place: dict[str, int]) -> tuple[int, int]:
         return int(place["x"]), int(place["y"])
 
     return {f"{config['productName']}.app": at(dmg["appPosition"]),
-            "Applications": at(dmg["applicationFolderPosition"])}
+            "Applications": at(dmg["appFolderPosition"])}
 
 
 def problems(mount: Path, conf: Path) -> list[str]:
@@ -53,7 +53,7 @@ def problems(mount: Path, conf: Path) -> list[str]:
                 found.append(f"{name} has no position in .DS_Store")
                 continue
             if (int(got[0]), int(got[1])) != (x, y):
-                found.append(f"{name} sits at {tuple(got)}, tauri.conf.json asks for {(x, y)}")
+                found.append(f"{name} sits at {tuple(got)}, packager.json asks for {(x, y)}")
     return found
 
 
@@ -65,7 +65,7 @@ def main() -> None:
         print(f"::error title=.dmg layout::{line}")
     if found:
         sys.exit(1)
-    print("the .dmg window is laid out as tauri.conf.json asks")
+    print("the .dmg window is laid out as packager.json asks")
 
 
 if __name__ == "__main__":

@@ -73,7 +73,7 @@ $cpu = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $
 $arch = switch ($cpu) {
     'AMD64' { 'x64' }
     'ARM64' { 'x64' }  # Windows 11 on ARM runs x64 programs.
-    'x86' { 'x86' }
+    'x86' { throw 'Flashboard 1.0 is 64-bit only: there is no 32-bit Windows build' }
     default { throw "no prebuilt Flashboard for Windows $cpu" }
 }
 $asset = if ($Msi) { "Flashboard_${version}_${arch}_en-US.msi" } else { "Flashboard_${version}_${arch}-setup.exe" }

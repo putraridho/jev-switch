@@ -12,7 +12,7 @@ import { chromium } from "@playwright/test";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const page = pathToFileURL(join(root, "packaging/dmg/background.html")).href;
-const out = join(root, "src-tauri/icons/dmg-background.tiff");
+const out = join(root, "native/packaging/icons/dmg-background.tiff");
 const scratch = mkdtempSync(join(tmpdir(), "dmg-bg-"));
 // A Chromium other than Playwright's own, for a machine whose browser build doesn't match.
 const executablePath = process.env["PW_CHROMIUM"];

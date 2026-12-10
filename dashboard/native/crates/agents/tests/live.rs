@@ -128,6 +128,7 @@ fn the_chat_service_reads_as_desktop_agents_and_is_steered_through_it() {
 }
 
 /// Waits until `check` holds, for at most five seconds.
+#[cfg(target_os = "linux")]
 fn eventually(mut check: impl FnMut() -> bool) -> bool {
     let deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < deadline {
