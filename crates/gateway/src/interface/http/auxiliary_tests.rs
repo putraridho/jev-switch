@@ -85,8 +85,6 @@ async fn auxiliary_cooldowns_do_not_change_main_forks_subagents_or_explicit_mode
     let mut explicit: Value = serde_json::from_str(REQUEST).unwrap();
     explicit["model"] = json!(MODEL_CHEAP);
     rig.send("explicit", None, "auxiliary", &explicit.to_string()).await;
-    // Main turns, forks and subagents move from Sonnet to Opus once on a 429 (see
-    // `model_reroute`); the auxiliary cooldown never pauses them, and an explicit model stays.
     assert_eq!(models(&rig), [MODEL_CHEAP, MODEL_MID, MODEL_MID, MODEL_STRONG, MODEL_MID, MODEL_STRONG, MODEL_MID, MODEL_STRONG, MODEL_CHEAP]);
 }
 
