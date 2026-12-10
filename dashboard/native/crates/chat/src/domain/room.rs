@@ -67,18 +67,8 @@ impl Footprint {
     }
 }
 
-/// `n` with thousands separated by commas: 4212 → "4,212".
-pub fn grouped(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
+/// Thousands separated by commas (4212 → "4,212"): one rule, kept with the Changes counts.
+pub use changes::domain::words::grouped;
 
 #[cfg(test)]
 mod tests {
