@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Codex approval prompts now show up in jev-code and Flashboard.** jev-code used to run Codex through `codex exec`, which can't ask anyone: when a turn needed approval (an MCP tool, a command outside the sandbox, an edit outside the workspace), Codex cancelled or refused it on the spot and nothing was shown. jev-code now talks to `codex app-server`, which sends those requests to jev-code and waits. You get the same approve/deny card as for Claude, and your answer goes back to Codex. Each mode sets Codex's approval policy: `ask` runs Codex read-only, so every edit and any command that writes asks first; `edit` keeps its workspace sandbox and asks for anything outside it; `auto` approves those requests for you; `plan` never asks and refuses anything that needs approval. MCP servers that ask for information are shown as a form, as they are for Claude.
+
 ## 1.47.0
 
 - **Codex turns send about 900 fewer tokens.** jev-code now runs Codex with its goals feature off (`--disable goals`). Its three goal tools let a task run on after the turn ends, which jev-code never does, and their schemas went out with every request.
