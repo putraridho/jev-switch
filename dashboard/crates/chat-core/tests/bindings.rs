@@ -36,8 +36,8 @@ mod bindings {
     }
 
     fn export_one<T: TS + 'static>(out: &mut Vec<(String, String)>) {
-        let name = format!("{}.ts", T::ident());
-        let mut text = T::export_to_string().unwrap().replace(
+        let name = format!("{}.ts", T::ident(&ts_rs::Config::new()));
+        let mut text = T::export_to_string(&ts_rs::Config::new()).unwrap().replace(
             "import type { ProviderKey } from \"./ProviderKey\";",
             "import type { ProviderKey } from \"../bindings/ProviderKey\";",
         );

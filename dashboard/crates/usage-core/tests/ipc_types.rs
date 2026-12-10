@@ -650,17 +650,18 @@ mod bindings {
     /// Writes one `.ts` file per IPC type (dependencies included) and returns the files written.
     fn export_all() -> Vec<(String, String)> {
         let dir = bindings_dir();
-        Snapshot::export_all_to(&dir).unwrap();
-        Outcome::<()>::export_all_to(&dir).unwrap();
-        RefreshTarget::export_all_to(&dir).unwrap();
-        HistoryQuery::export_all_to(&dir).unwrap();
-        HistorySeries::export_all_to(&dir).unwrap();
-        Settings::export_all_to(&dir).unwrap();
-        SettingsPatch::export_all_to(&dir).unwrap();
-        Diagnostics::export_all_to(&dir).unwrap();
-        Route::export_all_to(&dir).unwrap();
-        jev_usage_core::update::UpdateInfo::export_all_to(&dir).unwrap();
-        jev_usage_core::update::UpdateResult::export_all_to(&dir).unwrap();
+        let cfg = ts_rs::Config::new().with_out_dir(&dir);
+        Snapshot::export_all(&cfg).unwrap();
+        Outcome::<()>::export_all(&cfg).unwrap();
+        RefreshTarget::export_all(&cfg).unwrap();
+        HistoryQuery::export_all(&cfg).unwrap();
+        HistorySeries::export_all(&cfg).unwrap();
+        Settings::export_all(&cfg).unwrap();
+        SettingsPatch::export_all(&cfg).unwrap();
+        Diagnostics::export_all(&cfg).unwrap();
+        Route::export_all(&cfg).unwrap();
+        jev_usage_core::update::UpdateInfo::export_all(&cfg).unwrap();
+        jev_usage_core::update::UpdateResult::export_all(&cfg).unwrap();
         let mut files: Vec<(String, String)> = std::fs::read_dir(&dir)
             .unwrap()
             .map(|entry| entry.unwrap().path())
