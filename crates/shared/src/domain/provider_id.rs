@@ -37,11 +37,12 @@ impl ProviderId {
         }
     }
 
-    /// Whether this provider's CLI asks the host about each tool request in a `jev-code`
-    /// session (the Claude Code CLIs do). The others have no host approval protocol: Codex's
-    /// workspace sandbox decides, so an editor's Ask mode cannot gate what they do.
+    /// Whether this provider's CLI asks the host about tool requests in a `jev-code` session:
+    /// the Claude Code CLIs about each one, Codex (over `app-server`) about whatever its
+    /// sandbox and approval policy reserve for a person. The others have no host approval
+    /// protocol here, so an editor's Ask mode cannot gate what they do.
     pub fn asks_host_approvals(self) -> bool {
-        matches!(self, Self::Claude | Self::DeepSeek)
+        matches!(self, Self::Claude | Self::DeepSeek | Self::Codex)
     }
 }
 
@@ -86,8 +87,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_claude_code_clis_ask_the_host_about_tool_requests() {
+    fn the_claude_code_clis_and_codex_ask_the_host_about_tool_requests() {
         let asking: Vec<ProviderId> = ALL_PROVIDERS.into_iter().filter(|p| p.asks_host_approvals()).collect();
-        assert_eq!(asking, [ProviderId::Claude, ProviderId::DeepSeek]);
+        assert_eq!(asking, [ProviderId::Claude, ProviderId::DeepSeek, ProviderId::Codex]);
     }
 }
