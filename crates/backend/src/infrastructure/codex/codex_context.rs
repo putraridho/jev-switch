@@ -1,6 +1,8 @@
-//! How full Codex's context window is after a turn, read from the thread's rollout file.
+//! How full Codex's context window is after a turn, read from the thread's rollout file. The
+//! app server's `thread/tokenUsage/updated` names the last request itself; this is the
+//! fallback for a turn where it did not.
 //!
-//! `codex exec --json` reports one `usage` per turn: the sum over every model request the
+//! Codex's turn `usage` is the sum over every model request the
 //! turn made. An agent turn re-sends the conversation on each tool call, so forty calls on
 //! a 50K conversation report about 2M input tokens, which is no measure of the context.
 //! The rollout (`$CODEX_HOME/sessions/YYYY/MM/DD/rollout-<time>-<thread id>.jsonl`) records
@@ -8,7 +10,6 @@
 //! alone: the size the context window actually holds.
 
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -39,10 +40,12 @@ struct RequestUsage {
 }
 
 /// What one `token_count` line says about the request it follows.
-struct RequestFacts {
-    input_tokens: u64,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RequestFacts {
+    /// The context size after the request.
+    pub input_tokens: u64,
     /// The model's window, when Codex printed one.
-    window_tokens: Option<u64>,
+    pub window_tokens: Option<u64>,
 }
 
 /// The last request on a rollout line, when the line is a `token_count`.
@@ -78,13 +81,14 @@ fn rollout_of(sessions_dir: &Path, thread_id: &str) -> Option<PathBuf> {
     find(sessions_dir, 3, &suffix)
 }
 
-/// The latest request's facts from the thread's rollout under `sessions_dir`.
-fn latest_request(sessions_dir: &Path, thread_id: &str) -> Option<RequestFacts> {
+/// The latest request's facts from the thread's rollout under `sessions_dir`, read from
+/// the end of the file (a long thread's rollout runs to tens of MB).
+pub fn latest_request(sessions_dir: &Path, thread_id: &str) -> Option<RequestFacts> {
     if thread_id.is_empty() {
         return None;
     }
     let file = File::open(rollout_of(sessions_dir, thread_id)?).ok()?;
-    BufReader::new(file).lines().map_while(Result::ok).filter_map(|line| request_facts(&line)).last()
+    super::rollout_tail::last_line_with(file, request_facts)
 }
 
 /// The context size after the thread's latest request, from its rollout under `sessions_dir`.

@@ -24,9 +24,6 @@ pub(super) fn sticky(
         state.held = 0;
         let why = match &state.current {
             None => "first turn".to_string(),
-            Some((p, id)) if !input.overrides.auto_routes(*p) && input.overrides.get(task).is_none() => {
-                format!("{id} is beta and automatic routing leaves it out (JEV_BETA_PROVIDERS opts it in)")
-            }
             Some((_, id)) => format!("{id} cannot serve this turn any more"),
         };
         return Choice { spec: best.spec, why, dropped_tier: best.dropped_tier };

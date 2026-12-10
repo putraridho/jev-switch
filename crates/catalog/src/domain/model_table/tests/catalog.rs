@@ -35,8 +35,8 @@ fn the_evidence_picks_each_tasks_first_choice() {
     assert_eq!(first(TaskType::Unclear, false), "claude-sonnet-5-5");
     assert_eq!(first(TaskType::HardDebug, false), "claude-opus-5-5", "Terminal-Bench 65.15% and FrontierSWE 62.3%");
     assert_eq!(first(TaskType::Security, false), "claude-opus-5-5", "3 points ahead of Argon, outside the tie band");
-    assert_eq!(first(TaskType::Review, false), "claude-opus-5-5", "Argon ties it but is beta/opt-in");
-    assert_eq!(first(TaskType::Docs, false), "claude-sonnet-5-5", "Hydrogen ties it but is beta/opt-in");
+    assert_eq!(first(TaskType::Review, false), "gemini-4-argon", "ties Opus on measured score, cheaper per task");
+    assert_eq!(first(TaskType::Docs, false), "gemini-4-hydrogen", "ties Sonnet on measured score, cheaper per task");
     for t in [TaskType::Explain, TaskType::CurrentInfo, TaskType::SimpleEdit] {
         assert_eq!(first(t, false), "gpt-6.1-terra", "{t}: good enough and cheapest per task");
     }
@@ -104,18 +104,10 @@ fn allowed_for_blocks_security_on_deepseek_and_grok_for_every_task() {
 }
 
 #[test]
-fn verified_providers_are_in_default_chains_and_beta_providers_are_not() {
+fn every_provider_is_reachable_in_default_chains() {
     for (p, id) in [
         (Claude, "claude-opus-5-5"),
         (Codex, "gpt-6.2-sol"),
-    ] {
-        assert!(find(p, id).is_some(), "missing {p}:{id}");
-        assert!(
-            TaskType::ALL.iter().any(|&t| default_chain(t, false).iter().any(|s| s.provider == p && s.id == id)),
-            "{p}:{id} is not reachable in any default chain"
-        );
-    }
-    for (p, id) in [
         (DeepSeek, "deepseek-v4-pro"),
         (Gemini, "gemini-4-neon-high"),
         (Gemini, "gemini-4-hydrogen-low"),
@@ -127,8 +119,8 @@ fn verified_providers_are_in_default_chains_and_beta_providers_are_not() {
     ] {
         assert!(find(p, id).is_some(), "missing {p}:{id}");
         assert!(
-            TaskType::ALL.iter().all(|&t| default_chain(t, false).iter().all(|s| s.provider != p)),
-            "{p}:{id} is auto-selected in a default chain despite being beta/opt-in"
+            TaskType::ALL.iter().any(|&t| default_chain(t, false).iter().any(|s| s.provider == p && s.id == id)),
+            "{p}:{id} is not reachable in any default chain"
         );
     }
 }

@@ -25,8 +25,7 @@ pub(super) fn auto_choice(
     chain: &[&'static ModelSpec],
 ) -> Result<Choice, NoRoute> {
     let own_chain = input.overrides.get(task).is_some();
-    let auto_may_keep = |c: &&'static ModelSpec| own_chain || input.overrides.auto_routes(c.provider);
-    let current = state.current_spec().filter(|c| can_serve(c, task, input) && auto_may_keep(c));
+    let current = state.current_spec().filter(|c| can_serve(c, task, input));
     let steer = steered(chain, task, input, state.steered_off);
     let steering_current = steer.excluded.iter().any(|p| current.is_some_and(|c| c.provider == *p));
     if let (TaskSource::NoSignals, Some(cur), false) = (source, current, steering_current) {

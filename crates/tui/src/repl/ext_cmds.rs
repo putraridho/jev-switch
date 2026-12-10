@@ -18,6 +18,41 @@ use jev_approval::application::extensions::{ExtCmd, Places};
 use crate::app::layered_settings as layers;
 use jev_approval::domain::profile::Profile;
 use jev_session::domain::turn_status::TurnStatus;
+use crate::render::picker::{Choice, Picker};
+
+fn settings_picker(mode: &str, model: &str, routing: bool, orchestrate: bool) -> Picker {
+    let state = |on| if on { "on" } else { "off" };
+    let entries = [
+        ("Model and routing", "Model", model.to_string(), "/model"),
+        ("Model and routing", "Effort", "Set reasoning effort".into(), "/effort"),
+        ("Model and routing", "Routing", format!("{} · select to turn {}", state(routing), state(!routing)), if routing { "/provider off" } else { "/provider auto" }),
+        ("Model and routing", "Providers", "Provider availability".into(), "/providers"),
+        ("Model and routing", "Orchestration", format!("Workers {}", state(orchestrate)), "/orchestrate"),
+        ("Model and routing", "Verification", "Checks after a turn".into(), "/verify"),
+        ("Permissions and privacy", "Permission mode", mode.to_string(), "/mode"),
+        ("Permissions and privacy", "Permission profiles", "Choose a permission profile".into(), "/profile"),
+        ("Permissions and privacy", "Permission rules", "Review allowed tools and folders".into(), "/permissions"),
+        ("Permissions and privacy", "Privacy", "Privacy rules and local-only mode".into(), "/privacy"),
+        ("Permissions and privacy", "Budget", "Usage and spending limits".into(), "/budget"),
+        ("Project and connections", "Instructions", "Edit project instructions".into(), "/memory"),
+        ("Project and connections", "Hooks", "Review project hooks".into(), "/hooks"),
+        ("Project and connections", "MCP servers", "Manage connections".into(), "/mcp"),
+        ("Project and connections", "Skills", "Browse and manage skills".into(), "/skill"),
+        ("Display and files", "Thinking", "Show or hide reasoning".into(), "/thinking"),
+        ("Display and files", "Terminal setup", "Configure Shift-Enter".into(), "/terminal-setup"),
+        ("Display and files", "Current configuration", "Session values and file paths".into(), "/config"),
+        ("Display and files", "Settings files", "File values and profiles".into(), "/settings files"),
+    ];
+    Picker {
+        title: "settings".into(),
+        placeholder: Some("type to filter settings".into()),
+        choices: entries.into_iter().map(|(group, name, about, command)| Choice::new(name, about, false).group(group).runs(command)).collect(),
+        empty: "no settings match".into(),
+        enter: "open".into(),
+        esc: "close".into(),
+        ..Picker::default()
+    }
+}
 
 /// How many skills.sh rows are printed under the local list without a terminal.
 const PRINTED_OFFERS: usize = 20;
@@ -110,11 +145,16 @@ impl Repl {
                     Err(e) => self.console.out(&failed(&e, &lk)),
                 }
             }
-            ExtCmd::Settings => {
+            ExtCmd::Settings | ExtCmd::SettingsFiles => {
                 let profile = std::env::var("JEV_PROFILE").ok().filter(|p| !p.is_empty());
                 let available = places.user.as_deref().map(layers::profiles).unwrap_or_default();
                 let text = layers::settings_text(&layers::Layered::load(&places, profile.as_deref()), profile.as_deref(), &available, style);
-                self.page_out(&text);
+                if matches!(cmd, ExtCmd::SettingsFiles) {
+                    self.page_out(&text);
+                } else {
+                    let picker = settings_picker(&self.engine.mode().to_string(), &self.engine.pin().to_string(), self.engine.enabled(), self.engine.orchestrate());
+                    self.pick_out(picker, &text);
+                }
             }
             ExtCmd::Hooks => self.page_out(&view::hooks_text(&Hooks::load(&places), style, width)),
             ExtCmd::TrustHooks => self.trust_hooks(&places),
@@ -306,5 +346,23 @@ impl Repl {
         }
         self.engine.set_mode(before);
         flow
+    }
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::settings_picker;
+    use crate::render::picker::{PickAction, PickKey};
+
+    #[test]
+    fn settings_open_controls_and_routing_toggles_from_its_current_state() {
+        for (on, expected) in [(true, "/provider off"), (false, "/provider auto")] {
+            let picker = settings_picker("ask", "auto", on, false);
+            let routing = picker.choices.iter().find(|choice| choice.name == "Routing").unwrap();
+            assert_eq!(routing.action(PickKey::Enter), Some(&PickAction::Run(expected.into())));
+            let files = picker.choices.iter().find(|choice| choice.name == "Settings files").unwrap();
+            assert_eq!(files.action(PickKey::Enter), Some(&PickAction::Run("/settings files".into())));
+            assert!(picker.choices.iter().any(|choice| choice.matches("permission mode")));
+        }
     }
 }

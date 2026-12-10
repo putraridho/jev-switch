@@ -1,40 +1,53 @@
-//! Codex backend: `codex exec --json`. One JSON event per stdout line; a turn is
-//! `thread.started`, any number of `item.*` events, then `turn.completed` or
-//! `turn.failed`. Unlike Claude's `result` line, `turn.completed` carries neither the
-//! answer nor the thread id, so the backend remembers both while the turn streams.
+//! Codex backend: `codex app-server`, Codex's two-way protocol (see `app_server`). The server
+//! asks before anything its approval policy reserves for a person, and jev's approver answers;
+//! `codex exec --json` could not, it rejected every such request. A turn streams `item/*`
+//! notifications and ends with `turn/completed`, which carries neither the answer nor the
+//! thread id, so the backend remembers both while the turn streams.
 //!
 //! Availability: with a missing or expired login codex does not fail fast, it retries
 //! the 401 for about 35 seconds. An availability probe must therefore ask
 //! `codex login status` instead of discovering this by running a turn.
-
 
 use std::sync::{Mutex, MutexGuard};
 
 use serde_json::Value;
 use tokio::process::Command;
 
-use crate::{Backend, ErrorKind, Event, Finish, McpAttachment, ProviderId, TurnRequest, Usage};
+use crate::{Backend, Decision, ElicitationAnswer, ElicitationRequest, ErrorKind, Event, McpAttachment, PermissionRequest, ProviderId, TurnRequest};
 
+pub mod app_server;
 mod command;
 mod controller_swap;
 mod errors;
 pub mod models;
 mod stream_events;
 
-use command::{takes_image_flag, DEFAULT_SANDBOX};
-use stream_events::{failure_message, started_events, usage_of};
+use command::DEFAULT_SANDBOX;
 
 #[cfg(test)]
 mod tests;
 
-/// What `turn.completed` needs from earlier lines of the same turn.
+/// What one turn's conversation with the app server has gathered so far.
 #[derive(Default)]
 struct TurnState {
+    /// The turn being run, set by [`Backend::stdin_payload`].
+    request: Option<TurnRequest>,
     thread_id: Option<String>,
+    turn_id: Option<String>,
     /// The last `agent_message` text: codex's final answer.
     answer: String,
     /// The sandbox hint (see `stream_events::blocked_by_sandbox`) went out already this turn.
     sandbox_hinted: bool,
+    /// Protocol messages to send before the next line is read (see [`Backend::take_responses`]).
+    outbound: Vec<String>,
+    /// The last `thread/tokenUsage/updated`.
+    token_usage: Value,
+    /// The last error the server will not retry, for a turn that fails without one.
+    last_error: Option<String>,
+    /// The files each patch changes, by item id, for its approval question.
+    file_changes: std::collections::HashMap<String, Vec<String>>,
+    /// The server's questions waiting for an answer, by the id jev's request carries.
+    pending: std::collections::HashMap<String, app_server::approvals::Pending>,
 }
 
 /// `on`, `true`, `yes` or `1`, in any case.
@@ -55,8 +68,8 @@ pub struct CodexBackend {
     /// `.git/hooks` and `.git/config`; see [`CodexBackend::writable_roots_overrides`].
     git_write: bool,
     /// Interior mutability because [`Backend::parse_line`] takes `&self`. It is reset by
-    /// every `thread.started`, so use one backend per turn: two turns streaming through
-    /// the same instance at once would mix their answers.
+    /// every [`Backend::stdin_payload`], so use one backend per turn: two turns streaming
+    /// through the same instance at once would mix their answers.
     state: Mutex<TurnState>,
     /// The orchestration planner's delegate tool, passed as `-c` overrides.
     mcp: Option<McpAttachment>,
@@ -103,19 +116,14 @@ impl CodexBackend {
         self
     }
 
-    /// The size of the thread's last request, when its rollout records one.
-    fn last_request_tokens(&self, thread_id: Option<&str>) -> Option<u64> {
-        super::codex_context::context_tokens_in(self.sessions_dir.as_deref()?, thread_id?)
+    /// What the rollout records about the thread's last request: its size and the window
+    /// Codex reported for the model that served it. One read of the rollout gives both.
+    fn last_request(&self, thread_id: Option<&str>) -> Option<super::codex_context::RequestFacts> {
+        super::codex_context::latest_request(self.sessions_dir.as_deref()?, thread_id?)
     }
-
-    /// The window Codex reported for the model that served the thread's last request.
-    fn reported_window(&self, thread_id: Option<&str>) -> Option<u32> {
-        Usage::narrow(super::codex_context::window_tokens_in(self.sessions_dir.as_deref()?, thread_id?))
-    }
-
 
     /// A poisoned lock only means another thread panicked mid-update; the state is
-    /// plain data and the next `thread.started` resets it, so keep going.
+    /// plain data and the next turn resets it, so keep going.
     fn state(&self) -> MutexGuard<'_, TurnState> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -128,10 +136,7 @@ impl Backend for CodexBackend {
 
     fn command(&self, req: &TurnRequest) -> Command {
         let mut cmd = Command::new(&self.bin);
-        match &req.session_id {
-            Some(id) => self.resume_args(&mut cmd, req, id),
-            None => self.fresh_args(&mut cmd, req),
-        }
+        self.app_server_args(&mut cmd, req);
         cmd.current_dir(&req.dir);
         cmd
     }
@@ -140,12 +145,25 @@ impl Backend for CodexBackend {
         true
     }
 
-    /// The prompt, naming the images that could not go as `--image=` (all of them on a
-    /// resumed turn) so Codex opens them by path.
+    /// The `initialize` request; the prompt follows in `turn/start` once the thread is open.
     fn stdin_payload(&self, req: &TurnRequest) -> Option<String> {
-        let listed: Vec<std::path::PathBuf> =
-            req.images.iter().filter(|p| req.session_id.is_some() || !takes_image_flag(p)).cloned().collect();
-        Some(crate::prompt_with_images(&TurnRequest { images: listed, ..req.clone() }))
+        Some(self.start(req))
+    }
+
+    fn interactive(&self) -> bool {
+        true
+    }
+
+    fn permission_response(&self, req: &PermissionRequest, decision: &Decision) -> Option<String> {
+        self.permission_answer(req, decision)
+    }
+
+    fn elicitation_response(&self, req: &ElicitationRequest, answer: &ElicitationAnswer) -> Option<String> {
+        self.elicitation_answer(req, answer)
+    }
+
+    fn take_responses(&self) -> Vec<String> {
+        std::mem::take(&mut self.state().outbound)
     }
 
     fn attach_mcp(&mut self, mcp: &McpAttachment) {
@@ -157,28 +175,9 @@ impl Backend for CodexBackend {
     }
 
     fn parse_line(&self, line: &str) -> Vec<Event> {
-        let Ok(ev) = serde_json::from_str::<Value>(line) else { return vec![] };
-        match ev["type"].as_str() {
-            Some("thread.started") => {
-                *self.state() = TurnState { thread_id: ev["thread_id"].as_str().map(String::from), answer: String::new(), sandbox_hinted: false };
-                vec![]
-            }
-            Some("item.started") => started_events(&ev["item"]),
-            Some("item.completed") => self.completed_events(&ev["item"]),
-            Some("turn.completed") => {
-                let (text, session_id) = {
-                    let state = self.state();
-                    (state.answer.clone(), state.thread_id.clone())
-                };
-                let last_request = self.last_request_tokens(session_id.as_deref());
-                let window = self.reported_window(session_id.as_deref());
-                vec![Event::Finished(Finish { text, session_id, usage: usage_of(&ev["usage"], last_request, window) })]
-            }
-            Some("turn.failed") => vec![Event::Failed { message: failure_message(&ev) }],
-            _ => vec![],
-        }
+        let Ok(message) = serde_json::from_str::<Value>(line) else { return vec![] };
+        self.on_message(&message)
     }
-
 
     fn classify_error(&self, message: &str) -> ErrorKind {
         errors::classify_error(message)

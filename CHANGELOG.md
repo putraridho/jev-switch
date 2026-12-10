@@ -4,6 +4,36 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.48.1
+
+- **Every ready provider is routed automatically without `JEV_BETA_PROVIDERS`.** Antigravity (Gemini), Grok and DeepSeek are no longer gated as beta providers: automatic routing, failover and orchestration workers and planners use any installed, ready provider out of the box (security work still never goes to DeepSeek or Grok). `JEV_BETA_PROVIDERS` and the `jev-code doctor` beta-left-out check are removed.
+
+## 1.48.0
+
+- **Codex approval prompts now show up in jev-code and Flashboard.** jev-code used to run Codex through `codex exec`, which can't ask anyone: when a turn needed approval (an MCP tool, a command outside the sandbox, an edit outside the workspace), Codex cancelled or refused it on the spot and nothing was shown. jev-code now talks to `codex app-server`, which sends those requests to jev-code and waits. You get the same approve/deny card as for Claude, and your answer goes back to Codex. Each mode sets Codex's approval policy: `ask` runs Codex read-only, so every edit and any command that writes asks first; `edit` keeps its workspace sandbox and asks for anything outside it; `auto` approves those requests for you; `plan` never asks and refuses anything that needs approval. MCP servers that ask for information are shown as a form, as they are for Claude.
+- **"I can't, my sandbox blocks it" now moves the turn to another provider.** When a model answers that its own environment stopped it (its sandbox, a missing permission, a tool call that was cancelled for approval, no network, a tool it doesn't have), jev-code treats that answer as a failure and reroutes the turn, showing a one-line note such as `✗ codex couldn't do it (no network) → trying claude` in place of the refusal. The next model sees what was tried and what already ran. If nothing else can take the turn, you get the original answer. Answers that only talk about permissions in your code, policy refusals, plan mode, and turns where you refused a tool are left alone; on 130 labelled answers the check flagged no false positives.
+- **jev-claude reroutes when Sonnet or Opus can't serve a request.** A rate limit, overload or server error on the model the gateway chose is retried once on the other one before Claude Code sees an error, and an overloaded Haiku now falls back to Sonnet too.
+- **Codex's reason for a failed MCP call reaches jev-code.** A failed MCP tool call now carries Codex's own message (such as "user cancelled MCP tool call") instead of an empty result.
+- **Find and change settings in one place.** `/settings` opens a searchable picker for models, permissions, privacy, connections and display, with current session status where available. Inline it lists the commands and file settings; `/settings files` shows file settings and profiles.
+- **jev-code starts at once, however long your history.** It used to read the whole audit log before showing the prompt: about 100 ms with a year of turns, more as the log grew to its 50 MB rotation size. The log is now decoded in one flat pass on every core, on a thread of its own, and only the first routed turn waits for it. Start-up with 30,000 past turns is about 2 ms.
+- **Less waiting around each turn.** jev-code spends about half as long on git before and after a turn (18 git runs instead of 32, run side by side where they can), saving a long session no longer re-indexes its whole text every turn (23 ms down to 4 ms at turn 500), and resuming, routing judgments, permission checks and worker merges all do less work.
+- **Smoother screen while answers stream.** Width, cut and wrap scan whole ASCII runs, the transcript keeps the rows it already cut between frames, and a big paste redraws once instead of once per character (a 1 MB paste during a turn went from 11 s to 0.16 s).
+- **Lighter provider streams.** Streamed text from Claude, Gemini, Grok, DeepSeek and agy is decoded without building a JSON tree, a large edit's diff is computed with a set instead of nested scans (5,000 lines: 30 ms to 1 ms), and the end of a long Codex session file is read from the end (20 MB: 25 ms to 0.02 ms).
+- **jev-claude's gateway adds less to each request.** Cache-break fingerprinting of a 2 MB request takes 0.6 ms instead of 4.3 ms, the usage tap skips text deltas without parsing them, and swapping in the routed model no longer copies the body twice.
+- **Faster, smaller release binaries.** Releases are built with whole-program optimisation (fat LTO, one codegen unit) and the mimalloc allocator, which parses JSON 1.6 to 2 times faster than the system allocator. `code` shrinks from 22.5 MB to 17.2 MB.
+
+## 1.47.0
+
+- **Codex turns send about 900 fewer tokens.** jev-code now runs Codex with its goals feature off (`--disable goals`). Its three goal tools let a task run on after the turn ends, which jev-code never does, and their schemas went out with every request.
+- **CI catches provider drift earlier.** A weekly check verifies the newest Claude Code and Codex CLIs still support jev-code's startup handshake, and each commit on `main` gets its own CI run instead of being canceled by a later push.
+- **`/health` shows how your providers are doing.** One place for the last 24 hours: turns and failovers, each provider's attempts, answers, failures by kind and median time, and which ones are cooling down, paused or blocked right now.
+- **Leftover orchestration configs are cleaned up.** Each orchestrated session left an `mcp-delegate-*.json` file in the state folder that nothing removed. When the delegate server starts it now deletes those of jev-code processes that have ended, and jev-claude's once they are a day old. The guide's Logs section also says how the `.jsonl` logs rotate.
+
+- **Deleting a session is all or nothing.** A session, its search text and its tags now go in one database transaction, so a crash partway can no longer leave a session search can't find or tags with no session. Cleaning up old sessions deletes them together the same way.
+- **Resuming reads less.** Finding the latest session of a folder (`-c`, the startup offer) now stops at the first match instead of reading every saved session of the folder, and keeping the newest 200 reads only their keys.
+
+- **`scripts/orch_report.py` reports on jev-code's workers.** It now reads `orchestration.jsonl` too: how many worker attempts there were, how each landed (tests passed, sent back for review, report only), failures by kind, which models ran them and the median time.
+
 ## 1.46.0
 
 - **Claude turns send about 8k fewer tokens.** jev-code now offers Claude only the built-in tools a coding turn uses (Bash, Read, Edit, Write, Glob, Grep, WebFetch, WebSearch, plus AskUserQuestion and ExitPlanMode where they apply). Claude Code's default set carried tools that cannot work inside jev-code, such as ScheduleWakeup and Workflow, and took a session's first request from about 6.4k to 14.8k tokens, rewritten to the prompt cache at every model switch. Set `CODE_CLAUDE_TOOLS=all` to get Agent, Skill and the rest back, or list the tools you want.

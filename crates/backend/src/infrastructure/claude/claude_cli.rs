@@ -34,7 +34,7 @@ mod stream_input;
 pub mod tool_summary;
 
 use permission_wire::{permission_request, withdrawn_request};
-use stream_events::{assistant_events, compaction_note, plan_of, result_event, stream_delta, user_events};
+use stream_events::{assistant_events, compaction_note, plan_of, result_event, stream_delta, stream_delta_line, user_events};
 
 #[cfg(test)]
 mod tests;
@@ -201,6 +201,9 @@ impl Backend for ClaudeBackend {
     }
 
     fn parse_line(&self, line: &str) -> Vec<Event> {
+        if let Some(events) = stream_delta_line(line) {
+            return events;
+        }
         let Ok(ev) = serde_json::from_str::<Value>(line) else { return vec![] };
         match ev["type"].as_str() {
             Some("assistant") => assistant_events(&ev),

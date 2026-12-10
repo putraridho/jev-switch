@@ -2,9 +2,10 @@
 //! that imports the engine facade (`workspace.rs` reaches it through here).
 
 use jev_chat_core::ipc::{
-    ChatCatalogModel, ChatDecision, ChatEdit, ChatEvent, ChatHistoryEntry, ChatHistoryPage,
-    ChatMessage, ChatMode, ChatPermissionPrompt, ChatPin, ChatProviderStatus, ChatRole,
-    ChatRouteInfo, ChatSessionMark, ChatToolCall, ChatTurnStatus, ChatUsage,
+    ChatCatalogModel, ChatDecision, ChatEdit, ChatElicitationAction, ChatElicitationField,
+    ChatElicitationPrompt, ChatElicitationReply, ChatEvent, ChatFieldKind, ChatHistoryEntry,
+    ChatHistoryPage, ChatMessage, ChatMode, ChatPermissionPrompt, ChatPin, ChatProviderStatus,
+    ChatRole, ChatRouteInfo, ChatSessionMark, ChatToolCall, ChatTurnStatus, ChatUsage,
 };
 use jev_engine as engine;
 
@@ -29,6 +30,97 @@ pub type EngineHandle = engine::Engine;
 pub type CancelToken = engine::Cancel;
 /// Pending permission sender stored by request id.
 pub type PermissionMap = Arc<Mutex<HashMap<String, oneshot::Sender<engine::Decision>>>>;
+/// MCP server questions waiting for the person, by request id.
+pub type ElicitationMap = Arc<Mutex<HashMap<String, PendingElicitation>>>;
+
+/// An MCP server's question shown to the person: what was asked, to check the answer
+/// against, and where the answer goes.
+pub struct PendingElicitation {
+    request: engine::ElicitationRequest,
+    reply: oneshot::Sender<engine::ElicitationAnswer>,
+}
+
+/// The question as the UI shows it.
+fn elicitation_prompt(request_id: String, req: &engine::ElicitationRequest) -> ChatElicitationPrompt {
+    let (fields, url, unsupported) = match &req.kind {
+        engine::ElicitationKind::Form(fields) => (fields.iter().map(form_field).collect(), None, None),
+        engine::ElicitationKind::Url(url) => (Vec::new(), Some(url.clone()), None),
+        engine::ElicitationKind::Unsupported(why) => (Vec::new(), None, Some(why.clone())),
+    };
+    ChatElicitationPrompt {
+        request_id,
+        server: req.server.clone(),
+        message: req.message.clone(),
+        fields,
+        url,
+        unsupported,
+    }
+}
+
+fn form_field(field: &engine::ElicitationField) -> ChatElicitationField {
+    let (kind, choices) = match &field.kind {
+        engine::FieldKind::Text => (ChatFieldKind::Text, Vec::new()),
+        engine::FieldKind::Choice(choices) => (ChatFieldKind::Choice, choices.clone()),
+        engine::FieldKind::Boolean => (ChatFieldKind::Boolean, Vec::new()),
+        engine::FieldKind::Integer => (ChatFieldKind::Integer, Vec::new()),
+        engine::FieldKind::Number => (ChatFieldKind::Number, Vec::new()),
+    };
+    ChatElicitationField {
+        name: field.name.clone(),
+        title: field.title.clone(),
+        description: field.description.clone(),
+        required: field.required,
+        kind,
+        choices,
+        default: field.default.clone(),
+    }
+}
+
+/// The engine's answer to `req` for `reply`: each form value checked against its field (a
+/// field left out counts as empty). The first value that does not fit is the error.
+fn elicitation_answer(
+    req: &engine::ElicitationRequest,
+    reply: &ChatElicitationReply,
+) -> Result<engine::ElicitationAnswer, String> {
+    match reply.action {
+        ChatElicitationAction::Decline => return Ok(engine::ElicitationAnswer::Decline),
+        ChatElicitationAction::Cancel => return Ok(engine::ElicitationAnswer::Cancel),
+        ChatElicitationAction::Accept => {}
+    }
+    let engine::ElicitationKind::Form(fields) = &req.kind else {
+        return Ok(engine::ElicitationAnswer::Accept(Vec::new()));
+    };
+    let mut values = Vec::new();
+    for field in fields {
+        let text = reply
+            .values
+            .iter()
+            .find(|v| v.name == field.name)
+            .map_or("", |v| v.value.as_str());
+        let parsed = field.parse(text).map_err(|e| format!("{}: {e}", field.title))?;
+        if let Some(value) = parsed {
+            values.push((field.name.clone(), value));
+        }
+    }
+    Ok(engine::ElicitationAnswer::Accept(values))
+}
+
+/// Answers a pending MCP server question. `Ok(false)` when it is no longer waiting; an
+/// error, with the question still waiting, when a value does not fit its field.
+pub fn resolve_elicitation(
+    pending: &ElicitationMap,
+    reply: &ChatElicitationReply,
+) -> Result<bool, String> {
+    let mut guard = pending.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(waiting) = guard.get(&reply.request_id) else {
+        return Ok(false);
+    };
+    let answer = elicitation_answer(&waiting.request, reply)?;
+    let Some(waiting) = guard.remove(&reply.request_id) else {
+        return Ok(false);
+    };
+    Ok(waiting.reply.send(answer).is_ok())
+}
 
 /// The change a file tool asks to make, as the approval's diff: Edit's old and new text,
 /// MultiEdit's edits in order, Write's whole content as added lines. Other tools have none.
@@ -378,6 +470,9 @@ pub trait ChatSink: Send + Sync {
 pub struct DesktopChatUi {
     sink: Arc<dyn ChatSink>,
     pending_perms: PermissionMap,
+    /// Where MCP server questions wait for the person; `None` for a UI that cannot show
+    /// them, which declines them at once (the engine's default).
+    elicitations: Option<ElicitationMap>,
     usage_signal: Option<mpsc::Sender<SourceId>>,
     next_perm_seq: u64,
     pieces: AnswerPieces,
@@ -421,10 +516,19 @@ impl DesktopChatUi {
         Self {
             sink,
             pending_perms,
+            elicitations: None,
             usage_signal,
             next_perm_seq: 0,
             pieces: AnswerPieces::default(),
         }
+    }
+
+    /// Show MCP server questions to the person, keeping them in `pending` until answered
+    /// (see [`resolve_elicitation`]).
+    #[must_use]
+    pub fn with_elicitations(mut self, pending: ElicitationMap) -> Self {
+        self.elicitations = Some(pending);
+        self
     }
 
     fn signal_usage(&self) {
@@ -600,6 +704,44 @@ impl engine::Ui for DesktopChatUi {
         })
     }
 
+    fn elicit(&mut self, req: &engine::ElicitationRequest) -> engine::ElicitationReply {
+        let Some(map) = self.elicitations.clone() else {
+            return Box::pin(std::future::ready(engine::ElicitationAnswer::Cancel));
+        };
+        self.next_perm_seq = self.next_perm_seq.saturating_add(1);
+        let request_id = format!("elicit_{}_{}", self.next_perm_seq, req.id);
+        let (reply, rx) = oneshot::channel::<engine::ElicitationAnswer>();
+        map.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(request_id.clone(), PendingElicitation { request: req.clone(), reply });
+        self.sink.emit(ChatEvent::ElicitationRequested {
+            prompt: elicitation_prompt(request_id.clone(), req),
+        });
+        let sink = Arc::clone(&self.sink);
+        Box::pin(async move {
+            let answer = rx.await.unwrap_or(engine::ElicitationAnswer::Cancel);
+            map.lock().unwrap_or_else(PoisonError::into_inner).remove(&request_id);
+            sink.emit(ChatEvent::ElicitationCleared { request_id });
+            answer
+        })
+    }
+
+    fn elicitation_withdrawn(&mut self, req: &engine::ElicitationRequest) {
+        let Some(map) = &self.elicitations else { return };
+        let suffix = format!("_{}", req.id);
+        let removed: Vec<String> = {
+            let mut guard = map.lock().unwrap_or_else(PoisonError::into_inner);
+            let keys: Vec<String> = guard.keys().filter(|k| k.ends_with(&suffix)).cloned().collect();
+            for key in &keys {
+                guard.remove(key);
+            }
+            keys
+        };
+        for request_id in removed {
+            self.sink.emit(ChatEvent::ElicitationCleared { request_id });
+        }
+    }
+
     fn permission_settled(&mut self, req: &engine::PermissionRequest, settled: &engine::Settled) {
         if let engine::Settled::NotSaved(err) = settled {
             self.sink.emit(ChatEvent::Note {
@@ -698,6 +840,108 @@ mod tests {
         assert!(resolve_permission(&map, "req_1", ChatDecision::AllowAlways));
         assert!(!resolve_permission(&map, "req_1", ChatDecision::Deny));
         assert_eq!(rx.blocking_recv().unwrap(), engine::Decision::AllowAlways);
+    }
+
+    fn elicitation(kind: engine::ElicitationKind) -> engine::ElicitationRequest {
+        engine::ElicitationRequest {
+            id: "7".to_owned(),
+            server: "deploy".to_owned(),
+            message: "Which app?".to_owned(),
+            kind,
+        }
+    }
+
+    fn port_field() -> engine::ElicitationField {
+        engine::ElicitationField {
+            name: "port".to_owned(),
+            title: "Port".to_owned(),
+            description: String::new(),
+            required: true,
+            kind: engine::FieldKind::Integer,
+            default: String::new(),
+            min: Some(1.0),
+            max: None,
+            min_length: None,
+            max_length: None,
+        }
+    }
+
+    fn reply(request_id: &str, action: ChatElicitationAction, port: &str) -> ChatElicitationReply {
+        ChatElicitationReply {
+            request_id: request_id.to_owned(),
+            action,
+            values: vec![jev_chat_core::ipc::ChatElicitationValue {
+                name: "port".to_owned(),
+                value: port.to_owned(),
+            }],
+        }
+    }
+
+    #[test]
+    fn a_ui_that_cannot_show_mcp_questions_declines_them_without_waiting() {
+        use engine::Ui;
+        let sink = Arc::new(RecordingSink::new());
+        let mut ui = DesktopChatUi::new(sink.clone(), Arc::new(Mutex::new(HashMap::new())), None);
+        let answer = block_on(ui.elicit(&elicitation(engine::ElicitationKind::Url("https://x".to_owned()))));
+        assert_eq!(answer, engine::ElicitationAnswer::Cancel);
+        assert!(sink.take().is_empty(), "nothing is shown that nobody can answer");
+    }
+
+    #[test]
+    fn an_mcp_form_is_shown_checked_and_answered_once() {
+        use engine::Ui;
+        let sink = Arc::new(RecordingSink::new());
+        let pending: ElicitationMap = Arc::new(Mutex::new(HashMap::new()));
+        let mut ui = DesktopChatUi::new(sink.clone(), Arc::new(Mutex::new(HashMap::new())), None)
+            .with_elicitations(Arc::clone(&pending));
+        let asked = ui.elicit(&elicitation(engine::ElicitationKind::Form(vec![port_field()])));
+        let events = sink.take();
+        let [ChatEvent::ElicitationRequested { prompt }] = events.as_slice() else {
+            panic!("{events:?}")
+        };
+        assert_eq!((prompt.server.as_str(), prompt.message.as_str()), ("deploy", "Which app?"));
+        assert_eq!(prompt.fields[0].kind, ChatFieldKind::Integer);
+        assert!(prompt.fields[0].required);
+        let id = prompt.request_id.clone();
+
+        let wrong = resolve_elicitation(&pending, &reply(&id, ChatElicitationAction::Accept, "eighty"));
+        assert!(wrong.is_err_and(|e| e.starts_with("Port")), "a value that does not fit is refused");
+        assert!(pending.lock().unwrap().contains_key(&id), "and the question keeps waiting");
+        assert_eq!(resolve_elicitation(&pending, &reply(&id, ChatElicitationAction::Accept, "8080")), Ok(true));
+        assert_eq!(resolve_elicitation(&pending, &reply(&id, ChatElicitationAction::Accept, "8080")), Ok(false), "answered once");
+
+        let answer = block_on(asked);
+        assert_eq!(answer, engine::ElicitationAnswer::Accept(vec![("port".to_owned(), engine::ElicitationValue::Integer(8080))]));
+        assert!(matches!(sink.take().as_slice(), [ChatEvent::ElicitationCleared { request_id }] if *request_id == id));
+    }
+
+    #[test]
+    fn a_declined_or_withdrawn_mcp_question_leaves_the_screen() {
+        use engine::Ui;
+        let sink = Arc::new(RecordingSink::new());
+        let pending: ElicitationMap = Arc::new(Mutex::new(HashMap::new()));
+        let mut ui = DesktopChatUi::new(sink.clone(), Arc::new(Mutex::new(HashMap::new())), None)
+            .with_elicitations(Arc::clone(&pending));
+        let req = elicitation(engine::ElicitationKind::Form(vec![port_field()]));
+        let asked = ui.elicit(&req);
+        let id = match sink.take().as_slice() {
+            [ChatEvent::ElicitationRequested { prompt }] => prompt.request_id.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(resolve_elicitation(&pending, &reply(&id, ChatElicitationAction::Decline, "")), Ok(true));
+        assert_eq!(block_on(asked), engine::ElicitationAnswer::Decline);
+        sink.take();
+
+        drop(ui.elicit(&req));
+        sink.take();
+        ui.elicitation_withdrawn(&req);
+        assert!(pending.lock().unwrap().is_empty());
+        assert!(matches!(sink.take().as_slice(), [ChatEvent::ElicitationCleared { .. }]));
+    }
+
+    /// Run a future that needs no runtime to completion.
+    fn block_on<T>(future: std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + '_>>) -> T {
+        tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(future)
     }
 
     #[test]

@@ -127,12 +127,23 @@ pub(super) fn sentences(text: &str) -> Vec<Sentence> {
 }
 
 /// The words after `prefix`, when `words` start with it.
+/// Walks the phrase in place rather than splitting it: this runs for every phrase of every
+/// list at many places in each sentence, so it is the hottest code of [`super::PromptRoute::read`].
 pub(super) fn after<'a, 'w>(words: &'a [&'w str], prefix: &str) -> Option<&'a [&'w str]> {
     let mut rest = words;
-    for part in prefix.split(' ') {
-        rest = rest.split_first().filter(|(w, _)| **w == part)?.1;
+    let mut phrase = prefix;
+    loop {
+        let (word, more) = rest.split_first()?;
+        if word.as_bytes().first() != phrase.as_bytes().first() {
+            return None;
+        }
+        let tail = phrase.strip_prefix(word)?;
+        rest = more;
+        if tail.is_empty() {
+            return Some(rest);
+        }
+        phrase = tail.strip_prefix(' ')?;
     }
-    Some(rest)
 }
 
 fn after_any<'a, 'w>(words: &'a [&'w str], prefixes: &[&str]) -> Option<&'a [&'w str]> {
@@ -426,4 +437,31 @@ fn ending(words: &[&str]) -> Option<(Ask, Closing, usize)> {
         return direct.then_some((ask, said, start));
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::after;
+
+    /// What [`after`] answered when it split the phrase on spaces and compared word by word.
+    fn split_and_compare<'a, 'w>(words: &'a [&'w str], prefix: &str) -> Option<&'a [&'w str]> {
+        let mut rest = words;
+        for part in prefix.split(' ') {
+            rest = rest.split_first().filter(|(w, _)| **w == part)?.1;
+        }
+        Some(rest)
+    }
+
+    #[test]
+    fn after_answers_as_a_word_by_word_comparison_does() {
+        let sentences: [&[&str]; 6] = [&[], &["use"], &["use", "codex", "from", "now", "on"], &["from", "now", "on", "use", "codex"], &["us", "e"], &["back", "to", "auto", ","]];
+        let phrases = ["", "use", "use codex", "use co", "from now on", "from now", "from now on use codex now", "us", "u", "back to", "back  to", "back to auto ,", " use", "use "];
+        for words in sentences {
+            for at in 0..=words.len() {
+                for phrase in phrases {
+                    assert_eq!(after(&words[at..], phrase), split_and_compare(&words[at..], phrase), "{phrase:?} in {:?}", &words[at..]);
+                }
+            }
+        }
+    }
 }

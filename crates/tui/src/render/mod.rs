@@ -43,6 +43,7 @@ pub mod motion;
 pub mod permissions;
 pub mod picker;
 pub mod provider_view;
+pub mod provider_health;
 pub mod provider_picker;
 pub mod race;
 pub mod roles;
@@ -56,6 +57,8 @@ pub mod style;
 pub mod summary;
 #[cfg(any(test, feature = "testing"))]
 pub mod test_facts;
+#[cfg(test)]
+mod perf_tests;
 pub mod text;
 pub mod width;
 pub mod workflows;

@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, BufReader};
 use tokio::process::ChildStdout;
 use tokio::sync::mpsc;
 
@@ -148,10 +148,24 @@ impl Pump<'_> {
         Line::Events(events)
     }
 
+    /// Complete the line from what the reader already holds, without waiting: `false` when
+    /// no whole line is buffered. Most lines of a busy CLI arrive this way, so they skip the
+    /// watchdog's timer and the `select!` that a read which has to wait needs.
+    fn take_buffered(&mut self) -> bool {
+        let buffered = self.reader.buffer();
+        let Some(end) = buffered.iter().position(|&b| b == b'\n') else { return false };
+        self.raw.extend_from_slice(&buffered[..=end]);
+        std::pin::Pin::new(&mut self.reader).consume(end + 1);
+        true
+    }
+
     /// The next line, under the idle watchdog. Once the answer is in, the CLI only has to
     /// exit: a short wait, not the full watchdog, so something it left running (a background
     /// shell, a monitor) cannot hold the session for minutes after the answer.
     async fn next_line(&mut self) -> Line {
+        if self.take_buffered() {
+            return self.take_line(Ok(1));
+        }
         let wait = if self.finished.is_some() { self.idle.min(AFTER_ANSWER_WAIT) } else { self.idle };
         let deadline = tokio::time::Instant::now() + wait;
         loop {

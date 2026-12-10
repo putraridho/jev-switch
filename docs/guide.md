@@ -71,8 +71,8 @@ non-loopback `JEV_GATEWAY_ADDR` is refused unless `JEV_GATEWAY_ALLOW_REMOTE=1`.
 
 **Delegate tool.** When `jev-delegate-mcp` is installed, `jev-claude` also attaches it to Claude
 Code as the MCP server `jev` (`mcp__jev__delegate`, `wait`, `show_diff`, `merge`, `discard`, `undo`): Claude can
-hand a self-contained piece of work to a worker on your other subscriptions (Codex, and the beta
-providers you opt in with `JEV_BETA_PROVIDERS`); edits run in their own git worktree and are auto-merged when the project's tests pass
+hand a self-contained piece of work to a worker on your other subscriptions (Codex, Antigravity,
+Grok and DeepSeek); edits run in their own git worktree and are auto-merged when the project's tests pass
 (otherwise Claude reads the diff and merges it), exactly as in `jev-code`
 (see "Orchestration across providers"; Jev picks the worker, the tool has no model parameter).
 Claude Code asks before each use like any MCP tool. The server's config is written to
@@ -253,8 +253,12 @@ one.
 Failed requests print a `[warn]` line to `gateway.out`, with the full cause chain (DNS, refused
 connection, TLS). A connection that can't be established is retried twice (250 ms, then 1 s);
 the usage row records `retries`. Nothing is retried once a request has reached Anthropic. If Haiku rejects a background
-request (400/413/422) or rate-limits it (429), the gateway retries it once on Sonnet as the client sent it and
-records `fallback_from` (model, status, error) on the usage row.
+request (400/413/422), rate-limits it (429) or is overloaded (5xx, 529), the gateway retries it once on Sonnet as the
+client sent it. A routed request on Sonnet or Opus that gets a 429, 5xx or 529 is retried once on the other one
+(Sonnet to Opus, Opus to Sonnet; one-shot auxiliary requests never move up to Opus), so Claude Code sees an error only
+when both fail. Nothing has streamed at that point and Claude Code runs every tool itself, so a retry repeats no work.
+Either way the usage row records `fallback_from` (model, status, error) and `gateway.out` says
+`rerouted from <model> to <model>`.
 
 One-shot auxiliary requests also pause each model that returns 429 across sessions and turns.
 The local pause defaults to 60 seconds, or uses a numeric `Retry-After` bounded to 1–300 seconds;
@@ -539,6 +543,7 @@ spends a little of the Claude plan, and a `/rename` always wins; `JEV_TITLE=off`
 | `/quit`                                               | exit (also `/exit`)                                                                                                                                                                                                                                                                                                                                                       |
 | `/help`                                               | commands and keys                                                                                                                                                                                                                                                                                                                                                         |
 | `/status`                                             | project, routing, pin, ready providers with plan use, cooldowns, last turn                                                                                                                                                                                                                                                                                                |
+| `/health`                                             | how each provider did in the last 24 hours (from the turn log): attempts, answers, failures by kind, median time, turns and failovers, and which providers are cooling down, paused or blocked now                                                                                                                                                                        |
 | `/cost`                                               | tokens and time of this session by model, and how full each plan window is (also `/usage`)                                                                                                                                                                                                                                                                                |
 | `/config`                                             | the effective settings and the files they live in (keys show only as set / not set)                                                                                                                                                                                                                                                                                       |
 | `/providers [refresh\|probe]`                         | what was detected and why each provider can or cannot run, with the readiness rung each has reached; `refresh` probes again, `probe` runs the capability check (no prompt, no quota)                                                                                                                                                                                      |
@@ -715,8 +720,10 @@ manages extension folders with a SHA-256 for every file (`jev-extension.json`).
 `~/.config/jev-code/config.env`, `profiles/<name>.env` (chosen with
 `--profile <name>` or `JEV_PROFILE`) and `.jev/config.env` (a few harmless names only; a project
 may turn `JEV_PROVIDERS` and `JEV_ORCHESTRATE` off but never on) hold
-`KEY=VALUE` settings; the environment wins, keys and tokens are refused there. `/settings` shows
-each value and which file it came from.
+`KEY=VALUE` settings; the environment wins, keys and tokens are refused there. `/settings` opens
+a searchable settings picker on the full screen; choose a setting to open its control. Inline it
+prints the available commands and file settings. `/settings files` shows file values and their
+sources; `/config` shows current session values and the paths to settings files.
 
 #### Saved sessions
 
@@ -738,7 +745,7 @@ Everything configurable is a `KEY=VALUE` line in `~/.jev-router.env` (or the
 file named by `JEV_ROUTER_ENV`) or an environment variable, which wins. The example file
 [`.jev-router.env.example`](.jev-router.env.example) lists every key and setting, and you only
 need nothing to start (the Jev key is optional): `JEV_API_KEY` (or `TYPESAFE_API_KEY`),
-`JEV_PROVIDERS`, `JEV_BETA_PROVIDERS`,
+`JEV_PROVIDERS`,
 `JEV_ORCHESTRATE`, `JEV_ALLOW_CREDITS`, `JEV_TIMEOUT_MS`, `CODE_IDLE_TIMEOUT_SECS`,
 `DEEPSEEK_API_KEY`, `CODE_PERMISSION_MODE`, `CODE_ALLOWED_TOOLS`, `CODE_CLAUDE_TOOLS`, binary paths, and more.
 With Gemini running through the Antigravity CLI, jev-code asks `agy -p /usage` for the quota in
@@ -757,13 +764,6 @@ What each needs, and how far to trust it:
 | gemini   | `agy` (Antigravity) logged in; `gemini` with auth only when `agy` is absent                                                                                        | `agy` (sign in)     | your plan                                                                 | no, from documentation only                                                  |
 | grok     | Grok Build installed (never executed by the probe)                                                                                                                 | `grok` (sign in)    | your plan                                                                 | no, from documentation only                                                  |
 | deepseek | `dsh` (DeepSeek Harness) and `DEEPSEEK_API_KEY` in the env or `~/.jev-router.env`; the `claude` CLI pointed at DeepSeek's API is the fallback when `dsh` is absent | add the key         | per token; setting the key is the opt-in                                  | key check yes; the `dsh` ACP wiring yes, the `claude` fallback is unverified |
-
-**Beta providers.** Automatic routing, failover and orchestration workers and planners use only
-the providers tried against the real CLI end to end, claude and codex. gemini (Antigravity),
-grok and deepseek are beta: they are picked automatically only once you name them in
-`JEV_BETA_PROVIDERS` (for example `JEV_BETA_PROVIDERS=antigravity,grok,deepseek`, or `all`). A
-`/model` pin, a provider you ask for in a message, or a `JEV_CHAINS` list reaches them at any time.
-`jev-code doctor` lists ready beta providers that automatic routing leaves out.
 
 Provider IDs are the names of the CLIs jev-code drives. `gemini` runs Antigravity (`agy`) whenever it is installed, since Google retired Gemini CLI's own login; Gemini CLI is used only on a machine without `agy` where it has auth. The header row and `/providers` show which one is in use.
 
@@ -808,6 +808,7 @@ the failed model for the rest of the turn, so a turn always ends:
 | refused access: HTTP 403, "permission denied", "forbidden", an organisation, region or account block             | the provider is skipped (`refused access`)              | nothing lasting; a new turn can retry it        |
 | network or server error: connection refused or reset, DNS, TLS, timeouts, "overloaded", HTTP 500/502/503/504/529 | that model is skipped (`hit a network or server error`) | nothing lasting                                 |
 | empty answer, stall, or an error nothing above recognises                                                        | that model is skipped                                   | empty answers and stalls feed the breaker below |
+| an answer saying its own environment stopped it (sandbox, permission, a cancelled tool call, no network, no tool) | the provider is skipped (`couldn't do it (sandbox)`)    | nothing lasting                                 |
 
 After two failures from the same provider in one turn its remaining models are skipped too. By
 default a turn tries every usable model this way until one answers or nothing usable is left; it
@@ -819,6 +820,21 @@ then ends with every model it tried and why each failed, and points at `/provide
   Tried codex gpt-6.1-sol (limit)
   Tried antigravity gemini-4-argon (error: segmentation fault)
 ```
+
+**Answers that are really failures.** A model sometimes answers instead of failing: "I can't run
+the tests because my sandbox has no network", "I don't have permission to write to src/", "the
+MCP call was cancelled because it needs approval". Another provider's environment usually allows
+the same work, so jev-code treats such an answer as a failure and moves the turn on, showing only
+a one-line note (`✗ codex couldn't do it (no network) → trying claude · claude-opus-5-5`). It counts
+only when the model says in the first person that it could not act and names its environment
+as the reason (or a tool call of the attempt failed against the same wall), in an answer of at
+most 2,000 characters whose first two sentences say so. Answers about permissions or sandboxes in
+your code, policy refusals, things no model can reach (your accounts, production systems),
+plan mode, and anything after you or a hook refused a tool call never count. The next model gets
+the attempt's answer and the files and commands it touched in its catch-up, so it carries on
+instead of repeating them. When no other provider can take the turn, or the `/failover` cap is
+reached, the original answer is shown after all. `eval/blocked_answers.json` holds the labelled
+answers the check is measured on (`cargo test --test blocked_answer_eval`).
 
 A failed attempt's output is never shown as an answer. Two things never move on: pressing Esc
 (you stopped the turn), and a run that stopped empty after a tool was denied because nobody could
@@ -929,7 +945,7 @@ session without replacing it, and a one-shot `-p` never reads it. Without a kept
 the starting mode; any other value (`bypassPermissions` included) is ignored. Modes apply in full
 on Claude, in one-shot `-p` runs too. DeepSeek, Gemini CLI and
 Grok auto-accept edits only in `edit` and `auto`; in `ask` and `plan` they make no edits (they
-cannot ask). Codex is read-only in `plan` and keeps its workspace sandbox otherwise. Orchestration
+cannot ask). Codex is read-only in `plan` and `ask` and keeps its workspace sandbox otherwise. Orchestration
 never runs in `plan`, and its `merge` tool is approved without asking only in `edit` and `auto`.
 
 #### Permissions
@@ -938,7 +954,7 @@ Edits are auto-accepted on Claude in the default `edit` mode.
 In `ask` and `edit` modes, anything else that needs approval (a command, a read outside the project, a write to
 `.claude/settings.local.json`) is asked to you in the terminal on Claude (which `jev-code` starts
 with `--input-format stream-json --permission-prompt-tool stdio`, so it asks its host instead of
-denying), and over ACP on DeepSeek, Grok and Antigravity:
+denying), over ACP on DeepSeek, Grok and Antigravity, and over Codex's `app-server` protocol on Codex:
 
     ── ALLOW THIS COMMAND? ──────────────────────────────────────────
 
@@ -984,8 +1000,16 @@ it and ExitPlanMode in plan mode. Claude Code's default set adds tools that cann
 workers); their schemas cost about 8k tokens on every request and again in the prompt cache at
 every model switch. `CODE_CLAUDE_TOOLS=all` restores the default set; a list such as
 `Bash,Read,Edit,Write,Glob,Grep,Agent,Skill` picks your own.
-Codex, Gemini and Grok have no host approval protocol here: Codex runs in a workspace-write
-sandbox (`CODEX_SANDBOX`, never full access) and decides for itself. Use it inside a git repo.
+Codex runs in a workspace-write sandbox (`CODEX_SANDBOX`, never full access) and asks only for
+what its sandbox or the MCP server's settings keep for a person: an edit or a command outside the
+workspace, a command that wants the network or more access, an MCP tool that needs approval. jev-code
+runs `codex app-server` (not `codex exec`, which refuses every such request) with the approval
+policy `on-request` in `ask`, `edit` and `auto`, and `never` in `plan`. In `ask` Codex runs
+read-only, so every edit and every command that writes is asked; commands that only read run
+without asking. In `auto` the requests are allowed without asking. A command is judged as `Bash`
+and a one-file patch as `Edit`, by the same rules as Claude's; an MCP tool as
+`mcp__<server>__<tool>`. Questions go to you, never to a reviewer model your own Codex config
+names. Gemini and Grok have no host approval protocol here. Use Codex inside a git repo.
 jev-code lets that sandbox use the network and open local ports, so `vitest`, a dev server,
 `gh` and `git push` work; file writes stay confined to the workspace. `CODEX_NETWORK=off` closes
 both, and then those commands fail ("listen EPERM").
@@ -998,8 +1022,10 @@ it gets a hint naming the setting. Plan mode stays read-only and closed either w
 
 #### MCP elicitation
 
-On Claude, an MCP server can pause a tool call to ask you a question through
-elicitation. jev-code shows the server's name, its message and a form in place of the input
+On Claude and Codex, an MCP server can pause a tool call to ask you a question through
+elicitation. Antigravity, Grok and the DeepSeek Harness speak ACP, which has no elicitation, so
+their servers cannot ask. A Codex MCP tool that needs approval is asked as a tool approval
+instead (see Permissions). jev-code shows the server's name, its message and a form in place of the input
 box. Tool permission rules and `auto` mode never answer these questions for you.
 
 Type a field's answer, or use ↑/↓ for a boolean or a choice. Enter advances to the next field;
@@ -1040,6 +1066,12 @@ with a message saying no one is there to answer.
 `JEV_CODE_LOG` (turn log, one row per attempt with the decision reason, Jev's
 signals, attempt number and failover notes). A crash writes a short note to
 `<state dir>/panic.log`; the terminal is restored first and no Rust message is printed.
+
+The `.jsonl` logs in the state folder keep one old copy each: when a log reaches 50 MB it is
+renamed to `<name>.1`, replacing the previous `.1`, and a new one starts, so anything older
+than that copy is gone. `JEV_LOG_MAX_MB` changes the size (`0` turns rotation off). Leftover
+orchestration configs (`mcp-delegate-*.json`) are removed when the delegate server next
+starts: those of a jev-code process that has ended, and jev-claude's once a day old.
 
 Provider names, tiers and context windows in the catalog come from the vendors' pages as of
 2026-12-01; how each task's models are ordered is below.
@@ -1136,14 +1168,14 @@ rules: workers are never Top tier and never Fable/Astra/Carbon, security briefs 
 to DeepSeek or Grok, code-writing work never drops below Everyday (a brief the planner calls
 read-only may use Light only if Jev agrees it does not edit), workers are spread across
 providers by plan usage and by workers already running, and a worker that hits a limit,
-a login or an entitlement failure is retried once on the next pick. Beta providers are
-workers only once `JEV_BETA_PROVIDERS` opts them in. Planners can be claude and codex, and
-deepseek once opted in: gemini and grok cannot take the tool yet, so they are never chosen as
+a login or an entitlement failure is retried once on the next pick. Planners can be claude, codex,
+and deepseek: gemini and grok cannot take the tool yet, so they are never chosen as
 planner; with no planner available the turn runs normally and the
 `[route]` line says why. Every worker attempt is a row in `<state dir>/orchestration.jsonl`
-(planner, worker, Jev's signals, ok, wall time, files changed, usage); `scripts/orch_report.py`
-does not read it yet. Codex attaching the tool through `-c mcp_servers...` overrides was
-checked against `codex exec --help` only, not run.
+(planner, worker, Jev's signals, ok, wall time, how it landed, files changed, usage);
+`python3 -I scripts/orch_report.py` sums them up: attempts, how each landed (tests passed,
+sent back for review, report only), failures by kind, worker models and the median time. Codex attaches the tool through `-c mcp_servers...` overrides of
+`codex app-server`.
 
 When a provider CLI's output line is a failure, the line itself (secrets masked, cut at 4000
 characters) is also appended to `<state dir>/provider-failures.jsonl` as
@@ -1219,7 +1251,7 @@ text.
 - Experimental `JEV_VERIFY_REUSE=on` can reuse a check reported by the model. It is off by
   default: tool calls and results are not reliably correlated, so concurrent or background
   tools can lead to an incorrect pass.
-- A failed check is shown, counted in `/health`, and put in front of your next prompt as
+- A failed check is shown, counted in `/scoreboard`, and put in front of your next prompt as
   "[verification failed] ...", once, so the next model starts from what broke.
 - The audit log records, per turn, the task type, the acceptance, how long the check took,
   retries (failovers), rework (the same files edited again right after a failed check or an
@@ -1288,7 +1320,7 @@ yet inside a real editor:
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Transcript      | jev keeps its own conversation per editor session and gives each provider a catch-up of turns it missed; the editor's transcript is display only                                                                                | Images, audio and embedded files in a prompt (linked files work)                               |
 | Cancellation    | `session/cancel` stops the running CLI; the turn ends `cancelled` and never fails over                                                                                                                                          |                                                                                                |
-| Approvals       | Claude's tool requests are asked as the editor's own permission prompts (allow, always, reject); anything else is a refusal, and a cancelled prompt cancels the turn. An approval back in under 400 ms is called out as not read by a person. A turn routed to Codex (or another CLI with no approval protocol) sends no questions: the turn says so in Ask and Edit mode | Gating Codex's edits and commands from the editor: it runs in its own workspace sandbox        |
+| Approvals       | Claude's tool requests are asked as the editor's own permission prompts (allow, always, reject); anything else is a refusal, and a cancelled prompt cancels the turn. An approval back in under 400 ms is called out as not read by a person. Codex asks for what its sandbox keeps for a person, as the same prompts. A turn routed to a CLI with no approval protocol sends no questions: the turn says so in Ask and Edit mode | Gating the commands Codex runs inside its own workspace sandbox        |
 | Modes           | ask, edit, plan, auto; auto says at the start of each turn that nobody is asked                                                                                                                                                 | A mode change during a turn (it applies to the next one)                                       |
 | Restart         | Each session starts fresh                                                                                                                                                                                                       | Reloading a session after the editor restarts                                                  |
 | Rollback        | In a git repository, tracked files an earlier turn changed and that were put back are named; every provider session is dropped and the next model is told                                                                       | Tested by deleting files, not yet with T3's checkpoints                                        |
@@ -1296,8 +1328,7 @@ yet inside a real editor:
 | Tools           | The provider CLI's own tools, shown as tool calls with edit diffs                                                                                                                                                               | The editor's MCP servers (a note goes to stderr); orchestration workers and separate worktrees |
 | Usage and quota | After each turn that reached a provider, a thought with the last attempt's tokens and the provider plan windows (a `[jev]` line once a window is 80% full). Nothing is sent to the editor as usage, so it cannot count it twice | The editor's own quota or usage display                                                        |
 
-Automatic routing uses the verified CLIs (Claude Code and Codex) plus any you name in
-`JEV_BETA_PROVIDERS`. It has been tested against a fake `claude`, not yet inside a real editor.
+Automatic routing uses every ready provider CLI. It has been tested against a fake `claude`, not yet inside a real editor.
 
 ## Develop in Docker
 

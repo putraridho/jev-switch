@@ -21,35 +21,6 @@ pub(super) fn no_provider_check(ready: &[ProviderId]) -> Option<Check> {
     })
 }
 
-/// Ready beta providers that automatic routing leaves out: a Warn when nothing else is ready
-/// (every automatic turn would fail), else Info.
-pub(super) fn beta_left_out_check(ready: &[ProviderId], left_out: &[ProviderId], env_path: &str) -> Option<Check> {
-    let idle: Vec<&str> = ready.iter().filter(|p| left_out.contains(p)).map(|p| p.as_str()).collect();
-    let first = *idle.first()?;
-    let names = idle.join(",");
-    let only_beta = idle.len() == ready.len();
-    let (severity, title) = if only_beta {
-        (Severity::Warn, "Only beta providers are ready, and automatic routing leaves them out".to_string())
-    } else {
-        (Severity::Info, format!("Beta providers left out of automatic routing: {names}"))
-    };
-    let verified: Vec<&str> = jev_shared::ALL_PROVIDERS
-        .iter()
-        .filter(|p| p.verification() == jev_shared::Verification::Verified)
-        .map(|p| p.as_str())
-        .collect();
-    Some(check(
-        "beta-left-out",
-        title,
-        severity,
-        format!(
-            "Automatic routing picks only the verified CLIs ({}) unless you opt beta ones in. A /model pin reaches them any time.",
-            verified.join(", ")
-        ),
-        vec![format!("Add JEV_BETA_PROVIDERS={names} to {env_path}"), format!("or pin one: /model {first}")],
-    ))
-}
-
 pub(super) fn provider_check(a: &Availability, env_path: &str, funding: Option<Funding>) -> Check {
     let name = a.provider.as_str();
     let (severity, title, mut fix) = match a.state {

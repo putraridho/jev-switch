@@ -3,14 +3,14 @@
 use crate::attachments::{self, MAX_PER_MESSAGE};
 use crate::engine_bridge::{
     archived_history, build_engine, catalog_models, history_entry, history_page, mark_session,
-    name_session, provider_statuses, resolve_permission, resume_session, run_turn, session_path,
-    transcript, CancelToken, ChatSink, DesktopChatUi, EngineHandle, PermissionMap, TOOL_EDIT,
-    TOOL_RESULT,
+    name_session, provider_statuses, resolve_elicitation, resolve_permission, resume_session,
+    run_turn, session_path, transcript, CancelToken, ChatSink, DesktopChatUi, ElicitationMap,
+    EngineHandle, PermissionMap, TOOL_EDIT, TOOL_RESULT,
 };
 use crate::settings::{ChoicesStore, PendingSettings};
 use jev_chat_core::ipc::{
-    ChatAttachResult, ChatAttachment, ChatBackgroundSession, ChatDirListing, ChatEvent,
-    ChatHistoryEntry, ChatHistoryPage, ChatMessage, ChatMode, ChatPermissionReply, ChatPin,
+    ChatAttachResult, ChatAttachment, ChatBackgroundSession, ChatDirListing, ChatElicitationReply,
+    ChatEvent, ChatHistoryEntry, ChatHistoryPage, ChatMessage, ChatMode, ChatPermissionReply, ChatPin,
     ChatQueuedMessage, ChatRole, ChatSessionMark, ChatSessionState, ChatToolCall, ChatTurnStatus,
 };
 use jev_usage_core::ipc::CommandError;
@@ -78,13 +78,28 @@ impl ChatSink for SharedSink {
                         st.pending_permission = None;
                     }
                 }
+                ChatEvent::ElicitationRequested { prompt } => {
+                    st.pending_elicitation = Some(prompt.clone());
+                }
+                ChatEvent::ElicitationCleared { request_id } => {
+                    if st
+                        .pending_elicitation
+                        .as_ref()
+                        .is_some_and(|p| p.request_id == *request_id)
+                    {
+                        st.pending_elicitation = None;
+                    }
+                }
             }
         }
         if self.front.load(Ordering::SeqCst) == self.chat_id {
             let _ = self.events.send(event);
         } else if matches!(
             event,
-            ChatEvent::PermissionRequested { .. } | ChatEvent::PermissionCleared { .. }
+            ChatEvent::PermissionRequested { .. }
+                | ChatEvent::PermissionCleared { .. }
+                | ChatEvent::ElicitationRequested { .. }
+                | ChatEvent::ElicitationCleared { .. }
         ) {
             if let Some(chats) = self.chats.upgrade() {
                 let _ = self.events.send(ChatEvent::State {
@@ -135,7 +150,7 @@ impl OpenChat {
             session_path: st.session_path.clone(),
             workspace: st.workspace.clone(),
             busy: st.busy,
-            waiting: st.pending_permission.is_some(),
+            waiting: st.pending_permission.is_some() || st.pending_elicitation.is_some(),
         }
     }
 }
@@ -236,6 +251,9 @@ pub struct ChatServiceHandle {
     front: Arc<AtomicU32>,
     next_chat_id: Arc<AtomicU32>,
     pending_perms: PermissionMap,
+    /// MCP server questions waiting for the person; `None` until a UI that shows them says
+    /// so ([`ChatServiceHandle::with_elicitation_prompts`]), and they are declined till then.
+    elicitations: Option<ElicitationMap>,
     events: broadcast::Sender<ChatEvent>,
     usage_signal: Option<mpsc::Sender<SourceId>>,
     next_msg_id: Arc<Mutex<u64>>,
@@ -275,6 +293,7 @@ impl ChatServiceHandle {
             front,
             next_chat_id: Arc::new(AtomicU32::new(1)),
             pending_perms: Arc::new(Mutex::new(HashMap::new())),
+            elicitations: None,
             events,
             usage_signal,
             next_msg_id: Arc::new(Mutex::new(0)),
@@ -285,6 +304,15 @@ impl ChatServiceHandle {
         };
         handle.boot(&handle.front_chat());
         handle
+    }
+
+    /// Shows MCP server questions (elicitations) as `ElicitationRequested` and waits for
+    /// [`ChatServiceHandle::answer_elicitation`]. Only for a UI that shows them: without it
+    /// they are declined at once, so a UI that ignores the event never leaves a turn waiting.
+    #[must_use]
+    pub fn with_elicitation_prompts(mut self) -> Self {
+        self.elicitations = Some(Arc::new(Mutex::new(HashMap::new())));
+        self
     }
 
     /// Uses `bin` instead of `claude` for session titles (tests).
@@ -715,6 +743,7 @@ impl ChatServiceHandle {
             st.streaming_tools.clear();
             st.notes.clear();
             st.pending_permission = None;
+            st.pending_elicitation = None;
             let user_id = self.next_id();
             st.messages.push(ChatMessage {
                 id: user_id,
@@ -759,6 +788,9 @@ impl ChatServiceHandle {
                 Arc::clone(&service.pending_perms),
                 service.usage_signal.clone(),
             );
+            if let Some(pending) = &service.elicitations {
+                ui = ui.with_elicitations(Arc::clone(pending));
+            }
             eng.attach_images(images);
             let saved_before = session_path(eng);
             let summary = run_turn(eng, &engine_prompt, &mut ui, &cancel).await;
@@ -797,6 +829,7 @@ impl ChatServiceHandle {
                     };
                 st.active_route = None;
                 st.pending_permission = None;
+                st.pending_elicitation = None;
                 st.busy = false;
                 st.providers = providers;
                 st.session_path = saved_to;
@@ -862,6 +895,31 @@ impl ChatServiceHandle {
             Ok(())
         } else {
             Err(CommandError::InvalidArgument)
+        }
+    }
+
+    /// Answers a pending MCP server question. `InvalidArgument` when it is not waiting, or
+    /// when a value does not fit its field (the question then keeps waiting).
+    pub fn answer_elicitation(&self, reply: &ChatElicitationReply) -> Result<(), CommandError> {
+        let Some(pending) = &self.elicitations else {
+            return Err(CommandError::NotEnabled);
+        };
+        match resolve_elicitation(pending, reply) {
+            Ok(true) => {
+                let chat = self.front_chat();
+                let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
+                if st
+                    .pending_elicitation
+                    .as_ref()
+                    .is_some_and(|p| p.request_id == reply.request_id)
+                {
+                    st.pending_elicitation = None;
+                }
+                drop(st);
+                self.emit_full_state();
+                Ok(())
+            }
+            Ok(false) | Err(_) => Err(CommandError::InvalidArgument),
         }
     }
 
@@ -1009,6 +1067,7 @@ impl ChatServiceHandle {
             st.streaming_tools.clear();
             st.active_route = None;
             st.pending_permission = None;
+            st.pending_elicitation = None;
         }
         self.emit_full_state();
         Ok(self.state())
@@ -1106,6 +1165,7 @@ impl ChatServiceHandle {
             st.streaming_tools.clear();
             st.active_route = None;
             st.pending_permission = None;
+            st.pending_elicitation = None;
         }
         self.emit_full_state();
         Ok(self.state())
@@ -1562,6 +1622,50 @@ mod tests {
                 "the prompt is not the front's"
             );
             assert!(state.background[0].waiting);
+        });
+    }
+
+    #[test]
+    fn an_mcp_question_is_kept_in_the_chat_it_came_from_and_answered_only_where_shown() {
+        isolate_state();
+        let tmp = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let reply = jev_chat_core::ipc::ChatElicitationReply {
+            request_id: "elicit_1_7".into(),
+            action: jev_chat_core::ipc::ChatElicitationAction::Decline,
+            values: Vec::new(),
+        };
+        let plain = start_in(tmp.path(), &rt);
+        assert!(
+            matches!(plain.answer_elicitation(&reply), Err(CommandError::NotEnabled)),
+            "a UI that never asked for MCP questions has none to answer"
+        );
+        let handle = start_in(tmp.path(), &rt).with_elicitation_prompts();
+        rt.block_on(async {
+            pretend_a_turn_runs(&handle);
+            let behind = handle.front_chat();
+            behind.sink.emit(ChatEvent::ElicitationRequested {
+                prompt: jev_chat_core::ipc::ChatElicitationPrompt {
+                    request_id: "elicit_1_7".into(),
+                    server: "deploy".into(),
+                    message: "Which app?".into(),
+                    fields: Vec::new(),
+                    url: None,
+                    unsupported: None,
+                },
+            });
+            assert!(handle.state().pending_elicitation.is_some());
+            let st = handle.new_session().await.unwrap();
+            assert!(st.pending_elicitation.is_none(), "the question is not the new chat's");
+            assert!(st.background[0].waiting, "the chat behind says it waits");
+            assert!(
+                matches!(handle.answer_elicitation(&reply), Err(CommandError::InvalidArgument)),
+                "nothing of that id waits in the bridge"
+            );
+            behind.sink.emit(ChatEvent::ElicitationCleared {
+                request_id: "elicit_1_7".into(),
+            });
+            assert!(behind.state.lock().unwrap().pending_elicitation.is_none());
         });
     }
 

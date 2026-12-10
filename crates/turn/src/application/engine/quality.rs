@@ -8,6 +8,7 @@ use jev_orchestration::application::ports::{Checks, QuickChecks};
 use jev_routing::domain::track_record::TrackRecords;
 use jev_session::domain::turn_status::TurnStatus;
 use jev_shared::domain::acceptance::{judge, rework_of, Evidence, Prior, Quality};
+use jev_shared::application::deferred::Deferred;
 use jev_shared::Usage;
 use crate::application::cancel::Cancel;
 use crate::application::ports::Ui;
@@ -19,6 +20,19 @@ use crate::domain::verification::{failure_context, Verification};
 use crate::domain::verify_mode::VerifyMode;
 use super::Engine;
 
+/// What past turns came to, and the part of it the router reads.
+#[derive(Default)]
+pub(super) struct Learned {
+    pub(super) outcomes: Outcomes,
+    pub(super) records: TrackRecords,
+}
+
+impl From<Outcomes> for Learned {
+    fn from(outcomes: Outcomes) -> Self {
+        Self { records: outcomes.records(), outcomes }
+    }
+}
+
 /// What the engine keeps to check, judge and learn from turns.
 pub(super) struct QualityState {
     /// `/verify`: auto by default, so a turn that changed files is checked; `off` turns it off.
@@ -29,10 +43,9 @@ pub(super) struct QualityState {
     pub(super) quick: Option<Arc<dyn QuickChecks>>,
     /// Let accepted outcomes reorder equal-tier models (`JEV_LEARNED_ROUTING`).
     pub(super) learn: bool,
-    /// What the past turns, from the audit log and this session, came to.
-    pub(super) outcomes: Outcomes,
-    /// The part of `outcomes` the router reads.
-    pub(super) records: TrackRecords,
+    /// What the past turns, from the audit log and this session, came to. It may still be
+    /// loading: only a turn that routes or records an outcome waits for it.
+    pub(super) past: Deferred<Learned>,
     /// The failed check of the last turn, to tell the next one.
     pub(super) pending_failure: Option<String>,
     /// What the last turn left behind, to spot rework.
@@ -56,8 +69,7 @@ impl Default for QualityState {
             checks: None,
             quick: None,
             learn: true,
-            outcomes: Outcomes::default(),
-            records: TrackRecords::default(),
+            past: Deferred::default(),
             pending_failure: None,
             prior: None,
             spent: 0,
@@ -177,8 +189,10 @@ impl Engine {
         self.quality.prior = Some(Prior { files, failed_check: matches!(check, Some(jev_shared::domain::audit::Verdict::Failed)), reverted: false });
         if let (Some(provider), Some(model)) = (report.provider, &report.model) {
             let key = format!("{provider} · {model}");
-            self.quality.outcomes.add_turn(&self.dir.display().to_string(), &key, report.status == TurnStatus::Answered, &report.quality);
-            self.quality.records = self.quality.outcomes.records();
+            let dir = self.dir.display().to_string();
+            let past = self.quality.past.get_mut();
+            past.outcomes.add_turn(&dir, &key, report.status == TurnStatus::Answered, &report.quality);
+            past.records = past.outcomes.records();
         }
     }
 }

@@ -40,7 +40,13 @@ impl CodexBackend {
             }
             Some("mcp_tool_call" | "tool_call" | "custom_tool_call") => {
                 let ok = item["status"] != "failed" && item["error"].is_null();
-                let text = item["result"].as_str().or(item["output"].as_str()).unwrap_or("").to_string();
+                let said = item["result"].as_str().or(item["output"].as_str()).unwrap_or("");
+                let error = item["error"]["message"].as_str().or(item["error"].as_str()).filter(|_| !ok);
+                let text = match error {
+                    Some(error) if said.is_empty() => error.to_string(),
+                    Some(error) => format!("{error}\n{said}"),
+                    None => said.to_string(),
+                };
                 vec![Event::ToolResult { ok, text, exit: None }]
             }
             Some("web_search") => {
@@ -154,12 +160,5 @@ pub(super) fn started_events(item: &Value) -> Vec<Event> {
             vec![Event::Tool(format!("spawn_agent {desc}"))]
         }
         _ => vec![],
-    }
-}
-
-pub(super) fn failure_message(ev: &Value) -> String {
-    match ev["error"]["message"].as_str() {
-        Some(m) if !m.trim().is_empty() => m.to_string(),
-        _ => "codex reported an error".to_string(),
     }
 }

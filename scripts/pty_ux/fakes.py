@@ -294,31 +294,42 @@ fi
 exit 0
 """
 
-# A logged-in `codex` that answers every turn and keeps its arguments in `codex-args.txt`. A
-# prompt with "reroute" in it is answered the way the AI Controller answers when it serves
-# another model than the one asked for (`-m`): its switch notice opens the reply.
+# A logged-in `codex` whose `app-server` answers every turn and keeps its arguments in
+# `codex-args.txt`, followed by what the protocol carried that the arguments used to: `resume`
+# for a resumed thread, and `-m <model>`. The prompt goes to `codex-prompt.txt` as the JSON
+# string it was sent as. A prompt with "reroute" in it is answered the way the AI Controller
+# answers when it serves another model than the one asked for: its switch notice opens the reply.
 FAKE_CODEX = r"""#!/bin/sh
 if [ "$1" = "login" ]; then
   echo "Logged in using ChatGPT"
   exit 0
 fi
-[ "$1" = "exec" ] || exit 0
-printf '%s\n' "$@" > "$FAKE_PIDS/codex-args.txt"
-prompt=$(cat)
-printf '%s' "$prompt" > "$FAKE_PIDS/codex-prompt.txt"
+[ "$1" = "app-server" ] || exit 0
+args="$FAKE_PIDS/codex-args.txt"
+printf '%s\n' "$@" > "$args"
 model=""
-prev=""
-for arg in "$@"; do
-  [ "$prev" = "-m" ] && model="$arg"
-  prev="$arg"
+while IFS= read -r line; do
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '%s\n' '{"id":1,"result":{"userAgent":"fake-codex"}}' ;;
+    *'"method":"thread/start"'*|*'"method":"thread/resume"'*)
+      case "$line" in *'"method":"thread/resume"'*) echo resume >> "$args" ;; esac
+      model=$(printf '%s' "$line" | sed -n 's/.*"model":"\([^"]*\)".*/\1/p')
+      printf '%s\n%s\n' "-m" "$model" >> "$args"
+      printf '%s\n' '{"id":2,"result":{"thread":{"id":"thread-1"}}}' ;;
+    *'"method":"turn/start"'*)
+      prompt=$(printf '%s' "$line" | sed -n 's/.*"text":"\(.*\)","text_elements".*/\1/p')
+      printf '%s' "$prompt" > "$FAKE_PIDS/codex-prompt.txt"
+      case "$prompt" in
+        *reroute*) text="AI Controller switched to **gpt-6-luna** (requested $model).\\n\\nFAKE CODEX ANSWER" ;;
+        *) text="FAKE CODEX ANSWER" ;;
+      esac
+      printf '%s\n' '{"id":3,"result":{"turn":{"id":"turn-1","items":[],"status":"inProgress"}}}'
+      printf '%s\n' "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"thread-1\",\"item\":{\"id\":\"i1\",\"type\":\"agentMessage\",\"text\":\"$text\"}}}"
+      printf '%s\n' '{"method":"thread/tokenUsage/updated","params":{"threadId":"thread-1","tokenUsage":{"total":{"inputTokens":10,"cachedInputTokens":0,"outputTokens":3},"last":{"inputTokens":10,"cachedInputTokens":0,"outputTokens":3}}}}'
+      printf '%s\n' '{"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"turn-1","items":[],"status":"completed"}}}' ;;
+  esac
 done
-case "$prompt" in
-  *reroute*) text="AI Controller switched to **gpt-6-luna** (requested $model).\\n\\nFAKE CODEX ANSWER" ;;
-  *) text="FAKE CODEX ANSWER" ;;
-esac
-printf '%s\n' '{"type":"thread.started","thread_id":"thread-1"}'
-printf '%s\n' "{\"type\":\"item.completed\",\"item\":{\"id\":\"i1\",\"type\":\"agent_message\",\"text\":\"$text\"}}"
-printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":0,"output_tokens":3}}'
 """
 
 TOOLS = ["git", "sh", "bash", "sleep", "cat", "tail", "head", "env", "printf", "echo", "mkdir", "rm", "uname", "id", "tr", "sed", "grep", "date"]

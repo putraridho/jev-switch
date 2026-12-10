@@ -81,7 +81,7 @@ pub fn append(path: &Path, entry: &Entry) {
 /// Every entry in the file, oldest first; lines that are not entries are skipped.
 pub fn read(path: &Path) -> Vec<Entry> {
     let Ok(text) = std::fs::read_to_string(path) else { return Vec::new() };
-    text.lines().filter_map(|l| serde_json::from_str::<EntryWire>(l).ok().map(Into::into)).collect()
+    jev_shared::infrastructure::jsonl_lines::parse_lines(&text, |l| serde_json::from_str::<EntryWire>(l).ok().map(Into::into))
 }
 
 #[cfg(test)]

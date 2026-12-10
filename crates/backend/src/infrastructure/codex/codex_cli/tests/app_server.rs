@@ -1,0 +1,84 @@
+//! The app-server conversation of one turn: the handshake, the thread and the turn requests.
+
+use super::*;
+
+/// The JSON of the one message in `sent` that calls `method`.
+fn sent_call(sent: &[String], method: &str) -> serde_json::Value {
+    sent.iter()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find(|m| m["method"] == method)
+        .unwrap_or_else(|| panic!("no {method} in {sent:?}"))
+}
+
+#[test]
+fn a_new_turn_initializes_starts_a_thread_and_sends_the_prompt_as_its_input() {
+    let b = backend();
+    let sent = open_thread(&b, &req(None));
+    assert_eq!(sent_call(&sent, "initialize")["id"], 1);
+    assert!(sent_call(&sent, "initialized").get("id").is_none(), "initialized is a notification");
+    let thread = sent_call(&sent, "thread/start");
+    assert_eq!(thread["params"]["cwd"], "/tmp/proj");
+    assert_eq!(thread["params"]["model"], "gpt-x");
+    assert_eq!(thread["params"]["approvalsReviewer"], "user", "questions come to the person, not a reviewer model");
+    let turn = sent_call(&sent, "turn/start");
+    assert_eq!(turn["params"]["threadId"], "t");
+    assert_eq!(turn["params"]["input"][0]["text"], "hi");
+    assert!(sent.iter().all(|line| line.ends_with('\n') && line.matches('\n').count() == 1), "one message a line: {sent:?}");
+}
+
+#[test]
+fn a_saved_thread_is_resumed_with_the_same_policy() {
+    let sent = open_thread(&backend(), &req(Some("thread-1")));
+    let thread = sent_call(&sent, "thread/resume");
+    assert_eq!(thread["params"]["threadId"], "thread-1");
+    assert_eq!(thread["params"]["approvalPolicy"], "on-request");
+    assert!(!sent.iter().any(|line| line.contains("thread/start")));
+}
+
+#[test]
+fn each_mode_sends_its_sandbox_and_approval_policy_and_never_less_sandbox() {
+    use jev_approval::domain::mode::Mode;
+    for (mode, sandbox, policy) in [
+        (Mode::Ask, "read-only", "on-request"),
+        (Mode::Edit, "workspace-write", "on-request"),
+        (Mode::Auto, "workspace-write", "on-request"),
+        (Mode::Plan, "read-only", "never"),
+    ] {
+        for session in [None, Some("thread-1")] {
+            let sent = open_thread(&CodexBackend::new("codex", "danger-full-access"), &TurnRequest { mode, ..req(session) });
+            let method = if session.is_some() { "thread/resume" } else { "thread/start" };
+            let params = &sent_call(&sent, method)["params"];
+            assert_eq!((params["sandbox"].as_str(), params["approvalPolicy"].as_str()), (Some(sandbox), Some(policy)), "{mode}");
+        }
+    }
+}
+
+#[test]
+fn every_image_is_attached_by_path_even_one_with_a_comma() {
+    let mut r = req(Some("thread-1"));
+    r.images = vec!["/tmp/picture.png".into(), "/tmp/shot 10,30.png".into()];
+    let sent = open_thread(&backend(), &r);
+    let input = &sent_call(&sent, "turn/start")["params"]["input"];
+    assert_eq!(input[0]["text"], "hi", "the prompt is not padded with paths");
+    assert_eq!(input[1], json!({"type": "localImage", "path": "/tmp/picture.png"}));
+    assert_eq!(input[2], json!({"type": "localImage", "path": "/tmp/shot 10,30.png"}));
+}
+
+#[test]
+fn a_refused_request_fails_the_turn_with_the_servers_reason() {
+    let b = backend();
+    b.stdin_payload(&req(Some("gone")));
+    b.parse_line(r#"{"id":1,"result":{}}"#);
+    let events = b.parse_line(r#"{"id":2,"error":{"code":-32600,"message":"no rollout found for thread id gone"}}"#);
+    assert_eq!(events, vec![Event::Failed { message: "codex app-server: no rollout found for thread id gone".into() }]);
+    assert!(b.parse_line(r#"{"id":2,"result":{"thread":{}}}"#).iter().all(|e| matches!(e, Event::Failed { .. })), "no thread id is a failure");
+}
+
+#[test]
+fn the_recorded_first_turn_streams_tools_text_and_finishes_with_the_thread_id() {
+    let b = backend();
+    let all = parse_all(&b, TURN1);
+    let Some(Event::Finished(f)) = all.last() else { panic!("{all:?}") };
+    assert_eq!(f.session_id.as_deref(), Some("01a1e5a6-9f98-7c21-99f5-6468805d7543"));
+    assert!(b.take_responses().iter().any(|l| l.contains("turn/start")), "the handshake ran to the turn");
+}

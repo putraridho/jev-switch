@@ -38,7 +38,7 @@ pub struct Cmd {
     pub hint: &'static str,
 }
 
-pub const COMMANDS: [Cmd; 62] = [
+pub const COMMANDS: [Cmd; 63] = [
     Cmd { name: "/model", args: "[target]", group: Group::Model, about: "Pin a model or provider, or `auto` to let the router choose", short: "Pin a model or provider", example: "/model codex:gpt-6.1-sol", hint: "auto|codex|claude:..." },
     Cmd { name: "/provider", args: "auto|off", group: Group::Model, about: "Route across providers (auto), or use Claude only (off)", short: "Route across providers or Claude only", example: "/provider off", hint: "auto|off" },
     Cmd { name: "/orchestrate", args: "[on|off]", group: Group::Model, about: "Let a planner split a big task across cheaper workers", short: "Orchestration: planner and workers", example: "/orchestrate on", hint: "on|off" },
@@ -72,7 +72,7 @@ pub const COMMANDS: [Cmd; 62] = [
     Cmd { name: "/skill", args: "[name args | show <name> | add [search] | new <name>]", group: Group::Project, about: "List your skills and skills.sh's, run one, read one, install one, or start a new one", short: "Skills", example: "/skill add react", hint: "[name] [args] | show <name> | add [search] | new <name>" },
     Cmd { name: "/extensions", args: "", group: Group::Project, about: "List custom commands, skills, recipes and installed extensions", short: "Custom commands, skills and recipes", example: "", hint: "" },
     Cmd { name: "/hooks", args: "[trust]", group: Group::Project, about: "Show the hooks that run on tool calls; `trust` lets this project's hooks run", short: "Hooks that run on tool calls", example: "/hooks trust", hint: "[trust]" },
-    Cmd { name: "/settings", args: "", group: Group::Info, about: "Show settings from config files and profiles, and where each came from", short: "Settings and where they come from", example: "", hint: "" },
+    Cmd { name: "/settings", args: "[files]", group: Group::Info, about: "Browse settings controls, or show file settings and profiles", short: "Settings and controls", example: "", hint: "[files]" },
     Cmd { name: "/commit", args: "[hint]", group: Group::Project, about: "Have the agent commit the changes, in this repo's message style", short: "Commit the changes", example: "/commit the parser fix", hint: "[what changed]" },
     Cmd { name: "/pr", args: "[base]", group: Group::Project, about: "Have the agent prepare (and with gh, open) a pull request", short: "Prepare a pull request", example: "/pr develop", hint: "[base branch]" },
     Cmd { name: "/team", args: "", group: Group::Project, about: "Show the repo's shared rules from .jev/team.json", short: "The repo's shared team rules", example: "", hint: "" },
@@ -80,6 +80,7 @@ pub const COMMANDS: [Cmd; 62] = [
     Cmd { name: "/audit", args: "[n]", group: Group::Info, about: "Show the audit log: what was run, with which model, when", short: "What was run, with which model", example: "/audit 10", hint: "[n]" },
     Cmd { name: "/history", args: "", group: Group::Info, about: "Show turns and tokens per day", short: "Turns and tokens per day", example: "", hint: "" },
     Cmd { name: "/bench", args: "", group: Group::Info, about: "Rank the models by how your own turns went", short: "Rank models by your own turns", example: "", hint: "" },
+    Cmd { name: "/health", args: "", group: Group::Info, about: "Show how each provider did in the last 24 hours", short: "Providers over the last 24 hours", example: "", hint: "" },
     Cmd { name: "/replay", args: "[n]", group: Group::Info, about: "Read a saved session back, turn by turn (n as in /resume)", short: "Read a saved session back", example: "/replay 2", hint: "[n]" },
     Cmd { name: "/status", args: "", group: Group::Info, about: "Show the project, routing, providers and the last turn", short: "Project, routing and providers", example: "", hint: "" },
     Cmd { name: "/cost", args: "", group: Group::Info, about: "Show tokens and time used this session, by model (also /usage)", short: "Tokens and time used, by model", example: "", hint: "" },

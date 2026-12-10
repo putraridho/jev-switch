@@ -230,7 +230,7 @@ mod tests {
         let m = menu("/he").expect("a menu");
         assert_eq!(labels(&m)[0], "/help", "a prefix match comes before orc-he-strate");
         let m = menu("/hl").expect("letters in order");
-        assert_eq!(labels(&m), vec!["/help"]);
+        assert_eq!(labels(&m), vec!["/help", "/health"]);
         assert!(menu("/zzz").is_none());
     }
 

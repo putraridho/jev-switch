@@ -7,3 +7,5 @@ pub mod session_import;
 pub mod session_meta;
 #[cfg(any(test, feature = "testing"))]
 pub mod library_fixtures;
+#[cfg(test)]
+mod perf;

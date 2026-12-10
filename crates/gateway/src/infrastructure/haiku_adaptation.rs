@@ -25,6 +25,17 @@ pub fn adapt_for_haiku(req: &mut Value) {
     }
 }
 
+/// The body sent to Haiku: `req` with Haiku's model and the adaptation, serialised.
+/// Takes the parsed request by value so a multi-megabyte conversation is not cloned,
+/// and writes into a buffer sized like the original body (`size_hint`).
+pub fn haiku_body(mut req: Value, model: &str, size_hint: usize) -> serde_json::Result<Vec<u8>> {
+    req["model"] = Value::String(model.into());
+    adapt_for_haiku(&mut req);
+    let mut out = Vec::with_capacity(size_hint);
+    serde_json::to_writer(&mut out, &req)?;
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,5 +80,14 @@ mod tests {
         adapt_for_haiku(&mut req);
         assert_eq!(req["thinking"]["budget_tokens"], 1024);
         assert_eq!(req["output_config"], json!({"format": {}}));
+    }
+
+    #[test]
+    fn haiku_body_is_the_adapted_request_serialised() {
+        let req = json!({"model": "jev-code", "thinking": {"type": "adaptive"}, "messages": [{"role": "system", "content": "x"}, {"role": "user", "content": "hé"}]});
+        let mut adapted = req.clone();
+        adapted["model"] = Value::String(MODEL_CHEAP.into());
+        adapt_for_haiku(&mut adapted);
+        assert_eq!(haiku_body(req, MODEL_CHEAP, 0).unwrap(), serde_json::to_vec(&adapted).unwrap());
     }
 }

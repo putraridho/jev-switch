@@ -7,6 +7,8 @@ use jev_backend::{
     self as backend, ErrorKind, Event, ProviderId, TurnError,
     TurnRequest,
 };
+use jev_approval::domain::mode::Mode;
+use jev_backend::domain::blocked_answer::{blocked_by, Evidence};
 use jev_routing::domain::warm_cache as cache;
 use jev_approval::application::extension_hooks as hooks;
 use jev_orchestration::domain::orchestration_gate as orchestrate;
@@ -17,6 +19,11 @@ use crate::domain::answer_segments;
 use crate::domain::turn_check::ToolStep;
 use super::attempt::{Attempt, Chosen};
 use super::{Engine, CATCH_UP_TOKENS};
+
+/// The failed tool outputs kept per attempt, and the characters of each, to tell an answer its
+/// environment stopped.
+const KEPT_FAILED_TOOLS: usize = 20;
+const KEPT_FAILED_CHARS: usize = 500;
 
 /// Where the missed turns in full go, under the project.
 const HANDOFF_DIRS: [&str; 2] = [".jev", "handoff"];
@@ -104,6 +111,7 @@ impl Engine {
         let mut tools: Vec<String> = Vec::new();
         let mut steps: Vec<ToolStep> = Vec::new();
         let mut tool_errors = 0u32;
+        let mut failed_tools: Vec<String> = Vec::new();
         let mut steered: Vec<String> = Vec::new();
         let mut swap: Option<backend::ModelSwap> = None;
         let (mut background_results, mut background_noticed) = (0usize, false);
@@ -116,10 +124,10 @@ impl Engine {
         let started = Instant::now();
         let places = self.places();
         let runtime = &mut self.runtime;
-        let saved_rule;
+        let (saved_rule, said_no);
         let result = {
             let shared_ui: SharedUi = Mutex::new(&mut *ui);
-            let approver = EngineApprover { ui: &shared_ui, cancel, dir: &self.dir, mode: self.mode, hooks: &self.hooks, allowed_tools: &self.allowed_tools, rules: &*self.remembered_rules, places, saved_rule: Default::default() };
+            let approver = EngineApprover { ui: &shared_ui, cancel, dir: &self.dir, mode: self.mode, hooks: &self.hooks, allowed_tools: &self.allowed_tools, rules: &*self.remembered_rules, places, saved_rule: Default::default(), said_no: Default::default() };
             let hooks = &self.hooks;
             let (guards, now, dir, model) = (&self.guards, &self.now, &self.dir, chosen.spec.id);
             let prepare = move |text: &str| {
@@ -158,7 +166,12 @@ impl Engine {
                         }
                         Event::Plan(plan) => runtime.note_plan(provider, plan.clone()),
                         Event::Steered(text) => steered.push(text.clone()),
-                        Event::ToolResult { ok: false, .. } => tool_errors += 1,
+                        Event::ToolResult { ok: false, text, .. } => {
+                            tool_errors += 1;
+                            if failed_tools.len() < KEPT_FAILED_TOOLS {
+                                failed_tools.push(text.chars().take(KEPT_FAILED_CHARS).collect());
+                            }
+                        }
                         Event::ToolResult { text, .. } if jev_shared::domain::background::result_reports_background(text) => background_results += 1,
                         Event::Hint(t) if t.starts_with(jev_shared::domain::background::NOTICE_PREFIX) => background_noticed = true,
                         _ => {}
@@ -172,6 +185,7 @@ impl Engine {
             }
             .filter(|_| !cancel.is_cancelled());
             saved_rule = approver.saved_rule.load(std::sync::atomic::Ordering::SeqCst);
+            said_no = approver.said_no.load(std::sync::atomic::Ordering::SeqCst);
             result
         };
         let cancelled = result.is_none();
@@ -182,7 +196,12 @@ impl Engine {
                 result = Err(TurnError::new(ErrorKind::Other, out.text.clone()).with_usage(out.usage));
             }
         }
+        let blocked = match &result {
+            Ok(out) if !said_no => blocked_by(&Evidence { answer: &out.text, failed_tools: &failed_tools, plan_mode: self.mode == Mode::Plan }),
+            _ => None,
+        };
         let discarded = result.is_err() && (!held.is_empty() || streamed_any);
+        let mut unshown: Vec<Event> = Vec::new();
         if let Ok(out) = &mut result {
             let pieces: Vec<&str> = held.iter().filter_map(|e| if let Event::Text(s) = e { Some(s.as_str()) } else { None }).collect();
             let rejoined = answer_segments::rejoin(&out.text, &pieces);
@@ -193,14 +212,18 @@ impl Engine {
             let answer = out.text.trim();
             let missing = !answer.is_empty() && !streamed;
             if !stream {
-                for e in &held {
-                    ui.event(e);
-                }
+                unshown.extend(held.iter().cloned());
             }
             if missing {
-                ui.event(&Event::Text(answer.to_string()));
+                unshown.push(Event::Text(answer.to_string()));
             }
         }
-        Attempt { chosen, tools, steps, tool_errors, steered, wall_ms: started.elapsed().as_millis() as u64, result, discarded, cancelled, background_results, background_noticed, saved_rule, swap }
+        if blocked.is_none() {
+            for e in unshown.drain(..) {
+                ui.event(&e);
+            }
+        }
+        let shown_live = stream && (!held.is_empty() || streamed_any);
+        Attempt { chosen, tools, steps, tool_errors, steered, wall_ms: started.elapsed().as_millis() as u64, result, discarded, cancelled, background_results, background_noticed, saved_rule, swap, blocked, unshown, shown_live, kept_answer: None }
     }
 }

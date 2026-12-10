@@ -181,13 +181,10 @@ impl Runtime {
         }
     }
 
-    /// A runtime over `avail` with every beta provider opted in to automatic routing, so a test
-    /// that lists a provider as ready can reach it. Set `overrides` back to the default to test
-    /// the verified-only default.
     #[cfg(any(test, feature = "testing"))]
     pub fn for_tests(avail: Vec<Availability>) -> Self {
         let allow = crate::domain::usability::allowances_for(None, &avail);
-        let mut runtime = Self::build(avail, Cooldowns::default(), allow, Overrides::default().with_beta(Some("all")), None, Arc::new(crate::infrastructure::probe_facts::SystemProbes));
+        let mut runtime = Self::build(avail, Cooldowns::default(), allow, Overrides::default(), None, Arc::new(crate::infrastructure::probe_facts::SystemProbes));
         runtime.fundings = Fundings::default();
         runtime
     }

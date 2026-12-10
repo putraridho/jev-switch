@@ -1,6 +1,10 @@
 //! JSON representation of saved sessions.
 
-use serde_json::{json, Value};
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+use serde_json::Value;
 
 use crate::domain::catch_up::truncate_chars;
 use crate::domain::saved_session::{SavedSession, SAVED_REPLY_CHARS};
@@ -8,33 +12,66 @@ use crate::domain::session::Sessions;
 use crate::domain::turn_record::TurnRecord;
 use jev_shared::ProviderId;
 
-/// The session as JSON for saving: CLI session ids, how far each provider has seen,
-/// and the turn log, every reply cut to `reply_cap` characters when there is one.
-fn sessions_to_json(sessions: &Sessions, reply_cap: Option<usize>) -> Value {
-    let ids: serde_json::Map<String, Value> = sessions.ids.iter().map(|(p, id)| (p.as_str().into(), json!(id))).collect();
-    let seen: serde_json::Map<String, Value> = sessions.seen.iter().map(|(p, n)| (p.as_str().into(), json!(n))).collect();
-    let log: Vec<Value> = sessions
-        .log
-        .iter()
-        .map(|r| {
-            json!({
-                "prompt": r.prompt,
-                "provider": r.provider.as_str(),
-                "model": r.model,
-                "reply": reply_cap.map_or_else(|| r.reply.clone(), |cap| truncate_chars(&r.reply, cap)),
-                "tools": r.tools,
-                "ok": r.ok,
-            })
-        })
-        .collect();
-    let mut out = json!({ "ids": ids, "seen": seen, "log": log });
-    if let Some(name) = &sessions.name {
-        out["name"] = json!(name);
-    }
-    out
+/// One turn as saved. Fields in name order: the order the format has always had (it was
+/// written through a sorted JSON map), so the bytes stay the same.
+#[derive(Serialize)]
+struct TurnWire<'a> {
+    model: &'a str,
+    ok: bool,
+    prompt: &'a str,
+    provider: &'a str,
+    reply: Cow<'a, str>,
+    tools: &'a [String],
 }
 
-/// Read what `sessions_to_json` wrote. Tolerant: a field that is missing or the
+/// The session as saved: CLI session ids, how far each provider has seen, and the turn log.
+/// Borrows the session, so saving copies no transcript.
+#[derive(Serialize)]
+struct SessionsWire<'a> {
+    ids: BTreeMap<&'a str, &'a str>,
+    log: Vec<TurnWire<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<&'a str>,
+    seen: BTreeMap<&'a str, usize>,
+}
+
+#[derive(Serialize)]
+struct CurrentWire<'a> {
+    model: &'a str,
+    provider: &'a str,
+}
+
+#[derive(Serialize)]
+struct SavedWire<'a> {
+    current: Option<CurrentWire<'a>>,
+    project: &'a str,
+    saved_ms: u64,
+    sessions: SessionsWire<'a>,
+    version: u32,
+}
+
+/// The session for saving, every reply cut to `reply_cap` characters when there is one.
+fn sessions_wire(sessions: &Sessions, reply_cap: Option<usize>) -> SessionsWire<'_> {
+    SessionsWire {
+        ids: sessions.ids.iter().map(|(p, id)| (p.as_str(), id.as_str())).collect(),
+        seen: sessions.seen.iter().map(|(p, n)| (p.as_str(), *n)).collect(),
+        log: sessions
+            .log
+            .iter()
+            .map(|r| TurnWire {
+                prompt: &r.prompt,
+                provider: r.provider.as_str(),
+                model: &r.model,
+                reply: reply_cap.map_or(Cow::Borrowed(r.reply.as_str()), |cap| Cow::Owned(truncate_chars(&r.reply, cap))),
+                tools: &r.tools,
+                ok: r.ok,
+            })
+            .collect(),
+        name: sessions.name.as_deref(),
+    }
+}
+
+/// Read what `sessions_wire` wrote. Tolerant: a field that is missing or the
 /// wrong type is skipped, and an entry that cannot be read is dropped, so a damaged
 /// file gives a shorter session rather than an error.
 fn sessions_from_json(v: &Value) -> Sessions {
@@ -76,14 +113,18 @@ fn sessions_from_json(v: &Value) -> Sessions {
     out
 }
 
-fn to_json(saved: &SavedSession, reply_cap: Option<usize>) -> Value {
-    json!({
-        "version": 1,
-        "project": saved.project,
-        "saved_ms": saved.saved_ms,
-        "current": saved.current.as_ref().map(|(p, m)| json!({ "provider": p.as_str(), "model": m })),
-        "sessions": sessions_to_json(&saved.sessions, reply_cap),
-    })
+fn saved_wire(saved: &SavedSession, reply_cap: Option<usize>) -> SavedWire<'_> {
+    SavedWire {
+        version: 1,
+        project: &saved.project,
+        saved_ms: saved.saved_ms,
+        current: saved.current.as_ref().map(|(p, m)| CurrentWire { provider: p.as_str(), model: m }),
+        sessions: sessions_wire(&saved.sessions, reply_cap),
+    }
+}
+
+fn render_with(saved: &SavedSession, reply_cap: Option<usize>) -> String {
+    serde_json::to_string(&saved_wire(saved, reply_cap)).expect("a saved session always serialises")
 }
 
 /// `Err` only when the value is not a saved session at all (no project or time).
@@ -107,17 +148,66 @@ pub fn parse(text: &str) -> Result<SavedSession, String> {
 /// Render a saved session in the file format (exports), replies cut to
 /// [`SAVED_REPLY_CHARS`].
 pub fn render(saved: &SavedSession) -> String {
-    to_json(saved, Some(SAVED_REPLY_CHARS)).to_string()
+    render_with(saved, Some(SAVED_REPLY_CHARS))
 }
 
 /// The same format with every reply whole, as the session database keeps it.
 pub fn render_full(saved: &SavedSession) -> String {
-    to_json(saved, None).to_string()
+    render_with(saved, None)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    fn sessions_to_json(sessions: &Sessions, reply_cap: Option<usize>) -> Value {
+        serde_json::to_value(sessions_wire(sessions, reply_cap)).unwrap()
+    }
+
+    /// How the format was written before the typed wire: through a `Value`, whose map
+    /// sorts its keys. The typed wire must give the same bytes.
+    fn render_through_value(saved: &SavedSession, reply_cap: Option<usize>) -> String {
+        let s = &saved.sessions;
+        let ids: serde_json::Map<String, Value> = s.ids.iter().map(|(p, id)| (p.as_str().into(), json!(id))).collect();
+        let seen: serde_json::Map<String, Value> = s.seen.iter().map(|(p, n)| (p.as_str().into(), json!(n))).collect();
+        let log: Vec<Value> = s
+            .log
+            .iter()
+            .map(|r| json!({ "prompt": r.prompt, "provider": r.provider.as_str(), "model": r.model, "reply": reply_cap.map_or_else(|| r.reply.clone(), |cap| truncate_chars(&r.reply, cap)), "tools": r.tools, "ok": r.ok }))
+            .collect();
+        let mut sessions = json!({ "ids": ids, "seen": seen, "log": log });
+        if let Some(name) = &s.name {
+            sessions["name"] = json!(name);
+        }
+        json!({
+            "version": 1,
+            "project": saved.project,
+            "saved_ms": saved.saved_ms,
+            "current": saved.current.as_ref().map(|(p, m)| json!({ "provider": p.as_str(), "model": m })),
+            "sessions": sessions,
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn the_typed_wire_writes_the_same_bytes_as_before() {
+        let mut s = Sessions::new();
+        let empty = SavedSession { project: "/p".into(), saved_ms: 0, sessions: s.clone(), current: None };
+        assert_eq!(render_full(&empty), render_through_value(&empty, None));
+        s.set_session_id(ProviderId::Codex, "x\"y".into());
+        s.set_session_id(ProviderId::Claude, "abc".into());
+        s.set_session_id(ProviderId::Grok, "g".into());
+        s.record(rec(ProviderId::Claude, "one \u{1} \"quoted\" \n line", "r1 ünïcødé 🚀", &["Edit src/a.rs", "Bash ls"], true));
+        s.record_failed(rec(ProviderId::Codex, "two", &"é".repeat(SAVED_REPLY_CHARS + 9), &[], false));
+        s.record(rec(ProviderId::Grok, "", "", &[], true));
+        s.set_name(Some("a name / with \\ slashes"));
+        for current in [None, Some((ProviderId::Codex, "gpt \"5\"".to_string()))] {
+            let saved = SavedSession { project: "/work/ä\\b".into(), saved_ms: u64::MAX, sessions: s.clone(), current };
+            assert_eq!(render_full(&saved), render_through_value(&saved, None));
+            assert_eq!(render(&saved), render_through_value(&saved, Some(SAVED_REPLY_CHARS)));
+        }
+    }
 
 
     fn rec(provider: ProviderId, prompt: &str, reply: &str, tools: &[&str], ok: bool) -> TurnRecord {

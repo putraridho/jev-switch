@@ -78,5 +78,29 @@ class VetoTests(unittest.TestCase):
         self.assertEqual(report.vetoes([vetoed_without_score, vetoed_without_cutoff, VETOED]), [VETOED])
 
 
+class WorkerSummaryTests(unittest.TestCase):
+    def row(self, **kw):
+        return {"kind": "delegate", "provider": "claude", "model": "claude-sonnet-5-5", "ok": True,
+                "read_only": False, "wall_ms": 10_000, "landing": "tests_passed", **kw}
+
+    def test_landings_models_and_failures_are_counted(self):
+        rows = [self.row(), self.row(landing="review_tests_failed", wall_ms=30_000),
+                self.row(provider="codex", model="gpt-6.1-sol", read_only=True, landing="report", wall_ms=20_000),
+                self.row(ok=False, error_kind="limit", landing=None, wall_ms=None)]
+        s = report.worker_summary(rows)
+        self.assertEqual((s["attempts"], s["ok"], s["read_only"]), (4, 3, 1))
+        self.assertEqual(s["landings"]["tests_passed"], 1)
+        self.assertEqual(s["landings"]["unknown"], 1, "a row from before landings were logged")
+        self.assertEqual(dict(s["errors"]), {"limit": 1})
+        self.assertEqual(s["models"]["claude:claude-sonnet-5-5"], 3)
+        self.assertEqual(s["median_wall_s"], 20)
+
+    def test_no_rows_and_other_kinds_are_empty(self):
+        s = report.worker_summary([{"kind": "check"}, {}])
+        self.assertEqual(s["attempts"], 0)
+        self.assertIsNone(s["median_wall_s"])
+        report.print_workers(s)  # prints nothing, must not fail
+
+
 if __name__ == "__main__":
     unittest.main()

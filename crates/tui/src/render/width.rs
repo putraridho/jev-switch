@@ -58,28 +58,90 @@ fn is_sgr(esc: &str) -> bool {
     esc.strip_prefix("\x1b[").and_then(|r| r.strip_suffix('m')).is_some_and(|p| p.bytes().all(|b| b.is_ascii_digit() || b == b';' || b == b':'))
 }
 
+/// Byte offset of the first control character (C0, DEL or C1, what [`char::is_control`]
+/// matches; an ESC included) in `s`, or its length. Bytes, not chars: a C1 control is
+/// `0xC2 0x80..=0x9F` in UTF-8, and no other char's encoding holds such a pair.
+fn control_at(s: &str) -> usize {
+    let b = s.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            0x00..=0x1f | 0x7f => return i,
+            0xc2 if matches!(b.get(i + 1), Some(0x80..=0x9f)) => return i,
+            _ => i += 1,
+        }
+    }
+    b.len()
+}
+
+/// Whether `s` holds a control character (an ESC included).
+fn has_control(s: &str) -> bool {
+    control_at(s) < s.len()
+}
+
+/// Columns of text with no control character in it: ASCII is one column a byte.
+fn plain_width(s: &str) -> usize {
+    if s.is_ascii() {
+        s.len()
+    } else {
+        s.width()
+    }
+}
+
+/// One piece of `s` as a terminal reads it, for [`each_piece`].
+enum Piece<'a> {
+    /// Printable text with no control character in it.
+    Text(&'a str),
+    Esc(&'a str),
+    /// A control character (a tab and a newline included).
+    Control(char),
+}
+
+/// `s` split into runs of printable text, escape sequences and control characters, the way
+/// [`segs`] splits it but a whole run of text at a time.
+fn each_piece<'a>(s: &'a str, mut f: impl FnMut(Piece<'a>)) {
+    let mut rest = s;
+    while !rest.is_empty() {
+        let stop = control_at(rest);
+        if stop > 0 {
+            f(Piece::Text(&rest[..stop]));
+            rest = &rest[stop..];
+            continue;
+        }
+        match segs(rest).next() {
+            Some(Seg::Esc(e)) => {
+                f(Piece::Esc(e));
+                rest = &rest[e.len()..];
+            }
+            Some(Seg::Ch(c)) => {
+                f(Piece::Control(c));
+                rest = &rest[c.len_utf8()..];
+            }
+            None => break,
+        }
+    }
+}
+
 /// What a terminal would show of `s`: the visible text with every escape sequence and
 /// control character dropped (a newline kept when `keep_newline`), tabs expanded to the next
 /// [`TAB_STOP`], and, when `keep_sgr`, the SGRs that were in it with the byte offset in the
 /// visible text where each one sat.
 fn scan(s: &str, keep_sgr: bool, keep_newline: bool) -> (String, Vec<(usize, &str)>) {
     let (mut text, mut sgrs, mut line_start) = (String::with_capacity(s.len()), Vec::new(), 0);
-    for seg in segs(s) {
-        match seg {
-            Seg::Esc(e) if keep_sgr && is_sgr(e) => sgrs.push((text.len(), e)),
-            Seg::Esc(_) => {}
-            Seg::Ch('\t') => {
-                let col = text[line_start..].width();
-                text.extend(std::iter::repeat_n(' ', TAB_STOP - col % TAB_STOP));
-            }
-            Seg::Ch('\n') if keep_newline => {
-                text.push('\n');
-                line_start = text.len();
-            }
-            Seg::Ch(c) if c.is_control() => {}
-            Seg::Ch(c) => text.push(c),
+    each_piece(s, |piece| match piece {
+        Piece::Text(t) => text.push_str(t),
+        Piece::Esc(e) if keep_sgr && is_sgr(e) => sgrs.push((text.len(), e)),
+        Piece::Esc(_) => {}
+        Piece::Control('\t') => {
+            let col = plain_width(&text[line_start..]);
+            text.extend(std::iter::repeat_n(' ', TAB_STOP - col % TAB_STOP));
         }
-    }
+        Piece::Control('\n') if keep_newline => {
+            text.push('\n');
+            line_start = text.len();
+        }
+        Piece::Control(_) => {}
+    });
     (text, sgrs)
 }
 
@@ -89,7 +151,7 @@ fn scan(s: &str, keep_sgr: bool, keep_newline: bool) -> (String, Vec<(usize, &st
 /// Clean text BEFORE styling it, so only our own colour codes reach the terminal. Borrows
 /// when there is nothing to remove.
 pub fn clean(s: &str) -> Cow<'_, str> {
-    if !s.chars().any(char::is_control) {
+    if !has_control(s) {
         return Cow::Borrowed(s);
     }
     Cow::Owned(scan(s, false, true).0)
@@ -165,10 +227,19 @@ pub fn fold_to_width(text: &str, width: usize) -> Vec<String> {
 /// its stop, wide characters 2, combining characters 0, a multi-character emoji (flag, skin
 /// tone, ZWJ sequence) as Unicode says. Newlines count 0, so call it per line.
 pub fn display_width(s: &str) -> usize {
-    if !s.chars().any(char::is_control) {
-        return s.width();
+    if !has_control(s) {
+        return plain_width(s);
     }
-    scan(s, false, false).0.width()
+    if s.is_ascii() {
+        let mut cols = 0;
+        each_piece(s, |piece| match piece {
+            Piece::Text(t) => cols += t.len(),
+            Piece::Control('\t') => cols += TAB_STOP - cols % TAB_STOP,
+            Piece::Esc(_) | Piece::Control(_) => {}
+        });
+        return cols;
+    }
+    plain_width(&scan(s, false, false).0)
 }
 
 /// `s` cut to at most `width` columns with a trailing `…` when something was cut. The text
@@ -179,11 +250,11 @@ pub fn display_width(s: &str) -> usize {
 /// dropped too. Untrusted text must go through [`clean`] before it is painted: this cannot
 /// tell its SGRs from ours. Width 0 gives an empty string.
 pub fn truncate_to_width(s: &str, width: usize) -> String {
-    if !s.chars().any(char::is_control) && s.width() <= width {
+    if !has_control(s) && plain_width(s) <= width {
         return s.to_string();
     }
     let (text, sgrs) = scan(s, !NO_COLOUR_ANYWHERE.load(Ordering::Relaxed), false);
-    let fits = text.width() <= width;
+    let fits = plain_width(&text) <= width;
     if width == 0 && !fits {
         return String::new();
     }
@@ -217,27 +288,13 @@ pub fn wrap_styled(line: &str, width: usize) -> Vec<String> {
     let mut rows: Vec<(usize, usize)> = Vec::new();
     let mut start = 0;
     while start < text.len() {
-        let budget = if rows.is_empty() { width } else { width - indent.width() };
+        let budget = if rows.is_empty() { width } else { width - plain_width(indent) };
         let rest = &text[start..];
-        if rest.width() <= budget {
+        if plain_width(rest) <= budget {
             rows.push((start, text.len()));
             break;
         }
-        let (mut used, mut fit, mut space) = (0, 0, None);
-        for (i, g) in rest.grapheme_indices(true) {
-            if g == " " && i > 0 {
-                space = Some(i);
-            }
-            used += g.width();
-            if used > budget {
-                break;
-            }
-            fit = i + g.len();
-        }
-        let end = match space.filter(|&s| s <= fit && !rest[..s].trim().is_empty()) {
-            Some(s) => s,
-            None => fit.max(rest.grapheme_indices(true).next().map_or(rest.len(), |(_, g)| g.len())),
-        };
+        let end = if rest.is_ascii() { row_end_ascii(rest, budget) } else { row_end(rest, budget) };
         rows.push((start, start + end));
         start += end;
         start += text[start..].len() - text[start..].trim_start_matches(' ').len();
@@ -246,7 +303,7 @@ pub fn wrap_styled(line: &str, width: usize) -> Vec<String> {
     let mut active: Vec<&str> = Vec::new();
     let mut next_sgr = 0;
     for (n, (from, to)) in rows.into_iter().enumerate() {
-        let mut row = String::new();
+        let mut row = String::with_capacity(to - from + indent.len() + 16);
         if n > 0 {
             row.push_str(indent);
         }
@@ -273,6 +330,38 @@ pub fn wrap_styled(line: &str, width: usize) -> Vec<String> {
     out
 }
 
+/// Where the row that starts `rest` ends, `rest` being wider than `budget` columns: at the
+/// last space that fits (with something before it), else after the most that fits, at least
+/// one grapheme cluster.
+fn row_end(rest: &str, budget: usize) -> usize {
+    let (mut used, mut fit, mut space) = (0, 0, None);
+    for (i, g) in rest.grapheme_indices(true) {
+        if g == " " && i > 0 {
+            space = Some(i);
+        }
+        used += g.width();
+        if used > budget {
+            break;
+        }
+        fit = i + g.len();
+    }
+    match space.filter(|&s| s <= fit && !rest[..s].trim().is_empty()) {
+        Some(s) => s,
+        None => fit.max(rest.grapheme_indices(true).next().map_or(rest.len(), |(_, g)| g.len())),
+    }
+}
+
+/// [`row_end`] for ASCII `rest` with no control in it: a byte is a grapheme cluster and a
+/// column, so the last space is found without segmenting.
+fn row_end_ascii(rest: &str, budget: usize) -> usize {
+    let budget = budget.max(1);
+    let space = rest.as_bytes()[1..=budget.min(rest.len() - 1)].iter().rposition(|&b| b == b' ').map(|i| i + 1);
+    match space.filter(|&s| !rest[..s].trim().is_empty()) {
+        Some(s) => s,
+        None => budget,
+    }
+}
+
 /// Keep the SGRs in force: a reset clears them, any other adds to them.
 fn track<'a>(active: &mut Vec<&'a str>, esc: &'a str) {
     if esc == RESET || esc == "\x1b[m" {
@@ -285,6 +374,9 @@ fn track<'a>(active: &mut Vec<&'a str>, esc: &'a str) {
 /// The byte offset in `text` after the longest run of whole grapheme clusters that fits in
 /// `budget` columns.
 fn cut_at(text: &str, budget: usize) -> usize {
+    if text.is_ascii() {
+        return budget.min(text.len());
+    }
     let mut end = 0;
     let mut used = 0;
     for (i, g) in text.grapheme_indices(true) {
@@ -531,6 +623,60 @@ mod tests {
             assert!(rows.iter().all(|r| display_width(r) <= w), "{rows:?} at {w}");
         }
         assert_eq!(fold_to_width("", 10), vec![String::new()]);
+    }
+
+    /// The run-at-a-time scanner and the ASCII fast paths agree with the char-at-a-time
+    /// definitions they replaced.
+    #[test]
+    fn fast_paths_match_the_char_at_a_time_definitions() {
+        fn scan_by_char(s: &str, keep_sgr: bool, keep_newline: bool) -> (String, Vec<(usize, &str)>) {
+            let (mut text, mut sgrs, mut line_start) = (String::new(), Vec::new(), 0);
+            for seg in segs(s) {
+                match seg {
+                    Seg::Esc(e) if keep_sgr && is_sgr(e) => sgrs.push((text.len(), e)),
+                    Seg::Esc(_) => {}
+                    Seg::Ch('\t') => {
+                        let col = text[line_start..].width();
+                        text.extend(std::iter::repeat_n(' ', TAB_STOP - col % TAB_STOP));
+                    }
+                    Seg::Ch('\n') if keep_newline => {
+                        text.push('\n');
+                        line_start = text.len();
+                    }
+                    Seg::Ch(c) if c.is_control() => {}
+                    Seg::Ch(c) => text.push(c),
+                }
+            }
+            (text, sgrs)
+        }
+        let samples = [
+            "", "plain words", "\x1b[31mred\x1b[0m and \x1b[1;38;2;1;2;3mmore\x1b[m", "a\tb\tc\n\td", "\x1b]8;;u\x07link\x1b]8;;\x1b\\ end",
+            "\u{9b}2J\u{85}x\u{a0}y\u{c2}z", "\x1b", "\x1b[", "\x1b[31", "\x1b\x1b[0m", "日本語\t\x1b[2mé\x1b[0m 🚀👍🏽", "\r\n\x08\x7f!", "tail\x1b7",
+        ];
+        for s in samples {
+            for (sgr, nl) in [(false, false), (true, false), (false, true), (true, true)] {
+                assert_eq!(scan(s, sgr, nl), scan_by_char(s, sgr, nl), "{s:?}");
+            }
+            assert_eq!(has_control(s), s.chars().any(char::is_control), "{s:?}");
+            assert_eq!(display_width(s), scan_by_char(s, false, false).0.width(), "{s:?}");
+        }
+        let line = "a bb  ccc dddd eeeee ffffff  ggggggg hhhhhhhh   iiiiiiiii jjjjjjjjjjjjjjjjjjjjjj k";
+        for start in 0..line.len() {
+            let rest = &line[start..];
+            for budget in 0..rest.len() {
+                assert_eq!(row_end_ascii(rest, budget), row_end(rest, budget), "{rest:?} in {budget}");
+            }
+            for budget in 0..rest.len() {
+                assert_eq!(cut_at(rest, budget), {
+                    let mut end = 0;
+                    for (i, g) in rest.grapheme_indices(true) {
+                        if end + g.width() > budget { break; }
+                        end = i + g.len();
+                    }
+                    end
+                }, "{rest:?} cut at {budget}");
+            }
+        }
     }
 
     #[test]

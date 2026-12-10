@@ -174,4 +174,26 @@ mod tests {
         assert!(stamp.ends_with(":6") && !stamp.contains("secret"), "{stamp}");
         assert_eq!(file_stamp(&d.join("missing")), "");
     }
+
+    /// The handshake against the real CLIs named in `JEV_LIVE_CLIS` (`claude,codex`, …): each
+    /// must still speak what its adapter relies on. Run by the weekly `cli-compat` workflow
+    /// against the newest releases, so a CLI update that drops a flag shows up before users
+    /// hit it. Ignored by default: it needs the CLIs installed and sends no prompt.
+    #[tokio::test]
+    #[ignore = "needs the real provider CLIs; set JEV_LIVE_CLIS"]
+    async fn the_newest_provider_clis_still_pass_the_handshake() {
+        let names = std::env::var("JEV_LIVE_CLIS").unwrap_or_default();
+        let providers: Vec<ProviderId> = names.split(',').map(str::trim).filter(|n| !n.is_empty()).map(|n| n.parse().expect("a provider id")).collect();
+        assert!(!providers.is_empty(), "set JEV_LIVE_CLIS, for example claude,codex");
+        let dir = std::env::current_dir().unwrap();
+        let mut failed = Vec::new();
+        for provider in providers {
+            let found = handshake(provider, dir.clone()).await;
+            eprintln!("{provider}: {:?}", found.protocol);
+            if !matches!(found.protocol, crate::domain::handshake::Check::Passed(_)) {
+                failed.push(format!("{provider}: {:?}", found.protocol));
+            }
+        }
+        assert!(failed.is_empty(), "adapter no longer matches the CLI:\n{}", failed.join("\n"));
+    }
 }

@@ -1,7 +1,7 @@
 //! Giving a turn a planner when the orchestration gate opens.
 
 use jev_backend::{McpAttachment, ProviderId};
-use jev_catalog::domain::model_table::{self as catalog, ModelSpec, Overrides, Tier, Usable};
+use jev_catalog::domain::model_table::{self as catalog, ModelSpec, Tier, Usable};
 use jev_approval::domain::mode::Mode;
 use jev_orchestration::domain::orchestration_gate as orchestrate;
 use jev_orchestration::domain::orchestration_gate::Outcome;
@@ -51,7 +51,7 @@ impl Engine {
                 routing::decide(&mut state, &RouteInput { usable: &restricted, ..*input })
                     .ok()
                     .map(|d| d.spec)
-                    .or_else(|| top_planner(&restricted, input.pin, input.overrides, normal.spec.provider))
+                    .or_else(|| top_planner(&restricted, input.pin, normal.spec.provider))
             },
         )
     }
@@ -86,11 +86,10 @@ impl Engine {
 /// A top model to plan with when the task's own chain has none (an everyday task such as a
 /// feature): a top model that is not kept for very hard work first, the normal route's
 /// provider first, else the catalog's order. A `/model` pin to one model is never overridden;
-/// a provider pin keeps to that provider; without a pin only providers automatic routing may
-/// pick are considered.
-fn top_planner(usable: &Usable, pin: &Pin, overrides: &Overrides, normal: ProviderId) -> Option<&'static ModelSpec> {
+/// a provider pin keeps to that provider.
+fn top_planner(usable: &Usable, pin: &Pin, normal: ProviderId) -> Option<&'static ModelSpec> {
     let allowed = |p: ProviderId| match pin {
-        Pin::Auto => overrides.auto_routes(p),
+        Pin::Auto => true,
         Pin::Provider(only) => p == *only,
         Pin::Model(..) => false,
     };

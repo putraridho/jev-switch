@@ -12,4 +12,8 @@ mod auxiliary_tests;
 #[cfg(test)]
 mod golden_rig;
 #[cfg(test)]
+mod latency_bench;
+#[cfg(test)]
 mod golden_tests;
+#[cfg(test)]
+mod reroute_tests;

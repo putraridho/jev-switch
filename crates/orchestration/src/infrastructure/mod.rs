@@ -3,6 +3,7 @@ pub mod gate_settings;
 pub mod git_worktrees;
 pub mod process_liveness;
 pub mod project_kind;
+pub mod stale_configs;
 pub mod worker_check;
 pub mod worker_file;
 pub mod worker_wire;

@@ -105,7 +105,7 @@ def acceptance(url):
         assert "[jev] claude " in said(updates) and os.path.exists(made), said(updates)
         _, updates, _ = editor.prompt(session, "use codex. explain this file")
         assert "[jev] codex " in said(updates), "the provider is named: " + said(updates)
-        assert "codex sends the editor no approval questions: in ask mode" in said(updates), "Ask mode cannot gate codex, and says so: " + said(updates)
+        assert "approval questions" not in said(updates), "codex asks the editor over app-server, so nothing is said about it: " + said(updates)
         _, updates, _ = editor.prompt(session, "use claude. explain this file")
         assert "[jev] claude " in said(updates), said(updates)
         assert "no approval questions" not in said(updates), "claude asks the editor itself"

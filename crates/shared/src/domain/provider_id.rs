@@ -26,34 +26,13 @@ impl ProviderId {
         }
     }
 
-    /// Whether this provider's CLI adapter has a real-CLI verified row: a full turn has
-    /// been recorded against the real CLI, so the router may auto-select it by default.
-    /// The others are beta: automatic routing picks them only once `JEV_BETA_PROVIDERS` opts
-    /// them in, while a pin or a `JEV_CHAINS` list reaches them regardless.
-    pub fn verification(self) -> Verification {
-        match self {
-            Self::Claude | Self::Codex => Verification::Verified,
-            Self::DeepSeek | Self::Gemini | Self::Grok => Verification::Beta,
-        }
-    }
-
-    /// Whether this provider's CLI asks the host about each tool request in a `jev-code`
-    /// session (the Claude Code CLIs do). The others have no host approval protocol: Codex's
-    /// workspace sandbox decides, so an editor's Ask mode cannot gate what they do.
+    /// Whether this provider's CLI asks the host about tool requests in a `jev-code` session:
+    /// the Claude Code CLIs about each one, Codex (over `app-server`) about whatever its
+    /// sandbox and approval policy reserve for a person. The others have no host approval
+    /// protocol here, so an editor's Ask mode cannot gate what they do.
     pub fn asks_host_approvals(self) -> bool {
-        matches!(self, Self::Claude | Self::DeepSeek)
+        matches!(self, Self::Claude | Self::DeepSeek | Self::Codex)
     }
-}
-
-/// Whether a provider may be auto-selected by default. A provider stays beta until a
-/// full turn has been recorded against its real CLI; nothing is auto-routed to an
-/// unverified adapter.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Verification {
-    /// A real-CLI turn has been recorded; the router may auto-select it.
-    Verified,
-    /// Not yet verified against the real CLI; `JEV_BETA_PROVIDERS`, a pin or a chain list opts it in.
-    Beta,
 }
 
 /// Every provider, in the order `/providers` lists them.
@@ -86,8 +65,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_claude_code_clis_ask_the_host_about_tool_requests() {
+    fn the_claude_code_clis_and_codex_ask_the_host_about_tool_requests() {
         let asking: Vec<ProviderId> = ALL_PROVIDERS.into_iter().filter(|p| p.asks_host_approvals()).collect();
-        assert_eq!(asking, [ProviderId::Claude, ProviderId::DeepSeek]);
+        assert_eq!(asking, [ProviderId::Claude, ProviderId::DeepSeek, ProviderId::Codex]);
     }
 }

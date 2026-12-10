@@ -29,7 +29,8 @@ impl Runtime {
     ///
     /// Every failure adds at least the failed model to `excluded`, so a caller that keeps trying
     /// until routing finds nothing usable always stops. A failure that would hit every model of
-    /// the provider (a login, a folder, a retired CLI, a refusal) adds all of them; a passing one
+    /// the provider (a login, a folder, a retired CLI, a refusal, an answer that its environment
+    /// stopped it) adds all of them; a passing one
     /// (a stall, an empty answer, a network error, anything unrecognised) adds the provider's
     /// other models after its second failure in the same turn. `Some` is the note for "try the
     /// next model". `None` only for [`ErrorKind::ToolDenied`]: the user's own tool rules, which
@@ -73,6 +74,10 @@ impl Runtime {
             ErrorKind::Denied => {
                 skip_provider(excluded);
                 Some(format!("{provider} refused access on {model}: skipping {provider} for this turn"))
+            }
+            ErrorKind::Blocked(by) => {
+                skip_provider(excluded);
+                Some(format!("{provider} couldn't do it ({}): trying another provider", by.label()))
             }
             ErrorKind::Stalled | ErrorKind::Empty | ErrorKind::Network | ErrorKind::Other => {
                 let what = match err.kind {

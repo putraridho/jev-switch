@@ -50,11 +50,11 @@ fn credits_models_are_skipped_unless_allowed() {
 #[test]
 fn per_token_models_are_skipped_unless_allowed() {
     let usable = Usable::all_of([DeepSeek]);
-    let pinned = [by_id("deepseek-flash")];
+    let chain = default_chain(TaskType::SimpleEdit, false);
     let no = Allowances { credits: true, per_token: false };
-    assert!(pick(&pinned, TaskType::SimpleEdit, &usable, &no, 0).is_none());
+    assert!(pick(&chain, TaskType::SimpleEdit, &usable, &no, 0).is_none());
     let yes = Allowances { credits: false, per_token: true };
-    assert_eq!(pick(&pinned, TaskType::SimpleEdit, &usable, &yes, 0).unwrap().spec.id, "deepseek-flash");
+    assert_eq!(pick(&chain, TaskType::SimpleEdit, &usable, &yes, 0).unwrap().spec.id, "deepseek-flash");
 }
 
 /// A 500K model ahead of a 1M one, for the window rules.
@@ -108,8 +108,8 @@ fn dropped_tier_means_below_what_the_task_needs_not_below_the_chain_head() {
     let chain = default_chain(TaskType::SimpleEdit, false);
     let p = pick(&chain, TaskType::SimpleEdit, &Usable::all_of([Codex]), &open(), 0).unwrap();
     assert!(!p.dropped_tier, "{}", p.spec.id);
-    let pinned = [by_id("gemini-3.8-flash")];
-    let p = pick(&pinned, TaskType::Explain, &Usable::new([(Gemini, "gemini-3.8-flash")]), &open(), 0).unwrap();
+    let chain = default_chain(TaskType::Explain, false);
+    let p = pick(&chain, TaskType::Explain, &Usable::new([(Gemini, "gemini-3.8-flash")]), &open(), 0).unwrap();
     assert_eq!(p.spec.id, "gemini-3.8-flash");
     assert!(p.dropped_tier);
 }

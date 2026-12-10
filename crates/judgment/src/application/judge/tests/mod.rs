@@ -16,6 +16,7 @@ mod code_want;
 mod orchestration;
 mod provider;
 mod questions;
+mod timing;
 
 /// Answers every question that was asked: `frontend` at 0.8 for the choice, and a
 /// distinct probability per noul so a decoding mix-up shows.
