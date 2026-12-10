@@ -40,6 +40,8 @@ pub struct Session {
     pub archived: bool,
     /// Started in jev-code (the terminal) rather than here.
     pub from_terminal: bool,
+    /// Its tags, one lowercase word each, sorted.
+    pub tags: Vec<Arc<str>>,
 }
 
 /// How many characters of an untitled session's first message its row quotes.
@@ -74,13 +76,18 @@ impl Session {
         }
     }
 
-    /// The meta line after the folder: " · from jev-code" for a terminal session.
-    pub fn origin(&self) -> &'static str {
+    /// The meta line after the folder: " · from jev-code" for a terminal session, then each
+    /// tag as " · #tag".
+    pub fn origin(&self) -> String {
+        let mut line = String::new();
         if self.from_terminal {
-            " · from jev-code"
-        } else {
-            ""
+            line.push_str(" · from jev-code");
         }
+        for tag in &self.tags {
+            line.push_str(" · #");
+            line.push_str(tag);
+        }
+        line
     }
 
     /// The line a search over places (the command palette) shows after the title: when and
@@ -401,6 +408,48 @@ impl RowAction {
     }
 }
 
+/// The longest tag.
+pub const TAG_MAX: usize = 32;
+
+/// Why typed text is not a tag.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TagError {
+    /// Nothing typed.
+    Empty,
+    /// More than one word, or a character other than letters, digits, `-`, `_` and `.`.
+    NotAWord,
+    /// Over [`TAG_MAX`] characters.
+    TooLong,
+}
+
+impl TagError {
+    /// What the prompt says.
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Empty => "Type a tag.",
+            Self::NotAWord => "A tag is one word: letters, digits, - _ .",
+            Self::TooLong => "A tag is at most 32 characters.",
+        }
+    }
+}
+
+/// The tag typed: one lowercase word of letters, digits, `-`, `_` and `.`, at most 32
+/// characters; a leading `#` is dropped. The same rule the sessions store keeps, so the
+/// prompt can say so before sending.
+pub fn parse_tag(typed: &str) -> Result<String, TagError> {
+    let word = typed.trim().trim_start_matches('#');
+    if word.is_empty() {
+        return Err(TagError::Empty);
+    }
+    if !word.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.')) {
+        return Err(TagError::NotAWord);
+    }
+    if word.chars().count() > TAG_MAX {
+        return Err(TagError::TooLong);
+    }
+    Ok(word.to_lowercase())
+}
+
 /// The sessions, newest first, and the one open: the aggregate root.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SessionList {
@@ -486,6 +535,16 @@ impl SessionList {
     pub fn unarchive(&mut self, id: SessionId) -> bool {
         let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) else { return false };
         session.archived = false;
+        true
+    }
+
+    /// Adds `tag` to `id` (kept sorted, once); false when there is no such session.
+    pub fn tag(&mut self, id: SessionId, tag: &str) -> bool {
+        let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) else { return false };
+        if !session.tags.iter().any(|t| &**t == tag) {
+            session.tags.push(Arc::from(tag));
+            session.tags.sort();
+        }
         true
     }
 
@@ -751,6 +810,7 @@ mod tests {
             pinned: false,
             archived: false,
             from_terminal: false,
+            tags: Vec::new(),
         }
     }
 
@@ -880,6 +940,30 @@ mod tests {
         assert_eq!(s.who(), "Claude, Codex");
         s.from_terminal = true;
         assert_eq!(s.origin(), " · from jev-code");
+        s.tags = vec!["release".into(), "ui".into()];
+        assert_eq!(s.origin(), " · from jev-code · #release · #ui");
+    }
+
+    #[test]
+    fn a_tag_is_one_lowercase_word() {
+        assert_eq!(parse_tag("  #Release "), Ok("release".to_owned()));
+        assert_eq!(parse_tag("v1.4_rc-2"), Ok("v1.4_rc-2".to_owned()));
+        assert_eq!(parse_tag(" # "), Err(TagError::Empty));
+        assert_eq!(parse_tag("two words"), Err(TagError::NotAWord));
+        assert_eq!(parse_tag("a/b"), Err(TagError::NotAWord));
+        assert_eq!(parse_tag(&"x".repeat(33)), Err(TagError::TooLong));
+        assert!(parse_tag(&"x".repeat(32)).is_ok());
+        assert_eq!(TagError::NotAWord.message(), "A tag is one word: letters, digits, - _ .");
+    }
+
+    #[test]
+    fn tagging_keeps_each_tag_once_and_sorted() {
+        let mut list = SessionList::new(vec![session(1, "A", TODAY)]);
+        assert!(list.tag(SessionId(1), "ui"));
+        assert!(list.tag(SessionId(1), "bug"));
+        assert!(list.tag(SessionId(1), "ui"));
+        assert_eq!(list.get(SessionId(1)).map(|s| s.tags.iter().map(|t| &**t).collect::<Vec<_>>()), Some(vec!["bug", "ui"]));
+        assert!(!list.tag(SessionId(9), "x"));
     }
 
     #[test]

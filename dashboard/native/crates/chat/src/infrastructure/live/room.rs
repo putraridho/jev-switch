@@ -5,7 +5,8 @@ use jev_usage_core::ipc::{MeterView, ProviderView, Snapshot, UsageView};
 use jev_usage_core::text::{countdown, plan_name, provider_name, window_name, LocalTime};
 use jev_usage_core::time::UnixSeconds;
 
-use crate::domain::room::ProviderRoom;
+use crate::domain::pick::Catalog;
+use crate::domain::room::{without_reading, ProviderRoom};
 
 /// What a provider that is not set up says.
 pub const NOT_SIGNED_IN: &str = "Not signed in";
@@ -23,14 +24,16 @@ fn fullest(meters: &[MeterView]) -> Option<(u8, String, Option<u64>)> {
 }
 
 /// `provider`'s room at `now` (milliseconds since the epoch).
-fn room(provider: &ProviderView, now_ms: u64) -> ProviderRoom {
+fn room(provider: &ProviderView, now_ms: u64, catalog: &Catalog) -> ProviderRoom {
     let name = provider_name(provider.provider);
+    // Without a reading, the chat service's word on the provider's CLI stands in for it.
+    let unread = |line: &str| without_reading(name, catalog.providers.iter().find(|status| &*status.name == name), line);
     let now = UnixSeconds(now_ms / 1000);
     let reading = match &provider.usage {
         UsageView::Known { reading } | UsageView::Stale { reading, .. } => reading,
-        UsageView::NotConfigured { .. } | UsageView::Unsupported => return ProviderRoom { name: name.into(), line: NOT_SIGNED_IN.into(), used: None },
+        UsageView::NotConfigured { .. } | UsageView::Unsupported => return unread(NOT_SIGNED_IN),
         UsageView::Pending => return ProviderRoom { name: name.into(), line: "Checking…".into(), used: None },
-        UsageView::Unavailable { .. } => return ProviderRoom { name: name.into(), line: "Can't be reached".into(), used: None },
+        UsageView::Unavailable { .. } => return unread("Can't be reached"),
     };
     let plan = reading.plan.as_ref().map(|label| plan_name(label.as_str()));
     match fullest(&reading.meters) {
@@ -49,8 +52,8 @@ fn room(provider: &ProviderView, now_ms: u64) -> ProviderRoom {
 }
 
 /// Every provider the user has not hidden, in the usage service's order.
-pub fn rooms(snapshot: &Snapshot, now_ms: u64, _local: &dyn LocalTime) -> Vec<ProviderRoom> {
-    snapshot.providers.iter().filter(|provider| provider.enabled).map(|provider| room(provider, now_ms)).collect()
+pub fn rooms(snapshot: &Snapshot, now_ms: u64, _local: &dyn LocalTime, catalog: &Catalog) -> Vec<ProviderRoom> {
+    snapshot.providers.iter().filter(|provider| provider.enabled).map(|provider| room(provider, now_ms, catalog)).collect()
 }
 
 #[cfg(test)]
@@ -90,7 +93,7 @@ mod tests {
     #[test]
     fn a_provider_shows_its_fullest_window_and_when_it_resets() {
         let meters = vec![window(3_100, WindowKind::SevenDay, Some(900_000)), window(6_449, WindowKind::FiveHour, Some(7_800))];
-        let row = room(&known(ProviderKey::Claude, Some("max_5x"), meters), 0);
+        let row = room(&known(ProviderKey::Claude, Some("max_5x"), meters), 0, &Catalog::default());
         assert_eq!(&*row.name, "Claude");
         assert_eq!(row.used, Some(64));
         assert_eq!(&*row.line, "Max 5x · 5-hour · 2h 10m");
@@ -101,11 +104,29 @@ mod tests {
     fn a_provider_that_is_not_set_up_or_not_known_yet_cannot_be_used() {
         let mut view = known(ProviderKey::Grok, None, Vec::new());
         view.usage = UsageView::NotConfigured { setup: jev_usage_core::ipc::Setup::AddDeepSeekKey };
-        assert_eq!(room(&view, 0).line.as_ref(), NOT_SIGNED_IN);
+        assert_eq!(room(&view, 0, &Catalog::default()).line.as_ref(), NOT_SIGNED_IN);
         view.usage = UsageView::Pending;
-        assert_eq!(room(&view, 0).used, None);
+        assert_eq!(room(&view, 0, &Catalog::default()).used, None);
         view.usage = UsageView::Unavailable { reason: Unavailable::Offline };
-        assert_eq!(room(&view, 0).line.as_ref(), "Can't be reached");
+        assert_eq!(room(&view, 0, &Catalog::default()).line.as_ref(), "Can't be reached");
+    }
+
+    #[test]
+    fn a_provider_usage_cannot_read_but_whose_cli_answers_is_ready() {
+        use crate::domain::pick::CatalogProvider;
+        let mut view = known(ProviderKey::Codex, None, Vec::new());
+        view.usage = UsageView::NotConfigured { setup: jev_usage_core::ipc::Setup::AddDeepSeekKey };
+        let status = |ready: bool| Catalog {
+            pin: Default::default(),
+            providers: vec![CatalogProvider { name: "Codex".into(), ready, detail: "no login".into(), plan: Some("Plus".into()), models: Vec::new() }],
+        };
+        let row = room(&view, 0, &status(true));
+        assert_eq!((&*row.line, row.ready()), ("Plus · no usage reading", true));
+        assert_eq!(&*room(&view, 0, &status(false)).line, "No login");
+        view.usage = UsageView::Unavailable { reason: Unavailable::Offline };
+        assert!(room(&view, 0, &status(true)).ready());
+        view.usage = UsageView::Pending;
+        assert_eq!(&*room(&view, 0, &status(true)).line, "Checking…");
     }
 
     #[test]
@@ -119,6 +140,6 @@ mod tests {
                 jev_usage_core::text::LocalStamp { year: 2026, month: 1, day: 1, weekday: 0, hour: 0, minute: 0 }
             }
         }
-        assert_eq!(rooms(&snapshot, 0, &Utc).len(), 1);
+        assert_eq!(rooms(&snapshot, 0, &Utc, &Catalog::default()).len(), 1);
     }
 }

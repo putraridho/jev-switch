@@ -33,6 +33,7 @@ use super::conversation::{self, ConversationModel, Row};
 use super::frames;
 use super::constellation;
 use super::routing::{self, Look, RoutingModel};
+use super::models::{self, ModelEvent, ModelMenu, OpenSetup};
 use super::notices::{queue_list, QueueAction};
 use super::question::{QuestionEvent, QuestionView};
 use super::sessions::{Chrome, FolderChrome, FolderEvent, FolderPickerView, SessionsEvent, SessionsPanel};
@@ -41,6 +42,7 @@ use crate::application::ports::{ChatPorts, Decision, Mode as TurnMode, Preview};
 use crate::domain::attachment::{Bytes, Incoming, Limits};
 use crate::domain::composer::Activity;
 use crate::domain::permission::Waiting;
+use crate::domain::pick::Pin;
 use crate::domain::outcomes::queue_title;
 use crate::domain::question::Question;
 use crate::domain::constellation::TurnShape;
@@ -100,6 +102,12 @@ pub struct ChatScreen {
     /// The sessions list sits in a column (wide+): searching focuses it instead of opening it.
     sessions_in_column: bool,
     turn_mode: TurnMode,
+    /// What the Model chip is pinned to; the adapter keeps it between runs.
+    pin: Pin,
+    /// The Orchestrate switch.
+    orchestrate: bool,
+    /// The model picker, while it is open.
+    models: Option<Entity<ModelMenu>>,
     h24: bool,
     mode: Option<Mode>,
     focus: FocusHandle,
@@ -135,9 +143,12 @@ pub struct ChatScreen {
     /// A turn to scroll to when the rows are built (a frame opened scrolled).
     scroll_to_turn: Option<usize>,
     branch: Option<(ChangesPorts, Entity<BranchWatch>, changes::interface::block::OnOpen)>,
+    /// The working folder the Branch block was last pointed at.
+    branch_folder: std::path::PathBuf,
 }
 
 impl EventEmitter<OpenChanges> for ChatScreen {}
+impl EventEmitter<OpenSetup> for ChatScreen {}
 
 impl ChatScreen {
     /// The screen over `ports`, in `mode` (else the system's). It is made once and kept
@@ -149,6 +160,7 @@ impl ChatScreen {
         let providers = ports.room.providers();
         let warn_at = ports.room.warn_at();
         let footprint = ports.room.footprint();
+        let standing = ports.choices.standing();
         let split = PanelSplit::new(PanelSizes::default(), t, cx, |screen: &mut Self| &mut screen.split);
         Self::watch(&ports, cx);
         let mut screen = Self {
@@ -172,7 +184,10 @@ impl ChatScreen {
             split,
             overlay: None,
             sessions_in_column: false,
-            turn_mode: TurnMode::default(),
+            turn_mode: standing.mode,
+            pin: standing.pin,
+            orchestrate: standing.orchestrate,
+            models: None,
             h24: false,
             mode,
             focus: cx.focus_handle(),
@@ -189,6 +204,7 @@ impl ChatScreen {
             question: None,
             question_focused: false,
             branch: None,
+            branch_folder: std::path::PathBuf::new(),
             outline: cx.new(|cx| OutlineView::new(mode, Presentation::Rail, cx)),
             outline_sheet: cx.new(|cx| OutlineView::new(mode, Presentation::Sheet, cx)),
             turn_outline: None,
@@ -196,6 +212,8 @@ impl ChatScreen {
         };
         cx.subscribe(&screen.outline.clone(), Self::on_outline).detach();
         cx.subscribe(&screen.outline_sheet.clone(), Self::on_outline).detach();
+        screen.waiting = screen.ports.approve.waiting();
+        screen.asked = screen.ports.ask.question();
         screen.track_waiting();
         screen.summary = Rc::new(screen.usage_summary());
         screen.routing = screen.routing_model();
@@ -214,7 +232,20 @@ impl ChatScreen {
             let _ = this.update(cx, |screen, cx| screen.open_changes(cx));
         });
         self.branch = Some((ports, watch, open));
+        self.branch_folder = self.ports.folder.path();
         cx.notify();
+    }
+
+    /// Points the Branch block and the Changes sheet at the folder the session works in now,
+    /// when it moved (a folder was chosen, or another session was opened).
+    fn follow_folder(&mut self, cx: &mut Context<Self>) {
+        let path = self.ports.folder.path();
+        if path == self.branch_folder {
+            return;
+        }
+        let Some((ports, ..)) = &self.branch else { return };
+        let moved = ChangesPorts::new(Arc::clone(&ports.git), path, ports.session.clone(), Arc::clone(&ports.clock));
+        self.set_changes(moved, cx);
     }
 
     /// The Branch block, when the folder's git has been read.
@@ -249,7 +280,11 @@ impl ChatScreen {
         let chrome = Chrome::Column { width: 0.0, short: false };
         let sessions = cx.new(|cx| SessionsPanel::new(list, today, chrome, mode, window, cx));
         let open = self.transcript.head().id;
-        sessions.update(cx, |panel, cx| panel.open(open, cx));
+        let unsupported: Vec<RowAction> = RowAction::ALL.into_iter().filter(|action| !self.ports.sessions.supports(*action)).collect();
+        sessions.update(cx, |panel, cx| {
+            panel.open(open, cx);
+            panel.set_unsupported(unsupported, cx);
+        });
         cx.subscribe_in(&sessions, window, Self::on_sessions).detach();
         self.parts = Some(Parts { window: id, composer: composer.clone(), sessions: sessions.clone() });
         self.open_preview(&composer, &sessions, window, cx);
@@ -373,6 +408,8 @@ impl ChatScreen {
         cx.subscribe_in(&picker, window, |screen: &mut Self, _, event: &FolderEvent, window, cx| {
             if let FolderEvent::Use(path) = event {
                 screen.ports.folder.change(path.clone());
+                // The samples change at once; the live service tells through the feed.
+                screen.refresh(cx);
             }
             screen.close_folder(window, cx);
         })
@@ -387,6 +424,78 @@ impl ChatScreen {
         self.folder = None;
         if let Some(parts) = &self.parts {
             window.focus(&parts.composer.focus_handle(cx), cx);
+        }
+        cx.notify();
+    }
+
+    /// ↑ in an empty box: your last message goes back into it, to edit and send again.
+    pub fn recall_last(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(text) = self.transcript.turns().last().map(|turn| turn.ask.text.clone()) else { return };
+        if let Some(parts) = &self.parts {
+            parts.composer.update(cx, |composer, cx| composer.set_draft(&text, window, cx));
+        }
+    }
+
+    /// Mod U: the file dialog, to attach files.
+    pub fn attach_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(parts) = &self.parts {
+            parts.composer.update(cx, |composer, cx| composer.choose(crate::domain::attachment::MenuChoice::Upload, window, cx));
+        }
+    }
+
+    /// Ctrl C with the box not focused: stops the live turn.
+    pub fn stop_turn(&mut self, cx: &mut Context<Self>) {
+        if self.busy_key().is_some() {
+            self.ports.stop.stop(self.transcript.head().id);
+            self.refresh(cx);
+        }
+    }
+
+    /// Opens the model picker: a popover rising from the Model chip, or the sheet where the
+    /// toolbar has no chip (compact) with the mode and Orchestrate as well.
+    pub fn open_models(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.models.is_some() {
+            return;
+        }
+        let chip = self.parts.as_ref().and_then(|parts| parts.composer.read(cx).model_chip());
+        let size = window.viewport_size();
+        let chrome = match chip {
+            Some(chip) if f32::from(size.width) >= 520.0 => models::Chrome::Popover { right: f32::from(size.width - chip.right()), bottom: f32::from(size.height - chip.top()) + 8.0 },
+            _ => models::Chrome::Sheet,
+        };
+        let (rows, mode, orchestrate, theme) = (self.model_rows(), self.turn_mode, self.orchestrate, self.mode);
+        let menu = cx.new(|cx| ModelMenu::new(rows, mode, orchestrate, chrome, theme, cx));
+        cx.subscribe_in(&menu, window, Self::on_models).detach();
+        window.focus(&menu.focus_handle(cx), cx);
+        self.models = Some(menu);
+        cx.notify();
+    }
+
+    /// The picker's rows for the pin and providers now.
+    fn model_rows(&self) -> Vec<crate::domain::pick::Row> {
+        self.ports.choices.catalog().rows(&self.providers)
+    }
+
+    fn on_models(&mut self, _: &Entity<ModelMenu>, event: &ModelEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            ModelEvent::Pick(pin) => {
+                self.ports.choices.pick(pin.clone());
+                self.pin = pin.clone();
+            }
+            ModelEvent::Mode(mode) => {
+                self.turn_mode = *mode;
+                if let Some(parts) = &self.parts {
+                    parts.composer.update(cx, |composer, cx| composer.set_mode(*mode, cx));
+                }
+            }
+            ModelEvent::Orchestrate(on) => self.orchestrate = *on,
+            ModelEvent::SetUp => cx.emit(OpenSetup),
+            ModelEvent::Close => {
+                self.models = None;
+                if let Some(parts) = &self.parts {
+                    window.focus(&parts.composer.focus_handle(cx), cx);
+                }
+            }
         }
         cx.notify();
     }
@@ -455,6 +564,12 @@ impl ChatScreen {
                 }
             });
         }
+        self.follow_folder(cx);
+        self.pin = self.ports.choices.catalog().pin;
+        if let Some(menu) = &self.models {
+            let rows = self.model_rows();
+            menu.update(cx, |menu, cx| menu.set_rows(rows, cx));
+        }
         self.waiting = self.ports.approve.waiting();
         self.asked = self.ports.ask.question();
         self.track_waiting();
@@ -504,6 +619,19 @@ impl ChatScreen {
         }
     }
 
+    /// Mod B: folds the sessions column away or brings it back where it can be resized (wide+);
+    /// elsewhere opens or closes the sessions drawer.
+    pub fn toggle_side_list(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let size = window.viewport_size();
+        let layout = self.split.layout(Viewport::new(f32::from(size.width), f32::from(size.height)));
+        if layout.handles[0].is_some() {
+            self.split.toggle_fold(crate::domain::layout::Panel::Sessions, cx);
+            cx.notify();
+        } else {
+            self.show(if self.overlay == Some(Overlay::Sessions) { None } else { Some(Overlay::Sessions) }, cx);
+        }
+    }
+
     /// Opens `overlay` (or closes it with `None`).
     pub fn show(&mut self, overlay: Option<Overlay>, cx: &mut Context<Self>) {
         self.overlay = overlay;
@@ -535,11 +663,27 @@ impl ChatScreen {
                 self.refresh(cx);
             }
             ComposerEvent::Mode(mode) => self.turn_mode = *mode,
-            ComposerEvent::Attach | ComposerEvent::PickModel | ComposerEvent::Orchestrate(_) | ComposerEvent::More | ComposerEvent::Changed => {}
+            ComposerEvent::Orchestrate(on) => self.orchestrate = *on,
+            ComposerEvent::PickModel | ComposerEvent::More => self.open_models(window, cx),
+            ComposerEvent::Recall => self.recall_last(window, cx),
+            ComposerEvent::Attach | ComposerEvent::Changed => {}
         }
     }
 
-    fn on_sessions(&mut self, _: &Entity<SessionsPanel>, event: &SessionsEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_sessions(&mut self, panel: &Entity<SessionsPanel>, event: &SessionsEvent, _: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            SessionsEvent::Action(id, RowAction::Pin) => {
+                // The list flipped the pin already; the port keeps what it now says.
+                let pinned = panel.read(cx).list().get(*id).is_some_and(|session| session.pinned);
+                self.ports.sessions.pin(*id, pinned);
+                return;
+            }
+            SessionsEvent::Tagged(id, tag) => {
+                self.ports.sessions.tag(*id, tag);
+                return;
+            }
+            _ => {}
+        }
         match *event {
             SessionsEvent::Open(id) => {
                 self.ports.sessions.open(id);
@@ -553,7 +697,7 @@ impl ChatScreen {
                 self.ports.sessions.archive(id, action == RowAction::Archive);
                 self.refresh(cx);
             }
-            SessionsEvent::Action(..) | SessionsEvent::ShowArchived => {}
+            SessionsEvent::Action(..) | SessionsEvent::ShowArchived | SessionsEvent::Tagged(..) => {}
         }
     }
 
@@ -675,6 +819,8 @@ impl ChatScreen {
         ComposerModel {
             activity,
             mode: self.turn_mode,
+            pin: self.pin.clone(),
+            orchestrate: self.orchestrate,
             toolbar: layout.toolbar,
             short: layout.short,
             body: layout.body,
@@ -1016,7 +1162,7 @@ impl Render for ChatScreen {
         let row = self.split.row(&layout, sessions, conversation, rail, &t, cx);
         let (over, dropped) = (composer.clone(), composer.clone());
         accept_files(
-            div().key_context("Chat"),
+            div().key_context(super::keys::CONTEXT),
             move |paths, _, cx| over.update(cx, |c, cx| c.drag_over(paths, cx)),
             move |paths, _, cx| {
                 dropped.update(cx, |c, cx| {
@@ -1026,6 +1172,17 @@ impl Render for ChatScreen {
             },
         )
             .track_focus(&self.focus)
+            .on_action(cx.listener(|screen, _: &super::keys::AttachFiles, window, cx| screen.attach_files(window, cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::ChooseModel, window, cx| screen.open_models(window, cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::StopTurn, _, cx| screen.stop_turn(cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::EditLast, window, cx| {
+                // Only from the message box: elsewhere ↑ belongs to whatever has focus.
+                let in_box = screen.parts.as_ref().is_some_and(|parts| parts.composer.focus_handle(cx).contains_focused(window, cx));
+                let empty = screen.parts.as_ref().is_some_and(|parts| parts.composer.read(cx).draft(cx).is_empty());
+                if in_box && empty {
+                    screen.recall_last(window, cx);
+                }
+            }))
             .on_key_down(cx.listener(|screen, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "o" && event.keystroke.modifiers.secondary(cx) && screen.folder.is_none() {
                     screen.open_folder(window, cx);
@@ -1055,5 +1212,6 @@ impl Render for ChatScreen {
             .child(row)
             .children(overlay)
             .children(self.folder.clone())
+            .children(self.models.clone())
     }
 }

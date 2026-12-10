@@ -7,21 +7,21 @@
 
 use std::future::Future;
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::domain::attachment::Outgoing;
 use crate::domain::constellation::TurnShape;
 use crate::domain::permission::Waiting;
+use crate::domain::pick::{Catalog, Pin};
 use crate::domain::question::{Question, Refusal, Reply as QuestionReply};
 use crate::domain::room::{Footprint, ProviderRoom};
-use crate::domain::sessions::{Day, FolderLister, Session};
+use crate::domain::sessions::{Day, FolderLister, RowAction, Session};
 use crate::domain::transcript::{ClockTime, SessionId, Text, Transcript};
 
 /// A future that resolves when something changed: `true`, or `false` once nothing more will
 /// come.
-pub type Changed = Pin<Box<dyn Future<Output = bool> + Send>>;
+pub type Changed = std::pin::Pin<Box<dyn Future<Output = bool> + Send>>;
 
 /// The open session's conversation, as it streams.
 pub trait ConversationFeed {
@@ -40,8 +40,8 @@ pub struct Draft {
     pub text: Text,
     /// The mode it runs in.
     pub mode: Mode,
-    /// A provider you picked; `None` lets the router choose (Auto).
-    pub provider: Option<Text>,
+    /// What you pinned the turn to; Auto lets the router choose.
+    pub pin: Pin,
     /// Whether the turn may split into workers (Orchestrate).
     pub orchestrate: bool,
     /// What leaves with it, in the tray's order.
@@ -99,7 +99,7 @@ pub enum SendError {
 }
 
 /// A send's answer: the message is in the transcript (started or queued), or why not.
-pub type SendAnswer = Pin<Box<dyn Future<Output = Result<(), SendError>> + Send>>;
+pub type SendAnswer = std::pin::Pin<Box<dyn Future<Output = Result<(), SendError>> + Send>>;
 
 /// Sending a message to the open session. A message sent while a turn is live is queued.
 pub trait Sender {
@@ -143,7 +143,7 @@ pub trait Approve {
 }
 
 /// An answer to a question: sent, or why not.
-pub type QuestionAnswer = Pin<Box<dyn Future<Output = Result<(), Refusal>> + Send>>;
+pub type QuestionAnswer = std::pin::Pin<Box<dyn Future<Output = Result<(), Refusal>> + Send>>;
 
 /// Questions an MCP server asks you through the agent. They are never answered by permission
 /// rules or Auto mode.
@@ -177,6 +177,25 @@ pub trait Sessions {
         false
     }
 
+    /// Pins `session` to the top of the list or unpins it; `list` says which are pinned
+    /// afterwards. Returns false, and changes nothing, when the adapter can't (the default) or
+    /// has no such session.
+    fn pin(&self, _session: SessionId, _pinned: bool) -> bool {
+        false
+    }
+
+    /// Adds `tag` (already a valid one, see `parse_tag`) to `session`. Returns false, and
+    /// changes nothing, when the adapter can't (the default) or has no such session.
+    fn tag(&self, _session: SessionId, _tag: &str) -> bool {
+        false
+    }
+
+    /// Whether the adapter can carry out a row's `action`; the menu leaves out the ones it
+    /// can't. The default is all of them (the samples).
+    fn supports(&self, _action: RowAction) -> bool {
+        true
+    }
+
     /// Resolves at the next change of the list.
     fn changed(&self) -> Changed;
 }
@@ -204,6 +223,31 @@ pub trait Room {
     fn turn_shape(&self) -> Option<TurnShape> {
         None
     }
+}
+
+/// What the composer starts from: the choices kept between runs (`chat.json`, shared with the
+/// Tauri app).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Standing {
+    /// The model pin.
+    pub pin: Pin,
+    /// The permission mode.
+    pub mode: Mode,
+    /// Whether turns may split into workers.
+    pub orchestrate: bool,
+}
+
+/// The model pin: the providers and models to choose from, and choosing one.
+pub trait Choices {
+    /// The choices in force now.
+    fn standing(&self) -> Standing;
+
+    /// The providers, their models and the pin in force.
+    fn catalog(&self) -> Catalog;
+
+    /// Pins the next turns to `pin`; it is kept for the next run. Nothing changes when the
+    /// adapter cannot (the default).
+    fn pick(&self, _pin: Pin) {}
 }
 
 /// The folder the open session works in, and the way to pick another.
@@ -286,4 +330,6 @@ pub struct ChatPorts {
     pub sessions: Rc<dyn Sessions>,
     /// Room and footprint.
     pub room: Box<dyn Room>,
+    /// The model pin.
+    pub choices: Rc<dyn Choices>,
 }

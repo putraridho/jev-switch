@@ -43,6 +43,7 @@ pub fn session(entry: &ChatHistoryEntry, local: &dyn LocalTime) -> Session {
         pinned: entry.pinned,
         archived: entry.archived,
         from_terminal: false,
+        tags: entry.tags.iter().map(|tag| Arc::from(tag.as_str())).collect(),
     }
 }
 

@@ -16,6 +16,7 @@
 use std::f32::consts::PI;
 use std::sync::Arc;
 
+use depth::application::parallel;
 use depth::application::{Frame, Measure, Scene};
 use depth::domain::camera::Camera;
 use depth::domain::draw::{Blend, DrawList, Face, Mark, Text};
@@ -546,6 +547,8 @@ pub struct RoutingScene {
     depths: Vec<f32>,
     order: Vec<u32>,
     body_order: Vec<u32>,
+    /// The draw lists the field's extra threads fill.
+    spare: depth::application::parallel::Spare,
 }
 
 impl RoutingScene {
@@ -566,6 +569,7 @@ impl RoutingScene {
             depths: Vec::with_capacity(128),
             order: Vec::with_capacity(128),
             body_order: Vec::with_capacity(8),
+            spare: Default::default(),
         }
     }
 
@@ -668,13 +672,12 @@ impl RoutingScene {
     /// The deep field, twinkling, and (outside the planner view) the filaments from you.
     fn field(&mut self, c: &Ctx, filaments: bool, out: &mut DrawList) {
         let geo = &mut self.geo;
-        for i in 0..geo.dust.len() {
-            geo.dust.alpha[i] = geo.dust_base[i] * (0.75 + 0.25 * (c.t * 1.3 + geo.dust_tw[i]).sin()) * c.ak;
-        }
-        c.lens.render(&geo.dust, out);
+        let (base, twinkle) = (&geo.dust_base, &geo.dust_tw);
+        parallel::fill(&mut geo.dust.alpha, |i| base[i] * (0.75 + 0.25 * (c.t * 1.3 + twinkle[i]).sin()) * c.ak);
+        parallel::render(&c.lens, &geo.dust, out, &mut self.spare);
         if filaments {
             if c.ak == 1.0 {
-                c.lens.render(&geo.filaments, out);
+                parallel::render(&c.lens, &geo.filaments, out, &mut self.spare);
             } else {
                 for i in 0..geo.filaments.len() {
                     c.lens.dot(geo.filaments.at(i), geo.filaments.size[i], geo.filaments.alpha[i] * c.ak, INK, out);
@@ -983,7 +986,7 @@ fn label(c: &Ctx, m: &mut dyn Measure, out: &mut DrawList, x: f32, y: f32, name:
 pub const RAIL_HEIGHT: f32 = 250.0;
 /// The most frames a second the rail's scenes draw: they turn a few degrees a second, so
 /// 30 look the same as 120 and cost a quarter of the work.
-pub const FPS: u32 = 30;
+pub const FPS: u32 = depth::application::AMBIENT_FPS;
 
 /// The moment a still frame shows (the design's settled frame).
 pub const STILL_AT: f32 = 6.0;

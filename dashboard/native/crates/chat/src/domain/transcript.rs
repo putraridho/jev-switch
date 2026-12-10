@@ -143,6 +143,10 @@ pub enum CommandState {
         /// How long it ran.
         took: Duration,
     },
+    /// Cut short: you stopped the turn before it reported.
+    Stopped,
+    /// Never reported: the turn failed before it did, so it is not known to have run.
+    NotRun,
 }
 
 impl Command {
@@ -152,6 +156,8 @@ impl Command {
         match self.state {
             CommandState::Running => "● running".to_owned(),
             CommandState::WaitingForYou => "Waiting for you".to_owned(),
+            CommandState::Stopped => "■ stopped".to_owned(),
+            CommandState::NotRun => "– not run".to_owned(),
             CommandState::Exited { code, took } => {
                 let mark = if code == 0 { "✓" } else { "✗" };
                 // A command whose time was not reported says no time.
@@ -174,7 +180,7 @@ impl Command {
     /// The status's tone.
     pub fn tone(&self) -> Tone {
         match self.state {
-            CommandState::Running => Tone::Neutral,
+            CommandState::Running | CommandState::Stopped | CommandState::NotRun => Tone::Neutral,
             CommandState::WaitingForYou => Tone::Wait,
             CommandState::Exited { code: 0, .. } => Tone::Ok,
             CommandState::Exited { .. } => Tone::Fail,
@@ -720,8 +726,13 @@ mod tests {
         let failed = Command { state: CommandState::Exited { code: 2, took: Duration::from_secs(31) }, ..ok.clone() };
         assert_eq!(failed.status(false), "✗ exit 2 · 31s");
         assert_eq!(failed.tone(), Tone::Fail);
-        let waiting = Command { state: CommandState::WaitingForYou, ..ok };
+        let waiting = Command { state: CommandState::WaitingForYou, ..ok.clone() };
         assert_eq!((waiting.status(false).as_str(), waiting.tone()), ("Waiting for you", Tone::Wait));
+        // A command that never reported is not given an exit code it never had.
+        let cut = Command { state: CommandState::Stopped, ..ok.clone() };
+        assert_eq!((cut.status(false).as_str(), cut.tone()), ("■ stopped", Tone::Neutral));
+        let unknown = Command { state: CommandState::NotRun, ..ok };
+        assert_eq!((unknown.status(true).as_str(), unknown.tone()), ("– not run", Tone::Neutral));
     }
 
     #[test]

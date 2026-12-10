@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 use jev_chat_core::ipc::{ChatMessage, ChatRole, ChatSessionState, ChatToolCall, ChatTurnStatus};
 use jev_usage_core::text::provider_name;
 
-use super::{clock, elicit, sessions};
+use super::{catalog, clock, elicit, sessions};
+use crate::application::ports::Standing;
+use crate::domain::pick::Catalog;
 use crate::domain::permission::Waiting;
 use crate::domain::question::Question;
 use crate::domain::room::{FileChange, Footprint};
@@ -83,6 +85,10 @@ pub struct Snapshot {
     pub queue: Vec<u64>,
     /// Whether a turn runs.
     pub busy: bool,
+    /// The mode, Orchestrate switch and pin the service keeps.
+    pub standing: Standing,
+    /// The providers, their models and the pin, for the picker.
+    pub catalog: Catalog,
 }
 
 /// The first line of `text`, cut to `max` characters with an ellipsis.
@@ -275,6 +281,8 @@ pub fn snapshot(state: &ChatSessionState, stamps: &Stamps, now: Instant, home: O
         question: state.pending_elicitation.as_ref().map(elicit::question),
         queue: state.queued.iter().map(|q| q.id).collect(),
         busy: state.busy,
+        standing: catalog::standing(state.mode, &state.pin, state.orchestrate),
+        catalog: catalog::catalog(&state.pin, &state.providers, &state.models),
     }
 }
 

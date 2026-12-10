@@ -13,9 +13,10 @@ use std::time::Duration;
 use jev_usage_core::ipc::ProviderKey;
 
 use crate::application::ports::{
-    Approve, Ask, Changed, ConversationFeed, ChatPorts, Decision, Draft, Preview, QuestionAnswer, Room, WorkingFolder, SendAnswer, Sender, Sessions, Stop,
+    Approve, Ask, Changed, Choices, ConversationFeed, ChatPorts, Decision, Draft, Preview, Standing, QuestionAnswer, Room, WorkingFolder, SendAnswer, Sender, Sessions, Stop,
 };
-use crate::domain::question::{Question, Reply as QuestionReply};
+use crate::domain::pick::{Catalog, CatalogProvider, Pin};
+use crate::domain::question::{Field, Form, Kind, Question, Reply as QuestionReply};
 use crate::domain::constellation::{Family, Mark, Phase, TurnShape};
 use crate::domain::outcomes::{self, Failure};
 use crate::domain::room::{FileChange, Footprint, ProviderRoom};
@@ -69,11 +70,13 @@ pub enum ChatScenario {
     TurnsHover,
     /// "O6": the title chip's list open as a sheet.
     TurnsSheet,
+    /// "Team + MCP question": the linear server asks which team and priority.
+    Question,
 }
 
 impl ChatScenario {
     /// Every scenario with its name on the command line.
-    pub const ALL: [(Self, &'static str); 20] = [
+    pub const ALL: [(Self, &'static str); 21] = [
         (Self::Conversation, "conversation"),
         (Self::Long, "long"),
         (Self::Empty, "empty"),
@@ -94,6 +97,7 @@ impl ChatScenario {
         (Self::TurnsOpen, "turns-open"),
         (Self::TurnsHover, "turns-hover"),
         (Self::TurnsSheet, "turns-sheet"),
+        (Self::Question, "question"),
     ];
 
     /// Reads a name from [`Self::ALL`].
@@ -166,6 +170,39 @@ fn dark_mode(waiting: bool) -> Transcript {
     let reply = Reply { provider: "Claude".into(), model: "Sonnet 5.5".into(), at: at(14, 18), steps, body, state, suggestions: Vec::new() };
     let ask = Message { text: "Add a dark-mode toggle to the Settings page and explain what you changed.".into(), at: at(14, 18) };
     Transcript::with_turns(head, vec![Turn { id: TurnId(1), ask, reply: Some(reply) }])
+}
+
+/// The dark-mode turn while the linear server asks a question: the turn is live, reading done,
+/// nothing else waiting.
+fn dark_mode_asking() -> Transcript {
+    let transcript = dark_mode(true);
+    let head = transcript.head().clone();
+    let mut turn = transcript.turns()[0].clone();
+    if let Some(reply) = turn.reply.as_mut() {
+        reply.steps.truncate(2);
+    }
+    Transcript::with_turns(head, vec![turn])
+}
+
+/// The question the sample's linear server asks: which team and priority.
+fn linear_question() -> Question {
+    let field = |name: &str, title: &str, required: bool, options: &[&str], default: &str| Field {
+        name: name.into(),
+        title: title.into(),
+        description: "".into(),
+        required,
+        kind: Kind::Choice(options.iter().map(|o| (*o).into()).collect()),
+        default: default.into(),
+    };
+    Question {
+        request_id: "sample-question".into(),
+        server: "linear".into(),
+        message: "Which team and priority should the new issue get?".into(),
+        form: Form::Fields(vec![
+            field("team", "Team", true, &["Flashboard", "Gateway", "Docs"], "Flashboard"),
+            field("priority", "Priority", false, &["Urgent", "High", "Medium", "Low"], "High"),
+        ]),
+    }
 }
 
 /// The turn outline's session: the dark-mode work in eight turns (the design's `TURNS`), the
@@ -337,6 +374,7 @@ pub fn transcript(scenario: ChatScenario) -> Transcript {
         ChatScenario::Conversation => dark_mode(false),
         ChatScenario::Failed => dark_mode_failed(),
         ChatScenario::Approval | ChatScenario::ApprovalEdit => dark_mode(true),
+        ChatScenario::Question => dark_mode_asking(),
         ChatScenario::AttachMenu
         | ChatScenario::AttachTray
         | ChatScenario::AttachTrayFour
@@ -408,6 +446,7 @@ pub fn preview(scenario: ChatScenario) -> Preview {
         ChatScenario::TurnsOpen => Preview::TurnsOpen,
         ChatScenario::TurnsHover => Preview::TurnsHover,
         ChatScenario::TurnsSheet => Preview::TurnsSheet,
+        ChatScenario::Question => Preview::Question,
         _ => Preview::Live,
     }
 }
@@ -427,6 +466,7 @@ pub fn sessions() -> Vec<Session> {
         pinned: false,
         archived: false,
         from_terminal: false,
+        tags: Vec::new(),
     };
     vec![
         entry(1, "Strict review of PR 2598", "Codex", "jitera-frontend-core", 0),
@@ -448,12 +488,16 @@ pub struct DesignChat {
     folder: Rc<RefCell<PathBuf>>,
     /// The sessions the person archived, kept apart from the sample list.
     archived: Rc<RefCell<Vec<SessionId>>>,
+    /// The model pin the person chose.
+    pin: Rc<RefCell<Pin>>,
+    /// The question a server asks, until it is answered.
+    asked: Rc<RefCell<Option<Question>>>,
 }
 
 impl DesignChat {
     /// The samples, drawing `scenario`.
     pub fn new(scenario: ChatScenario) -> Self {
-        Self { transcript: Rc::new(RefCell::new(Arc::new(transcript(scenario)))), preview: preview(scenario), folder: Rc::new(RefCell::new(PathBuf::from(SAMPLE_FOLDER))), archived: Rc::default() }
+        Self { transcript: Rc::new(RefCell::new(Arc::new(transcript(scenario)))), preview: preview(scenario), folder: Rc::new(RefCell::new(PathBuf::from(SAMPLE_FOLDER))), archived: Rc::default(), pin: Rc::default(), asked: Rc::new(RefCell::new((scenario == ChatScenario::Question).then(linear_question))) }
     }
 
     fn change(&self, edit: impl FnOnce(&mut Transcript)) {
@@ -475,7 +519,39 @@ impl DesignChat {
             ask: Rc::new(self.clone()),
             sessions: Rc::new(self.clone()),
             room: Box::new(self.clone()),
+            choices: Rc::new(self.clone()),
         }
+    }
+}
+
+impl Choices for DesignChat {
+    fn standing(&self) -> Standing {
+        Standing { pin: self.pin.borrow().clone(), ..Standing::default() }
+    }
+
+    /// The design's pickers frame: three providers with room, two that are not ready.
+    fn catalog(&self) -> Catalog {
+        let provider = |name: &str, ready: bool, detail: &str, models: &[&str]| CatalogProvider {
+            name: name.into(),
+            ready,
+            detail: detail.into(),
+            plan: None,
+            models: models.iter().map(|m| (*m).into()).collect(),
+        };
+        Catalog {
+            pin: self.pin.borrow().clone(),
+            providers: vec![
+                provider("Claude", true, "ready", &["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]),
+                provider("Codex", true, "ready", &["gpt-6.1-sol", "gpt-6.1-terra"]),
+                provider("Antigravity", true, "ready", &["gemini-4-hydrogen"]),
+                provider("DeepSeek", false, "no API key", &["deepseek-chat"]),
+                provider("Grok", false, "not installed", &["grok-5"]),
+            ],
+        }
+    }
+
+    fn pick(&self, pin: Pin) {
+        *self.pin.borrow_mut() = pin;
     }
 }
 
@@ -587,12 +663,14 @@ impl Approve for DesignChat {
 }
 
 impl Ask for DesignChat {
-    /// The samples hold no question.
+    /// The question the scenario asks, until it is answered.
     fn question(&self) -> Option<Question> {
-        None
+        self.asked.borrow().clone()
     }
 
+    /// Any answer settles the sample's question, as the real service would.
     fn answer(&self, _: &Question, _: QuestionReply) -> QuestionAnswer {
+        self.asked.borrow_mut().take();
         Box::pin(std::future::ready(Ok(())))
     }
 }
@@ -659,12 +737,33 @@ mod tests {
         assert!(chat.transcript().live().and_then(|t| t.reply.as_ref()).and_then(Reply::waiting_command).is_none());
         chat.stop(DARK_MODE);
         assert!(!chat.transcript().is_live());
-        let draft = Draft { text: "Thanks".into(), mode: Mode::Edit, provider: None, orchestrate: false, attachments: Vec::new() };
+        let draft = Draft { text: "Thanks".into(), mode: Mode::Edit, pin: Pin::Auto, orchestrate: false, attachments: Vec::new() };
         // The fixture sends at once; its answer needs no waiting for.
         drop(chat.send(DARK_MODE, draft));
         assert_eq!(chat.transcript().turns().len(), 2);
         assert_eq!(chat.create(), NEW);
         assert!(chat.transcript().is_empty());
+    }
+
+    #[test]
+    fn the_question_scenario_asks_until_it_is_answered() {
+        let chat = DesignChat::new(ChatScenario::Question);
+        let asked = chat.question().expect("a question");
+        assert_eq!(&*asked.server, "linear");
+        assert!(chat.transcript().is_live());
+        drop(chat.answer(&asked, QuestionReply::Decline));
+        assert!(chat.question().is_none());
+        assert!(DesignChat::new(ChatScenario::Conversation).question().is_none());
+        assert_eq!(ChatScenario::parse("question"), Some(ChatScenario::Question));
+    }
+
+    #[test]
+    fn the_pin_the_person_picks_is_kept() {
+        let chat = DesignChat::new(ChatScenario::Conversation);
+        assert_eq!(chat.catalog().pin, Pin::Auto);
+        chat.pick(Pin::Provider("Codex".into()));
+        assert_eq!(chat.standing().pin, Pin::Provider("Codex".into()));
+        assert!(chat.catalog().rows(&[]).iter().any(|row| row.selected && &*row.title == "Codex"));
     }
 
     #[test]

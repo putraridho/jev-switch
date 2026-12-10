@@ -41,11 +41,13 @@ pub struct Feeds {
     pub listing_tx: Arc<watch::Sender<Arc<Listing>>>,
 }
 
-/// Reads the saved sessions again and publishes them.
+/// Reads the saved sessions again, the archived ones too (the list marks them `archived`),
+/// and publishes them.
 pub async fn relist(service: &ChatServiceHandle, local: &dyn LocalTime, tx: &watch::Sender<Arc<Listing>>) {
-    let page = service.history(None, None, HISTORY_PAGE_MAX, false).await;
-    let sessions = page.entries.iter().map(|entry| sessions::session(entry, local)).collect();
-    tx.send_replace(Arc::new(Listing { sessions, paths: Paths::of(&page.entries) }));
+    let (saved, archived) = tokio::join!(service.history(None, None, HISTORY_PAGE_MAX, false), service.history(None, None, HISTORY_PAGE_MAX, true));
+    let entries: Vec<_> = saved.entries.into_iter().chain(archived.entries).collect();
+    let sessions = entries.iter().map(|entry| sessions::session(entry, local)).collect();
+    tx.send_replace(Arc::new(Listing { sessions, paths: Paths::of(&entries) }));
 }
 
 /// What makes the sessions list worth fetching again: the open chat's session, its title, or

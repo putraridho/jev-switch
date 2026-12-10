@@ -59,6 +59,16 @@ impl Activity {
     }
 }
 
+/// ↑ in an empty box (no text, nothing attached) brings your last message back to edit.
+pub fn recalls(blank: bool, attachments: bool) -> bool {
+    blank && !attachments
+}
+
+/// Ctrl C stops the live turn, as in a terminal, unless some text is selected (then it copies).
+pub fn ctrl_c_stops(activity: Activity, selection: bool) -> bool {
+    activity.busy() && !selection
+}
+
 /// The empty box's words while nothing runs, where there is room for the drop hint.
 pub const PLACEHOLDER: &str = "Ask, edit or run checks. Drop or paste files to attach.";
 /// The empty box's words where there is no room for the drop hint (compact, two-row toolbar).
@@ -107,11 +117,6 @@ pub fn placeholder(activity: Activity, toolbar: Toolbar) -> Cow<'static, str> {
     }
 }
 
-/// The model chip's value: the provider you picked, else Auto.
-pub fn model_value(picked: Option<&str>) -> &str {
-    picked.unwrap_or(AUTO)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,13 +135,23 @@ mod tests {
     }
 
     #[test]
+    fn up_recalls_only_in_an_empty_box_and_ctrl_c_stops_only_a_live_turn_with_nothing_selected() {
+        assert!(recalls(true, false));
+        assert!(!recalls(false, false));
+        assert!(!recalls(true, true));
+        let live = Activity::Working(ProviderKey::Claude);
+        assert!(ctrl_c_stops(live, false));
+        assert!(!ctrl_c_stops(live, true));
+        assert!(!ctrl_c_stops(Activity::Ready, false));
+        assert!(!ctrl_c_stops(Activity::Starting, false));
+    }
+
+    #[test]
     fn the_empty_box_says_what_happens() {
         assert_eq!(placeholder(Activity::Ready, Toolbar::Full), PLACEHOLDER);
         assert_eq!(placeholder(Activity::Ready, Toolbar::Wrap), PLACEHOLDER_SHORT);
         assert_eq!(placeholder(Activity::Ready, Toolbar::Menu), PLACEHOLDER_SHORT);
         assert_eq!(placeholder(Activity::Starting, Toolbar::Full), "Starting the agent…");
         assert_eq!(placeholder(Activity::Working(ProviderKey::Codex), Toolbar::Menu), "Codex is working. You can write the next message.");
-        assert_eq!(model_value(None), "Auto");
-        assert_eq!(model_value(Some("Sonnet 5.5")), "Sonnet 5.5");
     }
 }

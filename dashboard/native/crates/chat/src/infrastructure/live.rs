@@ -8,6 +8,7 @@
 //! runs on that runtime and answers through a future or comes back through the feed. The
 //! service's wire types stay in this module: only domain values leave it.
 
+mod catalog;
 mod choices;
 mod clock;
 mod drain;
@@ -21,26 +22,27 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use jev_chat_core::ipc::{ChatMode, ChatPin, ChatSessionMark};
+use jev_chat_core::ipc::ChatSessionMark;
 use jev_chat_io::service::{default_workspace, ChatServiceHandle};
 use jev_usage_core::ipc::CommandError;
 use jev_usage_core::port::SourceId;
-use jev_usage_core::provider::ProviderKey;
-use jev_usage_core::text::{provider_name, LocalTime};
+use jev_usage_core::text::LocalTime;
 use jev_usage_io::localtime::SystemLocalTime;
 use tokio::sync::{mpsc, watch};
 
 use self::drain::{Feeds, Listing};
 use self::map::Snapshot;
 use crate::application::ports::{
-    Approve, Ask, ChatPorts, Changed, ConversationFeed, Decision, Draft, Mode, Preview, QuestionAnswer, Room, SendAnswer, SendError, Sender, Sessions, Stop,
+    Approve, Ask, ChatPorts, Changed, Choices, Standing, ConversationFeed, Decision, Draft, Preview, QuestionAnswer, Room, SendAnswer, SendError, Sender, Sessions, Stop,
     WorkingFolder,
 };
 use crate::domain::attachment::Source;
+use crate::domain::constellation::TurnShape;
 use crate::domain::permission::Waiting;
+use crate::domain::pick::{Catalog, Pin};
 use crate::domain::question::{Question, Refusal, Reply as QuestionReply};
 use crate::domain::room::{Footprint, ProviderRoom};
-use crate::domain::sessions::{Day, FolderLister, Session, SessionId};
+use crate::domain::sessions::{Day, FolderLister, RowAction, Session, SessionId};
 use crate::domain::transcript::{Text, Transcript};
 use crate::infrastructure::folders::DiskFolders;
 
@@ -53,21 +55,6 @@ fn send_error(error: CommandError) -> SendError {
         CommandError::Busy => SendError::Refused("Too many messages are waiting. Wait for the turn to finish.".into()),
         CommandError::NotEnabled | CommandError::StoreUnavailable | CommandError::Io | CommandError::Internal => SendError::Offline,
     }
-}
-
-/// The service's word for a mode.
-fn chat_mode(mode: Mode) -> ChatMode {
-    match mode {
-        Mode::Ask => ChatMode::Ask,
-        Mode::Edit => ChatMode::Edit,
-        Mode::Plan => ChatMode::Plan,
-        Mode::Auto => ChatMode::Auto,
-    }
-}
-
-/// The provider a name in the composer picks.
-fn provider_key(name: &str) -> Option<ProviderKey> {
-    ProviderKey::ALL.into_iter().find(|key| provider_name(*key).eq_ignore_ascii_case(name))
 }
 
 /// Chat, live. Clones share one service and one feed; each clone keeps its own place in the
@@ -132,6 +119,7 @@ impl LiveChat {
             ask: Rc::new(self.clone()),
             sessions: Rc::new(self.clone()),
             room: Box::new(self.clone()),
+            choices: Rc::new(self.clone()),
         }
     }
 
@@ -183,10 +171,10 @@ impl Sender for LiveChat {
                     None => {}
                 }
             }
-            service.set_mode(chat_mode(draft.mode)).await?;
+            service.set_mode(catalog::chat_mode(draft.mode)).await?;
             service.set_orchestrate(draft.orchestrate).await?;
-            if let Some(key) = draft.provider.as_deref().and_then(provider_key) {
-                service.set_pin(ChatPin::Provider { provider: key }).await?;
+            if let Some(pin) = catalog::chat_pin(&draft.pin) {
+                service.set_pin(pin).await?;
             }
             service.send_prompt(draft.text.to_string(), paths).await.map(|_| ())
         });
@@ -212,6 +200,21 @@ impl Sender for LiveChat {
 }
 
 impl LiveChat {
+    /// Applies `mark` to the saved session `session` off the UI thread, then reads the list
+    /// again. False when the list does not hold it (an unsaved chat).
+    fn mark(&self, session: SessionId, mark: ChatSessionMark) -> bool {
+        let Some(path) = self.listed().paths.get(session).map(str::to_owned) else {
+            return false;
+        };
+        let (service, local, tx) = (self.service.clone(), Arc::clone(&self.local), Arc::clone(&self.listed));
+        self.runtime.spawn(async move {
+            if service.mark_session(path, mark).await.is_ok() {
+                drain::relist(&service, &*local, &tx).await;
+            }
+        });
+        true
+    }
+
     /// The service's id for the queued message at `position` (1 is next).
     fn queued_id(&self, position: usize) -> Option<u64> {
         position.checked_sub(1).and_then(|index| self.now().queue.get(index).copied())
@@ -288,16 +291,24 @@ impl Sessions for LiveChat {
     /// Archives or restores the saved session `session` in the store the terminal's
     /// `/sessions` shares, then reads the list again.
     fn archive(&self, session: SessionId, archived: bool) -> bool {
-        let Some(path) = self.listed().paths.get(session).map(str::to_owned) else {
-            return false;
-        };
-        let (service, local, tx) = (self.service.clone(), Arc::clone(&self.local), Arc::clone(&self.listed));
-        self.runtime.spawn(async move {
-            if service.mark_session(path, ChatSessionMark::Archive { on: archived }).await.is_ok() {
-                drain::relist(&service, &*local, &tx).await;
-            }
-        });
-        true
+        self.mark(session, ChatSessionMark::Archive { on: archived })
+    }
+
+    /// Pins or unpins the saved session `session` in the same store.
+    fn pin(&self, session: SessionId, pinned: bool) -> bool {
+        self.mark(session, ChatSessionMark::Pin { on: pinned })
+    }
+
+    /// Tags the saved session `session`, as `/sessions tag` does.
+    fn tag(&self, session: SessionId, tag: &str) -> bool {
+        self.mark(session, ChatSessionMark::Tag { tag: tag.to_owned() })
+    }
+
+    /// The store keeps no titles apart from the one the agent wrote, and the service has no
+    /// way to rename a saved session (the Tauri app has none either); exporting is the
+    /// terminal's `/sessions export`.
+    fn supports(&self, action: RowAction) -> bool {
+        !matches!(action, RowAction::Rename | RowAction::Export)
     }
 
     fn changed(&self) -> Changed {
@@ -331,7 +342,7 @@ impl WorkingFolder for LiveChat {
 impl Room for LiveChat {
     fn providers(&self) -> Vec<ProviderRoom> {
         match self.usage.shared_snapshot() {
-            Some(snapshot) => room::rooms(&snapshot, clock::now_millis(), &*self.local),
+            Some(snapshot) => room::rooms(&snapshot, clock::now_millis(), &*self.local, &self.now().catalog),
             None => Vec::new(),
         }
     }
@@ -347,5 +358,34 @@ impl Room for LiveChat {
 
     fn recent_turns(&self) -> Vec<Text> {
         self.now().recent.clone()
+    }
+
+    /// The last turn that has a reply, drawn from its steps.
+    fn turn_shape(&self) -> Option<TurnShape> {
+        let snapshot = self.now();
+        let reply = snapshot.transcript.turns().iter().rev().find_map(|turn| turn.reply.as_ref())?;
+        TurnShape::of(reply)
+    }
+}
+
+impl Choices for LiveChat {
+    fn standing(&self) -> Standing {
+        self.now().standing.clone()
+    }
+
+    fn catalog(&self) -> Catalog {
+        self.now().catalog.clone()
+    }
+
+    /// Pins the service, which keeps it in `chat.json`; a turn already running keeps the pin
+    /// it started with.
+    fn pick(&self, pin: Pin) {
+        let Some(wire) = catalog::chat_pin(&pin) else {
+            return;
+        };
+        let service = self.service.clone();
+        self.runtime.spawn(async move {
+            let _ = service.set_pin(wire).await;
+        });
     }
 }

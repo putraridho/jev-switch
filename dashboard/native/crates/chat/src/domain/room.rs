@@ -1,6 +1,7 @@
 //! Room and footprint: how much room each provider has (the rail's providers, the welcome's
 //! "are ready"), and what a session has changed and spent (the rail's last section).
 
+use super::pick::CatalogProvider;
 use super::transcript::Text;
 
 /// One provider's room, as the rail lists it.
@@ -19,6 +20,29 @@ impl ProviderRoom {
     pub fn ready(&self) -> bool {
         self.used.is_some_and(|used| used < 100)
     }
+}
+
+/// What a ready provider with no usage reading adds to its plan.
+pub const NO_READING: &str = "no usage reading";
+
+/// The row for a provider usage has no reading of (not set up there, or not reachable),
+/// using what the chat service says of its CLI: ready, it can take a turn (with nothing to
+/// fill in its bar); not ready, the service's reason; with no status at all, `unread` as
+/// usage worded it.
+pub fn without_reading(name: &str, status: Option<&CatalogProvider>, unread: &str) -> ProviderRoom {
+    let Some(status) = status else {
+        return ProviderRoom { name: name.into(), line: unread.into(), used: None };
+    };
+    if status.ready {
+        let line = [status.plan.as_deref().unwrap_or("Ready"), NO_READING].join(" · ");
+        return ProviderRoom { name: name.into(), line: line.into(), used: Some(0) };
+    }
+    let mut reason = status.detail.trim().to_owned();
+    if let Some(first) = reason.get(..1) {
+        reason = first.to_uppercase() + &reason[1..];
+    }
+    let line = if reason.is_empty() { unread.to_owned() } else { reason };
+    ProviderRoom { name: name.into(), line: line.into(), used: None }
 }
 
 /// A provider's name in the medium strip's 56 px: up to seven letters, else six and a dot
@@ -79,6 +103,24 @@ mod tests {
         let row = |name: &str, used: Option<u8>| ProviderRoom { name: name.into(), line: "".into(), used };
         let rows = [row("Claude", Some(64)), row("Full", Some(100)), row("DeepSeek", None), row("Codex", Some(0))];
         assert_eq!(ready(&rows), ["Claude", "Codex"]);
+    }
+
+    #[test]
+    fn a_provider_without_a_reading_follows_what_its_cli_says() {
+        let status = |ready: bool, detail: &str, plan: Option<&str>| CatalogProvider {
+            name: "Codex".into(),
+            ready,
+            detail: detail.into(),
+            plan: plan.map(Into::into),
+            models: Vec::new(),
+        };
+        let ready = without_reading("Codex", Some(&status(true, "ready", Some("Plus"))), "Not signed in");
+        assert_eq!((&*ready.line, ready.used, ready.ready()), ("Plus · no usage reading", Some(0), true));
+        assert_eq!(&*without_reading("Codex", Some(&status(true, "", None)), "x").line, "Ready · no usage reading");
+        let not = without_reading("Codex", Some(&status(false, "no API key", None)), "Not signed in");
+        assert_eq!((&*not.line, not.used), ("No API key", None));
+        assert_eq!(&*without_reading("Codex", Some(&status(false, " ", None)), "Not signed in").line, "Not signed in");
+        assert_eq!(&*without_reading("Codex", None, "Not signed in").line, "Not signed in");
     }
 
     #[test]

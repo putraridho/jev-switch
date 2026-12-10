@@ -23,13 +23,17 @@ use waffle::theme::face;
 use waffle::{Mode, Waffle};
 
 use crate::domain::sessions::{
-    expand_tilde, tilde, Day, FolderLister, FolderPicker, Group, ListView, Query, RowAction, Session,
+    expand_tilde, parse_tag, tilde, Day, FolderLister, FolderPicker, Group, ListView, Query, RowAction, Session, TagError,
     SessionId, SessionList, Ticket, CLEAR_SEARCH, FOLDER_NOTE, FOLDER_TITLE, NO_FOLDERS, NO_MATCH, SEARCH_PLACEHOLDER,
     UP_ONE, USE_FOLDER,
 };
 
 /// The line height the design's rows inherit where they set none (the canvas page's 1.5).
 const NORMAL_LINE: f32 = 1.5;
+
+/// The tag field's placeholder, and its help line.
+const TAG_PLACEHOLDER: &str = "One word";
+const TAG_HELP: &str = "Enter to tag · Esc to cancel";
 
 /// The width of the drawer's and the sheet's row menu.
 const MENU_W: f32 = 176.0;
@@ -136,7 +140,7 @@ pub enum Chrome {
 }
 
 /// What the list tells the screen.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SessionsEvent {
     /// A session was chosen; it is open in the list already.
     Open(SessionId),
@@ -149,6 +153,8 @@ pub enum SessionsEvent {
     Action(SessionId, RowAction),
     /// "Archived · 14" or "Back to sessions" was pressed: the list switched itself.
     ShowArchived,
+    /// A tag was typed for a session and is on it in the list already; the screen stores it.
+    Tagged(SessionId, Arc<str>),
 }
 
 /// A row's words, made once per change of the sessions.
@@ -186,6 +192,12 @@ pub struct SessionsPanel {
     view: ListView,
     rows: Vec<RowText>,
     menu: Option<SessionId>,
+    /// The actions the row menu leaves out (the adapter can't do them).
+    unsupported: Vec<RowAction>,
+    /// The field a tag is typed in.
+    prompt: Entity<TextField>,
+    /// The session being tagged, and what is wrong with what was typed.
+    tagging: Option<(SessionId, Option<TagError>)>,
 }
 
 impl EventEmitter<SessionsEvent> for SessionsPanel {}
@@ -209,6 +221,8 @@ impl SessionsPanel {
     ) -> Self {
         let field = cx.new(|cx| TextField::new(SEARCH_PLACEHOLDER, mode, cx));
         cx.subscribe_in(&field, window, Self::on_field).detach();
+        let prompt = cx.new(|cx| TextField::new(TAG_PLACEHOLDER, mode, cx));
+        cx.subscribe_in(&prompt, window, Self::on_prompt).detach();
         let mut panel = Self {
             list: SessionList::new(sessions),
             today,
@@ -220,6 +234,9 @@ impl SessionsPanel {
             view: ListView::default(),
             rows: Vec::new(),
             menu: None,
+            unsupported: Vec::new(),
+            prompt,
+            tagging: None,
         };
         panel.rebuild(true);
         panel
@@ -244,6 +261,14 @@ impl SessionsPanel {
         self.load = Load::Ready;
         self.rebuild(true);
         cx.notify();
+    }
+
+    /// Leaves `actions` out of the row menu: the adapter can't carry them out.
+    pub fn set_unsupported(&mut self, actions: Vec<RowAction>, cx: &mut Context<Self>) {
+        if self.unsupported != actions {
+            self.unsupported = actions;
+            cx.notify();
+        }
     }
 
     /// Frames the list (the screen's layout changed class).
@@ -325,6 +350,36 @@ impl SessionsPanel {
         }
     }
 
+    /// Enter tags the session; Esc and an empty Esc give up; typing clears a complaint.
+    fn on_prompt(&mut self, field: &Entity<TextField>, event: &FieldEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((id, _)) = self.tagging else { return };
+        match event {
+            FieldEvent::Changed => {
+                self.tagging = Some((id, None));
+                cx.notify();
+            }
+            FieldEvent::Submit => match parse_tag(field.read(cx).text()) {
+                Ok(tag) => {
+                    self.list.tag(id, &tag);
+                    self.tagging = None;
+                    self.rebuild(true);
+                    window.focus(&self.field.focus_handle(cx), cx);
+                    cx.emit(SessionsEvent::Tagged(id, Arc::from(tag)));
+                    cx.notify();
+                }
+                Err(error) => {
+                    self.tagging = Some((id, Some(error)));
+                    cx.notify();
+                }
+            },
+            FieldEvent::Escape => {
+                self.tagging = None;
+                window.focus(&self.field.focus_handle(cx), cx);
+                cx.notify();
+            }
+        }
+    }
+
     fn choose(&mut self, id: SessionId, cx: &mut Context<Self>) {
         if self.list.open(id) {
             self.menu = None;
@@ -333,12 +388,18 @@ impl SessionsPanel {
         }
     }
 
-    fn act(&mut self, id: SessionId, action: RowAction, cx: &mut Context<Self>) {
+    fn act(&mut self, id: SessionId, action: RowAction, window: &mut Window, cx: &mut Context<Self>) {
         let changed = match action {
             RowAction::Pin => self.list.toggle_pin(id),
             RowAction::Archive => self.list.archive(id),
             RowAction::Unarchive => self.list.unarchive(id),
-            RowAction::Rename | RowAction::Tag | RowAction::Export => false,
+            RowAction::Tag => {
+                self.tagging = Some((id, None));
+                self.prompt.update(cx, |field, cx| field.set_text("", window, cx));
+                window.focus(&self.prompt.focus_handle(cx), cx);
+                false
+            }
+            RowAction::Rename | RowAction::Export => false,
         };
         if changed {
             self.rebuild(false);
@@ -359,6 +420,9 @@ impl SessionsPanel {
     /// The search box: h 32, r 6; a rule border at rest, ink once focused or typed in; the
     /// hint at rest, ✕ once typed in.
     fn search_box(&self, pad_x: f32, window: &Window, t: &Waffle, cx: &mut Context<Self>) -> Div {
+        if let Some((id, error)) = self.tagging {
+            return self.tag_box(id, error, pad_x, t, cx);
+        }
         let field = self.field.clone();
         let focused = field.focus_handle(cx).is_focused(window);
         let empty = field.read(cx).text().is_empty();
@@ -390,6 +454,37 @@ impl SessionsPanel {
             .child(search_glyph(if empty { t.faint } else { t.muted }))
             .child(field)
             .child(end)
+    }
+
+    /// The box a tag is typed in, in the search box's place: its title over it, what is wrong
+    /// under it.
+    fn tag_box(&self, id: SessionId, error: Option<TagError>, pad_x: f32, t: &Waffle, cx: &mut Context<Self>) -> Div {
+        let field = self.prompt.clone();
+        field.update(cx, |f, _| f.set_mode(Some(t.mode)));
+        let title = self.list.get(id).map(|s| s.display_title().into_owned()).unwrap_or_default();
+        let note = error.map_or(TAG_HELP, TagError::message);
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap(px(4.0))
+            .child(div().min_w_0().truncate().text_size(px(12.0)).line_height(px(16.0)).text_color(t.muted).child(SharedString::from(format!("Tag “{title}”"))))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .h(px(32.0))
+                    .px(px(pad_x))
+                    .rounded(px(6.0))
+                    .border_1()
+                    .border_color(if error.is_some() { t.alert } else { t.ink })
+                    .text_size(px(13.0))
+                    .line_height(px(18.0))
+                    .child(div().flex_none().text_color(t.muted).child("#"))
+                    .child(field),
+            )
+            .child(div().text_size(px(12.0)).line_height(px(16.0)).text_color(if error.is_some() { t.alert } else { t.faint }).child(note))
     }
 
     /// A group's heading: 12 px caps, tracked, faint.
@@ -489,7 +584,7 @@ impl SessionsPanel {
     /// A row's menu: Pin, Rename…, Tag…, Export as Markdown, Archive, with their keys.
     fn row_menu(&self, id: SessionId, pinned: bool, archived: bool, t: &Waffle, cx: &mut Context<Self>) -> impl IntoElement {
         let hover = t.chip;
-        let rows = RowAction::menu(archived).iter().map(|&action| {
+        let rows = RowAction::menu(archived).iter().filter(|action| !self.unsupported.contains(action)).map(|&action| {
             div()
                 .id(SharedString::from(format!("session-menu-{action:?}")))
                 .flex()
@@ -503,7 +598,7 @@ impl SessionsPanel {
                 .hover(move |s| s.bg(hover))
                 .child(action.label(pinned))
                 .children(action.hint().map(|k| div().text_size(px(11.0)).text_color(t.muted).child(k)))
-                .on_click(cx.listener(move |panel, _: &ClickEvent, _, cx| panel.act(id, action, cx)))
+                .on_click(cx.listener(move |panel, _: &ClickEvent, window, cx| panel.act(id, action, window, cx)))
                 .into_any_element()
         });
         let card = div()
@@ -1105,6 +1200,7 @@ mod preview {
             pinned: false,
             archived: false,
             from_terminal: false,
+            tags: Vec::new(),
         }
     }
 

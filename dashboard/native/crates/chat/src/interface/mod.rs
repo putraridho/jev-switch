@@ -7,6 +7,8 @@ pub mod composer;
 pub mod constellation;
 pub mod conversation;
 pub mod frames;
+pub mod keys;
+pub mod models;
 pub mod notices;
 pub mod outline;
 pub mod question;

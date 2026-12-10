@@ -40,10 +40,10 @@ pub enum Ending {
     Live,
     /// The turn answered: a call that never reported passed.
     Answered,
-    /// You stopped the turn: a call that never reported was cut short (exit 130, as a
-    /// terminal shows an interrupted command).
+    /// You stopped the turn: a call that never reported was cut short (shown as
+    /// stopped, with no exit code it never had).
     Stopped,
-    /// The provider failed: a call that never reported did not pass.
+    /// The provider failed: a call that never reported is not known to have run.
     Failed,
 }
 
@@ -188,8 +188,8 @@ fn command(call: &ToolCall, ending: Ending) -> Step {
         None => match ending {
             Ending::Live => CommandState::Running,
             Ending::Answered => CommandState::Exited { code: 0, took: Duration::ZERO },
-            Ending::Stopped => CommandState::Exited { code: 130, took: Duration::ZERO },
-            Ending::Failed => CommandState::Exited { code: 1, took: Duration::ZERO },
+            Ending::Stopped => CommandState::Stopped,
+            Ending::Failed => CommandState::NotRun,
         },
     };
     Step::Run(Command { line: line.into(), state })
@@ -269,8 +269,8 @@ mod tests {
         let done = steps(&[call("Bash pnpm build", None)], Ending::Answered);
         assert!(matches!(&done[0], Step::Run(Command { state: CommandState::Exited { code: 0, .. }, .. })));
         // A stopped or failed turn does not pass what never reported.
-        assert!(matches!(&steps(&[call("Bash sleep 300", None)], Ending::Stopped)[0], Step::Run(Command { state: CommandState::Exited { code: 130, .. }, .. })));
-        assert!(matches!(&steps(&[call("Bash x", None)], Ending::Failed)[0], Step::Run(Command { state: CommandState::Exited { code: 1, .. }, .. })));
+        assert!(matches!(&steps(&[call("Bash sleep 300", None)], Ending::Stopped)[0], Step::Run(Command { state: CommandState::Stopped, .. })));
+        assert!(matches!(&steps(&[call("Bash x", None)], Ending::Failed)[0], Step::Run(Command { state: CommandState::NotRun, .. })));
     }
 
     #[test]

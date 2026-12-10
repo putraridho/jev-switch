@@ -26,6 +26,7 @@ use super::attach::{attach_menu, drop_target, menu_above, AttachTray, MenuModel,
 use crate::domain::attachment::{Bytes, Incoming, Limits, MenuChoice, Tray};
 use crate::domain::composer::{self, Action, Activity};
 use crate::domain::layout::Toolbar;
+use crate::domain::pick::Pin;
 use crate::domain::transcript::Text;
 use crate::infrastructure::attachments::{DiskReader, IMAGE_READERS};
 
@@ -46,8 +47,8 @@ pub struct ComposerModel {
     pub activity: Activity,
     /// The mode the next turn runs in.
     pub mode: Mode,
-    /// The provider you picked for the model chip; `None`: Auto.
-    pub provider: Option<Text>,
+    /// What the model chip is pinned to.
+    pub pin: Pin,
     /// The turn may split into workers.
     pub orchestrate: bool,
     /// The toolbar for the composer's width (`ChatLayout::toolbar`).
@@ -71,7 +72,7 @@ impl Default for ComposerModel {
         Self {
             activity: Activity::Ready,
             mode: Mode::default(),
-            provider: None,
+            pin: Pin::Auto,
             orchestrate: false,
             toolbar: Toolbar::Full,
             short: false,
@@ -102,6 +103,8 @@ pub enum ComposerEvent {
     Orchestrate(bool),
     /// Open the compact toolbar's menu (⋯: Model, Orchestrate).
     More,
+    /// ↑ in an empty box: bring the last message back to edit.
+    Recall,
     /// The draft changed (to keep it with the session).
     Changed,
 }
@@ -115,7 +118,10 @@ pub struct Composer {
     incoming: Option<Incoming>,
     sent: Option<SentModel>,
     theme: Option<Theme>,
+    /// Where the Model chip was last drawn, for the picker that rises from it.
+    chip: Rc<std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
     _area_events: Subscription,
+    _keys: Subscription,
     _tray_events: Subscription,
 }
 
@@ -156,7 +162,28 @@ impl Composer {
             tray
         });
         let tray_events = cx.subscribe(&tray, |composer: &mut Self, _, TrayEvent::Changed, cx| composer.tray_changed(cx));
-        Self { area, model, tray, menu: None, incoming: None, sent: None, theme, _area_events: events, _tray_events: tray_events }
+        let this = cx.weak_entity();
+        let keys = cx.intercept_keystrokes(move |event, window, cx| {
+            let taken = this.update(cx, |composer, cx| composer.intercepted(&event.keystroke, window, cx));
+            if taken.unwrap_or(false) {
+                cx.stop_propagation();
+            }
+        });
+        Self { area, model, tray, menu: None, incoming: None, sent: None, theme, chip: Rc::default(), _area_events: events, _tray_events: tray_events, _keys: keys }
+    }
+
+    /// Where the Model chip is in the window, once it has been drawn (it is not at the
+    /// narrowest toolbar).
+    pub fn model_chip(&self) -> Option<gpui::Bounds<gpui::Pixels>> {
+        self.chip.get()
+    }
+
+    /// The mode the next turn runs in, as the screen chose it elsewhere.
+    pub fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
+        if self.model.mode != mode {
+            self.model.mode = mode;
+            cx.notify();
+        }
     }
 
     /// What it shows now.
@@ -322,6 +349,25 @@ impl Composer {
         &self.tray
     }
 
+    /// The keys the box answers before its text area's own bindings (the area binds ↑ and
+    /// Ctrl C itself, and a binding is dispatched before any key listener, so these come from
+    /// the app's keystroke interceptor): ↑ in an empty box recalls the last message, and
+    /// Ctrl C stops a live turn when no text is selected. True when the key was taken.
+    fn intercepted(&mut self, keystroke: &gpui::Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let (key, modifiers) = (keystroke.key.as_str(), keystroke.modifiers);
+        if self.menu.is_some() || !self.area.focus_handle(cx).is_focused(window) {
+            return false;
+        }
+        if key == "up" && !modifiers.modified() && composer::recalls(self.area.read(cx).is_blank(), self.model.attachments) {
+            cx.emit(ComposerEvent::Recall);
+        } else if key == "c" && modifiers.control && !modifiers.shift && !modifiers.alt && composer::ctrl_c_stops(self.model.activity, self.area.read(cx).has_selection()) {
+            cx.emit(ComposerEvent::Stop);
+        } else {
+            return false;
+        }
+        true
+    }
+
     /// The menu's keys while it is open: arrows move, Enter chooses, Esc closes.
     fn menu_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(menu) = self.menu.as_mut() else { return };
@@ -380,7 +426,7 @@ impl Composer {
         let draft = Draft {
             text: Text::from(text.trim_end()),
             mode: self.model.mode,
-            provider: self.model.provider.clone(),
+            pin: self.model.pin.clone(),
             orchestrate: self.model.orchestrate,
             attachments,
         };
@@ -590,10 +636,12 @@ impl Composer {
 
     /// Model · Auto ▾, then Orchestrate's switch.
     fn model_and_orchestrate(&self, t: &Waffle, cx: &mut Context<Self>) -> [Stateful<Div>; 2] {
-        let value = composer::model_value(self.model.provider.as_deref()).to_owned();
+        let value = self.model.pin.label();
+        let chip = Rc::clone(&self.chip);
         [
             div()
                 .id("composer-model")
+                .relative()
                 .flex()
                 .flex_none()
                 .items_center()
@@ -601,6 +649,7 @@ impl Composer {
                 .text_size(px(13.0))
                 .cursor_pointer()
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(ComposerEvent::PickModel)))
+                .child(canvas(move |bounds, _, _| chip.set(Some(bounds)), |_, (), _, _| ()).absolute().size_full())
                 .child(div().text_color(t.muted).child(composer::MODEL))
                 .child(div().flex().items_center().font_weight(FontWeight::MEDIUM).child(value).child(down(TRIANGLE, t.ink))),
             div()

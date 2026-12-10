@@ -94,6 +94,15 @@ impl PanelSplit {
         ChatLayout::at(viewport, self.sizes)
     }
 
+    /// Folds `panel` away, or brings it back (Mod B), and remembers it at once.
+    pub fn toggle_fold(&mut self, panel: Panel, cx: &mut App) {
+        let stored = self.sizes.of(panel);
+        self.sizes = self.sizes.with(panel, Stored { folded: !stored.folded, ..stored });
+        if let Some(remember) = self.remember.clone() {
+            remember(self.sizes, cx);
+        }
+    }
+
     /// Takes a handle's event; true when the change is finished (worth writing).
     fn apply(&mut self, panel: Panel, event: SplitEvent) -> bool {
         let index = usize::from(panel == Panel::Rail);

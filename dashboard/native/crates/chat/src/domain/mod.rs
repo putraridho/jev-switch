@@ -8,6 +8,7 @@ pub mod layout;
 pub mod outline;
 pub mod outcomes;
 pub mod permission;
+pub mod pick;
 pub mod question;
 pub mod rich;
 pub mod room;
