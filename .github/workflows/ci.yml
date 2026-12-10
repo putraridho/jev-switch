@@ -32,8 +32,6 @@ jobs:
       full: ${{ steps.scope.outputs.full }}
       flashboard: ${{ steps.scope.outputs.flashboard }}
       pty: ${{ steps.scope.outputs.pty }}
-      ui: ${{ steps.scope.outputs.ui }}
-      screens: ${{ steps.scope.outputs.screens }}
       native: ${{ steps.scope.outputs.native }}
     steps:
       - uses: actions/checkout@v4
@@ -41,13 +39,13 @@ jobs:
           fetch-depth: 0
       - id: scope
         run: |
-          full=1 engine='' flashboard='' ui=1 pty=1 screens=1 native=1
+          full=1 engine='' flashboard='' pty=1 native=1
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             eval "$(python3 -I scripts/gate_scope.py --ci)"
           fi
           if [ "$full" = 1 ] || [ -n "$flashboard" ]; then flashboard=1; else flashboard=0; fi
           if [ "$full" = 1 ]; then native=1; fi
-          printf 'full=%s\nflashboard=%s\npty=%s\nui=%s\nscreens=%s\nnative=%s\n' "$full" "$flashboard" "$pty" "$ui" "$screens" "$native" | tee -a "$GITHUB_OUTPUT"
+          printf 'full=%s\nflashboard=%s\npty=%s\nnative=%s\n' "$full" "$flashboard" "$pty" "$native" | tee -a "$GITHUB_OUTPUT"
       - run: scripts/check.sh
         env:
           JEV_CHECK_STEPS: scripts
@@ -105,11 +103,6 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/rust
-      # Flashboard's Tauri shell links against WebKitGTK; the packages are cached between runs.
-      - uses: awalsh128/cache-apt-pkgs-action@v1
-        with:
-          packages: libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
-          version: 1
       - run: scripts/check.sh
 
   # Flashboard native (dashboard/native, GPUI): its own workspace, on the toolchain its
@@ -210,60 +203,6 @@ jobs:
           name: smoke-logs
           path: ${{ runner.temp }}/smoke-logs
 
-  ui:
-    name: flashboard UI ${{ matrix.step }}
-    needs: scope
-    if: needs.scope.outputs.ui == '1'
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        step: [check lint, test]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          package_json_file: dashboard/package.json
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: dashboard/pnpm-lock.yaml
-      - run: scripts/check-ui.sh ${{ matrix.step }}
-
-  screens:
-    # Every Flashboard screen spec against the built UI, in the pinned Playwright image so the
-    # pixels are the same on every run, split over eight runners of four workers each. A local
-    # gate runs only the specs its change can affect. Its baselines are the `*-ci.png` files:
-    # refresh them with the screens-baselines workflow.
-    name: flashboard screens (playwright image, ${{ matrix.shard }}/8)
-    needs: scope
-    if: needs.scope.outputs.screens == '1'
-    runs-on: ubuntu-latest
-    container: mcr.microsoft.com/playwright:v1.65.2-noble
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
-    env:
-      FLASHBOARD_SNAPSHOTS: ci
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          package_json_file: dashboard/package.json
-      - run: pnpm --dir dashboard install --frozen-lockfile
-      - run: pnpm --dir dashboard build
-      - run: pnpm --dir dashboard test:screens --shard=${{ matrix.shard }}/8 --workers=4
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: screens-diff-${{ matrix.shard }}
-          path: dashboard/test-results
-          # .last-run.json names the failed tests: screens-baselines takes only those again.
-          include-hidden-files: true
-          retention-days: 7
-
   macos:
     # Build and lint only: macOS runners are slow and often queued, and the full suite
     # (tests and PTY scenarios) runs on Linux. Run scripts/check.sh on a Mac before a release.
@@ -313,8 +252,8 @@ jobs:
 
   windows-tests:
     # Advisory: the unit tests were written on Unix and some still run `sh`. A failure here is
-    # a to-do, not a broken build; see docs/platforms.md. Flashboard's IO crate and Tauri shell
-    # are Linux only (dashboard/README.md), so they are left out here.
+    # a to-do, not a broken build; see docs/platforms.md. Flashboard's IO crate is Linux only
+    # (dashboard/README.md), so it is left out here.
     # Off on pushes and pull requests (slow, and many tests still assume Unix); run it by hand.
     if: github.event_name == 'workflow_dispatch'
     name: unit tests (windows, advisory)
@@ -330,4 +269,4 @@ jobs:
       # HOME directly, so give them the same.
       - run: echo "HOME=$env:USERPROFILE" >> $env:GITHUB_ENV
       # Every crate's failures, not only the first failing crate's.
-      - run: cargo test --workspace --no-fail-fast --exclude jev-usage-io --exclude jev-dashboard
+      - run: cargo test --workspace --no-fail-fast --exclude jev-usage-io

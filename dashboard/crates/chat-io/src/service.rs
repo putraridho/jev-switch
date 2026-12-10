@@ -31,7 +31,7 @@ pub const BACKGROUND_MAX: usize = 8;
 /// The folder the chat opens in. A launch from Finder or the Dock starts in `/`, which is
 /// never a project, so that (or no folder at all) falls back to the home folder. Inside a git
 /// repository the chat opens at the repository root rather than the subfolder it was
-/// started from (a dev run starts in `dashboard/src-tauri`).
+/// started from (a dev run starts in `dashboard/native`).
 pub fn default_workspace(cwd: Option<PathBuf>, home: Option<PathBuf>) -> PathBuf {
     let start = match cwd {
         Some(dir) if dir.parent().is_some() => dir,

@@ -46,7 +46,6 @@ fn src_files() -> Vec<PathBuf> {
     for dir in [
         "crates/usage-core/src",
         "crates/usage-io/src",
-        "src-tauri/src",
     ] {
         collect_rs(&root.join(dir), &mut files);
     }
@@ -100,8 +99,8 @@ fn each_forbidden_api_lives_only_in_its_one_file() {
     ));
     failures.extend(only_in(&files, &n_http, &["crates/usage-io/src/http.rs"]));
     failures.extend(only_in(&files, &n_proc, &["crates/usage-io/src/proc.rs"]));
-    failures.extend(only_in(&files, &n_bus, &["src-tauri/src/bus.rs"]));
     failures.extend(only_in(&files, &n_notify, &["crates/usage-io/src/notifier.rs"]));
+    failures.extend(only_in(&files, &n_bus, &[]));
     failures.extend(only_in(&files, &n_probe, &[]));
     failures.extend(only_in(&files, &n_path, &[]));
     assert!(failures.is_empty(), "{failures:#?}");
@@ -145,7 +144,6 @@ fn forbid_unsafe_code_is_the_first_line_of_every_crate_root() {
     for path in [
         "crates/usage-core/src/lib.rs",
         "crates/usage-io/src/lib.rs",
-        "src-tauri/src/lib.rs",
     ] {
         let text = read(&root.join(path));
         let first = text.lines().next().unwrap_or("");

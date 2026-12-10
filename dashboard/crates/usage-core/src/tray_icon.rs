@@ -1,6 +1,5 @@
-//! The menu bar icon: the Flashboard mark (`src-tauri/icons/icon.svg`) as a flat outline glyph,
-//! drawn in pure integer arithmetic. Both shells (the Tauri app and the GPUI app) show this one
-//! asset. Only its alpha carries the shape, so macOS draws it as a template image (white on a
+//! The menu bar icon: the Flashboard mark as a flat outline glyph, drawn in pure integer
+//! arithmetic. The tray shows this one asset. Only its alpha carries the shape, so macOS draws it as a template image (white on a
 //! dark menu bar, black on a light one); on hosts without templates it shows white.
 //!
 //! Sized like the system's own menu bar icons: the host fits the image to an 18 pt slot in the

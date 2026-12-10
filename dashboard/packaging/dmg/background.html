@@ -1,8 +1,9 @@
 <!doctype html>
-<!-- The macOS .dmg window's background (tauri.conf.json bundle.macOS.dmg). 660x400, the
+<!-- The macOS .dmg window's background (dashboard/native/packaging/packager.json). 660x400, the
      window size set there; Finder draws the app icon at (180, 190) and the Applications
-     link at (480, 190), both 128 px, over it. Render with scripts/render-dmg-background.ts.
-     Colors are the Waffle light palette (src/lib/design/tokens.css). -->
+     link at (480, 190), both 128 px, over it. The checked-in
+     dashboard/native/packaging/icons/dmg-background.tiff is this page rendered at 1x and 2x and
+     joined into one HiDPI TIFF. Colors are the Waffle light palette. -->
 <html>
   <head>
     <meta charset="utf-8" />
@@ -10,20 +11,20 @@
       @font-face {
         font-family: "Instrument Serif";
         font-weight: 400;
-        src: url(../../node_modules/@fontsource/instrument-serif/files/instrument-serif-latin-400-normal.woff2)
-          format("woff2");
+        src: url(../../native/crates/waffle/assets/fonts/InstrumentSerif-Regular.ttf)
+          format("truetype");
       }
       @font-face {
         font-family: "DM Sans";
         font-weight: 400;
-        src: url(../../node_modules/@fontsource/dm-sans/files/dm-sans-latin-400-normal.woff2)
-          format("woff2");
+        src: url(../../native/crates/waffle/assets/fonts/DMSans-Regular.ttf)
+          format("truetype");
       }
       @font-face {
         font-family: "DM Sans";
         font-weight: 500;
-        src: url(../../node_modules/@fontsource/dm-sans/files/dm-sans-latin-500-normal.woff2)
-          format("woff2");
+        src: url(../../native/crates/waffle/assets/fonts/DMSans-Medium.ttf)
+          format("truetype");
       }
       :root {
         --color-paper: #faf8f4;

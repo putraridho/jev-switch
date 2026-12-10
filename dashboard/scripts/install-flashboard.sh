@@ -53,7 +53,7 @@ fetch_verified() {
 uninstall() {
   case "$os" in
     Linux)
-      # The native package, if one is installed (Tauri names it after the product, lower-cased).
+      # The native package, if one is installed (cargo-packager names it after the product, lower-cased).
       if command -v dpkg-query >/dev/null 2>&1 && dpkg-query -W flashboard >/dev/null 2>&1; then
         as_root apt-get remove -y flashboard
       elif command -v rpm >/dev/null 2>&1 && rpm -q flashboard >/dev/null 2>&1; then

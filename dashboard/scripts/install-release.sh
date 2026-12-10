@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install Flashboard from a release download (no Rust, no pnpm, no source tree).
+# Install Flashboard from a release download (no Rust, no source tree).
 #
 #   tar -xzf jev-dashboard-vX.Y.Z-linux-x86_64.tar.gz
 #   ./jev-dashboard-vX.Y.Z-linux-x86_64/install.sh [dest]

@@ -11,7 +11,7 @@ doctest = false
 
 [features]
 # Derives `ts_rs::TS` on the IPC types and enables the `export_bindings` test that writes
-# dashboard/src/lib/ipc/bindings/*.ts.
+# the TypeScript files of the retired web UI.
 bindings = ["dep:ts-rs"]
 
 [dependencies]

@@ -64,7 +64,6 @@ fn no_io_error_type_in_a_public_signature() {
     for dir in [
         "crates/usage-core/src",
         "crates/usage-io/src",
-        "src-tauri/src",
     ] {
         collect_rs(&root.join(dir), &mut files);
     }

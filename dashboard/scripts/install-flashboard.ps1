@@ -4,10 +4,10 @@
 #   .\install-flashboard.ps1 [-Silent] [-Msi]
 #   .\install-flashboard.ps1 -Uninstall
 #
-# Downloads the installer for this Windows (64-bit or 32-bit) from the newest `flashboard-v*`
+# Downloads the installer for this Windows (64-bit only) from the newest `flashboard-v*`
 # GitHub release, verifies its SHA-256 checksum, and runs it: by default the NSIS .exe
 # (per-user install, no administrator prompt), with -Msi the .msi (per-machine, asks for
-# administrator approval). Both fetch Microsoft's WebView2 runtime if it is missing.
+# administrator approval). Neither needs a web view runtime.
 #
 # -Uninstall runs the uninstaller Windows registered for Flashboard (the MSI or NSIS one,
 # whichever installed it) and removes a leftover per-user install. Your settings stay.

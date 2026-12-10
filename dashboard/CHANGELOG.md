@@ -31,6 +31,7 @@ Flashboard is now a native app. It is a new program, written in Rust and drawn b
 
 ### Removed
 
+- **The old web-view app is gone.** The Svelte and Tauri program that Flashboard was before 1.0.0 (and its build, tests and installers) is deleted from the repository; the native app is the only Flashboard. Three things it had are not in the native app yet: screen-reader support, skills.sh search in Settings › Skills, and resizable Settings panels. Each is listed below.
 - **Screen-reader support, for now.** The web app exposed its pages to a screen reader; GPUI does not support one yet, so the native app does not. Every action has a key and a visible focus ring. This returns when GPUI can do it.
 - **skills.sh search.** Settings › Skills adds a skill from a folder or a Git URL; it no longer searches the skills.sh registry.
 - **Resizable Settings panels.** The panels have a fixed size; the page still follows the window's width.

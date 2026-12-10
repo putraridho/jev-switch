@@ -1361,24 +1361,21 @@ needs `dbus-run-session`, and starts Xvfb when no display is set.
 
 ## Develop in Docker
 
-`compose.yaml` gives a Linux environment with the repo's Rust, Node and pnpm versions, for
+`compose.yaml` gives a Linux environment with the repo's Rust version, for
 machines whose own versions differ. The checkout is mounted, so you edit on the host as usual.
 
 ```sh
 docker compose build                 # once, and after docker/Dockerfile changes
 docker compose run --rm dev          # a shell with every toolchain
 docker compose run --rm dev scripts/check.sh
-docker compose run --rm dev pnpm --dir dashboard install --frozen-lockfile
-docker compose up ui gallery         # http://localhost:691, http://localhost:692/gallery.html
 ```
 
-- `ui` is Flashboard's page in a browser with no Tauri backend; the gallery needs none.
-- The Tauri window and tray (`pnpm dev`) need a display, so run those on the host.
+- Flashboard (a window and a tray) needs a display, so build and run it on the host.
 - Builds are Linux builds: they say nothing about macOS-only behaviour.
 - The `claude` and `codex` provider CLIs and their host logins are not in the
   container; your `~/.jev-router.env` is mounted read-only into `/home/dev/.jev-router.env`
   so API keys configured there are available.
-- `target/` and `node_modules` live in Docker volumes; `docker compose down -v` removes them.
+- `target/` lives in a Docker volume; `docker compose down -v` removes it.
 
 ## Code map
 

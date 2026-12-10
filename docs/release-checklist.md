@@ -33,12 +33,6 @@ What to check before pressing "Run workflow" on `release` (jev-code) or `release
      and starts Xvfb itself). It must print `smoke: PASS`.
 5. Run the workflow again without dry run.
 
-## Screen baselines
-
-`screens-baselines` asks for approval before it commits new baselines (the `baselines`
-environment). Before approving, download the run's `screens-diff` artifact and look at every
-changed picture. A baseline regenerated from a broken screen makes the broken screen pass.
-
 ## Signing and notarizing macOS builds
 
 Without these secrets the macOS programs, the `.pkg` and the `.dmg` are signed ad hoc only:
