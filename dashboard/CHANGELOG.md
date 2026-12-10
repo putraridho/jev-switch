@@ -2,9 +2,35 @@
 
 ## Unreleased
 
-- **Flashboard is moving to a native Rust app.** `flashboard` (in `dashboard/native`, built with GPUI) opens the new window page by page, drawn from the Waffle design; the web app stays until every page has moved. First come Chat and Agents: every running agent at once, in a rail grouped into Waiting for you, Working and Stopped, a wide peek that answers a question or an approval without leaving the chat you have open, and an overview board of every agent as a card with its state in the card's notched corner. Ctrl J opens the next agent waiting (and sends what you typed), Alt A / Alt D allow or deny, ↑ ↓ and Enter move through the rail, Esc closes the peek and Ctrl ⇧ A toggles the board. For now it shows sample agents; live ones come next.
-- **The native Flashboard's Chat talks to the real chat service.** It runs the same engine as the desktop app: you send a message and watch the reply stream in, with its route, reads, edits and commands; stop it; queue messages behind a running turn and take them back; approve a command or an edit on the card; and answer an MCP server's question (a form with text, choices, switches and numbers, a link to open, or a question you can only decline). Sessions open from the saved history, a folder change starts a new conversation there, and the agents monitor shows the same chats.
-- **The native Flashboard can update itself and ends cleanly.** Settings > Diagnostics has Updates (Check now, Install), an automatic check after startup and the history's size; `flashboard --check-update` and `--update` do the same from a terminal. The theme chosen in Settings now applies to every page, a termination signal quits the app and stops its chat turns and fetches, and a launch from the desktop finds the provider CLIs through your login shell's `PATH`. The Skills form's Git URL source now clones the repository instead of reading the address as a folder.
+## 1.0.0
+
+Flashboard is now a native app. It is a new program, written in Rust and drawn by GPUI, with no web view inside. It installs as `flashboard` (it was `jev-dashboard`) and keeps your settings, history and chats.
+
+### Added
+
+- **A native window, drawn from the design.** Usage, Chat, Agents and Settings are one app in the light or dark Waffle design, at every window size from 320 px wide up, with a 3D backdrop on Usage and a 3D routing view in Chat. Zoom with Ctrl + and Ctrl - (⌘ on a Mac), and Ctrl 0 puts it back to 100 %.
+- **Chat that talks to the real service.** Send a message and watch the reply stream in with its route, reads, edits and commands. Stop it, queue messages behind a running turn and take them back, edit your last message, and approve a command or an edit on its card. An MCP server's question opens as a form (text, choices, switches, numbers), a link to open, or a question you can only decline. A folder change starts a new conversation there, and the agents monitor shows the same chats.
+- **Pick the model for a chat.** Ctrl ⇧ M (⌘ ⇧ M on a Mac) opens the model picker; the choice is kept per chat. Sessions can be pinned, tagged, searched and archived.
+- **A Changes sheet for the folder you work in.** The Branch block in Chat shows the branch and what changed (+ and −). Open it to see every file, the diff, and what is committed, uncommitted, pushed or not pushed yet. The peek in Agents has the same link.
+- **A turn outline for long chats.** From three turns and 900 px wide, a rail of ticks beside the conversation shows every turn; rest the pointer on it to see the list, and click a turn (or press [ and ]) to jump there. Narrower windows open the same list from the title.
+- **Every agent at once.** The Agents page shows every running agent, in a rail of Waiting for you, Working and Stopped, with a peek that answers a question or an approval without leaving the chat you have open, and an overview board. Terminal turns and orchestration workers show up too.
+- **One keyboard model.** Ctrl K (⌘ K on a Mac) opens a command palette for everything; Ctrl P goes to an agent or session; Ctrl J opens the next agent waiting for you; Ctrl 1, 2, 3 and Ctrl , go to Usage, Chat, Agents and Settings. Ctrl / (or ?) shows every shortcut for your system. Settings › Keyboard lets you rebind any of them (the keys live in `keymap.json`). The list is in [docs/shortcuts.md](../docs/shortcuts.md).
+- **Set up a provider in the app.** Settings › Providers installs a missing CLI, signs you in, or saves an API key (DeepSeek, Grok) in four short steps. MCP servers, skills (add one from a folder or a Git URL) and permissions are in Settings too, with their approvals and reloads.
+- **Updates.** Settings › Diagnostics shows the version, checks for a newer one and installs it, with an optional automatic check after startup (off by default). In a terminal, `flashboard --check-update` checks and `flashboard --update` installs. Every download is checked against its SHA-256.
+- **Installers for every system.** `.deb`, `.rpm`, `.AppImage` and a portable tarball on Linux (x86_64 and ARM64), `.dmg` and `.app.tar.gz` on macOS (Apple Silicon and Intel), and an `.exe` and an `.msi` on 64-bit Windows. Releases are `flashboard-vX.Y.Z`. `install-flashboard.sh` and `install-flashboard.ps1` pick the right one.
+- **Tray, notifications and a clean quit.** The tray window shows usage at a glance. A desktop notification says when a limit is near or a chat is waiting for you. Closing the window keeps Flashboard running in the tray (Settings › Startup & tray); quitting while a turn runs asks first, then stops the turns and fetches so no program is left behind. A second launch brings the first window forward. A launch from the desktop finds your provider CLIs through your login shell's `PATH`.
+
+### Changed
+
+- **The theme you choose applies to every page.** Light, dark or the system's, from Settings › Appearance or `--theme light|dark`.
+- **Windows is 64-bit only.** GPUI has no 32-bit build, so there is no 32-bit installer. The installer needs no web view runtime any more.
+- **Start with `--sample`.** `flashboard --sample` shows the design's sample data instead of your own, for looking around or taking screenshots.
+
+### Removed
+
+- **Screen-reader support, for now.** The web app exposed its pages to a screen reader; GPUI does not support one yet, so the native app does not. Every action has a key and a visible focus ring. This returns when GPUI can do it.
+- **skills.sh search.** Settings › Skills adds a skill from a folder or a Git URL; it no longer searches the skills.sh registry.
+- **Resizable Settings panels.** The panels have a fixed size; the page still follows the window's width.
 
 ## 0.5.13
 

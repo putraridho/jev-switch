@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# One command that runs every gate (docs/dashboard/DESIGN.md 11.4).
+# One command that runs every gate (docs/dashboard/DESIGN.md 11.4; the Svelte/Tauri stages 2-9 and
+# 13 go with the web app, see docs/release-checklist.md).
 #
-#   scripts/ci.sh               stages 1-13, fail-fast, then the stage table
+#   scripts/ci.sh               stages 1-14, fail-fast, then the stage table
 #   scripts/ci.sh --no-cache    ignore the result cache (target/ci-cache); --release implies it
 #   scripts/ci.sh --keep-going  run every stage even after a failure (still exits non-zero)
 #   scripts/ci.sh --release     SKIPPED and NOT RUN count as failures (stage 12 is advisory)
@@ -9,8 +10,9 @@
 #   scripts/ci.sh --only N[,N]  run only these stages
 #
 # Stage 1 is the engine's own gate and comes first. Stages 2-9 are Flashboard's. Stages
-# 10-13 are the real-binary smoke test, coverage thresholds, fuzz (advisory) and the
-# WebDriver end-to-end test. A stage whose tool is missing prints SKIPPED (or, for the
+# 10-13 are the real-binary smoke test (of the native app), coverage thresholds, fuzz
+# (advisory) and the WebDriver end-to-end test (of the web app). Stage 14 is Flashboard native
+# (dashboard/native): clippy and tests. A stage whose tool is missing prints SKIPPED (or, for the
 # WebDriver stage, NOT RUN) with the install command; no stage is ever skipped silently, and
 # NOT RUN is never a pass. The idle budgets (D11.3, ten minutes) are measured separately:
 #   dashboard/scripts/measure-idle.sh [--floor <empty-scaffold-binary>]
@@ -315,8 +317,14 @@ run_external() {
   esac
 }
 
+# The native app (dashboard/native, binary `flashboard`) is its own workspace and toolchain.
+stage_native() {
+  (cd dashboard/native && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked)
+}
+
 stage_smoke() {
-  dashboard/e2e/smoke/smoke.sh target/dist/jev-dashboard
+  (cd dashboard/native && cargo build --profile dist --locked -p flashboard-native) || return 1
+  dashboard/e2e/smoke/smoke.sh dashboard/native/target/dist/flashboard
 }
 
 stage_webdriver() {
@@ -392,6 +400,7 @@ run_external 10 "real-binary smoke test" required stage_smoke
 soft_stage 11 "coverage thresholds" stage_coverage required
 soft_stage 12 "fuzz (advisory)" stage_fuzz advisory
 run_external 13 "WebDriver end-to-end" required stage_webdriver
+stage 14 "Flashboard native: clippy and tests" stage_native
 
 total_end=$(date +%s)
 

@@ -58,10 +58,11 @@ judgment of task type and difficulty, at the cost of one extra call per turn (se
 
 ## Flashboard
 
-Flashboard is a small desktop app for Linux, macOS and Windows that shows how much of your
-Claude, Codex, Antigravity and DeepSeek plans you have used. Its chat runs the same routing engine
-as jev-code, and you can switch sessions while a turn keeps working. Settings › About checks for
-updates.
+Flashboard is a native desktop app for Linux, macOS and Windows. It shows how much of your
+Claude, Codex, Antigravity, Grok and DeepSeek plans you have used, and has a chat that runs the
+same routing engine as jev-code. You can switch sessions while a turn keeps working, see every
+running agent at once, and review what changed in your folder. Press Ctrl K (⌘ K on a Mac) for
+every command. Settings › Diagnostics checks for updates.
 
 ## Data flow & privacy
 

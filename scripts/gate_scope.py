@@ -7,7 +7,8 @@ scripts/check.sh runs this outside CI. It prints shell assignments:
     flashboard="..." Flashboard crates to clippy and test
     ui=1             the Flashboard UI changed: pnpm check, lint and unit tests
     pty=1            the terminal UX suite has to run
-    native=1         Flashboard native (dashboard/native, its own GPUI workspace) or the dashboard crates it uses changed
+    native=1         Flashboard native (dashboard/native, its own GPUI workspace: clippy, tests and the real-binary smoke
+                     test), the dashboard crates it uses, or its end-to-end scripts changed
     specs="..."      Playwright specs to run locally ("all", or spec file names)
 
 With --ci it scopes a pull request's CI run (.github/workflows/ci.yml) by whole areas: any
@@ -52,7 +53,12 @@ FULL_PREFIXES = (
 
 PTY_PREFIXES = ("scripts/test_pty_ux.py", "scripts/pty_ux/")
 
-NATIVE_PREFIXES = ("dashboard/native/", "dashboard/crates/", "dashboard/clippy.toml")
+NATIVE_PREFIXES = ("dashboard/native/", "dashboard/crates/", "dashboard/clippy.toml", "dashboard/e2e/smoke/",
+                   "dashboard/scripts/measure-idle.sh")
+
+# Under the UI folders but about the native app: the smoke test and the idle measurement launch
+# the `flashboard` binary, so a change to them runs the native steps, not the web UI's.
+NOT_UI_PREFIXES = ("dashboard/e2e/smoke/", "dashboard/scripts/measure-idle.sh")
 
 UI_PREFIXES = ("dashboard/src/", "dashboard/e2e/", "dashboard/fixtures/", "dashboard/package.json",
                "dashboard/pnpm-lock.yaml", "dashboard/vite", "dashboard/vitest", "dashboard/tsconfig",
@@ -122,6 +128,11 @@ def with_dependents(names: set[str], dependents: dict[str, set[str]]) -> set[str
     return seen
 
 
+def is_ui(path: str) -> bool:
+    """Whether the file belongs to the web UI (its sources, tooling, specs and fixtures)."""
+    return path.startswith(UI_PREFIXES) and not path.startswith(NOT_UI_PREFIXES)
+
+
 def specs_for(files: list[str]) -> str:
     specs: set[str] = set()
     for path in files:
@@ -131,7 +142,7 @@ def specs_for(files: list[str]) -> str:
         if ".spec.ts-snapshots/" in path:
             specs.add(path.split("/")[-2].removesuffix("-snapshots"))
             continue
-        if not path.startswith(UI_PREFIXES) or path.endswith(".test.ts"):
+        if not is_ui(path) or path.endswith(".test.ts"):
             continue
         for prefixes, names in SPEC_RULES:
             if path.startswith(prefixes):
@@ -154,7 +165,7 @@ def scope(files: list[str], folders: dict[str, str], dependents: dict[str, set[s
     flashboard = sorted(name for name in affected if name in FLASHBOARD)
     if any(f.startswith("dashboard/src/lib/ipc/bindings/") for f in files):
         flashboard = sorted(set(flashboard) | {"jev-chat-core", "jev-usage-core"})
-    ui = any(f.startswith(UI_PREFIXES) for f in files)
+    ui = any(is_ui(f) for f in files)
     pty = bool(engine) or any(f.startswith(PTY_PREFIXES) for f in files)
     native = any(f.startswith(NATIVE_PREFIXES) for f in files)
     return {

@@ -7,7 +7,7 @@ This document describes how to maintain [CHANGELOG.md](file:///Users/jitera/Play
 ## 1. Principles
 
 1. **Written for Humans**: Changelog entries are for developers and end-users, not machines. Do not dump raw git commits or internal review round labels (e.g., avoid `"Round 10 fixes"`). Explain _what_ changed, _why_ it matters, and _how_ to use it.
-2. **Single Source of Truth**: The root [CHANGELOG.md](file:///Users/jitera/Playground/jev-switch/CHANGELOG.md) is the canonical record of all changes.
+2. **Single Source of Truth**: The root [CHANGELOG.md](file:///Users/jitera/Playground/jev-switch/CHANGELOG.md) is the canonical record of all changes to `jev-code`, `jev-router` and `jev-claude`. Flashboard (the desktop app, released as `flashboard-vX.Y.Z`) keeps its own in `dashboard/CHANGELOG.md`, in the same format; its version is the one in `dashboard/native/Cargo.toml`.
 3. **Keep `Unreleased` Up to Date**: Every PR, feature, or bug fix must add a bullet under the `## Unreleased` section at the top of [CHANGELOG.md](file:///Users/jitera/Playground/jev-switch/CHANGELOG.md) when merged.
 4. **Semantic Versioning (SemVer)**:
    - **Patch (`x.y.Z`)**: Backward-compatible bug fixes and security patches.

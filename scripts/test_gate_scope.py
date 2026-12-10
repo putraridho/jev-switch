@@ -71,6 +71,10 @@ class Scope(unittest.TestCase):
         self.assertEqual((got["native"], got["engine"], got["flashboard"], got["ui"], got["pty"]), ("1", "", "", "0", "0"))
         self.assertEqual(run("docs/guide.md")["native"], "0")
 
+    def test_the_smoke_test_belongs_to_the_native_app(self):
+        got = run("dashboard/e2e/smoke/smoke.sh", "dashboard/scripts/measure-idle.sh")
+        self.assertEqual((got["native"], got["ui"], got["specs"]), ("1", "0", ""))
+
     def test_ui_files_pick_their_specs(self):
         got = run("dashboard/src/lib/components/chat/Composer.svelte")
         self.assertEqual((got["ui"], got["specs"], got["engine"]), ("1", "chat.spec.ts", ""))

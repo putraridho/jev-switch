@@ -165,54 +165,39 @@ jobs:
         env:
           RUSTFLAGS: -D warnings
 
-  # The real app, built and started the way a user starts it: a headless Wayland session, a
-  # private bus, a PATH holding only the stub provider CLIs (what a GUI app launched from the
-  # dock gets), and checks that it fetches, draws its window, stores nothing it should not
-  # and exits cleanly (dashboard/e2e/smoke/smoke.sh).
+  # The real app, built and started the way a user starts it: a virtual X server, a private
+  # bus, a PATH holding only the stub provider CLIs (what a GUI app launched from the dock
+  # gets), and checks that it fetches, draws its window, stores nothing it should not and exits
+  # cleanly (dashboard/e2e/smoke/smoke.sh).
   smoke:
     name: flashboard smoke (real binary, minimal PATH)
     needs: scope
-    if: needs.scope.outputs.flashboard == '1' || needs.scope.outputs.ui == '1'
+    if: needs.scope.outputs.native == '1'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/rust
-      # Plain apt, as release-flashboard.yml does: the cached-packages action left the build
-      # without glib's pkg-config files once weston joined the list.
-      - name: System libraries and a headless Wayland compositor
+        with:
+          key: native-smoke
+      # Plain apt: Xvfb and a software Vulkan driver (lavapipe) draw the window on a runner.
+      - name: System libraries and a virtual X server
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-            librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
-            weston dbus-daemon dbus-bin sqlite3 bubblewrap
-          # GTK decodes icons in a bubblewrap sandbox (glycin); Ubuntu's AppArmor blocks the
-          # unprivileged user namespace it needs unless this is lifted.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - uses: pnpm/action-setup@v4
-        with:
-          package_json_file: dashboard/package.json
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: dashboard/pnpm-lock.yaml
-      - run: pnpm --dir dashboard install --frozen-lockfile
-      # Through the Tauri CLI, as a release builds it: a plain `cargo build` leaves out the
-      # bundled UI and the app would load the dev server instead.
-      - run: pnpm --dir dashboard tauri build --no-bundle -- --profile dist --locked
-      - name: Smoke test on a headless Wayland session
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev \
+            libfreetype-dev libx11-xcb-dev libxcb1-dev \
+            xvfb mesa-vulkan-drivers dbus-daemon dbus-bin sqlite3
+      - name: Build the app the way the installers do
+        working-directory: dashboard/native
+        run: cargo build --profile dist --locked -p flashboard-native
+      - name: Smoke test on a virtual X server
         env:
           # Software rendering on a shared runner: looser than the 550 ms a desktop is held to.
           SMOKE_WINDOW_BUDGET_MS: "3000"
           SMOKE_KEEP: ${{ runner.temp }}/smoke-logs
         run: |
           mkdir -p "$SMOKE_KEEP"
-          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
-          mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
-          weston --backend=headless --socket=wayland-smoke --idle-time=0 > "$SMOKE_KEEP/weston.log" 2>&1 &
-          for _ in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/wayland-smoke" ] && break; sleep 0.1; done
-          WAYLAND_DISPLAY=wayland-smoke dashboard/e2e/smoke/smoke.sh target/dist/jev-dashboard
+          dashboard/e2e/smoke/smoke.sh dashboard/native/target/dist/flashboard
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
