@@ -44,6 +44,8 @@ pub fn open<V: 'static>(
     let mut opened = Opened::default();
     match preview {
         Preview::Live | Preview::Approval | Preview::AttachDropping | Preview::AttachSent | Preview::Question => {}
+        // The outline's frames are opened by the screen, which owns the outline.
+        Preview::Turns | Preview::TurnsOpen | Preview::TurnsHover | Preview::TurnsSheet => {}
         Preview::AttachMenu => composer.update(cx, |c, cx| c.toggle_menu(cx)),
         Preview::AttachTray => composer.update(cx, |c, cx| {
             c.load_tray(sample_tray_wide(), cx);

@@ -16,6 +16,8 @@ use gpui::{
 };
 
 use waffle::approval::{self, Action, CardColors, HeadType, Surface};
+
+use crate::domain::permission::{Call, Waiting};
 use waffle::button::{button, Look};
 use waffle::menu::select_field;
 use waffle::{face, Waffle};
@@ -131,7 +133,46 @@ pub enum Focus {
     Deny,
 }
 
+/// How many lines of an edit's diff the card shows.
+const DIFF_LINES: usize = 5;
+
 impl ApprovalCard {
+    /// The card for the tool call `waiting` that `provider` made, asking in `mode`.
+    pub fn for_waiting(waiting: &Waiting, provider: SharedString, mode: SharedString, shown: Instant) -> Self {
+        let request = match &waiting.call {
+            Call::Command(text) => {
+                let lines: Vec<&str> = text.lines().collect();
+                if lines.len() > 1 {
+                    let first = format!("$ {}", lines[0]);
+                    let rest = lines.iter().skip(1).map(|line| SharedString::from(line.to_string()));
+                    Request::LongCommand {
+                        lines: std::iter::once(SharedString::from(first)).chain(rest).collect(),
+                        total: u32::try_from(lines.len()).unwrap_or(u32::MAX),
+                    }
+                } else {
+                    Request::Command { command: text.to_string().into(), destructive: None }
+                }
+            }
+            Call::Tool { name, summary } => Request::Command { command: format!("{name} {summary}").into(), destructive: None },
+            Call::Edit(change) => {
+                let (added, removed) = change.counts();
+                let shown_lines = change.removed.iter().map(|l| (LineKind::Removed, l)).chain(change.added.iter().map(|l| (LineKind::Added, l)));
+                let lines: Vec<DiffLine> = shown_lines.take(DIFF_LINES).map(|(kind, text)| DiffLine { kind, text: text.to_string().into() }).collect();
+                let more = (added + removed).saturating_sub(u32::try_from(lines.len()).unwrap_or(u32::MAX));
+                Request::Edit(EditPreview { path: change.path.to_string().into(), added, removed, hunk: SharedString::default(), lines, more })
+            }
+        };
+        Self {
+            provider,
+            request,
+            mode,
+            always: waiting.always.as_ref().map(|rule| rule.to_string().into()),
+            outside: waiting.outside.as_ref().map(|reach| Outside { reach: reach.to_string().into() }),
+            explain_focus: false,
+            shown,
+        }
+    }
+
     /// What the provider wants, after its name.
     pub fn wants(&self) -> &'static str {
         match self.request {
@@ -253,7 +294,7 @@ pub enum Reply {
 impl McpQuestion {
     /// "◆ Waiting for you · 0:14".
     pub fn waiting(&self) -> String {
-        format!("◆ Waiting for you · {}:{:02}", self.waiting_secs / 60, self.waiting_secs % 60)
+        waiting_label(self.waiting_secs)
     }
 
     /// Whether every required field has a value, so Send can go.
@@ -265,6 +306,11 @@ impl McpQuestion {
     pub fn armed(&self, now: Instant) -> bool {
         armed(self.shown, now)
     }
+}
+
+/// "◆ Waiting for you · 0:14" for a question that has waited `secs`.
+pub fn waiting_label(secs: u64) -> String {
+    format!("◆ Waiting for you · {}:{:02}", secs / 60, secs % 60)
 }
 
 /// The line under a question's actions.
@@ -304,22 +350,22 @@ const HEAD_LINE: f32 = 33.0;
 const WELL_LINE: f32 = 19.0;
 
 /// A key hint in Chat's cards: 11 px sans, regular weight (Waffle's `key_hint` is mono).
-fn kbd(text: &str, color: Hsla) -> Div {
+pub(super) fn kbd(text: &str, color: Hsla) -> Div {
     div().text_size(px(11.0)).font_weight(FontWeight::NORMAL).text_color(color).child(text.to_owned())
 }
 
 /// Sans text at `weight`.
-fn sans(weight: FontWeight) -> Font {
+pub(super) fn sans(weight: FontWeight) -> Font {
     Font { weight, ..font(face::SANS) }
 }
 
 /// A text run of `len` bytes.
-fn text_run(len: usize, font: Font, color: Hsla) -> TextRun {
+pub(super) fn text_run(len: usize, font: Font, color: Hsla) -> TextRun {
     TextRun { len, font, color, background_color: None, underline: None, strikethrough: None }
 }
 
 /// A 2 px ring 2 px outside `child`, in `ring` over a `gap` moat: the focused button.
-fn focus_ring(child: Stateful<Div>, gap: Hsla, ring: Hsla, full: bool) -> Div {
+pub(super) fn focus_ring(child: Stateful<Div>, gap: Hsla, ring: Hsla, full: bool) -> Div {
     div()
         .flex()
         .flex_none()
@@ -333,7 +379,7 @@ fn focus_ring(child: Stateful<Div>, gap: Hsla, ring: Hsla, full: bool) -> Div {
 }
 
 /// Sizes a card's button: h 32 in a row, h 40 full width when stacked; medium weight.
-fn fit(button: Stateful<Div>, stacked: bool) -> Stateful<Div> {
+pub(super) fn fit(button: Stateful<Div>, stacked: bool) -> Stateful<Div> {
     let button = button.font_weight(FontWeight::MEDIUM).justify_center();
     if stacked {
         button.h(px(40.0)).w_full()
@@ -343,7 +389,7 @@ fn fit(button: Stateful<Div>, stacked: bool) -> Stateful<Div> {
 }
 
 /// The row of actions: side by side with the last pushed right, or stacked full width.
-fn actions_row(stacked: bool) -> Div {
+pub(super) fn actions_row(stacked: bool) -> Div {
     let row = div().flex().gap(px(8.0));
     if stacked {
         row.flex_col()
@@ -480,7 +526,7 @@ fn edit_well(edit: &EditPreview, compact: bool, c: &CardColors) -> Div {
                 .flex()
                 .flex_col()
                 .py(px(6.0))
-                .child(div().px(px(12.0)).text_color(c.muted).child(edit.hunk.clone()))
+                .when(!edit.hunk.is_empty(), |body| body.child(div().px(px(12.0)).text_color(c.muted).child(edit.hunk.clone())))
                 .children(rows)
                 .when(edit.more > 0, |body| {
                     body.child(
@@ -720,6 +766,23 @@ mod tests {
         let command = samples::command(now);
         assert_eq!(command.always_label().as_deref(), Some("Always allow pnpm test"));
         assert_eq!(command.focus(), Focus::Heading);
+    }
+
+    #[test]
+    fn a_waiting_call_becomes_its_card() {
+        use crate::domain::permission::Change;
+        let now = Instant::now();
+        let waiting = |call| Waiting { request_id: "p".into(), call, always: Some("cargo test".into()), outside: None };
+        let card = ApprovalCard::for_waiting(&waiting(Call::Command("cargo test".into())), "Claude".into(), "Ask mode".into(), now);
+        assert!(matches!(card.request, Request::Command { .. }));
+        assert_eq!(card.always_label().as_deref(), Some("Always allow cargo test"));
+        let long = ApprovalCard::for_waiting(&waiting(Call::Command("cat > a <<'EOF'\nx\nEOF".into())), "Claude".into(), "Ask mode".into(), now);
+        assert!(matches!(&long.request, Request::LongCommand { total: 3, lines } if lines[0].starts_with("$ cat")));
+        let change = Change { path: "a.rs".into(), removed: vec!["x".into()], added: (0..9).map(|i| format!("l{i}").into()).collect() };
+        let edit = ApprovalCard::for_waiting(&waiting(Call::Edit(change)), "Claude".into(), "Edit mode".into(), now);
+        assert!(matches!(&edit.request, Request::Edit(e) if e.added == 9 && e.removed == 1 && e.lines.len() == 5 && e.more == 5));
+        let outside = Waiting { outside: Some("/etc/hosts".into()), ..waiting(Call::Command("ls".into())) };
+        assert_eq!(ApprovalCard::for_waiting(&outside, "Claude".into(), "".into(), now).always_label(), None);
     }
 
     #[test]

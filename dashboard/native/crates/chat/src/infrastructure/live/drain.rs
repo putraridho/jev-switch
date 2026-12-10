@@ -1,0 +1,183 @@
+//! The background half of the live adapter: it follows the chat service's events on the
+//! service's runtime, folds a burst of them (streaming text arrives token by token) into one
+//! update per frame, builds the domain snapshot there, and publishes it. The UI thread only
+//! ever reads the newest finished snapshot.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use jev_chat_core::ipc::{ChatEvent, ChatSessionState};
+use jev_chat_io::service::{ChatServiceHandle, HISTORY_PAGE_MAX};
+use jev_usage_core::text::LocalTime;
+use tokio::sync::{broadcast, watch};
+
+use super::map::{self, Snapshot, Stamps};
+use super::sessions::{self, Paths};
+use super::clock;
+use crate::domain::sessions::Session;
+
+/// How long a burst of events is gathered into one update: a frame.
+pub const FRAME: Duration = Duration::from_millis(16);
+
+/// How often a running turn's clock is brought up to date.
+pub const TICK: Duration = Duration::from_secs(1);
+
+/// The saved sessions as the list shows them, and where each one is.
+#[derive(Debug, Default)]
+pub struct Listing {
+    /// The list, as the service gave it (newest first, pinned first).
+    pub sessions: Vec<Session>,
+    /// Which file each session is.
+    pub paths: Paths,
+}
+
+/// What the background task publishes.
+pub struct Feeds {
+    /// The open chat.
+    pub snapshot: watch::Receiver<Arc<Snapshot>>,
+    /// The saved sessions.
+    pub listing: watch::Receiver<Arc<Listing>>,
+    /// Where the sessions are published, for whoever changes them (an archive).
+    pub listing_tx: Arc<watch::Sender<Arc<Listing>>>,
+}
+
+/// Reads the saved sessions again and publishes them.
+pub async fn relist(service: &ChatServiceHandle, local: &dyn LocalTime, tx: &watch::Sender<Arc<Listing>>) {
+    let page = service.history(None, None, HISTORY_PAGE_MAX, false).await;
+    let sessions = page.entries.iter().map(|entry| sessions::session(entry, local)).collect();
+    tx.send_replace(Arc::new(Listing { sessions, paths: Paths::of(&page.entries) }));
+}
+
+/// What makes the sessions list worth fetching again: the open chat's session, its title, or
+/// a turn ending (a first turn saves the session).
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct ListKey {
+    chat_id: u32,
+    path: Option<String>,
+    title: Option<String>,
+    busy: bool,
+}
+
+impl ListKey {
+    fn of(state: &ChatSessionState) -> Self {
+        Self { chat_id: state.chat_id, path: state.session_path.clone(), title: state.title.clone(), busy: state.busy }
+    }
+}
+
+/// Folds events into updates: the state is read once the burst is over, so one update covers
+/// every event that arrived within the frame.
+pub struct Coalescer {
+    events: broadcast::Receiver<ChatEvent>,
+}
+
+impl Coalescer {
+    /// Follows `events`.
+    pub fn new(events: broadcast::Receiver<ChatEvent>) -> Self {
+        Self { events }
+    }
+
+    /// Waits for the next update: an event, or `tick` while `ticking`, then gathers the rest
+    /// of the burst for one `frame`. `false` once the service is gone.
+    pub async fn next(&mut self, ticking: bool, tick: Duration, frame: Duration) -> bool {
+        let woke = tokio::select! {
+            event = self.events.recv() => !matches!(event, Err(broadcast::error::RecvError::Closed)),
+            () = tokio::time::sleep(tick), if ticking => true,
+        };
+        if !woke {
+            return false;
+        }
+        tokio::time::sleep(frame).await;
+        loop {
+            match self.events.try_recv() {
+                Ok(_) | Err(broadcast::error::TryRecvError::Lagged(_)) => {}
+                Err(broadcast::error::TryRecvError::Empty) => return true,
+                Err(broadcast::error::TryRecvError::Closed) => return false,
+            }
+        }
+    }
+}
+
+/// Starts following `service` on `runtime`. `home` writes folders as `~`.
+pub fn start(runtime: &tokio::runtime::Handle, service: ChatServiceHandle, home: Option<String>, local: Arc<dyn LocalTime>) -> Feeds {
+    let mut stamps = Stamps::default();
+    let first = service.state();
+    stamps.observe(&first, clock::clock_time(clock::now(&*local)), Instant::now());
+    let (snapshot_tx, snapshot) = watch::channel(Arc::new(map::snapshot(&first, &stamps, Instant::now(), home.as_deref())));
+    let (listing_tx, listing) = watch::channel(Arc::new(Listing::default()));
+    let listing_tx = Arc::new(listing_tx);
+    let mut coalescer = Coalescer::new(service.subscribe());
+    let feeds_tx = Arc::clone(&listing_tx);
+    let relist_in_background = |service: &ChatServiceHandle, local: &Arc<dyn LocalTime>, tx: &Arc<watch::Sender<Arc<Listing>>>| {
+        let (service, local, tx) = (service.clone(), Arc::clone(local), Arc::clone(tx));
+        tokio::spawn(async move { relist(&service, &*local, &tx).await });
+    };
+    runtime.spawn(async move {
+        let mut key = ListKey::of(&first);
+        relist_in_background(&service, &local, &listing_tx);
+        loop {
+            let ticking = snapshot_tx.borrow().busy;
+            if !coalescer.next(ticking, TICK, FRAME).await {
+                break;
+            }
+            let state = service.state();
+            let now = Instant::now();
+            stamps.observe(&state, clock::clock_time(clock::now(&*local)), now);
+            snapshot_tx.send_replace(Arc::new(map::snapshot(&state, &stamps, now, home.as_deref())));
+            let fresh = ListKey::of(&state);
+            if fresh != key {
+                key = fresh;
+                relist_in_background(&service, &local, &listing_tx);
+            }
+        }
+    });
+    Feeds { snapshot, listing, listing_tx: feeds_tx }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn note() -> ChatEvent {
+        ChatEvent::Note { line: "x".into() }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_burst_of_events_is_one_update() {
+        let (tx, rx) = broadcast::channel(64);
+        let mut coalescer = Coalescer::new(rx);
+        for _ in 0..40 {
+            tx.send(note()).expect("a listener");
+        }
+        assert!(coalescer.next(false, TICK, FRAME).await);
+        // Nothing is left over: the next update waits for a new event.
+        let waited = tokio::time::timeout(Duration::from_millis(500), coalescer.next(false, TICK, FRAME)).await;
+        assert!(waited.is_err(), "the burst made one update");
+        tx.send(note()).expect("a listener");
+        assert!(coalescer.next(false, TICK, FRAME).await);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_running_turn_ticks_without_events() {
+        let (_tx, rx) = broadcast::channel::<ChatEvent>(4);
+        let mut coalescer = Coalescer::new(rx);
+        assert!(coalescer.next(true, TICK, FRAME).await);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_gone_service_ends_the_following() {
+        let (tx, rx) = broadcast::channel::<ChatEvent>(4);
+        let mut coalescer = Coalescer::new(rx);
+        drop(tx);
+        assert!(!coalescer.next(false, TICK, FRAME).await);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_lagging_follower_still_updates() {
+        let (tx, rx) = broadcast::channel(2);
+        let mut coalescer = Coalescer::new(rx);
+        for _ in 0..10 {
+            tx.send(note()).expect("a listener");
+        }
+        assert!(coalescer.next(false, TICK, FRAME).await);
+    }
+}

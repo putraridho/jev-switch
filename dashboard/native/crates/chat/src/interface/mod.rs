@@ -8,6 +8,8 @@ pub mod constellation;
 pub mod conversation;
 pub mod frames;
 pub mod notices;
+pub mod outline;
+pub mod question;
 pub mod rich;
 pub mod routing;
 pub mod screen;

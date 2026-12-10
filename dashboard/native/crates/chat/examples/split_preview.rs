@@ -230,7 +230,7 @@ impl Preview {
             .size_full()
             .bg(t.paper)
             .text_color(t.ink)
-            .when(self.sheet_open, |d| d.child(usage_sheet(&summary(), Some(routing), &l, close, &t)))
+            .when(self.sheet_open, |d| d.child(usage_sheet(&summary(), Some(routing), None, &l, close, &t)))
     }
 }
 

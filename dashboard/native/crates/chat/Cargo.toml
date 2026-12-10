@@ -14,10 +14,17 @@ doctest = false
 gpui.workspace = true
 flashboard-waffle.workspace = true
 flashboard-depth.workspace = true
+flashboard-changes.workspace = true
 flashboard-usage.workspace = true
+flashboard-command.workspace = true
 jev-usage-core.workspace = true
+jev-usage-io.workspace = true
+jev-chat-core.workspace = true
+jev-chat-io.workspace = true
+tokio = { workspace = true, features = ["time"] }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 gpui_platform.workspace = true
 
 [lints]

@@ -197,9 +197,21 @@ pub fn banner(id: &str, banner: &Banner, t: &Waffle) -> Div {
         .children(action)
 }
 
+/// What a queued message's buttons do.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum QueueAction {
+    /// Take it back into the box to edit.
+    Edit,
+    /// Drop it.
+    Remove,
+}
+
+/// What pressing a queue button does.
+pub type OnPress = Box<dyn Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App)>;
+
 /// Queued messages above the box: the heading (and, wider than compact, the hint), then one
 /// chip row per message (h 36, r 6): its number, the text cut with an ellipsis, Edit and ×.
-pub fn queue_list(title: impl Into<SharedString>, messages: &[SharedString], compact: bool, t: &Waffle) -> Div {
+pub fn queue_list(title: impl Into<SharedString>, messages: &[SharedString], compact: bool, t: &Waffle, on_press: &dyn Fn(usize, QueueAction) -> OnPress) -> Div {
     div()
         .line_height(NORMAL)
         .flex()
@@ -234,6 +246,7 @@ pub fn queue_list(title: impl Into<SharedString>, messages: &[SharedString], com
                         .text_size(px(12.0))
                         .text_color(t.muted)
                         .cursor_pointer()
+                        .on_click(on_press(i, QueueAction::Edit))
                         .child(QUEUE_EDIT),
                 )
                 .child(
@@ -244,6 +257,7 @@ pub fn queue_list(title: impl Into<SharedString>, messages: &[SharedString], com
                         .justify_center()
                         .text_color(t.muted)
                         .cursor_pointer()
+                        .on_click(on_press(i, QueueAction::Remove))
                         .child("×"),
                 )
         }))

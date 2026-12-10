@@ -154,7 +154,8 @@ impl Command {
             CommandState::WaitingForYou => "Waiting for you".to_owned(),
             CommandState::Exited { code, took } => {
                 let mark = if code == 0 { "✓" } else { "✗" };
-                if narrow {
+                // A command whose time was not reported says no time.
+                if narrow || took.is_zero() {
                     format!("{mark} exit {code}")
                 } else {
                     format!("{mark} exit {code} · {}", command_time(took))
@@ -309,6 +310,12 @@ impl Outcome {
     /// used 2% of Claude 5-hour ·". `None` for the other outcomes, which the notices draw.
     pub fn closing(&self) -> Option<String> {
         match self {
+            // A turn whose length was not reported (a session opened from history) says only
+            // that it is done.
+            Self::Answered { worked, plan, .. } if worked.is_zero() => Some(match plan {
+                Some(plan) => format!("Used {}% of {} {} ·", plan.percent, plan.provider, plan.window),
+                None => "Done ·".to_owned(),
+            }),
             Self::Answered { worked, plan, .. } => Some(match plan {
                 Some(plan) => format!("Worked for {} · used {}% of {} {} ·", elapsed(*worked), plan.percent, plan.provider, plan.window),
                 None => format!("Worked for {} ·", elapsed(*worked)),
@@ -490,6 +497,14 @@ impl Transcript {
     pub fn with_turns(head: SessionHead, turns: Vec<Turn>) -> Self {
         let next_turn = turns.iter().map(|turn| turn.id.0).max().unwrap_or(0) + 1;
         Self { head, turns, queued: VecDeque::new(), next_turn }
+    }
+
+    /// This transcript with `queued` waiting behind its live turn, next first (a session
+    /// whose queue the service keeps).
+    #[must_use]
+    pub fn with_queue(mut self, queued: impl IntoIterator<Item = Message>) -> Self {
+        self.queued = queued.into_iter().collect();
+        self
     }
 
     /// The session's head.

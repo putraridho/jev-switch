@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Flashboard is moving to a native Rust app.** `flashboard` (in `dashboard/native`, built with GPUI) opens the new window page by page, drawn from the Waffle design; the web app stays until every page has moved. First come Chat and Agents: every running agent at once, in a rail grouped into Waiting for you, Working and Stopped, a wide peek that answers a question or an approval without leaving the chat you have open, and an overview board of every agent as a card with its state in the card's notched corner. Ctrl J opens the next agent waiting (and sends what you typed), Alt A / Alt D allow or deny, ↑ ↓ and Enter move through the rail, Esc closes the peek and Ctrl ⇧ A toggles the board. For now it shows sample agents; live ones come next.
+- **The native Flashboard's Chat talks to the real chat service.** It runs the same engine as the desktop app: you send a message and watch the reply stream in, with its route, reads, edits and commands; stop it; queue messages behind a running turn and take them back; approve a command or an edit on the card; and answer an MCP server's question (a form with text, choices, switches and numbers, a link to open, or a question you can only decline). Sessions open from the saved history, a folder change starts a new conversation there, and the agents monitor shows the same chats.
 
 ## 0.5.13
 

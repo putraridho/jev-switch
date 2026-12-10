@@ -71,6 +71,7 @@ impl Preview {
                 ],
                 self.compact,
                 t,
+                &|_, _| Box::new(|_, _, _| {}),
             )
             .into_any_element(),
             "refusals" => notices::refusal_line(o::refusals(3, 1), t).into_any_element(),

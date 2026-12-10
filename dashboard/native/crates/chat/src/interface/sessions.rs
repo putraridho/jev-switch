@@ -37,13 +37,9 @@ const MENU_W: f32 = 176.0;
 /// The skeleton rows while the sessions load: each title's share of the row's width.
 const SKELETON: [f32; 6] = [0.8, 0.6, 0.9, 0.5, 0.7, 0.65];
 
-/// The platform's command key in a hint: `⌘K` on macOS, `Ctrl K` elsewhere.
-fn command_hint(key: &str) -> SharedString {
-    if cfg!(target_os = "macos") {
-        format!("⌘{key}").into()
-    } else {
-        format!("Ctrl {key}").into()
-    }
+/// The keys the live keymap gives `action` ("Ctrl P", "⌘P"), empty when it has none.
+fn command_hint(cx: &App, action: &str) -> SharedString {
+    command::hint(cx, action).unwrap_or_default()
 }
 
 /// A key hint in the design's buttons and fields: DM Sans 11, regular.
@@ -148,10 +144,10 @@ pub enum SessionsEvent {
     New,
     /// Close the drawer or the sheet (×, the scrim, Escape in an empty field).
     Close,
-    /// A row's menu: Pin and Archive are applied to the list already; the screen stores them
-    /// and carries out the others.
+    /// A row's menu: Pin, Archive and Unarchive are applied to the list already; the screen
+    /// stores them and carries out the others.
     Action(SessionId, RowAction),
-    /// "Archived · 14" was pressed.
+    /// "Archived · 14" or "Back to sessions" was pressed: the list switched itself.
     ShowArchived,
 }
 
@@ -238,8 +234,9 @@ impl SessionsPanel {
 
     /// The sessions arrived or changed (`today` moves at midnight).
     pub fn set_sessions(&mut self, sessions: Vec<Session>, today: Day, cx: &mut Context<Self>) {
-        let open = self.list.open_id();
+        let (open, archive) = (self.list.open_id(), self.list.archived_shown());
         self.list = SessionList::new(sessions);
+        self.list.set_show_archived(archive);
         if let Some(id) = open {
             self.list.open(id);
         }
@@ -266,12 +263,20 @@ impl SessionsPanel {
         opened
     }
 
+    /// No saved session is open: a new one has not had its first turn yet.
+    pub fn start_new(&mut self, cx: &mut Context<Self>) {
+        if self.list.open_id().is_some() {
+            self.list.start_new();
+            cx.notify();
+        }
+    }
+
     /// The list, for the screen to read the open session from.
     pub fn list(&self) -> &SessionList {
         &self.list
     }
 
-    /// ⌘K: into the search field.
+    /// Mod P: into the search field.
     pub fn focus_search(&self, window: &mut Window, cx: &mut App) {
         window.focus(&self.field.focus_handle(cx), cx);
     }
@@ -332,6 +337,7 @@ impl SessionsPanel {
         let changed = match action {
             RowAction::Pin => self.list.toggle_pin(id),
             RowAction::Archive => self.list.archive(id),
+            RowAction::Unarchive => self.list.unarchive(id),
             RowAction::Rename | RowAction::Tag | RowAction::Export => false,
         };
         if changed {
@@ -358,7 +364,7 @@ impl SessionsPanel {
         let empty = field.read(cx).text().is_empty();
         field.update(cx, |f, _| f.set_mode(Some(t.mode)));
         let end = if empty {
-            hint(command_hint("K"), t.faint).into_any_element()
+            hint(command_hint(cx, command::catalog::id::GO_TO), t.faint).into_any_element()
         } else {
             div()
                 .id("sessions-search-clear")
@@ -472,18 +478,18 @@ impl SessionsPanel {
             // Over the row's right end, so it takes no room from the title while hidden.
             .child(div().absolute().top_0().bottom_0().right(px(8.0)).flex().items_center().child(more))
             .on_click(cx.listener(move |panel, _: &ClickEvent, _, cx| panel.choose(id, cx)));
-        let pinned = session.pinned;
+        let (pinned, archived) = (session.pinned, session.archived);
         div()
             .relative()
             .child(row)
-            .when(menu_open, |wrap| wrap.child(self.row_menu(id, pinned, t, cx)))
+            .when(menu_open, |wrap| wrap.child(self.row_menu(id, pinned, archived, t, cx)))
             .into_any_element()
     }
 
     /// A row's menu: Pin, Rename…, Tag…, Export as Markdown, Archive, with their keys.
-    fn row_menu(&self, id: SessionId, pinned: bool, t: &Waffle, cx: &mut Context<Self>) -> impl IntoElement {
+    fn row_menu(&self, id: SessionId, pinned: bool, archived: bool, t: &Waffle, cx: &mut Context<Self>) -> impl IntoElement {
         let hover = t.chip;
-        let rows = RowAction::ALL.iter().map(|&action| {
+        let rows = RowAction::menu(archived).iter().map(|&action| {
             div()
                 .id(SharedString::from(format!("session-menu-{action:?}")))
                 .flex()
@@ -585,7 +591,13 @@ impl SessionsPanel {
         if let Some(archived) = self.view.archived_line() {
             list = list.child(
                 foot("sessions-archived", archived, 12.0, 28.0, false)
-                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SessionsEvent::ShowArchived))),
+                    .on_click(cx.listener(|panel, _: &ClickEvent, _, cx| {
+                        let show = !panel.list.archived_shown();
+                        panel.list.set_show_archived(show);
+                        panel.rebuild(false);
+                        cx.emit(SessionsEvent::ShowArchived);
+                        cx.notify();
+                    })),
             );
         }
         list
@@ -601,7 +613,7 @@ impl SessionsPanel {
         let new = button("sessions-new", "New", None, Look::Outline, t)
             .h(px(28.0))
             .px(px(12.0))
-            .child(hint(command_hint("N"), t.faint))
+            .child(hint(command_hint(cx, command::catalog::id::NEW_SESSION), t.faint))
             .on_click(emit(SessionsEvent::New, cx));
         div()
             .flex()
@@ -631,7 +643,7 @@ impl SessionsPanel {
 
     fn drawer(&self, width: f32, window: &Window, t: &Waffle, cx: &mut Context<Self>) -> Stateful<Div> {
         let new = button("sessions-new", "New session", None, Look::Primary, t)
-            .child(hint(command_hint("N"), t.on_ink_muted))
+            .child(hint(command_hint(cx, command::catalog::id::NEW_SESSION), t.on_ink_muted))
             .w_full()
             .h(px(36.0))
             .justify_center()

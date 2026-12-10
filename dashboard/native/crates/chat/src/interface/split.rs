@@ -255,9 +255,9 @@ fn provider_row(row: &UsageRow, size: f32, t: &Waffle) -> Div {
 }
 
 /// The usage summary's sections, in order: the routing scene (`routing`, drawn by its own
-/// view), the folder, "This turn" (`turn`, likewise), the providers with `waffle`-px meters, the session's changes. The rail
+/// view), the folder, the Branch block (`branch`, drawn by the changes crate), "This turn" (`turn`, likewise), the providers with `waffle`-px meters, the session's changes. The rail
 /// puts them in its column, the sheet under its title.
-pub fn usage_sections(model: &UsageSummary, waffle: f32, routing: Option<AnyElement>, turn: Option<AnyElement>, t: &Waffle) -> Vec<AnyElement> {
+pub fn usage_sections(model: &UsageSummary, waffle: f32, routing: Option<AnyElement>, branch: Option<AnyElement>, turn: Option<AnyElement>, t: &Waffle) -> Vec<AnyElement> {
     let mut sections: Vec<AnyElement> = Vec::with_capacity(4);
     sections.extend(routing);
     sections.push(
@@ -277,6 +277,7 @@ pub fn usage_sections(model: &UsageSummary, waffle: f32, routing: Option<AnyElem
             )
             .into_any_element(),
     );
+    sections.extend(branch);
     sections.extend(turn);
     sections.push(
         div()
@@ -314,7 +315,7 @@ pub fn usage_sections(model: &UsageSummary, waffle: f32, routing: Option<AnyElem
 /// The compact usage sheet over the whole screen: a scrim, and from the bottom a paper sheet
 /// (rounded top, at most 86 % of the window) with its grab bar, "Usage" and ×, then the usage
 /// summary. A click on the scrim or × calls `close`.
-pub fn usage_sheet(model: &UsageSummary, routing: Option<AnyElement>, l: &ChatLayout, close: Close, t: &Waffle) -> Stateful<Div> {
+pub fn usage_sheet(model: &UsageSummary, routing: Option<AnyElement>, branch: Option<AnyElement>, l: &ChatLayout, close: Close, t: &Waffle) -> Stateful<Div> {
     let on_scrim = Rc::clone(&close);
     let sheet = div()
         .id("usage-sheet")
@@ -355,7 +356,7 @@ pub fn usage_sheet(model: &UsageSummary, routing: Option<AnyElement>, l: &ChatLa
                         .child("×"),
                 ),
         )
-        .children(usage_sections(model, l.sheet_waffle(), routing, None, t));
+        .children(usage_sections(model, l.sheet_waffle(), routing, branch, None, t));
     div()
         .id("usage-sheet-scrim")
         .absolute()

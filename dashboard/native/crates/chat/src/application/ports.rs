@@ -13,6 +13,8 @@ use std::sync::Arc;
 
 use crate::domain::attachment::Outgoing;
 use crate::domain::constellation::TurnShape;
+use crate::domain::permission::Waiting;
+use crate::domain::question::{Question, Refusal, Reply as QuestionReply};
 use crate::domain::room::{Footprint, ProviderRoom};
 use crate::domain::sessions::{Day, FolderLister, Session};
 use crate::domain::transcript::{ClockTime, SessionId, Text, Transcript};
@@ -103,6 +105,12 @@ pub type SendAnswer = Pin<Box<dyn Future<Output = Result<(), SendError>> + Send>
 pub trait Sender {
     /// Sends `draft` to `session`.
     fn send(&self, session: SessionId, draft: Draft) -> SendAnswer;
+
+    /// Takes back the queued message at `position` (1 is next) so it doesn't run; false when
+    /// nothing is queued there (or the adapter keeps no queue, the default).
+    fn unqueue(&self, _position: usize) -> bool {
+        false
+    }
 }
 
 /// Stopping the live turn.
@@ -126,6 +134,26 @@ pub enum Decision {
 pub trait Approve {
     /// Answers the command waiting in `session`.
     fn decide(&self, session: SessionId, decision: Decision);
+
+    /// The tool call waiting for you, with what it would do; `None` when the transcript's
+    /// waiting command says it all (the samples) or nothing waits.
+    fn waiting(&self) -> Option<Waiting> {
+        None
+    }
+}
+
+/// An answer to a question: sent, or why not.
+pub type QuestionAnswer = Pin<Box<dyn Future<Output = Result<(), Refusal>> + Send>>;
+
+/// Questions an MCP server asks you through the agent. They are never answered by permission
+/// rules or Auto mode.
+pub trait Ask {
+    /// The question waiting for you, if any.
+    fn question(&self) -> Option<Question>;
+
+    /// Answers `question`. A refusal leaves it waiting, so the form can be fixed and sent
+    /// again.
+    fn answer(&self, question: &Question, reply: QuestionReply) -> QuestionAnswer;
 }
 
 /// The sessions: the list, opening one, starting one.
@@ -141,6 +169,13 @@ pub trait Sessions {
 
     /// Starts a new session in the open session's folder and opens it.
     fn create(&self) -> SessionId;
+
+    /// Moves `session` into the archive (`archived`) or brings it back; `list` says which
+    /// ones are archived afterwards. Returns false, and changes nothing, when the adapter
+    /// can't keep an archive (the default) or has no such session.
+    fn archive(&self, _session: SessionId, _archived: bool) -> bool {
+        false
+    }
 
     /// Resolves at the next change of the list.
     fn changed(&self) -> Changed;
@@ -221,6 +256,14 @@ pub enum Preview {
     FolderPicker,
     /// The usage sheet is open.
     UsageSheet,
+    /// A long session scrolled to its sixth turn, the outline at rest.
+    Turns,
+    /// The outline's card is open.
+    TurnsOpen,
+    /// The card is open and the pointer rests on turn 3.
+    TurnsHover,
+    /// The title chip's list is open as a sheet.
+    TurnsSheet,
 }
 
 /// Every port Chat uses, handed over together.
@@ -237,6 +280,8 @@ pub struct ChatPorts {
     pub stop: Rc<dyn Stop>,
     /// Approving.
     pub approve: Rc<dyn Approve>,
+    /// Questions from MCP servers.
+    pub ask: Rc<dyn Ask>,
     /// The sessions.
     pub sessions: Rc<dyn Sessions>,
     /// Room and footprint.

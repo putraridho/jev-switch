@@ -83,6 +83,12 @@ impl Session {
         }
     }
 
+    /// The line a search over places (the command palette) shows after the title: when and
+    /// where ("Yesterday · jev-switch").
+    pub fn place_meta(&self, today: Day) -> String {
+        format!("{} · {}", Group::of(self.last_active, today).label(), self.folder)
+    }
+
     /// Whether no provider has answered yet (the row's title is muted).
     pub fn unanswered(&self) -> bool {
         self.providers.is_empty()
@@ -291,6 +297,8 @@ pub struct ListView {
     pub archived: usize,
     /// Whether this is a search's result.
     pub searching: bool,
+    /// Whether these are the archived sessions (with "Back to sessions" under them).
+    pub viewing_archived: bool,
 }
 
 impl ListView {
@@ -314,8 +322,11 @@ impl ListView {
         (self.older > 0).then(|| format!("Older sessions · {} more", self.older))
     }
 
-    /// "Archived · 14" while any are archived.
+    /// "Archived · 14" while any are archived; "‹ Back to sessions" while they are shown.
     pub fn archived_line(&self) -> Option<String> {
+        if self.viewing_archived {
+            return Some(BACK_TO_SESSIONS.to_owned());
+        }
         (self.archived > 0 && !self.searching).then(|| format!("Archived · {}", self.archived))
     }
 }
@@ -331,6 +342,8 @@ pub fn sessions_count(n: usize) -> String {
 
 /// The search field's placeholder.
 pub const SEARCH_PLACEHOLDER: &str = "Search sessions";
+/// The link under the archived sessions.
+pub const BACK_TO_SESSIONS: &str = "‹ Back to sessions";
 /// What a search with no hits says.
 pub const NO_MATCH: &str = "No sessions match.";
 /// The link under it.
@@ -349,11 +362,22 @@ pub enum RowAction {
     Export,
     /// Move it out of the list.
     Archive,
+    /// Bring it back from the archive.
+    Unarchive,
 }
 
 impl RowAction {
     /// Every action, in the menu's order.
     pub const ALL: [Self; 5] = [Self::Pin, Self::Rename, Self::Tag, Self::Export, Self::Archive];
+
+    /// The menu of a row: the archived ones can only come back or be exported.
+    pub fn menu(archived: bool) -> &'static [Self] {
+        if archived {
+            &[Self::Unarchive, Self::Export]
+        } else {
+            &Self::ALL
+        }
+    }
 
     /// Its label; `pinned` turns Pin into Unpin.
     pub fn label(self, pinned: bool) -> &'static str {
@@ -364,16 +388,15 @@ impl RowAction {
             Self::Tag => "Tag…",
             Self::Export => "Export as Markdown",
             Self::Archive => "Archive",
+            Self::Unarchive => "Unarchive",
         }
     }
 
     /// Its key hint, if it has one.
     pub fn hint(self) -> Option<&'static str> {
         match self {
-            Self::Pin => Some("⌘P"),
-            Self::Tag => Some("⌘T"),
             Self::Archive => Some("⌫"),
-            Self::Rename | Self::Export => None,
+            Self::Pin | Self::Rename | Self::Tag | Self::Export | Self::Unarchive => None,
         }
     }
 }
@@ -384,13 +407,15 @@ pub struct SessionList {
     sessions: Vec<Session>,
     open: Option<SessionId>,
     show_older: bool,
+    /// The list shows the archived sessions instead of the rest.
+    show_archived: bool,
 }
 
 impl SessionList {
     /// The list of `sessions` (any order; it keeps them newest first, pinned order aside).
     pub fn new(mut sessions: Vec<Session>) -> Self {
         sessions.sort_by_key(|s| std::cmp::Reverse(s.last_active));
-        Self { sessions, open: None, show_older: false }
+        Self { sessions, open: None, show_older: false, show_archived: false }
     }
 
     /// Every session, newest first.
@@ -447,6 +472,23 @@ impl SessionList {
         self.sessions.iter_mut().find(|s| s.id == id).map(|s| s.pinned = !s.pinned).is_some()
     }
 
+    /// Shows the archived sessions in place of the rest (`true`), or the rest again.
+    pub fn set_show_archived(&mut self, show: bool) {
+        self.show_archived = show;
+    }
+
+    /// Whether the list shows the archived sessions.
+    pub fn archived_shown(&self) -> bool {
+        self.show_archived
+    }
+
+    /// Brings `id` back out of the archive; false when there is no such session.
+    pub fn unarchive(&mut self, id: SessionId) -> bool {
+        let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) else { return false };
+        session.archived = false;
+        true
+    }
+
     /// Archives `id`; the open session closes when it is the one archived.
     pub fn archive(&mut self, id: SessionId) -> bool {
         let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) else { return false };
@@ -466,6 +508,8 @@ impl SessionList {
         for (index, session) in self.sessions.iter().enumerate() {
             if session.archived {
                 archived += 1;
+            }
+            if session.archived != self.show_archived {
                 continue;
             }
             let group = if session.pinned { Group::Pinned } else { Group::of(session.last_active, today) };
@@ -475,7 +519,7 @@ impl SessionList {
                     None => continue,
                 }
             } else {
-                if group == Group::Older && !self.show_older {
+                if group == Group::Older && !self.show_older && !self.show_archived {
                     older += 1;
                     continue;
                 }
@@ -496,7 +540,7 @@ impl SessionList {
                 (group, rows.into_iter().map(|(_, row)| row).collect())
             })
             .collect();
-        ListView { groups, older, archived, searching }
+        ListView { groups, older, archived, searching, viewing_archived: self.show_archived }
     }
 }
 
@@ -854,6 +898,31 @@ mod tests {
         assert!(!list.toggle_pin(SessionId(7)));
         list.start_new();
         assert_eq!(list.open_id(), None);
+    }
+
+    #[test]
+    fn a_place_says_when_and_where() {
+        assert_eq!(session(1, "Here", TODAY - 1).place_meta(TODAY), "Yesterday · jev-switch");
+    }
+
+    #[test]
+    fn the_archive_is_a_list_of_its_own_and_sessions_come_back_from_it() {
+        let mut list = SessionList::new(vec![session(1, "Here", TODAY), session(2, "Later", TODAY)]);
+        assert!(list.archive(SessionId(2)));
+        let query = Query::default();
+        let main = list.view(&query, TODAY);
+        assert_eq!((main.len(), main.archived), (1, 1));
+        assert_eq!(main.archived_line().as_deref(), Some("Archived · 1"));
+        list.set_show_archived(true);
+        let archive = list.view(&query, TODAY);
+        assert_eq!(archive.len(), 1);
+        assert_eq!(list.sessions()[archive.groups[0].1[0].index].id, SessionId(2));
+        assert_eq!(archive.archived_line().as_deref(), Some(BACK_TO_SESSIONS));
+        assert!(list.unarchive(SessionId(2)));
+        assert!(!list.unarchive(SessionId(9)));
+        list.set_show_archived(false);
+        assert_eq!(list.view(&query, TODAY).len(), 2);
+        assert_eq!(RowAction::menu(true), [RowAction::Unarchive, RowAction::Export]);
     }
 
     #[test]

@@ -13,8 +13,9 @@ use std::time::Duration;
 use jev_usage_core::ipc::ProviderKey;
 
 use crate::application::ports::{
-    Approve, Changed, ConversationFeed, ChatPorts, Decision, Draft, Preview, Room, WorkingFolder, SendAnswer, Sender, Sessions, Stop,
+    Approve, Ask, Changed, ConversationFeed, ChatPorts, Decision, Draft, Preview, QuestionAnswer, Room, WorkingFolder, SendAnswer, Sender, Sessions, Stop,
 };
+use crate::domain::question::{Question, Reply as QuestionReply};
 use crate::domain::constellation::{Family, Mark, Phase, TurnShape};
 use crate::domain::outcomes::{self, Failure};
 use crate::domain::room::{FileChange, Footprint, ProviderRoom};
@@ -60,11 +61,19 @@ pub enum ChatScenario {
     UsageSheet,
     /// "Coverage · Failed turn": Claude went quiet, and the message is back in the box.
     Failed,
+    /// "O1": eight turns, scrolled to the sixth; the outline's rail at rest.
+    Turns,
+    /// "O4": the same with the outline's card open.
+    TurnsOpen,
+    /// "O3": the card open and the pointer on turn 3.
+    TurnsHover,
+    /// "O6": the title chip's list open as a sheet.
+    TurnsSheet,
 }
 
 impl ChatScenario {
     /// Every scenario with its name on the command line.
-    pub const ALL: [(Self, &'static str); 16] = [
+    pub const ALL: [(Self, &'static str); 20] = [
         (Self::Conversation, "conversation"),
         (Self::Long, "long"),
         (Self::Empty, "empty"),
@@ -81,6 +90,10 @@ impl ChatScenario {
         (Self::FolderPicker, "folder-picker"),
         (Self::UsageSheet, "usage-sheet"),
         (Self::Failed, "failed"),
+        (Self::Turns, "turns"),
+        (Self::TurnsOpen, "turns-open"),
+        (Self::TurnsHover, "turns-hover"),
+        (Self::TurnsSheet, "turns-sheet"),
     ];
 
     /// Reads a name from [`Self::ALL`].
@@ -153,6 +166,86 @@ fn dark_mode(waiting: bool) -> Transcript {
     let reply = Reply { provider: "Claude".into(), model: "Sonnet 5.5".into(), at: at(14, 18), steps, body, state, suggestions: Vec::new() };
     let ask = Message { text: "Add a dark-mode toggle to the Settings page and explain what you changed.".into(), at: at(14, 18) };
     Transcript::with_turns(head, vec![Turn { id: TurnId(1), ask, reply: Some(reply) }])
+}
+
+/// The turn outline's session: the dark-mode work in eight turns (the design's `TURNS`), the
+/// third failed and the last waiting for you.
+fn eight_turns() -> Transcript {
+    let head = SessionHead { id: DARK_MODE, title: Some("Dark-mode toggle in Settings".into()), started: Some(at(14, 18)), folder: "~/src/jev-switch".into() };
+    let answered = |seconds: u64, percent: u8| ReplyState::Done(Outcome::Answered {
+        worked: Duration::from_secs(seconds),
+        plan: Some(PlanShare { percent, provider: "Claude".into(), window: "5-hour".into() }),
+        thoughts: 2,
+    });
+    let claude = |at: ClockTime, steps: Vec<Step>, body: &str, state: ReplyState| Reply {
+        provider: "Claude".into(),
+        model: "Sonnet 5.5".into(),
+        at,
+        steps,
+        body: body.to_owned(),
+        state,
+        suggestions: Vec::new(),
+    };
+    let ask = |text: &str, at: ClockTime| Message { text: text.into(), at };
+    let first = dark_mode(false).turns()[0].clone();
+    let turns = vec![
+        first,
+        Turn {
+            id: TurnId(2),
+            ask: ask("Make System the default for new installs.", at(14, 24)),
+            reply: Some(claude(at(14, 24), vec![route("Claude", "Sonnet 5.5", "small change · 93% sure")], "System is now the default. Existing installs keep their choice.", answered(21, 1))),
+        },
+        Turn {
+            id: TurnId(3),
+            ask: ask("Run the full test suite.", at(14, 31)),
+            reply: Some(claude(at(14, 31), vec![route("Claude", "Sonnet 5.5", "run checks · 90% sure"), run("pnpm test", exited(1, 48_000))], "Two snapshot tests fail: the Theme control renders one pixel taller than the snapshot.", answered(64, 2))),
+        },
+        Turn {
+            id: TurnId(4),
+            ask: ask("The toggle flickers on launch before the theme loads. Can you fix it?", at(14, 38)),
+            reply: Some(claude(at(14, 38), vec![route("Claude", "Sonnet 5.5", "bug fix · 89% sure")], "The theme was applied after the first paint. It is now read before the window opens.", answered(52, 2))),
+        },
+        Turn {
+            id: TurnId(5),
+            ask: ask("Fix the two failing snapshot tests.", at(14, 46)),
+            reply: Some(claude(at(14, 46), vec![route("Claude", "Sonnet 5.5", "tests · 92% sure"), run("pnpm test --update", exited(0, 51_000))], "Both snapshots are updated and the suite passes.", answered(47, 1))),
+        },
+        Turn {
+            id: TurnId(6),
+            ask: ask("Make the Theme control match the Waffle segmented control, same height as the mode switch.", at(14, 58)),
+            reply: Some(claude(
+                at(14, 59),
+                vec![
+                    route("Claude", "Sonnet 5.5", "UI change · 91% sure"),
+                    Step::Edit { path: "src/screens/Settings.svelte".into(), added: 9, removed: 14 },
+                    run("pnpm test --filter settings", exited(0, 1600)),
+                ],
+                "The Theme control now uses the composer's segmented control, 32 px high, with System, Light and Dark as segments. I removed the old radio styles.",
+                answered(38, 1),
+            )),
+        },
+        Turn {
+            id: TurnId(7),
+            ask: ask("Write the changelog line for this.", at(15, 5)),
+            reply: Some(Reply {
+                provider: "Antigravity".into(),
+                model: "Gemini 3 Flash".into(),
+                at: at(15, 5),
+                steps: Vec::new(),
+                body: "Added under Unreleased: “Settings has a Theme control: System, Light or Dark.”".to_owned(),
+                state: ReplyState::Done(Outcome::Answered { worked: Duration::ZERO, plan: None, thoughts: 0 }),
+                suggestions: Vec::new(),
+            }),
+        },
+        // Its command waits for you; the sample leaves the turn closed so the composer stays
+        // in the frame.
+        Turn {
+            id: TurnId(8),
+            ask: ask("Commit and push to the branch.", at(15, 7)),
+            reply: Some(claude(at(15, 7), vec![route("Claude", "Sonnet 5.5", "git · 94% sure"), run("git push origin claude/dark-mode-toggle", CommandState::WaitingForYou)], "", answered(0, 0))),
+        },
+    ];
+    Transcript::with_turns(head, turns)
 }
 
 /// The PR review's answer, Markdown-lite: `code`, _path_, **heading**, numbered items.
@@ -253,6 +346,7 @@ pub fn transcript(scenario: ChatScenario) -> Transcript {
         | ChatScenario::SessionSearch
         | ChatScenario::FolderPicker
         | ChatScenario::UsageSheet => dark_mode(false),
+        ChatScenario::Turns | ChatScenario::TurnsOpen | ChatScenario::TurnsHover | ChatScenario::TurnsSheet => eight_turns(),
         ChatScenario::Long => pr_review(false),
         ChatScenario::Streaming => pr_review(true),
         ChatScenario::Empty => Transcript::new(SessionHead { id: NEW, title: None, started: None, folder: "~/src/jev-switch".into() }),
@@ -310,6 +404,10 @@ pub fn preview(scenario: ChatScenario) -> Preview {
         ChatScenario::SessionSearch => Preview::SessionSearch,
         ChatScenario::FolderPicker => Preview::FolderPicker,
         ChatScenario::UsageSheet => Preview::UsageSheet,
+        ChatScenario::Turns => Preview::Turns,
+        ChatScenario::TurnsOpen => Preview::TurnsOpen,
+        ChatScenario::TurnsHover => Preview::TurnsHover,
+        ChatScenario::TurnsSheet => Preview::TurnsSheet,
         _ => Preview::Live,
     }
 }
@@ -348,12 +446,14 @@ pub struct DesignChat {
     transcript: Rc<RefCell<Arc<Transcript>>>,
     preview: Preview,
     folder: Rc<RefCell<PathBuf>>,
+    /// The sessions the person archived, kept apart from the sample list.
+    archived: Rc<RefCell<Vec<SessionId>>>,
 }
 
 impl DesignChat {
     /// The samples, drawing `scenario`.
     pub fn new(scenario: ChatScenario) -> Self {
-        Self { transcript: Rc::new(RefCell::new(Arc::new(transcript(scenario)))), preview: preview(scenario), folder: Rc::new(RefCell::new(PathBuf::from(SAMPLE_FOLDER))) }
+        Self { transcript: Rc::new(RefCell::new(Arc::new(transcript(scenario)))), preview: preview(scenario), folder: Rc::new(RefCell::new(PathBuf::from(SAMPLE_FOLDER))), archived: Rc::default() }
     }
 
     fn change(&self, edit: impl FnOnce(&mut Transcript)) {
@@ -372,6 +472,7 @@ impl DesignChat {
             send: Rc::new(self.clone()),
             stop: Rc::new(self.clone()),
             approve: Rc::new(self.clone()),
+            ask: Rc::new(self.clone()),
             sessions: Rc::new(self.clone()),
             room: Box::new(self.clone()),
         }
@@ -485,13 +586,37 @@ impl Approve for DesignChat {
     }
 }
 
+impl Ask for DesignChat {
+    /// The samples hold no question.
+    fn question(&self) -> Option<Question> {
+        None
+    }
+
+    fn answer(&self, _: &Question, _: QuestionReply) -> QuestionAnswer {
+        Box::pin(std::future::ready(Ok(())))
+    }
+}
+
 impl Sessions for DesignChat {
     fn list(&self) -> Vec<Session> {
-        sessions()
+        let archived = self.archived.borrow();
+        sessions().into_iter().map(|session| Session { archived: session.archived || archived.contains(&session.id), ..session }).collect()
     }
 
     fn today(&self) -> Day {
         TODAY
+    }
+
+    fn archive(&self, session: SessionId, archived: bool) -> bool {
+        if !sessions().iter().any(|s| s.id == session) {
+            return false;
+        }
+        let mut kept = self.archived.borrow_mut();
+        kept.retain(|&id| id != session);
+        if archived {
+            kept.push(session);
+        }
+        true
     }
 
     /// The sample has one conversation per scenario; opening another keeps it.
@@ -540,5 +665,15 @@ mod tests {
         assert_eq!(chat.transcript().turns().len(), 2);
         assert_eq!(chat.create(), NEW);
         assert!(chat.transcript().is_empty());
+    }
+
+    #[test]
+    fn archived_sessions_stay_apart_until_they_come_back() {
+        let chat = DesignChat::new(ChatScenario::Conversation);
+        assert!(chat.archive(SessionId(4), true));
+        assert!(chat.list().iter().find(|s| s.id == SessionId(4)).is_some_and(|s| s.archived));
+        assert!(chat.archive(SessionId(4), false));
+        assert!(chat.list().iter().all(|s| !s.archived));
+        assert!(!chat.archive(SessionId(99), true));
     }
 }
