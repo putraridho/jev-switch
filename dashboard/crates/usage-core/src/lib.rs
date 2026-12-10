@@ -20,6 +20,7 @@ pub mod settings;
 pub mod summary;
 pub mod text;
 pub mod time;
+pub mod tray_icon;
 pub mod update;
 pub mod usage;
 pub mod view;

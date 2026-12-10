@@ -17,7 +17,6 @@ pub mod localtime;
 pub mod login_path;
 pub mod notifier;
 pub mod tray;
-pub mod tray_icon;
 pub mod window;
 
 /// Starts Flashboard and returns when it exits.
