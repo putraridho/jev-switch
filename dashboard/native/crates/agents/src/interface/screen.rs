@@ -129,6 +129,7 @@ impl AgentsScreen {
         // The board reads its source again when the source says it changed, and repaints about
         // once a second while agents work so their elapsed clocks move. It ends with the entity.
         cx.spawn(async move |this, cx| loop {
+            waffle::presence::until_shown(cx).await;
             cx.background_executor().timer(RELOAD_EVERY).await;
             if this.update(cx, |screen, cx| screen.poll(cx)).is_err() {
                 return;

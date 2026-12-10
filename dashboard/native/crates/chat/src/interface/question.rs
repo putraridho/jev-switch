@@ -81,6 +81,7 @@ impl QuestionView {
             .collect();
         // The waiting time counts up; a second at a time is enough.
         let tick = cx.spawn(async move |this, cx| loop {
+            waffle::presence::until_shown(cx).await;
             cx.background_executor().timer(Duration::from_secs(1)).await;
             if this.update(cx, |_, cx| cx.notify()).is_err() {
                 break;

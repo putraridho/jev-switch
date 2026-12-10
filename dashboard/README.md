@@ -141,6 +141,18 @@ runs `dashboard/e2e/smoke/smoke.sh` on a virtual X server: it starts, fetches, d
 stores nothing it should not, and exits cleanly on SIGTERM. `dashboard/scripts/measure-idle.sh`
 measures the idle CPU, wakeups and memory.
 
+### Measured idle cost
+
+Release (`dist`) build, hidden in the tray, against an empty program (Xvfb, 4 CPUs): 0.00 s of
+CPU a minute, 169 wakeups a minute (the empty program has 0), 32 MB resident, a 45 MB binary.
+The wakeups are one thread of the `blocking` crate that GPUI's D-Bus clients use (it wakes twice
+a second for as long as it lives, and is held to one thread by `BLOCKING_MAX_THREADS=1`); every
+timer of the app's own sleeps until a window opens (`waffle::presence`). `IDLE_PAGE=usage|chat|agents`
+measures with that page shown instead and prints the figures without judging them: a visible X11
+window is redrawn about 60 times a second by GPUI, and the Chat 3D scene is drawn at 30 frames a
+second, which a software rasteriser (Xvfb) makes expensive. `IDLE_QUICK=1` judges the budgets over
+a 60 s window (CI); the release gate is the default ten-minute window.
+
 Compare a screen with its design frame:
 
 ```sh

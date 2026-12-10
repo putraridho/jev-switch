@@ -112,6 +112,8 @@ pub fn start(cx: &mut App, services: Services, mode: Option<Mode>, opening: Open
     cx.set_text_rendering_mode(gpui::TextRenderingMode::Grayscale);
     waffle::motion::init(cx);
     cx.set_quit_mode(QuitMode::Explicit);
+    // No window yet: the repaint timers sleep until the first one opens.
+    waffle::presence::set_shown(cx, false);
     // A closed window's handle is dropped; with no window left the service slows down.
     cx.on_window_closed(|cx, id| {
         let flashboard = cx.global_mut::<Flashboard>();
@@ -123,6 +125,7 @@ pub fn start(cx: &mut App, services: Services, mode: Option<Mode>, opening: Open
         }
         if flashboard.main.is_none() && flashboard.tray_window.is_none() {
             flashboard.ports.cadence.window_shown(false);
+            waffle::presence::set_shown(cx, false);
         }
     })
     .detach();
@@ -206,6 +209,7 @@ pub fn show(cx: &mut App, target: Option<Target>) {
         .filter(|bounds| on_a_display(bounds, cx))
         .unwrap_or_else(|| Bounds::centered(None, gpui::size(px(flashboard.size.0), px(flashboard.size.1)), cx));
     flashboard.ports.cadence.window_shown(true);
+    waffle::presence::set_shown(cx, true);
     cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -320,6 +324,7 @@ pub fn toggle_tray_window(cx: &mut App, click: Option<(f64, f64)>) {
     let click = click.map(|(x, y)| (x as f32, y as f32));
     let bounds = tray_window_bounds(display.bounds(), click);
     ports.cadence.window_shown(true);
+    waffle::presence::set_shown(cx, true);
     cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),

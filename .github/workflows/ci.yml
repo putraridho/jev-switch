@@ -198,6 +198,12 @@ jobs:
         run: |
           mkdir -p "$SMOKE_KEEP"
           dashboard/e2e/smoke/smoke.sh dashboard/native/target/dist/flashboard
+      # The hidden app's idle cost against an empty program: CPU, wakeups a minute, memory and
+      # the binary's size (a 60 s window; the release gate runs the full ten minutes).
+      - name: Idle budgets, hidden in the tray
+        env:
+          IDLE_QUICK: "1"
+        run: dashboard/scripts/measure-idle.sh dashboard/native/target/dist/flashboard
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

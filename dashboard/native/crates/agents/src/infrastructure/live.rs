@@ -35,6 +35,9 @@ use terminal::TerminalScan;
 const POLL_MIN: Duration = Duration::from_millis(200);
 /// The longest, after a quiet spell.
 const POLL_MAX: Duration = Duration::from_secs(2);
+/// The longest wait between two looks while no window shows: a finished or waiting agent is
+/// announced a few seconds late at worst, and the process sleeps meanwhile.
+const POLL_MAX_HIDDEN: Duration = Duration::from_secs(8);
 /// How long a burst of chat events (streamed text) is gathered before mapping once.
 const COALESCE: Duration = Duration::from_millis(60);
 
@@ -208,7 +211,7 @@ fn follow_terminal(shared: &Shared, mut scan: TerminalScan, liveness: &dyn Liven
             publish_terminal(shared, &scan);
             wait = POLL_MIN;
         } else {
-            wait = wait.saturating_mul(2).min(POLL_MAX);
+            wait = wait.saturating_mul(2).min(if waffle::presence::is_hidden() { POLL_MAX_HIDDEN } else { POLL_MAX });
         }
     }
 }

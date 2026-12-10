@@ -78,6 +78,8 @@ pub fn init(cx: &mut App, platform: Platform, singles: bool, store: Option<Arc<d
                 cx.update(|cx| load(cx, loaded.keymap, loaded.problems, stamp));
             }
             seen = stamp;
+            // Nobody presses a key with no window: the file is looked at again once one opens.
+            waffle::presence::until_shown(cx).await;
             cx.background_executor().timer(WATCH_EVERY).await;
         }
     })

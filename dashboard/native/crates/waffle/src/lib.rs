@@ -20,6 +20,7 @@ pub mod icon;
 pub mod menu;
 pub mod motion;
 pub mod notch;
+pub mod presence;
 pub mod seg;
 pub mod sheet;
 pub mod split;

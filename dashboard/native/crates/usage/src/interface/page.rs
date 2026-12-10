@@ -79,6 +79,7 @@ impl UsagePage {
         .detach();
         // ...and now and then, for the relative times.
         cx.spawn(async move |this, cx| loop {
+            waffle::presence::until_shown(cx).await;
             cx.background_executor().timer(TICK).await;
             if this.update(cx, |_, cx| cx.notify()).is_err() {
                 break;

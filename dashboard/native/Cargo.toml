@@ -43,7 +43,12 @@ missing_docs = "warn"
 [profile.release]
 debug = false
 
-# What the installers ship: the release build with its symbols stripped (smaller packages).
+# What the installers ship: the release build with its symbols stripped (smaller packages), one
+# codegen unit and fat LTO (45 MB, 22% under the default's 57 MB, for a longer build). Panics
+# still unwind: `panic = "abort"` would save another 6 MB (39 MB) but turn a panic on any
+# background thread into the whole tray app dying.
 [profile.dist]
 inherits = "release"
 strip = "symbols"
+lto = "fat"
+codegen-units = 1
