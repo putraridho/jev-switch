@@ -123,7 +123,11 @@ impl Shell {
     /// The key contexts of the screen on show: which commands the palette and the cheatsheet
     /// list besides the ones that work everywhere.
     fn contexts(&self) -> Vec<&'static str> {
-        use command::catalog::{AGENTS, APPROVAL_CARD, SETTINGS};
+        use command::catalog::{AGENTS, APPROVAL_CARD, CHANGES_SHEET, SETTINGS};
+        // The sheet covers the page: its keys are the ones to list.
+        if self.changes.is_some() {
+            return vec![CHANGES_SHEET];
+        }
         match self.section {
             Body::Monitor => vec![AGENTS, APPROVAL_CARD],
             Body::Settings => vec![SETTINGS],
@@ -133,6 +137,9 @@ impl Shell {
     }
 
     fn screen_name(&self) -> &'static str {
+        if self.changes.is_some() {
+            return "Changes";
+        }
         self.section.active(false).label()
     }
 

@@ -15,6 +15,7 @@ use waffle::Waffle;
 
 use super::parts::counts;
 use crate::domain::branch::{BlockLine, BlockState, Branch};
+use crate::domain::words;
 
 /// What pressing "Review changes" does.
 pub type OnOpen = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -28,7 +29,9 @@ fn caps(text: &str, t: &Waffle) -> Div {
 /// still being read, so the rail does not jump.
 pub fn branch_block(state: &BlockState, open: OnOpen, t: &Waffle) -> Option<AnyElement> {
     match state {
-        BlockState::Reading | BlockState::Failed(_) => None,
+        BlockState::Reading => None,
+        BlockState::Missing => Some(unavailable(words::GIT_MISSING, words::GIT_MISSING_LINE, t).into_any_element()),
+        BlockState::Failed(why) => Some(unavailable(words::GIT_FAILED, why, t).into_any_element()),
         BlockState::Branch(branch) => Some(branch_card(branch, open, t).into_any_element()),
         BlockState::NotGit { folder } => Some(not_git(folder, t).into_any_element()),
     }
@@ -56,6 +59,23 @@ fn branch_card(branch: &Branch, open: OnOpen, t: &Waffle) -> Div {
         .child(mono(SharedString::from(branch.name.clone()), 13.0, t.ink).line_height(px(19.5)).overflow_hidden().whitespace_nowrap().text_ellipsis())
         .child(div().text_size(px(12.0)).line_height(px(18.0)).text_color(t.muted).child(line))
         .child(review)
+}
+
+/// Git can't answer: a plain card with the reason, no hatch (that is for "Not a git folder").
+fn unavailable(title: &str, line: &str, t: &Waffle) -> Div {
+    div().flex().flex_col().gap(px(8.0)).child(caps("Branch", t)).child(
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .py(px(8.0))
+            .px(px(12.0))
+            .rounded(px(6.0))
+            .border_w(1.0)
+            .border_color(t.rule)
+            .child(div().text_size(px(13.0)).line_height(px(19.0)).text_color(t.muted).child(SharedString::from(title.to_owned())))
+            .child(div().text_size(px(12.0)).line_height(px(18.0)).text_color(t.faint).child(SharedString::from(line.to_owned()))),
+    )
 }
 
 /// "Not a git folder": a hatched card, since there is nothing to review here.

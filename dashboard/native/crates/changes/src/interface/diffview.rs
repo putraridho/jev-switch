@@ -275,6 +275,6 @@ fn code(line: &DiffLine, first: bool, last: bool, t: &Waffle) -> Div {
 
 /// What stands where there are no lines to show.
 fn note(file: &FileDiff, t: &Waffle) -> Div {
-    let text = if file.cut { words::CUT_NOTICE } else { words::NO_LINES };
+    let text = if file.cut { words::FILE_TOO_BIG } else { words::NO_LINES };
     div().px(px(12.0)).py(px(8.0)).text_size(px(12.0)).line_height(px(20.0)).text_color(t.faint).font_weight(FontWeight::NORMAL).child(text)
 }

@@ -3,6 +3,38 @@
 use super::changes::Totals;
 use super::words;
 
+/// An operation the folder is in the middle of.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Operation {
+    /// A merge that is not finished.
+    Merge,
+    /// A rebase that is not finished.
+    Rebase,
+}
+
+impl Operation {
+    /// What it is called in a sentence.
+    pub fn word(self) -> &'static str {
+        match self {
+            Operation::Merge => "Merge",
+            Operation::Rebase => "Rebase",
+        }
+    }
+}
+
+/// How the folder stands beyond its branch's numbers; the default is an ordinary branch.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Situation {
+    /// On a commit, not a branch.
+    pub detached: bool,
+    /// No default branch was found to measure against.
+    pub base_missing: bool,
+    /// A merge or rebase is open.
+    pub operation: Option<Operation>,
+    /// Files with conflicts left to resolve.
+    pub conflicts: usize,
+}
+
 /// What the git adapter reports about a branch.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Branch {
@@ -22,6 +54,8 @@ pub struct Branch {
     pub not_staged: usize,
     /// Lines added and removed against the base, not-committed changes included.
     pub totals: Totals,
+    /// Detached head, no base, a merge in progress.
+    pub situation: Situation,
 }
 
 /// A count and what it counts, as the block's second line writes them ("1" "staged").
@@ -62,11 +96,36 @@ impl Branch {
         self.staged + self.not_staged + self.ahead_of_base > 0
     }
 
+    /// Sentences about the branch's situation, for a strip under the sheet's toolbar: what
+    /// is open, and what the numbers can't be trusted for.
+    pub fn notices(&self) -> Vec<String> {
+        let mut notices = Vec::new();
+        if let Some(operation) = self.situation.operation {
+            notices.push(words::operation_open(operation, self.situation.conflicts));
+        }
+        if self.situation.detached {
+            notices.push(words::detached(&self.name));
+        }
+        if self.situation.base_missing {
+            notices.push(words::NO_BASE.to_owned());
+        }
+        if self.upstream.is_none() && !self.situation.detached && self.ahead_of_base > 0 {
+            notices.push(words::no_upstream(&self.name));
+        }
+        notices
+    }
+
     /// The block's second line.
     pub fn line(&self) -> BlockLine {
+        if let Some(operation) = self.situation.operation {
+            return BlockLine::Text(words::operation_open(operation, self.situation.conflicts));
+        }
         let counts = self.counts();
         if !counts.is_empty() {
             return BlockLine::Counts(counts);
+        }
+        if self.situation.base_missing {
+            return BlockLine::Text(words::NO_BASE_SHORT.to_owned());
         }
         if self.ahead_of_base > 0 {
             return BlockLine::Text(format!("Up to date with origin. {} ahead of {}.", words::commits(self.ahead_of_base), self.base));
@@ -92,6 +151,8 @@ pub enum BlockState {
         /// The folder, as the rail writes it ("~/notes").
         folder: String,
     },
+    /// There is no git program.
+    Missing,
     /// Git could not be read.
     Failed(String),
 }
@@ -120,7 +181,25 @@ mod tests {
             staged,
             not_staged,
             totals: Totals { added: 31, removed: 2 },
+            situation: Situation::default(),
         }
+    }
+
+    #[test]
+    fn situations_become_notices() {
+        let mut b = branch(0, 0, 0, 2);
+        assert!(b.notices().is_empty());
+        b.situation = Situation { detached: true, base_missing: true, operation: Some(Operation::Merge), conflicts: 2 };
+        assert_eq!(b.notices().len(), 3);
+        assert_eq!(b.line(), BlockLine::Text("Merge in progress. 2 files have conflicts.".into()));
+        let mut b = branch(0, 0, 2, 2);
+        b.upstream = None;
+        assert_eq!(b.notices(), vec![words::no_upstream("claude/fix-escape")]);
+        b.situation.base_missing = true;
+        b.upstream = Some("origin/x".into());
+        b.ahead_of_base = 0;
+        b.not_pushed = 0;
+        assert_eq!(b.line(), BlockLine::Text(words::NO_BASE_SHORT.into()));
     }
 
     #[test]

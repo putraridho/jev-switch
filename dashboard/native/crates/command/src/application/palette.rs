@@ -292,7 +292,7 @@ mod tests {
     #[test]
     fn every_command_of_a_screen_is_in_the_palette() {
         let keymap = Keymap::defaults(Platform::Linux);
-        let listed = commands(&keymap, &["Agents", "ApprovalCard", "Settings", "ChatApproval", "ChatQuestion", "UsageScreen", "WaffleMenu", "Chat"]);
+        let listed = commands(&keymap, &["Agents", "ApprovalCard", "Settings", "ChatApproval", "ChatQuestion", "UsageScreen", "WaffleMenu", "Chat", "ChangesSheet"]);
         assert_eq!(listed.len(), CATALOG.len(), "every action is reachable from the palette");
         let on_usage = commands(&keymap, &[]);
         assert!(on_usage.len() < CATALOG.len() && on_usage.iter().all(|e| matches!(e.goal, Goal::Action(_))));

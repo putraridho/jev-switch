@@ -2,11 +2,13 @@
 //! made, when asked, and when the repository's index or head moved (polled cheaply, less and
 //! less often while nothing happens).
 
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
-use gpui::{prelude::*, Context, EventEmitter};
+use gpui::{prelude::*, App, AsyncApp, Context, EventEmitter, Global};
 
-use crate::application::ports::ChangesPorts;
+use crate::application::ports::{ChangesPorts, ReadBranch};
 use crate::application::review;
 use crate::application::watch::{delay, full_read_due};
 use crate::domain::branch::BlockState;
@@ -68,24 +70,9 @@ impl BranchWatch {
             if this.update(cx, |watch, cx| watch.set(state, cx)).is_err() {
                 return;
             }
-            let mut quiet = 0u32;
-            let mut seen = {
-                let (git, folder) = (Arc::clone(&git), folder.clone());
-                cx.background_executor().spawn(async move { git.signature(&folder) }).await
-            };
+            let mut pulse = Pulse::new(git, folder, cx).await;
             loop {
-                cx.background_executor().timer(delay(quiet)).await;
-                let now = {
-                    let (git, folder) = (Arc::clone(&git), folder.clone());
-                    cx.background_executor().spawn(async move { git.signature(&folder) }).await
-                };
-                let moved = now != seen;
-                if !moved && !full_read_due(quiet) {
-                    quiet = quiet.saturating_add(1);
-                    continue;
-                }
-                seen = now;
-                quiet = if moved { 0 } else { quiet.saturating_add(1) };
+                pulse.next(cx).await;
                 let Ok(read) = this.update(cx, |watch, cx| watch.read(cx)) else { return };
                 let state = read.await;
                 if this.update(cx, |watch, cx| watch.set(state, cx)).is_err() {
@@ -94,5 +81,86 @@ impl BranchWatch {
             }
         })
         .detach();
+    }
+}
+
+/// Whether a view of the branch (the rail's block, the peek's link, the sheet) is on screen.
+/// The shell sets it as pages change; with none set, views count as seen.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Visible(pub bool);
+
+impl Global for Visible {}
+
+/// Tells the watches whether any view of the branch is on screen, so none polls for nobody.
+pub fn set_visible(cx: &mut App, visible: bool) {
+    if cx.try_global::<Visible>().copied() != Some(Visible(visible)) {
+        cx.set_global(Visible(visible));
+    }
+}
+
+/// Is somebody looking: the app has a window and a view of the branch is on it.
+fn looked_at(cx: &AsyncApp) -> bool {
+    cx.update(|app| !app.windows().is_empty() && app.try_global::<Visible>().is_none_or(|visible| visible.0))
+}
+
+/// How long to wait before looking again while nobody is looking.
+const HIDDEN_WAIT: Duration = Duration::from_secs(2);
+
+/// Says when git is worth reading again: cheap polls of the repository's signature, less and
+/// less often while nothing moves, and none while nobody is looking.
+pub struct Pulse {
+    git: Arc<dyn ReadBranch>,
+    folder: PathBuf,
+    seen: u64,
+    quiet: u32,
+    missed: bool,
+}
+
+impl Pulse {
+    /// A pulse over `folder`, starting from the signature it has now.
+    pub async fn new(git: Arc<dyn ReadBranch>, folder: PathBuf, cx: &AsyncApp) -> Self {
+        let seen = {
+            let (git, folder) = (Arc::clone(&git), folder.clone());
+            cx.background_executor().spawn(async move { git.signature(&folder) }).await
+        };
+        Self { git, folder, seen, quiet: 0, missed: false }
+    }
+
+    /// Waits until git should be read again: the repository moved, a full read is due, or the
+    /// view came back after a time nobody looked.
+    pub async fn next(&mut self, cx: &AsyncApp) {
+        loop {
+            if !looked_at(cx) {
+                self.missed = true;
+                self.quiet = 0;
+                // With no window at all there is nothing to wait for but one opening.
+                waffle::presence::until_shown(cx).await;
+                cx.background_executor().timer(HIDDEN_WAIT).await;
+                continue;
+            }
+            if self.missed {
+                self.missed = false;
+                self.seen = self.signature(cx).await;
+                return;
+            }
+            cx.background_executor().timer(delay(self.quiet)).await;
+            if !looked_at(cx) {
+                continue;
+            }
+            let now = self.signature(cx).await;
+            let moved = now != self.seen;
+            if !moved && !full_read_due(self.quiet) {
+                self.quiet = self.quiet.saturating_add(1);
+                continue;
+            }
+            self.seen = now;
+            self.quiet = if moved { 0 } else { self.quiet.saturating_add(1) };
+            return;
+        }
+    }
+
+    async fn signature(&self, cx: &AsyncApp) -> u64 {
+        let (git, folder) = (Arc::clone(&self.git), self.folder.clone());
+        cx.background_executor().spawn(async move { git.signature(&folder) }).await
     }
 }

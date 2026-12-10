@@ -4,6 +4,13 @@
 /// GitHub address (`git@github.com:owner/repo.git`, `https://github.com/owner/repo`, `ssh://git@...`).
 pub fn compare_url(remote: &str, base: &str, branch: &str) -> Option<String> {
     let remote = remote.trim();
+    // A token or user in the address ("https://user:token@github.com/...") is not part of the page.
+    let remote = match remote.split_once("://") {
+        Some((scheme, rest)) if rest.split('/').next().is_some_and(|host| host.contains('@')) && scheme.starts_with("http") => {
+            return compare_url(&format!("{scheme}://{}", rest.split_once('@').map_or(rest, |(_, host)| host)), base, branch);
+        }
+        _ => remote,
+    };
     let rest = remote
         .strip_prefix("git@github.com:")
         .or_else(|| remote.strip_prefix("ssh://git@github.com/"))
@@ -40,6 +47,7 @@ mod tests {
         assert_eq!(compare_url("https://github.com/acme/app.git\n", "main", "claude/fix-escape"), want);
         assert_eq!(compare_url("https://github.com/acme/app", "main", "claude/fix-escape"), want);
         assert_eq!(compare_url("ssh://git@github.com/acme/app.git", "main", "claude/fix-escape"), want);
+        assert_eq!(compare_url("https://user:token@github.com/acme/app.git", "main", "claude/fix-escape"), want);
     }
 
     #[test]

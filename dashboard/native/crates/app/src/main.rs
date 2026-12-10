@@ -40,15 +40,17 @@ use jev_usage_core::ipc::ProviderKey;
 use waffle::Mode;
 
 const USAGE: &str =
-    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat <sample>] [--changes all|commit|uncommitted|pushed|notpushed] [--branch rail|pushed|clean|notgit] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics, + -detail on a Workspace page or -setup-install|signin|key|ready on providers] [--size <w>x<h>] [--palette <query>|_] [--cheatsheet on] [--platform mac|windows|linux] [--hidden] [--tray-window] [--quit-confirm] [--bench-frames <n>]";
+    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat <sample>] [--changes all|commit|uncommitted|pushed|notpushed|clean|noupstream|detached|nobase|merging|headers|huge|toobig|gitmissing|gitfailed|notgit|reading|live:<folder>] [--branch rail|pushed|clean|notgit] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics, + -detail on a Workspace page or -setup-install|signin|key|ready on providers] [--size <w>x<h>] [--palette <query>|_] [--cheatsheet on] [--platform mac|windows|linux] [--hidden] [--tray-window] [--quit-confirm] [--bench-frames <n>]";
 
 fn main() {
+    quiet_blocking_pool();
     let mut mode = std::env::var("JEV_THEME").ok().as_deref().and_then(Mode::parse);
     let mut opening = Opening { page: Page::Chat, agents: Start::Chat, provider: None, settings: None, detail: None, size: DESIGN_SIZE };
     let mut sample: Option<Scenario> = None;
     let mut frame = Frame::default();
     let mut chat: Option<ChatScenario> = None;
-    let (mut sheet, mut branch): (Option<changes::domain::scope::Scope>, Option<changes::infrastructure::fixture::Sample>) = (None, None);
+    let (mut sheet, mut branch): (Option<(changes::infrastructure::fixture::Sample, changes::domain::scope::Scope)>, Option<changes::infrastructure::fixture::Sample>) = (None, None);
+    let mut live_sheet: Option<(String, changes::domain::scope::Scope)> = None;
     let (mut hidden, mut tray_window, mut quit_confirm) = (false, false, false);
     let mut bench_frames: Option<usize> = None;
     let mut args = std::env::args().skip(1);
@@ -83,9 +85,18 @@ fn main() {
             // The Changes sheet open over the page at the design's branch: all, commit,
             // uncommitted, pushed or notpushed; `--branch rail|pushed|clean|notgit` picks the
             // branch Chat's rail shows.
-            ("--changes", name) => match changes::infrastructure::fixture::scope(name) {
-                Some(scope) => {
-                    sheet = Some(scope);
+            // `live:<folder>[@scope]` reads a real folder with git instead of the design's sample.
+            ("--changes", name) if name.starts_with("live:") => {
+                let (folder, scope) = name["live:".len()..].split_once('@').unwrap_or((&name["live:".len()..], "all"));
+                match changes::infrastructure::fixture::scope(scope) {
+                    Some(scope) => live_sheet = Some((folder.to_owned(), scope)),
+                    None => fail(),
+                }
+                sample.get_or_insert_default();
+            }
+            ("--changes", name) => match changes::infrastructure::fixture::design(name) {
+                Some(design) => {
+                    sheet = Some(design);
                     sample.get_or_insert_default();
                 }
                 None => fail(),
@@ -184,9 +195,13 @@ fn main() {
         if let Some(which) = branch {
             services.changes = changes::infrastructure::fixture::ports(which, "~/src/jev-switch");
         }
-        if let Some(scope) = sheet {
-            let ports = changes::infrastructure::fixture::ports(changes::infrastructure::fixture::Sample::Sheet, "~/src/jev-switch");
-            services.first_sheet = Some(changes::interface::sheet::OpenChanges { ports, opening: changes::interface::sheet::Opening { scope, file: Some("crates/approval/src/domain/permission_rule.rs".to_owned()) } });
+        if let Some((which, scope)) = sheet {
+            let ports = changes::infrastructure::fixture::ports(which, "~/src/jev-switch");
+            services.first_sheet = Some(changes::interface::sheet::OpenChanges { ports, opening: changes::interface::sheet::Opening { scope, file: (which == changes::infrastructure::fixture::Sample::Sheet).then(|| "crates/approval/src/domain/permission_rule.rs".to_owned()) } });
+        }
+        if let Some((folder, scope)) = live_sheet {
+            let ports = changes::infrastructure::live::ports(folder, changes::application::ports::SessionLabel { title: "Review".into(), provider: "Claude".into() });
+            services.first_sheet = Some(changes::interface::sheet::OpenChanges { ports, opening: changes::interface::sheet::Opening { scope, file: None } });
         }
         if let Some(scenario) = chat {
             services.chat = DesignChat::new(scenario).ports();
@@ -289,6 +304,17 @@ fn sync_login_entry(cx: &mut gpui::App) {
     }
     let autostart = window::ports(cx).feed.settings().autostart;
     cx.background_executor().spawn(async move { jev_usage_io::autostart::apply(autostart) }).detach();
+}
+
+/// GPUI's D-Bus and portal clients run their file and process work on the `blocking` crate's
+/// shared pool, and every thread of that pool wakes twice a second for as long as the app runs
+/// (it never lets a thread under the limit stop). One thread is all this app asks of it, and
+/// one is two wakeups a second fewer than the default of up to 500. Before any thread starts.
+fn quiet_blocking_pool() {
+    const VAR: &str = "BLOCKING_MAX_THREADS";
+    if std::env::var_os(VAR).is_none() {
+        std::env::set_var(VAR, "1");
+    }
 }
 
 fn fail() -> ! {

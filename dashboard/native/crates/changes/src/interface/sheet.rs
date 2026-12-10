@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    div, list, prelude::*, AnyElement, ClipboardItem, Context, Div, EventEmitter, FocusHandle, Focusable, KeyDownEvent, ListAlignment, ListOffset,
+    div, list, prelude::*, AnyElement, ClipboardItem, Context, Div, EventEmitter, FocusHandle, Focusable, ListAlignment, ListOffset,
     ListState, SharedString, Stateful, WeakEntity, Window,
 };
 use waffle::zoom::Borders;
@@ -22,9 +22,12 @@ use waffle::theme::face;
 use waffle::Waffle;
 
 use super::diffview::DiffView;
+use super::keys::{Close, CycleScope, MarkViewed, NextCommit, NextFile, NextUnviewed, PreviousCommit, PreviousFile, ToggleFile, CONTEXT};
+use super::watch::Pulse;
 use super::parts::{caps, counts, dot};
 use crate::application::ports::{ChangesPorts, GitError, History};
 use crate::application::review::{self, Review};
+use crate::domain::branch::BlockState;
 use crate::domain::changes::{ChangeSet, Staging, Totals};
 use crate::domain::commit::Commit;
 use crate::domain::scope::Scope;
@@ -64,6 +67,8 @@ impl Default for Opening {
 
 enum Phase {
     Reading,
+    NotGit,
+    Missing,
     Failed(String),
     Ready,
 }
@@ -98,6 +103,10 @@ pub struct ChangesSheet {
     files_list: ListState,
     flags: Rc<Vec<bool>>,
     generation: u64,
+    /// Where the diff column was before a refresh the person didn't ask for.
+    keep_scroll: Option<ListOffset>,
+    /// When this load began, for `JEV_TIMING`.
+    load_started: std::time::Instant,
     copied: bool,
     compact_file: bool,
 }
@@ -134,11 +143,38 @@ impl ChangesSheet {
             files_list: ListState::new(0, ListAlignment::Top, px(300.0)),
             flags: Rc::new(Vec::new()),
             generation: 0,
+            keep_scroll: None,
+            load_started: std::time::Instant::now(),
             copied: false,
             compact_file: false,
         };
         sheet.load(opening.scope, true, cx);
+        sheet.follow_repository(cx);
         sheet
+    }
+
+    /// Reads git again, quietly, whenever the repository moves while the sheet is open (a turn
+    /// writes files, a commit lands), keeping the file and the place in the diff.
+    fn follow_repository(&self, cx: &mut Context<Self>) {
+        let (git, folder) = (Arc::clone(&self.ports.git), self.ports.folder.clone());
+        cx.spawn(async move |this, cx| {
+            let mut pulse = Pulse::new(git, folder, cx).await;
+            loop {
+                pulse.next(cx).await;
+                if this.update(cx, |sheet, cx| sheet.refresh_quiet(cx)).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn refresh_quiet(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.phase, Phase::Ready) {
+            return;
+        }
+        self.keep_scroll = Some(self.diff_list.logical_scroll_top());
+        self.refresh(cx);
     }
 
     /// The theme changed.
@@ -166,6 +202,7 @@ impl ChangesSheet {
 
     fn load(&mut self, scope: Scope, full: bool, cx: &mut Context<Self>) {
         self.generation += 1;
+        self.load_started = std::time::Instant::now();
         let generation = self.generation;
         self.scope = scope.clone();
         let (git, folder) = (Arc::clone(&self.ports.git), self.ports.folder.clone());
@@ -193,6 +230,12 @@ impl ChangesSheet {
         }
         match result {
             Ok((history, url, changes)) => {
+                if matches!(self.phase, Phase::Ready) && self.keep_scroll.is_some() && *self.changes == changes && history.as_ref().is_none_or(|h| self.history.as_ref() == Some(h)) {
+                    // Nothing the sheet shows has moved.
+                    self.keep_scroll = None;
+                    self.wanted = None;
+                    return;
+                }
                 if let Some(history) = history {
                     self.history = Some(history);
                     self.compare_url = url;
@@ -200,9 +243,23 @@ impl ChangesSheet {
                 self.changes = Arc::new(changes);
                 self.phase = Phase::Ready;
                 self.selected = self.wanted.take().and_then(|path| self.changes.files().position(|(_, file)| file.path == path)).unwrap_or(0);
-                self.rebuild(true);
+                let read = self.load_started.elapsed();
+                let built = std::time::Instant::now();
+                match self.keep_scroll.take() {
+                    Some(top) => {
+                        self.rebuild(false);
+                        if top.item_ix < self.diff.len() {
+                            self.diff_list.scroll_to(top);
+                        }
+                    }
+                    None => self.rebuild(true),
+                }
+                if std::env::var_os("JEV_TIMING").is_some() {
+                    eprintln!("flashboard: ChangesReady files={} rows={} read_ms={} build_ms={}", self.changes.len(), self.diff.len(), read.as_millis(), built.elapsed().as_millis());
+                }
             }
-            Err(GitError::NotARepository) => self.phase = Phase::Failed("This folder has no repository.".to_owned()),
+            Err(GitError::NotARepository) => self.phase = Phase::NotGit,
+            Err(GitError::Missing) => self.phase = Phase::Missing,
             Err(GitError::Failed(why)) => self.phase = Phase::Failed(why),
         }
         cx.notify();
@@ -314,6 +371,7 @@ impl ChangesSheet {
     pub fn set_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
         if scope != self.scope {
             self.selected = 0;
+            self.keep_scroll = None;
             self.compact_file = false;
             self.load(scope, false, cx);
         }
@@ -328,37 +386,12 @@ impl ChangesSheet {
         self.set_scope(next, cx);
     }
 
-    fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let key = &event.keystroke;
-        if key.modifiers.control || key.modifiers.platform || key.modifiers.alt {
-            return;
+    /// V: marks the selected file viewed, or not viewed again (a binary file has nothing to read).
+    fn mark_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let file = self.selected;
+        if self.changes.get(file).is_some_and(|(_, diff)| diff.binary.is_none()) {
+            self.toggle_viewed(file, window, cx);
         }
-        match key.key.as_str() {
-            "escape" => cx.emit(SheetEvent::Close),
-            "j" | "down" => self.step_file(true, cx),
-            "k" | "up" => self.step_file(false, cx),
-            "v" => {
-                let file = self.selected;
-                if let Some((_, diff)) = self.changes.get(file) {
-                    if diff.binary.is_none() {
-                        let diff = diff.clone();
-                        self.viewed.toggle(&diff);
-                        self.overrides.remove(&diff.path);
-                        if let Ok(mut marks) = self.ports.marks.lock() {
-                            *marks = self.viewed.clone();
-                        }
-                        self.rebuild(false);
-                        self.diff_list.scroll_to(ListOffset { item_ix: self.diff.start_of(file), offset_in_item: px(0.0) });
-                        cx.notify();
-                    }
-                }
-            }
-            "n" => self.next_unviewed(cx),
-            "[" => self.step_commit(false, cx),
-            "]" => self.step_commit(true, cx),
-            _ => return,
-        }
-        cx.stop_propagation();
     }
 
     fn copy_branch(&mut self, cx: &mut Context<Self>) {
@@ -519,6 +552,31 @@ impl ChangesSheet {
             )
     }
 
+    /// Sentences under the toolbar: an open merge, a detached head, no base, a cut diff.
+    fn notices(&self) -> Option<Stateful<Div>> {
+        let t = &self.t;
+        let mut lines = self.history.as_ref().map(|history| history.branch.notices()).unwrap_or_default();
+        if self.changes.cut {
+            lines.push(words::CUT_NOTICE.to_owned());
+        }
+        (!lines.is_empty()).then(|| {
+            div()
+                .id("changes-notices")
+                .flex()
+                .flex_col()
+                .flex_none()
+                .gap(px(2.0))
+                .px(px(40.0))
+                .py(px(8.0))
+                .border_b_w(1.0)
+                .border_color(t.rule)
+                .text_size(px(12.0))
+                .line_height(px(18.0))
+                .text_color(t.muted)
+                .children(lines.into_iter().map(SharedString::from))
+        })
+    }
+
     fn file_row(&self, at: usize, cx: &mut gpui::App, sheet: &WeakEntity<Self>) -> AnyElement {
         let t = self.t;
         let Some((_, file)) = self.changes.get(at) else { return div().into_any_element() };
@@ -557,7 +615,7 @@ impl ChangesSheet {
                     .flex_none()
                     .items_baseline()
                     .gap(px(6.0))
-                    .child(counts(file.added, file.removed, &t))
+                    .when(file.binary.is_none(), |c| c.child(counts(file.added, file.removed, &t)))
                     .when(!tag.is_empty(), |c| c.child(div().text_size(px(12.0)).text_color(t.faint).child(tag))),
             )
             .into_any_element()
@@ -601,7 +659,7 @@ impl ChangesSheet {
             .child(body)
     }
 
-    fn commit_row(&self, id: &'static str, title: SharedString, meta: SharedString, selected: bool, scope: Scope, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn commit_row(&self, id: impl Into<gpui::ElementId>, title: SharedString, meta: SharedString, selected: bool, scope: Scope, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = &self.t;
         div()
             .id(id)
@@ -632,8 +690,7 @@ impl ChangesSheet {
         rows.push(self.commit_row("scope-open", "Not committed".into(), words::uncommitted_meta(staged, not_staged).into(), self.scope == Scope::NotCommitted, Scope::NotCommitted, cx).into_any_element());
         for (at, commit) in commits.iter().enumerate() {
             let selected = self.scope.commit() == Some(&*commit.sha);
-            let id: &'static str = Box::leak(format!("commit-{at}").into_boxed_str());
-            rows.push(self.commit_row(id, SharedString::from(commit.title.to_string()), words::commit_meta(commit, now).into(), selected, Scope::Commit(Arc::clone(&commit.sha)), cx).into_any_element());
+            rows.push(self.commit_row(("commit", at), SharedString::from(commit.title.to_string()), words::commit_meta(commit, now).into(), selected, Scope::Commit(Arc::clone(&commit.sha)), cx).into_any_element());
         }
         div()
             .flex()
@@ -693,7 +750,9 @@ impl ChangesSheet {
                     .child(words::READING)
                     .into_any_element(),
             ),
-            (Phase::Failed(why), _) => self.centered(Some("Git could not be read"), div().child(SharedString::from(why.clone())).into_any_element()),
+            (Phase::NotGit, _) => self.centered(Some(BlockState::NOT_GIT), div().child(SharedString::from(BlockState::not_git_line(&self.ports.shown_folder()))).into_any_element()),
+            (Phase::Missing, _) => self.centered(Some(words::GIT_MISSING), div().child(words::GIT_MISSING_LINE).into_any_element()),
+            (Phase::Failed(why), _) => self.centered(Some(words::GIT_FAILED), div().child(SharedString::from(why.clone())).into_any_element()),
             _ if self.scope == Scope::Everything || self.history.is_none() => self.centered(
                 Some(words::NOTHING_CHANGED),
                 div().flex().gap(px(4.0)).items_baseline().child(mono(SharedString::from(branch.0.to_owned()), 12.0, t.muted)).child(SharedString::from(format!("matches {}.", branch.1))).into_any_element(),
@@ -745,9 +804,17 @@ impl Render for ChangesSheet {
         };
         div()
             .id("changes-sheet")
-            .key_context("ChangesSheet")
+            .key_context(CONTEXT)
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::on_key))
+            .on_action(cx.listener(|sheet, _: &NextFile, _, cx| sheet.step_file(true, cx)))
+            .on_action(cx.listener(|sheet, _: &PreviousFile, _, cx| sheet.step_file(false, cx)))
+            .on_action(cx.listener(|sheet, _: &MarkViewed, window, cx| sheet.mark_selected(window, cx)))
+            .on_action(cx.listener(|sheet, _: &NextUnviewed, _, cx| sheet.next_unviewed(cx)))
+            .on_action(cx.listener(|sheet, _: &PreviousCommit, _, cx| sheet.step_commit(false, cx)))
+            .on_action(cx.listener(|sheet, _: &NextCommit, _, cx| sheet.step_commit(true, cx)))
+            .on_action(cx.listener(|sheet, _: &CycleScope, _, cx| sheet.set_scope(sheet.scope.cycle(), cx)))
+            .on_action(cx.listener(|sheet, _: &ToggleFile, window, cx| sheet.toggle_open(sheet.selected, window, cx)))
+            .on_action(cx.listener(|_, _: &Close, _, cx| cx.emit(SheetEvent::Close)))
             .occlude()
             .flex()
             .flex_col()
@@ -757,7 +824,8 @@ impl Render for ChangesSheet {
             .text_size(px(13.0))
             .line_height(px(20.0))
             .child(self.header(cx))
-            .child(self.toolbar(cx))
+            .children(matches!(self.phase, Phase::Ready).then(|| self.toolbar(cx)))
+            .children(self.notices())
             .child(body)
     }
 }

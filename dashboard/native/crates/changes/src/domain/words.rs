@@ -166,6 +166,15 @@ pub fn matches_base(branch: &str, base: &str) -> String {
     format!("{branch} matches {base}.")
 }
 
+/// The card's title when there is no git program.
+pub const GIT_MISSING: &str = "Git is not installed";
+
+/// Under it.
+pub const GIT_MISSING_LINE: &str = "Install git, then the changes of a session's folder can be reviewed here.";
+
+/// The card's title when git failed.
+pub const GIT_FAILED: &str = "Git could not be read";
+
 /// The sheet while git is read.
 pub const READING: &str = "Reading changes on the branch. Files appear as they're read.";
 
@@ -176,6 +185,35 @@ pub fn nothing_in_scope(scope_label: &str) -> String {
 
 /// A cut diff: what the sheet says when git printed more than it keeps.
 pub const CUT_NOTICE: &str = "This diff is bigger than the sheet reads, so the rest is left out. The files are listed with their counts.";
+
+/// Under the header of one file the parser stopped reading: too many lines to show.
+pub const FILE_TOO_BIG: &str = "This file is too big to show here. The header has its counts; open it in your editor to read it.";
+
+/// A merge or rebase is open: "Merge in progress. 2 files have conflicts."
+pub fn operation_open(operation: super::branch::Operation, conflicts: usize) -> String {
+    let left = match conflicts {
+        0 => "No conflicts are left.".to_owned(),
+        1 => "1 file has a conflict.".to_owned(),
+        n => format!("{n} files have conflicts."),
+    };
+    format!("{} in progress. {left}", operation.word())
+}
+
+/// The folder is on a bare commit: `name` is "abc1234 (detached)".
+pub fn detached(name: &str) -> String {
+    format!("HEAD is detached at {}. Make a branch to open a pull request.", name.trim_end_matches(" (detached)"))
+}
+
+/// No default branch could be found to measure against.
+pub const NO_BASE: &str = "No base branch found (origin/main, main or master), so only changes not committed are shown.";
+
+/// The same, for the rail's block.
+pub const NO_BASE_SHORT: &str = "No base branch found. Showing changes not committed.";
+
+/// The branch follows no remote branch.
+pub fn no_upstream(branch: &str) -> String {
+    format!("{branch} has no upstream, so every commit counts as not pushed.")
+}
 
 /// Under a file header that has no lines to show (a move with no edits, an empty file).
 pub const NO_LINES: &str = "No lines changed.";
@@ -195,6 +233,14 @@ mod tests {
 
     fn file(change: FileChange, binary: Option<Option<u64>>) -> FileDiff {
         FileDiff { path: "crates/approval/src/application/perf_tests.rs".into(), change, binary, added: 85, removed: 0, hunks: Vec::new(), cut: false }
+    }
+
+    #[test]
+    fn the_situation_sentences_read_well() {
+        use crate::domain::branch::Operation;
+        assert_eq!(operation_open(Operation::Rebase, 1), "Rebase in progress. 1 file has a conflict.");
+        assert_eq!(operation_open(Operation::Merge, 0), "Merge in progress. No conflicts are left.");
+        assert_eq!(detached("abc1234 (detached)"), "HEAD is detached at abc1234. Make a branch to open a pull request.");
     }
 
     #[test]

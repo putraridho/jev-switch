@@ -15,6 +15,8 @@ use crate::domain::viewed::Viewed;
 pub enum GitError {
     /// The folder is no repository.
     NotARepository,
+    /// There is no `git` program to run.
+    Missing,
     /// Anything else, in words ("git is not installed").
     Failed(String),
 }
@@ -90,6 +92,15 @@ impl ChangesPorts {
     /// Ports over `git` for `folder`, with no marks yet.
     pub fn new(git: Arc<dyn Git>, folder: PathBuf, session: SessionLabel, clock: Arc<dyn Clock>) -> Self {
         Self { git, folder, session, clock, marks: Arc::new(Mutex::new(Viewed::default())) }
+    }
+
+    /// The folder as the rail writes it: the home folder as `~`.
+    pub fn shown_folder(&self) -> String {
+        let folder = self.folder.to_string_lossy();
+        match std::env::var("HOME") {
+            Ok(home) if !home.is_empty() && folder.starts_with(&home) => format!("~{}", &folder[home.len()..]),
+            _ => folder.into_owned(),
+        }
     }
 
     /// The folder's own name ("jev-switch").

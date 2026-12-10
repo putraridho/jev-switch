@@ -51,6 +51,12 @@ impl Scope {
         matches!(self, Scope::NotCommitted)
     }
 
+    /// The next segment of the pill (wrapping); from one commit, the first.
+    pub fn cycle(&self) -> Scope {
+        let next = self.pill().map_or(0, |at| (at + 1) % Self::PILLS.len());
+        Self::PILLS[next].clone()
+    }
+
     /// The scope one commit away: `forward` is the next one down the list (older), else up.
     /// From a scope that is no commit, forward picks the newest commit and back stays.
     pub fn step(&self, commits: &[Commit], forward: bool) -> Scope {
@@ -81,6 +87,13 @@ mod tests {
         assert_eq!(Scope::NotPushed.label(), "Not pushed");
         assert!(Scope::NotCommitted.groups_by_staging());
         assert!(!Scope::Everything.groups_by_staging());
+    }
+
+    #[test]
+    fn the_pill_cycles_and_wraps() {
+        assert_eq!(Scope::Everything.cycle(), Scope::Pushed);
+        assert_eq!(Scope::NotCommitted.cycle(), Scope::Everything);
+        assert_eq!(Scope::Commit("aaa".into()).cycle(), Scope::Everything);
     }
 
     #[test]

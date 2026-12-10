@@ -13,6 +13,7 @@ pub fn block(git: &dyn ReadBranch, folder: &Path, shown: &str) -> BlockState {
     match git.branch(folder) {
         Ok(branch) => BlockState::Branch(branch),
         Err(GitError::NotARepository) => BlockState::NotGit { folder: shown.to_owned() },
+        Err(GitError::Missing) => BlockState::Missing,
         Err(GitError::Failed(why)) => BlockState::Failed(why),
     }
 }
@@ -61,7 +62,7 @@ mod tests {
     }
 
     fn branch() -> Branch {
-        Branch { name: "b".into(), base: "main".into(), upstream: None, ahead_of_base: 1, not_pushed: 1, staged: 0, not_staged: 0, totals: Totals::default() }
+        Branch { name: "b".into(), base: "main".into(), upstream: None, ahead_of_base: 1, not_pushed: 1, staged: 0, not_staged: 0, totals: Totals::default(), situation: Default::default() }
     }
 
     #[test]

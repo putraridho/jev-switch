@@ -293,6 +293,8 @@ impl Focusable for Shell {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Waffle::for_window(self.mode, window);
+        // The branch views (rail block, peek link, sheet) poll git only while one is on screen.
+        changes::interface::watch::set_visible(cx, self.changes.is_some() || matches!(self.section, Section::Chat | Section::Monitor));
         let header = self.header(&t, window, cx);
         let body = match self.section {
             Section::Monitor => self.agents.clone().into_any_element(),
@@ -319,7 +321,8 @@ impl Render for Shell {
             .child(header)
             .child(match self.changes.clone() {
                 // The sheet fills the window under the header.
-                Some(sheet) => div().relative().flex().flex_col().flex_1().min_h_0().child(body).child(div().absolute().inset_0().child(sheet)).into_any_element(),
+                // The page under it is not drawn at all: the sheet covers it, and its scene is the costliest frame there is.
+                Some(sheet) => div().relative().flex().flex_col().flex_1().min_h_0().child(div().size_full().child(sheet)).into_any_element(),
                 None => body,
             })
             .children(self.layers.views())

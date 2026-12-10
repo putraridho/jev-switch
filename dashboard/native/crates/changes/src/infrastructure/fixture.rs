@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::application::ports::{Clock, GitError, History, ReadBranch, ReadChanges};
-use crate::domain::branch::Branch;
+use crate::domain::branch::{Branch, Operation, Situation};
 use crate::domain::changes::{ChangeSet, Group, Staging, Totals};
 use crate::domain::commit::Commit;
 use crate::domain::diff::{DiffLine, FileChange, FileDiff, Hunk, LineKind};
@@ -31,6 +31,37 @@ pub enum Sample {
     /// The branch of an agent in the Agents peek: its name and the lines added and removed
     /// against main, two commits ahead, pushed.
     Agent(&'static str, u32, u32),
+    /// One of the sheet's states.
+    Case(Case),
+}
+
+/// The states of C5 and the cases around them, each opened in the sheet by `--changes <name>`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Case {
+    /// A branch equal to main: "Nothing changed yet".
+    Clean,
+    /// A branch that follows no remote branch.
+    NoUpstream,
+    /// A bare commit, no branch.
+    Detached,
+    /// No default branch to measure against: only what is not committed.
+    NoBase,
+    /// A merge with two conflicts open.
+    Merging,
+    /// File headers: binary, renamed, deleted, a large diff collapsed.
+    Headers,
+    /// A diff past what the sheet reads: the rest is left out.
+    Huge,
+    /// One file too big to show.
+    TooBig,
+    /// No git program.
+    GitMissing,
+    /// Git answers with an error.
+    GitFailed,
+    /// A folder with no repository.
+    NotGit,
+    /// Git never answers: the sheet stays on its reading state.
+    Reading,
 }
 
 /// The design's git.
@@ -289,20 +320,97 @@ fn commits() -> Vec<Commit> {
         .collect()
 }
 
+/// The sheet's branch (C1): 38 files, four commits, three files not committed.
+fn sheet_branch() -> Branch {
+    Branch {
+        name: "claude/project-thread-xh0vka".into(),
+        base: "main".into(),
+        upstream: Some("origin/claude/project-thread-xh0vka".into()),
+        ahead_of_base: 4,
+        not_pushed: 2,
+        staged: 2,
+        not_staged: 1,
+        totals: totals_of(&everything()),
+        situation: Situation::default(),
+    }
+}
+
+fn totals_of(files: &[FileDiff]) -> Totals {
+    files.iter().fold(Totals::default(), |sum, f| Totals { added: sum.added + f.added, removed: sum.removed + f.removed })
+}
+
+/// The branch of a state, or why git can't give one.
+fn case_branch(case: Case) -> Result<Branch, GitError> {
+    let mut branch = sheet_branch();
+    match case {
+        Case::Clean => return branch_of(Sample::Nothing),
+        Case::NoUpstream => {
+            branch.upstream = None;
+            branch.not_pushed = branch.ahead_of_base;
+        }
+        Case::Detached => {
+            branch.name = "8115fb9 (detached)".into();
+            branch.upstream = None;
+            branch.not_pushed = 0;
+        }
+        Case::NoBase => {
+            branch.ahead_of_base = 0;
+            branch.not_pushed = 0;
+            branch.totals = totals_of(&uncommitted_files());
+            branch.situation.base_missing = true;
+        }
+        Case::Merging => {
+            branch.situation.operation = Some(Operation::Merge);
+            branch.situation.conflicts = 2;
+        }
+        Case::Headers => branch.totals = totals_of(&header_files()),
+        Case::Huge => branch.totals = Totals { added: 61_240, removed: 18_902 },
+        Case::TooBig => branch.totals = totals_of(&too_big_files()),
+        Case::GitMissing => return Err(GitError::Missing),
+        Case::GitFailed => return Err(GitError::Failed("fatal: bad object HEAD".into())),
+        Case::NotGit => return Err(GitError::NotARepository),
+        Case::Reading => {}
+    }
+    Ok(branch)
+}
+
+/// The three files not committed in C4.
+fn uncommitted_files() -> Vec<FileDiff> {
+    ["crates/approval/src/domain/permission_rule.rs", "crates/approval/src/application/perf_tests.rs", "crates/shared/src/domain/json_object.rs"].iter().map(|path| file(path)).collect()
+}
+
+/// The file headers of C5: binary, large, renamed, deleted, and an ordinary one.
+fn header_files() -> Vec<FileDiff> {
+    let mut icon = synthetic("assets/icon-512.png", 0, 0, true);
+    icon.hunks.clear();
+    icon.binary = Some(Some(188_416));
+    let mut moved = synthetic("crates/routing/src/infrastructure/audit_flat.rs", 4, 4, false);
+    moved.change = FileChange::Renamed("crates/routing/src/infrastructure/audit_scan.rs".into());
+    let mut gone = synthetic("crates/parser/src/legacy_parser.rs", 0, 212, false);
+    gone.change = FileChange::Deleted;
+    vec![icon, synthetic("Cargo.lock", 1_302, 1_116, false), moved, gone, permission_rule()]
+}
+
+/// One file past what the parser keeps: its lines stop short.
+fn too_big_files() -> Vec<FileDiff> {
+    let mut big = synthetic("data/fixtures/generated.json", 400, 0, true);
+    big.added = 48_210;
+    big.cut = true;
+    vec![big, file("crates/approval/src/interface/server.rs")]
+}
+
 fn branch(sample: Sample) -> Result<Branch, GitError> {
-    let upstream = |name: &str| Some(format!("origin/{name}"));
-    let totals_of = |files: &[FileDiff]| files.iter().fold(Totals::default(), |sum, f| Totals { added: sum.added + f.added, removed: sum.removed + f.removed });
     match sample {
-        Sample::Sheet => Ok(Branch {
-            name: "claude/project-thread-xh0vka".into(),
-            base: "main".into(),
-            upstream: upstream("claude/project-thread-xh0vka"),
-            ahead_of_base: 4,
-            not_pushed: 2,
-            staged: 2,
-            not_staged: 1,
-            totals: totals_of(&everything()),
-        }),
+        Sample::Case(case) => case_branch(case),
+        other => branch_of(other),
+    }
+}
+
+fn branch_of(sample: Sample) -> Result<Branch, GitError> {
+    let upstream = |name: &str| Some(format!("origin/{name}"));
+    match sample {
+        Sample::Case(_) => Err(GitError::Failed("a state, not a branch".into())),
+        Sample::Sheet => Ok(sheet_branch()),
         Sample::Rail => Ok(Branch {
             name: "claude/dark-mode-toggle".into(),
             base: "main".into(),
@@ -312,6 +420,7 @@ fn branch(sample: Sample) -> Result<Branch, GitError> {
             staged: 1,
             not_staged: 1,
             totals: Totals { added: 20, removed: 2 },
+            situation: Situation::default(),
         }),
         Sample::Pushed => Ok(Branch {
             name: "claude/fix-escape".into(),
@@ -322,6 +431,7 @@ fn branch(sample: Sample) -> Result<Branch, GitError> {
             staged: 0,
             not_staged: 0,
             totals: Totals { added: 31, removed: 2 },
+            situation: Situation::default(),
         }),
         Sample::Nothing => Ok(Branch {
             name: "claude/dark-mode-toggle".into(),
@@ -332,6 +442,7 @@ fn branch(sample: Sample) -> Result<Branch, GitError> {
             staged: 0,
             not_staged: 0,
             totals: Totals::default(),
+            situation: Situation::default(),
         }),
         Sample::NotGit => Err(GitError::NotARepository),
         Sample::Agent(name, added, removed) => Ok(Branch {
@@ -343,6 +454,7 @@ fn branch(sample: Sample) -> Result<Branch, GitError> {
             staged: 0,
             not_staged: 0,
             totals: Totals { added, removed },
+            situation: Situation::default(),
         }),
     }
 }
@@ -361,6 +473,28 @@ pub fn scope(name: &str) -> Option<Scope> {
         "commit" => Some(Scope::Commit(COMMITS[1].0.into())),
         _ => None,
     }
+}
+
+/// What `--changes <name>` opens: the sample git and the scope. Besides the scopes of
+/// [`scope`], the names of C5's states: `clean`, `noupstream`, `detached`, `nobase`, `merging`,
+/// `headers`, `huge`, `toobig`, `gitmissing`, `gitfailed`, `notgit`, `reading`.
+pub fn design(name: &str) -> Option<(Sample, Scope)> {
+    let case = match name {
+        "clean" => Case::Clean,
+        "noupstream" => Case::NoUpstream,
+        "detached" => Case::Detached,
+        "nobase" => Case::NoBase,
+        "merging" => Case::Merging,
+        "headers" => Case::Headers,
+        "huge" => Case::Huge,
+        "toobig" => Case::TooBig,
+        "gitmissing" => Case::GitMissing,
+        "gitfailed" => Case::GitFailed,
+        "notgit" => Case::NotGit,
+        "reading" => Case::Reading,
+        _ => return scope(name).map(|scope| (Sample::Sheet, scope)),
+    };
+    Some((Sample::Case(case), Scope::Everything))
 }
 
 /// The branch a Chat frame's rail shows, by name: `rail` (one staged, one not, one commit not
@@ -401,7 +535,8 @@ impl ReadChanges for DesignGit {
     fn history(&self, _: &Path) -> Result<History, GitError> {
         let branch = branch(self.sample)?;
         let commits = match self.sample {
-            Sample::Sheet => commits(),
+            Sample::Sheet | Sample::Case(Case::NoUpstream | Case::Merging | Case::Headers | Case::Huge | Case::TooBig | Case::Reading) => commits(),
+            Sample::Case(Case::Detached) => commits().into_iter().take(1).collect(),
             _ => Vec::new(),
         };
         Ok(History { branch, commits })
@@ -409,11 +544,26 @@ impl ReadChanges for DesignGit {
 
     fn changes(&self, _: &Path, scope: &Scope) -> Result<ChangeSet, GitError> {
         branch(self.sample)?;
-        if self.sample != Sample::Sheet {
-            return Ok(ChangeSet::flat(Vec::new()));
-        }
+        let case = match self.sample {
+            Sample::Sheet => None,
+            Sample::Case(case) => Some(case),
+            _ => return Ok(ChangeSet::flat(Vec::new())),
+        };
+        let everything = |case: Option<Case>| match case {
+            Some(Case::Clean | Case::GitMissing | Case::GitFailed | Case::NotGit) => ChangeSet::default(),
+            Some(Case::NoBase) => ChangeSet::flat(uncommitted_files()),
+            Some(Case::Headers) => ChangeSet::flat(header_files()),
+            Some(Case::TooBig) => ChangeSet::flat(too_big_files()),
+            Some(Case::Huge) => ChangeSet { cut: true, ..ChangeSet::flat(everything()) },
+            Some(Case::Reading) => {
+                // Git never answers: hold the reader for as long as the frame is up.
+                std::thread::sleep(std::time::Duration::from_secs(3600));
+                ChangeSet::default()
+            }
+            _ => ChangeSet::flat(everything()),
+        };
         Ok(match scope {
-            Scope::Everything => ChangeSet::flat(everything()),
+            Scope::Everything => everything(case),
             Scope::Pushed => ChangeSet::flat([commit_files(2), commit_files(3)].concat()),
             Scope::NotPushed => ChangeSet::flat([commit_files(0), commit_files(1)].concat()),
             Scope::NotCommitted => ChangeSet {
@@ -438,6 +588,7 @@ impl ReadChanges for DesignGit {
 /// The design's ports for `sample`: the branch, the session of the frames and the fixed clock,
 /// with the frames' viewed marks.
 pub fn ports(sample: Sample, folder: &str) -> crate::application::ports::ChangesPorts {
+    let folder = if sample == Sample::Case(Case::NotGit) { "~/notes" } else { folder };
     let ports = crate::application::ports::ChangesPorts::new(
         Arc::new(DesignGit::new(sample)),
         folder.into(),

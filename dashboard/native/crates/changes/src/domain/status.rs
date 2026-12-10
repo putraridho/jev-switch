@@ -137,6 +137,11 @@ impl Status {
         self.entries.iter().filter(|entry| entry.unstaged.is_some() || entry.untracked).count()
     }
 
+    /// Paths both sides changed that a merge has not settled.
+    pub fn conflicts(&self) -> usize {
+        self.entries.iter().filter(|entry| entry.unstaged == Some(Mark::Unmerged)).count()
+    }
+
     /// The paths git doesn't track.
     pub fn untracked(&self) -> impl Iterator<Item = &str> {
         self.entries.iter().filter(|entry| entry.untracked).map(|entry| entry.path.as_str())

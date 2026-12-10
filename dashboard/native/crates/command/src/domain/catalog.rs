@@ -156,6 +156,8 @@ pub mod id {
 pub const AGENTS: &str = "Agents";
 /// The key context of an approval card in the Agents peek.
 pub const APPROVAL_CARD: &str = "ApprovalCard";
+/// The key context of the Changes sheet.
+pub const CHANGES_SHEET: &str = "ChangesSheet";
 /// The key context of Settings.
 pub const SETTINGS: &str = "Settings";
 /// The key context of the Usage screen.
@@ -232,6 +234,15 @@ pub const CATALOG: &[Def] = &[
     def(id::MENU_PREVIOUS, "Previous in a menu or picker", P, Some(MENU), &["up"], &[]),
     def(id::MENU_CHOOSE, "Choose in a menu or picker", P, Some(MENU), &["enter"], &[]),
     def(id::MENU_DISMISS, "Close a menu or picker", P, Some(MENU), &["escape"], &[]),
+    def("changes::NextFile", "Changes: next file", S, Some(CHANGES_SHEET), &["down"], &["j"]),
+    def("changes::PreviousFile", "Changes: previous file", S, Some(CHANGES_SHEET), &["up"], &["k"]),
+    def("changes::MarkViewed", "Changes: mark the file viewed", S, Some(CHANGES_SHEET), &[], &["v"]),
+    def("changes::NextUnviewed", "Changes: next file not viewed", S, Some(CHANGES_SHEET), &[], &["n"]),
+    def("changes::PreviousCommit", "Changes: previous commit", S, Some(CHANGES_SHEET), &[], &["["]),
+    def("changes::NextCommit", "Changes: next commit", S, Some(CHANGES_SHEET), &[], &["]"]),
+    def("changes::CycleScope", "Changes: switch scope", S, Some(CHANGES_SHEET), &[], &["s"]),
+    def("changes::ToggleFile", "Changes: collapse or open the file", S, Some(CHANGES_SHEET), &["enter"], &["o"]),
+    def("changes::Close", "Changes: close the sheet", S, Some(CHANGES_SHEET), &["escape"], &[]),
     def(id::OPEN_PROVIDER, "Usage: open Claude", S, Some(USAGE_SCREEN), &[], &["1"]),
     def("usage::OpenProvider2", "Usage: open Codex", S, Some(USAGE_SCREEN), &[], &["2"]),
     def("usage::OpenProvider3", "Usage: open DeepSeek", S, Some(USAGE_SCREEN), &[], &["3"]),

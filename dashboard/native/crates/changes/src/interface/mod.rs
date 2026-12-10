@@ -2,6 +2,7 @@
 //! peek, and the watch that keeps their counts current.
 
 pub mod block;
+pub mod keys;
 pub mod diffview;
 pub mod parts;
 pub mod peek;

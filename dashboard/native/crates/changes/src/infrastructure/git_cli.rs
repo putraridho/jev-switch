@@ -11,7 +11,7 @@ use std::process::{Command, Stdio};
 use std::time::UNIX_EPOCH;
 
 use crate::application::ports::{GitError, History, ReadBranch, ReadChanges};
-use crate::domain::branch::Branch;
+use crate::domain::branch::{Branch, Operation, Situation};
 use crate::domain::changes::{ChangeSet, Group, Staging, Totals};
 use crate::domain::commit::{parse_log, LOG_FORMAT};
 use crate::domain::diff::{parse_unified, FileDiff, Limits};
@@ -72,7 +72,7 @@ impl Repo<'_> {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|error| GitError::Failed(if error.kind() == std::io::ErrorKind::NotFound { "git is not installed".to_owned() } else { error.to_string() }))?;
+            .map_err(|error| if error.kind() == std::io::ErrorKind::NotFound { GitError::Missing } else { GitError::Failed(error.to_string()) })?;
         let stderr = child.stderr.take();
         let drain = std::thread::spawn(move || {
             let mut text = String::new();
@@ -111,7 +111,7 @@ impl Repo<'_> {
     }
 
     fn status(&self) -> Result<Status, GitError> {
-        Ok(Status::parse(&self.run(&["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal"])?))
+        Ok(Status::parse(&self.run(&["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"])?))
     }
 
     /// The default branch: its name and the ref to measure against.
@@ -133,10 +133,14 @@ impl Repo<'_> {
         status.upstream.as_ref().map(|upstream| (upstream.rsplit('/').next().unwrap_or(upstream).to_owned(), upstream.clone()))
     }
 
-    /// Where the branch left the base.
+    /// Where the branch left the base; with no base (`reference` empty), the head itself, so
+    /// only what is not committed counts.
     fn merge_base(&self, status: &Status, reference: &str) -> String {
         if status.unborn {
             return EMPTY_TREE.to_owned();
+        }
+        if reference.is_empty() {
+            return "HEAD".to_owned();
         }
         self.line(&["merge-base", "HEAD", reference]).unwrap_or_else(|| EMPTY_TREE.to_owned())
     }
@@ -145,8 +149,9 @@ impl Repo<'_> {
         let status = self.status()?;
         let name = status.branch().map_or_else(|| format!("{} (detached)", match &status.head { crate::domain::status::Head::Detached(short) => short.as_str(), _ => "" }), str::to_owned);
         let base = self.base(&status);
+        let base_missing = base.is_none();
         let (base_name, reference) = base.unwrap_or_else(|| ("main".to_owned(), String::new()));
-        let merge_base = if reference.is_empty() { EMPTY_TREE.to_owned() } else { self.merge_base(&status, &reference) };
+        let merge_base = self.merge_base(&status, &reference);
         let ahead_of_base = if status.unborn || reference.is_empty() {
             0
         } else {
@@ -163,6 +168,7 @@ impl Repo<'_> {
             staged: status.staged(),
             not_staged: status.not_staged(),
             totals,
+            situation: Situation { detached: status.branch().is_none(), base_missing, operation: operation_open(self.folder), conflicts: status.conflicts() },
         })
     }
 
@@ -246,7 +252,7 @@ impl Repo<'_> {
     fn changes(&self, scope: &Scope) -> Result<ChangeSet, GitError> {
         let status = self.status()?;
         let reference = self.base(&status).map(|(_, reference)| reference).unwrap_or_default();
-        let merge_base = if reference.is_empty() { EMPTY_TREE.to_owned() } else { self.merge_base(&status, &reference) };
+        let merge_base = self.merge_base(&status, &reference);
         // The last commit the upstream has: where "pushed" ends and "not pushed" starts.
         let pushed_tip = match &status.upstream {
             Some(upstream) if !status.unborn => self.line(&["merge-base", "HEAD", upstream]).unwrap_or_else(|| merge_base.clone()),
@@ -329,6 +335,18 @@ fn new_file_diff(path: &str, lines: &[String], size: u64) -> String {
     text
 }
 
+/// A merge or rebase the folder is in the middle of.
+fn operation_open(folder: &Path) -> Option<Operation> {
+    let dir = git_dir(folder)?;
+    if dir.join("MERGE_HEAD").exists() {
+        Some(Operation::Merge)
+    } else if dir.join("rebase-merge").exists() || dir.join("rebase-apply").exists() {
+        Some(Operation::Rebase)
+    } else {
+        None
+    }
+}
+
 /// The repository's `.git` folder for `folder` or a parent of it.
 fn git_dir(folder: &Path) -> Option<PathBuf> {
     for dir in folder.ancestors() {
@@ -377,6 +395,9 @@ impl ReadChanges for GitCli {
         let repo = Repo { folder };
         let remote = repo.line(&["remote", "get-url", "origin"])?;
         let branch = repo.branch().ok()?;
+        if branch.situation.detached {
+            return None;
+        }
         compare_url(&remote, &branch.base, &branch.name)
     }
 }
@@ -563,6 +584,53 @@ mod tests {
     }
 
     #[test]
+    fn an_open_merge_with_a_conflict_is_told() {
+        let repo = Scratch::new();
+        repo.write("a.txt", "base\n");
+        repo.commit("first");
+        repo.git(&["checkout", "-q", "-b", "side"]);
+        repo.write("a.txt", "side\n");
+        repo.commit("side");
+        repo.git(&["checkout", "-q", "main"]);
+        repo.write("a.txt", "main\n");
+        repo.commit("main");
+        repo.git(&["checkout", "-q", "side"]);
+        let merged = Command::new("git").arg("-C").arg(&repo.0).args(["merge", "main"]).output().unwrap_or_else(|e| panic!("git: {e}"));
+        assert!(!merged.status.success(), "the merge must conflict");
+        let branch = GitCli.branch(&repo.0).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(branch.situation.operation, Some(Operation::Merge));
+        assert_eq!(branch.situation.conflicts, 1);
+        assert_eq!(branch.line(), crate::domain::branch::BlockLine::Text("Merge in progress. 1 file has a conflict.".into()));
+    }
+
+    #[test]
+    fn a_detached_head_is_told_and_gives_no_pull_request() {
+        let repo = Scratch::new();
+        repo.write("a.txt", "one\n");
+        repo.commit("first");
+        repo.git(&["checkout", "-q", "--detach"]);
+        let branch = GitCli.branch(&repo.0).unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(branch.situation.detached);
+        assert!(branch.name.ends_with("(detached)"), "{}", branch.name);
+        assert_eq!(GitCli.compare_url(&repo.0), None);
+    }
+
+    #[test]
+    fn with_no_base_only_what_is_not_committed_is_shown() {
+        let repo = Scratch::new();
+        repo.write("a.txt", "one\n");
+        repo.commit("first");
+        repo.git(&["checkout", "-q", "-b", "feature"]);
+        repo.git(&["branch", "-m", "main", "elsewhere"]);
+        repo.write("a.txt", "one\ntwo\n");
+        let branch = GitCli.branch(&repo.0).unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(branch.situation.base_missing);
+        assert_eq!(branch.totals, Totals { added: 1, removed: 0 });
+        let set = GitCli.changes(&repo.0, &Scope::Everything).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(files(&set), vec![("a.txt".to_owned(), 1, 0)]);
+    }
+
+    #[test]
     fn a_commit_that_is_not_hex_is_refused() {
         let repo = Scratch::new();
         repo.write("a.txt", "a\n");
@@ -586,5 +654,26 @@ mod tests {
         assert!(file.cut);
         assert!(file.is_large());
         assert!(set.cut);
+    }
+}
+
+/// Prints what the adapter reads from the repository in `$CHANGES_REPO`, scope by scope, to
+/// compare with `git diff --numstat` by hand: `cargo test -p flashboard-changes --lib
+/// live_repo_counts -- --ignored --nocapture`.
+#[cfg(test)]
+#[test]
+#[ignore = "reads the repository in $CHANGES_REPO"]
+fn live_repo_counts() {
+    let Ok(folder) = std::env::var("CHANGES_REPO") else { return };
+    let folder = Path::new(&folder);
+    let history = GitCli.history(folder).unwrap_or_else(|e| panic!("{e:?}"));
+    println!("branch {} base {} commits {} not_pushed {} staged {} not_staged {} totals {:?}", history.branch.name, history.branch.base, history.branch.ahead_of_base, history.branch.not_pushed, history.branch.staged, history.branch.not_staged, history.branch.totals);
+    println!("compare {:?}", GitCli.compare_url(folder));
+    let mut scopes = vec![Scope::Everything, Scope::Pushed, Scope::NotPushed, Scope::NotCommitted];
+    scopes.extend(history.commits.first().map(|commit| Scope::Commit(commit.sha.clone())));
+    for scope in scopes {
+        let set = GitCli.changes(folder, &scope).unwrap_or_else(|e| panic!("{e:?}"));
+        let totals = set.totals();
+        println!("{} files {} +{} -{} cut {}", scope.label(), set.len(), totals.added, totals.removed, set.cut);
     }
 }
