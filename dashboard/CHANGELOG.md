@@ -4,6 +4,10 @@
 
 ## 0.5.9
 
+- **The chat you have open is listed under Working too.** Sessions listed only the chats left running behind; the open one stayed in its day group even while its turn ran, so with two chats working only one showed as working. Every chat with a turn running is now under Working, the open one first and marked as current, and moves back to its day when the turn ends.
+- **Clicking the menu bar icon no longer leaves a black screen.** With Flashboard in full screen, the click hid the window and left its empty full-screen Space, black with only the menu bar. The window now leaves full screen first and then hides; the close button does the same.
+- **Open any earlier turn of a chat.** A finished reply ends with "12 steps ›", which opens that turn in a dialog: what you asked, who answered, how long it worked and its star map. Earlier and Later (or [ and ]) walk the other turns. The rail no longer goes blank when a turn ends: it keeps the last turn's map under **Last turn**, with "All 8 turns ›" to open them.
+- **The menu bar icon is the Flashboard mark, flat and white.** It used to be a dark usage ring that turned into a near-invisible black disc on a dark menu bar. macOS now tints it like other menu bar icons (white on dark, black on light); usage stays in the icon's menu and the Usage view.
 - **Chat shows why a turn couldn’t be routed.** The failure card now shows the router’s explanation instead of only saying no provider could take the turn.
 
 ## 0.5.8
