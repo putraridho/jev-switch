@@ -110,7 +110,7 @@ pub fn current_chat(monitor: &Monitor, t: &Waffle) -> Div {
 
 /// The peek: 760 wide, a rule on the left. Bar, title, meta, body, and a footer for
 /// agents that can be steered.
-pub fn peek(monitor: &Monitor, agent: &Agent, handles: &Handles, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Div {
+pub fn peek(monitor: &Monitor, agent: &Agent, branch: Option<&changes::domain::branch::Branch>, handles: &Handles, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Div {
     let (mark, mark_color) = state_mark(&agent.state, t);
     let status = match &agent.state {
         AgentState::WaitingForYou(Ask::Question(_)) => {
@@ -167,6 +167,7 @@ pub fn peek(monitor: &Monitor, agent: &Agent, handles: &Handles, t: &Waffle, cx:
             .whitespace_nowrap()
             .text_ellipsis(),
     );
+    let id = agent.id;
     let meta = div()
         .flex()
         .items_center()
@@ -180,8 +181,17 @@ pub fn peek(monitor: &Monitor, agent: &Agent, handles: &Handles, t: &Waffle, cx:
         .text_color(t.muted)
         .child(format!("{} · ", agent.provider_model()))
         .child(div().font_family(face::MONO).child(agent.repo.clone()))
-        .child(format!(" · {progress} · {}", board::long_elapsed(agent.elapsed_secs)))
-        .child(div().ml_auto().text_color(t.ink).underline().child("Whole turn"));
+        .children(branch.map(|branch| {
+            div().flex().items_center().gap(px(6.0)).child(" · ").child(changes::interface::peek::branch_span(branch, t))
+        }))
+        .child(format!(" · {progress}"))
+        .children(branch.map(|_| {
+            changes::interface::peek::changes_link("peek-changes", t)
+                .ml_auto()
+                .mr(px(12.0))
+                .on_click(cx.listener(move |this, _, _, cx| this.open_changes(id, cx)))
+        }))
+        .child(div().when(branch.is_none(), |d| d.ml_auto()).text_color(t.ink).underline().child("Whole turn"));
     let tag = format!("{} · {}", agent.model, board::long_elapsed(agent.elapsed_secs));
     let mut body = div()
         .flex()

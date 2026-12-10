@@ -7,6 +7,7 @@ pub mod area;
 pub mod buffer;
 pub mod edit;
 pub mod lines;
+mod mask;
 mod paint;
 
 use std::ops::Range;
@@ -77,6 +78,7 @@ pub struct TextField {
     line: Option<ShapedLine>,
     bounds: Option<Bounds<Pixels>>,
     selecting: bool,
+    masked: bool,
 }
 
 impl EventEmitter<FieldEvent> for TextField {}
@@ -98,6 +100,43 @@ impl TextField {
             line: None,
             bounds: None,
             selecting: false,
+            masked: false,
+        }
+    }
+
+    /// Shows every character as a bullet and refuses to copy or cut (for keys and passwords).
+    /// The text itself is untouched; [`Self::text`] still returns what was typed.
+    pub fn set_masked(&mut self, masked: bool, cx: &mut Context<Self>) {
+        if self.masked != masked {
+            self.masked = masked;
+            cx.notify();
+        }
+    }
+
+    /// What is drawn: the text, or a bullet per character when masked.
+    fn shown_text(&self) -> String {
+        if self.masked {
+            mask::bullets(self.buffer.text())
+        } else {
+            self.buffer.text().to_owned()
+        }
+    }
+
+    /// Where `offset` of the text lands in what is drawn.
+    fn shown_index(&self, offset: usize) -> usize {
+        if self.masked {
+            mask::shown_offset(self.buffer.text(), offset)
+        } else {
+            offset
+        }
+    }
+
+    /// The offset in the text of `index` in what is drawn.
+    fn text_index(&self, index: usize) -> usize {
+        if self.masked {
+            mask::text_offset(self.buffer.text(), index)
+        } else {
+            index
         }
     }
 
@@ -149,7 +188,7 @@ impl TextField {
                 } else if position.y > bounds.bottom() {
                     self.buffer.text().len()
                 } else {
-                    line.closest_index_for_x(position.x - bounds.left())
+                    self.text_index(line.closest_index_for_x(position.x - bounds.left()))
                 }
             }
             _ => 0,
@@ -171,6 +210,9 @@ impl TextField {
     }
 
     fn copy_selection(&self, cx: &mut App) -> bool {
+        if self.masked {
+            return false;
+        }
         let selected = self.buffer.selection_text();
         if !selected.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(selected.to_owned()));
@@ -233,23 +275,23 @@ impl EntityInputHandler for TextField {
 
     fn bounds_for_range(&mut self, range: Range<usize>, bounds: Bounds<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<Bounds<Pixels>> {
         let line = self.line.as_ref()?;
-        if line.text != self.buffer.text() {
+        if line.text.as_str() != self.shown_text() {
             return None;
         }
         let range = self.buffer.from_utf16(&range);
         Some(Bounds::from_corners(
-            point(bounds.left() + line.x_for_index(range.start), bounds.top()),
-            point(bounds.left() + line.x_for_index(range.end), bounds.bottom()),
+            point(bounds.left() + line.x_for_index(self.shown_index(range.start)), bounds.top()),
+            point(bounds.left() + line.x_for_index(self.shown_index(range.end)), bounds.bottom()),
         ))
     }
 
     fn character_index_for_point(&mut self, at: Point<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
         let local = self.bounds?.localize(&at)?;
         let line = self.line.as_ref()?;
-        if line.text != self.buffer.text() {
+        if line.text.as_str() != self.shown_text() {
             return None;
         }
-        Some(self.buffer.to_utf16(line.closest_index_for_x(local.x)))
+        Some(self.buffer.to_utf16(self.text_index(line.closest_index_for_x(local.x))))
     }
 }
 
@@ -346,19 +388,19 @@ impl Element for Line {
         let t = Waffle::for_window(field.mode, window);
         let style = window.text_style();
         let empty = field.buffer.text().is_empty();
-        let shown: SharedString = if empty { field.placeholder.clone() } else { field.buffer.text().to_owned().into() };
-        let marked = if empty { None } else { field.buffer.marked() };
+        let shown: SharedString = if empty { field.placeholder.clone() } else { field.shown_text().into() };
+        let marked = if empty || field.masked { None } else { field.buffer.marked() };
         let runs = paint::runs(shown.len(), marked, if empty { t.faint } else { t.ink }, style.font());
         let font_size = style.font_size.to_pixels(window.rem_size());
         let line = window.text_system().shape_line(shown, font_size, &runs, None);
         let selected = field.buffer.selected();
         let (caret, selection) = if empty || selected.is_empty() {
-            let x = if empty { px(0.0) } else { line.x_for_index(field.buffer.caret()) };
+            let x = if empty { px(0.0) } else { line.x_for_index(field.shown_index(field.buffer.caret())) };
             (Some(paint::caret(point(bounds.left() + x, bounds.top()), bounds.size.height, &t)), None)
         } else {
             let corners = Bounds::from_corners(
-                point(bounds.left() + line.x_for_index(selected.start), bounds.top()),
-                point(bounds.left() + line.x_for_index(selected.end), bounds.bottom()),
+                point(bounds.left() + line.x_for_index(field.shown_index(selected.start)), bounds.top()),
+                point(bounds.left() + line.x_for_index(field.shown_index(selected.end)), bounds.bottom()),
             );
             (None, Some(paint::selection(corners, &t)))
         };

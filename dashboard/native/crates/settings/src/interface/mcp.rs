@@ -76,7 +76,10 @@ impl SettingsScreen {
             let name = Arc::clone(&s.name);
             let button = self.row_button(format!("ws-row-act-{}", s.name), a.label(), t);
             let act = self.workspace.act(move |screen, _, cx| match a {
-                mcp::RowAction::SignIn => screen.workspace.list_mut(WsPage::Mcp).show(Side::SignIn(Arc::clone(&name))),
+                mcp::RowAction::SignIn => {
+                    screen.workspace.list_mut(WsPage::Mcp).show(Side::SignIn(Arc::clone(&name)));
+                    screen.start_sign_in(&name, cx);
+                }
                 mcp::RowAction::Retry => screen.check(Arc::clone(&name), cx),
             });
             button

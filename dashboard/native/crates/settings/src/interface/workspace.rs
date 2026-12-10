@@ -266,6 +266,26 @@ impl Workspace {
         self.list_mut(ws).show(side);
     }
 
+    /// One of the design's other states of `page`: its add form, a server's sign-in, the
+    /// question before a removal, or the empty list (`add`, `signin`, `remove`, `empty`).
+    pub(super) fn show_design_state(&mut self, page: Page, state: &str) {
+        let Some(ws) = WsPage::of(page) else { return };
+        match (state, ws) {
+            ("add", _) => self.list_mut(ws).show(Side::Add),
+            ("signin", WsPage::Mcp) => self.list_mut(ws).show(Side::SignIn("linear".into())),
+            ("remove", WsPage::Mcp) => {
+                self.show_design_detail(page);
+                self.confirm = Some(Removal::Server("github".into()));
+            }
+            ("remove", WsPage::Skills) => {
+                self.show_design_detail(page);
+                self.confirm = Some(Removal::Skill("svelte-a11y".into()));
+            }
+            ("empty", _) => self.catalog = Some(Catalog::default()),
+            _ => self.show_design_detail(page),
+        }
+    }
+
     /// Closes `ws`'s details.
     pub(super) fn close(&mut self, ws: WsPage, placement: Placement) {
         self.list_mut(ws).close(placement);
@@ -688,9 +708,6 @@ impl SettingsScreen {
                     before
                 });
                 if let Some(server) = screen.workspace.catalog.as_mut().and_then(|c| c.servers.iter_mut().find(|s| s.name == name)) {
-                    if state == State::Connected && server.tool_count == 0 {
-                        server.tool_count = 12;
-                    }
                     server.state = state;
                     server.checked_mins = Some(0);
                 }
@@ -698,6 +715,13 @@ impl SettingsScreen {
             });
         })
         .detach();
+    }
+
+    /// Starts the provider's sign-in for the server (it opens the browser); the panel it opened
+    /// waits for the person.
+    pub(super) fn start_sign_in(&mut self, name: &Arc<str>, cx: &mut Context<Self>) {
+        let Some(source) = self.workspace.catalog.as_ref().and_then(|c| c.servers.iter().find(|s| s.name == *name)).map(|s| s.source) else { return };
+        self.apply(Change::SignIn { name: Arc::clone(name), source }, |_, _, _| {}, cx);
     }
 
     /// Shows the toast; it goes after [`TOAST_FOR`].

@@ -1,6 +1,7 @@
 //! What Settings shows, pure.
 
 pub mod appearance;
+pub mod envfile;
 pub mod folder;
 pub mod keys;
 pub mod layout;

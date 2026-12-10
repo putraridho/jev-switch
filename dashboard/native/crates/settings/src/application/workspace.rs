@@ -58,6 +58,14 @@ pub struct NewServer {
 pub enum Change {
     /// Adds a server.
     AddServer(NewServer),
+    /// Starts the provider's sign-in for an HTTP server (it opens the browser and returns at
+    /// once; the person then presses "I've signed in" and the server is checked again).
+    SignIn {
+        /// Its name.
+        name: Arc<str>,
+        /// Where it is defined.
+        source: Source,
+    },
     /// Takes the server out of the file that defines it.
     RemoveServer {
         /// Its name.

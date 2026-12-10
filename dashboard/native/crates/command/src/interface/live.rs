@@ -28,13 +28,15 @@ struct Live {
     fixed: Rc<dyn Fn(&mut App)>,
     problems: Vec<String>,
     stamp: Option<u128>,
+    /// No command is bound: Settings is recording a key, which must reach it unanswered.
+    paused: bool,
 }
 
 impl Global for Live {}
 
 impl Live {
     fn new(keymap: Keymap, singles: bool, store: Option<Arc<dyn KeymapStore>>, fixed: Rc<dyn Fn(&mut App)>) -> Self {
-        let mut live = Self { keymap, hints: HashMap::new(), all_hints: HashMap::new(), singles, store, fixed, problems: Vec::new(), stamp: None };
+        let mut live = Self { keymap, hints: HashMap::new(), all_hints: HashMap::new(), singles, store, fixed, problems: Vec::new(), stamp: None, paused: false };
         live.remember_hints();
         live
     }
@@ -94,6 +96,11 @@ fn load(cx: &mut App, keymap: Keymap, problems: Vec<String>, stamp: Option<u128>
 /// Binds every key: clears the keymap, binds the fixed keys, then the commands'.
 fn bind_all(cx: &mut App) {
     let live = cx.global::<Live>();
+    if live.paused {
+        cx.clear_key_bindings();
+        cx.refresh_windows();
+        return;
+    }
     let fixed = Rc::clone(&live.fixed);
     let mut bound = Vec::with_capacity(live.keymap.bindings().len());
     let mut skipped = Vec::new();
@@ -154,6 +161,15 @@ pub fn set_singles(cx: &mut App, on: bool) {
         let live = cx.global_mut::<Live>();
         live.singles = on;
         live.remember_hints();
+        bind_all(cx);
+    }
+}
+
+/// Stops answering every key (`true`) so a recorder sees them as typed, or answers them again.
+/// Whoever pauses must resume, whatever happens to its view.
+pub fn pause(cx: &mut App, paused: bool) {
+    if cx.try_global::<Live>().is_some_and(|live| live.paused != paused) {
+        cx.global_mut::<Live>().paused = paused;
         bind_all(cx);
     }
 }

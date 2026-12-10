@@ -4,7 +4,13 @@
 
 use std::time::{Duration, Instant};
 
-use gpui::{div, prelude::*, App, Context, FocusHandle, Focusable, KeyDownEvent, Window};
+use std::collections::HashMap;
+
+use changes::application::ports::ChangesPorts;
+use changes::domain::branch::BlockState;
+use changes::interface::sheet::{OpenChanges, Opening};
+use changes::interface::watch::BranchWatch;
+use gpui::{div, prelude::*, App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Window};
 use waffle::{Mode, Waffle};
 
 use super::{board, chat, rail};
@@ -78,7 +84,16 @@ pub struct AgentsScreen {
     card: FocusHandle,
     /// The agent the peek showed when focus was last moved for it, and when.
     settled: Option<(AgentId, Instant)>,
+    /// Where an agent's branch is read, when the app can say.
+    changes_of: Option<ChangesFor>,
+    /// The branch each peeked agent works on, kept current while it is in view.
+    branches: HashMap<AgentId, (ChangesPorts, Entity<BranchWatch>)>,
 }
+
+/// The Changes ports of the folder an agent works in, if it is a place git can be read.
+pub type ChangesFor = Box<dyn Fn(&crate::domain::agent::Agent) -> Option<ChangesPorts>>;
+
+impl EventEmitter<OpenChanges> for AgentsScreen {}
 
 /// Keys pressed this soon after an approval card appears are ignored, so typing ahead cannot
 /// approve a call you have not read.
@@ -129,6 +144,38 @@ impl AgentsScreen {
             reply: cx.focus_handle(),
             card: cx.focus_handle(),
             settled: None,
+            changes_of: None,
+            branches: HashMap::new(),
+        }
+    }
+
+    /// Lets the peek show an agent's branch and open its Changes: `of` says where to read it.
+    pub fn set_changes(&mut self, of: ChangesFor, cx: &mut Context<Self>) {
+        self.changes_of = Some(of);
+        self.branches.clear();
+        cx.notify();
+    }
+
+    /// The peeked agent's branch, read in the background the first time it is shown.
+    fn branch_of(&mut self, id: AgentId, cx: &mut Context<Self>) -> Option<changes::domain::branch::Branch> {
+        if !self.branches.contains_key(&id) {
+            let of = self.changes_of.as_ref()?;
+            let ports = of(self.monitor.peeked().filter(|agent| agent.id == id)?)?;
+            let shown = ports.folder.to_string_lossy().into_owned();
+            let watch = cx.new(|cx| BranchWatch::new(ports.clone(), shown, cx));
+            cx.observe(&watch, |_, _, cx| cx.notify()).detach();
+            self.branches.insert(id, (ports, watch));
+        }
+        match self.branches.get(&id)?.1.read(cx).state() {
+            BlockState::Branch(branch) => Some(branch.clone()),
+            _ => None,
+        }
+    }
+
+    /// The peek's "Changes" link: asks the window for the sheet over that agent's folder.
+    pub(super) fn open_changes(&mut self, id: AgentId, cx: &mut Context<Self>) {
+        if let Some((ports, _)) = self.branches.get(&id) {
+            cx.emit(OpenChanges { ports: ports.clone(), opening: Opening::default() });
         }
     }
 
@@ -289,11 +336,12 @@ impl Render for AgentsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.settle_focus(window, cx);
         let t = Waffle::for_window(self.mode, window);
-        let handles = chat::Handles { reply: &self.reply, card: &self.card, card_focused: self.card.is_focused(window) };
         let body = match self.monitor.screen() {
             Screen::Board => board::board(&self.monitor, &t, cx),
             Screen::Chat => {
-                let peek = self.monitor.peeked().map(|agent| chat::peek(&self.monitor, agent, &handles, &t, cx));
+                let branch = self.monitor.peeked().map(|agent| agent.id).and_then(|id| self.branch_of(id, cx));
+                let handles = chat::Handles { reply: &self.reply, card: &self.card, card_focused: self.card.is_focused(window) };
+                let peek = self.monitor.peeked().map(|agent| chat::peek(&self.monitor, agent, branch.as_ref(), &handles, &t, cx));
                 div()
                     .flex()
                     .flex_1()

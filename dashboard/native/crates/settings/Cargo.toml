@@ -16,6 +16,9 @@ flashboard-waffle.workspace = true
 flashboard-command.workspace = true
 flashboard-usage.workspace = true
 jev-usage-core.workspace = true
+jev-usage-io.workspace = true
+jev-chat-core.workspace = true
+jev-chat-io.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

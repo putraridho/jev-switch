@@ -34,7 +34,7 @@ pub fn rail(monitor: &Monitor, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Di
                 .pb(px(12.0))
                 .pl(px(24.0))
                 .child(div().text_size(px(15.0)).font_weight(FontWeight::SEMIBOLD).child("Agents"))
-                .child(button("new", "New", Some("Ctrl N"), Look::Default, t).ml_auto()),
+                .child(button("new", "New", command::hint(cx, command::catalog::id::NEW_SESSION).as_deref(), Look::Default, t).ml_auto()),
         );
     for group in Group::ALL {
         let members: Vec<&Agent> = rail.iter().copied().filter(|agent| Group::of(&agent.state) == group).collect();

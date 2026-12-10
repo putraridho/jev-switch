@@ -28,6 +28,8 @@ const SAVED_FOR: Duration = Duration::from_secs(3);
 pub enum SettingsEvent {
     /// Open that provider's page on Usage ("Details ›").
     OpenProvider(ProviderKey),
+    /// Go back to Chat to use that provider ("Use Codex in this chat" on the ready sheet).
+    UseInChat(ProviderKey),
 }
 
 /// A question waiting for the user's answer.
@@ -57,6 +59,20 @@ pub struct SettingsScreen {
     pub(super) confirm: Option<Confirm>,
     /// The provider setup sheet on screen.
     pub(super) setup: Option<crate::domain::setup::Sheet>,
+    /// What the setup sheet's job has printed or failed with, when no job is running.
+    pub(super) setup_live: crate::domain::setup::Live,
+    /// The setup sheet's running install or sign-in.
+    pub(super) setup_job: Option<super::setup::SetupJob>,
+    /// Running the sheet's commands and keeping its key.
+    pub(super) setup_ports: crate::application::setup::SetupPorts,
+    /// The sheet's API key field (masked).
+    pub(super) setup_key: gpui::Entity<waffle::field::TextField>,
+    /// The field is emptied at the next frame.
+    pub(super) setup_forget_key: bool,
+    /// The design's frame fills the field with this at the next frame.
+    pub(super) setup_prefill: Option<&'static str>,
+    /// Only the sheet's card is drawn (the design's card frames).
+    pub(super) card_only: bool,
     /// When a change was last saved, for "Saved".
     pub(super) saved_at: Option<Instant>,
     /// The design's frames show "Saved" without a change: until the first real save.
@@ -73,6 +89,8 @@ pub struct SettingsScreen {
     /// The search field.
     pub(super) search: super::search::Search,
     pub(super) workspace: super::workspace::Workspace,
+    /// The Keyboard page's group and recorder.
+    pub(super) keys: super::keyboard::KeyEdit,
 }
 
 impl Focusable for SettingsScreen {
@@ -86,7 +104,13 @@ impl EventEmitter<SettingsEvent> for SettingsScreen {}
 impl SettingsScreen {
     /// A screen over `ports`, opening on `page`.
     pub fn new(ports: SettingsPorts, page: Page, mode: Option<Mode>, cx: &mut Context<Self>) -> Self {
-        let SettingsPorts { feed, settings, actions, time, system, workspace } = ports;
+        let SettingsPorts { feed, settings, actions, time, system, workspace, setup } = ports;
+        let setup_key = cx.new(|cx| {
+            let mut field = waffle::field::TextField::new("Paste your key", mode, cx);
+            field.set_masked(true, cx);
+            field
+        });
+        cx.subscribe(&setup_key, |screen, _, event: &waffle::field::FieldEvent, cx| screen.on_key_field(event, cx)).detach();
         let changes = feed.changed();
         Self::watch(changes, cx);
         Self {
@@ -102,6 +126,13 @@ impl SettingsScreen {
             picker_open: false,
             confirm: None,
             setup: None,
+            setup_live: crate::domain::setup::Live::default(),
+            setup_job: None,
+            setup_ports: setup,
+            setup_key,
+            setup_forget_key: false,
+            setup_prefill: None,
+            card_only: false,
             saved_at: None,
             problem: None,
             marks: super::limits::MarksEdit::new(cx),
@@ -110,6 +141,7 @@ impl SettingsScreen {
             status_lost: false,
             search: super::search::Search::new(cx),
             workspace: super::workspace::Workspace::new(workspace, cx),
+            keys: super::keyboard::KeyEdit::new(cx),
         }
     }
 
@@ -153,14 +185,25 @@ impl SettingsScreen {
     }
 
     /// The states [`Self::show_state`] knows, for the app's `--settings <page>-<state>` option.
-    pub const DESIGN_STATES: [&'static str; 5] = ["detail", "setup-install", "setup-signin", "setup-key", "setup-ready"];
+    pub const DESIGN_STATES: [&'static str; 13] = [
+        "detail", "add", "signin", "remove", "empty", "setup-install", "setup-signin", "setup-key", "setup-ready", "card-install", "card-signin", "card-key", "card-ready",
+    ];
 
     /// Opens one of the design's states of the page: `detail` (a row of MCP servers, skills or
     /// rules open) or `setup-<install|signin|key|ready>` (the provider setup sheet).
     pub fn show_state(&mut self, state: &str, cx: &mut Context<Self>) {
-        match state.strip_prefix("setup-") {
-            Some(step) => self.setup = crate::infrastructure::fixture::design_sheet(step),
-            None => self.workspace.show_design_detail(self.page),
+        let card = state.strip_prefix("card-");
+        match card.or_else(|| state.strip_prefix("setup-")) {
+            Some(step) => {
+                self.setup = crate::infrastructure::fixture::design_sheet(step);
+                self.setup_live = crate::infrastructure::fixture::design_live();
+                self.card_only = card.is_some();
+                if step == "key" {
+                    // The design's refused key, 20 bullets and its last four.
+                    self.setup_prefill = Some("sk-xxxxxxxxxxxxxxxx3f9a");
+                }
+            }
+            None => self.workspace.show_design_state(self.page, state),
         }
         cx.notify();
     }
@@ -256,6 +299,7 @@ impl SettingsScreen {
 
     /// The page's panels.
     fn body(&mut self, l: &Layout, t: &Waffle, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        self.keys.guard(self.page == Page::Keyboard, window, cx);
         match self.page {
             Page::Providers => self.providers_page(l, t, cx),
             Page::Limits => self.limits_page(l, t, window, cx),
@@ -351,7 +395,20 @@ impl SettingsScreen {
 
 impl Render for SettingsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.draw(window, cx)
+    }
+}
+
+impl SettingsScreen {
+    /// The whole screen, or only the setup card in the design's card frames.
+    fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = Waffle::for_window(self.mode.or(super::forced(self.current().theme)), window);
+        self.sync_key_field(window, cx);
+        if self.card_only {
+            if let Some(card) = self.setup_card_alone(&t) {
+                return div().size_full().child(card).into_any_element();
+            }
+        }
         let viewport = window.viewport_size();
         let l = Layout::at(f32::from(viewport.width), f32::from(viewport.height));
         if std::mem::take(&mut self.search.leave) {
@@ -443,5 +500,6 @@ impl Render for SettingsScreen {
             .children(self.dialog(&l, &t, cx))
             .children(self.workspace_overlay(&l, &t, window, cx))
             .children(self.setup_sheet(&t, cx))
+            .into_any_element()
     }
 }

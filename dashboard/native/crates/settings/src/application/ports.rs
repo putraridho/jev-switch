@@ -41,4 +41,6 @@ pub struct SettingsPorts {
     pub system: Box<dyn System>,
     /// Chat's folder's MCP servers, skills and permission rules.
     pub workspace: crate::application::workspace::WorkspacePorts,
+    /// Running the provider setup sheet's install and sign-in, and keeping its key.
+    pub setup: crate::application::setup::SetupPorts,
 }

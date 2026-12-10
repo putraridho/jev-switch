@@ -98,6 +98,8 @@ pub mod id {
     pub const NEXT_REGION: &str = "flashboard::NextRegion";
     /// Refreshes usage.
     pub const REFRESH: &str = "flashboard::RefreshUsage";
+    /// Starts a new session in Chat.
+    pub const NEW_SESSION: &str = "flashboard::NewSession";
     /// Goes to Settings.
     pub const SETTINGS: &str = "flashboard::GoSettings";
     /// Goes to Usage.
@@ -144,6 +146,7 @@ pub const CATALOG: &[Def] = &[
     def(id::GO_TO, "Go to an agent or session", E, None, &["secondary-p"], &[]),
     def(id::NEXT_WAITING, "Next agent waiting for you", E, None, &["secondary-j"], &[]),
     def(id::RECENT, "Back to the previous agent or session", E, None, &["ctrl-tab"], &[]),
+    def(id::NEW_SESSION, "New session", E, None, &["secondary-n"], &[]),
     def(id::USAGE, "Go to Usage", E, None, &["secondary-1"], &[]),
     def(id::CHAT, "Go to Chat", E, None, &["secondary-2"], &[]),
     def(id::AGENTS, "Go to Agents", E, None, &["secondary-3"], &[]),
@@ -159,7 +162,7 @@ pub const CATALOG: &[Def] = &[
     def("agents::SelectPrevious", "Previous in the list", L, Some(AGENTS), &["up"], &["k"]),
     def("agents::SelectFirst", "First in the list", L, Some(AGENTS), &["home"], &["g"]),
     def("agents::SelectLast", "Last in the list", L, Some(AGENTS), &["end"], &["shift-g"]),
-    def("agents::Confirm", "Open the selected agent", L, Some(AGENTS), &["enter"], &["l"]),
+    def("agents::Confirm", "Open", L, Some(AGENTS), &["enter"], &["l"]),
     def(id::OPEN_AS_MAIN, "Open as main", L, Some(AGENTS), &["secondary-enter"], &[]),
     def(id::CLOSE_PEEK, "Close the peek", L, Some(AGENTS), &["escape"], &["h"]),
     def(id::ALLOW, "Allow once", A, Some(APPROVAL_CARD), &[], &["1"]),

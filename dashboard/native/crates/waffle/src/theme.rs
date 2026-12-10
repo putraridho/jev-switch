@@ -77,6 +77,10 @@ pub struct Waffle {
     pub scrim: Hsla,
     /// The faint shadow of a raised menu or a sticky bar.
     pub sheet: Hsla,
+    /// The wide, soft shadow of a floating card (the turn outline's): `0 24px 64px`.
+    pub shadow: Hsla,
+    /// The tight shadow under it: `0 2px 8px`.
+    pub shadow_near: Hsla,
 }
 
 impl Waffle {
@@ -118,6 +122,8 @@ impl Waffle {
                 mark: c(0xf2e2a9),
                 scrim: a(0x26262a3d),
                 sheet: a(0x26262a0f),
+                shadow: a(0x26262a2e),
+                shadow_near: a(0x26262a14),
             },
             Mode::Dark => Self {
                 mode,
@@ -143,12 +149,20 @@ impl Waffle {
                 mark: c(0x5b4a1a),
                 scrim: a(0x0000008f),
                 sheet: a(0x00000040),
+                shadow: a(0x00000080),
+                shadow_near: a(0x0000004d),
             },
         }
     }
 }
 
 impl Waffle {
+    /// A floating card's two shadows (`0 24px 64px` and `0 2px 8px`).
+    pub fn card_shadow(&self) -> Vec<gpui::BoxShadow> {
+        let layer = |color: Hsla, y: f32, blur: f32| gpui::BoxShadow { color, offset: gpui::point(gpui::px(0.0), gpui::px(y)), blur_radius: gpui::px(blur), spread_radius: gpui::px(0.0), inset: false };
+        vec![layer(self.shadow, 24.0, 64.0), layer(self.shadow_near, 2.0, 8.0)]
+    }
+
     /// The tokens for `window`: `mode` when the user chose one (`--theme`, `JEV_THEME`), else
     /// the system's appearance.
     pub fn for_window(mode: Option<Mode>, window: &Window) -> Self {

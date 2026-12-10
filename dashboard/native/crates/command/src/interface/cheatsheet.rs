@@ -92,7 +92,10 @@ impl Cheatsheet {
             .border_t_1()
             .border_color(t.rule)
             .child(div().flex_1().min_w_0().text_size(px(13.0)).line_height(px(18.0)).text_color(if dim { t.faint } else { t.ink }).child(line.title))
-            .child(caps::keys(&line.keys, &line.singles, singles_on, platform, t))
+            .child(match line.word {
+                Some(word) => div().text_size(px(12.0)).text_color(t.muted).child(word).into_any_element(),
+                None => caps::keys(&line.keys, &line.singles, singles_on, platform, t).into_any_element(),
+            })
     }
 }
 
@@ -206,7 +209,7 @@ mod tests {
     use super::*;
 
     fn block(title: &str, lines: usize) -> Block {
-        Block { title: title.to_owned(), lines: (0..lines).map(|_| Line { title: "x", keys: Vec::new(), singles: Vec::new() }).collect() }
+        Block { title: title.to_owned(), lines: (0..lines).map(|_| Line { title: "x", keys: Vec::new(), singles: Vec::new(), word: None }).collect() }
     }
 
     #[test]

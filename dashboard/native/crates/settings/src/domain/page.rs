@@ -117,7 +117,7 @@ impl Page {
             Self::Limits => "Where meters change colour, and when Flashboard tells you.",
             Self::Appearance => "Theme, size and how times are written.",
             Self::Startup => "Whether Flashboard starts with you and where it waits.",
-            Self::Keyboard => "Every shortcut, and whether single keys work.",
+            Self::Keyboard => "Every shortcut. Press Enter on one to change it.",
             Self::Mcp => "Tools the agents in Chat can use in this folder.",
             Self::Skills => "Instructions the agents can pick up when a task fits.",
             Self::Permissions => "What the agents may do without asking first.",

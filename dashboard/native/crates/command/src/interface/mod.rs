@@ -5,3 +5,4 @@ pub mod caps;
 pub mod cheatsheet;
 pub mod live;
 pub mod palette;
+pub mod record;

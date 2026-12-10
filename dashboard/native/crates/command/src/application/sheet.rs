@@ -1,7 +1,7 @@
 //! What the cheatsheet lists: the commands of the screen you are on first, then the ones that
 //! work everywhere, in the keys the person has now.
 
-use crate::domain::catalog::{Group, CATALOG};
+use crate::domain::catalog::{id, Group, CATALOG};
 use crate::domain::keymap::Keymap;
 use crate::domain::stroke::Stroke;
 
@@ -14,6 +14,8 @@ pub struct Line {
     pub keys: Vec<Stroke>,
     /// Its single keys ("or J"), which the switch turns off.
     pub singles: Vec<Stroke>,
+    /// A word in place of keys ("type").
+    pub word: Option<&'static str>,
 }
 
 /// A titled block of lines.
@@ -25,24 +27,69 @@ pub struct Block {
     pub lines: Vec<Line>,
 }
 
+/// Commands the sheet shows as one line ("Next, previous"): the actions, in order, and the
+/// line's words.
+const MERGED: &[(&[&str], &str)] = &[
+    (&["agents::SelectNext", "agents::SelectPrevious"], "Next, previous"),
+    (&["agents::SelectFirst", "agents::SelectLast"], "First, last"),
+    (&[id::USAGE, id::CHAT, id::AGENTS], "Usage, Chat, Agents"),
+    (&["flashboard::Back", "flashboard::Forward"], "Back, forward"),
+    (&[id::NEXT_REGION, "flashboard::PreviousRegion"], "Next, previous region"),
+];
+
+/// Keys that are not commands (a text field's, a menu's), so they are listed but not
+/// remapped: a block's heading, then its lines.
+const FIXED: &[(&str, &[Fixed])] = &[
+    ("Composer", &[Fixed { title: "Send, new line", keys: &["enter", "shift-enter"], word: None }]),
+    (
+        "Pickers and menus",
+        &[Fixed { title: "Filter", keys: &[], word: Some("type") }, Fixed { title: "Move, choose, close", keys: &["up", "down", "enter", "escape"], word: None }],
+    ),
+];
+
+/// One fixed line: what it does and its keys (or a word in their place).
+struct Fixed {
+    title: &'static str,
+    keys: &'static [&'static str],
+    word: Option<&'static str>,
+}
+
+/// The line for the commands `actions` together: their keys, then their single keys.
+fn merged(keymap: &Keymap, actions: &[&str], title: &'static str) -> Option<Line> {
+    let (mut keys, mut singles) = (Vec::new(), Vec::new());
+    for action in actions {
+        for binding in keymap.of(action) {
+            if binding.single {
+                singles.push(binding.stroke.clone());
+            } else {
+                keys.push(binding.stroke.clone());
+            }
+        }
+    }
+    (!keys.is_empty() || !singles.is_empty()).then_some(Line { title, keys, singles, word: None })
+}
+
 /// The blocks for a screen with key contexts `active` called `screen`, keeping the lines whose
 /// title holds `filter` (any case).
 pub fn blocks(keymap: &Keymap, active: &[&str], screen: &str, filter: &str) -> Vec<Block> {
     let filter = filter.trim().to_lowercase();
+    let wanted = |title: &str| filter.is_empty() || title.to_lowercase().contains(&filter);
     let mut here = Vec::new();
     let mut everywhere = Vec::new();
     for group in Group::ALL {
-        let lines: Vec<Line> = CATALOG
-            .iter()
-            .filter(|def| def.group == group && def.on_screen(active))
-            .filter(|def| filter.is_empty() || def.title.to_lowercase().contains(&filter))
-            .filter_map(|def| {
-                let (singles, keys): (Vec<_>, Vec<_>) = keymap.of(def.action).partition(|b| b.single);
-                let keys: Vec<Stroke> = keys.into_iter().map(|b| b.stroke.clone()).collect();
-                let singles: Vec<Stroke> = singles.into_iter().map(|b| b.stroke.clone()).collect();
-                (!keys.is_empty() || !singles.is_empty()).then_some(Line { title: def.title, keys, singles })
-            })
-            .collect();
+        let mut lines: Vec<Line> = Vec::new();
+        for def in CATALOG.iter().filter(|def| def.group == group && def.on_screen(active)) {
+            // The first action of a merged line draws it; the others are inside it.
+            if let Some((actions, title)) = MERGED.iter().find(|(actions, _)| actions.contains(&def.action)) {
+                if actions[0] == def.action && wanted(title) {
+                    lines.extend(merged(keymap, actions, title));
+                }
+                continue;
+            }
+            if wanted(def.title) {
+                lines.extend(merged(keymap, &[def.action], def.title));
+            }
+        }
         if lines.is_empty() {
             continue;
         }
@@ -58,6 +105,16 @@ pub fn blocks(keymap: &Keymap, active: &[&str], screen: &str, filter: &str) -> V
         }
     }
     here.extend(everywhere);
+    for (title, lines) in FIXED {
+        let lines: Vec<Line> = lines
+            .iter()
+            .filter(|line| wanted(line.title))
+            .map(|line| Line { title: line.title, keys: line.keys.iter().filter_map(|k| Stroke::parse(k).ok()).collect(), singles: Vec::new(), word: line.word })
+            .collect();
+        if !lines.is_empty() {
+            here.push(Block { title: (*title).to_owned(), lines });
+        }
+    }
     here
 }
 
@@ -70,14 +127,14 @@ mod tests {
     fn this_screens_keys_come_before_everywhere() {
         let keymap = Keymap::defaults(Platform::Linux);
         let titles: Vec<String> = blocks(&keymap, &["Agents", "ApprovalCard"], "Agents", "").into_iter().map(|b| b.title).collect();
-        assert_eq!(titles, ["This screen · Agents", "Answering", "Everywhere"]);
+        assert_eq!(titles, ["This screen · Agents", "Answering", "Everywhere", "Composer", "Pickers and menus"]);
     }
 
     #[test]
     fn another_screens_keys_are_left_out() {
         let keymap = Keymap::defaults(Platform::Linux);
         let all: Vec<&str> = blocks(&keymap, &[], "Usage", "").iter().flat_map(|b| b.lines.iter().map(|l| l.title)).collect();
-        assert!(!all.contains(&"Next in the list"));
+        assert!(!all.contains(&"Next, previous"));
         assert!(all.contains(&"Command palette"));
     }
 
@@ -93,8 +150,8 @@ mod tests {
     #[test]
     fn single_keys_are_kept_apart() {
         let keymap = Keymap::defaults(Platform::Linux);
-        let lists = &blocks(&keymap, &["Agents"], "Agents", "next in")[0].lines[0];
-        assert_eq!(lists.keys.len(), 1);
+        let lists = &blocks(&keymap, &["Agents"], "Agents", "next, previous")[0].lines[0];
+        assert_eq!(lists.keys.len(), 2);
         assert_eq!(lists.singles[0].text(), "j");
     }
 }

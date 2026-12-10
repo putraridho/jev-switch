@@ -8,7 +8,8 @@ use crate::application::ports::System;
 use crate::application::workspace::{Change, Refused, WorkspaceEditor, WorkspaceSource};
 use jev_usage_core::ipc::ProviderKey;
 
-use crate::domain::setup::{Phase, Sheet, Step};
+use crate::application::setup::{Commands, Failure, Keys, Previous, Run, SetupPorts};
+use crate::domain::setup::{Live, Phase, Sheet, Step};
 use crate::domain::mcp::{Provider, Server, Source, State, Transport};
 use crate::domain::permissions::{Group as RuleGroup, Rule};
 use crate::domain::skills::{Scope, Skill};
@@ -175,17 +176,61 @@ impl System for DesignSystem {
     }
 }
 
-/// The sheet of the design's frame for `step`: Codex installing, Antigravity waiting for its
-/// sign-in, DeepSeek's key refused, Claude ready.
+/// The sheet of the design's frame for `step`: Codex installing, Codex waiting for its
+/// browser sign-in, DeepSeek's key refused, Codex ready.
 pub fn design_sheet(step: &str) -> Option<Sheet> {
     let (provider, step, phase) = match step {
-        "install" => (ProviderKey::Codex, Step::Install, Phase::Checking),
-        "signin" => (ProviderKey::Codex, Step::SignIn, Phase::Waiting),
+        "install" => (ProviderKey::Codex, Step::Install, Phase::Running),
+        "signin" => (ProviderKey::Codex, Step::SignIn, Phase::Running),
         "key" => (ProviderKey::DeepSeek, Step::Key, Phase::Refused),
-        "ready" => (ProviderKey::Claude, Step::Ready, Phase::Waiting),
+        "ready" => (ProviderKey::Codex, Step::Ready, Phase::Waiting),
         _ => return None,
     };
     Some(Sheet { provider, step, phase })
+}
+
+/// What the design's install frame says its job printed: 41 seconds in.
+pub fn design_live() -> Live {
+    Live { elapsed: 41, last: Some("added 1 package in 38s".to_owned()), failure: None }
+}
+
+/// The design's setup sheet over samples: commands that take a moment and print a line, and
+/// a key kept in memory (never on disk).
+#[derive(Default)]
+pub struct DesignSetup {
+    key: Mutex<Option<String>>,
+}
+
+impl DesignSetup {
+    /// The ports, over one shared sample.
+    pub fn ports() -> SetupPorts {
+        let sample = Arc::new(Self::default());
+        SetupPorts { commands: sample.clone(), keys: sample }
+    }
+}
+
+impl Commands for DesignSetup {
+    fn run(&self, _: &str, run: &Run) -> Result<(), Failure> {
+        run.push("added 1 package in 1s");
+        for _ in 0..10 {
+            if run.cancelled() {
+                return Err(Failure::Cancelled);
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        Ok(())
+    }
+}
+
+impl Keys for DesignSetup {
+    fn save(&self, _: ProviderKey, key: &str) -> Result<Previous, Failure> {
+        Ok(Previous(self.key.lock().unwrap_or_else(PoisonError::into_inner).replace(key.to_owned())))
+    }
+
+    fn restore(&self, _: ProviderKey, previous: Previous) -> Result<(), Failure> {
+        *self.key.lock().unwrap_or_else(PoisonError::into_inner) = previous.0;
+        Ok(())
+    }
 }
 
 /// The preview the design's add form shows.
@@ -248,6 +293,7 @@ impl WorkspaceEditor for DesignWorkspace {
                         checked_mins: Some(0),
                     });
                 }
+                Change::SignIn { .. } => {}
                 Change::RemoveServer { name, .. } => c.servers.retain(|x| x.name != name),
                 Change::AddSkill { name, to, .. } => {
                     let description = "Review the pull request as a demanding senior reviewer. Read every changed file; report bugs first, then consistency.";

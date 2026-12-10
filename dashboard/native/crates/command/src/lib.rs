@@ -19,4 +19,4 @@ pub use domain::catalog::{self, Def, Group};
 pub use domain::keymap::{Binding, Keymap};
 pub use domain::platform::Platform;
 pub use domain::stroke::Stroke;
-pub use interface::live::{change, hint, hints, init, keymap, reset_all, set_singles, singles};
+pub use interface::live::{change, hint, hints, init, keymap, pause, reset_all, set_singles, singles};
