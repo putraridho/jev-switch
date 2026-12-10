@@ -14,16 +14,14 @@ use waffle::text::serif;
 use waffle::{Mode, Waffle};
 
 use super::chart::chart;
-use super::meter::{self, Size};
+use super::meter::{self, MeterLook};
 use super::parts::{banner, balance_block, copy_button, muted_line, plan_tag};
 use crate::application::ports::{UsageActions, UsageHistory};
 use crate::domain::copy::{self, Clock, HistoryAsk};
 use crate::domain::history::{self, Ask, RANGES};
 use crate::domain::model::{HistoryMeter, Provider};
+use crate::domain::sizes::{DetailLayout, DetailSizes};
 
-/// The chart's height and the meter field's width ("Provider detail · wide").
-const CHART_HEIGHT: f32 = 240.0;
-const FIELD_WIDTH: f32 = 112.0;
 
 /// What the history shows.
 #[derive(Clone, Debug)]
@@ -124,7 +122,8 @@ impl History {
         cx.notify();
     }
 
-    fn controls(&self, t: &Waffle, cx: &mut Context<Self>) -> Div {
+    fn controls(&self, sizes: &DetailSizes, t: &Waffle, cx: &mut Context<Self>) -> Div {
+        let width = sizes.field;
         let meter_name = self.meter().map(|m| m.name.clone()).unwrap_or_default();
         let field = (self.meters.len() > 1).then(|| {
             let rows: Vec<AnyElement> = self
@@ -144,52 +143,58 @@ impl History {
                 .collect();
             div()
                 .relative()
-                .child(select_field("meter", &meter_name, FIELD_WIDTH, t).on_click(cx.listener(|this, _, _, cx| {
+                .child(select_field("meter", &meter_name, width, t).on_click(cx.listener(|this, _, _, cx| {
                     this.menu_open = !this.menu_open;
                     cx.notify();
                 })))
                 .when(self.menu_open, |field| {
-                    field.child(menu(rows, FIELD_WIDTH, t)).on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    field.child(menu(rows, width, t)).on_mouse_down_out(cx.listener(|this, _, _, cx| {
                         this.menu_open = false;
                         cx.notify();
                     }))
                 })
         });
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(16.0))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(8.0))
-                    .min_h(px(32.0))
-                    .child(div().text_size(px(14.0)).line_height(px(20.0)).font_weight(FontWeight::SEMIBOLD).child("History"))
-                    .children(field),
+        let title = div().text_size(px(14.0)).line_height(px(20.0)).font_weight(FontWeight::SEMIBOLD).child("History");
+        let pills = div().flex().gap(px(4.0)).children(RANGES.map(|range| {
+            pill(SharedString::from(history::range_name(range)), history::range_name(range), range == self.range, t).on_click(
+                cx.listener(move |this, _, _, cx| {
+                    this.range = range;
+                    cx.notify();
+                }),
             )
-            .child(div().flex().gap(px(4.0)).children(RANGES.map(|range| {
-                pill(SharedString::from(history::range_name(range)), history::range_name(range), range == self.range, t).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.range = range;
-                        cx.notify();
-                    }),
-                )
-            })))
+        }));
+        let row = || div().flex().flex_wrap().items_center().justify_between().gap(px(8.0)).min_h(px(32.0));
+        match sizes.layout {
+            // Wide: the field beside the title, the pills under it.
+            DetailLayout::Beside => div().flex().flex_col().gap(px(16.0)).child(row().child(title).children(field)).child(pills),
+            // Narrower: the title alone, then the field (labelled at medium) and the pills.
+            DetailLayout::Below | DetailLayout::Compact => {
+                let labelled = sizes.layout == DetailLayout::Below;
+                let field = field.map(|field| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .when(labelled, |f| f.child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(t.muted).child("Meter")))
+                        .child(field)
+                });
+                div().flex().flex_col().gap(px(16.0)).child(title).child(row().children(field).child(pills))
+            }
+        }
     }
 
-    fn plot(&self, clock: &Clock<'_>, t: &Waffle, cx: &mut Context<Self>) -> AnyElement {
+    fn plot(&self, clock: &Clock<'_>, sizes: &DetailSizes, where_: &str, t: &Waffle, cx: &mut Context<Self>) -> AnyElement {
+        let height = sizes.chart;
         let Some(meter) = self.meter() else {
             return muted_line("No history for this provider yet.", t).into_any_element();
         };
         match &self.loaded {
             Loaded::Loading => {
-                div().h(px(CHART_HEIGHT)).flex().items_center().child(muted_line("Loading history…", t)).into_any_element()
+                div().h(px(height)).flex().items_center().child(muted_line("Loading history…", t)).into_any_element()
             }
             Loaded::Failed(error) => {
                 let ask = HistoryAsk { provider: self.provider, meter: &meter.name, range: history::range_name(self.range) };
-                let words = copy::history_failure(*error, "on the left", ask);
+                let words = copy::history_failure(*error, where_, ask);
                 div()
                     .flex()
                     .flex_col()
@@ -224,7 +229,7 @@ impl History {
                     .into_any_element()
             }
             Loaded::Ready(series) if series.points.is_empty() => div()
-                .h(px(CHART_HEIGHT))
+                .h(px(height))
                 .flex()
                 .flex_col()
                 .justify_center()
@@ -233,64 +238,90 @@ impl History {
                 .child(muted_line("It fills in as Flashboard reads this provider.", t))
                 .into_any_element(),
             Loaded::Ready(series) => {
-                let ask = Ask { levels: meter.levels, currency: meter.currency, range: self.range, narrow: false };
-                chart(history::chart(series, ask, clock), CHART_HEIGHT, t).into_any_element()
+                let ask = Ask { levels: meter.levels, currency: meter.currency, range: self.range, narrow: sizes.narrow };
+                chart(history::chart(series, ask, clock), height, t).into_any_element()
             }
         }
     }
 
-    /// The column, at the time `clock` tells.
-    pub fn column(&self, clock: &Clock<'_>, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// The column at `sizes`, at the time `clock` tells.
+    pub fn column(&self, clock: &Clock<'_>, sizes: &DetailSizes, window: &Window, cx: &mut Context<Self>) -> Div {
         let t = Waffle::for_window(self.mode, window);
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .gap(px(16.0))
-            .pl(px(32.0))
-            .border_l_1()
-            .border_color(t.rule)
-            .child(self.controls(&t, cx))
-            .child(self.plot(clock, &t, cx))
+        let where_ = if sizes.layout == DetailLayout::Beside { "on the left" } else { "above" };
+        let column = div().flex().flex_col().min_w_0().gap(px(16.0)).border_color(t.rule);
+        let column = match sizes.layout {
+            DetailLayout::Beside => column.flex_1().pl(px(32.0)).border_l_1(),
+            DetailLayout::Below => column.mt(px(8.0)).pt(px(24.0)).border_t_1(),
+            DetailLayout::Compact => column.pt(px(20.0)).border_t_1(),
+        };
+        column
+            .child(self.controls(sizes, &t, cx))
+            .child(self.plot(clock, sizes, where_, &t, cx))
             .child(muted_line(copy::source_line(self.provider), &t))
     }
 }
 
-/// The page around the history: back and the name, the live readings, then the column.
+/// The page around the history: back and the name (in the header when compact), the live
+/// readings, then the history column.
+pub struct Parts<'a> {
+    /// The provider.
+    pub provider: &'a Provider,
+    /// The history column.
+    pub history: AnyElement,
+    /// The freshness line (shown on the page when compact).
+    pub freshness: AnyElement,
+    /// Refreshing and retrying.
+    pub actions: &'a Rc<dyn UsageActions>,
+}
+
+/// Lays the page out at `sizes`; `on_back` leaves it.
 pub fn page(
-    p: &Provider,
-    history_column: AnyElement,
-    actions: &Rc<dyn UsageActions>,
+    parts: Parts<'_>,
+    sizes: &DetailSizes,
     on_back: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
     t: &Waffle,
 ) -> Div {
-    let readings = div()
-        .flex()
-        .flex_col()
-        .flex_none()
-        .w(px(396.0))
-        .gap(px(24.0))
-        .children(p.banner.as_ref().map(|b| banner(p.key, b, actions, t)))
-        .when(!p.meters.is_empty(), |col| {
-            col.child(div().flex().gap(px(24.0)).children(p.meters.iter().map(|m| meter::stacked(m, Size::Stack, t).flex_1())))
-        })
-        .children(p.balance.as_ref().map(|b| balance_block(&b.amount, &b.caption, b.low, t)));
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(32.0))
-        .pt(px(40.0))
-        .px(px(48.0))
-        .pb(px(40.0))
-        .child(
-            div()
+    let Parts { provider: p, history, freshness, actions } = parts;
+    let look = MeterLook::detail(sizes);
+    let banner = p.banner.as_ref().map(|b| banner(p.key, b, actions, t));
+    let balance = p.balance.as_ref().map(|b| balance_block(&b.amount, &b.caption, b.low, 64.0, t));
+    let body = div().flex().flex_col().pt(px(sizes.top)).px(px(sizes.pad)).pb(px(if sizes.layout == DetailLayout::Compact { 24.0 } else { 40.0 }));
+    let title = || {
+        let (size, line) = sizes.title;
+        div()
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .child(outline_icon_button("back", Icon::Back, t).on_click(on_back))
+            .child(serif(p.name, size, line))
+            .children(p.plan.as_ref().map(|plan| plan_tag(plan, t)))
+    };
+    match sizes.layout {
+        DetailLayout::Beside => {
+            let readings = div()
                 .flex()
-                .items_center()
-                .gap(px(12.0))
-                .child(outline_icon_button("back", Icon::Back, t).on_click(on_back))
-                .child(serif(p.name, 48.0, 56.0))
-                .children(p.plan.as_ref().map(|plan| plan_tag(plan, t))),
-        )
-        .child(div().flex().items_start().gap(px(48.0)).child(readings).child(history_column))
+                .flex_col()
+                .flex_none()
+                .w(px(396.0))
+                .gap(px(24.0))
+                .children(banner)
+                .when(!p.meters.is_empty(), |col| col.child(div().grid().grid_cols(2).gap(px(24.0)).children(p.meters.iter().map(|m| meter::meter(m, look, t)))))
+                .children(balance);
+            body.gap(px(32.0)).child(title()).child(div().flex().items_start().gap(px(48.0)).child(readings).child(history))
+        }
+        DetailLayout::Below => body
+            .gap(px(24.0))
+            .child(title())
+            .children(banner)
+            .when(!p.meters.is_empty(), |col| col.child(div().grid().grid_cols(2).gap(px(48.0)).children(p.meters.iter().map(|m| meter::meter(m, look, t)))))
+            .children(balance)
+            .child(history),
+        DetailLayout::Compact => body
+            .gap(px(24.0))
+            .child(freshness)
+            .children(banner)
+            .children(p.meters.iter().map(|m| meter::meter(m, look, t)))
+            .children(balance)
+            .child(history),
+    }
 }

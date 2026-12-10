@@ -7,6 +7,7 @@
 //! window; the GPUI pieces only paint what it returns.
 
 pub mod button;
+pub mod fluid;
 pub mod fonts;
 pub mod geometry;
 pub mod hatch;

@@ -6,19 +6,21 @@ use std::time::Duration;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Div, Entity, FocusHandle, FontWeight, Window};
 use jev_usage_core::ipc::ProviderKey;
-use waffle::button::{icon_label_button, Look};
+use waffle::button::{icon_label_button, small_button, Look};
 use waffle::icon::Icon;
 use waffle::text::serif;
+use waffle::fluid::{Class, CONTENT_MAX};
 use waffle::{Mode, Waffle};
 
 use super::detail::{self, History};
 use super::keys::{Back, DETAIL};
 use super::meter::{self, big};
-use super::parts::{balance_block, banner, command, muted_line, name_line, retry_button};
+use super::parts::{balance_block, banner, command, copy_button, muted_line, name_line, retry_button};
 use super::status::{self, Freshness};
 use crate::application::ports::{Time, UsageActions, UsageFeed, UsageHistory, UsagePorts};
-use crate::domain::copy::{self, Clock, NO_SOURCE};
-use crate::domain::model::{self, Page, Provider};
+use crate::domain::copy::{self, Clock, Notice, NO_SOURCE};
+use crate::domain::sizes::{Arrangement, DetailSizes, Others, Sizes};
+use crate::domain::model::{self, Banner, Page, Provider};
 use crate::domain::overview;
 
 /// How often the page redraws on its own, so "1 min ago" and the countdowns move.
@@ -75,6 +77,17 @@ impl UsagePage {
         cx.notify();
     }
 
+    /// The provider whose page is open, as the page shows it (a compact header carries its
+    /// name and plan).
+    pub fn open_provider(&self, cx: &gpui::App) -> Option<Provider> {
+        let key = self.detail.as_ref()?.read(cx).provider();
+        let (clock, settings) = self.clock();
+        match model::page(self.feed.snapshot().as_ref(), &settings, &clock) {
+            Page::Shown { plans, others, .. } => plans.into_iter().chain(others).find(|p| p.key == key),
+            Page::Loading | Page::Empty => None,
+        }
+    }
+
     /// Escape: closes the open menu first, then the provider's page.
     fn back(&mut self, cx: &mut Context<Self>) {
         let menu_closed = self.detail.as_ref().is_some_and(|history| history.update(cx, |h, cx| h.close_menu(cx)));
@@ -122,15 +135,25 @@ impl UsagePage {
         status::legend(self.warn_at(), t)
     }
 
-    /// The header's freshness line and refresh button.
-    pub fn header_status(&self, t: &Waffle) -> Div {
-        let actions = Rc::clone(&self.actions);
-        status::status(&self.freshness(), move || actions.refresh_all(), t)
+    /// The header's warning mark without its words (medium).
+    pub fn header_mark(&self, t: &Waffle) -> Div {
+        status::mark(t)
     }
 
-    /// The name line as the way into the provider's page: on hover the name underlines and
-    /// an arrow slides in (its room is always kept, so nothing shifts).
-    fn heading(&self, p: &Provider, t: &Waffle, cx: &mut Context<Self>) -> AnyElement {
+    /// The header's freshness line.
+    pub fn header_freshness(&self, t: &Waffle) -> Div {
+        status::freshness(&self.freshness(), t)
+    }
+
+    /// The header's refresh button.
+    pub fn header_refresh(&self, t: &Waffle) -> impl IntoElement {
+        let actions = Rc::clone(&self.actions);
+        status::refresh(move || actions.refresh_all(), t)
+    }
+
+    /// The name line as the way into the provider's page: on hover an arrow comes in (its
+    /// room is always kept, so nothing shifts); compact cards always show it.
+    fn heading(&self, p: &Provider, arrow: bool, t: &Waffle, cx: &mut Context<Self>) -> AnyElement {
         let key = p.key;
         let group = format!("heading-{key:?}");
         let faint = t.faint;
@@ -144,36 +167,71 @@ impl UsagePage {
             .child(name_line(p, t))
             .child(
                 div()
-                    .invisible()
-                    .group_hover(group, |style| style.visible())
+                    .when(!arrow, |a| a.invisible().group_hover(group, |style| style.visible()))
                     .child(Icon::Arrow.draw(14.0, faint)),
             )
             .on_click(cx.listener(move |this, _, window, cx| this.open(key, window, cx)))
             .into_any_element()
     }
 
-    fn plan_column(&self, p: &Provider, t: &Waffle, cx: &mut Context<Self>) -> Div {
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .gap(px(16.0))
-            .child(self.heading(p, t, cx))
-            .children(p.banner.as_ref().map(|b| banner(p.key, b, &self.actions, t)))
-            .child(
-                div()
+    /// A plan provider: its column (medium and up) or its card (compact).
+    fn plan(&self, p: &Provider, sizes: &Sizes, t: &Waffle, cx: &mut Context<Self>) -> Div {
+        let look = meter::MeterLook::of(sizes);
+        let banner = p.banner.as_ref().map(|b| banner(p.key, b, &self.actions, t));
+        let balance = p.balance.as_ref().map(|b| balance_block(&b.amount, &b.caption, b.low, sizes.number, t));
+        match sizes.arrangement {
+            Arrangement::Small => {
+                let mut card = div()
                     .flex()
-                    .gap(px(48.0))
-                    .children(p.meters.iter().map(|m| meter::stacked(m, meter::Size::Large, t).flex_1()))
-                    .children(p.balance.as_ref().map(|b| balance_block(&b.amount, &b.caption, b.low, t))),
-            )
+                    .flex_col()
+                    .pt(px(12.0))
+                    .px(px(16.0))
+                    .pb(px(4.0))
+                    .border_1()
+                    .border_color(t.rule)
+                    .rounded(px(8.0))
+                    .child(self.heading(p, true, t, cx))
+                    .children(banner);
+                for (index, m) in p.meters.iter().enumerate() {
+                    if index > 0 {
+                        card = card.child(div().h(px(1.0)).flex_none().bg(t.rule));
+                    }
+                    card = card.child(meter::meter(m, look, t));
+                }
+                card.children(balance)
+            }
+            Arrangement::Side => div()
+                .flex()
+                .flex_col()
+                .min_w_0()
+                .gap(px(sizes.meter_gap))
+                .child(self.heading(p, false, t, cx))
+                .children(banner)
+                .children(p.meters.iter().map(|m| meter::meter(m, look, t)))
+                .children(balance),
+            Arrangement::Stacked { .. } => div()
+                .flex()
+                .flex_col()
+                .min_w_0()
+                .gap(px(16.0))
+                .child(self.heading(p, false, t, cx))
+                .children(banner)
+                .child(
+                    div()
+                        .grid()
+                        .grid_cols(u16::try_from(p.meters.len().max(1)).unwrap_or(2))
+                        .gap(px(sizes.meter_gap))
+                        .children(p.meters.iter().map(|m| meter::meter(m, look, t)))
+                        .children(balance),
+                ),
+        }
     }
 
-    fn other(&self, p: &Provider, t: &Waffle, cx: &mut Context<Self>) -> Div {
-        let block = div().flex().flex_col().flex_1().min_w_0().gap(px(8.0)).items_start().child(self.heading(p, t, cx));
+    /// Another provider as a block in the grid (medium and up).
+    fn other(&self, p: &Provider, sizes: &Sizes, t: &Waffle, cx: &mut Context<Self>) -> Div {
+        let block = div().flex().flex_col().min_w_0().gap(px(8.0)).items_start().child(self.heading(p, false, t, cx));
         if let Some(b) = &p.balance {
-            return block.child(big(&b.amount, "", 64.0, b.low, t)).child(muted_line(&b.caption, t));
+            return block.child(big(&b.amount, "", sizes.number, b.low, t)).child(muted_line(&b.caption, t));
         }
         if p.checking {
             return block.child(muted_line(&format!("Checking {}…", p.name), t));
@@ -184,9 +242,74 @@ impl UsagePage {
                 .children(banner.notice.command.map(|c| command(c, t)))
                 .when(banner.retry, |b| b.child(div().mt(px(4.0)).child(retry_button(p.key, &self.actions, t)))),
             Some(b) => block.child(banner(p.key, b, &self.actions, t)),
-            None => block.children(p.meters.iter().map(|m| meter::stacked(m, meter::Size::Large, t))),
+            None => block.children(p.meters.iter().map(|m| meter::meter(m, meter::MeterLook::of(sizes), t))),
         }
     }
+
+    /// Another provider as a list row (compact): name and what it says, then its amount or
+    /// one action.
+    fn other_row(&self, p: &Provider, last: bool, t: &Waffle, cx: &mut Context<Self>) -> Div {
+        let (detail, tone) = match (&p.balance, &p.banner) {
+            (Some(b), _) => (Some(b.caption.clone()), t.muted),
+            (None, Some(banner)) => (Some(banner.notice.text.clone()), if banner.stale { t.stale } else { t.muted }),
+            (None, None) if p.checking => (Some(format!("Checking {}…", p.name)), t.muted),
+            (None, None) => (p.meters.first().map(|m| m.caption.clone()), t.muted),
+        };
+        let action: Option<AnyElement> = match &p.banner {
+            Some(banner) if banner.retry => Some(small_button(gpui::SharedString::from(format!("retry-row-{:?}", p.key)), "Retry", Look::Outline, t)
+                .on_click({
+                    let actions = Rc::clone(&self.actions);
+                    let key = p.key;
+                    move |_, _, _| actions.retry(key)
+                })
+                .into_any_element()),
+            Some(Banner { notice: Notice { command: Some(c), .. }, .. }) => {
+                let label = gpui::SharedString::from(format!("copy-row-{c}"));
+                Some(copy_button(icon_label_button(label, Some(Icon::Copy), "Copy", None, Look::Outline, t).h(px(28.0)).px(px(12.0)), (*c).to_owned()).into_any_element())
+            }
+            _ => None,
+        };
+        row(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .flex_1()
+                .min_w_0()
+                .child(self.heading(p, false, t, cx))
+                .children(detail.map(|d| div().text_size(px(13.0)).line_height(px(20.0)).text_color(tone).child(d))),
+            last,
+            t,
+        )
+        .children(p.balance.as_ref().map(|b| serif(b.amount.clone(), 32.0, 32.0)))
+        .children(action)
+    }
+}
+
+/// A compact list row: min h 56, pad 8 0, a rule under it unless it is the last.
+fn row(content: Div, last: bool, t: &Waffle) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(12.0))
+        .min_h(px(56.0))
+        .py(px(8.0))
+        .when(!last, |r| r.border_b_1().border_color(t.rule))
+        .child(content)
+}
+
+/// The providers with no source, as a block: the names, then why there is no number.
+fn no_source(names: &[&str], t: &Waffle) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .gap(px(4.0))
+        .text_size(px(13.0))
+        .line_height(px(20.0))
+        .text_color(t.muted)
+        .child(div().text_size(px(14.0)).font_weight(FontWeight::SEMIBOLD).child(names.join(", ")))
+        .children(NO_SOURCE.map(|line| div().child(line)))
 }
 
 impl Render for UsagePage {
@@ -198,11 +321,19 @@ impl Render for UsagePage {
         if let (Some(history), Page::Shown { plans, others, .. }) = (self.detail.clone(), &page) {
             let key = history.read(cx).provider();
             if let Some(p) = plans.iter().chain(others).find(|p| p.key == key) {
+                let viewport = window.viewport_size();
+                let sizes = DetailSizes::at(f32::from(viewport.width));
                 let column = history.update(cx, |h, cx| {
                     h.sync(&p.history, cx);
-                    h.column(&clock, window, cx)
+                    h.column(&clock, &sizes, window, cx)
                 });
                 let back = cx.listener(|this, _, _, cx| this.close(cx));
+                let parts = detail::Parts {
+                    provider: p,
+                    history: column.into_any_element(),
+                    freshness: self.header_freshness(&t).into_any_element(),
+                    actions: &self.actions,
+                };
                 return div()
                     .id("usage-detail")
                     .key_context(DETAIL)
@@ -213,12 +344,30 @@ impl Render for UsagePage {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .child(detail::page(p, column.into_any_element(), &self.actions, back, &t));
+                    .child(detail::page(parts, &sizes, back, &t));
             }
         }
-        let body = div().flex().flex_col().gap(px(24.0)).pt(px(56.0)).px(px(72.0)).pb(px(40.0)).child(
-            div().text_size(px(14.0)).line_height(px(20.0)).font_weight(FontWeight::SEMIBOLD).child("Usage at a glance"),
-        );
+        let viewport = window.viewport_size();
+        let sizes = Sizes::at(f32::from(viewport.width), f32::from(viewport.height));
+        let compact = sizes.class == Class::Compact;
+        let title = div().text_size(px(14.0)).line_height(px(20.0)).font_weight(FontWeight::SEMIBOLD).child("Usage at a glance");
+        // Compact moves the freshness and refresh out of the header, beside the title.
+        let title = if compact {
+            div().flex().items_center().justify_between().gap(px(12.0)).min_h(px(28.0)).child(title).child(div().flex().items_center().gap(px(6.0)).child(self.header_freshness(&t)).child(self.header_refresh(&t)))
+        } else {
+            title
+        };
+        let body = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .max_w(px(CONTENT_MAX + 2.0 * sizes.pad))
+            .mx_auto()
+            .gap(px(sizes.gap))
+            .pt(px(sizes.top))
+            .px(px(sizes.pad))
+            .pb(px(if compact { 24.0 } else { 40.0 }))
+            .child(title);
         let body = match page {
             Page::Loading => body.child(muted_line("Checking your providers…", &t)),
             Page::Empty => body
@@ -228,6 +377,7 @@ impl Render for UsagePage {
                 let banner = offline.then(|| {
                     div()
                         .flex()
+                        .flex_wrap()
                         .items_center()
                         .gap(px(12.0))
                         .text_size(px(13.0))
@@ -235,48 +385,62 @@ impl Render for UsagePage {
                         .child("You're offline. Showing the last readings.")
                         .child(self.retry_all_button(&t))
                 });
-                let plans_row = div().flex().gap(px(48.0)).children(plans.iter().map(|p| self.plan_column(p, &t, cx)));
-                let mut others_grid: Vec<Div> = others.iter().map(|p| self.other(p, &t, cx)).collect();
-                if !unsupported.is_empty() {
-                    others_grid.push(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(4.0))
-                            .text_size(px(13.0))
-                            .line_height(px(20.0))
-                            .text_color(t.muted)
-                            .child(div().text_size(px(14.0)).font_weight(FontWeight::SEMIBOLD).child(unsupported.join(", ")))
-                            .children(NO_SOURCE.map(|line| div().child(line))),
-                    );
-                }
-                // Four equal columns, whatever is in them.
-                while others_grid.len() < 4 {
-                    others_grid.push(div().flex_1());
-                }
-                body.children(banner).child(plans_row).when(!others.is_empty() || !unsupported.is_empty(), |body| {
-                    body.child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(24.0))
-                            .mt(px(32.0))
-                            .pt(px(24.0))
-                            .border_t_1()
-                            .border_color(t.rule)
-                            .child(
+                let plans_block = if compact {
+                    div().flex().flex_col().gap(px(sizes.provider_gap)).children(plans.iter().map(|p| self.plan(p, &sizes, &t, cx)))
+                } else {
+                    div().grid().grid_cols(2).gap(px(sizes.provider_gap)).children(plans.iter().map(|p| self.plan(p, &sizes, &t, cx)))
+                };
+                let heading = div()
+                    .text_size(px(13.0))
+                    .line_height(px(20.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(t.muted)
+                    .child("Other providers");
+                let others_block = match sizes.others {
+                    Others::List => {
+                        let count = others.len() + usize::from(!unsupported.is_empty());
+                        let mut list = div().flex().flex_col().mt(px(sizes.others_top)).child(heading.pb(px(4.0)));
+                        for (index, p) in others.iter().enumerate() {
+                            list = list.child(self.other_row(p, index + 1 == count, &t, cx));
+                        }
+                        if !unsupported.is_empty() {
+                            list = list.child(row(
                                 div()
-                                    .text_size(px(13.0))
-                                    .line_height(px(20.0))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(t.muted)
-                                    .child("Other providers"),
-                            )
-                            .child(div().flex().items_start().gap(px(48.0)).children(others_grid)),
-                    )
-                })
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(2.0))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(div().text_size(px(14.0)).font_weight(FontWeight::SEMIBOLD).text_color(t.muted).child(unsupported.join(", ")))
+                                    .child(div().text_size(px(13.0)).line_height(px(20.0)).text_color(t.muted).child(NO_SOURCE[0])),
+                                true,
+                                &t,
+                            ));
+                        }
+                        list
+                    }
+                    Others::Grid(columns) => div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(if sizes.class == Class::WidePlus { 24.0 } else { 20.0 }))
+                        .mt(px(sizes.others_top))
+                        .pt(px(24.0))
+                        .border_t_1()
+                        .border_color(t.rule)
+                        .child(heading)
+                        .child(
+                            div()
+                                .grid()
+                                .grid_cols(u16::try_from(columns).unwrap_or(4))
+                                .items_start()
+                                .gap(px(sizes.others_gap))
+                                .children(others.iter().map(|p| self.other(p, &sizes, &t, cx)))
+                                .when(!unsupported.is_empty(), |grid| grid.child(no_source(&unsupported, &t))),
+                        ),
+                };
+                body.children(banner)
+                    .child(plans_block)
+                    .when(!others.is_empty() || !unsupported.is_empty(), |body| body.child(others_block))
             }
         };
         div().id("usage").flex().flex_col().flex_1().min_h_0().overflow_y_scroll().child(body)

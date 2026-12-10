@@ -10,3 +10,9 @@ usage-wide-light | --sample --theme light --page usage
 detail-wide-light | --sample --theme light --provider claude --size 1024x768
 detail-failed-wide-light | --history-failed --theme light --provider claude --size 1024x768
 detail-wide-dark | --sample --theme dark --provider claude --size 1024x768
+usage-1024-light | --sample --theme light --page usage --size 1024x768
+usage-720-light | --sample --theme light --page usage --size 720x800
+usage-480-light | --sample --theme light --page usage --size 480x720
+usage-480-dark | --sample --theme dark --page usage --size 480x720
+detail-720-light | --sample --theme light --provider claude --size 720x800
+detail-480-light | --sample --theme light --provider claude --size 480x720

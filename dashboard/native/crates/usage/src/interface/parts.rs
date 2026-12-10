@@ -18,9 +18,9 @@ pub fn muted_line(text: &str, t: &Waffle) -> Div {
     div().text_size(px(13.0)).line_height(px(20.0)).text_color(t.muted).child(text.to_owned())
 }
 
-/// A balance: the amount as a big number, its caption below.
-pub fn balance_block(amount: &str, caption: &str, low: bool, t: &Waffle) -> Div {
-    div().flex().flex_col().gap(px(8.0)).child(big(amount, "", 64.0, low, t)).child(muted_line(caption, t))
+/// A balance: the amount as a big number `size` px, its caption below.
+pub fn balance_block(amount: &str, caption: &str, low: bool, size: f32, t: &Waffle) -> Div {
+    div().flex().flex_col().gap(px(8.0)).child(big(amount, "", size, low, t)).child(muted_line(caption, t))
 }
 
 /// The plan, as the design writes it beside a name: 12 px medium, tracked, uppercase, muted.

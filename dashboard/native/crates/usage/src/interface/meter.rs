@@ -8,22 +8,23 @@ use waffle::text::serif;
 use waffle::Waffle as Tokens;
 
 use crate::domain::model::{Meter, Tone};
+use crate::domain::sizes::{Arrangement, DetailSizes, Sizes};
 use crate::domain::waffle::{Cell, Marker, Waffle, SIDE};
 
 /// The design's pitch for a large meter.
 pub const PITCH: f32 = 24.0;
 
-/// The waffle at `pitch` px per dot.
-pub fn waffle(meter: Waffle, pitch: f32, t: &Tokens) -> impl IntoElement {
+/// The waffle at `pitch` px per dot, with its level marks at the right when `marks`.
+pub fn waffle(meter: Waffle, pitch: f32, marks: bool, t: &Tokens) -> impl IntoElement {
     let scale = pitch / PITCH;
     let colors = (t.ink, t.crit, t.faint, t.rule, t.muted, t.alert);
-    canvas(|_, _, _| (), move |bounds, (), window, _| paint(meter, scale, colors, bounds, window))
+    canvas(|_, _, _| (), move |bounds, (), window, _| paint(meter, scale, marks, colors, bounds, window))
         .w(px(256.0 * scale))
         .h(px(240.0 * scale))
         .flex_none()
 }
 
-fn paint(meter: Waffle, scale: f32, colors: (Hsla, Hsla, Hsla, Hsla, Hsla, Hsla), bounds: Bounds<Pixels>, window: &mut gpui::Window) {
+fn paint(meter: Waffle, scale: f32, marks: bool, colors: (Hsla, Hsla, Hsla, Hsla, Hsla, Hsla), bounds: Bounds<Pixels>, window: &mut gpui::Window) {
     let (ink, crit, faint, rule, muted, alert) = colors;
     let at = |x: f32, y: f32| point(bounds.origin.x + px(x * scale), bounds.origin.y + px(y * scale));
     // Hairlines stay at least 1 device px when the grid is drawn small.
@@ -57,7 +58,7 @@ fn paint(meter: Waffle, scale: f32, colors: (Hsla, Hsla, Hsla, Hsla, Hsla, Hsla)
             window.paint_path(path, color);
         }
     }
-    for marker in meter.markers() {
+    for marker in meter.markers().into_iter().filter(|_| marks) {
         let (row, color) = match marker {
             Marker::Warn(row) => (row, muted),
             Marker::Critical(row) => (row, alert),
@@ -112,46 +113,111 @@ pub fn caption(text: &str, tone: Tone, t: &Tokens) -> Div {
     }
 }
 
-/// How big a stacked meter is drawn.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Size {
-    /// The Usage page's columns: a 24 px pitch and a 64 px number.
-    Large,
-    /// The detail page's pair: a 16 px pitch and a 48 px number.
-    Stack,
+/// How a meter is drawn: its arrangement, the waffle's pitch, the number's size, and whether
+/// the waffle keeps its level marks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MeterLook {
+    /// The arrangement.
+    pub arrangement: Arrangement,
+    /// The waffle's pitch.
+    pub pitch: f32,
+    /// The big number's size.
+    pub number: f32,
+    /// The level marks.
+    pub marks: bool,
 }
 
-impl Size {
-    /// (pitch, number size, gap, space above the number).
-    const fn metrics(self) -> (f32, f32, f32, f32) {
-        match self {
-            Self::Large => (PITCH, 64.0, 16.0, 16.0),
-            Self::Stack => (16.0, 48.0, 12.0, 8.0),
-        }
+impl MeterLook {
+    /// A provider page's meters at `sizes`.
+    pub fn detail(sizes: &DetailSizes) -> Self {
+        let (arrangement, pitch, number) = sizes.meters;
+        Self { arrangement, pitch, number, marks: true }
+    }
+
+    /// The overview's meters at `sizes`.
+    pub fn of(sizes: &Sizes) -> Self {
+        Self { arrangement: sizes.arrangement, pitch: sizes.pitch, number: sizes.number, marks: sizes.marks() }
     }
 }
 
-/// A meter, stacked: label (min h 24), waffle, then the number and caption.
-pub fn stacked(meter: &Meter, size: Size, t: &Tokens) -> Div {
-    let (pitch, number_size, gap, above) = size.metrics();
-    let number = meter.value.as_deref().map(|value| big(value, if value == "—" { "" } else { "used" }, number_size, meter.alert, t));
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(gap))
-        .min_w_0()
-        .child(
+/// The window's name, with "Near limit" beside it when raised: 14/600 (13/500 muted, a small
+/// warn mark instead of the badge, in a compact card).
+fn label(meter: &Meter, small: bool, t: &Tokens) -> Div {
+    let row = div().flex().items_center().gap(px(8.0)).min_w_0();
+    if small {
+        return row
+            .text_size(px(13.0))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(t.muted)
+            .child(meter.window.clone())
+            .when(meter.badge, |row| {
+                row.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .text_size(px(12.0))
+                        .text_color(t.alert)
+                        .child(Icon::Warn.draw(12.0, t.alert))
+                        .child("Near limit"),
+                )
+            });
+    }
+    row.justify_between()
+        .min_h(px(24.0))
+        .text_size(px(14.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(meter.window.clone())
+        .when(meter.badge, |row| row.child(badge(t)))
+}
+
+/// A meter, drawn as `look` says.
+pub fn meter(meter: &Meter, look: MeterLook, t: &Tokens) -> Div {
+    let number = meter.value.as_deref().map(|value| big(value, if value == "—" { "" } else { "used" }, look.number, meter.alert, t));
+    let dots = waffle(meter.waffle, look.pitch, look.marks, t);
+    let caption = caption(&meter.caption, meter.tone, t);
+    match look.arrangement {
+        Arrangement::Stacked { roomy } => {
+            let (gap, above) = if roomy { (16.0, 16.0) } else { (12.0, 8.0) };
             div()
                 .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(8.0))
-                .min_h(px(24.0))
-                .text_size(px(14.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(meter.window.clone())
-                .when(meter.badge, |row| row.child(badge(t))),
-        )
-        .child(waffle(meter.waffle, pitch, t))
-        .child(div().flex().flex_col().gap(px(4.0)).mt(px(above)).children(number).child(caption(&meter.caption, meter.tone, t)))
+                .flex_col()
+                .gap(px(gap))
+                .min_w_0()
+                .child(label(meter, false, t))
+                .child(dots)
+                .child(div().flex().flex_col().gap(px(4.0)).mt(px(above)).children(number).child(caption))
+        }
+        Arrangement::Side => div()
+            .flex()
+            .flex_col()
+            .gap(px(16.0))
+            .min_w_0()
+            .child(label(meter, false, t))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(24.0))
+                    .child(dots)
+                    .child(div().flex().flex_col().gap(px(8.0)).min_w_0().children(number).child(caption)),
+            ),
+        Arrangement::Small => div()
+            .flex()
+            .items_center()
+            .gap(px(16.0))
+            .py(px(12.0))
+            .min_w_0()
+            .child(div().p(px(4.0)).child(dots))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .min_w_0()
+                    .child(label(meter, true, t))
+                    .child(number.unwrap_or_else(|| serif("…", 40.0, 40.0).text_color(t.faint)))
+                    .child(caption),
+            ),
+    }
 }

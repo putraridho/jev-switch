@@ -1,5 +1,5 @@
 //! The Usage page's parts of the window header: the warning-mark legend after the brand, and
-//! the freshness line with the refresh button before the nav.
+//! the freshness line and the refresh button before the nav.
 
 use gpui::{div, prelude::*, px, Div, FontWeight};
 use waffle::button::icon_button;
@@ -38,22 +38,24 @@ pub fn legend(warn_at: u8, t: &Waffle) -> Div {
         .child(format!("{warn_at}% warning mark"))
 }
 
-/// The freshness line and the refresh button, 24 apart; `on_refresh` runs on a click.
-pub fn status(freshness: &Freshness, on_refresh: impl Fn() + 'static, t: &Waffle) -> Div {
+/// The warning mark alone, for a medium header (the legend's words would crowd it).
+pub fn mark(t: &Waffle) -> Div {
+    div().flex().items_center().justify_center().size(px(24.0)).child(Icon::Mark.draw(12.0, t.muted))
+}
+
+/// The freshness line ("Updated 1 min ago", "Refreshing…", the stale and offline lines).
+pub fn freshness(freshness: &Freshness, t: &Waffle) -> Div {
     let line = div().flex().items_center().gap(px(6.0)).text_size(px(13.0)).whitespace_nowrap();
-    let line = match freshness {
+    match freshness {
         Freshness::Nothing => line,
         Freshness::Refreshing => line.text_color(t.muted).child(Icon::Spin.draw(14.0, t.muted)).child("Refreshing…"),
         Freshness::Offline(at) => line.text_color(t.alert).child(format!("Offline · last checked {at}")),
         Freshness::Read { text, old: false } => line.text_color(t.muted).child(text.clone()),
-        Freshness::Read { text, old: true } => {
-            line.text_color(t.stale).child(Icon::Clock.draw(14.0, t.stale)).child(text.clone())
-        }
-    };
-    div()
-        .flex()
-        .items_center()
-        .gap(px(24.0))
-        .child(line)
-        .child(icon_button("refresh", Icon::Refresh, t).on_click(move |_, _, _| on_refresh()))
+        Freshness::Read { text, old: true } => line.text_color(t.stale).child(Icon::Clock.draw(14.0, t.stale)).child(text.clone()),
+    }
+}
+
+/// The refresh button; `on_refresh` runs on a click.
+pub fn refresh(on_refresh: impl Fn() + 'static, t: &Waffle) -> impl IntoElement {
+    icon_button("refresh", Icon::Refresh, t).on_click(move |_, _, _| on_refresh())
 }

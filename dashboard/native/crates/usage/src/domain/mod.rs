@@ -4,4 +4,5 @@ pub mod copy;
 pub mod history;
 pub mod model;
 pub mod overview;
+pub mod sizes;
 pub mod waffle;
