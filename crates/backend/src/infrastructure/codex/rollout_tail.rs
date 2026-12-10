@@ -15,7 +15,6 @@ const CHUNK: usize = 64 * 1024;
 /// A line that is not UTF-8 is skipped, and an I/O error ends the scan with what was found.
 pub(super) fn last_line_with<T>(mut file: File, mut pick: impl FnMut(&str) -> Option<T>) -> Option<T> {
     let mut pos = file.seek(SeekFrom::End(0)).ok()?;
-    // The start of the earliest line seen so far, whose beginning lies further back.
     let mut carry: Vec<u8> = Vec::new();
     let mut ask = |bytes: &[u8]| {
         let bytes = bytes.strip_suffix(b"\r").unwrap_or(bytes);

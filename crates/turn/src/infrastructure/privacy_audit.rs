@@ -72,7 +72,6 @@ impl PrivacyAudit for FilePrivacyAudit {
 
     fn tail(&self, path: &Path, count: usize) -> Vec<AuditRecord> {
         let text = std::fs::read_to_string(path).unwrap_or_default();
-        // Only the last `count` records are wanted: parse from the end and stop there.
         let mut newest: Vec<AuditRecord> = text.lines().rev().filter_map(|line| serde_json::from_str::<RecordWire>(line).ok().map(Into::into)).take(count).collect();
         newest.reverse();
         newest

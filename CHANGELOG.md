@@ -4,6 +4,13 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **jev-code starts at once, however long your history.** It used to read the whole audit log before showing the prompt: about 100 ms with a year of turns, more as the log grew to its 50 MB rotation size. The log is now decoded in one flat pass on every core, on a thread of its own, and only the first routed turn waits for it. Start-up with 30,000 past turns is about 2 ms.
+- **Less waiting around each turn.** jev-code spends about half as long on git before and after a turn (18 git runs instead of 32, run side by side where they can), saving a long session no longer re-indexes its whole text every turn (23 ms down to 4 ms at turn 500), and resuming, routing judgments, permission checks and worker merges all do less work.
+- **Smoother screen while answers stream.** Width, cut and wrap scan whole ASCII runs, the transcript keeps the rows it already cut between frames, and a big paste redraws once instead of once per character (a 1 MB paste during a turn went from 11 s to 0.16 s).
+- **Lighter provider streams.** Streamed text from Claude, Gemini, Grok, DeepSeek and agy is decoded without building a JSON tree, a large edit's diff is computed with a set instead of nested scans (5,000 lines: 30 ms to 1 ms), and the end of a long Codex session file is read from the end (20 MB: 25 ms to 0.02 ms).
+- **jev-claude's gateway adds less to each request.** Cache-break fingerprinting of a 2 MB request takes 0.6 ms instead of 4.3 ms, the usage tap skips text deltas without parsing them, and swapping in the routed model no longer copies the body twice.
+- **Faster, smaller release binaries.** Releases are built with whole-program optimisation (fat LTO, one codegen unit) and the mimalloc allocator, which parses JSON 1.6 to 2 times faster than the system allocator. `code` shrinks from 22.5 MB to 17.2 MB.
+
 ## 1.47.0
 
 - **Codex turns send about 900 fewer tokens.** jev-code now runs Codex with its goals feature off (`--disable goals`). Its three goal tools let a task run on after the turn ends, which jev-code never does, and their schemas went out with every request.

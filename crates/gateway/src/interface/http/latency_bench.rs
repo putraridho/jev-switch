@@ -84,7 +84,6 @@ async fn latency_bench_added_time_on_a_1_5_mb_stream() {
     let client = reqwest::Client::new();
     let url = format!("{upstream}/v1/messages");
 
-    // (time to first byte, total) of a direct request to the upstream.
     let direct = || async {
         let t = Instant::now();
         let resp = client.post(&url).header("x-api-key", "k").body(body.clone()).send().await.unwrap();
@@ -127,7 +126,6 @@ async fn latency_bench_added_time_on_a_1_5_mb_stream() {
         }
     };
     let best = |runs: Vec<(Duration, Duration, usize)>| (runs.iter().map(|r| r.0).min().unwrap(), runs.iter().map(|r| r.1).min().unwrap(), runs[0].2);
-    // The first main request of a turn asks Jev; the rest of the turn reuses its answer.
     proxied("main").await;
     let mut d = vec![];
     for _ in 0..30 {

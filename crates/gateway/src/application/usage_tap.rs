@@ -129,8 +129,6 @@ impl UsageTap {
             }
             return;
         }
-        // Scan whole lines with a moving cursor, then keep only the unfinished tail. With
-        // no tail left from the last chunk, the chunk is read where it is, not copied.
         let mut buf = std::mem::take(&mut self.buf);
         let carried = !buf.is_empty();
         if carried {
@@ -342,7 +340,6 @@ mod tests {
     #[test]
     fn feed_reads_what_full_parsing_read() {
         let mut streams = vec![sse_stream(4 * 1024)];
-        // Spaced deltas (not skipped by prefix, still parsed), a delta-looking error, CRLF lines, an unterminated tail.
         streams.push(format!("{}data: {{\"type\": \"content_block_delta\",\"index\":0}}\r\ndata: {{\"type\":\"error\",\"error\":{{\"type\":\"overloaded_error\",\"message\":\"busy\"}}}}\r\ndata: {{\"type\":\"message_st", sse_stream(1024)));
         for stream in &streams {
             for size in [1, 7, 64, 300, 16 * 1024] {
@@ -363,7 +360,6 @@ mod tests {
     #[ignore]
     fn feed_timing() {
         let stream = sse_stream(200 * 1024);
-        // Upstream chunks are mostly one event each; a slow client sees them batched.
         let events: Vec<&[u8]> = stream.as_bytes().split_inclusive(|&b| b == b'\n').collect();
         let batched: Vec<&[u8]> = stream.as_bytes().chunks(16 * 1024).collect();
         for (name, chunks) in [("one event per chunk", &events), ("16 KB chunks", &batched)] {

@@ -10,15 +10,11 @@ use crate::domain::model_choice::ALIAS;
 /// Replace the model value, leaving every other byte of the body as sent.
 pub fn set_model(body: &Bytes, model: &str) -> Bytes {
     let needle = format!("\"model\":\"{ALIAS}\"");
-    // A valid UTF-8 body (every JSON request) is searched in place: `from_utf8_lossy`
-    // walks it far slower than `from_utf8` checks it.
     let text = match std::str::from_utf8(body) {
         Ok(text) => Cow::Borrowed(text),
         Err(_) => String::from_utf8_lossy(body),
     };
     if let Some(i) = text.find(&needle) {
-        // Sized exactly: a longer model name used to outgrow the buffer and copy the
-        // whole multi-megabyte body a second time.
         let replacement = format!("\"model\":\"{model}\"");
         let mut out = String::with_capacity(text.len() - needle.len() + replacement.len());
         out.push_str(&text[..i]);

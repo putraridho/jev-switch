@@ -925,13 +925,11 @@ mod tests {
         for (n, (prompt, reply)) in [("fix the lexer", "lexer fixed"), ("write docs", "docs about the parser"), ("tidy", "nothing"), ("gone", "deleted soon")].into_iter().enumerate() {
             revs.push(save(&mut db, &key(n as u32), &saved("/p", prompt, reply, n as u64 + 1), None, |_| unreachable!()).unwrap().rev);
         }
-        // Search once so some text is built, then change a session and delete another.
         assert_eq!(search(&db, "lexer").unwrap(), vec![key(0)]);
         save(&mut db, &key(0), &saved("/p", "fix the tokenizer", "tokenizer fixed", 9), Some(revs[0]), |_| unreachable!()).unwrap();
         delete(&mut db, &key(3)).unwrap();
         let queries = ["lexer", "tokenizer", "parser docs", "gone", "deleted", "tidy", "fix", "nothing"];
         let lazy: Vec<Vec<PathBuf>> = queries.iter().map(|q| search(&db, q).unwrap()).collect();
-        // The same database indexed from scratch, as a save used to do.
         db.execute("DELETE FROM sessions_text", []).unwrap();
         for row in all(&db).unwrap() {
             index_text(&db, &key_text(&row.key), &row.saved).unwrap();

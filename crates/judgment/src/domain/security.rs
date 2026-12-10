@@ -108,9 +108,6 @@ pub enum Security {
 }
 
 pub fn security_level(request: &str) -> Security {
-    // The reference reads "{request} {split request}" lowercased; the two halves are searched
-    // apart (the second only when it differs from the first), and only the seam between them
-    // is joined.
     let lower = request.to_lowercase();
     let split = camel_split(request).map(|s| s.to_lowercase());
     let second = split.as_deref().unwrap_or(&lower);

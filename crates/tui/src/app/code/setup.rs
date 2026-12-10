@@ -86,7 +86,6 @@ impl PastOutcomes {
         if std::thread::Builder::new().name("past-outcomes".into()).spawn(load).is_ok() {
             return Self(rx);
         }
-        // No thread to be had: read it here, as start-up always did.
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         let _ = tx.send(Outcomes::from_entries(&Self::entries()));
         Self(rx)

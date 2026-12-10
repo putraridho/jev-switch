@@ -134,7 +134,6 @@ pub(super) fn after<'a, 'w>(words: &'a [&'w str], prefix: &str) -> Option<&'a [&
     let mut phrase = prefix;
     loop {
         let (word, more) = rest.split_first()?;
-        // Most words differ from the phrase in their first byte: settle those without a memcmp.
         if word.as_bytes().first() != phrase.as_bytes().first() {
             return None;
         }

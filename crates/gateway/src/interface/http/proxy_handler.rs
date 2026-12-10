@@ -53,7 +53,6 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
 
     let mut tap = None;
     let mut for_haiku = false;
-    // The body as sent, kept (a cheap handle) for the Sonnet retry of a Haiku request that is declined.
     let mut fallback: Option<Bytes> = None;
     let mut auxiliary_model = None;
     let mut auxiliary_cooldown = None;
@@ -100,7 +99,6 @@ pub(super) async fn forward(app: &Arc<App>, req: Request) -> Result<Response<Bod
             if p.model == MODEL_CHEAP {
                 fallback = Some(bytes.clone());
             }
-            // A Haiku body is re-serialised from `json` once the usage record has read it.
             for_haiku = p.model == MODEL_CHEAP && json.is_some();
             if !for_haiku {
                 bytes = set_model_in_json(&bytes, p.model);
@@ -291,7 +289,6 @@ pub(super) mod tests {
             "system": [{"type": "text", "text": "You are Claude Code."}, {"type": "text", "text": format!("{}\n# Environment\n - Primary working directory: /home/u/app\n", filler(300, 0)), "cache_control": {"type": "ephemeral"}}],
             "tools": tools, "messages": messages,
         });
-        // Claude Code puts "model" first; serde_json sorts keys, so splice it to the front as sent.
         let body = serde_json::to_string(&req).unwrap().replacen(",\"model\":\"jev-code\"", "", 1);
         format!("{{\"model\":\"jev-code\",{}", &body[1..]).into_bytes()
     }
@@ -347,7 +344,6 @@ pub(super) mod tests {
             crate::infrastructure::haiku_adaptation::adapt_for_haiku(&mut adapted);
             drop(std::hint::black_box(serde_json::to_vec(&adapted).map(Bytes::from).unwrap_or(routed)));
         });
-        // The request is moved in, so each run gets its own copy, made outside the timing.
         let mut best_body = std::time::Duration::MAX;
         for _ in 0..20 {
             let owned = json.clone();

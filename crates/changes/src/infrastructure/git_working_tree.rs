@@ -104,8 +104,6 @@ pub(super) fn snapshot_with(dir: &Path, copy: impl FnOnce(&Path, &Path) -> std::
         .map(|d| d.as_nanos() as i128)
         .unwrap_or(0);
     let Repo { git, root, index: real } = open_repo(dir)?;
-    // The tree, the untracked manifest and HEAD do not depend on one another: the tree is
-    // built on a private index, the other two only read.
     let (tree, untracked, repo) = std::thread::scope(|s| {
         let untracked = s.spawn(|| untracked_manifest(&git, &root));
         let repo = s.spawn(|| repo_state(&git, &root));
