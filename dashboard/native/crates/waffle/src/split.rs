@@ -12,9 +12,11 @@
 use std::time::Duration;
 
 use gpui::{
-    canvas, div, prelude::*, px, App, Context, CursorStyle, Div, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
+    canvas, div, prelude::*, App, Context, CursorStyle, Div, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, SharedString, Task, Window,
 };
+use crate::zoom::Borders;
+use crate::zoom::px;
 
 use crate::theme::Waffle;
 
@@ -332,7 +334,7 @@ impl Splitter {
             cx.emit(SplitEvent::Reset);
             return;
         }
-        let x = f32::from(event.position.x);
+        let x = crate::zoom::unzoomed(f32::from(event.position.x));
         self.drag = Some(Drag { x, start: self.frame, moved: false, last: self.frame });
         cx.notify();
     }
@@ -384,7 +386,7 @@ impl Splitter {
                     let moving = this.clone();
                     window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
                         if phase.bubble() {
-                            let x = f32::from(event.position.x);
+                            let x = crate::zoom::unzoomed(f32::from(event.position.x));
                             let _ = moving.update(cx, |this, cx| this.moved(x, cx));
                         }
                     });
@@ -449,7 +451,7 @@ fn tab(area: gpui::Stateful<Div>, edge: Edge, focus_visible: bool, t: &Waffle) -
         .items_center()
         .justify_center()
         .bg(t.paper)
-        .border_1()
+        .border_w(1.0)
         .border_color(border)
         .text_size(px(12.0))
         .text_color(if focus_visible { t.ink } else { t.muted })

@@ -2,7 +2,8 @@
 //! rises from the window's bottom edge over the scrim. Paper, r 8 8 0 0, pad 8 8 16, a 32 × 4
 //! grab handle on top. It rises on `spring-heavy` and never carries past the edge.
 
-use gpui::{deferred, div, prelude::*, px, relative, AnimationExt, AnyElement, Div, Stateful};
+use gpui::{deferred, div, prelude::*, relative, AnimationExt, AnyElement, Div, Stateful};
+use crate::zoom::px;
 
 use crate::dialog::{scrim_layer, OnScrim};
 use crate::motion::Enter;

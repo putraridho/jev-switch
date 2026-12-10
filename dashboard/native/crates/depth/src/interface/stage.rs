@@ -121,7 +121,7 @@ impl<S: Scene> Stage<S> {
             (now.duration_since(born).as_secs_f32(), dt)
         };
         self.last = Some(now);
-        let frame = Frame { width: f32::from(bounds.size.width), height: f32::from(bounds.size.height), t, dt, still };
+        let frame = Frame { width: waffle::unzoomed(f32::from(bounds.size.width)), height: waffle::unzoomed(f32::from(bounds.size.height)), t, dt, still };
         self.list.clear();
         {
             let mut measure = self.painter.measure(window);

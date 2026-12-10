@@ -1,6 +1,7 @@
 //! Text in the Waffle faces: mono, serif, key hints, tracked labels and line counts.
 
-use gpui::{div, prelude::*, px, Div, Hsla, SharedString};
+use gpui::{div, prelude::*, Div, Hsla, SharedString};
+use crate::zoom::px;
 
 use crate::theme::{face, Waffle};
 

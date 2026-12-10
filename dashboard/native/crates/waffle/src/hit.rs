@@ -9,7 +9,8 @@
 //! [`focusable_hit_area`] also makes it the item's tab stop: keyboard focus rings it (rounded
 //! around a pill, inside the edge of a row), and Space or Enter presses it like a click.
 
-use gpui::{div, prelude::*, px, Div, ElementId, Stateful};
+use gpui::{div, prelude::*, Div, ElementId, Stateful};
+use crate::zoom::px;
 
 use crate::focus::{focusable, Ring};
 use crate::theme::Waffle;

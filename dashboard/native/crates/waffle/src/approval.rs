@@ -3,7 +3,9 @@
 //! The agents monitor's peek and Chat's composer slot both draw it; each sets its own radius
 //! and padding on [`card`] and adds its own body.
 
-use gpui::{div, font, prelude::*, px, Div, Hsla, SharedString, Stateful, StyledText, TextRun};
+use gpui::{div, font, prelude::*, Div, Hsla, SharedString, Stateful, StyledText, TextRun};
+use crate::zoom::Borders;
+use crate::zoom::px;
 
 use crate::button::{button, Look};
 use crate::theme::{face, Mode, Waffle};
@@ -100,7 +102,7 @@ impl CardColors {
 pub fn card(c: &CardColors) -> Div {
     let card = div().flex().flex_col().gap(px(12.0)).bg(c.fill).text_color(c.text);
     match c.border {
-        Some(border) => card.border_1().border_color(border),
+        Some(border) => card.border_w(1.0).border_color(border),
         None => card,
     }
 }

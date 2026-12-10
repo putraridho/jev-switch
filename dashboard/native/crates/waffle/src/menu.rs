@@ -7,7 +7,9 @@
 //! bottom sheet · compact"): a popover under its trigger from medium up, a bottom sheet at
 //! compact, driven by the keyboard as well as the pointer.
 
-use gpui::{anchored, deferred, div, prelude::*, px, AnimationExt, AnyElement, Div, FontWeight, SharedString, Stateful};
+use gpui::{anchored, deferred, div, prelude::*, AnimationExt, AnyElement, Div, FontWeight, SharedString, Stateful};
+use crate::zoom::Borders;
+use crate::zoom::px;
 
 use crate::icon::Icon;
 use crate::theme::Waffle;
@@ -30,7 +32,7 @@ pub fn select_field(id: impl Into<SharedString>, value: &str, width: f32, t: &Wa
         .h(px(32.0))
         .pl(px(12.0))
         .pr(px(8.0))
-        .border_1()
+        .border_w(1.0)
         .border_color(t.faint)
         .rounded(px(6.0))
         .text_size(px(13.0))
@@ -73,7 +75,7 @@ pub fn menu(rows: impl IntoIterator<Item = AnyElement>, width: f32, t: &Waffle) 
                 .flex_col()
                 .p(px(4.0))
                 .bg(t.paper)
-                .border_1()
+                .border_w(1.0)
                 .border_color(t.rule)
                 .rounded(px(8.0))
                 .children(rows)
@@ -373,7 +375,7 @@ impl ActionMenu {
             .flex_col()
             .p(px(4.0))
             .bg(t.paper)
-            .border_1()
+            .border_w(1.0)
             .border_color(t.rule)
             .rounded(px(8.0))
             .shadow(crate::dialog::shadow(8.0, 24.0, 0.12))
@@ -405,8 +407,8 @@ impl ActionMenu {
             .key_context(CONTEXT)
             .track_focus(&self.focus)
             .relative()
-            .w(size.width)
-            .h(size.height)
+            .w(px(f32::from(size.width)))
+            .h(px(f32::from(size.height)))
             .child(crate::sheet::sheet_layer("action-sheet", children, Some(on_scrim), t));
         deferred(anchored().position(gpui::point(px(0.0), px(0.0))).child(window)).with_priority(10)
     }
@@ -415,7 +417,7 @@ impl ActionMenu {
 impl gpui::Render for ActionMenu {
     fn render(&mut self, window: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let t = Waffle::for_window(self.mode, window);
-        let size = window.viewport_size();
+        let size = crate::zoom::viewport(window);
         let compact = crate::fluid::Class::of(f32::from(size.width)) == crate::fluid::Class::Compact;
         let root = div()
             .absolute()

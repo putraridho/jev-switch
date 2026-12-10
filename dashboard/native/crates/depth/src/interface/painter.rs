@@ -77,6 +77,7 @@ impl Painter {
             rgb: &self.rgb,
             scale: window.scale_factor(),
             origin: (f32::from(origin.x), f32::from(origin.y)),
+            zoom: waffle::zoom(),
             clip: (f32::from(clip.origin.x), f32::from(clip.origin.y), f32::from(clip.right()), f32::from(clip.bottom())),
         };
         self.prepared.clear();
@@ -112,20 +113,20 @@ impl Painter {
         for t in &list.texts {
             let Some(&base) = self.palette.get(t.ink as usize) else { continue };
             let color = with_alpha(base, t.alpha);
-            let key = TextKey { text: t.text.clone(), face: t.face, size: t.size.to_bits(), color: pack(color) };
+            let key = TextKey { text: t.text.clone(), face: t.face, size: (t.size * frame.zoom).to_bits(), color: pack(color) };
             let line = match self.shaped.iter().position(|(k, _)| *k == key) {
                 Some(found) => &self.shaped[found].1,
                 None => {
                     if self.shaped.len() >= SHAPED_CAP {
                         self.shaped.clear();
                     }
-                    let shaped = shape(window, &t.text, t.face, t.size, color);
+                    let shaped = shape(window, &t.text, t.face, t.size * frame.zoom, color);
                     self.shaped.push((key, shaped));
                     &self.shaped[self.shaped.len() - 1].1
                 }
             };
             let height = line.ascent + line.descent;
-            let at = point(px(frame.origin.0 + t.x), px(frame.origin.1 + t.y) - line.ascent);
+            let at = point(px(frame.origin.0 + t.x * frame.zoom), px(frame.origin.1 + t.y * frame.zoom) - line.ascent);
             // A paint error only means a glyph could not be rasterised; the frame goes on.
             line.paint(at, height, TextAlign::Left, None, window, cx).ok();
         }
@@ -149,7 +150,9 @@ impl Measure for Measurer<'_> {
         if let Some((_, _, _, w)) = widths.iter().find(|(t, f, s, _)| &**t == text && *f == face && *s == bits) {
             return *w;
         }
-        let w = f32::from(shape(self.window, text, face, size, Hsla::black()).width);
+        // Widths are design pixels: the line is shaped at the zoomed size and measured back.
+        let zoom = waffle::zoom();
+        let w = f32::from(shape(self.window, text, face, size * zoom, Hsla::black()).width) / zoom;
         if widths.len() >= SHAPED_CAP {
             widths.clear();
         }
@@ -166,6 +169,8 @@ struct Frame<'a> {
     scale: f32,
     /// Where the list's (0, 0) is.
     origin: (f32, f32),
+    /// The app's zoom: the list's sizes and offsets are design pixels.
+    zoom: f32,
     /// The canvas's box: left, top, right, bottom.
     clip: (f32, f32, f32, f32),
 }
@@ -200,7 +205,7 @@ impl Prepared {
 
 /// Works out dots `start..start + out.len()` of `list` into `out`. Pure.
 fn prepare(frame: &Frame, list: &DrawList, start: usize, out: &mut [Prepared]) {
-    let (scale, (ox, oy), (left, top, right, bottom)) = (frame.scale, frame.origin, frame.clip);
+    let (scale, (ox, oy), (left, top, right, bottom), z) = (frame.scale, frame.origin, frame.clip, frame.zoom);
     let device = 1.0 / scale;
     let lifted = list.lift.len() == list.len();
     for (k, slot) in out.iter_mut().enumerate() {
@@ -210,17 +215,18 @@ fn prepare(frame: &Frame, list: &DrawList, start: usize, out: &mut [Prepared]) {
             (true, Blend::Add) => lift(frame.rgb[list.ink[i] as usize], list.lift[i]),
             _ => base,
         };
-        let (x, y, s) = (ox + list.x[i], oy + list.y[i], list.size[i]);
+        let (x, y, s) = (ox + list.x[i] * z, oy + list.y[i] * z, list.size[i] * z);
+        let stroke = list.stroke[i] * z;
         let mut alpha = list.alpha[i];
         // Off the canvas, or too faint to change one 8-bit channel: not worth a quad.
-        let reach = s + list.stroke[i];
+        let reach = s + stroke;
         if alpha < FAINT || x + reach < left || x - reach > right || y + reach < top || y - reach > bottom {
             continue;
         }
         match list.mark[i] {
             Mark::Ring => {
                 let (bounds, w) = snapped(x, y, s, scale);
-                let line = (list.stroke[i] * scale).max(0.01);
+                let line = (stroke * scale).max(0.01);
                 let drawn = line.round().max(1.0);
                 alpha *= (line / drawn).min(1.0) * coverage(s * scale, w);
                 *slot = Prepared { kind: Kind::Ring, bounds, radius: px(s / 2.0), border: px(drawn * device), color: with_alpha(base, alpha) };
@@ -314,7 +320,7 @@ mod tests {
     use super::*;
 
     fn frame<'a>(palette: &'a [Hsla], rgb: &'a [[f32; 3]]) -> Frame<'a> {
-        Frame { palette, rgb, scale: 1.0, origin: (0.0, 0.0), clip: (0.0, 0.0, 100.0, 100.0) }
+        Frame { palette, rgb, scale: 1.0, zoom: 1.0, origin: (0.0, 0.0), clip: (0.0, 0.0, 100.0, 100.0) }
     }
 
     #[test]

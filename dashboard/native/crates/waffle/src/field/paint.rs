@@ -3,7 +3,8 @@
 
 use std::ops::Range;
 
-use gpui::{fill, point, px, size, Bounds, Font, Hsla, PaintQuad, Pixels, Point, TextRun, UnderlineStyle};
+use gpui::{fill, point, size, Bounds, Font, Hsla, PaintQuad, Pixels, Point, TextRun, UnderlineStyle};
+use crate::zoom::px;
 
 use crate::theme::Waffle;
 

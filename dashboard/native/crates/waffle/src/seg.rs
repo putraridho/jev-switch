@@ -3,7 +3,9 @@
 
 use std::rc::Rc;
 
-use gpui::{div, prelude::*, px, App, Div, FontWeight, SharedString, Window};
+use gpui::{div, prelude::*, App, Div, FontWeight, SharedString, Window};
+use crate::zoom::Borders;
+use crate::zoom::px;
 
 use crate::focus::{focusable, Ring, Tints};
 use crate::theme::{face, Waffle};
@@ -51,7 +53,7 @@ pub fn seg(id: &str, items: &[&str], chosen: usize, look: SegLook, choose: Choos
                 .cursor_pointer()
                 .when(look.full, |s| s.flex_1())
                 .when(look.mono, |s| s.font_family(face::MONO))
-                .when(on, |s| s.bg(t.paper).text_color(t.ink).font_weight(FontWeight::SEMIBOLD).border_1().border_color(t.rule))
+                .when(on, |s| s.bg(t.paper).text_color(t.ink).font_weight(FontWeight::SEMIBOLD).border_w(1.0).border_color(t.rule))
                 .when(!on, |s| s.text_color(t.muted).hover(|s| s.text_color(t.ink)).active(move |s| s.text_color(t.ink).bg(pressed)))
                 .on_click(move |_, window, cx| choose(index, window, cx))
                 .child((*label).to_owned())

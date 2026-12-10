@@ -8,7 +8,8 @@
 //! a click focuses the piece without drawing it. Space and Enter press the focused piece: GPUI
 //! turns them into the same click the pointer makes.
 
-use gpui::{prelude::*, px, BoxShadow, Hsla, KeyDownEvent};
+use gpui::{prelude::*, BoxShadow, Hsla, KeyDownEvent};
+use crate::zoom::px;
 
 use crate::theme::{Mode, Waffle};
 

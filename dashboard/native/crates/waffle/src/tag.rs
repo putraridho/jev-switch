@@ -1,6 +1,8 @@
 //! Small labels: the chip (a plan, a count, a source) and the key cap.
 
-use gpui::{div, prelude::*, px, Div, FontWeight, Hsla};
+use gpui::{div, prelude::*, Div, FontWeight, Hsla};
+use crate::zoom::Borders;
+use crate::zoom::px;
 
 use crate::theme::{face, Waffle};
 
@@ -32,8 +34,8 @@ pub fn keycap(key: &str, dim: bool, t: &Waffle) -> Div {
         .min_w(px(24.0))
         .h(px(24.0))
         .px(px(7.0))
-        .border_1()
-        .border_b_2()
+        .border_w(1.0)
+        .border_b_w(2.0)
         .border_color(t.rule)
         .rounded(px(5.0))
         .bg(t.paper)

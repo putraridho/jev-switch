@@ -1,7 +1,9 @@
 //! Buttons: h 32, r 6, 13 px, with an optional icon before the label and an optional key
 //! hint after it; and the bare icon button.
 
-use gpui::{div, prelude::*, px, Div, FontWeight, Hsla, SharedString, Stateful};
+use gpui::{div, prelude::*, Div, FontWeight, Hsla, SharedString, Stateful};
+use crate::zoom::Borders;
+use crate::zoom::px;
 
 use crate::focus::{focusable, Ring, Tints};
 use crate::icon::Icon;
@@ -143,7 +145,7 @@ fn frame(id: impl Into<SharedString>, icon: Option<Icon>, label: &str, hint: Opt
         .h(px(32.0))
         .px(px(if outline { 16.0 } else { 12.0 }))
         .rounded(px(6.0))
-        .border_1()
+        .border_w(1.0)
         .border_color(paint.border)
         .text_size(px(13.0))
         .text_color(paint.text)
@@ -224,7 +226,7 @@ pub fn outline_icon_button(id: impl Into<SharedString>, icon: Icon, t: &Waffle) 
         .justify_center()
         .size(px(28.0))
         .rounded(px(6.0))
-        .border_1()
+        .border_w(1.0)
         .border_color(t.faint)
         .cursor_pointer()
         .hover(move |style| style.bg(hover))

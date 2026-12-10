@@ -13,7 +13,8 @@
 
 use std::time::{Duration, Instant};
 
-use gpui::{div, prelude::*, px, AnimationExt, App, Context, EventEmitter, FontWeight, SharedString, Task, Window};
+use gpui::{div, prelude::*, AnimationExt, App, Context, EventEmitter, FontWeight, SharedString, Task, Window};
+use crate::zoom::px;
 
 use crate::fluid::Class;
 use crate::motion::{self, Enter};
@@ -304,7 +305,7 @@ pub fn toast_card(toast: &Toast, t: &Waffle) -> gpui::Div {
 impl Render for Toasts {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Waffle::for_window(self.mode, window);
-        let compact = Class::of(f32::from(window.viewport_size().width)) == Class::Compact;
+        let compact = Class::of(f32::from(crate::zoom::viewport(window).width)) == Class::Compact;
         let leaving = self.leaving.iter().map(|(id, toast)| {
             toast_card(toast, &t)
                 .when(compact, |c| c.w_full())

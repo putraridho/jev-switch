@@ -3,7 +3,8 @@
 //! track lightens (ink-hover) and an off one takes the hover tint; Tab reaches it and Space
 //! flips it, with the focus ring outside a paper gap.
 
-use gpui::{div, prelude::*, px, Div, SharedString, Stateful};
+use gpui::{div, prelude::*, Div, SharedString, Stateful};
+use crate::zoom::px;
 
 use crate::focus::{focusable, Ring, Tints};
 use crate::theme::Waffle;

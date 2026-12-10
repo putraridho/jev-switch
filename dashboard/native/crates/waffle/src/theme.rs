@@ -159,7 +159,7 @@ impl Waffle {
 impl Waffle {
     /// A floating card's two shadows (`0 24px 64px` and `0 2px 8px`).
     pub fn card_shadow(&self) -> Vec<gpui::BoxShadow> {
-        let layer = |color: Hsla, y: f32, blur: f32| gpui::BoxShadow { color, offset: gpui::point(gpui::px(0.0), gpui::px(y)), blur_radius: gpui::px(blur), spread_radius: gpui::px(0.0), inset: false };
+        let layer = |color: Hsla, y: f32, blur: f32| gpui::BoxShadow { color, offset: gpui::point(crate::zoom::px(0.0), crate::zoom::px(y)), blur_radius: crate::zoom::px(blur), spread_radius: crate::zoom::px(0.0), inset: false };
         vec![layer(self.shadow, 24.0, 64.0), layer(self.shadow_near, 2.0, 8.0)]
     }
 

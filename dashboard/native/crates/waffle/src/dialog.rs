@@ -7,8 +7,9 @@
 //! [`overlay`] is the scrim layer the dialog, the bottom sheet and the compact menu share.
 
 use gpui::{
-    deferred, div, prelude::*, px, AnimationExt, AnyElement, BoxShadow, Div, FontWeight, SharedString, Stateful,
+    deferred, div, prelude::*, AnimationExt, AnyElement, BoxShadow, Div, FontWeight, SharedString, Stateful,
 };
+use crate::zoom::px;
 
 use crate::button::{icon_label_button, Look};
 use crate::motion::Enter;

@@ -28,8 +28,10 @@ pub mod tag;
 pub mod text;
 pub mod theme;
 pub mod toast;
+pub mod zoom;
 
 pub use theme::{face, root_font, Mode, Waffle};
+pub use zoom::{hairline, Borders, px, set_zoom, unzoomed, viewport, zoom};
 
 /// A key binding with the platform's command key: `secondary!("f")` is `cmd-f` on macOS and
 /// `ctrl-f` elsewhere (GPUI's own `secondary-` prefix needs the OS at parse time, which

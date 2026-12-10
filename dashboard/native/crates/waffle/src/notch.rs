@@ -2,7 +2,8 @@
 //! the top-left corner, so the state sits in the outline instead of on top of it. One notch
 //! per card, only for state; the notch never holds an icon, a number or a second mark.
 
-use gpui::{canvas, div, point, prelude::*, px, Bounds, Div, Hsla, PathBuilder, Pixels};
+use gpui::{canvas, div, point, prelude::*, Bounds, Div, Hsla, PathBuilder, Pixels};
+use crate::zoom::px;
 
 use crate::geometry::{Notch, Outline, Pt, Segment};
 
@@ -18,7 +19,7 @@ pub fn notched_card(mark: impl IntoElement, mark_color: Hsla, border: Hsla) -> D
         .relative()
         .child(
             canvas(|_, _, _| (), move |bounds, (), window, _| {
-                if let Some(path) = outline_path(&notch.outline(f32::from(bounds.size.width) - 1.0, f32::from(bounds.size.height) - 1.0), bounds) {
+                if let Some(path) = outline_path(&notch.outline(crate::zoom::unzoomed(f32::from(bounds.size.width)) - 1.0, crate::zoom::unzoomed(f32::from(bounds.size.height)) - 1.0), bounds) {
                     window.paint_path(path, border);
                 }
             })
@@ -46,7 +47,7 @@ pub fn notched_card(mark: impl IntoElement, mark_color: Hsla, border: Hsla) -> D
 /// The outline as a 1 px stroke along the middle of the card's edge pixels.
 fn outline_path(outline: &Outline, bounds: Bounds<Pixels>) -> Option<gpui::Path> {
     let at = |p: Pt| point(bounds.origin.x + px(p.x + 0.5), bounds.origin.y + px(p.y + 0.5));
-    let mut path = PathBuilder::stroke(px(1.0));
+    let mut path = PathBuilder::stroke(crate::zoom::hairline(1.0));
     path.move_to(at(outline.start));
     for segment in &outline.segments {
         match *segment {

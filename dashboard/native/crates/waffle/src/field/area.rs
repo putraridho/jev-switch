@@ -8,11 +8,12 @@
 use std::ops::Range;
 
 use gpui::{
-    div, point, prelude::*, px, relative, App, AvailableSpace, Bounds, ClipboardItem, ContentMask, Context,
+    div, point, prelude::*, relative, App, AvailableSpace, Bounds, ClipboardItem, ContentMask, Context,
     CursorStyle, ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
     Font, GlobalElementId, Hsla, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, PaintQuad,
     Pixels, Point, ScrollEvent, SharedString, Size, Style, UTF16Selection, Window, WrappedLine,
 };
+use crate::zoom::px;
 
 use super::lines::{Lines, Rows};
 use super::{paint, FieldEvent};

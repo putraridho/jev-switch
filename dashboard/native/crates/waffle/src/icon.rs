@@ -3,7 +3,8 @@
 
 use std::borrow::Cow;
 
-use gpui::{prelude::*, px, svg, AssetSource, Hsla, SharedString, Svg};
+use gpui::{prelude::*, svg, AssetSource, Hsla, SharedString, Svg};
+use crate::zoom::px;
 
 /// An icon.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

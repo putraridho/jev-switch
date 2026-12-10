@@ -13,11 +13,12 @@ mod paint;
 use std::ops::Range;
 
 use gpui::{
-    div, point, prelude::*, px, relative, App, Bounds, ClipboardItem, Context, CursorStyle,
+    div, point, prelude::*, relative, App, Bounds, ClipboardItem, Context, CursorStyle,
     ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
     GlobalElementId, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, PaintQuad, Pixels, Point,
     ShapedLine, SharedString, Style, UTF16Selection, Window,
 };
+use crate::zoom::px;
 
 use crate::theme::{Mode, Waffle};
 use buffer::Buffer;
