@@ -33,7 +33,7 @@ mod stream_input;
 pub mod tool_summary;
 
 use permission_wire::{permission_request, withdrawn_request};
-use stream_events::{assistant_events, plan_of, result_event, stream_delta, user_events};
+use stream_events::{assistant_events, compaction_note, plan_of, result_event, stream_delta, user_events};
 
 #[cfg(test)]
 mod tests;
@@ -206,6 +206,7 @@ impl Backend for ClaudeBackend {
                 "\u{2717} denied {} \u{2014} allow it via CODE_ALLOWED_TOOLS or your Claude Code settings",
                 ev["tool_name"].as_str().unwrap_or("tool")
             ))],
+            Some("system") if ev["subtype"] == "compact_boundary" => vec![compaction_note(&ev)],
             Some("result") => vec![result_event(&ev)],
             Some("control_request") => elicitation_wire::request(&ev).map(Event::ElicitationRequest)
                 .or_else(|| question_wire::request(&ev).map(Event::QuestionRequest))

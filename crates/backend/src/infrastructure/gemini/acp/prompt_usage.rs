@@ -16,5 +16,6 @@ pub(super) fn reported(usage: &Value, context_tokens: Option<u64>,
     let cached_input_tokens = usage["cachedReadTokens"].as_u64().unwrap_or(0).min(input_tokens);
     Some(Usage { measurement: Measurement::Reported, input_tokens, cached_input_tokens, output_tokens, context_tokens,
         cache_written_tokens: None,
+        cache_written_1h_tokens: None,
         window_tokens })
 }

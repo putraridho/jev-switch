@@ -209,6 +209,22 @@ async fn the_other_modes_still_ask_about_the_same_call() {
 }
 
 #[tokio::test]
+async fn edit_mode_accepts_a_rename_inside_the_project_like_an_edit_and_asks_in_ask_mode() {
+    let script = r#"read p; echo "ASK:Bash:mv notes.md docs.md"; read ans; case "$ans" in ALLOW) echo "FIN:ran";; *) echo "FIN:refused";; esac"#;
+    for (mode, asked) in [(Mode::Edit, false), (Mode::Ask, true)] {
+        let (engine, dir) = ask_engine_running(&format!("rename-{mode}"), Box::new(move |_| Box::new(AskFake(script))));
+        std::fs::write(dir.join("notes.md"), "n").unwrap();
+        let mut engine = engine.with_mode(mode);
+        let mut ui = Asked { answers: [Some(Decision::Allow)].into(), ..Asked::default() };
+        let report = ask_turn(&mut engine, &mut ui).await;
+        assert_eq!((report.status, report.text.as_str()), (TurnStatus::Answered, "ran"), "{mode}");
+        assert_eq!(!ui.questions.is_empty(), asked, "{mode}: {:?}", ui.questions);
+        assert_eq!(ui.hints.iter().any(|h| h.contains("rename inside the project")), !asked, "{mode}: {:?}", ui.hints);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[tokio::test]
 async fn always_runs_the_call_and_saves_the_rule_in_the_project() {
     let (mut engine, dir) = ask_engine("always");
     let mut ui = Asked { answers: [Some(Decision::AllowAlways)].into(), ..Asked::default() };

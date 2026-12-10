@@ -47,6 +47,22 @@ mod tests {
         assert_eq!(req["max_tokens"], 5);
     }
 
+    /// Async tools (a `tool_result` still `"running"`, and the wait tool Claude calls while it
+    /// waits) are supported by Haiku 5.5 like the other routed models, so the adaptation must
+    /// leave both as Claude Code sent them.
+    #[test]
+    fn async_tool_results_and_the_wait_tool_reach_haiku_unchanged() {
+        let running = json!({"type": "tool_result", "tool_use_id": "t1", "status": "running", "content": "started"});
+        let wait = json!({"type": "wait", "name": "wait"});
+        let mut req = json!({
+            "model": MODEL_CHEAP, "tools": [wait.clone()],
+            "messages": [{"role": "user", "content": [running.clone()]}],
+        });
+        adapt_for_haiku(&mut req);
+        assert_eq!(req["messages"][0]["content"][0], running);
+        assert_eq!(req["tools"][0], wait);
+    }
+
     #[test]
     fn explicit_thinking_budget_and_other_output_config_survive() {
         let mut req = json!({"thinking": {"type": "enabled", "budget_tokens": 1024}, "output_config": {"effort": "low", "format": {}}});

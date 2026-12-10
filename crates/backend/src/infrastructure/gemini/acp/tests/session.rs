@@ -44,6 +44,7 @@ fn consumption_reported_with_the_finished_prompt_is_used_and_half_reports_are_no
         finish(json!({"inputTokens":1_000,"outputTokens":50,"cachedReadTokens":800})),
         Usage { measurement: Measurement::Reported, input_tokens: 1_000, cached_input_tokens: 800, output_tokens: 50, context_tokens: Some(7_000),
             cache_written_tokens: None,
+            cache_written_1h_tokens: None,
             window_tokens: None }
     );
     assert_eq!(finish(json!({"inputTokens":10,"outputTokens":0,"cachedReadTokens":99})).cached_input_tokens, 10, "the cached share cannot exceed the input");

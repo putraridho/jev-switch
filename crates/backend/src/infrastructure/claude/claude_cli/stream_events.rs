@@ -28,6 +28,7 @@ fn usage_of(result: &Value) -> Usage {
         context_tokens: last.filter(|usage| usage["input_tokens"].as_u64().is_some()).map(total_input),
         measurement: measurement_of(u),
         cache_written_tokens: Usage::narrow(u["cache_creation_input_tokens"].as_u64()),
+        cache_written_1h_tokens: Usage::narrow(u["cache_creation"]["ephemeral_1h_input_tokens"].as_u64()),
         window_tokens: Usage::narrow(model_window(&result["modelUsage"])) }
 }
 
@@ -149,6 +150,16 @@ pub(super) fn user_events(ev: &Value) -> Vec<Event> {
             Event::ToolResult { ok, text, exit }
         })
         .collect()
+}
+
+/// Claude Code compacted its own copy of the conversation (`compact_boundary`). In `-p` it
+/// does so near 400K tokens on 1M models unless its auto-compact window is set, so a long
+/// session shrinks without jev-code asking: say so, with how much it held before.
+pub(super) fn compaction_note(ev: &Value) -> Event {
+    let meta = &ev["compact_metadata"];
+    let how = if meta["trigger"] == "manual" { "compacted" } else { "auto-compacted" };
+    let before = meta["pre_tokens"].as_u64().map(|t| format!(" at {}K tokens", t.div_ceil(1000))).unwrap_or_default();
+    Event::Hint(format!("Claude {how} this conversation{before}; later turns send its summary instead"))
 }
 
 pub(super) fn result_event(ev: &Value) -> Event {

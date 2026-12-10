@@ -42,6 +42,7 @@ fn recorded_turn_parses_to_tool_plan_text_finish() {
         f.usage,
         Usage { input_tokens: 49728, cached_input_tokens: 35536, output_tokens: 85, context_tokens: Some(24914),
         cache_written_tokens: Some(14188),
+        cache_written_1h_tokens: Some(14188),
         window_tokens: Some(1_000_000),
         measurement: Default::default() }
     );
@@ -197,4 +198,13 @@ fn the_window_is_taken_from_a_turn_that_ran_one_model_and_from_no_other() {
     assert_eq!(usage(json!({"a":{}})), None);
     assert_eq!(usage(json!({})), None);
     assert_eq!(usage(Value::Null), None);
+}
+
+#[test]
+fn claude_compacting_its_conversation_is_said_with_how_much_it_held() {
+    let cli = backend();
+    let auto = json!({"type":"system","subtype":"compact_boundary","session_id":"s","compact_metadata":{"trigger":"auto","pre_tokens":366_512}});
+    assert_eq!(cli.parse_line(&auto.to_string()), vec![Event::Hint("Claude auto-compacted this conversation at 367K tokens; later turns send its summary instead".into())]);
+    let manual = json!({"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual"}});
+    assert_eq!(cli.parse_line(&manual.to_string()), vec![Event::Hint("Claude compacted this conversation; later turns send its summary instead".into())]);
 }

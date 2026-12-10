@@ -44,6 +44,14 @@ class VetoTests(unittest.TestCase):
         near = check(0.65, sequential_p=0.1, vetoed=False)
         self.assertEqual(report.near_misses([near, check(0.4)], 0.7), [near])
 
+    def test_one_hour_cache_writes_cost_more_than_five_minute_ones(self):
+        five = {"cache_creation_input_tokens": 100}
+        hour = {"cache_creation_input_tokens": 100, "cache_creation": {"ephemeral_1h_input_tokens": 100}}
+        logged = {"cache_creation_input_tokens": 100, "cache_creation_1h_input_tokens": 40}
+        self.assertEqual(report.tokens_cost(five), 125)
+        self.assertEqual(report.tokens_cost(hour), 200)
+        self.assertEqual(report.tokens_cost(logged), 60 * 1.25 + 40 * 2.0)
+
     def test_old_rows_without_the_new_fields_still_work(self):
         old_near, old_far = check(0.6), check(0.1)
         self.assertEqual(report.near_misses([old_near, old_far, check(0.9, trigger=True)], 0.7), [old_near])

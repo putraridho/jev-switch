@@ -13,6 +13,10 @@ use jev_shared::application::host::Host;
 const TOKEN_FIELDS: [&str; 4] =
     ["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"];
 
+/// The share of `cache_creation_input_tokens` written to the one-hour cache (from the nested
+/// `cache_creation.ephemeral_1h_input_tokens`), which costs more than the five-minute cache.
+const CACHE_WRITE_1H_FIELD: &str = "cache_creation_1h_input_tokens";
+
 pub struct NewTurn {
     /// The user's previous prompt in this session, if any.
     pub prev_prompt: Option<String>,
@@ -218,6 +222,9 @@ impl Turns {
                 *a.tokens.entry(f).or_default() += n;
             }
         }
+        if let Some(n) = r.usage.get("cache_creation").and_then(|c| c.get("ephemeral_1h_input_tokens")).and_then(Value::as_u64) {
+            *a.tokens.entry(CACHE_WRITE_1H_FIELD).or_default() += n;
+        }
         for t in r.tools {
             *a.tools.entry(t.clone()).or_default() += 1;
         }
@@ -282,6 +289,19 @@ mod tests {
         turns.observe("s", Some("p1"), "subagent", || Some("/home/u/app".to_string()), "m", None, 2);
         assert_eq!(turns.lock().open.values().next().unwrap().cwd.as_deref(), Some("/home/u/app"));
         turns.finish_request(end("p1", &usage, "end_turn"));
+    }
+
+    #[test]
+    fn one_hour_cache_writes_are_summed_beside_all_writes() {
+        let turns = Turns::new(None, Arc::new(jev_shared::infrastructure::system_host::SystemHost));
+        let usage = json!({"cache_creation_input_tokens": 300, "cache_creation": {"ephemeral_5m_input_tokens": 100, "ephemeral_1h_input_tokens": 200}});
+        let usage = usage.as_object().unwrap();
+        turns.observe("s", Some("p1"), "main", || None, "m", Some("hi"), 1);
+        turns.finish_request(end("p1", usage, "tool_use"));
+        turns.finish_request(end("p1", usage, "tool_use"));
+        let g = turns.lock();
+        let tokens = &g.open.values().next().unwrap().tokens;
+        assert_eq!((tokens.get("cache_creation_input_tokens"), tokens.get(CACHE_WRITE_1H_FIELD)), (Some(&600), Some(&400)));
     }
 
     fn end<'a>(pid: &'a str, usage: &'a Map<String, Value>, stop: &'a str) -> ReqEnd<'a> {

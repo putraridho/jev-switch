@@ -22,6 +22,7 @@ fn usage_of(result: &Value) -> Usage {
         context_tokens: None,
         measurement: measurement_of(u),
         cache_written_tokens: Usage::narrow(u["cache_creation_input_tokens"].as_u64()),
+        cache_written_1h_tokens: None,
         window_tokens: None }
 }
 
