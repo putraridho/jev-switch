@@ -88,7 +88,6 @@ pub fn summarize(rows: &[LoggedAttempt], now_ms: u64) -> DaySummary {
     }
     let since = now_ms.saturating_sub(WINDOW_MS);
     let mut summary = DaySummary::default();
-    // Keyed by name so providers with as many attempts keep a stable order.
     let mut by_provider: BTreeMap<&str, (ProviderId, Acc)> = BTreeMap::new();
     for row in rows.iter().filter(|r| r.ts_ms >= since) {
         if row.attempt > 1 {
