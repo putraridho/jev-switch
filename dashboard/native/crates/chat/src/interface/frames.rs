@@ -10,7 +10,7 @@ use gpui::{Context, Entity, Window};
 use super::approval::{samples, ApprovalCard};
 use super::composer::Composer;
 use super::sessions::SessionsPanel;
-use crate::application::ports::Preview;
+use crate::application::ports::{Preview, SendError};
 use crate::infrastructure::attachments::{sample_tray, sample_tray_refused, sample_tray_wide};
 
 /// The draft the attachment frames show.
@@ -24,6 +24,9 @@ const QUEUED_DRAFT: &str = "Use the same toggle in the tray window";
 
 /// The Hebrew draft of the "Right-to-left text" frame.
 const RTL_DRAFT: &str = "תוסיף את אותו מתג גם לחלון המגש, בבקשה.";
+
+/// The message the "Send error" frames have back in the box.
+const SEND_ERROR_DRAFT: &str = "Now add the same toggle to the tray window.";
 
 /// The search the "Session search" frame has typed.
 const SEARCH: &str = "dark";
@@ -40,6 +43,8 @@ pub struct Opened {
     pub folder: bool,
     /// A card waiting for approval.
     pub approval: Option<ApprovalCard>,
+    /// The message that could not be sent, whose alert shows over the box.
+    pub send_error: Option<SendError>,
 }
 
 /// Puts `composer` and `sessions` in `preview`'s state and says what else is open.
@@ -53,6 +58,10 @@ pub fn open<V: 'static>(
     let mut opened = Opened::default();
     match preview {
         Preview::Live | Preview::Approval | Preview::AttachDropping | Preview::AttachSent | Preview::Question | Preview::NoScene | Preview::Pickers | Preview::Loading => {}
+        Preview::SendError => {
+            composer.update(cx, |c, cx| c.set_draft(SEND_ERROR_DRAFT, window, cx));
+            opened.send_error = Some(SendError::AttachmentMoved);
+        }
         Preview::AttachRefused => composer.update(cx, |c, cx| {
             c.load_tray(sample_tray_refused(), cx);
             c.set_draft(REFUSED_DRAFT, window, cx);

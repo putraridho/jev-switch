@@ -218,6 +218,8 @@ fn path(text: SharedString, t: &Waffle) -> Div {
 
 /// One provider row: Usage's waffle (`size` px), the name and line, the share in serif.
 fn provider_row(row: &UsageRow, size: f32, t: &Waffle) -> Div {
+    // A provider at its limit is hatched like one that is off, with its reset in alert.
+    let hit = row.meter.is_some_and(|m| m.used >= 100);
     let off = row.meter.is_none();
     let meter = row.meter.unwrap_or(Meter { used: 0, raised: false, stale: false, pending: false, warn_at: 80, critical_at: 95 });
     let dots = div().w(px(size)).h(px(size)).flex_none().overflow_hidden().bg(t.paper).child(waffle_meter(meter, size / SIDE as f32, false, t));
@@ -239,7 +241,7 @@ fn provider_row(row: &UsageRow, size: f32, t: &Waffle) -> Div {
         .min_w_0()
         .gap(px(2.0))
         .child(name)
-        .child(div().text_size(px(12.0)).line_height(px(18.0)).text_color(t.muted).overflow_hidden().whitespace_nowrap().text_ellipsis().child(row.line.clone()));
+        .child(div().text_size(px(12.0)).line_height(px(18.0)).text_color(if hit { t.alert } else { t.muted }).overflow_hidden().whitespace_nowrap().text_ellipsis().child(row.line.clone()));
     div()
         .relative()
         .flex()
@@ -250,7 +252,7 @@ fn provider_row(row: &UsageRow, size: f32, t: &Waffle) -> Div {
         .mx(px(-8.0))
         .rounded(px(6.0))
         .when(row.answering, |r| r.bg(t.chip))
-        .when(off, |r| r.child(hatch(t.rule).absolute().inset_0()))
+        .when(off || hit, |r| r.child(hatch(t.rule).absolute().inset_0()))
         .child(dots)
         .child(words)
         .children(row.meter.map(|m| {
@@ -259,7 +261,8 @@ fn provider_row(row: &UsageRow, size: f32, t: &Waffle) -> Div {
                 .flex()
                 .items_end()
                 .pb(px(6.0))
-                .text_color(t.ink)
+                .text_color(if hit { t.alert } else { t.ink })
+                .children(hit.then(|| serif("■ ", 28.0, 30.0)))
                 .child(serif(m.used.to_string(), 28.0, 30.0))
                 .child(serif("%", 14.0, 22.0))
         }))

@@ -111,6 +111,11 @@ impl Paragraph {
         &self.text
     }
 
+    /// Whether all of it is bold: a label for the list that follows ("Bugs").
+    pub fn is_label(&self) -> bool {
+        !self.runs.is_empty() && self.runs.iter().all(|run| run.marks.contains(Marks::STRONG))
+    }
+
     /// Whether it runs right to left.
     pub fn rtl(&self) -> bool {
         self.rtl
@@ -310,11 +315,15 @@ fn heading(level: u8, p: &Paragraph, sizes: RichSizes, t: &Waffle) -> Div {
         .child(p.element(t.ink, FontWeight::BOLD, sizes.heading(level), 24.0, t))
 }
 
-/// A list: numbered and bulleted items a block gap apart (tasks 2), each nested level 22 in; the marker
+/// The space between a bold label and its list, and between that list's items (the long
+/// turn's "Bugs" and "Consistency" groups).
+const LABELLED_GAP: f32 = 4.0;
+
+/// A list: numbered and bulleted items `gap` apart (tasks 2), each nested level 22 in; the marker
 /// in an 18 px column, a task's box in added (done) or faint.
-fn list(items: &[ItemModel], sizes: RichSizes, t: &Waffle) -> Div {
+fn list(items: &[ItemModel], gap: f32, sizes: RichSizes, t: &Waffle) -> Div {
     let tasks = items.iter().all(|item| item.task.is_some());
-    div().flex().flex_col().gap(px(if tasks { 2.0 } else { sizes.gap })).children(items.iter().map(|item| {
+    div().flex().flex_col().gap(px(if tasks { 2.0 } else { gap })).children(items.iter().map(|item| {
         let mark = match item.task {
             Some(done) => div().flex_none().w(px(TASK_BOX)).text_color(if done { t.added } else { t.faint }).child(if done { "☑" } else { "☐" }),
             None => div().flex_none().w(px(18.0)).font_weight(FontWeight::BOLD).child(item.marker.clone()),
@@ -558,7 +567,7 @@ pub fn block(id: BlockId<'_>, model: &BlockModel, sizes: RichSizes, window: &Win
     match model {
         BlockModel::Paragraph(p) => paragraph(p, sizes, t).into_any_element(),
         BlockModel::Heading(level, p) => heading(*level, p, sizes, t).into_any_element(),
-        BlockModel::List(items) => list(items, sizes, t).into_any_element(),
+        BlockModel::List(items) => list(items, sizes.gap, sizes, t).into_any_element(),
         BlockModel::Quote(paragraphs) => quote(paragraphs, sizes, t).into_any_element(),
         BlockModel::Code(c) => code(id, c, sizes, t).into_any_element(),
         BlockModel::Table(model) => table::table(id.element(), model, sizes, window, t).into_any_element(),
@@ -575,10 +584,44 @@ pub fn blocks<'a>(
     window: &'a Window,
     t: &'a Waffle,
 ) -> impl Iterator<Item = AnyElement> + 'a {
-    model.blocks.iter().enumerate().map(move |(index, b)| block(BlockId { reply, index }, b, sizes, window, t))
+    let mut at = model.blocks.iter().enumerate().peekable();
+    std::iter::from_fn(move || {
+        let (index, b) = at.next()?;
+        // A bold label with its list under it is one tight group.
+        if let (BlockModel::Paragraph(label), Some((_, BlockModel::List(items)))) = (b, at.peek()) {
+            if label.is_label() {
+                at.next();
+                return Some(labelled(label, items, sizes, t).into_any_element());
+            }
+        }
+        Some(block(BlockId { reply, index }, b, sizes, window, t))
+    })
+}
+
+/// A bold label and its list, [`LABELLED_GAP`] apart.
+fn labelled(label: &Paragraph, items: &[ItemModel], sizes: RichSizes, t: &Waffle) -> Div {
+    div().flex().flex_col().gap(px(LABELLED_GAP)).child(paragraph(label, sizes, t)).child(list(items, LABELLED_GAP, sizes, t))
 }
 
 /// A reply's blocks in a column, `sizes.gap` apart.
 pub fn column(reply: &SharedString, model: &RichModel, sizes: RichSizes, window: &Window, t: &Waffle) -> Div {
     div().flex().flex_col().gap(px(sizes.gap)).children(blocks(reply, model, sizes, window, t))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn blocks(source: &str) -> Vec<BlockModel> {
+        RichModel::new(&Document::parse(source)).blocks().to_vec()
+    }
+
+    #[test]
+    fn a_line_that_is_all_bold_labels_the_list_under_it() {
+        let model = blocks("**Bugs**\n1. one\n2. two\n\nOne **bold** word in a line\n\n**Not a label** but more");
+        let label = |block: &BlockModel| matches!(block, BlockModel::Paragraph(p) if p.is_label());
+        assert!(label(&model[0]) && matches!(model[1], BlockModel::List(_)));
+        assert!(!label(&model[2]), "a line with plain words is not a label");
+        assert!(!label(&model[3]), "bold then plain words is not a label");
+    }
 }

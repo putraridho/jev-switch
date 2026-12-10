@@ -116,7 +116,7 @@ impl TurnShape {
         let mut phases = Vec::new();
         for step in &reply.steps {
             match step {
-                Step::Route(_) => {}
+                Step::Route(_) | Step::Failover { .. } => {}
                 Step::Read(reading) => {
                     read += reading.files;
                     searched += reading.searches;
@@ -177,7 +177,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::domain::transcript::Command;
+    use crate::domain::transcript::{Command, Noun};
 
     fn shape() -> TurnShape {
         let m = |family, steps| Mark { family, steps };
@@ -211,7 +211,7 @@ mod tests {
         let bad = CommandState::Exited { code: 2, took: Duration::ZERO };
         let steps = vec![
             Step::Route(crate::domain::transcript::Route { provider: "Claude".into(), model: "".into(), why: "".into() }),
-            Step::Read(Reading { files: 3, searches: 1, commands: 1, reading: 0, failed: 1 }),
+            Step::Read(Reading { files: 3, searches: 1, commands: 1, reading: 0, failed: 1, noun: Noun::File }),
             Step::Edit { path: "src/screens/Settings.svelte".into(), added: 2, removed: 0 },
             run("pnpm test --filter settings", ok),
             run("pnpm build", bad),
@@ -232,7 +232,7 @@ mod tests {
 
     #[test]
     fn a_running_turn_has_one_mark_with_the_halo() {
-        let steps = vec![Step::Read(Reading { files: 2, searches: 0, commands: 0, reading: 1, failed: 0 }), run("sleep 30", CommandState::Running)];
+        let steps = vec![Step::Read(Reading { files: 2, searches: 0, commands: 0, reading: 1, failed: 0, noun: Noun::File }), run("sleep 30", CommandState::Running)];
         let shape = TurnShape::of(&reply(steps, ReplyState::Streaming { thought: None, elapsed: Duration::from_secs(9) })).expect("a shape");
         assert!(shape.live);
         assert_eq!(shape.marks().filter(|(_, m)| m.family == Family::Running).count(), 2);

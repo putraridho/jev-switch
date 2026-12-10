@@ -259,7 +259,7 @@ pub fn status_of(reply: &Reply, ready: &[&str]) -> Option<StatusLine> {
     let other = retry_on(ready, &reply.provider);
     match outcome {
         Outcome::Failed { reason, worked } => Some(failed(reason, *worked, edits.len(), other)),
-        Outcome::Refused { reason } => Some(refused(reason, other)),
+        Outcome::Refused { reason } | Outcome::NoRoute { reason } => Some(refused(reason, other)),
         Outcome::Stopped { .. } => {
             let lines = reply.steps.iter().fold((0, 0), |(a, r), s| match s {
                 Step::Edit { added, removed, .. } => (a + added, r + removed),
@@ -380,6 +380,10 @@ pub enum SendError {
     AgentStopped,
     /// The message couldn't be saved to the session.
     NotSaved,
+    /// The agent refused the message or one of its attachments.
+    Refused,
+    /// Too many messages are already waiting behind the running turn.
+    Busy,
 }
 
 /// The alert above the box: "Couldn't send. An attachment changed or moved. Your message is
@@ -389,6 +393,8 @@ pub fn send_error(error: SendError) -> Banner {
         SendError::AttachmentMoved => "An attachment changed or moved.",
         SendError::AgentStopped => "The agent isn't running.",
         SendError::NotSaved => "The session couldn't be saved on this computer.",
+        SendError::Refused => "The agent refused the message or an attachment.",
+        SendError::Busy => "Too many messages are waiting.",
     };
     Banner {
         mark: "✗",
@@ -532,8 +538,6 @@ pub fn refusals(refused: usize, kept: usize) -> String {
 
 // ---------- Loading ----------
 
-/// The box's placeholder while a new session's agent starts.
-pub const STARTING: &str = "Starting the agent…";
 /// The sessions list's accessible name while it loads.
 pub const LOADING_SESSIONS: &str = "Loading sessions";
 
@@ -635,6 +639,30 @@ mod tests {
         assert_eq!(card.kept, "Your message is kept. It sends by itself when Claude is back, or you can try now.");
         let labels: Vec<&str> = card.actions.iter().map(|a| a.label.as_str()).collect();
         assert_eq!(labels, ["Send at 4:10 PM", "Try again now", "Set up Antigravity"]);
+    }
+
+    #[test]
+    fn a_turn_no_provider_took_says_so_in_a_line_when_no_card_can_be_drawn() {
+        let mut reply = Reply::routed(
+            super::super::transcript::Route { provider: "Claude".into(), model: "".into(), why: "".into() },
+            super::super::transcript::ClockTime::default(),
+        );
+        reply.state = super::super::transcript::ReplyState::Done(Outcome::NoRoute { reason: "No provider can take this turn.".into() });
+        let line = status_of(&reply, &["Codex"]).expect("a line");
+        assert_eq!((line.headline.as_str(), line.mark), ("Not answered.", "■"));
+        assert!(line.detail.starts_with("No provider can take this turn."));
+        assert_eq!(line.actions.first().map(|a| a.label.as_str()), Some("Ask Codex"));
+    }
+
+    #[test]
+    fn every_send_error_keeps_the_message_and_offers_a_retry() {
+        for error in [SendError::AttachmentMoved, SendError::AgentStopped, SendError::NotSaved, SendError::Refused, SendError::Busy] {
+            let banner = send_error(error);
+            assert!(banner.text.starts_with("Couldn't send. ") && banner.text.ends_with("Your message is still here."), "{error:?}");
+            assert_eq!(banner.tone, Tone::Fail);
+            assert_eq!(banner.action.as_ref().map(|a| (a.label.as_str(), a.act)), Some(("Retry", Act::Retry)));
+        }
+        assert_eq!(send_error(SendError::Busy).text, "Couldn't send. Too many messages are waiting. Your message is still here.");
     }
 
     #[test]

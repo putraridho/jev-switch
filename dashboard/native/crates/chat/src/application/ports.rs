@@ -12,13 +12,13 @@ use std::sync::Arc;
 
 use crate::domain::attachment::Outgoing;
 use crate::domain::constellation::TurnShape;
-use crate::domain::outcomes::Banner;
+use crate::domain::outcomes::{Banner, NoRoute};
 use crate::domain::permission::Waiting;
 use crate::domain::pick::{Catalog, Pin};
 use crate::domain::question::{Question, Refusal, Reply as QuestionReply};
 use crate::domain::room::{Footprint, ProviderRoom};
 use crate::domain::sessions::{Day, FolderLister, RowAction, Session};
-use crate::domain::transcript::{ClockTime, SessionId, Text, Transcript};
+use crate::domain::transcript::{SessionId, Text, Transcript};
 
 /// A future that resolves when something changed: `true`, or `false` once nothing more will
 /// come.
@@ -88,16 +88,8 @@ impl Mode {
     }
 }
 
-/// Why a message could not be sent; nothing changes.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum SendError {
-    /// The gateway did not answer.
-    Offline,
-    /// Every provider that could take it is at its limit until then.
-    NoRoom(ClockTime),
-    /// Refused, in the gateway's words.
-    Refused(Text),
-}
+/// Why a message could not be sent; nothing changes (the domain's words for it).
+pub use crate::domain::outcomes::SendError;
 
 /// A send's answer: the message is in the transcript (started or queued), or why not.
 pub type SendAnswer = std::pin::Pin<Box<dyn Future<Output = Result<(), SendError>> + Send>>;
@@ -225,6 +217,13 @@ pub trait Room {
         None
     }
 
+    /// The card for a turn no provider could take: each provider's reason as it stands now,
+    /// and what happens to the message. `None` (the default) when the adapter cannot tell,
+    /// and the turn shows its line instead.
+    fn no_route(&self) -> Option<NoRoute> {
+        None
+    }
+
     /// The open session's last turn as the "This turn" constellation draws it; `None` when
     /// the session has no turn yet.
     fn turn_shape(&self) -> Option<TurnShape> {
@@ -327,6 +326,8 @@ pub enum Preview {
     AttachRefused,
     /// A session is opening: its turns are being read from the shared history.
     Loading,
+    /// The last message could not be sent: the alert over the box, the message back in it.
+    SendError,
 }
 
 /// The message you were typing in each session, kept for when you come back to it.

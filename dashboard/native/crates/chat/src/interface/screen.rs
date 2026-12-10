@@ -47,7 +47,7 @@ use crate::domain::composer::Activity;
 use crate::domain::permission::Waiting;
 use crate::domain::pick::Pin;
 use crate::domain::follow::Unseen;
-use crate::domain::outcomes::{queue_title, Banner};
+use crate::domain::outcomes::{self, queue_title, Banner, NoRoute};
 use crate::domain::thoughts::Unfolded;
 use crate::domain::question::Question;
 use crate::domain::constellation::TurnShape;
@@ -104,6 +104,8 @@ pub struct ChatScreen {
     opened_draft: Option<String>,
     /// The provider at its limit, as the banner above the box words it.
     limit: Option<Banner>,
+    /// The last message could not be sent: the alert above the box, until it is sent again.
+    send_error: Option<Banner>,
     /// The turns whose thoughts are open.
     unfolded: Rc<Unfolded>,
     summary: Rc<UsageSummary>,
@@ -190,6 +192,7 @@ impl ChatScreen {
             list: ListState::new(0, ListAlignment::Bottom, px(800.0)).measure_all(),
             unseen: Unseen::default(),
             limit: None,
+            send_error: None,
             opened_draft: None,
             unfolded: Rc::default(),
             summary: Rc::new(UsageSummary {
@@ -307,7 +310,8 @@ impl ChatScreen {
         cx.subscribe_in(&composer, window, Self::on_composer).detach();
         let (list, today) = (self.ports.sessions.list(), self.ports.sessions.today());
         let chrome = Chrome::Column { width: 0.0, short: false };
-        let sessions = cx.new(|cx| SessionsPanel::new(list, today, chrome, mode, window, cx));
+        let loading = self.loading;
+        let sessions = cx.new(|cx| if loading { SessionsPanel::loading(chrome, mode, window, cx) } else { SessionsPanel::new(list, today, chrome, mode, window, cx) });
         let open = self.transcript.head().id;
         let unsupported: Vec<RowAction> = RowAction::ALL.into_iter().filter(|action| !self.ports.sessions.supports(*action)).collect();
         sessions.update(cx, |panel, cx| {
@@ -331,6 +335,7 @@ impl ChatScreen {
         }
         let opened = frames::open(preview, composer, sessions, window, cx);
         self.preview_card = opened.approval;
+        self.send_error = opened.send_error.map(outcomes::send_error);
         self.overlay = if opened.sessions {
             Some(Overlay::Sessions)
         } else if opened.usage {
@@ -635,6 +640,7 @@ impl ChatScreen {
             self.list.set_follow_mode(FollowMode::Tail);
             self.unfolded = Rc::default();
             self.unseen.reset();
+            self.send_error = None;
         } else {
             self.unseen.note(self.list.is_following_tail(), !Arc::ptr_eq(&before, &self.transcript));
         }
@@ -732,9 +738,10 @@ impl ChatScreen {
                 let answer = self.ports.send.send(session, draft.clone());
                 let text = draft.text.clone();
                 cx.spawn_in(window, async move |this, cx| {
-                    let sent = answer.await.is_ok();
+                    let sent = answer.await;
                     let _ = this.update_in(cx, |screen, window, cx| {
-                        if !sent {
+                        screen.send_error = sent.as_ref().err().copied().map(outcomes::send_error);
+                        if sent.is_err() {
                             // Nothing changed: the message goes back into the box.
                             if let Some(parts) = &screen.parts {
                                 parts.composer.update(cx, |composer, cx| composer.set_draft(&text, window, cx));
@@ -882,6 +889,21 @@ impl ChatScreen {
 
     // ---------- the domain, mapped onto each component's model ----------
 
+    /// The alert's Retry: sends the message that is back in the box again.
+    fn retry_send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.send_error = None;
+        if let Some(parts) = &self.parts {
+            parts.composer.update(cx, |composer, cx| composer.send(window, cx));
+        }
+        cx.notify();
+    }
+
+    /// The card for the newest turn when no provider could take it, as the providers stand now.
+    fn refused_card(&self) -> Option<NoRoute> {
+        let reply = self.transcript.turns().last().and_then(|turn| turn.reply.as_ref())?;
+        matches!(reply.state, ReplyState::Done(Outcome::NoRoute { .. })).then(|| self.ports.room.no_route()).flatten()
+    }
+
     /// The conversation's model for a column that is `narrow` or not, rebuilt only when the
     /// transcript or the width class changed.
     fn conversation_model(&mut self, narrow: bool) -> (Rc<ConversationModel>, Rc<[Row]>) {
@@ -891,7 +913,8 @@ impl ChatScreen {
             }
         }
         let ready = room::ready(&self.providers);
-        let model = Rc::new(ConversationModel::build(&self.transcript, narrow, self.h24, &ready));
+        let no_route = self.refused_card();
+        let model = Rc::new(ConversationModel::build(&self.transcript, narrow, self.h24, &ready, no_route.as_ref()));
         let rows: Rc<[Row]> = model.rows().into();
         // Every row may have changed: the list measures them again, still held to the bottom
         // while it follows the end, and where the reader left it when they scrolled up.
@@ -913,6 +936,7 @@ impl ChatScreen {
 
     fn composer_model(&self, layout: &ChatLayout) -> ComposerModel {
         let activity = match self.busy_key() {
+            _ if self.loading => Activity::Starting,
             Some(key) => Activity::Working(key),
             None => Activity::Ready,
         };
@@ -1082,6 +1106,9 @@ impl ChatScreen {
         let limit = self.limit.as_ref().filter(|_| !no_room).map(|banner| {
             notices::banner("limit-banner", banner, t).id("chat-limit").cursor_pointer().on_click(cx.listener(|screen, _, _, cx| screen.show(Some(Overlay::Usage), cx)))
         });
+        let send_error = self.send_error.as_ref().map(|banner| {
+            notices::banner("send-error", banner, t).id("chat-send-error").cursor_pointer().on_click(cx.listener(|screen, _, window, cx| screen.retry_send(window, cx)))
+        });
         let action: AnyElement = if let Some(question) = self.question.as_ref().filter(|_| self.asked.is_some()) {
             question.clone().into_any_element()
         } else {
@@ -1093,7 +1120,7 @@ impl ChatScreen {
                 None => composer.clone().into_any_element(),
             }
         };
-        div().flex().flex_col().flex_none().gap(px(10.0)).when(layout.compact(), |b| b.px(px(12.0)).pb(px(12.0))).children(suggestions).children(queue).children(limit).child(action)
+        div().flex().flex_col().flex_none().gap(px(10.0)).when(layout.compact(), |b| b.px(px(12.0)).pb(px(12.0))).children(suggestions).children(queue).children(limit).children(send_error).child(action)
     }
 
     /// The conversation: head, turns and bottom in the reading column, centred.
@@ -1134,7 +1161,7 @@ impl ChatScreen {
         };
         div().flex().flex_col().items_center().flex_1().min_h_0().w_full().pt(px(top)).pb(px(bottom)).px(px(layout.pad)).child(
             div().flex().flex_col().flex_1().min_h_0().w_full().max_w(px(crate::domain::layout::READING_MAX))
-                .when(!empty, |c| c.child(self.head(layout, t, cx)))
+                .when(!empty || self.loading, |c| c.child(self.head(layout, t, cx)))
                 .child(turns.mt(px(12.0)))
                 .child(self.bottom(composer, layout, t, cx)),
         ).children(rail)

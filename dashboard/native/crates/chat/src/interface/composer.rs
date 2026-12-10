@@ -409,6 +409,11 @@ impl Composer {
         Action::of(self.model.activity, message, self.model.blocked)
     }
 
+    /// Sends the draft as Enter does (the alert's Retry).
+    pub fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.submit(window, cx);
+    }
+
     /// Enter or the main button: sends (or queues) the draft when it can, emptying the box.
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.action(cx).enter_sends() {

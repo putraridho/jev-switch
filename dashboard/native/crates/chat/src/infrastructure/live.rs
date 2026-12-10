@@ -40,7 +40,7 @@ use crate::application::ports::{
 };
 use crate::domain::attachment::Source;
 use crate::domain::constellation::TurnShape;
-use crate::domain::outcomes::Banner;
+use crate::domain::outcomes::{Banner, NoRoute};
 use crate::domain::permission::Waiting;
 use crate::domain::pick::{Catalog, Pin};
 use crate::domain::question::{Question, Refusal, Reply as QuestionReply};
@@ -55,9 +55,10 @@ pub use self::sessions::{id_of_chat, id_of_path};
 /// What the service says to a send that did not go.
 fn send_error(error: CommandError) -> SendError {
     match error {
-        CommandError::InvalidArgument => SendError::Refused("The message or one of its attachments couldn't be sent.".into()),
-        CommandError::Busy => SendError::Refused("Too many messages are waiting. Wait for the turn to finish.".into()),
-        CommandError::NotEnabled | CommandError::StoreUnavailable | CommandError::Io | CommandError::Internal => SendError::Offline,
+        CommandError::InvalidArgument => SendError::Refused,
+        CommandError::Busy => SendError::Busy,
+        CommandError::StoreUnavailable | CommandError::Io => SendError::NotSaved,
+        CommandError::NotEnabled | CommandError::Internal => SendError::AgentStopped,
     }
 }
 
@@ -193,7 +194,7 @@ impl Sender for LiveChat {
             match sent.await {
                 Ok(Ok(())) => Ok(()),
                 Ok(Err(error)) => Err(send_error(error)),
-                Err(_) => Err(SendError::Offline),
+                Err(_) => Err(SendError::AgentStopped),
             }
         })
     }
@@ -371,6 +372,12 @@ impl Room for LiveChat {
         let snapshot = self.usage.shared_snapshot()?;
         let clock = Clock { now: UnixMillis(clock::now_millis()), local: &*self.local, hour: self.usage.settings().hour_cycle };
         room::limit_banner(&snapshot, &clock, &self.now().catalog)
+    }
+
+    fn no_route(&self) -> Option<NoRoute> {
+        let snapshot = self.usage.shared_snapshot()?;
+        let clock = Clock { now: UnixMillis(clock::now_millis()), local: &*self.local, hour: self.usage.settings().hour_cycle };
+        Some(room::no_route_card(&snapshot, &clock))
     }
 
     fn recent_turns(&self) -> Vec<Text> {

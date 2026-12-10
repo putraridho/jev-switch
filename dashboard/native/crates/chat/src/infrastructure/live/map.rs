@@ -167,7 +167,7 @@ fn finished(message: &ChatMessage, stamps: &Stamps) -> Reply {
             let (partial, _) = split_last_paragraph(&message.content);
             (partial.to_owned(), Outcome::Stopped { worked })
         }
-        ChatTurnStatus::NoRoute => (String::new(), Outcome::Refused { reason: message.content.trim().into() }),
+        ChatTurnStatus::NoRoute => (String::new(), Outcome::NoRoute { reason: message.content.trim().into() }),
     };
     Reply {
         provider: route.provider,
@@ -423,7 +423,7 @@ mod tests {
         let stopped = build(&state(vec![user(1, "a"), assistant(2, "Stopped.", ChatTurnStatus::Cancelled)]));
         assert!(matches!(&stopped.transcript.turns()[0].reply.as_ref().expect("a reply").state, ReplyState::Done(Outcome::Stopped { .. })));
         let refused = build(&state(vec![user(1, "a"), assistant(2, "No provider can take this.", ChatTurnStatus::NoRoute)]));
-        assert!(matches!(&refused.transcript.turns()[0].reply.as_ref().expect("a reply").state, ReplyState::Done(Outcome::Refused { reason }) if reason.starts_with("No provider")));
+        assert!(matches!(&refused.transcript.turns()[0].reply.as_ref().expect("a reply").state, ReplyState::Done(Outcome::NoRoute { reason }) if reason.starts_with("No provider")));
     }
 
     #[test]

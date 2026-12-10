@@ -201,6 +201,28 @@ pub struct Reading {
     pub reading: u32,
     /// Commands run while reading that failed.
     pub failed: u32,
+    /// What the "files" count counts: files, or turns of the shared history.
+    pub noun: Noun,
+}
+
+/// What a Read row counts.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Noun {
+    /// Files of the folder ("2 files").
+    #[default]
+    File,
+    /// Turns of the shared history ("412 turns").
+    Turn,
+}
+
+impl Noun {
+    /// `count` of this noun: "1 file", "412 turns".
+    fn counted(self, count: u32) -> String {
+        match self {
+            Self::File => counted(count, "file", "files"),
+            Self::Turn => counted(count, "turn", "turns"),
+        }
+    }
 }
 
 /// A step of a reply, in the order it happened.
@@ -221,6 +243,13 @@ pub enum Step {
     },
     /// Running a command.
     Run(Command),
+    /// A provider ran out of plan part-way through; another took over.
+    Failover {
+        /// The note row: "Claude hit its 5-hour limit mid-turn · back at 4:10 PM".
+        note: Text,
+        /// What the turn used of the provider that ran out (100% of its window).
+        spent: PlanShare,
+    },
 }
 
 impl Step {
@@ -232,6 +261,7 @@ impl Step {
             Self::Read(_) => "Read",
             Self::Edit { .. } => "Edit",
             Self::Run(_) => "Run",
+            Self::Failover { .. } => "Note",
         }
     }
 }
@@ -239,7 +269,7 @@ impl Step {
 impl Reading {
     /// "9 files · searched 1 · ran 1 command"; "ran 1" when the column is narrow.
     pub fn detail(&self, narrow: bool) -> String {
-        let mut parts = vec![counted(self.files, "file", "files")];
+        let mut parts = vec![self.noun.counted(self.files)];
         if self.searches > 0 {
             parts.push(format!("searched {}", self.searches));
         }
@@ -304,6 +334,13 @@ pub enum Outcome {
         /// Its reason.
         reason: Text,
     },
+    /// No provider could take the turn; the card says why each one could not (see
+    /// [`super::outcomes::no_route`]). The engine's own words are kept for when no card can
+    /// be drawn.
+    NoRoute {
+        /// What the engine said, cleaned up.
+        reason: Text,
+    },
     /// Every provider that could take it is at its limit.
     LimitHit {
         /// When the first one has room again.
@@ -315,15 +352,26 @@ impl Outcome {
     /// The closing line of an answered turn, without its thoughts link: "Worked for 42s ·
     /// used 2% of Claude 5-hour ·". `None` for the other outcomes, which the notices draw.
     pub fn closing(&self) -> Option<String> {
+        self.closing_after(&[])
+    }
+
+    /// As [`Self::closing`] for a turn that began on other providers (`earlier`, in order, from
+    /// its failover steps): "Worked for 1m 02s · used 100% of Claude 5-hour, 2% of Codex 5-hour ·".
+    pub fn closing_after(&self, earlier: &[&PlanShare]) -> Option<String> {
+        let share = |plan: &PlanShare| format!("{}% of {} {}", plan.percent, plan.provider, plan.window);
+        let used = |plan: &Option<PlanShare>| {
+            let parts: Vec<String> = earlier.iter().map(|p| share(p)).chain(plan.iter().map(share)).collect();
+            (!parts.is_empty()).then(|| parts.join(", "))
+        };
         match self {
             // A turn whose length was not reported (a session opened from history) says only
             // that it is done.
-            Self::Answered { worked, plan, .. } if worked.is_zero() => Some(match plan {
-                Some(plan) => format!("Used {}% of {} {} ·", plan.percent, plan.provider, plan.window),
+            Self::Answered { worked, plan, .. } if worked.is_zero() => Some(match used(plan) {
+                Some(used) => format!("Used {used} ·"),
                 None => "Done ·".to_owned(),
             }),
-            Self::Answered { worked, plan, .. } => Some(match plan {
-                Some(plan) => format!("Worked for {} · used {}% of {} {} ·", elapsed(*worked), plan.percent, plan.provider, plan.window),
+            Self::Answered { worked, plan, .. } => Some(match used(plan) {
+                Some(used) => format!("Worked for {} · used {used} ·", elapsed(*worked)),
                 None => format!("Worked for {} ·", elapsed(*worked)),
             }),
             _ => None,
@@ -706,12 +754,12 @@ mod tests {
 
     #[test]
     fn a_reading_shortens_in_a_narrow_column() {
-        let read = Reading { files: 9, searches: 1, commands: 1, reading: 0, failed: 0 };
+        let read = Reading { files: 9, searches: 1, commands: 1, reading: 0, failed: 0, noun: Noun::File };
         assert_eq!(read.detail(false), "9 files · searched 1 · ran 1 command");
         assert_eq!(read.detail(true), "9 files · searched 1 · ran 1");
         assert_eq!(read.status(false), ("✓ all exit 0 ›".to_owned(), Tone::Ok));
         assert_eq!(read.status(true), ("✓ ›".to_owned(), Tone::Ok));
-        let quiet = Reading { files: 2, searches: 1, commands: 0, reading: 0, failed: 0 };
+        let quiet = Reading { files: 2, searches: 1, commands: 0, reading: 0, failed: 0, noun: Noun::File };
         assert_eq!(quiet.detail(false), "2 files · searched 1");
         assert_eq!(quiet.status(false).0, "✓");
         let busy = Reading { reading: 1, ..read };
@@ -752,6 +800,29 @@ mod tests {
     }
 
     #[test]
+    fn a_read_row_names_what_it_counted() {
+        let files = Reading { files: 412, searches: 0, commands: 2, reading: 0, failed: 0, noun: Noun::File };
+        let turns = Reading { noun: Noun::Turn, ..files };
+        assert_eq!(files.detail(false), "412 files · ran 2 commands");
+        assert_eq!(turns.detail(false), "412 turns · ran 2 commands");
+        assert_eq!(turns.detail(true), "412 turns · ran 2");
+        assert_eq!(Reading { files: 1, noun: Noun::Turn, ..Reading::default() }.detail(false), "1 turn");
+    }
+
+    #[test]
+    fn a_turn_that_changed_providers_closes_with_each_ones_share() {
+        let share = |percent, provider: &str| PlanShare { percent, provider: provider.into(), window: "5-hour".into() };
+        let answered = Outcome::Answered { worked: Duration::from_secs(62), plan: Some(share(2, "Codex")), thoughts: 4 };
+        assert_eq!(
+            answered.closing_after(&[&share(100, "Claude")]).as_deref(),
+            Some("Worked for 1m 02s · used 100% of Claude 5-hour, 2% of Codex 5-hour ·")
+        );
+        let unreported = Outcome::Answered { worked: Duration::from_secs(62), plan: None, thoughts: 0 };
+        assert_eq!(unreported.closing_after(&[&share(100, "Claude")]).as_deref(), Some("Worked for 1m 02s · used 100% of Claude 5-hour ·"));
+        assert_eq!(unreported.closing().as_deref(), Some("Worked for 1m 02s ·"));
+    }
+
+    #[test]
     fn a_turn_streams_then_finishes() {
         let mut transcript = Transcript::new(head());
         assert!(transcript.is_empty());
@@ -762,7 +833,7 @@ mod tests {
         assert_eq!(transcript.apply(Event::Text("early".into()), at(14, 18)), Err(Refused::NotRouted));
         assert_eq!(transcript.apply(Event::Routed(route()), at(14, 18)), Ok(None));
         assert_eq!(transcript.busy_provider().map(|p| &**p), Some("Claude"));
-        let read = Reading { files: 1, searches: 0, commands: 0, reading: 1, failed: 0 };
+        let read = Reading { files: 1, searches: 0, commands: 0, reading: 1, failed: 0, noun: Noun::File };
         assert_eq!(transcript.apply(Event::Step(Step::Read(read)), at(14, 18)), Ok(None));
         let done = Reading { reading: 0, files: 2, ..read };
         assert_eq!(transcript.apply(Event::StepChanged(Step::Read(done)), at(14, 18)), Ok(None));

@@ -1,11 +1,11 @@
 //! The rail's providers from the usage service's snapshot: how much of its fullest window
 //! each has used, and a line about its plan and when the window resets.
 
-use jev_usage_core::ipc::{MeterView, ProviderView, Snapshot, UsageView};
+use jev_usage_core::ipc::{MeterView, ProviderView, Setup, Snapshot, Unavailable, UsageView};
 use jev_usage_core::text::{countdown, plan_name, provider_name, window_name, LocalTime};
 use jev_usage_core::time::UnixSeconds;
 
-use crate::domain::outcomes::{at_limit, Banner};
+use crate::domain::outcomes::{at_limit, no_route, Banner, NoRoute, Unready};
 use crate::domain::pick::Catalog;
 use flashboard_usage::domain::copy::Clock;
 use crate::domain::room::{without_reading, ProviderRoom};
@@ -74,6 +74,29 @@ pub fn limit_banner(snapshot: &Snapshot, clock: &Clock<'_>, catalog: &Catalog) -
         .map(|provider| provider.provider)
         .collect();
     Some(at_limit(limited, resets_at, &others, clock))
+}
+
+/// Why `provider` cannot take a turn now, `None` when it can (or is not known yet).
+fn unready(provider: &ProviderView) -> Option<Unready> {
+    match &provider.usage {
+        UsageView::Known { reading } | UsageView::Stale { reading, .. } => reading.meters.iter().find_map(|meter| match meter {
+            MeterView::Window { window, used_bp, resets_at, .. } if *used_bp >= 10_000 => Some(Unready::AtLimit { window: window.clone(), resets_at: *resets_at }),
+            _ => None,
+        }),
+        UsageView::NotConfigured { setup: Setup::AddDeepSeekKey } => Some(Unready::NoKey),
+        UsageView::NotConfigured { .. } | UsageView::Unsupported => Some(Unready::NotSignedIn),
+        UsageView::Unavailable { reason: Unavailable::NotInstalled } => Some(Unready::NotInstalled),
+        UsageView::Unavailable { reason: Unavailable::NotLoggedIn | Unavailable::Unauthorized } => Some(Unready::NotSignedIn),
+        UsageView::Unavailable { .. } => Some(Unready::Offline),
+        UsageView::Pending => None,
+    }
+}
+
+/// The card for a turn nothing could take: every enabled provider that is not free, with its
+/// reason, in the usage service's order.
+pub fn no_route_card(snapshot: &Snapshot, clock: &Clock<'_>) -> NoRoute {
+    let reasons: Vec<_> = snapshot.providers.iter().filter(|provider| provider.enabled).filter_map(|provider| Some((provider.provider, unready(provider)?))).collect();
+    no_route(&reasons, clock)
 }
 
 /// Every provider the user has not hidden, in the usage service's order.
@@ -191,5 +214,32 @@ mod tests {
         let mut hidden = full;
         hidden.enabled = false;
         assert!(banner(vec![hidden]).is_none());
+    }
+
+    #[test]
+    fn the_no_route_card_gives_each_unready_provider_its_reason() {
+        let clock = Clock { now: jev_usage_core::time::UnixMillis(0), local: &Noon, hour: jev_usage_core::ipc::HourCycle::H12 };
+        let full = known(ProviderKey::Claude, None, vec![window(10_000, WindowKind::FiveHour, Some(3_600))]);
+        let open = known(ProviderKey::Codex, None, vec![window(3_000, WindowKind::FiveHour, None)]);
+        let mut key = known(ProviderKey::DeepSeek, None, Vec::new());
+        key.usage = UsageView::NotConfigured { setup: jev_usage_core::ipc::Setup::AddDeepSeekKey };
+        let mut missing = known(ProviderKey::Grok, None, Vec::new());
+        missing.usage = UsageView::Unavailable { reason: Unavailable::NotInstalled };
+        let mut offline = known(ProviderKey::Antigravity, None, Vec::new());
+        offline.usage = UsageView::Unavailable { reason: Unavailable::Timeout };
+        let mut hidden = known(ProviderKey::Claude, None, vec![window(10_000, WindowKind::FiveHour, None)]);
+        hidden.enabled = false;
+        let snapshot = Snapshot { generated_at: 1, providers: vec![full, open, key, missing, offline, hidden], headline: None };
+        let card = no_route_card(&snapshot, &clock);
+        assert_eq!(
+            card.reasons,
+            vec![
+                ("Claude", "at its 5-hour limit · back at 12:00 PM".to_owned()),
+                ("DeepSeek", "no API key".to_owned()),
+                ("Grok", "not installed".to_owned()),
+                ("Antigravity", "can't be reached".to_owned()),
+            ]
+        );
+        assert_eq!(card.actions.first().map(|a| a.label.as_str()), Some("Send at 12:00 PM"));
     }
 }

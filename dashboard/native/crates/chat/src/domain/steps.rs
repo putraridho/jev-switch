@@ -246,6 +246,7 @@ pub fn steps(calls: &[ToolCall], ending: Ending) -> Vec<Step> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::transcript::Noun;
 
     fn call(summary: &str, ok: Option<bool>) -> ToolCall {
         ToolCall { summary: summary.into(), ok, output: "".into(), edit: None }
@@ -254,7 +255,7 @@ mod tests {
     #[test]
     fn reads_and_looking_commands_make_one_row() {
         let rows = steps(&[call("Read src/a.rs", Some(true)), call("Grep foo", Some(true)), call("Bash ls -la", Some(true)), call("Read b.rs", None)], Ending::Live);
-        assert_eq!(rows, vec![Step::Read(Reading { files: 2, searches: 1, commands: 1, reading: 1, failed: 0 })]);
+        assert_eq!(rows, vec![Step::Read(Reading { files: 2, searches: 1, commands: 1, reading: 1, failed: 0, noun: Noun::File })]);
     }
 
     #[test]

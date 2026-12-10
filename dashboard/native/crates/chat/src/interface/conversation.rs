@@ -20,9 +20,9 @@ use super::notices;
 use super::rich::{self, RichModel, RichSizes};
 use crate::domain::rich::{direction_of, Direction, Document};
 use crate::domain::layout::{ChatLayout, GUTTER};
-use crate::domain::outcomes::{self, StatusLine};
+use crate::domain::outcomes::{self, NoRoute, StatusLine};
 use crate::domain::thoughts::Unfolded;
-use crate::domain::transcript::{elapsed, Message, Outcome, Reply, ReplyState, Step, Tone, Transcript, TurnId};
+use crate::domain::transcript::{elapsed, Message, Outcome, PlanShare, Reply, ReplyState, Step, Tone, Transcript, TurnId};
 use crate::domain::welcome;
 
 // ---------- inline text ----------
@@ -176,6 +176,8 @@ pub enum StepModel {
         /// Line counts at the end, with "›".
         lines: Option<(u32, u32)>,
     },
+    /// A note among the steps: "■ Claude hit its 5-hour limit mid-turn · back at 4:10 PM".
+    Note(SharedString),
     /// A command on the chip.
     Shell {
         /// The command.
@@ -210,6 +212,8 @@ pub struct ReplyModel {
     pub outcome: Option<Outcome>,
     /// The line under a reply that did not finish, with its buttons.
     pub status: Option<StatusLine>,
+    /// The card drawn in place of the reply when no provider could take the turn.
+    pub card: Option<NoRoute>,
 }
 
 /// One turn, worded.
@@ -270,17 +274,20 @@ pub struct ConversationModel {
 
 impl ConversationModel {
     /// Words `transcript` for a column that is `narrow` or not, on a 24-hour clock or not;
-    /// `ready` names the providers that can take a turn (for the welcome).
-    pub fn build(transcript: &Transcript, narrow: bool, h24: bool, ready: &[&str]) -> Self {
+    /// `ready` names the providers that can take a turn (for the welcome); `no_route` is the card
+    /// for the newest turn when no provider could take it.
+    pub fn build(transcript: &Transcript, narrow: bool, h24: bool, ready: &[&str], no_route: Option<&NoRoute>) -> Self {
+        let newest = transcript.turns().len().saturating_sub(1);
         let turns = transcript
             .turns()
             .iter()
-            .map(|turn| TurnModel {
+            .enumerate()
+            .map(|(n, turn)| TurnModel {
                 id: turn.id,
                 ask: ask(&turn.ask),
                 ask_rtl: (direction_of(&turn.ask.text) == Direction::Rtl).then(|| RichModel::new(&Document::parse(&turn.ask.text))),
                 at: turn.ask.at.label(h24).into(),
-                reply: turn.reply.as_ref().map(|reply| reply_model(reply, narrow, h24, ready)),
+                reply: turn.reply.as_ref().map(|reply| reply_model(reply, narrow, h24, ready, no_route.filter(|_| n == newest))),
             })
             .collect();
         let thinking = transcript.live().and_then(|turn| turn.reply.as_ref()).and_then(|reply| match &reply.state {
@@ -319,7 +326,7 @@ fn ask(message: &Message) -> Inline {
     Inline::parse(&message.text)
 }
 
-fn reply_model(reply: &Reply, narrow: bool, h24: bool, ready: &[&str]) -> ReplyModel {
+fn reply_model(reply: &Reply, narrow: bool, h24: bool, ready: &[&str], no_route: Option<&NoRoute>) -> ReplyModel {
     let steps = reply
         .steps
         .iter()
@@ -351,6 +358,7 @@ fn reply_model(reply: &Reply, narrow: bool, h24: bool, ready: &[&str]) -> ReplyM
                 status: None,
                 lines: Some((*added, *removed)),
             },
+            Step::Failover { note, .. } => StepModel::Note(note.to_string().into()),
             Step::Run(command) => StepModel::Shell { line: command.line.to_string().into(), status: command.status(narrow).into(), tone: command.tone() },
         })
         .collect();
@@ -359,10 +367,13 @@ fn reply_model(reply: &Reply, narrow: bool, h24: bool, ready: &[&str]) -> ReplyM
     let (closing, outcome) = match &reply.state {
         ReplyState::Done(outcome) => {
             let link = outcome.thoughts_link(false).zip(outcome.thoughts_link(true)).map(|(folded, open)| (folded.into(), open.into()));
-            (outcome.closing().map(|line| (line.into(), link)), Some(outcome.clone()))
+            let earlier: Vec<&PlanShare> = reply.steps.iter().filter_map(|step| if let Step::Failover { spent, .. } = step { Some(spent) } else { None }).collect();
+            (outcome.closing_after(&earlier).map(|line| (line.into(), link)), Some(outcome.clone()))
         }
         ReplyState::Streaming { .. } => (None, None),
     };
+    // The card stands in for the reply when nothing could take the turn and the adapter can say why.
+    let card = no_route.is_some() && matches!(reply.state, ReplyState::Done(Outcome::NoRoute { .. }));
     ReplyModel {
         provider: reply.provider.to_string().into(),
         tag: format!("{model} · {at}").into(),
@@ -373,7 +384,8 @@ fn reply_model(reply: &Reply, narrow: bool, h24: bool, ready: &[&str]) -> ReplyM
         closing,
         thoughts: reply.thoughts.iter().map(|thought| SharedString::from(thought.to_string())).collect(),
         outcome,
-        status: outcomes::status_of(reply, ready),
+        status: outcomes::status_of(reply, ready).filter(|_| !card),
+        card: card.then(|| no_route.cloned()).flatten(),
     }
 }
 
@@ -445,6 +457,7 @@ fn step_row(step: &StepModel, layout: &ChatLayout, t: &Waffle) -> Div {
                     line_counts(added, removed, t).gap(px(4.0)).child(div().text_size(px(12.0)).text_color(t.muted).child("›"))
                 }))
         }
+        StepModel::Note(text) => notices::note_row(text.clone(), outcomes::Tone::Fail, t),
         StepModel::Shell { line, status, tone } => {
             let wait = *tone == Tone::Wait;
             div().flex().items_baseline().gap(px(10.0)).mt(px(4.0)).py(px(7.0)).px(px(12.0)).rounded(px(6.0)).bg(t.chip)
@@ -491,7 +504,7 @@ fn closing(turn: &TurnModel, reply: &ReplyModel, view: &View, t: &Waffle) -> Opt
     });
     Some(
         div().flex().flex_col()
-            .child(div().flex().flex_wrap().items_center().gap(px(6.0)).text_size(px(12.0)).line_height(px(16.0)).text_color(t.faint).child(line.clone()).children(link))
+            .child(div().flex().flex_wrap().items_center().gap(px(6.0)).text_size(px(12.0)).line_height(px(16.0)).text_color(t.faint).child(div().min_w_0().child(line.clone())).children(link))
             .children(list),
     )
 }
@@ -499,6 +512,9 @@ fn closing(turn: &TurnModel, reply: &ReplyModel, view: &View, t: &Waffle) -> Opt
 /// A reply: the speaker in the gutter (serif 28/30, the model 11 tracked, the time), or
 /// above the turn; then the steps, the body and the closing line, 14 apart (10 stacked).
 fn reply(turn: &TurnModel, reply: &ReplyModel, view: &View, layout: &ChatLayout, window: &Window, t: &Waffle) -> Div {
+    if let Some(card) = &reply.card {
+        return notices::no_route_card(card, layout.compact(), t);
+    }
     let content = div().flex().flex_col()
         .child(div().flex().flex_col().gap(px(2.0)).children(reply.steps.iter().map(|step| step_row(step, layout, t))))
         .children(rich::blocks(&SharedString::from(format!("reply-{}", turn.id.0)), &reply.body, RichSizes::of(layout), window, t))
@@ -612,7 +628,7 @@ mod tests {
 
     #[test]
     fn the_long_turn_is_worded_as_drawn() {
-        let model = ConversationModel::build(&transcript(ChatScenario::Long), false, false, &[]);
+        let model = ConversationModel::build(&transcript(ChatScenario::Long), false, false, &[], None);
         let reply = model.turns[0].reply.as_ref().map(|r| (r.tag.clone(), r.steps.len(), r.body.blocks().len(), r.closing.clone()));
         assert_eq!(
             reply,
@@ -624,9 +640,35 @@ mod tests {
             ))
         );
         assert!(model.thinking.is_none() && model.welcome.is_none());
-        let streaming = ConversationModel::build(&transcript(ChatScenario::Streaming), true, false, &[]);
+        let streaming = ConversationModel::build(&transcript(ChatScenario::Streaming), true, false, &[], None);
         assert_eq!(streaming.thinking.map(|t| t.elapsed), Some("2m 32s".into()));
-        let empty = ConversationModel::build(&transcript(ChatScenario::Empty), true, false, &["Claude"]);
+        let empty = ConversationModel::build(&transcript(ChatScenario::Empty), true, false, &["Claude"], None);
         assert!(empty.welcome.is_some_and(|w| w.line.ends_with("Claude is ready.")));
+    }
+
+    #[test]
+    fn a_turn_nothing_could_take_shows_its_card_only_when_one_can_be_drawn() {
+        let reasons = [(jev_usage_core::ipc::ProviderKey::Antigravity, outcomes::Unready::NotSignedIn)];
+        let clock = flashboard_usage::domain::copy::Clock {
+            now: jev_usage_core::time::UnixMillis(0),
+            local: &flashboard_usage::infrastructure::fixture::Jakarta,
+            hour: jev_usage_core::ipc::HourCycle::H12,
+        };
+        let card = outcomes::no_route(&reasons, &clock);
+        let transcript = transcript(ChatScenario::NoRoute);
+        let with = ConversationModel::build(&transcript, false, false, &["Codex"], Some(&card));
+        let reply = with.turns[0].reply.as_ref().expect("a reply");
+        assert!(reply.card.is_some() && reply.status.is_none());
+        let without = ConversationModel::build(&transcript, false, false, &["Codex"], None);
+        let reply = without.turns[0].reply.as_ref().expect("a reply");
+        assert!(reply.card.is_none() && reply.status.is_some(), "the engine's words stand in");
+    }
+
+    #[test]
+    fn a_failover_closes_with_both_providers_shares() {
+        let model = ConversationModel::build(&transcript(ChatScenario::Limit), false, false, &[], None);
+        let reply = model.turns[0].reply.as_ref().expect("a reply");
+        assert_eq!(reply.closing.as_ref().map(|(line, _)| &**line), Some("Worked for 1m 02s · used 100% of Claude 5-hour, 2% of Codex 5-hour ·"));
+        assert!(reply.steps.iter().any(|step| matches!(step, StepModel::Note(note) if note.starts_with("Claude hit its 5-hour limit mid-turn · back at"))));
     }
 }

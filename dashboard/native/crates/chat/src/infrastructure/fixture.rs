@@ -18,11 +18,13 @@ use crate::application::ports::{
 use crate::domain::pick::{Catalog, CatalogProvider, Pin};
 use crate::domain::question::{Field, Form, Kind, Question, Reply as QuestionReply};
 use crate::domain::constellation::{Family, Mark, Phase, TurnShape};
-use crate::domain::outcomes::{self, Banner, Failure};
+use jev_usage_core::meter::WindowKind;
+use crate::domain::outcomes::{self, Banner, Failure, NoRoute, Unready};
 use flashboard_usage::domain::copy::Clock;
 use crate::domain::room::{FileChange, Footprint, ProviderRoom};
 use crate::domain::sessions::{Day, FolderError, FolderLister, Session};
 use crate::domain::transcript::{
+    Noun,
     ClockTime, Command, CommandState, Message, Outcome, PlanShare, Reading, Reply, ReplyState, Route, SessionHead,
     SessionId, Step, Text, Transcript, Turn, TurnId,
 };
@@ -99,11 +101,15 @@ pub enum ChatScenario {
     Rtl,
     /// "Limit + send error": Claude is at its limit until 4:10 PM, the banner above the box.
     Limit,
+    /// "Turn outcomes · No route": no provider could take the turn; the card says why each one could not.
+    NoRoute,
+    /// "Limit + send error · Send error": the message could not be sent and is back in the box.
+    SendError,
 }
 
 impl ChatScenario {
     /// Every scenario with its name on the command line.
-    pub const ALL: [(Self, &'static str); 34] = [
+    pub const ALL: [(Self, &'static str); 36] = [
         (Self::Conversation, "conversation"),
         (Self::Long, "long"),
         (Self::Empty, "empty"),
@@ -138,6 +144,8 @@ impl ChatScenario {
         (Self::AttachRefused, "attach-refused"),
         (Self::StreamingNoScene, "streaming-no-3d"),
         (Self::Limit, "limit"),
+        (Self::NoRoute, "no-route"),
+        (Self::SendError, "send-error"),
     ];
 
     /// Reads a name from [`Self::ALL`].
@@ -170,6 +178,27 @@ fn exited(code: i32, millis: u64) -> CommandState {
     CommandState::Exited { code, took: Duration::from_millis(millis) }
 }
 
+/// When the sample's Claude is back (Unix seconds): 4:10 PM on the sample's day.
+const CLAUDE_BACK: u64 = 2_000;
+/// When the sample's Codex is back: 5:40 PM.
+const CODEX_BACK: u64 = 4_000;
+
+/// The sample's zone: 2,000 s is 4:10 PM and 4,000 s 5:40 PM, on the sample's day.
+struct SampleZone;
+
+impl jev_usage_core::text::LocalTime for SampleZone {
+    fn local(&self, at: jev_usage_core::time::UnixSeconds) -> jev_usage_core::text::LocalStamp {
+        let (hour, minute) = if at.0 >= CODEX_BACK { (17, 40) } else { (16, 10) };
+        jev_usage_core::text::LocalStamp { year: 2026, month: 12, day: 10, weekday: 3, hour, minute }
+    }
+}
+
+/// The sample's clock: 1,000 s in, 12-hour.
+fn sample_clock() -> Clock<'static> {
+    static ZONE: SampleZone = SampleZone;
+    Clock { now: jev_usage_core::time::UnixMillis(1_000_000), local: &ZONE, hour: jev_usage_core::ipc::HourCycle::H12 }
+}
+
 /// The dark-mode turn after Claude went quiet for a minute.
 fn dark_mode_failed() -> Transcript {
     let transcript = dark_mode(false);
@@ -182,6 +211,51 @@ fn dark_mode_failed() -> Transcript {
             reason: outcomes::failure(Failure::Silent { seconds: 60 }, ProviderKey::Claude).into(),
             worked: Duration::from_secs(72),
         });
+    }
+    Transcript::with_turns(head, vec![turn])
+}
+
+/// The dark-mode turn Claude began, ran out of plan on, and Codex finished.
+fn dark_mode_limit() -> Transcript {
+    let transcript = dark_mode(false);
+    let head = transcript.head().clone();
+    let mut turn = transcript.turns()[0].clone();
+    let claude = ProviderKey::Claude;
+    let note = outcomes::failed_over(&outcomes::FailedOver { from: claude, window: WindowKind::FiveHour, resets_at: Some(CLAUDE_BACK) }, &sample_clock());
+    if let Some(reply) = turn.reply.as_mut() {
+        reply.provider = "Codex".into();
+        reply.model = "gpt-6.1-sol".into();
+        reply.at = at(14, 19);
+        reply.steps = vec![
+            route("Claude", "Sonnet 5.5", "feature change · 88% sure"),
+            Step::Read(Reading { files: 2, searches: 1, commands: 0, reading: 0, failed: 0, noun: Noun::File }),
+            Step::Failover { note: note.into(), spent: PlanShare { percent: 100, provider: "Claude".into(), window: "5-hour".into() } },
+            route("Codex", "gpt-6.1-sol", &outcomes::took_over(claude)),
+            Step::Edit { path: "src/screens/Settings.svelte".into(), added: 14, removed: 2 },
+            run("pnpm test --filter settings", exited(0, 1600)),
+        ];
+        reply.body = "Settings now has a Theme control with System, Light and Dark. Claude ran out part-way, so Codex picked up from the files Claude had read; nothing was done twice.".to_owned();
+        reply.thoughts = design_thoughts(4);
+        reply.state = ReplyState::Done(Outcome::Answered {
+            worked: Duration::from_secs(62),
+            plan: Some(PlanShare { percent: 2, provider: "Codex".into(), window: "5-hour".into() }),
+            thoughts: 4,
+        });
+    }
+    turn.ask.at = at(14, 18);
+    Transcript::with_turns(head, vec![turn])
+}
+
+/// The dark-mode message that no provider could take: no reply, only the card.
+fn dark_mode_no_route() -> Transcript {
+    let transcript = dark_mode(false);
+    let head = transcript.head().clone();
+    let mut turn = transcript.turns()[0].clone();
+    if let Some(reply) = turn.reply.as_mut() {
+        reply.steps.clear();
+        reply.body.clear();
+        reply.thoughts.clear();
+        reply.state = ReplyState::Done(Outcome::NoRoute { reason: "No provider can take this turn.".into() });
     }
     Transcript::with_turns(head, vec![turn])
 }
@@ -228,7 +302,7 @@ fn dark_mode_running(queue: bool) -> Transcript {
 /// a task list.
 fn router_weightings() -> Transcript {
     let head = SessionHead { id: SessionId(21), title: Some("Compare the three router weightings".into()), started: Some(at(9, 40)), folder: "~/src/jev-switch".into() };
-    let steps = vec![route("Codex", "gpt-6.1-sol", "analysis · 91% sure"), Step::Read(Reading { files: 412, searches: 0, commands: 2, reading: 0, failed: 0 })];
+    let steps = vec![route("Codex", "gpt-6.1-sol", "analysis · 91% sure"), Step::Read(Reading { files: 412, searches: 0, commands: 2, reading: 0, failed: 0, noun: Noun::Turn })];
     let body = "### Results on 412 turns\n\n| Weighting | Accepted | Retries | Plan used |\n| :-- | --: | --: | --: |\n| Balanced (now) | 86% | 41 | 62% |\n| Cost-first | 79% | 77 | 38% |\n| Quality-first | 91% | 22 | 88% |\n\n### What I'd use\n\n1. Keep **Balanced** as the default; it loses 5 points of acceptance against Quality-first but uses a third less plan.\n2. Switch refactors to Quality-first, where retries cost the most:\n\n```toml\n[router.weights]\ndefault  = \"balanced\"\nrefactor = { profile = \"quality-first\", min_context = 200_000, fallback = [\"codex\", \"claude\"] }\n```\n\n- [x] Weights file read\n- [ ] Apply the change (needs Edit mode)\n";
     let state = ReplyState::Done(Outcome::Answered { worked: Duration::from_secs(108), plan: Some(PlanShare { percent: 1, provider: "Codex".into(), window: "5-hour".into() }), thoughts: 6 });
     let reply = Reply { provider: "Codex".into(), model: "gpt-6.1-sol".into(), at: at(9, 42), steps, body: body.to_owned(), state, suggestions: Vec::new(), thoughts: design_thoughts(6) };
@@ -241,7 +315,7 @@ fn right_to_left() -> Transcript {
     let head = SessionHead { id: SessionId(22), title: Some("زر الوضع الداكن في صفحة الإعدادات".into()), started: Some(at(14, 18)), folder: "~/src/jev-switch".into() };
     let steps = vec![
         route("Claude", "Sonnet 5.5", "feature change · 88% sure"),
-        Step::Read(Reading { files: 2, searches: 1, commands: 0, reading: 0, failed: 0 }),
+        Step::Read(Reading { files: 2, searches: 1, commands: 0, reading: 0, failed: 0, noun: Noun::File }),
         Step::Edit { path: "src/screens/Settings.svelte".into(), added: 14, removed: 2 },
         run("pnpm test --filter settings", exited(0, 1400)),
     ];
@@ -258,7 +332,7 @@ fn dark_mode(waiting: bool) -> Transcript {
     let tests = if waiting { CommandState::WaitingForYou } else { exited(0, 1400) };
     let steps = vec![
         route("Claude", "Sonnet 5.5", "feature change · 88% sure"),
-        Step::Read(Reading { files: 2, searches: 1, commands: 0, reading: 0, failed: 0 }),
+        Step::Read(Reading { files: 2, searches: 1, commands: 0, reading: 0, failed: 0, noun: Noun::File }),
         Step::Edit { path: "src/screens/Settings.svelte".into(), added: 14, removed: 2 },
         run("pnpm test --filter settings", tests),
     ];
@@ -432,7 +506,7 @@ fn pr_review(streaming: bool) -> Transcript {
             provider: "Codex".into(),
             model: "gpt-6.1-sol".into(),
             at: at(11, 24),
-            steps: vec![routed, Step::Read(Reading { files: 6, searches: 1, commands: 1, reading: 1, failed: 0 })],
+            steps: vec![routed, Step::Read(Reading { files: 6, searches: 1, commands: 1, reading: 1, failed: 0, noun: Noun::File })],
             body: String::new(),
             state: ReplyState::Streaming {
                 thought: Some("Checking whether the modal closes after onConfirmationRequired resolves…".into()),
@@ -448,7 +522,7 @@ fn pr_review(streaming: bool) -> Transcript {
             at: at(11, 27),
             steps: vec![
                 routed,
-                Step::Read(Reading { files: 9, searches: 1, commands: 1, reading: 0, failed: 0 }),
+                Step::Read(Reading { files: 9, searches: 1, commands: 1, reading: 0, failed: 0, noun: Noun::File }),
                 run("pnpm tsc --noEmit -p tsconfig.json", exited(2, 31_000)),
                 run("pnpm test owner-team", exited(0, 48_000)),
             ],
@@ -501,7 +575,9 @@ pub fn transcript(scenario: ChatScenario) -> Transcript {
         ChatScenario::Failed => dark_mode_failed(),
         ChatScenario::Approval | ChatScenario::ApprovalEdit => dark_mode(true),
         ChatScenario::Question => dark_mode_asking(),
-        ChatScenario::Limit => dark_mode(false),
+        ChatScenario::Limit => dark_mode_limit(),
+        ChatScenario::NoRoute => dark_mode_no_route(),
+        ChatScenario::SendError => dark_mode(false),
         ChatScenario::Stopped => dark_mode_stopped(),
         ChatScenario::ApprovalLong => dark_mode_long_command(),
         ChatScenario::Queued => dark_mode_running(true),
@@ -586,6 +662,7 @@ pub fn preview(scenario: ChatScenario) -> Preview {
         ChatScenario::DragOver => Preview::AttachDropping,
         ChatScenario::Pickers => Preview::Pickers,
         ChatScenario::Loading => Preview::Loading,
+        ChatScenario::SendError => Preview::SendError,
         ChatScenario::ManySessionsDrawer => Preview::SessionsDrawer,
         ChatScenario::AttachRefused => Preview::AttachRefused,
         ChatScenario::Rtl => Preview::Rtl,
@@ -672,6 +749,8 @@ pub struct DesignChat {
     asked: Rc<RefCell<Option<Question>>>,
     /// Claude is at its limit (the "limit" frame).
     limited: bool,
+    /// No provider can take the turn (the "no-route" frame).
+    no_route: bool,
     /// The long sessions list of "Many sessions".
     many: bool,
 }
@@ -679,7 +758,7 @@ pub struct DesignChat {
 impl DesignChat {
     /// The samples, drawing `scenario`.
     pub fn new(scenario: ChatScenario) -> Self {
-        Self { transcript: Rc::new(RefCell::new(Arc::new(transcript(scenario)))), preview: preview(scenario), folder: Rc::new(RefCell::new(PathBuf::from(SAMPLE_FOLDER))), archived: Rc::default(), pin: Rc::default(), asked: Rc::new(RefCell::new((scenario == ChatScenario::Question).then(linear_question))), limited: scenario == ChatScenario::Limit, many: matches!(scenario, ChatScenario::ManySessions | ChatScenario::ManySessionsDrawer) }
+        Self { transcript: Rc::new(RefCell::new(Arc::new(transcript(scenario)))), preview: preview(scenario), folder: Rc::new(RefCell::new(PathBuf::from(SAMPLE_FOLDER))), archived: Rc::default(), pin: Rc::default(), asked: Rc::new(RefCell::new((scenario == ChatScenario::Question).then(linear_question))), limited: scenario == ChatScenario::Limit, no_route: scenario == ChatScenario::NoRoute, many: matches!(scenario, ChatScenario::ManySessions | ChatScenario::ManySessionsDrawer) }
     }
 
     fn change(&self, edit: impl FnOnce(&mut Transcript)) {
@@ -743,9 +822,12 @@ impl Room for DesignChat {
     /// signed in.
     fn providers(&self) -> Vec<ProviderRoom> {
         let row = |name: &str, line: &str, used: Option<u8>| ProviderRoom { name: name.into(), line: line.into(), used };
+        // At its limit a row says when it is back, full.
+        let at_limit = |name: &str, line: &str, used: u8, hit: bool| if hit { row(name, "Limit · back at 4:10 PM", Some(100)) } else { row(name, line, Some(used)) };
+        let codex = |hit: bool| if hit { row("Codex", "Limit · back at 5:40 PM", Some(100)) } else { row("Codex", "Plus · 5-hour · 3h 40m", Some(31)) };
         vec![
-            row("Claude", "Max 5x · 5-hour · 2h 10m", Some(64)),
-            row("Codex", "Plus · 5-hour · 3h 40m", Some(31)),
+            at_limit("Claude", "Max 5x · 5-hour · 2h 10m", 64, self.limited || self.no_route),
+            codex(self.no_route),
             row("Antigravity", "Free · daily · to midnight", Some(18)),
             row("DeepSeek", "Not signed in", None),
             row("Grok", "Not signed in", None),
@@ -758,20 +840,26 @@ impl Room for DesignChat {
 
     /// The design's: Claude is back at 4:10 PM, Auto sends turns to Codex and Antigravity.
     fn limit(&self) -> Option<Banner> {
-        use jev_usage_core::ipc::HourCycle;
         use jev_usage_core::provider::ProviderKey;
-        use jev_usage_core::text::{LocalStamp, LocalTime};
-        use jev_usage_core::time::{UnixMillis, UnixSeconds};
-        /// The zone where it is always 4:10 PM on the sample's day.
-        struct FourTen;
-        impl LocalTime for FourTen {
-            fn local(&self, _: UnixSeconds) -> LocalStamp {
-                LocalStamp { year: 2026, month: 12, day: 10, weekday: 3, hour: 16, minute: 10 }
-            }
-        }
-        self.limited.then(|| {
-            let clock = Clock { now: UnixMillis(1_000_000), local: &FourTen, hour: HourCycle::H12 };
-            outcomes::at_limit(ProviderKey::Claude, Some(2_000), &[ProviderKey::Codex, ProviderKey::Antigravity], &clock)
+        self.limited.then(|| outcomes::at_limit(ProviderKey::Claude, Some(CLAUDE_BACK), &[ProviderKey::Codex, ProviderKey::Antigravity], &sample_clock()))
+    }
+
+    /// The design's card: Claude and Codex at their 5-hour limit, the others not set up.
+    fn no_route(&self) -> Option<NoRoute> {
+        use jev_usage_core::meter::WindowKind;
+        use jev_usage_core::provider::ProviderKey;
+        let limit = |back| Unready::AtLimit { window: WindowKind::FiveHour, resets_at: Some(back) };
+        self.no_route.then(|| {
+            outcomes::no_route(
+                &[
+                    (ProviderKey::Claude, limit(CLAUDE_BACK)),
+                    (ProviderKey::Codex, limit(CODEX_BACK)),
+                    (ProviderKey::Antigravity, Unready::NotSignedIn),
+                    (ProviderKey::DeepSeek, Unready::NoKey),
+                    (ProviderKey::Grok, Unready::NotInstalled),
+                ],
+                &sample_clock(),
+            )
         })
     }
 
