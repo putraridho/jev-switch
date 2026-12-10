@@ -120,6 +120,9 @@ pub enum Tone {
     Wait,
 }
 
+/// What a step waiting for your approval says.
+pub const WAITING_FOR_YOU: &str = "Waiting for you";
+
 /// A command the agent ran (a shell row).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Command {
@@ -155,7 +158,7 @@ impl Command {
     pub fn status(&self, narrow: bool) -> String {
         match self.state {
             CommandState::Running => "● running".to_owned(),
-            CommandState::WaitingForYou => "Waiting for you".to_owned(),
+            CommandState::WaitingForYou => WAITING_FOR_YOU.to_owned(),
             CommandState::Stopped => "■ stopped".to_owned(),
             CommandState::NotRun => "– not run".to_owned(),
             CommandState::Exited { code, took } => {
@@ -241,6 +244,16 @@ pub enum Step {
         /// Lines removed.
         removed: u32,
     },
+    /// An edit of a file waiting for your approval (its card is over the box).
+    EditWaiting {
+        /// The file.
+        path: Text,
+    },
+    /// A tool call waiting for your answer ("linear · create_issue").
+    ToolWaiting {
+        /// The server and the tool.
+        call: Text,
+    },
     /// Running a command.
     Run(Command),
     /// A provider ran out of plan part-way through; another took over.
@@ -259,7 +272,8 @@ impl Step {
         match self {
             Self::Route(_) => "Route",
             Self::Read(_) => "Read",
-            Self::Edit { .. } => "Edit",
+            Self::Edit { .. } | Self::EditWaiting { .. } => "Edit",
+            Self::ToolWaiting { .. } => "Tool",
             Self::Run(_) => "Run",
             Self::Failover { .. } => "Note",
         }
@@ -449,6 +463,11 @@ impl Reply {
     /// Whether any command of the reply failed.
     pub fn any_failed(&self) -> bool {
         self.steps.iter().any(|step| matches!(step, Step::Run(Command { state: CommandState::Exited { code, .. }, .. }) if *code != 0))
+    }
+
+    /// Whether a step waits for your approval (a command, or an edit).
+    pub fn is_waiting(&self) -> bool {
+        self.waiting_command().is_some() || self.steps.iter().any(|step| matches!(step, Step::EditWaiting { .. } | Step::ToolWaiting { .. }))
     }
 
     /// The command waiting for your approval, if any.
@@ -713,6 +732,14 @@ impl Transcript {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_reply_with_a_waiting_edit_or_tool_is_waiting() {
+        let mut reply = crate::infrastructure::fixture::transcript(crate::infrastructure::fixture::ChatScenario::ApprovalEdit).turns()[0].reply.clone().unwrap_or_else(|| unreachable!("the sample has a reply"));
+        assert!(reply.is_waiting() && reply.waiting_command().is_none());
+        reply.steps.pop();
+        assert!(!reply.is_waiting());
+    }
+
     use super::*;
 
     fn at(hour: u8, minute: u8) -> ClockTime {

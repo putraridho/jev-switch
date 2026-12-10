@@ -67,6 +67,8 @@ const CRITICAL_AT: u8 = 95;
 pub enum Overlay {
     /// The sessions drawer (compact, medium).
     Sessions,
+    /// The session search: a full-height sheet at compact, else the drawer.
+    Search,
     /// The usage sheet (compact) or the rail over the conversation (medium).
     Usage,
     /// The turn outline as a sheet under the top bar (medium, compact).
@@ -114,6 +116,11 @@ pub struct ChatScreen {
     parts: Option<Parts>,
     split: PanelSplit,
     overlay: Option<Overlay>,
+    /// The space above every row but the first ([`conversation::row_gap`]): a turn scrolled to
+    /// the top skips it.
+    row_gap: f32,
+    /// The window draws the drawers and sheets itself, above its header ([`Self::lifted`]).
+    lifted: bool,
     /// The sessions list sits in a column (wide+): searching focuses it instead of opening it.
     sessions_in_column: bool,
     turn_mode: TurnMode,
@@ -207,6 +214,8 @@ impl ChatScreen {
             parts: None,
             split,
             overlay: None,
+            row_gap: 0.0,
+            lifted: false,
             sessions_in_column: false,
             turn_mode: standing.mode,
             pin: standing.pin,
@@ -336,7 +345,9 @@ impl ChatScreen {
         let opened = frames::open(preview, composer, sessions, window, cx);
         self.preview_card = opened.approval;
         self.send_error = opened.send_error.map(outcomes::send_error);
-        self.overlay = if opened.sessions {
+        self.overlay = if opened.search {
+            Some(Overlay::Search)
+        } else if opened.sessions {
             Some(Overlay::Sessions)
         } else if opened.usage {
             Some(Overlay::Usage)
@@ -358,6 +369,8 @@ impl ChatScreen {
         }
         if preview == Preview::Pickers {
             // The popover rises from the Model chip, whose place is known after the first paint.
+            // The frames show Orchestrate on.
+            self.orchestrate = true;
             cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(std::time::Duration::from_millis(600)).await;
                 this.update_in(cx, |screen, window, cx| screen.open_models(window, cx)).ok();
@@ -384,11 +397,16 @@ impl ChatScreen {
         built.rows.get(..=ix).and_then(|rows| rows.iter().rev().find_map(|row| if let Row::Ask(n) = row { Some(*n) } else { None })).unwrap_or(0)
     }
 
+    /// Where row `ix` starts: its top, below the gap the rows leave above them.
+    fn row_start(&self, ix: usize) -> gpui::ListOffset {
+        gpui::ListOffset { item_ix: ix, offset_in_item: if ix == 0 { px(0.0) } else { px(self.row_gap) } }
+    }
+
     /// Scrolls the transcript so turn `turn`'s message sits at the top: 240 ms ease-out, at once
     /// with reduced motion.
     fn jump(&mut self, turn: usize, cx: &mut Context<Self>) {
         let Some(ix) = self.ask_row(turn) else { return };
-        let target = gpui::ListOffset { item_ix: ix, offset_in_item: px(0.0) };
+        let target = self.row_start(ix);
         let from = self.list.logical_scroll_top();
         let before = self.list.scroll_px_offset_for_scrollbar().y;
         self.list.scroll_to(target);
@@ -535,7 +553,7 @@ impl ChatScreen {
         let chip = self.parts.as_ref().and_then(|parts| parts.composer.read(cx).model_chip());
         let size = waffle::viewport(window);
         let chrome = match chip {
-            Some(chip) if f32::from(size.width) >= 520.0 => models::Chrome::Popover { right: f32::from(size.width) - waffle::unzoomed(f32::from(chip.right())), bottom: f32::from(size.height) - waffle::unzoomed(f32::from(chip.top())) + 8.0 },
+            Some(chip) if f32::from(size.width) >= 520.0 => models::Chrome::Popover { right: self.layout_in(window).model_popover_right(), bottom: f32::from(size.height) - waffle::unzoomed(f32::from(chip.top())) + 8.0 },
             _ => models::Chrome::Sheet,
         };
         let (rows, mode, orchestrate, theme) = (self.model_rows(), self.turn_mode, self.orchestrate, self.mode);
@@ -708,7 +726,7 @@ impl ChatScreen {
                 panel.update(cx, |panel, cx| panel.focus_search(window, cx));
             }
         } else {
-            self.show(Some(Overlay::Sessions), cx);
+            self.show(Some(Overlay::Search), cx);
         }
     }
 
@@ -1125,10 +1143,11 @@ impl ChatScreen {
 
     /// The conversation: head, turns and bottom in the reading column, centred.
     fn conversation(&mut self, composer: &Entity<Composer>, layout: &ChatLayout, t: &Waffle, cx: &mut Context<Self>) -> Div {
+        self.row_gap = conversation::row_gap(layout);
         let (model, rows) = self.conversation_model(layout.measure < NARROW_UNDER);
         if let Some(turn) = self.scroll_to_turn.take() {
             if let Some(ix) = self.ask_row(turn) {
-                self.list.scroll_to(gpui::ListOffset { item_ix: ix, offset_in_item: px(0.0) });
+                self.list.scroll_to(self.row_start(ix));
             }
         }
         let following = self.list.is_following_tail();
@@ -1179,7 +1198,7 @@ impl ChatScreen {
                         screen.refresh(cx);
                     })),
             )
-            .child(slot("chat-icon-search").child(search_glyph(t)).on_click(cx.listener(|screen, _, _, cx| screen.show(Some(Overlay::Sessions), cx))))
+            .child(slot("chat-icon-search").child(search_glyph(t)).on_click(cx.listener(|screen, _, _, cx| screen.show(Some(Overlay::Search), cx))))
     }
 
     /// The rail's column: padding 28 24 (14 short), its sections 28 apart (16 short).
@@ -1207,6 +1226,44 @@ impl ChatScreen {
             .when(more > 0, |s| s.child(div().text_size(px(10.0)).line_height(px(13.0)).text_color(t.faint).child(format!("+{more}"))))
     }
 
+    /// The window draws the screen's drawers and sheets above its own header, from
+    /// [`Self::lifted`]; until it says so the screen draws them over itself.
+    pub fn lift(&mut self) {
+        self.lifted = true;
+    }
+
+    /// The screen's layout at the window's size.
+    fn layout_in(&self, window: &Window) -> ChatLayout {
+        let size = waffle::viewport(window);
+        self.split.layout(Viewport::new(f32::from(size.width), f32::from(size.height)))
+    }
+
+    /// Whether the open drawer or sheet goes to the window's layer: under the wide classes they
+    /// cover the window's header, as the design draws them.
+    fn lifts_overlay(&self, layout: &ChatLayout) -> bool {
+        self.lifted && matches!(self.overlay, Some(Overlay::Sessions | Overlay::Search | Overlay::Usage)) && layout.class < waffle::fluid::Class::Wide
+    }
+
+    /// What the screen asks the window to draw above its header: the open drawer or sheet (the
+    /// sessions drawer, the usage sheet or rail overlay), then the folder picker and model
+    /// picker when they are sheets. Each draws itself full window; the window only stacks them.
+    pub fn lifted(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut layer = Vec::new();
+        if !self.lifted {
+            return layer;
+        }
+        let layout = self.layout_in(window);
+        let t = Waffle::for_window(self.mode, window);
+        if self.lifts_overlay(&layout) {
+            if let Some(sessions) = self.parts.as_ref().map(|parts| parts.sessions.clone()) {
+                layer.extend(self.overlay(&sessions, &layout, &t, window, cx));
+            }
+        }
+        layer.extend(self.folder.iter().filter(|folder| folder.read(cx).on_sheet()).map(|folder| folder.clone().into_any_element()));
+        layer.extend(self.models.iter().filter(|menu| menu.read(cx).on_sheet()).map(|menu| menu.clone().into_any_element()));
+        layer
+    }
+
     /// What is open over the screen, if anything.
     fn overlay(&self, sessions: &Entity<SessionsPanel>, layout: &ChatLayout, t: &Waffle, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let close: super::split::Close = {
@@ -1216,11 +1273,11 @@ impl ChatScreen {
             })
         };
         match self.overlay? {
-            Overlay::Sessions => Some(sessions.clone().into_any_element()),
+            Overlay::Sessions | Overlay::Search => Some(sessions.clone().into_any_element()),
             Overlay::Turns => Some(outline_sheet(self.outline_sheet.clone(), if layout.compact() { layout.header } else { 0.0 }, Rc::clone(&close), t)),
-            Overlay::Usage if layout.compact() => Some(usage_sheet(&self.summary, Some(self.routing_block(true, "sheet-routing", t, window, cx)), self.branch_block(t, cx), layout, close, t).into_any_element()),
+            Overlay::Usage if layout.compact() => Some(usage_sheet(&self.summary, Some(self.routing_block(layout.short, "sheet-routing", t, window, cx)), self.branch_block(t, cx), layout, close, t).into_any_element()),
             Overlay::Usage => {
-                let body = div().flex().flex_col().gap(px(28.0)).children(usage_sections(&self.summary, layout.rail_waffle(), Some(self.routing_block(layout.short, "overlay-routing", t, window, cx)), self.branch_block(t, cx), self.turn_block(layout.short, t, window, cx), t));
+                let body = div().flex().flex_col().gap(px(24.0)).children(usage_sections(&self.summary, layout.overlay_waffle(), Some(self.routing_block(layout.short, "overlay-routing", t, window, cx)), self.branch_block(t, cx), self.turn_block(layout.short, t, window, cx), t));
                 let sheet = super::notices::overlay_sheet("This session", (layout.width - 56.0).min(340.0), body, t);
                 Some(div().id("chat-rail-overlay").absolute().inset_0().child(sheet).on_click(move |_, window, cx| close(window, cx)).into_any_element())
             }
@@ -1255,8 +1312,7 @@ impl Focusable for ChatScreen {
 impl Render for ChatScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Waffle::for_window(self.mode, window);
-        let size = waffle::viewport(window);
-        let layout = self.split.layout(Viewport::new(f32::from(size.width), f32::from(size.height)));
+        let layout = self.layout_in(window);
         // Each component hears about a change of its own model only.
         let (composer, sessions) = self.parts(window, cx);
         if let Some(text) = self.opened_draft.take() {
@@ -1268,6 +1324,7 @@ impl Render for ChatScreen {
         }
         let chrome = match (layout.sessions, self.overlay) {
             (Sessions::Column(width), _) => Chrome::Column { width, short: layout.short },
+            (_, Some(Overlay::Search)) if layout.compact() => Chrome::Sheet,
             _ => Chrome::Drawer { width: drawer_width(layout.width, layout.compact()) },
         };
         sessions.update(cx, |panel, cx| panel.set_chrome(chrome, cx));
@@ -1290,11 +1347,11 @@ impl Render for ChatScreen {
         }
         // An open drawer takes typing into its search; a closed one gives focus back.
         match (self.overlay, self.drawer_focused) {
-            (Some(Overlay::Sessions), false) => {
+            (Some(Overlay::Sessions | Overlay::Search), false) => {
                 window.focus(&sessions.focus_handle(cx), cx);
                 self.drawer_focused = true;
             }
-            (Some(Overlay::Sessions), true) => {}
+            (Some(Overlay::Sessions | Overlay::Search), true) => {}
             (_, true) => {
                 self.drawer_focused = false;
                 window.focus(&composer.focus_handle(cx), cx);
@@ -1303,7 +1360,7 @@ impl Render for ChatScreen {
         }
         let veil = dragging.then(|| div().absolute().top_0().left_0().right_0().bottom(px(if layout.compact() { 120.0 } else { 144.0 })).child(drop_veil(&Limits::DEFAULT, &t)));
         let conversation = self.conversation(&composer, &layout, &t, cx).relative().children(veil).into_any_element();
-        let overlay = self.overlay(&sessions, &layout, &t, window, cx);
+        let overlay = if self.lifts_overlay(&layout) { None } else { self.overlay(&sessions, &layout, &t, window, cx) };
         let sessions = match layout.sessions {
             Sessions::Column(_) => Some(sessions.into_any_element()),
             Sessions::Icons => Some(self.icon_column(&layout, &t, cx).into_any_element()),
@@ -1366,7 +1423,7 @@ impl Render for ChatScreen {
             .when(layout.compact(), |s| s.child(self.top_bar(&layout, &t, cx)))
             .child(row)
             .children(overlay)
-            .children(self.folder.clone())
-            .children(self.models.clone())
+            .children(self.folder.clone().filter(|folder| !(self.lifted && folder.read(cx).on_sheet())))
+            .children(self.models.clone().filter(|menu| !(self.lifted && menu.read(cx).on_sheet())))
     }
 }

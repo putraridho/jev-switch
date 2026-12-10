@@ -1061,7 +1061,7 @@ pub fn routing(id: &'static str, model: &RoutingModel, look: Look, height: f32, 
     }
     let status = words::status(model, look != Look::Off)
         .map(|(text, alert)| div().text_size(px(11.0)).text_color(if alert { t.alert } else { t.muted }).child(SharedString::from(text)));
-    let head = div().flex().justify_between().items_baseline().gap(px(8.0)).child(label).children(status);
+    let head = div().flex().line_height(px(16.0)).justify_between().items_baseline().gap(px(8.0)).child(label).children(status);
     let mut block = div().flex().flex_col().gap(px(8.0)).child(head);
     if look != Look::Off {
         let holder = window.use_keyed_state(id, cx, |_, _| None::<Entity<RoutingStage>>);

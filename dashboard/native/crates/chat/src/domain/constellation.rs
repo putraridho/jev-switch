@@ -116,14 +116,14 @@ impl TurnShape {
         let mut phases = Vec::new();
         for step in &reply.steps {
             match step {
-                Step::Route(_) | Step::Failover { .. } => {}
+                Step::Route(_) | Step::Failover { .. } | Step::ToolWaiting { .. } => {}
                 Step::Read(reading) => {
                     read += reading.files;
                     searched += reading.searches;
                     ran += reading.commands;
                     phases.push(Phase { name: reading_name(reading).into(), marks: reading_marks(reading, live) });
                 }
-                Step::Edit { path, .. } => {
+                Step::Edit { path, .. } | Step::EditWaiting { path } => {
                     edited += 1;
                     let file = path.rsplit('/').next().unwrap_or(path);
                     phases.push(Phase { name: format!("Editing {}", short(file)).into(), marks: vec![Mark { family: Family::Write, steps: 1 }] });

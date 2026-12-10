@@ -292,7 +292,7 @@ impl ConversationModel {
             .collect();
         let thinking = transcript.live().and_then(|turn| turn.reply.as_ref()).and_then(|reply| match &reply.state {
             // A command waiting for you shows on its row; nothing is thinking.
-            ReplyState::Streaming { .. } if reply.waiting_command().is_some() => None,
+            ReplyState::Streaming { .. } if reply.is_waiting() => None,
             ReplyState::Streaming { thought, elapsed: took } => Some(ThinkingModel {
                 thought: thought.as_deref().map(|t| SharedString::from(t.to_owned())).unwrap_or_default(),
                 elapsed: elapsed(*took).into(),
@@ -357,6 +357,22 @@ fn reply_model(reply: &Reply, narrow: bool, h24: bool, ready: &[&str], no_route:
                 meta: None,
                 status: None,
                 lines: Some((*added, *removed)),
+            },
+            Step::EditWaiting { path } => StepModel::Row {
+                verb: step.verb(),
+                detail: path.to_string().into(),
+                path: true,
+                meta: None,
+                status: Some((crate::domain::transcript::WAITING_FOR_YOU.into(), Tone::Wait)),
+                lines: None,
+            },
+            Step::ToolWaiting { call } => StepModel::Row {
+                verb: step.verb(),
+                detail: call.to_string().into(),
+                path: false,
+                meta: None,
+                status: Some((crate::domain::transcript::WAITING_FOR_YOU.into(), Tone::Wait)),
+                lines: None,
             },
             Step::Failover { note, .. } => StepModel::Note(note.to_string().into()),
             Step::Run(command) => StepModel::Shell { line: command.line.to_string().into(), status: command.status(narrow).into(), tone: command.tone() },
@@ -536,7 +552,9 @@ fn reply(turn: &TurnModel, reply: &ReplyModel, view: &View, layout: &ChatLayout,
                     .child(serif(reply.provider.clone(), 28.0, 30.0))
                     .child(tracked(&reply.tag, 11.0, 0.6, t.muted)),
             )
-            .child(content.gap(px(10.0)))
+            // The design's 328 px measure holds a few characters more than this renderer's glyphs
+            // do, so the line breaks come out the same.
+            .child(content.gap(px(10.0)).when(layout.compact(), |c| c.mr(px(-4.0))))
     }
 }
 
@@ -561,12 +579,21 @@ fn row(model: &ConversationModel, row: Row, gap: f32, view: &View, layout: &Chat
     div().pt(px(gap)).children(drawn)
 }
 
+/// How far apart the turns are: 24, or 20 compact.
+pub fn row_gap(layout: &ChatLayout) -> f32 {
+    if layout.compact() {
+        20.0
+    } else {
+        24.0
+    }
+}
+
 /// The turns, oldest first, 24 apart (20 compact), in a virtual list held to the bottom:
 /// the newest at the bottom, scrolling up through the rest under a 40 px fade. Only the rows
 /// on screen are laid out. `list` is the screen's list state, reset with the model's rows.
 pub fn turns(model: &Rc<ConversationModel>, rows: &Rc<[Row]>, list: &gpui::ListState, view: &View, layout: &ChatLayout, t: &Waffle) -> Div {
     let compact = layout.compact();
-    let gap = if compact { 20.0 } else { 24.0 };
+    let gap = row_gap(layout);
     let (model, rows, l, theme, view) = (Rc::clone(model), Rc::clone(rows), *layout, *t, view.clone());
     let items = gpui::list(list.clone(), move |ix, window, _| {
         let at = rows.get(ix).copied().unwrap_or(Row::Thinking);

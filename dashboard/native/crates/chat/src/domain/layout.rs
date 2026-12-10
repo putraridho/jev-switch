@@ -326,6 +326,23 @@ impl ChatLayout {
         40.0
     }
 
+    /// The rail overlay's waffles (medium): 44 px, as in the design.
+    pub fn overlay_waffle(&self) -> f32 {
+        44.0
+    }
+
+    /// How far the model popover's right edge sits from the window's right edge: 60 px in from
+    /// the composer's right edge, as the design places it.
+    pub fn model_popover_right(&self) -> f32 {
+        let left = match self.sessions {
+            Sessions::Column(width) => width,
+            Sessions::Icons => ICON_COLUMN,
+            Sessions::Drawer(_) => 0.0,
+        };
+        let right_panels = (self.width - left - self.conversation).max(0.0);
+        right_panels + (self.conversation - self.column) / 2.0 + 60.0
+    }
+
     /// The rail's waffle size: 36 when short, else 48.
     pub fn rail_waffle(&self) -> f32 {
         if self.short {
@@ -369,6 +386,15 @@ mod tests {
             assert_eq!((l.class, l.sessions, l.rail), (class, sessions, rail), "{w}×{h} panels");
             assert_eq!((l.pad, l.column, l.gutter(), l.toolbar, l.title), (pad, column, gutter, toolbar, title), "{w}×{h} conversation");
         }
+    }
+
+    #[test]
+    fn the_model_popover_sits_60_in_from_the_composer() {
+        // 1024 wide: icons 48, rail 280 (the right panels) and a 696 panel under the 760 cap.
+        let l = at(1024.0, 800.0);
+        let composer_right_from_window = l.width - match l.sessions { Sessions::Column(w) => w, _ => ICON_COLUMN } - l.conversation;
+        assert!((l.model_popover_right() - (composer_right_from_window + (l.conversation - l.column) / 2.0 + 60.0)).abs() < 0.01);
+        assert!(l.model_popover_right() > 60.0);
     }
 
     #[test]

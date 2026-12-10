@@ -80,10 +80,10 @@ impl Mode {
     /// What it lets a turn do, beside the modes at full width.
     pub fn help(self) -> &'static str {
         match self {
-            Self::Ask => "Edits and commands ask",
+            Self::Ask => "Asks before edits and commands",
             Self::Edit => "Edits apply, commands ask",
-            Self::Plan => "Plans first, changes nothing",
-            Self::Auto => "Edits apply, commands run",
+            Self::Plan => "Read only",
+            Self::Auto => "Runs unattended",
         }
     }
 }

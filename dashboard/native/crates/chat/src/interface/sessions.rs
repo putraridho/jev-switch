@@ -908,6 +908,11 @@ impl FolderPickerView {
         view
     }
 
+    /// Whether it is the sheet (compact), which covers the window.
+    pub fn on_sheet(&self) -> bool {
+        matches!(self.chrome, FolderChrome::Sheet { .. })
+    }
+
     /// Frames the picker.
     pub fn set_chrome(&mut self, chrome: FolderChrome, cx: &mut Context<Self>) {
         if self.chrome != chrome {

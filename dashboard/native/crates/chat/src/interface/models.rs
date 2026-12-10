@@ -23,6 +23,9 @@ use crate::application::ports::Mode;
 use crate::domain::composer::ORCHESTRATE;
 use crate::domain::pick::{self, Kind, Pin, Row, CAPTION, SET_UP};
 
+/// A row of the picker sheet: the design draws it 47 px tall (name over help, 4 px above and below).
+const SHEET_ROW: f32 = 47.0;
+
 /// The line the design's rows inherit where they set none.
 const NORMAL_LINE: f32 = 1.5;
 /// The popover's width.
@@ -107,6 +110,11 @@ impl ModelMenu {
         }
     }
 
+    /// Whether it is the sheet (compact), which covers the window.
+    pub fn on_sheet(&self) -> bool {
+        matches!(self.chrome, Chrome::Sheet)
+    }
+
     /// Frames it.
     pub fn set_chrome(&mut self, chrome: Chrome, cx: &mut Context<Self>) {
         if self.chrome != chrome {
@@ -177,7 +185,7 @@ impl ModelMenu {
             .flex_none()
             .items_center()
             .gap(px(12.0))
-            .min_h(px(if sheet { 44.0 } else if model { 28.0 } else { 36.0 }))
+            .min_h(px(if sheet { SHEET_ROW } else if model { 28.0 } else { 36.0 }))
             .px(px(10.0))
             .when(model, |d| d.pl(px(26.0)))
             .py(px(4.0))
@@ -233,7 +241,7 @@ impl ModelMenu {
                 .flex()
                 .items_center()
                 .gap(px(12.0))
-                .min_h(px(44.0))
+                .min_h(px(SHEET_ROW))
                 .px(px(10.0))
                 .py(px(4.0))
                 .rounded(px(6.0))
@@ -258,8 +266,9 @@ impl ModelMenu {
         }))
     }
 
-    fn caption(text: &str, t: &Waffle) -> Div {
-        div().px(px(10.0)).pt(px(4.0)).pb(px(4.0)).child(tracked(text, 12.0, 0.6, t.faint))
+    fn caption(text: &str, sheet: bool, t: &Waffle) -> Div {
+        // The popover indents it with the rows; the sheet's caption sits at the sheet's edge.
+        div().when(!sheet, |d| d.px(px(10.0)).py(px(4.0))).child(tracked(text, 12.0, 0.6, t.faint))
     }
 
     /// The rows, from Auto to the last model.
@@ -279,9 +288,11 @@ impl Render for ModelMenu {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(4.0))
-                .when(sheet, |d| d.child(Self::caption(MODE_CAPTION, &t)).child(view.modes(&t, cx)))
-                .child(Self::caption(CAPTION, &t).mt(px(if sheet { 8.0 } else { 0.0 })))
+                .gap(px(if sheet { 6.0 } else { 4.0 }))
+                // The sheet panel pads 8 and 16; the design's picker sheet 16 and 20.
+                .when(sheet, |d| d.px(px(8.0)).pb(px(4.0)))
+                .when(sheet, |d| d.child(Self::caption(MODE_CAPTION, true, &t)).child(view.modes(&t, cx)))
+                .child(Self::caption(CAPTION, sheet, &t).mt(px(if sheet { 8.0 } else { 0.0 })))
                 .child(view.list(sheet, &t, cx))
                 .child(view.orchestrate_row(&t, cx))
         };

@@ -40,7 +40,11 @@ pub fn branch_block(state: &BlockState, open: OnOpen, t: &Waffle) -> Option<AnyE
 fn branch_card(branch: &Branch, open: OnOpen, t: &Waffle) -> Div {
     let line = match branch.line() {
         BlockLine::Counts(counts) => div().flex().gap(px(14.0)).children(counts.into_iter().map(|count| {
-            div().flex().gap(px(4.0)).child(div().text_color(t.ink).child(count.n.to_string())).child(count.what)
+            // One run of text, so a narrow rail wraps each count inside itself ("1 commit not / pushed").
+            let n = count.n.to_string();
+            let words = format!("{n} {}", count.what);
+            let ink = gpui::HighlightStyle { color: Some(t.ink), ..Default::default() };
+            div().flex_shrink(1.0).min_w_0().child(gpui::StyledText::new(words).with_highlights([(0..n.len(), ink)]))
         })),
         BlockLine::Text(text) => div().child(text),
     };

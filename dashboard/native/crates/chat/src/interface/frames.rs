@@ -37,6 +37,8 @@ const SEARCH: &str = "dark";
 pub struct Opened {
     /// The sessions drawer is open.
     pub sessions: bool,
+    /// The session search is open (a sheet at compact, else the drawer).
+    pub search: bool,
     /// The usage sheet is open.
     pub usage: bool,
     /// The working-folder picker is open.
@@ -81,7 +83,7 @@ pub fn open<V: 'static>(
         Preview::ApprovalLong => opened.approval = Some(samples::long_command(Instant::now())),
         Preview::SessionsDrawer => opened.sessions = true,
         Preview::SessionSearch => {
-            opened.sessions = true;
+            opened.search = true;
             sessions.update(cx, |panel, cx| panel.search(SEARCH, window, cx));
         }
         Preview::FolderPicker => opened.folder = true,

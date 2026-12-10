@@ -273,6 +273,18 @@ fn dark_mode_stopped() -> Transcript {
     Transcript::with_turns(head, vec![turn])
 }
 
+/// The dark-mode turn waiting for you to approve its edit: the edit row waits, no command yet.
+fn dark_mode_edit_waiting() -> Transcript {
+    let transcript = dark_mode(true);
+    let head = transcript.head().clone();
+    let mut turn = transcript.turns()[0].clone();
+    if let Some(reply) = turn.reply.as_mut() {
+        reply.steps.truncate(3);
+        reply.steps[2] = Step::EditWaiting { path: "src/screens/Settings.svelte".into() };
+    }
+    Transcript::with_turns(head, vec![turn])
+}
+
 /// The dark-mode turn waiting to run a long command outside the working folder.
 fn dark_mode_long_command() -> Transcript {
     let transcript = dark_mode(true);
@@ -361,6 +373,7 @@ fn dark_mode_asking() -> Transcript {
     let mut turn = transcript.turns()[0].clone();
     if let Some(reply) = turn.reply.as_mut() {
         reply.steps.truncate(2);
+        reply.steps.push(Step::ToolWaiting { call: "linear · create_issue".into() });
     }
     Transcript::with_turns(head, vec![turn])
 }
@@ -573,7 +586,8 @@ pub fn transcript(scenario: ChatScenario) -> Transcript {
     match scenario {
         ChatScenario::Conversation => dark_mode(false),
         ChatScenario::Failed => dark_mode_failed(),
-        ChatScenario::Approval | ChatScenario::ApprovalEdit => dark_mode(true),
+        ChatScenario::Approval => dark_mode(true),
+        ChatScenario::ApprovalEdit => dark_mode_edit_waiting(),
         ChatScenario::Question => dark_mode_asking(),
         ChatScenario::Limit => dark_mode_limit(),
         ChatScenario::NoRoute => dark_mode_no_route(),

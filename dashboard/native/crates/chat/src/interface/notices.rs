@@ -324,6 +324,7 @@ pub fn overlay_sheet(title: impl Into<SharedString>, width: f32, body: impl Into
             .bg(t.paper)
             .border_l_w(1.0)
             .border_color(t.rule)
+            .shadow(vec![gpui::BoxShadow { color: t.sheet, offset: gpui::point(px(-8.0), px(0.0)), blur_radius: px(32.0), spread_radius: px(0.0), inset: false }])
             .flex()
             .flex_col()
             .gap(px(24.0))

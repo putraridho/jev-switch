@@ -76,6 +76,10 @@ impl Shell {
         layers.visit(section.active(false));
         // Every window follows the saved zoom, from its first frame.
         crate::zoom::adopt(window, crate::window::ports(cx).feed.settings().zoom_pct);
+        // Chat's drawers and sheets cover the header: the shell draws them (`Self::lifted`), so
+        // it draws again whenever Chat changes what is open.
+        chat.update(cx, |chat, _| chat.lift());
+        cx.observe(&chat, |_, _, cx| cx.notify()).detach();
         let toasts = waffle::toast::stack(mode, cx);
         let mut shell = Self { section, agents, usage, settings, chat, mode, focus: cx.focus_handle(), layers, changes: None, toasts };
         shell.greet_first(cx);
@@ -115,6 +119,15 @@ impl Shell {
         self.changes = None;
         self.focus_page(window, cx);
         cx.notify();
+    }
+
+    /// What the page on screen asks to draw above the header: a drawer or sheet that covers
+    /// the whole window. One layer for every page; a page that has such surfaces adds an arm.
+    fn lifted(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+        match self.section {
+            Section::Chat if self.changes.is_none() => self.chat.update(cx, |chat, cx| chat.lifted(window, cx)),
+            _ => Vec::new(),
+        }
     }
 
     /// Moves the keyboard focus into the page on screen.
@@ -296,6 +309,7 @@ impl Render for Shell {
         // The branch views (rail block, peek link, sheet) poll git only while one is on screen.
         changes::interface::watch::set_visible(cx, self.changes.is_some() || matches!(self.section, Section::Chat | Section::Monitor));
         let header = self.header(&t, window, cx);
+        let lifted = self.lifted(window, cx);
         let body = match self.section {
             Section::Monitor => self.agents.clone().into_any_element(),
             Section::Chat => self.chat.clone().into_any_element(),
@@ -325,6 +339,7 @@ impl Render for Shell {
                 Some(sheet) => div().relative().flex().flex_col().flex_1().min_h_0().child(div().size_full().child(sheet)).into_any_element(),
                 None => body,
             })
+            .children(lifted)
             .children(self.layers.views())
             .child(self.toasts.clone())
     }

@@ -458,7 +458,7 @@ pub fn approval_card<V: 'static>(
     }
     body = body.child(actions);
     if card.explain_focus {
-        body = body.child(div().text_size(px(11.0)).text_color(c.muted).child(card.focus_note()));
+        body = body.child(div().text_size(px(11.0)).line_height(px(16.5)).text_color(c.muted).child(card.focus_note()));
     }
     match focus {
         Some(handle) => {

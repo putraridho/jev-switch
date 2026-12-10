@@ -1,5 +1,5 @@
-//! Zoom (Mod +, Mod −, Mod 0): the steps, the saved setting both the Svelte app and Settings ›
-//! Appearance use (`zoom_pct`), and the windows following it.
+//! Zoom (Mod +, Mod −, Mod 0): the steps, the saved setting Settings ›
+//! Appearance uses (`zoom_pct`), and the windows following it.
 
 use std::rc::Rc;
 
