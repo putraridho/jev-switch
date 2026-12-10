@@ -3,6 +3,7 @@
 //! answer reaches the turn first settles it. Pure: the files it travels in are an adapter's.
 
 use jev_approval::domain::always_plan::Offer;
+use jev_approval::domain::mode::Mode;
 use jev_approval::domain::permission_request::{Decision, PermissionRequest};
 use jev_approval::domain::question::{Answer as QuestionAnswer, QuestionRequest};
 
@@ -32,8 +33,10 @@ pub struct AskedQuestion {
 /// What is asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AskKind {
-    /// A tool call waits for approval. `always` is what "always" would save, when it is offered.
-    Approval { tool: String, summary: String, why: Option<String>, always: Option<String> },
+    /// A tool call waits for approval in `mode`. `blocked_path` is the path outside the allowed
+    /// folders that made it ask, when the CLI said; `always` is what "always" would save, when
+    /// it is offered.
+    Approval { tool: String, summary: String, mode: Mode, blocked_path: Option<String>, always: Option<String> },
     /// The model asks one or more questions (Claude's `AskUserQuestion`).
     Questions(Vec<AskedQuestion>),
 }
@@ -48,11 +51,10 @@ pub struct OpenAsk {
 }
 
 impl OpenAsk {
-    /// The approval for `req`, offering "always" only when the engine offers it.
-    pub fn approval(id: AskId, req: &PermissionRequest, offer: &Offer, asked_ms: u64) -> Self {
-        let why = req.blocked_path.as_ref().map(|p| format!("It needs {p}, outside the allowed folders."));
+    /// The approval for `req`, asked in `mode`, offering "always" only when the engine offers it.
+    pub fn approval(id: AskId, req: &PermissionRequest, offer: &Offer, mode: Mode, asked_ms: u64) -> Self {
         let always = offer.as_ref().ok().map(|a| a.label()).filter(|l| !l.is_empty());
-        Self { id, kind: AskKind::Approval { tool: req.tool.clone(), summary: req.summary.clone(), why, always }, asked_ms }
+        Self { id, kind: AskKind::Approval { tool: req.tool.clone(), summary: req.summary.clone(), mode, blocked_path: req.blocked_path.clone(), always }, asked_ms }
     }
 
     /// The model's questions in `req`.
@@ -126,7 +128,7 @@ mod tests {
     use super::*;
 
     fn ask(always: Option<&str>) -> OpenAsk {
-        OpenAsk { id: AskId { pid: 7, n: 2 }, kind: AskKind::Approval { tool: "Bash".into(), summary: "rm -rf x".into(), why: None, always: always.map(str::to_string) }, asked_ms: 1 }
+        OpenAsk { id: AskId { pid: 7, n: 2 }, kind: AskKind::Approval { tool: "Bash".into(), summary: "rm -rf x".into(), mode: Mode::Ask, blocked_path: None, always: always.map(str::to_string) }, asked_ms: 1 }
     }
 
     #[test]

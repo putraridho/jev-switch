@@ -168,7 +168,7 @@ fn turn_ui(engine: &Engine, console: &Console) -> Box<dyn Ui> {
     match engine.state_dir() {
         Some(dir) if console.can_ask() => {
             let board = Arc::new(AskFiles::new(dir));
-            Box::new(RemoteAnswers::new(console.clone(), board, Arc::new(jev_shared::infrastructure::jsonl_log::now_ms), std::process::id()))
+            Box::new(RemoteAnswers::new(console.clone(), board, Arc::new(jev_shared::infrastructure::jsonl_log::now_ms), engine.mode(), std::process::id()))
         }
         _ => Box::new(console.clone()),
     }

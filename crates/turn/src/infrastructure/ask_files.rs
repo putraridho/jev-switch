@@ -37,8 +37,10 @@ enum WireKind {
     Approval {
         tool: String,
         summary: String,
+        /// `ask`, `edit`, `plan` or `auto`.
+        mode: String,
         #[serde(default)]
-        why: Option<String>,
+        blocked_path: Option<String>,
         #[serde(default)]
         always: Option<String>,
     },
@@ -87,7 +89,9 @@ struct WireSettled {
 
 fn to_wire(ask: &OpenAsk) -> WireAsk {
     let kind = match &ask.kind {
-        AskKind::Approval { tool, summary, why, always } => WireKind::Approval { tool: tool.clone(), summary: summary.clone(), why: why.clone(), always: always.clone() },
+        AskKind::Approval { tool, summary, mode, blocked_path, always } => {
+            WireKind::Approval { tool: tool.clone(), summary: summary.clone(), mode: mode.name().to_owned(), blocked_path: blocked_path.clone(), always: always.clone() }
+        }
         AskKind::Questions(qs) => WireKind::Questions { questions: qs.iter().map(|q| WireQuestion { text: q.text.clone(), choices: q.choices.clone(), multi: q.multi }).collect() },
     };
     WireAsk { v: VERSION, pid: ask.id.pid, n: ask.id.n, asked_ms: ask.asked_ms, kind }
@@ -192,7 +196,7 @@ mod tests {
     }
 
     fn ask() -> OpenAsk {
-        OpenAsk { id: AskId { pid: 4, n: 1 }, kind: AskKind::Approval { tool: "Bash".into(), summary: "rm -rf x".into(), why: None, always: Some("Bash(rm:*)".into()) }, asked_ms: 5 }
+        OpenAsk { id: AskId { pid: 4, n: 1 }, kind: AskKind::Approval { tool: "Bash".into(), summary: "rm -rf x".into(), mode: jev_approval::domain::mode::Mode::Auto, blocked_path: Some("/home/u/.local".into()), always: Some("Bash(rm:*)".into()) }, asked_ms: 5 }
     }
 
     #[test]
@@ -206,6 +210,8 @@ mod tests {
         assert_eq!(v["kind"], "approval");
         assert_eq!(v["summary"], "rm -rf x");
         assert_eq!(v["always"], "Bash(rm:*)");
+        assert_eq!(v["mode"], "auto");
+        assert_eq!(v["blocked_path"], "/home/u/.local");
         let q = OpenAsk { id: AskId { pid: 4, n: 2 }, kind: AskKind::Questions(vec![AskedQuestion { text: "Release?".into(), choices: vec!["Yes".into()], multi: false }]), asked_ms: 6 };
         assert!(board.post(&q));
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(state.join("asks/4-2.json")).unwrap()).unwrap();

@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use jev_approval::domain::always_plan::{Offer, Settled};
+use jev_approval::domain::mode::Mode;
 use jev_approval::domain::question::{Answer as QuestionAnswer, QuestionRequest};
 use jev_backend::{self as backend, Event, PermissionRequest};
 
@@ -28,6 +29,7 @@ pub struct RemoteAnswers<U: Ui + 'static> {
     inner: Arc<Mutex<U>>,
     board: Arc<dyn AskBoard>,
     clock: Clock,
+    mode: Mode,
     pid: u32,
     next: Arc<AtomicU64>,
     /// The approvals answered elsewhere and not yet settled on screen, by the CLI's id.
@@ -39,9 +41,9 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl<U: Ui + 'static> RemoteAnswers<U> {
-    /// Wraps `inner`; questions are numbered from 1 for this process (`pid`).
-    pub fn new(inner: U, board: Arc<dyn AskBoard>, clock: Clock, pid: u32) -> Self {
-        Self { inner: Arc::new(Mutex::new(inner)), board, clock, pid, next: Arc::new(AtomicU64::new(1)), elsewhere: Arc::default() }
+    /// Wraps `inner` for a turn in `mode`; questions are numbered from 1 for this process (`pid`).
+    pub fn new(inner: U, board: Arc<dyn AskBoard>, clock: Clock, mode: Mode, pid: u32) -> Self {
+        Self { inner: Arc::new(Mutex::new(inner)), board, clock, mode, pid, next: Arc::new(AtomicU64::new(1)), elsewhere: Arc::default() }
     }
 
     fn next_id(&self) -> AskId {
@@ -120,7 +122,7 @@ impl<U: Ui + 'static> Ui for RemoteAnswers<U> {
 
     fn ask_permission(&mut self, req: &PermissionRequest, offer: &Offer) -> Answer {
         let here = self.with(|u| u.ask_permission(req, offer));
-        let ask = OpenAsk::approval(self.next_id(), req, offer, (self.clock)());
+        let ask = OpenAsk::approval(self.next_id(), req, offer, self.mode, (self.clock)());
         if !self.board.post(&ask) {
             return here;
         }
@@ -287,7 +289,7 @@ mod tests {
         let (tx, rx) = tokio::sync::oneshot::channel();
         let log = Arc::new(Mutex::new(Vec::new()));
         let term = Term { keys: Arc::new(Mutex::new(Some(rx))), log: Arc::clone(&log) };
-        (RemoteAnswers::new(term, board, Arc::new(|| 42), 9), tx, log)
+        (RemoteAnswers::new(term, board, Arc::new(|| 42), Mode::Auto, 9), tx, log)
     }
 
     fn no_offer() -> Offer {
@@ -303,7 +305,7 @@ mod tests {
         assert_eq!(posted.len(), 1);
         assert_eq!(posted[0].id, AskId { pid: 9, n: 1 });
         assert_eq!(posted[0].asked_ms, 42);
-        assert!(matches!(&posted[0].kind, AskKind::Approval { summary, always: None, .. } if summary == "rm -rf x"));
+        assert!(matches!(&posted[0].kind, AskKind::Approval { summary, always: None, mode: Mode::Auto, .. } if summary == "rm -rf x"));
         key.send(Some(Decision::Allow)).unwrap();
         assert_eq!(answer.await, Some(Decision::Allow));
         assert_eq!(*lock(&board.settled), vec![(AskId { pid: 9, n: 1 }, AnsweredBy::Terminal)]);
