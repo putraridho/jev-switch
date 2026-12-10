@@ -62,6 +62,9 @@ pub enum Event {
     PermissionRequest(PermissionRequest),
     /// A server asks the person for information, regardless of tool permission mode.
     ElicitationRequest(super::elicitation::ElicitationRequest),
+    /// The model asks the person questions (Claude's `AskUserQuestion`). Answered through the
+    /// [`Approver`]'s questioner like a permission request; it never reaches `on_event`.
+    QuestionRequest(jev_approval::domain::question::QuestionRequest),
     /// The CLI no longer needs the answer to a permission or elicitation request `id` (the turn was interrupted, a
     /// hook settled it, it timed out). [`run_turn_with`] drops the pending question, tells the
     /// [`Approver`] through its corresponding withdrawal callback and writes no answer; it never reaches

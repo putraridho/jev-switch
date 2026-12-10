@@ -24,7 +24,9 @@ use crate::input::vim;
 use crate::input::vim::{Outcome, Vim};
 
 mod dialogs;
+mod asking;
 mod elicitation;
+pub use asking::Asking;
 pub use elicitation::Elicitation;
 mod front;
 mod keys;
@@ -223,6 +225,8 @@ pub struct App {
     pub approval: Option<Approval>,
     pub confirm: Option<Confirm>,
     pub elicitation: Option<Elicitation>,
+    /// The model's questions (`AskUserQuestion`) waiting for answers.
+    pub asking: Option<Asking>,
     /// Messages typed during a turn, run after it in order.
     pub queue: VecDeque<String>,
     pub mode: Mode,
@@ -359,7 +363,8 @@ impl App {
     pub fn waiting_since(&self) -> Option<Instant> {
         let approval = self.approval.as_ref().map(Approval::shown_at);
         let question = self.elicitation.as_ref().map(elicitation::Elicitation::shown_at);
-        approval.or(question).or(self.confirm.as_ref().map(|c| c.shown_at))
+        let asking = self.asking.as_ref().map(Asking::shown_at);
+        approval.or(question).or(asking).or(self.confirm.as_ref().map(|c| c.shown_at))
     }
 
     /// Take the workers as read at `now`, noting when each became ready to review. Workers
@@ -384,6 +389,7 @@ impl App {
             approval: None,
             confirm: None,
             elicitation: None,
+            asking: None,
             queue: VecDeque::new(),
             mode,
             route,

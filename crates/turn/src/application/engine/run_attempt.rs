@@ -99,6 +99,7 @@ impl Engine {
             session_id: self.sessions.session_id(provider).map(String::from),
             mode: self.mode,
             trust_project_settings: hooks::trust::project_settings_trusted(&self.dir),
+            extra_dirs: self.remembered_rules.extra_directories(&self.dir),
         };
         let mut tools: Vec<String> = Vec::new();
         let mut steps: Vec<ToolStep> = Vec::new();

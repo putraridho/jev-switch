@@ -12,6 +12,7 @@ fn deepseek_request() -> TurnRequest {
         session_id: None,
         mode: Mode::Ask,
         trust_project_settings: false,
+        extra_dirs: vec![],
     }
 }
 

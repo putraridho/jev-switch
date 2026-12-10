@@ -2,7 +2,7 @@
 
 use tokio::process::Command;
 
-use super::{ClaudeBackend, SESSION_NOTE};
+use super::{ClaudeBackend, SESSION_NOTE, SESSION_NOTE_ASKING};
 use super::stream_input::sends_image_blocks;
 use crate::TurnRequest;
 
@@ -34,12 +34,19 @@ impl ClaudeBackend {
         }
         let sources = setting_sources(jev_approval::infrastructure::claude_settings_file::local_settings_trusted(&jev_shared::infrastructure::system_host::SystemHost, &req.dir), req.trust_project_settings);
         cmd.args(["--setting-sources", sources, "--permission-mode", req.mode.claude_flag()]);
+        if let Some(effort) = self.effort.filter(|_| self.provider == crate::ProviderId::Claude) {
+            cmd.args(["--effort", effort.name()]);
+        }
         if self.interactive || sends_image_blocks(self.provider, req) {
             cmd.args(["--input-format", "stream-json"]);
         }
         if self.interactive {
             cmd.arg("--replay-user-messages");
-            cmd.args(["--permission-prompt-tool", "stdio", "--disallowedTools", "AskUserQuestion", "--append-system-prompt", SESSION_NOTE]);
+            cmd.args(["--permission-prompt-tool", "stdio"]);
+            if !self.questions {
+                cmd.args(["--disallowedTools", "AskUserQuestion"]);
+            }
+            cmd.args(["--append-system-prompt", if self.questions { SESSION_NOTE_ASKING } else { SESSION_NOTE }]);
         }
         if req.mode != jev_approval::domain::mode::Mode::Plan {
             if let Some(config) = &self.mcp_config {

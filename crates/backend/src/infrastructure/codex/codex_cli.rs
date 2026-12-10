@@ -52,7 +52,7 @@ pub struct CodexBackend {
     network: bool,
     /// Let commands in the `workspace-write` sandbox write the repository's git folder, so
     /// `git add` and `git commit` work (`CODEX_GIT_WRITE`). Off by default: it also opens
-    /// `.git/hooks` and `.git/config`; see [`CodexBackend::git_write_overrides`].
+    /// `.git/hooks` and `.git/config`; see [`CodexBackend::writable_roots_overrides`].
     git_write: bool,
     /// Interior mutability because [`Backend::parse_line`] takes `&self`. It is reset by
     /// every `thread.started`, so use one backend per turn: two turns streaming through

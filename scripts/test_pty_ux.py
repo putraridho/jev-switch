@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # `python3 -I` d
 from pty_ux.harness import *  # noqa: F401,F403,E402  (parity.py imports the fakes from here)
 from pty_ux import startup, input_output, approvals, commands, screen, turn_input  # noqa: F401,E402  (they register the scenarios, in order)
 from pty_ux import session_commands, project_commands, info_commands  # noqa: F401,E402
+from pty_ux import ask_question  # noqa: F401,E402
 from pty_ux.runner import main  # noqa: E402
 
 if __name__ == "__main__":

@@ -1008,6 +1008,22 @@ use the default UI for forms with fields. Runs without an interactive UI cancel 
 The server must send an MCP elicitation request. An approval sent only to another app's
 window cannot appear here, and typing “I approve” after that app's timeout cannot answer it.
 
+#### Questions from the model
+
+On Claude, the model can ask you to choose with its `AskUserQuestion` tool (one to four
+questions, two to four options each). In the full-screen UI jev-code shows a card under the same
+amber rule as an approval, one question at a time, in the order asked: the header, the question,
+numbered options with their descriptions, and an **Other…** row that takes free text. For one
+choice press its number, or use ↑/↓ and Enter. For several, press Space (or a number) to toggle
+rows and Enter to send them; the labels and any Other text go back joined with `, `. Esc skips
+the questions (the model is told you declined) and Ctrl-C also stops the turn. Permission modes
+and saved rules never answer them, and the idle timeout does not run while a card waits.
+
+Where nobody can answer (the classic UI, `jev-acp`, the desktop app) a session still runs with
+`--disallowedTools AskUserQuestion`; `-p`, piped input and orchestration workers run plain
+`claude -p`, which has no host prompt to ask through. A request that still arrives is refused
+with a message saying no one is there to answer.
+
 #### Logs
 
 `JEV_CODE_LOG` (turn log, one row per attempt with the decision reason, Jev's

@@ -525,6 +525,7 @@ impl engine::Ui for DesktopChatUi {
             | engine::Event::ModelSwap(_)
             | engine::Event::PermissionRequest(_)
             | engine::Event::ElicitationRequest(_)
+            | engine::Event::QuestionRequest(_)
             | engine::Event::PermissionWithdrawn { .. } => {}
         }
     }

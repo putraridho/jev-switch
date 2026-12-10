@@ -10,6 +10,7 @@ mod command;
 mod mcp_config;
 mod permission_wire;
 mod elicitation;
+mod question_wire;
 mod stream_events;
 mod stream_input;
 
@@ -33,7 +34,9 @@ fn backend() -> ClaudeBackend {
         mcp_config: None,
         mcp_name: None,
         interactive: false,
+        questions: false,
         streaming: false,
+        effort: None,
     }
 }
 
@@ -46,6 +49,7 @@ fn req(session: Option<&str>) -> TurnRequest {
         session_id: session.map(String::from),
         mode: Default::default(),
         trust_project_settings: false,
+        extra_dirs: vec![],
     }
 }
 

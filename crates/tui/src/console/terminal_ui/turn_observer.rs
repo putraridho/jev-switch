@@ -142,6 +142,15 @@ impl Ui for Console {
         if let Some(front) = self.front() { front.send(FrontMsg::ElicitationGone); }
     }
 
+    fn ask_questions(&mut self, req: &jev_approval::domain::question::QuestionRequest) -> jev_turn::application::ports::QuestionReply {
+        self.put_questions(req)
+    }
+
+    fn questions_withdrawn(&mut self, _req: &jev_approval::domain::question::QuestionRequest) {
+        self.lock().asking = None;
+        if let Some(front) = self.front() { front.send(FrontMsg::QuestionsGone); }
+    }
+
     /// Stops the status line, prints the question and returns the wait for one key.
     fn ask_permission(&mut self, req: &PermissionRequest, offer: &Offer) -> Answer {
         self.ask_with_pager(req, offer, Arc::new(page_on_terminal))

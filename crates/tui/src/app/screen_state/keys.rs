@@ -14,6 +14,9 @@ impl App {
         if self.elicitation.as_ref().is_some_and(Elicitation::withdrawn) {
             self.elicitation = None;
         }
+        if self.asking.as_ref().is_some_and(Asking::withdrawn) {
+            self.asking = None;
+        }
         self.selection = None;
         if let Some(actions) = self.picker_key(&k) {
             return actions;
@@ -29,6 +32,9 @@ impl App {
         }
         if self.elicitation.is_some() {
             return self.elicitation_key(k, now);
+        }
+        if self.asking.is_some() {
+            return self.asking_key(k, now);
         }
         if self.confirm.is_some() {
             return self.confirm_key(k);

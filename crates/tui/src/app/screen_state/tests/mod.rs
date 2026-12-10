@@ -1,6 +1,7 @@
 use super::*;
 use std::path::Path;
 
+mod asking;
 mod dialogs;
 mod elicitation;
 mod ghost;

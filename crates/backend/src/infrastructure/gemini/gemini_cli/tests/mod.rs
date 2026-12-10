@@ -60,5 +60,6 @@ mod stream_events;
             session_id: session.map(String::from),
             mode: Default::default(),
             trust_project_settings: false,
+            extra_dirs: vec![],
         }
     }

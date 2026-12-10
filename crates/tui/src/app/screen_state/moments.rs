@@ -109,7 +109,7 @@ fn overlay(app: &App) -> &'static str {
 
 /// Which card or menu stands in the input's place.
 fn card(app: &App) -> &'static str {
-    if app.elicitation.is_some() {
+    if app.elicitation.is_some() || app.asking.is_some() {
         "question"
     } else if app.confirm.is_some() {
         "confirm"

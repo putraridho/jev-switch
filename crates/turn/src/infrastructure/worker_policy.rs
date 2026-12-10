@@ -70,7 +70,7 @@ impl WorkerPolicy for GuardedWorkers {
 
     fn request(&self, dir: &Path, model: &str, prompt: String, read_only: bool) -> TurnRequest {
         let mode = if read_only { Mode::Plan } else { Mode::default() };
-        TurnRequest { dir: dir.to_path_buf(), model: model.to_string(), prompt, images: vec![], session_id: None, mode, trust_project_settings: project_settings_trusted(dir) }
+        TurnRequest { dir: dir.to_path_buf(), model: model.to_string(), prompt, images: vec![], session_id: None, mode, trust_project_settings: project_settings_trusted(dir), extra_dirs: vec![] }
     }
 
     fn approver(&self, dir: &Path, read_only: bool) -> Arc<dyn Approver> {

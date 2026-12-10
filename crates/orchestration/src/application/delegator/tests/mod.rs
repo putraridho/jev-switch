@@ -309,7 +309,7 @@ impl WorkerPolicy for OpenPolicy {
 
     fn request(&self, dir: &Path, model: &str, prompt: String, read_only: bool) -> jev_backend::TurnRequest {
         let mode = if read_only { Mode::Plan } else { Mode::default() };
-        jev_backend::TurnRequest { dir: dir.to_path_buf(), model: model.to_string(), prompt, images: vec![], session_id: None, mode, trust_project_settings: false }
+        jev_backend::TurnRequest { dir: dir.to_path_buf(), model: model.to_string(), prompt, images: vec![], session_id: None, mode, trust_project_settings: false, extra_dirs: vec![] }
     }
 
     fn approver(&self, _dir: &Path, _read_only: bool) -> Arc<dyn jev_backend::Approver> {

@@ -103,11 +103,25 @@ fn every_run_turns_off_background_tasks_that_would_outlive_the_turn() {
 }
 
 #[test]
-fn effort_sets_the_thinking_budget_in_the_environment_once() {
+fn claude_gets_its_effort_as_a_flag_once_and_no_thinking_budget() {
     let mut b = backend();
     b.set_effort(crate::Effort::Low);
     b.set_effort(crate::Effort::High);
     let cmd = b.command(&req(None));
+    let a = args(&cmd);
+    assert_eq!(a.iter().filter(|x| *x == "--effort").count(), 1, "{a:?}");
+    assert!(a.windows(2).any(|w| w == ["--effort", "high"]), "{a:?}");
+    assert!(cmd.as_std().get_envs().all(|(k, _)| k != "MAX_THINKING_TOKENS"));
+    assert!(!args(&backend().command(&req(None))).iter().any(|x| x == "--effort"));
+}
+
+#[test]
+fn effort_sets_the_thinking_budget_in_the_environment_once_for_providers_without_the_flag() {
+    let mut b = ClaudeBackend { provider: ProviderId::DeepSeek, ..backend() };
+    b.set_effort(crate::Effort::Low);
+    b.set_effort(crate::Effort::High);
+    let cmd = b.command(&req(None));
+    assert!(!args(&cmd).iter().any(|x| x == "--effort"));
     let budgets: Vec<_> = cmd.as_std().get_envs().filter(|(k, _)| *k == "MAX_THINKING_TOKENS").collect();
     assert_eq!(budgets.len(), 1);
     assert_eq!(budgets[0].1.and_then(|v| v.to_str()), Some("31999"));
@@ -158,6 +172,26 @@ fn golden_deepseek_args() {
     let (head, body) = GOLDEN.split_once('\n').unwrap();
     assert_eq!(head, MASKED);
     assert_eq!(body, actual);
+}
+
+#[test]
+fn a_session_with_a_screen_for_questions_leaves_ask_user_question_on() {
+    let asking = backend().asking_questions();
+    let a = args(&asking.command(&req(None)));
+    assert!(asking.interactive());
+    assert!(!a.iter().any(|x| x == "--disallowedTools" || x == "AskUserQuestion"), "{a:?}");
+    assert!(a.windows(2).any(|w| w == ["--permission-prompt-tool", "stdio"]), "{a:?}");
+    assert_eq!(a.last().map(String::as_str), Some(SESSION_NOTE_ASKING));
+    assert!(SESSION_NOTE_ASKING.contains("AskUserQuestion") && !SESSION_NOTE.contains("AskUserQuestion"));
+}
+
+#[test]
+fn a_session_without_a_screen_for_questions_keeps_the_tool_off_and_a_plain_run_never_asks() {
+    let a = args(&session().command(&req(None)));
+    assert!(a.windows(2).any(|w| w == ["--disallowedTools", "AskUserQuestion"]), "{a:?}");
+    assert_eq!(a.last().map(String::as_str), Some(SESSION_NOTE));
+    let plain = args(&backend().command(&req(None)));
+    assert!(!plain.iter().any(|x| x == "--permission-prompt-tool" || x == SESSION_NOTE_ASKING), "{plain:?}");
 }
 
 #[test]

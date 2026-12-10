@@ -8,6 +8,7 @@ pub mod mode;
 pub mod permission_request;
 pub mod permission_rule;
 pub mod profile;
+pub mod question;
 pub mod refusal;
 pub mod review;
 pub mod rule_policy;

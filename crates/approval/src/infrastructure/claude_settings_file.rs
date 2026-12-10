@@ -252,6 +252,10 @@ impl crate::application::ports::RememberedRules for ClaudeSettingsFiles {
     fn save_always(&self, project: &Path, always: &Always) -> Result<bool, SettingsError> {
         save_always(project, always)
     }
+
+    fn extra_directories(&self, project: &Path) -> Vec<PathBuf> {
+        listing(project, None).directories.into_iter().map(PathBuf::from).collect()
+    }
 }
 
 impl crate::application::ports::PermissionsEditor for ClaudeSettingsFiles {

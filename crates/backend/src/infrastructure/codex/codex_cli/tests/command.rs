@@ -188,6 +188,17 @@ use super::*;
     }
 
     #[test]
+    fn added_folders_are_writable_roots_on_new_and_resumed_turns_but_not_in_read_only() {
+        let roots_of = |b: &CodexBackend, request: &TurnRequest| args(&b.command(request)).into_iter().find(|a| a.starts_with("sandbox_workspace_write.writable_roots="));
+        let with_dirs = |session: Option<&str>| TurnRequest { extra_dirs: vec!["/opt/data".into(), "/srv/x".into()], ..req(session) };
+        for session in [None, Some("thread")] {
+            assert_eq!(roots_of(&backend(), &with_dirs(session)).as_deref(), Some(r#"sandbox_workspace_write.writable_roots=["/opt/data","/srv/x"]"#));
+            assert_eq!(roots_of(&backend(), &req(session)), None);
+        }
+        assert_eq!(roots_of(&CodexBackend::new("codex", "read-only"), &with_dirs(None)), None);
+    }
+
+    #[test]
     fn git_write_names_the_git_folders_only_when_asked_and_only_in_workspace_write() {
         let repo = Repo::new("roots");
         let main = repo.root.join("main");

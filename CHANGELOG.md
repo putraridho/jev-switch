@@ -4,6 +4,10 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Claude's questions to you show as a card.** When Claude asks you to choose with its `AskUserQuestion` tool, the full-screen UI shows the question with numbered options and an "Other…" row for your own text: press a number, or use the arrows and Enter; for several choices, Space toggles and Enter sends; Esc skips. Permission modes never answer for you. Where nobody can answer (the classic UI, `jev-acp`, workers, `-p`), the tool stays off as before.
+- **Claude gets its reasoning effort as `--effort`.** Claude Code's own flag replaces the thinking-token variable for Claude turns; DeepSeek, which borrows that CLI, keeps the variable.
+- **Folders added with `/add-dir` are writable in Codex too.** Every Codex turn, new or resumed, gets them as writable roots in `workspace-write` mode (never in read-only or plan mode).
+
 ## 1.43.1
 
 - **Naming an MCP server no longer blocks rerouting.** If none of the models configured for that server can take the turn, the router tries other eligible providers, including after an attempt fails.

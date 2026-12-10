@@ -17,6 +17,9 @@ pub struct TurnRequest {
     /// permissions); only Claude Code reads them. Decided by the caller, see
     /// [`jev_approval::application::extension_hooks::trust::project_settings_trusted`].
     pub trust_project_settings: bool,
+    /// Folders besides `dir` the turn may read and edit (`/add-dir`); the one list every
+    /// backend reads, from the project's `additionalDirectories`.
+    pub extra_dirs: Vec<PathBuf>,
 }
 
 /// The prompt with the attached images listed by path, for CLIs that take no image input

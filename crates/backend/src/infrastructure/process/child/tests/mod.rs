@@ -8,6 +8,7 @@ mod approvals_pending;
 mod elicitation;
 mod process_group;
 mod prompt_files;
+mod questions;
 mod run_turn;
 mod steering;
 
@@ -24,7 +25,7 @@ fn fake_cli(script: &'static str) -> crate::testing::ScriptedCli {
 }
 
 fn req() -> TurnRequest {
-    TurnRequest { dir: std::env::temp_dir(), model: "m".into(), prompt: "hello".into(), images: vec![], session_id: None, mode: Default::default(), trust_project_settings: false }
+    TurnRequest { dir: std::env::temp_dir(), model: "m".into(), prompt: "hello".into(), images: vec![], session_id: None, mode: Default::default(), trust_project_settings: false, extra_dirs: vec![] }
 }
 
 async fn run(script: &'static str, idle_ms: u64) -> (Result<TurnOutcome, TurnError>, Vec<Event>) {

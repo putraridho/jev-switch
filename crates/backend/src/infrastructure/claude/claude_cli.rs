@@ -27,6 +27,7 @@ mod command;
 mod elicitation_wire;
 pub mod mcp_config;
 mod permission_wire;
+mod question_wire;
 mod stream_events;
 mod stream_input;
 pub mod tool_summary;
@@ -37,15 +38,28 @@ use stream_events::{assistant_events, plan_of, result_event, stream_delta, user_
 #[cfg(test)]
 mod tests;
 
+/// The note in full, with `$questions`: what the model is told about asking the user.
+macro_rules! session_note {
+    ($questions:literal) => {
+        concat!(
+            "You are running inside jev-code, a terminal router for coding models, not in the Claude Code terminal UI. ",
+            "When a tool call needs approval, jev-code asks the user in the terminal by itself: just make the call, and if it is denied, say what you need and why. ",
+            "The user manages permission rules with jev-code's /permissions command and the permission mode (ask, edit, plan, auto) with /mode or Shift+Tab. ",
+            "Never tell the user to use Claude Code interface features such as /config or plugin commands: jev-code does not have them. ",
+            "Read and change files with Read and Edit, not sed or heredocs; search with Grep or Glob if you have them, else grep or find. Keep shell commands plain: scripts are asked about every time. ",
+            $questions,
+            " Wait for commands to finish before you answer: you cannot speak again until the user writes, so never promise to report back later."
+        )
+    };
+}
+
 /// What the model is told about where it runs. A constant, so the text is byte-identical
 /// on every turn and the prompt cache holds.
-pub const SESSION_NOTE: &str = "You are running inside jev-code, a terminal router for coding models, not in the Claude Code terminal UI. \
-When a tool call needs approval, jev-code asks the user in the terminal by itself: just make the call, and if it is denied, say what you need and why. \
-The user manages permission rules with jev-code's /permissions command and the permission mode (ask, edit, plan, auto) with /mode or Shift+Tab. \
-Never tell the user to use Claude Code interface features such as /config or plugin commands: jev-code does not have them. \
-Read and change files with Read and Edit, not sed or heredocs; search with Grep or Glob if you have them, else grep or find. Keep shell commands plain: scripts are asked about every time. \
-Ask the user questions in your reply, not with a tool. \
-Wait for commands to finish before you answer: you cannot speak again until the user writes, so never promise to report back later.";
+pub const SESSION_NOTE: &str = session_note!("Ask the user questions in your reply, not with a tool.");
+
+/// [`SESSION_NOTE`] for a session that shows the `AskUserQuestion` tool to the person
+/// ([`ClaudeBackend::asking_questions`]).
+pub const SESSION_NOTE_ASKING: &str = session_note!("When you need the user to choose between options, you may use the AskUserQuestion tool: jev-code shows it in the terminal. Otherwise ask in your reply.");
 
 /// The environment variable that sets Claude Code's thinking budget in tokens.
 const THINKING_ENV: &str = "MAX_THINKING_TOKENS";
@@ -63,8 +77,14 @@ pub struct ClaudeBackend {
     /// Run as a `jev-code` session: tool approvals are asked to the host and the model is
     /// told where it runs.
     interactive: bool,
+    /// The person is shown `AskUserQuestion` (a session with a screen for it): the tool stays
+    /// on and its requests go to the approver's questioner. Only with `interactive`.
+    questions: bool,
     /// Ask for partial assistant text (`--include-partial-messages`), for the live screen.
     streaming: bool,
+    /// The effort of later turns. Claude itself takes it as `--effort`; the other providers
+    /// that run through this CLI get a thinking budget in the environment instead.
+    effort: Option<crate::Effort>,
 }
 
 impl ClaudeBackend {
@@ -84,7 +104,9 @@ impl ClaudeBackend {
             mcp_config: None,
             mcp_name: None,
             interactive: false,
+            questions: false,
             streaming: false,
+            effort: None,
         }
     }
 
@@ -92,6 +114,14 @@ impl ClaudeBackend {
     /// (see the module docs) instead of denying it.
     pub fn in_session(mut self) -> Self {
         self.interactive = true;
+        self
+    }
+
+    /// A session that shows the model's `AskUserQuestion` to the person instead of switching
+    /// the tool off. Only where something is wired to ask (the terminal screen).
+    pub fn asking_questions(mut self) -> Self {
+        self.interactive = true;
+        self.questions = true;
         self
     }
 }
@@ -129,6 +159,10 @@ impl Backend for ClaudeBackend {
         Some(elicitation_wire::response(req, answer))
     }
 
+    fn question_response(&self, req: &jev_approval::domain::question::QuestionRequest, answers: &[jev_approval::domain::question::Answer]) -> Option<String> {
+        Some(question_wire::response(req, answers))
+    }
+
     fn permission_response(&self, req: &PermissionRequest, decision: &Decision) -> Option<String> {
         let answer = match decision {
             Decision::Allow | Decision::AllowAlways => json!({ "behavior": "allow", "updatedInput": jev_approval::infrastructure::tool_input_wire::tool_input_to_json(&req.input) }),
@@ -148,10 +182,14 @@ impl Backend for ClaudeBackend {
         self.mcp_name = Some(mcp.name.clone());
     }
 
-    /// Claude Code reads its thinking budget from `MAX_THINKING_TOKENS`.
+    /// Claude Code takes `--effort <level>` (checked against its `--help`); the providers that
+    /// borrow its CLI have no such level and read `MAX_THINKING_TOKENS` instead.
     fn set_effort(&mut self, effort: crate::Effort) {
+        self.effort = Some(effort);
         self.env.retain(|(k, _)| k != THINKING_ENV);
-        self.env.push((THINKING_ENV.to_string(), effort.thinking_tokens().to_string()));
+        if self.provider != ProviderId::Claude {
+            self.env.push((THINKING_ENV.to_string(), effort.thinking_tokens().to_string()));
+        }
     }
 
     fn set_streaming(&mut self, on: bool) {
@@ -170,6 +208,7 @@ impl Backend for ClaudeBackend {
             ))],
             Some("result") => vec![result_event(&ev)],
             Some("control_request") => elicitation_wire::request(&ev).map(Event::ElicitationRequest)
+                .or_else(|| question_wire::request(&ev).map(Event::QuestionRequest))
                 .or_else(|| permission_request(&ev).map(Event::PermissionRequest)).into_iter().collect(),
             Some("control_cancel_request") => withdrawn_request(&ev).into_iter().collect(),
             Some("rate_limit_event") => plan_of(&ev).map(Event::Plan).into_iter().collect(),

@@ -18,6 +18,9 @@ pub trait RememberedRules: Send + Sync {
     /// Save what `always` says into the project's local settings, rule and folder in one
     /// write. False when everything was already there.
     fn save_always(&self, project: &Path, always: &Always) -> Result<bool, SettingsError>;
+    /// The extra folders the person added to this project (`/add-dir`), the one list every
+    /// provider's turn is given.
+    fn extra_directories(&self, project: &Path) -> Vec<std::path::PathBuf>;
 }
 
 /// What `/permissions` edits and lists in the project's local settings.

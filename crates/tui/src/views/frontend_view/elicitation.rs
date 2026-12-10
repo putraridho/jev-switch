@@ -20,7 +20,7 @@ fn label(title: &str, detail: &str, width: usize, lk: &Look) -> String {
 }
 
 /// A field's input rows: `› first line`, continuation lines under it, then the underline.
-fn input_rows(lines: &[String], width: usize, focused: bool, lk: &Look) -> Vec<String> {
+pub(super) fn input_rows(lines: &[String], width: usize, focused: bool, lk: &Look) -> Vec<String> {
     let mut rows: Vec<String> = lines
         .iter()
         .enumerate()

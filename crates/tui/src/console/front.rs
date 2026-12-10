@@ -64,6 +64,10 @@ pub enum FrontMsg {
     /// A server needs an answer while its tool call is running.
     Elicitation { request: jev_backend::ElicitationRequest, reply: oneshot::Sender<jev_backend::ElicitationAnswer> },
     ElicitationGone,
+    /// The model asks questions (`AskUserQuestion`); the answers go back on `reply`, one per question.
+    Questions { request: jev_approval::domain::question::QuestionRequest, reply: oneshot::Sender<Vec<jev_approval::domain::question::Answer>> },
+    /// The pending questions were withdrawn by the CLI: take them off the screen.
+    QuestionsGone,
     /// The pending approval was withdrawn by the CLI: take it off the screen.
     ApprovalGone,
     /// A yes/no question from a command (`/undo`); the answer goes back on `reply`.

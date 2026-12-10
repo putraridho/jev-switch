@@ -45,7 +45,7 @@ pub(super) async fn print_mode(args: &Args, source: &PromptSource, dir: &Path, c
     let router = router_for(jev_client());
     let (runtime, _) = start_runtime(&console, ProbeMode::Cached).await;
     let persist = if args.resume { state_dir.clone() } else { None };
-    let engine = engine_for(args, runtime, router, dir.to_path_buf(), console.can_ask(), None).with_persistence_and_settings(persist, state_dir.as_deref());
+    let engine = engine_for(args, runtime, router, dir.to_path_buf(), console.can_ask(), console.can_question(), None).with_persistence_and_settings(persist, state_dir.as_deref());
     let mut repl = Repl::new(engine, console.clone(), std::env::var("HOME").ok(), false);
     repl.enforce_team_limit();
     if args.resume {

@@ -38,5 +38,6 @@ pub(super) fn req(session: Option<&str>) -> TurnRequest {
         session_id: session.map(String::from),
         mode: Default::default(),
         trust_project_settings: false,
+        extra_dirs: vec![],
     }
 }

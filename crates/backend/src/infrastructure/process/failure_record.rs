@@ -73,7 +73,7 @@ mod tests {
         let backend = crate::testing::ScriptedCli::new(ProviderId::Claude, "echo FAIL:boom");
         let command = backend.command(&crate::domain::turn_request::TurnRequest {
             dir: std::env::temp_dir(), model: "m".into(), prompt: "hello".into(), images: vec![],
-            session_id: None, mode: Default::default(), trust_project_settings: false,
+            session_id: None, mode: Default::default(), trust_project_settings: false, extra_dirs: vec![],
         });
         let setting = command.as_std().get_envs().find(|(name, _)| *name == LOG_ENV).unwrap();
         assert_eq!(setting.1, Some(std::ffi::OsStr::new("")));

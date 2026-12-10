@@ -28,5 +28,5 @@ mod stream_events;
     }
 
     fn req(session: Option<&str>) -> TurnRequest {
-        TurnRequest { dir: "/tmp/proj".into(), model: "gpt-x".into(), prompt: "hi".into(), images: vec![], session_id: session.map(String::from), mode: Default::default(), trust_project_settings: false }
+        TurnRequest { dir: "/tmp/proj".into(), model: "gpt-x".into(), prompt: "hi".into(), images: vec![], session_id: session.map(String::from), mode: Default::default(), trust_project_settings: false, extra_dirs: vec![] }
     }

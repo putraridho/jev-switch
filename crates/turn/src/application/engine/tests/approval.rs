@@ -40,6 +40,14 @@ impl Backend for AskFake {
             Some(("ELICIT", id)) => vec![Event::ElicitationRequest(backend::ElicitationRequest {
                 id: id.into(), server: "lunagraph".into(), message: "Run command?".into(), kind: backend::ElicitationKind::Form(vec![]),
             })],
+            Some(("QUESTIONS", id)) => vec![Event::QuestionRequest(jev_approval::domain::question::QuestionRequest {
+                id: id.into(),
+                questions: vec![jev_approval::domain::question::Question {
+                    header: "H".into(), text: "Which?".into(), multi_select: false,
+                    options: ["A", "B"].map(|l| jev_approval::domain::question::QuestionOption { label: l.into(), description: String::new() }).to_vec(),
+                }],
+                input: Default::default(),
+            })],
             Some(("WITHDRAW", id)) => vec![Event::PermissionWithdrawn { id: id.into() }],
             Some(("FIN", t)) => vec![Event::Finished(backend::Finish { text: t.into(), session_id: None, usage: Usage::default() })],
             _ => vec![],
@@ -54,6 +62,9 @@ impl Backend for AskFake {
     fn elicitation_response(&self, _: &backend::ElicitationRequest, answer: &backend::ElicitationAnswer) -> Option<String> {
         Some(match answer { backend::ElicitationAnswer::Accept(_) => "ACCEPT", backend::ElicitationAnswer::Decline => "DECLINE", backend::ElicitationAnswer::Cancel => "CANCEL" }.into())
     }
+    fn question_response(&self, _: &jev_approval::domain::question::QuestionRequest, answers: &[jev_approval::domain::question::Answer]) -> Option<String> {
+        Some(format!("{answers:?}"))
+    }
     fn classify_error(&self, m: &str) -> ErrorKind {
         classify_common(m).unwrap_or(ErrorKind::Other)
     }
@@ -64,6 +75,7 @@ impl Backend for AskFake {
 struct Asked {
     answers: std::collections::VecDeque<Option<Decision>>,
     elicitations: usize,
+    asked_questions: usize,
     questions: Vec<(String, String, Option<String>)>,
     settled: Vec<Settled>,
     texts: Vec<String>,
@@ -86,6 +98,10 @@ impl Ui for Asked {
     fn elicit(&mut self, _: &backend::ElicitationRequest) -> crate::application::ports::ElicitationReply {
         self.elicitations += 1;
         Box::pin(std::future::ready(backend::ElicitationAnswer::Accept(vec![])))
+    }
+    fn ask_questions(&mut self, _: &jev_approval::domain::question::QuestionRequest) -> crate::application::ports::QuestionReply {
+        self.asked_questions += 1;
+        Box::pin(std::future::ready(vec![jev_approval::domain::question::Answer::label("B")]))
     }
     fn ask_permission(&mut self, req: &PermissionRequest, offer: &Offer) -> Answer {
         let rule = offer.as_ref().ok().and_then(|a| a.rules.first().cloned());
@@ -428,6 +444,30 @@ async fn a_question_the_cli_withdraws_while_the_person_is_still_deciding_is_drop
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+
+#[tokio::test]
+async fn the_models_questions_go_to_the_ui_even_in_auto_mode_and_are_no_approval() {
+    let script = r#"read p; echo 'QUESTIONS:q1'; read answer; echo "FIN:$answer""#;
+    let (engine, dir) = ask_engine_running("questions-auto", Box::new(move |_| Box::new(AskFake(script))));
+    let mut engine = engine.with_mode(Mode::Auto);
+    let mut ui = Asked::default();
+    let report = ask_turn(&mut engine, &mut ui).await;
+    assert_eq!(report.text, r#"[Picked { labels: ["B"], other: None }]"#);
+    assert_eq!(ui.asked_questions, 1);
+    assert!(ui.questions.is_empty() && ui.settled.is_empty(), "a question is not a tool approval");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_ui_that_cannot_ask_refuses_the_models_questions() {
+    let script = r#"read p; echo 'QUESTIONS:q1'; read answer; echo "FIN:$answer""#;
+    let (engine, dir) = ask_engine_running("questions-mute", Box::new(move |_| Box::new(AskFake(script))));
+    let mut ui = Mute::default();
+    let mut engine = engine;
+    let report = ask_turn(&mut engine, &mut ui).await;
+    assert_eq!(report.text, "[NobodyThere]");
+    let _ = std::fs::remove_dir_all(&dir);
+}
 
 #[tokio::test]
 async fn auto_mode_still_asks_the_person_for_mcp_elicitation() {

@@ -125,6 +125,23 @@ case "$last" in
     esac
     answer="FAKE ELICITATION DONE"
     ;;
+  *askquestion*)
+    # The model's own questions (AskUserQuestion): a can_use_tool request with two questions.
+    # The answer names what was chosen, so a screen check sees the whole round trip.
+    emit '{"type":"control_request","request_id":"ask-1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which library?","header":"Library","multiSelect":false,"options":[{"label":"serde","description":"derive based"},{"label":"miniserde","description":"small and fast"}]},{"question":"Which checks?","header":"Checks","multiSelect":true,"options":[{"label":"fmt","description":"format the code"},{"label":"test","description":"run the tests"},{"label":"lint","description":"run clippy"}]}]}}}'
+    IFS= read -r reply
+    printf '%s\n' "$reply" > "$FAKE_PIDS/reply.json"
+    case "$reply" in
+      *'"behavior":"deny"'*) answer="FAKE DECLINED" ;;
+      *)
+        answer="FAKE ANSWERED"
+        case "$reply" in *'"Which library?":"miniserde"'*) answer="$answer miniserde" ;; esac
+        case "$reply" in *'"Which library?":"toml"'*) answer="$answer toml" ;; esac
+        case "$reply" in *'"Which checks?":"fmt, lint"'*) answer="$answer fmt-and-lint" ;; esac
+        case "$reply" in *'"Which checks?":"test"'*) answer="$answer test-only" ;; esac
+        ;;
+    esac
+    ;;
   *approve*)
     emit '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t9","name":"Bash","input":{"command":"cargo test --quiet"}}]}}'
     # Claude Code reads the project's allow rules itself: a saved rule means no question.

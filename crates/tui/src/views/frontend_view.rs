@@ -12,6 +12,7 @@
 mod activity;
 mod approval;
 mod arrive;
+mod asking;
 mod elicitation;
 mod chat;
 mod header;
@@ -113,7 +114,7 @@ fn live(app: &App, width: usize, budget: usize, now: Instant, style: Style, plac
     if place == Place::Inline && app.working.is_some() {
         rows.extend(app.run_rows.iter().map(|r| truncate_to_width(r, w)));
     }
-    if let Some(work) = app.working.as_ref().filter(|_| app.approval.is_none() && app.elicitation.is_none()) {
+    if let Some(work) = app.working.as_ref().filter(|_| app.approval.is_none() && app.elicitation.is_none() && app.asking.is_none()) {
         rows.push(working_row(work, now.duration_since(work.started), app.worker_view.is_some(), w, style));
     }
     if place == Place::Inline {
@@ -137,6 +138,10 @@ fn live(app: &App, width: usize, budget: usize, now: Instant, style: Style, plac
     };
     if let Some(e) = &app.elicitation {
         let (card, at) = elicitation::card(e, w, room, &th);
+        cursor = at.map(|(r, c)| (rows.len() + r, c));
+        rows.extend(open(card, Edge::Left));
+    } else if let Some(a) = &app.asking {
+        let (card, at) = asking::card(a, w, room, &th);
         cursor = at.map(|(r, c)| (rows.len() + r, c));
         rows.extend(open(card, Edge::Left));
     } else if let Some(c) = &app.confirm {

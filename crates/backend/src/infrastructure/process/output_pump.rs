@@ -9,6 +9,7 @@ use tokio::sync::mpsc;
 
 use super::stdin_feed::StdinFeed;
 use jev_approval::domain::permission_request::{Decision, PermissionRequest};
+use jev_approval::domain::question::{Answer, QuestionRequest};
 use crate::application::ports::{Approver, Backend, Steering, NO_ONE_TO_ASK};
 use crate::domain::event::{Event, Finish};
 use crate::domain::elicitation::{ElicitationRequest, ElicitationAnswer};
@@ -18,16 +19,19 @@ use crate::domain::plan_usage::PlanUsage;
 pub(super) enum Question {
     Permission(PermissionRequest),
     Elicitation(ElicitationRequest),
+    /// The model's own questions to the person (`AskUserQuestion`).
+    Asked(QuestionRequest),
 }
 
 enum Reply {
     Permission(Decision),
     Elicitation(ElicitationAnswer),
+    Answers(Vec<Answer>),
 }
 
 impl Question {
     fn id(&self) -> &str {
-        match self { Self::Permission(r) => &r.id, Self::Elicitation(r) => &r.id }
+        match self { Self::Permission(r) => &r.id, Self::Elicitation(r) => &r.id, Self::Asked(r) => &r.id }
     }
 
     fn ask<'a>(&'a self, approver: &'a dyn Approver) -> std::pin::Pin<Box<dyn std::future::Future<Output = Reply> + Send + 'a>> {
@@ -35,6 +39,7 @@ impl Question {
             match self {
                 Self::Permission(r) => Reply::Permission(approver.decide(r).await),
                 Self::Elicitation(r) => Reply::Elicitation(approver.elicit(r).await),
+                Self::Asked(r) => Reply::Answers(approver.questioner().ask(r).await),
             }
         })
     }
@@ -43,6 +48,7 @@ impl Question {
         match self {
             Self::Permission(r) => approver.withdrawn(r),
             Self::Elicitation(r) => approver.elicitation_withdrawn(r),
+            Self::Asked(r) => approver.questioner().withdrawn(r),
         }
     }
 }
@@ -205,6 +211,12 @@ impl Pump<'_> {
                 }
                 None
             }
+            Event::QuestionRequest(req) => {
+                if self.finished.is_none() {
+                    self.queue.push_back(Question::Asked(req));
+                }
+                None
+            }
             Event::PermissionWithdrawn { id } => {
                 self.queue.retain(|q| q.id() != id);
                 Some(Signal::Withdrawn(id))
@@ -283,6 +295,7 @@ impl Pump<'_> {
                         self.backend.permission_response(req, &d)
                     }
                     (Question::Elicitation(req), Reply::Elicitation(answer)) => self.backend.elicitation_response(req, &answer),
+                    (Question::Asked(req), Reply::Answers(answers)) => self.backend.question_response(req, &answers),
                     _ => unreachable!("the question determines its reply type"),
                 };
                 if let Some(line) = line {

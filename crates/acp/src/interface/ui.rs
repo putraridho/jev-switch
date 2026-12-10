@@ -273,6 +273,7 @@ impl Ui for AcpUi {
             | Event::Steered(_)
             | Event::PermissionRequest(_)
             | Event::ElicitationRequest(_)
+            | Event::QuestionRequest(_)
             | Event::PermissionWithdrawn { .. } => {}
         }
     }

@@ -3,7 +3,8 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use jev_backend::{self as backend, Approver, Decision, Event, PermissionRequest};
+use jev_backend::{self as backend, Approver, Decision, Event, PermissionRequest, Questioner};
+use jev_approval::domain::question::{Answer, QuestionRequest};
 use jev_approval::application::extension_hooks as hooks;
 use jev_approval::application::extension_hooks::Hooks;
 use jev_approval::domain::mode::Mode;
@@ -89,7 +90,21 @@ impl EngineApprover<'_> {
     }
 }
 
+impl Questioner for EngineApprover<'_> {
+    fn ask<'a>(&'a self, req: &'a QuestionRequest) -> std::pin::Pin<Box<dyn std::future::Future<Output = Vec<Answer>> + Send + 'a>> {
+        lock_ui(self.ui).ask_questions(req)
+    }
+
+    fn withdrawn(&self, req: &QuestionRequest) {
+        lock_ui(self.ui).questions_withdrawn(req);
+    }
+}
+
 impl Approver for EngineApprover<'_> {
+    fn questioner(&self) -> &dyn Questioner {
+        self
+    }
+
     fn elicit<'a>(&'a self, req: &'a backend::ElicitationRequest) -> std::pin::Pin<Box<dyn std::future::Future<Output = backend::ElicitationAnswer> + Send + 'a>> {
         lock_ui(self.ui).elicit(req)
     }

@@ -22,6 +22,7 @@ impl App {
                 self.stop_menu = None;
                 self.approval = None;
                 self.elicitation = None;
+                self.asking = None;
             }
             FrontMsg::Label(label) => {
                 if let Some(w) = self.working.as_mut() {
@@ -45,6 +46,11 @@ impl App {
                 self.elicitation = Some(Elicitation::new(request, reply, Instant::now()));
             }
             FrontMsg::ElicitationGone => self.elicitation = None,
+            FrontMsg::Questions { request, reply } => {
+                self.sheet = None;
+                self.asking = Some(Asking::new(request, reply, Instant::now()));
+            }
+            FrontMsg::QuestionsGone => self.asking = None,
             FrontMsg::Confirm { question, reply } => {
                 self.sheet = None;
                 self.confirm = Some(Confirm { question, reply: Some(reply), selected: 1, shown_at: Instant::now() });
@@ -90,6 +96,8 @@ impl App {
             view.0.paste(text);
         } else if let Some(e) = self.elicitation.as_mut() {
             if e.editing() { e.editor.insert_str(text); }
+        } else if let Some(a) = self.asking.as_mut() {
+            if a.typing { a.editor.insert_str(text); }
         } else if self.approval.is_none() && self.confirm.is_none() {
             self.editor.insert_str(text);
             self.edited();

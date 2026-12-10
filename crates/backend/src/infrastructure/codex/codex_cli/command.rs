@@ -28,7 +28,7 @@ impl CodexBackend {
     /// New turn: `-C` and `-s` are only accepted by plain `exec`.
     pub(super) fn fresh_args(&self, cmd: &mut Command, req: &TurnRequest) {
         cmd.args(["exec", "--json", "-C"]).arg(&req.dir).args(["-s", self.sandbox_for(req), "-m", &req.model]);
-        cmd.args(self.mcp_overrides(req.mode)).args(self.effort_overrides()).args(self.network_overrides(req)).args(self.git_write_overrides(req));
+        cmd.args(self.mcp_overrides(req.mode)).args(self.effort_overrides()).args(self.network_overrides(req)).args(self.writable_roots_overrides(req));
         for image in req.images.iter().filter(|p| takes_image_flag(p)) {
             cmd.arg(format!("--image={}", image.display()));
         }
@@ -56,11 +56,20 @@ impl CodexBackend {
     /// by default and works with these roots, in a repository and in a worktree. This also
     /// opens `.git/hooks` and `.git/config`, which run outside the sandbox at the next
     /// `git commit`, hence opt-in. Never in `read-only`.
-    pub(super) fn git_write_overrides(&self, req: &TurnRequest) -> Vec<String> {
-        if !self.git_write || self.sandbox_for(req) != "workspace-write" {
+    ///
+    /// The folders added with `/add-dir` ([`TurnRequest::extra_dirs`]) are writable roots too,
+    /// on every turn: the same override carries them, so `exec resume`, which has no
+    /// `--add-dir`, gets them as well and the key is never set twice.
+    pub(super) fn writable_roots_overrides(&self, req: &TurnRequest) -> Vec<String> {
+        if self.sandbox_for(req) != "workspace-write" {
             return vec![];
         }
-        let dirs = git_dirs(&req.dir);
+        let mut dirs = if self.git_write { git_dirs(&req.dir) } else { vec![] };
+        for dir in &req.extra_dirs {
+            if !dirs.contains(dir) {
+                dirs.push(dir.clone());
+            }
+        }
         if dirs.is_empty() {
             return vec![];
         }
@@ -111,7 +120,7 @@ impl CodexBackend {
     pub(super) fn resume_args(&self, cmd: &mut Command, req: &TurnRequest, thread_id: &str) {
         let sandbox = format!("sandbox_mode=\"{}\"", self.sandbox_for(req));
         cmd.args(["exec", "resume", "--json", "-m", &req.model, "-c", &sandbox]);
-        cmd.args(self.mcp_overrides(req.mode)).args(self.effort_overrides()).args(self.network_overrides(req)).args(self.git_write_overrides(req));
+        cmd.args(self.mcp_overrides(req.mode)).args(self.effort_overrides()).args(self.network_overrides(req)).args(self.writable_roots_overrides(req));
         cmd.args([thread_id, "-"]);
     }
 }

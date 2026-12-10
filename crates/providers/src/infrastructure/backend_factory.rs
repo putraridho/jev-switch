@@ -17,14 +17,20 @@ use jev_shared::infrastructure::env_file as envfile;
 /// the instance, so sharing one across turns would mix their output: build a new one
 /// every time (construction is cheap).
 pub fn backend_for(provider: ProviderId) -> Box<dyn Backend> {
-    build_backend(provider, false)
+    build_backend(provider, Run::Plain)
 }
 
 /// [`backend_for`] for the `jev-code` session: the Claude Code CLIs (Claude, DeepSeek)
 /// ask the host about tool approvals and know where they run. The other CLIs are the same
 /// as in [`backend_for`]: they have no host approval protocol, Codex's sandbox decides.
 pub fn session_backend_for(provider: ProviderId) -> Box<dyn Backend> {
-    build_backend(provider, true)
+    build_backend(provider, Run::Session)
+}
+
+/// [`session_backend_for`] for a session whose screen can show the model's questions
+/// (Claude's `AskUserQuestion`): Claude Code keeps the tool on instead of switching it off.
+pub fn questioning_backend_for(provider: ProviderId) -> Box<dyn Backend> {
+    build_backend(provider, Run::Questioning)
 }
 
 /// [`backend_for`] for a delegated worker, which nobody watches: Grok runs over ACP so its
@@ -58,9 +64,34 @@ pub fn run_backends(can_ask: bool) -> fn(ProviderId) -> Box<dyn Backend> {
     }
 }
 
-fn build_backend(provider: ProviderId, session: bool) -> Box<dyn Backend> {
+/// How much of the person is on the other end of a run.
+#[derive(Clone, Copy)]
+enum Run {
+    /// Nobody: the CLI decides alone.
+    Plain,
+    /// Someone answers tool approvals.
+    Session,
+    /// Someone answers tool approvals and the model's questions.
+    Questioning,
+}
+
+/// [`run_backends`] for a screen that can also show the model's questions (`can_question`):
+/// the full-screen terminal UI. Only where such a screen answers is the tool left on.
+pub fn run_backends_with_questions(can_ask: bool, can_question: bool) -> fn(ProviderId) -> Box<dyn Backend> {
+    if can_ask && can_question {
+        questioning_backend_for
+    } else {
+        run_backends(can_ask)
+    }
+}
+
+fn build_backend(provider: ProviderId, run: Run) -> Box<dyn Backend> {
     let claude_code = |backend: ClaudeBackend| -> Box<dyn Backend> {
-        Box::new(if session { backend.in_session() } else { backend })
+        Box::new(match run {
+            Run::Plain => backend,
+            Run::Session => backend.in_session(),
+            Run::Questioning => backend.asking_questions(),
+        })
     };
     match provider {
         ProviderId::Claude => claude_code(ClaudeBackend::claude()),
@@ -127,7 +158,7 @@ mod tests {
 
     #[test]
     fn a_run_nobody_can_answer_never_uses_the_host_prompt_protocol() {
-        let req = jev_backend::TurnRequest { dir: "/tmp".into(), model: "m".into(), prompt: "hi".into(), images: vec![], session_id: None, mode: Default::default(), trust_project_settings: false };
+        let req = jev_backend::TurnRequest { dir: "/tmp".into(), model: "m".into(), prompt: "hi".into(), images: vec![], session_id: None, mode: Default::default(), trust_project_settings: false, extra_dirs: vec![] };
         let args = |b: &dyn Backend| -> Vec<String> { b.command(&req).as_std().get_args().map(|a| a.to_string_lossy().into_owned()).collect() };
         let plain = run_backends(false)(Claude);
         let a = args(&*plain);
@@ -141,10 +172,24 @@ mod tests {
     }
 
     #[test]
+    fn ask_user_question_stays_off_unless_the_screen_can_show_it() {
+        let req = jev_backend::TurnRequest { dir: "/tmp".into(), model: "m".into(), prompt: "hi".into(), images: vec![], session_id: None, mode: Default::default(), trust_project_settings: false, extra_dirs: vec![] };
+        let off = |b: Box<dyn Backend>| -> bool {
+            let a: Vec<String> = b.command(&req).as_std().get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+            a.windows(2).any(|w| w == ["--disallowedTools", "AskUserQuestion"])
+        };
+        assert!(off(session_backend_for(Claude)), "a session without a question screen");
+        assert!(off(run_backends_with_questions(true, false)(Claude)), "classic terminal");
+        assert!(!off(run_backends_with_questions(true, true)(Claude)), "the full-screen UI");
+        assert!(!run_backends_with_questions(false, true)(Claude).interactive(), "nobody can answer: plain -p");
+        assert!(!off(run_backends_with_questions(false, true)(Claude)), "plain -p never gets the host protocol, so no flag either");
+    }
+
+    #[test]
     fn deepseek_prefers_dsh_and_dsh_is_acp() {
         assert_eq!(choose_deepseek_flavor(true), DeepSeekFlavor::Dsh);
         assert_eq!(choose_deepseek_flavor(false), DeepSeekFlavor::Claude);
-        let req = jev_backend::TurnRequest { dir: "/tmp".into(), model: "deepseek-v4-pro".into(), prompt: "hi".into(), images: vec![], session_id: None, mode: Default::default(), trust_project_settings: false };
+        let req = jev_backend::TurnRequest { dir: "/tmp".into(), model: "deepseek-v4-pro".into(), prompt: "hi".into(), images: vec![], session_id: None, mode: Default::default(), trust_project_settings: false, extra_dirs: vec![] };
         let backend = DeepSeekBackend::dsh();
         let args: Vec<String> = backend.command(&req).as_std().get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert!(backend.interactive());
@@ -154,7 +199,7 @@ mod tests {
 
     #[test]
     fn only_a_worker_runs_grok_over_acp() {
-        let req = jev_backend::TurnRequest { dir: "/tmp".into(), model: "grok-4.7".into(), prompt: "hi".into(), images: vec![], session_id: None, mode: Default::default(), trust_project_settings: false };
+        let req = jev_backend::TurnRequest { dir: "/tmp".into(), model: "grok-4.7".into(), prompt: "hi".into(), images: vec![], session_id: None, mode: Default::default(), trust_project_settings: false, extra_dirs: vec![] };
         let args = |b: &dyn Backend| -> Vec<String> { b.command(&req).as_std().get_args().map(|a| a.to_string_lossy().into_owned()).collect() };
         let worker = worker_backend_for(ProviderId::Grok);
         assert!(worker.interactive());

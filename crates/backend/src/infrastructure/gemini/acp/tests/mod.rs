@@ -22,6 +22,7 @@ pub(super) fn request(mode: Mode, session: Option<&str>) -> TurnRequest {
         session_id: session.map(String::from),
         mode,
         trust_project_settings: false,
+        extra_dirs: vec![],
     }
 }
 

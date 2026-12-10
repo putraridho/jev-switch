@@ -8,6 +8,7 @@ use tokio::process::Command;
 use tokio::sync::mpsc;
 
 use jev_approval::domain::permission_request::{Decision, PermissionRequest};
+use jev_approval::domain::question::{Answer, QuestionRequest};
 use crate::domain::effort::Effort;
 use crate::domain::elicitation::{ElicitationRequest, ElicitationAnswer};
 use crate::domain::error_kind::ErrorKind;
@@ -38,6 +39,32 @@ pub trait Approver: Send + Sync {
     }
 
     fn elicitation_withdrawn(&self, _req: &ElicitationRequest) {}
+
+    /// Whoever answers the model's questions. Apart from [`Approver`]'s own methods: a
+    /// question is no tool approval. The default is [`NobodyToAnswer`].
+    fn questioner(&self) -> &dyn Questioner {
+        &NobodyToAnswer
+    }
+}
+
+/// Whoever answers the questions the model asks (Claude's `AskUserQuestion`), one [`Answer`]
+/// per question in the order asked. Waits for a person without an idle timeout, and can be
+/// abandoned like [`Approver::decide`]: the future is dropped and [`Questioner::withdrawn`]
+/// follows.
+pub trait Questioner: Send + Sync {
+    fn ask<'a>(&'a self, req: &'a QuestionRequest) -> Pin<Box<dyn Future<Output = Vec<Answer>> + Send + 'a>>;
+
+    /// The questions were asked and then dropped without an answer: take them off the screen.
+    fn withdrawn(&self, _req: &QuestionRequest) {}
+}
+
+/// The questioner of a run that has no one to ask: the questions are refused at once.
+pub struct NobodyToAnswer;
+
+impl Questioner for NobodyToAnswer {
+    fn ask<'a>(&'a self, _: &'a QuestionRequest) -> Pin<Box<dyn Future<Output = Vec<Answer>> + Send + 'a>> {
+        Box::pin(std::future::ready(vec![Answer::NobodyThere]))
+    }
 }
 
 /// The approver of a run that has no one to ask: every request is denied at once.
@@ -82,6 +109,11 @@ pub trait Backend: Send + Sync {
 
     /// Reply to a server's question on the provider control channel.
     fn elicitation_response(&self, _req: &ElicitationRequest, _answer: &ElicitationAnswer) -> Option<String> {
+        None
+    }
+
+    /// The line (without the newline) that answers the model's questions on the CLI's stdin.
+    fn question_response(&self, _req: &QuestionRequest, _answers: &[Answer]) -> Option<String> {
         None
     }
 

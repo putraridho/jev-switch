@@ -10,6 +10,7 @@ use jev_backend::{self as backend, BackendFactory, Decision, Event, McpAttachmen
 use jev_session::application::ports::SessionStore;
 use jev_shared::application::host::Host;
 use jev_approval::domain::always_plan::{Offer, Settled};
+use jev_approval::domain::question::{Answer as QuestionAnswer, QuestionRequest};
 use crate::domain::failover::{Failover, NoRouteInfo};
 use crate::domain::route_facts::RouteFacts;
 use crate::domain::usage_ledger::Book;
@@ -101,7 +102,22 @@ pub trait Ui: Send {
     }
 
     fn elicitation_withdrawn(&mut self, _req: &backend::ElicitationRequest) {}
+
+    /// The model asks the person questions (Claude's `AskUserQuestion`), one answer per
+    /// question in order. Never settled by permission mode or rules. Like
+    /// [`Ui::ask_permission`] it may be dropped (the CLI withdrew it), and
+    /// [`Ui::questions_withdrawn`] follows. A UI that cannot ask keeps this default: the
+    /// questions are refused at once, saying nobody is there to answer.
+    fn ask_questions(&mut self, _req: &QuestionRequest) -> QuestionReply {
+        Box::pin(std::future::ready(vec![QuestionAnswer::NobodyThere]))
+    }
+
+    /// The questions asked for `req` were dropped unanswered: take them off the screen.
+    fn questions_withdrawn(&mut self, _req: &QuestionRequest) {}
 }
+
+/// The person's answers to the model's questions, not yet given.
+pub type QuestionReply = std::pin::Pin<Box<dyn std::future::Future<Output = Vec<QuestionAnswer>> + Send>>;
 
 /// The person's answer to a question, not yet given. It owns what it needs, so the UI is
 /// free to print while the person thinks.

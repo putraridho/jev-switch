@@ -68,10 +68,12 @@ pub(super) async fn start_runtime(console: &Console, mode: ProbeMode) -> (Runtim
 /// Settings come from the environment or `~/.jev-router.env`, like every other setting.
 /// `can_ask`: the console can put an approval question to a person
 /// ([`Console::can_ask`]); otherwise the CLIs run without the host prompt protocol.
+/// `can_question`: the console can also show the model's own questions
+/// ([`Console::can_question`]); only then is Claude's `AskUserQuestion` left on.
 /// `session`: what the last session left (`/mode`, `/model`, `/effort`, `/verify`,
 /// `/orchestrate`, `/provider`, `/thinking`) for an interactive session; a one-shot run
 /// nobody can answer passes `None` and starts from the flags and the environment alone.
-pub(super) fn engine_for(args: &Args, runtime: Runtime, router: Router, dir: PathBuf, can_ask: bool, session: Option<Saved>) -> Engine {
+pub(super) fn engine_for(args: &Args, runtime: Runtime, router: Router, dir: PathBuf, can_ask: bool, can_question: bool, session: Option<Saved>) -> Engine {
     let is_session = session.is_some();
     let saved = session.unwrap_or_default();
     let mut runtime = runtime;
@@ -84,7 +86,7 @@ pub(super) fn engine_for(args: &Args, runtime: Runtime, router: Router, dir: Pat
     let checks = std::sync::Arc::new(jev_orchestration::infrastructure::worker_check::ProjectChecks { timeout: VERIFY_TIMEOUT });
     let mut engine = Engine::new(runtime, router, dir, jev_turn::infrastructure::engine_adapters::real())
         .with_working_tree(std::sync::Arc::new(jev_changes::infrastructure::git_tree::GitWorkingTree))
-        .with_backend_factory(Box::new(jev_providers::infrastructure::backend_factory::run_backends(can_ask)))
+        .with_backend_factory(Box::new(jev_providers::infrastructure::backend_factory::run_backends_with_questions(can_ask, can_question)))
         .with_enabled(routing)
         .with_mode(mode)
         .with_orchestrate(orchestrate)

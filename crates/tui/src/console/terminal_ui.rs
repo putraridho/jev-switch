@@ -10,6 +10,7 @@
 
 mod approval_prompt;
 mod elicitation_prompt;
+mod question_prompt;
 mod console_api;
 pub mod key_reader;
 pub mod lines;
