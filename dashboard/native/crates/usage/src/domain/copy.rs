@@ -169,6 +169,41 @@ pub fn caption(resets_at: Option<u64>, elapsed: bool, raised: bool, warn_at: u8,
     }
 }
 
+/// The meter's detail card: what the dot grid cannot say, one line each.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Detail {
+    /// "84.0%": the share used to a tenth.
+    pub used: String,
+    /// When the window resets: "Today, 4:30 PM", "Mon 1 Dec, 10:00 AM".
+    pub reset: String,
+    /// "OK", "Near limit" or "Critical".
+    pub status: &'static str,
+    /// When the reading was taken: "2:20 PM".
+    pub seen_at: String,
+}
+
+const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/// The exact reset in the detail card: "Today, 4:30 PM", or the weekday and date for any
+/// other day ("Mon 1 Dec, 10:00 AM").
+pub fn exact_reset(at_s: u64, clock: &Clock<'_>) -> String {
+    let (target, today) = (clock.local.local(UnixSeconds(at_s)), clock.local.local(clock.now.seconds()));
+    let time = text::time_of_day(UnixSeconds(at_s), clock.local, clock.hour);
+    if (target.year, target.month, target.day) == (today.year, today.month, today.day) {
+        return format!("Today, {time}");
+    }
+    let weekday = WEEKDAYS.get(usize::from(target.weekday)).copied().unwrap_or_default();
+    let month = MONTHS.get(usize::from(target.month).saturating_sub(1)).copied().unwrap_or_default();
+    format!("{weekday} {} {month}, {time}", target.day)
+}
+
+/// The share used to a tenth, cut as the service cuts: 8400 basis points is "84.0%".
+pub fn used_tenths(used_bp: u16) -> String {
+    let tenths = used_bp / 10;
+    format!("{}.{}%", tenths / 10, tenths % 10)
+}
+
 /// A reading older than this is old: the header says "Last good read", a balance says when.
 const OLD_AFTER_S: u64 = 300;
 
@@ -283,6 +318,17 @@ pub(crate) mod tests {
         // Another day keeps its day at every width.
         let yesterday = caption(Some(NOW_MS / 1000 - 86_400), true, false, 80, &c);
         assert_eq!(yesterday.wide, yesterday.compact);
+    }
+
+    #[test]
+    fn the_detail_card_says_the_exact_reset_and_the_share_to_a_tenth() {
+        let c = clock();
+        let at = |s: u64| NOW_MS / 1000 + s;
+        assert_eq!(exact_reset(at(2 * 3600 + 14 * 60), &c), "Today, 4:30 PM");
+        assert_eq!(exact_reset(at(4 * 86_400 + 2 * 3600), &c), "Fri 18 Dec, 4:16 PM");
+        assert_eq!(used_tenths(8400), "84.0%");
+        assert_eq!(used_tenths(6249), "62.4%");
+        assert_eq!(used_tenths(10_000), "100.0%");
     }
 
     #[test]

@@ -10,15 +10,16 @@
 use std::hash::{Hash, Hasher};
 
 use gpui::{
-    canvas, div, font, point, prelude::*, px, size, Bounds, DispatchPhase, Div, ElementId, FontWeight, Hitbox, HitboxBehavior, Hsla, MouseMoveEvent,
+    canvas, div, font, point, prelude::*, px, relative, size, Bounds, DispatchPhase, Div, ElementId, FontWeight, Hitbox, HitboxBehavior, Hsla, MouseMoveEvent,
     PathBuilder, Pixels, Point, SharedString, TextAlign, TextRun,
 };
 use waffle::focus::{focusable, Ring};
 use waffle::icon::Icon;
 use waffle::text::serif;
 use waffle::theme::face;
-use waffle::Waffle as Tokens;
+use waffle::{Mode, Waffle as Tokens};
 
+use crate::domain::copy::Detail;
 use crate::domain::model::{Meter, Tone};
 use crate::domain::sizes::{Arrangement, DetailSizes, Sizes};
 use crate::domain::waffle::{Cell, Marker, Waffle, SIDE};
@@ -301,9 +302,61 @@ pub fn meter(meter: &Meter, look: MeterLook, t: &Tokens) -> Div {
     let number = meter.value.as_deref().map(|value| big(value, if value == "—" { "" } else { "used" }, look.number, meter.alert, t));
     let dots = live_waffle(waffle_id(meter), meter.waffle, look.pitch, look.marks, t);
     let caption = caption(if look.arrangement == Arrangement::Small { &meter.compact_caption } else { &meter.caption }, meter.tone, t);
+    // Only the stacked meters (wide and up) have room under them for the card; beside and
+    // compact rows, the next meter would paint over it.
+    let card = meter.detail.as_ref().filter(|_| matches!(look.arrangement, Arrangement::Stacked { .. })).map(|detail| detail_card(detail, look.pitch / PITCH, t));
     arranged(meter, look, number, dots, caption, t)
+        .relative()
+        .group(DETAIL_GROUP)
+        .children(card)
         .group_hover(CARD, |style| style.opacity(RECEDED))
         .hover(|style| style.opacity(1.0))
+}
+
+/// The hover group of one meter: its detail card shows while the pointer is anywhere on it.
+const DETAIL_GROUP: &str = "meter-detail";
+/// The card opens this far under the meter, over the empty space below, so nothing moves.
+const DETAIL_GAP: f32 = 17.0;
+/// The card's labels and alert value: the dark theme's, which are made to read on ink.
+fn on_ink() -> Tokens {
+    Tokens::new(Mode::Dark)
+}
+
+/// The detail card ("Used", "Exact reset", "Status", "Seen at"): the ink tooltip, the only
+/// floating surface, 12/20 at the waffle's width. It is invisible until its meter is pointed at
+/// (a deferred element could not see the meter's hover group).
+fn detail_card(detail: &Detail, scale: f32, t: &Tokens) -> impl IntoElement {
+    let dark = on_ink();
+    let row = |label: &'static str, value: String, color: Hsla| {
+        div()
+            .flex()
+            .justify_between()
+            .gap(px(12.0))
+            .child(div().text_color(dark.muted).child(label))
+            .child(div().text_color(color).child(value))
+    };
+    let used = if detail.status == "OK" { t.paper } else { dark.alert };
+    div()
+        .absolute()
+        .top(relative(1.0))
+        .left_0()
+        .mt(px(DETAIL_GAP))
+        .w(px(256.0 * scale))
+        .invisible()
+        .group_hover(DETAIL_GROUP, |style| style.visible())
+        .py(px(8.0))
+        .px(px(12.0))
+        .flex()
+        .flex_col()
+        .rounded(px(6.0))
+        .bg(t.ink)
+        .text_color(t.paper)
+        .text_size(px(12.0))
+        .line_height(px(20.0))
+        .child(row("Used", detail.used.clone(), used))
+        .child(row("Exact reset", detail.reset.clone(), t.paper))
+        .child(row("Status", detail.status.to_owned(), t.paper))
+        .child(row("Seen at", detail.seen_at.clone(), t.paper))
 }
 
 /// The waffle's id: two providers both have a "5-hour" meter, so the id hashes what the

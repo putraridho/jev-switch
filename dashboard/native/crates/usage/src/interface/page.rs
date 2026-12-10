@@ -91,7 +91,7 @@ impl UsagePage {
     pub fn open_provider(&self, cx: &gpui::App) -> Option<Provider> {
         let key = self.detail.as_ref()?.read(cx).provider();
         let (clock, settings) = self.clock();
-        match model::page(self.feed.snapshot().as_ref(), &settings, &clock) {
+        match model::page(self.feed.shared_snapshot().as_deref(), &settings, &clock) {
             Page::Shown { plans, others, .. } => plans.into_iter().chain(others).find(|p| p.key == key),
             Page::Loading | Page::Empty => None,
         }
@@ -127,7 +127,7 @@ impl UsagePage {
 
     /// Whether the first-run screen shows instead of the overview.
     fn first_run(&self) -> bool {
-        first_run::shown(self.feed.snapshot().as_ref(), &self.feed.settings())
+        first_run::shown(self.feed.shared_snapshot().as_deref(), &self.feed.settings())
     }
 
     fn first_run_screen(&self, snapshot: &Snapshot, window: &Window, t: &Waffle, cx: &mut Context<Self>) -> AnyElement {
@@ -167,7 +167,7 @@ impl UsagePage {
     /// The freshness line, without "Updated" when there is `short` room.
     fn freshness_fit(&self, short: bool) -> Freshness {
         // Nothing has been read yet on the first run.
-        let Some(snapshot) = self.feed.snapshot().filter(|_| !self.first_run()) else {
+        let Some(snapshot) = self.feed.shared_snapshot().filter(|_| !self.first_run()) else {
             return Freshness::Nothing;
         };
         let (clock, _) = self.clock();
@@ -399,13 +399,13 @@ fn no_source(names: &[&str], t: &Waffle) -> Div {
 impl Render for UsagePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Waffle::for_window(self.mode, window);
-        let snapshot = self.feed.snapshot();
+        let snapshot = self.feed.shared_snapshot();
         let (clock, settings) = self.clock();
-        if let Some(snapshot) = snapshot.as_ref().filter(|s| first_run::shown(Some(s), &settings)) {
+        if let Some(snapshot) = snapshot.as_deref().filter(|s| first_run::shown(Some(s), &settings)) {
             let screen = self.first_run_screen(snapshot, window, &t, cx);
             return div().id("usage-first-run").flex().flex_col().flex_1().min_h_0().child(screen);
         }
-        let page = model::page(snapshot.as_ref(), &settings, &clock);
+        let page = model::page(snapshot.as_deref(), &settings, &clock);
         if let (Some(history), Page::Shown { plans, others, .. }) = (self.detail.clone(), &page) {
             let key = history.read(cx).provider();
             if let Some(p) = plans.iter().chain(others).find(|p| p.key == key) {
@@ -471,14 +471,19 @@ impl Render for UsagePage {
                 .child(serif("Nothing to watch yet.", 32.0, 36.0))
                 .child(muted_line("Every provider is hidden. Turn one on in Settings.", &t)),
             Page::Shown { offline, plans, others, unsupported } => {
+                // The offline banner (the System sheet's "State offline"): one chip panel for the
+                // whole app, its action beside the words and under them in a compact page.
                 let banner = offline.then(|| {
                     div()
                         .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(12.0))
+                        .when(compact, |panel| panel.flex_col().items_start().gap(px(8.0)))
+                        .when(!compact, |panel| panel.items_center().justify_between().gap(px(12.0)))
+                        .p(px(12.0))
+                        .when(!compact, |panel| panel.px(px(16.0)))
+                        .rounded(px(8.0))
+                        .bg(t.chip)
                         .text_size(px(13.0))
-                        .text_color(t.alert)
+                        .line_height(px(20.0))
                         .child("You're offline. Showing the last readings.")
                         .child(self.retry_all_button(&t))
                 });
@@ -540,12 +545,21 @@ impl Render for UsagePage {
                                 .when(!unsupported.is_empty(), |grid| grid.child(no_source(&unsupported, &t))),
                         ),
                 };
-                body.children(banner)
-                    .child(plans_block)
-                    .when(!others.is_empty() || !unsupported.is_empty(), |body| body.child(others_block))
+                // The detail card of a meter opens over "Other providers"; reversed, the others
+                // are placed first in the tree (so painted first) and the plans on top.
+                let has_others = !others.is_empty() || !unsupported.is_empty();
+                body.children(banner).child(
+                    div()
+                        .flex()
+                        .flex_col_reverse()
+                        .gap(px(sizes.gap))
+                        .when(has_others, |stack| stack.child(others_block))
+                        .child(plans_block),
+                )
             }
         };
-        div().id("usage").flex().flex_col().flex_1().min_h_0().overflow_y_scroll().child(body)
+        let backdrop = super::backdrop::backdrop(snapshot.as_deref(), &t, window, cx);
+        div().id("usage").relative().flex().flex_col().flex_1().min_h_0().overflow_y_scroll().child(backdrop).child(body)
     }
 }
 

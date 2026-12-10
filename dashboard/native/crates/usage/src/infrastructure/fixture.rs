@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex};
 
 use jev_usage_core::ipc::{
-    CommandError, Currency, HistoryPoint, HistoryQuery, HistoryRange, HistorySeries, LimitStatus, MeterView, Phase,
+    CommandError, Currency, Headline, HistoryPoint, HistoryQuery, HistoryRange, HistorySeries, LimitStatus, MeterView, Phase,
     ProviderKey, ProviderView, ReadingView, RefreshView, SeriesUnit, Settings, SettingsPatch, Setup, Severity, Snapshot,
     StaleCause, Unavailable,
     UsageView, WindowKind,
@@ -573,11 +573,28 @@ fn usages(scenario: Scenario) -> [(ProviderKey, UsageView); 5] {
 /// The snapshot `scenario` draws.
 pub fn design_snapshot(scenario: Scenario) -> Snapshot {
     let refreshing = matches!(scenario, Scenario::ElapsedRefreshing | Scenario::Mixed);
-    Snapshot {
-        generated_at: NOW_MS,
-        providers: usages(scenario).into_iter().map(|(key, usage)| provider(key, usage, refreshing)).collect(),
-        headline: None,
-    }
+    let providers: Vec<ProviderView> = usages(scenario).into_iter().map(|(key, usage)| provider(key, usage, refreshing)).collect();
+    let headline = headline(&providers);
+    Snapshot { generated_at: NOW_MS, providers, headline }
+}
+
+/// The highest window of a live reading, as the service picks it for the tray and the backdrop.
+fn headline(providers: &[ProviderView]) -> Option<Headline> {
+    providers
+        .iter()
+        .filter_map(|item| match &item.usage {
+            UsageView::Known { reading } => Some((item.provider, reading)),
+            _ => None,
+        })
+        .flat_map(|(provider, reading)| {
+            reading.meters.iter().filter_map(move |meter| match meter {
+                MeterView::Window { id, used_bp, resets_at, severity, phase: Phase::Current, .. } => {
+                    Some(Headline { provider, meter_id: id.clone(), used_bp: *used_bp, severity: *severity, resets_at: *resets_at })
+                }
+                _ => None,
+            })
+        })
+        .max_by_key(|h| h.used_bp)
 }
 
 #[cfg(test)]

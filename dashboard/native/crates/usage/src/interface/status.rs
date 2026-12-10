@@ -50,7 +50,7 @@ pub fn freshness(freshness: &Freshness, t: &Waffle) -> Div {
     match freshness {
         Freshness::Nothing => line,
         Freshness::Refreshing => line.text_color(t.muted).child(Icon::Spin.draw(14.0, t.muted)).child("Refreshing…"),
-        Freshness::Offline(at) => line.text_color(t.alert).child(format!("Offline · last checked {at}")),
+        Freshness::Offline(at) => line.text_color(t.stale).child(format!("Offline · last checked {at}")),
         Freshness::Read { text, old: false } => line.text_color(t.muted).child(text.clone()),
         Freshness::Read { text, old: true } => line.text_color(t.stale).child(Icon::Clock.draw(14.0, t.stale)).child(text.clone()),
     }

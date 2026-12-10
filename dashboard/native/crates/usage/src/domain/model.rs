@@ -42,6 +42,8 @@ pub struct Meter {
     pub compact_caption: String,
     /// Its colour.
     pub tone: Tone,
+    /// The detail card a pointer on the meter opens; `None` while nothing is read.
+    pub detail: Option<copy::Detail>,
 }
 
 /// A balance figure.
@@ -209,6 +211,16 @@ pub fn provider(item: &ProviderView, settings: &Settings, clock: &Clock<'_>) -> 
                             caption: caption.wide,
                             compact_caption: caption.compact,
                             tone: if failing { Tone::Stale } else { Tone::Muted },
+                            detail: Some(copy::Detail {
+                                used: copy::used_tenths(if elapsed { 0 } else { *used_bp }),
+                                reset: resets_at.map_or_else(|| "Unknown".to_owned(), |at| copy::exact_reset(at, clock)),
+                                status: match severity {
+                                    Severity::Critical => "Critical",
+                                    Severity::Warn => "Near limit",
+                                    _ => "OK",
+                                },
+                                seen_at: clock.time_of_day(reading.observed_at),
+                            }),
                         });
                     }
                     MeterView::Balance { id, currency, total_micros, usable, severity, .. } => {
@@ -240,6 +252,7 @@ pub fn provider(item: &ProviderView, settings: &Settings, clock: &Clock<'_>) -> 
                     compact_caption: caption.clone(),
                     caption,
                     tone: Tone::Muted,
+                    detail: None,
                 });
             }
         }
