@@ -361,17 +361,8 @@ fn turn_messages(turns: Vec<engine::SavedTurn>, mut next_id: impl FnMut() -> u64
             provider: Some(to_provider_key(turn.provider)),
             model: (!turn.model.is_empty()).then_some(turn.model),
             route_reason: (!shown.route.is_empty()).then_some(shown.route),
-            tool_calls: turn
-                .tools
-                .into_iter()
-                .map(|summary| ChatToolCall {
-                    summary,
-                    ok: None,
-                    output_preview: None,
-                    edit: None,
-                })
-                .collect(),
-            thinking: None,
+            tool_calls: shown_tools(turn.tools, &shown.steps),
+            thinking: (!shown.thinking.trim().is_empty()).then(|| shown.thinking.clone()),
             changed_files: Vec::new(),
             status: if turn.ok {
                 ChatTurnStatus::Answered
@@ -385,6 +376,28 @@ fn turn_messages(turns: Vec<engine::SavedTurn>, mut next_id: impl FnMut() -> u64
         });
     }
     out
+}
+
+/// A saved turn's tool calls as they were shown: each with whether it worked, a line of what
+/// it returned and its edit, where the save kept them (older saves have the summaries only).
+fn shown_tools(summaries: Vec<String>, steps: &[engine::ShownStep]) -> Vec<ChatToolCall> {
+    summaries
+        .into_iter()
+        .enumerate()
+        .map(|(i, summary)| {
+            let step = steps.get(i);
+            ChatToolCall {
+                summary,
+                ok: step.and_then(|s| s.ok),
+                output_preview: step.map(|s| s.preview.clone()).filter(|p| !p.is_empty()),
+                edit: step.and_then(|s| s.edit.as_ref()).map(|e| ChatEdit {
+                    path: e.path.clone(),
+                    removed: e.removed.clone(),
+                    added: e.added.clone(),
+                }),
+            }
+        })
+        .collect()
 }
 
 /// Names the open session (every history list shows the name) and saves it.
@@ -1028,7 +1041,7 @@ mod tests {
 
     #[test]
     fn a_reopened_turn_keeps_its_time_how_long_it_took_and_its_route() {
-        let shown = engine::TurnShown { asked_ms: 1_700_000_000_000, took_ms: 2_000, route: "Sonnet · code edit".into() };
+        let shown = engine::TurnShown { asked_ms: 1_700_000_000_000, took_ms: 2_000, route: "Sonnet · code edit".into(), ..engine::TurnShown::default() };
         let mut n = 0;
         let msgs = turn_messages(vec![saved("fix it", shown)], || {
             n += 1;
@@ -1040,6 +1053,25 @@ mod tests {
         assert_eq!(msgs[1].route_reason.as_deref(), Some("Sonnet · code edit"));
         let old = turn_messages(vec![saved("fix it", engine::TurnShown::default())], || 1);
         assert_eq!((old[0].at_ms, old[1].took_ms, old[1].route_reason.clone()), (None, None, None));
+    }
+
+    #[test]
+    fn a_reopened_turn_shows_its_thinking_results_and_edits_again() {
+        let mut shown = engine::TurnShown::default();
+        shown.think("Reading the tests first.");
+        shown.call();
+        shown.edit("src/todos.js", &["a".into()], &["b".into(), "c".into()]);
+        shown.result(true, "Edited");
+        shown.call();
+        shown.result(false, "The user denied this edit.");
+        let turn = engine::SavedTurn { tools: vec!["Edit src/todos.js".into(), "Edit src/app.js".into(), "Read README.md".into()], ..saved("fix it", shown) };
+        let msgs = turn_messages(vec![turn], || 1);
+        let answer = &msgs[1];
+        assert_eq!(answer.thinking.as_deref(), Some("Reading the tests first."));
+        let edit = answer.tool_calls[0].edit.as_ref().unwrap();
+        assert_eq!((edit.removed.len(), edit.added.len(), answer.tool_calls[0].ok), (1, 2, Some(true)));
+        assert_eq!((answer.tool_calls[1].ok, answer.tool_calls[1].output_preview.as_deref()), (Some(false), Some("The user denied this edit.")));
+        assert_eq!((answer.tool_calls[2].ok, answer.tool_calls[2].edit.is_none()), (None, true), "an older save's call keeps its summary");
     }
 
     #[test]

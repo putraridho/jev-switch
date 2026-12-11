@@ -24,7 +24,7 @@ const ASKED_HINT: &str = "say \"back to auto\" or /model asks clear to let routi
 
 impl Engine {
     pub(super) fn finish(&mut self, prompt: &str, attempt: Attempt, out: TurnOutcome, attempts: u32) -> TurnReport {
-        let Attempt { chosen, tools, steps, tool_errors, swap, .. } = attempt;
+        let Attempt { chosen, tools, seen, steps, tool_errors, swap, .. } = attempt;
         self.quality.tool_errors = tool_errors;
         self.quality.steps = steps;
         let tool_calls = tools.len() as u32;
@@ -34,7 +34,7 @@ impl Engine {
         }
         let sent_chars = self.sessions.context_chars() + prompt.chars().count();
         let had_it_all = self.sessions.missed_turns(spec.provider) == 0;
-        let shown = self.shown(&chosen.facts.reason);
+        let shown = self.shown(&chosen.facts.reason, seen);
         self.sessions.record(TurnRecord {
             prompt: prompt.to_string(),
             provider: spec.provider,
@@ -133,7 +133,7 @@ impl Engine {
 
     /// Remember a turn that got no answer, so a later catch-up says it was asked.
     pub(super) fn record_failed(&mut self, prompt: &str, attempt: &Attempt, err: &TurnError) {
-        let shown = self.shown(&attempt.chosen.facts.reason);
+        let shown = self.shown(&attempt.chosen.facts.reason, attempt.seen.clone());
         self.sessions.record_failed(TurnRecord {
             prompt: prompt.to_string(),
             provider: attempt.chosen.spec.provider,
@@ -145,11 +145,12 @@ impl Engine {
         });
     }
 
-    /// When the turn in progress was asked, how long it has run and the route it took.
-    fn shown(&self, route: &str) -> TurnShown {
+    /// When the turn in progress was asked, how long it has run and the route it took, with
+    /// what its attempt showed (`seen`).
+    fn shown(&self, route: &str, seen: TurnShown) -> TurnShown {
         let now = (self.now)();
         let asked_ms = self.turn_asked_ms.unwrap_or(now);
-        TurnShown { asked_ms, took_ms: now.saturating_sub(asked_ms), route: route.to_string() }
+        TurnShown { asked_ms, took_ms: now.saturating_sub(asked_ms), route: route.to_string(), ..seen }
     }
 
     /// Append this attempt's row to the turn log, when there is one.
