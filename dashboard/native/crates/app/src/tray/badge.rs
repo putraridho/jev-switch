@@ -1,7 +1,7 @@
 //! The badge on the app's dock or taskbar icon: how many agents wait on the person. One small
 //! port ([`Badge`]) and an adapter per platform. Linux speaks the Unity launcher-entry
-//! protocol over D-Bus, which GNOME's dock, KDE's task manager and most docks read; macOS and
-//! Windows need their own APIs and are not built here (see the notes on [`system`]).
+//! protocol over D-Bus, which GNOME's dock, KDE's task manager and most docks read; macOS sets
+//! the dock tile's badge label. Windows is not built here (see the note on [`system`]).
 
 use std::sync::Arc;
 
@@ -24,20 +24,49 @@ pub fn launcher_properties(count: u32) -> (i64, bool) {
     (i64::from(count), count > 0)
 }
 
+/// The dock tile's label for `count`: none at `0`. Pure.
+pub fn dock_label(count: u32) -> Option<String> {
+    (count > 0).then(|| count.to_string())
+}
+
 /// The badge of this platform.
 ///
-/// TODO(macos): `NSApp.dockTile.badgeLabel` needs Objective-C calls, which this workspace's
-/// `unsafe_code = "forbid"` rules out; it wants a small `objc2` shim crate. TODO(windows):
-/// `ITaskbarList3::SetOverlayIcon` needs the `windows` crate and a drawn overlay icon. Both
-/// use [`NoBadge`] until then; the tray's menu row and the header pill still show the count.
+/// TODO(windows): `ITaskbarList3::SetOverlayIcon` is a COM call, which only `unsafe` code can
+/// make, and this workspace sets `unsafe_code = "forbid"`. Windows uses [`NoBadge`] until a
+/// shim is allowed; the tray's menu row and the header pill still show the count.
 pub fn system() -> Arc<dyn Badge> {
     #[cfg(target_os = "linux")]
     {
         Arc::new(launcher::LauncherEntry::start())
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    {
+        Arc::new(dock::DockTile)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         Arc::new(NoBadge)
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod dock {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::NSApplication;
+    use objc2_foundation::NSString;
+
+    use super::{dock_label, Badge};
+
+    /// The dock tile's badge label. AppKit may only be called on the main thread, where the
+    /// app's observers run; a call from elsewhere changes nothing.
+    pub struct DockTile;
+
+    impl Badge for DockTile {
+        fn set(&self, count: u32) {
+            let Some(main) = MainThreadMarker::new() else { return };
+            let label = dock_label(count).map(|label| NSString::from_str(&label));
+            NSApplication::sharedApplication(main).dockTile().setBadgeLabel(label.as_deref());
+        }
     }
 }
 
@@ -96,5 +125,7 @@ mod tests {
     fn zero_hides_the_badge() {
         assert_eq!(launcher_properties(0), (0, false));
         assert_eq!(launcher_properties(3), (3, true));
+        assert_eq!(dock_label(0), None);
+        assert_eq!(dock_label(3).as_deref(), Some("3"));
     }
 }

@@ -11,6 +11,7 @@ use flashboard_schedule::interface::entry::ScheduledEntry;
 use flashboard_schedule::interface::page::ScheduledPage;
 use std::rc::Rc;
 
+use flashboard_agents::domain::agent::AgentId;
 use flashboard_agents::interface::screen::{AgentsScreen, Start};
 use flashboard_settings::domain::page::Page as SettingsPage;
 use flashboard_settings::interface::screen::SettingsScreen;
@@ -385,7 +386,8 @@ pub fn on_tray(event: TrayEvent, cx: &mut App) {
     };
     match action {
         TrayAction::Provider(provider) => show(cx, Some(Target::Provider(provider))),
-        TrayAction::ChatWaiting | TrayAction::OpenChat => show(cx, Some(Target::Page(Page::Chat))),
+        TrayAction::ChatWaiting => open_agent(cx, None),
+        TrayAction::OpenChat => show(cx, Some(Target::Page(Page::Chat))),
         TrayAction::OpenDashboard => show(cx, None),
         TrayAction::Refresh => ports(cx).actions.refresh_all(),
         TrayAction::ToggleNotifications => {
@@ -402,6 +404,19 @@ pub fn on_tray(event: TrayEvent, cx: &mut App) {
 /// The agents monitor, which knows which turns run and which agents wait.
 pub fn agents(cx: &App) -> gpui::Entity<AgentsScreen> {
     app(cx).screens.0.clone()
+}
+
+/// Brings the window forward on the agents monitor with `agent` open in the peek, or the next
+/// agent waiting when none is named (a click on a banner or the tray's waiting row).
+pub fn open_agent(cx: &mut App, agent: Option<AgentId>) {
+    agents(cx).update(cx, |agents, cx| {
+        match agent {
+            Some(id) => agents.go_to(id, false),
+            None => agents.monitor.open_next_waiting(),
+        }
+        cx.notify();
+    });
+    show(cx, Some(Target::Page(Page::Agents)));
 }
 
 /// Quits, unless a turn Flashboard runs would be stopped: then the confirm window opens and

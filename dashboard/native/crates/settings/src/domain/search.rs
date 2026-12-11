@@ -22,8 +22,10 @@ pub enum Entry {
     NotifyWarn,
     /// Limits: past the critical mark.
     NotifyCritical,
-    /// Limits: Chat waiting.
+    /// Limits: an agent waiting on the person.
     NotifyChat,
+    /// Limits: an agent finishing or stopping.
+    NotifyFinished,
     /// Appearance: light, dark or the system's.
     Theme,
     /// Appearance: zoom.
@@ -61,13 +63,14 @@ pub struct Facts<'a> {
 
 impl Entry {
     /// Every entry, in page order.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::LiveCheck,
         Self::Marks,
         Self::Notifications,
         Self::NotifyWarn,
         Self::NotifyCritical,
         Self::NotifyChat,
+        Self::NotifyFinished,
         Self::Theme,
         Self::Zoom,
         Self::Clock,
@@ -86,7 +89,7 @@ impl Entry {
     pub fn page(self) -> Page {
         match self {
             Self::LiveCheck => Page::Providers,
-            Self::Marks | Self::Notifications | Self::NotifyWarn | Self::NotifyCritical | Self::NotifyChat => Page::Limits,
+            Self::Marks | Self::Notifications | Self::NotifyWarn | Self::NotifyCritical | Self::NotifyChat | Self::NotifyFinished => Page::Limits,
             Self::Theme | Self::Zoom | Self::Clock => Page::Appearance,
             Self::Autostart | Self::CloseToTray => Page::Startup,
             Self::SingleKeys => Page::Keyboard,
@@ -102,7 +105,8 @@ impl Entry {
             Self::Notifications => "Send notifications",
             Self::NotifyWarn => "When a provider passes the warning mark",
             Self::NotifyCritical => "When a provider passes the critical mark",
-            Self::NotifyChat => "Tell me when Chat is waiting for me",
+            Self::NotifyChat => "When an agent waits for me",
+            Self::NotifyFinished => "When an agent finishes or stops",
             Self::Theme => "Theme",
             Self::Zoom => "Zoom",
             Self::Clock => "Clock",
@@ -126,7 +130,8 @@ impl Entry {
             Self::Marks => "Where meters change colour. Drag a marker along the rail, or type the number.",
             Self::Notifications if facts.settings.notifications => "The switches below choose which ones.",
             Self::Notifications => "Off: nothing below is sent.",
-            Self::NotifyChat => "An approval or a question, only while the window is hidden.",
+            Self::NotifyChat => "An approval or a question, from Flashboard or a terminal, only while the window is hidden.",
+            Self::NotifyFinished => "Only while the window is hidden.",
             Self::Theme => "System follows your computer; Light and Dark stay put.",
             Self::Zoom => "Ctrl and + or − also works; Ctrl and 0 resets.",
             Self::Autostart => "Opens quietly and waits in the tray.",

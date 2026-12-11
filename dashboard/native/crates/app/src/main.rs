@@ -29,10 +29,10 @@ use flashboard_native::bench;
 use flashboard_native::instance::{self, Claim};
 use flashboard_native::keymap::{Frame, Layer};
 use flashboard_native::nav::Page;
-use flashboard_native::notify::{self, ChatNotifier};
+use flashboard_native::notify;
 use flashboard_native::services::Services;
 use flashboard_native::tray;
-use flashboard_native::window::{self, Opening, Target, DESIGN_SIZE};
+use flashboard_native::window::{self, Opening, DESIGN_SIZE};
 use flashboard_settings::domain::page::Page as SettingsPage;
 use flashboard_settings::interface::screen::SettingsScreen;
 use flashboard_usage::infrastructure::fixture::Scenario;
@@ -311,7 +311,6 @@ fn main() {
             flashboard_native::keymap::greet(cx);
             jev_usage_io::diag::emit(jev_usage_io::diag::DiagEvent::Started);
             follow_knocks(cx, knocks);
-            follow_chat(cx);
             follow_agents(cx);
             sync_login_entry(cx);
         }
@@ -351,22 +350,8 @@ fn follow_knocks(cx: &mut gpui::App, listener: Option<instance::Listener>) {
     .detach();
 }
 
-/// "Claude is waiting for you" while no window is open; a click opens Chat.
-fn follow_chat(cx: &mut gpui::App) {
-    let ports = window::ports(cx);
-    notify::follow(
-        cx,
-        ChatNotifier {
-            sink: Arc::new(jev_usage_io::notifier::NotifyRustSink),
-            settings: Box::new(move |_| ports.feed.settings()),
-            window_shown: Box::new(window::shown),
-            open_chat: Box::new(|cx| window::show(cx, Some(Target::Page(Page::Chat)))),
-        },
-    );
-}
-
 /// The dock or taskbar badge follows how many agents wait on the person, and an agent that
-/// finishes while no window shows is announced.
+/// starts waiting or finishes while no window shows is announced; a click opens it.
 fn follow_agents(cx: &mut gpui::App) {
     let ports = window::ports(cx);
     let agents = window::agents(cx);
@@ -374,11 +359,11 @@ fn follow_agents(cx: &mut gpui::App) {
         cx,
         &agents,
         notify::AgentAlerts {
-            sink: Arc::new(jev_usage_io::notifier::NotifyRustSink),
+            sink: notify::desktop::system(),
             badge: tray::badge::system(),
             settings: Box::new(move |_| ports.feed.settings()),
             window_shown: Box::new(window::shown),
-            open_agents: Box::new(|cx| window::show(cx, Some(Target::Page(Page::Agents)))),
+            open_agent: Box::new(window::open_agent),
         },
     );
 }

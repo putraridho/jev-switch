@@ -13,9 +13,10 @@ use waffle::{face, Waffle};
 
 use super::screen::AgentsScreen;
 use super::widgets::{state_mark, turn_blocks};
-use crate::application::monitor::{steerable, Monitor};
+use crate::application::monitor::{answerable, Monitor};
 use crate::application::ports::Decision;
-use crate::domain::agent::{Agent, AgentState, Approval, Ask, Question};
+use crate::domain::agent::{Agent, AgentState, Approval, Ask, Origin, Question};
+use crate::domain::wording;
 use crate::domain::board;
 
 /// The speaker line: the provider in serif 26/30, then the model and time as a small tag.
@@ -219,6 +220,17 @@ pub fn peek(monitor: &Monitor, agent: &Agent, branch: Option<&changes::domain::b
         }
         AgentState::Working | AgentState::Stopped { .. } => {}
     }
+    if agent.origin == Origin::Terminal && agent.state.is_waiting() {
+        body = body.child(
+            div()
+                .flex()
+                .gap(px(8.0))
+                .text_size(px(12.5))
+                .text_color(t.muted)
+                .child(div().font_family(face::MONO).text_color(t.faint).child("\u{25b8}_"))
+                .child(wording::also_asked_in_terminal(&agent.repo)),
+        );
+    }
     let column = div()
         .flex()
         .flex_col()
@@ -232,7 +244,7 @@ pub fn peek(monitor: &Monitor, agent: &Agent, branch: Option<&changes::domain::b
         .child(title)
         .child(meta)
         .child(body);
-    if steerable(agent) {
+    if answerable(agent) {
         column.child(footer(monitor, agent, handles.reply, t, cx))
     } else {
         column

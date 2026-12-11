@@ -10,10 +10,11 @@ use waffle::{face, Waffle};
 
 use super::screen::AgentsScreen;
 use super::widgets::{dots, result_mark, state_glyph, state_mark, state_tone};
-use crate::application::monitor::{steerable, Monitor};
+use crate::application::monitor::{answerable, Monitor};
 use crate::application::ports::Decision;
 use crate::domain::agent::{Agent, AgentState, Ask, Origin, StepResult};
 use crate::domain::board::{self, step_dots};
+use crate::domain::wording;
 
 /// Cards per row.
 const COLUMNS: usize = 3;
@@ -153,9 +154,10 @@ fn card_footer(agent: &Agent, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Div
             cx.notify();
         }));
     let footer = div().flex().items_center().gap(px(6.0)).mt_auto();
-    if !steerable(agent) {
+    if !answerable(agent) {
         return footer.child(mono("Watch only · terminal", 11.0, t.faint)).child(peek);
     }
+    let also_asked = (agent.origin == Origin::Terminal).then(|| mono(wording::ALSO_IN_TERMINAL, 11.0, t.faint).ml(px(4.0)));
     let decide = |decision: Decision| {
         cx.listener(move |this: &mut AgentsScreen, _: &gpui::ClickEvent, _: &mut gpui::Window, cx: &mut Context<AgentsScreen>| {
             this.decide_for(id, decision);
@@ -185,5 +187,5 @@ fn card_footer(agent: &Agent, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Div
             }),
         )),
     };
-    footer.child(peek)
+    footer.children(also_asked).child(peek)
 }

@@ -38,6 +38,7 @@ fn flip(entry: Entry, on: bool) -> SettingsPatch {
         Entry::NotifyWarn => SettingsPatch { notify_warn: Some(on), ..none },
         Entry::NotifyCritical => SettingsPatch { notify_critical: Some(on), ..none },
         Entry::NotifyChat => SettingsPatch { notify_chat_waiting: Some(on), ..none },
+        Entry::NotifyFinished => SettingsPatch { notify_agent_finished: Some(on), ..none },
         Entry::Autostart => SettingsPatch { autostart: Some(on), ..none },
         Entry::CloseToTray => SettingsPatch { close_to_tray: Some(on), ..none },
         Entry::SingleKeys => SettingsPatch { shortcuts: Some(on), ..none },
@@ -98,6 +99,7 @@ impl SettingsScreen {
             Entry::NotifyWarn => self.toggle(entry, settings.notify_warn, true, t, cx),
             Entry::NotifyCritical => self.toggle(entry, settings.notify_critical, true, t, cx),
             Entry::NotifyChat => self.toggle(entry, settings.notify_chat_waiting, true, t, cx),
+            Entry::NotifyFinished => self.toggle(entry, settings.notify_agent_finished, true, t, cx),
             Entry::Autostart => self.toggle(entry, settings.autostart, true, t, cx),
             Entry::CloseToTray => {
                 let tray = facts.tray.unwrap_or(true);

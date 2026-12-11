@@ -2,7 +2,7 @@
 //! the peek, and what the person typed. Every action from the keys and buttons in the
 //! spec is a method here, so the interface only draws and forwards.
 
-use super::ports::{AgentControl, AgentSource, Decision};
+use super::ports::{AgentControl, AgentSource, Decision, Delivered};
 use crate::domain::agent::{Agent, AgentId, AgentState, Ask, Origin};
 use crate::domain::board::{self, Counts};
 
@@ -15,6 +15,38 @@ pub enum Screen {
     Board,
 }
 
+/// Why an answer was not sent, for a toast.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Notice {
+    /// The terminal answered first.
+    AnsweredInTerminal,
+    /// Another window answered first.
+    AnsweredElsewhere,
+    /// The turn ended before the answer arrived.
+    TurnEnded,
+}
+
+impl Notice {
+    /// What the toast says.
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::AnsweredInTerminal => "Already answered in the terminal. Yours wasn't sent.",
+            Self::AnsweredElsewhere => "Already answered. Yours wasn't sent.",
+            Self::TurnEnded => "The turn ended before your answer arrived.",
+        }
+    }
+
+    /// The notice for `delivered`, when it was not sent.
+    pub fn of(delivered: Delivered) -> Option<Self> {
+        match delivered {
+            Delivered::Sent => None,
+            Delivered::AlreadyAnswered { in_terminal: true } => Some(Self::AnsweredInTerminal),
+            Delivered::AlreadyAnswered { in_terminal: false } => Some(Self::AnsweredElsewhere),
+            Delivered::TurnEnded => Some(Self::TurnEnded),
+        }
+    }
+}
+
 /// The monitor's state.
 #[derive(Clone, Debug)]
 pub struct Monitor {
@@ -24,6 +56,7 @@ pub struct Monitor {
     peek: Option<AgentId>,
     main: Option<AgentId>,
     draft: String,
+    notice: Option<Notice>,
 }
 
 impl Monitor {
@@ -36,6 +69,7 @@ impl Monitor {
             peek: None,
             main: None,
             draft: String::new(),
+            notice: None,
         };
         monitor.selected = monitor.rail().first().map(|agent| agent.id);
         monitor
@@ -108,6 +142,15 @@ impl Monitor {
     /// The screen that shows.
     pub fn screen(&self) -> Screen {
         self.screen
+    }
+
+    /// Why the last answer was not sent, once: the view shows it as a toast.
+    pub fn take_notice(&mut self) -> Option<Notice> {
+        self.notice.take()
+    }
+
+    fn delivered(&mut self, delivered: Delivered) {
+        self.notice = Notice::of(delivered);
     }
 
     /// What the person typed in the peek's composer.
@@ -186,7 +229,7 @@ impl Monitor {
 
     /// Types `text` into the composer.
     pub fn type_text(&mut self, text: &str) {
-        if self.peeked().is_some_and(steerable) {
+        if self.peeked().is_some_and(answerable) {
             self.draft.push_str(text);
         }
     }
@@ -199,16 +242,17 @@ impl Monitor {
     /// `Enter` in the composer: sends the draft to the peeked agent. For an approval the
     /// draft is a note that denies it.
     pub fn send(&mut self, control: &mut dyn AgentControl, source: &dyn AgentSource) {
-        let Some(agent) = self.peeked().filter(|agent| steerable(agent)) else {
+        let Some(agent) = self.peeked().filter(|agent| answerable(agent)) else {
             return;
         };
         let id = agent.id;
         let text = self.draft.trim().to_owned();
-        match &agent.state {
+        let delivered = match &agent.state {
             AgentState::WaitingForYou(Ask::Approval(_)) => control.decide(id, Decision::Deny, &text),
             _ if text.is_empty() => return,
             _ => control.answer(id, &text),
-        }
+        };
+        self.delivered(delivered);
         self.draft.clear();
         self.reload(source);
     }
@@ -234,7 +278,8 @@ impl Monitor {
             return;
         };
         let id = agent.id;
-        control.answer(id, &choice);
+        let delivered = control.answer(id, &choice);
+        self.delivered(delivered);
         self.draft.clear();
         self.reload(source);
         self.advance_from(Some(id));
@@ -264,7 +309,8 @@ impl Monitor {
         } else {
             String::new()
         };
-        control.decide(id, decision, &note);
+        let delivered = control.decide(id, decision, &note);
+        self.delivered(delivered);
         if self.peek == Some(id) {
             self.draft.clear();
         }
@@ -294,7 +340,7 @@ impl Monitor {
     fn waiting_approval(&self, id: Option<AgentId>) -> Option<AgentId> {
         let agent = self.agent(id?)?;
         let waits = matches!(agent.state, AgentState::WaitingForYou(Ask::Approval(_)));
-        (waits && steerable(agent)).then_some(agent.id)
+        (waits && answerable(agent)).then_some(agent.id)
     }
 
     /// After answering `answered`: the next one waiting, or the peek closes.
@@ -306,9 +352,16 @@ impl Monitor {
     }
 }
 
-/// Whether `agent` can be steered from here (terminal agents are watch only).
+/// Whether `agent` can be stopped, retried and written to from here: only the chats
+/// Flashboard runs.
 pub fn steerable(agent: &Agent) -> bool {
     agent.origin == Origin::Desktop
+}
+
+/// Whether the person can answer `agent` from here: a desktop chat, or a terminal agent while
+/// it waits on them (it asks in its terminal too, and the first answer wins).
+pub fn answerable(agent: &Agent) -> bool {
+    steerable(agent) || agent.state.is_waiting()
 }
 
 #[cfg(test)]
@@ -352,6 +405,57 @@ mod tests {
         monitor.open(REVIEW_PRS);
         monitor.type_text("hello");
         assert_eq!(monitor.draft(), "");
+    }
+
+    /// A control whose answers always arrive too late, saying `delivered`.
+    struct TooLate(Delivered);
+
+    impl AgentControl for TooLate {
+        fn answer(&mut self, _: AgentId, _: &str) -> Delivered {
+            self.0
+        }
+        fn decide(&mut self, _: AgentId, _: Decision, _: &str) -> Delivered {
+            self.0
+        }
+        fn stop(&mut self, _: AgentId) {}
+        fn retry_on_auto(&mut self, _: AgentId) {}
+    }
+
+    fn terminal_waiting(fixture: &DesignFixture) -> Vec<Agent> {
+        let mut agents = fixture.agents();
+        let ask = agents.iter().find(|a| a.id == FIX_FULLSCREEN).map(|a| a.state.clone()).unwrap();
+        let turn = agents.iter_mut().find(|a| a.id == REVIEW_PRS).unwrap();
+        turn.state = ask;
+        agents
+    }
+
+    #[test]
+    fn a_terminal_agent_waiting_on_you_can_be_answered_and_a_late_answer_says_why() {
+        let fixture = DesignFixture::new();
+        let mut monitor = Monitor::new(terminal_waiting(&fixture));
+        monitor.open(REVIEW_PRS);
+        monitor.type_text("move it to /tmp");
+        assert_eq!(monitor.draft(), "move it to /tmp", "a waiting terminal agent takes an answer");
+        monitor.send(&mut TooLate(Delivered::AlreadyAnswered { in_terminal: true }), &fixture);
+        assert_eq!(monitor.take_notice(), Some(Notice::AnsweredInTerminal));
+        assert_eq!(monitor.take_notice(), None, "said once");
+        monitor.open(FIX_FULLSCREEN);
+        monitor.decide(Decision::AllowOnce, &mut TooLate(Delivered::TurnEnded), &fixture);
+        assert_eq!(monitor.take_notice().map(Notice::words), Some("The turn ended before your answer arrived."));
+        monitor.open(UNINSTALL);
+        monitor.type_text("ok");
+        monitor.send(&mut TooLate(Delivered::Sent), &fixture);
+        assert_eq!(monitor.take_notice(), None);
+    }
+
+    #[test]
+    fn a_working_terminal_agent_still_cannot_be_stopped_or_written_to() {
+        let (mut monitor, mut fixture) = monitor();
+        let agent = monitor.agent(REVIEW_PRS).unwrap();
+        assert!(!answerable(agent) && !steerable(agent));
+        let source = fixture.clone();
+        monitor.stop(REVIEW_PRS, &mut fixture, &source);
+        assert_eq!(monitor.agent(REVIEW_PRS).map(|a| a.state.clone()), Some(AgentState::Working));
     }
 
     #[test]
