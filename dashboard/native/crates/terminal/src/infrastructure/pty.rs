@@ -146,10 +146,11 @@ mod tests {
     use super::*;
     use std::time::{Duration, Instant};
 
+    // Wide enough that a long temp path (macOS: /private/var/folders/…) stays on one row.
     fn spawn(script: &str) -> Arc<dyn Process> {
         let woke = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&woke);
-        let spec = Spawn { program: "/bin/sh".into(), args: vec!["-c".into(), script.into()], folder: std::env::temp_dir(), rows: 5, cols: 40 };
+        let spec = Spawn { program: "/bin/sh".into(), args: vec!["-c".into(), script.into()], folder: std::env::temp_dir(), rows: 5, cols: 200 };
         PtySpawner.spawn(&spec, Arc::new(move || flag.store(true, Ordering::Release))).expect("a shell")
     }
 
