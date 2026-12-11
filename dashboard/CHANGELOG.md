@@ -6,7 +6,7 @@
 
 ### Fixed
 
-- **Flashboard no longer quits when a turn starts by running a command.** The "This turn" picture in the chat's rail crashed the app when the turn's only step so far was still running (often the first thing an agent does), and when a file read stopped before it had counted a file. On a Mac this showed as "Flashboard quit unexpectedly" a minute or so after you sent a message. The picture now draws a lone running step on its own.
+- **Flashboard no longer quits a moment after an agent starts working.** The "This turn" picture in the chat's rail crashed the app when the agent had just started reading files but had not counted one yet, and when the turn's only step so far was still running, such as a first command. On a Mac this showed as "Flashboard quit unexpectedly" a minute or so after you sent a message. The picture now waits for something to draw, and draws a lone running step on its own.
 
 ### Added
 

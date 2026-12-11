@@ -243,6 +243,10 @@ mod tests {
         let shape = TurnShape::of(&reply(steps, done(3))).expect("a shape");
         assert_eq!(shape.phases.iter().map(|p| &*p.name).collect::<Vec<_>>(), ["Running ls"]);
         assert!(shape.phases.iter().all(|p| !p.marks.is_empty()));
+        // A reading just started in a live turn, nothing counted or open yet.
+        let started = Step::Read(Reading { files: 0, searches: 0, commands: 0, reading: 0, failed: 0, noun: Noun::File });
+        let live = ReplyState::Streaming { thought: None, elapsed: Duration::from_secs(1) };
+        assert!(TurnShape::of(&reply(vec![started], live)).is_none());
     }
 
     #[test]
