@@ -66,9 +66,10 @@ mod tests {
         while !ok(page) {
             assert!(
                 start.elapsed() < Duration::from_secs(20),
-                "timed out waiting for {what} (at {}, console {:?})",
+                "timed out waiting for {what} (at {}, console {:?}, last frame {:?})",
                 page.url(),
-                page.console()
+                page.console(),
+                page.frame().map(|f| (f.width, f.height, f.sequence))
             );
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -84,10 +85,10 @@ mod tests {
         }
         let port = serve();
         let page = ChromeBrowser.open(&format!("http://127.0.0.1:{port}/"), Arc::new(|| {})).expect("the browser starts");
+        page.resize(Width::Fit, (600, 500));
         // The address changes when the page has loaded (its onload): a navigation is reported
         // before the document is parsed, and a click on a page not drawn yet hits nothing.
         until(page.as_ref(), "the page", |p| p.server() == Server::Up && p.url().ends_with("/ready"));
-        page.resize(Width::Fit, (600, 500));
         until(page.as_ref(), "a frame at the new size", |p| p.frame().is_some_and(|f| f.width == 600 && f.height == 500));
         let first = page.frame().unwrap().sequence;
 
