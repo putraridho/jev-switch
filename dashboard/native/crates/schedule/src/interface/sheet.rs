@@ -15,7 +15,7 @@ use waffle::px;
 use waffle::seg::{seg, SegLook};
 use waffle::text::{key_hint, serif};
 use waffle::zoom::Borders;
-use waffle::{Mode, Waffle};
+use waffle::{Caps, Mode, Waffle};
 
 use crate::domain::run::when_words;
 use crate::domain::task::{Draft, May, Task, TaskId, TellYou};
@@ -341,7 +341,7 @@ impl TaskSheet {
             .border_color(t.rule)
             .occlude()
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().flex().items_start().justify_between().child(serif(title, 32.0, 36.0)).child(key_hint("Esc", t.faint).pt(px(8.0))))
+            .child(div().flex().items_start().justify_between().child(serif(title, 32.0, 36.0)).child(key_hint("Esc", Caps::on(&t)).pt(px(8.0))))
             .child(Self::row("Name", name))
             .child(Self::row("What to do", prompt))
             .child(Self::row("When", self.when_row(&t, window, cx)))
