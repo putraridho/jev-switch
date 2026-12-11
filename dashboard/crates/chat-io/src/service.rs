@@ -1095,7 +1095,7 @@ impl ChatServiceHandle {
         }
         let mut eng_guard = self.lock_engine_of(&chat).await;
         let eng = eng_guard.as_mut().ok_or(CommandError::Internal)?;
-        resume_session(eng, Path::new(&entry.path))?;
+        resume_session(eng, Path::new(&entry.path), gone_folder.is_some())?;
         let messages = transcript(eng, || self.next_id());
         let saved_to = session_path(eng);
         drop(eng_guard);
