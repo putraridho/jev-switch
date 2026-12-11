@@ -158,6 +158,12 @@ pub mod id {
     pub const TERMINAL_TOGGLE: &str = "terminal::Toggle";
     /// Opens a new terminal tab.
     pub const TERMINAL_NEW_TAB: &str = "terminal::NewTab";
+    /// Shows or hides the side pane (Preview, Files) and moves the keyboard there.
+    pub const PANE_TOGGLE: &str = "sidepane::TogglePane";
+    /// Opens the side pane on Preview.
+    pub const PANE_PREVIEW: &str = "sidepane::OpenPreview";
+    /// Opens the side pane on Files.
+    pub const PANE_FILES: &str = "sidepane::OpenFiles";
     /// Zooms in one step.
     pub const ZOOM_IN: &str = "flashboard::ZoomIn";
     /// Zooms out one step.
@@ -186,6 +192,10 @@ pub const APPROVAL_CARD: &str = "ApprovalCard";
 pub const CHANGES_SHEET: &str = "ChangesSheet";
 /// The key context of the terminal panel.
 pub const TERMINAL: &str = "Terminal";
+/// The key context of the side pane's Preview tab.
+pub const SIDE_PREVIEW: &str = "SidePreview";
+/// The key context of the side pane's Files tab.
+pub const SIDE_FILES: &str = "SideFiles";
 /// The key context of Settings.
 pub const SETTINGS: &str = "Settings";
 /// The key context of the Usage screen.
@@ -254,6 +264,9 @@ pub const CATALOG: &[Def] = &[
     def(id::ZOOM_RESET, "Reset zoom", E, None, &["secondary-0"], &[]),
     def(id::TERMINAL_TOGGLE, "Show or hide the terminal", E, None, &["ctrl-`"], &[]),
     def(id::TERMINAL_NEW_TAB, "New terminal tab", E, None, &["ctrl-shift-`"], &[]),
+    def(id::PANE_TOGGLE, "Show or hide the side pane", E, None, &["secondary-\\"], &[]),
+    def(id::PANE_PREVIEW, "Side pane: Preview", E, None, &["secondary-alt-p"], &[]),
+    def(id::PANE_FILES, "Side pane: Files", E, None, &["secondary-alt-e"], &[]),
     def("agents::SelectNext", "Next in the list", L, Some(AGENTS), &["down"], &["j"]),
     def("agents::SelectPrevious", "Previous in the list", L, Some(AGENTS), &["up"], &["k"]),
     def("agents::SelectFirst", "First in the list", L, Some(AGENTS), &["home"], &["g"]),
@@ -307,6 +320,15 @@ pub const CATALOG: &[Def] = &[
     Def { mac: Some(&["secondary-c"]), ..def("terminal::Copy", "Terminal: copy the selection", S, Some(TERMINAL), &["ctrl-shift-c"], &[]) },
     Def { mac: Some(&["secondary-v"]), ..def("terminal::Paste", "Terminal: paste", S, Some(TERMINAL), &["ctrl-shift-v"], &[]) },
     def("terminal::AddToMessage", "Terminal: add the selection to the message", S, Some(TERMINAL), &["secondary-shift-l"], &[]),
+    def("sidepane::GoToFile", "Files: go to file", S, Some(SIDE_FILES), &["secondary-o"], &[]),
+    def("sidepane::Save", "Files: save", S, Some(SIDE_FILES), &["secondary-s"], &[]),
+    // ⌘W closes the window on a Mac: the tab closes with ⌘⇧W there.
+    Def { mac: Some(&["secondary-shift-w"]), ..def("sidepane::CloseTab", "Files: close the tab", S, Some(SIDE_FILES), &["secondary-w"], &[]) },
+    def("sidepane::AddLines", "Files: add the selected lines to the message", S, Some(SIDE_FILES), &["secondary-shift-l"], &[]),
+    def("sidepane::FocusAddress", "Preview: the address bar", S, Some(SIDE_PREVIEW), &["secondary-l"], &[]),
+    // Mod R refreshes usage everywhere, so the page reloads with F5, as browsers do.
+    def("sidepane::Reload", "Preview: reload", S, Some(SIDE_PREVIEW), &["f5"], &[]),
+    def("sidepane::HandBack", "Preview: hand the page back to Claude", S, Some(SIDE_PREVIEW), &["secondary-enter"], &[]),
     def("chat_worktree::ReviewChanges", "Review the session's changes", E, Some("Chat"), &["secondary-shift-d"], &[]),
     def("chat_worktree::ForkSession", "Fork this session after its last turn", E, Some("Chat"), &["secondary-shift-n"], &[]),
     def("chat_worktree::MergeIntoBase", "Merge into main", S, Some("Chat"), &[], &["m"]),

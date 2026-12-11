@@ -18,6 +18,7 @@ pub fn chord(keys: &[&str], mac: bool) -> String {
         ("Mod", false) => "Ctrl".to_owned(),
         ("Ctrl", true) => "⌃".to_owned(),
         ("Shift", true) => "⇧".to_owned(),
+        ("Alt", true) => "⌥".to_owned(),
         ("Enter", _) => "↵".to_owned(),
         (other, _) => other.to_owned(),
     };

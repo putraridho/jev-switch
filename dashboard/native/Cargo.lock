@@ -1538,6 +1538,7 @@ dependencies = [
  "flashboard-chat",
  "flashboard-command",
  "flashboard-settings",
+ "flashboard-sidepane",
  "flashboard-terminal",
  "flashboard-usage",
  "flashboard-waffle",
@@ -1567,6 +1568,17 @@ dependencies = [
  "jev-usage-io",
  "serde",
  "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "flashboard-sidepane"
+version = "1.0.0"
+dependencies = [
+ "flashboard-changes",
+ "flashboard-waffle",
+ "gpui",
+ "gpui_platform",
  "tokio",
 ]
 

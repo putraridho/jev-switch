@@ -11,6 +11,7 @@ pub mod nav;
 pub mod notify;
 pub mod services;
 pub mod shell;
+pub mod sidepane;
 pub mod terminal;
 pub mod tray;
 pub mod updater;
