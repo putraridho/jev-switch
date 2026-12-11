@@ -1,0 +1,498 @@
+//! Scenarios: permissions, doctor, sessions, mcp, workflows, skills, carried-over prefs.
+
+use super::prelude::*;
+use serde_json::json;
+
+pub(super) const SCENARIOS: &[Scenario] = &[
+    scenario!(permissions_command_lists_adds_and_removes_rules),
+    scenario!(doctor_exit_codes),
+    scenario!(arguments_help_version_and_errors_never_panic),
+    scenario!(continue_resumes_the_saved_session),
+    scenario!(rename_names_the_session_in_the_header_and_in_resume),
+    scenario!(mcp_picker_shows_health_opens_a_card_and_logs_in),
+    scenario!(workflows_shows_orchestration_and_is_in_the_menu),
+    scenario!(skill_starts_lists_shows_and_completes_a_skill),
+    scenario!(the_permission_mode_carries_over_to_the_next_session),
+    scenario!(orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session),
+    scenario!(model_switches_reach_the_next_turn_even_after_a_backend_rerouted_one),
+    scenario!(a_message_steers_routing_for_one_turn_or_for_the_session),
+];
+
+fn permissions_command_lists_adds_and_removes_rules(w: &World) -> R {
+    let mut p = Pty::new(w, &[&w.repo], "permissions")?;
+    prompt_ready(&mut p, 15)?;
+    p.send("/permissions\r")?;
+    p.expect("none yet", 10, "the empty list")?;
+    wait_prompt(&mut p, 5, "the prompt")?;
+    p.send("/permissions allow Bash(ls:*)\r")?;
+    p.expect("✓ allowed Bash(ls:*)", 10, "the confirmation")?;
+    wait_prompt(&mut p, 5, "the prompt")?;
+    if settings_rules(w)? != Some(vec!["Bash(ls:*)".to_string()]) {
+        fail!("the rule should be in the project file: {:?}", settings_rules(w)?);
+    }
+    p.send("/permissions remove Bash(ls:*)\r")?;
+    p.expect("✓ removed Bash(ls:*)", 10, "the removal")?;
+    wait_prompt(&mut p, 5, "the prompt")?;
+    if settings_rules(w)? != Some(Vec::new()) {
+        fail!("the rule should be gone: {:?}", settings_rules(w)?);
+    }
+    p.send("/permissions allow nonsense(\r")?;
+    p.expect("not a permission rule", 10, "the refusal of a bad rule")?;
+    quit_with_ctrl_d(&mut p)
+}
+
+fn doctor_exit_codes(w: &World) -> R {
+    let r = run_cli(w, &["doctor", &w.repo])?;
+    if r.code != 0 {
+        fail!("doctor on a healthy fake setup should exit 0, got {}:\n{}{}", r.code, r.stdout, r.stderr);
+    }
+    if !r.stdout.contains("claude is ready") || !r.stdout.contains("Jev is reachable") {
+        fail!("doctor should report claude and Jev:\n{}", r.stdout);
+    }
+    let nokey = run_cli_with(w, &["doctor", &w.repo], Some(w.env(&[("JEV_API_KEY", None)])), None, 30)?;
+    if nokey.code != 0 {
+        fail!("no Jev key is a valid mode (local rules), so doctor should exit 0, got {}:\n{}", nokey.code, nokey.stdout);
+    }
+    if !nokey.stdout.contains("Jev key not set") || !nokey.stdout.contains("JEV_API_KEY") {
+        fail!("doctor should say a key is optional and how to add one:\n{}", nokey.stdout);
+    }
+    let broken = run_cli_with(w, &["doctor", &w.repo], Some(w.env(&[("CLAUDE_BIN", Some("/nonexistent/claude")), ("PATH", Some("/nonexistent"))])), None, 30)?;
+    if broken.code != 1 {
+        fail!("doctor with a Problem (no provider can run) should exit 1, got {}:\n{}", broken.code, broken.stdout);
+    }
+    let last = splitlines(broken.stdout.trim()).pop().unwrap_or_default();
+    if !(last.starts_with("✗ ") && last.contains("problem")) {
+        fail!("doctor should close on its verdict line:\n{}", broken.stdout);
+    }
+    Ok(())
+}
+
+fn arguments_help_version_and_errors_never_panic(w: &World) -> R {
+    let h = run_cli(w, &["--help"])?;
+    if h.code != 0 || !h.stdout.contains("-p, --print") || !h.stdout.contains("doctor") {
+        fail!("--help: {} {:?}", h.code, h.stdout.chars().take(300).collect::<String>());
+    }
+    for flag in ["--version", "-V", "-v"] {
+        let v = run_cli(w, &[flag])?;
+        if v.code != 0 || !v.stdout.starts_with("jev-code ") {
+            fail!("{flag}: {} {:?}", v.code, v.stdout);
+        }
+    }
+    let bad = run_cli(w, &["--frobnicate"])?;
+    if bad.code != 2 || !bad.stderr.contains("unknown option --frobnicate") || bad.stderr.contains("panicked") {
+        fail!("an unknown flag is a usage error (2), got {}: {:?}", bad.code, bad.stderr);
+    }
+    let missing = run_cli(w, &["/definitely/not/a/dir"])?;
+    if missing.code != 2 || !missing.stderr.contains("Can't open the project folder") {
+        fail!("a missing directory should be explained (2), got {}: {:?}", missing.code, missing.stderr);
+    }
+    let nokey = run_cli_with(w, &["-p", "say hi quick", &w.repo], Some(w.env(&[("JEV_API_KEY", None)])), None, 30)?;
+    if nokey.code != 0 || nokey.stdout.trim().is_empty() || nokey.stderr.contains("panicked") {
+        fail!("without a Jev key a turn should still run on local rules, got {}: {:?} {:?}", nokey.code, nokey.stdout, nokey.stderr);
+    }
+    Ok(())
+}
+
+fn continue_resumes_the_saved_session(w: &World) -> R {
+    let mut p = Pty::new(w, &[&w.repo], "continue-1")?;
+    prompt_ready(&mut p, 15)?;
+    ask(&mut p, "explain quick")?;
+    ask(&mut p, "explain again")?;
+    quit_with_ctrl_d(&mut p)?;
+    drop(p);
+    let mut q = Pty::new(w, &[&w.repo], "continue-2")?;
+    prompt_ready(&mut q, 15)?;
+    if !q.visible().contains("previous session: 2 turns") || !q.visible().contains("/resume") {
+        fail!("a saved session should be offered at start:\n{}", q.tail());
+    }
+    ask(&mut q, "a different topic")?;
+    quit_with_ctrl_d(&mut q)?;
+    drop(q);
+    let mut c = Pty::new(w, &["-c", &w.repo], "continue-3")?;
+    prompt_ready(&mut c, 15)?;
+    if !c.visible().contains("resumed 1 turn") {
+        fail!("-c should resume the most recent saved session:\n{}", c.tail());
+    }
+    c.send("/resume\r")?;
+    c.expect("1 of 1 · this folder", 10, "the picker, even for one session")?;
+    c.settle(0.3)?;
+    if c.visible().contains("resumed 2 turns") {
+        fail!("/resume must not switch before a choice:\n{}", c.tail());
+    }
+    c.send("\r")?;
+    c.expect("resumed 2 turns", 10, "the original session survived the newer one")?;
+    quit_with_ctrl_d(&mut c)
+}
+
+fn header_names_session(p: &Pty) -> bool {
+    p.vt.screen().iter().any(|r| r.contains("\u{201c}parser fix\u{201d}") && r.starts_with("JEV \u{2500}\u{2500}"))
+}
+
+fn rename_names_the_session_in_the_header_and_in_resume(w: &World) -> R {
+    let mut p = Pty::new(w, &[&w.repo], "rename-1")?;
+    prompt_ready(&mut p, 15)?;
+    p.send("/rename\r")?;
+    p.expect("This session has no name yet", 10, "/rename alone says how")?;
+    wait_prompt(&mut p, 5, "the prompt")?;
+    ask(&mut p, "explain quick")?;
+    p.send("/rename parser   fix\r")?;
+    p.expect("this session is now called \u{201c}parser fix\u{201d}", 10, "the confirmation")?;
+    wait_prompt(&mut p, 5, "the prompt")?;
+    if !header_names_session(&p) {
+        fail!("the header row should show the session's name:\n{}", p.screen_tail());
+    }
+    quit_with_ctrl_d(&mut p)?;
+    drop(p);
+    let mut q = Pty::new(w, &[&w.repo], "rename-2")?;
+    prompt_ready(&mut q, 15)?;
+    ask(&mut q, "another topic quick")?;
+    q.send("/resume\r")?;
+    q.expect("1 of 1 · this folder", 10, "the picker, even for one session")?;
+    q.send("\r")?;
+    q.expect("resumed 1 turn", 10, "the named session resumed")?;
+    wait_prompt(&mut q, 5, "the prompt")?;
+    if !header_names_session(&q) {
+        fail!("a resumed session keeps its name in the header row:\n{}", q.screen_tail());
+    }
+    quit_with_ctrl_d(&mut q)
+}
+
+fn mcp_picker_shows_health_opens_a_card_and_logs_in(w: &World) -> R {
+    let servers = json!({
+        "docs": {"type": "http", "url": "https://docs.example/mcp"},
+        "tracker": {"type": "http", "url": "https://tracker.example/mcp"},
+        "files": {"command": "npx", "args": ["files-mcp"]},
+    });
+    std::fs::write(path_in(&w.home, ".claude.json"), json!({"mcpServers": servers}).to_string())?;
+    let mut p = Pty::new(w, &[&w.repo], "mcp-picker")?;
+    prompt_ready(&mut p, 15)?;
+    p.send("/mcp\r")?;
+    p.expect("MCP SERVERS", 10, "the picker opens")?;
+    p.expect("checking servers", 5, "it says the check is running")?;
+    p.expect("needs login", 10, "the health check fills in the rows")?;
+    p.settle(0.5)?;
+    let screen = p.visible();
+    for row in ["● docs +claude +http +connected", "◌ tracker +claude +http +needs login", "✗ files +claude +stdio +failed"] {
+        if !re(row).is_match(&screen) {
+            fail!("the list should have a row matching {row:?}:\n{}", p.screen_tail());
+        }
+    }
+    p.send("\x1b")?;
+    wait_prompt(&mut p, 5, "the prompt after Esc")?;
+    p.send("/mcp\r")?;
+    p.expect("MCP SERVERS", 10, "the picker opens again")?;
+    p.settle(0.3)?;
+    p.send("track")?;
+    p.settle(0.5)?;
+    p.send("\r")?;
+    p.expect("Log in with claude", 10, "the card offers the login")?;
+    p.send("\r")?;
+    p.expect("Signed in to `tracker`", 10, "the login ran")?;
+    wait_prompt(&mut p, 5, "the prompt")?;
+    if read(&path_in(&w.pids, "mcp-login.txt"))?.trim() != "tracker" {
+        fail!("`claude mcp login` should have been run for tracker");
+    }
+    quit_with_ctrl_d(&mut p)
+}
+
+fn workflows_shows_orchestration_and_is_in_the_menu(w: &World) -> R {
+    let mut p = Pty::new(w, &[&w.repo], "workflows")?;
+    prompt_ready(&mut p, 15)?;
+    p.send("/work")?;
+    p.expect("/workflows", 5, "/workflows in the command menu")?;
+    p.send("\x15")?;
+    p.settle(0.2)?;
+    p.send("/workflows\r")?;
+    p.expect("RECENT DELEGATIONS", 10, "the workflows screen")?;
+    p.expect("none in this project yet", 10, "the end of the workflows screen")?;
+    let shown = p.printed();
+    for part in ["ORCHESTRATION", "/orchestrate off", "OPEN WORKERS", "none: nothing is running or waiting for review", "none in this project yet"] {
+        if !shown.contains(part) {
+            fail!("/workflows should show {part:?}:\n{}", p.screen_tail());
+        }
+    }
+    wait_prompt(&mut p, 5, "the prompt")?;
+    p.send("/workers\r")?;
+    p.expect("OPEN WORKERS", 10, "/workers is the same screen")?;
+    quit_with_ctrl_d(&mut p)
+}
+
+fn skill_starts_lists_shows_and_completes_a_skill(w: &World) -> R {
+    let mut p = Pty::new(w, &[&w.repo], "skill")?;
+    prompt_ready(&mut p, 15)?;
+    p.send("/skill\r")?;
+    p.expect("no skills yet", 10, "the empty state")?;
+    wait_prompt(&mut p, 5, "the prompt")?;
+    p.send("/skill new db query the database\r")?;
+    p.expect("started skill /db", 10, "the new skill")?;
+    wait_prompt(&mut p, 5, "the prompt")?;
+    if !exists(&path_in(&w.repo, ".jev/skills/db/SKILL.md")) {
+        fail!("the skill file should be written in the project");
+    }
+    p.send("/skill\r")?;
+    p.expect("1 found", 10, "the list")?;
+    p.expect("/skill show <name>", 10, "the end of the list")?;
+    let shown = p.printed();
+    if !shown.contains("query the database") || !shown.contains("/skill show <name>") {
+        fail!("the list should show the description and how to use it:\n{}", p.screen_tail());
+    }
+    wait_prompt(&mut p, 5, "the prompt")?;
+    p.send("/skill show db\r")?;
+    p.expect("run it: /skill db", 10, "the skill text")?;
+    wait_prompt(&mut p, 5, "the prompt")?;
+    p.send("/skill ")?;
+    p.expect("query the database", 5, "the skill and its description in the menu")?;
+    p.send("\x15")?;
+    p.settle(0.2)?;
+    p.send("/skill dbb\r")?;
+    p.expect("Did you mean /skill db?", 10, "the near-miss suggestion")?;
+    quit_with_ctrl_d(&mut p)
+}
+
+fn start(w: &World, args: &[&str], name: &str) -> R<Pty> {
+    let mut all: Vec<&str> = args.to_vec();
+    all.push(&w.repo);
+    let mut p = Pty::new(w, &all, name)?;
+    prompt_ready(&mut p, 15)?;
+    Ok(p)
+}
+
+/// The mode the status line starts with (`EDIT   …`).
+fn mode_hint(p: &Pty) -> Option<String> {
+    let rx = re(r"^(ASK|EDIT|PLAN|AUTO)   ");
+    p.vt.screen().iter().rev().find_map(|row| rx.captures(row).map(|m| m[1].to_lowercase()))
+}
+
+fn wait_hint(p: &mut Pty, want: &str, timeout: f64) -> R<Option<String>> {
+    let deadline = Instant::now() + Duration::from_secs_f64(timeout);
+    while mode_hint(p).as_deref() != Some(want) && Instant::now() < deadline {
+        p.settle(0.1)?;
+    }
+    Ok(mode_hint(p))
+}
+
+fn the_permission_mode_carries_over_to_the_next_session(w: &World) -> R {
+    let mut p = start(w, &[], "mode-1")?;
+    if mode_hint(&p).as_deref() != Some("edit") {
+        fail!("a first session starts in edit mode:\n{}", p.tail());
+    }
+    p.send("/mode auto\r")?;
+    p.expect("mode: auto", 10, "/mode confirms")?;
+    quit_with_ctrl_d(&mut p)?;
+    drop(p);
+    let mut q = start(w, &[], "mode-2")?;
+    if mode_hint(&q).as_deref() != Some("auto") {
+        fail!("the mode set with /mode should carry over:\n{}", q.tail());
+    }
+    q.send("\x1b[Z")?;
+    if wait_hint(&mut q, "ask", 10.0)?.as_deref() != Some("ask") {
+        fail!("shift-tab moves to the next mode:\n{}", q.screen_tail());
+    }
+    q.settle(0.3)?;
+    quit_with_ctrl_d(&mut q)?;
+    drop(q);
+    let mut r = start(w, &["--mode", "plan"], "mode-3")?;
+    if mode_hint(&r).as_deref() != Some("plan") {
+        fail!("--mode should win over the kept mode:\n{}", r.tail());
+    }
+    quit_with_ctrl_d(&mut r)?;
+    drop(r);
+    let mut t = start(w, &[], "mode-4")?;
+    if mode_hint(&t).as_deref() != Some("ask") {
+        fail!("the mode kept by Shift-Tab should carry over, and --mode should not replace it:\n{}", t.tail());
+    }
+    quit_with_ctrl_d(&mut t)?;
+    drop(t);
+    let saved = path_in(&w.jev_state(), "mode");
+    if !std::path::Path::new(&saved).is_file() || mode_of(&saved)? != 0o600 {
+        fail!("the kept mode should be a private file at {saved}");
+    }
+    Ok(())
+}
+
+fn banner_routing(p: &Pty) -> &'static str {
+    if banner_line(p).contains("Claude only") {
+        "routing off"
+    } else {
+        "routing on"
+    }
+}
+
+fn orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session(w: &World) -> R {
+    let mut p = start(w, &[], "flags-1")?;
+    p.send("/orchestrate\r")?;
+    p.expect("\u{25b8} on ", 10, "orchestration is on by default")?;
+    if banner_routing(&p) != "routing on" {
+        fail!("routing starts on:\n{}", p.tail());
+    }
+    p.send("/orchestrate off\r")?;
+    p.expect("orchestrate: off", 10, "/orchestrate off confirms")?;
+    p.send("/provider off\r")?;
+    p.expect("routing: off", 10, "/provider off confirms")?;
+    p.send("/model codex\r")?;
+    p.expect("model: codex", 10, "/model codex confirms")?;
+    p.send("/effort high\r")?;
+    p.expect("effort: high", 10, "/effort high confirms")?;
+    p.send("/verify cargo check\r")?;
+    p.expect("verify: command: cargo check", 10, "/verify confirms")?;
+    wait_prompt(&mut p, 10, "the prompt")?;
+    quit_with_ctrl_d(&mut p)?;
+    drop(p);
+    let mut q = start(w, &[], "flags-2")?;
+    if banner_routing(&q) != "routing off" {
+        fail!("/provider off should carry over:\n{}", q.tail());
+    }
+    q.send("/orchestrate\r")?;
+    q.expect("\u{25b8} off ", 10, "/orchestrate off should carry over")?;
+    q.send("/model\r")?;
+    q.expect("now codex", 10, "/model codex should carry over")?;
+    q.send("\x1b")?;
+    q.send("/effort\r")?;
+    q.expect("effort: high", 10, "/effort high should carry over")?;
+    q.send("\x1b")?;
+    q.send("/verify\r")?;
+    q.expect("verify: command: cargo check", 10, "/verify should carry over")?;
+    q.send("/orchestrate on\r")?;
+    q.expect("orchestrate: on", 10, "/orchestrate on confirms")?;
+    q.send("/provider auto\r")?;
+    q.expect("routing: on", 10, "/provider auto confirms")?;
+    q.send("/model auto\r")?;
+    q.expect("model: auto", 10, "/model auto confirms")?;
+    q.send("/effort default\r")?;
+    q.expect("effort: default", 10, "/effort default confirms")?;
+    q.send("/verify off\r")?;
+    q.expect("verify: off", 10, "/verify off confirms")?;
+    wait_prompt(&mut q, 10, "the prompt")?;
+    quit_with_ctrl_d(&mut q)?;
+    drop(q);
+    let mut r = start(w, &[], "flags-3")?;
+    if banner_routing(&r) != "routing on" {
+        fail!("/provider auto should carry over:\n{}", r.tail());
+    }
+    r.send("/orchestrate\r")?;
+    r.expect("\u{25b8} on ", 10, "/orchestrate on should carry over")?;
+    r.send("\x1b")?;
+    r.send("/verify\r")?;
+    r.expect("verify: off", 10, "/verify off should carry over")?;
+    quit_with_ctrl_d(&mut r)?;
+    drop(r);
+    for (name, want) in [("orchestrate", "on"), ("routing", "on"), ("model", "auto"), ("effort", "default"), ("verify", "off")] {
+        let path = path_in(&w.jev_state(), name);
+        if !std::path::Path::new(&path).is_file() || read(&path)? != want || mode_of(&path)? != 0o600 {
+            fail!("{path} should hold {want:?} and be private");
+        }
+    }
+    Ok(())
+}
+
+/// The model a fake CLI was started with (`--model` for claude, `-m` for codex).
+fn model_asked(w: &World, args_file: &str) -> R<Option<String>> {
+    let path = path_in(&w.pids, args_file);
+    if !std::path::Path::new(&path).is_file() {
+        return Ok(None);
+    }
+    let args: Vec<String> = read(&path)?.split('\n').map(String::from).collect();
+    for flag in ["--model", "-m"] {
+        if let Some(i) = args.iter().position(|a| a == flag) {
+            return match args.get(i + 1) {
+                Some(model) => Ok(Some(model.clone())),
+                None => Err(crate::pty_ux::Fail(format!("{flag} has no value in {args:?}"))),
+            };
+        }
+    }
+    Ok(None)
+}
+
+/// Run one turn and return the model the fake CLI behind `args_file` was asked for.
+fn turn_on(p: &mut Pty, w: &World, text: &str, args_file: &str, answer: &str) -> R<Option<String>> {
+    let path = path_in(&w.pids, args_file);
+    if exists(&path) {
+        std::fs::remove_file(&path)?;
+    }
+    ask_for(p, text, answer, 20)?;
+    model_asked(w, args_file)
+}
+
+fn model_switches_reach_the_next_turn_even_after_a_backend_rerouted_one(w: &World) -> R {
+    w.add_codex()?;
+    let mut p = Pty::new(w, &[&w.repo], "model-switch")?;
+    prompt_ready(&mut p, 15)?;
+    p.send("/model codex:gpt-6.1-sol\r")?;
+    p.expect("model: codex:gpt-6.1-sol", 10, "/model confirms")?;
+    let got = turn_on(&mut p, w, "explain reroute please", "codex-args.txt", "FAKE CODEX ANSWER")?;
+    if got.as_deref() != Some("gpt-6.1-sol") {
+        fail!("the pinned codex turn should ask for gpt-6.1-sol, codex got {got:?}");
+    }
+    std::fs::remove_file(path_in(&w.pids, "codex-args.txt"))?;
+    p.send("explain again\r")?;
+    p.expect("rerouted by its backend", 10, "the pin the backend ignored is reported")?;
+    wait_prompt(&mut p, 10, "the prompt after the refusal")?;
+    if model_asked(w, "codex-args.txt")?.is_some() {
+        fail!("a refused turn must not start codex");
+    }
+    p.send("/model codex:gpt-6-luna\r")?;
+    p.expect("model: codex:gpt-6-luna", 10, "/model confirms")?;
+    let got = turn_on(&mut p, w, "explain third", "codex-args.txt", "FAKE CODEX ANSWER")?;
+    if got.as_deref() != Some("gpt-6-luna") {
+        fail!("choosing codex again should run the next turn on it, codex got {got:?}:\n{}", p.tail());
+    }
+    p.send("/model sonnet\r")?;
+    p.expect("model: claude:claude-sonnet-5-5", 10, "/model sonnet confirms")?;
+    let got = turn_on(&mut p, w, "explain fourth", "args.txt", ANSWER)?;
+    if got.as_deref() != Some("claude-sonnet-5-5") {
+        fail!("/model sonnet should reach claude, it got {got:?}");
+    }
+    quit_with_ctrl_d(&mut p)?;
+    drop(p);
+    let mut q = Pty::start(w, &[&w.repo], "model-picker", Some(w.env(&[("JEV_INLINE", None)])), 130, 34)?;
+    q.expect("ask anything", 15, "the input")?;
+    q.send("/model\r")?;
+    q.expect("now claude:claude-sonnet-5-5", 10, "the picker marks the kept choice")?;
+    q.send("opus")?;
+    q.settle(0.4)?;
+    q.send("\r")?;
+    q.expect("model: claude:claude-opus-5-5", 10, "Enter in the picker runs /model")?;
+    std::fs::remove_file(path_in(&w.pids, "args.txt"))?;
+    q.send("explain fifth\r")?;
+    q.expect(ANSWER, 20, "the answer")?;
+    q.settle(0.5)?;
+    if model_asked(w, "args.txt")?.as_deref() != Some("claude-opus-5-5") {
+        fail!("the model chosen in the picker should reach claude, it got {:?}", model_asked(w, "args.txt")?);
+    }
+    ctrl_d_exits(&mut q)?;
+    drop(q);
+    if read(&path_in(&w.jev_state(), "model"))? != "claude:claude-opus-5-5" {
+        fail!("the model chosen last should be kept for the next session");
+    }
+    Ok(())
+}
+
+fn a_message_steers_routing_for_one_turn_or_for_the_session(w: &World) -> R {
+    w.add_codex()?;
+    let mut p = Pty::start(w, &[&w.repo], "message-asks", Some(w.env(&[("COLUMNS", Some("160"))])), 160, 30)?;
+    prompt_ready(&mut p, 15)?;
+    if turn_on(&mut p, w, "use codex to explain the parser", "codex-args.txt", "FAKE CODEX ANSWER")?.is_none() {
+        fail!("a message asking for codex should run on codex:\n{}", p.tail());
+    }
+    p.expect("using codex as you asked", 5, "the route line acknowledges the ask")?;
+    let mark = p.raw.len();
+    if turn_on(&mut p, w, "from now on never use codex. explain the lexer", "codex-args.txt", ANSWER)?.is_some() {
+        fail!("a turn after 'never use codex' must not start codex");
+    }
+    p.expect("not using codex, as you asked (this session)", 5, "the route line says what it kept out")?;
+    if turn_on(&mut p, w, "explain the printer", "codex-args.txt", ANSWER)?.is_some() {
+        fail!("the session ask must hold for the next turn:\n{}", p.printed_since(mark));
+    }
+    p.send("/model asks\r")?;
+    p.expect("session: avoid codex", 10, "/model asks shows the session's asks")?;
+    let mark = p.raw.len();
+    ask(&mut p, "explain the integration with claude")?;
+    if p.printed_since(mark).contains("using claude") {
+        fail!("a mention must claim nothing:\n{}", p.printed_since(mark));
+    }
+    ask(&mut p, "back to auto please")?;
+    p.expect("back to automatic routing, as you asked", 5, "the route line says routing was handed back")?;
+    p.send("/model asks\r")?;
+    p.expect("session: no asks", 10, "the session's asks are gone")?;
+    quit_with_ctrl_d(&mut p)
+}
