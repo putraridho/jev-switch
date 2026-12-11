@@ -5,6 +5,7 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 ## Unreleased
 
 - **A session can work across several repositories.** The engine gives every turn the session's other folders: Claude gets `--add-dir`, Antigravity's CLI `--include-directories`, Codex its writable roots, and an ACP agent the folders when it says it can take them. A provider that can't reach them (Grok's headless CLI, or an ACP agent without the capability) is skipped for that session, so a turn never silently loses half the change.
+- **Answer a terminal turn's questions from Flashboard.** While jev-code waits on an approval or on the model's questions, it also posts the question in its state folder (`~/.local/state/jev-router/asks/`, private files) so Flashboard's Agents monitor can answer it. You can still answer in the terminal: whichever answer comes first wins, and the terminal says when it came from Flashboard (`✓ allowed · answered in Flashboard`).
 
 ## 1.48.1
 

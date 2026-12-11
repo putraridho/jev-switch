@@ -89,14 +89,6 @@ pub trait Worktrees: Send + Sync {
     fn remove(&self, worktree: &Path) -> Result<(), WorktreeError>;
 }
 
-/// Makes a new session's own worktree in the repository whose top is `repo`: a branch named
-/// after `title` (`domain::worktree::branch_name`, with a number added when the name is
-/// taken) in its folder under `root`.
-pub fn new_session_worktree(worktrees: &dyn Worktrees, repo: &Path, title: &str, root: &Path, bring: bool) -> Result<Created, WorktreeError> {
-    let branch = crate::domain::worktree::branch_name(title, |name| worktrees.branch_exists(repo, name));
-    new_worktree(worktrees, repo, &branch, root, bring)
-}
-
 /// Makes a worktree on the new branch `branch` in the repository whose top is `repo`, in its
 /// folder under `root`. A session's worktree and a scheduled run's both start here.
 pub fn new_worktree(worktrees: &dyn Worktrees, repo: &Path, branch: &str, root: &Path, bring: bool) -> Result<Created, WorktreeError> {

@@ -157,10 +157,31 @@ impl Ui for Console {
     }
 
     /// The answer line, printed only now that the engine has saved (or failed to save) what
-    /// "always" saves, so it says what is true.
+    /// "always" saves, so it says what is true. An answer from Flashboard says so.
     fn permission_settled(&mut self, _req: &PermissionRequest, settled: &Settled) {
         let mut g = self.lock();
-        let text = indented(&uifmt::permission_answered(settled, g.cfg.err_style));
+        let mut line = uifmt::permission_answered(settled, g.cfg.err_style);
+        if std::mem::take(&mut g.answered_elsewhere) {
+            line = uifmt::answered_elsewhere(&line, g.cfg.err_style);
+        }
+        let text = indented(&line);
+        g.emit_err(&text);
+    }
+
+    /// Takes the question off the screen like a withdrawal, without the withdrawn line: the
+    /// answer line that follows says it was answered in Flashboard.
+    fn permission_answered_elsewhere(&mut self, _req: &PermissionRequest) {
+        let mut g = self.lock();
+        g.close_question();
+        g.answered_elsewhere = true;
+    }
+
+    /// Takes the questions off the screen and says what Flashboard answered.
+    fn questions_answered_elsewhere(&mut self, _req: &jev_approval::domain::question::QuestionRequest, answers: &[jev_approval::domain::question::Answer]) {
+        self.lock().asking = None;
+        if let Some(front) = self.front() { front.send(FrontMsg::QuestionsGone); }
+        let mut g = self.lock();
+        let text = indented(&uifmt::questions_answered_elsewhere(answers, g.cfg.err_style));
         g.emit_err(&text);
     }
 
@@ -169,17 +190,11 @@ impl Ui for Console {
     /// status line resume.
     fn permission_withdrawn(&mut self, _req: &PermissionRequest) {
         let mut g = self.lock();
-        let Some(rows) = g.asking.take() else { return };
-        if let Some(front) = g.front.clone() {
-            front.send(FrontMsg::ApprovalGone);
-            let line = format!("  {}", g.cfg.err_style.dim(WITHDRAWN));
-            g.emit_err(&line);
+        if !g.close_question() {
             return;
-        }
-        if rows > 0 && g.cfg.err_style.enabled {
-            let _ = g.err.write_all(erase_rows_above(rows).as_bytes());
         }
         let line = format!("  {}", g.cfg.err_style.dim(WITHDRAWN));
         g.emit_err(&line);
     }
+
 }
