@@ -1093,18 +1093,46 @@ impl ChatServiceHandle {
         } else {
             self.switch_workspace(&chat, project).await;
         }
-        let mut eng_guard = self.lock_engine_of(&chat).await;
+        self.resume_into(&chat, Path::new(&entry.path), Some(entry.title), gone_folder).await
+    }
+
+    /// Carries the open session on in `folder` once its worktree has been merged away or
+    /// removed: the conversation stays, and later turns run, and save, there.
+    pub async fn carry_on_in(&self, folder: String) -> Result<ChatSessionState, CommandError> {
+        let dir = PathBuf::from(folder.trim());
+        if !dir.is_dir() {
+            return Err(CommandError::InvalidArgument);
+        }
+        let chat = self.front_chat();
+        let (path, title, gone) = {
+            let st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
+            (st.session_path.clone(), st.title.clone(), st.workspace.clone())
+        };
+        let canonical = std::fs::canonicalize(&dir).unwrap_or(dir);
+        self.switch_workspace(&chat, canonical).await;
+        let Some(path) = path else {
+            // Nothing was said yet: an empty session in the folder is all there is to carry.
+            self.emit_full_state();
+            return Ok(self.state());
+        };
+        self.resume_into(&chat, Path::new(&path), title, Some(gone)).await
+    }
+
+    /// Loads the session saved at `path` into `chat`'s engine, already built in the folder it
+    /// carries on in; `gone_folder` is the folder it left, when it moved.
+    async fn resume_into(&self, chat: &Arc<OpenChat>, path: &Path, title: Option<String>, gone_folder: Option<String>) -> Result<ChatSessionState, CommandError> {
+        let mut eng_guard = self.lock_engine_of(chat).await;
         let eng = eng_guard.as_mut().ok_or(CommandError::Internal)?;
-        resume_session(eng, Path::new(&entry.path), gone_folder.is_some())?;
+        resume_session(eng, path, gone_folder.is_some())?;
         let messages = transcript(eng, || self.next_id());
         let saved_to = session_path(eng);
         drop(eng_guard);
         {
             let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
-            Self::reset_title(&chat, &mut st);
+            Self::reset_title(chat, &mut st);
             // A saved session already has its title; don't write another.
             chat.title_asked.store(true, Ordering::SeqCst);
-            st.title = Some(entry.title);
+            st.title = title;
             st.gone_folder = gone_folder;
             st.messages = messages;
             st.notes.clear();
@@ -1399,6 +1427,21 @@ mod tests {
             assert!(!st.settings_pending);
             let eng = Arc::clone(&handle.front_chat().engine).lock_owned().await;
             assert_eq!(eng.as_ref().unwrap().mode(), to_engine_mode(ChatMode::Ask));
+        });
+    }
+
+    #[test]
+    fn carrying_on_in_a_folder_with_nothing_said_yet_moves_the_empty_session_there() {
+        isolate_state();
+        let (from, to) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let handle = start_in(from.path(), &rt);
+        rt.block_on(async {
+            let missing = to.path().join("gone").to_string_lossy().into_owned();
+            assert!(matches!(handle.carry_on_in(missing).await, Err(CommandError::InvalidArgument)));
+            let st = handle.carry_on_in(to.path().to_string_lossy().into_owned()).await.unwrap();
+            assert_eq!(PathBuf::from(&st.workspace), to.path().canonicalize().unwrap());
+            assert!(st.messages.is_empty() && st.gone_folder.is_none() && st.session_path.is_none());
         });
     }
 

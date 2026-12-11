@@ -312,7 +312,7 @@ impl WorktreeActions for LiveWorktree {
             let merged = tokio::task::spawn_blocking(move || GitWorktrees.merge(&folder, choice, remove)).await.map_err(|_| WorktreeError::Failed("The merge stopped unexpectedly. Nothing was changed.".to_owned()))??;
             // The worktree is gone: the session carries on in your folder.
             if let (Merged::Landed { removed: true }, Some(main)) = (&merged, main) {
-                let _ = service.set_workspace(main.to_string_lossy().into_owned()).await;
+                let _ = service.carry_on_in(main.to_string_lossy().into_owned()).await;
             }
             Ok(merged)
         });
@@ -326,7 +326,7 @@ impl WorktreeActions for LiveWorktree {
             let at = folder.clone();
             tokio::task::spawn_blocking(move || GitWorktrees.remove(&at)).await.map_err(|_| WorktreeError::Failed("The removal stopped unexpectedly.".to_owned()))??;
             if let Some(main) = main {
-                let _ = service.set_workspace(main.to_string_lossy().into_owned()).await;
+                let _ = service.carry_on_in(main.to_string_lossy().into_owned()).await;
             }
             Ok(())
         });
@@ -490,7 +490,7 @@ impl Repositories for LiveWorktree {
             let now: Vec<PathBuf> = mains.into_iter().map(|(folder, main)| if folder.is_dir() { folder } else { main.unwrap_or(folder) }).collect();
             if let Some((first, rest)) = now.split_first() {
                 if !first.starts_with(&root) && service.workspace_scope().0 != *first {
-                    let _ = service.set_workspace(first.to_string_lossy().into_owned()).await;
+                    let _ = service.carry_on_in(first.to_string_lossy().into_owned()).await;
                 }
                 let _ = service.set_other_folders(rest.iter().map(|f| f.to_string_lossy().into_owned()).collect()).await;
             }
