@@ -239,6 +239,10 @@ jobs:
         run: cargo build --locked -p flashboard-native
       - if: needs.scope.outputs.lane == 'full' || runner.os == 'macOS'
         run: target/debug/flashboard --check-text
+      # The app open on each screen and over stub CLIs: a crash prints its stack (1.0.1 quit
+      # unexpectedly on macOS while every check above passed).
+      - if: runner.os == 'macOS'
+        run: ../e2e/smoke/mac-alive.sh target/debug/flashboard
       - if: needs.scope.outputs.lane == 'full'
         run: cargo test --locked
 

@@ -233,6 +233,7 @@ fn main() {
     if sample.is_none() {
         // Before any thread starts: no core dumps, umask 022, a panic that names no path.
         jev_usage_io::hardening::apply();
+        flashboard_native::crash_log::install();
         jev_usage_io::login_path::adopt();
     }
     // A second launch only knocks on the first and leaves, before any window or service

@@ -30,11 +30,32 @@ pub fn apply() {
     // The panic hook prints a base name and a line number, never a path or the payload.
     std::panic::set_hook(Box::new(|info| {
         use std::io::Write;
-        let (file, line) = info
-            .location()
-            .map_or(("<unknown>", 0), |l| (l.file(), l.line()));
-        let base = file.rsplit(['/', '\\']).next().unwrap_or(file);
-        let msg = format!("panicked at {base}:{line}\n");
+        let msg = format!("panicked at {}\n", panic_place(info));
         let _ = std::io::stderr().write_all(msg.as_bytes());
     }));
+}
+
+/// Where a panic happened, as `<file base name>:<line>`: never a path or the payload.
+pub fn panic_place(info: &std::panic::PanicHookInfo<'_>) -> String {
+    let (file, line) = info
+        .location()
+        .map_or(("<unknown>", 0), |l| (l.file(), l.line()));
+    format!("{}:{line}", base_name(file))
+}
+
+/// A source path's last component, with either separator.
+fn base_name(file: &str) -> &str {
+    file.rsplit(['/', '\\']).next().unwrap_or(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::base_name;
+
+    #[test]
+    fn a_place_names_only_the_file() {
+        assert_eq!(base_name("/home/me/src/app/main.rs"), "main.rs");
+        assert_eq!(base_name("C:\\src\\app\\main.rs"), "main.rs");
+        assert_eq!(base_name("main.rs"), "main.rs");
+    }
 }
