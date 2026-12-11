@@ -37,19 +37,25 @@ mod tests {
     use super::*;
     use crate::domain::preview::{Server, Width};
 
-    /// A page with a button that logs an error and changes the title colour, served once per
-    /// request on a free port.
+    /// A page with a button that logs an error and changes the title colour, served on a free
+    /// port. Each connection gets its own thread: Chromium opens spare connections it may never
+    /// send a request on, and a server that waited on one of those would never answer the real
+    /// request queued behind it.
     fn serve() -> u16 {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
             for mut stream in listener.incoming().map_while(Result::ok) {
-                let mut buf = [0u8; 4096];
-                let _ = stream.read(&mut buf);
-                let body = "<html><body style='margin:0;background:#fff'><button id=b style='width:100%;height:400px' \
-                            onclick=\"document.body.style.background='#000';console.error('clicked');history.pushState({},'','/after')\">go</button>\
-                            <input id=i autofocus></body></html>";
-                let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                std::thread::spawn(move || {
+                    let mut buf = [0u8; 4096];
+                    if !matches!(stream.read(&mut buf), Ok(n) if n > 0) {
+                        return;
+                    }
+                    let body = "<html><body style='margin:0;background:#fff'><button id=b style='width:100%;height:400px' \
+                                onclick=\"document.body.style.background='#000';console.error('clicked');history.pushState({},'','/after')\">go</button>\
+                                <input id=i autofocus></body></html>";
+                    let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                });
             }
         });
         port
