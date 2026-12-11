@@ -24,6 +24,11 @@ struct Preview {
     compact: bool,
 }
 
+/// The preview's buttons do nothing.
+fn press_nothing() -> notices::OnAction {
+    std::rc::Rc::new(|_, _, _| {})
+}
+
 impl Preview {
     fn part(&self, t: &Waffle) -> AnyElement {
         let clock = Clock { now: UnixMillis(NOW_MS), local: &Jakarta, hour: HourCycle::H12 };
@@ -33,6 +38,7 @@ impl Preview {
                 "stopped",
                 &o::stopped(&Stopped { partial: true, edited: vec!["Settings.svelte".into()], lines: (14, 2) }),
                 self.compact,
+                &press_nothing(),
                 t,
             )
             .into_any_element(),
@@ -79,7 +85,7 @@ impl Preview {
             "sessions" => notices::sessions_loading(t).into_any_element(),
             _ => {
                 let reason = o::failure(Failure::Silent { seconds: 60 }, ProviderKey::Claude);
-                notices::status_line("failed", &o::failed(&reason, Duration::from_secs(72), 0, Some(ProviderKey::Codex)), self.compact, t)
+                notices::status_line("failed", &o::failed(&reason, Duration::from_secs(72), 0, Some(ProviderKey::Codex)), self.compact, &press_nothing(), t)
                     .into_any_element()
             }
         }
