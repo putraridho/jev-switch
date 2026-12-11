@@ -3100,6 +3100,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "jev-checks"
+version = "1.48.1"
+dependencies = [
+ "regex",
+]
+
+[[package]]
 name = "jev-embed"
 version = "1.48.1"
 dependencies = [
@@ -3132,6 +3139,7 @@ dependencies = [
  "anyhow",
  "jev-backend",
  "jev-catalog",
+ "jev-checks",
  "jev-judgment",
  "jev-providers",
  "jev-shared",
