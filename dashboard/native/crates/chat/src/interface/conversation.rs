@@ -9,7 +9,7 @@
 use std::rc::Rc;
 
 use gpui::{
-    div, font, App, Window, ElementId, linear_color_stop, linear_gradient, prelude::*, Div, FontWeight, Hsla, SharedString, StyledText,
+    div, font, App, ClipboardItem, Window, ElementId, linear_color_stop, linear_gradient, prelude::*, Div, FontWeight, Hsla, SharedString, StyledText,
     TextRun, UnderlineStyle,
 };
 use waffle::px;
@@ -214,6 +214,9 @@ pub struct ReplyModel {
     pub closing: Option<(SharedString, Option<(SharedString, SharedString)>)>,
     /// What it thought, a thought each, for the link to unfold.
     pub thoughts: Vec<SharedString>,
+    /// What the closing line's Copy puts on the clipboard: the answer as written (Markdown),
+    /// empty while it streams or when it wrote nothing.
+    pub copy: SharedString,
     /// How it ended, for the notices (failed, stopped, refused, limit).
     pub outcome: Option<Outcome>,
     /// The line under a reply that did not finish, with its buttons.
@@ -504,15 +507,17 @@ fn reply_model(reply: &Reply, narrow: bool, h24: bool, ready: &[&str], no_route:
     };
     // The card stands in for the reply when nothing could take the turn and the adapter can say why.
     let card = no_route.is_some() && matches!(reply.state, ReplyState::Done(Outcome::NoRoute { .. }));
+    let text = crate::domain::media::without_media_lines(&reply.body);
     ReplyModel {
         provider: reply.provider.to_string().into(),
         tag: format!("{model} · {at}").into(),
         model: model.into(),
         at: at.into(),
         steps,
-        body: RichModel::new(&Document::parse(&crate::domain::media::without_media_lines(&reply.body))),
+        body: RichModel::new(&Document::parse(&text)),
         closing,
         thoughts: reply.thoughts.iter().map(|thought| SharedString::from(thought.to_string())).collect(),
+        copy: if matches!(reply.state, ReplyState::Done(_)) { text.trim().to_owned().into() } else { SharedString::default() },
         outcome,
         status: outcomes::status_of(reply, ready).filter(|_| !card),
         card: card.then(|| no_route.cloned()).flatten(),
@@ -665,13 +670,20 @@ fn closing(turn: &TurnModel, reply: &ReplyModel, view: &View, t: &Waffle) -> Opt
         div().id(ElementId::Integer(id.0)).text_color(t.muted).underline().cursor_pointer().child(if open { unfolded.clone() } else { folded.clone() })
             .on_click(move |_, window, cx| on_thoughts(id, window, cx))
     });
+    // Copy the whole answer, as written: the text on screen cannot be selected.
+    let copy = (!reply.copy.is_empty()).then(|| {
+        let text = reply.copy.clone();
+        div().id(SharedString::from(format!("copy-{}", id.0))).text_color(t.muted).underline().cursor_pointer().child(rich::COPY)
+            .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.to_string())))
+    });
+    let dot = (copy.is_some() && link.is_some()).then(|| div().child("·"));
     let list = (open && !reply.thoughts.is_empty()).then(|| {
         div().flex().flex_col().gap(px(8.0)).mt(px(8.0)).pl(px(16.0)).border_l_1().border_color(t.rule).text_size(px(13.0)).line_height(px(20.0)).italic().text_color(t.muted)
             .children(reply.thoughts.iter().map(|thought| div().child(thought.clone())))
     });
     Some(
         div().flex().flex_col()
-            .child(div().flex().flex_wrap().items_center().gap(px(6.0)).text_size(px(12.0)).line_height(px(16.0)).text_color(t.faint).child(div().min_w_0().child(line.clone())).children(link))
+            .child(div().flex().flex_wrap().items_center().gap(px(6.0)).text_size(px(12.0)).line_height(px(16.0)).text_color(t.faint).child(div().min_w_0().child(line.clone())).children(link).children(dot).children(copy))
             .children(list),
     )
 }
@@ -861,7 +873,11 @@ mod tests {
             ))
         );
         assert!(model.thinking.is_none() && model.welcome.is_none());
+        let copy = &model.turns[0].reply.as_ref().expect("a reply").copy;
+        assert!(!copy.is_empty() && *copy == copy.trim(), "Copy takes the answer as written");
         let streaming = ConversationModel::build(&transcript(ChatScenario::Streaming), true, false, &[], None);
+        let live = streaming.turns.last().and_then(|turn| turn.reply.as_ref());
+        assert!(live.is_some_and(|reply| reply.copy.is_empty()), "nothing to copy while it writes");
         assert_eq!(streaming.thinking.map(|t| t.elapsed), Some("2m 32s".into()));
         let empty = ConversationModel::build(&transcript(ChatScenario::Empty), true, false, &["Claude"], None);
         assert!(empty.welcome.is_some_and(|w| w.line.ends_with("Claude is ready.")));
