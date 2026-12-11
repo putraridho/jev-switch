@@ -294,6 +294,9 @@ pub struct ConversationModel {
     pub welcome: Option<WelcomeModel>,
     /// The last compacting and whether it can still be undone: its divider stands after the turns.
     pub compacted: Option<(crate::domain::context::Compacted, bool)>,
+    /// What the turns were worded for: the column (narrow or not), the clock and the providers
+    /// that were ready. [`Self::rebuild`] keeps a turn only when these are the same.
+    worded_for: (bool, bool, Vec<String>),
 }
 
 impl ConversationModel {
@@ -304,8 +307,8 @@ impl ConversationModel {
         Self::rebuild(None, transcript, narrow, h24, ready, no_route).0
     }
 
-    /// [`Self::build`], keeping each turn of `before` (the model `earlier` was worded into, at
-    /// the same width and clock) that did not change: a streamed word rewords only the live
+    /// [`Self::build`], keeping each turn of `before` (the model `earlier` was worded into)
+    /// that did not change, when it was worded for the same column, clock and ready providers: a streamed word rewords only the live
     /// turn, not the whole session. Also says, per turn, whether it was kept, which is what
     /// [`changed_rows`] needs to measure only the rows that moved.
     pub fn rebuild(
@@ -319,7 +322,8 @@ impl ConversationModel {
         let newest = transcript.turns().len().saturating_sub(1);
         let folder = media_row::working_folder(&transcript.head().folder);
         // The newest turn (in either) is always worded again: the no-route card stands only there.
-        let keepable = before.filter(|(earlier, _)| earlier.head() == transcript.head()).map(|(earlier, model)| (earlier.turns(), earlier.turns().len().saturating_sub(1), model));
+        let worded_for = (narrow, h24, ready.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>());
+        let keepable = before.filter(|(earlier, model)| earlier.head() == transcript.head() && model.worded_as(narrow, h24, ready)).map(|(earlier, model)| (earlier.turns(), earlier.turns().len().saturating_sub(1), model));
         let mut kept = Vec::with_capacity(transcript.turns().len());
         let turns = transcript
             .turns()
@@ -351,7 +355,13 @@ impl ConversationModel {
             ReplyState::Done(_) => None,
         });
         let welcome = transcript.is_empty().then(|| WelcomeModel { line: welcome::line(ready).into() });
-        (Self { turns, thinking, welcome, compacted: None }, kept)
+        (Self { turns, thinking, welcome, compacted: None, worded_for }, kept)
+    }
+
+    /// Whether its turns were worded for this column, clock and set of ready providers.
+    pub fn worded_as(&self, narrow: bool, h24: bool, ready: &[&str]) -> bool {
+        let (was_narrow, was_h24, was_ready) = &self.worded_for;
+        *was_narrow == narrow && *was_h24 == h24 && was_ready.iter().map(String::as_str).eq(ready.iter().copied())
     }
 
     /// The list's rows, top to bottom.
@@ -881,6 +891,12 @@ mod tests {
         let elsewhere = Transcript::with_turns(transcript(ChatScenario::Long).head().clone(), after.turns().to_vec());
         let (_, kept) = ConversationModel::rebuild(Some((&before, &built)), &elsewhere, false, false, &[], None);
         assert!(kept.iter().all(|k| !k), "another session keeps nothing");
+        // A failed turn's status names the providers that are ready, so a change of them, the
+        // column or the clock words every turn again.
+        for (narrow, h24, ready) in [(false, false, &["Codex"][..]), (true, false, &[][..]), (false, true, &[][..])] {
+            let (_, kept) = ConversationModel::rebuild(Some((&before, &built)), &after, narrow, h24, ready, None);
+            assert!(kept.iter().all(|k| !k), "nothing kept for {narrow} {h24} {ready:?}");
+        }
     }
 
     #[test]

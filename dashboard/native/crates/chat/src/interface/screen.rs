@@ -1120,15 +1120,17 @@ impl ChatScreen {
     /// transcript or the width class changed.
     fn conversation_model(&mut self, narrow: bool, marks: &Marks) -> (Rc<ConversationModel>, Rc<[Row]>) {
         let compacted = self.ports.composing.compaction.done().map(|done| (done, self.ports.composing.compaction.undoable()));
+        let ready = room::ready(&self.providers);
         if let Some(built) = &self.built {
-            if Arc::ptr_eq(&built.transcript, &self.transcript) && built.narrow == narrow && built.marks == *marks && built.compacted == compacted {
+            // A provider signing in or out changes a failed turn's status line, so it words again.
+            if Arc::ptr_eq(&built.transcript, &self.transcript) && built.narrow == narrow && built.marks == *marks && built.compacted == compacted && built.model.worded_as(narrow, self.h24, &ready) {
                 return (Rc::clone(&built.model), Rc::clone(&built.rows));
             }
         }
-        let ready = room::ready(&self.providers);
         let no_route = self.refused_card();
         // The same session at the same width and marks: keep the turns that did not change, and
-        // the heights the list measured for their rows.
+        // the heights the list measured for their rows. (The model itself refuses to keep turns
+        // worded for another clock or other ready providers.)
         let earlier = self.built.as_ref().filter(|built| built.narrow == narrow && built.marks == *marks && built.compacted == compacted && built.transcript.head().id == self.transcript.head().id);
         let (mut model, kept) = ConversationModel::rebuild(earlier.map(|built| (&*built.transcript, &*built.model)), &self.transcript, narrow, self.h24, &ready, no_route.as_ref());
         model.compacted = compacted.clone();
