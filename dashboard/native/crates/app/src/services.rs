@@ -45,6 +45,8 @@ pub struct Services {
     pub agent_changes: ChangesFor,
     /// A Changes sheet to open with the first window (`--changes`).
     pub first_sheet: Option<OpenChanges>,
+    /// Scheduled tasks: where they are kept, the clock, and the runner.
+    pub schedule: flashboard_schedule::application::scheduler::SchedulePorts,
 }
 
 /// The app's version and whether this desktop has a tray.
@@ -73,6 +75,18 @@ fn live_setup() -> flashboard_settings::application::setup::SetupPorts {
     match EnvFileKeys::system() {
         Some(keys) => flashboard_settings::application::setup::SetupPorts { commands: Arc::new(ProcessCommands), keys: Arc::new(keys) },
         None => flashboard_settings::infrastructure::fixture::DesignSetup::ports(),
+    }
+}
+
+/// Scheduled tasks on this machine: kept in `scheduled.json` in the app folder, each run a
+/// chat service of its own with its worktree where Chat makes them.
+fn live_schedule(dir: &std::path::Path, runtime: &tokio::runtime::Handle) -> flashboard_schedule::application::scheduler::SchedulePorts {
+    use flashboard_schedule::infrastructure::{clock, runner::LiveRunner, store::JsonTasks};
+    flashboard_schedule::application::scheduler::SchedulePorts {
+        store: Rc::new(JsonTasks::in_dir(dir)),
+        clock: Rc::new(clock::SystemClock),
+        folders: Rc::new(clock::DiskFolders),
+        runner: Rc::new(LiveRunner::new(runtime.clone(), flashboard_chat::infrastructure::live::worktree_root())),
     }
 }
 
@@ -124,6 +138,7 @@ impl Services {
             changes: changes_fixture::ports(changes_fixture::Sample::Rail, DESIGN_FOLDER),
             agent_changes: Box::new(|agent| changes_fixture::agent_ports(&agent.repo, &agent.title, &agent.provider)),
             first_sheet: None,
+            schedule: flashboard_schedule::infrastructure::fixture::ports(),
             // The design draws a desktop with a tray.
             settings: settings(&usage, Box::new(DesignTime), Box::new(flashboard_settings::infrastructure::fixture::DesignSystem), flashboard_settings::application::workspace::WorkspacePorts::of(flashboard_settings::infrastructure::fixture::DesignWorkspace::new()), flashboard_settings::infrastructure::fixture::DesignSetup::ports(), flashboard_settings::infrastructure::fixture::DesignAbout::ports()),
             usage: UsagePorts {
@@ -167,6 +182,7 @@ impl Services {
             changes: changes_live::ports(&folder, session.clone()),
             agent_changes: Box::new(move |agent| (agent.repo == name).then(|| changes_live::ports(&folder_of, SessionLabel { title: agent.title.clone(), provider: agent.provider.clone() }))),
             first_sheet: None,
+            schedule: live_schedule(&dir, runtime),
             settings: settings(&usage, Box::new(SystemTime), Box::new(App { tray: tray() }), flashboard_settings::application::workspace::WorkspacePorts::of(flashboard_settings::infrastructure::chat_workspace::ChatWorkspace::here()), live_setup(), (Arc::new(LiveUpdates::new(runtime.clone())), Arc::new(LiveStorage::new(service, runtime.clone())))),
             usage: UsagePorts {
                 feed: Box::new(usage.clone()),

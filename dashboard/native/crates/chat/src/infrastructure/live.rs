@@ -54,6 +54,7 @@ use crate::infrastructure::drafts::{FileDrafts, MemoryDrafts};
 use crate::infrastructure::folders::DiskFolders;
 
 pub use self::sessions::{id_of_chat, id_of_path};
+pub use self::worktree::root as worktree_root;
 
 /// What the service says to a send that did not go.
 fn send_error(error: CommandError) -> SendError {
@@ -315,6 +316,15 @@ impl Sessions for LiveChat {
         self.runtime.spawn(async move {
             let _ = service.open_session(path).await;
         });
+    }
+
+    /// The service opens the file itself: a run's session needs no listing first.
+    fn open_path(&self, path: &str) -> bool {
+        let (service, path) = (self.service.clone(), path.to_owned());
+        self.runtime.spawn(async move {
+            let _ = service.open_session(path).await;
+        });
+        true
     }
 
     /// The new session shows through the feed once the service has started it; the id this

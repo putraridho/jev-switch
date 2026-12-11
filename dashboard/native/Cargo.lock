@@ -1537,6 +1537,7 @@ dependencies = [
  "flashboard-changes",
  "flashboard-chat",
  "flashboard-command",
+ "flashboard-schedule",
  "flashboard-settings",
  "flashboard-terminal",
  "flashboard-usage",
@@ -1554,6 +1555,24 @@ dependencies = [
  "tokio",
  "tray-icon",
  "zbus 5.19.0",
+]
+
+[[package]]
+name = "flashboard-schedule"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "flashboard-changes",
+ "flashboard-command",
+ "flashboard-waffle",
+ "gpui",
+ "gpui_platform",
+ "jev-chat-core",
+ "jev-chat-io",
+ "jev-usage-core",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

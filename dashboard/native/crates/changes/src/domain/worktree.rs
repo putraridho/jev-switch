@@ -66,35 +66,54 @@ const SMALL_WORDS: [&str; 26] = [
 /// ("Fix the export button" is `bugfix/export-button`, not `bugfix/fix-export-button`).
 const TYPE_VERBS: [&str; 8] = ["fix", "bugfix", "feat", "add", "refactor", "document", "test", "chore"];
 
-/// The branch a session gets, `<type>/<short-kebab-description>`: the type from the title's
-/// words (a bugfix, docs, … and otherwise `feat`), then up to four words of the title, lowercase,
-/// small words dropped ("Dark-mode toggle in Settings" is `feat/dark-mode-toggle-settings`).
-/// When `taken` says the name exists, `-2`, `-3` … is added until one is free.
-pub fn branch_name(title: &str, taken: impl Fn(&str) -> bool) -> String {
-    let all: Vec<String> = title
+/// A title's words for a branch: lowercase, small words dropped.
+fn title_words(title: &str) -> Vec<String> {
+    title
         .split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())
         .map(str::to_lowercase)
         .filter(|word| !SMALL_WORDS.contains(&word.as_str()))
-        .collect();
-    let kind = all.iter().find_map(|word| BranchType::of_word(word)).unwrap_or(BranchType::Feat);
+        .collect()
+}
+
+/// The kind of work a title asks for: the first of its words that names a type, else `feat`.
+pub fn branch_type(title: &str) -> BranchType {
+    title_words(title).iter().find_map(|word| BranchType::of_word(word)).unwrap_or(BranchType::Feat)
+}
+
+/// The short kebab description a branch takes from `title`: up to four of its words, without
+/// a leading word that only says the type ("Fix the export button" is `export-button`), or
+/// `session` when nothing is left.
+pub fn branch_description(title: &str) -> String {
+    let all = title_words(title);
     let lead = usize::from(all.first().is_some_and(|word| TYPE_VERBS.contains(&word.as_str())) && all.len() > 1);
     let words: Vec<&str> = all.iter().skip(lead).take(NAME_WORDS).map(String::as_str).collect();
-    let slug = if words.is_empty() { "session".to_owned() } else { words.join("-") };
-    let first = format!("{}/{slug}", kind.as_str());
+    if words.is_empty() {
+        "session".to_owned()
+    } else {
+        words.join("-")
+    }
+}
+
+/// The first of `first`, `first-2`, `first-3` … that `taken` says is free.
+pub fn free_name(first: String, taken: impl Fn(&str) -> bool) -> String {
     if !taken(&first) {
         return first;
     }
     (2..).map(|n| format!("{first}-{n}")).find(|name| !taken(name)).unwrap_or(first)
 }
 
+/// The branch a session gets, `<type>/<short-kebab-description>`: the type from the title's
+/// words (a bugfix, docs, … and otherwise `feat`), then up to four words of the title, lowercase,
+/// small words dropped ("Dark-mode toggle in Settings" is `feat/dark-mode-toggle-settings`).
+/// When `taken` says the name exists, `-2`, `-3` … is added until one is free.
+pub fn branch_name(title: &str, taken: impl Fn(&str) -> bool) -> String {
+    free_name(format!("{}/{}", branch_type(title).as_str(), branch_description(title)), taken)
+}
+
 /// The branch a fork gets: the parent's, with `-fork` (then `-fork-2`, …) added.
 pub fn fork_name(parent: &str, taken: impl Fn(&str) -> bool) -> String {
-    let first = format!("{parent}-fork");
-    if !taken(&first) {
-        return first;
-    }
-    (2..).map(|n| format!("{first}-{n}")).find(|name| !taken(name)).unwrap_or(first)
+    free_name(format!("{parent}-fork"), taken)
 }
 
 /// Where a session's worktree lives: `<root>/<repo folder name>/<the branch, / as ->`

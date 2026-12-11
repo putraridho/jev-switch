@@ -124,6 +124,8 @@ pub mod id {
     pub const RECENT: &str = "command::Recent";
     /// Opens the cheatsheet.
     pub const CHEATSHEET: &str = "command::Cheatsheet";
+    /// Opens Chat's Scheduled page.
+    pub const SCHEDULED: &str = "flashboard::OpenScheduled";
     /// Opens the next agent waiting for you.
     pub const NEXT_WAITING: &str = "agents::NextWaiting";
     /// Opens the selected agent as the main chat.
@@ -237,6 +239,7 @@ pub const CATALOG: &[Def] = &[
     def(id::NEXT_WAITING, "Next agent waiting for you", E, None, &["secondary-j"], &[]),
     def(id::RECENT, "Back to the previous agent or session", E, None, &["ctrl-tab"], &[]),
     def(id::NEW_SESSION, "New session", E, None, &["secondary-n"], &[]),
+    def(id::SCHEDULED, "Scheduled tasks", E, None, &["secondary-shift-s"], &[]),
     def(id::USAGE, "Go to Usage", E, None, &["secondary-1"], &[]),
     def(id::CHAT, "Go to Chat", E, None, &["secondary-2"], &[]),
     def(id::AGENTS, "Go to Agents", E, None, &["secondary-3"], &[]),
