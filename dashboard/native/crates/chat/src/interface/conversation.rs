@@ -570,7 +570,7 @@ fn you(turn: &TurnModel, view: &View, layout: &ChatLayout, window: &Window, t: &
     }
 }
 
-/// A step row: "→", the verb (600, 44 wide), the detail (cut with "…"), the meta faint, the
+/// A step row: "→", the verb (600, 44 wide), the detail, the meta faint (cut with "…"), the
 /// status flush right. 13/22, gap 10.
 fn step_row(step: &StepModel, turn: TurnId, view: &View, layout: &ChatLayout, t: &Waffle) -> Div {
     match step {
@@ -586,7 +586,8 @@ fn step_row(step: &StepModel, turn: TurnId, view: &View, layout: &ChatLayout, t:
                 .child(
                     div().flex().flex_1().min_w_0().overflow_hidden().whitespace_nowrap()
                         .child(detail_el.flex_none())
-                        .children(meta.clone().map(|meta| div().flex_none().pl(px(4.0)).text_color(t.faint).child(meta))),
+                        // The reason gives way first, and ends with "…" rather than mid-word.
+                        .children(meta.clone().map(|meta| div().flex_1().min_w_0().truncate().pl(px(4.0)).text_color(t.faint).child(meta))),
                 )
                 .children(status.clone().map(|(status, tone)| {
                     div().flex_none().whitespace_nowrap().text_color(tone_color(tone, t)).when(tone == Tone::Fail, |s| s.font_weight(FontWeight::SEMIBOLD)).child(status)
@@ -688,7 +689,7 @@ fn reply(turn: &TurnModel, reply: &ReplyModel, view: &View, layout: &ChatLayout,
             .child(
                 div().w(px(GUTTER)).flex_none().flex().flex_col().gap(px(2.0))
                     .child(serif(reply.provider.clone(), 28.0, 30.0))
-                    .child(tracked(&reply.model, 11.0, 0.6, t.muted).mt(px(2.0)).line_height(px(14.0)))
+                    .child(model_line(&reply.model, t))
                     .child(div().text_size(px(12.0)).line_height(px(16.0)).text_color(t.faint).child(reply.at.clone())),
             )
             .child(content.flex_1().min_w_0().gap(px(14.0)))
@@ -703,6 +704,18 @@ fn reply(turn: &TurnModel, reply: &ReplyModel, view: &View, layout: &ChatLayout,
             // do, so the line breaks come out the same.
             .child(content.gap(px(10.0)).when(layout.compact(), |c| c.mr(px(-4.0))))
     }
+}
+
+/// The model under the provider's name, wrapped at its hyphens so a long one stays in the
+/// gutter instead of running under the steps.
+fn model_line(model: &str, t: &Waffle) -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .w(px(GUTTER - 8.0))
+        .mt(px(2.0))
+        .line_height(px(14.0))
+        .children(model.split_inclusive('-').map(|part| tracked(part, 11.0, 0.6, t.muted)))
 }
 
 /// The width the reply's pictures have: the column less the speaker's gutter.

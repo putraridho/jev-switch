@@ -255,12 +255,22 @@ impl Palette {
             .text_size(px(12.0))
             .text_color(t.muted)
             .whitespace_nowrap()
-            .child(item(div().flex().gap(px(6.0)).child(cap("↑", Look::Normal, t)).child(cap("↓", Look::Normal, t)).into_any_element(), "move"))
-            .child(item(cap("↵", Look::Normal, t).into_any_element(), "open"))
-            .child(item(main, "open as main"))
-            .child(item(cap(">", Look::Normal, t).into_any_element(), "commands only"))
-            .child(item(cap("@", Look::Normal, t).into_any_element(), "agents and sessions"))
-            .child(div().ml_auto().text_color(t.faint).child(count_words))
+            // The hints give way (clipped at the right) before the count does.
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .items_center()
+                    .gap(px(14.0))
+                    .child(item(div().flex().gap(px(6.0)).child(cap("↑", Look::Normal, t)).child(cap("↓", Look::Normal, t)).into_any_element(), "move"))
+                    .child(item(cap("↵", Look::Normal, t).into_any_element(), "open"))
+                    .child(item(main, "open as main"))
+                    .child(item(cap(">", Look::Normal, t).into_any_element(), "commands only"))
+                    .child(item(cap("@", Look::Normal, t).into_any_element(), "agents and sessions")),
+            )
+            .child(div().flex_none().text_color(t.faint).child(count_words))
     }
 }
 
