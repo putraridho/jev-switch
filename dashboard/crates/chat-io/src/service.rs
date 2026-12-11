@@ -988,6 +988,7 @@ impl ChatServiceHandle {
             let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
             st.workspace = dir.to_string_lossy().into_owned();
             st.other_folders.clear();
+            st.gone_folder = None;
             st.messages.clear();
             Self::reset_title(chat, &mut st);
             st.session_path = None;
@@ -1071,10 +1072,8 @@ impl ChatServiceHandle {
             .await
             .map_err(|_| CommandError::Internal)?
             .ok_or(CommandError::InvalidArgument)?;
-        let project = PathBuf::from(&entry.project);
-        if !project.is_dir() {
-            return Err(CommandError::InvalidArgument);
-        }
+        let (now, _) = self.workspace_scope();
+        let (project, gone_folder) = opening_folder(Path::new(&entry.project), &now, Path::is_dir).ok_or(CommandError::InvalidArgument)?;
         let project = std::fs::canonicalize(&project).unwrap_or(project);
         let chat = self.make_way()?;
         let workspace = chat
@@ -1102,6 +1101,7 @@ impl ChatServiceHandle {
             // A saved session already has its title; don't write another.
             chat.title_asked.store(true, Ordering::SeqCst);
             st.title = Some(entry.title);
+            st.gone_folder = gone_folder;
             st.messages = messages;
             st.notes.clear();
             st.session_path = saved_to;
@@ -1200,6 +1200,7 @@ impl ChatServiceHandle {
         {
             let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
             st.messages.clear();
+            st.gone_folder = None;
             Self::reset_title(&chat, &mut st);
             st.session_path = None;
             st.notes.clear();
@@ -1247,6 +1248,19 @@ impl ChatServiceHandle {
             parent,
             dirs,
         })
+    }
+}
+
+/// Where a saved session opens: in `saved`, its own folder, while that is a folder; else,
+/// when it is gone (its worktree was removed), in `now`, the folder the chat is in, with the
+/// gone folder so the app can say so. `None` when neither is a folder.
+fn opening_folder(saved: &Path, now: &Path, is_dir: impl Fn(&Path) -> bool) -> Option<(PathBuf, Option<String>)> {
+    if is_dir(saved) {
+        Some((saved.to_path_buf(), None))
+    } else if is_dir(now) {
+        Some((now.to_path_buf(), Some(saved.to_string_lossy().into_owned())))
+    } else {
+        None
     }
 }
 
@@ -1600,6 +1614,19 @@ mod tests {
             assert!(st.background.is_empty());
             assert!(handle.show(999).is_err());
         });
+    }
+
+    #[test]
+    fn a_session_whose_worktree_was_removed_opens_in_the_current_folder_and_says_so() {
+        let gone = Path::new("/state/worktrees/repo/feat-x");
+        let now = Path::new("/home/r/repo");
+        let is_dir = |p: &Path| p == now;
+        assert_eq!(
+            opening_folder(gone, now, is_dir),
+            Some((now.to_path_buf(), Some(gone.to_string_lossy().into_owned())))
+        );
+        assert_eq!(opening_folder(now, gone, is_dir), Some((now.to_path_buf(), None)));
+        assert_eq!(opening_folder(gone, gone, is_dir), None);
     }
 
     #[test]

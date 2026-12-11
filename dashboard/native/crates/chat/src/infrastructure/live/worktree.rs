@@ -290,6 +290,13 @@ impl WorktreeHome for LiveWorktree {
         Some(self.folder())
     }
 
+    fn gone(&self) -> Option<String> {
+        let seen = self.seen.borrow();
+        let snapshot = seen.borrow();
+        let gone = snapshot.gone.as_deref()?;
+        Some(changes::domain::worktree::removed_line(gone, &snapshot.transcript.head().folder))
+    }
+
     /// Renaming a branch and a terminal in the worktree are not offered yet.
     fn supports(&self, action: MenuAction) -> bool {
         !matches!(action, MenuAction::RenameBranch | MenuAction::OpenInTerminal)

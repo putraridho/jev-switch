@@ -349,9 +349,15 @@ impl ChatScreen {
     /// repositories in place of the folder line.
     fn work(&self, t: &Waffle, cx: &App) -> Work {
         if let Some(block) = self.repos_block(t, cx) {
-            return Work { branch: Some(block), replaces_folder: true, add: None };
+            return Work { branch: Some(block), replaces_folder: true, add: None, change: None };
         }
-        Work { branch: self.branch_block(t, cx), replaces_folder: false, add: self.add_repository_link(t) }
+        // "Change" opens the in-app folder picker (Mod O), which needs no system dialog.
+        let change = self.wt.me.clone().map(|me| -> super::split::OnChange {
+            Rc::new(move |window, cx| {
+                let _ = me.update(cx, |screen, cx| screen.open_folder(window, cx));
+            })
+        });
+        Work { branch: self.branch_block(t, cx), replaces_folder: false, add: self.add_repository_link(t), change }
     }
 
     /// The Branch block, when the folder's git has been read.
@@ -1369,6 +1375,7 @@ impl ChatScreen {
         let send_error = self.send_error.as_ref().map(|banner| {
             notices::banner("send-error", banner, t).id("chat-send-error").cursor_pointer().on_click(cx.listener(|screen, _, window, cx| screen.retry_send(window, cx)))
         });
+        let gone = self.ports.worktree.gone().map(|text| notices::banner("worktree-gone", &Banner { mark: "■", tone: outcomes::Tone::Quiet, text, action: None }, t));
         let error = self.wt.error.as_ref().map(|banner| notices::banner("worktree-error", banner, t));
         let action: AnyElement = if let Some(bar) = self.rewind_bar(layout.compact(), t, cx) {
             bar
@@ -1386,7 +1393,7 @@ impl ChatScreen {
                 },
             }
         };
-        div().flex().flex_col().flex_none().gap(px(10.0)).when(layout.compact(), |b| b.px(px(12.0)).pb(px(12.0))).children(suggestions).children(queue).children(limit).children(send_error).children(error).child(action)
+        div().flex().flex_col().flex_none().gap(px(10.0)).when(layout.compact(), |b| b.px(px(12.0)).pb(px(12.0))).children(suggestions).children(queue).children(limit).children(send_error).children(gone).children(error).child(action)
     }
 
     /// The conversation: head, turns and bottom in the reading column, centred.
@@ -1741,6 +1748,11 @@ impl Render for ChatScreen {
                         _ => {}
                     }
                 }
+                if event.keystroke.key == "escape" && screen.wt.removing.is_some() {
+                    screen.cancel_remove(cx);
+                    cx.stop_propagation();
+                    return;
+                }
                 if event.keystroke.key == "escape" && screen.overlay.is_some() {
                     screen.show(None, cx);
                     cx.stop_propagation();
@@ -1759,6 +1771,7 @@ impl Render for ChatScreen {
             .children(overlay)
             .children(if self.lifted { None } else { self.rail_slot_sheet(&layout, &t, window, cx) })
             .children(self.merge_overlay(&layout, &t, cx))
+            .children(self.removal_overlay(layout.compact(), &t, cx))
             .children(self.publishing.as_ref().and_then(|p| Publishing::merge_dialog(p, layout.compact(), &t, cx)))
             .children(self.folder.clone().filter(|folder| !(self.lifted && folder.read(cx).on_sheet())))
             .children(self.models.clone().filter(|menu| !(self.lifted && menu.read(cx).on_sheet())))

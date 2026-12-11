@@ -491,6 +491,11 @@ pub struct ChatSessionState {
     /// them besides `workspace`.
     #[serde(default)]
     pub other_folders: Vec<String>,
+    /// The folder this session worked in when it was saved, now gone (its worktree was
+    /// removed): it opened in `workspace` instead. `None` for any other session.
+    #[serde(default)]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub gone_folder: Option<String>,
     /// Current permission mode.
     pub mode: ChatMode,
     /// Current model pin.
@@ -556,6 +561,7 @@ impl ChatSessionState {
         Self {
             workspace,
             other_folders: Vec::new(),
+            gone_folder: None,
             mode,
             pin,
             routing_enabled: true,
