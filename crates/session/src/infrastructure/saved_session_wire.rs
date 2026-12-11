@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::domain::catch_up::truncate_chars;
 use crate::domain::saved_session::{SavedSession, SAVED_REPLY_CHARS};
 use crate::domain::session::Sessions;
-use crate::domain::turn_record::{TurnRecord, TurnShown};
+use crate::domain::turn_record::{ShownEdit, ShownStep, TurnRecord, TurnShown};
 use jev_shared::ProviderId;
 
 /// One turn as saved. Fields in name order: the order the format has always had (it was
@@ -26,9 +26,54 @@ struct TurnWire<'a> {
     reply: Cow<'a, str>,
     #[serde(skip_serializing_if = "str::is_empty")]
     route: &'a str,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    steps: Vec<StepWire<'a>>,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    thinking: &'a str,
     #[serde(skip_serializing_if = "is_zero")]
     took_ms: u64,
     tools: &'a [String],
+}
+
+/// What came of one tool call, as saved.
+#[derive(Serialize)]
+struct StepWire<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edit: Option<EditWire<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ok: Option<bool>,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    preview: &'a str,
+}
+
+/// An edit, as saved: `counts` is `[removed, added]`.
+#[derive(Serialize)]
+struct EditWire<'a> {
+    added: &'a [String],
+    counts: [u32; 2],
+    path: &'a str,
+    removed: &'a [String],
+}
+
+fn step_wire(step: &ShownStep) -> StepWire<'_> {
+    StepWire {
+        edit: step.edit.as_ref().map(|e| EditWire { added: &e.added, counts: [e.counts.0, e.counts.1], path: &e.path, removed: &e.removed }),
+        ok: step.ok,
+        preview: &step.preview,
+    }
+}
+
+/// Reads what `step_wire` wrote; whatever is missing stays empty.
+fn step_from_json(v: &Value) -> ShownStep {
+    let lines = |e: &Value, k: &str| e.get(k).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect::<Vec<_>>()).unwrap_or_default();
+    let edit = v.get("edit").and_then(|e| {
+        let path = e.get("path").and_then(Value::as_str)?.to_string();
+        let (removed, added) = (lines(e, "removed"), lines(e, "added"));
+        let count = |i: usize, fallback: usize| e.get("counts").and_then(|c| c.get(i)).and_then(Value::as_u64).map_or(fallback as u32, |n| u32::try_from(n).unwrap_or(u32::MAX));
+        let counts = (count(0, removed.len()), count(1, added.len()));
+        Some(ShownEdit { path, removed, added, counts })
+    });
+    ShownStep { ok: v.get("ok").and_then(Value::as_bool), preview: v.get("preview").and_then(Value::as_str).unwrap_or_default().to_string(), edit }
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -72,6 +117,8 @@ fn sessions_wire(sessions: &Sessions, reply_cap: Option<usize>) -> SessionsWire<
             .map(|r| TurnWire {
                 asked_ms: r.shown.asked_ms,
                 route: &r.shown.route,
+                steps: r.shown.steps.iter().map(step_wire).collect(),
+                thinking: &r.shown.thinking,
                 took_ms: r.shown.took_ms,
                 prompt: &r.prompt,
                 provider: r.provider.as_str(),
@@ -111,6 +158,8 @@ fn sessions_from_json(v: &Value) -> Sessions {
                     asked_ms: e.get("asked_ms").and_then(Value::as_u64).unwrap_or(0),
                     took_ms: e.get("took_ms").and_then(Value::as_u64).unwrap_or(0),
                     route: text("route").unwrap_or_default().to_string(),
+                    thinking: text("thinking").unwrap_or_default().to_string(),
+                    steps: e.get("steps").and_then(Value::as_array).map(|a| a.iter().map(step_from_json).collect()).unwrap_or_default(),
                 },
             });
         }
@@ -264,7 +313,13 @@ mod tests {
     #[test]
     fn a_turn_keeps_when_it_was_asked_how_long_it_took_and_its_route() {
         let mut s = Sessions::new();
-        let shown = TurnShown { asked_ms: 1_765_400_000_000, took_ms: 2_300, route: "task: explain (0.90) → codex gpt".into() };
+        let mut shown = TurnShown { asked_ms: 1_765_400_000_000, took_ms: 2_300, route: "task: explain (0.90) → codex gpt".into(), ..TurnShown::default() };
+        shown.think("checking the tests");
+        shown.call();
+        shown.edit("src/a.js", &["old".into()], &["new".into()]);
+        shown.result(true, "ok");
+        shown.call();
+        shown.result(false, "denied");
         s.record(TurnRecord { shown: shown.clone(), ..rec(ProviderId::Codex, "one", "r1", &[], true) });
         s.record(rec(ProviderId::Codex, "two", "r2", &[], true));
         let json = sessions_to_json(&s, Some(SAVED_REPLY_CHARS));
@@ -273,6 +328,7 @@ mod tests {
         assert_eq!(back.log[1].shown, TurnShown::default());
         let untimed = &json["log"][1];
         assert!(untimed.get("asked_ms").is_none() && untimed.get("took_ms").is_none() && untimed.get("route").is_none(), "an untimed turn saves as before: {untimed}");
+        assert!(untimed.get("steps").is_none() && untimed.get("thinking").is_none(), "{untimed}");
     }
 
     #[test]

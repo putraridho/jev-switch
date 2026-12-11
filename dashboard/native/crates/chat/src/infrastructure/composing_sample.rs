@@ -92,9 +92,9 @@ fn compacted() -> Compacted {
 
 /// The names of the commands the sample registry holds besides the design's, so the registry
 /// is the 58 the footer counts.
-const OTHER_COMMANDS: [&str; 46] = [
-    "/help", "/plan", "/ask", "/edit", "/auto", "/diff", "/commit", "/push", "/pull", "/pr", "/cost", "/usage", "/doctor", "/login", "/logout", "/init", "/memory", "/mcp", "/skills",
-    "/theme", "/vim", "/exit", "/quit", "/status", "/tasks", "/todos", "/undo", "/clear", "/copy", "/export", "/import", "/fork", "/branch", "/merge", "/stash", "/log", "/tag", "/open",
+const OTHER_COMMANDS: [&str; 44] = [
+    "/plan", "/ask", "/edit", "/auto", "/diff", "/commit", "/push", "/pull", "/pr", "/cost", "/usage", "/doctor", "/login", "/logout", "/init", "/memory", "/mcp", "/skills",
+    "/theme", "/vim", "/exit", "/quit", "/status", "/tasks", "/todos", "/undo", "/copy", "/export", "/import", "/fork", "/branch", "/merge", "/stash", "/log", "/tag", "/open",
     "/run", "/test", "/lint", "/build", "/deploy", "/bug", "/feedback", "/agents",
 ];
 

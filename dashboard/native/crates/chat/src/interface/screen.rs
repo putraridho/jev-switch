@@ -122,6 +122,11 @@ pub struct ChatScreen {
     /// The keyboard goes to the box on the next frame: the app opened, or a session was
     /// started or opened ([`crate::domain::composer::keys_to_box`]).
     keys_to_box: bool,
+    /// A session is opening or starting and has not shown yet: what the box held and was given
+    /// ([`crate::domain::drafts::Switch`]), and since when.
+    switching: Option<(crate::domain::drafts::Switch, std::time::Instant)>,
+    /// A message sent while a session was opening, for the session once it shows.
+    held_send: Option<crate::application::ports::Draft>,
     /// Escape closes the Branch block's ⋯ menu, wherever the keyboard is (the box's own Escape
     /// binding would take it first).
     _menu_keys: gpui::Subscription,
@@ -256,6 +261,8 @@ impl ChatScreen {
             send_error: None,
             opened_draft: None,
             keys_to_box: true,
+            switching: None,
+            held_send: None,
             _menu_keys: menu_keys,
             unfolded: Rc::default(),
             summary: Rc::new(UsageSummary {
@@ -529,6 +536,13 @@ impl ChatScreen {
             composer.update(cx, |composer, cx| composer.set_draft(&draft, window, cx));
         }
         cx.subscribe_in(&composer, window, Self::on_composer).detach();
+        // What held the keyboard went away (a card answered, a sheet or menu closed): the box
+        // takes it back when the chat next draws.
+        cx.on_focus_lost(window, |screen, _, cx| {
+            screen.keys_to_box = true;
+            cx.notify();
+        })
+        .detach();
         let (list, today) = (self.ports.sessions.list(), self.ports.sessions.today());
         let chrome = Chrome::Column { width: 0.0, short: false };
         let loading = self.loading;
@@ -904,12 +918,18 @@ impl ChatScreen {
         self.transcript = self.ports.feed.transcript();
         if self.transcript.head().id != shown {
             // The box keeps what you typed here, and shows what you left in the other one.
-            if let Some(parts) = &self.parts {
-                let typed = parts.composer.read(cx).draft(cx).to_owned();
-                self.ports.drafts.keep(shown, &typed);
-            }
+            let typed = self.parts.as_ref().map(|parts| parts.composer.read(cx).draft(cx).to_owned());
             let opened = self.transcript.head().id;
-            self.opened_draft = Some(self.ports.drafts.load(opened).or_else(|| self.transcript.restored_draft().map(str::to_owned)).unwrap_or_default());
+            let target = self.ports.drafts.load(opened).or_else(|| self.transcript.restored_draft().map(str::to_owned)).unwrap_or_default();
+            self.opened_draft = Some(match (self.switching.take(), typed) {
+                // Kept when you left; what you typed since goes with you.
+                (Some((switch, _)), Some(typed)) => switch.draft(self.opened_draft.is_none(), &typed, &target),
+                (None, Some(typed)) => {
+                    self.ports.drafts.keep(shown, &typed);
+                    target
+                }
+                (_, None) => target,
+            });
             // Another session opens at its latest turn, its thoughts folded.
             self.list.set_follow_mode(FollowMode::Tail);
             self.unfolded = Rc::default();
@@ -961,8 +981,30 @@ impl ChatScreen {
         sessions.iter().map(|s| (s.id, s.display_title().into_owned(), s.place_meta(today))).collect()
     }
 
+    /// The longest a switch is waited for: one that never lands (the session was already open)
+    /// gives the box back to the open session.
+    const SWITCH_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+    /// Whether a session is still opening or starting.
+    fn switch_pending(&mut self) -> bool {
+        if self.switching.as_ref().is_some_and(|(_, since)| since.elapsed() > Self::SWITCH_WAIT) {
+            self.switching = None;
+        }
+        self.switching.is_some()
+    }
+
+    /// Leaving the open session for one whose draft is `shown`: its draft is kept now and the
+    /// box shows `shown` on the next frame, so what you type next belongs to where you went.
+    fn leave_for(&mut self, shown: String, cx: &mut Context<Self>) {
+        let Some(left) = self.parts.as_ref().map(|parts| parts.composer.read(cx).draft(cx).to_owned()) else { return };
+        self.ports.drafts.keep(self.transcript.head().id, &left);
+        self.opened_draft = Some(shown.clone());
+        self.switching = Some((crate::domain::drafts::Switch { left, shown }, std::time::Instant::now()));
+    }
+
     /// Starts a new session and shows it.
     pub fn new_session(&mut self, cx: &mut Context<Self>) {
+        self.leave_for(String::new(), cx);
         self.ports.sessions.create();
         self.overlay = None;
         self.side_page = None;
@@ -972,6 +1014,10 @@ impl ChatScreen {
 
     /// Opens `session` (chosen in the command palette).
     pub fn open_session(&mut self, session: SessionId, cx: &mut Context<Self>) {
+        if session != self.transcript.head().id {
+            let shown = self.ports.drafts.load(session).unwrap_or_default();
+            self.leave_for(shown, cx);
+        }
         self.ports.sessions.open(session);
         self.overlay = None;
         self.side_page = None;
@@ -1010,40 +1056,52 @@ impl ChatScreen {
         cx.notify();
     }
 
+    /// Sends `draft` in `session`; a message that could not be sent goes back into the box.
+    fn send_draft(&mut self, session: SessionId, draft: crate::application::ports::Draft, window: &mut Window, cx: &mut Context<Self>) {
+        let folder = self.ports.folder.path();
+        if let Some(save) = self.before_send.iter().find(|(at, _)| *at == folder).map(|(_, save)| Rc::clone(save)) {
+            save(cx);
+        }
+        self.ports.composing.compaction.sent();
+        let text = draft.text.clone();
+        let answer = self.ports.send.send(session, draft);
+        cx.spawn_in(window, async move |this, cx| {
+            let sent = answer.await;
+            let _ = this.update_in(cx, |screen, window, cx| {
+                screen.send_error = sent.as_ref().err().copied().map(outcomes::send_error);
+                if sent.is_err() {
+                    // Nothing changed: the message goes back into the box.
+                    if let Some(parts) = &screen.parts {
+                        parts.composer.update(cx, |composer, cx| composer.set_draft(&text, window, cx));
+                    }
+                }
+                screen.refresh(cx);
+            });
+        })
+        .detach();
+    }
+
     fn on_composer(&mut self, _: &Entity<Composer>, event: &ComposerEvent, window: &mut Window, cx: &mut Context<Self>) {
         let session = self.transcript.head().id;
         match event {
-            ComposerEvent::Send(draft) => {
-                let folder = self.ports.folder.path();
-                if let Some(save) = self.before_send.iter().find(|(at, _)| *at == folder).map(|(_, save)| Rc::clone(save)) {
-                    save(cx);
-                }
-                self.ports.composing.compaction.sent();
-                let answer = self.ports.send.send(session, draft.clone());
-                let text = draft.text.clone();
-                cx.spawn_in(window, async move |this, cx| {
-                    let sent = answer.await;
-                    let _ = this.update_in(cx, |screen, window, cx| {
-                        screen.send_error = sent.as_ref().err().copied().map(outcomes::send_error);
-                        if sent.is_err() {
-                            // Nothing changed: the message goes back into the box.
-                            if let Some(parts) = &screen.parts {
-                                parts.composer.update(cx, |composer, cx| composer.set_draft(&text, window, cx));
-                            }
-                        }
-                        screen.refresh(cx);
-                    });
-                })
-                .detach();
+            ComposerEvent::Send(draft) if self.switch_pending() => self.held_send = Some(draft.clone()),
+            ComposerEvent::Send(draft) => self.send_draft(session, draft.clone(), window, cx),
+            ComposerEvent::Mode(mode) => {
+                self.turn_mode = *mode;
+                self.keys_to_box = true;
+            }
+            ComposerEvent::Orchestrate(on) => {
+                self.orchestrate = *on;
+                self.keys_to_box = true;
             }
             ComposerEvent::Stop => {
                 self.ports.stop.stop(session);
                 self.refresh(cx);
             }
-            ComposerEvent::Mode(mode) => self.turn_mode = *mode,
-            ComposerEvent::Orchestrate(on) => self.orchestrate = *on,
             ComposerEvent::PickModel | ComposerEvent::More => self.open_models(window, cx),
             ComposerEvent::Recall => self.recall_last(window, cx),
+            // Until the session you went to shows, the box is already its own.
+            ComposerEvent::Changed if self.switch_pending() => {}
             ComposerEvent::Changed => {
                 let typed = self.parts.as_ref().map(|parts| parts.composer.read(cx).draft(cx).to_owned()).unwrap_or_default();
                 self.ports.drafts.keep(session, &typed);
@@ -1051,8 +1109,8 @@ impl ChatScreen {
             ComposerEvent::Attach => {}
             ComposerEvent::Run(run) => match run {
                 crate::domain::mentions::Run::Model => self.open_models(window, cx),
-                crate::domain::mentions::Run::NewSession => self.new_session(cx),
-                crate::domain::mentions::Run::Compact | crate::domain::mentions::Run::Context | crate::domain::mentions::Run::SideChat => {}
+                crate::domain::mentions::Run::NewSession | crate::domain::mentions::Run::Clear => self.new_session(cx),
+                crate::domain::mentions::Run::Compact | crate::domain::mentions::Run::Context | crate::domain::mentions::Run::SideChat | crate::domain::mentions::Run::Help => {}
             },
             ComposerEvent::Compacted => cx.notify(),
             ComposerEvent::SideChat(rest) => self.btw(rest, window, cx),
@@ -1503,6 +1561,7 @@ impl ChatScreen {
             }),
             on_offer: Self::on_offer(cx),
             on_turn: Self::on_turn(cx),
+            on_status: Self::on_status(cx),
             marks: Rc::new(marks),
             on_compacted: Self::on_compacted(cx),
             on_suggestion: Self::on_suggestion(cx),
@@ -1675,12 +1734,19 @@ impl Render for ChatScreen {
         if let Some(text) = self.opened_draft.take() {
             composer.update(cx, |composer, cx| composer.set_draft(&text, window, cx));
         }
+        if !self.switch_pending() {
+            if let Some(draft) = self.held_send.take() {
+                self.send_draft(self.transcript.head().id, draft, window, cx);
+            }
+        }
         if let Some(publishing) = self.publishing.clone().filter(|p| p.read(cx).wants_begin()) {
             publishing.update(cx, |publishing, cx| publishing.begin(window, cx));
         }
         if let Some(text) = self.publish_send.take() {
-            // Sent as its own message; what was typed in the box stays.
+            // Sent as its own message; what was typed in the box stays, unless it is that very
+            // message (a failed turn puts it back in the box, and Retry sends it).
             let typed = composer.read(cx).draft(cx).to_owned();
+            let typed = if typed.trim() == text.trim() { String::new() } else { typed };
             composer.update(cx, |composer, cx| {
                 composer.set_draft(&text, window, cx);
                 composer.send(window, cx);
@@ -1737,8 +1803,14 @@ impl Render for ChatScreen {
             || self.question.is_some()
             || self.approval().is_some()
             || self.models.is_some();
-        if crate::domain::composer::keys_to_box(std::mem::take(&mut self.keys_to_box), held_elsewhere) {
-            window.focus(&composer.focus_handle(cx), cx);
+        // Focus left on the screen or the window behind it (a card answered, a sheet or a
+        // menu closed) belongs in the box too.
+        let stray = window.focused(cx).is_none_or(|f| f == self.focus || f.contains(&self.focus, window));
+        if crate::domain::composer::keys_to_box(self.keys_to_box || stray, held_elsewhere) {
+            self.keys_to_box = false;
+            if !composer.focus_handle(cx).contains_focused(window, cx) {
+                window.focus(&composer.focus_handle(cx), cx);
+            }
         }
         let veil = dragging.then(|| div().absolute().top_0().left_0().right_0().bottom(px(if layout.compact() { 120.0 } else { 144.0 })).child(drop_veil(&Limits::DEFAULT, &t)));
         let conversation = self.conversation(&composer, &layout, &t, cx).relative().children(veil).into_any_element();

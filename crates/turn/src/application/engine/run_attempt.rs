@@ -35,6 +35,7 @@ impl Engine {
     /// ([`Engine::finish`] records the turn, which marks it caught up). An attempt
     /// that fails first leaves the turns missed, so the next one sends them again.
     pub(super) fn prompt_for(&mut self, provider: ProviderId, model: &str, prompt: &str) -> String {
+        let prompt = &self.with_check_context(prompt);
         let snapshot = self.git_snapshot.take();
         if self.sessions.missed_turns(provider) == 0 {
             return prompt.to_string();
@@ -109,6 +110,7 @@ impl Engine {
             extra_dirs: self.extra_dirs(),
         };
         let mut tools: Vec<String> = Vec::new();
+        let mut seen = jev_session::domain::turn_record::TurnShown::default();
         let mut steps: Vec<ToolStep> = Vec::new();
         let mut tool_errors = 0u32;
         let mut failed_tools: Vec<String> = Vec::new();
@@ -153,6 +155,13 @@ impl Engine {
                 Event::ModelSwap(swapped) => swap = Some(swapped.clone()),
                 other => {
                     lock_ui(&shared_ui).event(other);
+                    match other {
+                        Event::Thinking(chunk) => seen.think(chunk),
+                        Event::Tool(_) => seen.call(),
+                        Event::ToolResult { ok, text, .. } => seen.result(*ok, text),
+                        Event::Edit { path, removed, added } => seen.edit(path, removed, added),
+                        _ => {}
+                    }
                     match other {
                         Event::Tool(summary) => steps.push(ToolStep::Call(summary.clone())),
                         Event::ToolResult { ok, .. } => steps.push(ToolStep::Result { ok: *ok }),
@@ -224,6 +233,6 @@ impl Engine {
             }
         }
         let shown_live = stream && (!held.is_empty() || streamed_any);
-        Attempt { chosen, tools, steps, tool_errors, steered, wall_ms: started.elapsed().as_millis() as u64, result, discarded, cancelled, background_results, background_noticed, saved_rule, swap, blocked, unshown, shown_live, kept_answer: None }
+        Attempt { chosen, tools, seen, steps, tool_errors, steered, wall_ms: started.elapsed().as_millis() as u64, result, discarded, cancelled, background_results, background_noticed, saved_rule, swap, blocked, unshown, shown_live, kept_answer: None }
     }
 }

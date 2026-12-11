@@ -13,7 +13,7 @@ use waffle::{px, Waffle};
 
 use super::ChatScreen;
 use crate::application::worktree::Frame;
-use crate::domain::outcomes::{Banner, SessionBanner, Tone};
+use crate::domain::outcomes::{Act, Banner, SessionBanner, Tone};
 use crate::domain::rewind::Plan;
 use crate::domain::thoughts::Unfolded;
 use crate::domain::transcript::TurnId;
@@ -101,6 +101,32 @@ impl ChatScreen {
         Rc::new(move |act, turn, window, cx| {
             let _ = this.update(cx, |screen, cx| screen.turn_act(act, turn, window, cx));
         })
+    }
+
+    /// What pressing a button under a turn's status line does.
+    pub(super) fn on_status(cx: &mut Context<Self>) -> crate::interface::conversation::OnStatus {
+        let this = cx.entity().downgrade();
+        Rc::new(move |turn, act, words, _, cx| {
+            let _ = this.update(cx, |screen, cx| screen.status_act(turn, act, &words, cx));
+        })
+    }
+
+    /// A button under a failed or stopped turn: Retry sends its message again (on the named
+    /// provider for "Retry on …"), "Continue from here" asks for the rest as a new message,
+    /// "Copy details" copies the line, Undo puts the turn's edits back.
+    fn status_act(&mut self, turn: TurnId, act: Act, words: &str, cx: &mut Context<Self>) {
+        let ask = self.transcript.turns().iter().find(|t| t.id == turn).map(|t| t.ask.text.to_string()).unwrap_or_default();
+        if let Some(text) = crate::domain::outcomes::sends(act, &ask) {
+            self.publish_send = Some(text);
+        }
+        match act {
+            Act::RetryOn(provider) => self.ports.choices.pick(crate::domain::pick::Pin::Provider(provider.as_str().into())),
+            Act::CopyDetails => cx.write_to_clipboard(ClipboardItem::new_string(words.to_owned())),
+            Act::UndoEdits => self.undo_edits(cx),
+            Act::SetUp(_) => cx.emit(super::models::OpenSetup),
+            Act::Retry | Act::Continue | Act::SendAtReset | Act::TryNow | Act::OpenUsage => {}
+        }
+        cx.notify();
     }
 
     /// What pressing the way forward under a rerouted answer does.

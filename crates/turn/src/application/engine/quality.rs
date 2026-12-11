@@ -48,6 +48,9 @@ pub(super) struct QualityState {
     pub(super) past: Deferred<Learned>,
     /// The failed check of the last turn, to tell the next one.
     pub(super) pending_failure: Option<String>,
+    /// That failure while the turn it is told to runs: the model gets it ahead of the prompt,
+    /// but the transcript keeps the person's own words.
+    pub(super) told: Option<String>,
     /// What the last turn left behind, to spot rework.
     pub(super) prior: Option<Prior>,
     /// Of the turn in progress: tokens over all its attempts, the task type, and the failed
@@ -71,6 +74,7 @@ impl Default for QualityState {
             learn: true,
             past: Deferred::default(),
             pending_failure: None,
+            told: None,
             prior: None,
             spent: 0,
             task: String::new(),
@@ -95,18 +99,24 @@ impl QualityState {
 }
 
 impl Engine {
+    /// Start telling this turn's model what the last check found.
+    pub(super) fn tell_check_context(&mut self) {
+        self.quality.told = self.quality.pending_failure.take();
+    }
+
     /// The prompt as the model gets it: after a failed check, what failed comes first.
-    pub(super) fn with_check_context(&mut self, prompt: &str) -> String {
-        match self.quality.pending_failure.take() {
+    pub(super) fn with_check_context(&self, prompt: &str) -> String {
+        match &self.quality.told {
             Some(context) => format!("{context}\n\n{prompt}"),
             None => prompt.to_string(),
         }
     }
 
-    /// A turn that never started a model did not use what it was told: keep it for the next.
-    pub(super) fn keep_check_context(&mut self, sent: &str, prompt: &str) {
-        if sent != prompt && self.quality.pending_failure.is_none() {
-            self.quality.pending_failure = sent.strip_suffix(prompt).map(|c| c.trim_end().to_string());
+    /// Stop telling it. A turn that never started a model did not use it: keep it for the next.
+    pub(super) fn end_check_context(&mut self, started: bool) {
+        let told = self.quality.told.take();
+        if !started && self.quality.pending_failure.is_none() {
+            self.quality.pending_failure = told;
         }
     }
 

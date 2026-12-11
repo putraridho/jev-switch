@@ -26,6 +26,73 @@ pub struct TurnShown {
     pub took_ms: u64,
     /// The route line, e.g. `task: explain (0.91) → claude sonnet-5-5; first turn`.
     pub route: String,
+    /// What the model thought aloud, cut to [`SHOWN_THINKING_CHARS`].
+    pub thinking: String,
+    /// What came of each tool call in [`TurnRecord::tools`], in the same order: whether it
+    /// worked, a line of what it returned, and the change an edit made.
+    pub steps: Vec<ShownStep>,
+}
+
+/// One tool call as a reopened session shows it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ShownStep {
+    /// Whether it worked, when the provider said (a denied call did not).
+    pub ok: Option<bool>,
+    /// The start of what it returned, at most [`SHOWN_PREVIEW_CHARS`].
+    pub preview: String,
+    /// The change an edit made.
+    pub edit: Option<ShownEdit>,
+}
+
+/// The change an edit made: the file and its lines out and in, each side cut to
+/// [`SHOWN_EDIT_LINES`] (the counts say how many there were).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ShownEdit {
+    pub path: String,
+    pub removed: Vec<String>,
+    pub added: Vec<String>,
+    /// How many lines it took out and put in, before any were cut.
+    pub counts: (u32, u32),
+}
+
+/// Most characters of a turn's thinking kept to show again.
+pub const SHOWN_THINKING_CHARS: usize = 20_000;
+/// Most characters of a tool's result kept to show again.
+pub const SHOWN_PREVIEW_CHARS: usize = 240;
+/// Most lines on each side of an edit kept to show again.
+pub const SHOWN_EDIT_LINES: usize = 400;
+
+impl TurnShown {
+    /// Takes what an attempt showed, as its events came: thinking, tool calls, their results
+    /// and the edits they made.
+    pub fn think(&mut self, chunk: &str) {
+        if self.thinking.chars().count() < SHOWN_THINKING_CHARS {
+            let room = SHOWN_THINKING_CHARS - self.thinking.chars().count();
+            self.thinking.extend(chunk.chars().take(room));
+        }
+    }
+
+    /// A tool call started.
+    pub fn call(&mut self) {
+        self.steps.push(ShownStep::default());
+    }
+
+    /// The last tool call returned.
+    pub fn result(&mut self, ok: bool, text: &str) {
+        if let Some(step) = self.steps.last_mut() {
+            step.ok = Some(ok);
+            step.preview = text.chars().take(SHOWN_PREVIEW_CHARS).collect();
+        }
+    }
+
+    /// The last tool call's edit.
+    pub fn edit(&mut self, path: &str, removed: &[String], added: &[String]) {
+        if let Some(step) = self.steps.last_mut() {
+            let count = |lines: &[String]| u32::try_from(lines.len()).unwrap_or(u32::MAX);
+            let cut = |lines: &[String]| lines.iter().take(SHOWN_EDIT_LINES).cloned().collect();
+            step.edit = Some(ShownEdit { path: path.to_owned(), removed: cut(removed), added: cut(added), counts: (count(removed), count(added)) });
+        }
+    }
 }
 
 /// What files put back from outside (an editor checkpoint) say in the next catch-up.
@@ -36,3 +103,37 @@ pub const UNDO_NOTE: &str = "(the user undid the changes of the previous turn)";
 
 /// What a turn that the user cancelled says in the next catch-up.
 pub const INTERRUPTED_NOTE: &str = "(interrupted by the user before it finished; files may be partly changed)";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_turn_keeps_its_thinking_results_and_edits_to_show_again() {
+        let mut shown = TurnShown::default();
+        shown.think("Looking at ");
+        shown.think("the tests.");
+        shown.result(true, "ignored: no call yet");
+        shown.call();
+        shown.edit("src/a.js", &["old".into()], &["new".into(), "more".into()]);
+        shown.result(false, "The user denied this edit.");
+        assert_eq!(shown.thinking, "Looking at the tests.");
+        let step = &shown.steps[0];
+        assert_eq!((step.ok, step.preview.as_str()), (Some(false), "The user denied this edit."));
+        let edit = step.edit.as_ref().unwrap();
+        assert_eq!((edit.path.as_str(), edit.counts), ("src/a.js", (1, 2)));
+    }
+
+    #[test]
+    fn long_thinking_and_big_edits_are_cut_but_counted() {
+        let mut shown = TurnShown::default();
+        shown.think(&"x".repeat(SHOWN_THINKING_CHARS + 50));
+        shown.think("more");
+        assert_eq!(shown.thinking.chars().count(), SHOWN_THINKING_CHARS);
+        shown.call();
+        let many: Vec<String> = (0..SHOWN_EDIT_LINES + 10).map(|i| i.to_string()).collect();
+        shown.edit("big", &[], &many);
+        let edit = shown.steps[0].edit.as_ref().unwrap();
+        assert_eq!((edit.added.len(), edit.counts.1 as usize), (SHOWN_EDIT_LINES, SHOWN_EDIT_LINES + 10));
+    }
+}
