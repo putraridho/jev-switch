@@ -97,6 +97,8 @@ pub struct Loaded {
     pub text: Option<String>,
     /// How many lines it has, when it is text.
     pub lines: usize,
+    /// Whether the system would run it as a program (the executable bit).
+    pub executable: bool,
 }
 
 /// Why the folder refused.

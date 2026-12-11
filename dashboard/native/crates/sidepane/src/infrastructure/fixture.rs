@@ -263,7 +263,7 @@ impl Listing for SampleFolder {
 impl Files for SampleFolder {
     fn read(&self, path: &str) -> Result<Loaded, FolderError> {
         let text = self.files.lock().ok().and_then(|f| f.get(path).cloned()).ok_or(FolderError::Gone)?;
-        Ok(Loaded { bytes: text.len() as u64, lines: text.lines().count(), text: Some(text) })
+        Ok(Loaded { bytes: text.len() as u64, lines: text.lines().count(), text: Some(text), executable: false })
     }
 
     fn write(&self, path: &str, text: &str) -> Result<(), FolderError> {
