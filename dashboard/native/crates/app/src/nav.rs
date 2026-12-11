@@ -3,9 +3,11 @@
 //!
 //! The design draws two headers. Usage, Chat and Settings share "Usage · Chat · Settings"
 //! (the Header frames and every Settings frame); the agents monitor's frames (01–06) add an
-//! Agents pill and the "◆ 2 waiting for you" line. So the Agents pill and the waiting line
-//! show while the monitor is on screen, and `Ctrl ⇧ A` (or the waiting line) reaches the
-//! board from everywhere else.
+//! Agents pill and the "◆ 2 waiting for you" line. The board is where several sessions are
+//! watched at once, and a key alone hid it from everyone who did not know the key, so every
+//! header from medium up carries the Agents pill too; a compact one (four don't fit in 320)
+//! keeps the three and adds the board's segment only while the board is on screen. The
+//! waiting line stays the monitor's.
 
 use waffle::fluid::{content_edge, header_height, Class};
 
@@ -26,8 +28,8 @@ impl Page {
     /// Every page, in the monitor's pill order.
     pub const ALL: [Self; 4] = [Self::Usage, Self::Chat, Self::Agents, Self::Settings];
 
-    /// The pills of the shared header: the board is reached by its key, not a pill.
-    pub const SHARED: [Self; 3] = [Self::Usage, Self::Chat, Self::Settings];
+    /// The segments of a compact header: the board's is added only while it is on screen.
+    pub const COMPACT: [Self; 3] = [Self::Usage, Self::Chat, Self::Settings];
 
     /// The pill's label.
     pub fn label(self) -> &'static str {
@@ -188,33 +190,34 @@ impl HeaderLayout {
                     Class::Medium => (12.0, Legend::Mark, Freshness::Button { gap: 12.0, button_gap: 12.0 }, USAGE_PILLS),
                     _ => (32.0, Legend::MarkWords, Freshness::Button { gap: 24.0, button_gap: 8.0 }, USAGE_PILLS),
                 };
-                Self { height, pad_left: pad, pad_right: pad, gap, waiting: Waiting::None, legend, freshness, pages: &Page::SHARED, nav }
+                let pages: &'static [Page] = if class == Class::Compact { &Page::COMPACT } else { &Page::ALL };
+                Self { height, pad_left: pad, pad_right: pad, gap, waiting: Waiting::None, legend, freshness, pages, nav }
             }
             // Every Settings frame's header.
             Section::Settings => {
                 if compact {
                     let nav = Nav::Segments { pad: if width < 400.0 { 9.0 } else { 12.0 }, gap: 2.0, medium: false };
-                    return Self { height, pad_left: 14.0, pad_right: 10.0, gap: 16.0, waiting: Waiting::None, legend: Legend::None, freshness: Freshness::None, pages: &Page::SHARED, nav };
+                    return Self { height, pad_left: 14.0, pad_right: 10.0, gap: 16.0, waiting: Waiting::None, legend: Legend::None, freshness: Freshness::None, pages: &Page::COMPACT, nav };
                 }
                 let legend = if width >= 720.0 { Legend::GlyphWords } else { Legend::Glyph };
                 let freshness = if wide { Freshness::Glyph } else { Freshness::None };
-                Self { height, pad_left: 24.0, pad_right: 24.0, gap: 16.0, waiting: Waiting::None, legend, freshness, pages: &Page::SHARED, nav: shared_pills }
+                Self { height, pad_left: 24.0, pad_right: 24.0, gap: 16.0, waiting: Waiting::None, legend, freshness, pages: &Page::ALL, nav: shared_pills }
             }
             // ChatFluid's header: the "◀ 80% warning mark" legend from 720, 24 apart.
             Section::Chat => {
                 if compact {
                     let nav = Nav::Segments { pad: if width < 400.0 { 9.0 } else { 12.0 }, gap: 2.0, medium: false };
-                    return Self { height, pad_left: 16.0, pad_right: 12.0, gap: 24.0, waiting: Waiting::None, legend: Legend::None, freshness: Freshness::None, pages: &Page::SHARED, nav };
+                    return Self { height, pad_left: 16.0, pad_right: 12.0, gap: 24.0, waiting: Waiting::None, legend: Legend::None, freshness: Freshness::None, pages: &Page::COMPACT, nav };
                 }
                 let legend = if width >= 720.0 { Legend::GlyphWords } else { Legend::Glyph };
-                Self { height, pad_left: 24.0, pad_right: 24.0, gap: 24.0, waiting: Waiting::None, legend, freshness: Freshness::None, pages: &Page::SHARED, nav: shared_pills }
+                Self { height, pad_left: 24.0, pad_right: 24.0, gap: 24.0, waiting: Waiting::None, legend, freshness: Freshness::None, pages: &Page::ALL, nav: shared_pills }
             }
             // Frames 01–06: the waiting line and the Agents pill.
             Section::Monitor => {
                 let waiting = if wide { Waiting::Full } else { Waiting::Short };
                 if compact {
                     let nav = Nav::Segments { pad: if width < 400.0 { 9.0 } else { 12.0 }, gap: 2.0, medium: false };
-                    return Self { height, pad_left: 14.0, pad_right: 10.0, gap: 12.0, waiting, legend: Legend::None, freshness: Freshness::None, pages: &Page::SHARED, nav };
+                    return Self { height, pad_left: 14.0, pad_right: 10.0, gap: 12.0, waiting, legend: Legend::None, freshness: Freshness::None, pages: &Page::COMPACT, nav };
                 }
                 let nav = Nav::Pills { height: 32.0, pad: 13.0, size: 14.0, medium: false };
                 Self { height, pad_left: 24.0, pad_right: 24.0, gap: 24.0, waiting, legend: Legend::None, freshness: Freshness::None, pages: &Page::ALL, nav }
@@ -262,16 +265,19 @@ mod tests {
     }
 
     #[test]
-    fn only_the_monitor_shows_the_agents_pill_and_the_waiting_line() {
+    fn every_page_shows_the_agents_pill_and_only_the_monitor_the_waiting_line() {
         let monitor = HeaderLayout::of(Section::Monitor, 1440.0, false);
         assert_eq!(monitor.pages, &Page::ALL);
         assert_eq!(monitor.waiting, Waiting::Full);
-        for section in [Section::Usage, Section::Settings] {
-            for width in [320.0, 480.0, 720.0, 1024.0, 1440.0] {
+        for section in [Section::Usage, Section::Settings, Section::Chat] {
+            for width in [720.0, 1024.0, 1440.0] {
                 let header = HeaderLayout::of(section, width, false);
-                assert_eq!(header.pages, &Page::SHARED);
+                assert!(header.shown(Page::Chat).any(|p| p == Page::Agents), "{section:?} at {width}: the board has a pill");
                 assert_eq!(header.waiting, Waiting::None);
             }
+            let compact = HeaderLayout::of(section, 320.0, false);
+            assert_eq!(compact.shown(Page::Chat).count(), 3, "four don't fit in 320");
+            assert_eq!(compact.shown(Page::Agents).last(), Some(Page::Agents));
         }
     }
 

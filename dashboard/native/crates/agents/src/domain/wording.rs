@@ -112,3 +112,9 @@ mod tests {
         assert_eq!(worker_title(3), "Worker 3");
     }
 }
+
+/// The empty board's title.
+pub const BOARD_EMPTY_TITLE: &str = "No sessions running yet";
+
+/// The empty board's line: what the board is for and how to fill it.
+pub const BOARD_EMPTY_BODY: &str = "This board shows every session at once: the ones working, the ones waiting for your answer or approval, and the ones that finished. Start a session in Chat, press New for another, and come back here to watch them all side by side.";

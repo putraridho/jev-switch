@@ -33,6 +33,12 @@ impl AgentState {
     pub fn is_waiting(&self) -> bool {
         matches!(self, Self::WaitingForYou(_))
     }
+
+    /// True when it stopped because its turn finished well: nothing went wrong, so it is
+    /// shown as done, not as a failure to retry.
+    pub fn is_done(&self) -> bool {
+        matches!(self, Self::Stopped { reason } if reason == super::wording::DONE)
+    }
 }
 
 /// What a waiting agent asks the person.

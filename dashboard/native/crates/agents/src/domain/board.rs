@@ -76,8 +76,10 @@ pub struct Counts {
     pub waiting: usize,
     /// Working.
     pub working: usize,
-    /// Stopped.
+    /// Stopped short: failed, refused or stopped by the person.
     pub stopped: usize,
+    /// Finished well (in the Stopped group, counted apart).
+    pub done: usize,
 }
 
 impl Counts {
@@ -87,15 +89,29 @@ impl Counts {
             match Group::of(&agent.state) {
                 Group::WaitingForYou => counts.waiting += 1,
                 Group::Working => counts.working += 1,
+                Group::Stopped if agent.state.is_done() => counts.done += 1,
                 Group::Stopped => counts.stopped += 1,
             }
             counts
         })
     }
 
-    /// Every agent, live or stopped.
+    /// Every agent, live, stopped or done.
     pub fn live(self) -> usize {
-        self.waiting + self.working + self.stopped
+        self.waiting + self.working + self.stopped + self.done
+    }
+
+    /// The board's head line: "3 live · 1 waiting for you · 1 working · 1 done", leaving out
+    /// the stopped and done counts while they are 0.
+    pub fn words(self) -> String {
+        let mut words = format!("{} live · {} waiting for you · {} working", self.live(), self.waiting, self.working);
+        if self.stopped > 0 {
+            words.push_str(&format!(" · {} stopped", self.stopped));
+        }
+        if self.done > 0 {
+            words.push_str(&format!(" · {} done", self.done));
+        }
+        words
     }
 
     /// The count in `group`.
@@ -103,7 +119,7 @@ impl Counts {
         match group {
             Group::WaitingForYou => self.waiting,
             Group::Working => self.working,
-            Group::Stopped => self.stopped,
+            Group::Stopped => self.stopped + self.done,
         }
     }
 }
@@ -138,6 +154,7 @@ pub fn step_dots(step_count: u32, state: &AgentState) -> Vec<Dot> {
     let last = match state {
         AgentState::WaitingForYou(_) => Dot::Waiting,
         AgentState::Working => Dot::NotReached,
+        AgentState::Stopped { .. } if state.is_done() => Dot::Done,
         AgentState::Stopped { .. } => Dot::Failed,
     };
     let mut dots = vec![Dot::Done; count - 1];
@@ -172,6 +189,7 @@ pub fn status_words(state: &AgentState) -> &'static str {
         AgentState::WaitingForYou(Ask::Question(_)) => "Asks you",
         AgentState::WaitingForYou(Ask::Approval(_)) => "Waiting for you",
         AgentState::Working => "Working",
+        AgentState::Stopped { .. } if state.is_done() => "Done",
         AgentState::Stopped { .. } => "Stopped",
     }
 }
@@ -217,7 +235,7 @@ pub fn card_rows(agent: &Agent) -> Vec<CardRow> {
         }),
         AgentState::Stopped { reason } => Some(CardRow {
             text: reason.clone(),
-            result: StepResult::Failed,
+            result: if agent.state.is_done() { StepResult::Done } else { StepResult::Failed },
         }),
         AgentState::Working => None,
     };
@@ -283,6 +301,20 @@ mod tests {
         AgentState::Stopped {
             reason: "limit".into(),
         }
+    }
+
+    #[test]
+    fn a_turn_that_finished_well_is_done_not_a_failure() {
+        let done = AgentState::Stopped { reason: crate::domain::wording::DONE.into() };
+        let agents = vec![agent(1, done.clone(), 0), agent(2, stopped(), 0), agent(3, AgentState::Working, 0)];
+        let counts = Counts::of(&agents);
+        assert_eq!((counts.done, counts.stopped, counts.live()), (1, 1, 3));
+        assert_eq!(counts.words(), "3 live · 0 waiting for you · 1 working · 1 stopped · 1 done");
+        assert_eq!(Counts::of(&agents[..1]).words(), "1 live · 0 waiting for you · 0 working · 1 done");
+        assert_eq!(status_words(&done), "Done");
+        assert_eq!(step_dots(2, &done), vec![Dot::Done, Dot::Done]);
+        assert_eq!(card_rows(&agents[0]).last().map(|row| row.result), Some(StepResult::Done));
+        assert_eq!(card_rows(&agents[1]).last().map(|row| row.result), Some(StepResult::Failed));
     }
 
     #[test]

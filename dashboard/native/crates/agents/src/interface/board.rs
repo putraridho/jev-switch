@@ -27,20 +27,13 @@ pub fn board(monitor: &Monitor, t: &Waffle, cx: &mut Context<AgentsScreen>) -> D
         .items_end()
         .gap(px(16.0))
         .child(serif("Agents", 44.0, 48.0))
-        .child(div().pb(px(6.0)).text_color(t.muted).child(format!(
-            "{} live · {} waiting for you · {} working · {} stopped",
-            counts.live(),
-            counts.waiting,
-            counts.working,
-            counts.stopped
-        )))
+        .child(div().pb(px(6.0)).text_color(t.muted).child(counts.words()))
         .child(
             div()
                 .flex()
                 .gap(px(8.0))
                 .pb(px(4.0))
                 .ml_auto()
-                .child(button("scope", "Desktop + terminal", None, Look::Default, t))
                 .child(button("back", "Back to chat", command::hint(cx, command::catalog::id::CHAT).as_deref(), Look::Default, t).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.monitor.toggle_board();
@@ -49,6 +42,9 @@ pub fn board(monitor: &Monitor, t: &Waffle, cx: &mut Context<AgentsScreen>) -> D
                 ))),
         );
     let agents = monitor.board();
+    if agents.is_empty() {
+        return frame(head).child(empty(t));
+    }
     let rows = agents.chunks(COLUMNS).map(|row| {
         let mut cells: Vec<Div> = row.iter().map(|agent| card(agent, t, cx)).collect();
         while cells.len() < COLUMNS {
@@ -61,18 +57,24 @@ pub fn board(monitor: &Monitor, t: &Waffle, cx: &mut Context<AgentsScreen>) -> D
             .gap(px(16.0))
             .children(cells.into_iter().map(|cell| cell.flex_1().flex_basis(px(0.0)).min_w_0()))
     });
+    frame(head).child(div().flex().flex_col().flex_1().min_h_0().gap(px(16.0)).children(rows))
+}
+
+/// The board's frame (pad 24 32 28, gap 20) with its head.
+fn frame(head: Div) -> Div {
+    div().flex().flex_col().flex_1().min_h_0().gap(px(20.0)).pt(px(24.0)).px(px(32.0)).pb(px(28.0)).overflow_hidden().child(head)
+}
+
+/// What the board shows before any session runs: what it is for and how to fill it.
+fn empty(t: &Waffle) -> Div {
     div()
         .flex()
         .flex_col()
-        .flex_1()
-        .min_h_0()
-        .gap(px(20.0))
-        .pt(px(24.0))
-        .px(px(32.0))
-        .pb(px(28.0))
-        .overflow_hidden()
-        .child(head)
-        .child(div().flex().flex_col().flex_1().min_h_0().gap(px(16.0)).children(rows))
+        .gap(px(8.0))
+        .pt(px(48.0))
+        .max_w(px(560.0))
+        .child(serif(wording::BOARD_EMPTY_TITLE, 28.0, 32.0))
+        .child(div().text_size(px(14.0)).line_height(px(22.0)).text_color(t.muted).child(wording::BOARD_EMPTY_BODY))
 }
 
 fn card(agent: &Agent, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Div {
@@ -180,6 +182,8 @@ fn card_footer(agent: &Agent, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Div
                 cx.notify();
             },
         ))),
+        // A finished turn has nothing to retry: Peek (or the chat) carries on from it.
+        AgentState::Stopped { .. } if agent.state.is_done() => footer,
         AgentState::Stopped { .. } => footer.child(button(key("retry"), "Retry on Auto", None, Look::Default, t).on_click(
             cx.listener(move |this, _, _, cx| {
                 this.retry(id);

@@ -17,6 +17,7 @@ pub fn state_mark(state: &AgentState, t: &Waffle) -> (&'static str, Hsla) {
     match state {
         AgentState::WaitingForYou(_) => ("◆", t.decide),
         AgentState::Working => ("●", t.ink),
+        AgentState::Stopped { .. } if state.is_done() => ("✓", t.added),
         AgentState::Stopped { .. } => ("✗", t.alert),
     }
 }
@@ -42,6 +43,7 @@ pub fn state_tone(state: &AgentState, t: &Waffle) -> Hsla {
     match state {
         AgentState::WaitingForYou(_) => t.decide,
         AgentState::Working => t.muted,
+        AgentState::Stopped { .. } if state.is_done() => t.muted,
         AgentState::Stopped { .. } => t.alert,
     }
 }

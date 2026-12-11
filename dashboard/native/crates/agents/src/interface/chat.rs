@@ -75,6 +75,7 @@ pub fn current_chat(monitor: &Monitor, t: &Waffle) -> Div {
     let status = match &agent.state {
         AgentState::Working => format!("working {}", board::short_elapsed(agent.elapsed_secs)),
         AgentState::WaitingForYou(_) => format!("waiting {}", board::short_elapsed(agent.waiting_secs)),
+        AgentState::Stopped { .. } if agent.state.is_done() => "done".to_owned(),
         AgentState::Stopped { .. } => "stopped".to_owned(),
     };
     let meta_lead = format!("{} · {} · ", agent.provider, agent.model);
@@ -123,6 +124,7 @@ pub fn peek(monitor: &Monitor, agent: &Agent, branch: Option<&changes::domain::b
             format!("Wants to run a command · {}", board::short_elapsed(agent.waiting_secs))
         }
         AgentState::Working => format!("Working · {}", board::short_elapsed(agent.elapsed_secs)),
+        AgentState::Stopped { .. } if agent.state.is_done() => "Done".to_owned(),
         AgentState::Stopped { reason } => format!("Stopped · {reason}"),
     };
     let progress = match &agent.state {
