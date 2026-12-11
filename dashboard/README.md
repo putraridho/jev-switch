@@ -144,7 +144,7 @@ measures the idle CPU, wakeups and memory.
 ### Measured idle cost
 
 Release (`dist`) build, hidden in the tray, against an empty program (Xvfb, 4 CPUs): 0.00 s of
-CPU a minute, 169 wakeups a minute (the empty program has 0), 32 MB resident, a 45 MB binary.
+CPU a minute, 169 wakeups a minute (the empty program has 0), 32 MB resident, a 45 MB binary (the budget is 52 MiB; the app was about 50.5 MB with the side pane).
 The wakeups are one thread of the `blocking` crate that GPUI's D-Bus clients use (it wakes twice
 a second for as long as it lives, and is held to one thread by `BLOCKING_MAX_THREADS=1`); every
 timer of the app's own sleeps until a window opens (`waffle::presence`). `IDLE_PAGE=usage|chat|agents`
