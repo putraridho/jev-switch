@@ -37,8 +37,8 @@ mod tests {
     use super::*;
     use crate::domain::preview::{Server, Width};
 
-    /// A page with a button that logs an error and changes the title colour, served on a free
-    /// port. Each connection gets its own thread: Chromium opens spare connections it may never
+    /// A page with a button that logs an error and changes the title colour, and whose address
+    /// becomes `/ready` once it has loaded, served on a free port. Each connection gets its own thread: Chromium opens spare connections it may never
     /// send a request on, and a server that waited on one of those would never answer the real
     /// request queued behind it.
     fn serve() -> u16 {
@@ -51,7 +51,7 @@ mod tests {
                     if !matches!(stream.read(&mut buf), Ok(n) if n > 0) {
                         return;
                     }
-                    let body = "<html><body style='margin:0;background:#fff'><button id=b style='width:100%;height:400px' \
+                    let body = "<html><body style='margin:0;background:#fff' onload=\"history.replaceState({},'','/ready')\"><button id=b style='width:100%;height:400px' \
                                 onclick=\"document.body.style.background='#000';console.error('clicked');history.pushState({},'','/after')\">go</button>\
                                 <input id=i autofocus></body></html>";
                     let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
@@ -64,7 +64,12 @@ mod tests {
     fn until(page: &dyn Page, what: &str, ok: impl Fn(&dyn Page) -> bool) {
         let start = Instant::now();
         while !ok(page) {
-            assert!(start.elapsed() < Duration::from_secs(20), "timed out waiting for {what}");
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "timed out waiting for {what} (at {}, console {:?})",
+                page.url(),
+                page.console()
+            );
             std::thread::sleep(Duration::from_millis(50));
         }
     }
@@ -79,8 +84,10 @@ mod tests {
         }
         let port = serve();
         let page = ChromeBrowser.open(&format!("http://127.0.0.1:{port}/"), Arc::new(|| {})).expect("the browser starts");
+        // The address changes when the page has loaded (its onload): a navigation is reported
+        // before the document is parsed, and a click on a page not drawn yet hits nothing.
+        until(page.as_ref(), "the page", |p| p.server() == Server::Up && p.url().ends_with("/ready"));
         page.resize(Width::Fit, (600, 500));
-        until(page.as_ref(), "the page", |p| p.server() == Server::Up && p.url().ends_with('/'));
         until(page.as_ref(), "a frame at the new size", |p| p.frame().is_some_and(|f| f.width == 600 && f.height == 500));
         let first = page.frame().unwrap().sequence;
 
