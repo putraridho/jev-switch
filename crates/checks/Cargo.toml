@@ -1,0 +1,15 @@
+[package]
+name = "jev-checks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The deterministic project checks jev-code runs and the repository's own gate uses: no non-doc `//` comments, and a feature map in sync with its source."
+
+[lib]
+doctest = false
+
+# No other context and only `regex`: the repository's tooling (xtask) builds this crate on its
+# own at the head of every CI run.
+[dependencies]
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case"] }

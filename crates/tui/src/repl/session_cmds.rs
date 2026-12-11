@@ -21,23 +21,16 @@ make each one point at AGENTS.md: if CLAUDE.md does not exist, create it with th
 does not exist, create it with the single line `@AGENTS.md`. Do not change any existing CLAUDE.md or GEMINI.md beyond \
 adding that line when it is missing. Finish with a two-line summary of what you wrote.";
 
-/// The deterministic checks `/init` copies into a project, shipped with the binary so they
-/// are identical everywhere rather than re-written by an agent.
-const COMMENT_POLICY: &str = include_str!("../../../../scripts/comment_policy.py");
-const FEATURE_MAP: &str = include_str!("../../../../scripts/feature_map.py");
-
-/// Copy the check scripts into `dir`, returning a summary of what was written.
+/// `/init` turns on the deterministic checks jev-code ships (`jev-code check comments`,
+/// `jev-code check feature-map`) by listing them in the project's `.jev/checks`; a list the
+/// project already has is kept. Returns a summary of what happened.
 pub(super) fn scaffold_checks(dir: &Path) -> String {
-    let scripts = dir.join("scripts");
-    let mut written = Vec::new();
-    for (name, body) in [("comment_policy.py", COMMENT_POLICY), ("feature_map.py", FEATURE_MAP)] {
-        let path = scripts.join(name);
-        match std::fs::create_dir_all(&scripts).and_then(|_| std::fs::write(&path, body)) {
-            Ok(()) => written.push(format!("scripts/{name}")),
-            Err(e) => written.push(format!("scripts/{name} ({e})")),
-        }
+    use jev_checks::domain::opt_in::FILE;
+    match jev_checks::infrastructure::project_files::write_opt_in(dir) {
+        Ok(Some(file)) => format!("wrote {file}"),
+        Ok(None) => format!("kept {FILE}"),
+        Err(e) => format!("could not write {FILE}: {e}"),
     }
-    written.join(", ")
 }
 
 /// `/review`: what the agent is asked to do, read-only.
@@ -98,15 +91,14 @@ mod tests {
     }
 
     #[test]
-    fn scaffold_writes_the_two_check_scripts() {
+    fn scaffold_turns_on_the_shipped_checks_once() {
         let dir = std::env::temp_dir().join(format!("jev-scaffold-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let summary = scaffold_checks(&dir);
-        assert!(summary.contains("comment_policy.py") && summary.contains("feature_map.py"), "{summary}");
-        let cp = std::fs::read_to_string(dir.join("scripts").join("comment_policy.py")).unwrap();
-        let fm = std::fs::read_to_string(dir.join("scripts").join("feature_map.py")).unwrap();
-        assert!(cp.contains("comment_lines") && cp.contains("SAFETY"));
-        assert!(fm.contains("feature map") && fm.contains("def main"));
+        assert_eq!(scaffold_checks(&dir), "wrote .jev/checks");
+        let list = std::fs::read_to_string(dir.join(".jev").join("checks")).unwrap();
+        assert!(list.contains("\ncomments\n") && list.contains("\nfeature-map\n"), "{list}");
+        assert!(!dir.join("scripts").exists(), "no scripts are copied any more");
+        assert_eq!(scaffold_checks(&dir), "kept .jev/checks");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -17,6 +17,7 @@ jev-approval = { path = "../approval" }
 jev-backend = { path = "../backend" }
 jev-catalog = { path = "../catalog" }
 jev-changes = { path = "../changes" }
+jev-checks = { path = "../checks" }
 jev-doctor = { path = "../doctor" }
 jev-judgment = { path = "../judgment" }
 jev-orchestration = { path = "../orchestration" }

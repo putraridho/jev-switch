@@ -1,0 +1,32 @@
+//! The scenarios, in the order the suite runs them.
+
+mod approvals;
+mod ask_question;
+mod commands;
+mod info_commands;
+mod input_output;
+mod prelude;
+mod project_commands;
+mod screen;
+mod session_commands;
+mod startup;
+mod turn_input;
+
+use super::Scenario;
+
+/// Every scenario of the suite.
+pub(super) fn all() -> Vec<Scenario> {
+    [
+        startup::SCENARIOS,
+        input_output::SCENARIOS,
+        approvals::SCENARIOS,
+        commands::SCENARIOS,
+        screen::SCENARIOS,
+        turn_input::SCENARIOS,
+        session_commands::SCENARIOS,
+        project_commands::SCENARIOS,
+        info_commands::SCENARIOS,
+        ask_question::SCENARIOS,
+    ]
+    .concat()
+}

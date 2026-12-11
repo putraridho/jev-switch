@@ -1,12 +1,12 @@
 # Feature map
 
 Every user-facing slash command in jev-code, in one place. The command table
-`crates/tui/src/command_table.rs` is the source of truth; `scripts/feature_map.py`
-fails the build when a command is missing here or a name here is absent from the
+`crates/tui/src/command_table.rs` is the source of truth; `jev-code check feature-map`
+(`cargo xtask feature-map` in the gate) fails the build when a command is missing here or a name here is absent from the
 table, so this map cannot go stale unnoticed.
 
 Columns: **Command** — what it does; **Proves it** — a PTY scenario that asserts the
-command's behaviour, or a `drive.py` invocation that shows its screen (a weaker,
+command's behaviour, or a `cargo xtask drive` invocation that shows its screen (a weaker,
 not-yet-asserted proof).
 
 ## Model & routing

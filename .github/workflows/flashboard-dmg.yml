@@ -14,7 +14,7 @@ on:
       - dashboard/native/packaging/icons/dmg-background*
       - dashboard/packaging/dmg/**
       - scripts/check-dmg.sh
-      - scripts/check_dmg.py
+      - xtask/src/check_dmg/**
       - .github/workflows/flashboard-dmg.yml
   workflow_dispatch:
 
@@ -57,5 +57,4 @@ jobs:
           done
       - name: Check the .dmg
         run: |
-          python3 -m pip install --quiet --break-system-packages ds_store
           for f in "$RUNNER_TEMP"/bundles/*.dmg; do scripts/check-dmg.sh "$f"; done

@@ -31,7 +31,7 @@ bin="$(cd -- "$(dirname -- "$bin")" 2>/dev/null && pwd)/$(basename -- "$bin")"
 [ -x "$bin" ] || fail "binary not found: $bin (cargo build --profile dist -p flashboard-native, in dashboard/native)"
 command -v dbus-run-session >/dev/null 2>&1 || not_run "dbus-run-session is missing (apt install dbus-daemon dbus-bin)"
 command -v dbus-daemon >/dev/null 2>&1 || not_run "dbus-daemon is missing"
-command -v sqlite3 >/dev/null 2>&1 || command -v python3 >/dev/null 2>&1 || not_run "neither sqlite3 nor python3 is installed"
+command -v sqlite3 >/dev/null 2>&1 || not_run "sqlite3 is missing (apt install sqlite3)"
 smoke_display || exit 3
 
 # What the real directories hold now: names only, sizes and times are not compared.
@@ -94,11 +94,7 @@ stop() { # stop <seconds>: SIGTERM the app, wait for the session to end
 samples() {
   local db
   db="$(smoke_state_dir)/history.db" 2>/dev/null || { echo 0; return; }
-  if command -v sqlite3 >/dev/null 2>&1; then
-    sqlite3 -readonly "$db" 'select count(*) from sample' 2>/dev/null || echo 0
-  else
-    python3 -I -c 'import sqlite3,sys;print(sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True).execute("select count(*) from sample").fetchone()[0])' "$db" 2>/dev/null || echo 0
-  fi
+  sqlite3 -readonly "$db" 'select count(*) from sample' 2>/dev/null || echo 0
 }
 
 # ---- launch 1: cold start (builds the font and shader caches), fetches, new sample ----

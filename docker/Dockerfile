@@ -2,10 +2,9 @@
 # Keep in step with rust-toolchain.toml.
 FROM rust:1.95.0-bookworm
 
-# python3 runs the scripts/ tests; the rest build the engine.
+# What the engine's build and tests need (the repository's tooling is Rust too: cargo xtask).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        python3 \
         libssl-dev pkg-config file \
     && rm -rf /var/lib/apt/lists/*
 
