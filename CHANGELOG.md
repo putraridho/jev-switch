@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Codex turns no longer rely on `-c`, which Codex 0.175.0 deprecated.** jev-code used to pass Codex's reasoning effort, sandbox network access, writable folders (`/add-dir`, `CODEX_GIT_WRITE`) and the orchestration delegate tool as `-c` overrides. Codex 0.175.0 marks `-c` as deprecated and stops a run on any key it doesn't know, so jev-code now sends these settings with the conversation itself when it starts or resumes a Codex thread. Nothing changes in how Codex behaves.
+
 ## 1.48.1
 
 - **Every ready provider is routed automatically without `JEV_BETA_PROVIDERS`.** Antigravity (Gemini), Grok and DeepSeek are no longer gated as beta providers: automatic routing, failover and orchestration workers and planners use any installed, ready provider out of the box (security work still never goes to DeepSeek or Grok). `JEV_BETA_PROVIDERS` and the `jev-code doctor` beta-left-out check are removed.
