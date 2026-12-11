@@ -103,7 +103,8 @@ impl Coalescer {
 pub fn start(runtime: &tokio::runtime::Handle, service: ChatServiceHandle, home: Option<String>, local: Arc<dyn LocalTime>) -> Feeds {
     let mut stamps = Stamps::default();
     let first = service.state();
-    stamps.observe(&first, clock::clock_time(clock::now(&*local)), Instant::now());
+    let saved = |local: &dyn LocalTime, millis| clock::clock_time(clock::at_millis(local, millis));
+    stamps.observe(&first, clock::clock_time(clock::now(&*local)), &|ms| saved(&*local, ms), Instant::now());
     let (snapshot_tx, snapshot) = watch::channel(Arc::new(map::snapshot(&first, &stamps, Instant::now(), home.as_deref())));
     let (listing_tx, listing) = watch::channel(Arc::new(Listing::default()));
     let listing_tx = Arc::new(listing_tx);
@@ -123,7 +124,7 @@ pub fn start(runtime: &tokio::runtime::Handle, service: ChatServiceHandle, home:
             }
             let state = service.state();
             let now = Instant::now();
-            stamps.observe(&state, clock::clock_time(clock::now(&*local)), now);
+            stamps.observe(&state, clock::clock_time(clock::now(&*local)), &|ms| saved(&*local, ms), now);
             snapshot_tx.send_replace(Arc::new(map::snapshot(&state, &stamps, now, home.as_deref())));
             let fresh = ListKey::of(&state);
             if fresh != key {

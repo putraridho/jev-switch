@@ -278,6 +278,7 @@ mod tests {
             reply: reply.into(),
             tools: tools.iter().map(|t| t.to_string()).collect(),
             ok,
+            shown: Default::default(),
         }
     }
 

@@ -189,6 +189,10 @@ pub struct SessionsPanel {
     view: ListView,
     rows: Vec<RowText>,
     menu: Option<SessionId>,
+    /// Which row menu the current press closed, so its own ⋯ does not open it again.
+    menu_press: waffle::menu::OutsidePress<SessionId>,
+    /// Escape closes the open row menu, wherever the keyboard is.
+    _menu_keys: gpui::Subscription,
     /// The actions the row menu leaves out (the adapter can't do them).
     unsupported: Vec<RowAction>,
     /// The field a tag is typed in.
@@ -222,6 +226,13 @@ impl SessionsPanel {
         cx.subscribe_in(&field, window, Self::on_field).detach();
         let prompt = cx.new(|cx| TextField::new(TAG_PLACEHOLDER, mode, cx));
         cx.subscribe_in(&prompt, window, Self::on_prompt).detach();
+        let this = cx.weak_entity();
+        let menu_keys = cx.intercept_keystrokes(move |event, _, cx| {
+            let closed = this.update(cx, |panel, cx| panel.escape_menu(&event.keystroke, cx));
+            if closed.unwrap_or(false) {
+                cx.stop_propagation();
+            }
+        });
         let mut panel = Self {
             list: SessionList::new(sessions),
             today,
@@ -233,6 +244,8 @@ impl SessionsPanel {
             view: ListView::default(),
             rows: Vec::new(),
             menu: None,
+            menu_press: waffle::menu::OutsidePress::default(),
+            _menu_keys: menu_keys,
             unsupported: Vec::new(),
             prompt,
             tagging: None,
@@ -386,6 +399,16 @@ impl SessionsPanel {
         }
     }
 
+    /// Escape with a row menu open closes it. True when the key was taken.
+    fn escape_menu(&mut self, keystroke: &gpui::Keystroke, cx: &mut Context<Self>) -> bool {
+        if self.menu.is_none() || keystroke.key != "escape" || keystroke.modifiers.modified() {
+            return false;
+        }
+        self.menu = None;
+        cx.notify();
+        true
+    }
+
     fn choose(&mut self, id: SessionId, cx: &mut Context<Self>) {
         if self.list.open(id) {
             self.menu = None;
@@ -528,7 +551,8 @@ impl SessionsPanel {
             .child("⋯")
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |panel, _: &ClickEvent, _, cx| {
-                panel.menu = if panel.menu == Some(id) { None } else { Some(id) };
+                let open = panel.menu == Some(id);
+                panel.menu = panel.menu_press.opens(id, open).then_some(id);
                 cx.stop_propagation();
                 cx.notify();
             }));
@@ -618,6 +642,14 @@ impl SessionsPanel {
             .rounded(px(8.0))
             .shadow(raised(t, 8.0, 24.0))
             .occlude()
+            // A press anywhere else closes it (the menu is drawn over the window, so the panel's
+            // own bounds do not tell outside from in).
+            .on_mouse_down_out(cx.listener(move |panel, _, _, cx| {
+                if panel.menu.take().is_some() {
+                    panel.menu_press.closed(id);
+                    cx.notify();
+                }
+            }))
             .children(rows);
         // Its top-right corner under the row's, 4 px in, above every row after it.
         div()
@@ -833,11 +865,7 @@ impl Render for SessionsPanel {
             .when(!matches!(self.chrome, Chrome::Column { .. }), |d| d.absolute().inset_0())
             .text_color(t.ink)
             .line_height(relative(NORMAL_LINE))
-            .on_mouse_down_out(cx.listener(|panel, _, _, cx| {
-                if panel.menu.take().is_some() {
-                    cx.notify();
-                }
-            }))
+            .capture_any_mouse_down(cx.listener(|panel, _, _, _| panel.menu_press.began()))
             .child(inner)
     }
 }

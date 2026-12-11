@@ -57,9 +57,9 @@ impl ChatScreen {
             Act::Recreate(_) => self.fail_repos("Recreating a worktree is not available yet. The branch and its commits are safe.", cx),
             Act::Add => self.add_repository(cx),
             Act::Remove(i) => self.repos_work(self.ports.repos.take_out(i), cx),
-            Act::ToggleMenu => {
-                self.wt.menu = if self.wt.menu.is_some() { None } else { Some(0) };
-                cx.notify();
+            Act::ToggleMenu => self.toggle_menu(cx),
+            Act::CloseMenu => {
+                self.close_menu(cx);
             }
             Act::Menu(item) => {
                 self.wt.menu = None;

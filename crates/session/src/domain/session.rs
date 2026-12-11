@@ -75,6 +75,7 @@ impl Sessions {
             reply: INTERRUPTED_NOTE.to_string(),
             tools,
             ok: false,
+            shown: Default::default(),
         });
     }
 
@@ -209,6 +210,7 @@ impl Sessions {
             reply: UNDO_NOTE.into(),
             tools: Vec::new(),
             ok: false,
+            shown: Default::default(),
         });
     }
 
@@ -226,6 +228,7 @@ impl Sessions {
             reply: format!("{ROLLBACK_NOTE}: {}", files.join(", ")),
             tools: Vec::new(),
             ok: false,
+            shown: Default::default(),
         });
     }
 
@@ -260,6 +263,7 @@ mod tests {
             reply: reply.into(),
             tools: tools.iter().map(|t| t.to_string()).collect(),
             ok,
+            shown: Default::default(),
         }
     }
 
@@ -319,7 +323,7 @@ mod tests {
 
     #[test]
     fn a_failed_turn_keeps_a_provider_that_was_behind_owed_its_catch_up() {
-        let rec = |p, ok: bool| TurnRecord { prompt: "q".into(), provider: p, model: "m".into(), reply: "r".into(), tools: vec![], ok };
+        let rec = |p, ok: bool| TurnRecord { prompt: "q".into(), provider: p, model: "m".into(), reply: "r".into(), tools: vec![], ok, shown: Default::default() };
         let mut s = Sessions::new();
         s.record(rec(ProviderId::Claude, true));
         s.record(rec(ProviderId::Claude, true));

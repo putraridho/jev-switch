@@ -119,6 +119,12 @@ pub struct ChatScreen {
     unseen: Unseen,
     /// The draft of the session just opened, for the box to take on the next frame.
     opened_draft: Option<String>,
+    /// The keyboard goes to the box on the next frame: the app opened, or a session was
+    /// started or opened ([`crate::domain::composer::keys_to_box`]).
+    keys_to_box: bool,
+    /// Escape closes the Branch block's ⋯ menu, wherever the keyboard is (the box's own Escape
+    /// binding would take it first).
+    _menu_keys: gpui::Subscription,
     /// The provider at its limit, as the banner above the box words it.
     limit: Option<Banner>,
     /// The last message could not be sent: the alert above the box, until it is sent again.
@@ -230,6 +236,13 @@ impl ChatScreen {
         };
         let split = PanelSplit::new(sizes, t, cx, |screen: &mut Self| &mut screen.split);
         Self::watch(&ports, cx);
+        let this = cx.weak_entity();
+        let menu_keys = cx.intercept_keystrokes(move |event, _, cx| {
+            let escape = event.keystroke.key == "escape" && !event.keystroke.modifiers.modified();
+            if escape && this.update(cx, |screen, cx| screen.close_menu(cx)).unwrap_or(false) {
+                cx.stop_propagation();
+            }
+        });
         let mut screen = Self {
             ports,
             transcript,
@@ -242,6 +255,8 @@ impl ChatScreen {
             limit: None,
             send_error: None,
             opened_draft: None,
+            keys_to_box: true,
+            _menu_keys: menu_keys,
             unfolded: Rc::default(),
             summary: Rc::new(UsageSummary {
                 folder: SharedString::default(),
@@ -912,6 +927,7 @@ impl ChatScreen {
         self.ports.sessions.create();
         self.overlay = None;
         self.side_page = None;
+        self.keys_to_box = true;
         self.refresh(cx);
     }
 
@@ -920,6 +936,7 @@ impl ChatScreen {
         self.ports.sessions.open(session);
         self.overlay = None;
         self.side_page = None;
+        self.keys_to_box = true;
         self.refresh(cx);
     }
 
@@ -1018,12 +1035,7 @@ impl ChatScreen {
             _ => {}
         }
         match *event {
-            SessionsEvent::Open(id) => {
-                self.ports.sessions.open(id);
-                self.overlay = None;
-                self.side_page = None;
-                self.refresh(cx);
-            }
+            SessionsEvent::Open(id) => self.open_session(id, cx),
             SessionsEvent::New => self.new_session(cx),
             SessionsEvent::Close => self.show(None, cx),
             SessionsEvent::Action(id, action @ (RowAction::Archive | RowAction::Unarchive)) => {
@@ -1189,6 +1201,20 @@ impl ChatScreen {
                     screen.ports.composing.compaction.undo();
                 }
                 cx.notify();
+            });
+        })
+    }
+
+    /// A starting point on the welcome: its words go in the box, with the keyboard, to edit or
+    /// send.
+    fn on_suggestion(cx: &mut Context<Self>) -> conversation::OnSuggestion {
+        let this = cx.entity().downgrade();
+        Rc::new(move |suggestion, window, cx| {
+            let _ = this.update(cx, |screen, cx| {
+                let Some(composer) = screen.parts.as_ref().map(|parts| parts.composer.clone()) else { return };
+                let draft = crate::domain::welcome::with_suggestion(composer.read(cx).draft(cx), suggestion);
+                composer.update(cx, |composer, cx| composer.set_draft(&draft, window, cx));
+                window.focus(&composer.focus_handle(cx), cx);
             });
         })
     }
@@ -1428,6 +1454,7 @@ impl ChatScreen {
             on_turn: Self::on_turn(cx),
             marks: Rc::new(marks),
             on_compacted: Self::on_compacted(cx),
+            on_suggestion: Self::on_suggestion(cx),
         };
         let jump = (!following && !self.transcript.is_empty()).then(|| self.jump_button(t, cx));
         let mut turns = conversation::turns(&model, &rows, &self.list, &view, layout, t).children(jump);
@@ -1651,6 +1678,15 @@ impl Render for ChatScreen {
             }
             _ => {}
         }
+        let held_elsewhere = self.merging()
+            || self.wt.rewinding.is_some()
+            || self.overlay.is_some()
+            || self.question.is_some()
+            || self.approval().is_some()
+            || self.models.is_some();
+        if crate::domain::composer::keys_to_box(std::mem::take(&mut self.keys_to_box), held_elsewhere) {
+            window.focus(&composer.focus_handle(cx), cx);
+        }
         let veil = dragging.then(|| div().absolute().top_0().left_0().right_0().bottom(px(if layout.compact() { 120.0 } else { 144.0 })).child(drop_veil(&Limits::DEFAULT, &t)));
         let conversation = self.conversation(&composer, &layout, &t, cx).relative().children(veil).into_any_element();
         let conversation = match self.dock.clone() {
@@ -1692,6 +1728,7 @@ impl Render for ChatScreen {
             },
         )
             .track_focus(&self.focus)
+            .capture_any_mouse_down(cx.listener(|screen, _, _, _| screen.wt.menu_press.began()))
             .on_action(cx.listener(|screen, _: &super::keys::AttachFiles, window, cx| screen.attach_files(window, cx)))
             .on_action(cx.listener(|screen, _: &super::keys::ChooseModel, window, cx| screen.open_models(window, cx)))
             .on_action(cx.listener(|screen, _: &super::keys::StopTurn, _, cx| screen.stop_turn(cx)))

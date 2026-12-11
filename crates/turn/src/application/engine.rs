@@ -108,6 +108,9 @@ pub struct Engine {
     ratios: crate::domain::delivered_context::Ratios,
     /// When the attempt in progress started, in ms since 1970 (the gap a cache survived).
     attempt_started_ms: u64,
+    /// When the turn in progress was asked, in ms since 1970: saved with the turn, so a
+    /// reopened session shows its time and how long it took.
+    turn_asked_ms: Option<u64>,
     /// Legacy (routing off) stickiness.
     sticky: Sticky,
     downgrade_after: u32,

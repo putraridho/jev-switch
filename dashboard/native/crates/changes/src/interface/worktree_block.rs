@@ -31,6 +31,8 @@ pub enum Act {
     Remove,
     /// The ⋯ button: opens or closes the menu.
     ToggleMenu,
+    /// A press outside the open menu: it closes.
+    CloseMenu,
     /// An item of the menu.
     Menu(MenuAction),
     /// The new-session choice changed.
@@ -288,7 +290,11 @@ fn branch_menu(view: &WorktreeView, at: MenuAt, hints: &Hints, act: &OnAct, t: &
         .border_w(1.0)
         .border_color(t.faint)
         .rounded(px(8.0))
-        .occlude();
+        .occlude()
+        .on_mouse_down_out({
+            let on = Rc::clone(act);
+            move |_, window, cx| on(Act::CloseMenu, window, cx)
+        });
     for (i, item) in items.iter().enumerate() {
         if item.separated() {
             list = list.child(div().flex_none().h(px(1.0)).mx(px(6.0)).my(px(4.0)).bg(t.rule));

@@ -18,6 +18,17 @@ pub struct Modifiers {
     pub shift: bool,
 }
 
+impl Modifiers {
+    /// The modifiers as `platform`'s keys: Mod folded into the key it is there.
+    fn pressed_on(self, platform: Platform) -> Self {
+        if platform.is_mac() {
+            Self { primary: self.primary || self.platform, platform: false, ..self }
+        } else {
+            Self { primary: self.primary || self.control, control: false, ..self }
+        }
+    }
+}
+
 /// One keystroke: modifiers and a key named as GPUI names it (`k`, `1`, `tab`, `left`, `f6`).
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct Stroke {
@@ -119,6 +130,13 @@ impl Stroke {
         caps
     }
 
+    /// Whether `self` and `other` are the same press on `platform`. Mod is ⌘ on a Mac and Ctrl
+    /// elsewhere, so `ctrl-c` and `secondary-c` are one press off a Mac (where a key held is
+    /// read as Mod), and `cmd-k` and `secondary-k` are one press on it.
+    pub fn same_press(&self, other: &Self, platform: Platform) -> bool {
+        self.key == other.key && self.modifiers.pressed_on(platform) == other.modifiers.pressed_on(platform)
+    }
+
     /// The stroke as one inline hint: `⌘J` on a Mac, `Ctrl J` elsewhere.
     pub fn inline(&self, platform: Platform) -> String {
         self.caps(platform).join(if platform.is_mac() { "" } else { " " })
@@ -152,6 +170,16 @@ fn key_cap(key: &str, platform: Platform) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ctrl_and_mod_are_one_press_off_a_mac_and_not_on_one() {
+        let (ctrl_c, mod_c) = (stroke("ctrl-c"), stroke("secondary-c"));
+        assert!(ctrl_c.same_press(&mod_c, Platform::Linux));
+        assert!(ctrl_c.same_press(&mod_c, Platform::Windows));
+        assert!(!ctrl_c.same_press(&mod_c, Platform::Mac));
+        assert!(stroke("cmd-k").same_press(&stroke("secondary-k"), Platform::Mac));
+        assert!(!ctrl_c.same_press(&stroke("ctrl-shift-c"), Platform::Linux));
+    }
 
     fn stroke(text: &str) -> Stroke {
         Stroke::parse(text).expect("a stroke")

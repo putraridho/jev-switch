@@ -64,7 +64,7 @@ mod tests {
     use jev_shared::ProviderId;
 
     fn turn(prompt: &str, reply: &str) -> TurnRecord {
-        TurnRecord { prompt: prompt.into(), provider: ProviderId::Claude, model: "claude-sonnet-5-5".into(), reply: reply.into(), tools: vec!["Read src/a.rs".into()], ok: true }
+        TurnRecord { prompt: prompt.into(), provider: ProviderId::Claude, model: "claude-sonnet-5-5".into(), reply: reply.into(), tools: vec!["Read src/a.rs".into()], ok: true, shown: Default::default() }
     }
 
     #[test]

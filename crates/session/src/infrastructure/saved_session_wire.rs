@@ -9,19 +9,30 @@ use serde_json::Value;
 use crate::domain::catch_up::truncate_chars;
 use crate::domain::saved_session::{SavedSession, SAVED_REPLY_CHARS};
 use crate::domain::session::Sessions;
-use crate::domain::turn_record::TurnRecord;
+use crate::domain::turn_record::{TurnRecord, TurnShown};
 use jev_shared::ProviderId;
 
 /// One turn as saved. Fields in name order: the order the format has always had (it was
 /// written through a sorted JSON map), so the bytes stay the same.
+/// The fields added later are left out when unknown, so an old session saves as it was.
 #[derive(Serialize)]
 struct TurnWire<'a> {
+    #[serde(skip_serializing_if = "is_zero")]
+    asked_ms: u64,
     model: &'a str,
     ok: bool,
     prompt: &'a str,
     provider: &'a str,
     reply: Cow<'a, str>,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    route: &'a str,
+    #[serde(skip_serializing_if = "is_zero")]
+    took_ms: u64,
     tools: &'a [String],
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// The session as saved: CLI session ids, how far each provider has seen, and the turn log.
@@ -59,6 +70,9 @@ fn sessions_wire(sessions: &Sessions, reply_cap: Option<usize>) -> SessionsWire<
             .log
             .iter()
             .map(|r| TurnWire {
+                asked_ms: r.shown.asked_ms,
+                route: &r.shown.route,
+                took_ms: r.shown.took_ms,
                 prompt: &r.prompt,
                 provider: r.provider.as_str(),
                 model: &r.model,
@@ -93,6 +107,11 @@ fn sessions_from_json(v: &Value) -> Sessions {
                     .map(|t| t.iter().filter_map(Value::as_str).map(String::from).collect())
                     .unwrap_or_default(),
                 ok: e.get("ok").and_then(Value::as_bool).unwrap_or(false),
+                shown: TurnShown {
+                    asked_ms: e.get("asked_ms").and_then(Value::as_u64).unwrap_or(0),
+                    took_ms: e.get("took_ms").and_then(Value::as_u64).unwrap_or(0),
+                    route: text("route").unwrap_or_default().to_string(),
+                },
             });
         }
     }
@@ -218,6 +237,7 @@ mod tests {
             reply: reply.into(),
             tools: tools.iter().map(|t| t.to_string()).collect(),
             ok,
+            shown: Default::default(),
         }
     }
 
@@ -239,6 +259,20 @@ mod tests {
         assert_eq!(back.log[1].reply.chars().count(), SAVED_REPLY_CHARS + 1, "capped, with an ellipsis");
         assert_eq!(back.providers_used(), [ProviderId::Claude, ProviderId::Codex]);
         assert_eq!(back.last_answered(), Some(("one", "r1")));
+    }
+
+    #[test]
+    fn a_turn_keeps_when_it_was_asked_how_long_it_took_and_its_route() {
+        let mut s = Sessions::new();
+        let shown = TurnShown { asked_ms: 1_765_400_000_000, took_ms: 2_300, route: "task: explain (0.90) → codex gpt".into() };
+        s.record(TurnRecord { shown: shown.clone(), ..rec(ProviderId::Codex, "one", "r1", &[], true) });
+        s.record(rec(ProviderId::Codex, "two", "r2", &[], true));
+        let json = sessions_to_json(&s, Some(SAVED_REPLY_CHARS));
+        let back = sessions_from_json(&json);
+        assert_eq!(back.log[0].shown, shown, "a reopened session shows the turn as it was");
+        assert_eq!(back.log[1].shown, TurnShown::default());
+        let untimed = &json["log"][1];
+        assert!(untimed.get("asked_ms").is_none() && untimed.get("took_ms").is_none() && untimed.get("route").is_none(), "an untimed turn saves as before: {untimed}");
     }
 
     #[test]

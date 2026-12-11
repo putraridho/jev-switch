@@ -321,6 +321,16 @@ pub struct ChatMessage {
     /// Files sent with a user message, in the order attached.
     #[serde(default)]
     pub attachments: Vec<ChatAttachment>,
+    /// When the message was sent (the turn's ask, for both of its messages), in milliseconds
+    /// since the Unix epoch; `None` when unknown, as in a session saved before times were kept.
+    #[serde(default)]
+    #[cfg_attr(feature = "bindings", ts(type = "number | null"))]
+    pub at_ms: Option<u64>,
+    /// How long the turn took, in milliseconds, on a finished assistant message whose time was
+    /// kept.
+    #[serde(default)]
+    #[cfg_attr(feature = "bindings", ts(type = "number | null"))]
+    pub took_ms: Option<u64>,
 }
 
 /// Pending tool permission prompt waiting for user confirmation.
