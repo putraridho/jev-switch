@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Flashboard no longer keeps a core busy while you read.** The routing map, the "This turn" picture and the Usage backdrop redrew the whole window 30 times a second for as long as they were on screen, so Chat used over half a core while idle and typing felt laggy. They now move for a few seconds after something changes, and while a turn runs, then hold still.
+- **Messages keep the time they were sent.** Reopening a session or restarting the app no longer stamps every message with the current time, and finished turns keep how long they took and their route line.
+- **You can type straight away.** The message box takes the keyboard when the app opens, after New and after Ctrl+N.
+- **Ctrl+C stops a running turn** on Linux and Windows when no text is selected, as the keys sheet says.
+- **Your message shows what you typed.** After a restart, a message with an @ file no longer shows the list of file paths given to the model, in its bubble or in the session's title.
+- **Menus close with Escape or a click outside**, including the ⋯ menus by Merge and on a session.
+- **Each new session gets its own worktree.** A session started from inside another no longer carries on in the other's worktree and branch, and an empty new session shows your folder.
+- **Removing a worktree asks first**, naming its branch, how many sessions use it and any unmerged work, and those sessions still open with their transcript.
+- **Merge is off when there is nothing to merge**, and a merge says what it did.
+- **Change, next to Working in, opens the folder picker.**
+- **Relaunching while Flashboard is still quitting opens a window** instead of handing off to the closing app and leaving nothing.
+- **Antigravity's four usage meters sit two by two** instead of on top of each other.
+
+### Changed
+
+- **The Agents board has its own tab**, says what it is for when it is empty, and shows a finished turn as done rather than stopped.
+- **The empty chat's suggestions fit any project** and put their text in the box when clicked.
+
 ## 1.0.2
 
 ### Fixed
