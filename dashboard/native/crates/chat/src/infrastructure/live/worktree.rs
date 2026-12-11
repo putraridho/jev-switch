@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use changes::application::ports::ReadBranch;
 use changes::application::worktree_view::{facts, Facts};
 use changes::application::worktrees::{Merged, WorktreeError, Worktrees};
-use changes::domain::worktree::{branch_name, worktree_path, Choosing, MenuAction, Merge, MergeChoice, Phase, Where, PREFIX};
+use changes::domain::worktree::{branch_name, worktree_path, Choosing, MenuAction, Merge, MergeChoice, Phase, Where};
 use changes::infrastructure::git_cli::GitCli;
 use changes::infrastructure::git_worktrees::GitWorktrees;
 use jev_chat_io::service::ChatServiceHandle;
@@ -131,7 +131,7 @@ impl Start {
     pub async fn run(self, service: &ChatServiceHandle) -> Result<(), CommandError> {
         let made = tokio::task::spawn_blocking(move || {
             let top = changes::infrastructure::git_worktrees::top_of(&self.repo).ok_or(CommandError::Io)?;
-            let branch = branch_name(PREFIX, &self.text, |name| GitWorktrees.branch_exists(&top, name));
+            let branch = branch_name(&self.text, |name| GitWorktrees.branch_exists(&top, name));
             let path = worktree_path(&self.root, &top, &branch);
             GitWorktrees.create(&top, &branch, &path, self.bring).map(|made| made.path).map_err(|_| CommandError::Io)
         })
