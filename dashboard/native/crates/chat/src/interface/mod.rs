@@ -23,5 +23,6 @@ pub mod rich;
 pub mod routing;
 pub mod screen;
 pub mod sessions;
+pub mod side_chat;
 pub mod split;
 pub mod table;

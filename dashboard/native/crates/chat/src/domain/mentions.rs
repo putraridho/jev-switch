@@ -322,6 +322,8 @@ pub enum Run {
     Model,
     /// Starts a new session.
     NewSession,
+    /// Opens the side chat, asking the argument when there is one (`/btw`).
+    SideChat,
 }
 
 impl Run {
@@ -332,6 +334,7 @@ impl Run {
             "/context" => Some(Self::Context),
             "/model" => Some(Self::Model),
             "/new" => Some(Self::NewSession),
+            super::side_chat::COMMAND => Some(Self::SideChat),
             _ => None,
         }
     }
@@ -349,6 +352,7 @@ pub fn app_commands() -> Vec<Item> {
         Item::command("/context", "Show what the session holds and who can take the next turn", ""),
         Item::command("/model", "Choose the model for the next turns", ""),
         Item::command("/new", "Start a new session in this folder", ""),
+        Item::command(super::side_chat::COMMAND, super::side_chat::ABOUT, "").with_hint(super::side_chat::HINT),
     ]
 }
 

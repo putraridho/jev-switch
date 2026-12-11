@@ -376,4 +376,6 @@ pub struct ChatPorts {
     pub worktree_actions: Rc<dyn super::worktree::WorktreeActions>,
     /// Rewind, undo and fork.
     pub rewind: Rc<dyn super::worktree::Rewind>,
+    /// Asking on the side.
+    pub aside: Rc<dyn super::side_chat::AskAside>,
 }

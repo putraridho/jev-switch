@@ -127,7 +127,7 @@ impl PanelSplit {
             Sessions::Drawer(_) => None,
         };
         let right = match l.rail {
-            Rail::Column(width) => Some(width),
+            Rail::Column(width) | Rail::Side(width) => Some(width),
             Rail::Strip => Some(crate::domain::layout::USAGE_STRIP),
             Rail::Folded | Rail::Sheet => None,
         };

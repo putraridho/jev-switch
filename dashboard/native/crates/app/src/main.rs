@@ -40,7 +40,7 @@ use jev_usage_core::ipc::ProviderKey;
 use waffle::Mode;
 
 const USAGE: &str =
-    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat <sample>] [--worktree branch|menu|new|merge|merge-behind|tools|outline|preview|preview-outside|done|fork|undo|reroute|reroute-open|reroute-kept] [--composer slash|slash-hint|slash-nomatch|slash-running|mention|mention-toobig|context|context-soon|context-full|context-unknown|context-compacting|context-near|compacted|compact-failed] [--changes all|commit|uncommitted|pushed|notpushed|clean|noupstream|detached|nobase|merging|headers|huge|toobig|gitmissing|gitfailed|notgit|reading|live:<folder>] [--branch rail|pushed|clean|notgit] [--pr failing|nopr|running|fixing|passed|conflict|merged|signedout] [--pr-open commit|pr|merge] [--comments drafting|sent] [--terminal open] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics, + -detail on a Workspace page or -setup-install|signin|key|ready on providers] [--size <w>x<h>] [--palette <query>|_] [--cheatsheet on] [--platform mac|windows|linux] [--hidden] [--tray-window] [--quit-confirm] [--bench-frames <n>]";
+    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat <sample>] [--worktree branch|menu|new|merge|merge-behind|tools|outline|preview|preview-outside|done|fork|undo|reroute|reroute-open|reroute-kept] [--composer slash|slash-hint|slash-nomatch|slash-running|mention|mention-toobig|context|context-soon|context-full|context-unknown|context-compacting|context-near|compacted|compact-failed|side|dictate|dictate-offer] [--changes all|commit|uncommitted|pushed|notpushed|clean|noupstream|detached|nobase|merging|headers|huge|toobig|gitmissing|gitfailed|notgit|reading|live:<folder>] [--branch rail|pushed|clean|notgit] [--pr failing|nopr|running|fixing|passed|conflict|merged|signedout] [--pr-open commit|pr|merge] [--comments drafting|sent] [--terminal open] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics, + -detail on a Workspace page or -setup-install|signin|key|ready on providers] [--size <w>x<h>] [--palette <query>|_] [--cheatsheet on] [--platform mac|windows|linux] [--hidden] [--tray-window] [--quit-confirm] [--bench-frames <n>]";
 
 fn main() {
     quiet_blocking_pool();
@@ -276,7 +276,7 @@ fn main() {
             services.chat = DesignChat::for_frame(frame).ports();
         }
         if let Some(frame) = composer_frame {
-            let scenario = chat.unwrap_or(if frame == flashboard_chat::infrastructure::composing_sample::Frame::SlashRunning { ChatScenario::Streaming } else { ChatScenario::Conversation });
+            let scenario = chat.unwrap_or(if frame.working() { ChatScenario::Streaming } else { ChatScenario::Conversation });
             let base = DesignChat::new(scenario);
             services.chat = match frame.transcript() {
                 Some(transcript) => base.with_transcript(transcript),

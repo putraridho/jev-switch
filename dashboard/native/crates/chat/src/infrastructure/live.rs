@@ -16,6 +16,7 @@ mod drain;
 mod elicit;
 mod map;
 mod room;
+mod side_chat;
 mod sessions;
 mod worktree;
 
@@ -142,6 +143,7 @@ impl LiveChat {
             worktree_actions: self.worktree.clone(),
             rewind: Rc::new(worktree::RefusedRewind),
             composing: composing::of(self),
+            aside: Rc::new(side_chat::CliAside::new(self.runtime.clone(), Arc::clone(&self.local), self.home.clone())),
         }
     }
 

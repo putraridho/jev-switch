@@ -52,6 +52,7 @@ Keyboard remaps every key and turns the single-key shortcuts off; the changes ar
 | Alt ← / Alt → (Mod [ / Mod ] on a Mac) | Back / forward |
 | Mod F | Search settings (in Settings) |
 | Mod B | Show or hide the side list |
+| Mod Shift B | Ask on the side: open or close the side chat (in Chat; `/btw` does the same) |
 | F6 / Shift F6 | Next / previous region |
 | Mod / | Keyboard shortcuts (single key: ?) |
 | Mod R | Refresh usage (single key: R) |
@@ -81,6 +82,7 @@ Keyboard remaps every key and turns the single-key shortcuts off; the changes ar
 | --- | --- |
 | Mod U | Attach files |
 | Mod Shift M | Choose the model |
+| Mod Shift Space | Dictate: start or stop; hold it to talk, let go to stop. Enter keeps the words, Esc throws them away |
 | Ctrl C | Stop the turn, when no text is selected |
 | ↑ | Edit your last message (empty box) |
 

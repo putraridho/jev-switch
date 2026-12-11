@@ -4,6 +4,7 @@
 pub mod attachment;
 pub mod composer;
 pub mod context;
+pub mod dictation;
 pub mod constellation;
 pub mod drafts;
 pub mod follow;
@@ -20,6 +21,7 @@ pub mod rewind;
 pub mod rich;
 pub mod room;
 pub mod sessions;
+pub mod side_chat;
 pub mod steps;
 pub mod thoughts;
 pub mod transcript;
