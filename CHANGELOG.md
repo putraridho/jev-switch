@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **A session can work across several repositories.** The engine gives every turn the session's other folders: Claude gets `--add-dir`, Antigravity's CLI `--include-directories`, Codex its writable roots, and an ACP agent the folders when it says it can take them. A provider that can't reach them (Grok's headless CLI, or an ACP agent without the capability) is skipped for that session, so a turn never silently loses half the change.
+
 ## 1.48.1
 
 - **Every ready provider is routed automatically without `JEV_BETA_PROVIDERS`.** Antigravity (Gemini), Grok and DeepSeek are no longer gated as beta providers: automatic routing, failover and orchestration workers and planners use any installed, ready provider out of the box (security work still never goes to DeepSeek or Grok). `JEV_BETA_PROVIDERS` and the `jev-code doctor` beta-left-out check are removed.

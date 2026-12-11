@@ -32,8 +32,8 @@ fn answered(seconds: u64, percent: u8, provider: &str, thoughts: u32) -> ReplySt
 /// The transcript a frame draws.
 pub fn transcript(frame: Frame) -> Transcript {
     match frame {
-        Frame::Branch | Frame::Menu | Frame::Merge | Frame::MergeBehind => dark_mode(false),
-        Frame::New => Transcript::new(SessionHead { id: SessionId(9), title: None, started: None, folder: "~/src/jev-switch".into() }),
+        Frame::Branch | Frame::Menu | Frame::Merge | Frame::MergeBehind | Frame::Multi | Frame::MultiMenu | Frame::MultiMerge | Frame::MultiMergeBehind => dark_mode(false),
+        Frame::New | Frame::MultiNew => Transcript::new(SessionHead { id: SessionId(9), title: None, started: None, folder: "~/src/jev-switch".into() }),
         Frame::Tools | Frame::Outline => design_turns(),
         Frame::Preview | Frame::PreviewOutside => {
             // The bar leaves room for the end of turn 3 only: its command is left out.
@@ -193,7 +193,7 @@ fn view(phase: Phase) -> WorktreeView {
 impl WorktreeHome for SampleWorktree {
     fn view(&self) -> Option<WorktreeView> {
         match self.frame? {
-            Frame::New => None,
+            Frame::New | Frame::MultiNew => None,
             Frame::MergeBehind => Some(view(Phase::Behind { commits: 2, uncommitted: 2, moved: 3, file: "Settings.svelte".into() })),
             Frame::Fork => Some(WorktreeView { branch: format!("{BRANCH}-fork"), added: 14, removed: 2, phase: Phase::Forked { from: BRANCH.into(), before: 4 }, ..view(Phase::NoGit) }),
             _ => Some(view(Phase::Working { unpushed: 1, uncommitted: 2 })),

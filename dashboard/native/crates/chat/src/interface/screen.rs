@@ -44,7 +44,7 @@ use super::models::{self, ModelEvent, ModelMenu, OpenSetup};
 use super::notices::{self, queue_list, QueueAction};
 use super::question::{QuestionEvent, QuestionView};
 use super::sessions::{Chrome, FolderChrome, FolderEvent, FolderPickerView, SessionsEvent, SessionsPanel};
-use super::split::{usage_sections, usage_sheet, ChangedFile, PanelSplit, UsageRow, UsageSummary};
+use super::split::{usage_sections, usage_sheet, ChangedFile, Work, PanelSplit, UsageRow, UsageSummary};
 use crate::application::ports::{ChatPorts, Decision, Mode as TurnMode, Preview};
 use crate::domain::attachment::{Bytes, Incoming, Limits};
 use crate::domain::composer::Activity;
@@ -66,6 +66,7 @@ const NARROW_UNDER: f32 = 400.0;
 /// The level at which a meter turns critical, as Usage draws it.
 const CRITICAL_AT: u8 = 95;
 
+mod repos;
 mod worktrees;
 
 /// What is open over the screen.
@@ -322,6 +323,15 @@ impl ChatScreen {
         let Some((ports, ..)) = &self.branch else { return };
         let moved = ChangesPorts::new(Arc::clone(&ports.git), path, ports.session.clone(), Arc::clone(&ports.clock));
         self.set_changes(moved, cx);
+    }
+
+    /// Where the session works: the Branch block, or the Working in block of several
+    /// repositories in place of the folder line.
+    fn work(&self, t: &Waffle, cx: &App) -> Work {
+        if let Some(block) = self.repos_block(t, cx) {
+            return Work { branch: Some(block), replaces_folder: true, add: None };
+        }
+        Work { branch: self.branch_block(t, cx), replaces_folder: false, add: self.add_repository_link(t) }
     }
 
     /// The Branch block, when the folder's git has been read.
@@ -1364,7 +1374,7 @@ impl ChatScreen {
     fn rail(&self, layout: &ChatLayout, t: &Waffle, window: &mut Window, cx: &mut App) -> Div {
         let short = layout.short;
         div().flex().flex_col().size_full().overflow_hidden().py(px(if short { 14.0 } else { 28.0 })).px(px(24.0)).gap(px(if short { 16.0 } else { 28.0 }))
-            .children(usage_sections(&self.summary, layout.rail_waffle(), Some(self.routing_block(short, "rail-routing", t, window, cx)), self.branch_block(t, cx), self.turn_block(short, t, window, cx), t))
+            .children(usage_sections(&self.summary, layout.rail_waffle(), Some(self.routing_block(short, "rail-routing", t, window, cx)), self.work(t, cx), self.turn_block(short, t, window, cx), t))
     }
 
     /// The medium strip: the first three providers' mini waffles with their share and name;
@@ -1435,9 +1445,9 @@ impl ChatScreen {
         match self.overlay? {
             Overlay::Sessions | Overlay::Search => Some(sessions.clone().into_any_element()),
             Overlay::Turns => Some(outline_sheet(self.outline_sheet.clone(), if layout.compact() { layout.header } else { 0.0 }, Rc::clone(&close), t)),
-            Overlay::Usage if layout.compact() => Some(usage_sheet(&self.summary, Some(self.routing_block(layout.short, "sheet-routing", t, window, cx)), self.branch_block(t, cx), layout, close, t).into_any_element()),
+            Overlay::Usage if layout.compact() => Some(usage_sheet(&self.summary, Some(self.routing_block(layout.short, "sheet-routing", t, window, cx)), self.work(t, cx), layout, close, t).into_any_element()),
             Overlay::Usage => {
-                let body = div().flex().flex_col().gap(px(24.0)).children(usage_sections(&self.summary, layout.overlay_waffle(), Some(self.routing_block(layout.short, "overlay-routing", t, window, cx)), self.branch_block(t, cx), self.turn_block(layout.short, t, window, cx), t));
+                let body = div().flex().flex_col().gap(px(24.0)).children(usage_sections(&self.summary, layout.overlay_waffle(), Some(self.routing_block(layout.short, "overlay-routing", t, window, cx)), self.work(t, cx), self.turn_block(layout.short, t, window, cx), t));
                 let sheet = super::notices::overlay_sheet("This session", (layout.width - 56.0).min(340.0), body, t);
                 Some(div().id("chat-rail-overlay").absolute().inset_0().child(sheet).on_click(move |_, window, cx| close(window, cx)).into_any_element())
             }
@@ -1518,7 +1528,7 @@ impl Render for ChatScreen {
             self.card_focused = false;
         }
         // The merge sheet and the rewind bar answer keys of their own: the screen holds focus.
-        if (self.wt.merge.is_some() || self.wt.rewinding.is_some()) && !self.focus.contains_focused(window, cx) {
+        if (self.merging() || self.wt.rewinding.is_some()) && !self.focus.contains_focused(window, cx) {
             window.focus(&self.focus, cx);
         }
         // An open drawer takes typing into its search; a closed one gives focus back.

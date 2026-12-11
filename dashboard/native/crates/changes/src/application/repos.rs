@@ -5,14 +5,14 @@
 use std::path::{Path, PathBuf};
 
 use super::ports::ReadBranch;
-use super::worktree_view::facts;
+use super::worktree_view::{facts, Facts};
 use super::worktrees::{Created, Merged, WorktreeError, Worktrees};
 use crate::domain::repos::{repo_name, RepoRow, RowPhase};
 use crate::domain::worktree::{branch_name, worktree_path, MergeChoice, Phase};
 
 /// One branch name for `title`, free in every repository.
-pub fn shared_branch(worktrees: &dyn Worktrees, repos: &[PathBuf], prefix: &str, title: &str) -> String {
-    branch_name(prefix, title, |name| repos.iter().any(|repo| worktrees.branch_exists(repo, name)))
+pub fn shared_branch(worktrees: &dyn Worktrees, repos: &[PathBuf], title: &str) -> String {
+    branch_name(title, |name| repos.iter().any(|repo| worktrees.branch_exists(repo, name)))
 }
 
 /// Makes a worktree on `branch` under `root` for each repository; `bring` brings the first
@@ -44,14 +44,19 @@ pub fn row(git: &dyn ReadBranch, worktrees: &dyn Worktrees, repo: &Path, folder:
     if !exists && folder.starts_with(root) {
         return Some(RepoRow { name, phase: RowPhase::Gone, added: 0, removed: 0 });
     }
-    let facts = facts(git, worktrees, folder, root, &name)?;
+    Some(row_of(name.clone(), facts(git, worktrees, folder, root, &name)?))
+}
+
+/// The row for facts already read, named `name`.
+pub fn row_of(name: String, facts: Facts) -> RepoRow {
     let phase = match facts.view.phase {
         Phase::NoGit => RowPhase::NoGit,
         Phase::Gone { .. } => RowPhase::Gone,
         Phase::Behind { commits, uncommitted, moved, file } => RowPhase::Behind { commits, uncommitted, moved, file },
+        Phase::Folder { .. } => RowPhase::InPlace { uncommitted: facts.uncommitted },
         _ => RowPhase::Working { commits: facts.commits, uncommitted: facts.uncommitted },
     };
-    Some(RepoRow { name, phase, added: facts.view.added, removed: facts.view.removed })
+    RepoRow { name, phase, added: facts.view.added, removed: facts.view.removed }
 }
 
 /// How a merge across repositories ended, one line per repository, in order.
@@ -163,14 +168,14 @@ mod tests {
 
     #[test]
     fn the_branch_name_is_free_in_every_repository() {
-        let fake = Fake { taken: vec![("/src/jev-sync".into(), "jev/sync-theme".into())], ..Fake::default() };
-        assert_eq!(shared_branch(&fake, &repos(), "jev/", "Sync the theme"), "jev/sync-theme-2");
+        let fake = Fake { taken: vec![("/src/jev-sync".into(), "feat/sync-theme".into())], ..Fake::default() };
+        assert_eq!(shared_branch(&fake, &repos(), "Sync the theme"), "feat/sync-theme-2");
     }
 
     #[test]
     fn every_repository_gets_a_worktree_and_only_the_first_brings_its_files() {
         let fake = Fake::default();
-        let made = create_all(&fake, &repos(), "jev/x", Path::new("/w"), true).unwrap();
+        let made = create_all(&fake, &repos(), "feat/x", Path::new("/w"), true).unwrap();
         assert_eq!(made.iter().map(|c| name_of(&c.path)).collect::<Vec<_>>(), ["/w/jev-switch/x", "/w/jev-sync/x"]);
         assert_eq!(*fake.log.lock().unwrap(), ["create /w/jev-switch/x bring=true", "create /w/jev-sync/x bring=false"]);
     }
@@ -178,7 +183,7 @@ mod tests {
     #[test]
     fn a_worktree_that_fails_removes_the_ones_already_made() {
         let fake = Fake { fails_in: Some("jev-sync".into()), ..Fake::default() };
-        let (repo, error) = create_all(&fake, &repos(), "jev/x", Path::new("/w"), false).unwrap_err();
+        let (repo, error) = create_all(&fake, &repos(), "feat/x", Path::new("/w"), false).unwrap_err();
         assert_eq!((repo.as_str(), error), ("jev-sync", WorktreeError::Failed("disk full".into())));
         assert_eq!(fake.log.lock().unwrap().last().map(String::as_str), Some("remove /w/jev-switch/x"));
     }

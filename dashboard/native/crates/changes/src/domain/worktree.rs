@@ -4,8 +4,26 @@
 
 use std::path::{Path, PathBuf};
 
-/// What every session branch starts with (Settings › Workspace › Worktrees changes it).
-pub const PREFIX: &str = "jev/";
+/// Words that say what kind of change a session is, and the branch type each gives. The type
+/// word itself ("Fix", "Docs") is left out of the rest of the name.
+const TYPES: [(&str, &str, bool); 16] = [
+    ("fix", "fix", true),
+    ("fixes", "fix", true),
+    ("bug", "fix", false),
+    ("broken", "fix", false),
+    ("crash", "fix", false),
+    ("docs", "docs", true),
+    ("doc", "docs", true),
+    ("document", "docs", true),
+    ("test", "test", true),
+    ("tests", "test", true),
+    ("refactor", "refactor", true),
+    ("rename", "refactor", false),
+    ("cleanup", "refactor", false),
+    ("chore", "chore", true),
+    ("bump", "chore", false),
+    ("upgrade", "chore", false),
+];
 
 /// The most words of the title a branch name keeps.
 const NAME_WORDS: usize = 4;
@@ -13,19 +31,21 @@ const NAME_WORDS: usize = 4;
 /// Words too small to name a branch after.
 const SMALL_WORDS: [&str; 18] = ["a", "an", "the", "in", "on", "of", "to", "for", "and", "or", "with", "at", "by", "from", "into", "is", "it", "as"];
 
-/// The branch a session gets: `prefix`, then up to four words of the title, lowercase, small
-/// words dropped ("Dark-mode toggle in Settings" is `jev/dark-mode-toggle-settings`). When
-/// `taken` says the name exists, `-2`, `-3` … is added until one is free.
-pub fn branch_name(prefix: &str, title: &str, taken: impl Fn(&str) -> bool) -> String {
-    let words: Vec<String> = title
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(str::to_lowercase)
-        .filter(|word| !SMALL_WORDS.contains(&word.as_str()))
-        .take(NAME_WORDS)
-        .collect();
+/// The branch a session gets, `<type>/<short-kebab-description>`: the type from the title's
+/// first word (`fix`, `docs`, `test`, `refactor`, `chore`, else `feat`), then up to four
+/// words of the title, lowercase, small words and the type word dropped ("Dark-mode toggle in
+/// Settings" is `feat/dark-mode-toggle-settings`, "Fix the escape key" is `fix/escape-key`).
+/// When `taken` says the name exists, `-2`, `-3` … is added until one is free.
+pub fn branch_name(title: &str, taken: impl Fn(&str) -> bool) -> String {
+    let mut words: Vec<String> = title.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_lowercase).filter(|word| !SMALL_WORDS.contains(&word.as_str())).collect();
+    let kind = words.first().and_then(|first| TYPES.iter().find(|(word, ..)| word == first)).copied();
+    if let Some((_, _, true)) = kind {
+        words.remove(0);
+    }
+    let kind = kind.map_or("feat", |(_, kind, _)| kind);
+    words.truncate(NAME_WORDS);
     let slug = if words.is_empty() { "session".to_owned() } else { words.join("-") };
-    let first = format!("{prefix}{slug}");
+    let first = format!("{kind}/{slug}");
     if !taken(&first) {
         return first;
     }
@@ -500,17 +520,25 @@ mod tests {
 
     #[test]
     fn a_branch_is_named_after_up_to_four_words_of_the_title() {
-        assert_eq!(branch_name(PREFIX, "Dark-mode toggle in Settings", |_| false), "jev/dark-mode-toggle-settings");
-        assert_eq!(branch_name(PREFIX, "Why is Antigravity cold-starting? Please look at it now", |_| false), "jev/why-antigravity-cold-starting");
-        assert_eq!(branch_name(PREFIX, "???", |_| false), "jev/session");
+        assert_eq!(branch_name("Dark-mode toggle in Settings", |_| false), "feat/dark-mode-toggle-settings");
+        assert_eq!(branch_name("Why is Antigravity cold-starting? Please look at it now", |_| false), "feat/why-antigravity-cold-starting");
+        assert_eq!(branch_name("???", |_| false), "feat/session");
+    }
+
+    #[test]
+    fn the_branch_type_comes_from_the_title() {
+        assert_eq!(branch_name("Fix the escape key in the composer", |_| false), "fix/escape-key-composer");
+        assert_eq!(branch_name("Bug: the tray badge never clears", |_| false), "fix/bug-tray-badge-never");
+        assert_eq!(branch_name("Docs for multi-repo sessions", |_| false), "docs/multi-repo-sessions");
+        assert_eq!(branch_name("Upgrade GPUI", |_| false), "chore/upgrade-gpui");
     }
 
     #[test]
     fn a_clash_adds_a_number_and_a_fork_adds_fork() {
-        let taken = |name: &str| name == "jev/fix-bug" || name == "jev/fix-bug-2";
-        assert_eq!(branch_name(PREFIX, "Fix the bug", taken), "jev/fix-bug-3");
-        assert_eq!(fork_name("jev/fix-bug", |_| false), "jev/fix-bug-fork");
-        assert_eq!(fork_name("jev/fix-bug", |n| n == "jev/fix-bug-fork"), "jev/fix-bug-fork-2");
+        let taken = |name: &str| name == "fix/bug" || name == "fix/bug-2";
+        assert_eq!(branch_name("Fix the bug", taken), "fix/bug-3");
+        assert_eq!(fork_name("fix/bug", |_| false), "fix/bug-fork");
+        assert_eq!(fork_name("fix/bug", |n| n == "fix/bug-fork"), "fix/bug-fork-2");
     }
 
     #[test]

@@ -5,6 +5,7 @@ pub mod composing;
 pub mod composing_sample;
 pub mod drafts;
 pub mod fixture;
+pub mod fixture_repos;
 pub mod fixture_worktree;
 pub mod folders;
 pub mod live;

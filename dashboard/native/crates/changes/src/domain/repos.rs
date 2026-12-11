@@ -48,6 +48,12 @@ pub enum RowPhase {
         /// A file both changed.
         file: String,
     },
+    /// A git folder edited in place, with no worktree of its own (the session chose your
+    /// folders): nothing to merge.
+    InPlace {
+        /// Files not committed.
+        uncommitted: u32,
+    },
     /// Its worktree folder was deleted outside Flashboard.
     Gone,
     /// Not a git folder: edited in place, no worktree.
@@ -72,6 +78,7 @@ impl RepoRow {
     pub fn counts(&self) -> Vec<Count> {
         let (commits, uncommitted) = match &self.phase {
             RowPhase::Working { commits, uncommitted } | RowPhase::Behind { commits, uncommitted, .. } => (*commits, *uncommitted),
+            RowPhase::InPlace { uncommitted } => (0, *uncommitted),
             RowPhase::Gone | RowPhase::NoGit => return Vec::new(),
         };
         let mut counts = Vec::new();
@@ -99,7 +106,7 @@ impl RepoRow {
                 spans: vec![Span { text: format!("Its worktree folder was deleted outside Flashboard. The branch is safe; turns can't reach {} until you recreate it.", self.name), mono: false }],
             }),
             RowPhase::NoGit => Some(Note { tone: Tone::Plain, spans: vec![Span { text: "Not a git folder, so it's edited in place, shared with other sessions.".to_owned(), mono: false }] }),
-            RowPhase::Working { .. } => None,
+            RowPhase::Working { .. } | RowPhase::InPlace { .. } => None,
         }
     }
 
@@ -133,12 +140,18 @@ pub struct MultiView {
     pub base: String,
     /// Every repository, the first where turns start.
     pub rows: Vec<RepoRow>,
+    /// Each git repository has its own worktree (else the session edits your folders).
+    pub own: bool,
 }
 
 impl MultiView {
     /// The right of the caps line.
     pub fn caps(&self) -> String {
-        format!("own worktrees · from {}", self.base)
+        if self.own {
+            format!("own worktrees · from {}", self.base)
+        } else {
+            "your folders".to_owned()
+        }
     }
 
     /// Lines added and removed in every repository, for "Review changes".
@@ -167,6 +180,54 @@ impl MultiView {
     pub fn gone(&self) -> Option<&RepoRow> {
         self.rows.iter().find(|row| row.phase == RowPhase::Gone)
     }
+}
+
+/// An item of the Working in block's ⋯ menu.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MultiItem {
+    /// "Update all from main": a turn that brings the base into every repository.
+    UpdateAll,
+    /// "Open jev-sync in Files": row `i`'s folder in the file manager.
+    Open(usize),
+    /// "Copy worktree paths".
+    CopyPaths,
+    /// "Take jev-sync out…": row `i` leaves the session (its worktree and branch stay).
+    TakeOut(usize),
+}
+
+impl MultiItem {
+    /// Whether a rule goes above it.
+    pub fn separated(self) -> bool {
+        matches!(self, Self::TakeOut(_))
+    }
+}
+
+impl MultiView {
+    /// The ⋯ menu: update all, open each repository, copy the paths, then take out any but the
+    /// first (turns start there, so it stays).
+    pub fn menu(&self) -> Vec<MultiItem> {
+        let mut items = vec![MultiItem::UpdateAll];
+        items.extend((0..self.rows.len()).map(MultiItem::Open));
+        items.push(MultiItem::CopyPaths);
+        items.extend((1..self.rows.len()).map(MultiItem::TakeOut));
+        items
+    }
+
+    /// An item's words; `files` is the file manager's name.
+    pub fn label(&self, item: MultiItem, files: &str) -> String {
+        let name = |i: usize| self.rows.get(i).map_or("", |row| row.name.as_str()).to_owned();
+        match item {
+            MultiItem::UpdateAll => format!("Update all from {}", self.base),
+            MultiItem::Open(i) => format!("Open {} in {files}", name(i)),
+            MultiItem::CopyPaths => "Copy worktree paths".to_owned(),
+            MultiItem::TakeOut(i) => format!("Take {} out of this session", name(i)),
+        }
+    }
+}
+
+/// The turn that brings the base into the repositories named.
+pub fn update_prompt_in(base: &str, repos: &[String]) -> String {
+    format!("Bring {base} into this branch in {}, and resolve any conflicts.", repos.join(" and "))
 }
 
 /// The choice a new session with two or more repositories makes before its first send.
@@ -274,7 +335,7 @@ impl MultiMerge {
         format!("Merge into {}", self.base)
     }
 
-    /// "jev/sync-theme → main · 2 repositories".
+    /// "feat/sync-theme → main · 2 repositories".
     pub fn subtitle(&self) -> String {
         format!("{} → {} · {}", self.branch, self.base, plural(u32::try_from(self.rows.len()).unwrap_or(u32::MAX), "repository", "repositories"))
     }
@@ -364,7 +425,7 @@ mod tests {
     }
 
     fn view(rows: Vec<RepoRow>) -> MultiView {
-        MultiView { branch: "jev/sync-theme-across-devices".into(), base: "main".into(), rows }
+        MultiView { branch: "feat/sync-theme-across-devices".into(), base: "main".into(), rows, own: true }
     }
 
     #[test]
@@ -406,7 +467,7 @@ mod tests {
         let v = view(vec![row("jev-switch", RowPhase::Working { commits: 1, uncommitted: 2 }), row("jev-sync", RowPhase::Behind { commits: 0, uncommitted: 3, moved: 2, file: "src/routes/prefs.rs".into() }), row("notes", RowPhase::NoGit)]);
         let mut sheet = MultiMerge::of(&v).unwrap();
         assert_eq!(sheet.rows.len(), 2, "a folder with no worktree has nothing to merge");
-        assert_eq!(sheet.subtitle(), "jev/sync-theme-across-devices → main · 2 repositories");
+        assert_eq!(sheet.subtitle(), "feat/sync-theme-across-devices → main · 2 repositories");
         assert_eq!(sheet.rows[0].counts, "1 commit, 2 not committed");
         assert_eq!(sheet.blocked().map(|r| r.name.as_str()), Some("jev-sync"));
         assert_eq!(sheet.button().as_deref(), Some("Update jev-sync from main"));
@@ -421,11 +482,19 @@ mod tests {
     }
 
     #[test]
+    fn the_menu_opens_every_repository_and_takes_out_any_but_the_first() {
+        let v = view(vec![row("jev-switch", RowPhase::Working { commits: 1, uncommitted: 0 }), row("jev-sync", RowPhase::Working { commits: 0, uncommitted: 1 })]);
+        let labels: Vec<String> = v.menu().into_iter().map(|item| v.label(item, "Files")).collect();
+        assert_eq!(labels, ["Update all from main", "Open jev-switch in Files", "Open jev-sync in Files", "Copy worktree paths", "Take jev-sync out of this session"]);
+        assert!(update_prompt_in("main", &["jev-sync".into()]).contains("branch in jev-sync,"));
+    }
+
+    #[test]
     fn a_new_session_says_how_many_repositories_and_where_the_files_come_from() {
         let choosing = MultiChoosing { folders: vec!["~/src/jev-switch".into(), "~/src/jev-sync".into()], choice: Where::Worktree, base: "main".into(), bring: Some((3, false)) };
         assert_eq!(choosing.count(), "2 repositories");
         assert_eq!(choosing.bring_note(), "All in jev-switch. Left off, they stay in your folder.");
         assert_eq!(choosing.line().iter().map(|s| s.text.as_str()).collect::<String>(), "One branch name in each repository, from its main, when you send. Your folders stay as they are.");
-        assert!(linked_body("jev/x", &["jev-sync".into()]).ends_with("Goes with: jev-sync."));
+        assert!(linked_body("feat/x", &["jev-sync".into()]).ends_with("Goes with: jev-sync."));
     }
 }

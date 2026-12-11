@@ -376,4 +376,6 @@ pub struct ChatPorts {
     pub worktree_actions: Rc<dyn super::worktree::WorktreeActions>,
     /// Rewind, undo and fork.
     pub rewind: Rc<dyn super::worktree::Rewind>,
+    /// The session's repositories, when it works across several.
+    pub repos: Rc<dyn super::repos::Repositories>,
 }

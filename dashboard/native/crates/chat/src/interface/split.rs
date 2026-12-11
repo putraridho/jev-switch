@@ -268,13 +268,25 @@ fn provider_row(row: &UsageRow, size: f32, t: &Waffle) -> Div {
         }))
 }
 
+/// What the rail says about where the session works, besides the folder.
+#[derive(Default)]
+pub struct Work {
+    /// The Branch block (drawn by the changes crate).
+    pub branch: Option<AnyElement>,
+    /// The block is the Working in block of several repositories: the folder line goes.
+    pub replaces_folder: bool,
+    /// "+ Add a repository" under the folder.
+    pub add: Option<AnyElement>,
+}
+
 /// The usage summary's sections, in order: the routing scene (`routing`, drawn by its own
 /// view), the folder, the Branch block (`branch`, drawn by the changes crate), "This turn" (`turn`, likewise), the providers with `waffle`-px meters, the session's changes. The rail
 /// puts them in its column, the sheet under its title.
-pub fn usage_sections(model: &UsageSummary, waffle: f32, routing: Option<AnyElement>, branch: Option<AnyElement>, turn: Option<AnyElement>, t: &Waffle) -> Vec<AnyElement> {
+pub fn usage_sections(model: &UsageSummary, waffle: f32, routing: Option<AnyElement>, work: Work, turn: Option<AnyElement>, t: &Waffle) -> Vec<AnyElement> {
     let mut sections: Vec<AnyElement> = Vec::with_capacity(4);
     sections.extend(routing);
-    sections.push(
+    let Work { branch, replaces_folder, add } = work;
+    sections.extend((!replaces_folder).then(|| {
         div()
             .flex()
             .flex_col()
@@ -289,8 +301,9 @@ pub fn usage_sections(model: &UsageSummary, waffle: f32, routing: Option<AnyElem
                     .child(path(model.folder.clone(), t))
                     .child(div().flex_none().text_size(px(13.0)).line_height(px(19.5)).text_color(t.muted).child("Change")),
             )
-            .into_any_element(),
-    );
+            .children(add)
+            .into_any_element()
+    }));
     sections.extend(branch);
     sections.extend(turn);
     sections.push(
@@ -329,7 +342,7 @@ pub fn usage_sections(model: &UsageSummary, waffle: f32, routing: Option<AnyElem
 /// The compact usage sheet over the whole screen: a scrim, and from the bottom a paper sheet
 /// (rounded top, at most 86 % of the window) with its grab bar, "Usage" and ×, then the usage
 /// summary. A click on the scrim or × calls `close`.
-pub fn usage_sheet(model: &UsageSummary, routing: Option<AnyElement>, branch: Option<AnyElement>, l: &ChatLayout, close: Close, t: &Waffle) -> Stateful<Div> {
+pub fn usage_sheet(model: &UsageSummary, routing: Option<AnyElement>, work: Work, l: &ChatLayout, close: Close, t: &Waffle) -> Stateful<Div> {
     let on_scrim = Rc::clone(&close);
     let sheet = div()
         .id("usage-sheet")
@@ -370,7 +383,7 @@ pub fn usage_sheet(model: &UsageSummary, routing: Option<AnyElement>, branch: Op
                         .child("×"),
                 ),
         )
-        .children(usage_sections(model, l.sheet_waffle(), routing, branch, None, t));
+        .children(usage_sections(model, l.sheet_waffle(), routing, work, None, t));
     div()
         .id("usage-sheet-scrim")
         .absolute()

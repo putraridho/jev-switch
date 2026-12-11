@@ -141,6 +141,7 @@ impl LiveChat {
             worktree: self.worktree.clone(),
             worktree_actions: self.worktree.clone(),
             rewind: Rc::new(worktree::RefusedRewind),
+            repos: self.worktree.clone(),
             composing: composing::of(self),
         }
     }

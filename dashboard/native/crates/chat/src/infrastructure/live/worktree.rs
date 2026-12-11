@@ -15,9 +15,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use changes::application::ports::ReadBranch;
+use changes::application::repos::{create_all, merge_all, row, row_of, shared_branch, MergedAll};
 use changes::application::worktree_view::{facts, Facts};
 use changes::application::worktrees::{Merged, WorktreeError, Worktrees};
-use changes::domain::worktree::{branch_name, worktree_path, Choosing, MenuAction, Merge, MergeChoice, Phase, Where, PREFIX};
+use changes::domain::remote::with_body;
+use changes::domain::repos::{linked_body, repo_name, MultiChoosing, MultiMerge, MultiView, RepoRow, RowPhase};
+use changes::domain::worktree::{worktree_path, Choosing, MenuAction, Merge, MergeChoice, Phase, Where};
 use changes::infrastructure::git_cli::GitCli;
 use changes::infrastructure::git_worktrees::GitWorktrees;
 use jev_chat_io::service::ChatServiceHandle;
@@ -25,6 +28,7 @@ use jev_usage_core::ipc::CommandError;
 use tokio::sync::watch;
 
 use super::map::Snapshot;
+use crate::application::repos::Repositories;
 use crate::application::worktree::{Done, Notes, Rewind, WorktreeActions, WorktreeHome};
 use crate::domain::rewind::{Plan, RewindError, Rewound, Undone};
 use crate::domain::transcript::SessionId;
@@ -45,12 +49,47 @@ fn shown(path: &Path, home: Option<&Path>) -> String {
     }
 }
 
+/// The name a session folder's repository goes by: a worktree at `<root>/<repo>/<slug>` takes
+/// its parent's, any other folder its own.
+fn name_of(folder: &Path, root: &Path) -> String {
+    match folder.parent() {
+        Some(parent) if folder.starts_with(root) => repo_name(parent),
+        _ => repo_name(folder),
+    }
+}
+
+/// The rows of the session's other folders, read off the UI thread.
+fn read_others(folders: &[PathBuf], root: &Path) -> Vec<RepoRow> {
+    folders
+        .iter()
+        .map(|folder| {
+            let name = name_of(folder, root);
+            let repo = folder.parent().filter(|_| folder.starts_with(root)).map_or_else(|| folder.clone(), |parent| parent.to_path_buf());
+            // The row is named after `repo`; git can't say → the folder is still listed.
+            row(&GitCli as &dyn ReadBranch, &GitWorktrees, &repo, folder, root, folder.is_dir()).map(|mut row| {
+                row.name.clone_from(&name);
+                row
+            }).unwrap_or(RepoRow { name, phase: RowPhase::InPlace { uncommitted: 0 }, added: 0, removed: 0 })
+        })
+        .collect()
+}
+
+/// What the background reader last read: the session folder's facts, its other folders' rows,
+/// and when.
+struct Read {
+    facts: Option<Facts>,
+    others: Vec<RepoRow>,
+    at: Instant,
+}
+
 /// The worktree of the live chat: what the block shows, and what its buttons do.
 pub struct LiveWorktree {
     service: ChatServiceHandle,
     runtime: tokio::runtime::Handle,
     seen: Rc<RefCell<watch::Receiver<Arc<Snapshot>>>>,
-    facts: Arc<Mutex<(Option<Facts>, Instant)>>,
+    facts: Arc<Mutex<Read>>,
+    /// Folders added to a new session before its first send.
+    pending: RefCell<Vec<PathBuf>>,
     /// Asks the reader for a fresh read: it sleeps without one while the app is hidden.
     wake: Arc<tokio::sync::Notify>,
     root: PathBuf,
@@ -63,21 +102,22 @@ impl LiveWorktree {
     /// window is shown, and not at all while the app is hidden (the next look asks for a read).
     pub fn start(service: ChatServiceHandle, runtime: &tokio::runtime::Handle, seen: Rc<RefCell<watch::Receiver<Arc<Snapshot>>>>, home: Option<PathBuf>) -> Rc<Self> {
         let root = root();
-        let slot = Arc::new(Mutex::new((None, Instant::now())));
+        let slot = Arc::new(Mutex::new(Read { facts: None, others: Vec::new(), at: Instant::now() }));
         let wake = Arc::new(tokio::sync::Notify::new());
         let (reading, into, under, woken) = (service.clone(), Arc::clone(&slot), root.clone(), Arc::clone(&wake));
         runtime.spawn(async move {
             loop {
                 let (folder, _) = reading.workspace_scope();
+                let others: Vec<PathBuf> = reading.state().other_folders.iter().map(PathBuf::from).collect();
                 let (home, under) = (home.clone(), under.clone());
                 let read = tokio::task::spawn_blocking(move || {
                     let text = shown(&folder, home.as_deref());
-                    facts(&GitCli as &dyn ReadBranch, &GitWorktrees, &folder, &under, &text)
+                    let facts = facts(&GitCli as &dyn ReadBranch, &GitWorktrees, &folder, &under, &text);
+                    Read { facts, others: read_others(&others, &under), at: Instant::now() }
                 })
                 .await
-                .ok()
-                .flatten();
-                *into.lock().unwrap_or_else(PoisonError::into_inner) = (read, Instant::now());
+                .unwrap_or_else(|_| Read { facts: None, others: Vec::new(), at: Instant::now() });
+                *into.lock().unwrap_or_else(PoisonError::into_inner) = read;
                 if waffle::presence::is_hidden() {
                     woken.notified().await;
                 } else {
@@ -88,16 +128,26 @@ impl LiveWorktree {
                 }
             }
         });
-        Rc::new(Self { service, runtime: runtime.clone(), seen, facts: slot, wake, root, choice: Cell::new(Where::Worktree), bring: Cell::new(false) })
+        Rc::new(Self { service, runtime: runtime.clone(), seen, facts: slot, pending: RefCell::default(), wake, root, choice: Cell::new(Where::Worktree), bring: Cell::new(false) })
+    }
+
+    /// The last read: the folder's facts and the other folders' rows.
+    fn read(&self) -> (Option<Facts>, Vec<RepoRow>) {
+        let read = self.facts.lock().unwrap_or_else(PoisonError::into_inner);
+        // Read longer ago than the reader's step: it slept while the app was hidden.
+        if read.at.elapsed() > EVERY * 2 {
+            self.wake.notify_one();
+        }
+        (read.facts.clone(), read.others.clone())
     }
 
     fn facts(&self) -> Option<Facts> {
-        let (facts, read) = self.facts.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        // Read longer ago than the reader's step: it slept while the app was hidden.
-        if read.elapsed() > EVERY * 2 {
-            self.wake.notify_one();
-        }
-        facts
+        self.read().0
+    }
+
+    /// The session's other folders, as the service keeps them.
+    fn others(&self) -> Vec<PathBuf> {
+        self.service.state().other_folders.iter().map(PathBuf::from).collect()
     }
 
     fn folder(&self) -> PathBuf {
@@ -110,34 +160,62 @@ impl LiveWorktree {
 
     /// What the first send of a new session in a git folder has to do first, decided on the UI
     /// thread: make the worktree and move the service into it. `None` when the session works
-    /// in your folder (chosen, not a git folder, or it already has turns).
+    /// in your folder (chosen, not a git folder, or it already has turns) and has no other
+    /// repositories to bring along.
     pub fn before_send(&self, text: &str) -> Option<Start> {
-        let facts = self.facts()?;
-        let in_folder = matches!(facts.view.phase, Phase::Folder { .. });
-        (self.is_new() && in_folder && self.choice.get() == Where::Worktree).then(|| Start { repo: self.folder(), text: text.to_owned(), bring: self.bring.get() && facts.uncommitted > 0, root: self.root.clone() })
+        if !self.is_new() {
+            return None;
+        }
+        let facts = self.facts();
+        let in_folder = facts.as_ref().is_some_and(|facts| matches!(facts.view.phase, Phase::Folder { .. }));
+        let worktrees = in_folder && self.choice.get() == Where::Worktree;
+        let others = self.pending.take();
+        let bring = self.bring.get() && facts.is_some_and(|facts| facts.uncommitted > 0);
+        (worktrees || !others.is_empty()).then(|| Start { repo: self.folder(), others, worktrees, text: text.to_owned(), bring, root: self.root.clone() })
     }
 }
 
-/// The first send's worktree, ready to make.
+/// The first send's worktrees, ready to make.
 pub struct Start {
     repo: PathBuf,
+    /// The session's other folders.
+    others: Vec<PathBuf>,
+    /// Each git repository gets its own worktree (else the folders are edited in place).
+    worktrees: bool,
     text: String,
     bring: bool,
     root: PathBuf,
 }
 
 impl Start {
-    /// Makes the worktree, off the async threads, and moves the service into it.
+    /// Makes a worktree in every git repository on one branch name, off the async threads, and
+    /// moves the service into the first; the others become the session's other folders.
     pub async fn run(self, service: &ChatServiceHandle) -> Result<(), CommandError> {
-        let made = tokio::task::spawn_blocking(move || {
-            let top = changes::infrastructure::git_worktrees::top_of(&self.repo).ok_or(CommandError::Io)?;
-            let branch = branch_name(PREFIX, &self.text, |name| GitWorktrees.branch_exists(&top, name));
-            let path = worktree_path(&self.root, &top, &branch);
-            GitWorktrees.create(&top, &branch, &path, self.bring).map(|made| made.path).map_err(|_| CommandError::Io)
+        let Self { repo, others, worktrees, text, bring, root } = self;
+        let (primary, others) = tokio::task::spawn_blocking(move || -> Result<(Option<PathBuf>, Vec<PathBuf>), CommandError> {
+            if !worktrees {
+                return Ok((None, others));
+            }
+            let top = changes::infrastructure::git_worktrees::top_of(&repo).ok_or(CommandError::Io)?;
+            let tops: Vec<Option<PathBuf>> = others.iter().map(|folder| changes::infrastructure::git_worktrees::top_of(folder)).collect();
+            let git: Vec<PathBuf> = std::iter::once(top).chain(tops.iter().flatten().cloned()).collect();
+            let branch = shared_branch(&GitWorktrees, &git, &text);
+            let made = create_all(&GitWorktrees, &git, &branch, &root, bring).map_err(|_| CommandError::Io)?;
+            let mut paths = made.into_iter().map(|created| created.path);
+            let primary = paths.next();
+            // A folder that isn't git is edited in place.
+            let others = others.into_iter().zip(tops).map(|(folder, top)| if top.is_some() { paths.next().unwrap_or(folder) } else { folder }).collect();
+            Ok((primary, others))
         })
         .await
         .map_err(|_| CommandError::Io)??;
-        service.set_workspace(made.to_string_lossy().into_owned()).await.map(|_| ())
+        if let Some(primary) = primary {
+            service.set_workspace(primary.to_string_lossy().into_owned()).await?;
+        }
+        if !others.is_empty() {
+            service.set_other_folders(others.iter().map(|folder| folder.to_string_lossy().into_owned()).collect()).await?;
+        }
+        Ok(())
     }
 }
 
@@ -222,6 +300,171 @@ impl WorktreeActions for LiveWorktree {
 
     fn recreate(&self) -> Done<(), WorktreeError> {
         Box::pin(std::future::ready(Err(WorktreeError::Failed("Recreating a worktree is not available yet. The branch and its commits are safe.".to_owned()))))
+    }
+}
+
+const STOPPED: &str = "The change stopped unexpectedly. Nothing was changed.";
+
+fn stopped() -> WorktreeError {
+    WorktreeError::Failed(STOPPED.to_owned())
+}
+
+fn told(error: CommandError) -> WorktreeError {
+    WorktreeError::Failed(match error {
+        CommandError::InvalidArgument => "That folder can't be added: it isn't a folder Flashboard can read.".to_owned(),
+        _ => STOPPED.to_owned(),
+    })
+}
+
+impl LiveWorktree {
+    /// Every session folder: the one turns start in, then the others.
+    fn session_folders(&self) -> Vec<PathBuf> {
+        std::iter::once(self.folder()).chain(self.others()).collect()
+    }
+
+    /// Runs `work` on the runtime and wakes the reader after it.
+    fn spawned<T: Send + 'static>(&self, work: impl std::future::Future<Output = Result<T, WorktreeError>> + Send + 'static) -> Done<T, WorktreeError> {
+        let (ran, wake) = (self.runtime.spawn(work), Arc::clone(&self.wake));
+        Box::pin(async move {
+            let done = ran.await.unwrap_or_else(|_| Err(stopped()));
+            wake.notify_one();
+            done
+        })
+    }
+}
+
+impl Repositories for LiveWorktree {
+    fn view(&self) -> Option<MultiView> {
+        let (facts, others) = self.read();
+        if others.is_empty() {
+            return None;
+        }
+        let facts = facts?;
+        let own = !matches!(facts.view.phase, Phase::Folder { .. } | Phase::NoGit);
+        let (branch, base) = (facts.view.branch.clone(), facts.view.base.clone());
+        let first = row_of(name_of(&self.folder(), &self.root), facts);
+        Some(MultiView { branch, base, rows: std::iter::once(first).chain(others).collect(), own })
+    }
+
+    fn choosing(&self) -> Option<MultiChoosing> {
+        let pending = self.pending.borrow();
+        if pending.is_empty() || !self.is_new() {
+            return None;
+        }
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let facts = self.facts();
+        let git = facts.as_ref().is_some_and(|facts| matches!(facts.view.phase, Phase::Folder { .. }));
+        Some(MultiChoosing {
+            folders: std::iter::once(self.folder()).chain(pending.iter().cloned()).map(|folder| shown(&folder, home.as_deref())).collect(),
+            // Not a git folder: there are no worktrees to choose.
+            choice: if git { self.choice.get() } else { Where::Folder },
+            base: facts.as_ref().map_or_else(|| "main".to_owned(), |facts| facts.view.base.clone()),
+            bring: facts.as_ref().filter(|facts| git && facts.uncommitted > 0).map(|facts| (facts.uncommitted, self.bring.get())),
+        })
+    }
+
+    fn choose(&self, choice: Where) {
+        self.choice.set(choice);
+    }
+
+    fn toggle_bring(&self) {
+        self.bring.set(!self.bring.get());
+    }
+
+    fn can_add(&self) -> bool {
+        true
+    }
+
+    fn add(&self, folder: PathBuf) -> Done<(), WorktreeError> {
+        if self.session_folders().contains(&folder) || self.pending.borrow().contains(&folder) {
+            return Box::pin(std::future::ready(Err(WorktreeError::Failed("That folder is already in this session.".to_owned()))));
+        }
+        if self.is_new() {
+            self.pending.borrow_mut().push(folder);
+            return Box::pin(std::future::ready(Ok(())));
+        }
+        // A session in its own worktree gives the new repository one on the same branch.
+        let branch = self.facts().filter(|facts| !matches!(facts.view.phase, Phase::Folder { .. } | Phase::NoGit)).map(|facts| facts.view.branch);
+        let (service, root, others) = (self.service.clone(), self.root.clone(), self.others());
+        self.spawned(async move {
+            let at = folder.clone();
+            let made = tokio::task::spawn_blocking(move || -> Result<Option<PathBuf>, WorktreeError> {
+                let (Some(branch), Some(top)) = (branch, changes::infrastructure::git_worktrees::top_of(&at)) else { return Ok(None) };
+                GitWorktrees.create(&top, &branch, &worktree_path(&root, &top, &branch), false).map(|created| Some(created.path))
+            });
+            let made = made.await.map_err(|_| stopped())??;
+            let added = made.clone().unwrap_or(folder);
+            let all: Vec<String> = others.iter().chain(std::iter::once(&added)).map(|f| f.to_string_lossy().into_owned()).collect();
+            if let Err(error) = service.set_other_folders(all).await {
+                // The session is as it was: the worktree just made goes again.
+                if let Some(made) = made {
+                    let _ = tokio::task::spawn_blocking(move || GitWorktrees.remove(&made)).await;
+                }
+                return Err(told(error));
+            }
+            Ok(())
+        })
+    }
+
+    fn take_out(&self, i: usize) -> Done<(), WorktreeError> {
+        if self.is_new() {
+            let mut pending = self.pending.borrow_mut();
+            if i > 0 && i <= pending.len() {
+                pending.remove(i - 1);
+            }
+            return Box::pin(std::future::ready(Ok(())));
+        }
+        let mut others = self.others();
+        if i == 0 || i > others.len() {
+            return Box::pin(std::future::ready(Ok(())));
+        }
+        others.remove(i - 1);
+        let service = self.service.clone();
+        self.spawned(async move { service.set_other_folders(others.iter().map(|f| f.to_string_lossy().into_owned()).collect()).await.map(|_| ()).map_err(told) })
+    }
+
+    fn merge_sheet(&self) -> Option<MultiMerge> {
+        MultiMerge::of(&Repositories::view(self)?)
+    }
+
+    fn merge(&self, ticked: Vec<String>, choice: MergeChoice, remove: bool) -> Done<MergedAll, WorktreeError> {
+        let root = self.root.clone();
+        let folders = self.session_folders();
+        let names: Vec<String> = folders.iter().map(|folder| name_of(folder, &root)).collect();
+        let paths: Vec<PathBuf> = folders.iter().zip(&names).filter(|(folder, name)| folder.starts_with(&root) && ticked.contains(name)).map(|(folder, _)| folder.clone()).collect();
+        let branch = self.facts().map(|facts| facts.view.branch).unwrap_or_default();
+        let service = self.service.clone();
+        self.spawned(async move {
+            let (merged, mains) = tokio::task::spawn_blocking(move || {
+                // Where each session folder carries on if its worktree goes.
+                let mains: Vec<Option<PathBuf>> = folders.iter().map(|folder| changes::infrastructure::git_worktrees::main_of(folder)).collect();
+                let mut merged = merge_all(&GitWorktrees, &paths, choice, remove);
+                if let MergedAll::Each(each) = &mut merged {
+                    for (name, outcome) in each.iter_mut() {
+                        if let Ok(Merged::Pushed { url: Some(url) }) = outcome {
+                            let others: Vec<String> = names.iter().filter(|other| *other != name).cloned().collect();
+                            *url = with_body(url, &linked_body(&branch, &others));
+                        }
+                    }
+                }
+                (merged, folders.into_iter().zip(mains).collect::<Vec<_>>())
+            })
+            .await
+            .map_err(|_| stopped())?;
+            // A removed worktree's place in the session goes back to its repository's folder.
+            let now: Vec<PathBuf> = mains.into_iter().map(|(folder, main)| if folder.is_dir() { folder } else { main.unwrap_or(folder) }).collect();
+            if let Some((first, rest)) = now.split_first() {
+                if !first.starts_with(&root) && service.workspace_scope().0 != *first {
+                    let _ = service.set_workspace(first.to_string_lossy().into_owned()).await;
+                }
+                let _ = service.set_other_folders(rest.iter().map(|f| f.to_string_lossy().into_owned()).collect()).await;
+            }
+            Ok(merged)
+        })
+    }
+
+    fn folder(&self, i: usize) -> Option<PathBuf> {
+        self.session_folders().get(i).cloned()
     }
 }
 

@@ -28,6 +28,8 @@ pub(super) struct State {
     pub menu: Option<usize>,
     /// The merge sheet, while it is open.
     pub merge: Option<Merge>,
+    /// The merge sheet over every repository, while it is open.
+    pub multi_merge: Option<changes::domain::repos::MultiMerge>,
     /// The rewind bar's turn (from 0) and what rewinding there would do.
     pub rewinding: Option<(usize, Plan)>,
     /// The turns whose reroute note is open.
@@ -164,6 +166,9 @@ impl ChatScreen {
 
     /// Enter in the merge sheet: runs the picked way, or brings the base in when it moved.
     pub(super) fn merge_run(&mut self, cx: &mut Context<Self>) {
+        if self.wt.multi_merge.is_some() {
+            return self.multi_merge_act(merge_sheet::Act::Run, cx);
+        }
         let behind = self.wt.merge.as_ref().is_some_and(|sheet| sheet.behind.is_some());
         self.merge_act(if behind { merge_sheet::Act::UpdateFromBase } else { merge_sheet::Act::Run }, cx);
     }
@@ -339,6 +344,11 @@ impl ChatScreen {
 
     /// Opens the merge sheet; the keys go to it.
     pub(super) fn open_merge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.open_multi_merge() {
+            window.focus(&self.focus, cx);
+            cx.notify();
+            return;
+        }
         match self.ports.worktree.merge_sheet() {
             Some(sheet) => {
                 self.wt.menu = None;
@@ -352,11 +362,15 @@ impl ChatScreen {
 
     /// Something in the merge sheet was pressed.
     pub(super) fn merge_act(&mut self, act: merge_sheet::Act, cx: &mut Context<Self>) {
+        if self.wt.multi_merge.is_some() {
+            return self.multi_merge_act(act, cx);
+        }
         let Some(sheet) = self.wt.merge.as_mut() else { return };
         match act {
             merge_sheet::Act::Pick(choice) => sheet.pick(choice),
             merge_sheet::Act::Remove => sheet.remove_after = !sheet.remove_after,
             merge_sheet::Act::Cancel => self.wt.merge = None,
+            merge_sheet::Act::Toggle(_) => {}
             merge_sheet::Act::UpdateFromBase => {
                 self.wt.merge = None;
                 self.update_from_base(cx);
@@ -388,6 +402,9 @@ impl ChatScreen {
 
     /// The merge sheet over a scrim, when it is open.
     pub(super) fn merge_overlay(&self, layout: &crate::domain::layout::ChatLayout, t: &Waffle, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.wt.multi_merge.is_some() {
+            return self.multi_merge_overlay(layout, t, cx);
+        }
         let sheet = self.wt.merge.as_ref()?;
         let this = cx.entity().downgrade();
         let act: merge_sheet::OnAct = Rc::new(move |act, _, cx| {
@@ -405,7 +422,7 @@ impl ChatScreen {
     /// The key context the screen sets: the merge sheet or the rewind bar add theirs.
     pub(super) fn key_contexts(&self) -> String {
         let mut contexts = String::from(super::super::keys::CONTEXT);
-        if self.wt.merge.is_some() {
+        if self.merging() {
             contexts.push(' ');
             contexts.push_str(command::catalog::MERGE_SHEET);
         }
@@ -414,6 +431,11 @@ impl ChatScreen {
             contexts.push_str(command::catalog::REWIND_BAR);
         }
         contexts
+    }
+
+    /// Whether a merge sheet is open.
+    pub(super) fn merging(&self) -> bool {
+        self.wt.merge.is_some() || self.wt.multi_merge.is_some()
     }
 
     /// The rewind bar in place of the box, while it is open.
@@ -428,7 +450,9 @@ impl ChatScreen {
         self.wt.framed = true;
         match frame {
             Frame::Menu => self.wt.menu = Some(1),
-            Frame::Merge | Frame::MergeBehind => self.open_merge(window, cx),
+            Frame::Merge | Frame::MergeBehind | Frame::MultiMerge | Frame::MultiMergeBehind => self.open_merge(window, cx),
+            Frame::MultiMenu => self.wt.menu = Some(0),
+            Frame::Multi | Frame::MultiNew => {}
             Frame::Tools => {
                 self.wt.tools = Some(3);
                 self.scroll_to_turn = Some(3);
