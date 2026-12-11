@@ -20,3 +20,35 @@ pub fn pressed(cx: &gpui::App, action: &str, keystroke: &gpui::Keystroke) -> boo
     let keymap = command::keymap(cx);
     command::interface::record::stroke_of(keystroke, keymap.platform()).is_some_and(|stroke| keymap.of(action).any(|binding| binding.stroke == stroke))
 }
+
+/// The worktree's commands (Branch block, menu, palette).
+#[allow(clippy::disallowed_types, missing_docs)]
+pub mod worktree {
+    use gpui::actions;
+
+    actions!(chat_worktree, [ReviewChanges, ForkSession, MergeIntoBase, UpdateFromBase, RemoveWorktree, OpenWorktree, CopyWorktreePath, RenameBranch]);
+}
+
+/// The commands on a turn: rewind, fork, undo (single keys, never while typing).
+#[allow(clippy::disallowed_types, missing_docs)]
+pub mod turns {
+    use gpui::actions;
+
+    actions!(chat_turns, [RewindHere, ForkHere, UndoEdits, RestoreTurns]);
+}
+
+/// The merge sheet's keys.
+#[allow(clippy::disallowed_types, missing_docs)]
+pub mod merge {
+    use gpui::actions;
+
+    actions!(chat_merge, [PickMerge, PickChanges, PickPullRequest, ToggleRemove, Run, Cancel]);
+}
+
+/// The rewind bar's keys.
+#[allow(clippy::disallowed_types, missing_docs)]
+pub mod rewind {
+    use gpui::actions;
+
+    actions!(chat_rewind, [Go, Fork, Cancel]);
+}

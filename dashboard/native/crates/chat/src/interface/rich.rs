@@ -603,6 +603,49 @@ fn labelled(label: &Paragraph, items: &[ItemModel], sizes: RichSizes, t: &Waffle
     div().flex().flex_col().gap(px(LABELLED_GAP)).child(paragraph(label, sizes, t)).child(list(items, LABELLED_GAP, sizes, t))
 }
 
+/// A Markdown file in the preview's reading column: Waffle type at 15/24, serif headings (40,
+/// 26, then 20), bullets as a faint "·", and the reply's own blocks for code, quotes and
+/// tables. `reading` names it (unique on screen).
+pub fn reading(reading: &SharedString, model: &RichModel, window: &Window, t: &Waffle) -> Div {
+    let sizes = RichSizes { compact: false, body: 15.0, line: 24.0, gap: 14.0 };
+    let serif = |level: u8, p: &Paragraph| {
+        let (size, line) = match level {
+            1 => (40.0, 44.0),
+            2 => (26.0, 30.0),
+            _ => (20.0, 26.0),
+        };
+        div()
+            .when(level > 1, |d| d.mt(px(8.0)))
+            .font_family(face::SERIF)
+            .text_size(px(size))
+            .line_height(px(line))
+            .child(p.element(t.ink, FontWeight::NORMAL, size, line, t))
+    };
+    let bullets = |items: &[ItemModel]| {
+        div().flex().flex_col().gap(px(14.0)).children(items.iter().map(|item| {
+            let mark = match (item.task, item.marker.as_ref()) {
+                (Some(done), _) => if done { "☑" } else { "☐" }.into(),
+                (None, "•") => SharedString::new_static("·"),
+                (None, other) => SharedString::from(other.to_owned()),
+            };
+            div()
+                .flex()
+                .gap(px(10.0))
+                .pl(px(f32::from(item.depth) * 22.0))
+                .text_size(px(sizes.body))
+                .line_height(px(sizes.line))
+                .child(div().flex_none().text_color(t.faint).child(mark))
+                .child(div().flex_1().min_w_0().child(item.text.element(t.ink, FontWeight::NORMAL, sizes.body, sizes.line, t)))
+        }))
+    };
+    div().flex().flex_col().gap(px(sizes.gap)).children(model.blocks.iter().enumerate().map(|(index, b)| match b {
+        BlockModel::Heading(level, p) => serif(*level, p).into_any_element(),
+        BlockModel::Paragraph(p) => paragraph(p, sizes, t).into_any_element(),
+        BlockModel::List(items) => bullets(items).into_any_element(),
+        other => block(BlockId { reply: reading, index }, other, sizes, window, t),
+    }))
+}
+
 /// A reply's blocks in a column, `sizes.gap` apart.
 pub fn column(reply: &SharedString, model: &RichModel, sizes: RichSizes, window: &Window, t: &Waffle) -> Div {
     div().flex().flex_col().gap(px(sizes.gap)).children(blocks(reply, model, sizes, window, t))

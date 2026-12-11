@@ -73,6 +73,8 @@ pub fn ctrl_c_stops(activity: Activity, selection: bool) -> bool {
 pub const PLACEHOLDER: &str = "Ask, edit or run checks. Drop or paste files to attach.";
 /// The empty box's words where there is no room for the drop hint (compact, two-row toolbar).
 pub const PLACEHOLDER_SHORT: &str = "Ask, edit or run checks…";
+/// The empty box's words where the menus and the meter are on, with room for them.
+pub const PLACEHOLDER_MENUS: &str = "Ask, edit or run checks. Type / for commands, @ to mention.";
 /// The drop hint on the two-row toolbar's second row.
 pub const DROP_HINT: &str = "Drop or paste files";
 /// The main button's labels.
@@ -105,6 +107,15 @@ pub const STARTING: &str = "Starting the agent…";
 /// message."
 pub fn busy_placeholder(provider: ProviderKey) -> String {
     format!("{} is working. You can write the next message.", name(provider))
+}
+
+/// What the empty box says when the command and @ menus are on: they take the drop hint's
+/// place where there is room for it.
+pub fn placeholder_menus(activity: Activity, toolbar: Toolbar) -> Cow<'static, str> {
+    match placeholder(activity, toolbar) {
+        Cow::Borrowed(PLACEHOLDER) => Cow::Borrowed(PLACEHOLDER_MENUS),
+        other => other,
+    }
 }
 
 /// What the empty box says.
@@ -144,6 +155,13 @@ mod tests {
         assert!(!ctrl_c_stops(live, true));
         assert!(!ctrl_c_stops(Activity::Ready, false));
         assert!(!ctrl_c_stops(Activity::Starting, false));
+    }
+
+    #[test]
+    fn with_the_menus_on_the_box_says_how_to_open_them() {
+        assert_eq!(placeholder_menus(Activity::Ready, Toolbar::Full), PLACEHOLDER_MENUS);
+        assert_eq!(placeholder_menus(Activity::Ready, Toolbar::Menu), PLACEHOLDER_SHORT);
+        assert_eq!(placeholder_menus(Activity::Starting, Toolbar::Full), STARTING);
     }
 
     #[test]

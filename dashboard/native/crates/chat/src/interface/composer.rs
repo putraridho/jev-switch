@@ -8,6 +8,8 @@
 //! is a draft), the text 12 14 4 on 24 px lines and at least 52 tall (24 when short), the
 //! toolbar's buttons 32 tall.
 
+mod assist;
+
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -61,8 +63,6 @@ pub struct ComposerModel {
     pub body: f32,
     /// The tray holds something to send.
     pub attachments: bool,
-    /// An attachment blocks sending until it is removed.
-    pub blocked: bool,
     /// A line under the text in stale ("Images narrow Auto to Claude, Codex, Antigravity").
     pub note: Option<SharedString>,
     /// The working folder's name, in the attach menu's "Reference a file in …".
@@ -80,7 +80,6 @@ impl Default for ComposerModel {
             short: false,
             body: 16.0,
             attachments: false,
-            blocked: false,
             note: None,
             folder: SharedString::default(),
         }
@@ -109,6 +108,10 @@ pub enum ComposerEvent {
     Recall,
     /// The draft changed (to keep it with the session).
     Changed,
+    /// A command the app runs itself (`/model`, `/new`) was sent.
+    Run(crate::domain::mentions::Run),
+    /// Compacting ended, done or failed: the transcript's divider may have changed.
+    Compacted,
 }
 
 /// The composer.
@@ -122,6 +125,8 @@ pub struct Composer {
     theme: Option<Theme>,
     /// Where the Model chip was last drawn, for the picker that rises from it.
     chip: Rc<std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
+    /// The slash and @ menus, the context meter and card.
+    assist: assist::Assisting,
     _area_events: Subscription,
     _keys: Subscription,
     _tray_events: Subscription,
@@ -147,6 +152,7 @@ impl Composer {
         });
         let events = cx.subscribe_in(&area, window, |composer: &mut Self, _, event, window, cx| match event {
             FieldEvent::Changed => {
+                composer.edited(cx);
                 cx.emit(ComposerEvent::Changed);
                 cx.notify();
             }
@@ -171,7 +177,7 @@ impl Composer {
                 cx.stop_propagation();
             }
         });
-        Self { area, model, tray, menu: None, incoming: None, sent: None, theme, chip: Rc::default(), _area_events: events, _tray_events: tray_events, _keys: keys }
+        Self { area, model, tray, menu: None, incoming: None, sent: None, theme, chip: Rc::default(), assist: assist::Assisting::default(), _area_events: events, _tray_events: tray_events, _keys: keys }
     }
 
     /// Where the Model chip is in the window, once it has been drawn (it is not at the
@@ -199,7 +205,7 @@ impl Composer {
             return;
         }
         // What the tray decides is not the screen's to set.
-        let model = ComposerModel { attachments: self.model.attachments, blocked: self.model.blocked, note: self.model.note.clone(), ..model };
+        let model = ComposerModel { attachments: self.model.attachments, note: self.model.note.clone(), ..model };
         if model == self.model {
             return;
         }
@@ -213,18 +219,22 @@ impl Composer {
             area.set_height(height, cx);
             area.set_disabled(starting, cx);
         });
+        let ended = self.model.activity.busy() && !model.activity.busy();
         self.model = model;
+        if ended {
+            self.turn_ended(cx);
+        }
         cx.notify();
     }
 
     /// What the tray changed: the box's border, Send, the stale note follow it.
     fn tray_changed(&mut self, cx: &mut Context<Self>) {
-        let (attachments, blocked, note) = {
+        let (attachments, note) = {
             let tray = self.tray.read(cx).tray();
-            (!tray.is_empty(), tray.blocks_send(), tray.routing_note(&IMAGE_READERS).map(SharedString::from))
+            // Refused files come first: the message still goes, without them.
+            (!tray.is_empty(), tray.left_out_line().or_else(|| tray.routing_note(&IMAGE_READERS)).map(SharedString::from))
         };
         self.model.attachments = attachments;
-        self.model.blocked = blocked;
         self.model.note = note;
         let height = height(&self.model);
         self.area.update(cx, |area, cx| area.set_height(height, cx));
@@ -359,6 +369,9 @@ impl Composer {
         if self.menu.is_some() || !self.area.focus_handle(cx).is_focused(window) {
             return false;
         }
+        if self.assist_key(keystroke, window, cx) {
+            return true;
+        }
         if super::keys::pressed(cx, command::catalog::id::CHAT_EDIT_LAST, keystroke) && composer::recalls(self.area.read(cx).is_blank(), self.model.attachments) {
             cx.emit(ComposerEvent::Recall);
         } else if super::keys::pressed(cx, command::catalog::id::CHAT_STOP_TURN, keystroke) && composer::ctrl_c_stops(self.model.activity, self.area.read(cx).has_selection()) {
@@ -406,7 +419,7 @@ impl Composer {
     /// The main button now.
     fn action(&self, cx: &App) -> Action {
         let message = !self.area.read(cx).is_blank() || self.model.attachments;
-        Action::of(self.model.activity, message, self.model.blocked)
+        Action::of(self.model.activity, message, self.assist.unknown)
     }
 
     /// Sends the draft as Enter does (the alert's Retry).
@@ -420,15 +433,19 @@ impl Composer {
             return;
         }
         let text = self.area.update(cx, |area, cx| area.take(window, cx));
+        if self.ran(&text, cx) {
+            return;
+        }
         let has_text = !text.trim().is_empty();
         let sending = self.tray.update(cx, |tray, cx| tray.take_for_send(has_text, cx));
-        let attachments = match sending {
+        let mut attachments = match sending {
             Some(sending) => {
                 self.sent = Some(sending.shown);
                 sending.attachments
             }
             None => Vec::new(),
         };
+        attachments.extend(self.mention_attachments(&text));
         let draft = Draft {
             text: Text::from(text.trim_end()),
             mode: self.model.mode,
@@ -517,7 +534,7 @@ fn round_over(id: &'static str, hover: gpui::Hsla, t: &Waffle) -> Stateful<Div> 
 
 /// Orchestrate's small switch: 28 × 16, a 1.5 px ring; a 9 px knob, faint at the left when
 /// off, paper on an ink track at the right when on.
-fn small_switch(on: bool, t: &Waffle) -> Div {
+pub(super) fn small_switch(on: bool, t: &Waffle) -> Div {
     let (track, ring, knob) = if on { (t.ink, t.ink, t.paper) } else { (gpui::transparent_black(), t.faint, t.faint) };
     div()
         .flex()
@@ -753,7 +770,7 @@ impl Composer {
                     .pb(px(if short { 6.0 } else { 8.0 }))
                     .child(self.plus(t, cx))
                     .child(self.modes(t, cx))
-                    .when(self.model.toolbar == Toolbar::Full, |row| {
+                    .when(self.model.toolbar == Toolbar::Full && !(self.has_meter() && self.model.note.is_none()), |row| {
                         // A stale note takes the mode's help line's place (ChatAttach).
                         let (line, color) = match &self.model.note {
                             Some(note) => (note.clone(), t.stale),
@@ -762,6 +779,7 @@ impl Composer {
                         row.child(div().min_w_0().overflow_hidden().text_ellipsis().text_size(px(12.0)).text_color(color).whitespace_nowrap().child(line))
                     })
                     .child(spacer())
+                    .children(self.meter_view(t, cx))
                     .child(model)
                     .child(orchestrate)
                     .child(self.main_button(action, t, cx))
@@ -777,6 +795,9 @@ impl Render for Composer {
         let draft = !self.area.read(cx).text().is_empty() || self.model.attachments;
         let short = self.model.short;
         let wide_tray = self.model.attachments && !self.model.toolbar.narrow();
+        let placeholder = self.placeholder_text();
+        self.area.update(cx, |area, cx| area.set_placeholder(placeholder, cx));
+        let layers = self.assist_layers(&t, cx);
         let area = self.area.clone();
         let focus: Rc<FocusHandle> = Rc::new(area.focus_handle(cx));
         let menu = self.menu.clone().map(|model| {
@@ -818,6 +839,7 @@ impl Render for Composer {
             .children(self.model.note.clone().filter(|_| self.model.toolbar != Toolbar::Full).map(|note| div().px(px(14.0)).text_size(px(12.0)).text_color(t.stale).child(note)))
             .child(self.toolbar(action, &t, cx))
             .children(menu)
+            .children(layers)
             .children(incoming)
     }
 }

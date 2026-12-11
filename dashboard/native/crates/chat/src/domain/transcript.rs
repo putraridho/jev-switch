@@ -263,6 +263,9 @@ pub enum Step {
         /// What the turn used of the provider that ran out (100% of its window).
         spent: PlanShare,
     },
+    /// A model answered that its own environment stopped it; the turn went to the next one
+    /// (or its answer stands). One quiet row, never a failure.
+    Reroute(super::reroute::Reroute),
 }
 
 impl Step {
@@ -276,6 +279,7 @@ impl Step {
             Self::ToolWaiting { .. } => "Tool",
             Self::Run(_) => "Run",
             Self::Failover { .. } => "Note",
+            Self::Reroute(_) => "Reroute",
         }
     }
 }

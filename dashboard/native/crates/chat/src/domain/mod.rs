@@ -3,15 +3,20 @@
 
 pub mod attachment;
 pub mod composer;
+pub mod context;
 pub mod constellation;
 pub mod drafts;
 pub mod follow;
 pub mod layout;
+pub mod media;
+pub mod mentions;
 pub mod outline;
 pub mod outcomes;
 pub mod permission;
 pub mod pick;
 pub mod question;
+pub mod reroute;
+pub mod rewind;
 pub mod rich;
 pub mod room;
 pub mod sessions;

@@ -644,7 +644,7 @@ pub struct Sending {
 /// What the attach view tells the screen.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TrayEvent {
-    /// The tray changed: the composer's `attachments`, `blocked` and `note` follow it
+    /// The tray changed: the composer's `attachments` and `note` follow it
     /// ([`AttachTray::tray`]).
     Changed,
 }

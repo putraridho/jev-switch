@@ -116,7 +116,7 @@ impl TurnShape {
         let mut phases = Vec::new();
         for step in &reply.steps {
             match step {
-                Step::Route(_) | Step::Failover { .. } | Step::ToolWaiting { .. } => {}
+                Step::Route(_) | Step::Failover { .. } | Step::Reroute(_) | Step::ToolWaiting { .. } => {}
                 Step::Read(reading) => {
                     read += reading.files;
                     searched += reading.searches;

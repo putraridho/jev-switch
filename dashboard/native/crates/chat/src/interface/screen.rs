@@ -10,6 +10,8 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+mod media;
+
 use flashboard_usage::domain::waffle::{Waffle as Meter, SIDE};
 use flashboard_usage::interface::meter::waffle as waffle_meter;
 use gpui::{
@@ -24,15 +26,17 @@ use waffle::text::serif;
 use waffle::{Mode, Waffle};
 
 use changes::application::ports::ChangesPorts;
-use changes::interface::block::branch_block;
+use changes::interface::publishing::{PublishEvent, Publishing};
 use changes::interface::sheet::{OpenChanges, Opening};
 use changes::interface::watch::BranchWatch;
 use super::outline::{rail_frame, sheet as outline_sheet, OutlineEvent, OutlineView, Presentation};
+use crate::domain::context::Compacted;
 use crate::domain::outline::Outline;
 use super::approval::{approval_card, Answer, ApprovalCard, Request};
 use super::attach::{accept_files, drop_veil};
 use super::composer::{Composer, ComposerEvent, ComposerModel};
 use super::conversation::{self, ConversationModel, Row};
+use super::rewinding::Marks;
 use super::frames;
 use super::constellation;
 use super::routing::{self, Look, RoutingModel};
@@ -62,6 +66,8 @@ const NARROW_UNDER: f32 = 400.0;
 /// The level at which a meter turns critical, as Usage draws it.
 const CRITICAL_AT: u8 = 95;
 
+mod worktrees;
+
 /// What is open over the screen.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Overlay {
@@ -79,6 +85,8 @@ pub enum Overlay {
 struct Built {
     transcript: Arc<Transcript>,
     narrow: bool,
+    marks: Marks,
+    compacted: Option<(Compacted, bool)>,
     model: Rc<ConversationModel>,
     rows: Rc<[Row]>,
 }
@@ -133,6 +141,8 @@ pub struct ChatScreen {
     h24: bool,
     mode: Option<Mode>,
     focus: FocusHandle,
+    /// The preview overlay.
+    media: media::MediaSlot,
     /// The state the frames open in, until the first window applies it.
     preview: Preview,
     /// How the rail's 3D scenes are shown: moving, still, or left out (no GPU path).
@@ -171,6 +181,14 @@ pub struct ChatScreen {
     branch: Option<(ChangesPorts, Entity<BranchWatch>, changes::interface::block::OnOpen)>,
     /// The working folder the Branch block was last pointed at.
     branch_folder: std::path::PathBuf,
+    /// Commit, push and the pull request of the Branch block, when the session's ports have them.
+    publishing: Option<Entity<Publishing>>,
+    /// A message the Branch block asked to send ("Fix failing check"), sent on the next frame.
+    publish_send: Option<String>,
+    /// The session's worktree, rewind and fork.
+    wt: worktrees::State,
+    /// The terminal panel under the conversation (a sheet over it when narrow), when shown.
+    dock: Option<gpui::AnyView>,
 }
 
 impl EventEmitter<OpenChanges> for ChatScreen {}
@@ -187,7 +205,13 @@ impl ChatScreen {
         let warn_at = ports.room.warn_at();
         let footprint = ports.room.footprint();
         let standing = ports.choices.standing();
-        let split = PanelSplit::new(PanelSizes::default(), t, cx, |screen: &mut Self| &mut screen.split);
+        // The worktree frames are drawn with a 300 px list and a 368 px rail.
+        let sizes = if matches!(preview, Preview::Worktree(_)) {
+            PanelSizes { sessions: waffle::split::Stored { width: Some(300.0), folded: false }, rail: waffle::split::Stored { width: Some(368.0), folded: false } }
+        } else {
+            PanelSizes::default()
+        };
+        let split = PanelSplit::new(sizes, t, cx, |screen: &mut Self| &mut screen.split);
         Self::watch(&ports, cx);
         let mut screen = Self {
             ports,
@@ -224,6 +248,7 @@ impl ChatScreen {
             h24: false,
             mode,
             focus: cx.focus_handle(),
+            media: media::MediaSlot::default(),
             preview,
             look: if preview == Preview::NoScene { Look::Off } else { Look::Moving },
             loading: preview == Preview::Loading,
@@ -240,6 +265,10 @@ impl ChatScreen {
             question_focused: false,
             branch: None,
             branch_folder: std::path::PathBuf::new(),
+            publishing: None,
+            publish_send: None,
+            wt: worktrees::State { me: Some(cx.entity().downgrade()), ..Default::default() },
+            dock: None,
             outline: cx.new(|cx| OutlineView::new(mode, Presentation::Rail, cx)),
             outline_sheet: cx.new(|cx| OutlineView::new(mode, Presentation::Sheet, cx)),
             turn_outline: None,
@@ -247,6 +276,9 @@ impl ChatScreen {
         };
         cx.subscribe(&screen.outline.clone(), Self::on_outline).detach();
         cx.subscribe(&screen.outline_sheet.clone(), Self::on_outline).detach();
+        if let Preview::Media(_) = preview {
+            screen.media.sample();
+        }
         // The transcript follows new output while it shows its end, and lets go when you scroll up.
         screen.list.set_follow_mode(FollowMode::Tail);
         screen.waiting = screen.ports.approve.waiting();
@@ -269,6 +301,12 @@ impl ChatScreen {
         let open: changes::interface::block::OnOpen = Rc::new(move |_, cx| {
             let _ = this.update(cx, |screen, cx| screen.open_changes(cx));
         });
+        self.publishing = ports.publish.clone().map(|publish| {
+            let publishing = cx.new(|cx| Publishing::new(ports.clone(), publish, watch.clone(), self.mode, cx));
+            cx.subscribe(&publishing, Self::on_publishing).detach();
+            cx.observe(&publishing, |_, _, cx| cx.notify()).detach();
+            publishing
+        });
         self.branch = Some((ports, watch, open));
         self.branch_folder = self.ports.folder.path();
         cx.notify();
@@ -288,8 +326,63 @@ impl ChatScreen {
 
     /// The Branch block, when the folder's git has been read.
     fn branch_block(&self, t: &Waffle, cx: &App) -> Option<AnyElement> {
+        if let Some(block) = self.worktree_block(t, cx) {
+            return Some(block);
+        }
         let (_, watch, open) = self.branch.as_ref()?;
-        branch_block(watch.read(cx).state(), Rc::clone(open), t)
+        let state = watch.read(cx).state();
+        match &self.publishing {
+            Some(publishing) => Publishing::rail_block(publishing, state, Rc::clone(open), t, cx),
+            None => changes::interface::block::branch_block(state, Rc::clone(open), None, t),
+        }
+    }
+
+    /// Shows `dock` under the conversation, or takes the panel away.
+    pub fn set_dock(&mut self, dock: Option<gpui::AnyView>, cx: &mut Context<Self>) {
+        self.dock = dock;
+        cx.notify();
+    }
+
+    /// Whether a panel is shown under the conversation.
+    pub fn has_dock(&self) -> bool {
+        self.dock.is_some()
+    }
+
+    /// The folder the session works in, as the rail writes it, and the branch it is on.
+    pub fn session_folder(&self, cx: &App) -> (std::path::PathBuf, String, Option<String>) {
+        let branch = self.branch.as_ref().and_then(|(_, watch, _)| match watch.read(cx).state() {
+            changes::domain::branch::BlockState::Branch(branch) => Some(branch.name.clone()),
+            _ => None,
+        });
+        (self.ports.folder.path(), self.transcript.head().folder.to_string(), branch)
+    }
+
+    /// Sends `text` as its own message; what is typed in the box stays.
+    pub fn send_message(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.publish_send = Some(text.to_owned());
+        cx.notify();
+    }
+
+    /// Adds `text` (selected terminal output) to the message box as a quoted block.
+    pub fn append_to_message(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(parts) = &self.parts else { return };
+        let typed = parts.composer.read(cx).draft(cx).to_owned();
+        let sep = if typed.is_empty() { "" } else if typed.ends_with('\n') { "\n" } else { "\n\n" };
+        let joined = format!("{typed}{sep}```\n{}\n```\n", text.trim_end());
+        parts.composer.update(cx, |composer, cx| composer.set_draft(&joined, window, cx));
+        window.focus(&parts.composer.focus_handle(cx), cx);
+    }
+
+    /// What the Branch block asks of the screen: send a message, open a page.
+    fn on_publishing(&mut self, _: Entity<Publishing>, event: &PublishEvent, cx: &mut Context<Self>) {
+        match event {
+            PublishEvent::Open(url) => cx.open_url(url),
+            PublishEvent::Send(text) => {
+                self.publish_send = Some(text.clone());
+                cx.notify();
+            }
+            PublishEvent::SignIn => cx.open_url("https://cli.github.com/manual/gh_auth_login"),
+        }
     }
 
     /// "Review changes": asks the window for the sheet over the session's folder.
@@ -308,6 +401,8 @@ impl ChatScreen {
         let draft = self.parts.as_ref().map(|parts| parts.composer.read(cx).draft(cx).to_owned());
         let mode = self.mode;
         let composer = cx.new(|cx| Composer::new(ComposerModel::default(), mode, window, cx));
+        let (composing, folder) = (self.ports.composing.clone(), Rc::clone(&self.ports.folder));
+        composer.update(cx, |composer, cx| composer.set_composing(composing, folder, window, cx));
         // A turn that failed puts its message back in the box.
         let draft = draft
             .filter(|d| !d.is_empty())
@@ -330,6 +425,8 @@ impl ChatScreen {
         cx.subscribe_in(&sessions, window, Self::on_sessions).detach();
         self.parts = Some(Parts { window: id, composer: composer.clone(), sessions: sessions.clone() });
         self.open_preview(&composer, &sessions, window, cx);
+        let opening = std::mem::take(&mut self.ports.composing.opening);
+        composer.update(cx, |composer, cx| composer.open(opening, window, cx));
         (composer, sessions)
     }
 
@@ -338,6 +435,11 @@ impl ChatScreen {
         let preview = std::mem::take(&mut self.preview);
         if preview == Preview::Live {
             return;
+        }
+        if let Preview::Media(frame) = preview {
+            if let Some(opening) = crate::infrastructure::media_sample::opening(frame) {
+                self.media.open(opening, crate::infrastructure::media_sample::services());
+            }
         }
         if matches!(preview, Preview::Approval | Preview::ApprovalEdit | Preview::ApprovalLong) {
             self.turn_mode = TurnMode::Ask;
@@ -356,6 +458,12 @@ impl ChatScreen {
         };
         if opened.folder {
             self.open_folder(window, cx);
+        }
+        if let Preview::Worktree(frame) = preview {
+            if matches!(frame, crate::application::worktree::Frame::Done | crate::application::worktree::Frame::Fork) {
+                composer.update(cx, |c, cx| c.set_draft("The toggle flickers on launch before the theme loads. Can you fix it?", window, cx));
+            }
+            self.open_worktree_frame(frame, window, cx);
         }
         match preview {
             Preview::Turns | Preview::TurnsOpen | Preview::TurnsHover | Preview::TurnsSheet => self.scroll_to_turn = Some(5),
@@ -443,6 +551,8 @@ impl ChatScreen {
                     self.overlay = None;
                 }
             }
+            OutlineEvent::Rewind(turn) => self.begin_rewind(turn, cx),
+            OutlineEvent::Fork(turn) => self.fork_from(Some(turn), cx),
             OutlineEvent::Closed => {
                 self.overlay = self.overlay.filter(|overlay| *overlay != Overlay::Turns);
                 cx.notify();
@@ -753,6 +863,7 @@ impl ChatScreen {
         let session = self.transcript.head().id;
         match event {
             ComposerEvent::Send(draft) => {
+                self.ports.composing.compaction.sent();
                 let answer = self.ports.send.send(session, draft.clone());
                 let text = draft.text.clone();
                 cx.spawn_in(window, async move |this, cx| {
@@ -783,6 +894,12 @@ impl ChatScreen {
                 self.ports.drafts.keep(session, &typed);
             }
             ComposerEvent::Attach => {}
+            ComposerEvent::Run(run) => match run {
+                crate::domain::mentions::Run::Model => self.open_models(window, cx),
+                crate::domain::mentions::Run::NewSession => self.new_session(cx),
+                crate::domain::mentions::Run::Compact | crate::domain::mentions::Run::Context => {}
+            },
+            ComposerEvent::Compacted => cx.notify(),
         }
     }
 
@@ -924,16 +1041,20 @@ impl ChatScreen {
 
     /// The conversation's model for a column that is `narrow` or not, rebuilt only when the
     /// transcript or the width class changed.
-    fn conversation_model(&mut self, narrow: bool) -> (Rc<ConversationModel>, Rc<[Row]>) {
+    fn conversation_model(&mut self, narrow: bool, marks: &Marks) -> (Rc<ConversationModel>, Rc<[Row]>) {
+        let compacted = self.ports.composing.compaction.done().map(|done| (done, self.ports.composing.compaction.undoable()));
         if let Some(built) = &self.built {
-            if Arc::ptr_eq(&built.transcript, &self.transcript) && built.narrow == narrow {
+            if Arc::ptr_eq(&built.transcript, &self.transcript) && built.narrow == narrow && built.marks == *marks && built.compacted == compacted {
                 return (Rc::clone(&built.model), Rc::clone(&built.rows));
             }
         }
         let ready = room::ready(&self.providers);
         let no_route = self.refused_card();
-        let model = Rc::new(ConversationModel::build(&self.transcript, narrow, self.h24, &ready, no_route.as_ref()));
-        let rows: Rc<[Row]> = model.rows().into();
+        let mut model = ConversationModel::build(&self.transcript, narrow, self.h24, &ready, no_route.as_ref());
+        model.compacted = compacted.clone();
+        self.media.attach(&mut model);
+        let model = Rc::new(model);
+        let rows: Rc<[Row]> = model.rows_with(marks).into();
         // Every row may have changed: the list measures them again, still held to the bottom
         // while it follows the end, and where the reader left it when they scrolled up.
         let (following, reading) = (self.list.is_following_tail(), self.list.logical_scroll_top());
@@ -942,8 +1063,21 @@ impl ChatScreen {
             self.list.scroll_to(reading);
         }
         self.turn_outline = Outline::of(&self.transcript, self.h24).map(Rc::new);
-        self.built = Some(Built { transcript: Arc::clone(&self.transcript), narrow, model: Rc::clone(&model), rows: Rc::clone(&rows) });
+        self.built = Some(Built { transcript: Arc::clone(&self.transcript), narrow, marks: marks.clone(), compacted, model: Rc::clone(&model), rows: Rc::clone(&rows) });
         (model, rows)
+    }
+
+    /// The compacting divider's controls: Undo puts the turns back; the summary has no page yet.
+    fn on_compacted(cx: &mut Context<Self>) -> conversation::OnCompacted {
+        let this = cx.entity().downgrade();
+        Rc::new(move |undo, _, cx| {
+            let _ = this.update(cx, |screen, cx| {
+                if undo {
+                    screen.ports.composing.compaction.undo();
+                }
+                cx.notify();
+            });
+        })
     }
 
     /// The provider answering the live turn, as Usage keys it.
@@ -1092,6 +1226,7 @@ impl ChatScreen {
     /// turns" at wide and up; at medium the Sessions button before it.
     fn head(&self, layout: &ChatLayout, t: &Waffle, cx: &mut Context<Self>) -> Div {
         let meta = (!layout.short && layout.class >= waffle::fluid::Class::Wide).then(|| self.transcript.meta(self.h24)).flatten();
+        let meta = meta.map(|meta| if self.ports.worktree.view().is_some_and(|view| !matches!(view.phase, changes::domain::worktree::Phase::Folder { .. } | changes::domain::worktree::Phase::NoGit)) { format!("{meta} · own worktree") } else { meta });
         let size = layout.title;
         div().flex().flex_none().items_center().gap(px(12.0)).when(layout.short, |h| h.pb(px(8.0)))
             .when(layout.class == waffle::fluid::Class::Medium, |h| h.child(self.sessions_button(t, cx)))
@@ -1127,7 +1262,10 @@ impl ChatScreen {
         let send_error = self.send_error.as_ref().map(|banner| {
             notices::banner("send-error", banner, t).id("chat-send-error").cursor_pointer().on_click(cx.listener(|screen, _, window, cx| screen.retry_send(window, cx)))
         });
-        let action: AnyElement = if let Some(question) = self.question.as_ref().filter(|_| self.asked.is_some()) {
+        let error = self.wt.error.as_ref().map(|banner| notices::banner("worktree-error", banner, t));
+        let action: AnyElement = if let Some(bar) = self.rewind_bar(layout.compact(), t, cx) {
+            bar
+        } else if let Some(question) = self.question.as_ref().filter(|_| self.asked.is_some()) {
             question.clone().into_any_element()
         } else {
             match self.approval() {
@@ -1135,29 +1273,47 @@ impl ChatScreen {
                     let on_answer: super::approval::OnAnswer<Self> = Rc::new(|screen, answer, window, cx| screen.decide(answer, window, cx));
                     approval_card(&card, layout.compact(), Some(&self.approval_focus), on_answer, t, cx).into_any_element()
                 }
-                None => composer.clone().into_any_element(),
+                None => match self.publishing.as_ref().filter(|p| p.read(cx).has_card()) {
+                    Some(card) => card.clone().into_any_element(),
+                    None => composer.clone().into_any_element(),
+                },
             }
         };
-        div().flex().flex_col().flex_none().gap(px(10.0)).when(layout.compact(), |b| b.px(px(12.0)).pb(px(12.0))).children(suggestions).children(queue).children(limit).children(send_error).child(action)
+        div().flex().flex_col().flex_none().gap(px(10.0)).when(layout.compact(), |b| b.px(px(12.0)).pb(px(12.0))).children(suggestions).children(queue).children(limit).children(send_error).children(error).child(action)
     }
 
     /// The conversation: head, turns and bottom in the reading column, centred.
     fn conversation(&mut self, composer: &Entity<Composer>, layout: &ChatLayout, t: &Waffle, cx: &mut Context<Self>) -> Div {
         self.row_gap = conversation::row_gap(layout);
-        let (model, rows) = self.conversation_model(layout.measure < NARROW_UNDER);
+        let marks = self.wt_marks(cx);
+        let (model, rows) = self.conversation_model(layout.measure < NARROW_UNDER, &marks);
         if let Some(turn) = self.scroll_to_turn.take() {
-            if let Some(ix) = self.ask_row(turn) {
-                self.list.scroll_to(self.row_start(ix));
+            let cut = self.built.as_ref().and_then(|built| built.rows.iter().position(|row| *row == Row::Cut(turn)));
+            if let Some(ix) = cut.or_else(|| self.ask_row(turn)) {
+                // The turn before the rewind point stays in view above it.
+                let ix = if cut.is_some() { ix.saturating_sub(1) } else { ix };
+                self.list.scroll_to(gpui::ListOffset { item_ix: ix, offset_in_item: px(if cut.is_some() { 38.0 } else if self.wt.tools.is_some() { 0.0 } else { self.row_gap }) });
             }
         }
         let following = self.list.is_following_tail();
         self.unseen.note(following, false);
+        self.load_looks(&model, cx);
         let this = cx.entity().downgrade();
+        let aside = cx.entity().downgrade();
         let view = conversation::View {
+            media: self.media_ctx(cx),
             unfolded: Rc::clone(&self.unfolded),
             on_thoughts: Rc::new(move |turn, _, cx| {
                 let _ = this.update(cx, |screen, cx| screen.toggle_thoughts(turn, cx));
             }),
+            asides: Rc::clone(&self.wt.asides),
+            on_aside: Rc::new(move |turn, _, cx| {
+                let _ = aside.update(cx, |screen, cx| screen.toggle_aside(turn, cx));
+            }),
+            on_offer: Self::on_offer(cx),
+            on_turn: Self::on_turn(cx),
+            marks: Rc::new(marks),
+            on_compacted: Self::on_compacted(cx),
         };
         let jump = (!following && !self.transcript.is_empty()).then(|| self.jump_button(t, cx));
         let mut turns = conversation::turns(&model, &rows, &self.list, &view, layout, t).children(jump);
@@ -1169,6 +1325,9 @@ impl ChatScreen {
         let (outline, current) = (self.turn_outline.clone(), self.current_turn());
         self.outline.update(cx, |view, cx| view.set(outline.clone(), current, cx));
         self.outline_sheet.update(cx, |view, cx| view.set(outline, current, cx));
+        let acts = self.outline_acts(cx);
+        self.outline.update(cx, |view, cx| view.set_acts(acts.clone(), cx));
+        self.outline_sheet.update(cx, |view, cx| view.set_acts(acts, cx));
         let rail = (layout.class >= waffle::fluid::Class::Wide && self.turn_outline.is_some()).then(|| rail_frame(&self.outline, self.outline.read(cx).is_open()));
         if layout.compact() {
             return div().flex().flex_col().flex_1().min_h_0().w_full().child(turns).child(self.bottom(composer, layout, t, cx));
@@ -1261,6 +1420,7 @@ impl ChatScreen {
         }
         layer.extend(self.folder.iter().filter(|folder| folder.read(cx).on_sheet()).map(|folder| folder.clone().into_any_element()));
         layer.extend(self.models.iter().filter(|menu| menu.read(cx).on_sheet()).map(|menu| menu.clone().into_any_element()));
+        layer.extend(self.media_layer(true, window, cx));
         layer
     }
 
@@ -1318,6 +1478,18 @@ impl Render for ChatScreen {
         if let Some(text) = self.opened_draft.take() {
             composer.update(cx, |composer, cx| composer.set_draft(&text, window, cx));
         }
+        if let Some(publishing) = self.publishing.clone().filter(|p| p.read(cx).wants_begin()) {
+            publishing.update(cx, |publishing, cx| publishing.begin(window, cx));
+        }
+        if let Some(text) = self.publish_send.take() {
+            // Sent as its own message; what was typed in the box stays.
+            let typed = composer.read(cx).draft(cx).to_owned();
+            composer.update(cx, |composer, cx| {
+                composer.set_draft(&text, window, cx);
+                composer.send(window, cx);
+                composer.set_draft(&typed, window, cx);
+            });
+        }
         let model = self.composer_model(&layout);
         if *composer.read(cx).model() != model {
             composer.update(cx, |c, cx| c.set_model(model, cx));
@@ -1345,6 +1517,10 @@ impl Render for ChatScreen {
         } else {
             self.card_focused = false;
         }
+        // The merge sheet and the rewind bar answer keys of their own: the screen holds focus.
+        if (self.wt.merge.is_some() || self.wt.rewinding.is_some()) && !self.focus.contains_focused(window, cx) {
+            window.focus(&self.focus, cx);
+        }
         // An open drawer takes typing into its search; a closed one gives focus back.
         match (self.overlay, self.drawer_focused) {
             (Some(Overlay::Sessions | Overlay::Search), false) => {
@@ -1360,7 +1536,14 @@ impl Render for ChatScreen {
         }
         let veil = dragging.then(|| div().absolute().top_0().left_0().right_0().bottom(px(if layout.compact() { 120.0 } else { 144.0 })).child(drop_veil(&Limits::DEFAULT, &t)));
         let conversation = self.conversation(&composer, &layout, &t, cx).relative().children(veil).into_any_element();
+        let conversation = match self.dock.clone() {
+            // Medium and compact: a sheet over the conversation. Wider: docked under it.
+            Some(dock) if layout.class < waffle::fluid::Class::Wide => div().relative().flex().flex_col().flex_1().min_h_0().w_full().child(conversation).child(div().absolute().inset_0().child(dock)).into_any_element(),
+            Some(dock) => div().flex().flex_col().flex_1().min_h_0().w_full().child(div().flex().flex_col().flex_1().min_h_0().child(conversation)).child(dock).into_any_element(),
+            None => conversation,
+        };
         let overlay = if self.lifts_overlay(&layout) { None } else { self.overlay(&sessions, &layout, &t, window, cx) };
+        let media = self.media_layer(false, window, cx);
         let sessions = match layout.sessions {
             Sessions::Column(_) => Some(sessions.into_any_element()),
             Sessions::Icons => Some(self.icon_column(&layout, &t, cx).into_any_element()),
@@ -1374,7 +1557,7 @@ impl Render for ChatScreen {
         let row = self.split.row(&layout, sessions, conversation, rail, &t, cx);
         let (over, dropped) = (composer.clone(), composer.clone());
         accept_files(
-            div().key_context(super::keys::CONTEXT),
+            div().key_context(self.key_contexts().as_str()),
             move |paths, _, cx| over.update(cx, |c, cx| c.drag_over(paths, cx)),
             move |paths, _, cx| {
                 dropped.update(cx, |c, cx| {
@@ -1395,6 +1578,33 @@ impl Render for ChatScreen {
                     screen.recall_last(window, cx);
                 }
             }))
+            .on_action(cx.listener(|screen, _: &super::keys::worktree::ReviewChanges, _, cx| screen.open_changes(cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::worktree::ForkSession, _, cx| screen.fork_from(None, cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::worktree::MergeIntoBase, window, cx| screen.open_merge(window, cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::worktree::UpdateFromBase, _, cx| screen.update_from_base(cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::worktree::RemoveWorktree, _, cx| screen.menu_item(changes::domain::worktree::MenuAction::RemoveWorktree, cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::worktree::OpenWorktree, _, cx| screen.menu_item(changes::domain::worktree::MenuAction::OpenInFiles, cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::worktree::CopyWorktreePath, _, cx| screen.menu_item(changes::domain::worktree::MenuAction::CopyPath, cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::worktree::RenameBranch, _, cx| screen.menu_item(changes::domain::worktree::MenuAction::RenameBranch, cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::turns::RewindHere, window, cx| {
+                let turn = screen.key_turn(window, cx);
+                screen.begin_rewind(turn, cx);
+            }))
+            .on_action(cx.listener(|screen, _: &super::keys::turns::ForkHere, window, cx| {
+                let turn = screen.key_turn(window, cx);
+                screen.fork_from(Some(turn), cx);
+            }))
+            .on_action(cx.listener(|screen, _: &super::keys::turns::UndoEdits, _, cx| screen.undo_edits(cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::turns::RestoreTurns, _, cx| screen.restore_turns(cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::merge::PickMerge, _, cx| screen.merge_act(changes::interface::merge_sheet::Act::Pick(changes::domain::worktree::MergeChoice::Merge), cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::merge::PickChanges, _, cx| screen.merge_act(changes::interface::merge_sheet::Act::Pick(changes::domain::worktree::MergeChoice::ChangesOnly), cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::merge::PickPullRequest, _, cx| screen.merge_act(changes::interface::merge_sheet::Act::Pick(changes::domain::worktree::MergeChoice::PullRequest), cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::merge::ToggleRemove, _, cx| screen.merge_act(changes::interface::merge_sheet::Act::Remove, cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::merge::Run, _, cx| screen.merge_run(cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::merge::Cancel, _, cx| screen.merge_act(changes::interface::merge_sheet::Act::Cancel, cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::rewind::Go, _, cx| screen.rewind_now(cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::rewind::Fork, _, cx| screen.fork_open_bar(cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::rewind::Cancel, window, cx| screen.cancel_bar(window, cx)))
             .on_key_down(cx.listener(|screen, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "o" && event.keystroke.modifiers.secondary(cx) && screen.folder.is_none() {
                     screen.open_folder(window, cx);
@@ -1423,7 +1633,10 @@ impl Render for ChatScreen {
             .when(layout.compact(), |s| s.child(self.top_bar(&layout, &t, cx)))
             .child(row)
             .children(overlay)
+            .children(self.merge_overlay(&layout, &t, cx))
+            .children(self.publishing.as_ref().and_then(|p| Publishing::merge_dialog(p, layout.compact(), &t, cx)))
             .children(self.folder.clone().filter(|folder| !(self.lifted && folder.read(cx).on_sheet())))
             .children(self.models.clone().filter(|menu| !(self.lifted && menu.read(cx).on_sheet())))
+            .children(media)
     }
 }

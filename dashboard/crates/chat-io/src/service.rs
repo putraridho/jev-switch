@@ -632,6 +632,19 @@ impl ChatServiceHandle {
         ))
     }
 
+    /// Copies the file or folder at `path` into the folder of session `session` (see
+    /// [`attachments::keep_for_session`]) and describes the copy, for sending as a path.
+    /// Blocking on the copy: call it off the UI thread.
+    pub fn keep_path(&self, session: &str, path: &str) -> Result<ChatAttachResult, CommandError> {
+        let state = crate::engine_bridge::state_dir().ok_or(CommandError::Io)?;
+        let dir = attachments::session_dir(&state, session);
+        let source = Path::new(path.trim());
+        Ok(match attachments::keep_for_session(&dir, source) {
+            Ok(copy) => attachments::check_path(&copy),
+            Err(_) => attachments::check_path(source),
+        })
+    }
+
     fn staging_dir() -> Result<PathBuf, CommandError> {
         crate::engine_bridge::state_dir()
             .map(|state| attachments::staging_dir(&state))

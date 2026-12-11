@@ -15,6 +15,7 @@ use jev_usage_core::ipc::ProviderKey;
 use crate::application::ports::{
     Approve, Ask, Changed, Choices, ConversationFeed, ChatPorts, Decision, Draft, Preview, Standing, QuestionAnswer, Room, WorkingFolder, SendAnswer, Sender, Sessions, Stop,
 };
+use crate::application::media::MediaFrame;
 use crate::domain::pick::{Catalog, CatalogProvider, Pin};
 use crate::domain::question::{Field, Form, Kind, Question, Reply as QuestionReply};
 use crate::domain::constellation::{Family, Mark, Phase, TurnShape};
@@ -105,11 +106,13 @@ pub enum ChatScenario {
     NoRoute,
     /// "Limit + send error · Send error": the message could not be sent and is back in the box.
     SendError,
+    /// "Media & attachments": a turn with pictures and files, or one of the preview's frames.
+    Media(MediaFrame),
 }
 
 impl ChatScenario {
     /// Every scenario with its name on the command line.
-    pub const ALL: [(Self, &'static str); 36] = [
+    pub const ALL: [(Self, &'static str); 47] = [
         (Self::Conversation, "conversation"),
         (Self::Long, "long"),
         (Self::Empty, "empty"),
@@ -146,6 +149,17 @@ impl ChatScenario {
         (Self::Limit, "limit"),
         (Self::NoRoute, "no-route"),
         (Self::SendError, "send-error"),
+        (Self::Media(MediaFrame::Turn), "media"),
+        (Self::Media(MediaFrame::TurnFocus), "media-focus"),
+        (Self::Media(MediaFrame::Image), "media-image"),
+        (Self::Media(MediaFrame::Video), "media-video"),
+        (Self::Media(MediaFrame::Pdf), "media-pdf"),
+        (Self::Media(MediaFrame::Code), "media-code"),
+        (Self::Media(MediaFrame::Markdown), "media-markdown"),
+        (Self::Media(MediaFrame::Audio), "media-audio"),
+        (Self::Media(MediaFrame::File), "media-file"),
+        (Self::Media(MediaFrame::Broken), "media-broken"),
+        (Self::Media(MediaFrame::Program), "media-program"),
     ];
 
     /// Reads a name from [`Self::ALL`].
@@ -154,7 +168,7 @@ impl ChatScenario {
     }
 }
 
-const fn at(hour: u8, minute: u8) -> ClockTime {
+pub(super) const fn at(hour: u8, minute: u8) -> ClockTime {
     match ClockTime::new(hour, minute) {
         Some(time) => time,
         None => panic!("a sample time out of range"),
@@ -166,15 +180,15 @@ const DARK_MODE: SessionId = SessionId(2);
 const PR_REVIEW: SessionId = SessionId(1);
 const NEW: SessionId = SessionId(9);
 
-fn route(provider: &str, model: &str, why: &str) -> Step {
+pub(super) fn route(provider: &str, model: &str, why: &str) -> Step {
     Step::Route(Route { provider: provider.into(), model: model.into(), why: why.into() })
 }
 
-fn run(line: &str, state: CommandState) -> Step {
+pub(super) fn run(line: &str, state: CommandState) -> Step {
     Step::Run(Command { line: line.into(), state })
 }
 
-fn exited(code: i32, millis: u64) -> CommandState {
+pub(super) fn exited(code: i32, millis: u64) -> CommandState {
     CommandState::Exited { code, took: Duration::from_millis(millis) }
 }
 
@@ -339,7 +353,7 @@ fn right_to_left() -> Transcript {
     Transcript::with_turns(head, vec![Turn { id: TurnId(1), ask: first, reply: Some(reply) }, Turn { id: TurnId(2), ask: second, reply: None }])
 }
 
-fn dark_mode(waiting: bool) -> Transcript {
+pub(super) fn dark_mode(waiting: bool) -> Transcript {
     let head = SessionHead { id: DARK_MODE, title: Some("Dark-mode toggle in Settings".into()), started: Some(at(14, 18)), folder: "~/src/jev-switch".into() };
     let tests = if waiting { CommandState::WaitingForYou } else { exited(0, 1400) };
     let steps = vec![
@@ -401,7 +415,7 @@ fn linear_question() -> Question {
 
 /// The turn outline's session: the dark-mode work in eight turns (the design's `TURNS`), the
 /// third failed and the last waiting for you.
-fn eight_turns() -> Transcript {
+pub(super) fn eight_turns() -> Transcript {
     let head = SessionHead { id: DARK_MODE, title: Some("Dark-mode toggle in Settings".into()), started: Some(at(14, 18)), folder: "~/src/jev-switch".into() };
     let answered = |seconds: u64, percent: u8| ReplyState::Done(Outcome::Answered {
         worked: Duration::from_secs(seconds),
@@ -496,7 +510,7 @@ const REVIEW: &str = "PR 2598 adds the team model control to the owner settings.
 Want me to post these as review comments on the PR?";
 
 /// The first `count` of the sample reasoning, a thought each.
-fn design_thoughts(count: usize) -> Vec<Text> {
+pub(super) fn design_thoughts(count: usize) -> Vec<Text> {
     const THOUGHTS: [&str; 8] = [
         "The PR touches the owner-team modal and its confirmation flow.",
         "The modal should close after onConfirmationRequired resolves, not before.",
@@ -611,6 +625,8 @@ pub fn transcript(scenario: ChatScenario) -> Transcript {
         ChatScenario::Turns | ChatScenario::TurnsOpen | ChatScenario::TurnsHover | ChatScenario::TurnsSheet => eight_turns(),
         ChatScenario::Long => pr_review(false),
         ChatScenario::Streaming | ChatScenario::StreamingNoScene => pr_review(true),
+        ChatScenario::Media(MediaFrame::Turn | MediaFrame::TurnFocus) => super::media_sample::transcript(),
+        ChatScenario::Media(_) => dark_mode(false),
         ChatScenario::Empty | ChatScenario::Loading => Transcript::new(SessionHead { id: NEW, title: None, started: None, folder: "~/src/jev-switch".into() }),
     }
 }
@@ -681,6 +697,7 @@ pub fn preview(scenario: ChatScenario) -> Preview {
         ChatScenario::AttachRefused => Preview::AttachRefused,
         ChatScenario::Rtl => Preview::Rtl,
         ChatScenario::StreamingNoScene => Preview::NoScene,
+        ChatScenario::Media(frame) => Preview::Media(frame),
         _ => Preview::Live,
     }
 }
@@ -767,12 +784,30 @@ pub struct DesignChat {
     no_route: bool,
     /// The long sessions list of "Many sessions".
     many: bool,
+    /// The worktree, rewind and fork frame, when one is drawn.
+    frame: Option<crate::application::worktree::Frame>,
 }
 
 impl DesignChat {
     /// The samples, drawing `scenario`.
     pub fn new(scenario: ChatScenario) -> Self {
-        Self { transcript: Rc::new(RefCell::new(Arc::new(transcript(scenario)))), preview: preview(scenario), folder: Rc::new(RefCell::new(PathBuf::from(SAMPLE_FOLDER))), archived: Rc::default(), pin: Rc::default(), asked: Rc::new(RefCell::new((scenario == ChatScenario::Question).then(linear_question))), limited: scenario == ChatScenario::Limit, no_route: scenario == ChatScenario::NoRoute, many: matches!(scenario, ChatScenario::ManySessions | ChatScenario::ManySessionsDrawer) }
+        Self { transcript: Rc::new(RefCell::new(Arc::new(transcript(scenario)))), preview: preview(scenario), folder: Rc::new(RefCell::new(PathBuf::from(SAMPLE_FOLDER))), archived: Rc::default(), pin: Rc::default(), asked: Rc::new(RefCell::new((scenario == ChatScenario::Question).then(linear_question))), limited: scenario == ChatScenario::Limit, no_route: scenario == ChatScenario::NoRoute, many: matches!(scenario, ChatScenario::ManySessions | ChatScenario::ManySessionsDrawer), frame: None }
+    }
+
+    /// The samples drawing one of the worktree, rewind, fork and reroute frames.
+    pub fn for_frame(frame: crate::application::worktree::Frame) -> Self {
+        let mut chat = Self::new(ChatScenario::Conversation);
+        *chat.transcript.borrow_mut() = Arc::new(super::fixture_worktree::transcript(frame));
+        chat.preview = Preview::Worktree(frame);
+        chat.frame = Some(frame);
+        chat
+    }
+
+    /// These samples over `transcript` (a frame whose conversation is not one of the scenarios').
+    #[must_use]
+    pub fn with_transcript(self, transcript: Transcript) -> Self {
+        *self.transcript.borrow_mut() = Arc::new(transcript);
+        self
     }
 
     fn change(&self, edit: impl FnOnce(&mut Transcript)) {
@@ -784,7 +819,11 @@ impl DesignChat {
 impl DesignChat {
     /// Every port, over these samples.
     pub fn ports(&self) -> ChatPorts {
+        let worktree = Rc::new(super::fixture_worktree::SampleWorktree::new(self.frame, Rc::clone(&self.transcript)));
         ChatPorts {
+            worktree: worktree.clone(),
+            worktree_actions: worktree.clone(),
+            rewind: worktree,
             preview: self.preview,
             folder: Rc::new(self.clone()),
             feed: Box::new(self.clone()),
@@ -796,6 +835,7 @@ impl DesignChat {
             room: Box::new(self.clone()),
             choices: Rc::new(self.clone()),
             drafts: Rc::new(super::drafts::MemoryDrafts::default()),
+            composing: super::composing_sample::SampleComposing::new(super::composing_sample::Context::Off, false).ports(),
         }
     }
 }

@@ -59,7 +59,7 @@ pub fn open<V: 'static>(
 ) -> Opened {
     let mut opened = Opened::default();
     match preview {
-        Preview::Live | Preview::Approval | Preview::AttachDropping | Preview::AttachSent | Preview::Question | Preview::NoScene | Preview::Pickers | Preview::Loading => {}
+        Preview::Worktree(_) | Preview::Media(_) | Preview::Live | Preview::Approval | Preview::AttachDropping | Preview::AttachSent | Preview::Question | Preview::NoScene | Preview::Pickers | Preview::Loading => {}
         Preview::SendError => {
             composer.update(cx, |c, cx| c.set_draft(SEND_ERROR_DRAFT, window, cx));
             opened.send_error = Some(SendError::AttachmentMoved);

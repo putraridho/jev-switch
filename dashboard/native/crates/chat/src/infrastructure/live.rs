@@ -11,11 +11,13 @@
 mod catalog;
 mod choices;
 mod clock;
+mod composing;
 mod drain;
 mod elicit;
 mod map;
 mod room;
 mod sessions;
+mod worktree;
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -38,7 +40,7 @@ use crate::application::ports::{
     Approve, Ask, ChatPorts, Changed, Choices, DraftStore, Standing, ConversationFeed, Decision, Draft, Preview, QuestionAnswer, Room, SendAnswer, SendError, Sender, Sessions, Stop,
     WorkingFolder,
 };
-use crate::domain::attachment::Source;
+use crate::domain::attachment::{Delivery, Source};
 use crate::domain::constellation::TurnShape;
 use crate::domain::outcomes::{Banner, NoRoute};
 use crate::domain::permission::Waiting;
@@ -76,6 +78,8 @@ pub struct LiveChat {
     home: Option<PathBuf>,
     /// The drafts of each session: in memory, or in the app's folder when `start` has one.
     drafts: Rc<dyn DraftStore>,
+    /// The session's own worktree, rewind and fork.
+    worktree: Rc<worktree::LiveWorktree>,
 }
 
 impl LiveChat {
@@ -115,7 +119,9 @@ impl LiveChat {
         let local: Arc<dyn LocalTime> = Arc::new(SystemLocalTime);
         let home_text = home.as_ref().map(|h| h.to_string_lossy().into_owned());
         let Feeds { snapshot, listing, listing_tx } = drain::start(runtime, service.clone(), home_text, Arc::clone(&local));
-        Self { service, runtime: runtime.clone(), seen: Rc::new(RefCell::new(snapshot)), listing: Rc::new(RefCell::new(listing)), listed: listing_tx, usage, local, home, drafts: Rc::new(MemoryDrafts::default()) }
+        let seen = Rc::new(RefCell::new(snapshot));
+        let worktree = worktree::LiveWorktree::start(service.clone(), runtime, Rc::clone(&seen), home.clone());
+        Self { service, runtime: runtime.clone(), seen, listing: Rc::new(RefCell::new(listing)), listed: listing_tx, usage, local, home, drafts: Rc::new(MemoryDrafts::default()), worktree }
     }
 
     /// Every port, over this service. Chat opens in no preview: this is the real thing.
@@ -132,6 +138,10 @@ impl LiveChat {
             room: Box::new(self.clone()),
             choices: Rc::new(self.clone()),
             drafts: Rc::clone(&self.drafts),
+            worktree: self.worktree.clone(),
+            worktree_actions: self.worktree.clone(),
+            rewind: Rc::new(worktree::RefusedRewind),
+            composing: composing::of(self),
         }
     }
 
@@ -162,13 +172,28 @@ impl ConversationFeed for LiveChat {
 impl Sender for LiveChat {
     /// Applies the composer's mode, Orchestrate switch and provider, then sends. The message
     /// is in the transcript (started, or queued behind a live turn) once the service takes it.
-    fn send(&self, _: SessionId, draft: Draft) -> SendAnswer {
+    fn send(&self, session: SessionId, draft: Draft) -> SendAnswer {
         let service = self.service.clone();
         let workspace = self.now().folder.to_string();
+        // The first send of a new session in a git folder makes its worktree first.
+        let start = self.worktree.before_send(&draft.text);
         let sent = self.runtime.spawn(async move {
+            if let Some(start) = start {
+                start.run(&service).await?;
+            }
             let mut paths = Vec::with_capacity(draft.attachments.len());
             for outgoing in &draft.attachments {
                 match &outgoing.source {
+                    // A file sent as a path (big, not readable, or a folder) is copied into the
+                    // session's folder first, off the runtime's async threads.
+                    Some(Source::File(path)) if outgoing.attachment.delivery == Delivery::Path => {
+                        let (service, from, key) = (service.clone(), path.to_string_lossy().into_owned(), session.0.to_string());
+                        let kept = tokio::task::spawn_blocking(move || service.keep_path(&key, &from)).await.map_err(|_| CommandError::Io)??;
+                        match kept {
+                            jev_chat_core::ipc::ChatAttachResult::Ready { attachment } => paths.push(attachment.path),
+                            jev_chat_core::ipc::ChatAttachResult::Refused { .. } => return Err(CommandError::InvalidArgument),
+                        }
+                    }
                     Some(Source::File(path)) => paths.push(path.to_string_lossy().into_owned()),
                     Some(Source::Reference(path)) => {
                         let path = Path::new(&**path);

@@ -5,15 +5,17 @@
 //! Pure: sizes and kinds come in as values ([`Probe`]); reading the disk happens behind
 //! [`Reader`], on a background thread, never here.
 //!
-//! The rule the design settles on (the "Attach · Tray" and "Attachments" frames): a refused
-//! attachment says what is wrong in its own chip and keeps the message from sending until it
-//! is removed ("remove to send"); nothing is dropped silently.
+//! The rule the design settles on ("Media & attachments"): any file attaches. How it travels
+//! is [`Delivery`]: images, text and PDFs up to the limit are read into the message; anything
+//! else, anything bigger and every folder is copied into the session's folder and sent as a
+//! path. Only a file that is gone or can't be opened (or the 11th) is refused; a refused file
+//! says why in its own chip, is left out of the message, and never blocks Send.
 
 use std::fmt;
 use std::sync::Arc;
 
-/// What the agents read, in the words the menu and the drop veil use.
-const READABLE: &str = "Images, text and code, PDFs";
+/// What is read into the message rather than sent as a path, in the drop veil's words.
+const READ_INTO_MESSAGE: &str = "images, text, code and PDFs are read";
 
 /// A size in bytes, shown the way Finder does (1 KB = 1,000 bytes): "840 B", "4 KB",
 /// "1.2 MB", "212 MB".
@@ -58,7 +60,7 @@ impl fmt::Display for Bytes {
 /// How much one message may carry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Limits {
-    /// The largest file: 20 MB.
+    /// The largest file read into the message: 20 MB. Bigger files are sent as a path.
     pub max_size: Bytes,
     /// Attachments in one message: 10.
     pub max_count: usize,
@@ -68,9 +70,14 @@ impl Limits {
     /// The design's limits: 20 MB a file, 10 at a time.
     pub const DEFAULT: Self = Self { max_size: Bytes::mb(20), max_count: 10 };
 
-    /// The drop veil's line: "Images, text and code, PDFs · up to 20 MB each · 10 at a time".
+    /// The drop veil's line: "Any file · 10 at a time · images, text, code and PDFs are read".
     pub fn describe(&self) -> String {
-        format!("{READABLE} · up to {} each · {} at a time", self.max_size, self.max_count)
+        format!("Any file · {} at a time · {READ_INTO_MESSAGE}", self.max_count)
+    }
+
+    /// The + menu's line for uploads: "Any file · up to 10 at a time".
+    pub fn upload_detail(&self) -> String {
+        format!("Any file · up to {} at a time", self.max_count)
     }
 }
 
@@ -96,9 +103,11 @@ pub enum Content {
     },
     /// A file in the working folder, pointed at by path: nothing is copied.
     Reference,
-    /// A folder (refused: it is referenced by path instead).
+    /// A folder: copied into the session's folder and sent as a path.
     Folder,
-    /// Something the agents can't read: video, binaries, archives.
+    /// A video (mp4, mov, webm, m4v): a poster frame in the chip, sent as a path.
+    Video,
+    /// Something else: audio, archives, design files, binaries.
     Other,
 }
 
@@ -109,6 +118,7 @@ impl Content {
         match extension(name).as_deref() {
             Some("png" | "jpg" | "jpeg" | "gif" | "webp") => Self::Image,
             Some("pdf") => Self::Pdf,
+            Some("mp4" | "mov" | "webm" | "m4v") => Self::Video,
             _ => Self::Text,
         }
     }
@@ -124,9 +134,30 @@ impl Content {
         }
     }
 
-    /// Whether the agents can read it at all.
+    /// Whether it can be read into the message (text of any kind, images, PDFs), size allowing.
     pub fn readable(self) -> bool {
-        !matches!(self, Self::Folder | Self::Other)
+        !matches!(self, Self::Folder | Self::Other | Self::Video)
+    }
+}
+
+/// How an attachment travels with the message.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Delivery {
+    /// Read into the message (images, text, code, PDFs up to the limit).
+    Read,
+    /// Copied into the session's folder and sent as a path the agent opens with its tools.
+    Path,
+}
+
+impl Delivery {
+    /// How a file of `content` and `size` travels: the one rule. Pastes are always read; a
+    /// reference points into the working folder and is never copied, so it reads as itself.
+    pub fn of(content: Content, size: Bytes, limits: &Limits) -> Self {
+        if content.readable() && size <= limits.max_size {
+            Self::Read
+        } else {
+            Self::Path
+        }
     }
 }
 
@@ -165,17 +196,6 @@ pub trait Reader: Send + Sync + 'static {
 /// Why an attachment can't be sent, said in its own chip.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Refusal {
-    /// Over the size limit.
-    TooLarge {
-        /// The file's size.
-        size: Bytes,
-        /// The limit it is over.
-        limit: Bytes,
-    },
-    /// A kind of file the agents can't read.
-    Unreadable,
-    /// A folder.
-    Folder,
     /// Past the count limit.
     TooMany {
         /// The limit.
@@ -188,12 +208,9 @@ pub enum Refusal {
 }
 
 impl Refusal {
-    /// The chip's second line: "212 MB · over 20 MB, remove to send".
+    /// The chip's second line: "Moved or deleted, remove to send".
     pub fn sentence(&self) -> String {
         match self {
-            Self::TooLarge { size, limit } => format!("{size} · over {limit}, remove to send"),
-            Self::Unreadable => "Can't read this kind of file, remove to send".to_owned(),
-            Self::Folder => "A folder · reference it by path instead".to_owned(),
             Self::TooMany { limit } => format!("Over {limit} at a time, remove to send"),
             Self::Gone => "Moved or deleted, remove to send".to_owned(),
             Self::Unopenable => "Couldn't open it, remove to send".to_owned(),
@@ -227,6 +244,8 @@ pub struct Attachment {
     pub content: Content,
     /// Its size, once known.
     pub size: Option<Bytes>,
+    /// How it travels (decided once it has been probed).
+    pub delivery: Delivery,
     /// Where it is on its way.
     pub state: State,
 }
@@ -237,7 +256,7 @@ impl Attachment {
     /// a thumbnail.
     pub fn tag(&self) -> Option<String> {
         match self.content {
-            Content::Image => None,
+            Content::Image | Content::Video => None,
             Content::Pasted { .. } => Some("¶".to_owned()),
             Content::Reference => Some("@".to_owned()),
             Content::Folder => Some("DIR".to_owned()),
@@ -259,7 +278,15 @@ impl Attachment {
             },
             (State::Ready, Content::Pasted { lines }) => lines_label(lines),
             (State::Ready, Content::Reference) => "In the working folder".to_owned(),
-            (State::Ready, _) => self.size.map(|s| s.to_string()).unwrap_or_default(),
+            (State::Ready, Content::Folder) => "Folder · sent as a path".to_owned(),
+            (State::Ready, _) => {
+                let size = self.size.map(|s| s.to_string()).unwrap_or_default();
+                if self.delivery == Delivery::Path {
+                    format!("{size} · sent as a path")
+                } else {
+                    size
+                }
+            }
         }
     }
 
@@ -269,6 +296,11 @@ impl Attachment {
             Some(size) => format!("{} · {size}", self.name),
             None => self.name.to_string(),
         }
+    }
+
+    /// Whether it is an image or a video: drawn as a picture, not a tag.
+    pub fn picture(&self) -> bool {
+        matches!(self.content, Content::Image | Content::Video)
     }
 
     /// Whether it is refused.
@@ -290,16 +322,6 @@ fn lines_label(lines: u32) -> String {
 fn extension(name: &str) -> Option<String> {
     let (stem, ext) = name.rsplit_once('.')?;
     (!stem.is_empty() && !ext.is_empty()).then(|| ext.to_ascii_lowercase())
-}
-
-/// The refusal a probed file earns against `limits`, if any.
-pub fn refusal(content: Content, size: Bytes, limits: &Limits) -> Option<Refusal> {
-    match content {
-        Content::Folder => Some(Refusal::Folder),
-        _ if size > limits.max_size => Some(Refusal::TooLarge { size, limit: limits.max_size }),
-        c if !c.readable() => Some(Refusal::Unreadable),
-        _ => None,
-    }
 }
 
 /// The attachments waiting in the composer: the aggregate that numbers them, applies the
@@ -380,7 +402,8 @@ impl Tray {
             Ok(probe) => {
                 item.content = Content::of(&item.name, &probe);
                 item.size = (!probe.folder).then_some(probe.size);
-                item.state = refusal(item.content, probe.size, &limits).map_or(State::Ready, State::Refused);
+                item.delivery = Delivery::of(item.content, probe.size, &limits);
+                item.state = State::Ready;
             }
             Err(error) => {
                 item.state = State::Refused(match error {
@@ -415,9 +438,21 @@ impl Tray {
         removed
     }
 
-    /// Whether anything in the tray keeps the message from sending (a refused attachment).
-    pub fn blocks_send(&self) -> bool {
-        self.items.iter().any(Attachment::refused)
+    /// Attachments that will be left out of the message (refused).
+    pub fn left_out(&self) -> usize {
+        self.items.iter().filter(|a| a.refused()).count()
+    }
+
+    /// The line under the tray when something is refused: "2 files can't be sent and will be
+    /// left out. Send still works with the rest."
+    pub fn left_out_line(&self) -> Option<String> {
+        let refused = self.left_out();
+        (refused > 0).then(|| super::outcomes::refusals(refused, self.sendable()))
+    }
+
+    /// What can go: the attachments that are not refused.
+    fn sendable(&self) -> usize {
+        self.items.iter().filter(|a| !a.refused()).count()
     }
 
     /// Whether anything is still being read.
@@ -425,10 +460,10 @@ impl Tray {
         self.items.iter().any(|a| a.state == State::Reading)
     }
 
-    /// Whether the message may go now: nothing refused, nothing still reading, and something
-    /// to send (a draft or an attachment).
+    /// Whether the message may go now: nothing still reading, and something to send (a draft
+    /// or an attachment that is not refused). Refused files never block it.
     pub fn can_send(&self, has_draft: bool) -> bool {
-        !self.blocks_send() && !self.reading() && (has_draft || !self.is_empty())
+        !self.reading() && (has_draft || self.sendable() > 0)
     }
 
     /// Whether an image is on its way in.
@@ -442,16 +477,16 @@ impl Tray {
         (self.has_image() && !image_readers.is_empty()).then(|| format!("Images narrow Auto to {}", image_readers.join(", ")))
     }
 
-    /// Empties the tray into the message being sent, when it may be sent. The tray is left
-    /// as it was otherwise.
+    /// Empties the tray into the message being sent, when it may be sent: the refused files
+    /// are left out (and dropped with the tray). The tray is left as it was otherwise.
     pub fn take_for_send(&mut self, has_draft: bool) -> Option<Vec<Attachment>> {
-        self.can_send(has_draft).then(|| std::mem::take(&mut self.items))
+        self.can_send(has_draft).then(|| std::mem::take(&mut self.items).into_iter().filter(|a| !a.refused()).collect())
     }
 
     fn push(&mut self, name: Arc<str>, content: Content, size: Option<Bytes>, state: State) -> AttachmentId {
         let id = AttachmentId(self.next);
         self.next = self.next.wrapping_add(1);
-        self.items.push(Attachment { id, name, content, size, state });
+        self.items.push(Attachment { id, name, content, size, delivery: Delivery::Read, state });
         id
     }
 
@@ -556,7 +591,7 @@ impl MenuChoice {
     /// The row's second line.
     pub fn detail(self, limits: &Limits) -> String {
         match self {
-            Self::Upload => format!("{READABLE} · up to {}", limits.max_size),
+            Self::Upload => limits.upload_detail(),
             Self::Reference => "Points the agent at it; nothing is copied".to_owned(),
             Self::Paste => "From the clipboard, straight into the tray".to_owned(),
         }
@@ -607,8 +642,8 @@ mod tests {
 
     #[test]
     fn limits_say_what_a_message_takes() {
-        assert_eq!(Limits::DEFAULT.describe(), "Images, text and code, PDFs · up to 20 MB each · 10 at a time");
-        assert_eq!(MenuChoice::Upload.detail(&Limits::DEFAULT), "Images, text and code, PDFs · up to 20 MB");
+        assert_eq!(Limits::DEFAULT.describe(), "Any file · 10 at a time · images, text, code and PDFs are read");
+        assert_eq!(MenuChoice::Upload.detail(&Limits::DEFAULT), "Any file · up to 10 at a time");
         assert_eq!(MenuChoice::Reference.title("jev-switch"), "Reference a file in jev-switch…");
         assert_eq!(MenuChoice::Upload.key(true), "⌘U");
         assert_eq!(MenuChoice::Paste.key(false), "Ctrl V");
@@ -626,14 +661,15 @@ mod tests {
     }
 
     #[test]
-    fn refusals_check_folder_then_size_then_kind() {
+    fn delivery_is_one_function_of_content_and_size() {
         let l = Limits::DEFAULT;
-        assert_eq!(refusal(Content::Folder, Bytes(0), &l), Some(Refusal::Folder));
-        assert_eq!(refusal(Content::Other, Bytes::mb(212), &l), Some(Refusal::TooLarge { size: Bytes::mb(212), limit: Bytes::mb(20) }));
-        assert_eq!(refusal(Content::Other, Bytes(10), &l), Some(Refusal::Unreadable));
-        assert_eq!(refusal(Content::Text, Bytes::mb(20), &l), None);
-        assert_eq!(Refusal::TooLarge { size: Bytes::mb(212), limit: Bytes::mb(20) }.sentence(), "212 MB · over 20 MB, remove to send");
-        assert_eq!(Refusal::Folder.sentence(), "A folder · reference it by path instead");
+        assert_eq!(Delivery::of(Content::Text, Bytes::mb(20), &l), Delivery::Read);
+        assert_eq!(Delivery::of(Content::Pdf, Bytes::mb(21), &l), Delivery::Path);
+        assert_eq!(Delivery::of(Content::Image, Bytes::mb(212), &l), Delivery::Path);
+        assert_eq!(Delivery::of(Content::Video, Bytes(10), &l), Delivery::Path);
+        assert_eq!(Delivery::of(Content::Other, Bytes(10), &l), Delivery::Path);
+        assert_eq!(Delivery::of(Content::Folder, Bytes(0), &l), Delivery::Path);
+        assert_eq!(Content::guess("clip.MOV"), Content::Video);
     }
 
     #[test]
@@ -653,23 +689,43 @@ mod tests {
     }
 
     #[test]
-    fn a_refusal_blocks_sending_until_removed() {
+    fn a_big_file_is_sent_as_a_path() {
         let mut tray = Tray::default();
         let ok = tray.begin("theme-tokens.css");
         let big = tray.begin("screen-recording.mov");
+        let dir = tray.begin("build");
         tray.probed(ok, Ok(file(4_000)));
         tray.probed(big, Ok(Probe { text: false, ..file(212_000_000) }));
-        let item = &tray.items()[1];
-        assert_eq!(item.tag().as_deref(), Some("MOV"));
-        assert_eq!(item.meta(), "212 MB · over 20 MB, remove to send");
-        assert!(tray.blocks_send());
-        assert_eq!(tray.take_for_send(true), None);
-        assert_eq!(tray.items().len(), 2, "a refused send leaves the tray alone");
-        assert!(tray.remove(big));
-        assert!(!tray.remove(big));
-        let sent = tray.take_for_send(true).unwrap_or_default();
+        tray.probed(dir, Ok(Probe { folder: true, ..file(0) }));
+        assert_eq!(tray.items()[1].meta(), "212 MB · sent as a path");
+        assert_eq!(tray.items()[1].tag(), None, "a video shows its picture");
+        assert_eq!(tray.items()[2].meta(), "Folder · sent as a path");
+        assert!(tray.left_out_line().is_none());
+        assert_eq!(tray.take_for_send(true).unwrap_or_default().len(), 3);
+    }
+
+    #[test]
+    fn refused_files_are_left_out_and_never_block() {
+        let mut tray = Tray::default();
+        let ok = tray.begin("a.txt");
+        let a = tray.begin("gone.txt");
+        let b = tray.begin("locked.txt");
+        tray.probed(ok, Ok(file(3)));
+        tray.probed(a, Err(ReadError::Missing));
+        assert!(tray.reading());
+        tray.probed(b, Err(ReadError::Unopenable));
+        assert!(tray.can_send(false));
+        assert_eq!(tray.left_out_line().as_deref(), Some("2 files can't be sent and will be left out. Send still works with the rest."));
+        let sent = tray.take_for_send(false).unwrap_or_default();
         assert_eq!(sent.len(), 1);
         assert!(tray.is_empty());
+        let mut only = Tray::default();
+        let x = only.begin("x");
+        only.probed(x, Err(ReadError::Missing));
+        assert_eq!(only.left_out_line().as_deref(), Some("1 file can't be sent and will be left out. Send still works with your message."));
+        assert!(!only.can_send(false), "nothing to send");
+        assert!(only.can_send(true));
+        assert!(only.remove(x));
     }
 
     #[test]
@@ -711,7 +767,7 @@ mod tests {
         assert_eq!((items[0].tag().as_deref(), items[0].meta().as_str()), (Some("¶"), "84 lines"));
         assert_eq!(items[1].meta(), "1 line");
         assert_eq!(items[2].tag().as_deref(), Some("@"));
-        let shot = Attachment { id: AttachmentId(9), name: Arc::from("settings-dark.png"), content: Content::Image, size: Some(Bytes(1_200_000)), state: State::Ready };
+        let shot = Attachment { id: AttachmentId(9), name: Arc::from("settings-dark.png"), content: Content::Image, size: Some(Bytes(1_200_000)), delivery: Delivery::Read, state: State::Ready };
         assert_eq!(shot.caption(), "settings-dark.png · 1.2 MB");
         assert_eq!(shot.tag(), None);
     }
@@ -722,7 +778,7 @@ mod tests {
         assert_eq!(tray.routing_note(&["Claude"]), None);
         let id = tray.begin("settings-dark.png");
         assert_eq!(tray.routing_note(&["Claude", "Codex", "Antigravity"]).as_deref(), Some("Images narrow Auto to Claude, Codex, Antigravity"));
-        tray.probed(id, Ok(Probe { size: Bytes::mb(30), folder: false, text: false }));
+        tray.probed(id, Err(ReadError::Missing));
         assert_eq!(tray.routing_note(&["Claude"]), None, "a refused image narrows nothing");
     }
 
@@ -734,7 +790,7 @@ mod tests {
 
     #[test]
     fn tags_fall_back_sensibly() {
-        let mk = |name: &str, content| Attachment { id: AttachmentId(0), name: Arc::from(name), content, size: None, state: State::Ready };
+        let mk = |name: &str, content| Attachment { id: AttachmentId(0), name: Arc::from(name), content, size: None, delivery: Delivery::Read, state: State::Ready };
         assert_eq!(mk("Makefile", Content::Text).tag().as_deref(), Some("TXT"));
         assert_eq!(mk("blob", Content::Other).tag().as_deref(), Some("FILE"));
         assert_eq!(mk("archive.tar.gz", Content::Other).tag().as_deref(), Some("GZ"));

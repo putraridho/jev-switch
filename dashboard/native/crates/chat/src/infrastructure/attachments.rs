@@ -48,7 +48,7 @@ pub fn looks_like_text(head: &[u8]) -> bool {
 }
 
 /// The tray the "Attachments" frames draw: a screenshot, a stylesheet, a PDF still being read
-/// and a recording over the size limit.
+/// and a recording sent as a path.
 pub fn sample_tray() -> Tray {
     tray_of(false)
 }
@@ -75,7 +75,7 @@ fn tray_of(pasted: bool) -> Tray {
     tray
 }
 
-/// The tray of "Attachment errors": a recording over the size limit, a screenshot that was
+/// The tray of "Attachment errors": a recording sent as a path. a screenshot that was
 /// moved, a file that cannot be opened and a log that is fine.
 pub fn sample_tray_refused() -> Tray {
     let mut tray = Tray::new(Limits::DEFAULT);
@@ -113,7 +113,7 @@ mod tests {
     fn the_samples_match_the_frames() {
         let tray = sample_tray();
         let metas: Vec<_> = tray.items().iter().map(Attachment::meta).collect();
-        assert_eq!(metas, ["1.2 MB", "4 KB", "Reading · 2.4 MB", "212 MB · over 20 MB, remove to send"]);
+        assert_eq!(metas, ["1.2 MB", "4 KB", "Reading · 2.4 MB", "212 MB · sent as a path"]);
         assert_eq!(tray.routing_note(&IMAGE_READERS).as_deref(), Some("Images narrow Auto to Claude, Codex, Antigravity"));
         let sent: Vec<_> = sample_sent().iter().map(|a| a.name.to_string()).collect();
         assert_eq!(sent, ["settings-dark.png", "theme-tokens.css", "Pasted text"]);

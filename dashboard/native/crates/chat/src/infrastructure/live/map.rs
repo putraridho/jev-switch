@@ -90,6 +90,9 @@ pub struct Snapshot {
     pub standing: Standing,
     /// The providers, their models and the pin, for the picker.
     pub catalog: Catalog,
+    /// What the last answered turn's request held, in tokens (its input and what it read from
+    /// the cache); `None` until a turn reports it.
+    pub context: Option<u64>,
 }
 
 /// The first line of `text`, cut to `max` characters with an ellipsis.
@@ -287,6 +290,7 @@ pub fn snapshot(state: &ChatSessionState, stamps: &Stamps, now: Instant, home: O
         busy: state.busy,
         standing: catalog::standing(state.mode, &state.pin, state.orchestrate),
         catalog: catalog::catalog(&state.pin, &state.providers, &state.models),
+        context: state.messages.iter().rev().filter(|m| m.role == ChatRole::Assistant).find_map(|m| m.usage.as_ref()).map(|u| u.input_tokens.saturating_add(u.cache_read_tokens)),
     }
 }
 

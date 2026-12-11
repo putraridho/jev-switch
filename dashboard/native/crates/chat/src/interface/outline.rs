@@ -25,6 +25,10 @@ use crate::domain::outline::{Entry, Outline, Status, CARD_MAX_SHARE, CARD_SCROLL
 pub enum OutlineEvent {
     /// Scroll the transcript to turn `n` (from 0).
     Jump(usize),
+    /// Rewind the chat to before turn `n` (from 0): Z on the focused row.
+    Rewind(usize),
+    /// Fork a session from before turn `n`: F on the focused row.
+    Fork(usize),
     /// The card or sheet closed itself (Esc): focus goes back to the transcript.
     Closed,
 }
@@ -84,7 +88,7 @@ impl Moving {
 }
 
 /// One row of the card.
-fn row(entry: &Entry, current: bool, hovered: bool, sheet: bool, t: &Waffle) -> gpui::Stateful<Div> {
+fn row(entry: &Entry, current: bool, hovered: bool, sheet: bool, acts: Option<&Acts>, t: &Waffle) -> gpui::Stateful<Div> {
     let at = entry.number - 1;
     let state = entry.status;
     let trailing = div()
@@ -121,14 +125,33 @@ fn row(entry: &Entry, current: bool, hovered: bool, sheet: bool, t: &Waffle) -> 
                 .when(current, |d| d.font_weight(FontWeight::MEDIUM))
                 .child(SharedString::from(entry.title.to_string())),
         )
-        .child(trailing)
+        .child(match acts.filter(|_| hovered) {
+            Some(acts) => div().flex().flex_none().gap(px(10.0)).text_size(px(12.0)).whitespace_nowrap().child(acts.word("Rewind", &acts.rewind, t)).child(acts.word("Fork", &acts.fork, t)),
+            None => trailing,
+        })
         // The current row's 2 px ink bar, as in the Sessions list.
         .when(current, |r| r.relative().child(div().absolute().left_0().top_0().bottom_0().w(px(2.0)).bg(t.ink)))
 }
 
-/// The card's keys footer: "[ ] previous, next turn" and "↵ jump".
-fn footer(t: &Waffle) -> Div {
-    let key = |keys: &'static str, what: &'static str| div().flex().gap(px(4.0)).child(div().font_family(face::MONO).text_color(t.muted).child(keys)).child(what);
+/// The keys a row offers while rewinding is possible: "Rewind Z", "Fork F".
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Acts {
+    /// The key for "Rewind to here".
+    pub rewind: SharedString,
+    /// The key for "Fork from here".
+    pub fork: SharedString,
+}
+
+impl Acts {
+    fn word(&self, what: &'static str, key: &SharedString, t: &Waffle) -> Div {
+        div().flex().gap(px(4.0)).child(what).child(div().font_family(face::MONO).text_size(px(11.0)).text_color(t.faint).child(key.clone()))
+    }
+}
+
+/// The card's keys footer: "[ ] previous, next turn" and "↵ jump", or with rewinding "↵ jump",
+/// "Z rewind to here" and "F fork from here".
+fn footer(acts: Option<&Acts>, t: &Waffle) -> Div {
+    let key = |keys: SharedString, what: &'static str| div().flex().gap(px(4.0)).child(div().font_family(face::MONO).text_color(t.muted).child(keys)).child(what);
     div()
         .flex()
         .flex_none()
@@ -141,8 +164,10 @@ fn footer(t: &Waffle) -> Div {
         .border_color(t.rule)
         .text_size(px(12.0))
         .text_color(t.faint)
-        .child(key("[ ]", "previous, next turn"))
-        .child(key("↵", "jump"))
+        .when(acts.is_none(), |f| f.child(key("[ ]".into(), "previous, next turn")))
+        .child(key("↵".into(), "jump"))
+        .children(acts.map(|acts| key(acts.rewind.clone(), "rewind to here")))
+        .children(acts.map(|acts| key(acts.fork.clone(), "fork from here")))
 }
 
 /// The sheet under the top bar (medium and compact): a scrim from `top` down and the list in a
@@ -199,6 +224,8 @@ pub struct OutlineView {
     reveal: bool,
     /// The turn that was current before the last move, and when the tick's length began to change.
     moved: Option<(usize, Instant)>,
+    /// The keys for rewinding and forking from a row, when the session can.
+    acts: Option<Acts>,
 }
 
 impl EventEmitter<OutlineEvent> for OutlineView {}
@@ -212,7 +239,7 @@ impl Focusable for OutlineView {
 impl OutlineView {
     /// An outline with no turns yet, drawn in `mode`'s tokens (else the system's).
     pub fn new(mode: Option<Mode>, presentation: Presentation, cx: &mut Context<Self>) -> Self {
-        Self { outline: None, current: 0, mode, presentation, open: presentation == Presentation::Sheet, held: None, cursor: 0, by_keys: false, dismissed: false, epoch: 0, focus: cx.focus_handle(), scroll: ScrollHandle::new(), reveal: true, moved: None }
+        Self { outline: None, current: 0, mode, presentation, open: presentation == Presentation::Sheet, held: None, cursor: 0, by_keys: false, dismissed: false, epoch: 0, focus: cx.focus_handle(), scroll: ScrollHandle::new(), reveal: true, moved: None, acts: None }
     }
 
     /// The turns and the current one; the view repaints only when they changed.
@@ -230,6 +257,19 @@ impl OutlineView {
             self.current = current;
             cx.notify();
         }
+    }
+
+    /// Shows "Rewind" and "Fork" with their keys on the focused row (or hides them with `None`).
+    pub fn set_acts(&mut self, acts: Option<Acts>, cx: &mut Context<Self>) {
+        if self.acts != acts {
+            self.acts = acts;
+            cx.notify();
+        }
+    }
+
+    /// The turn the keys are on while the card holds focus.
+    pub fn focused_turn(&self, window: &Window) -> Option<usize> {
+        (self.open && self.focus.is_focused(window)).then_some(self.cursor)
     }
 
     /// Whether there is anything to show (three turns or more).
@@ -307,7 +347,7 @@ impl OutlineView {
         let sheet = self.presentation == Presentation::Sheet;
         let scrolls = outline.len() > CARD_SCROLLS_OVER;
         let rows = outline.entries().iter().enumerate().map(|(at, entry)| {
-            row(entry, at == self.current, self.held == Some(at), sheet, t).on_click(cx.listener(move |_, _, _, cx| cx.emit(OutlineEvent::Jump(at))))
+            row(entry, at == self.current, self.held == Some(at), sheet, self.acts.as_ref(), t).on_click(cx.listener(move |_, _, _, cx| cx.emit(OutlineEvent::Jump(at))))
         });
         let head = div()
             .flex()
@@ -330,7 +370,7 @@ impl OutlineView {
             .p(px(6.0))
             .child(head)
             .child(list)
-            .when(!sheet, |card| card.child(footer(t)));
+            .when(!sheet, |card| card.child(footer(self.acts.as_ref(), t)));
         if sheet {
             return card.w_full().into_any_element();
         }
@@ -338,9 +378,8 @@ impl OutlineView {
             .max_h(gpui::relative(CARD_MAX_SHARE))
             .bg(t.paper)
             .border_w(1.0)
-            .border_color(t.rule)
+            .border_color(t.faint)
             .rounded(px(8.0))
-            .shadow(t.card_shadow())
             .occlude()
             .on_hover(cx.listener(|view, hovered: &bool, _, cx| {
                 if *hovered {

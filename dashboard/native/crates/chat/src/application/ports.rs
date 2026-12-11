@@ -328,6 +328,10 @@ pub enum Preview {
     Loading,
     /// The last message could not be sent: the alert over the box, the message back in it.
     SendError,
+    /// One of the worktree, rewind and fork frames.
+    Worktree(super::worktree::Frame),
+    /// One of the "Media & attachments" frames.
+    Media(super::media::MediaFrame),
 }
 
 /// The message you were typing in each session, kept for when you come back to it.
@@ -364,4 +368,12 @@ pub struct ChatPorts {
     pub choices: Rc<dyn Choices>,
     /// The drafts of each session.
     pub drafts: Rc<dyn DraftStore>,
+    /// What the composer's menus and the context meter read.
+    pub composing: super::composing::Composing,
+    /// The open session's worktree, as the Branch block shows it.
+    pub worktree: Rc<dyn super::worktree::WorktreeHome>,
+    /// What the Branch block's buttons do to git.
+    pub worktree_actions: Rc<dyn super::worktree::WorktreeActions>,
+    /// Rewind, undo and fork.
+    pub rewind: Rc<dyn super::worktree::Rewind>,
 }

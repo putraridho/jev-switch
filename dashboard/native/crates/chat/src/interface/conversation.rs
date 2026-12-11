@@ -16,10 +16,14 @@ use waffle::px;
 use waffle::text::{line_counts, serif, tracked};
 use waffle::{face, root_font, Waffle};
 
+use super::media_row::{self, MediaCtx};
 use super::notices;
+use super::reroute::{self, NoteModel, OnOffer};
+use super::rewinding::{self, Marks, OnTurn};
 use super::rich::{self, RichModel, RichSizes};
 use crate::domain::rich::{direction_of, Direction, Document};
 use crate::domain::layout::{ChatLayout, GUTTER};
+use crate::domain::media::Item;
 use crate::domain::outcomes::{self, NoRoute, StatusLine};
 use crate::domain::thoughts::Unfolded;
 use crate::domain::transcript::{elapsed, Message, Outcome, PlanShare, Reply, ReplyState, Step, Tone, Transcript, TurnId};
@@ -110,7 +114,7 @@ impl Inline {
     }
 
     /// The text drawn in `color`, bold runs at `bold`.
-    fn styled(&self, color: Hsla, t: &Waffle) -> StyledText {
+    pub(super) fn styled(&self, color: Hsla, t: &Waffle) -> StyledText {
         let runs = self
             .runs
             .iter()
@@ -178,6 +182,8 @@ pub enum StepModel {
     },
     /// A note among the steps: "■ Claude hit its 5-hour limit mid-turn · back at 4:10 PM".
     Note(SharedString),
+    /// A reroute: "↷ Codex's sandbox has no network here, so Claude took the turn."
+    Reroute(NoteModel),
     /// A command on the chip.
     Shell {
         /// The command.
@@ -214,6 +220,10 @@ pub struct ReplyModel {
     pub status: Option<StatusLine>,
     /// The card drawn in place of the reply when no provider could take the turn.
     pub card: Option<NoRoute>,
+    /// The way forward under an answer that stands after a reroute.
+    pub offer: Option<crate::domain::reroute::Offer>,
+    /// The pictures and videos the reply mentions, drawn after its text.
+    pub media: Rc<[Item]>,
 }
 
 /// One turn, worded.
@@ -230,6 +240,8 @@ pub struct TurnModel {
     pub at: SharedString,
     /// The reply.
     pub reply: Option<ReplyModel>,
+    /// The files the message carries, drawn under its text.
+    pub sent: Rc<[Item]>,
 }
 
 /// The streaming row under a live turn: "Thinking", the latest thought, the time.
@@ -259,6 +271,16 @@ pub enum Row {
     Thinking,
     /// The welcome.
     Welcome,
+    /// The rewind point before turn `n`.
+    Cut(usize),
+    /// What a rewind left: the dashed row.
+    Rewound,
+    /// What an undo left.
+    Undone,
+    /// The note at the start of a fork.
+    Forked,
+    /// The divider a compacting left after the last turn.
+    Compacted,
 }
 
 /// What the conversation draws, built once per change of the transcript or the layout.
@@ -270,6 +292,8 @@ pub struct ConversationModel {
     pub thinking: Option<ThinkingModel>,
     /// The welcome, when there are no turns.
     pub welcome: Option<WelcomeModel>,
+    /// The last compacting and whether it can still be undone: its divider stands after the turns.
+    pub compacted: Option<(crate::domain::context::Compacted, bool)>,
 }
 
 impl ConversationModel {
@@ -278,6 +302,7 @@ impl ConversationModel {
     /// for the newest turn when no provider could take it.
     pub fn build(transcript: &Transcript, narrow: bool, h24: bool, ready: &[&str], no_route: Option<&NoRoute>) -> Self {
         let newest = transcript.turns().len().saturating_sub(1);
+        let folder = media_row::working_folder(&transcript.head().folder);
         let turns = transcript
             .turns()
             .iter()
@@ -287,7 +312,8 @@ impl ConversationModel {
                 ask: ask(&turn.ask),
                 ask_rtl: (direction_of(&turn.ask.text) == Direction::Rtl).then(|| RichModel::new(&Document::parse(&turn.ask.text))),
                 at: turn.ask.at.label(h24).into(),
-                reply: turn.reply.as_ref().map(|reply| reply_model(reply, narrow, h24, ready, no_route.filter(|_| n == newest))),
+                reply: turn.reply.as_ref().map(|reply| ReplyModel { media: media_row::reply_items(&reply.body, &folder), ..reply_model(reply, narrow, h24, ready, no_route.filter(|_| n == newest)) }),
+                sent: Rc::from(Vec::new()),
             })
             .collect();
         let thinking = transcript.live().and_then(|turn| turn.reply.as_ref()).and_then(|reply| match &reply.state {
@@ -300,23 +326,46 @@ impl ConversationModel {
             ReplyState::Done(_) => None,
         });
         let welcome = transcript.is_empty().then(|| WelcomeModel { line: welcome::line(ready).into() });
-        Self { turns, thinking, welcome }
+        Self { turns, thinking, welcome, compacted: None }
     }
 
     /// The list's rows, top to bottom.
     pub fn rows(&self) -> Vec<Row> {
+        self.rows_with(&Marks::default())
+    }
+
+    /// The rows with what rewind, undo and fork add between the turns.
+    pub fn rows_with(&self, marks: &Marks) -> Vec<Row> {
         if self.welcome.is_some() {
             return vec![Row::Welcome];
         }
-        let mut rows = Vec::with_capacity(self.turns.len() * 2 + 1);
+        let mut rows = Vec::with_capacity(self.turns.len() * 2 + 4);
+        if marks.notes.forked.is_some() {
+            // The note stands at the end of the copied turns, as the design draws it.
+        }
         for (n, turn) in self.turns.iter().enumerate() {
+            if marks.cut.as_ref().is_some_and(|(at, _)| *at == n) {
+                rows.push(Row::Cut(n));
+            }
             rows.push(Row::Ask(n));
             if turn.reply.is_some() {
                 rows.push(Row::Reply(n));
             }
         }
+        if self.compacted.is_some() {
+            rows.push(Row::Compacted);
+        }
         if self.thinking.is_some() {
             rows.push(Row::Thinking);
+        }
+        if marks.notes.undone.is_some() {
+            rows.push(Row::Undone);
+        }
+        if marks.notes.rewound.is_some() {
+            rows.push(Row::Rewound);
+        }
+        if marks.notes.forked.is_some() {
+            rows.push(Row::Forked);
         }
         rows
     }
@@ -375,6 +424,7 @@ fn reply_model(reply: &Reply, narrow: bool, h24: bool, ready: &[&str], no_route:
                 lines: None,
             },
             Step::Failover { note, .. } => StepModel::Note(note.to_string().into()),
+            Step::Reroute(reroute) => StepModel::Reroute(NoteModel::of(reroute)),
             Step::Run(command) => StepModel::Shell { line: command.line.to_string().into(), status: command.status(narrow).into(), tone: command.tone() },
         })
         .collect();
@@ -384,7 +434,15 @@ fn reply_model(reply: &Reply, narrow: bool, h24: bool, ready: &[&str], no_route:
         ReplyState::Done(outcome) => {
             let link = outcome.thoughts_link(false).zip(outcome.thoughts_link(true)).map(|(folded, open)| (folded.into(), open.into()));
             let earlier: Vec<&PlanShare> = reply.steps.iter().filter_map(|step| if let Step::Failover { spent, .. } = step { Some(spent) } else { None }).collect();
-            (outcome.closing_after(&earlier).map(|line| (line.into(), link)), Some(outcome.clone()))
+            let split = reply.steps.iter().find_map(|step| match (step, outcome) {
+                (Step::Reroute(reroute), Outcome::Answered { worked, .. }) => reroute.split(*worked),
+                _ => None,
+            });
+            let closing = outcome.closing_after(&earlier).map(|line| match (&split, line.find(" · ")) {
+                (Some(split), Some(at)) => format!("{} · {split}{}", &line[..at], &line[at..]),
+                _ => line,
+            });
+            (closing.map(|line| (line.into(), link)), Some(outcome.clone()))
         }
         ReplyState::Streaming { .. } => (None, None),
     };
@@ -396,12 +454,17 @@ fn reply_model(reply: &Reply, narrow: bool, h24: bool, ready: &[&str], no_route:
         model: model.into(),
         at: at.into(),
         steps,
-        body: RichModel::new(&Document::parse(&reply.body)),
+        body: RichModel::new(&Document::parse(&crate::domain::media::without_media_lines(&reply.body))),
         closing,
         thoughts: reply.thoughts.iter().map(|thought| SharedString::from(thought.to_string())).collect(),
         outcome,
         status: outcomes::status_of(reply, ready).filter(|_| !card),
         card: card.then(|| no_route.cloned()).flatten(),
+        offer: reply.steps.iter().find_map(|step| match step {
+            Step::Reroute(reroute) if reroute.first_answer_stands() => reroute.offer.clone(),
+            _ => None,
+        }),
+        media: Rc::from(Vec::new()),
     }
 }
 
@@ -423,11 +486,14 @@ fn body(layout: &ChatLayout) -> Div {
 
 /// Your message: on the chip, r 8; "You" and the time in the gutter (14/600, 12 faint), or
 /// above the text (13/600 and the time flush right).
-fn you(turn: &TurnModel, layout: &ChatLayout, window: &Window, t: &Waffle) -> Div {
+fn you(turn: &TurnModel, view: &View, layout: &ChatLayout, window: &Window, t: &Waffle) -> Div {
     let text = match &turn.ask_rtl {
         Some(rich) => rich::column(&SharedString::from(format!("ask-{}", turn.id.0)), rich, RichSizes::of(layout), window, t).flex_1().min_w_0(),
         None => body(layout).flex_1().min_w_0().child(turn.ask.styled(t.ink, t)),
     };
+    // The files the message carries sit under its text.
+    let sent = media_row::sent_row(&turn.sent, &view.media, &SharedString::from(format!("sent-{}", turn.id.0)), t);
+    let text = if sent.is_some() { div().flex_1().min_w_0().flex().flex_col().gap(px(12.0)).child(text).children(sent) } else { text };
     let card = div().bg(t.chip).rounded(px(8.0));
     if layout.gutter() {
         card.flex().py(px(14.0)).px(px(16.0))
@@ -450,7 +516,7 @@ fn you(turn: &TurnModel, layout: &ChatLayout, window: &Window, t: &Waffle) -> Di
 
 /// A step row: "→", the verb (600, 44 wide), the detail (cut with "…"), the meta faint, the
 /// status flush right. 13/22, gap 10.
-fn step_row(step: &StepModel, layout: &ChatLayout, t: &Waffle) -> Div {
+fn step_row(step: &StepModel, turn: TurnId, view: &View, layout: &ChatLayout, t: &Waffle) -> Div {
     match step {
         StepModel::Row { verb, detail, path, meta, status, lines } => {
             let detail_el = if *path {
@@ -474,6 +540,7 @@ fn step_row(step: &StepModel, layout: &ChatLayout, t: &Waffle) -> Div {
                 }))
         }
         StepModel::Note(text) => notices::note_row(text.clone(), outcomes::Tone::Fail, t),
+        StepModel::Reroute(note) => reroute::note_row(note, turn, view.asides.is_open(turn), Rc::clone(&view.on_aside), t),
         StepModel::Shell { line, status, tone } => {
             let wait = *tone == Tone::Wait;
             div().flex().items_baseline().gap(px(10.0)).mt(px(4.0)).py(px(7.0)).px(px(12.0)).rounded(px(6.0)).bg(t.chip)
@@ -501,7 +568,24 @@ pub struct View {
     pub unfolded: Rc<Unfolded>,
     /// A thoughts link was pressed.
     pub on_thoughts: OnThoughts,
+    /// The turns whose reroute note is open.
+    pub asides: Rc<Unfolded>,
+    /// A reroute note was pressed.
+    pub on_aside: OnThoughts,
+    /// The way forward under a rerouted answer was pressed.
+    pub on_offer: OnOffer,
+    /// A control in the transcript was pressed.
+    pub on_turn: OnTurn,
+    /// What rewind, undo and fork add to the turns.
+    pub marks: Rc<Marks>,
+    /// "Read the summary" or "Undo" on the compacting divider was pressed.
+    pub on_compacted: OnCompacted,
+    /// What opens the preview, and what each picture looks like.
+    pub media: MediaCtx,
 }
+
+/// A control on the compacting divider was pressed: whether it is Undo.
+pub type OnCompacted = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
 /// The closing line: 12/16 faint, then the thoughts link muted and underlined, wrapping. The
 /// link folds and unfolds the thoughts under it (a rule at their start, 13/20 italic muted).
@@ -532,9 +616,11 @@ fn reply(turn: &TurnModel, reply: &ReplyModel, view: &View, layout: &ChatLayout,
         return notices::no_route_card(card, layout.compact(), t);
     }
     let content = div().flex().flex_col()
-        .child(div().flex().flex_col().gap(px(2.0)).children(reply.steps.iter().map(|step| step_row(step, layout, t))))
+        .child(div().flex().flex_col().gap(px(2.0)).children(reply.steps.iter().map(|step| step_row(step, turn.id, view, layout, t))))
         .children(rich::blocks(&SharedString::from(format!("reply-{}", turn.id.0)), &reply.body, RichSizes::of(layout), window, t))
+        .children(media_row::replies_media(&reply.media, media_width(layout), &view.media, &SharedString::from(format!("media-{}", turn.id.0)), t).map(|m| m.mt(px(14.0))))
         .children(closing(turn, reply, view, t))
+        .children(reply.offer.as_ref().map(|offer| reroute::offer(offer, &view.on_offer, t)))
         .children(reply.status.as_ref().map(|line| notices::status_line(&format!("status-{}", reply.at), line, layout.compact(), t)));
     if layout.gutter() {
         div().flex().px(px(16.0))
@@ -558,6 +644,11 @@ fn reply(turn: &TurnModel, reply: &ReplyModel, view: &View, layout: &ChatLayout,
     }
 }
 
+/// The width the reply's pictures have: the column less the speaker's gutter.
+fn media_width(layout: &ChatLayout) -> f32 {
+    layout.measure - if layout.gutter() { GUTTER + 32.0 } else { 0.0 }
+}
+
 /// The streaming row: five dots fading out, "Thinking" (600), the thought italic and faint,
 /// the time muted. 13/20.
 fn thinking(row: &ThinkingModel, layout: &ChatLayout, t: &Waffle) -> Div {
@@ -570,9 +661,35 @@ fn thinking(row: &ThinkingModel, layout: &ChatLayout, t: &Waffle) -> Div {
 
 /// Draws `row` of `model`, `gap` px below the row before it.
 fn row(model: &ConversationModel, row: Row, gap: f32, view: &View, layout: &ChatLayout, window: &Window, t: &Waffle) -> Div {
+    let marks = &view.marks;
+    let dim = |n: usize, d: Div| d.when(marks.dim_from.is_some_and(|from| n >= from), |d| d.opacity(0.38));
     let drawn = match row {
-        Row::Ask(n) => model.turns.get(n).map(|turn| you(turn, layout, window, t)),
-        Row::Reply(n) => model.turns.get(n).and_then(|turn| turn.reply.as_ref().map(|r| reply(turn, r, view, layout, window, t))),
+        Row::Ask(n) => model.turns.get(n).map(|turn| {
+            let shown = marks.tools == Some(n);
+            let you = you(turn, view, layout, window, t);
+            let you = if marks.hover || shown {
+                div().relative().group(SharedString::from(format!("you-{n}"))).child(you).child(rewinding::turn_tools(n, shown, &marks.keys, &view.on_turn, t))
+            } else {
+                you
+            };
+            dim(n, you)
+        }),
+        Row::Reply(n) => model.turns.get(n).and_then(|turn| {
+            turn.reply.as_ref().map(|r| {
+                let last = n + 1 == model.turns.len();
+                let body = reply(turn, r, view, layout, window, t);
+                let body = if last && marks.undo { div().flex().flex_col().gap(px(6.0)).child(body).child(rewinding::undo_offer(&marks.keys, &view.on_turn, t)) } else { body };
+                dim(n, body)
+            })
+        }),
+        Row::Cut(_) => marks.cut.as_ref().map(|(_, words)| rewinding::cut(words, t)),
+        Row::Rewound => marks.notes.rewound.as_ref().map(|note| rewinding::rewound(note, &view.on_turn, t)),
+        Row::Undone => marks.notes.undone.as_ref().map(|note| rewinding::undone(note, &view.on_turn, t)),
+        Row::Forked => marks.notes.forked.as_ref().map(|note| rewinding::forked(note, &marks.keys, &view.on_turn, t)),
+        Row::Compacted => model.compacted.as_ref().map(|(done, undoable)| {
+            let (summary, undo) = (Rc::clone(&view.on_compacted), Rc::clone(&view.on_compacted));
+            super::context::divider(done, *undoable, Rc::new(move |w, cx| summary(false, w, cx)), Rc::new(move |w, cx| undo(true, w, cx)), t)
+        }),
         Row::Thinking => model.thinking.as_ref().map(|row| thinking(row, layout, t)),
         Row::Welcome => model.welcome.as_ref().map(|w| welcome(w, layout, t)),
     };
