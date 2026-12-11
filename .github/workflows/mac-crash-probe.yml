@@ -12,7 +12,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: baf6a7cf6af4dfff91e0f07e5e514336b4937069
-          path: src
+      - uses: actions/checkout@v4
+        with:
+          path: probe
       - name: The released 1.0.1 app
         env:
           GH_TOKEN: ${{ github.token }}
@@ -20,22 +22,23 @@ jobs:
           gh release download flashboard-v1.0.1 -R ${{ github.repository }} -p 'Flashboard_1.0.1_aarch64.app.tar.gz' -D "$RUNNER_TEMP"
           tar -xzf "$RUNNER_TEMP/Flashboard_1.0.1_aarch64.app.tar.gz" -C "$RUNNER_TEMP"
       - name: Rebuild 1.0.1's commit with the dist profile, keeping symbols
-        working-directory: src/dashboard/native
+        working-directory: dashboard/native
         env:
           CARGO_PROFILE_DIST_STRIP: none
         run: cargo build --profile dist --locked -p flashboard-native
       - name: Compare and symbolicate
         run: |
           rel="$RUNNER_TEMP/Flashboard.app/Contents/MacOS/flashboard"
-          own=src/dashboard/native/target/dist/flashboard
+          own=dashboard/native/target/dist/flashboard
           dwarfdump --uuid "$rel" "$own" || true
           size -m "$rel" | grep -E '__text|__TEXT' | head -4
           size -m "$own" | grep -E '__text|__TEXT' | head -4
-          for off in 22090064 22075912 22075976 17055128 17171860 17171792 17172984 21696240 21696576 3895136 7639632 3886704 5390724 9259048 9258000 9257784 9257272 9256372 9256560 9254428 9254716 9252532 5168060 8910504 5568000 8901048 8722600 8866364 8814244 9203124 7669752 9199020 9194604 9780000 9461220; do
-            printf '%s ' "$off"
-            atos -o "$own" -arch arm64 -l 0x100000000 "$(printf '0x%x' $((0x100000000 + off)))"
+          offs="22090064 22075912 22075976 17055128 17171860 17171792 17172984 21696240 21696576 3895136 7639632 3886704 5390724 9259048 9258000 9257784 9257272 9256372 9256560 9254428 9254716 9252532 5168060 8910504 5568000 8901048 8722600 8866364 8814244 9203124 7669752 9199020 9194604 9780000 9461220"
+          python3 probe/.github/probe/align.py "$rel" "$own" $offs | while read off at; do
+            if [ "$at" = none ]; then echo "$off ?"; continue; fi
+            printf '%s -> %s ' "$off" "$at"
+            atos -o "$own" -arch arm64 -l 0x100000000 "$(printf '0x%x' $((0x100000000 + at)))"
           done
-          echo "== rel bytes at first frames vs own"
-          for off in 22090064 17055128 3895136; do
-            cmp <(dd if="$rel" bs=1 skip=$off count=64 2>/dev/null | xxd) <(dd if="$own" bs=1 skip=$off count=64 2>/dev/null | xxd) && echo "$off same code" || echo "$off differs"
-          done
+          echo "== symbols near the first app frames"
+          nm -n "$own" | awk '{print}' > "$RUNNER_TEMP/nm.txt"
+          wc -l "$RUNNER_TEMP/nm.txt"
