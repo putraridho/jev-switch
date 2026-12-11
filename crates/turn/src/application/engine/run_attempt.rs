@@ -35,6 +35,7 @@ impl Engine {
     /// ([`Engine::finish`] records the turn, which marks it caught up). An attempt
     /// that fails first leaves the turns missed, so the next one sends them again.
     pub(super) fn prompt_for(&mut self, provider: ProviderId, model: &str, prompt: &str) -> String {
+        let prompt = &self.with_check_context(prompt);
         let snapshot = self.git_snapshot.take();
         if self.sessions.missed_turns(provider) == 0 {
             return prompt.to_string();

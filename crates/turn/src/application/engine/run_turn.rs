@@ -87,11 +87,10 @@ impl Engine {
         self.turn_asked_ms.get_or_insert_with(|| (self.now)());
         self.turn_activity = TurnActivity::default();
         self.quality.begin_turn();
-        let sent = self.with_check_context(prompt);
-        let mut report = self.run_attempts(&sent, judged, ui, cancel, &mut before).await;
-        if report.attempts == 0 {
-            self.keep_check_context(&sent, prompt);
-        } else {
+        self.tell_check_context();
+        let mut report = self.run_attempts(prompt, judged, ui, cancel, &mut before).await;
+        self.end_check_context(report.attempts > 0);
+        if report.attempts > 0 {
             report.changes = self.changes_since(before, self.turn_activity.clone(), cancel, report.status != TurnStatus::Cancelled).await;
             let verify_ms = self.verify_report(&mut report, ui, cancel).await;
             self.grade(&mut report, verify_ms);
