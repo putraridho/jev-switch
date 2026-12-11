@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks a built Flashboard .dmg on macOS: no license prompt, a sealed app signature, and
-# the window laid out as dashboard/native/packaging/packager.json asks (scripts/check_dmg.py).
+# the window laid out as dashboard/native/packaging/packager.json asks (cargo xtask check-dmg).
 #   scripts/check-dmg.sh <file.dmg>
 set -euo pipefail
 dmg="${1:?usage: check-dmg.sh <file.dmg>}"
@@ -15,4 +15,4 @@ hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg" < /dev/null > /dev/
 trap 'hdiutil detach "$mnt" > /dev/null || true' EXIT
 # A downloaded app whose bundle isn't sealed is "damaged and can't be opened".
 codesign --verify --deep --strict --verbose=2 "$mnt/Flashboard.app"
-python3 -I "$root/scripts/check_dmg.py" "$mnt" "$root/dashboard/native/packaging/packager.json"
+cargo run --quiet --manifest-path "$root/xtask/Cargo.toml" -- check-dmg "$mnt" "$root/dashboard/native/packaging/packager.json"

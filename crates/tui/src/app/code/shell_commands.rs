@@ -122,3 +122,14 @@ pub(super) fn ext_command(action: &crate::app::extension_cli::ExtAction, no_colo
     println!("{}", outcome.text);
     outcome.code
 }
+
+/// `jev-code check <name> [args]`: run a shipped project check over the current folder.
+pub(super) fn check_command(check: jev_checks::interface::Builtin, args: &[String]) -> i32 {
+    match std::env::current_dir() {
+        Ok(dir) => check.run(args, &dir, jev_checks::interface::PROGRAM).print(),
+        Err(e) => {
+            eprintln!("jev-code check: no current folder: {e}");
+            1
+        }
+    }
+}

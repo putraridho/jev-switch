@@ -26,13 +26,13 @@ fi
 
 # CI runs every step, but a pull request's run (JEV_CHECK_SCOPE=ci) skips the areas the branch
 # did not touch. A local run tests what this branch changed since origin/main
-# (scripts/gate_scope.py); JEV_CHECK_ALL=1 runs every step locally too.
+# (cargo xtask gate-scope); JEV_CHECK_ALL=1 runs every step locally too.
 full=1 engine='' flashboard='' pty=1 native=1
 if [ "${JEV_CHECK_ALL:-}" != 1 ] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     if [ -z "${CI:-}" ]; then
-        eval "$(python3 -I scripts/gate_scope.py)"
+        eval "$(cargo xtask gate-scope)"
     elif [ "${JEV_CHECK_SCOPE:-}" = ci ]; then
-        eval "$(python3 -I scripts/gate_scope.py --ci)"
+        eval "$(cargo xtask gate-scope --ci)"
     fi
 fi
 # JEV_CHECK_STEPS runs only the named steps, so CI can spread the gate over parallel jobs:
@@ -132,94 +132,29 @@ if [ "$pty" = 1 ]; then
     echo '==> Terminal UX tests'
     cargo build --bin code
     # The gate never trusts the pass cache: it does not see changes to the suite's own helpers.
-    JEV_PTY_FRESH=1 python3 -I scripts/test_pty_ux.py
+    JEV_PTY_FRESH=1 cargo xtask pty
     echo '==> ACP agent test'
     cargo build --bin jev-acp
-    python3 -I scripts/test_acp.py
+    cargo xtask acp-test
 else
     echo '==> Terminal UX tests: engine unchanged, skipped'
 fi
 
 if want scripts; then
-echo '==> Orchestration report tests'
-python3 -I scripts/test_orch_report.py
-echo '==> Task type accuracy tests'
-python3 -I scripts/test_task_type_accuracy.py
-echo '==> Provider evaluation tests'
-python3 -I scripts/test_provider_eval.py
+# The repository's own tooling (xtask/, its own small workspace): its tests stand in for the old
+# scripts/test_*.py files, then the checks it runs over this repository.
+echo '==> Tooling tests (xtask)'
+cargo clippy --manifest-path xtask/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path xtask/Cargo.toml
 echo '==> Feature map'
-python3 -I scripts/feature_map.py
+cargo xtask feature-map
 echo '==> Comment policy'
-python3 -I scripts/comment_policy.py --max "$(cat scripts/comment_baseline.txt)"
-python3 -I scripts/test_comment_policy.py
-python3 -I scripts/test_bench.py
-python3 -I scripts/test_baseline.py
-python3 -I scripts/test_gate_scope.py
-python3 -I scripts/test_check_dmg.py
-
-if [ -f scripts/budget.py ]; then
-    echo '==> Budget report'
-    python3 -I scripts/budget.py
-fi
-
+cargo xtask comment-policy --max "$(cat scripts/comment_baseline.txt)"
+echo '==> Budget report'
+cargo xtask budget
 if [ -d tests/architecture_baseline ]; then
     echo '==> Architecture baseline ratchet'
-    python3 -I - <<'PY'
-from collections import defaultdict
-from pathlib import Path
-import subprocess
-import sys
-
-directory = Path("tests/architecture_baseline")
-parent_exists = subprocess.run(
-    ["git", "rev-parse", "--verify", "HEAD~1"], capture_output=True, text=True,
-)
-if parent_exists.returncode != 0:
-    print("Skipping architecture baseline ratchet: no parent.")
-    sys.exit(0)
-
-parent = subprocess.check_output(
-    ["git", "ls-tree", "--name-only", "HEAD~1", "--", str(directory) + "/"],
-    text=True,
-)
-if not parent.strip():
-    print("Skipping architecture baseline ratchet: no parent baseline.")
-    sys.exit(0)
-
-parent_files = [name for name in parent.splitlines() if name.endswith(".txt")]
-if not parent_files:
-    print("Skipping architecture baseline ratchet: no parent baseline.")
-    sys.exit(0)
-
-def totals(contents, result):
-    for line in contents.splitlines():
-        if not line.strip():
-            continue
-        fields = [field.strip() for field in line.split("|")]
-        if len(fields) != 4 or not fields[0]:
-            raise ValueError(f"Invalid baseline line: {line}")
-        result[fields[0]] += int(fields[3])
-
-previous = defaultdict(int)
-current = defaultdict(int)
-for name in parent_files:
-    contents = subprocess.check_output(["git", "show", f"HEAD~1:{name}"], text=True)
-    totals(contents, previous)
-for path in directory.glob("*.txt"):
-    totals(path.read_text(), current)
-
-increased = False
-for check in sorted(current):
-    if check not in previous:
-        print(f"{check}: a new check, {current[check]} in its first baseline")
-        continue
-    if current[check] > previous[check]:
-        print(f"{check}: {previous[check]} -> {current[check]} (increased)", file=sys.stderr)
-        increased = True
-if increased:
-    sys.exit(1)
-print("Architecture baseline totals did not increase.")
-PY
+    cargo xtask arch-ratchet
 fi
 
 fi

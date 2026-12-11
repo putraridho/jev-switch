@@ -26,12 +26,12 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: never
-  # What a pull request is scoped against (scripts/gate_scope.py): its own base branch.
+  # What a pull request is scoped against (cargo xtask gate-scope): its own base branch.
   JEV_SCOPE_BASE: origin/${{ github.base_ref || 'main' }}
 
 jobs:
   scope:
-    # What a pull request touched since its own base, by whole areas (scripts/gate_scope.py --ci):
+    # What a pull request touched since its own base, by whole areas (cargo xtask gate-scope --ci):
     # the jobs below skip the areas it left alone. Pushes to main or to a branch others are
     # stacked on, pull requests into main and manual runs check everything (the full lane). A
     # pull request stacked on another branch takes the fast lane: the same areas, but the slow
@@ -61,7 +61,7 @@ jobs:
         run: |
           full=1 engine='' flashboard='' pty=1 native=1 lane=full run=1
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            eval "$(python3 -I scripts/gate_scope.py --ci)"
+            eval "$(cargo xtask gate-scope --ci)"
             [ "$BASE_REF" = "$DEFAULT_BRANCH" ] || lane=fast
             # A pull request from a branch others are stacked on: that branch's push run checks
             # the same commit in full and its checks show on this pull request too, so this run

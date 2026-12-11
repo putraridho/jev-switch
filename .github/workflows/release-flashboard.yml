@@ -187,7 +187,6 @@ jobs:
       - name: Check the macOS .dmg
         if: runner.os == 'macOS'
         run: |
-          python3 -m pip install --quiet --break-system-packages ds_store
           for f in "$BUNDLES"/*.dmg; do scripts/check-dmg.sh "$f"; done
       - name: Collect installers and checksums
         run: |

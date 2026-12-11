@@ -97,7 +97,7 @@ impl Repl {
             Command::Edit => return self.edit(io).await,
             Command::Init => {
                 let wrote = session_cmds::scaffold_checks(self.engine.dir());
-                self.console.out(&format!("  wrote {}", style.dim(&wrote)));
+                self.console.out(&format!("  {}", style.dim(&wrote)));
                 return self.canned(session_cmds::INIT_PROMPT, "/init", None, io).await;
             }
             Command::Memory => self.memory(),

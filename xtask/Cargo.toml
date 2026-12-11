@@ -16,6 +16,7 @@ doctest = false
 
 [dependencies]
 anyhow = "1"
+jev-checks = { path = "../crates/checks" }
 libc = "0.2"
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case"] }
 serde_json = "1"

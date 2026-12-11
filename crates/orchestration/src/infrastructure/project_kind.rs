@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
 
+use jev_checks::domain::builtin::Builtin;
+use jev_checks::infrastructure::project_files::keeps;
 use serde::Deserialize;
 
 /// A kind of project, by its marker file.
@@ -72,9 +74,9 @@ pub struct Project {
     /// The cheapest command that still catches a broken change: a compile check or a fast,
     /// fail-early test run. `None` when the project has no such command.
     pub quick: Option<String>,
-    /// `python3 -I scripts/feature_map.py` when the project keeps a feature map.
+    /// `jev-code check feature-map` when the project keeps a feature map.
     pub feature_map: Option<String>,
-    /// `python3 -I scripts/comment_policy.py` when the project bans non-doc `//` comments.
+    /// `jev-code check comments` when the project bans non-doc `//` comments.
     pub comments: Option<String>,
 }
 
@@ -101,13 +103,13 @@ fn read(dir: &Path, name: &str) -> Option<String> {
     std::fs::read_to_string(dir.join(name)).ok()
 }
 
-/// A Python check script in the project's `scripts/` folder, when present.
-fn script_check(dir: &Path, name: &str) -> Option<String> {
-    dir.join(name).is_file().then(|| format!("python3 -I {name}"))
+/// The command of a check jev-code ships, when the project keeps it.
+fn shipped_check(dir: &Path, check: Builtin) -> Option<String> {
+    keeps(dir, check).then(|| check.command())
 }
 
 fn cargo(dir: &Path) -> Project {
-    Project { kind: Kind::Cargo, test: Some("cargo test".into()), lint: Some("cargo clippy --all-targets".into()), build: Some("cargo build --all-targets".into()), quick: Some("cargo check".into()), feature_map: script_check(dir, "scripts/feature_map.py"), comments: script_check(dir, "scripts/comment_policy.py") }
+    Project { kind: Kind::Cargo, test: Some("cargo test".into()), lint: Some("cargo clippy --all-targets".into()), build: Some("cargo build --all-targets".into()), quick: Some("cargo check".into()), feature_map: shipped_check(dir, Builtin::FeatureMap), comments: shipped_check(dir, Builtin::Comments) }
 }
 
 fn npm(dir: &Path) -> Project {
@@ -122,17 +124,17 @@ fn npm(dir: &Path) -> Project {
     let script = |name: &str| {
         scripts.contains_key(name).then(|| if name == "test" && runner == "npm" { "npm test".to_string() } else { format!("{runner} run {name}") })
     };
-    Project { kind: Kind::Npm, test: script("test"), lint: script("lint"), build: script("build"), quick: script("test"), feature_map: script_check(dir, "scripts/feature_map.py"), comments: None }
+    Project { kind: Kind::Npm, test: script("test"), lint: script("lint"), build: script("build"), quick: script("test"), feature_map: shipped_check(dir, Builtin::FeatureMap), comments: None }
 }
 
 fn python(dir: &Path) -> Project {
     let pyproject = read(dir, "pyproject.toml").unwrap_or_default();
     let ruff = pyproject.contains("[tool.ruff") || dir.join("ruff.toml").is_file() || dir.join(".ruff.toml").is_file();
-    Project { kind: Kind::Python, test: Some("python3 -m pytest -q".into()), lint: ruff.then(|| "ruff check .".to_string()), build: None, quick: Some("python3 -m pytest -x -q".into()), feature_map: script_check(dir, "scripts/feature_map.py"), comments: None }
+    Project { kind: Kind::Python, test: Some("python3 -m pytest -q".into()), lint: ruff.then(|| "ruff check .".to_string()), build: None, quick: Some("python3 -m pytest -x -q".into()), feature_map: shipped_check(dir, Builtin::FeatureMap), comments: None }
 }
 
 fn go(dir: &Path) -> Project {
-    Project { kind: Kind::Go, test: Some("go test ./...".into()), lint: Some("go vet ./...".into()), build: Some("go build ./...".into()), quick: Some("go build ./...".into()), feature_map: script_check(dir, "scripts/feature_map.py"), comments: None }
+    Project { kind: Kind::Go, test: Some("go test ./...".into()), lint: Some("go vet ./...".into()), build: Some("go build ./...".into()), quick: Some("go build ./...".into()), feature_map: shipped_check(dir, Builtin::FeatureMap), comments: None }
 }
 
 /// Every kind of project `dir` is, the first being the main one. A folder can be several
@@ -203,15 +205,26 @@ mod tests {
     }
 
     #[test]
-    fn feature_map_and_comment_scripts_are_detected_when_present() {
+    fn the_shipped_checks_run_when_the_project_keeps_them() {
+        let d = Dir::new();
+        d.write("Cargo.toml", "");
+        assert_eq!(detect(d.path())[0].command(Check::FeatureMap), None);
+        d.write(".jev/checks", "comments\nfeature-map\n");
+        let p = &detect(d.path())[0];
+        assert_eq!(p.command(Check::FeatureMap), Some("jev-code check feature-map"));
+        assert_eq!(p.command(Check::Comments), Some("jev-code check comments"));
+    }
+
+    #[test]
+    fn the_scripts_older_versions_copied_keep_their_checks() {
         let d = Dir::new();
         d.write("Cargo.toml", "");
         std::fs::create_dir_all(d.path().join("scripts")).unwrap();
         std::fs::write(d.path().join("scripts").join("feature_map.py"), "").unwrap();
         std::fs::write(d.path().join("scripts").join("comment_policy.py"), "").unwrap();
         let p = &detect(d.path())[0];
-        assert_eq!(p.command(Check::FeatureMap), Some("python3 -I scripts/feature_map.py"));
-        assert_eq!(p.command(Check::Comments), Some("python3 -I scripts/comment_policy.py"));
+        assert_eq!(p.command(Check::FeatureMap), Some("jev-code check feature-map"));
+        assert_eq!(p.command(Check::Comments), Some("jev-code check comments"));
     }
 
     #[test]

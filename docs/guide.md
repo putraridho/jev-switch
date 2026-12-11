@@ -164,7 +164,7 @@ strong model and carried out by Sonnet subagents. Everything else routes as abov
     benchmark and ~8.5x in the second (the Sonnet baseline itself varied 2x), and not faster.
   - A hard gateway-concurrency redesign that normal routing sent to Opus: orchestrated cost
     ~21% less and finished 35% faster (Opus planner, Sonnet workers).
-    The Fable-planner and Opus-worker path is unmeasured. `scripts/orch_report.py` prices real
+    The Fable-planner and Opus-worker path is unmeasured. `cargo xtask orch-report` prices real
     tasks. Turn it on per session with `/orchestrate on`; `JEV_ORCH=off` in the gateway's
     environment disables the check everywhere.
 - **Sequences are not orchestrated.** The same Jev request also asks whether the prompt is
@@ -180,7 +180,7 @@ strong model and carried out by Sonnet subagents. Everything else routes as abov
   rows from the first veto version also an `orch_score` that is no longer written) and one per worker
   (`kind: "worker"`, `model`, `planner`, `prompt_id`, `tool_use_id`, `reason`, `signals`).
   Every `usage.jsonl` row has `orch_planner`, set while the session's turn is orchestrated
-  (workers' rows included). `scripts/orch_report.py --exclude PREFIX` skips test sessions. Each turn's `decision.orchestrate`
+  (workers' rows included). `cargo xtask orch-report --exclude PREFIX` skips test sessions. Each turn's `decision.orchestrate`
   in `turns.jsonl`/`usage.jsonl` carries the check, triggered or not, and an
   orchestrated turn has `reason: "orchestrate"`. An orchestrated turn with no `Agent`
   call in `tools` is a planner that didn't delegate; an untriggered turn just under the
@@ -537,7 +537,7 @@ spends a little of the Claude plan, and a `/rename` always wins; `JEV_TITLE=off`
 | `/context`                                            | how full the last model's context window is, as tokens, a share and a meter                                                                                                                                                                                                                                                                                               |
 | `/copy`                                               | copy the last answer to the clipboard (`wl-copy`, `xclip`, `xsel`, `pbcopy`, else the terminal's OSC 52)                                                                                                                                                                                                                                                                  |
 | `/export [file]`                                      | save the conversation as Markdown (default `jev-session-<time>.md` in the project; never overwrites)                                                                                                                                                                                                                                                                      |
-| `/init`                                               | have the agent write `AGENTS.md` and point `CLAUDE.md`/`GEMINI.md` at it, so every CLI gets the same instructions                                                                                                                                                                                                                                                         |
+| `/init`                                               | have the agent write `AGENTS.md` and point `CLAUDE.md`/`GEMINI.md` at it, so every CLI gets the same instructions; it also turns on the built-in comment and feature-map checks by writing `.jev/checks` (run them yourself with `jev-code check comments` or `jev-code check feature-map`)                                                                                                                                                                                                                                                         |
 | `/memory`                                             | open the instructions file (`AGENTS.md`, `CLAUDE.md` or `GEMINI.md`) in the editor                                                                                                                                                                                                                                                                                        |
 | `/review [focus]`                                     | review the uncommitted changes for bugs, in plan mode (nothing is edited)                                                                                                                                                                                                                                                                                                 |
 | `/quit`                                               | exit (also `/exit`)                                                                                                                                                                                                                                                                                                                                                       |
@@ -1173,7 +1173,7 @@ and deepseek: gemini and grok cannot take the tool yet, so they are never chosen
 planner; with no planner available the turn runs normally and the
 `[route]` line says why. Every worker attempt is a row in `<state dir>/orchestration.jsonl`
 (planner, worker, Jev's signals, ok, wall time, how it landed, files changed, usage);
-`python3 -I scripts/orch_report.py` sums them up: attempts, how each landed (tests passed,
+`cargo xtask orch-report` sums them up: attempts, how each landed (tests passed,
 sent back for review, report only), failures by kind, worker models and the median time. Codex attaches the tool through `-c mcp_servers...` overrides of
 `codex app-server`.
 
@@ -1270,7 +1270,7 @@ text.
   when it changed the pick.
 - Compare the router with a pinned baseline from logs alone (no provider calls): run the same
   tasks on the same snapshots once per arm with `/verify` on, then
-  `python3 -I scripts/provider_eval.py audit --arm pinned=pinned-audit.jsonl --arm router=router-audit.jsonl`.
+  `cargo xtask provider-eval audit --arm pinned=pinned-audit.jsonl --arm router=router-audit.jsonl`.
   It prints accepted tasks, accepted rate with its interval, tokens per accepted task, failure
   rate, rework and retries per arm, and says "too few" instead of picking a winner on a handful
   of turns.
@@ -1313,7 +1313,7 @@ Point the editor at that path with no arguments. In Zed, add to `settings.json`:
 }
 ```
 
-Compatibility, as tested against fake `claude` and `codex` CLIs (`scripts/test_acp.py`); not
+Compatibility, as tested against fake `claude` and `codex` CLIs (`cargo xtask acp-test`); not
 yet inside a real editor:
 
 | Area            | What `jev-acp` does                                                                                                                                                                                                             | Not supported                                                                                  |
@@ -1401,8 +1401,8 @@ docker compose run --rm dev scripts/check.sh
   usable, `src/doctor.rs` checks the setup (and holds the login commands), `src/handoff.rs`
   writes the catch-up and saves sessions, `src/changes.rs` backs `/diff` and `/undo`,
   `src/backend/` has one adapter per CLI.
-- `scripts/test_pty_ux.py` — hermetic end-to-end test of the terminal UX over a pseudo-terminal
-  (fake model CLI, fake Jev, temp home): `cargo build --bin code && python3 -I scripts/test_pty_ux.py`.
+- `cargo xtask pty` — hermetic end-to-end test of the terminal UX over a pseudo-terminal
+  (fake model CLI, fake Jev, temp home): `cargo build --bin code && cargo xtask pty`.
 - `scripts/cached-test.sh` — runs tests and remembers passes: `scripts/cached-test.sh` (every
   test), `changed` (only the library test modules of the files changed since `HEAD`, a quick
   check), `pty [names]` (PTY scenarios), `clear`. A run whose inputs (sources, manifests, cargo

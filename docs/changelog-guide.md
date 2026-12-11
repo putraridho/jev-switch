@@ -90,7 +90,7 @@ Ensure all library tests and end-to-end PTY suites pass:
 
 ```bash
 cargo test --all-targets
-python3 -I scripts/test_pty_ux.py
+cargo xtask pty
 ```
 
 ### Step 4: Git Commit
