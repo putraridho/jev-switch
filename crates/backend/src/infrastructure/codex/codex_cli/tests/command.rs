@@ -2,22 +2,29 @@
 
 use super::*;
 
+    /// The `config` object a turn's thread opens with, or `Null` when it sends none.
+    fn config(b: &CodexBackend, request: &TurnRequest) -> serde_json::Value {
+        b.thread_config(request).unwrap_or_default()
+    }
+
     #[test]
-    fn effort_is_passed_as_a_config_override_on_new_and_resumed_turns_and_only_when_set() {
-        let args = |b: &CodexBackend, request: &TurnRequest| -> Vec<String> { b.command(request).as_std().get_args().map(|a| a.to_string_lossy().into_owned()).collect() };
+    fn effort_goes_in_the_thread_config_on_new_and_resumed_turns_and_only_when_set() {
         let mut set = backend();
         set.set_effort(crate::Effort::High);
         for session in [None, Some("thread")] {
-            assert!(args(&set, &req(session)).windows(2).any(|w| w == ["-c", "model_reasoning_effort=\"high\""]));
-            assert!(!args(&backend(), &req(session)).iter().any(|a| a.contains("model_reasoning_effort")));
+            assert_eq!(config(&set, &req(session))["model_reasoning_effort"], "high");
+            assert_eq!(config(&backend(), &req(session)), serde_json::Value::Null, "nothing to set, no config");
         }
     }
 
     #[test]
-    fn every_turn_runs_the_app_server_in_the_project_with_goals_off() {
+    fn every_turn_runs_the_app_server_in_the_project_with_goals_off_and_no_deprecated_overrides() {
+        let mut b = backend().with_network(true);
+        b.set_effort(crate::Effort::High);
+        b.attach_mcp(&McpAttachment { name: "jev".into(), command: "/bin/delegate_mcp".into(), args: vec![], config_path: "/x.json".into() });
         for session in [None, Some("thread-1")] {
-            let cmd = backend().command(&req(session));
-            assert_eq!(args(&cmd), ["app-server", "--disable", "goals"], "a resumed turn runs the same server");
+            let cmd = b.command(&TurnRequest { extra_dirs: vec!["/opt/data".into()], ..req(session) });
+            assert_eq!(args(&cmd), ["app-server", "--disable", "goals"], "a resumed turn runs the same server, and nothing goes as a -c override");
             assert_eq!(cmd.as_std().get_current_dir(), Some(std::path::Path::new("/tmp/proj")));
             assert_eq!(cmd.as_std().get_program(), "codex");
         }
@@ -39,33 +46,28 @@ use super::*;
     }
 
     #[test]
-    fn attached_mcp_server_goes_in_as_config_overrides() {
+    fn attached_mcp_server_goes_in_the_thread_config() {
+        use jev_approval::domain::mode::Mode;
         let mut b = CodexBackend::new("codex", "workspace-write");
         assert!(b.supports_mcp());
-        assert!(!args(&b.command(&req(None))).iter().any(|a| a.contains("mcp_servers")));
+        assert_eq!(config(&b, &req(None))["mcp_servers"], serde_json::Value::Null);
         b.attach_mcp(&McpAttachment {
             name: "jev".into(),
             command: "/bin/delegate_mcp".into(),
             args: vec!["--dir".into(), "/my repo".into()],
             config_path: "/x.json".into(),
         });
-        let fresh = args(&b.command(&req(None)));
-        assert!(fresh.contains(&"mcp_servers.jev.command=\"/bin/delegate_mcp\"".to_string()), "{fresh:?}");
-        assert!(fresh.contains(&"mcp_servers.jev.args=[\"--dir\",\"/my repo\"]".to_string()), "{fresh:?}");
-        assert!(
-            fresh.contains(&"mcp_servers.jev.tool_timeout_sec=3600".to_string()),
-            "a delegate call outlives codex's 60 s default: {fresh:?}"
-        );
-        assert!(
-            fresh.contains(&"mcp_servers.jev.default_tools_approval_mode=\"approve\"".to_string()),
-            "headless codex refuses MCP tools unless this server's tools are pre-approved: {fresh:?}"
-        );
-        let resumed = args(&b.command(&req(Some("t1"))));
-        assert!(resumed.iter().any(|a| a.starts_with("mcp_servers.jev.command")));
-        for mode in [jev_approval::domain::mode::Mode::Ask, jev_approval::domain::mode::Mode::Edit, jev_approval::domain::mode::Mode::Plan, jev_approval::domain::mode::Mode::Auto] {
+        for session in [None, Some("t1")] {
+            let server = &config(&b, &req(session))["mcp_servers"]["jev"];
+            assert_eq!(server["command"], "/bin/delegate_mcp", "{server}");
+            assert_eq!(server["args"], serde_json::json!(["--dir", "/my repo"]), "a quoted argument stays one argument");
+            assert_eq!(server["tool_timeout_sec"], 3600, "a delegate call outlives codex's 60 s default");
+        }
+        for mode in [Mode::Ask, Mode::Edit, Mode::Plan, Mode::Auto] {
             for session in [None, Some("t1")] {
-                let a = args(&b.command(&TurnRequest { mode, ..req(session) }));
-                assert_eq!(a.iter().any(|arg| arg.contains("default_tools_approval_mode")), matches!(mode, jev_approval::domain::mode::Mode::Edit | jev_approval::domain::mode::Mode::Auto), "{mode}: {a:?}");
+                let server = &config(&b, &TurnRequest { mode, ..req(session) })["mcp_servers"]["jev"];
+                let approved = server["default_tools_approval_mode"] == "approve";
+                assert_eq!(approved, matches!(mode, Mode::Edit | Mode::Auto), "{mode}: headless codex refuses MCP tools unless pre-approved, but ask mode asks: {server}");
             }
         }
     }
@@ -125,17 +127,17 @@ use super::*;
 
     #[test]
     fn network_is_opened_only_when_asked_and_only_in_workspace_write() {
-        let args = |b: &CodexBackend, request: &TurnRequest| -> Vec<String> { b.command(request).as_std().get_args().map(|a| a.to_string_lossy().into_owned()).collect() };
-        let has = |a: &[String]| a.windows(2).any(|w| w == ["-c", "sandbox_workspace_write.network_access=true"]);
+        use jev_approval::domain::mode::Mode;
+        let has = |b: &CodexBackend, request: &TurnRequest| config(b, request)["sandbox_workspace_write"]["network_access"] == true;
         let on = backend().with_network(true);
         for session in [None, Some("thread")] {
-            assert!(!has(&args(&backend(), &req(session))), "off by default");
-            assert!(has(&args(&on, &req(session))), "new and resumed turns");
-            for mode in [jev_approval::domain::mode::Mode::Plan, jev_approval::domain::mode::Mode::Ask] {
-                assert!(!has(&args(&on, &TurnRequest { mode, ..req(session) })), "{mode} mode is read-only and stays closed");
+            assert!(!has(&backend(), &req(session)), "off by default");
+            assert!(has(&on, &req(session)), "new and resumed turns");
+            for mode in [Mode::Plan, Mode::Ask] {
+                assert!(!has(&on, &TurnRequest { mode, ..req(session) }), "{mode} mode is read-only and stays closed");
             }
         }
-        assert!(!has(&args(&CodexBackend::new("codex", "read-only").with_network(true), &req(None))), "a read-only sandbox stays closed");
+        assert!(!has(&CodexBackend::new("codex", "read-only").with_network(true), &req(None)), "a read-only sandbox stays closed");
     }
 
     /// A throwaway repository with one commit and a worktree, removed on drop.
@@ -169,13 +171,13 @@ use super::*;
 
     #[test]
     fn added_folders_are_writable_roots_on_new_and_resumed_turns_but_not_in_read_only() {
-        let roots_of = |b: &CodexBackend, request: &TurnRequest| args(&b.command(request)).into_iter().find(|a| a.starts_with("sandbox_workspace_write.writable_roots="));
+        let roots_of = |b: &CodexBackend, request: &TurnRequest| config(b, request)["sandbox_workspace_write"]["writable_roots"].clone();
         let with_dirs = |session: Option<&str>| TurnRequest { extra_dirs: vec!["/opt/data".into(), "/srv/x".into()], ..req(session) };
         for session in [None, Some("thread")] {
-            assert_eq!(roots_of(&backend(), &with_dirs(session)).as_deref(), Some(r#"sandbox_workspace_write.writable_roots=["/opt/data","/srv/x"]"#));
-            assert_eq!(roots_of(&backend(), &req(session)), None);
+            assert_eq!(roots_of(&backend(), &with_dirs(session)), serde_json::json!(["/opt/data", "/srv/x"]));
+            assert_eq!(roots_of(&backend(), &req(session)), serde_json::Value::Null);
         }
-        assert_eq!(roots_of(&CodexBackend::new("codex", "read-only"), &with_dirs(None)), None);
+        assert_eq!(roots_of(&CodexBackend::new("codex", "read-only"), &with_dirs(None)), serde_json::Value::Null);
     }
 
     #[test]
@@ -183,8 +185,8 @@ use super::*;
         let repo = Repo::new("roots");
         let main = repo.root.join("main");
         let canon = |p: std::path::PathBuf| std::fs::canonicalize(&p).unwrap_or(p);
-        let roots_of = |b: &CodexBackend, request: &TurnRequest| -> Option<String> {
-            args(&b.command(request)).into_iter().find(|a| a.starts_with("sandbox_workspace_write.writable_roots="))
+        let roots_of = |b: &CodexBackend, request: &TurnRequest| -> Option<Vec<String>> {
+            serde_json::from_value(config(b, request)["sandbox_workspace_write"]["writable_roots"].clone()).ok()
         };
         let at = |dir: &std::path::Path, session: Option<&str>| TurnRequest { dir: dir.into(), ..req(session) };
         let on = backend().with_git_write(true);
@@ -193,13 +195,13 @@ use super::*;
         for session in [None, Some("thread")] {
             assert_eq!(roots_of(&backend(), &at(&main, session)), None, "off by default");
             let roots = roots_of(&on, &at(&main, session)).unwrap_or_default();
-            assert_eq!(roots, format!("sandbox_workspace_write.writable_roots=[{main_git:?}]"), "new and resumed turns name the repository's git folder once");
+            assert_eq!(roots, std::slice::from_ref(&main_git), "new and resumed turns name the repository's git folder once");
             let mut plan = at(&main, session);
             plan.mode = jev_approval::domain::mode::Mode::Plan;
             assert_eq!(roots_of(&on, &plan), None, "plan mode stays read-only");
         }
         let wt = roots_of(&on, &at(&repo.root.join("wt"), None)).unwrap_or_default();
-        assert!(wt.contains(&format!("{main_git:?}")) && wt.contains("/.git/worktrees/wt"), "a worktree names its own and the shared git folder: {wt}");
+        assert!(wt.contains(&main_git) && wt.iter().any(|r| r.ends_with("/.git/worktrees/wt")), "a worktree names its own and the shared git folder: {wt:?}");
         assert_eq!(roots_of(&CodexBackend::new("codex", "read-only").with_git_write(true), &at(&main, None)), None, "a read-only sandbox stays read-only");
         assert_eq!(roots_of(&on, &at(&repo.root, None)), None, "outside a repository there is nothing to open");
     }

@@ -86,8 +86,9 @@ impl CodexBackend {
     }
 
     /// `thread/start` for a new conversation, `thread/resume` for a saved one. The approval
-    /// policy goes with both, and approvals go to the person (`user`), never to a reviewer
-    /// model the person's own config may name.
+    /// policy and the turn's settings ([`CodexBackend::thread_config`]) go with both, and
+    /// approvals go to the person (`user`), never to a reviewer model the person's own config
+    /// may name.
     fn thread_request(&self, req: &TurnRequest) -> (&'static str, Value) {
         let mut params = json!({
             "cwd": req.dir,
@@ -96,6 +97,9 @@ impl CodexBackend {
             "approvalPolicy": approval_policy(req.mode),
             "approvalsReviewer": "user",
         });
+        if let Some(config) = self.thread_config(req) {
+            params["config"] = config;
+        }
         match &req.session_id {
             Some(thread) => {
                 params["threadId"] = json!(thread);
