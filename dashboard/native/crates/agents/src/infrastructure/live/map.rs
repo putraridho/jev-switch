@@ -502,6 +502,13 @@ fn chat_turn(tools: &[ChatToolCall], text: &str, running: bool) -> (Vec<Step>, V
     (rows, blocks)
 }
 
+/// What a working chat says it is doing: the last line it streamed, else `fallback` (a
+/// status note), else that it works.
+fn latest_line(text: &str, fallback: Option<&str>) -> String {
+    let line = text.lines().rev().find(|l| !l.trim().is_empty()).or(fallback);
+    line.map_or_else(|| wording::WORKING.to_owned(), |l| cut(&unmark_line(l).replace('`', ""), 160))
+}
+
 /// The front chat (the one open in Chat), when anything has happened in it.
 fn front_chat(id: AgentId, st: &ChatSessionState, clocks: &mut ChatClocks, now_ms: u64) -> Option<Timed> {
     if st.messages.is_empty() && !st.busy {
@@ -523,10 +530,7 @@ fn front_chat(id: AgentId, st: &ChatSessionState, clocks: &mut ChatClocks, now_m
     };
     let summary = match &state {
         AgentState::WaitingForYou(Ask::Approval(approval)) => approval.explanation.clone(),
-        AgentState::Working => {
-            let line = text.lines().rev().find(|l| !l.trim().is_empty()).or_else(|| st.notes.last().map(String::as_str));
-            line.map_or_else(|| wording::WORKING.to_owned(), |l| cut(&unmark_line(l).replace('`', ""), 160))
-        }
+        AgentState::Working => latest_line(text, st.notes.last().map(String::as_str)),
         _ => cut(&first_paragraph(text), 160),
     };
     let clock = clocks.tick(st.chat_id, st.busy, state.is_waiting(), now_ms);
@@ -584,9 +588,13 @@ fn settled_state(reply: Option<&ChatMessage>) -> AgentState {
     AgentState::Stopped { reason: reason.to_owned() }
 }
 
-/// A chat left behind the front one: the service says only whether it runs and waits.
+/// A chat left behind the front one: its turn's steps and words, the approval it waits on
+/// and who answers it, as the service sums it up.
 fn behind_chat(id: AgentId, chat: &ChatBackgroundSession, mode: ChatMode, pin: &ChatPin, clocks: &mut ChatClocks, now_ms: u64) -> Timed {
-    let state = if chat.waiting {
+    let (rows, turn) = chat_turn(&chat.tools, &chat.said, chat.busy);
+    let state = if let Some(prompt) = &chat.pending_permission {
+        AgentState::WaitingForYou(Ask::Approval(approval(prompt, mode)))
+    } else if chat.waiting {
         AgentState::WaitingForYou(Ask::Approval(Approval {
             command: String::new(),
             short: wording::BEHIND_SHORT.to_owned(),
@@ -601,19 +609,23 @@ fn behind_chat(id: AgentId, chat: &ChatBackgroundSession, mode: ChatMode, pin: &
     } else {
         AgentState::Stopped { reason: wording::DONE.to_owned() }
     };
-    let clock = clocks.tick(chat.chat_id, chat.busy, chat.waiting, now_ms);
-    let (provider, model) = pin_route(pin);
+    let summary = match &state {
+        AgentState::WaitingForYou(_) => wording::BEHIND_EXPLANATION.to_owned(),
+        AgentState::Working => latest_line(&chat.said, None),
+        AgentState::Stopped { .. } => cut(&first_paragraph(&chat.said), 160),
+    };
+    let clock = clocks.tick(chat.chat_id, chat.busy, state.is_waiting(), now_ms);
+    let (provider, model) = chat.route.as_ref().map_or_else(|| pin_route(pin), |route| (provider_name(route.provider).to_owned(), model_label(&route.model)));
     Timed {
         agent: Agent {
             title: chat.title.clone(),
             provider,
             model,
             repo: folder_name(&chat.workspace),
-            summary: match &state {
-                AgentState::WaitingForYou(_) => wording::BEHIND_EXPLANATION.to_owned(),
-                AgentState::Working => wording::WORKING.to_owned(),
-                AgentState::Stopped { .. } => String::new(),
-            },
+            step_count: u32::try_from(rows.len()).unwrap_or(u32::MAX),
+            recent: rows.iter().skip(rows.len().saturating_sub(RECENT)).map(|row| Step { kind: Detail::Code, ..row.clone() }).collect(),
+            summary,
+            turn,
             state,
             ..base(id, Origin::Desktop)
         },
@@ -667,6 +679,46 @@ mod tests {
         assert_eq!(read.verb, Verb::Read);
         let other = tool_step("mcp__jev__delegate brief", StepResult::Done);
         assert_eq!((other.verb, other.detail.as_str()), (Verb::Run, "mcp__jev__delegate brief"));
+    }
+
+    #[test]
+    fn a_chat_behind_shows_its_steps_route_and_approval() {
+        let mut st = ChatSessionState::fresh("/w/jev-router".into(), Vec::new(), Default::default());
+        let tool = |summary: &str, ok| ChatToolCall { summary: summary.into(), ok, output_preview: None, edit: None };
+        st.background.push(ChatBackgroundSession {
+            chat_id: 7,
+            title: "Add a todo filter".into(),
+            session_path: None,
+            workspace: "/w/todo-api".into(),
+            busy: true,
+            waiting: true,
+            tools: vec![tool("Read src/todos.js", Some(true)), tool("Grep listTodos", Some(true))],
+            said: "Looking at **listTodos** first.".into(),
+            route: Some(jev_chat_core::ipc::ChatRouteInfo {
+                provider: ProviderKey::Claude,
+                model: "claude-sonnet-4-5".into(),
+                task: String::new(),
+                reason: String::new(),
+                switched_provider: false,
+            }),
+            pending_permission: Some(ChatPermissionPrompt {
+                request_id: "r".into(),
+                tool: "Edit".into(),
+                summary: "src/todos.js".into(),
+                blocked_path: None,
+                can_always: true,
+                always_label: None,
+                edit: None,
+            }),
+        });
+        let mut clocks = ChatClocks::default();
+        let agents = chat_agents(&st, &mut |chat| AgentId(chat), &mut clocks, 1_000);
+        let [behind] = agents.as_slice() else { panic!("{agents:?}") };
+        let agent = &behind.agent;
+        assert_eq!((agent.provider.as_str(), agent.model.as_str(), agent.step_count), ("Claude", "Sonnet 4.5", 2));
+        let AgentState::WaitingForYou(Ask::Approval(approval)) = &agent.state else { panic!("{:?}", agent.state) };
+        assert_eq!((approval.verb, approval.command.as_str()), (Verb::Edit, "src/todos.js"));
+        assert!(agent.turn.iter().any(|block| *block == Block::Prose(vec![Span::text("Looking at listTodos first.")])));
     }
 
     #[test]

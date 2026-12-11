@@ -266,6 +266,20 @@ pub struct ChatBackgroundSession {
     pub busy: bool,
     /// True while a tool approval in it waits for the person.
     pub waiting: bool,
+    /// What it did in its running turn (or its last one, when idle), oldest first.
+    #[serde(default)]
+    pub tools: Vec<ChatToolCall>,
+    /// What it said in that turn so far.
+    #[serde(default)]
+    pub said: String,
+    /// Who answers the running turn, or answered the last one.
+    #[serde(default)]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub route: Option<ChatRouteInfo>,
+    /// The approval it waits on, while it does.
+    #[serde(default)]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub pending_permission: Option<ChatPermissionPrompt>,
 }
 
 /// A message sent while a turn was running: it runs after that turn, in order.
