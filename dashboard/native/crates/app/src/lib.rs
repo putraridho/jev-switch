@@ -14,6 +14,7 @@ pub mod services;
 pub mod shell;
 pub mod sidepane;
 pub mod terminal;
+pub mod text_check;
 pub mod tray;
 pub mod updater;
 pub mod window;

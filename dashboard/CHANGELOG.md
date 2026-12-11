@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.0.1
+
+### Fixed
+
+- **Text shows on macOS again.** Flashboard 1.0.0 for Mac drew its windows, icons and shapes but no text at all: the Mac build was missing its text system. Every label, title, message and field is back. Linux and Windows were not affected. Each release build now checks that it can draw letters with its fonts before it is packaged (`flashboard --check-text`).
+
 ## 1.0.0
 
 Flashboard is now a native app. It is a new program, written in Rust and drawn by GPUI, with no web view inside. It installs as `flashboard` (it was `jev-dashboard`) and keeps your settings, history and chats.

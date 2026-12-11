@@ -81,6 +81,8 @@ fn main() {
             // Check for (or install) a newer release from the terminal, then exit.
             "--check-update" => flashboard_native::updater::run_and_exit(false),
             "--update" | "update" => flashboard_native::updater::run_and_exit(true),
+            // Check that this build draws letters with the bundled fonts, then exit.
+            "--check-text" => flashboard_native::text_check::run_and_exit(),
             _ => {}
         }
         let value = args.next().unwrap_or_default();
