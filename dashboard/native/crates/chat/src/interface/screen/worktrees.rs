@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use changes::domain::worktree::{update_prompt, Choosing, Merge, MenuAction};
+use changes::domain::worktree::{update_prompt, Choosing, Merge, MenuAction, Removal, NOTHING_TO_MERGE};
 use changes::application::worktrees::Merged;
 use changes::interface::merge_sheet::{self, merge_sheet};
 use changes::interface::worktree_block::{self as block, worktree_block, where_block, Hints, MenuAt};
@@ -34,8 +34,11 @@ pub(super) struct State {
     pub rewinding: Option<(usize, Plan)>,
     /// The turns whose reroute note is open.
     pub asides: Rc<Unfolded>,
-    /// What went wrong with the last action, above the box until the next one.
+    /// What the last action came to (what went wrong, or a merge's result), above the box until
+    /// the next one.
     pub error: Option<Banner>,
+    /// The Remove worktree confirmation, while it is open.
+    pub removing: Option<Removal>,
     /// This screen, for callbacks built where only the app is at hand.
     pub me: Option<gpui::WeakEntity<ChatScreen>>,
     /// The turn whose message shows its toolbar though nothing hovers it (a frame).
@@ -52,6 +55,11 @@ fn key(cx: &App, action: &str, fallback: &'static str) -> SharedString {
 /// The single key of a command ("Z"): the hint's last stroke, upper case.
 fn single(cx: &App, action: &str, fallback: &'static str) -> SharedString {
     command::hints(cx, action).and_then(|hints| hints.rsplit(" · ").next().map(|k| SharedString::from(k.to_uppercase()))).unwrap_or_else(|| fallback.into())
+}
+
+/// A quiet banner, marked ✓, for what an action came to.
+fn done_banner(text: String) -> Banner {
+    Banner { mark: "✓", tone: Tone::Quiet, text, action: None }
 }
 
 impl ChatScreen {
@@ -127,6 +135,12 @@ impl ChatScreen {
             TurnAct::Redo => self.run_rewind(|ports| ports.redo(), cx),
             TurnAct::Back => self.go_back(cx),
         }
+    }
+
+    /// Says why an action did nothing, quietly (no alert).
+    fn say(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
+        self.wt.error = Some(Banner { mark: "■", tone: Tone::Quiet, text: text.into(), action: None });
+        cx.notify();
     }
 
     /// Says what went wrong.
@@ -284,7 +298,7 @@ impl ChatScreen {
             Act::Merge => self.open_merge(window, cx),
             Act::UpdateFromBase => self.update_from_base(cx),
             Act::Recreate => self.worktree_work(|ports| ports.recreate(), cx),
-            Act::Remove => self.worktree_work(|ports| ports.remove(), cx),
+            Act::Remove => self.ask_remove(cx),
             Act::ToggleMenu => {
                 self.wt.menu = if self.wt.menu.is_some() { None } else { Some(0) };
                 cx.notify();
@@ -317,9 +331,60 @@ impl ChatScreen {
                 Some(path) => cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_string())),
                 None => self.fail("There is no worktree folder to copy.", cx),
             },
-            MenuAction::RemoveWorktree => self.worktree_work(|ports| ports.remove(), cx),
+            MenuAction::RemoveWorktree => self.ask_remove(cx),
             MenuAction::OpenInTerminal | MenuAction::RenameBranch => self.fail("This is not available for a session's worktree yet.", cx),
         }
+    }
+
+    /// "Remove worktree…": asks first, naming the branch, the sessions in it and its work.
+    pub(super) fn ask_remove(&mut self, cx: &mut Context<Self>) {
+        let Some(view) = self.ports.worktree.view() else { return self.fail("There is no worktree folder to remove.", cx) };
+        let folder = self.ports.worktree.path().and_then(|path| path.file_name().map(|name| name.to_string_lossy().into_owned())).unwrap_or_default();
+        let sessions = crate::domain::sessions::working_in(&self.ports.sessions.list(), &folder);
+        match Removal::of(&view, sessions) {
+            Some(removal) => {
+                self.wt.menu = None;
+                self.wt.removing = Some(removal);
+                cx.notify();
+            }
+            None => self.fail("There is no worktree folder to remove.", cx),
+        }
+    }
+
+    /// The confirmation's "Remove worktree": the folder goes, the branch stays.
+    fn confirm_remove(&mut self, cx: &mut Context<Self>) {
+        if self.wt.removing.take().is_some_and(|removal| removal.allowed()) {
+            self.worktree_work(|ports| ports.remove(), cx);
+        }
+        cx.notify();
+    }
+
+    /// Closes the confirmation without removing anything.
+    pub(super) fn cancel_remove(&mut self, cx: &mut Context<Self>) {
+        if self.wt.removing.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The Remove worktree confirmation over a scrim, when it is open.
+    pub(super) fn removal_overlay(&self, compact: bool, t: &Waffle, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use waffle::button::{button, disabled_button, Look};
+        let removal = self.wt.removing.as_ref()?;
+        let cancel = button("worktree-remove-cancel", "Cancel", None, Look::Default, t).on_click(cx.listener(|screen, _, _, cx| screen.cancel_remove(cx)));
+        let confirm = if removal.allowed() {
+            button("worktree-remove-confirm", "Remove worktree", None, Look::DangerFill, t).on_click(cx.listener(|screen, _, _, cx| screen.confirm_remove(cx))).into_any_element()
+        } else {
+            disabled_button("worktree-remove-confirm", None, "Remove worktree", Look::DangerFill, t).into_any_element()
+        };
+        let body = div().flex().flex_col().gap(px(8.0)).children(removal.lines().into_iter().map(|line| div().child(line)));
+        let me = self.wt.me.clone();
+        let close: waffle::dialog::OnScrim = Box::new(move |_, cx| {
+            if let Some(me) = &me {
+                let _ = me.update(cx, |screen, cx| screen.cancel_remove(cx));
+            }
+        });
+        let dialog = waffle::dialog::Dialog { title: removal.title().into(), body: body.into_any_element(), actions: vec![cancel.into_any_element(), confirm] };
+        Some(waffle::dialog::dialog(dialog, compact, Some(close), t).into_any_element())
     }
 
     /// "Update from main": a turn in the worktree that brings the base in.
@@ -350,6 +415,7 @@ impl ChatScreen {
             return;
         }
         match self.ports.worktree.merge_sheet() {
+            Some(sheet) if !sheet.has_work() => self.say(format!("{NOTHING_TO_MERGE}: {} has no commits over {} and nothing uncommitted.", sheet.branch, sheet.base), cx),
             Some(sheet) => {
                 self.wt.menu = None;
                 self.wt.merge = Some(sheet);
@@ -377,18 +443,19 @@ impl ChatScreen {
             }
             merge_sheet::Act::Run => {
                 let (choice, remove) = (sheet.choice, sheet.remove_after);
-                self.wt.merge = None;
+                let Some(sheet) = self.wt.merge.take() else { return };
                 let done = self.ports.worktree_actions.merge(choice, remove);
                 cx.spawn(async move |this, cx| {
                     let result = done.await;
                     let _ = this.update(cx, |screen, cx| {
                         match result {
                             Ok(Merged::Pushed { url }) => {
-                                if let Some(url) = url {
-                                    cx.open_url(&url);
+                                if let Some(url) = &url {
+                                    cx.open_url(url);
                                 }
+                                screen.wt.error = Some(done_banner(sheet.pushed(url.is_some())));
                             }
-                            Ok(Merged::Landed { .. }) => screen.wt.error = None,
+                            Ok(Merged::Landed { removed }) => screen.wt.error = Some(done_banner(sheet.landed(choice, removed))),
                             Err(error) => screen.wt.error = Some(Banner { mark: "✗", tone: Tone::Fail, text: error.to_string(), action: None }),
                         }
                         screen.refresh(cx);

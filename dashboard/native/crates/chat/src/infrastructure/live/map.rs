@@ -74,6 +74,8 @@ pub struct Snapshot {
     pub transcript: Arc<Transcript>,
     /// The folder it works in, as the service has it.
     pub folder: Text,
+    /// The folder it worked in before, now gone (its worktree was removed), as shown.
+    pub gone: Option<Text>,
     /// What it has changed and spent.
     pub footprint: Footprint,
     /// The providers that answered its turns, oldest first.
@@ -282,6 +284,7 @@ pub fn snapshot(state: &ChatSessionState, stamps: &Stamps, now: Instant, home: O
     Snapshot {
         transcript: Arc::new(transcript),
         folder: state.workspace.as_str().into(),
+        gone: state.gone_folder.as_deref().map(|gone| clock::tilde(gone, home).into()),
         footprint: footprint(state),
         recent: state.messages.iter().filter(|m| m.role == ChatRole::Assistant).filter_map(|m| m.provider).map(|p| Text::from(provider_name(p))).collect(),
         waiting: state.pending_permission.as_ref().map(elicit::waiting),

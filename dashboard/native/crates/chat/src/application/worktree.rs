@@ -42,6 +42,12 @@ pub trait WorktreeHome {
         None
     }
 
+    /// The line saying the open session's worktree was removed, so it runs in your folder now;
+    /// `None` for any other session.
+    fn gone(&self) -> Option<String> {
+        None
+    }
+
     /// Whether the adapter can do a menu action; the menu leaves out the ones it can't.
     fn supports(&self, _: MenuAction) -> bool {
         true

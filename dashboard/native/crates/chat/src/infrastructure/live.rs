@@ -329,11 +329,28 @@ impl Sessions for LiveChat {
     }
 
     /// The new session shows through the feed once the service has started it; the id this
-    /// returns is the open one's.
+    /// returns is the open one's. A session working in its own worktree (or across other
+    /// folders) hands the new one its repository's folder, so the new session starts clean and
+    /// gets a worktree of its own on its first send.
     fn create(&self) -> SessionId {
         let service = self.service.clone();
+        let folder = PathBuf::from(&*self.now().folder);
+        let root = worktree::root();
         self.runtime.spawn(async move {
-            let _ = service.new_session().await;
+            let others = !service.state().other_folders.is_empty();
+            let at = folder.clone();
+            let fresh = tokio::task::spawn_blocking(move || worktree::fresh_folder(&at, &root, changes::infrastructure::git_worktrees::main_of)).await.ok().flatten();
+            match fresh {
+                Some(main) => {
+                    let _ = service.set_workspace(main.to_string_lossy().into_owned()).await;
+                }
+                None if others => {
+                    let _ = service.set_workspace(folder.to_string_lossy().into_owned()).await;
+                }
+                None => {
+                    let _ = service.new_session().await;
+                }
+            }
         });
         self.now().transcript.head().id
     }

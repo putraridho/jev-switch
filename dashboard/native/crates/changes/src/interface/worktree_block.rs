@@ -6,7 +6,7 @@
 use std::rc::Rc;
 
 use gpui::{deferred, div, prelude::*, relative, AnyElement, App, Div, FontWeight, SharedString, Window};
-use waffle::button::{button, Look};
+use waffle::button::{button, disabled_button, Look};
 use waffle::hatch::hatch;
 use waffle::text::{mono, tracked};
 use waffle::theme::face;
@@ -14,7 +14,7 @@ use waffle::zoom::Borders;
 use waffle::{px, Waffle};
 
 use super::parts::counts;
-use crate::domain::worktree::{Count, MenuAction, Note, Phase, Span, Tone, WorktreeView, Where};
+use crate::domain::worktree::{Count, MenuAction, Note, Phase, Span, Tone, WorktreeView, Where, NOTHING_TO_MERGE};
 
 /// What the block asks for.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -171,8 +171,10 @@ pub fn worktree_block(view: &WorktreeView, menu: Option<MenuAt>, hints: &Hints, 
             let behind = matches!(view.phase, Phase::Behind { .. });
             let primary = if behind {
                 full_button("worktree-update", "Update from main", Look::Primary, Act::UpdateFromBase, act, t).border_color(t.ink)
-            } else {
+            } else if view.mergeable() {
                 full_button("worktree-merge", "Merge into main…", Look::Default, Act::Merge, act, t).justify_start()
+            } else {
+                disabled_button("worktree-merge", None, NOTHING_TO_MERGE, Look::Default, t).flex_1().justify_start()
             };
             column
                 .child(caps_row(&view.caps(), t))

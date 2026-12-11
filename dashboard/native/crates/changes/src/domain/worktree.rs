@@ -133,6 +133,8 @@ pub enum Phase {
     },
     /// In use.
     Working {
+        /// Commits the branch has over the base.
+        commits: u32,
         /// Commits not pushed.
         unpushed: u32,
         /// Files not committed.
@@ -287,7 +289,7 @@ impl WorktreeView {
     /// The counts line.
     pub fn counts(&self) -> Vec<Count> {
         match &self.phase {
-            Phase::Working { unpushed, uncommitted } => vec![count(unpushed, if *unpushed == 1 { "commit not pushed" } else { "commits not pushed" }), count(uncommitted, "not committed")],
+            Phase::Working { unpushed, uncommitted, .. } => vec![count(unpushed, if *unpushed == 1 { "commit not pushed" } else { "commits not pushed" }), count(uncommitted, "not committed")],
             Phase::Behind { commits, uncommitted, .. } => vec![count(commits, if *commits == 1 { "commit" } else { "commits" }), count(uncommitted, "not committed")],
             Phase::PullRequest { pushed, .. } => vec![count("Nothing", "to commit"), count(pushed, if *pushed == 1 { "commit, all pushed" } else { "commits, all pushed" })],
             Phase::Folder { not_staged, .. } => vec![count(not_staged, "not staged")],
@@ -339,9 +341,90 @@ impl WorktreeView {
         menu
     }
 
+    /// Whether "Merge into main…" has anything to bring: a branch with no commits over the base
+    /// and nothing uncommitted would merge nothing, so the block offers [`NOTHING_TO_MERGE`].
+    pub fn mergeable(&self) -> bool {
+        match &self.phase {
+            Phase::Working { commits, uncommitted, .. } | Phase::Behind { commits, uncommitted, .. } => has_work(*commits, *uncommitted),
+            Phase::PullRequest { .. } => true,
+            _ => false,
+        }
+    }
+
     /// Whether there is a worktree folder on disk to act on.
     pub fn has_folder(&self) -> bool {
         matches!(self.phase, Phase::Working { .. } | Phase::Behind { .. } | Phase::PullRequest { .. } | Phase::Merged { .. })
+    }
+}
+
+/// The line over the box of a session whose worktree was removed: `gone` the old folder,
+/// `now` where its next turns run, both as shown.
+pub fn removed_line(gone: &str, now: &str) -> String {
+    format!("This session's worktree ({gone}) was removed. Its transcript is kept; new turns run in {now}.")
+}
+
+/// The disabled merge button's words while the branch has nothing to merge.
+pub const NOTHING_TO_MERGE: &str = "Nothing to merge yet";
+
+/// Whether a branch with `commits` over its base and `uncommitted` files has anything to merge.
+pub fn has_work(commits: u32, uncommitted: u32) -> bool {
+    commits > 0 || uncommitted > 0
+}
+
+/// What the Remove worktree confirmation says before the folder goes.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Removal {
+    /// The branch the worktree is on.
+    pub branch: String,
+    /// The base it would merge into.
+    pub base: String,
+    /// Sessions that work in this worktree, this one included.
+    pub sessions: usize,
+    /// Commits the branch has over the base (they stay on the branch).
+    pub commits: u32,
+    /// Files not committed (removing refuses while there are any).
+    pub uncommitted: u32,
+}
+
+impl Removal {
+    /// What removing the worktree of `view` would take, with `sessions` working in it; `None`
+    /// when there is no worktree folder to remove.
+    pub fn of(view: &WorktreeView, sessions: usize) -> Option<Self> {
+        let (commits, uncommitted) = match &view.phase {
+            Phase::Working { commits, uncommitted, .. } | Phase::Behind { commits, uncommitted, .. } => (*commits, *uncommitted),
+            Phase::PullRequest { pushed, .. } => (*pushed, 0),
+            Phase::Merged { .. } => (0, 0),
+            _ => return None,
+        };
+        Some(Self { branch: view.branch.clone(), base: view.base.clone(), sessions: sessions.max(1), commits, uncommitted })
+    }
+
+    /// The dialog's title: "Remove the worktree for feat/x?".
+    pub fn title(&self) -> String {
+        format!("Remove the worktree for {}?", self.branch)
+    }
+
+    /// The dialog's lines, in order: who uses it, then what is in it.
+    pub fn lines(&self) -> Vec<String> {
+        let plural = |n: u32| if n == 1 { "" } else { "s" };
+        let mut lines = vec![match self.sessions {
+            0 | 1 => "Only this session works in it. It keeps its transcript and carries on in your folder.".to_owned(),
+            n => format!("{n} sessions work in it. They keep their transcripts and carry on in your folder."),
+        }];
+        lines.push(if self.commits > 0 {
+            format!("{} has {} commit{} not merged into {}. The branch keeps them; only the folder goes.", self.branch, self.commits, plural(self.commits), self.base)
+        } else {
+            format!("Nothing on {} is waiting to merge into {}.", self.branch, self.base)
+        });
+        if self.uncommitted > 0 {
+            lines.push(format!("{} file{} not committed. Commit or discard {} first: removing would lose {}.", self.uncommitted, plural(self.uncommitted), if self.uncommitted == 1 { "it" } else { "them" }, if self.uncommitted == 1 { "it" } else { "them" }));
+        }
+        lines
+    }
+
+    /// Whether the folder can go now: git refuses while files are not committed.
+    pub fn allowed(&self) -> bool {
+        self.uncommitted == 0
     }
 }
 
@@ -567,6 +650,33 @@ impl Merge {
     pub fn pick(&mut self, choice: MergeChoice) {
         self.choice = choice;
     }
+
+    /// Whether the branch has anything to merge (the sheet is not offered otherwise).
+    pub fn has_work(&self) -> bool {
+        has_work(self.commits, self.uncommitted)
+    }
+
+    /// The line after a merge landed in the base (shown after a ✓), `removed` saying whether the worktree went.
+    pub fn landed(&self, choice: MergeChoice, removed: bool) -> String {
+        let what = match choice {
+            MergeChoice::ChangesOnly => format!("Brought the changes of {} into your folder on {}, uncommitted.", self.branch, self.base),
+            _ => format!("Merged {} into {}.", self.branch, self.base),
+        };
+        if removed {
+            format!("{what} The worktree was removed; this session carries on in your folder.")
+        } else {
+            what
+        }
+    }
+
+    /// The line after the branch was pushed, `opened` saying whether the pull request page opened.
+    pub fn pushed(&self, opened: bool) -> String {
+        if opened {
+            format!("Pushed {}. The pull request form opened in your browser.", self.branch)
+        } else {
+            format!("Pushed {}. Open a pull request into {} on your Git host.", self.branch, self.base)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -601,7 +711,7 @@ mod tests {
     }
 
     fn working() -> WorktreeView {
-        WorktreeView { branch: "feat/x".into(), base: "main".into(), path: "~/w".into(), added: 20, removed: 2, phase: Phase::Working { unpushed: 1, uncommitted: 2 } }
+        WorktreeView { branch: "feat/x".into(), base: "main".into(), path: "~/w".into(), added: 20, removed: 2, phase: Phase::Working { commits: 1, unpushed: 1, uncommitted: 2 } }
     }
 
     #[test]
@@ -628,5 +738,49 @@ mod tests {
         assert_eq!(merge.help(MergeChoice::Merge), "main gets the branch's 1 commit. The 2 files not committed yet come along as uncommitted changes, ready for you to commit.");
         assert_eq!(MergeChoice::of_key("3"), Some(MergeChoice::PullRequest));
         assert_eq!(MergeChoice::of_key("4"), None);
+    }
+
+    #[test]
+    fn merge_is_offered_only_when_the_branch_has_something_to_merge() {
+        let mut view = working();
+        assert!(view.mergeable());
+        view.phase = Phase::Working { commits: 0, unpushed: 0, uncommitted: 0 };
+        assert!(!view.mergeable());
+        view.phase = Phase::Working { commits: 0, unpushed: 0, uncommitted: 1 };
+        assert!(view.mergeable());
+        let empty = Merge { branch: "feat/x".into(), base: "main".into(), folder: "~/src".into(), commits: 0, uncommitted: 0, behind: None, folder_clear: true, remove_after: true, choice: MergeChoice::Merge };
+        assert!(!empty.has_work());
+    }
+
+    #[test]
+    fn a_session_whose_worktree_went_says_where_it_runs_now() {
+        assert_eq!(removed_line("~/w/feat-x", "~/src/app"), "This session's worktree (~/w/feat-x) was removed. Its transcript is kept; new turns run in ~/src/app.");
+    }
+
+    #[test]
+    fn a_landed_or_pushed_merge_says_what_happened() {
+        let merge = Merge { branch: "feat/x".into(), base: "main".into(), folder: "~/src".into(), commits: 1, uncommitted: 0, behind: None, folder_clear: true, remove_after: true, choice: MergeChoice::Merge };
+        assert_eq!(merge.landed(MergeChoice::Merge, true), "Merged feat/x into main. The worktree was removed; this session carries on in your folder.");
+        assert_eq!(merge.landed(MergeChoice::Merge, false), "Merged feat/x into main.");
+        assert!(merge.pushed(false).contains("Open a pull request into main"));
+    }
+
+    #[test]
+    fn removing_a_worktree_names_the_branch_its_sessions_and_its_work() {
+        let removal = Removal { branch: "feat/x".into(), base: "main".into(), sessions: 2, commits: 3, uncommitted: 0 };
+        assert_eq!(removal.title(), "Remove the worktree for feat/x?");
+        assert_eq!(removal.lines(), vec![
+            "2 sessions work in it. They keep their transcripts and carry on in your folder.".to_owned(),
+            "feat/x has 3 commits not merged into main. The branch keeps them; only the folder goes.".to_owned(),
+        ]);
+        assert!(removal.allowed());
+        let dirty = Removal { sessions: 1, commits: 0, uncommitted: 1, ..removal };
+        assert_eq!(dirty.lines().len(), 3);
+        assert!(dirty.lines()[2].starts_with("1 file not committed."));
+        assert!(!dirty.allowed());
+        assert_eq!(Removal::of(&working(), 0).map(|r| (r.sessions, r.commits, r.uncommitted)), Some((1, 1, 2)));
+        let mut gone = working();
+        gone.phase = Phase::Gone { commits: 1 };
+        assert_eq!(Removal::of(&gone, 1), None);
     }
 }

@@ -338,6 +338,12 @@ impl ListView {
     }
 }
 
+/// How many of `sessions` work in the folder named `folder` (a worktree's folder name is its
+/// branch, so the sessions sharing a worktree are the ones with its name).
+pub fn working_in(sessions: &[Session], folder: &str) -> usize {
+    sessions.iter().filter(|session| &*session.folder == folder).count()
+}
+
 /// "1 session", "3 sessions".
 pub fn sessions_count(n: usize) -> String {
     if n == 1 {
@@ -808,6 +814,17 @@ mod tests {
     }
 
     const TODAY: Day = 20_000;
+
+    #[test]
+    fn the_sessions_in_a_worktree_are_the_ones_with_its_folder_name() {
+        let mut other = session(2, "b", TODAY);
+        other.folder = "feat-x".into();
+        let mut third = session(3, "c", TODAY);
+        third.folder = "feat-x".into();
+        let list = [session(1, "a", TODAY), other, third];
+        assert_eq!(working_in(&list, "feat-x"), 2);
+        assert_eq!(working_in(&list, "feat-y"), 0);
+    }
 
     fn titles(list: &SessionList, view: &ListView) -> Vec<(Group, Vec<String>)> {
         view.groups

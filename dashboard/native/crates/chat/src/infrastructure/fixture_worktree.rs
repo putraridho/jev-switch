@@ -196,7 +196,7 @@ impl WorktreeHome for SampleWorktree {
             Frame::New | Frame::MultiNew => None,
             Frame::MergeBehind => Some(view(Phase::Behind { commits: 2, uncommitted: 2, moved: 3, file: "Settings.svelte".into() })),
             Frame::Fork => Some(WorktreeView { branch: format!("{BRANCH}-fork"), added: 14, removed: 2, phase: Phase::Forked { from: BRANCH.into(), before: 4 }, ..view(Phase::NoGit) }),
-            _ => Some(view(Phase::Working { unpushed: 1, uncommitted: 2 })),
+            _ => Some(view(Phase::Working { commits: 1, unpushed: 1, uncommitted: 2 })),
         }
     }
 
