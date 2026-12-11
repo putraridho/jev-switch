@@ -303,6 +303,8 @@ mod tests {
             scratch.git(&scratch.repo, &["config", "user.email", "test@example.com"]);
             scratch.git(&scratch.repo, &["config", "user.name", "Tester"]);
             scratch.git(&scratch.repo, &["config", "commit.gpgsign", "false"]);
+            // Windows runners check files out with CRLF by default; the tests compare bytes.
+            scratch.git(&scratch.repo, &["config", "core.autocrlf", "false"]);
             scratch.write(&scratch.repo, "a.txt", "one\ntwo\nthree\n");
             scratch.write(&scratch.repo, ".gitignore", "node_modules/\n");
             scratch.commit(&scratch.repo, "first");
