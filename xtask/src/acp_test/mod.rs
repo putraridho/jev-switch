@@ -1,7 +1,7 @@
 //! `cargo xtask acp-test`: drive the real `jev-acp` binary as an editor would, with the PTY suite's
 //! fake claude and fake Jev (no network, no quota). Build the binary first: `cargo build --bin jev-acp`.
 
-mod fakes;
+use crate::pty_ux::fakes;
 
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::{json, Value};
@@ -10,103 +10,44 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 /// How long to wait for the next line from the server, or for it to exit.
 const WAIT: Duration = Duration::from_secs(30);
 
-/// Tools the fake machine's PATH keeps, as the pty suite's world does.
-const TOOLS: [&str; 18] = ["git", "sh", "bash", "sleep", "cat", "tail", "head", "env", "printf", "echo", "mkdir", "rm", "uname", "id", "tr", "sed", "grep", "date"];
-
-static WORLDS: AtomicUsize = AtomicUsize::new(0);
-
-/// One hermetic machine: home, state dir, git repo, PATH and a fake claude.
-struct World {
-    tmp: PathBuf,
-    repo: PathBuf,
-    bin: PathBuf,
-    pids: PathBuf,
-    jev_url: String,
-}
-
-fn which(tool: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(tool)).find(|p| p.is_file())
-}
+/// One hermetic machine: the terminal UX suite's world (home, state dir, git repo, PATH, fake
+/// claude), plus what this suite reads back from the fakes.
+struct World(fakes::World);
 
 impl World {
     fn new(jev_url: &str, name: &str) -> Result<World> {
-        let tmp = std::env::temp_dir().join(format!("jevux-{name}-{}-{}", std::process::id(), WORLDS.fetch_add(1, Ordering::SeqCst)));
-        let _ = std::fs::remove_dir_all(&tmp);
-        let w = World { repo: tmp.join("repo"), bin: tmp.join("bin"), pids: tmp.join("pids"), tmp, jev_url: jev_url.to_string() };
-        for d in ["home", "state", "repo", "bin", "pids"] {
-            std::fs::create_dir_all(w.tmp.join(d))?;
-        }
-        fakes::write_claude(&w.bin)?;
-        for tool in TOOLS {
-            if let Some(found) = which(tool) {
-                let link = w.bin.join(tool);
-                if !link.exists() {
-                    std::os::unix::fs::symlink(found, link)?;
-                }
-            }
-        }
-        w.git(&["init", "-q"])?;
-        std::fs::write(w.repo.join("a.txt"), "one\n")?;
-        w.git(&["add", "."])?;
-        w.git(&["commit", "-qm", "init"])?;
-        let jev_state = w.tmp.join("state").join("jev-router");
-        std::fs::create_dir_all(&jev_state)?;
-        std::fs::write(jev_state.join("first-run-done"), "shown\n")?;
-        Ok(w)
+        Ok(World(fakes::World::new(jev_url, name).map_err(|e| anyhow::anyhow!("{e}"))?))
     }
 
-    fn git(&self, args: &[&str]) -> Result<()> {
-        let status = Command::new("git")
-            .args(["-c", "user.email=t@t", "-c", "user.name=t"])
-            .args(args)
-            .current_dir(&self.repo)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()?;
-        ensure!(status.success(), "git {args:?} failed");
-        Ok(())
+    fn tmp(&self) -> &Path {
+        Path::new(&self.0.tmp)
+    }
+
+    fn repo(&self) -> PathBuf {
+        PathBuf::from(&self.0.repo)
     }
 
     fn add_codex(&self) -> Result<()> {
-        fakes::write_codex(&self.bin)?;
-        Ok(())
+        self.0.add_codex().map_err(|e| anyhow::anyhow!("{e}"))
     }
 
-    fn env(&self) -> BTreeMap<&'static str, String> {
-        let at = |p: &str| self.tmp.join(p).display().to_string();
-        BTreeMap::from([
-            ("PATH", self.bin.display().to_string()),
-            ("HOME", at("home")),
-            ("XDG_STATE_HOME", at("state")),
-            ("XDG_DATA_HOME", at("data")),
-            ("TERM", "xterm-256color".into()),
-            ("COLUMNS", "100".into()),
-            ("LANG", "C.UTF-8".into()),
-            ("JEV_API_KEY", "test".into()),
-            ("JEV_TYPESAFE_URL", self.jev_url.clone()),
-            ("CLAUDE_BIN", self.bin.join("claude").display().to_string()),
-            ("FAKE_PIDS", self.pids.display().to_string()),
-            ("JEV_TIMEOUT_MS", "3000".into()),
-            ("JEV_TITLE", "off".into()),
-            ("JEV_SKILLS_REGISTRY", "off".into()),
-            ("JEV_INLINE", "1".into()),
-        ])
+    fn env(&self) -> BTreeMap<String, String> {
+        self.0.env(&[])
     }
 
     /// What the fake CLIs wrote to `name` in the pids folder, or nothing yet.
     fn pid_file(&self, name: &str) -> String {
-        std::fs::read_to_string(self.pids.join(name)).unwrap_or_default()
+        std::fs::read_to_string(Path::new(&self.0.pids).join(name)).unwrap_or_default()
     }
 
     /// The arguments the fake claude was last started with.
     fn cli_args(&self) -> Result<Vec<String>> {
-        let text = std::fs::read_to_string(self.pids.join("args.txt")).context("the fake claude never wrote its arguments")?;
+        let text = std::fs::read_to_string(Path::new(&self.0.pids).join("args.txt")).context("the fake claude never wrote its arguments")?;
         Ok(text.split_whitespace().map(str::to_string).collect())
     }
 
@@ -114,13 +55,6 @@ impl World {
         self.pid_file(name).split_whitespace().map(str::to_string).collect()
     }
 }
-
-impl Drop for World {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.tmp);
-    }
-}
-
 /// An editor talking JSON-RPC to `jev-acp` over its stdin and stdout.
 struct Editor {
     proc: Child,
@@ -139,9 +73,9 @@ struct Turn {
 
 impl Editor {
     fn start(binary: &Path, world: &World) -> Result<Editor> {
-        let log = world.tmp.join("stderr.log");
+        let log = world.tmp().join("stderr.log");
         let mut proc = Command::new(binary)
-            .current_dir(&world.tmp)
+            .current_dir(world.tmp())
             .env_clear()
             .envs(world.env())
             .stdin(Stdio::piped())
@@ -273,9 +207,9 @@ fn acceptance(binary: &Path, url: &str) -> Result<()> {
 
 fn acceptance_steps(editor: &mut Editor, world: &World) -> Result<()> {
     editor.request("initialize", json!({"protocolVersion": 1, "clientCapabilities": {}}))?;
-    let session = new_session(editor, &world.repo)?;
+    let session = new_session(editor, &world.repo())?;
 
-    let made = world.repo.join("new.txt");
+    let made = world.repo().join("new.txt");
     let turn = editor.prompt(&session, "use claude. please edit", Some("allow"))?;
     ensure!(said(&turn.updates).contains("[jev] claude ") && made.exists(), "{}", said(&turn.updates));
     let turn = editor.prompt(&session, "use codex. explain this file", None)?;
@@ -334,7 +268,7 @@ fn basics_steps(editor: &mut Editor, world: &World) -> Result<()> {
 
     let reply = editor.request("session/new", json!({"cwd": "relative", "mcpServers": []}))?;
     ensure!(reply["error"]["code"] == -32602, "{reply}");
-    let reply = editor.request("session/new", json!({"cwd": world.repo, "mcpServers": []}))?;
+    let reply = editor.request("session/new", json!({"cwd": world.repo(), "mcpServers": []}))?;
     let session = reply["result"]["sessionId"].as_str().context("no session")?.to_string();
     ensure!(reply["result"]["modes"]["currentModeId"] == "ask", "{reply}");
 
@@ -363,7 +297,7 @@ fn basics_steps(editor: &mut Editor, world: &World) -> Result<()> {
     let turn = editor.until(call, None)?;
     ensure!(turn.reply["result"]["stopReason"] == "cancelled", "{}", turn.reply);
 
-    let made = world.repo.join("new.txt");
+    let made = world.repo().join("new.txt");
     editor.prompt(&session, "please edit", Some("allow"))?;
     ensure!(made.exists(), "the fake turn creates a file");
     let turn = editor.prompt(&session, "explain this file", None)?;
@@ -392,9 +326,9 @@ pub fn main(_args: &[String]) -> Result<i32> {
     if !binary.exists() {
         bail!("{} is missing: run `cargo build --bin jev-acp` first", binary.display());
     }
-    let jev = fakes::start_jev()?;
-    basics(&binary, &jev.url)?;
-    acceptance(&binary, &jev.url)?;
+    let jev = fakes::start_jev().map_err(|e| anyhow::anyhow!("{e}"))?;
+    basics(&binary, &jev.url())?;
+    acceptance(&binary, &jev.url())?;
     println!("acp-test ok");
     Ok(0)
 }
