@@ -69,6 +69,14 @@ pub fn ctrl_c_stops(activity: Activity, selection: bool) -> bool {
     activity.busy() && !selection
 }
 
+/// Whether the keyboard goes to the box at a draw: when the screen asked for it (the app
+/// opened, a session was started or opened), unless something on the screen takes keys of its
+/// own (the merge sheet, the rewind bar, an approval, a question, a drawer or a menu). So what
+/// you type after opening the app, New or Ctrl N lands in the box.
+pub fn keys_to_box(asked: bool, held_elsewhere: bool) -> bool {
+    asked && !held_elsewhere
+}
+
 /// The empty box's words while nothing runs, where there is room for the drop hint.
 pub const PLACEHOLDER: &str = "Ask, edit or run checks. Drop or paste files to attach.";
 /// The empty box's words where there is no room for the drop hint (compact, two-row toolbar).
@@ -143,6 +151,13 @@ mod tests {
         assert!(Action::Queue.enter_sends());
         assert!(!Action::Stop.enter_sends());
         assert!(!Action::Send { ready: false }.enter_sends());
+    }
+
+    #[test]
+    fn the_keyboard_goes_to_the_box_when_a_session_opens_unless_held_elsewhere() {
+        assert!(keys_to_box(true, false), "the app opened, or New, or Ctrl N");
+        assert!(!keys_to_box(true, true), "the merge sheet or a question keeps its keys");
+        assert!(!keys_to_box(false, false), "nothing asked: the keyboard stays where it is");
     }
 
     #[test]

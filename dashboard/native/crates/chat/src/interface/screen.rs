@@ -119,6 +119,9 @@ pub struct ChatScreen {
     unseen: Unseen,
     /// The draft of the session just opened, for the box to take on the next frame.
     opened_draft: Option<String>,
+    /// The keyboard goes to the box on the next frame: the app opened, or a session was
+    /// started or opened ([`crate::domain::composer::keys_to_box`]).
+    keys_to_box: bool,
     /// The provider at its limit, as the banner above the box words it.
     limit: Option<Banner>,
     /// The last message could not be sent: the alert above the box, until it is sent again.
@@ -242,6 +245,7 @@ impl ChatScreen {
             limit: None,
             send_error: None,
             opened_draft: None,
+            keys_to_box: true,
             unfolded: Rc::default(),
             summary: Rc::new(UsageSummary {
                 folder: SharedString::default(),
@@ -906,6 +910,7 @@ impl ChatScreen {
         self.ports.sessions.create();
         self.overlay = None;
         self.side_page = None;
+        self.keys_to_box = true;
         self.refresh(cx);
     }
 
@@ -914,6 +919,7 @@ impl ChatScreen {
         self.ports.sessions.open(session);
         self.overlay = None;
         self.side_page = None;
+        self.keys_to_box = true;
         self.refresh(cx);
     }
 
@@ -1012,12 +1018,7 @@ impl ChatScreen {
             _ => {}
         }
         match *event {
-            SessionsEvent::Open(id) => {
-                self.ports.sessions.open(id);
-                self.overlay = None;
-                self.side_page = None;
-                self.refresh(cx);
-            }
+            SessionsEvent::Open(id) => self.open_session(id, cx),
             SessionsEvent::New => self.new_session(cx),
             SessionsEvent::Close => self.show(None, cx),
             SessionsEvent::Action(id, action @ (RowAction::Archive | RowAction::Unarchive)) => {
@@ -1658,6 +1659,15 @@ impl Render for ChatScreen {
                 window.focus(&composer.focus_handle(cx), cx);
             }
             _ => {}
+        }
+        let held_elsewhere = self.merging()
+            || self.wt.rewinding.is_some()
+            || self.overlay.is_some()
+            || self.question.is_some()
+            || self.approval().is_some()
+            || self.models.is_some();
+        if crate::domain::composer::keys_to_box(std::mem::take(&mut self.keys_to_box), held_elsewhere) {
+            window.focus(&composer.focus_handle(cx), cx);
         }
         let veil = dragging.then(|| div().absolute().top_0().left_0().right_0().bottom(px(if layout.compact() { 120.0 } else { 144.0 })).child(drop_veil(&Limits::DEFAULT, &t)));
         let conversation = self.conversation(&composer, &layout, &t, cx).relative().children(veil).into_any_element();
