@@ -7,6 +7,7 @@
 ### Fixed
 
 - **Text shows on macOS again.** Flashboard 1.0.0 for Mac drew its windows, icons and shapes but no text at all: the Mac build was missing its text system. Every label, title, message and field is back. Linux and Windows were not affected. Each release build now checks that it can draw letters with its fonts before it is packaged (`flashboard --check-text`).
+- **The app preview no longer gets stuck on a busy computer.** The preview pane could stay on Starting with no picture when the computer was busy: it sent the browser to the page before the browser was ready to report where it went, and a resize could leave it waiting for a picture that never came. It now waits until the browser is ready, and a resize always brings a new picture.
 
 ## 1.0.0
 
