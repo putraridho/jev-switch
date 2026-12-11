@@ -1,0 +1,49 @@
+# Temporary: looks for the macOS crash in Flashboard 1.0.1. Not for main.
+name: mac crash probe
+on:
+  push:
+    branches: [chore/mac-crash-probe]
+permissions:
+  contents: read
+jobs:
+  released:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The released 1.0.1 app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download flashboard-v1.0.1 -p 'Flashboard_1.0.1_aarch64.app.tar.gz' -D "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP/Flashboard_1.0.1_aarch64.app.tar.gz" -C "$RUNNER_TEMP"
+          ls "$RUNNER_TEMP"
+      - name: Each screen and the real app, 60 s each
+        run: dashboard/e2e/smoke/mac-alive.sh "$RUNNER_TEMP/Flashboard.app/Contents/MacOS/flashboard" 60
+      - name: Opened from Finder's way (open -a), 120 s, with the runner's real HOME
+        if: always()
+        run: |
+          touch "$RUNNER_TEMP/marker"
+          open -a "$RUNNER_TEMP/Flashboard.app"
+          sleep 5
+          for i in $(seq 1 120); do
+            pgrep -x flashboard >/dev/null || { echo "ended after ${i}s"; break; }
+            sleep 1
+          done
+          pgrep -x flashboard >/dev/null && echo "still open after 120s"
+          sleep 10
+          for f in $(find ~/Library/Logs/DiagnosticReports -name 'flashboard*' -newer "$RUNNER_TEMP/marker"); do echo "== $f"; head -c 200000 "$f"; done
+          pkill -x flashboard || true
+  dist:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: dashboard/native
+          key: native-macos-latest
+          save-if: false
+      - name: Build the dist profile (as the installers do)
+        working-directory: dashboard/native
+        run: cargo build --locked --profile dist -p flashboard-native
+      - name: Each screen and the real app, 60 s each
+        run: dashboard/e2e/smoke/mac-alive.sh dashboard/native/target/dist/flashboard 60
