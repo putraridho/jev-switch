@@ -237,9 +237,9 @@ fn run_cli_update(install: bool) -> ! {
         let msg = format!("Updating Flashboard {current} -> {latest}...\n");
         let _ = std::io::stdout().write_all(msg.as_bytes());
         match jev_usage_io::updater::install_update(&http, &release).await {
-            Ok((res, saved_path)) if res.updated => {
-                let done = match saved_path {
-                    Some(path) if cfg!(not(target_os = "linux")) => format!(
+            Ok((res, placement)) if res.updated => {
+                let done = match placement {
+                    Some(jev_usage_io::updater::Placement::Saved(path)) => format!(
                         "Downloaded verified Flashboard {latest} installer to {}\n",
                         path.display()
                     ),
