@@ -45,9 +45,45 @@ impl Drafts {
     }
 }
 
+/// Opening or starting another session takes a moment: the box shows the other session's
+/// draft at once, and the switch lands later. What was typed in between stays with the session
+/// you went to.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Switch {
+    /// What the box held in the session you left: its draft.
+    pub left: String,
+    /// What the box was given to show for the session you went to.
+    pub shown: String,
+}
+
+impl Switch {
+    /// The draft of the session you went to, once it has opened with `target` as its kept
+    /// draft and the box holds `now`. `shown_yet`: the box already showed [`Switch::shown`]
+    /// (otherwise it still held [`Switch::left`]). What was typed after it stays; if what it
+    /// showed was edited, the box is kept as it is.
+    pub fn draft(&self, shown_yet: bool, now: &str, target: &str) -> String {
+        let base = if shown_yet { &self.shown } else { &self.left };
+        match now.strip_prefix(base.as_str()) {
+            Some(typed) => format!("{target}{typed}"),
+            None => now.to_owned(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_typed_while_a_session_opens_stays_with_it() {
+        let switch = Switch { left: "old draft".into(), shown: String::new() };
+        assert_eq!(switch.draft(true, "hello", ""), "hello", "the box was cleared at once");
+        assert_eq!(switch.draft(false, "old drafthello", ""), "hello", "the box still showed the old draft");
+        assert_eq!(switch.draft(true, "", "kept"), "kept", "nothing typed: the session's own draft");
+        let open = Switch { left: "a".into(), shown: "b".into() };
+        assert_eq!(open.draft(true, "b!", "b"), "b!");
+        assert_eq!(open.draft(true, "x", "b"), "x", "an edit of what was shown is kept");
+    }
 
     #[test]
     fn each_session_has_its_own_draft() {
