@@ -17,6 +17,9 @@ pub const ASIDE_MODEL: &str = TITLE_MODEL;
 pub const ASIDE_MODEL_NAME: &str = "Haiku 5.5";
 /// The tools it may use: reading and searching only.
 const TOOLS: &str = "Read,Grep,Glob,LS";
+/// The tools it is refused by name as well, so no setting or default can hand it one that
+/// changes files or runs commands.
+const REFUSED: &str = "Edit,Write,MultiEdit,NotebookEdit,Bash";
 /// The call is abandoned after this long.
 const LIMIT: Duration = Duration::from_mins(2);
 
@@ -42,6 +45,13 @@ pub struct Aside {
     /// Its cost, when the CLI said.
     pub usage: Usage,
 }
+
+/// The CLI's arguments: the Light model, a JSON result, read-only tools, plan mode (which
+/// changes nothing) and the side chat's own instructions.
+const ARGS: [&str; 14] = [
+    "--model", ASIDE_MODEL, "--output-format", "json", "--tools", TOOLS, "--allowedTools", TOOLS, "--disallowedTools", REFUSED,
+    "--permission-mode", "plan", "--system-prompt", SYSTEM,
+];
 
 /// What the model is asked: the question, then the main chat.
 pub fn aside_request(snapshot: &str, question: &str) -> String {
@@ -89,8 +99,7 @@ struct WireUsage {
 
 /// Asks `question` about `snapshot` in `folder`. `Err` says why there is no answer, in words.
 pub async fn ask_aside(bin: &str, folder: &Path, snapshot: &str, question: &str) -> Result<Aside, String> {
-    let args = ["--model", ASIDE_MODEL, "--output-format", "json", "--tools", TOOLS, "--allowedTools", TOOLS, "--system-prompt", SYSTEM];
-    match oneshot::ask(bin, folder, &args, &aside_request(snapshot, question), LIMIT).await {
+    match oneshot::ask(bin, folder, &ARGS, &aside_request(snapshot, question), LIMIT).await {
         Ok(stdout) => read_result(&stdout),
         Err(Failure::NotStarted) => Err(String::from("The claude command isn't installed or can't be started.")),
         Err(Failure::TimedOut) => Err(String::from("Claude took longer than two minutes.")),
@@ -124,6 +133,17 @@ mod tests {
         assert_eq!(read_result(r#"{"is_error":true,"result":"Credit balance is too low"}"#), Err("Credit balance is too low".into()));
         assert_eq!(read_result("not json"), Err("The answer could not be read.".into()));
         assert_eq!(read_result(r#"{"result":""}"#), Err("The answer was empty.".into()));
+    }
+
+    #[test]
+    fn a_side_question_can_read_but_never_change_anything() {
+        let value = |flag: &str| ARGS.iter().position(|a| *a == flag).map(|i| ARGS[i + 1]);
+        assert_eq!(value("--tools"), Some("Read,Grep,Glob,LS"));
+        assert_eq!(value("--permission-mode"), Some("plan"));
+        let refused = value("--disallowedTools").unwrap();
+        for tool in ["Edit", "Write", "Bash"] {
+            assert!(refused.split(',').any(|t| t == tool), "{tool}");
+        }
     }
 
     #[test]
