@@ -29,7 +29,7 @@ What to check before pressing "Run workflow" on `release` (jev-code) or `release
      `cargo build --profile dist -p flashboard-native` in `dashboard/native`, then run
      `packaging/package.sh dist deb,appimage,rpm <out-dir>`.
    - Flashboard on Linux: run `dashboard/e2e/smoke/smoke.sh dashboard/native/target/dist/flashboard`
-     (CI's `smoke` job does this on every change to the native app; it needs `dbus-run-session`
+     (CI's nightly `smoke` job and the Flashboard release workflow do this; it needs `dbus-run-session`
      and starts Xvfb itself). It must print `smoke: PASS`.
 5. Run the workflow again without dry run.
 
