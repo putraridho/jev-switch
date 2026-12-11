@@ -60,8 +60,8 @@ pub fn read_result(stdout: &str) -> Result<Aside, String> {
         return Err(String::from("The answer was empty."));
     }
     let used = wire.usage;
-    let new = used.input_tokens.saturating_add(used.cache_creation_input_tokens).saturating_add(used.output_tokens);
-    Ok(Aside { text, usage: Usage { new, cached: used.cache_read_input_tokens } })
+    let new = used.input.saturating_add(used.cache_creation).saturating_add(used.output);
+    Ok(Aside { text, usage: Usage { new, cached: used.cache_read } })
 }
 
 /// The CLI's `--output-format json` result, as far as the side chat reads it.
@@ -76,12 +76,15 @@ struct WireResult {
 /// The result's token counts.
 #[derive(Default, Deserialize)]
 #[serde(default)]
-#[allow(clippy::struct_field_names)]
 struct WireUsage {
-    input_tokens: u64,
-    cache_creation_input_tokens: u64,
-    cache_read_input_tokens: u64,
-    output_tokens: u64,
+    #[serde(rename = "input_tokens")]
+    input: u64,
+    #[serde(rename = "cache_creation_input_tokens")]
+    cache_creation: u64,
+    #[serde(rename = "cache_read_input_tokens")]
+    cache_read: u64,
+    #[serde(rename = "output_tokens")]
+    output: u64,
 }
 
 /// Asks `question` about `snapshot` in `folder`. `Err` says why there is no answer, in words.
@@ -97,7 +100,16 @@ pub async fn ask_aside(bin: &str, folder: &Path, snapshot: &str, question: &str)
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::disallowed_types,
+    clippy::disallowed_macros
+)]
 mod tests {
     use super::*;
 
