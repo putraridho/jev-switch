@@ -590,6 +590,14 @@ impl Transcript {
         self
     }
 
+    /// Whether `next` is this session after its first save gave it a lasting identity: another
+    /// id, the same folder, and the same first message sent at the same time.
+    pub fn saved_as(&self, next: &Transcript) -> bool {
+        let first = |t: &Transcript| t.turns().first().map(|turn| (turn.ask.text.clone(), turn.ask.at));
+        let (was, now) = (self.head(), next.head());
+        was.id != now.id && was.folder == now.folder && was.started == now.started && first(self).is_some() && first(self) == first(next)
+    }
+
     /// The session's head.
     pub fn head(&self) -> &SessionHead {
         &self.head
@@ -943,5 +951,18 @@ mod tests {
         assert_eq!(Transcript::with_turns(head(), vec![turn(reply.clone())]).restored_draft(), Some("Add a toggle"));
         reply.state = ReplyState::Done(Outcome::Stopped { worked: Duration::from_secs(5) });
         assert_eq!(Transcript::with_turns(head(), vec![turn(reply)]).restored_draft(), None);
+    }
+
+    #[test]
+    fn a_first_save_is_the_same_session_and_another_new_one_is_not() {
+        let at = ClockTime::new(9, 5);
+        let ask = |text: &str| Turn { id: TurnId(1), ask: Message { text: text.into(), at: at.unwrap() }, reply: None };
+        let new = Transcript::with_turns(SessionHead { started: at, ..head() }, vec![ask("Add a toggle")]);
+        let saved = Transcript::with_turns(SessionHead { id: SessionId(2), started: at, ..head() }, vec![ask("Add a toggle")]);
+        let other = Transcript::with_turns(SessionHead { id: SessionId(3), started: at, ..head() }, vec![ask("Fix the test")]);
+        assert!(new.saved_as(&saved));
+        assert!(!new.saved_as(&other), "another session started the same minute");
+        assert!(!new.saved_as(&new), "the same identity is no save");
+        assert!(!Transcript::with_turns(head(), Vec::new()).saved_as(&Transcript::with_turns(SessionHead { id: SessionId(2), ..head() }, Vec::new())));
     }
 }

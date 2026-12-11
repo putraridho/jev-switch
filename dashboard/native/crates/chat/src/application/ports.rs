@@ -77,6 +77,22 @@ impl Mode {
         }
     }
 
+    /// The mode after it, in the composer's order, back to Ask after Auto (Shift Tab).
+    pub fn next(self) -> Self {
+        let at = Self::ALL.iter().position(|mode| *mode == self).unwrap_or(0);
+        Self::ALL[(at + 1) % Self::ALL.len()]
+    }
+
+    /// What it lets a turn do, on hover.
+    pub fn tip(self) -> &'static str {
+        match self {
+            Self::Ask => "Ask: every edit and command asks you first",
+            Self::Edit => "Edit: edits apply, commands ask you first",
+            Self::Plan => "Plan: reads and plans, changes nothing until you approve the plan",
+            Self::Auto => "Auto: edits apply and commands run without asking",
+        }
+    }
+
     /// What it lets a turn do, beside the modes at full width.
     pub fn help(self) -> &'static str {
         match self {
