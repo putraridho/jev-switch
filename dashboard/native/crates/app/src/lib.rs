@@ -4,6 +4,7 @@
 
 pub mod appearance;
 pub mod bench;
+pub mod crash_log;
 pub mod exit;
 pub mod instance;
 pub mod keymap;

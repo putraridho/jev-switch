@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **A crash leaves a note behind.** When Flashboard stops on an error it now adds a line to a crash log: when it happened, which version, and the source file and line it stopped at, never your data. On macOS the log is `~/Library/Logs/Flashboard/crash.log`; on Linux and Windows it is in the `flashboard-logs` folder next to Flashboard's other state.
+
 ## 1.0.1
 
 ### Fixed
