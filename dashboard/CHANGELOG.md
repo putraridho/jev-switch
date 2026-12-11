@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.0.5
+
 ### Fixed
 
 - **You can start sessions from the Agents board.** The New button on the board's list did nothing; it now opens a new session in Chat, and the board has New session beside Back to chat, and Start a session when nothing runs yet.
