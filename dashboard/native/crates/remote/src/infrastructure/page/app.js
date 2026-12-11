@@ -299,13 +299,14 @@
 
   function resultView() {
     const { outcome, reply, w } = result;
+    const others = () => waiting().filter((x) => x.agent !== w.agent);
     const next = () => {
-      const first = waiting()[0];
+      const first = others()[0];
       result = null;
       open = first ? { agent: first.agent, key: first.key } : null;
       render();
     };
-    const more = waiting().length > 0;
+    const more = others().length > 0;
     const actions = button(more ? "btn ink small" : "btn small", more ? "Next waiting" : "Back to the list", next);
     const sent = {
       allow_once: ["Allowed once", `${w.provider} runs it now. ${w.title} · ${w.repo}`],
