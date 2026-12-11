@@ -76,7 +76,7 @@ pub fn command_time(took: Duration) -> String {
 }
 
 /// `count` and the noun, singular for one: "1 file", "9 files".
-fn counted(count: u32, one: &str, many: &str) -> String {
+pub(crate) fn counted(count: u32, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
 
