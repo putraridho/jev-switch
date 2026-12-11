@@ -2,17 +2,14 @@
 
 ## Unreleased
 
-### Added
-
-- **Answer a terminal agent from Flashboard.** When jev-code asks for approval or asks you questions in a terminal, the agent waits in the Agents page like any other, with Allow, Deny or an answer, and a line saying it is also asked in its terminal. The first answer wins; if the terminal answered first, or the turn ended, a toast says your answer was not sent.
-- **A notification for each agent that needs you.** "Codex is waiting for you" or "DeepSeek asks you" for each agent that starts waiting, one "3 agents are waiting for you" when several start at once, and "Claude finished" or "Codex stopped" when one ends, only while no window is open. A click opens that agent, and a waiting notification is taken back (on Linux) once the question is answered anywhere. Settings › Limits › Notifications has "When an agent waits for me" and the new "When an agent finishes or stops". The dock badge shows how many agents wait on macOS too, and the tray reads "◆ 3 agents are waiting for you".
-
 ## 1.0.0
 
 Flashboard is now a native app. It is a new program, written in Rust and drawn by GPUI, with no web view inside. It installs as `flashboard` (it was `jev-dashboard`) and keeps your settings, history and chats.
 
 ### Added
 
+- **Answer a terminal agent from Flashboard.** When jev-code asks for approval or asks you questions in a terminal, the agent waits in the Agents page like any other, with Allow, Deny or an answer, and a line saying it is also asked in its terminal. The first answer wins; if the terminal answered first, or the turn ended, a toast says your answer was not sent.
+- **A notification for each agent that needs you.** "Codex is waiting for you" or "DeepSeek asks you" for each agent that starts waiting, one "3 agents are waiting for you" when several start at once, and "Claude finished" or "Codex stopped" when one ends, only while no window is open. A click opens that agent, and a waiting notification is taken back (on Linux) once the question is answered anywhere. Settings › Limits › Notifications has "When an agent waits for me" and the new "When an agent finishes or stops". The dock badge shows how many agents wait on macOS too, and the tray reads "◆ 3 agents are waiting for you".
 - **Commit, push and pull requests from the Branch block.** Commit and Push buttons, the pull request with its check dots, Fix failing check (sends only the failing output, with an opt-in auto-fix that tries twice), a commit card, a Create PR card, and Merge through a confirm dialog. It runs git and the `gh` program in the session's folder; with no GitHub sign-in it says so and offers Sign in.
 - **Terminal under the conversation.** Ctrl ` opens a 320 px terminal in the session's folder, with tabs, a drag handle to resize, Add to message (Ctrl ⇧ L) for selected output, and Esc to go back to the shell. On a narrow window it opens as a sheet.
 - **Comments on diff lines.** In the Changes sheet, press C on a line (Shift+Down or Shift-click for several lines) or click the + in the gutter, write a comment and save it with Ctrl Enter. Comments stay drafts until Send comments (Ctrl ⇧ Enter) posts them as one chat message with file and line; a line that changed since is marked outdated, and a comment the agent's turn touched reads addressed.
