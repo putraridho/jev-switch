@@ -73,9 +73,9 @@ impl Pty {
     pub(crate) fn start(w: &World, args: &[impl AsRef<str>], _name: &str, env: Option<BTreeMap<String, String>>, cols: u16, rows: u16) -> R<Pty> {
         let env = env.unwrap_or_else(|| w.env(&[]));
         let (mut master, mut slave) = (0, 0);
-        let size = winsize(rows, cols);
-        // SAFETY: openpty writes two file descriptors into the integers we pass and reads the window size.
-        let rc = unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null(), &size) };
+        let mut size = winsize(rows, cols);
+        // SAFETY: openpty writes two file descriptors into the integers we pass and only reads the window size (Linux declares it `*const`, macOS `*mut`).
+        let rc = unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut::<libc::termios>(), std::ptr::addr_of_mut!(size)) };
         if rc != 0 {
             return Err(Fail(format!("openpty failed: {}", std::io::Error::last_os_error())));
         }
