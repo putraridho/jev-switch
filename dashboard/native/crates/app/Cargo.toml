@@ -33,6 +33,11 @@ tray-icon.workspace = true
 jev-chat-core.workspace = true
 jev-chat-io.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-foundation.workspace = true
+objc2-app-kit.workspace = true
+
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus.workspace = true
 notify-rust.workspace = true
