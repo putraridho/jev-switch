@@ -21,6 +21,9 @@ use crate::interface::outline::Acts;
 use crate::interface::reroute::OfferAction;
 use crate::interface::rewinding::{self, Keys, Marks, OnTurn, TurnAct};
 
+/// How often an open merge sheet reads your folder again.
+const MERGE_RECHECK: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// What the screen holds for worktrees, rewind and fork.
 #[derive(Default)]
 pub(super) struct State {
@@ -30,6 +33,9 @@ pub(super) struct State {
     pub menu_press: waffle::menu::OutsidePress<()>,
     /// The merge sheet, while it is open.
     pub merge: Option<Merge>,
+    /// Which opening of the merge sheet the folder check follows: a later opening ends the
+    /// earlier one's watch.
+    pub merge_watch: u64,
     /// The merge sheet over every repository, while it is open.
     pub multi_merge: Option<changes::domain::repos::MultiMerge>,
     /// The rewind bar's turn (from 0) and what rewinding there would do.
@@ -472,11 +478,44 @@ impl ChatScreen {
             Some(sheet) => {
                 self.wt.menu = None;
                 self.wt.merge = Some(sheet);
+                self.watch_merge_folder(cx);
                 window.focus(&self.focus, cx);
                 cx.notify();
             }
             None => self.fail("There is nothing to merge: this session has no worktree.", cx),
         }
+    }
+
+    /// While the merge sheet is open, reads your folder again now and then, so what the sheet
+    /// says is in the way (and whether Merge is on) follows what you commit or set aside
+    /// meanwhile, without closing and opening it again.
+    fn watch_merge_folder(&mut self, cx: &mut Context<Self>) {
+        self.wt.merge_watch = self.wt.merge_watch.wrapping_add(1);
+        let watch = self.wt.merge_watch;
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(MERGE_RECHECK).await;
+            let watching = this.update(cx, |screen, cx| screen.recheck_merge_folder(watch, cx)).unwrap_or(false);
+            if !watching {
+                break;
+            }
+        })
+        .detach();
+    }
+
+    /// Takes the folder check from a fresh read into the open sheet; false once the sheet
+    /// is closed or opened again (that opening has its own watch).
+    fn recheck_merge_folder(&mut self, watch: u64, cx: &mut Context<Self>) -> bool {
+        if self.wt.merge.is_none() || watch != self.wt.merge_watch {
+            return false;
+        }
+        let Some(fresh) = self.ports.worktree.merge_sheet() else { return true };
+        if let Some(sheet) = self.wt.merge.as_mut() {
+            if sheet.ready != fresh.ready {
+                sheet.ready = fresh.ready;
+                cx.notify();
+            }
+        }
+        true
     }
 
     /// Something in the merge sheet was pressed.

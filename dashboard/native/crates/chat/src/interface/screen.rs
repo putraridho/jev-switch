@@ -872,8 +872,10 @@ impl ChatScreen {
         })
         .detach();
         // The usage readings change without the chat feed: read the providers again every few
-        // seconds, so the rail and the routing scene do not keep what they saw at launch.
+        // seconds, so the rail and the routing scene do not keep what they saw at launch. Not
+        // while the app is hidden: nobody sees the rail, and the process sleeps in the tray.
         cx.spawn(async move |this, cx| loop {
+            waffle::presence::until_shown(cx).await;
             cx.background_executor().timer(std::time::Duration::from_secs(3)).await;
             let Ok(()) = this.update(cx, |screen, cx| screen.refresh_room(cx)) else { break };
         })
@@ -1835,7 +1837,9 @@ impl Render for ChatScreen {
         let overlay = if self.lifts_overlay(&layout) { None } else { self.overlay(&sessions, &layout, &t, window, cx) };
         let media = self.media_layer(false, window, cx);
         let sessions = match layout.sessions {
-            Sessions::Column(_) => Some(sessions.into_any_element()),
+            // Cached: it draws again only when it changes, not on every key typed in the box,
+            // so a long list of sessions costs nothing while you type.
+            Sessions::Column(_) => Some(sessions.cached(gpui::StyleRefinement::default().size_full()).into_any_element()),
             Sessions::Icons => Some(self.icon_column(&layout, &t, cx).into_any_element()),
             Sessions::Drawer(_) => None,
         };

@@ -6,16 +6,17 @@
 //!
 //! A scene moves for [`INTRO`] after it is first shown, for [`SETTLE`] after it is woken, and
 //! for as long as it is busy (a live turn, at no more than [`BUSY_FPS`]); then it holds its
-//! last frame. A held frame is not drawn again when the window redraws for something else
-//! (typing, a new line of an answer), so a screen that shows a scene costs nothing while it
-//! sits still. Every moving stage in a window asks for its next frame through one shared
+//! last frame. A held frame is neither filled nor painted again when the window redraws for
+//! something else (typing, a new line of an answer): the stage is a cached view then, and
+//! GPUI reuses its last paint, so a screen that shows a scene costs nothing while it sits
+//! still, however many dots the scene has. Every moving stage in a window asks for its next frame through one shared
 //! timer, so two scenes on screen redraw the window once per frame, not twice.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use gpui::{canvas, App, Bounds, ContentMask, Entity, Hsla, IntoElement, Pixels, Rgba, Styled, Window};
+use gpui::{canvas, AnyElement, App, Bounds, ContentMask, Context, Entity, Hsla, IntoElement, Pixels, Render, Rgba, StyleRefinement, Styled, Window};
 
 use crate::application::{Frame, Scene};
 use crate::domain::draw::DrawList;
@@ -199,6 +200,14 @@ impl<S: Scene> Stage<S> {
         self.force_still = still;
     }
 
+    /// Whether the frame it showed last is still the one to show at `now`, so nothing need
+    /// be filled or painted: the list is drawn for this stillness, nothing it depends on
+    /// changed, and the scene is not moving.
+    fn holds(&self, now: Instant, reduce_motion: bool) -> bool {
+        let still = reduce_motion || self.force_still;
+        !self.dirty && self.drawn.is_some_and(|(_, drawn_still)| drawn_still == still) && (still || !self.scene.moving() || !self.awake(now))
+    }
+
     /// Frame times so far.
     pub fn timing(&self) -> Timing {
         self.timing
@@ -262,10 +271,26 @@ fn rgb(c: Hsla) -> [f32; 3] {
     [c.r, c.g, c.b]
 }
 
-/// The canvas that shows `stage`, filling its parent. Asks for the next frame while the
-/// scene moves, unless the app reduces motion (then it shows the one still frame).
-pub fn view<S: Scene>(stage: &Entity<Stage<S>>) -> impl IntoElement {
-    let (a, b) = (stage.clone(), stage.clone());
+/// The stage, filling its parent. Asks for the next frame while the scene moves, unless the
+/// app reduces motion (then it shows the one still frame). While the frame holds, the stage
+/// is a cached view: GPUI reuses its last paint until the stage changes.
+pub fn view<S: Scene>(stage: &Entity<Stage<S>>, cx: &App) -> AnyElement {
+    if stage.read(cx).holds(Instant::now(), cx.reduce_motion()) {
+        stage.clone().cached(StyleRefinement::default().size_full()).into_any_element()
+    } else {
+        stage.clone().into_any_element()
+    }
+}
+
+impl<S: Scene> Render for Stage<S> {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        stage_canvas(cx.entity())
+    }
+}
+
+/// The canvas that fills and paints `stage`, and asks for its next frame while it moves.
+fn stage_canvas<S: Scene>(stage: Entity<Stage<S>>) -> impl IntoElement {
+    let (a, b) = (stage.clone(), stage);
     canvas(
         move |bounds, window, cx| {
             let reduce = cx.reduce_motion();
@@ -339,6 +364,27 @@ mod tests {
         assert_eq!(s.frame_wait(now), Some(Duration::from_secs_f32(1.0 / 30.0)), "just woken: its own rate");
         let later = now + SETTLE + Duration::from_millis(1);
         assert_eq!(s.frame_wait(later), Some(Duration::from_secs_f32(1.0 / BUSY_FPS as f32)), "busy only: the busy rate");
+    }
+
+    #[test]
+    fn a_settled_frame_holds_until_something_changes() {
+        let mut s = stage(false);
+        let now = Instant::now();
+        assert!(!s.holds(now, false), "nothing drawn yet");
+        s.drawn = Some((Bounds::default(), false));
+        s.dirty = false;
+        assert!(!s.holds(now, false), "still in its intro");
+        s.awake_until = Some(now);
+        let later = now + Duration::from_millis(1);
+        assert!(s.holds(later, false), "settled: the last paint is reused");
+        assert!(!s.holds(later, true), "drawn moving, now reduced: the still frame is drawn");
+        s.wake();
+        assert!(!s.holds(Instant::now(), false), "woken: drawn again");
+        let mut busy = stage(true);
+        busy.drawn = Some((Bounds::default(), false));
+        busy.dirty = false;
+        busy.awake_until = Some(now);
+        assert!(!busy.holds(later, false), "a live turn keeps its scene moving");
     }
 
     #[test]

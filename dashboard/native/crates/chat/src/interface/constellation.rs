@@ -372,7 +372,7 @@ pub fn scene(stage: &Entity<TurnStage>, shape: &TurnShape, t: &Waffle, cx: &mut 
         }
         s.set_palette(pal, ground);
     });
-    div().size_full().child(stage::view(stage)).into_any_element()
+    div().size_full().child(stage::view(stage, cx)).into_any_element()
 }
 
 /// The rail's "This turn" block: its label, the scene (`height` tall, on the desk tone, in a

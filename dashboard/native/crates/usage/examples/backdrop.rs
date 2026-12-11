@@ -15,8 +15,8 @@ struct Viewer {
 }
 
 impl Render for Viewer {
-    fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
-        div().size_full().bg(self.ground).child(stage::view(&self.stage))
+    fn render(&mut self, _: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+        div().size_full().bg(self.ground).child(stage::view(&self.stage, cx))
     }
 }
 

@@ -129,6 +129,7 @@ impl RoutingModel {
     /// providers (one not set up or unknown counts for the first ready provider), and the
     /// provider answering `live`.
     pub fn from_rooms(rooms: &[ProviderRoom], recent: &[Arc<str>], live: Option<&str>) -> Self {
+        let recent = &recent[recent.len().saturating_sub(RECENT_TURNS)..];
         let rank = |name: &str| words::SCENE_ORDER.iter().position(|k| k.eq_ignore_ascii_case(name)).unwrap_or(words::SCENE_ORDER.len());
         let mut placed: Vec<&ProviderRoom> = rooms.iter().collect();
         placed.sort_by_key(|room| rank(&room.name));
@@ -1001,6 +1002,10 @@ pub const FPS: u32 = depth::application::AMBIENT_FPS;
 /// The moment a still frame shows (the design's settled frame).
 pub const STILL_AT: f32 = 6.0;
 
+/// The most recent turns the scene draws, as the design does: each is a sheaf of a few
+/// thousand dots, so a long session drawn whole would paint a field of hundreds of thousands.
+pub const RECENT_TURNS: usize = 12;
+
 /// The live stage behind a routing block, kept across frames.
 pub type RoutingStage = Stage<RoutingScene>;
 
@@ -1045,7 +1050,7 @@ pub fn scene(stage: &Entity<RoutingStage>, model: &RoutingModel, t: &Waffle, loo
                 window.refresh();
             }
         })
-        .child(stage::view(stage))
+        .child(stage::view(stage, cx))
         .into_any_element()
 }
 
@@ -1197,6 +1202,15 @@ mod tests {
         assert_eq!(scene.geo.dust.x.as_ptr(), before);
         scene.set(&m, false);
         assert_ne!(scene.geo.dust.x.as_ptr(), before);
+    }
+
+    #[test]
+    fn a_long_session_draws_only_its_last_turns() {
+        let rooms = [ProviderRoom { name: "Claude".into(), used: Some(50), line: "".into() }, ProviderRoom { name: "Codex".into(), used: Some(20), line: "".into() }];
+        let recent: Vec<Arc<str>> = (0..150).map(|i| Arc::from(if i < 140 { "Claude" } else { "Codex" })).collect();
+        let m = RoutingModel::from_rooms(&rooms, &recent, None);
+        assert_eq!(m.recent.len(), RECENT_TURNS);
+        assert_eq!(words::counts(&m), "Last 12 turns: Codex 10 · Claude 2");
     }
 
     #[test]
