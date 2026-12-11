@@ -112,14 +112,17 @@ fn memory_opens_the_projects_instructions_in_the_editor(w: &World) -> R {
     let editor = write_editor(w, &format!("#!/bin/sh\nprintf \"%s\" \"$1\" > \"{seen}\"\n"))?;
     let mut p = started(w, "memory", Some(w.env(&[("EDITOR", Some(&editor))])))?;
     p.send("/memory\r")?;
+    // Wait for what the editor wrote, not only its file: `>` creates the file before printf
+    // fills it, and a read in between saw it empty.
+    let written = || read(&seen).unwrap_or_default();
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !exists(&seen) && Instant::now() < deadline {
+    while written().is_empty() && Instant::now() < deadline {
         p.pump(0.1)?;
     }
-    if !exists(&seen) {
+    let opened = written();
+    if opened.is_empty() {
         fail!("the editor was never started:\n{}", p.tail());
     }
-    let opened = read(&seen)?;
     let opened = opened.rsplit('/').next().unwrap_or("");
     if !["AGENTS.md", "CLAUDE.md", "GEMINI.md"].contains(&opened) {
         fail!("/memory should open the project's instructions file, opened {opened:?}");
