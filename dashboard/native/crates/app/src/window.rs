@@ -7,8 +7,11 @@
 //! cadence, and the window comes back where it was, on the page asked for (the first close
 //! says so once). Without a tray, closing quits.
 
+use flashboard_schedule::interface::entry::ScheduledEntry;
+use flashboard_schedule::interface::page::ScheduledPage;
 use std::rc::Rc;
 
+use flashboard_agents::domain::agent::AgentId;
 use flashboard_agents::interface::screen::{AgentsScreen, Start};
 use flashboard_settings::domain::page::Page as SettingsPage;
 use flashboard_settings::interface::screen::SettingsScreen;
@@ -96,6 +99,16 @@ struct Flashboard {
     first_sheet: Option<changes::interface::sheet::OpenChanges>,
     main: Option<WindowHandle<Shell>>,
     tray_window: Option<WindowHandle<TrayWindow>>,
+    /// Chat's Scheduled page and its entry under the sessions heading, kept across windows.
+    scheduled: Scheduled,
+}
+
+/// The Scheduled page and its entry.
+pub type Scheduled = (gpui::Entity<ScheduledPage>, gpui::Entity<ScheduledEntry>);
+
+/// The Scheduled page and its entry, made once at start.
+pub fn scheduled(cx: &App) -> Scheduled {
+    app(cx).scheduled.clone()
 }
 
 impl Global for Flashboard {}
@@ -133,8 +146,12 @@ pub fn start(cx: &mut App, services: Services, mode: Option<Mode>, opening: Open
         (Page::Agents, Start::Chat) => Start::Board,
         (_, start) => start,
     };
-    let Services { agents, control, usage, settings, tray, chat, changes, agent_changes, first_sheet } = services;
+    let Services { agents, control, usage, settings, tray, chat, changes, agent_changes, first_sheet, schedule } = services;
     let chat = cx.new(|cx| flashboard_chat::interface::screen::ChatScreen::new(chat, mode, cx));
+    // The scheduler starts with the app, window or not: tasks run from the tray too.
+    let page = cx.new(|cx| ScheduledPage::new(schedule, mode, cx));
+    let entry = cx.new(|cx| ScheduledEntry::new(page.clone(), mode, cx));
+    chat.update(cx, |chat, cx| chat.set_sessions_entry(Some(entry.clone().into()), cx));
     let agents = cx.new(|cx| AgentsScreen::new(agents, control, mode, start, cx));
     chat.update(cx, |chat, cx| chat.set_changes(changes, cx));
     agents.update(cx, |agents, cx| agents.set_changes(agent_changes, cx));
@@ -164,6 +181,7 @@ pub fn start(cx: &mut App, services: Services, mode: Option<Mode>, opening: Open
         first_sheet,
         main: None,
         tray_window: None,
+        scheduled: (page, entry),
     });
     Ok(())
 }
@@ -368,7 +386,8 @@ pub fn on_tray(event: TrayEvent, cx: &mut App) {
     };
     match action {
         TrayAction::Provider(provider) => show(cx, Some(Target::Provider(provider))),
-        TrayAction::ChatWaiting | TrayAction::OpenChat => show(cx, Some(Target::Page(Page::Chat))),
+        TrayAction::ChatWaiting => open_agent(cx, None),
+        TrayAction::OpenChat => show(cx, Some(Target::Page(Page::Chat))),
         TrayAction::OpenDashboard => show(cx, None),
         TrayAction::Refresh => ports(cx).actions.refresh_all(),
         TrayAction::ToggleNotifications => {
@@ -385,6 +404,19 @@ pub fn on_tray(event: TrayEvent, cx: &mut App) {
 /// The agents monitor, which knows which turns run and which agents wait.
 pub fn agents(cx: &App) -> gpui::Entity<AgentsScreen> {
     app(cx).screens.0.clone()
+}
+
+/// Brings the window forward on the agents monitor with `agent` open in the peek, or the next
+/// agent waiting when none is named (a click on a banner or the tray's waiting row).
+pub fn open_agent(cx: &mut App, agent: Option<AgentId>) {
+    agents(cx).update(cx, |agents, cx| {
+        match agent {
+            Some(id) => agents.go_to(id, false),
+            None => agents.monitor.open_next_waiting(),
+        }
+        cx.notify();
+    });
+    show(cx, Some(Target::Page(Page::Agents)));
 }
 
 /// Quits, unless a turn Flashboard runs would be stopped: then the confirm window opens and

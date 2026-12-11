@@ -456,8 +456,9 @@ impl SettingsScreen {
             .child(subheading("Usage", !on, t))
             .child(self.entry_row(Entry::NotifyWarn, "", l, t, cx).indent().dim(!on).min_h(48.0).render(l, t))
             .child(self.entry_row(Entry::NotifyCritical, "", l, t, cx).indent().dim(!on).min_h(48.0).render(l, t))
-            .child(subheading("Chat", !on, t))
-            .child(self.entry_row(Entry::NotifyChat, "", l, t, cx).indent().dim(!on).last(true).render(l, t));
+            .child(subheading("Agents", !on, t))
+            .child(self.entry_row(Entry::NotifyChat, "", l, t, cx).indent().dim(!on).min_h(48.0).render(l, t))
+            .child(self.entry_row(Entry::NotifyFinished, "", l, t, cx).indent().dim(!on).last(true).render(l, t));
         vec![
             panel(Head::titled("Marks").purpose("Drag a marker along the rail, or type the number."), marks_body, l, t).into_any_element(),
             panel(Head::titled("Notifications").purpose("Each alert comes once per window, never repeated."), notifications, l, t).into_any_element(),

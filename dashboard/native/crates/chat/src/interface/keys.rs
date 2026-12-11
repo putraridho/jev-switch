@@ -7,9 +7,17 @@
 mod actions {
     use gpui::actions;
 
-    actions!(chat_composer, [AttachFiles, ChooseModel, StopTurn, EditLast]);
+    actions!(chat_composer, [AttachFiles, ChooseModel, StopTurn, EditLast, Dictate]);
 }
 pub use actions::*;
+
+/// The side chat's key.
+#[allow(clippy::disallowed_types, missing_docs)]
+pub mod side {
+    use gpui::actions;
+
+    actions!(chat_side, [ToggleSideChat]);
+}
 
 /// The key context the Chat screen sets, in which these commands are bound.
 pub const CONTEXT: &str = "Chat";

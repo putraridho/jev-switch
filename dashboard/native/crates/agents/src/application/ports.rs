@@ -33,13 +33,29 @@ pub enum Decision {
     Deny,
 }
 
-/// Steering a desktop agent. Terminal agents are watch only, so callers never steer them;
-/// an implementation may ignore a call for an agent that is not waiting.
+/// What became of an answer. A terminal agent also asks in its terminal, and the first
+/// answer wins, so one sent from here can arrive too late.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Delivered {
+    /// It reached the agent (or is waiting for it to take it).
+    Sent,
+    /// Someone answered first, in the terminal (`in_terminal`) or another window; this one
+    /// was not sent.
+    AlreadyAnswered {
+        /// The terminal answered it.
+        in_terminal: bool,
+    },
+    /// The turn ended before the answer arrived.
+    TurnEnded,
+}
+
+/// Steering an agent. A terminal agent can only be answered while it waits on the person;
+/// an implementation may ignore a call for an agent that is not waiting (and says [`Delivered::Sent`]).
 pub trait AgentControl {
     /// Answers the agent's question (or adds a note to a decision) with `text`.
-    fn answer(&mut self, id: AgentId, text: &str);
+    fn answer(&mut self, id: AgentId, text: &str) -> Delivered;
     /// Settles the agent's approval, with an optional note for the agent.
-    fn decide(&mut self, id: AgentId, decision: Decision, note: &str);
+    fn decide(&mut self, id: AgentId, decision: Decision, note: &str) -> Delivered;
     /// Stops a working agent.
     fn stop(&mut self, id: AgentId);
     /// Runs a stopped agent's turn again with routing on Auto.

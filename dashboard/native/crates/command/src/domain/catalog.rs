@@ -124,6 +124,8 @@ pub mod id {
     pub const RECENT: &str = "command::Recent";
     /// Opens the cheatsheet.
     pub const CHEATSHEET: &str = "command::Cheatsheet";
+    /// Opens Chat's Scheduled page.
+    pub const SCHEDULED: &str = "flashboard::OpenScheduled";
     /// Opens the next agent waiting for you.
     pub const NEXT_WAITING: &str = "agents::NextWaiting";
     /// Opens the selected agent as the main chat.
@@ -237,6 +239,7 @@ pub const CATALOG: &[Def] = &[
     def(id::NEXT_WAITING, "Next agent waiting for you", E, None, &["secondary-j"], &[]),
     def(id::RECENT, "Back to the previous agent or session", E, None, &["ctrl-tab"], &[]),
     def(id::NEW_SESSION, "New session", E, None, &["secondary-n"], &[]),
+    def(id::SCHEDULED, "Scheduled tasks", E, None, &["secondary-shift-s"], &[]),
     def(id::USAGE, "Go to Usage", E, None, &["secondary-1"], &[]),
     def(id::CHAT, "Go to Chat", E, None, &["secondary-2"], &[]),
     def(id::AGENTS, "Go to Agents", E, None, &["secondary-3"], &[]),
@@ -245,6 +248,7 @@ pub const CATALOG: &[Def] = &[
     Def { mac: Some(&["secondary-]"]), ..def("flashboard::Forward", "Forward", E, None, &["alt-right"], &[]) },
     def(id::SEARCH_SETTINGS, "Search settings", E, Some(SETTINGS), &["secondary-f"], &[]),
     def(id::TOGGLE_SIDE, "Show or hide the side list", E, None, &["secondary-b"], &[]),
+    def("chat_side::ToggleSideChat", "Ask on the side: open or close the side chat", E, Some("Chat"), &["secondary-shift-b"], &[]),
     def(id::NEXT_REGION, "Next region", E, None, &["f6"], &[]),
     def("flashboard::PreviousRegion", "Previous region", E, None, &["shift-f6"], &[]),
     def(id::CHEATSHEET, "Keyboard shortcuts", E, None, &["secondary-/"], &["?"]),
@@ -271,6 +275,7 @@ pub const CATALOG: &[Def] = &[
     def("chat_approval::Cancel", "Chat: cancel the question", A, Some(CHAT_QUESTION), &["escape"], &[]),
     def("chat_composer::AttachFiles", "Attach files", C, Some("Chat"), &["secondary-u"], &[]),
     def("chat_composer::ChooseModel", "Choose the model", C, Some("Chat"), &["secondary-shift-m"], &[]),
+    def("chat_composer::Dictate", "Dictate: start or stop (hold to talk)", C, Some("Chat"), &["secondary-shift-space"], &[]),
     def("chat_composer::StopTurn", "Stop the turn when no text is selected", C, Some("Chat"), &["ctrl-c"], &[]),
     def("chat_composer::EditLast", "Edit your last message (empty box)", C, Some("Chat"), &["up"], &[]),
     def(id::CHAT_COMPLETE, "Complete the command or mention (menu open)", C, Some("Chat"), &["tab"], &[]),

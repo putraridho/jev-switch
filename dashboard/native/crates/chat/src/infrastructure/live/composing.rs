@@ -21,6 +21,8 @@ pub fn of(chat: &LiveChat) -> Composing {
         references: Rc::new(SessionReferences::new(Rc::new(chat.clone()))),
         context: context.clone(),
         compaction: Rc::new(NoCompaction),
+        // No speech engine yet: the mic is not drawn.
+        speech: Rc::new(crate::infrastructure::speech::NoSpeech),
     }
 }
 

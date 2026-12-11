@@ -67,6 +67,7 @@ pub fn patch(page: Page) -> SettingsPatch {
             notify_warn: Some(d.notify_warn),
             notify_critical: Some(d.notify_critical),
             notify_chat_waiting: Some(d.notify_chat_waiting),
+            notify_agent_finished: Some(d.notify_agent_finished),
             ..none
         },
         Page::Appearance => SettingsPatch { theme: Some(d.theme), zoom_pct: Some(d.zoom_pct), hour_cycle: Some(d.hour_cycle), ..none },
@@ -118,7 +119,8 @@ pub fn changes(page: Page, now: &Settings) -> Vec<Change> {
             add("Notifications", on(now.notifications), on(d.notifications));
             add("Warning alert", on(now.notify_warn), on(d.notify_warn));
             add("Critical alert", on(now.notify_critical), on(d.notify_critical));
-            add("Chat waiting alert", on(now.notify_chat_waiting), on(d.notify_chat_waiting));
+            add("Agent waiting alert", on(now.notify_chat_waiting), on(d.notify_chat_waiting));
+            add("Agent finished alert", on(now.notify_agent_finished), on(d.notify_agent_finished));
         }
         Page::Appearance => {
             add("Theme", theme_name(now.theme).to_owned(), theme_name(d.theme).to_owned());
@@ -147,7 +149,7 @@ mod tests {
         now.zoom_pct = 150;
         let list = changes(Page::Limits, &now);
         let names: Vec<_> = list.iter().map(|c| (c.what, c.from.as_str(), c.to.as_str())).collect();
-        assert_eq!(names, [("Warning mark", "85%", "80%"), ("Critical mark", "97%", "95%"), ("Chat waiting alert", "Off", "On")]);
+        assert_eq!(names, [("Warning mark", "85%", "80%"), ("Critical mark", "97%", "95%"), ("Agent waiting alert", "Off", "On")]);
         let reset = now.apply(patch(Page::Limits)).unwrap();
         assert_eq!((reset.warn_bp, reset.critical_bp, reset.notify_chat_waiting, reset.zoom_pct), (8_000, 9_500, true, 150));
         assert!(changes(Page::Startup, &Settings::defaults()).is_empty());

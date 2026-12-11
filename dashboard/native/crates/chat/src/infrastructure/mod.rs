@@ -11,3 +11,5 @@ pub mod folders;
 pub mod live;
 pub mod media;
 pub mod media_sample;
+pub mod side_chat_sample;
+pub mod speech;

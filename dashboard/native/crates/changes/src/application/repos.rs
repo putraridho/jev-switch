@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 
 use super::ports::ReadBranch;
 use super::worktree_view::{facts, Facts};
-use super::worktrees::{Created, Merged, WorktreeError, Worktrees};
+use super::worktrees::{new_worktree, Created, Merged, WorktreeError, Worktrees};
 use crate::domain::repos::{repo_name, RepoRow, RowPhase};
-use crate::domain::worktree::{branch_name, worktree_path, MergeChoice, Phase};
+use crate::domain::worktree::{branch_name, MergeChoice, Phase};
 
 /// One branch name for `title`, free in every repository.
 pub fn shared_branch(worktrees: &dyn Worktrees, repos: &[PathBuf], title: &str) -> String {
@@ -21,7 +21,7 @@ pub fn shared_branch(worktrees: &dyn Worktrees, repos: &[PathBuf], title: &str) 
 pub fn create_all(worktrees: &dyn Worktrees, repos: &[PathBuf], branch: &str, root: &Path, bring: bool) -> Result<Vec<Created>, (String, WorktreeError)> {
     let mut made: Vec<Created> = Vec::new();
     for (i, repo) in repos.iter().enumerate() {
-        match worktrees.create(repo, branch, &worktree_path(root, repo, branch), bring && i == 0) {
+        match new_worktree(worktrees, repo, branch, root, bring && i == 0) {
             Ok(created) => made.push(created),
             Err(error) => {
                 for created in &made {
@@ -176,8 +176,8 @@ mod tests {
     fn every_repository_gets_a_worktree_and_only_the_first_brings_its_files() {
         let fake = Fake::default();
         let made = create_all(&fake, &repos(), "feat/x", Path::new("/w"), true).unwrap();
-        assert_eq!(made.iter().map(|c| name_of(&c.path)).collect::<Vec<_>>(), ["/w/jev-switch/x", "/w/jev-sync/x"]);
-        assert_eq!(*fake.log.lock().unwrap(), ["create /w/jev-switch/x bring=true", "create /w/jev-sync/x bring=false"]);
+        assert_eq!(made.iter().map(|c| name_of(&c.path)).collect::<Vec<_>>(), ["/w/jev-switch/feat-x", "/w/jev-sync/feat-x"]);
+        assert_eq!(*fake.log.lock().unwrap(), ["create /w/jev-switch/feat-x bring=true", "create /w/jev-sync/feat-x bring=false"]);
     }
 
     #[test]
@@ -185,7 +185,7 @@ mod tests {
         let fake = Fake { fails_in: Some("jev-sync".into()), ..Fake::default() };
         let (repo, error) = create_all(&fake, &repos(), "feat/x", Path::new("/w"), false).unwrap_err();
         assert_eq!((repo.as_str(), error), ("jev-sync", WorktreeError::Failed("disk full".into())));
-        assert_eq!(fake.log.lock().unwrap().last().map(String::as_str), Some("remove /w/jev-switch/x"));
+        assert_eq!(fake.log.lock().unwrap().last().map(String::as_str), Some("remove /w/jev-switch/feat-x"));
     }
 
     #[test]

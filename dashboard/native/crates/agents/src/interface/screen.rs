@@ -14,7 +14,7 @@ use gpui::{div, prelude::*, App, Context, Entity, EventEmitter, FocusHandle, Foc
 use waffle::{Mode, Waffle};
 
 use super::{board, chat, rail};
-use crate::application::monitor::{steerable, Monitor, Screen};
+use crate::application::monitor::{answerable, Monitor, Notice, Screen};
 use crate::application::ports::{AgentControl, AgentSource, Decision};
 use crate::domain::agent::{AgentId, AgentState, Ask};
 use crate::domain::place::Place;
@@ -90,6 +90,8 @@ pub struct AgentsScreen {
     branches: HashMap<AgentId, (ChangesPorts, Entity<BranchWatch>)>,
     /// The rail is hidden (Mod B), the peek takes its room.
     rail_hidden: bool,
+    /// Toasts over the monitor: why an answer was not sent.
+    toasts: Entity<waffle::toast::Toasts>,
 }
 
 /// The Changes ports of the folder an agent works in, if it is a place git can be read.
@@ -150,7 +152,20 @@ impl AgentsScreen {
             changes_of: None,
             branches: HashMap::new(),
             rail_hidden: false,
+            toasts: waffle::toast::stack(mode, cx),
         }
+    }
+
+    /// Shows why the last answer was not sent, if it was not.
+    fn show_notice(&mut self, cx: &mut Context<Self>) {
+        let Some(notice) = self.monitor.take_notice() else { return };
+        let tone = match notice {
+            Notice::TurnEnded => waffle::toast::Tone::Fail,
+            Notice::AnsweredInTerminal | Notice::AnsweredElsewhere => waffle::toast::Tone::Info,
+        };
+        self.toasts.update(cx, |toasts, cx| {
+            toasts.push(waffle::toast::Toast::new(notice.words()).tone(tone), cx);
+        });
     }
 
     /// Lets the peek show an agent's branch and open its Changes: `of` says where to read it.
@@ -257,7 +272,7 @@ impl AgentsScreen {
         let Some(agent) = self.monitor.peeked() else {
             return;
         };
-        if !steerable(agent) {
+        if !answerable(agent) {
             return;
         }
         if keys.key == "backspace" {
@@ -282,7 +297,7 @@ impl AgentsScreen {
     /// Moves keyboard focus when the peek shows another agent: an approval takes it on its
     /// card, a question in its reply box; closing the peek gives it back to the list.
     fn settle_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let peeked = self.monitor.peeked().map(|agent| (agent.id, steerable(agent), &agent.state));
+        let peeked = self.monitor.peeked().map(|agent| (agent.id, answerable(agent), &agent.state));
         if peeked.map(|p| p.0) == self.settled.map(|s| s.0) {
             return;
         }
@@ -345,6 +360,7 @@ impl AgentsScreen {
 impl Render for AgentsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.settle_focus(window, cx);
+        self.show_notice(cx);
         let t = Waffle::for_window(self.mode, window);
         let body = match self.monitor.screen() {
             Screen::Board => board::board(&self.monitor, &t, cx),
@@ -413,10 +429,12 @@ impl Render for AgentsScreen {
                 this.monitor.open_as_main();
                 cx.notify();
             }))
+            .relative()
             .flex()
             .flex_1()
             .min_h_0()
             .child(body)
+            .child(self.toasts.clone())
     }
 }
 

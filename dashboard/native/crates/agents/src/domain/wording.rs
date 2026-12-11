@@ -32,6 +32,18 @@ pub const CANCELLED: &str = "stopped by you";
 pub const BEHIND_SHORT: &str = "an approval";
 /// What the monitor can say about that approval: the service shows only the front chat.
 pub const BEHIND_EXPLANATION: &str = "This chat runs behind the open one. Allow or Deny brings it to the front first.";
+/// A terminal agent's waiting board card: the question is open in its terminal too.
+pub const ALSO_IN_TERMINAL: &str = "\u{25b8}_ also asked in its terminal";
+
+/// The peek's line under a terminal agent's question or approval.
+pub fn also_asked_in_terminal(repo: &str) -> String {
+    if repo.is_empty() {
+        "Also asked in its terminal. The first answer wins.".to_owned()
+    } else {
+        format!("Also asked in its terminal ({repo}). The first answer wins.")
+    }
+}
+
 /// The policy part when the command reaches outside the workspace.
 pub const OUTSIDE: &str = "outside the workspace";
 

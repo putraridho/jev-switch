@@ -88,7 +88,7 @@ mod tests {
 
     fn branch() -> Branch {
         Branch {
-            name: "jev/x".into(),
+            name: "feat/x".into(),
             base: "main".into(),
             upstream: None,
             ahead_of_base: 2,

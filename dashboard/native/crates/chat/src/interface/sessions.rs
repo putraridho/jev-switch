@@ -200,6 +200,8 @@ pub struct SessionsPanel {
     prompt: Entity<TextField>,
     /// The session being tagged, and what is wrong with what was typed.
     tagging: Option<(SessionId, Option<TagError>)>,
+    /// A row another screen puts under the heading (Scheduled tasks), drawn as it is.
+    entry: Option<gpui::AnyView>,
 }
 
 impl EventEmitter<SessionsEvent> for SessionsPanel {}
@@ -239,9 +241,16 @@ impl SessionsPanel {
             unsupported: Vec::new(),
             prompt,
             tagging: None,
+            entry: None,
         };
         panel.rebuild(true);
         panel
+    }
+
+    /// Puts `entry` under the heading, above the search (or takes it away).
+    pub fn set_entry(&mut self, entry: Option<gpui::AnyView>, cx: &mut Context<Self>) {
+        self.entry = entry;
+        cx.notify();
     }
 
     /// The panel while the sessions are still being read: skeleton rows.
@@ -732,6 +741,7 @@ impl SessionsPanel {
                     .child(div().text_size(px(14.0)).font_weight(FontWeight::SEMIBOLD).child("Sessions"))
                     .child(new),
             )
+            .children(self.entry.clone())
             .child(self.search_box(10.0, window, t, cx))
             .children(self.count(4.0, t))
             .child(self.body(t, cx))
@@ -770,6 +780,7 @@ impl SessionsPanel {
                     .child(serif("Sessions", 28.0, 30.0))
                     .child(close_x("sessions-close", t).on_click(emit(SessionsEvent::Close, cx))),
             )
+            .children(self.entry.clone())
             .child(self.search_box(10.0, window, t, cx))
             .child(new)
             .children(self.count(8.0, t))

@@ -278,3 +278,10 @@ diffcomments-light | --changes all --comments drafting --theme light --page chat
 diffcomments-dark | --changes all --comments drafting --theme dark --page chat --platform mac --size 1440x900
 terminal-light | --terminal open --theme light --platform windows --size 1440x900
 terminal-dark | --terminal open --theme dark --platform mac --size 1440x900
+side-chat-light | --composer side --theme light --platform windows --size 1440x900
+side-chat-dark | --composer side --theme dark --platform mac --size 1440x900
+dictate-light | --composer dictate --theme light --platform windows --size 1440x900
+dictate-dark | --composer dictate --theme dark --platform mac --size 1440x900
+dictate-offer-light | --composer dictate-offer --theme light --platform windows --size 1440x900
+scheduled-list-wideplus-light | --sample --theme light --scheduled list --size 1440x900
+scheduled-new-wideplus-dark | --sample --theme dark --scheduled new --size 1440x900

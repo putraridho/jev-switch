@@ -29,10 +29,10 @@ use flashboard_native::bench;
 use flashboard_native::instance::{self, Claim};
 use flashboard_native::keymap::{Frame, Layer};
 use flashboard_native::nav::Page;
-use flashboard_native::notify::{self, ChatNotifier};
+use flashboard_native::notify;
 use flashboard_native::services::Services;
 use flashboard_native::tray;
-use flashboard_native::window::{self, Opening, Target, DESIGN_SIZE};
+use flashboard_native::window::{self, Opening, DESIGN_SIZE};
 use flashboard_settings::domain::page::Page as SettingsPage;
 use flashboard_settings::interface::screen::SettingsScreen;
 use flashboard_usage::infrastructure::fixture::Scenario;
@@ -40,7 +40,7 @@ use jev_usage_core::ipc::ProviderKey;
 use waffle::Mode;
 
 const USAGE: &str =
-    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat <sample>] [--worktree branch|menu|new|merge|merge-behind|tools|outline|preview|preview-outside|done|fork|undo|reroute|reroute-open|reroute-kept] [--composer slash|slash-hint|slash-nomatch|slash-running|mention|mention-toobig|context|context-soon|context-full|context-unknown|context-compacting|context-near|compacted|compact-failed] [--changes all|commit|uncommitted|pushed|notpushed|clean|noupstream|detached|nobase|merging|headers|huge|toobig|gitmissing|gitfailed|notgit|reading|live:<folder>] [--branch rail|pushed|clean|notgit] [--pr failing|nopr|running|fixing|passed|conflict|merged|signedout] [--pr-open commit|pr|merge] [--comments drafting|sent] [--terminal open] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics, + -detail on a Workspace page or -setup-install|signin|key|ready on providers] [--size <w>x<h>] [--palette <query>|_] [--cheatsheet on] [--platform mac|windows|linux] [--hidden] [--tray-window] [--quit-confirm] [--bench-frames <n>]";
+    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat <sample>] [--worktree branch|menu|new|merge|merge-behind|tools|outline|preview|preview-outside|done|fork|undo|reroute|reroute-open|reroute-kept] [--composer slash|slash-hint|slash-nomatch|slash-running|mention|mention-toobig|context|context-soon|context-full|context-unknown|context-compacting|context-near|compacted|compact-failed|side|dictate|dictate-offer] [--scheduled list|new] [--changes all|commit|uncommitted|pushed|notpushed|clean|noupstream|detached|nobase|merging|headers|huge|toobig|gitmissing|gitfailed|notgit|reading|live:<folder>] [--branch rail|pushed|clean|notgit] [--pr failing|nopr|running|fixing|passed|conflict|merged|signedout] [--pr-open commit|pr|merge] [--comments drafting|sent] [--terminal open] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics, + -detail on a Workspace page or -setup-install|signin|key|ready on providers] [--size <w>x<h>] [--palette <query>|_] [--cheatsheet on] [--platform mac|windows|linux] [--hidden] [--tray-window] [--quit-confirm] [--bench-frames <n>]";
 
 fn main() {
     quiet_blocking_pool();
@@ -140,6 +140,15 @@ fn main() {
             // cheatsheet, and the keys drawn for another system.
             ("--palette", query) => frame.layer = Some(Layer::Palette(query.trim_start_matches('_').to_owned())),
             ("--cheatsheet", _) => frame.layer = Some(Layer::Cheatsheet),
+            ("--scheduled", name) => {
+                frame.layer = Some(Layer::Scheduled(match name {
+                    "list" => false,
+                    "new" => true,
+                    _ => fail(),
+                }));
+                opening.page = Page::Chat;
+                sample.get_or_insert_default();
+            }
             ("--platform", name) => frame.platform = Some(command::Platform::parse(name).unwrap_or_else(|| fail())),
             ("--scenario", name) => match Scenario::parse(name) {
                 Some(scenario) => sample = Some(scenario),
@@ -276,7 +285,7 @@ fn main() {
             services.chat = DesignChat::for_frame(frame).ports();
         }
         if let Some(frame) = composer_frame {
-            let scenario = chat.unwrap_or(if frame == flashboard_chat::infrastructure::composing_sample::Frame::SlashRunning { ChatScenario::Streaming } else { ChatScenario::Conversation });
+            let scenario = chat.unwrap_or(if frame.working() { ChatScenario::Streaming } else { ChatScenario::Conversation });
             let base = DesignChat::new(scenario);
             services.chat = match frame.transcript() {
                 Some(transcript) => base.with_transcript(transcript),
@@ -302,7 +311,6 @@ fn main() {
             flashboard_native::keymap::greet(cx);
             jev_usage_io::diag::emit(jev_usage_io::diag::DiagEvent::Started);
             follow_knocks(cx, knocks);
-            follow_chat(cx);
             follow_agents(cx);
             sync_login_entry(cx);
         }
@@ -342,22 +350,8 @@ fn follow_knocks(cx: &mut gpui::App, listener: Option<instance::Listener>) {
     .detach();
 }
 
-/// "Claude is waiting for you" while no window is open; a click opens Chat.
-fn follow_chat(cx: &mut gpui::App) {
-    let ports = window::ports(cx);
-    notify::follow(
-        cx,
-        ChatNotifier {
-            sink: Arc::new(jev_usage_io::notifier::NotifyRustSink),
-            settings: Box::new(move |_| ports.feed.settings()),
-            window_shown: Box::new(window::shown),
-            open_chat: Box::new(|cx| window::show(cx, Some(Target::Page(Page::Chat)))),
-        },
-    );
-}
-
 /// The dock or taskbar badge follows how many agents wait on the person, and an agent that
-/// finishes while no window shows is announced.
+/// starts waiting or finishes while no window shows is announced; a click opens it.
 fn follow_agents(cx: &mut gpui::App) {
     let ports = window::ports(cx);
     let agents = window::agents(cx);
@@ -365,11 +359,11 @@ fn follow_agents(cx: &mut gpui::App) {
         cx,
         &agents,
         notify::AgentAlerts {
-            sink: Arc::new(jev_usage_io::notifier::NotifyRustSink),
+            sink: notify::desktop::system(),
             badge: tray::badge::system(),
             settings: Box::new(move |_| ports.feed.settings()),
             window_shown: Box::new(window::shown),
-            open_agents: Box::new(|cx| window::show(cx, Some(Target::Page(Page::Agents)))),
+            open_agent: Box::new(window::open_agent),
         },
     );
 }

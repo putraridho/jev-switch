@@ -81,6 +81,7 @@ impl SampleComposing {
             references: Rc::new(self.clone()),
             context: Rc::new(self.clone()),
             compaction: Rc::new(self.clone()),
+            speech: Rc::new(super::speech::ScriptedSpeech::new(crate::domain::dictation::Availability::Ready)),
         }
     }
 }
@@ -276,11 +277,17 @@ pub enum Frame {
     Compacted,
     /// X5 · compact failed.
     CompactFailed,
+    /// S1 and S2: the side chat answered beside the working turn.
+    Side,
+    /// V1 and V2: dictation listening.
+    Dictate,
+    /// V3 · the speech model is not here yet: the offer.
+    DictateOffer,
 }
 
 impl Frame {
     /// Every frame with its name on the command line.
-    pub const ALL: [(Self, &'static str); 14] = [
+    pub const ALL: [(Self, &'static str); 17] = [
         (Self::Slash, "slash"),
         (Self::SlashHint, "slash-hint"),
         (Self::SlashNoMatch, "slash-nomatch"),
@@ -295,6 +302,9 @@ impl Frame {
         (Self::Near, "context-near"),
         (Self::Compacted, "compacted"),
         (Self::CompactFailed, "compact-failed"),
+        (Self::Side, "side"),
+        (Self::Dictate, "dictate"),
+        (Self::DictateOffer, "dictate-offer"),
     ];
 
     /// Reads a name from [`Self::ALL`].
@@ -324,13 +334,25 @@ impl Frame {
             Self::Card => Opening::Card,
             Self::Compacting => Opening::Compacting,
             Self::CompactFailed => Opening::CompactFailed,
+            Self::Side => Opening::SideChat,
+            Self::Dictate => Opening::Dictating,
+            Self::DictateOffer => Opening::DictationOffer,
             Self::Soon | Self::Full | Self::Unknown | Self::Near | Self::Compacted => Opening::Nothing,
         }
     }
 
     /// The ports for this frame.
     pub fn composing(self) -> Composing {
-        Composing { opening: self.opening(), ..SampleComposing::new(self.context(), self == Self::CompactFailed).ports() }
+        let ports = Composing { opening: self.opening(), ..SampleComposing::new(self.context(), self == Self::CompactFailed).ports() };
+        match self {
+            Self::DictateOffer => Composing { speech: Rc::new(super::speech::ScriptedSpeech::new(crate::domain::dictation::Availability::NeedsModel(OFFER_MEGABYTES))), ..ports },
+            _ => ports,
+        }
+    }
+
+    /// Whether the frame shows a turn still working (the side chat answers beside one).
+    pub fn working(self) -> bool {
+        matches!(self, Self::SlashRunning | Self::Side)
     }
 
     /// The conversation the frame draws, when it is not the dark-mode session.
@@ -338,6 +360,9 @@ impl Frame {
         (self == Self::Compacted).then(after_compacting)
     }
 }
+
+/// The speech model's size in the design's offer.
+const OFFER_MEGABYTES: u32 = 142;
 
 /// The session after compacting: the eighteen turns are one summary, and the next message and
 /// its answer follow.
@@ -364,12 +389,12 @@ mod tests {
     use crate::domain::mentions::{hit, Slash};
 
     #[test]
-    fn the_registry_is_the_58_the_footer_counts_and_re_matches_the_7_the_design_lists() {
+    fn the_registry_is_the_designs_58_plus_btw_and_re_matches_the_7_the_design_lists() {
         let items = SampleComposing::new(Context::Off, false).items();
-        assert_eq!(items.len(), 58);
+        assert_eq!(items.len(), 59);
         let menu = Slash::of(&items, "re", 0);
         assert_eq!(menu.matched, 7, "{:?}", menu.rows.iter().map(|r| &*r.item.name).collect::<Vec<_>>());
-        assert_eq!(menu.count_line(), "7 of 58 · commands and skills");
+        assert_eq!(menu.count_line(), "7 of 59 · commands and skills");
         assert!(items.iter().filter(|i| hit(&i.name, "rewnd").is_some()).count() == 0);
     }
 

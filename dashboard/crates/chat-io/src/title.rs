@@ -4,9 +4,7 @@
 //! folder and a time limit. Any failure leaves the title unset and the UI keeps its fallback.
 
 use std::path::Path;
-use std::process::Stdio;
 use std::time::Duration;
-use tokio::io::AsyncWriteExt;
 
 /// The cheap model the title is asked of.
 pub const TITLE_MODEL: &str = "claude-haiku-5-5";
@@ -76,44 +74,9 @@ pub fn clean_title(raw: &str) -> Option<String> {
 /// instructions or hooks apply). `None` on any failure: CLI missing or logged out, timeout,
 /// a non-zero exit or an unusable answer.
 pub async fn generate_title(bin: &str, cwd: &Path, prompt: &str, reply: &str) -> Option<String> {
-    let mut child = tokio::process::Command::new(bin)
-        .args([
-            "-p",
-            "--model",
-            TITLE_MODEL,
-            "--output-format",
-            "text",
-            "--tools",
-            "",
-            "--strict-mcp-config",
-            "--setting-sources",
-            "",
-            "--no-session-persistence",
-            "--system-prompt",
-            SYSTEM,
-        ])
-        .current_dir(cwd)
-        // Started from inside another Claude Code session, the CLI would think it is nested.
-        .env_remove("CLAUDECODE")
-        .env_remove("CLAUDE_CODE_ENTRYPOINT")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .ok()?;
-    let mut stdin = child.stdin.take()?;
-    let request = title_request(prompt, reply);
-    let run = async move {
-        stdin.write_all(request.as_bytes()).await.ok()?;
-        drop(stdin);
-        child.wait_with_output().await.ok()
-    };
-    let output = tokio::time::timeout(LIMIT, run).await.ok()??;
-    if !output.status.success() {
-        return None;
-    }
-    clean_title(&String::from_utf8_lossy(&output.stdout))
+    let args = ["--model", TITLE_MODEL, "--output-format", "text", "--tools", "", "--system-prompt", SYSTEM];
+    let answer = crate::oneshot::ask(bin, cwd, &args, &title_request(prompt, reply), LIMIT).await.ok()?;
+    clean_title(&answer)
 }
 
 /// The `claude` binary: `CLAUDE_BIN` when set (as the engine does), else `claude` on PATH.

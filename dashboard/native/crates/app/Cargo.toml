@@ -23,6 +23,7 @@ flashboard-agents.workspace = true
 flashboard-usage.workspace = true
 flashboard-settings.workspace = true
 flashboard-chat.workspace = true
+flashboard-schedule.workspace = true
 flashboard-command.workspace = true
 flashboard-changes.workspace = true
 flashboard-terminal.workspace = true
@@ -33,8 +34,14 @@ tray-icon.workspace = true
 jev-chat-core.workspace = true
 jev-chat-io.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-foundation.workspace = true
+objc2-app-kit.workspace = true
+
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus.workspace = true
+notify-rust.workspace = true
 
 [lints]
 workspace = true
