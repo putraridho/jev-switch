@@ -51,7 +51,6 @@ use crate::domain::route_facts::RouteFacts;
 use crate::infrastructure::git_status::git_status_short;
 use jev_backend::{idle_timeout, BackendFactory};
 use super::attempt::with_steered;
-use super::choose_model::{legacy_spec, LEGACY_TIERS};
 use super::Engine;
 
 use std::collections::HashMap;

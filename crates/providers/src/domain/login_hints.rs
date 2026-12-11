@@ -12,7 +12,7 @@ pub fn install_hint(provider: ProviderId) -> &'static str {
         ProviderId::Claude => "Install Claude Code: https://code.claude.com/docs/en/quickstart",
         ProviderId::DeepSeek => "Install the DeepSeek Harness (`dsh`): `npm i -g @deepseek-ai/dsh` (or the vendor's install page)",
         ProviderId::Codex => "npm i -g @openai/codex (or see the vendor's install page)",
-        ProviderId::Gemini => "Install Antigravity (`agy`): see Google's Antigravity page (Gemini CLI's own login is retired)",
+        ProviderId::Gemini => "Install Antigravity (`agy`): `curl -fsSL https://antigravity.google/cli/install.sh | bash` (Gemini CLI's own login is retired)",
         ProviderId::Grok => {
             "Install the Grok CLI: see the vendor's install page (if `grok` is a lazy mise wrapper, running `grok` once installs it)"
         }

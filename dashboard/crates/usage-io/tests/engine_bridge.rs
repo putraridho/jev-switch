@@ -94,7 +94,7 @@ fn codex_login_truth_table() {
 }
 
 #[test]
-fn the_two_login_commands_and_none_elsewhere() {
+fn every_signed_in_provider_has_its_login_command_and_deepseek_none() {
     assert_eq!(
         engine_bridge::login_command(ProviderKey::Codex),
         Some("codex login")
@@ -103,13 +103,9 @@ fn the_two_login_commands_and_none_elsewhere() {
         engine_bridge::login_command(ProviderKey::Claude),
         Some("claude auth login")
     );
-    for p in [
-        ProviderKey::DeepSeek,
-        ProviderKey::Antigravity,
-        ProviderKey::Grok,
-    ] {
-        assert_eq!(engine_bridge::login_command(p), None, "{p:?}");
-    }
+    assert_eq!(engine_bridge::login_command(ProviderKey::Antigravity), Some("agy"));
+    assert_eq!(engine_bridge::login_command(ProviderKey::Grok), Some("grok"));
+    assert_eq!(engine_bridge::login_command(ProviderKey::DeepSeek), None);
 }
 
 /// `(process variable, env file, state directory, expected path)`.

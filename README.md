@@ -75,7 +75,7 @@ security work never goes to DeepSeek or Grok).
 goes to a routing service. Instead, local keyword rules judge each request on your machine: a
 lookup or explanation goes to the cheapest model that is good enough (usually Codex), a clear
 change to the everyday model, a long failure report or a review to the top model, and a short
-follow-up stays where it is; a warm session can keep a turn where it is. Strong security keywords, a nearly used-up Claude plan, failover,
+follow-up stays where it is; a warm session can keep a turn where it is. Strong security keywords, a nearly used-up plan (any provider's), failover,
 cooldowns and your `/model` pin apply as always. With a key, Jev judges each turn instead, more
 precisely.
 

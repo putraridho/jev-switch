@@ -319,7 +319,7 @@ def orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session(w):
         return p
 
     def banner_routing(p):
-        return "routing off" if "Claude only" in banner_line(p) else "routing on"
+        return "routing off" if "by tier" in banner_line(p) else "routing on"
 
     # A first session: orchestration is on, routing is on. Turn both off.
     p = start("flags-1")

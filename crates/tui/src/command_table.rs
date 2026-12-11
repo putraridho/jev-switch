@@ -40,7 +40,7 @@ pub struct Cmd {
 
 pub const COMMANDS: [Cmd; 63] = [
     Cmd { name: "/model", args: "[target]", group: Group::Model, about: "Pin a model or provider, or `auto` to let the router choose", short: "Pin a model or provider", example: "/model codex:gpt-6.1-sol", hint: "auto|codex|claude:..." },
-    Cmd { name: "/provider", args: "auto|off", group: Group::Model, about: "Route across providers (auto), or use Claude only (off)", short: "Route across providers or Claude only", example: "/provider off", hint: "auto|off" },
+    Cmd { name: "/provider", args: "auto|off", group: Group::Model, about: "Route by task (auto), or by tier only (off)", short: "Route by task or by tier only", example: "/provider off", hint: "auto|off" },
     Cmd { name: "/orchestrate", args: "[on|off]", group: Group::Model, about: "Let a planner split a big task across cheaper workers", short: "Orchestration: planner and workers", example: "/orchestrate on", hint: "on|off" },
     Cmd { name: "/verify", args: "[off|auto|<command>]", group: Group::Model, about: "Check a turn's changes with a cheap project check (auto) or your command; accepted work then steers routing", short: "Check each turn's changes", example: "/verify auto", hint: "off|auto|<command>" },
     Cmd { name: "/workflows", args: "", group: Group::Model, about: "Show orchestration: running workers, ones waiting for review, recent delegations (also /workers)", short: "Running workers and delegations", example: "", hint: "" },

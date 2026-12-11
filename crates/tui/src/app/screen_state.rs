@@ -230,7 +230,7 @@ pub struct App {
     /// Messages typed during a turn, run after it in order.
     pub queue: VecDeque<String>,
     pub mode: Mode,
-    /// The pin or routing state, shown in the footer: `auto`, `codex`, `claude only`.
+    /// The pin or routing state, shown in the footer: `auto`, `codex`, `by tier`.
     pub route: String,
     pub ctx: CompleteCtx,
     project: PathBuf,

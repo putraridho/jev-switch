@@ -1,8 +1,8 @@
-//! Asking routing for the one model of an attempt, or the legacy tier when routing is off.
+//! Asking routing for the one model of an attempt, or the tier's best model when routing is off.
 
 use std::collections::{ HashMap,HashSet };
 
-use jev_catalog::domain::model_table::{MODEL_CHEAP, MODEL_MID, MODEL_STRONG};
+use jev_catalog::domain::model_table::LADDER_TIERS;
 use jev_backend::{ProviderId};
 use jev_catalog::domain::model_table as catalog;
 use jev_catalog::domain::model_table::{find, ModelSpec, TaskType};
@@ -17,8 +17,6 @@ use crate::domain::route_facts::RouteFacts;
 use super::attempt::Chosen;
 use super::{Engine, CATCH_UP_TOKENS};
 
-/// The Claude models of the legacy (routing off) tiers, cheapest first.
-pub(super) const LEGACY_TIERS: [&str; 3] = [MODEL_CHEAP, MODEL_MID, MODEL_STRONG];
 
 /// What one route decision is made from: the request and the state it is judged against.
 #[derive(Clone, Copy)]
@@ -92,8 +90,10 @@ impl Engine {
         let routes_itself = pin_released || set_aside.is_some();
         let (pin, pin_origin) = if routes_itself { (Pin::Auto, PinOrigin::User) } else { self.effective_pin() };
         if let Judged::Legacy(want) = judged {
-            let claude_only = catalog::Usable::all_of([ProviderId::Claude]);
-            let catch_ups = self.privacy_catch_ups(&claude_only);
+            let usable = self.runtime.usable(now).filter(|provider, model| !self.asked.rules_out(provider, model) && self.reaches_session_dirs(provider));
+            let chosen = self.legacy_choice(want, base, &pin, pin_origin, excluded, &usable)?;
+            let provider = chosen.spec.provider;
+            let catch_ups = self.privacy_catch_ups(&catalog::Usable::all_of([provider]));
             let turn = TurnFacts {
                 root: &self.dir,
                 prompt,
@@ -103,8 +103,8 @@ impl Engine {
                 pinned: true,
                 attempts,
             };
-            self.guards.privacy_allows(ProviderId::Claude, &turn, now).map_err(|why| NoRoute::Refused { why })?;
-            return self.legacy_choice(want, base, &pin, pin_origin, excluded);
+            self.guards.privacy_allows(provider, &turn, now).map_err(|why| NoRoute::Refused { why })?;
+            return Ok(chosen);
         }
         let usable = self.runtime.usable(now).without(excluded).filter(|provider, model| !self.asked.rules_out(provider, model) && self.reaches_session_dirs(provider));
         let named_servers = crate::domain::mcp_access::named_in((self.mcp_discovery)(&self.dir), prompt);
@@ -285,21 +285,30 @@ impl Engine {
         catch_ups
     }
 
-    /// Routing off: Claude only, a `/model` pin of a Claude model or else the
-    /// upgrade-now, downgrade-slowly tier rule. Availability is not consulted; this is
-    /// the old behaviour on purpose. A tier that failed this turn (`excluded`) is replaced by
-    /// the next one up, then down, never Haiku unless it was chosen; with none left, nothing is
+    /// Routing off: no judged task, only the upgrade-now, downgrade-slowly tier rule over the
+    /// models every ready provider has. Each tier is a ladder of models from any provider, best
+    /// measured first ([`catalog::tier_ladder`]); no provider is preferred. A `/model` pin of a
+    /// model, or of a provider (its best model of the tier), wins while it can run. A model that
+    /// failed this turn (`excluded`) gives way to the next one of the same tier, then the tiers
+    /// above, then below, never the light tier unless it was chosen; with none left, nothing is
     /// usable (with no judged task: routing off does not judge one).
-    fn legacy_choice(&mut self, want: &CodeWant, base: &RoutingState, pin: &Pin, origin: PinOrigin, excluded: &HashSet<(ProviderId, String)>) -> Result<Chosen, NoRoute> {
-        let ignored = match pin {
-            Pin::Provider(p) | Pin::Model(p, _) if *p != ProviderId::Claude => {
-                format!(" (pin {pin} ignored: routing is off, claude only)")
-            }
-            _ => String::new(),
+    fn legacy_choice(&mut self, want: &CodeWant, base: &RoutingState, pin: &Pin, origin: PinOrigin, excluded: &HashSet<(ProviderId, String)>, usable: &catalog::Usable) -> Result<Chosen, NoRoute> {
+        let allow = self.runtime.allow;
+        let context_tokens = (self.sessions.context_tokens_estimate() as u64).max(self.last_context_tokens);
+        let open = |s: &ModelSpec| {
+            usable.contains(s) && allow.permits(s.billing) && usable.fits(s, context_tokens) && !excluded.contains(&(s.provider, s.id.to_string()))
         };
+        let (tier, tier_why) = self.sticky.decide(want, self.downgrade_after);
+        let at = tier.min(LADDER_TIERS.len() - 1);
+        let rungs = || (at..LADDER_TIERS.len()).chain((1..at).rev()).flat_map(|i| catalog::tier_ladder(LADDER_TIERS[i]));
         let pinned = match pin {
-            Pin::Model(ProviderId::Claude, id) => find(ProviderId::Claude, id),
-            _ => None,
+            Pin::Model(p, id) => find(*p, id).filter(|s| open(s)),
+            Pin::Provider(p) => rungs().find(|s| s.provider == *p && open(s)),
+            Pin::Auto => None,
+        };
+        let ignored = match (pin, pinned) {
+            (Pin::Provider(_) | Pin::Model(..), None) => format!(" (pin {pin} ignored: routing is off and it can't take this turn)"),
+            _ => String::new(),
         };
         let (spec, why) = match pinned {
             Some(spec) => match origin {
@@ -307,32 +316,9 @@ impl Engine {
                 PinOrigin::User => (spec, "pinned with /model".to_string()),
                 PinOrigin::Team => (spec, format!("pinned by {}", crate::application::team_rules::FILE)),
             },
-            None => {
-                let (tier, why) = self.sticky.decide(want, self.downgrade_after);
-                (legacy_spec(tier), why)
-            }
+            None => (rungs().find(|s| open(s)).ok_or(NoRoute::NothingUsable { task: catalog::TaskType::Unclear })?, tier_why),
         };
-        let spec = if self.asked.rules_out(spec.provider, spec.id) {
-            (0..LEGACY_TIERS.len())
-                .rev()
-                .map(legacy_spec)
-                .find(|s| !self.asked.rules_out(s.provider, s.id))
-                .ok_or_else(|| NoRoute::Asked { why: format!("{}, and routing is off (claude only)", self.asked.avoid_summary().unwrap_or_default()) })?
-        } else {
-            spec
-        };
-        let failed = |s: &ModelSpec| excluded.contains(&(s.provider, s.id.to_string()));
-        let spec = if failed(spec) {
-            let at = LEGACY_TIERS.iter().position(|id| *id == spec.id).unwrap_or(1);
-            (at..LEGACY_TIERS.len())
-                .chain((1..at).rev())
-                .map(legacy_spec)
-                .find(|s| !failed(s) && !self.asked.rules_out(s.provider, s.id))
-                .ok_or(NoRoute::NothingUsable { task: catalog::TaskType::Unclear })?
-        } else {
-            spec
-        };
-        let legacy_tier = LEGACY_TIERS.iter().position(|id| *id == spec.id);
+        let legacy_tier = LADDER_TIERS.iter().position(|t| *t == spec.tier);
         let asked: String = self.asked.clauses().iter().map(|c| format!("; {c}")).collect();
         let reason = format!("{} {} — {why}{ignored}{asked}", spec.provider, spec.id);
         let facts = RouteFacts {
@@ -362,11 +348,6 @@ fn asked_first(reason: &str, asked: &[String]) -> String {
 fn plain_reason(what: &str) -> String {
     let reason = what.split_once("cannot be used: ").map_or(what, |(_, why)| why);
     reason.strip_prefix("pinned ").unwrap_or(reason).replace("; ", ", ")
-}
-
-pub(super) fn legacy_spec(tier: usize) -> &'static ModelSpec {
-    let id = LEGACY_TIERS[tier.min(LEGACY_TIERS.len() - 1)];
-    find(ProviderId::Claude, id).expect("legacy tiers are catalog models")
 }
 
 /// The task a turn is filed under for learned routing: a keyword guess from the local rules is

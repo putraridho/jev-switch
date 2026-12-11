@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Antigravity sits with the other plans.** The Usage page shows Antigravity's Gemini windows as plan meters next to Claude and Codex, instead of under "Other providers", with its Claude/GPT windows beside them once read. A signed-out Antigravity or Grok tells you to sign in with `agy` or `grok`, the setup sheet gives Antigravity's install command, and the MCP page names Antigravity's real config file, `~/.gemini/config/mcp_config.json`.
+
 ## 1.0.0
 
 Flashboard is now a native app. It is a new program, written in Rust and drawn by GPUI, with no web view inside. It installs as `flashboard` (it was `jev-dashboard`) and keeps your settings, history and chats.

@@ -19,7 +19,7 @@ async fn settings_commands_change_the_engine_and_say_so() {
     run(&mut r, "/model").await;
     run(&mut r, "/model nonsense").await;
     let o = r.out.text();
-    assert!(o.contains("model: codex") && o.contains("routing: off (Claude only)") && o.contains("orchestrate: on"), "{o}");
+    assert!(o.contains("model: codex") && o.contains("routing: off (by tier)") && o.contains("orchestrate: on"), "{o}");
     assert!(o.contains("thinking: on") && o.contains("thinking: off"), "{o}");
     assert!(o.contains("✗ unknown provider"), "{o}");
     run(&mut r, "/providers").await;
@@ -27,19 +27,14 @@ async fn settings_commands_change_the_engine_and_say_so() {
 }
 
 #[tokio::test]
-async fn a_pin_routing_off_cannot_use_is_said_when_it_is_set() {
+async fn routing_off_keeps_any_providers_pin_without_a_warning() {
     let mut r = rig("pin-routing-off", ANSWER);
     run(&mut r, "/provider off").await;
-    run(&mut r, "/model sonnet").await;
-    assert!(!r.out.text().contains("is not used"), "a Claude pin works with routing off: {}", r.out.text());
-    run(&mut r, "/model codex").await;
+    for pin in ["/model sonnet", "/model codex", "/model antigravity"] {
+        run(&mut r, pin).await;
+    }
     let o = r.out.text();
-    assert!(o.contains("model: codex") && o.contains("routing is off (Claude only), so codex is not used: /provider auto"), "{o}");
-    let mut r = rig("pin-then-routing-off", ANSWER);
-    run(&mut r, "/model codex:gpt-6.1-sol").await;
-    assert!(!r.out.text().contains("is not used"), "{}", r.out.text());
-    run(&mut r, "/provider off").await;
-    assert!(r.out.text().contains("so codex is not used"), "{}", r.out.text());
+    assert!(o.contains("model: codex") && !o.contains("is not used"), "routing off honours every provider's pin: {o}");
 }
 
 #[tokio::test]

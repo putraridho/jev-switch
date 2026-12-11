@@ -1,10 +1,12 @@
 //! Where each provider sits on the page. Every provider has one place, whatever its state,
-//! so a failing or loading provider never makes the page reflow: Claude and Codex are the plan
-//! meters at the top, the rest sit under "Other providers", and providers with no usage source
+//! so a failing or loading provider never makes the page reflow: every provider with plan
+//! windows (Claude, Antigravity, Codex) is a plan meter at the top, the rest sit under "Other
+//! providers", and providers with no usage source
 //! share one quiet block at the end. Hidden providers have no place. Within a group the order
 //! is the fixed provider order.
 
 use jev_usage_core::ipc::{ProviderKey, ProviderView, Snapshot, StaleCause, Unavailable, UsageView, WindowKind};
+use jev_usage_core::label::Label;
 
 /// Where a provider sits.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -15,27 +17,31 @@ pub enum Place {
     Others,
 }
 
-/// Where `provider` sits: a property of the provider, never of its state.
+/// Where `provider` sits: a property of the provider, never of its state. A provider whose plan
+/// is read in windows is a plan meter, whoever makes it; balances and the rest are "Other".
 pub fn place(provider: ProviderKey) -> Place {
     match provider {
-        ProviderKey::Claude | ProviderKey::Codex => Place::Meters,
-        ProviderKey::DeepSeek | ProviderKey::Antigravity | ProviderKey::Grok => Place::Others,
+        ProviderKey::Claude | ProviderKey::Antigravity | ProviderKey::Codex => Place::Meters,
+        ProviderKey::DeepSeek | ProviderKey::Grok => Place::Others,
     }
 }
 
 /// The windows a plan-meter provider shows, drawn empty while there is no reading, so the
-/// column keeps its size in every state.
+/// column keeps its size in every state. Antigravity's are its own Gemini windows, named as
+/// its reading names them; its Claude/GPT windows join them once read.
 pub fn expected_windows(provider: ProviderKey) -> Vec<WindowKind> {
-    match place(provider) {
-        Place::Meters => vec![WindowKind::FiveHour, WindowKind::SevenDay],
-        Place::Others => Vec::new(),
+    let named = |label: &str| Label::parse(label).map(|label| WindowKind::Named { label });
+    match (place(provider), provider) {
+        (Place::Meters, ProviderKey::Antigravity) => ["gemini_5h", "gemini_7d"].into_iter().filter_map(named).collect(),
+        (Place::Meters, _) => vec![WindowKind::FiveHour, WindowKind::SevenDay],
+        (Place::Others, _) => Vec::new(),
     }
 }
 
 /// The page's three groups, each in the fixed provider order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Arrangement<'a> {
-    /// Claude and Codex.
+    /// The providers read in plan windows.
     pub meters: Vec<&'a ProviderView>,
     /// Balances and the other usage sources.
     pub others: Vec<&'a ProviderView>,
@@ -135,13 +141,21 @@ pub(crate) mod tests {
             provider(ProviderKey::Grok, UsageView::Unsupported),
             provider(ProviderKey::DeepSeek, UsageView::NotConfigured { setup: Setup::AddDeepSeekKey }),
             provider(ProviderKey::Codex, offline),
+            provider(ProviderKey::Antigravity, UsageView::Pending),
             provider(ProviderKey::Claude, UsageView::Pending),
         ]);
         let a = arrange(&s);
         let keys = |list: &[&ProviderView]| list.iter().map(|item| item.provider).collect::<Vec<_>>();
-        assert_eq!(keys(&a.meters), [ProviderKey::Claude, ProviderKey::Codex]);
+        assert_eq!(keys(&a.meters), [ProviderKey::Claude, ProviderKey::Codex, ProviderKey::Antigravity]);
         assert_eq!(keys(&a.others), [ProviderKey::DeepSeek]);
         assert_eq!(keys(&a.unsupported), [ProviderKey::Grok]);
+    }
+
+    #[test]
+    fn antigravity_is_a_plan_meter_with_its_gemini_windows_drawn_while_unread() {
+        assert_eq!(place(ProviderKey::Antigravity), Place::Meters);
+        let names: Vec<String> = expected_windows(ProviderKey::Antigravity).iter().map(jev_usage_core::text::window_name).collect();
+        assert_eq!(names, ["Gemini 5-hour", "Gemini 7-day"]);
     }
 
     #[test]

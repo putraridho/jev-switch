@@ -37,7 +37,7 @@ fn the_banner_is_one_line_naming_the_ready_providers_in_words() {
     let foreign = crate::render::look_tests::colours_outside(&on, crate::render::look::DARK);
     assert!(foreign.is_empty(), "only the palette's roles, never a provider's own colour: {foreign:?}");
     let off = banner(Path::new("/x"), None, false, &rows, Style::off(), 100);
-    assert!(off.ends_with("· Claude only · /x"), "{off}");
+    assert!(off.ends_with("· by tier · /x"), "{off}");
     let none = banner(Path::new("/x"), None, true, &[], Style::off(), 100);
     assert!(none.contains("no provider ready · /doctor · /x"), "{none}");
     let long = banner(Path::new(&format!("/{}", "deep/".repeat(40))), None, true, &rows, Style::off(), 60);
