@@ -40,7 +40,7 @@ use jev_usage_core::ipc::ProviderKey;
 use waffle::Mode;
 
 const USAGE: &str =
-    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat <sample>] [--worktree branch|menu|new|merge|merge-behind|tools|outline|preview|preview-outside|done|fork|undo|reroute|reroute-open|reroute-kept] [--composer slash|slash-hint|slash-nomatch|slash-running|mention|mention-toobig|context|context-soon|context-full|context-unknown|context-compacting|context-near|compacted|compact-failed|side|dictate|dictate-offer] [--scheduled list|new] [--changes all|commit|uncommitted|pushed|notpushed|clean|noupstream|detached|nobase|merging|headers|huge|toobig|gitmissing|gitfailed|notgit|reading|live:<folder>] [--branch rail|pushed|clean|notgit] [--pr failing|nopr|running|fixing|passed|conflict|merged|signedout] [--pr-open commit|pr|merge] [--comments drafting|sent] [--terminal open] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics, + -detail on a Workspace page or -setup-install|signin|key|ready on providers] [--size <w>x<h>] [--palette <query>|_] [--cheatsheet on] [--platform mac|windows|linux] [--hidden] [--tray-window] [--quit-confirm] [--bench-frames <n>]";
+    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat <sample>] [--worktree branch|menu|new|merge|merge-behind|tools|outline|preview|preview-outside|done|fork|undo|reroute|reroute-open|reroute-kept] [--composer slash|slash-hint|slash-nomatch|slash-running|mention|mention-toobig|context|context-soon|context-full|context-unknown|context-compacting|context-near|compacted|compact-failed|side|dictate|dictate-offer] [--scheduled list|new] [--changes all|commit|uncommitted|pushed|notpushed|clean|noupstream|detached|nobase|merging|headers|huge|toobig|gitmissing|gitfailed|notgit|reading|live:<folder>] [--branch rail|pushed|clean|notgit] [--pr failing|nopr|running|fixing|passed|conflict|merged|signedout] [--pr-open commit|pr|merge] [--comments drafting|sent] [--terminal open] [--pane preview|take-over|files|locked|conflict] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics, + -detail on a Workspace page or -setup-install|signin|key|ready on providers] [--size <w>x<h>] [--palette <query>|_] [--cheatsheet on] [--platform mac|windows|linux] [--hidden] [--tray-window] [--quit-confirm] [--bench-frames <n>]";
 
 fn main() {
     quiet_blocking_pool();
@@ -54,6 +54,7 @@ fn main() {
     let (mut sheet, mut branch): (Option<(changes::infrastructure::fixture::Sample, changes::domain::scope::Scope)>, Option<changes::infrastructure::fixture::Sample>) = (None, None);
     let mut live_sheet: Option<(String, changes::domain::scope::Scope)> = None;
     let mut terminal_frame: Option<flashboard_native::terminal::Frame> = None;
+    let mut pane_frame: Option<flashboard_native::sidepane::Frame> = None;
     let mut comments: Option<changes::interface::sheet::SeedComments> = None;
     let (mut pr, mut pr_open): (Option<changes::infrastructure::publish_fixture::PrSample>, changes::application::publish::Opened) = (None, Default::default());
     let (mut hidden, mut tray_window, mut quit_confirm) = (false, false, false);
@@ -120,6 +121,14 @@ fn main() {
                 terminal_frame = Some(flashboard_native::terminal::Frame::Open);
                 sample.get_or_insert_default();
             }
+            // The side pane as in the design's frames V1, V2, F1 and F2 (`--pane files`).
+            ("--pane", name) => match flashboard_native::sidepane::Frame::parse(name) {
+                Some(frame) => {
+                    pane_frame = Some(frame);
+                    sample.get_or_insert_default();
+                }
+                None => fail(),
+            },
             // Comments on the sheet's diff lines, as the design draws them (`--changes sheet`).
             ("--comments", name) => {
                 comments = Some(match name {
@@ -256,6 +265,11 @@ fn main() {
             cx.set_global(flashboard_native::terminal::Spawning(Arc::new(terminal::infrastructure::fixture::DesignShells)));
         }
         if let Some(frame) = terminal_frame {
+            cx.set_global(frame);
+        }
+        // The side pane: the design's page and folder in a sample run, the disk in a live one.
+        cx.set_global(if live { flashboard_native::sidepane::Sources::live() } else { flashboard_native::sidepane::Sources::sample() });
+        if let Some(frame) = pane_frame {
             cx.set_global(frame);
         }
         let mut services = match sample {

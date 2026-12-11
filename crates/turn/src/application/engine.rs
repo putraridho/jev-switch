@@ -128,6 +128,9 @@ pub struct Engine {
     /// Images for the next turn (dropped or pasted paths, see [`crate::application::attach`]); sent with
     /// every attempt of that turn, then dropped.
     images: Vec<PathBuf>,
+    /// The session's other repositories (a multi-repo session): every turn may read and edit
+    /// them besides `dir`, and only providers that can reach them are routed to.
+    session_dirs: Vec<PathBuf>,
     /// What the tools of the turn in progress did (all attempts), to tell its changes from
     /// other processes'.
     turn_activity: TurnActivity,

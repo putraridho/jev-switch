@@ -14,7 +14,7 @@ use waffle::zoom::Borders;
 use waffle::{px, Waffle};
 
 use super::parts::counts;
-use crate::domain::worktree::{Count, MenuAction, Note, Phase, Tone, WorktreeView, Where};
+use crate::domain::worktree::{Count, MenuAction, Note, Phase, Span, Tone, WorktreeView, Where};
 
 /// What the block asks for.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -59,7 +59,7 @@ pub struct Hints {
 pub struct MenuAt(pub usize);
 
 /// A caps label as the rail writes them: 12 px muted, tracked 0.6.
-fn caps(text: &str, t: &Waffle) -> Div {
+pub(super) fn caps(text: &str, t: &Waffle) -> Div {
     tracked(text, 12.0, 0.6, t.muted).line_height(px(18.0))
 }
 
@@ -67,11 +67,11 @@ fn caps_row(right: &str, t: &Waffle) -> Div {
     div().flex().justify_between().items_baseline().gap(px(8.0)).child(caps("Branch", t)).child(div().text_size(px(12.0)).line_height(px(18.0)).text_color(t.faint).whitespace_nowrap().child(SharedString::from(right.to_owned())))
 }
 
-fn name(text: &str, dim: bool, t: &Waffle) -> Div {
+pub(super) fn name(text: &str, dim: bool, t: &Waffle) -> Div {
     mono(SharedString::from(text.to_owned()), 13.0, if dim { t.muted } else { t.ink }).line_height(px(19.5)).overflow_hidden().whitespace_nowrap().text_ellipsis()
 }
 
-fn count_line(items: &[Count], t: &Waffle) -> Div {
+pub(super) fn count_line(items: &[Count], t: &Waffle) -> Div {
     div().flex().flex_wrap().gap(px(14.0)).text_size(px(12.0)).line_height(px(18.0)).text_color(t.muted).children(items.iter().map(|count| {
         let words = format!("{} {}", count.n, count.what);
         let ink = gpui::HighlightStyle { color: Some(t.ink), ..Default::default() };
@@ -80,7 +80,7 @@ fn count_line(items: &[Count], t: &Waffle) -> Div {
 }
 
 /// A note: spans of plain text and mono, in the tone's colour.
-fn note(note: &Note, t: &Waffle) -> Div {
+pub(super) fn note(note: &Note, t: &Waffle) -> Div {
     let color = match note.tone {
         Tone::Plain => t.muted,
         Tone::Ok => t.added,
@@ -110,6 +110,11 @@ fn note(note: &Note, t: &Waffle) -> Div {
 /// The ⋯ button: 32 square, a rule border (faint and chip while open).
 fn more(open: bool, act: &OnAct, t: &Waffle) -> gpui::Stateful<Div> {
     let act = Rc::clone(act);
+    more_button(open, move |window, cx| act(Act::ToggleMenu, window, cx), t)
+}
+
+/// The ⋯ button that calls `toggle`.
+pub(super) fn more_button(open: bool, toggle: impl Fn(&mut Window, &mut App) + 'static, t: &Waffle) -> gpui::Stateful<Div> {
     div()
         .id("worktree-more")
         .flex()
@@ -124,7 +129,7 @@ fn more(open: bool, act: &OnAct, t: &Waffle) -> gpui::Stateful<Div> {
         .text_color(t.muted)
         .cursor_pointer()
         .child("⋯")
-        .on_click(move |_, window, cx| act(Act::ToggleMenu, window, cx))
+        .on_click(move |_, window, cx| toggle(window, cx))
 }
 
 fn full_button(id: &'static str, label: &str, look: Look, act: Act, on: &OnAct, t: &Waffle) -> gpui::Stateful<Div> {
@@ -319,12 +324,14 @@ fn branch_menu(view: &WorktreeView, at: MenuAt, hints: &Hints, act: &OnAct, t: &
     deferred(list.child(path)).with_priority(2).into_any_element()
 }
 
-/// The rail's "This session works in" choice, before the first send: its own worktree or your
-/// folder, and bringing your uncommitted files along.
-pub fn where_block(choice: Where, dirty: Option<(u32, bool)>, base: &str, act: &OnAct, t: &Waffle) -> AnyElement {
-    let seg = div().flex().p(px(2.0)).rounded(px(16.0)).bg(t.chip).children(Where::ALL.map(|which| {
+/// What picking a side of the segment does.
+pub(super) type OnPick = Rc<dyn Fn(Where, &mut Window, &mut App)>;
+
+/// The segment of "This session works in": `label` words each side, `pick` is called with it.
+pub(super) fn where_segment(choice: Where, label: fn(Where) -> &'static str, pick: OnPick, t: &Waffle) -> Div {
+    div().flex().p(px(2.0)).rounded(px(16.0)).bg(t.chip).children(Where::ALL.map(|which| {
         let on = choice == which;
-        let act = Rc::clone(act);
+        let pick = Rc::clone(&pick);
         div()
             .id(("where", which as usize))
             .flex()
@@ -337,44 +344,57 @@ pub fn where_block(choice: Where, dirty: Option<(u32, bool)>, base: &str, act: &
             .cursor_pointer()
             .when(on, |s| s.bg(t.paper).border_1().border_color(t.rule).font_weight(FontWeight::MEDIUM).text_color(t.ink))
             .when(!on, |s| s.text_color(t.muted))
-            .child(which.label())
-            .on_click(move |_, window, cx| act(Act::Choose(which), window, cx))
-    }));
-    let line: AnyElement = match choice {
-        Where::Worktree => {
-            let text = format!("A new branch from {base} when you send, named after the session. Your folder stays as it is.");
-            let start = text.find(base).unwrap_or(0);
-            let runs = vec![
-                gpui::TextRun { len: start, font: waffle::root_font(), color: t.muted, background_color: None, underline: None, strikethrough: None },
-                gpui::TextRun { len: base.len(), font: gpui::font(face::MONO), color: t.ink, background_color: None, underline: None, strikethrough: None },
-                gpui::TextRun { len: text.len() - start - base.len(), font: waffle::root_font(), color: t.muted, background_color: None, underline: None, strikethrough: None },
-            ];
-            div().text_size(px(12.0)).line_height(px(18.0)).child(gpui::StyledText::new(text).with_runs(runs)).into_any_element()
-        }
-        Where::Folder => div().text_size(px(12.0)).line_height(px(18.0)).text_color(t.muted).child("Edits land in your folder, shared with any other session working there.").into_any_element(),
+            .child(label(which))
+            .on_click(move |_, window, cx| pick(which, window, cx))
+    }))
+}
+
+/// "Bring my N uncommitted files along", ticked or not, with `under` below it.
+pub(super) fn bring_row(files: u32, on: bool, under: String, toggle: impl Fn(&mut Window, &mut App) + 'static, t: &Waffle) -> gpui::Stateful<Div> {
+    div()
+        .id("where-bring")
+        .flex()
+        .items_start()
+        .gap(px(10.0))
+        .text_size(px(13.0))
+        .line_height(px(18.0))
+        .cursor_pointer()
+        .child(
+            div().flex().flex_none().items_center().justify_center().mt(px(1.0)).size(px(16.0)).rounded(px(4.0)).border(px(1.5)).border_color(if on { t.ink } else { t.faint }).when(on, |b| b.bg(t.ink).text_color(t.paper).text_size(px(11.0)).child("✓")),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(format!("Bring my {files} uncommitted file{} along", if files == 1 { "" } else { "s" }))
+                .child(div().text_size(px(12.0)).text_color(t.muted).child(under)),
+        )
+        .on_click(move |_, window, cx| toggle(window, cx))
+}
+
+/// The rail's "This session works in" choice, before the first send: its own worktree or your
+/// folder, and bringing your uncommitted files along.
+pub fn where_block(choice: Where, dirty: Option<(u32, bool)>, base: &str, act: &OnAct, t: &Waffle) -> AnyElement {
+    let pick: OnPick = {
+        let act = Rc::clone(act);
+        Rc::new(move |which, window, cx| act(Act::Choose(which), window, cx))
+    };
+    let seg = where_segment(choice, Where::label, pick, t);
+    let line = match choice {
+        Where::Worktree => Note {
+            tone: Tone::Plain,
+            spans: vec![
+                Span { text: "A new branch from ".to_owned(), mono: false },
+                Span { text: base.to_owned(), mono: true },
+                Span { text: " when you send, named after the session. Your folder stays as it is.".to_owned(), mono: false },
+            ],
+        },
+        Where::Folder => Note { tone: Tone::Plain, spans: vec![Span { text: "Edits land in your folder, shared with any other session working there.".to_owned(), mono: false }] },
     };
     let bring = dirty.filter(|_| choice == Where::Worktree).map(|(files, on)| {
         let act = Rc::clone(act);
-        div()
-            .id("where-bring")
-            .flex()
-            .items_start()
-            .gap(px(10.0))
-            .text_size(px(13.0))
-            .line_height(px(18.0))
-            .cursor_pointer()
-            .child(
-                div().flex().flex_none().items_center().justify_center().mt(px(1.0)).size(px(16.0)).rounded(px(4.0)).border(px(1.5)).border_color(if on { t.ink } else { t.faint }).when(on, |b| b.bg(t.ink).text_color(t.paper).text_size(px(11.0)).child("✓")),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .child(format!("Bring my {files} uncommitted file{} along", if files == 1 { "" } else { "s" }))
-                    .child(div().text_size(px(12.0)).text_color(t.muted).child("Left off, they stay in your folder only.")),
-            )
-            .on_click(move |_, window, cx| act(Act::Bring, window, cx))
+        bring_row(files, on, "Left off, they stay in your folder only.".to_owned(), move |window, cx| act(Act::Bring, window, cx), t)
     });
-    div().flex().flex_col().gap(px(10.0)).child(caps("This session works in", t)).child(seg).child(line).children(bring).into_any_element()
+    div().flex().flex_col().gap(px(10.0)).child(caps("This session works in", t)).child(seg).child(note(&line, t)).children(bring).into_any_element()
 }

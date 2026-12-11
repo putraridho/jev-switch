@@ -24,6 +24,12 @@ pub fn compare_url(remote: &str, base: &str, branch: &str) -> Option<String> {
     Some(format!("https://github.com/{owner}/{name}/compare/{}...{}?expand=1", encode(base), encode(branch)))
 }
 
+/// `url`, a compare page from [`compare_url`], with the pull request's description filled in.
+pub fn with_body(url: &str, body: &str) -> String {
+    let join = if url.contains('?') { '&' } else { '?' };
+    format!("{url}{join}body={}", encode(body))
+}
+
 /// Percent-encodes what a URL path can't hold, leaving `/` (branch names have them).
 fn encode(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -39,6 +45,12 @@ fn encode(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_compare_page_takes_a_description() {
+        let url = "https://github.com/acme/app/compare/main...jev/x?expand=1";
+        assert_eq!(with_body(url, "Goes with: api."), format!("{url}&body=Goes%20with%3A%20api."));
+    }
 
     #[test]
     fn github_remotes_give_a_compare_page() {

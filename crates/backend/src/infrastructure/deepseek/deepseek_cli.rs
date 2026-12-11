@@ -84,6 +84,11 @@ impl Backend for DeepSeekBackend {
 
     /// `dsh --profile acp` mounts the delegate tool from `session/new`'s `mcpServers`, so the
     /// DeepSeek planner can delegate like Claude and Codex can.
+    /// Through ACP's `additionalDirectories`, when `dsh` advertises it.
+    fn reaches_extra_dirs(&self) -> bool {
+        true
+    }
+
     fn supports_mcp(&self) -> bool {
         true
     }

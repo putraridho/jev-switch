@@ -4,7 +4,9 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **A session can work across several repositories.** The engine gives every turn the session's other folders: Claude gets `--add-dir`, Antigravity's CLI `--include-directories`, Codex its writable roots, and an ACP agent the folders when it says it can take them. A provider that can't reach them (Grok's headless CLI, or an ACP agent without the capability) is skipped for that session, so a turn never silently loses half the change.
 - **Answer a terminal turn's questions from Flashboard.** While jev-code waits on an approval or on the model's questions, it also posts the question in its state folder (`~/.local/state/jev-router/asks/`, private files) so Flashboard's Agents monitor can answer it. You can still answer in the terminal: whichever answer comes first wins, and the terminal says when it came from Flashboard (`✓ allowed · answered in Flashboard`).
+- **Codex turns no longer rely on `-c`, which Codex 0.175.0 deprecated.** jev-code used to pass Codex's reasoning effort, sandbox network access, writable folders (`/add-dir`, `CODEX_GIT_WRITE`) and the orchestration delegate tool as `-c` overrides. Codex 0.175.0 marks `-c` as deprecated and stops a run on any key it doesn't know, so jev-code now sends these settings with the conversation itself when it starts or resumes a Codex thread. Nothing changes in how Codex behaves.
 
 ## 1.48.1
 

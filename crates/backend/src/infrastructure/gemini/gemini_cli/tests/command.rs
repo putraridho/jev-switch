@@ -15,6 +15,14 @@ use super::*;
     }
 
     #[test]
+    fn extra_folders_are_one_include_directories() {
+        let request = TurnRequest { extra_dirs: vec!["/src/a".into(), "/src/b".into()], ..req(None) };
+        let a = args(&gemini().command(&request));
+        assert!(a.windows(2).any(|w| w == ["--include-directories", "/src/a,/src/b"]), "{a:?}");
+        assert!(gemini().reaches_extra_dirs());
+    }
+
+    #[test]
     fn agy_command_uses_acp_and_keeps_stdin_open_for_approvals() {
         let b = agy();
         assert_eq!(args(&b.command(&req(None))), ["acp"]);

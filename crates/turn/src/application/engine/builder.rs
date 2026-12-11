@@ -79,6 +79,7 @@ impl Engine {
             last_changes: None,
             change_history: Vec::new(),
             images: Vec::new(),
+            session_dirs: Vec::new(),
             turn_activity: TurnActivity::default(),
             persist: None,
             settings: None,

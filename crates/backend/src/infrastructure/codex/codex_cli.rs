@@ -61,17 +61,17 @@ pub struct CodexBackend {
     pub sandbox: String,
     /// Let commands in the `workspace-write` sandbox use the network and open local ports
     /// (`CODEX_NETWORK`). On unless set to a value other than on; see
-    /// [`CodexBackend::network_overrides`].
+    /// [`CodexBackend::workspace_write_config`].
     network: bool,
     /// Let commands in the `workspace-write` sandbox write the repository's git folder, so
     /// `git add` and `git commit` work (`CODEX_GIT_WRITE`). Off by default: it also opens
-    /// `.git/hooks` and `.git/config`; see [`CodexBackend::writable_roots_overrides`].
+    /// `.git/hooks` and `.git/config`; see [`CodexBackend::workspace_write_config`].
     git_write: bool,
     /// Interior mutability because [`Backend::parse_line`] takes `&self`. It is reset by
     /// every [`Backend::stdin_payload`], so use one backend per turn: two turns streaming
     /// through the same instance at once would mix their answers.
     state: Mutex<TurnState>,
-    /// The orchestration planner's delegate tool, passed as `-c` overrides.
+    /// The orchestration planner's delegate tool, sent in the thread's `config`.
     mcp: Option<McpAttachment>,
     /// `model_reasoning_effort`, when the person set one.
     effort: Option<crate::Effort>,
@@ -136,9 +136,14 @@ impl Backend for CodexBackend {
 
     fn command(&self, req: &TurnRequest) -> Command {
         let mut cmd = Command::new(&self.bin);
-        self.app_server_args(&mut cmd, req);
+        self.app_server_args(&mut cmd);
         cmd.current_dir(&req.dir);
         cmd
+    }
+
+    /// They are writable roots of the sandbox (see `writable_roots_overrides`).
+    fn reaches_extra_dirs(&self) -> bool {
+        true
     }
 
     fn supports_mcp(&self) -> bool {

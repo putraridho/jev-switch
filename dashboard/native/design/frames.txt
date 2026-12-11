@@ -237,6 +237,14 @@ rw-undo-dark | --worktree undo --theme dark --platform win --size 1440x900
 rr-turn-dark | --worktree reroute --theme dark --platform win --size 1440x900
 rr-open-dark | --worktree reroute-open --theme dark --platform win --size 1440x900
 rr-kept-light | --worktree reroute-kept --theme light --platform win --size 1440x900
+mr-new-light | --worktree multi-new --theme light --platform mac --size 1440x900
+mr-new-dark | --worktree multi-new --theme dark --platform mac --size 1440x900
+mr-working-light | --worktree multi --theme light --platform mac --size 1440x900
+mr-working-dark | --worktree multi --theme dark --platform mac --size 1440x900
+mr-menu-dark | --worktree multi-menu --theme dark --platform mac --size 1440x900
+mr-merge-light | --worktree multi-merge --theme light --platform mac --size 1440x900
+mr-merge-dark | --worktree multi-merge --theme dark --platform mac --size 1440x900
+mr-merge-behind-dark | --worktree multi-merge-behind --theme dark --platform mac --size 1440x900
 media-chat-light | --chat media-focus --theme light --size 1440x900
 media-chat-dark | --chat media --theme dark --size 1440x900
 media-preview-image-light | --chat media-image --theme light --size 1440x900
@@ -280,3 +288,11 @@ dictate-dark | --composer dictate --theme dark --platform mac --size 1440x900
 dictate-offer-light | --composer dictate-offer --theme light --platform windows --size 1440x900
 scheduled-list-wideplus-light | --sample --theme light --scheduled list --size 1440x900
 scheduled-new-wideplus-dark | --sample --theme dark --scheduled new --size 1440x900
+pane-preview-light | --pane preview --theme light --platform windows --size 1440x900
+pane-preview-dark | --pane preview --theme dark --platform mac --size 1440x900
+pane-takeover-light | --pane take-over --theme light --platform windows --size 1440x900
+pane-takeover-dark | --pane take-over --theme dark --platform mac --size 1440x900
+pane-files-light | --pane files --theme light --platform windows --size 1440x900
+pane-files-dark | --pane files --theme dark --platform mac --size 1440x900
+pane-conflict-light | --pane conflict --theme light --platform windows --size 1440x900
+pane-locked-dark | --pane locked --theme dark --platform mac --size 1440x900

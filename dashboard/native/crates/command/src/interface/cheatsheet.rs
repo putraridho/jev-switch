@@ -6,7 +6,7 @@ use waffle::zoom::Borders;
 use waffle::px;
 use waffle::field::{FieldEvent, TextField};
 use waffle::text::serif;
-use waffle::{Mode as Theme, Waffle};
+use waffle::{Caps, Mode as Theme, Waffle};
 
 use super::caps::{self, cap, Look};
 use super::live;
@@ -170,8 +170,8 @@ impl Render for Cheatsheet {
                     .child("Settings › Keyboard")
                     .on_click(cx.listener(|this, _, window, cx| this.leave(CheatsheetEvent::OpenSettings, window, cx))),
             )
-            .children(settings.and_then(|s| keymap.of(id::SETTINGS).next().map(|b| waffle::text::key_hint(&b.stroke.inline(platform), t.faint)).or_else(|| Some(waffle::text::key_hint(&s.inline(platform), t.faint)))))
-            .children(palette.map(|hint| div().ml_auto().flex().gap(px(8.0)).child("All shortcuts are in the palette too").child(waffle::text::key_hint(&hint, t.faint))));
+            .children(settings.and_then(|s| keymap.of(id::SETTINGS).next().map(|b| waffle::text::key_hint(&b.stroke.inline(platform), Caps::on(&t))).or_else(|| Some(waffle::text::key_hint(&s.inline(platform), Caps::on(&t))))))
+            .children(palette.map(|hint| div().ml_auto().flex().gap(px(8.0)).child("All shortcuts are in the palette too").child(waffle::text::key_hint(&hint, Caps::on(&t)))));
         let card = div()
             .id("cheatsheet-card")
             .occlude()

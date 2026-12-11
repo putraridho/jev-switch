@@ -16,7 +16,7 @@ use waffle::hit::{focusable_hit_area, Axis};
 use waffle::button::outline_icon_button;
 use waffle::icon::Icon;
 use waffle::text::{key_hint, serif, tracked};
-use waffle::{root_font, Mode, Waffle};
+use waffle::{root_font, Caps, KeyTone, Mode, Waffle};
 
 use crate::nav::{legend_words, waiting_words, Freshness, HeaderLayout, Legend, Nav, Page, Section, Waiting};
 
@@ -40,6 +40,8 @@ pub struct Shell {
     pub(crate) toasts: Entity<waffle::toast::Toasts>,
     /// The terminal panels, one per working folder, while the app runs (`terminal.rs`).
     pub(crate) docks: Vec<Entity<::terminal::interface::dock::Dock>>,
+    /// The side panes, one per working folder, while the app runs (`sidepane.rs`).
+    pub(crate) panes: Vec<(std::path::PathBuf, Entity<::sidepane::interface::pane::Pane>)>,
     /// Chat's Scheduled page, shown in place of the conversation.
     pub(crate) scheduled: Entity<ScheduledPage>,
 }
@@ -86,7 +88,9 @@ impl Shell {
         // it draws again whenever Chat changes what is open.
         chat.update(cx, |chat, _| chat.lift());
         cx.observe(&chat, |_, _, cx| cx.notify()).detach();
-        let (scheduled, entry) = crate::window::scheduled(cx);
+        // A pane the side chat (or a hide) took out of the rail's place stops drawing frames.
+        cx.observe_in(&chat, window, |shell, _, window, cx| shell.sync_panes(window, cx)).detach();
+                let (scheduled, entry) = crate::window::scheduled(cx);
         // The entry draws lit while Chat shows the page; opening a session takes the page away.
         cx.observe(&chat, |shell, chat, cx| {
             let on = chat.read(cx).has_side_page();
@@ -107,9 +111,10 @@ impl Shell {
         })
         .detach();
         let toasts = waffle::toast::stack(mode, cx);
-        let mut shell = Self { section, agents, usage, settings, chat, mode, focus: cx.focus_handle(), layers, changes: None, toasts, docks: Vec::new(), scheduled };
+        let mut shell = Self { section, agents, usage, settings, chat, mode, focus: cx.focus_handle(), layers, changes: None, toasts, docks: Vec::new(), panes: Vec::new(), scheduled };
         shell.greet_first(cx);
         shell.open_terminal_frame(window, cx);
+        shell.open_pane_frame(window, cx);
         shell
     }
 
@@ -260,7 +265,7 @@ impl Shell {
                 .cursor_pointer()
                 .child("◆")
                 .child(waiting_words(waiting, layout.waiting))
-                .when(layout.waiting == Waiting::Full, |line| line.children(next_hint.map(|hint| key_hint(&hint, t.faint))))
+                .when(layout.waiting == Waiting::Full, |line| line.children(next_hint.map(|hint| key_hint(&hint, Caps::on(t).tone(KeyTone::Decide)))))
                 .on_click(cx.listener(|this, _, window, cx| this.next_waiting(window, cx)))
         });
         let legend = match layout.legend {

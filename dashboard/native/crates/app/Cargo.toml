@@ -28,6 +28,7 @@ flashboard-command.workspace = true
 flashboard-changes.workspace = true
 flashboard-terminal.workspace = true
 flashboard-remote.workspace = true
+flashboard-sidepane.workspace = true
 jev-usage-core.workspace = true
 jev-usage-io.workspace = true
 tokio.workspace = true

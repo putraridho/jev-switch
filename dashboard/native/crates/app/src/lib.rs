@@ -12,6 +12,7 @@ pub mod notify;
 pub mod phone;
 pub mod services;
 pub mod shell;
+pub mod sidepane;
 pub mod terminal;
 pub mod tray;
 pub mod updater;
