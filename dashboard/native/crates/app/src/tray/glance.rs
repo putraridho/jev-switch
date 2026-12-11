@@ -156,11 +156,11 @@ mod tests {
     }
 
     #[test]
-    fn the_samples_give_two_plans_with_two_windows_and_a_balance_line() {
+    fn the_samples_give_every_plan_two_windows_and_a_balance_line() {
         let usage = DesignUsage::new(Scenario::Normal);
         let time = DesignTime;
         let g = glance(usage.snapshot().as_ref(), &usage.settings(), &clock(&time)).unwrap_or_default();
-        assert_eq!(g.plans.iter().map(|p| p.name).collect::<Vec<_>>(), ["Claude", "Codex"]);
+        assert_eq!(g.plans.iter().map(|p| p.name).collect::<Vec<_>>(), ["Claude", "Codex", "Antigravity"]);
         assert!(g.plans.iter().all(|p| p.gauges.len() == 2));
         let first = &g.plans[0].gauges[0];
         assert!(first.caption.starts_with("5-hour · "), "{}", first.caption);
