@@ -326,11 +326,13 @@ pub fn resume_session(eng: &mut EngineHandle, path: &Path) -> Result<(), Command
 pub fn transcript(eng: &EngineHandle, mut next_id: impl FnMut() -> u64) -> Vec<ChatMessage> {
     let mut out = Vec::new();
     for turn in engine::saved_turns(eng) {
-        if !turn.prompt.trim().is_empty() {
+        // The saved prompt holds the files it carried; they go back on the message.
+        let (asked, files) = crate::attachments::decompose(turn.prompt.trim());
+        if !asked.trim().is_empty() || !files.is_empty() {
             out.push(ChatMessage {
                 id: next_id(),
                 role: ChatRole::User,
-                content: turn.prompt.trim().to_owned(),
+                content: asked.trim().to_owned(),
                 provider: None,
                 model: None,
                 route_reason: None,
@@ -339,7 +341,7 @@ pub fn transcript(eng: &EngineHandle, mut next_id: impl FnMut() -> u64) -> Vec<C
                 changed_files: Vec::new(),
                 status: ChatTurnStatus::Answered,
                 usage: None,
-                attachments: Vec::new(),
+                attachments: files,
             });
         }
         out.push(ChatMessage {

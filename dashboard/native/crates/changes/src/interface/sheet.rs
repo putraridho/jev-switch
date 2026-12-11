@@ -602,6 +602,8 @@ impl ChangesSheet {
         let selected = at == self.selected;
         div()
             .id(SharedString::from(format!("row-{at}")))
+            // As wide as the column: a long folder ends in "…" and the counts stay in view.
+            .w_full()
             .flex()
             .items_center()
             .gap(px(10.0))

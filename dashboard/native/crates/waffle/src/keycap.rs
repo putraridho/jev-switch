@@ -40,6 +40,18 @@ impl Caps {
     fn colors(self) -> KeyFace {
         KeyFace::of(self.mode, self.tone)
     }
+
+    /// The colour of a hint written as text on the surface these keys are for: the coloured
+    /// tones in their own colour (their label is drawn for the key's face, not the surface),
+    /// the others quiet.
+    pub fn label(self) -> Hsla {
+        let k = self.colors();
+        match self.tone {
+            KeyTone::Decide | KeyTone::Alert => k.face,
+            KeyTone::Dim => k.text,
+            KeyTone::Plain | KeyTone::Row => k.text.opacity(0.55),
+        }
+    }
 }
 
 /// The sizes of a key whose label is `size` px: 1.92 em square at least (22 px at 11.5), a

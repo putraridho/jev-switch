@@ -27,7 +27,8 @@ const TEXT_LINES: usize = 8;
 
 /// Reads and changes Chat's folder through the chat service's own workspace module.
 pub struct ChatWorkspace {
-    folder: PathBuf,
+    /// Reads Chat's folder as it is now: Chat can change folder while the app runs.
+    folder_of: Arc<dyn Fn() -> PathBuf + Send + Sync>,
     home: PathBuf,
     /// Whether jev-code's built-in orchestration server is listed (Chat's Orchestrate switch).
     orchestrate: bool,
@@ -38,14 +39,27 @@ pub struct ChatWorkspace {
 impl ChatWorkspace {
     /// Over `folder` (Chat's folder), with the user's files under `home`.
     pub fn new(folder: PathBuf, home: PathBuf) -> Self {
-        Self { folder, home, orchestrate: false, read_once: AtomicBool::new(false) }
+        Self::following(Arc::new(move || folder.clone()), home)
+    }
+
+    /// Over the folder `folder_of` reads each time, with the user's files under `home`.
+    pub fn following(folder_of: Arc<dyn Fn() -> PathBuf + Send + Sync>, home: PathBuf) -> Self {
+        Self { folder_of, home, orchestrate: false, read_once: AtomicBool::new(false) }
     }
 
     /// Over the folder Flashboard runs in and the user's home.
     pub fn here() -> Self {
         let folder = std::env::current_dir().unwrap_or_default();
-        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_default();
-        Self::new(folder, home)
+        Self::new(folder, home_dir())
+    }
+
+    /// Over the folder `folder_of` reads (Chat's), and the user's home.
+    pub fn of_chat(folder_of: Arc<dyn Fn() -> PathBuf + Send + Sync>) -> Self {
+        Self::following(folder_of, home_dir())
+    }
+
+    fn folder(&self) -> PathBuf {
+        (self.folder_of)()
     }
 
     /// `path` as the files write it: `~/…` or absolute, else under the folder.
@@ -53,20 +67,20 @@ impl ChatWorkspace {
         match path.strip_prefix("~/") {
             Some(rest) => self.home.join(rest),
             None if path == "~" => self.home.clone(),
-            None => self.folder.join(path),
+            None => self.folder().join(path),
         }
     }
 
     fn mcp(&self) -> core::McpList {
         if self.read_once.swap(true, Ordering::Relaxed) {
-            io::mcp_reload(&self.folder, self.orchestrate)
+            io::mcp_reload(&self.folder(), self.orchestrate)
         } else {
-            io::mcp_list(&self.folder, self.orchestrate, false)
+            io::mcp_list(&self.folder(), self.orchestrate, false)
         }
     }
 
     fn skills(&self) -> Vec<Skill> {
-        io::skills_list(&self.folder).skills.iter().map(|view| self.skill(view)).collect()
+        io::skills_list(&self.folder()).skills.iter().map(|view| self.skill(view)).collect()
     }
 
     fn skill(&self, view: &core::SkillView) -> Skill {
@@ -95,7 +109,7 @@ impl ChatWorkspace {
     }
 
     fn rules(&self) -> Vec<Rule> {
-        io::permissions_list(&self.folder).rules.iter().map(|view| self.rule(view)).collect()
+        io::permissions_list(&self.folder()).rules.iter().map(|view| self.rule(view)).collect()
     }
 
     fn rule(&self, view: &core::PermissionRuleView) -> Rule {
@@ -110,7 +124,7 @@ impl ChatWorkspace {
 
     /// The rule as the file keeps it and its list, for the rule listed as `text`.
     fn stored_rule(&self, text: &str) -> Option<(String, core::PermissionGroup)> {
-        io::permissions_list(&self.folder).rules.into_iter().find(|view| *self.rule(view).text == *text).map(|view| (view.rule, view.group))
+        io::permissions_list(&self.folder()).rules.into_iter().find(|view| *self.rule(view).text == *text).map(|view| (view.rule, view.group))
     }
 }
 
@@ -202,6 +216,11 @@ fn skill_scope(view: &core::SkillView) -> Scope {
     }
 }
 
+/// The user's home folder, or empty when the system names none.
+fn home_dir() -> PathBuf {
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_default()
+}
+
 fn failed(why: String) -> Refused {
     Refused::Failed(why)
 }
@@ -218,7 +237,7 @@ fn skill_source(text: &str) -> Result<core::SkillSource, Refused> {
 
 impl WorkspaceSource for ChatWorkspace {
     fn places(&self) -> Places {
-        Places { home: self.home.to_string_lossy().as_ref().into(), folder: self.folder.to_string_lossy().as_ref().into() }
+        Places { home: self.home.to_string_lossy().as_ref().into(), folder: self.folder().to_string_lossy().as_ref().into() }
     }
 
     fn load(&self) -> Result<Catalog, Refused> {
@@ -228,7 +247,7 @@ impl WorkspaceSource for ChatWorkspace {
 
     fn read_skill(&self, path: &str) -> Result<String, Refused> {
         let found = io::read_skill(&skill_source(path)?).map_err(failed)?;
-        Ok(io::preview(&self.folder, &found).body)
+        Ok(io::preview(&self.folder(), &found).body)
     }
 }
 
@@ -240,12 +259,12 @@ impl WorkspaceEditor for ChatWorkspace {
                     return Err(failed("Flashboard adds servers to this project only for now. Add it in Claude or Codex and press Reload.".to_owned()));
                 };
                 let env = new.env.into_iter().map(|(key, value)| core::McpEnvVar { key, value }).collect();
-                io::mcp_add(&self.folder, self.orchestrate, &core::McpAddRequest { name: new.name, target: new.target, env }).map(|_| ()).map_err(failed)
+                io::mcp_add(&self.folder(), self.orchestrate, &core::McpAddRequest { name: new.name, target: new.target, env }).map(|_| ()).map_err(failed)
             }
-            Change::SignIn { name, source } => io::mcp_login(&self.folder, self.orchestrate, &name, scope_of(source)).map_err(failed),
+            Change::SignIn { name, source } => io::mcp_login(&self.folder(), self.orchestrate, &name, scope_of(source)).map_err(failed),
             Change::RemoveServer { name, source } => {
                 let scope = scope_of(source).ok_or_else(|| failed("A built-in server can't be removed.".to_owned()))?;
-                io::mcp_remove(&self.folder, self.orchestrate, &name, Some(scope)).map(|_| ()).map_err(failed)
+                io::mcp_remove(&self.folder(), self.orchestrate, &name, Some(scope)).map(|_| ()).map_err(failed)
             }
             Change::AddSkill { from, name, to } => {
                 let found = io::read_skill(&skill_source(&from)?).map_err(failed)?;
@@ -253,23 +272,23 @@ impl WorkspaceEditor for ChatWorkspace {
                     crate::domain::skills::AddTo::Project => core::SkillTarget::Project,
                     crate::domain::skills::AddTo::You => core::SkillTarget::User,
                 };
-                io::install(&self.folder, &found, target, Some(&name)).map(|_| ()).map_err(failed)
+                io::install(&self.folder(), &found, target, Some(&name)).map(|_| ()).map_err(failed)
             }
-            Change::RemoveSkill(name) => io::skills_remove(&self.folder, &name).map(|_| ()).map_err(failed),
-            Change::SetSkill { name, on } => io::skills_set_enabled(&self.folder, &name, on).map(|_| ()).map_err(failed),
+            Change::RemoveSkill(name) => io::skills_remove(&self.folder(), &name).map(|_| ()).map_err(failed),
+            Change::SetSkill { name, on } => io::skills_set_enabled(&self.folder(), &name, on).map(|_| ()).map_err(failed),
             Change::AddRule(rule) => {
                 let request = core::PermissionRequest::Rule { rule: rule.text.to_string() };
-                io::permissions_add(&self.folder, &request).map(|_| ()).map_err(failed)
+                io::permissions_add(&self.folder(), &request).map(|_| ()).map_err(failed)
             }
             Change::RemoveRule(text) => {
                 let (rule, group) = self.stored_rule(&text).ok_or_else(|| failed("That rule is gone already.".to_owned()))?;
-                io::permissions_remove(&self.folder, &rule, group).map(|_| ()).map_err(failed)
+                io::permissions_remove(&self.folder(), &rule, group).map(|_| ()).map_err(failed)
             }
         }
     }
 
     fn check(&self, name: &str) -> Result<State, Refused> {
-        let list = io::mcp_reload(&self.folder, self.orchestrate);
+        let list = io::mcp_reload(&self.folder(), self.orchestrate);
         list.servers.iter().find(|view| view.name == name).map(|view| server(view, true).state).ok_or_else(|| failed(format!("`{name}` is not configured any more.")))
     }
 }

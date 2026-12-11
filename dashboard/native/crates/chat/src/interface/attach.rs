@@ -532,7 +532,7 @@ fn edge_dots(w: f32, h: f32, r: f32, step: f32, offset: f32) -> Vec<(f32, f32)> 
 }
 
 /// The paperclip, drawn at `size` (the design's 16 px glyph, scaled), stroke 1.4.
-fn clip(size: f32, color: Hsla) -> impl IntoElement {
+pub(crate) fn clip(size: f32, color: Hsla) -> impl IntoElement {
     canvas(|_, _, _| (), move |bounds, (), window, _| {
         let k = size / 16.0;
         let o = bounds.origin;

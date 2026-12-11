@@ -19,7 +19,7 @@ use crate::domain::room::{FileChange, Footprint};
 use crate::domain::steps::{self, EditDiff, Ending, ToolCall};
 use crate::domain::thoughts;
 use crate::domain::transcript::{
-    ClockTime, Command, CommandState, Message, Outcome, Reply, ReplyState, Route, SessionHead, Step, Text, Transcript, Turn, TurnId,
+    ClockTime, Command, CommandState, Message, Outcome, Reply, ReplyState, Route, SentFile, SessionHead, Step, Text, Transcript, Turn, TurnId,
 };
 
 /// The longest thought the "Thinking" line quotes.
@@ -235,6 +235,22 @@ fn turns(state: &ChatSessionState, stamps: &Stamps, now: Instant) -> Vec<Turn> {
     turns
 }
 
+/// The files each message you sent carried, by its turn (a turn's id is its message's).
+fn sent_files(state: &ChatSessionState) -> impl Iterator<Item = (TurnId, Vec<SentFile>)> + '_ {
+    state.messages.iter().filter(|m| m.role == ChatRole::User && !m.attachments.is_empty()).map(|m| (TurnId(m.id), m.attachments.iter().map(sent_file).collect()))
+}
+
+/// An attachment as its chip shows it.
+fn sent_file(a: &jev_chat_core::ipc::ChatAttachment) -> SentFile {
+    SentFile {
+        path: Arc::from(std::path::Path::new(&a.path)),
+        name: a.name.as_str().into(),
+        // A session reopened from disk carries no size (0): the chip says nothing then.
+        bytes: (a.bytes > 0).then_some(a.bytes),
+        lines: a.lines.map(|n| u32::try_from(n).unwrap_or(u32::MAX)),
+    }
+}
+
 /// What the session has changed and spent: each file edited (first change first) with its
 /// line counts, and the tokens its replies used.
 fn footprint(state: &ChatSessionState) -> Footprint {
@@ -278,7 +294,9 @@ pub fn snapshot(state: &ChatSessionState, stamps: &Stamps, now: Instant, home: O
         folder: clock::tilde(&state.workspace, home).into(),
     };
     let queued = state.queued.iter().map(|q| Message { text: q.prompt.as_str().into(), at: stamps.at(q.id) });
-    let transcript = Transcript::with_turns(head, turns(state, stamps, now)).with_queue(queued);
+    let transcript = Transcript::with_turns(head, turns(state, stamps, now)).with_queue(queued)
+        .with_queued_files(state.queued.iter().map(|q| q.attachments.iter().map(sent_file).collect()))
+        .with_files(sent_files(state));
     Snapshot {
         transcript: Arc::new(transcript),
         folder: state.workspace.as_str().into(),
@@ -349,6 +367,17 @@ mod tests {
         let now = Instant::now();
         stamps.observe(state, ClockTime::new(14, 18).unwrap_or_default(), now);
         snapshot(state, &stamps, now, Some("/home/r"))
+    }
+
+    #[test]
+    fn the_files_a_message_carried_stay_on_its_turn() {
+        let file = |path: &str| jev_chat_core::ipc::ChatAttachment { name: path.rsplit('/').next().unwrap_or(path).into(), path: path.into(), kind: jev_chat_core::ipc::ChatAttachmentKind::Image, bytes: 10, lines: None };
+        let mut asked = user(1, "");
+        asked.attachments = vec![file("/tmp/a.png"), file("/tmp/b.mov")];
+        let t = build(&state(vec![asked, assistant(2, "Seen.", ChatTurnStatus::Answered), user(3, "next")])).transcript;
+        let names: Vec<_> = t.files(TurnId(1)).iter().map(|f| (f.path.to_string_lossy().into_owned(), f.name.to_string(), f.bytes)).collect();
+        assert_eq!(names, [("/tmp/a.png".to_owned(), "a.png".to_owned(), Some(10)), ("/tmp/b.mov".to_owned(), "b.mov".to_owned(), Some(10))]);
+        assert!(t.files(TurnId(3)).is_empty());
     }
 
     #[test]
@@ -434,11 +463,14 @@ mod tests {
     fn queued_messages_wait_in_order_with_their_ids() {
         let mut s = state(vec![user(1, "first")]);
         s.busy = true;
-        s.queued = vec![ChatQueuedMessage { id: 7, prompt: "second".into(), attachments: Vec::new() }, ChatQueuedMessage { id: 9, prompt: "third".into(), attachments: Vec::new() }];
+        let shot = jev_chat_core::ipc::ChatAttachment { name: "shot.png".into(), path: "/tmp/shot.png".into(), kind: jev_chat_core::ipc::ChatAttachmentKind::Image, bytes: 5, lines: None };
+        s.queued = vec![ChatQueuedMessage { id: 7, prompt: "second".into(), attachments: Vec::new() }, ChatQueuedMessage { id: 9, prompt: "third".into(), attachments: vec![shot] }];
         let built = build(&s);
         let texts: Vec<&str> = built.transcript.queued().map(|m| &*m.text).collect();
         assert_eq!(texts, ["second", "third"]);
         assert_eq!(built.queue, [7, 9]);
+        assert!(built.transcript.queued_files(1).is_empty());
+        assert_eq!(built.transcript.queued_files(2).iter().map(|f| &*f.name).collect::<Vec<_>>(), ["shot.png"], "a queued message keeps its files");
     }
 
     #[test]

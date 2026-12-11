@@ -170,6 +170,11 @@ pub fn start(cx: &mut App, services: Services, mode: Option<Mode>, opening: Open
     // Every key: the commands from the keymap (and `keymap.json`), and the fixed ones.
     let singles = tray.feed.settings().shortcuts;
     crate::keymap::start(cx, singles, jev_usage_io::wiring::app_dir());
+    // ⌘Q and the menu bar's Quit: a running turn is asked about first.
+    cx.on_action(|_: &crate::keymap::Quit, cx| {
+        request_quit(cx);
+    });
+    cx.set_menus([gpui::Menu { name: "Flashboard".into(), items: vec![gpui::MenuItem::action("Quit Flashboard", crate::keymap::Quit)], disabled: false }]);
     let last = opening.provider.map_or(Target::Page(opening.page), Target::Provider);
     cx.set_global(Flashboard {
         screens: (agents, usage, settings, chat),
@@ -363,7 +368,8 @@ pub fn toggle_tray_window(cx: &mut App, click: Option<(f64, f64)>) {
                 let view = TrayWindow::new(ports, usage, mode, open, cx);
                 // Clicking anywhere else closes it, as a menu would.
                 cx.observe_window_activation(window, |_, window, _| {
-                    if !window.is_window_active() {
+                    // A probe build keeps it open, so the probe can look at it from behind.
+                    if !window.is_window_active() && !cfg!(feature = "probe") {
                         window.remove_window();
                     }
                 })

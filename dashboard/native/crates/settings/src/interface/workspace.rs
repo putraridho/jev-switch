@@ -618,7 +618,7 @@ impl SettingsScreen {
     }
 
     /// Under a Workspace page's title: "Applies to ~/src/jev-switch Change".
-    pub(super) fn workspace_scope(&self, t: &Waffle) -> Option<Div> {
+    pub(super) fn workspace_scope(&self, t: &Waffle, cx: &mut Context<Self>) -> Option<Div> {
         self.ws()?;
         let folder = self.workspace.places.folder_line();
         Some(
@@ -631,7 +631,7 @@ impl SettingsScreen {
                 .min_h(px(SCOPE_ROW))
                 .min_w_0()
                 .child(div().text_size(px(13.0)).text_color(t.muted).child("Applies to"))
-                .child(scope_line(&folder, false, t)),
+                .child(scope_line("page-scope-change", &folder, false, t, cx.listener(|_, _, _, cx| cx.emit(super::screen::SettingsEvent::ChangeFolder)))),
         )
     }
 
@@ -658,6 +658,16 @@ impl SettingsScreen {
             action("ws-add", ws.add_label(l.compact()), Look::Primary, t).on_click(w.act(move |screen, window, cx| screen.open_add(ws, window, cx)))
         };
         Some(div().flex().flex_none().items_center().gap(px(8.0)).children(reload).child(add))
+    }
+
+    /// When Chat has moved to another folder, the Workspace pages follow it: the new folder's
+    /// paths, and its lists read again.
+    pub(super) fn follow_folder(&mut self, cx: &mut Context<Self>) {
+        let places = self.workspace.source.places();
+        if places != self.workspace.places {
+            self.workspace.places = places;
+            self.workspace.read(false, cx);
+        }
     }
 
     /// Reads everything again (Reload all).

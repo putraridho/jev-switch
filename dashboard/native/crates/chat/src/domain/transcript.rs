@@ -6,7 +6,8 @@
 //! queue and becomes the next turn when that one ends. Every sentence the conversation shows
 //! about a turn (a step's detail, its status, the closing line) is worded here.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -568,18 +569,48 @@ pub struct Transcript {
     turns: Vec<Turn>,
     queued: VecDeque<Message>,
     next_turn: u64,
+    /// The files each message carried, by turn, in the order attached.
+    files: HashMap<TurnId, Arc<[SentFile]>>,
+    /// The files each queued message carries, by its place in the queue (none past the end).
+    queued_files: VecDeque<Arc<[SentFile]>>,
+}
+
+/// A file a message carried, as the tray showed it: its name, and its size and lines when known
+/// (a session reopened from disk knows only the path).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SentFile {
+    /// Where it is on disk.
+    pub path: Arc<Path>,
+    /// What it is called on the chip ("Pasted text", "theme-tokens.css").
+    pub name: Arc<str>,
+    /// Its size, when known.
+    pub bytes: Option<u64>,
+    /// Its lines, for a paste.
+    pub lines: Option<u32>,
 }
 
 impl Transcript {
     /// An empty transcript for `head`.
     pub fn new(head: SessionHead) -> Self {
-        Self { head, turns: Vec::new(), queued: VecDeque::new(), next_turn: 1 }
+        Self { head, turns: Vec::new(), queued: VecDeque::new(), next_turn: 1, files: HashMap::new(), queued_files: VecDeque::new() }
     }
 
     /// A transcript with `turns` already in it (a session opened from history, the samples).
     pub fn with_turns(head: SessionHead, turns: Vec<Turn>) -> Self {
         let next_turn = turns.iter().map(|turn| turn.id.0).max().unwrap_or(0) + 1;
-        Self { head, turns, queued: VecDeque::new(), next_turn }
+        Self { head, turns, queued: VecDeque::new(), next_turn, files: HashMap::new(), queued_files: VecDeque::new() }
+    }
+
+    /// This transcript with the files each message carried; a turn without any is left out.
+    #[must_use]
+    pub fn with_files(mut self, files: impl IntoIterator<Item = (TurnId, Vec<SentFile>)>) -> Self {
+        self.files = files.into_iter().filter(|(_, paths)| !paths.is_empty()).map(|(turn, paths)| (turn, paths.into())).collect();
+        self
+    }
+
+    /// The files `turn`'s message carried (none for most).
+    pub fn files(&self, turn: TurnId) -> &[SentFile] {
+        self.files.get(&turn).map_or(&[], |paths| paths)
     }
 
     /// This transcript with `queued` waiting behind its live turn, next first (a session
@@ -588,6 +619,18 @@ impl Transcript {
     pub fn with_queue(mut self, queued: impl IntoIterator<Item = Message>) -> Self {
         self.queued = queued.into_iter().collect();
         self
+    }
+
+    /// This transcript with the files each queued message carries, next first.
+    #[must_use]
+    pub fn with_queued_files(mut self, files: impl IntoIterator<Item = Vec<SentFile>>) -> Self {
+        self.queued_files = files.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// The files the queued message at `position` (1 is next) carries.
+    pub fn queued_files(&self, position: usize) -> &[SentFile] {
+        position.checked_sub(1).and_then(|index| self.queued_files.get(index)).map_or(&[], |files| files)
     }
 
     /// The session's head.
@@ -675,7 +718,12 @@ impl Transcript {
 
     /// Takes back the queued message at `position` (1 is next), for editing or dropping.
     pub fn unqueue(&mut self, position: usize) -> Result<Message, Refused> {
-        position.checked_sub(1).and_then(|index| self.queued.remove(index)).ok_or(Refused::NotQueued)
+        let index = position.checked_sub(1).ok_or(Refused::NotQueued)?;
+        let message = self.queued.remove(index).ok_or(Refused::NotQueued)?;
+        if index < self.queued_files.len() {
+            self.queued_files.remove(index);
+        }
+        Ok(message)
     }
 
     /// Applies a feed event to the live turn, at `now` on the clock. When the turn ends and a
@@ -707,6 +755,7 @@ impl Transcript {
             Event::Finished(outcome) => {
                 reply.state = ReplyState::Done(outcome);
                 reply.at = now;
+                self.queued_files.pop_front();
                 return Ok(self.queued.pop_front().map(|next| self.start(next)));
             }
         }
@@ -727,6 +776,9 @@ impl Transcript {
                 let ask = self.turns.pop().map(|turn| turn.ask);
                 if let Some(ask) = ask {
                     self.queued.push_front(ask);
+                    if !self.queued_files.is_empty() {
+                        self.queued_files.push_front(Arc::from([]));
+                    }
                 }
             }
         }
@@ -904,6 +956,18 @@ mod tests {
         assert_eq!(transcript.queued().len(), 0);
         assert!(transcript.is_live());
         assert!(transcript.suggestions().is_empty(), "the next turn is live");
+    }
+
+    #[test]
+    fn queued_files_stay_with_their_message_when_one_is_taken_back() {
+        let file = |name: &str| SentFile { path: Path::new(name).into(), name: name.into(), bytes: None, lines: None };
+        let mut transcript = Transcript::new(head())
+            .with_queue([message("a"), message("b"), message("c")])
+            .with_queued_files([vec![file("a.png")], vec![], vec![file("c.css"), file("c.md")]]);
+        assert!(transcript.unqueue(1).is_ok());
+        assert!(transcript.queued_files(1).is_empty(), "b carries nothing");
+        assert_eq!(transcript.queued_files(2).iter().map(|f| &*f.name).collect::<Vec<_>>(), ["c.css", "c.md"]);
+        assert!(transcript.queued_files(3).is_empty() && transcript.queued_files(0).is_empty());
     }
 
     #[test]

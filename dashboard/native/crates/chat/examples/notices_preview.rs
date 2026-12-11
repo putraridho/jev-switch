@@ -11,7 +11,7 @@ use flashboard_chat::domain::outcomes::{self as o, Failure, FailedOver, SendErro
 use flashboard_chat::interface::notices;
 use flashboard_usage::domain::copy::Clock;
 use flashboard_usage::infrastructure::fixture::{Jakarta, NOW_MS};
-use gpui::{div, prelude::*, px, size, AnyElement, App, Bounds, Context, SharedString, Window, WindowBounds, WindowOptions};
+use gpui::{div, prelude::*, px, size, AnyElement, App, Bounds, Context, Window, WindowBounds, WindowOptions};
 use jev_usage_core::ipc::{HourCycle, ProviderKey};
 use jev_usage_core::meter::WindowKind;
 use jev_usage_core::time::UnixMillis;
@@ -66,8 +66,8 @@ impl Preview {
             "queued" => notices::queue_list(
                 o::queue_title(2),
                 &[
-                    SharedString::from("Also make the toggle remember System when the OS changes"),
-                    SharedString::from("Then update the screenshot in the README"),
+                    notices::Queued::text("Also make the toggle remember System when the OS changes"),
+                    notices::Queued::with_files("Then update the screenshot in the README", ["settings-dark.png", "README.md"].into_iter()),
                 ],
                 self.compact,
                 t,

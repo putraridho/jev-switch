@@ -65,6 +65,8 @@ fn row(item: &ProviderView, shown: bool, clock: &Clock<'_>) -> Row {
             format!("{} Last data {}", copy::unavailable(*reason, key).text, clock.age(reading.observed_at)),
             true,
         ),
+        // A hidden provider is not read, so it would say "Checking…" for ever.
+        UsageView::Pending if !shown => (Health::Off, "Off".to_owned(), "Not read while it is hidden".to_owned(), false),
         UsageView::Pending => (Health::Checking, "Checking…".to_owned(), String::new(), false),
         UsageView::NotConfigured { setup } => (Health::Off, "Not set up".to_owned(), setup_line(*setup), false),
         UsageView::Unsupported => {
@@ -193,5 +195,18 @@ mod tests {
         assert!(!rows[3].shown && rows[3].health == Health::None);
         let sources: Vec<_> = rows.iter().map(|r| source_status(r, &clock)).collect();
         assert_eq!(sources, ["Read 1 min ago", "Couldn't read", "Signed out", "No source to read"]);
+    }
+
+    #[test]
+    fn a_hidden_provider_is_off_not_checking_for_ever() {
+        let clock = Clock { now: UnixMillis(NOW), local: &Utc, hour: jev_usage_core::ipc::HourCycle::H12 };
+        let snapshot = Snapshot {
+            generated_at: NOW,
+            providers: vec![view(ProviderKey::Claude, UsageView::Pending), view(ProviderKey::Codex, UsageView::Pending)],
+            headline: None,
+        };
+        let rows = rows(&snapshot, &[ProviderKey::Codex], &clock);
+        assert_eq!((rows[0].health, rows[0].status.as_str()), (Health::Checking, "Checking…"));
+        assert_eq!((rows[1].health, rows[1].status.as_str(), rows[1].when.as_str()), (Health::Off, "Off", "Not read while it is hidden"));
     }
 }

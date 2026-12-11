@@ -183,7 +183,9 @@ impl TextArea {
     }
 
     /// Shows `ghost` in faint after the end of the text (`None`: nothing), until it changes.
+    /// It is drawn as one line, so its line breaks show as spaces.
     pub fn set_ghost(&mut self, ghost: Option<SharedString>, cx: &mut Context<Self>) {
+        let ghost = ghost.map(|g| if g.contains(['\n', '\r']) { g.replace(['\n', '\r'], " ").into() } else { g });
         if ghost != self.ghost {
             self.ghost = ghost;
             cx.notify();

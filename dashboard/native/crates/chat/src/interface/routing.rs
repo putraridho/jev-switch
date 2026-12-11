@@ -48,7 +48,7 @@ use crate::domain::room::ProviderRoom;
 pub struct Globe {
     /// Its name ("Claude").
     pub name: Arc<str>,
-    /// Plan used, in percent; `None` when it is not set up.
+    /// Plan used, in percent; `None` when it can't be used (not set up, signed out, no balance).
     pub used: Option<u8>,
 }
 
@@ -372,7 +372,9 @@ impl Geometry {
                     name: p.name.clone(),
                     value: match p.used {
                         Some(u) => Value::Number(u.to_string().into()),
-                        None => Value::Word("not set up".into()),
+                        // No room to read: signed out, out of balance or not set up alike,
+                        // so the word Usage uses for all of them.
+                        None => Value::Word("not usable".into()),
                     },
                 }
             })
@@ -1151,7 +1153,7 @@ mod tests {
         let mut out = DrawList::default();
         scene.draw(frame(5.0), &mut Fixed, &mut out);
         assert!(!out.ink.contains(&DEEP));
-        // Six names, four numbers with "%", two "not set up", and YOU.
+        // Six names, four numbers with "%", two "not usable", and YOU.
         assert_eq!(out.texts.len(), 6 + 4 * 2 + 2 + 1);
     }
 

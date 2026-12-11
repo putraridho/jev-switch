@@ -277,6 +277,8 @@ pub struct Work {
     pub replaces_folder: bool,
     /// "+ Add a repository" under the folder.
     pub add: Option<AnyElement>,
+    /// "Change" beside the folder, opening the folder picker.
+    pub change: Option<AnyElement>,
 }
 
 /// The usage summary's sections, in order: the routing scene (`routing`, drawn by its own
@@ -285,7 +287,7 @@ pub struct Work {
 pub fn usage_sections(model: &UsageSummary, waffle: f32, routing: Option<AnyElement>, work: Work, turn: Option<AnyElement>, t: &Waffle) -> Vec<AnyElement> {
     let mut sections: Vec<AnyElement> = Vec::with_capacity(4);
     sections.extend(routing);
-    let Work { branch, replaces_folder, add } = work;
+    let Work { branch, replaces_folder, add, change } = work;
     sections.extend((!replaces_folder).then(|| {
         div()
             .flex()
@@ -299,7 +301,7 @@ pub fn usage_sections(model: &UsageSummary, waffle: f32, routing: Option<AnyElem
                     .items_end()
                     .gap(px(8.0))
                     .child(path(model.folder.clone(), t))
-                    .child(div().flex_none().text_size(px(13.0)).line_height(px(19.5)).text_color(t.muted).child("Change")),
+                    .children(change),
             )
             .children(add)
             .into_any_element()
