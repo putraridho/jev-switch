@@ -1187,6 +1187,20 @@ impl ChatScreen {
         })
     }
 
+    /// A starting point on the welcome: its words go in the box, with the keyboard, to edit or
+    /// send.
+    fn on_suggestion(cx: &mut Context<Self>) -> conversation::OnSuggestion {
+        let this = cx.entity().downgrade();
+        Rc::new(move |suggestion, window, cx| {
+            let _ = this.update(cx, |screen, cx| {
+                let Some(composer) = screen.parts.as_ref().map(|parts| parts.composer.clone()) else { return };
+                let draft = crate::domain::welcome::with_suggestion(composer.read(cx).draft(cx), suggestion);
+                composer.update(cx, |composer, cx| composer.set_draft(&draft, window, cx));
+                window.focus(&composer.focus_handle(cx), cx);
+            });
+        })
+    }
+
     /// The provider answering the live turn, as Usage keys it.
     fn busy_key(&self) -> Option<ProviderKey> {
         let name = self.transcript.busy_provider()?;
@@ -1421,6 +1435,7 @@ impl ChatScreen {
             on_turn: Self::on_turn(cx),
             marks: Rc::new(marks),
             on_compacted: Self::on_compacted(cx),
+            on_suggestion: Self::on_suggestion(cx),
         };
         let jump = (!following && !self.transcript.is_empty()).then(|| self.jump_button(t, cx));
         let mut turns = conversation::turns(&model, &rows, &self.list, &view, layout, t).children(jump);

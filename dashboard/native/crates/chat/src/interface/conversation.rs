@@ -636,9 +636,14 @@ pub struct View {
     pub marks: Rc<Marks>,
     /// "Read the summary" or "Undo" on the compacting divider was pressed.
     pub on_compacted: OnCompacted,
+    /// A starting point on the welcome was pressed.
+    pub on_suggestion: OnSuggestion,
     /// What opens the preview, and what each picture looks like.
     pub media: MediaCtx,
 }
+
+/// A starting point on the welcome was pressed: its words.
+pub type OnSuggestion = Rc<dyn Fn(&'static str, &mut Window, &mut App)>;
 
 /// A control on the compacting divider was pressed: whether it is Undo.
 pub type OnCompacted = Rc<dyn Fn(bool, &mut Window, &mut App)>;
@@ -747,7 +752,7 @@ fn row(model: &ConversationModel, row: Row, gap: f32, view: &View, layout: &Chat
             super::context::divider(done, *undoable, Rc::new(move |w, cx| summary(false, w, cx)), Rc::new(move |w, cx| undo(true, w, cx)), t)
         }),
         Row::Thinking => model.thinking.as_ref().map(|row| thinking(row, layout, t)),
-        Row::Welcome => model.welcome.as_ref().map(|w| welcome(w, layout, t)),
+        Row::Welcome => model.welcome.as_ref().map(|w| welcome(w, &view.on_suggestion, layout, t)),
     };
     div().pt(px(gap)).children(drawn)
 }
@@ -780,17 +785,21 @@ pub fn turns(model: &Rc<ConversationModel>, rows: &Rc<[Row]>, list: &gpui::ListS
         .child(div().absolute().top_0().left_0().right_0().h(px(40.0)).bg(fade))
 }
 
-/// The welcome: the question in serif, who is ready, and three starting points.
-pub fn welcome(model: &WelcomeModel, layout: &ChatLayout, t: &Waffle) -> Div {
+/// The welcome: the question in serif, who is ready, and three starting points, each of which
+/// puts its words in the box when pressed.
+pub fn welcome(model: &WelcomeModel, on_suggestion: &OnSuggestion, layout: &ChatLayout, t: &Waffle) -> Div {
     let size = layout.welcome_title();
     let suggestion = if layout.compact() { 14.0 } else { 15.0 };
     div().flex().flex_col().gap(px(if layout.short { 10.0 } else { 16.0 })).pb(px(20.0))
         .child(serif(welcome::TITLE, size, (size * 1.1).round()))
         .child(body(layout).max_w(px(520.0)).text_color(t.muted).child(model.line.clone()))
         .child(div().flex().flex_col().gap(px(4.0)).children(welcome::SUGGESTIONS.map(|s| {
-            div().flex().gap(px(10.0)).text_size(px(suggestion)).line_height(px(28.0))
+            let on_suggestion = Rc::clone(on_suggestion);
+            div().id(s).flex().gap(px(10.0)).text_size(px(suggestion)).line_height(px(28.0)).cursor_pointer()
+                .hover(|row| row.text_color(t.ink))
                 .child(div().text_color(t.faint).child("→"))
                 .child(s)
+                .on_click(move |_, window, cx| on_suggestion(s, window, cx))
         })))
 }
 
