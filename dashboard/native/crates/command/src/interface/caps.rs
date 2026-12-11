@@ -17,6 +17,8 @@ pub enum Look {
     Dim,
     /// On a selected row: no edge, a grey wash.
     OnRow,
+    /// Keys taken by another command: a clash in Settings › Keyboard.
+    Clash,
 }
 
 impl Look {
@@ -25,6 +27,7 @@ impl Look {
             Look::Normal => KeyTone::Plain,
             Look::Dim => KeyTone::Dim,
             Look::OnRow => KeyTone::Row,
+            Look::Clash => KeyTone::Alert,
         })
     }
 }
