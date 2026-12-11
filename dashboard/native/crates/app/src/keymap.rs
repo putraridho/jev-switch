@@ -131,7 +131,7 @@ impl Shell {
         match self.section {
             Body::Monitor => vec![AGENTS, APPROVAL_CARD],
             Body::Settings => vec![SETTINGS],
-            Body::Chat => vec!["Chat"],
+            Body::Chat => vec!["Chat", command::catalog::TERMINAL],
             Body::Usage => Vec::new(),
         }
     }
@@ -372,6 +372,8 @@ pub fn attach(root: Div, cx: &mut Context<Shell>) -> Div {
     .on_action(cx.listener(|shell, _: &ZoomIn, _, cx| shell.zoom(Step::In, cx)))
     .on_action(cx.listener(|shell, _: &ZoomOut, _, cx| shell.zoom(Step::Out, cx)))
     .on_action(cx.listener(|shell, _: &ZoomReset, _, cx| shell.zoom(Step::Reset, cx)))
+    .on_action(cx.listener(|shell, _: &::terminal::interface::keys::Toggle, window, cx| shell.toggle_terminal(window, cx)))
+    .on_action(cx.listener(|shell, _: &::terminal::interface::keys::NewTab, window, cx| shell.new_terminal_tab(window, cx)))
     .on_action(cx.listener(|shell, _: &OpenProvider1, window, cx| shell.open_provider(0, window, cx)))
     .on_action(cx.listener(|shell, _: &OpenProvider2, window, cx| shell.open_provider(1, window, cx)))
     .on_action(cx.listener(|shell, _: &OpenProvider3, window, cx| shell.open_provider(2, window, cx)))

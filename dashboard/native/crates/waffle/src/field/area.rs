@@ -8,9 +8,9 @@
 use std::ops::Range;
 
 use gpui::{
-    div, point, prelude::*, relative, App, AvailableSpace, Bounds, ClipboardItem, ContentMask, Context,
+    div, point, prelude::*, relative, App, AvailableSpace, Bounds, ClipboardItem, ContentMask, Context, TextRun,
     CursorStyle, ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
-    Font, GlobalElementId, Hsla, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, PaintQuad,
+    GlobalElementId, Hsla, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, PaintQuad,
     Pixels, Point, ScrollEvent, SharedString, Size, Style, UTF16Selection, Window, WrappedLine,
 };
 use crate::zoom::px;
@@ -107,6 +107,10 @@ pub struct TextArea {
     reveal: bool,
     goal_x: Option<Pixels>,
     selecting: bool,
+    /// Stretches of the text drawn as inline code (mentions inserted from a menu).
+    marks: Vec<Range<usize>>,
+    /// Faint words after the text's end (the argument a command takes).
+    ghost: Option<SharedString>,
 }
 
 impl EventEmitter<FieldEvent> for TextArea {}
@@ -133,6 +137,8 @@ impl TextArea {
             reveal: false,
             goal_x: None,
             selecting: false,
+            marks: Vec::new(),
+            ghost: None,
         }
     }
 
@@ -163,6 +169,36 @@ impl TextArea {
     pub fn insert(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.edit(window, cx, |l| {
             l.replace(None, text);
+            true
+        });
+    }
+
+    /// Draws these stretches of the text (sorted, apart) as inline code: DM Mono at 90% on a chip
+    /// fill. The caller keeps them in step with the text.
+    pub fn set_marks(&mut self, marks: Vec<Range<usize>>, cx: &mut Context<Self>) {
+        if marks != self.marks {
+            self.marks = marks;
+            cx.notify();
+        }
+    }
+
+    /// Shows `ghost` in faint after the end of the text (`None`: nothing), until it changes.
+    pub fn set_ghost(&mut self, ghost: Option<SharedString>, cx: &mut Context<Self>) {
+        if ghost != self.ghost {
+            self.ghost = ghost;
+            cx.notify();
+        }
+    }
+
+    /// Where the caret is, as a byte offset (the moving end of the selection).
+    pub fn caret(&self) -> usize {
+        self.lines.caret()
+    }
+
+    /// Puts `text` in place of `range`, the caret after it (a menu completing what was typed).
+    pub fn replace_range(&mut self, range: Range<usize>, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.edit(window, cx, |l| {
+            l.replace(Some(range), text);
             true
         });
     }
@@ -522,10 +558,9 @@ struct Layout {
 
 impl Layout {
     /// The text's rows, wrapped at `width`.
-    fn shape(text: &SharedString, color: Hsla, marked: Option<Range<usize>>, font: Font, font_size: Pixels, width: Option<Pixels>, window: &Window) -> (Vec<WrappedLine>, Vec<usize>, Rows) {
-        let runs = paint::runs(text.len(), marked, color, font);
+    fn shape(text: &SharedString, runs: &[TextRun], font_size: Pixels, width: Option<Pixels>, window: &Window) -> (Vec<WrappedLine>, Vec<usize>, Rows) {
         let lines: Vec<WrappedLine> =
-            window.text_system().shape_text(text.clone(), font_size, &runs, width, None).map(|lines| lines.into_vec()).unwrap_or_default();
+            window.text_system().shape_text(text.clone(), font_size, runs, width, None).map(|lines| lines.into_vec()).unwrap_or_default();
         let mut rows = Rows::new();
         let mut starts = Vec::with_capacity(lines.len());
         let mut start = 0;
@@ -627,6 +662,7 @@ impl Element for Body {
         let t = Waffle::for_window(area.mode, window);
         let (text, color, _) = Self::shown(area, &t);
         let height = area.height;
+        let (marks, chip) = (area.marks.clone(), t.chip);
         let style = window.text_style();
         let font = style.font();
         let font_size = style.font_size.to_pixels(window.rem_size());
@@ -638,7 +674,11 @@ impl Element for Body {
                 AvailableSpace::Definite(width) => Some(width),
                 _ => None,
             });
-            let runs = paint::runs(text.len(), None, color, font.clone());
+            let runs = if marks.is_empty() {
+                paint::runs(text.len(), None, color, font.clone())
+            } else {
+                paint::marked_runs(text.len(), &marks, color, font.clone(), gpui::font(crate::theme::face::MONO_90), chip)
+            };
             let rows = window
                 .text_system()
                 .shape_text(text.clone(), font_size, &runs, width, None)
@@ -665,7 +705,13 @@ impl Element for Body {
         let style = window.text_style();
         let font_size = style.font_size.to_pixels(window.rem_size());
         let line_height = window.line_height();
-        let (lines, starts, rows) = Layout::shape(&text, color, marked, style.font(), font_size, Some(bounds.size.width), window);
+        let marks = if empty { &[][..] } else { &area.marks[..] };
+        let runs = if marked.is_none() && !marks.is_empty() {
+            paint::marked_runs(text.len(), marks, color, style.font(), gpui::font(crate::theme::face::MONO_90), t.chip)
+        } else {
+            paint::runs(text.len(), marked.clone(), color, style.font())
+        };
+        let (lines, starts, rows) = Layout::shape(&text, &runs, font_size, Some(bounds.size.width), window);
         let mut layout = Layout { text, placeholder: empty, lines, starts, rows, bounds, line_height, scroll: area.scroll };
         let selected = if empty { 0..0 } else { area.lines.selected() };
         let caret = if empty { 0 } else { area.lines.caret() };
@@ -723,6 +769,8 @@ impl Element for Body {
         let area = self.area.read(cx);
         let focus = area.focus.clone();
         let disabled = area.disabled;
+        let ghost = area.ghost.clone().filter(|_| !area.lines.text().is_empty());
+        let faint = Waffle::for_window(area.mode, window).faint;
         let Some(layout) = shaped.layout.take() else { return };
         if !disabled {
             window.handle_input(&focus, ElementInputHandler::new(bounds, self.area.clone()), cx);
@@ -747,6 +795,13 @@ impl Element for Body {
                 }
                 // Painting fails only when the glyph atlas is full; the next frame retries.
                 line.paint(point(bounds.left(), top), line_height, gpui::TextAlign::Left, None, window, cx).ok();
+            }
+            if let Some(ghost) = ghost {
+                let style = window.text_style();
+                let run = gpui::TextRun { len: ghost.len(), font: style.font(), color: faint, background_color: None, underline: None, strikethrough: None };
+                let shaped = window.text_system().shape_line(ghost, style.font_size.to_pixels(window.rem_size()), &[run], None);
+                let end = layout.point_of(layout.text.len());
+                shaped.paint(end, line_height, gpui::TextAlign::Left, None, window, cx).ok();
             }
             if focused {
                 if let Some(caret) = shaped.caret.take() {

@@ -325,7 +325,7 @@ mod tests {
     fn reset_puts_the_defaults_back_and_the_changes_say_what_moved() {
         let mut keymap = Keymap::defaults(Platform::Linux);
         assert!(keymap.changes().is_empty());
-        keymap.rebind(catalog::id::REFRESH, Some(Stroke::parse("secondary-shift-r").expect("a stroke")), false).expect("free");
+        keymap.rebind(catalog::id::REFRESH, Some(Stroke::parse("secondary-shift-y").expect("a stroke")), false).expect("free");
         let changes = keymap.changes();
         assert_eq!(changes.removed.len(), 1);
         assert_eq!(changes.added.len(), 1);

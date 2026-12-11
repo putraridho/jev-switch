@@ -35,6 +35,9 @@ const MERGED: &[(&[&str], &str)] = &[
     (&[id::USAGE, id::CHAT, id::AGENTS], "Usage, Chat, Agents"),
     (&["flashboard::Back", "flashboard::Forward"], "Back, forward"),
     (&[id::NEXT_REGION, "flashboard::PreviousRegion"], "Next, previous region"),
+    (&["chat_preview::Previous", "chat_preview::Next"], "Previous, next in the set"),
+    (&["chat_preview::SeekBack", "chat_preview::SeekForward"], "Back, forward 5 seconds"),
+    (&["chat_preview::ZoomIn", "chat_preview::ZoomOut", "chat_preview::ZoomFit"], "Zoom in, out, fit (image, PDF)"),
 ];
 
 /// Keys that are not commands (a text field's, a menu's), so they are listed but not

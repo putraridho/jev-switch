@@ -36,6 +36,8 @@ pub struct Shell {
     pub(crate) changes: Option<Entity<ChangesSheet>>,
     /// The toasts over the page (zoom, the first-launch keys).
     pub(crate) toasts: Entity<waffle::toast::Toasts>,
+    /// The terminal panels, one per working folder, while the app runs (`terminal.rs`).
+    pub(crate) docks: Vec<Entity<::terminal::interface::dock::Dock>>,
 }
 
 /// The screens the shell holds: the agents monitor, Usage, Settings and Chat.
@@ -81,8 +83,9 @@ impl Shell {
         chat.update(cx, |chat, _| chat.lift());
         cx.observe(&chat, |_, _, cx| cx.notify()).detach();
         let toasts = waffle::toast::stack(mode, cx);
-        let mut shell = Self { section, agents, usage, settings, chat, mode, focus: cx.focus_handle(), layers, changes: None, toasts };
+        let mut shell = Self { section, agents, usage, settings, chat, mode, focus: cx.focus_handle(), layers, changes: None, toasts, docks: Vec::new() };
         shell.greet_first(cx);
+        shell.open_terminal_frame(window, cx);
         shell
     }
 
@@ -101,6 +104,17 @@ impl Shell {
             SheetEvent::Close => {
                 shell.changes = None;
                 shell.focus_page(window, cx);
+                cx.notify();
+            }
+            SheetEvent::SendComments(text) => {
+                // One message to the session's agent; the sheet stays open on its lines.
+                let text = text.clone();
+                shell.chat.update(cx, |chat, cx| chat.send_message(&text, cx));
+            }
+            SheetEvent::Merge => {
+                shell.changes = None;
+                shell.focus_page(window, cx);
+                shell.chat.update(cx, |chat, cx| chat.merge_into_base(window, cx));
                 cx.notify();
             }
         })

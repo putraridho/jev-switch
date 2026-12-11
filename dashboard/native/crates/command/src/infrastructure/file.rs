@@ -202,11 +202,11 @@ mod tests {
 
     #[test]
     fn a_bad_line_is_reported_and_the_rest_is_kept() {
-        let text = r#"[{ "bindings": { "hyper-k": "command::OpenPalette", "secondary-q": "nothing::Here", "secondary-shift-r": "flashboard::RefreshUsage" } }]"#;
+        let text = r#"[{ "bindings": { "hyper-k": "command::OpenPalette", "secondary-q": "nothing::Here", "secondary-shift-y": "flashboard::RefreshUsage" } }]"#;
         let loaded = parse(text, LINUX);
         assert_eq!(loaded.problems.len(), 2);
         assert_eq!(loaded.keymap.hint(id::REFRESH).as_deref(), Some("Ctrl R"), "the first key stays first");
-        assert!(loaded.keymap.of(id::REFRESH).any(|b| b.stroke.text() == "secondary-shift-r"));
+        assert!(loaded.keymap.of(id::REFRESH).any(|b| b.stroke.text() == "secondary-shift-y"));
     }
 
     #[test]
@@ -235,7 +235,7 @@ mod tests {
     #[test]
     fn what_is_saved_loads_back_the_same() {
         let mut keymap = Keymap::defaults(LINUX);
-        keymap.rebind(id::REFRESH, Some(Stroke::parse("secondary-shift-r").expect("a stroke")), false).expect("free");
+        keymap.rebind(id::REFRESH, Some(Stroke::parse("secondary-shift-y").expect("a stroke")), false).expect("free");
         keymap.rebind(id::PALETTE, Some(Stroke::parse("secondary-j").expect("a stroke")), true).expect("taken");
         let text = render(&keymap);
         let back = parse(&text, LINUX);
@@ -249,7 +249,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("flashboard-keymap-{}.json", std::process::id()));
         let file = KeymapFile::new(path.clone(), LINUX);
         let mut keymap = Keymap::defaults(LINUX);
-        keymap.rebind(id::REFRESH, Some(Stroke::parse("secondary-shift-r").expect("a stroke")), false).expect("free");
+        keymap.rebind(id::REFRESH, Some(Stroke::parse("secondary-shift-y").expect("a stroke")), false).expect("free");
         file.save(&keymap).expect("saved");
         assert!(file.stamp().is_some());
         file.save(&Keymap::defaults(LINUX)).expect("removed");

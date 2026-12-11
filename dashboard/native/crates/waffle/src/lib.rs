@@ -17,6 +17,7 @@ pub mod geometry;
 pub mod hatch;
 pub mod hit;
 pub mod icon;
+pub mod keytext;
 pub mod menu;
 pub mod motion;
 pub mod notch;
