@@ -102,6 +102,11 @@ pub fn compose(prompt: &str, attachments: &[ChatAttachment]) -> (String, Vec<Pat
     (text, images)
 }
 
+/// The path in a line [`compose`] wrote for a picture ("[image: /tmp/a.png]").
+fn image_mark(line: &str) -> Option<&str> {
+    line.strip_prefix("[image: ").and_then(|rest| rest.strip_suffix(']'))
+}
+
 /// The other way round, for a saved turn: what you wrote and the files it carried, out of a
 /// prompt [`compose`] made. A prompt it did not make comes back whole, with no files.
 pub fn decompose(prompt: &str) -> (String, Vec<ChatAttachment>) {
@@ -110,9 +115,7 @@ pub fn decompose(prompt: &str) -> (String, Vec<ChatAttachment>) {
         None => (prompt, Vec::new()),
     };
     let (text, marks) = match head.rsplit_once("\n\n") {
-        Some((text, marks)) if !marks.is_empty() && marks.lines().all(|l| l.starts_with("[image: ") && l.ends_with(']')) => {
-            (text, marks.lines().map(|l| &l["[image: ".len()..l.len() - 1]).collect())
-        }
+        Some((text, marks)) if !marks.is_empty() && marks.lines().all(|l| image_mark(l).is_some()) => (text, marks.lines().filter_map(image_mark).collect()),
         _ => (head, Vec::new()),
     };
     let saved = |path: &str, kind: ChatAttachmentKind| ChatAttachment { name: display_name(Path::new(path)), path: path.to_owned(), kind, bytes: 0, lines: None };
