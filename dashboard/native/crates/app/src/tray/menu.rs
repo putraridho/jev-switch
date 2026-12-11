@@ -12,7 +12,7 @@ use jev_usage_core::time::UnixSeconds;
 pub enum TrayAction {
     /// A provider row: opens that provider.
     Provider(ProviderKey),
-    /// "◆ Chat · … waiting": opens Chat on the approval.
+    /// "◆ … waiting for you": opens the next agent waiting in the peek.
     ChatWaiting,
     /// "Open dashboard": the window on its last view.
     OpenDashboard,
@@ -66,7 +66,8 @@ pub struct TrayModel {
     pub rows: Vec<TrayRow>,
     /// The Notifications checkbox.
     pub notifications: bool,
-    /// "Chat · Claude is waiting for you" while a turn waits on the person.
+    /// "Codex is waiting for you", "3 agents are waiting for you" while agents wait on the
+    /// person.
     pub chat_waiting: Option<String>,
 }
 
@@ -181,9 +182,9 @@ mod tests {
     fn the_chats_wait_gets_its_own_group_and_the_checkbox_follows_the_setting() {
         let mut settings = Settings::defaults();
         settings.notifications = false;
-        let m = model(None, &settings, UnixSeconds(0), &Utc, Some("Chat · Claude is waiting for you".into()));
+        let m = model(None, &settings, UnixSeconds(0), &Utc, Some("3 agents are waiting for you".into()));
         let lines = entries(&m);
-        assert_eq!(lines[0], Entry::Item { action: TrayAction::ChatWaiting, text: "◆ Chat · Claude is waiting for you".into() });
+        assert_eq!(lines[0], Entry::Item { action: TrayAction::ChatWaiting, text: "◆ 3 agents are waiting for you".into() });
         assert_eq!(lines[1], Entry::Separator);
         assert!(lines.contains(&Entry::Check { action: TrayAction::ToggleNotifications, text: NOTIFICATIONS, checked: false }));
     }

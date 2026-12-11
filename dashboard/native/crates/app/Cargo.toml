@@ -35,6 +35,7 @@ jev-chat-io.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus.workspace = true
+notify-rust.workspace = true
 
 [lints]
 workspace = true

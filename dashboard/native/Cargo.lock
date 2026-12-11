@@ -1547,6 +1547,7 @@ dependencies = [
  "jev-chat-io",
  "jev-usage-core",
  "jev-usage-io",
+ "notify-rust",
  "tokio",
  "tray-icon",
  "zbus 5.19.0",
