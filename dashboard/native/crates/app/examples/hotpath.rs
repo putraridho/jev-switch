@@ -6,6 +6,10 @@
 
 use std::sync::Arc;
 
+use flashboard_chat::domain::sessions::{Query, Session, SessionId, SessionList};
+use flashboard_chat::domain::transcript::{Transcript, Turn, TurnId};
+use flashboard_chat::infrastructure::fixture::{many_sessions, transcript as chat_transcript, ChatScenario, TODAY};
+use flashboard_chat::interface::conversation::ConversationModel;
 use flashboard_native::bench::{measure, Timing};
 use flashboard_settings::domain::layout::Layout;
 use flashboard_settings::domain::marks::{self, Marks};
@@ -145,6 +149,34 @@ fn main() {
     });
     case("field: caret to utf16", &mut || {
         std::hint::black_box(typed.to_utf16(std::hint::black_box(typed.caret())));
+    });
+
+    // Chat under load: a 600-turn session whose newest reply grows, and 5,000 sessions searched.
+    let samples: Vec<Turn> = [ChatScenario::Long, ChatScenario::Rich, ChatScenario::Conversation]
+        .into_iter()
+        .flat_map(|scenario| chat_transcript(scenario).turns().to_vec())
+        .filter(|turn| !turn.is_live())
+        .collect();
+    let streaming = chat_transcript(ChatScenario::Streaming);
+    let mut turns: Vec<Turn> = (0..600).map(|n| Turn { id: TurnId(n as u64 + 1), ..samples[n % samples.len()].clone() }).collect();
+    turns.extend(streaming.turns().iter().filter(|turn| turn.is_live()).map(|live| Turn { id: TurnId(601), ..live.clone() }));
+    let before = Transcript::with_turns(streaming.head().clone(), turns.clone());
+    if let Some(reply) = turns.last_mut().and_then(|turn| turn.reply.as_mut()) {
+        reply.body.push_str("one more streamed word ");
+    }
+    let after = Transcript::with_turns(streaming.head().clone(), turns);
+    let built = ConversationModel::build(&before, false, false, &[], None);
+    case("chat: word 600 turns, all of them", &mut || {
+        std::hint::black_box(ConversationModel::build(&after, false, false, &[], None));
+    });
+    case("chat: word 600 turns, after one streamed word", &mut || {
+        std::hint::black_box(ConversationModel::rebuild(Some((&before, &built)), &after, false, false, &[], None));
+    });
+    let many: Vec<Session> = (0..25).flat_map(|n| many_sessions().into_iter().map(move |s| Session { id: SessionId(s.id.0 + n * 1_000), ..s })).collect();
+    let list = SessionList::new(many);
+    let query = Query::new("gateway retry");
+    case("sessions: search 5,000 sessions", &mut || {
+        std::hint::black_box(list.view(&query, TODAY));
     });
 }
 
