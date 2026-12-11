@@ -99,6 +99,13 @@ pub type ChangesFor = Box<dyn Fn(&crate::domain::agent::Agent) -> Option<Changes
 
 impl EventEmitter<OpenChanges> for AgentsScreen {}
 
+/// "New" on the rail and "Start a session" on the empty board: a new session in Chat, which
+/// the shell opens (the board only watches sessions; Chat starts them).
+#[derive(Clone, Copy, Debug)]
+pub struct StartSession;
+
+impl EventEmitter<StartSession> for AgentsScreen {}
+
 /// Keys pressed this soon after an approval card appears are ignored, so typing ahead cannot
 /// approve a call you have not read.
 pub const ARM_DELAY: Duration = Duration::from_millis(250);

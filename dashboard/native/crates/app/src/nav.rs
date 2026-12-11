@@ -180,15 +180,20 @@ impl HeaderLayout {
         // Usage, Chat and Settings: the "Usage · Chat · Settings" pills.
         let shared_pills = Nav::Pills { height: if short { 28.0 } else { 32.0 }, pad: 13.0, size: 14.0, medium: false };
         match section {
-            // "Header · compact, medium, wide": the page's edges, the drawn mark, 28 pills.
+            // "Header · compact, medium, wide": the drawn mark and the freshness button. From
+            // medium up the brand and the pills sit where every other page has them, so the
+            // tab bar does not move when you switch to Usage; compact keeps the page's edges.
             Section::Usage => {
-                let pad = content_edge(width);
-                let (gap, legend, freshness, nav) = match class {
-                    Class::Compact => {
-                        (12.0, Legend::None, Freshness::None, Nav::Segments { pad: if width < 360.0 { 8.0 } else { 12.0 }, gap: 0.0, medium: true })
-                    }
-                    Class::Medium => (12.0, Legend::Mark, Freshness::Button { gap: 12.0, button_gap: 12.0 }, USAGE_PILLS),
-                    _ => (32.0, Legend::MarkWords, Freshness::Button { gap: 24.0, button_gap: 8.0 }, USAGE_PILLS),
+                let (pad, gap, legend, freshness, nav) = match class {
+                    Class::Compact => (
+                        content_edge(width),
+                        12.0,
+                        Legend::None,
+                        Freshness::None,
+                        Nav::Segments { pad: if width < 360.0 { 8.0 } else { 12.0 }, gap: 0.0, medium: true },
+                    ),
+                    Class::Medium => (24.0, 12.0, Legend::Mark, Freshness::Button { gap: 12.0, button_gap: 12.0 }, shared_pills),
+                    _ => (24.0, 32.0, Legend::MarkWords, Freshness::Button { gap: 24.0, button_gap: 8.0 }, shared_pills),
                 };
                 let pages: &'static [Page] = if class == Class::Compact { &Page::COMPACT } else { &Page::ALL };
                 Self { height, pad_left: pad, pad_right: pad, gap, waiting: Waiting::None, legend, freshness, pages, nav }
@@ -219,8 +224,7 @@ impl HeaderLayout {
                     let nav = Nav::Segments { pad: if width < 400.0 { 9.0 } else { 12.0 }, gap: 2.0, medium: false };
                     return Self { height, pad_left: 14.0, pad_right: 10.0, gap: 12.0, waiting, legend: Legend::None, freshness: Freshness::None, pages: &Page::COMPACT, nav };
                 }
-                let nav = Nav::Pills { height: 32.0, pad: 13.0, size: 14.0, medium: false };
-                Self { height, pad_left: 24.0, pad_right: 24.0, gap: 24.0, waiting, legend: Legend::None, freshness: Freshness::None, pages: &Page::ALL, nav }
+                Self { height, pad_left: 24.0, pad_right: 24.0, gap: 24.0, waiting, legend: Legend::None, freshness: Freshness::None, pages: &Page::ALL, nav: shared_pills }
             }
         }
     }
@@ -232,9 +236,6 @@ impl HeaderLayout {
         self.pages.iter().copied().chain((segments && active == Page::Agents).then_some(Page::Agents))
     }
 }
-
-/// Usage's pills: 28 high, 13/500, 12 a side inside a 1 px border that is drawn clear.
-const USAGE_PILLS: Nav = Nav::Pills { height: 28.0, pad: 13.0, size: 13.0, medium: true };
 
 /// The Settings legend in words, after the glyph: "◀ 80% warning mark".
 pub fn legend_words(warn_at: u8, with_words: bool) -> String {
@@ -288,6 +289,20 @@ mod tests {
         assert_eq!([at(899.0).freshness, at(900.0).freshness], [Freshness::None, Freshness::Glyph]);
         assert_eq!((at(320.0).pad_left, at(320.0).pad_right, at(320.0).height), (14.0, 10.0, 44.0));
         assert_eq!(HeaderLayout::of(Section::Settings, 720.0, true).height, 40.0);
+    }
+
+    #[test]
+    fn the_tab_bar_stays_put_when_you_switch_pages() {
+        for (width, short) in [(720.0, false), (1024.0, false), (1440.0, false), (1920.0, false), (1024.0, true)] {
+            let at = |section| {
+                let h = HeaderLayout::of(section, width, short);
+                (h.pad_left, h.pad_right, h.nav)
+            };
+            let chat = at(Section::Chat);
+            for section in [Section::Usage, Section::Settings, Section::Monitor] {
+                assert_eq!(at(section), chat, "{section:?} at {width}, short {short}");
+            }
+        }
     }
 
     #[test]
