@@ -4,6 +4,7 @@
 pub mod block;
 pub mod keys;
 pub mod merge_sheet;
+pub mod multi_block;
 pub mod diffview;
 pub mod cards;
 pub mod parts;

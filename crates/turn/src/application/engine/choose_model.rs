@@ -56,6 +56,12 @@ impl Engine {
         })
     }
 
+    /// Whether `provider` can reach the session's other repositories; every provider can
+    /// when there are none.
+    fn reaches_session_dirs(&self, provider: ProviderId) -> bool {
+        self.session_dirs.is_empty() || (self.backend_factory)(provider).reaches_extra_dirs()
+    }
+
     /// The pin this turn follows: a model the message asks for, else the `/model` or team pin.
     fn effective_pin(&self) -> (Pin, PinOrigin) {
         match self.asked.replaces(&self.pin) {
@@ -100,7 +106,7 @@ impl Engine {
             self.guards.privacy_allows(ProviderId::Claude, &turn, now).map_err(|why| NoRoute::Refused { why })?;
             return self.legacy_choice(want, base, &pin, pin_origin, excluded);
         }
-        let usable = self.runtime.usable(now).without(excluded).filter(|provider, model| !self.asked.rules_out(provider, model));
+        let usable = self.runtime.usable(now).without(excluded).filter(|provider, model| !self.asked.rules_out(provider, model) && self.reaches_session_dirs(provider));
         let named_servers = crate::domain::mcp_access::named_in((self.mcp_discovery)(&self.dir), prompt);
         self.named_mcp = named_servers.iter().map(|s| s.name.clone()).collect();
         let user_pinned = pin_origin == PinOrigin::User && !matches!(pin, Pin::Auto);

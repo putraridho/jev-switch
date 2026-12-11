@@ -234,6 +234,14 @@ rw-undo-dark | --worktree undo --theme dark --platform win --size 1440x900
 rr-turn-dark | --worktree reroute --theme dark --platform win --size 1440x900
 rr-open-dark | --worktree reroute-open --theme dark --platform win --size 1440x900
 rr-kept-light | --worktree reroute-kept --theme light --platform win --size 1440x900
+mr-new-light | --worktree multi-new --theme light --platform mac --size 1440x900
+mr-new-dark | --worktree multi-new --theme dark --platform mac --size 1440x900
+mr-working-light | --worktree multi --theme light --platform mac --size 1440x900
+mr-working-dark | --worktree multi --theme dark --platform mac --size 1440x900
+mr-menu-dark | --worktree multi-menu --theme dark --platform mac --size 1440x900
+mr-merge-light | --worktree multi-merge --theme light --platform mac --size 1440x900
+mr-merge-dark | --worktree multi-merge --theme dark --platform mac --size 1440x900
+mr-merge-behind-dark | --worktree multi-merge-behind --theme dark --platform mac --size 1440x900
 media-chat-light | --chat media-focus --theme light --size 1440x900
 media-chat-dark | --chat media --theme dark --size 1440x900
 media-preview-image-light | --chat media-image --theme light --size 1440x900

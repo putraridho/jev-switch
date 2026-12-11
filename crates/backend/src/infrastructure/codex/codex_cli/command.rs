@@ -1,6 +1,7 @@
-//! The `codex app-server` command line of one turn (sandbox, MCP and feature overrides), and
-//! the approval policy and sandbox each jev mode runs Codex with.
+//! The `codex app-server` command line of one turn, the settings its thread opens with
+//! (effort, sandbox, MCP), and the approval policy and sandbox each jev mode runs Codex with.
 
+use serde_json::{json, Map, Value};
 use tokio::process::Command;
 
 use super::CodexBackend;
@@ -30,53 +31,64 @@ impl CodexBackend {
         DISABLED_FEATURES.iter().flat_map(|f| ["--disable".to_string(), (*f).to_string()]).collect()
     }
 
-    /// `-c model_reasoning_effort="<level>"`.
-    pub(super) fn effort_overrides(&self) -> Vec<String> {
-        self.effort.map(|e| vec!["-c".into(), format!("model_reasoning_effort=\"{}\"", e.name())]).unwrap_or_default()
-    }
-
     /// The configured sandbox if it is one of [`SAFE_SANDBOXES`], else the default.
     pub fn sandbox_arg(&self) -> &str {
         SAFE_SANDBOXES.iter().find(|s| **s == self.sandbox).copied().unwrap_or(DEFAULT_SANDBOX)
     }
 
-    /// The server for one turn. The directory, model, sandbox and approval policy travel in
-    /// the protocol (see `app_server`); every other setting goes as a `-c` override, which
-    /// `app-server` takes like `exec` did, so a new and a resumed turn get the same ones.
-    pub(super) fn app_server_args(&self, cmd: &mut Command, req: &TurnRequest) {
-        cmd.arg("app-server");
-        cmd.args(self.feature_overrides()).args(self.mcp_overrides(req.mode)).args(self.effort_overrides()).args(self.network_overrides(req)).args(self.writable_roots_overrides(req));
+    /// The server for one turn: `codex app-server` with [`DISABLED_FEATURES`] off. Every
+    /// other setting travels in the protocol (see `app_server`), so a new and a resumed
+    /// turn get the same ones.
+    pub(super) fn app_server_args(&self, cmd: &mut Command) {
+        cmd.arg("app-server").args(self.feature_overrides());
     }
 
-    /// `-c sandbox_workspace_write.network_access=true` when `CODEX_NETWORK` is on and the turn
-    /// runs in `workspace-write`. The sandbox stays: writes are still confined to the
-    /// workspace, only network and local ports open. Without it `vitest`, a dev server or
-    /// `gh` fail with "listen EPERM" or "access is blocked". VERIFIED with `codex sandbox`
-    /// (codex 0.167.0, 2026-11-23): a listen on 127.0.0.1 and a connect to api.github.com
-    /// fail by default and work with this override. Never on in `read-only`.
-    pub(super) fn network_overrides(&self, req: &TurnRequest) -> Vec<String> {
-        if self.network && self.sandbox_for(req) == "workspace-write" {
-            vec!["-c".into(), "sandbox_workspace_write.network_access=true".into()]
-        } else {
-            vec![]
+    /// The `config` object of `thread/start` and `thread/resume`: the settings that have no
+    /// field of their own in the protocol (reasoning effort, sandbox network and writable
+    /// roots, jev's delegate MCP server), as nested TOML keys in JSON. `None` when there is
+    /// nothing to set. Codex 0.175.0 deprecated `-c`, which carried these before, and fails
+    /// a run on a `-c` key it does not know. VERIFIED against codex 0.175.0 (2026-12-11):
+    /// effort, network access, writable roots and an MCP server set here all apply, on a
+    /// new thread and on a resumed one.
+    pub(super) fn thread_config(&self, req: &TurnRequest) -> Option<Value> {
+        let mut config = Map::new();
+        if let Some(effort) = self.effort {
+            config.insert("model_reasoning_effort".into(), json!(effort.name()));
         }
+        let sandbox = self.workspace_write_config(req);
+        if !sandbox.is_empty() {
+            config.insert("sandbox_workspace_write".into(), Value::Object(sandbox));
+        }
+        if let Some(server) = self.mcp_config(req.mode) {
+            config.insert("mcp_servers".into(), server);
+        }
+        (!config.is_empty()).then_some(Value::Object(config))
     }
 
-    /// `-c sandbox_workspace_write.writable_roots=[...]` naming the repository's git folders
-    /// when `CODEX_GIT_WRITE` is on and the turn runs in `workspace-write`. Codex keeps `.git`
-    /// read-only inside the workspace, so `git add` and `git commit` fail with
-    /// "index.lock: Read-only file system". A worktree needs both its own git folder and the
-    /// shared one. VERIFIED with `codex sandbox` (codex 0.173.0, 2026-12-03): a commit fails
-    /// by default and works with these roots, in a repository and in a worktree. This also
-    /// opens `.git/hooks` and `.git/config`, which run outside the sandbox at the next
-    /// `git commit`, hence opt-in. Never in `read-only`.
+    /// `sandbox_workspace_write`'s `network_access` and `writable_roots` for this turn; empty
+    /// outside `workspace-write`, which a read-only turn never loosens.
     ///
-    /// The folders added with `/add-dir` ([`TurnRequest::extra_dirs`]) are writable roots too,
-    /// on every turn: the same override carries them, so a resumed thread gets them as well
-    /// and the key is never set twice.
-    pub(super) fn writable_roots_overrides(&self, req: &TurnRequest) -> Vec<String> {
+    /// `network_access` when `CODEX_NETWORK` is on. The sandbox stays: writes are still
+    /// confined to the workspace, only network and local ports open. Without it `vitest`, a
+    /// dev server or `gh` fail with "listen EPERM" or "access is blocked". VERIFIED with
+    /// `codex sandbox` (codex 0.167.0, 2026-11-23): a listen on 127.0.0.1 and a connect to
+    /// api.github.com fail by default and work with this setting.
+    ///
+    /// `writable_roots` names the repository's git folders when `CODEX_GIT_WRITE` is on.
+    /// Codex keeps `.git` read-only inside the workspace, so `git add` and `git commit` fail
+    /// with "index.lock: Read-only file system". A worktree needs both its own git folder and
+    /// the shared one. VERIFIED with `codex sandbox` (codex 0.173.0, 2026-12-03): a commit
+    /// fails by default and works with these roots, in a repository and in a worktree. This
+    /// also opens `.git/hooks` and `.git/config`, which run outside the sandbox at the next
+    /// `git commit`, hence opt-in. The folders added with `/add-dir`
+    /// ([`TurnRequest::extra_dirs`]) are writable roots too, on every turn, in the same list.
+    pub(super) fn workspace_write_config(&self, req: &TurnRequest) -> Map<String, Value> {
+        let mut sandbox = Map::new();
         if self.sandbox_for(req) != "workspace-write" {
-            return vec![];
+            return sandbox;
+        }
+        if self.network {
+            sandbox.insert("network_access".into(), json!(true));
         }
         let mut dirs = if self.git_write { git_dirs(&req.dir) } else { vec![] };
         for dir in &req.extra_dirs {
@@ -84,11 +96,11 @@ impl CodexBackend {
                 dirs.push(dir.clone());
             }
         }
-        if dirs.is_empty() {
-            return vec![];
+        if !dirs.is_empty() {
+            let roots: Vec<String> = dirs.iter().map(|d| d.to_string_lossy().into_owned()).collect();
+            sandbox.insert("writable_roots".into(), json!(roots));
         }
-        let quoted: Vec<String> = dirs.iter().map(|d| serde_json::to_string(&d.to_string_lossy()).unwrap_or_default()).collect();
-        vec!["-c".into(), format!("sandbox_workspace_write.writable_roots=[{}]", quoted.join(","))]
+        sandbox
     }
 
     /// The sandbox of this turn: read-only in plan mode (so `/review` and `/compact` cannot
@@ -102,30 +114,22 @@ impl CodexBackend {
         }
     }
 
-    /// `-c mcp_servers.<name>.command=... -c mcp_servers.<name>.args=[...]`: Codex has
-    /// no per-run config file flag for MCP, but `-c` takes dotted TOML overrides. A JSON
-    /// string is a valid TOML basic string, so `serde_json` does the quoting. In edit and auto
-    /// mode `default_tools_approval_mode="approve"` lets jev's own delegate tool run without a
-    /// question each call (VERIFIED against codex 0.169.0 on 2026-11-17: the tool then runs);
-    /// in ask mode it is asked about like any other MCP tool. It applies to this one server.
-    pub(super) fn mcp_overrides(&self, mode: Mode) -> Vec<String> {
-        let Some(m) = &self.mcp else { return vec![] };
-        let quote = |s: &str| serde_json::to_string(s).unwrap_or_default();
-        let args: Vec<String> = m.args.iter().map(|a| quote(a)).collect();
-        let key = format!("mcp_servers.{}", m.name);
-        let command = quote(&m.command.to_string_lossy());
-        let mut overrides = vec![
-            "-c".into(),
-            format!("{key}.command={command}"),
-            "-c".into(),
-            format!("{key}.args=[{}]", args.join(",")),
-            "-c".into(),
-            format!("{key}.tool_timeout_sec={MCP_TOOL_TIMEOUT_SECS}"),
-        ];
+    /// `mcp_servers.<name>`: the attached server's command, args and a one-hour tool timeout.
+    /// In edit and auto mode `default_tools_approval_mode="approve"` lets jev's own delegate
+    /// tool run without a question each call (VERIFIED against codex 0.169.0 on 2026-11-17:
+    /// the tool then runs); in ask mode it is asked about like any other MCP tool. It applies
+    /// to this one server.
+    pub(super) fn mcp_config(&self, mode: Mode) -> Option<Value> {
+        let m = self.mcp.as_ref()?;
+        let mut server = json!({
+            "command": m.command.to_string_lossy(),
+            "args": m.args,
+            "tool_timeout_sec": MCP_TOOL_TIMEOUT_SECS,
+        });
         if matches!(mode, Mode::Edit | Mode::Auto) {
-            overrides.extend(["-c".into(), format!("{key}.default_tools_approval_mode=\"approve\"")]);
+            server["default_tools_approval_mode"] = json!("approve");
         }
-        overrides
+        Some(json!({ m.name.clone(): server }))
     }
 }
 

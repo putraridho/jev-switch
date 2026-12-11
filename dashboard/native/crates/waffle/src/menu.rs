@@ -339,7 +339,7 @@ impl ActionMenu {
                     let i = index;
                     index += 1;
                     let color = if item.danger { t.alert } else { t.ink };
-                    let hint = if item.danger { t.alert } else { t.muted };
+                    let keys = crate::keycap::Caps::on(t).tone(if item.danger { crate::theme::KeyTone::Alert } else { crate::theme::KeyTone::Plain });
                     let row = div()
                         .id(("menu-item", i))
                         .flex()
@@ -356,7 +356,7 @@ impl ActionMenu {
                         .on_mouse_move(cx.listener(move |menu, _, _, cx| menu.move_to(menu.highlight.with(i), cx)))
                         .on_click(cx.listener(move |menu, _, _, cx| menu.choose(i, cx)))
                         .child(item.label.clone())
-                        .children(item.key.clone().map(|key| crate::text::mono(key, 12.0, hint)));
+                        .children(item.key.as_deref().map(|key| crate::text::key_hint(key, keys)));
                     rows.push(row.into_any_element());
                 }
             }

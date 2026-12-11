@@ -824,6 +824,7 @@ impl DesignChat {
             worktree: worktree.clone(),
             worktree_actions: worktree.clone(),
             rewind: worktree,
+            repos: super::fixture_repos::SampleRepos::new(self.frame),
             preview: self.preview,
             folder: Rc::new(self.clone()),
             feed: Box::new(self.clone()),

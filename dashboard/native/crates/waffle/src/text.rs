@@ -1,8 +1,9 @@
-//! Text in the Waffle faces: mono, serif, key hints, tracked labels and line counts.
+//! Text in the Waffle faces: mono, serif, key hints (as keycaps), tracked labels and line counts.
 
 use gpui::{div, prelude::*, Div, Hsla, SharedString};
 use crate::zoom::px;
 
+use crate::keycap::{hint_caps, Caps, HINT};
 use crate::theme::{face, Waffle};
 
 /// Text in DM Mono at `size`.
@@ -19,9 +20,9 @@ pub fn serif(text: impl Into<SharedString>, size: f32, line: f32) -> Div {
         .child(text.into())
 }
 
-/// A key hint ("Ctrl J"): DM Mono 11.
-pub fn key_hint(text: &str, color: Hsla) -> Div {
-    mono(text.to_owned(), 11.0, color)
+/// A key hint ("Ctrl J", "⌘J") as keycaps at [`HINT`] size.
+pub fn key_hint(text: &str, caps: Caps) -> Div {
+    hint_caps(text, HINT, caps)
 }
 
 /// The space the design leaves between a button's label and its key hint, on top of the 8 px
@@ -29,8 +30,8 @@ pub fn key_hint(text: &str, color: Hsla) -> Div {
 pub const HINT_SPACE: f32 = 3.2;
 
 /// A key hint at the end of a button: [`key_hint`], set [`HINT_SPACE`] past the gap.
-pub fn button_hint(text: &str, color: Hsla) -> Div {
-    key_hint(text, color).ml(px(HINT_SPACE))
+pub fn button_hint(text: &str, caps: Caps) -> Div {
+    key_hint(text, caps).ml(px(HINT_SPACE))
 }
 
 /// An uppercase label with letter spacing (`tracking` px after each letter), which GPUI
