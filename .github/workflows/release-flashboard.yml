@@ -107,7 +107,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, platform: linux-x86_64, bundles: "deb,rpm,appimage" }
+          # Pinned, not ubuntu-latest: a Linux binary needs the glibc of the runner that built it,
+          # and 1.0.0, built on Ubuntu 26.04, refused to start on 24.04 (scripts/check-glibc.sh).
+          - { os: ubuntu-24.04, platform: linux-x86_64, bundles: "deb,rpm,appimage" }
           - { os: ubuntu-24.04-arm, platform: linux-aarch64, bundles: "deb,rpm,appimage" }
           - { os: macos-latest, platform: macos-aarch64, bundles: "app,dmg" }
           - { os: macos-15-intel, platform: macos-x86_64, bundles: "app,dmg" }
@@ -169,6 +171,10 @@ jobs:
       - name: The app draws letters with its fonts
         working-directory: dashboard/native
         run: target/dist/flashboard --check-text
+      # The oldest Linux we ship for is Ubuntu 24.04: nothing is packaged that needs a newer glibc.
+      - name: The app starts on Ubuntu 24.04's glibc
+        if: runner.os == 'Linux'
+        run: scripts/check-glibc.sh dashboard/native/target/dist/flashboard
       # package.sh clears CI for cargo-packager: under CI=true it skips Finder's layout of the
       # .dmg window, so the background and icon positions in packager.json are lost and Finder
       # sorts the icons by name (Applications before Flashboard). The macOS runners have a
