@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Answer a terminal turn's questions from Flashboard.** While jev-code waits on an approval or on the model's questions, it also posts the question in its state folder (`~/.local/state/jev-router/asks/`, private files) so Flashboard's Agents monitor can answer it. You can still answer in the terminal: whichever answer comes first wins, and the terminal says when it came from Flashboard (`✓ allowed · answered in Flashboard`).
+
 ## 1.48.1
 
 - **Every ready provider is routed automatically without `JEV_BETA_PROVIDERS`.** Antigravity (Gemini), Grok and DeepSeek are no longer gated as beta providers: automatic routing, failover and orchestration workers and planners use any installed, ready provider out of the box (security work still never goes to DeepSeek or Grok). `JEV_BETA_PROVIDERS` and the `jev-code doctor` beta-left-out check are removed.
