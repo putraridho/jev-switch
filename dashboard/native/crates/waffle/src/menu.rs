@@ -196,6 +196,42 @@ impl Highlight {
     }
 }
 
+/// Closing a ⋯ menu on a press outside it without its own ⋯ opening it again. The press
+/// outside is heard first (in the capture phase), so the ⋯'s click that follows would open
+/// the menu that press just closed; this remembers which menu the current press closed. The
+/// owner calls [`Self::began`] as any press starts in it (a capture listener on its root, which
+/// is painted before the menu), [`Self::closed`] from the menu's press outside, and
+/// [`Self::opens`] from the ⋯'s click.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct OutsidePress<K> {
+    closed: Option<K>,
+}
+
+impl<K> Default for OutsidePress<K> {
+    fn default() -> Self {
+        Self { closed: None }
+    }
+}
+
+impl<K: Copy + PartialEq> OutsidePress<K> {
+    /// A press began in the owner: whatever the last one closed is forgotten.
+    pub fn began(&mut self) {
+        self.closed = None;
+    }
+
+    /// This press closed `menu`.
+    pub fn closed(&mut self, menu: K) {
+        self.closed = Some(menu);
+    }
+
+    /// The ⋯ of `menu` was clicked while it was `open`: whether its menu opens. It closes when
+    /// it was open, and stays closed when this same press closed it.
+    pub fn opens(&mut self, menu: K, open: bool) -> bool {
+        let just_closed = self.closed.take() == Some(menu);
+        !open && !just_closed
+    }
+}
+
 /// What an [`ActionMenu`] tells its owner. The owner drops the menu on either.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MenuEvent {
@@ -466,6 +502,24 @@ impl gpui::Render for ActionMenu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_press_on_the_open_menus_own_trigger_closes_it_and_others_open_theirs() {
+        let mut press = OutsidePress::default();
+        press.began();
+        assert!(press.opens(1, false), "a closed menu opens");
+        press.began();
+        press.closed(1);
+        assert!(!press.opens(1, false), "its own ⋯ closed it: it stays closed, not reopened");
+        press.began();
+        press.closed(1);
+        assert!(press.opens(2, false), "another row's ⋯ opens its menu");
+        press.began();
+        press.closed(1);
+        press.began();
+        assert!(press.opens(1, false), "a press elsewhere closed it, so the next ⋯ opens it");
+        assert!(!press.opens(1, true), "an open menu's ⋯ closes it");
+    }
 
     fn sample() -> Vec<Entry> {
         vec![

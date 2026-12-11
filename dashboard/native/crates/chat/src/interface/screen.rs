@@ -122,6 +122,9 @@ pub struct ChatScreen {
     /// The keyboard goes to the box on the next frame: the app opened, or a session was
     /// started or opened ([`crate::domain::composer::keys_to_box`]).
     keys_to_box: bool,
+    /// Escape closes the Branch block's ⋯ menu, wherever the keyboard is (the box's own Escape
+    /// binding would take it first).
+    _menu_keys: gpui::Subscription,
     /// The provider at its limit, as the banner above the box words it.
     limit: Option<Banner>,
     /// The last message could not be sent: the alert above the box, until it is sent again.
@@ -233,6 +236,13 @@ impl ChatScreen {
         };
         let split = PanelSplit::new(sizes, t, cx, |screen: &mut Self| &mut screen.split);
         Self::watch(&ports, cx);
+        let this = cx.weak_entity();
+        let menu_keys = cx.intercept_keystrokes(move |event, _, cx| {
+            let escape = event.keystroke.key == "escape" && !event.keystroke.modifiers.modified();
+            if escape && this.update(cx, |screen, cx| screen.close_menu(cx)).unwrap_or(false) {
+                cx.stop_propagation();
+            }
+        });
         let mut screen = Self {
             ports,
             transcript,
@@ -246,6 +256,7 @@ impl ChatScreen {
             send_error: None,
             opened_draft: None,
             keys_to_box: true,
+            _menu_keys: menu_keys,
             unfolded: Rc::default(),
             summary: Rc::new(UsageSummary {
                 folder: SharedString::default(),
@@ -1710,6 +1721,7 @@ impl Render for ChatScreen {
             },
         )
             .track_focus(&self.focus)
+            .capture_any_mouse_down(cx.listener(|screen, _, _, _| screen.wt.menu_press.began()))
             .on_action(cx.listener(|screen, _: &super::keys::AttachFiles, window, cx| screen.attach_files(window, cx)))
             .on_action(cx.listener(|screen, _: &super::keys::ChooseModel, window, cx| screen.open_models(window, cx)))
             .on_action(cx.listener(|screen, _: &super::keys::StopTurn, _, cx| screen.stop_turn(cx)))

@@ -26,6 +26,8 @@ use crate::interface::rewinding::{self, Keys, Marks, OnTurn, TurnAct};
 pub(super) struct State {
     /// The ⋯ menu, with the item the keys are on.
     pub menu: Option<usize>,
+    /// Whether the current press closed the ⋯ menu, so the ⋯ itself does not open it again.
+    pub menu_press: waffle::menu::OutsidePress<()>,
     /// The merge sheet, while it is open.
     pub merge: Option<Merge>,
     /// The merge sheet over every repository, while it is open.
@@ -277,6 +279,24 @@ impl ChatScreen {
     }
 
     /// Something in the Branch block was pressed.
+    /// The ⋯ of the Branch block: opens its menu, or closes it (also when this press already
+    /// closed it from outside).
+    pub(super) fn toggle_menu(&mut self, cx: &mut Context<Self>) {
+        let open = self.wt.menu.is_some();
+        self.wt.menu = self.wt.menu_press.opens((), open).then_some(0);
+        cx.notify();
+    }
+
+    /// A press outside the Branch block's ⋯ menu, or Escape: it closes. True when it was open.
+    pub(super) fn close_menu(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.wt.menu.take().is_none() {
+            return false;
+        }
+        self.wt.menu_press.closed(());
+        cx.notify();
+        true
+    }
+
     fn block_act(&mut self, act: block::Act, window: &mut Window, cx: &mut Context<Self>) {
         use block::Act;
         match act {
@@ -285,9 +305,9 @@ impl ChatScreen {
             Act::UpdateFromBase => self.update_from_base(cx),
             Act::Recreate => self.worktree_work(|ports| ports.recreate(), cx),
             Act::Remove => self.worktree_work(|ports| ports.remove(), cx),
-            Act::ToggleMenu => {
-                self.wt.menu = if self.wt.menu.is_some() { None } else { Some(0) };
-                cx.notify();
+            Act::ToggleMenu => self.toggle_menu(cx),
+            Act::CloseMenu => {
+                self.close_menu(cx);
             }
             Act::Menu(item) => {
                 self.wt.menu = None;
