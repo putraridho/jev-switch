@@ -428,6 +428,17 @@ impl ChatScreen {
         window.focus(&parts.composer.focus_handle(cx), cx);
     }
 
+    /// Puts a mention (`src/a.svelte:14-15`, from the side pane) into the message at its end,
+    /// as `@…`, and moves the keyboard there.
+    pub fn mention_in_message(&mut self, mention: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(parts) = &self.parts else { return };
+        let typed = parts.composer.read(cx).draft(cx).to_owned();
+        let sep = if typed.is_empty() || typed.ends_with(char::is_whitespace) { "" } else { " " };
+        let joined = format!("{typed}{sep}@{mention} ");
+        parts.composer.update(cx, |composer, cx| composer.set_draft(&joined, window, cx));
+        window.focus(&parts.composer.focus_handle(cx), cx);
+    }
+
     /// What the Branch block asks of the screen: send a message, open a page.
     fn on_publishing(&mut self, _: Entity<Publishing>, event: &PublishEvent, cx: &mut Context<Self>) {
         match event {
@@ -1462,7 +1473,7 @@ impl ChatScreen {
     /// The screen's layout at the window's size.
     fn layout_in(&self, window: &Window) -> ChatLayout {
         let size = waffle::viewport(window);
-        self.split.layout(Viewport::new(f32::from(size.width), f32::from(size.height)))
+        self.with_pane(self.split.layout(Viewport::new(f32::from(size.width), f32::from(size.height))))
     }
 
     /// Whether the open drawer or sheet goes to the window's layer: under the wide classes they

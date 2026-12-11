@@ -48,6 +48,7 @@ pdfium-render = { version = "=0.9.7", default-features = false, features = ["pdf
 portable-pty = "=0.9.0"
 vt100 = "=0.18.1"
 flashboard-terminal = { path = "crates/terminal" }
+flashboard-sidepane = { path = "crates/sidepane" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
