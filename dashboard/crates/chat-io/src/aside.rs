@@ -6,6 +6,8 @@
 use std::path::Path;
 use std::time::Duration;
 
+use serde::Deserialize;
+
 use crate::oneshot::{self, Failure};
 use crate::title::TITLE_MODEL;
 
@@ -16,7 +18,7 @@ pub const ASIDE_MODEL_NAME: &str = "Haiku 5.5";
 /// The tools it may use: reading and searching only.
 const TOOLS: &str = "Read,Grep,Glob,LS";
 /// The call is abandoned after this long.
-const LIMIT: Duration = Duration::from_secs(120);
+const LIMIT: Duration = Duration::from_mins(2);
 
 const SYSTEM: &str = "You answer a quick side question about a coding chat that is still going on. \
 The user's main chat is quoted below the question. Answer briefly and directly, in the language the \
@@ -49,18 +51,37 @@ pub fn aside_request(snapshot: &str, question: &str) -> String {
 /// Reads the CLI's JSON result: the answer and its usage. `Err` with the CLI's own words when
 /// it reported an error, or a plain reason when the output is not a result.
 pub fn read_result(stdout: &str) -> Result<Aside, String> {
-    let value: serde_json::Value = serde_json::from_str(stdout.trim()).map_err(|_| String::from("The answer could not be read."))?;
-    let text = value.get("result").and_then(serde_json::Value::as_str).unwrap_or("").trim().to_owned();
-    if value.get("is_error").and_then(serde_json::Value::as_bool).unwrap_or(false) {
+    let wire: WireResult = serde_json::from_str(stdout.trim()).map_err(|_| String::from("The answer could not be read."))?;
+    let text = wire.result.trim().to_owned();
+    if wire.is_error {
         return Err(if text.is_empty() { String::from("Claude reported an error.") } else { text });
     }
     if text.is_empty() {
         return Err(String::from("The answer was empty."));
     }
-    let usage = value.get("usage");
-    let n = |key: &str| usage.and_then(|u| u.get(key)).and_then(serde_json::Value::as_u64).unwrap_or(0);
-    let new = n("input_tokens").saturating_add(n("cache_creation_input_tokens")).saturating_add(n("output_tokens"));
-    Ok(Aside { text, usage: Usage { new, cached: n("cache_read_input_tokens") } })
+    let used = wire.usage;
+    let new = used.input_tokens.saturating_add(used.cache_creation_input_tokens).saturating_add(used.output_tokens);
+    Ok(Aside { text, usage: Usage { new, cached: used.cache_read_input_tokens } })
+}
+
+/// The CLI's `--output-format json` result, as far as the side chat reads it.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct WireResult {
+    result: String,
+    is_error: bool,
+    usage: WireUsage,
+}
+
+/// The result's token counts.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+#[allow(clippy::struct_field_names)]
+struct WireUsage {
+    input_tokens: u64,
+    cache_creation_input_tokens: u64,
+    cache_read_input_tokens: u64,
+    output_tokens: u64,
 }
 
 /// Asks `question` about `snapshot` in `folder`. `Err` says why there is no answer, in words.

@@ -432,7 +432,11 @@ impl ChatScreen {
         self.parts = Some(Parts { window: id, composer: composer.clone(), sessions: sessions.clone() });
         self.open_preview(&composer, &sessions, window, cx);
         let opening = std::mem::take(&mut self.ports.composing.opening);
-        composer.update(cx, |composer, cx| composer.open(opening, window, cx));
+        if opening == crate::application::composing::Opening::SideChat {
+            self.btw(crate::infrastructure::side_chat_sample::QUESTION, window, cx);
+        } else {
+            composer.update(cx, |composer, cx| composer.open(opening, window, cx));
+        }
         (composer, sessions)
     }
 
