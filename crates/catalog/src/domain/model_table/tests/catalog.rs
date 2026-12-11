@@ -124,3 +124,19 @@ fn every_provider_is_reachable_in_default_chains() {
         );
     }
 }
+
+#[test]
+fn each_routing_off_rung_holds_its_tier_from_every_provider_that_has_one() {
+    for tier in LADDER_TIERS {
+        let ladder = tier_ladder(tier);
+        assert!(ladder.iter().all(|s| s.tier == tier && s.routed && !s.very_hard_only), "{tier:?}");
+        let providers: std::collections::HashSet<_> = ladder.iter().map(|s| s.provider).collect();
+        let expected: std::collections::HashSet<_> =
+            models().iter().filter(|s| s.tier == tier && s.routed && !s.very_hard_only).map(|s| s.provider).collect();
+        let expected: std::collections::HashSet<_> = match tier {
+            Tier::Top => expected.into_iter().filter(|p| !matches!(p, ProviderId::DeepSeek | ProviderId::Grok)).collect(),
+            _ => expected,
+        };
+        assert_eq!(providers, expected, "{tier:?}");
+    }
+}

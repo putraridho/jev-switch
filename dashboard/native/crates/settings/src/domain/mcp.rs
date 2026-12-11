@@ -14,7 +14,7 @@ pub enum Provider {
     Claude,
     /// Codex (`~/.codex/config.toml`).
     Codex,
-    /// Antigravity (`~/.gemini/settings.json`).
+    /// Antigravity (`~/.gemini/config/mcp_config.json`).
     Antigravity,
 }
 
@@ -33,7 +33,7 @@ impl Provider {
         match self {
             Self::Claude => "~/.claude.json",
             Self::Codex => "~/.codex/config.toml",
-            Self::Antigravity => "~/.gemini/settings.json",
+            Self::Antigravity => "~/.gemini/config/mcp_config.json",
         }
     }
 }

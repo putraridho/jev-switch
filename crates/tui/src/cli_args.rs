@@ -259,7 +259,7 @@ ENVIRONMENT (each may also be a KEY=VALUE line in ~/.jev-router.env):
   JEV_LEARNED_ROUTING        off stops accepted outcomes from reordering equal-tier models; default on
   JEV_DELEGATE_BIN           the delegate tool (default: jev-delegate-mcp or delegate_mcp next to jev-code)
   JEV_DELEGATE_LOG           orchestration log (default <state dir>/orchestration.jsonl)
-  JEV_PROVIDERS              off starts with routing off (Claude only); default on; /provider is kept
+  JEV_PROVIDERS              off starts with routing off (by tier); default on; /provider is kept
   JEV_ALLOW_CREDITS          1 allows models billed as extra credits (e.g. Claude Fable); default off
   JEV_CHAINS                 JSON file replacing the model order per task type
   DEEPSEEK_API_KEY           enables DeepSeek (billed per token; used through the claude CLI)

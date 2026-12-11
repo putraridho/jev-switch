@@ -11,7 +11,7 @@ use jev_routing::domain::decide::{SignalSource, Signals};
 pub enum Judged {
     /// Provider routing; `None` when Jev was unavailable.
     Providers(Option<ProviderWant>),
-    /// Routing off: the old Claude-only tier judgment.
+    /// Routing off: the tier judgment alone, over every ready provider.
     Legacy(CodeWant),
 }
 

@@ -98,7 +98,7 @@ pub fn login_steps(provider: ProviderId, env_path: &str) -> Vec<String> {
         ProviderId::Claude => vec![cmd.to_string()],
         ProviderId::Codex => vec![cmd.to_string(), format!("{cmd} --device-auth (if this machine is headless)")],
         ProviderId::Gemini => vec![
-            format!("Run `{cmd}` once and sign in"),
+            format!("Run `{cmd}` once and sign in (over SSH it prints a link to open on another computer)"),
             format!("or set GEMINI_API_KEY=<key> in {env_path} (unverified: the probe reads an exported GEMINI_API_KEY today; if Gemini stays not ready, `export GEMINI_API_KEY=<key>` in your shell)"),
             "Gemini CLI's own login is retired by Google; `gemini` is used only where `agy` is not installed".to_string(),
         ],
@@ -115,6 +115,7 @@ fn unknown_steps(provider: ProviderId) -> Vec<String> {
     let status = match provider {
         ProviderId::Claude => Some("claude auth status"),
         ProviderId::Codex => Some("codex login status"),
+        ProviderId::Gemini => Some("agy usage (shows your quota once you are signed in)"),
         _ => None,
     };
     status.into_iter().map(String::from).chain(["/providers refresh".to_string()]).collect()

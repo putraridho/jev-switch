@@ -146,7 +146,7 @@ impl AcpUi {
     }
 
     /// What the editor's Ask or Edit mode cannot do for `provider`, once per turn: a CLI with
-    /// no approval protocol (Antigravity) never sends the editor a question, so its edits and
+    /// no approval protocol (Grok) never sends the editor a question, so its edits and
     /// commands run inside its own sandbox unasked. Plan and Auto say their own piece.
     fn ungated_note(&mut self, provider: ProviderId) -> Option<String> {
         let what = match self.mode {
@@ -392,15 +392,17 @@ mod tests {
         assert!(!said_lines(&mut rx).contains("approval questions"), "claude asks the editor");
         route(&mut ui, "codex");
         assert!(!said_lines(&mut rx).contains("approval questions"), "codex asks the editor over app-server");
-        route(&mut ui, "gemini");
+        route(&mut ui, "antigravity");
+        assert!(!said_lines(&mut rx).contains("approval questions"), "antigravity asks the editor over ACP");
+        route(&mut ui, "grok");
         let said = said_lines(&mut rx);
-        assert!(said.contains("antigravity sends the editor no approval questions: in ask mode its edits and commands run inside its own sandbox"), "{said}");
-        route(&mut ui, "gemini");
+        assert!(said.contains("grok sends the editor no approval questions: in ask mode its edits and commands run inside its own sandbox"), "{said}");
+        route(&mut ui, "grok");
         assert!(!said_lines(&mut rx).contains("approval questions"), "said once a turn");
 
         let (mut edit, mut edit_rx) = new_ui();
         edit.mode = Mode::Edit;
-        route(&mut edit, "gemini");
+        route(&mut edit, "grok");
         assert!(said_lines(&mut edit_rx).contains("in edit mode its commands run"), "edits are accepted in edit mode");
     }
 

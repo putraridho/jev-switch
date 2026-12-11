@@ -302,51 +302,77 @@ async fn a_pin_that_fails_routes_automatically_and_one_unusable_from_the_start_i
     assert!(next.message.contains("pin"), "{}", next.message);
 }
 
+/// The models routing off may pick at `tier` from `providers`, best first.
+fn ladder_of(tier: catalog::Tier, providers: &[ProviderId]) -> Vec<&'static str> {
+    catalog::tier_ladder(tier).into_iter().filter(|s| providers.contains(&s.provider) && s.billing == catalog::Billing::Subscription).map(|s| s.id).collect()
+}
+
 #[tokio::test]
-async fn routing_off_is_claude_only_and_fails_over_across_its_tiers() {
+async fn routing_off_picks_the_tiers_best_model_from_any_ready_provider_and_fails_over_across_tiers() {
+    use catalog::Tier::{Everyday, Top};
     let mut r = rig(&[Codex]);
     r.engine.set_enabled(false);
+    let top = ladder_of(Top, &[Codex]);
     let strong = CodeWant { tier: 2, confident: true, reason: "confidently reasoning".into(), signals: Value::Null.into() };
     let report = r.engine.run_judged("why is this slow", Judged::Legacy(strong), &mut r.ui).await;
-    assert_eq!(report.status, TurnStatus::Answered);
-    assert_eq!((report.provider, report.model.as_deref()), (Some(Claude), Some(MODEL_STRONG)));
-    assert!(r.factory_calls.lock().unwrap().iter().all(|p| *p == Claude));
-    assert!(r.ui.routes[0].contains("claude") && r.ui.routes[0].contains(MODEL_STRONG));
+    assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
+    assert_eq!((report.provider, report.model.as_deref()), (Some(Codex), Some(top[0])));
+    assert!(r.factory_calls.lock().unwrap().iter().all(|p| *p == Codex), "claude is not ready, so it is never started");
 
     let easy = CodeWant { tier: 1, confident: true, reason: "everyday".into(), signals: Value::Null.into() };
     let report = r.engine.run_judged("thanks", Judged::Legacy(easy), &mut r.ui).await;
-    assert_eq!(report.model.as_deref(), Some(MODEL_STRONG));
+    assert_eq!(report.model.as_deref(), Some(top[0]), "downgrades slowly");
 
-    r.script(Claude, QUOTA);
+    r.script(Codex, "printf 'FAIL:Connection reset by peer\\n'");
     let again = CodeWant { tier: 1, confident: true, reason: "everyday".into(), signals: Value::Null.into() };
     let before = r.started().len();
     let report = r.engine.run_judged("and now", Judged::Legacy(again), &mut r.ui).await;
     assert_eq!(report.status, TurnStatus::NoRoute);
     let tried: Vec<String> = r.started()[before..].iter().map(|s| s.model.clone()).collect();
-    assert_eq!(tried, [MODEL_MID, MODEL_STRONG], "the next tier up, and never Haiku");
-    assert!(r.factory_calls.lock().unwrap().iter().all(|p| *p == Claude));
-    assert!(report.message.contains(&format!("Tried: claude {MODEL_MID} (limit), claude {MODEL_STRONG} (limit)")), "{}", report.message);
+    let expected: Vec<&str> = ladder_of(Everyday, &[Codex]).into_iter().chain(top.iter().copied()).collect();
+    assert!(tried.len() >= 2 && tried[..] == expected[..tried.len()], "the tier's models, then the tier up, never the light tier: {tried:?}");
     assert!(report.message.contains("/providers"), "{}", report.message);
 
-    r.engine.set_pin(Pin::parse("opus").unwrap());
-    r.script(Claude, "printf 'FAIL:Connection reset by peer\\n'");
+    r.engine.set_pin(Pin::Model(Codex, top[0].into()));
+    r.script(Codex, "printf 'FAIL:Connection reset by peer\\n'");
     let report = r.engine.run_judged("once more", Judged::Legacy(CodeWant { tier: 1, confident: true, reason: "everyday".into(), signals: Value::Null.into() }), &mut r.ui).await;
     assert_eq!(report.status, TurnStatus::NoRoute, "{}", report.message);
-    assert!(r.ui.notes.iter().any(|n| n == &format!("pinned claude:{MODEL_STRONG} failed (network): routing automatically for this turn")), "{:?}", r.ui.notes);
-    assert_eq!(*r.engine.pin(), Pin::parse("opus").unwrap(), "the pin stays");
+    assert!(r.ui.notes.iter().any(|n| n == &format!("pinned codex:{} failed (network): routing automatically for this turn", top[0])), "{:?}", r.ui.notes);
+    assert_eq!(*r.engine.pin(), Pin::Model(Codex, top[0].into()), "the pin stays");
 }
 
 #[tokio::test]
-async fn routing_off_honours_a_claude_pin_and_ignores_another_providers() {
-    let mut r = rig(&[Claude]);
+async fn routing_off_ranks_models_not_providers() {
+    use catalog::Tier::Top;
+    let ready = [Claude, Codex, Gemini];
+    let mut r = rig(&ready);
+    r.engine.set_enabled(false);
+    let strong = CodeWant { tier: 2, confident: true, reason: "r".into(), signals: Value::Null.into() };
+    let report = r.engine.run_judged("x", Judged::Legacy(strong), &mut r.ui).await;
+    assert_eq!(report.model.as_deref(), Some(ladder_of(Top, &ready)[0]), "the best measured top model, whoever runs it");
+    let mut only = rig(&[Gemini]);
+    only.engine.set_enabled(false);
+    let strong = CodeWant { tier: 2, confident: true, reason: "r".into(), signals: Value::Null.into() };
+    let report = only.engine.run_judged("x", Judged::Legacy(strong), &mut only.ui).await;
+    assert_eq!((report.status, report.provider), (TurnStatus::Answered, Some(Gemini)), "{}", report.message);
+}
+
+#[tokio::test]
+async fn routing_off_honours_any_providers_pin_while_it_can_run() {
+    use catalog::Tier::Top;
+    let mut r = rig(&[Claude, Codex]);
+    r.engine.set_enabled(false);
     let w = || CodeWant { tier: 2, confident: true, reason: "r".into(), signals: Value::Null.into() };
     r.engine.set_pin(Pin::parse("sonnet").unwrap());
     let report = r.engine.run_judged("x", Judged::Legacy(w()), &mut r.ui).await;
     assert_eq!(report.model.as_deref(), Some(MODEL_MID));
     r.engine.set_pin(Pin::Provider(Codex));
     let report = r.engine.run_judged("y", Judged::Legacy(w()), &mut r.ui).await;
-    assert_eq!(report.provider, Some(Claude));
-    assert!(r.ui.routes.last().unwrap().contains("ignored"));
+    assert_eq!((report.provider, report.model.as_deref()), (Some(Codex), Some(ladder_of(Top, &[Codex])[0])));
+    r.engine.set_pin(Pin::Provider(Grok));
+    let report = r.engine.run_judged("z", Judged::Legacy(w()), &mut r.ui).await;
+    assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
+    assert!(r.ui.routes.last().unwrap().contains("ignored"), "grok is not ready: {}", r.ui.routes.last().unwrap());
 }
 
 #[tokio::test]
@@ -392,14 +418,6 @@ async fn a_supplied_judgment_cannot_remove_the_prompts_local_security_constraint
     let mut fixture = rig(&[Claude, DeepSeek]);
     let report = fixture.turn("fix password storage", want(TaskType::SimpleEdit)).await;
     assert_eq!(report.provider, Some(Claude));
-}
-
-#[test]
-fn legacy_tiers_are_catalog_models() {
-    for (tier, id) in LEGACY_TIERS.iter().enumerate() {
-        assert_eq!(legacy_spec(tier).id, *id);
-    }
-    assert_eq!(legacy_spec(9).id, MODEL_STRONG);
 }
 
 #[test]
@@ -489,7 +507,7 @@ async fn a_backend_naming_the_asked_model_differently_is_no_swap() {
 }
 
 #[tokio::test]
-async fn routing_off_fails_over_across_claude_tiers_but_never_to_a_ruled_out_one() {
+async fn routing_off_fails_over_across_tiers_but_never_to_a_ruled_out_model() {
     let mut r = rig(&[Claude]);
     r.engine.set_enabled(false);
     r.engine.read_prompt_route("from now on never use opus");

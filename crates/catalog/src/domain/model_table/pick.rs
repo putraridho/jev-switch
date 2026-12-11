@@ -11,7 +11,8 @@ pub struct Allowances {
 }
 
 impl Allowances {
-    fn permits(&self, billing: Billing) -> bool {
+    /// Whether a model billed as `billing` may be picked.
+    pub fn permits(&self, billing: Billing) -> bool {
         match billing {
             Billing::Subscription => true,
             Billing::Credits => self.credits,

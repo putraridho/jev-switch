@@ -1,5 +1,5 @@
 use super::models::{allowed_for, models};
-use super::{ModelSpec, Overrides, TaskType};
+use super::{ModelSpec, Overrides, TaskType, Tier};
 use crate::domain::evidence::{rank, tiers, Basis, Unmeasured};
 
 /// Apply the two filters every chain must pass, whatever its source.
@@ -27,4 +27,22 @@ pub fn chain_with(task: TaskType, very_hard: bool, overrides: &Overrides) -> Vec
         Some(list) => admit(list.iter().copied(), task, very_hard),
         None => default_chain(task, very_hard),
     }
+}
+
+/// The legacy (routing off) tiers, cheapest first: what [`tier_ladder`] is asked for.
+pub const LADDER_TIERS: [Tier; 3] = [Tier::Light, Tier::Everyday, Tier::Top];
+
+/// Every routed model of `tier`, from any provider, best measured first: the models routing
+/// off chooses from at that tier. No provider comes before another; a model's place is its
+/// measured score on the work the tier stands for (simple edits, features, hard debugging),
+/// with unmeasured models after the measured ones. Top work may be security work routing off
+/// does not judge, so the top rung keeps the security filter. `very_hard_only` models stay out.
+pub fn tier_ladder(tier: Tier) -> Vec<&'static ModelSpec> {
+    let (task, filter) = match tier {
+        Tier::Light => (TaskType::SimpleEdit, TaskType::SimpleEdit),
+        Tier::Everyday => (TaskType::Feature, TaskType::Feature),
+        Tier::Top => (TaskType::HardDebug, TaskType::Security),
+    };
+    let pool = admit(models().iter().filter(|s| s.routed && s.tier == tier), filter, false);
+    rank(&pool, Basis::Task(task), Unmeasured::AsGiven)
 }

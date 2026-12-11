@@ -56,6 +56,26 @@ fn effort_value(agent: Agent, effort: crate::Effort) -> &'static str {
     }
 }
 
+/// The option to set for `effort` among the `configOptions` a `session/new` answer carries: a
+/// `select` in the ACP `thought_level` category (or, for an agent that leaves the category out,
+/// one whose id names effort or thinking), and its value whose id or name is the effort's word
+/// (`low`, `medium`, `high`). `None` when nothing fits, so an agent is only ever sent a value it
+/// listed. Spec: https://agentclientprotocol.com/protocol/session-config-options
+fn advertised_effort(options: &Value, effort: crate::Effort) -> Option<(String, String)> {
+    let word = effort.name();
+    let named = |o: &&Value| {
+        let id = o["id"].as_str().unwrap_or_default().to_ascii_lowercase();
+        o["category"] == "thought_level" || (o["category"].is_null() && (id.contains("effort") || id.contains("thinking") || id.contains("thought")))
+    };
+    let option = options.as_array()?.iter().filter(|o| o["type"].as_str().is_none_or(|t| t == "select")).find(named)?;
+    let values = option["options"].as_array()?.iter().flat_map(|v| v["options"].as_array().cloned().unwrap_or_else(|| vec![v.clone()]));
+    let value = values
+        .filter_map(|v| Some((v["value"].as_str()?.to_string(), v["name"].as_str().unwrap_or_default().to_ascii_lowercase())))
+        .find(|(value, name)| value.eq_ignore_ascii_case(word) || name == word)?
+        .0;
+    Some((option["id"].as_str()?.to_string(), value))
+}
+
 #[derive(Default)]
 pub(crate) struct Acp {
     agent: Agent,
@@ -78,10 +98,14 @@ pub(crate) struct Acp {
     permissions: HashMap<String, Value>,
     mode: String,
     active: bool,
-    /// Grok only: set as the session's `reasoning_effort` before the prompt. `grok agent stdio`
-    /// takes no `--reasoning-effort` flag and ignores the global one (checked against grok
-    /// 1.0.100 on 2026-12-04), so it travels as `session/set_config_option`.
+    /// Set as a session config option before the prompt. Grok: its `reasoning_effort` (`grok
+    /// agent stdio` takes no `--reasoning-effort` flag and ignores the global one, checked
+    /// against grok 1.0.100 on 2026-12-04). Antigravity: the option its `session/new` answer
+    /// advertises in the ACP `thought_level` category, when it advertises one (see
+    /// [`advertised_effort`]); otherwise the CLI keeps its own default.
     effort: Option<crate::Effort>,
+    /// Antigravity only: the advertised effort option and the value to set it to.
+    effort_option: Option<(String, String)>,
     /// MCP servers mounted with the session, as the standard ACP `McpServer` entries the
     /// `session/new` (and `session/resume` / `session/load`) params carry. Empty for agents that
     /// take no MCP (Antigravity, Grok); DeepSeek mounts the delegate tool here.
@@ -119,6 +143,15 @@ impl Acp {
     /// The effort later turns ask for; kept across [`Acp::start`] like the agent.
     pub fn set_effort(&mut self, effort: crate::Effort) {
         self.effort = Some(effort);
+    }
+
+    /// The config option and value this session's effort is set with after its mode, if any.
+    fn effort_config(&self) -> Option<(String, String)> {
+        match self.agent {
+            Agent::Grok => self.effort.map(|e| ("reasoning_effort".to_string(), e.name().to_string())),
+            Agent::Antigravity => self.effort_option.clone(),
+            Agent::DeepSeek => None,
+        }
     }
 
     /// Mount one MCP server for the session; kept across [`Acp::start`] like the agent. The
@@ -253,18 +286,19 @@ impl Acp {
                     return vec![Event::Failed { message: format!("{label} does not advertise a compatible {} mode", req.mode) }];
                 };
                 self.mode = mode.to_string();
+                self.effort_option = self.effort.and_then(|effort| advertised_effort(&result["configOptions"], effort));
                 self.outbound.push(rpc(3, "session/set_model", json!({"sessionId":self.session,"modelId":req.model})));
             }
             3 => self.outbound.push(rpc(4, "session/set_mode", json!({"sessionId":self.session,"modeId":self.mode}))),
-            4 if self.agent == Agent::Grok && self.effort.is_some() => {
-                let value = self.effort.map(crate::Effort::name);
-                self.outbound.push(rpc(
+            4 => match self.effort_config() {
+                Some((config, value)) => self.outbound.push(rpc(
                     6,
                     "session/set_config_option",
-                    json!({"sessionId":self.session, "configId":"reasoning_effort", "value":value}),
-                ));
-            }
-            4 | 6 => self.send_prompt(&req, 5),
+                    json!({"sessionId":self.session, "configId":config, "value":value}),
+                )),
+                None => self.send_prompt(&req, 5),
+            },
+            6 => self.send_prompt(&req, 5),
             5 => return self.finish_prompt(result),
             _ => {}
         }

@@ -36,7 +36,9 @@ pub fn login_command(provider: ProviderKey) -> Option<&'static str> {
     match provider {
         ProviderKey::Claude => Some("claude auth login"),
         ProviderKey::Codex => Some("codex login"),
-        ProviderKey::DeepSeek | ProviderKey::Antigravity | ProviderKey::Grok => None,
+        ProviderKey::Antigravity => Some("agy"),
+        ProviderKey::Grok => Some("grok"),
+        ProviderKey::DeepSeek => None,
     }
 }
 

@@ -111,7 +111,7 @@ pub fn status_text(f: &StatusFacts, style: Style, width: usize) -> String {
 fn status_text_in(f: &StatusFacts, lk: &Look, width: usize) -> String {
     let limit = width.max(crate::render::MIN_WIDTH);
     let mut rows = vec![status_row("Project", &lk.secondary(&one_line(&f.project)), lk)];
-    let routing = if f.routing_on { on_off(true, lk) } else { format!("{} {}", on_off(false, lk), lk.faint("(Claude only)")) };
+    let routing = if f.routing_on { on_off(true, lk) } else { format!("{} {}", on_off(false, lk), lk.faint("(by tier)")) };
     rows.push(status_row("Routing", &routing, lk));
     rows.push(status_row("Model", &lk.secondary(&one_line(&f.pin)), lk));
     rows.push(status_row("Orchestrate", &on_off(f.orchestrate, lk), lk));
@@ -355,7 +355,7 @@ mod tests {
         let bare = StatusFacts { project: "/p".into(), pin: "codex".into(), turns: 1, ..Default::default() };
         assert_eq!(
             status_text(&bare, OFF, 200),
-            "━━ STATUS ───────────────────────────────────────────── 1 turn\n\n  Project      /p\n  Routing      off (Claude only)\n  Model        codex\n  Orchestrate  off\n  Providers    none ready: see /providers or `jev-code doctor`\n  Last turn    none yet"
+            "━━ STATUS ───────────────────────────────────────────── 1 turn\n\n  Project      /p\n  Routing      off (by tier)\n  Model        codex\n  Orchestrate  off\n  Providers    none ready: see /providers or `jev-code doctor`\n  Last turn    none yet"
         );
         let fresh = StatusFacts { ..Default::default() };
         assert!(status_text(&fresh, OFF, 200).starts_with("━━ STATUS ─") && status_text(&fresh, OFF, 200).lines().next().unwrap().ends_with(" no turns yet"));

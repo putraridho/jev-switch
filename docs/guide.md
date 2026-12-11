@@ -365,7 +365,7 @@ rules only; see the README's data-flow section). The first time you start with f
 says what to run; it is shown once per machine (marker file `first-run-done` in the state
 directory) and `/doctor` always has the full story. Start-up is one line: the version, the
 providers that are ready, named in words (`claude, codex ready`; `no provider ready ·
-/doctor` when none is), `Claude only` when routing is off, and the project folder.
+/doctor` when none is), `by tier` when routing is off, and the project folder.
 
 #### Using it
 
@@ -521,7 +521,7 @@ spends a little of the Claude plan, and a `/rename` always wins; `JEV_TITLE=off`
 | command                                               | what it does                                                                                                                                                                                                                                                                                                                                                              |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/model [target]`                                     | pin a model or provider, or `auto` to let the router choose. `target` is `auto`, `<provider>`, `<provider>:<model>` or `sonnet`/`opus`/`haiku`; with no argument, show the pin. Pins are never silently overridden. `/model asks` shows what your messages asked for the rest of the session (`session: avoid claude`), `/model asks clear` drops it                      |
-| `/provider auto\|off`                                 | route across providers (default), or Claude only                                                                                                                                                                                                                                                                                                                          |
+| `/provider auto\|off`                                 | route by task (default), or by tier only                                                                                                                                                                                                                                                                                                                                  |
 | `/orchestrate [on\|off]`                              | let a planner split a big task across cheaper workers (below)                                                                                                                                                                                                                                                                                                             |
 | `/thinking [on\|off]`                                 | print the model's whole reasoning for the turn, or only its one-line trace; the choice is kept for the next session                                                                                                                                                                                                                                                       |
 | `/new`                                                | start a fresh session on every provider; the saved ones stay and can be resumed                                                                                                                                                                                                                                                                                           |
@@ -1185,13 +1185,18 @@ which can be one bare word (Grok's `cancelled`); this file shows what the CLI re
 or removed command-local override disables recording. Scripted test backends use this to keep
 fake crashes and quota errors out of the real state folder, even in tests of downstream crates.
 
-#### Routing off (Claude only)
+#### Routing off (by tier)
 
-Routing off (`/provider off`, kept for the next `jev-code`; or `JEV_PROVIDERS=off`) is the earlier Claude-only
-mode: no availability check, two tiers and no Haiku. A failed attempt moves to the other tier (the
-next one up first) for that turn, and the turn ends once both have failed:
+Routing off (`/provider off`, kept for the next `jev-code`; or `JEV_PROVIDERS=off`) judges no task:
+it keeps only the tier rule below, over the models of every ready provider. No provider comes
+before another. Each tier is a ladder of models from any provider, best measured first on the work
+the tier stands for (features for everyday, hard debugging for top; the top rung leaves out
+DeepSeek and Grok, since routing off does not judge security). A `/model` pin of a model, or of a
+provider (its best model of the tier), wins while it can run; one that can't is named on the route
+line and the ladder decides. A failed attempt moves to the next model of the same tier, then the
+tier above, then below, never the light tier, and the turn ends once none is left:
 
-- Sonnet by default; Opus for confident reasoning (`CODE_STRONG_THRESHOLD=0.85`),
+- The everyday tier by default; the top tier for confident reasoning (`CODE_STRONG_THRESHOLD=0.85`),
   strong security terms (vulnerabilities, secrets, crypto, audits), security
   questions without those terms, and edits to auth/session code.
 - Security questions without keywords ("can a viewer see who the org shares files
@@ -1218,11 +1223,11 @@ next one up first) for that turn, and the turn ends once both have failed:
   0.60. Strong keywords still go to Opus unconditionally: gating them on
   `security_review` would save under 2% and they also cover Jev being down.
 
-- No Haiku. Tested on five repos (2,500 questions, 120 answers verified against the
-  code): Haiku's code explanations held up ~85% at every Jev confidence, so no
+- No light tier. Measured when this mode was Claude only, on five repos (2,500 questions, 120
+  answers verified against the code): Haiku's code explanations held up ~85% at every Jev confidence, so no
   cutoff separated its misses, and prompt caches are per model, so its cache-cold
   turns saved little. Sonnet held up on 60 of 68 graded answers.
-- Upgrades are immediate; stepping back down to Sonnet needs `DOWNGRADE_AFTER` (2)
+- Upgrades are immediate; stepping back down to the everyday tier needs `DOWNGRADE_AFTER` (2)
   confident easier turns, because each switch rebuilds the context cache. Short
   replies Jev calls `unclear` count as easier when `edit p` < 0.2, and an uncertain
   turn holds the streak instead of resetting it; only a turn that needs the current
@@ -1320,7 +1325,7 @@ yet inside a real editor:
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Transcript      | jev keeps its own conversation per editor session and gives each provider a catch-up of turns it missed; the editor's transcript is display only                                                                                | Images, audio and embedded files in a prompt (linked files work)                               |
 | Cancellation    | `session/cancel` stops the running CLI; the turn ends `cancelled` and never fails over                                                                                                                                          |                                                                                                |
-| Approvals       | Claude's tool requests are asked as the editor's own permission prompts (allow, always, reject); anything else is a refusal, and a cancelled prompt cancels the turn. An approval back in under 400 ms is called out as not read by a person. Codex asks for what its sandbox keeps for a person, as the same prompts. A turn routed to a CLI with no approval protocol sends no questions: the turn says so in Ask and Edit mode | Gating the commands Codex runs inside its own workspace sandbox        |
+| Approvals       | Claude's tool requests are asked as the editor's own permission prompts (allow, always, reject); anything else is a refusal, and a cancelled prompt cancels the turn. An approval back in under 400 ms is called out as not read by a person. Codex asks for what its sandbox keeps for a person, as the same prompts. Antigravity asks over ACP, as the same prompts. A turn routed to a CLI with no approval protocol (Grok) sends no questions: the turn says so in Ask and Edit mode | Gating the commands Codex runs inside its own workspace sandbox        |
 | Modes           | ask, edit, plan, auto; auto says at the start of each turn that nobody is asked                                                                                                                                                 | A mode change during a turn (it applies to the next one)                                       |
 | Restart         | Each session starts fresh                                                                                                                                                                                                       | Reloading a session after the editor restarts                                                  |
 | Rollback        | In a git repository, tracked files an earlier turn changed and that were put back are named; every provider session is dropped and the next model is told                                                                       | Tested by deleting files, not yet with T3's checkpoints                                        |

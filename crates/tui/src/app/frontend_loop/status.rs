@@ -151,7 +151,7 @@ fn team_done(app: &App, attempts: Vec<jev_orchestration::infrastructure::delegat
     Some(team_done_view(&TeamDone { rows, elapsed_ms: turn.elapsed_ms, files: turn.files_changed }, width, style))
 }
 
-/// The footer's routing word: the pin, `claude only`, or `auto`.
+/// The footer's routing word: the pin, `by tier`, or `auto`.
 pub(super) fn route_label(repl: &Repl) -> String {
     views::prompt::prompt_label(repl.engine.pin(), repl.engine.enabled()).unwrap_or_else(|| "auto".to_string())
 }

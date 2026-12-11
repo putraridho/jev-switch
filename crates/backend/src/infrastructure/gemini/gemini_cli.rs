@@ -150,6 +150,14 @@ impl Backend for GeminiBackend {
             .map(|line| line.trim_end_matches('\n').to_string())
     }
 
+    /// Antigravity sets it over ACP when its session advertises an effort option; Gemini CLI has
+    /// no effort control, so its turns keep the CLI's default.
+    fn set_effort(&mut self, effort: crate::Effort) {
+        if self.flavor == Flavor::Antigravity {
+            self.acp.lock().unwrap_or_else(PoisonError::into_inner).set_effort(effort);
+        }
+    }
+
     fn classify_error(&self, message: &str) -> ErrorKind {
         match classify_common(message).or_else(|| classify_text(message)) {
             Some(ErrorKind::Quota { resets_at: None }) => ErrorKind::Quota { resets_at: reset_after(message) },

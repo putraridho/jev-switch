@@ -7,10 +7,10 @@ use crate::render::look::Look;
 use crate::render::Style;
 
 /// What the prompt says about routing: the pin (`codex`, `claude:claude-opus-5-5`), or
-/// `claude only` when routing is off; `None` when the router is free to choose.
+/// `by tier` when routing is off; `None` when the router is free to choose.
 pub fn prompt_label(pin: &Pin, routing_on: bool) -> Option<String> {
     match pin {
-        Pin::Auto => (!routing_on).then(|| "claude only".to_string()),
+        Pin::Auto => (!routing_on).then(|| "by tier".to_string()),
         other => Some(other.to_string()),
     }
 }
