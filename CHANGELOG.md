@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.49.0
+
 - **No provider comes first any more; only models are ranked.** jev-code used to treat Claude as the home provider in a few places. Now:
   - **Routing off (`/provider off`) uses every ready provider.** It was Claude only. It still judges no task and keeps the tier rule (the everyday tier by default, the top tier for confident reasoning or security terms), but each tier is now a list of models from every provider, best measured first, so it works on a machine with only Antigravity, Codex or another CLI signed in. A `/model` pin of any provider or model is followed while it can run, instead of being ignored unless it was Claude. A failed model gives way to the next one of its tier, then the tier above. The footer says `by tier` instead of `claude only`.
   - **Any nearly spent plan steers work away, not only Claude's.** From 90% of a 5-hour or weekly window, automatic routing moves to another provider whether the plan is Claude's, Antigravity's or Codex's, and keeps the last of it for when nothing else can take the turn. The route line says which (`steered off antigravity (plan 92% used)`).

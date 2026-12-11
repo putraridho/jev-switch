@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-- **Antigravity sits with the other plans.** The Usage page shows Antigravity's Gemini windows as plan meters next to Claude and Codex, instead of under "Other providers", with its Claude/GPT windows beside them once read. A signed-out Antigravity or Grok tells you to sign in with `agy` or `grok`, the setup sheet gives Antigravity's install command, and the MCP page names Antigravity's real config file, `~/.gemini/config/mcp_config.json`.
-
 ## 1.0.0
 
 Flashboard is now a native app. It is a new program, written in Rust and drawn by GPUI, with no web view inside. It installs as `flashboard` (it was `jev-dashboard`) and keeps your settings, history and chats.
@@ -45,6 +43,7 @@ Flashboard is now a native app. It is a new program, written in Rust and drawn b
 - **Merge into main.** A merge sheet lands the worktree's branch three ways (merge, bring the changes only, open a pull request) with the keys 1, 2, 3, Enter, Esc and Space, and offers to update from main first when main moved on in a file the branch changed. M opens it from the Changes sheet.
 - **Rewind, fork and undo.** Your messages and the turn outline offer "Rewind to here" and "Fork from here". A rewind shows what leaves and which files go back (and the ones you changed since, which stay), then leaves a note with Restore; undo takes back the last turn's edits with Redo. Z, F and U work when you are not typing; Mod+Shift+N forks after the last turn and Mod+Shift+D reviews the session's changes. Live sessions say rewind is not available yet instead of guessing.
 - **A quiet note when a turn was rerouted.** A turn that was sent to another provider (no network, writes blocked, a tool not approved) carries one quiet "↷" line that says why, with the set-aside answer behind it.
+- **Antigravity sits with the other plans.** The Usage page shows Antigravity's Gemini windows as plan meters next to Claude and Codex, instead of under "Other providers", with its Claude/GPT windows beside them once read. A signed-out Antigravity or Grok tells you to sign in with `agy` or `grok`, the setup sheet gives Antigravity's install command, and the MCP page names Antigravity's real config file, `~/.gemini/config/mcp_config.json`.
 
 ### Changed
 
