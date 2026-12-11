@@ -29,10 +29,15 @@ pub fn is_limit_phrase(lower: &str) -> bool {
 /// Claude Code reports a used-up plan limit as the answer text, with no error flag.
 /// Shown as an answer it reads like the model replying; it must be treated as a
 /// usage-limit error. Only the opening sentence is checked, and "limit" must come
-/// early in it, so a real answer that merely mentions limits isn't caught.
+/// early in it, so a real answer that merely mentions limits isn't caught. Antigravity's
+/// notice says "quota", not "limit" ("⚠ Individual quota reached. ..."), so it is matched
+/// by how it opens.
 pub fn is_limit_message(text: &str) -> bool {
     let head: String = text.trim_start().chars().take(120).collect::<String>().to_lowercase();
     let head = head.replace('\u{2019}', "'");
+    if head.trim_start_matches(['\u{26a0}', '\u{fe0f}', ' ']).starts_with("individual quota reached") {
+        return true;
+    }
     let sentence = head.split(['.', ';', '\n', '!', '?']).next().unwrap_or("");
     let lead_words = sentence.split_once("limit").map_or(usize::MAX, |(lead, _)| lead.split_whitespace().count());
     lead_words <= MAX_WORDS_BEFORE_LIMIT && is_limit_phrase(sentence)
@@ -56,6 +61,12 @@ mod tests {
         ] {
             assert!(is_limit_message(text), "{text:?}");
         }
+    }
+
+    #[test]
+    fn antigravitys_quota_notice_is_recognised() {
+        assert!(is_limit_message("\n\u{26a0} Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 52h58m49s.\n"));
+        assert!(!is_limit_message("The error says \"Individual quota reached\" when the plan runs out."));
     }
 
     #[test]

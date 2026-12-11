@@ -4,6 +4,10 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.49.1
+
+- **Antigravity's quota notice moves the turn to another model.** When Antigravity ran out of quota, its "⚠ Individual quota reached" notice was shown as the model's answer. jev-code now treats it as a usage limit, so the turn goes to another model until the quota resets.
+
 ## 1.49.0
 
 - **No provider comes first any more; only models are ranked.** jev-code used to treat Claude as the home provider in a few places. Now:
