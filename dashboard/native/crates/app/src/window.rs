@@ -146,7 +146,7 @@ pub fn start(cx: &mut App, services: Services, mode: Option<Mode>, opening: Open
         (Page::Agents, Start::Chat) => Start::Board,
         (_, start) => start,
     };
-    let Services { agents, control, usage, settings, tray, chat, changes, agent_changes, first_sheet, schedule } = services;
+    let Services { agents, control, usage, settings, tray, chat, changes, agent_changes, first_sheet, schedule, phone: _ } = services;
     let chat = cx.new(|cx| flashboard_chat::interface::screen::ChatScreen::new(chat, mode, cx));
     // The scheduler starts with the app, window or not: tasks run from the tray too.
     let page = cx.new(|cx| ScheduledPage::new(schedule, mode, cx));

@@ -96,6 +96,12 @@ pub struct SettingsScreen {
     pub(super) keys: super::keyboard::KeyEdit,
     /// About's update and history rows.
     pub(super) about: super::updates::About,
+    /// The phone server, pairing and the paired phones.
+    pub(super) phones: Rc<dyn crate::application::phone::Phones>,
+    /// The phones' generation the Phone page last drew.
+    pub(super) phone_seen: u64,
+    /// Looks at the phones while the Phone page is open.
+    pub(super) phone_watch: Option<gpui::Task<()>>,
 }
 
 impl Focusable for SettingsScreen {
@@ -109,7 +115,7 @@ impl EventEmitter<SettingsEvent> for SettingsScreen {}
 impl SettingsScreen {
     /// A screen over `ports`, opening on `page`.
     pub fn new(ports: SettingsPorts, page: Page, mode: Option<Mode>, cx: &mut Context<Self>) -> Self {
-        let SettingsPorts { feed, settings, actions, time, system, workspace, setup, updates, storage } = ports;
+        let SettingsPorts { feed, settings, actions, time, system, workspace, setup, updates, storage, phones } = ports;
         let setup_key = cx.new(|cx| {
             let mut field = waffle::field::TextField::new("Paste your key", mode, cx);
             field.set_masked(true, cx);
@@ -149,6 +155,9 @@ impl SettingsScreen {
             workspace: super::workspace::Workspace::new(workspace, cx),
             keys: super::keyboard::KeyEdit::new(cx),
             about: super::updates::About::new(updates, storage),
+            phones,
+            phone_seen: 0,
+            phone_watch: None,
         };
         screen.load_history(cx);
         if live {
@@ -322,6 +331,7 @@ impl SettingsScreen {
             Page::Appearance => self.appearance_page(l, t, window, cx),
             Page::Startup => self.startup_page(l, t, cx),
             Page::Keyboard => self.keyboard_page(l, t, cx),
+            Page::Phone => self.phone_page(l, t, cx),
             Page::Diagnostics => self.diagnostics_page(l, t, cx),
             Page::Mcp | Page::Skills | Page::Permissions => self.workspace_page(l, t, window, cx),
         }

@@ -48,6 +48,17 @@ pdfium-render = { version = "=0.9.7", default-features = false, features = ["pdf
 portable-pty = "=0.9.0"
 vt100 = "=0.18.1"
 flashboard-terminal = { path = "crates/terminal" }
+flashboard-remote = { path = "crates/remote" }
+# Phone answers: the small HTTP/1.1 server the phone page talks to (the same hyper the app's
+# HTTP client already builds), the token hash and its constant-time check, the OS random
+# source for pairing codes and tokens, and the pairing QR code (no image features).
+hyper = { version = "=1.13.1", default-features = false, features = ["server", "http1"] }
+hyper-util = { version = "=0.1.22", default-features = false, features = ["tokio"] }
+http-body-util = { version = "=0.1.5", default-features = false }
+sha2 = { version = "=0.11.3", default-features = false }
+subtle = { version = "=2.6.1", default-features = false }
+getrandom = { version = "=0.3.4", default-features = false, features = ["std"] }
+qrcode = { version = "=0.15.0", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

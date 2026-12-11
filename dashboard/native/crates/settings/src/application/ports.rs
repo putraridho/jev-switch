@@ -47,4 +47,6 @@ pub struct SettingsPorts {
     pub updates: std::sync::Arc<dyn crate::application::updates::Updates>,
     /// How big the history is (About).
     pub storage: std::sync::Arc<dyn crate::application::updates::Storage>,
+    /// The phone server, pairing and the paired phones (Phone).
+    pub phones: Rc<dyn crate::application::phone::Phones>,
 }

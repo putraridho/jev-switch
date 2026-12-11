@@ -294,6 +294,7 @@ fn main() {
             .ports();
             services.chat.composing = frame.composing();
         }
+        let phone = services.phone.take();
         if let Err(error) = window::start(cx, services, mode, opening) {
             eprintln!("flashboard: {error:#}");
             cx.quit();
@@ -312,6 +313,9 @@ fn main() {
             jev_usage_io::diag::emit(jev_usage_io::diag::DiagEvent::Started);
             follow_knocks(cx, knocks);
             follow_agents(cx);
+            if let Some(phone) = phone {
+                flashboard_native::phone::follow(cx, phone, &window::agents(cx), window::ports(cx));
+            }
             sync_login_entry(cx);
         }
         if quit_confirm {

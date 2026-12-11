@@ -124,6 +124,8 @@ impl DesignUsage {
             settings: Arc::new(Mutex::new(Settings {
                 hour_cycle: jev_usage_core::ipc::HourCycle::H12,
                 first_run_seen: scenario != Scenario::FirstRun,
+                // The design's Phone frame shows phone answers on.
+                phone_answers: true,
                 ..Settings::defaults()
             })),
             history_fails: scenario == Scenario::HistoryFailed,

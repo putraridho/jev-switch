@@ -9,6 +9,7 @@ mod mcp;
 mod nav;
 mod parts;
 mod permissions;
+mod phone;
 mod providers;
 mod reset;
 mod search;

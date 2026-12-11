@@ -142,6 +142,9 @@ settings-mcp-empty-1440-light | --sample --theme light --settings mcp-empty --si
 settings-skills-add-1440-light | --sample --theme light --settings skills-add --size 1440x900
 settings-skills-remove-1440-light | --sample --theme light --settings skills-remove --size 1440x900
 settings-perms-add-1440-light | --sample --theme light --settings permissions-add --size 1440x900
+settings-phone-1440-light | --sample --theme light --settings phone --size 1440x1000
+settings-phone-1440-dark | --sample --theme dark --settings phone --size 1440x1000
+settings-phone-360-light | --sample --theme light --settings phone --size 360x1500
 setup-install-dark | --sample --theme dark --settings providers-card-install --size 332x426
 setup-signin-dark | --sample --theme dark --settings providers-card-signin --size 332x471
 setup-key-dark | --sample --theme dark --settings providers-card-key --size 332x460

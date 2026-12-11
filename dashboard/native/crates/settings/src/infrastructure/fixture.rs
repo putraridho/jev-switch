@@ -389,3 +389,88 @@ impl Storage for DesignAbout {
         Some(HistorySize { bytes: 2_400_000, samples: 18_240 })
     }
 }
+
+/// The design's Phone page: listening on Tailscale, a pairing offer with 4:31 left, and two
+/// phones. Pairing, Done and Remove change it in memory.
+pub struct DesignPhones {
+    state: Mutex<crate::domain::phone::PhoneStatus>,
+    generation: std::sync::atomic::AtomicU64,
+}
+
+impl DesignPhones {
+    /// The design's address.
+    const ADDRESS: &'static str = "100.101.2.3:7311";
+
+    /// The sample.
+    pub fn new() -> Self {
+        use crate::domain::phone::{PairedPhone, PairingCard, PhoneStatus, Reach};
+        let now = flashboard_usage::infrastructure::fixture::NOW_MS;
+        let day = 86_400_000;
+        let state = PhoneStatus {
+            reach: Reach::Listening { addresses: vec![Self::ADDRESS.to_owned()], plain: false },
+            pairing: Some(PairingCard { link: format!("http://{}/pair", Self::ADDRESS), code: "WQ7-4KD".to_owned(), seconds_left: 271, qr: Some(sample_qr()), tailscale: true }),
+            phones: vec![
+                PairedPhone { id: 1, name: "Pixel 9 · Chrome".to_owned(), paired_ms: now - 8 * day, answered_ms: Some(now - 12 * 60_000) },
+                PairedPhone { id: 2, name: "iPhone · Safari".to_owned(), paired_ms: now - 60 * 60_000, answered_ms: None },
+            ],
+            now_ms: now,
+        };
+        Self { state: Mutex::new(state), generation: std::sync::atomic::AtomicU64::new(0) }
+    }
+
+    fn change(&self, edit: impl FnOnce(&mut crate::domain::phone::PhoneStatus)) {
+        edit(&mut self.state.lock().unwrap_or_else(PoisonError::into_inner));
+        self.generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+impl Default for DesignPhones {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// A QR code's look for the sample: the three finder squares and a fixed scatter between them
+/// (the live page draws the real code of its link).
+fn sample_qr() -> crate::domain::phone::Qr {
+    const N: usize = 29;
+    let finder = |x: usize, y: usize| {
+        [(0, 0), (N - 7, 0), (0, N - 7)].iter().find_map(|&(fx, fy)| {
+            (x >= fx && x < fx + 7 && y >= fy && y < fy + 7).then(|| {
+                let (dx, dy) = (x - fx, y - fy);
+                dx == 0 || dx == 6 || dy == 0 || dy == 6 || ((2..=4).contains(&dx) && (2..=4).contains(&dy))
+            })
+        })
+    };
+    let mut seed: u32 = 7;
+    let dark = (0..N * N)
+        .map(|i| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345) & 0x7fff_ffff;
+            finder(i % N, i / N).unwrap_or(seed % 100 < 48)
+        })
+        .collect();
+    crate::domain::phone::Qr { width: N, dark }
+}
+
+impl crate::application::phone::Phones for DesignPhones {
+    fn status(&self) -> crate::domain::phone::PhoneStatus {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn generation(&self) -> u64 {
+        self.generation.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn pair(&self) {
+        let fresh = Self::new().status();
+        self.change(|state| state.pairing = fresh.pairing);
+    }
+
+    fn done(&self) {
+        self.change(|state| state.pairing = None);
+    }
+
+    fn remove(&self, id: u64) {
+        self.change(|state| state.phones.retain(|phone| phone.id != id));
+    }
+}
