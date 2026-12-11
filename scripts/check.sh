@@ -27,7 +27,7 @@ fi
 # CI runs every step, but a pull request's run (JEV_CHECK_SCOPE=ci) skips the areas the branch
 # did not touch. A local run tests what this branch changed since origin/main
 # (scripts/gate_scope.py); JEV_CHECK_ALL=1 runs every step locally too.
-full=1 engine='' flashboard='' ui=1 pty=1 specs=''
+full=1 engine='' flashboard='' pty=1 native=1
 if [ "${JEV_CHECK_ALL:-}" != 1 ] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     if [ -z "${CI:-}" ]; then
         eval "$(python3 -I scripts/gate_scope.py)"
@@ -36,18 +36,20 @@ if [ "${JEV_CHECK_ALL:-}" != 1 ] && git rev-parse --is-inside-work-tree >/dev/nu
     fi
 fi
 # JEV_CHECK_STEPS runs only the named steps, so CI can spread the gate over parallel jobs:
-# engine-clippy, engine-tests, flashboard, ui, pty, scripts (default: all of them).
+# engine-clippy, engine-tests, flashboard, native, pty, scripts (default: all of them).
 want() { case " ${JEV_CHECK_STEPS:-all} " in *" all "* | *" $1 "*) return 0 ;; esac; return 1; }
 want flashboard || flashboard=''
-want ui || ui=0
 want pty || pty=0
+want native || native=0
+[ "$full" = 1 ] && want native && native=1
 if [ "$full" = 1 ]; then
     echo '==> Scope: every step'
 else
     echo "==> Scope: what this branch changed (JEV_CHECK_ALL=1 runs every step)"
     echo "    engine: ${engine:-none}"
     echo "    flashboard crates: ${flashboard:-none}"
-    echo "    UI: $([ "$ui" = 1 ] && echo yes || echo no), terminal UX: $([ "$pty" = 1 ] && echo yes || echo no), screens: ${specs:-none}"
+    echo "    terminal UX: $([ "$pty" = 1 ] && echo yes || echo no)"
+    echo "    flashboard native: $([ "$native" = 1 ] && echo yes || echo no)"
 fi
 pkg_args() { for name in "$@"; do printf -- '-p %s ' "$name"; done; }
 
@@ -91,14 +93,9 @@ else
     echo '==> Engine crates: unchanged or not asked for, skipped'
 fi
 
-# Flashboard (dashboard/) is in the workspace but not in its default members, so the steps
-# above do not build it: its crates and its UI are checked here.
-[ "$full" = 1 ] && want flashboard && flashboard="jev-usage-core jev-usage-io jev-chat-core jev-chat-io jev-dashboard"
-if ! pkg-config --exists webkit2gtk-4.1 2>/dev/null && [ -n "$flashboard" ]; then
-    # shellcheck disable=SC2086
-    flashboard=$(printf '%s\n' $flashboard | grep -vx jev-dashboard | tr '\n' ' ' || true)
-    echo 'Skipping the Tauri shell (jev-dashboard): webkit2gtk-4.1 development files are not installed.'
-fi
+# Flashboard's shared backend crates (dashboard/crates) are in the workspace but not in its
+# default members, so the steps above do not build them: they are checked here.
+[ "$full" = 1 ] && want flashboard && flashboard="jev-usage-core jev-usage-io jev-chat-core jev-chat-io"
 # shellcheck disable=SC2086
 dashboard_crates=$(pkg_args $flashboard)
 if [ -n "$dashboard_crates" ]; then
@@ -112,24 +109,18 @@ else
     # shellcheck disable=SC2086
     cargo test $dashboard_crates
 fi
-echo '==> Flashboard IPC bindings are up to date'
-cargo test -p jev-chat-core --features bindings --test bindings
-cargo test -p jev-usage-core --features bindings --test ipc_types export_bindings
-if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    git diff --exit-code -- dashboard/src/lib/ipc/bindings \
-        || { echo 'The usage bindings changed: commit the regenerated files.' >&2; exit 1; }
-fi
 else
     echo '==> Flashboard crates: unchanged, skipped'
 fi
 
-echo '==> Flashboard UI: types, lint and unit tests'
-if [ "$ui" != 1 ]; then
+# Flashboard native is its own Cargo workspace on a newer toolchain (dashboard/native/README.md).
+echo '==> Flashboard native (GPUI): clippy and tests'
+if [ "$native" != 1 ]; then
     echo 'Unchanged or checked elsewhere, skipped.'
-elif command -v pnpm >/dev/null 2>&1; then
-    scripts/check-ui.sh
+elif [ "$(uname -s)" = Linux ] && ! pkg-config --exists xkbcommon-x11 wayland-client 2>/dev/null; then
+    echo 'Skipping Flashboard native: the xkbcommon-x11 and wayland development files are not installed.'
 else
-    echo 'Skipping the Flashboard UI checks: pnpm is not installed (CI installs it).'
+    (cd dashboard/native && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked)
 fi
 
 if [ "$fast" -eq 1 ]; then
@@ -147,23 +138,6 @@ if [ "$pty" = 1 ]; then
     python3 -I scripts/test_acp.py
 else
     echo '==> Terminal UX tests: engine unchanged, skipped'
-fi
-
-# CI runs every screen spec in its own job; locally only the specs the change can affect.
-if [ "$full" = 0 ] && [ -n "$specs" ] && [ "${JEV_CHECK_SCREENS:-on}" != off ]; then
-    chrome="${FLASHBOARD_CHROME:-$(command -v google-chrome || command -v chromium || true)}"
-    if [ -n "$chrome" ] && command -v pnpm >/dev/null 2>&1; then
-        echo "==> Flashboard screens: $specs"
-        pnpm --dir dashboard build
-        # shellcheck disable=SC2086
-        if [ "$specs" = all ]; then
-            FLASHBOARD_CHROME="$chrome" pnpm --dir dashboard test:screens
-        else
-            FLASHBOARD_CHROME="$chrome" pnpm --dir dashboard test:screens $specs
-        fi
-    else
-        echo '==> Flashboard screens: no Chrome or pnpm here, left to CI'
-    fi
 fi
 
 if want scripts; then

@@ -1,6 +1,7 @@
 # Flashboard (the Jev usage dashboard): design
 
-Status: design for v1. The user's decisions are recorded in section 1a; section 17 has one open user question, which does not block v1 (the Antigravity verification run). Normative for every task in `TASKS.md`.
+Status: historical design for v1, which was a Tauri and Svelte app. That app was removed in Flashboard 1.0.0 and replaced by the native GPUI app in `dashboard/native` (its screens are in `dashboard/native/design/`). Only the rules for the Rust backend crates in `dashboard/crates` (usage-core, usage-io, chat-core, chat-io: typed boundaries, lints, the diagnostics channel, pinned dependencies, the IPC allow-list) still apply; every section about the web UI, the Tauri shell, pnpm and the Playwright screens is kept as history only.
+The user's decisions are recorded in section 1a.
 Date: 2026-11-17. Lead and reviewer: Fable 5.2. Implementation: parallel workers.
 
 Words used precisely here: **MUST / MUST NOT** are review-blocking rules. **Verified** means
@@ -664,7 +665,7 @@ Why a workspace member and not a sibling repository or a separate nested workspa
   `.claude` keeps every existing branch buildable. `dashboard/fuzz` is excluded because it
   needs nightly and its own lockfile.
 
-Layout (ownership per task is in `TASKS.md`):
+Layout:
 
 ```
 Cargo.toml                         root manifest (+ workspace members, exclude, profile.dist)

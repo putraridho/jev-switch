@@ -1,16 +1,18 @@
 name: flashboard-dmg
 
-# A pull request that changes how the macOS .dmg is laid out (tauri.conf.json, the window's
+# A pull request that changes how the macOS .dmg is laid out (packager.json, the window's
 # background) builds one on a macOS runner and checks it: the background is there, Finder's
-# .DS_Store exists and the icons sit where tauri.conf.json puts them (scripts/check-dmg.sh).
+# .DS_Store exists and the icons sit where packager.json puts them (scripts/check-dmg.sh).
 # Without this, a layout lost on CI only shows when someone opens a released .dmg.
+# The layout does not depend on the program inside, so a stub stands in for the app and the
+# check does not wait for a build of GPUI.
 on:
   pull_request:
     paths:
-      - dashboard/src-tauri/tauri.conf.json
-      - dashboard/src-tauri/icons/dmg-background*
+      - dashboard/native/packaging/packager.json
+      - dashboard/native/packaging/package.sh
+      - dashboard/native/packaging/icons/dmg-background*
       - dashboard/packaging/dmg/**
-      - dashboard/scripts/render-dmg-background.ts
       - scripts/check-dmg.sh
       - scripts/check_dmg.py
       - .github/workflows/flashboard-dmg.yml
@@ -34,33 +36,26 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/cache@v4
+        id: packager
         with:
-          toolchain: 1.95.0
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: dmg-check
-      - uses: pnpm/action-setup@v4
-        with:
-          package_json_file: dashboard/package.json
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: dashboard/pnpm-lock.yaml
-      - run: pnpm --dir dashboard install --frozen-lockfile
-      - name: Build the .dmg (debug build, Finder lays out the window)
-        env:
-          # As in release-flashboard.yml: without it Tauri skips Finder under CI.
-          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
+          path: ~/.cargo/bin/cargo-packager
+          key: bundlers-${{ runner.os }}-${{ runner.arch }}-packager-0.11.8
+      - name: Install cargo-packager
+        if: steps.packager.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}
+        run: cargo install cargo-packager --locked --version =0.11.8
+      - name: Build the .dmg (a stub program, Finder lays out the window)
         run: |
-          pnpm --dir dashboard build
+          mkdir -p dashboard/native/target/dmgcheck
+          echo 'fn main() {}' > "$RUNNER_TEMP/stub.rs"
+          rustc -O -o dashboard/native/target/dmgcheck/flashboard "$RUNNER_TEMP/stub.rs"
           for attempt in 1 2 3; do
-            pnpm --dir dashboard tauri build --debug --bundles dmg -- --locked && break
+            dashboard/native/packaging/package.sh dmgcheck app,dmg "$RUNNER_TEMP/bundles" && break
             [ "$attempt" = 3 ] && exit 1
             echo "::warning::bundling failed on attempt $attempt; trying again"; sleep 15
           done
       - name: Check the .dmg
         run: |
           python3 -m pip install --quiet --break-system-packages ds_store
-          for f in target/debug/bundle/dmg/*.dmg; do scripts/check-dmg.sh "$f"; done
+          for f in "$RUNNER_TEMP"/bundles/*.dmg; do scripts/check-dmg.sh "$f"; done

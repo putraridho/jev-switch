@@ -10,12 +10,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_dmg  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-CONF = ROOT / "dashboard/src-tauri/tauri.conf.json"
+CONF = ROOT / "dashboard/native/packaging/packager.json"
 
 
 class Expected(unittest.TestCase):
     def test_reads_the_places_from_the_real_config(self):
-        dmg = json.loads(CONF.read_text())["bundle"]["macOS"]["dmg"]
+        dmg = json.loads(CONF.read_text())["dmg"]
         want = check_dmg.expected(CONF)
         self.assertEqual(want["Flashboard.app"], (dmg["appPosition"]["x"], dmg["appPosition"]["y"]))
         self.assertIn("Applications", want)

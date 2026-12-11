@@ -143,6 +143,10 @@ pub struct Settings {
     /// when Chat is waiting for me"). Under the `notifications` master switch.
     #[serde(default = "default_true")]
     pub notify_chat_waiting: bool,
+    /// Notify when an agent finishes or stops while the window is hidden ("When an agent
+    /// finishes or stops"). Under the `notifications` master switch.
+    #[serde(default = "default_true")]
+    pub notify_agent_finished: bool,
     /// The "still running in the tray" note has been shown (on the first close to the tray).
     #[serde(default)]
     pub close_hint_seen: bool,
@@ -223,6 +227,10 @@ pub struct SettingsPatch {
     #[serde(default)]
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub notify_chat_waiting: Option<bool>,
+    /// See [`Settings::notify_agent_finished`].
+    #[serde(default)]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub notify_agent_finished: Option<bool>,
     /// See [`Settings::close_hint_seen`].
     #[serde(default)]
     #[cfg_attr(feature = "bindings", ts(optional))]
@@ -257,6 +265,7 @@ impl Settings {
             first_run_seen: false,
             hidden_providers: Vec::new(),
             notify_chat_waiting: true,
+            notify_agent_finished: true,
             close_hint_seen: false,
             auto_update: false,
             panels: PanelSizes::default(),
@@ -303,6 +312,7 @@ impl Settings {
             first_run_seen,
             hidden_providers,
             notify_chat_waiting,
+            notify_agent_finished,
             close_hint_seen,
             auto_update,
             panels
@@ -367,7 +377,7 @@ mod tests {
                 r#"{"version":1,"warn_bp":8000,"critical_bp":9500,"notifications":true,"notify_warn":true,"#,
                 r#""notify_critical":true,"theme":"system","hour_cycle":"auto","zoom_pct":100,"close_to_tray":true,"#,
                 r#""autostart":true,"shortcuts":true,"claude_live_check":false,"first_run_seen":false,"#,
-                r#""hidden_providers":[],"notify_chat_waiting":true,"close_hint_seen":false,"auto_update":false,"#,
+                r#""hidden_providers":[],"notify_chat_waiting":true,"notify_agent_finished":true,"close_hint_seen":false,"auto_update":false,"#,
                 r#""panels":{"chat_sidebar":{"width":null,"collapsed":false},"#,
                 r#""chat_rail":{"width":null,"collapsed":false},"#,
                 r#""settings_nav":{"width":null,"collapsed":false},"#,

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install Flashboard from a release download (no Rust, no pnpm, no source tree).
+# Install Flashboard from a release download (no Rust, no source tree).
 #
 #   tar -xzf jev-dashboard-vX.Y.Z-linux-x86_64.tar.gz
 #   ./jev-dashboard-vX.Y.Z-linux-x86_64/install.sh [dest]
@@ -46,13 +46,14 @@ if [ "$mode" = uninstall ]; then
     for size in 16x16 32x32 48x48 64x64 128x128 256x256; do
         rm -f -- "$data/icons/hicolor/$size/apps/dev.jev.flashboard.png" || status=1
     done
-    rm -f -- "$dest/jev-dashboard" || { printf '%s\n' 'Flashboard: could not remove the installed binary' >&2; status=1; }
+    rm -f -- "$dest/jev-dashboard" 2>/dev/null || :  # the name before 1.0.0
+    rm -f -- "$dest/flashboard" || { printf '%s\n' 'Flashboard: could not remove the installed binary' >&2; status=1; }
     rm -f -- "$config/autostart/dev.jev.flashboard.desktop" || { printf '%s\n' 'Flashboard: could not remove the autostart entry' >&2; status=1; }
     exit "$status"
 fi
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || fail 'cannot locate the script directory'
-source=$script_dir/jev-dashboard
+source=$script_dir/flashboard
 [ -f "$source" ] || fail "release binary not found next to install.sh: $source"
 
 created_dest=0
@@ -60,14 +61,14 @@ if [ ! -d "$dest" ]; then
     mkdir -p -- "$dest" || fail "cannot create destination: $dest"
     created_dest=1
 fi
-stage=$(mktemp -d "$dest/.jev-dashboard-install.XXXXXXXX") || {
+stage=$(mktemp -d "$dest/.flashboard-install.XXXXXXXX") || {
     [ "$created_dest" -eq 0 ] || rmdir "$dest" 2>/dev/null || :
     fail "cannot create temporary directory in $dest"
 }
 cleanup() {
     if [ -e "$stage/old" ] || [ -L "$stage/old" ]; then
-        if [ ! -e "$dest/jev-dashboard" ] && [ ! -L "$dest/jev-dashboard" ]; then
-            mv "$stage/old" "$dest/jev-dashboard" || printf '%s\n' "Flashboard: old binary remains at $stage/old" >&2
+        if [ ! -e "$dest/flashboard" ] && [ ! -L "$dest/flashboard" ]; then
+            mv "$stage/old" "$dest/flashboard" || printf '%s\n' "Flashboard: old binary remains at $stage/old" >&2
         fi
     fi
     rm -f "$stage/new"
@@ -77,16 +78,16 @@ cleanup() {
 trap cleanup 0
 trap 'exit 1' HUP INT TERM
 cp "$source" "$stage/new" || fail 'cannot copy the release binary'
-[ ! -d "$dest/jev-dashboard" ] || fail 'destination binary is a directory'
-if [ -e "$dest/jev-dashboard" ] || [ -L "$dest/jev-dashboard" ]; then
-    mv "$dest/jev-dashboard" "$stage/old" || fail 'cannot move the old binary aside'
-    if ! mv "$stage/new" "$dest/jev-dashboard"; then
-        mv "$stage/old" "$dest/jev-dashboard" || fail "cannot restore old binary; it remains at $stage/old"
+[ ! -d "$dest/flashboard" ] || fail 'destination binary is a directory'
+if [ -e "$dest/flashboard" ] || [ -L "$dest/flashboard" ]; then
+    mv "$dest/flashboard" "$stage/old" || fail 'cannot move the old binary aside'
+    if ! mv "$stage/new" "$dest/flashboard"; then
+        mv "$stage/old" "$dest/flashboard" || fail "cannot restore old binary; it remains at $stage/old"
         fail 'cannot install the new binary; the old binary was restored'
     fi
     rm -f "$stage/old" || fail "installed new binary but cannot remove old binary at $stage/old"
 else
-    mv "$stage/new" "$dest/jev-dashboard" || fail 'cannot install the new binary'
+    mv "$stage/new" "$dest/flashboard" || fail 'cannot install the new binary'
 fi
 
 case $dest in
@@ -100,7 +101,9 @@ case $abs_dest in
     *'
 '*) fail 'the destination must not contain a newline' ;;
 esac
-exec_quoted=$(printf '%s' "$abs_dest/jev-dashboard" | sed -e 's/\\/\\\\\\\\/g' -e 's/["`$]/\\&/g' -e 's/%/%%/g')
+# Flashboard before 1.0.0 was installed as jev-dashboard; two copies would make the old one win on PATH.
+rm -f -- "$dest/jev-dashboard" 2>/dev/null || :
+exec_quoted=$(printf '%s' "$abs_dest/flashboard" | sed -e 's/\\/\\\\\\\\/g' -e 's/["`$]/\\&/g' -e 's/%/%%/g')
 entry=$data/applications/dev.jev.flashboard.desktop
 while IFS= read -r line || [ -n "$line" ]; do
     case $line in

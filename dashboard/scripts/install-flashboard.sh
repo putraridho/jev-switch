@@ -8,7 +8,7 @@
 # Linux (x86_64, ARM64): installs the native package with sudo, the .deb on Debian/Ubuntu (apt)
 # or the .rpm on Fedora/RHEL/openSUSE (dnf, yum or zypper). With --portable or a dest folder, or
 # when no package fits or sudo is unavailable, it installs the portable tarball instead:
-# jev-dashboard + desktop entry + icons under your home (default dest: ~/.local/bin). A
+# flashboard + desktop entry + icons under your home (default dest: ~/.local/bin). A
 # .AppImage is also attached to each Flashboard release.
 # macOS: downloads Flashboard.app for your architecture (the .app.tar.gz; the .dmg for releases
 # before 0.5.2), checks SHA-256, and puts it in /Applications (or ~/Applications if
@@ -53,7 +53,7 @@ fetch_verified() {
 uninstall() {
   case "$os" in
     Linux)
-      # The native package, if one is installed (Tauri names it after the product, lower-cased).
+      # The native package, if one is installed (cargo-packager names it after the product, lower-cased).
       if command -v dpkg-query >/dev/null 2>&1 && dpkg-query -W flashboard >/dev/null 2>&1; then
         as_root apt-get remove -y flashboard
       elif command -v rpm >/dev/null 2>&1 && rpm -q flashboard >/dev/null 2>&1; then
@@ -65,7 +65,7 @@ uninstall() {
       bin_dest="${dest:-$HOME/.local/bin}"
       data="${XDG_DATA_HOME:-$HOME/.local/share}"
       config="${XDG_CONFIG_HOME:-$HOME/.config}"
-      rm -f -- "$bin_dest/jev-dashboard" \
+      rm -f -- "$bin_dest/flashboard" "$bin_dest/jev-dashboard" \
         "$data/applications/dev.jev.flashboard.desktop" \
         "$config/autostart/dev.jev.flashboard.desktop"
       for size in 16x16 32x32 48x48 64x64 128x128 256x256; do
@@ -111,10 +111,10 @@ install_linux() {
           else as_root zypper --non-interactive install --allow-unsigned-rpm "$work/$asset"
           fi ;;
       esac
-      echo "installed Flashboard $version from the .$native (open it from your app menu, or run jev-dashboard)"
-      if [ -e "$HOME/.local/bin/jev-dashboard" ]; then
-        echo "note: an older portable Flashboard is in ~/.local/bin and may come first on PATH; remove it with:"
-        echo "  rm -f ~/.local/bin/jev-dashboard ~/.local/share/applications/dev.jev.flashboard.desktop"
+      echo "installed Flashboard $version from the .$native (open it from your app menu, or run flashboard)"
+      if [ -e "$HOME/.local/bin/jev-dashboard" ] || [ -e "$HOME/.local/bin/flashboard" ]; then
+        echo "note: a portable Flashboard is in ~/.local/bin and may come first on PATH; remove it with:"
+        echo "  rm -f ~/.local/bin/jev-dashboard ~/.local/bin/flashboard ~/.local/share/applications/dev.jev.flashboard.desktop"
       fi
       return 0
     fi

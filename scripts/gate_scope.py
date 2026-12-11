@@ -5,15 +5,12 @@ scripts/check.sh runs this outside CI. It prints shell assignments:
     full=1           run every step (the gate itself, the toolchain or the root package changed)
     engine="..."     engine packages to clippy and test (touched crates and their dependents)
     flashboard="..." Flashboard crates to clippy and test
-    ui=1             the Flashboard UI changed: pnpm check, lint and unit tests
     pty=1            the terminal UX suite has to run
-    specs="..."      Playwright specs to run locally ("all", or spec file names)
+    native=1         Flashboard native (dashboard/native, its own GPUI workspace: clippy, tests and the real-binary smoke
+                     test), the dashboard crates it uses, or its end-to-end scripts changed
 
 With --ci it scopes a pull request's CI run (.github/workflows/ci.yml) by whole areas: any
-engine change runs the whole gate, any Flashboard crate change runs every Flashboard crate,
-and `specs` stays empty because CI runs the screens in their own job. It adds:
-
-    screens=1        the Flashboard UI changed: CI runs every screen spec
+engine change runs the whole gate, any Flashboard crate change runs every Flashboard crate.
 
 Usage: python3 -I scripts/gate_scope.py [--ci] [file ...]   (no files: read them from git)
 """
@@ -25,7 +22,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-FLASHBOARD = {"jev-usage-core", "jev-usage-io", "jev-chat-core", "jev-chat-io", "jev-dashboard"}
+FLASHBOARD = {"jev-usage-core", "jev-usage-io", "jev-chat-core", "jev-chat-io"}
 
 FULL_PREFIXES = (
     "Cargo.toml",
@@ -36,35 +33,23 @@ FULL_PREFIXES = (
     "tests/",
     "crates/testkit/",
     "scripts/check.sh",
-    "scripts/check-ui.sh",
     "scripts/gate_scope.py",
     "scripts/cached-test.sh",
     ".github/workflows/ci.yml",
     ".github/actions/",
-    # What ships: a change to how releases or baselines are made, or to the packaged app's
-    # layout, is checked against everything, never a slice.
+    # What ships: a change to how releases are made, or to the packaged app's layout, is
+    # checked against everything, never a slice.
     ".github/workflows/release",
-    ".github/workflows/screens-baselines.yml",
     "dashboard/packaging/",
-    "dashboard/src-tauri/tauri.conf.json",
 )
 
 PTY_PREFIXES = ("scripts/test_pty_ux.py", "scripts/pty_ux/")
 
-UI_PREFIXES = ("dashboard/src/", "dashboard/e2e/", "dashboard/fixtures/", "dashboard/package.json",
-               "dashboard/pnpm-lock.yaml", "dashboard/vite", "dashboard/vitest", "dashboard/tsconfig",
-               "dashboard/eslint", "dashboard/playwright", "dashboard/index.html", "dashboard/gallery.html",
-               "dashboard/scripts/")
+NATIVE_PREFIXES = ("dashboard/native/", "dashboard/crates/", "dashboard/clippy.toml", "dashboard/e2e/smoke/",
+                   "dashboard/fixtures/", "dashboard/scripts/measure-idle.sh")
 
-SPEC_RULES = (
-    (("dashboard/src/screens/Chat", "dashboard/src/lib/components/chat/", "dashboard/src/lib/chat/"),
-     ("chat.spec.ts",)),
-    (("dashboard/src/screens/Settings", "dashboard/src/screens/settings/", "dashboard/src/lib/settings"),
-     ("settings.spec.ts",)),
-    (("dashboard/src/screens/ProviderDetail",), ("detail.spec.ts",)),
-    (("dashboard/src/screens/Overview", "dashboard/src/lib/components/usage/"),
-     ("usage.spec.ts", "detail.spec.ts", "history.spec.ts", "states.spec.ts")),
-)
+# The fixtures are read by the Flashboard crates' tests, which no crate folder owns.
+FIXTURES_PREFIX = "dashboard/fixtures/"
 
 
 def changed_files() -> list[str]:
@@ -119,26 +104,6 @@ def with_dependents(names: set[str], dependents: dict[str, set[str]]) -> set[str
     return seen
 
 
-def specs_for(files: list[str]) -> str:
-    specs: set[str] = set()
-    for path in files:
-        if path.startswith("dashboard/e2e/screens/") and path.endswith(".spec.ts"):
-            specs.add(Path(path).name)
-            continue
-        if ".spec.ts-snapshots/" in path:
-            specs.add(path.split("/")[-2].removesuffix("-snapshots"))
-            continue
-        if not path.startswith(UI_PREFIXES) or path.endswith(".test.ts"):
-            continue
-        for prefixes, names in SPEC_RULES:
-            if path.startswith(prefixes):
-                specs.update(names)
-                break
-        else:
-            return "all"
-    return " ".join(sorted(specs))
-
-
 def scope(files: list[str], folders: dict[str, str], dependents: dict[str, set[str]]) -> dict[str, str]:
     if not files or any(f.startswith(FULL_PREFIXES) for f in files):
         return {"full": "1"}
@@ -149,31 +114,25 @@ def scope(files: list[str], folders: dict[str, str], dependents: dict[str, set[s
         affected.add("jev-router")
         engine = sorted(name for name in affected if name not in FLASHBOARD)
     flashboard = sorted(name for name in affected if name in FLASHBOARD)
-    if any(f.startswith("dashboard/src/lib/ipc/bindings/") for f in files):
-        flashboard = sorted(set(flashboard) | {"jev-chat-core", "jev-usage-core"})
-    ui = any(f.startswith(UI_PREFIXES) for f in files)
+    if any(f.startswith(FIXTURES_PREFIX) for f in files):
+        flashboard = sorted(FLASHBOARD)
     pty = bool(engine) or any(f.startswith(PTY_PREFIXES) for f in files)
+    native = any(f.startswith(NATIVE_PREFIXES) for f in files)
     return {
         "full": "0",
         "engine": " ".join(engine),
         "flashboard": " ".join(flashboard),
-        "ui": "1" if ui else "0",
         "pty": "1" if pty else "0",
-        "specs": specs_for(files) if ui else "",
+        "native": "1" if native else "0",
     }
 
 
 def ci_scope(local: dict[str, str]) -> dict[str, str]:
     """Widen a local scope for a pull request's CI run: whole areas only, so the run keeps full
-    coverage of what the branch touches. Screens run in their own CI job, never in the gate."""
+    coverage of what the branch touches."""
     if local["full"] == "1" or local["engine"]:
-        return {"full": "1", "screens": "1"}
-    return {
-        **local,
-        "flashboard": " ".join(sorted(FLASHBOARD)) if local["flashboard"] else "",
-        "specs": "",
-        "screens": local["ui"],
-    }
+        return {"full": "1"}
+    return {**local, "flashboard": " ".join(sorted(FLASHBOARD)) if local["flashboard"] else ""}
 
 
 def main() -> None:

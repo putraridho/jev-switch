@@ -4,17 +4,20 @@ name: release-flashboard
 # GitHub release (`flashboard-vX.Y.Z`), separate from `jev-code` releases (`vX.Y.Z`).
 # Two ways to start it:
 #   - "Run workflow" on the Actions page, on main: releases the version in
-#     dashboard/src-tauri/Cargo.toml from the newest commit, creating tag flashboard-vX.Y.Z;
-#   - pushing a tag flashboard-vX.Y.Z yourself, which must match dashboard/src-tauri/Cargo.toml.
+#     dashboard/native/Cargo.toml ([workspace.package]) from the newest commit, creating tag
+#     flashboard-vX.Y.Z;
+#   - pushing a tag flashboard-vX.Y.Z yourself, which must match dashboard/native/Cargo.toml.
 # With "dry_run" ticked (any branch) it builds every installer and keeps them as the run's
 # artifacts, without tagging or publishing anything.
 #
-# What is built: Linux x86_64 and ARM64 .deb, .rpm, .AppImage and the portable tarball; macOS
-# Intel and Apple Silicon .dmg and .app.tar.gz (what install-flashboard.sh installs); Windows
-# 64-bit and 32-bit NSIS .exe and .msi (both fetch the
-# WebView2 runtime when it is missing). Each has a .sha256. The in-app updater
-# (dashboard/crates/usage-io/src/updater.rs) looks these names up. The .dmg is signed and
-# notarized by Tauri when the APPLE_* secrets release.yml describes are set.
+# What is built, from the native GPUI app in dashboard/native (binary `flashboard`), with
+# cargo-packager (dashboard/native/packaging/package.sh; cargo-generate-rpm for the .rpm):
+# Linux x86_64 and ARM64 .deb, .rpm, .AppImage and the portable tarball; macOS Intel and Apple
+# Silicon .dmg and .app.tar.gz (what install-flashboard.sh installs); Windows 64-bit NSIS .exe
+# and .msi. There is no 32-bit Windows build (GPUI is 64-bit only). Each has a .sha256. The
+# in-app updater (dashboard/crates/usage-io/src/updater.rs) looks these names up. The .app and
+# .dmg are signed and notarized by cargo-packager when the APPLE_* secrets release.yml
+# describes are set.
 on:
   push:
     tags: ["flashboard-v*"]
@@ -62,10 +65,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/require-ci-green.sh "$GITHUB_SHA"
       - id: tag
-        name: The Flashboard version and tag, from dashboard/src-tauri/Cargo.toml
+        name: The Flashboard version and tag, from dashboard/native/Cargo.toml
         shell: bash
         run: |
-          version=$(awk -F'"' '/^\[package\]/{f=1;next} /^\[/{f=0} f && /^version/{print $2; exit}' dashboard/src-tauri/Cargo.toml)
+          version=$(awk -F'"' '/^\[workspace.package\]/{f=1;next} /^\[/{f=0} f && /^version/{print $2; exit}' dashboard/native/Cargo.toml)
+          test -n "$version" || { echo "no version in dashboard/native/Cargo.toml"; exit 1; }
           tag="flashboard-v$version"
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             echo "::notice title=Dry run of $tag::Every installer is built and kept as this run's artifacts; nothing is tagged or published."
@@ -75,7 +79,7 @@ jobs:
             replace=false
             if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
               if [ "${{ inputs.replace }}" != "true" ]; then
-                echo "::error title=$tag is released already::Bump the version in dashboard/src-tauri/Cargo.toml (and dashboard/CHANGELOG.md) for a new Flashboard release, or run again with \"replace\" ticked."
+                echo "::error title=$tag is released already::Bump the version in dashboard/native/Cargo.toml (and dashboard/CHANGELOG.md) for a new Flashboard release, or run again with \"replace\" ticked."
                 exit 1
               fi
               replace=true
@@ -97,45 +101,51 @@ jobs:
         shell: bash
     env:
       HAVE_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' }}
+      # The folder package.sh puts the installers in.
+      BUNDLES: dashboard/native/target/bundles
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, platform: linux-x86_64, target: x86_64-unknown-linux-gnu, bundles: "deb,rpm,appimage" }
-          - { os: ubuntu-24.04-arm, platform: linux-aarch64, target: aarch64-unknown-linux-gnu, bundles: "deb,rpm,appimage" }
-          - { os: macos-latest, platform: macos-aarch64, target: aarch64-apple-darwin, bundles: "app,dmg" }
-          - { os: macos-15-intel, platform: macos-x86_64, target: x86_64-apple-darwin, bundles: "app,dmg" }
-          - { os: windows-latest, platform: windows-x86_64, target: x86_64-pc-windows-msvc, bundles: "nsis,msi" }
-          - { os: windows-latest, platform: windows-i686, target: i686-pc-windows-msvc, bundles: "nsis,msi" }
+          - { os: ubuntu-latest, platform: linux-x86_64, bundles: "deb,rpm,appimage" }
+          - { os: ubuntu-24.04-arm, platform: linux-aarch64, bundles: "deb,rpm,appimage" }
+          - { os: macos-latest, platform: macos-aarch64, bundles: "app,dmg" }
+          - { os: macos-15-intel, platform: macos-x86_64, bundles: "app,dmg" }
+          - { os: windows-latest, platform: windows-x86_64, bundles: "nsis,wix" }
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: 1.95.0
-          targets: ${{ matrix.target }}
+      # dashboard/native/rust-toolchain.toml names the toolchain; rustup installs it on first use.
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
+          workspaces: dashboard/native
+          key: ${{ matrix.platform }}
       - name: Linux system libraries
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
+          # What GPUI links against, plus rpm to inspect the .rpm.
           sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-            librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
-            patchelf rpm
-      - uses: pnpm/action-setup@v4
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
+            libfontconfig-dev libfreetype-dev libx11-xcb-dev libxcb1-dev rpm
+      # The bundlers, at the versions packaging/package.sh was written against. Installed with
+      # the runner's own toolchain, from a folder with no rust-toolchain.toml.
+      - name: Cache the bundlers
+        id: bundlers
+        uses: actions/cache@v4
         with:
-          package_json_file: dashboard/package.json
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: dashboard/pnpm-lock.yaml
-      - name: Install UI dependencies
-        run: pnpm --dir dashboard install --frozen-lockfile
-      # Tauri signs and notarizes the .dmg when these are in its environment; an empty one would
-      # make it try, so they are set only when the secrets exist.
+          path: |
+            ~/.cargo/bin/cargo-packager*
+            ~/.cargo/bin/cargo-generate-rpm*
+          key: bundlers-${{ runner.os }}-${{ runner.arch }}-packager-0.11.8-rpm-0.21.1
+      - name: Install the bundlers
+        if: steps.bundlers.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          cargo install cargo-packager --locked --version =0.11.8
+          if [ "$RUNNER_OS" = Linux ]; then cargo install cargo-generate-rpm --locked --version =0.21.1; fi
+      # cargo-packager signs and notarizes when these are in its environment; an empty one would
+      # make it try, so they are set only when the secrets exist. package.sh turns the identity
+      # into packager.json's macos.signingIdentity (the app is signed ad hoc, "-", without it).
       - name: macOS signing identity
         if: runner.os == 'macOS' && env.HAVE_APPLE_CERT == 'true'
         env:
@@ -150,18 +160,22 @@ jobs:
             [ -n "${!v}" ] || continue
             { echo "$v<<__END_$v"; printf '%s\n' "${!v}"; echo "__END_$v"; } >> "$GITHUB_ENV"
           done
-      - name: Build UI and native installers
+          echo "FLASHBOARD_SIGNING_IDENTITY=$APPLE_SIGNING_IDENTITY" >> "$GITHUB_ENV"
+      - name: Build the app
+        working-directory: dashboard/native
+        run: cargo build --profile dist --locked -p flashboard-native
+      # package.sh clears CI for cargo-packager: under CI=true it skips Finder's layout of the
+      # .dmg window, so the background and icon positions in packager.json are lost and Finder
+      # sorts the icons by name (Applications before Flashboard). The macOS runners have a
+      # Finder session.
+      - name: Build the installers
         env:
-          # With CI=true Tauri skips Finder's layout of the .dmg window, so the background and
-          # icon positions in tauri.conf.json are lost and Finder sorts the icons by name
-          # (Applications before Flashboard). The macOS runners have a Finder session.
-          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
+          APPIMAGE_EXTRACT_AND_RUN: "1"
         run: |
-          pnpm --dir dashboard build
           # hdiutil on the macOS runners now and then fails to eject the .dmg it is making
           # ("Resource busy"); the program is built by then, so another try only re-bundles.
           for attempt in 1 2 3; do
-            if pnpm --dir dashboard tauri build --target "${{ matrix.target }}" --bundles "${{ matrix.bundles }}" -- --profile dist --locked; then
+            if dashboard/native/packaging/package.sh dist "${{ matrix.bundles }}" "$BUNDLES"; then
               break
             fi
             if [ "$RUNNER_OS" != macOS ] || [ "$attempt" = 3 ]; then exit 1; fi
@@ -169,39 +183,36 @@ jobs:
             sleep 15
           done
       # Sealed signature, no license prompt, and Finder's window layout (background, icon
-      # places) as tauri.conf.json asks: scripts/check-dmg.sh.
+      # places) as packager.json asks: scripts/check-dmg.sh.
       - name: Check the macOS .dmg
         if: runner.os == 'macOS'
         run: |
           python3 -m pip install --quiet --break-system-packages ds_store
-          for f in target/${{ matrix.target }}/dist/bundle/dmg/*.dmg; do scripts/check-dmg.sh "$f"; done
+          for f in "$BUNDLES"/*.dmg; do scripts/check-dmg.sh "$f"; done
       - name: Collect installers and checksums
         run: |
           mkdir -p dist
-          bundle_root="target/${{ matrix.target }}/dist/bundle"
           shopt -s nullglob
           for f in \
-            "$bundle_root"/deb/*.deb \
-            "$bundle_root"/rpm/*.rpm \
-            "$bundle_root"/appimage/*.AppImage \
-            "$bundle_root"/dmg/*.dmg \
-            "$bundle_root"/nsis/*-setup.exe \
-            "$bundle_root"/msi/*.msi; do
+            "$BUNDLES"/*.deb \
+            "$BUNDLES"/*.rpm \
+            "$BUNDLES"/*.AppImage \
+            "$BUNDLES"/*.dmg \
+            "$BUNDLES"/*-setup.exe \
+            "$BUNDLES"/*.msi; do
             cp "$f" dist/
           done
           if [ "${{ runner.os }}" = "Linux" ]; then
             # Also build the portable tarball for dashboard/scripts/install-flashboard.sh
-            mkdir -p target/dist
-            cp "target/${{ matrix.target }}/dist/jev-dashboard" target/dist/jev-dashboard
             dashboard/scripts/package-release.sh "${{ needs.prepare.outputs.tag }}" dist "${{ matrix.platform }}"
           fi
           if [ "${{ runner.os }}" = "macOS" ]; then
             # Flashboard.app as a .app.tar.gz, named like the .dmg, for install-flashboard.sh: a
             # file curl downloads isn't marked as from the internet, so the app opens without
             # Gatekeeper's "could not verify" prompt (it isn't notarized), and no hdiutil is needed.
-            for f in "$bundle_root"/dmg/*.dmg; do
+            for f in "$BUNDLES"/*.dmg; do
               name="$(basename "$f" .dmg).app.tar.gz"
-              COPYFILE_DISABLE=1 tar --no-mac-metadata -czf "dist/$name" -C "$bundle_root/macos" Flashboard.app
+              COPYFILE_DISABLE=1 tar --no-mac-metadata -czf "dist/$name" -C "$BUNDLES" Flashboard.app
             done
           fi
           (
@@ -222,8 +233,14 @@ jobs:
           shopt -s nullglob
           case "${{ matrix.platform }}" in
             linux-*)
-              for f in dist/*.deb; do dpkg-deb --info "$f"; dpkg-deb --contents "$f" | grep -E 'bin/|\.desktop'; done
-              for f in dist/*.rpm; do rpm -qip "$f"; rpm -qlp "$f" | grep -E 'bin/|\.desktop'; done
+              for f in dist/*.deb; do dpkg-deb --info "$f"; dpkg-deb --contents "$f" | grep -E 'bin/flashboard|\.desktop'; done
+              for f in dist/*.rpm; do rpm -qip "$f"; rpm -qlp "$f" | grep -E 'bin/flashboard|\.desktop'; done
+              for f in dist/*.AppImage; do
+                out="$RUNNER_TEMP/appimage-check"; rm -rf "$out"; mkdir -p "$out"
+                (cd "$out" && "$GITHUB_WORKSPACE/$f" --appimage-extract >/dev/null)
+                test -x "$out/squashfs-root/usr/bin/flashboard"
+                test -f "$out/squashfs-root/flashboard.desktop"
+              done
               want="deb rpm AppImage tar.gz" ;;
             macos-*)
               # The app the install script unpacks must keep a sealed signature.

@@ -366,6 +366,9 @@ fn replace_executable(target: &Path, bytes: &[u8]) -> Result<(), CommandError> {
     Ok(())
 }
 
+/// The names the Flashboard binary has in a release archive, newest first.
+const ARCHIVE_BINARIES: [&str; 2] = ["flashboard", "jev-dashboard"];
+
 /// Downloads, SHA-256 verifies, and installs the newest Flashboard release.
 /// Returns `(UpdateResult, Option<PathBuf>)` where the optional path is the saved installer on
 /// macOS/Windows.
@@ -412,8 +415,12 @@ pub async fn install_update(
     };
     match current_install_kind() {
         InstallKind::Archive => {
-            let binary =
-                extract_tar_gz_file(&asset_bytes, "jev-dashboard").ok_or(CommandError::Internal)?;
+            // The archive holds Flashboard's one binary: `flashboard` (native) or, in
+            // releases before the native app, `jev-dashboard`.
+            let binary = ARCHIVE_BINARIES
+                .iter()
+                .find_map(|name| extract_tar_gz_file(&asset_bytes, name))
+                .ok_or(CommandError::Internal)?;
             let exe = std::env::current_exe().map_err(|_| CommandError::Internal)?;
             replace_executable(&exe, &binary)?;
             Ok((updated, Some(exe)))

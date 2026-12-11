@@ -1330,26 +1330,52 @@ yet inside a real editor:
 
 Automatic routing uses every ready provider CLI. It has been tested against a fake `claude`, not yet inside a real editor.
 
+## Flashboard (the desktop app)
+
+Flashboard is a native app (`flashboard`, in `dashboard/native`, drawn with GPUI). Install it
+with `dashboard/scripts/install-flashboard.sh` (Linux and macOS) or `install-flashboard.ps1`
+(Windows); `flashboard --check-update` and `flashboard --update` update it from a terminal.
+Its pages are Usage, Chat, Agents and Settings. Chat shares `sessions.db` with jev-code (see
+Saved sessions) and runs the same routing; Agents lists every running chat and worker.
+
+Keys: Mod is ⌘ on a Mac and Ctrl elsewhere. Mod K opens a palette with every command, Mod P goes
+to an agent or session, Mod J opens the next agent waiting for you, and Mod / shows every key.
+Settings › Keyboard remaps them (saved in `keymap.json` in Flashboard's state folder). The list
+is in [shortcuts.md](shortcuts.md#flashboard-the-desktop-app).
+
+To build it from a clone (Rust 1.100, pinned by `dashboard/native/rust-toolchain.toml`; on Linux
+also the X11, Wayland and Vulkan development files):
+
+```sh
+cd dashboard/native
+cargo build --profile dist -p flashboard-native
+target/dist/flashboard --sample --theme dark --page chat   # the design's sample data
+cd ../.. && dashboard/scripts/install.sh                    # installs target/dist/flashboard
+```
+
+`--sample` shows the design's sample data instead of your own; a wrong option prints the usage.
+`crates/app/src/main.rs` lists every option. To compare a screen with its design frame, run
+`scripts/capture.sh` and `scripts/compare.py` (they read `design/frames.txt`). Whether the real
+app starts, draws, fetches and exits cleanly is checked by `dashboard/e2e/smoke/smoke.sh`; it
+needs `dbus-run-session`, and starts Xvfb when no display is set.
+
 ## Develop in Docker
 
-`compose.yaml` gives a Linux environment with the repo's Rust, Node and pnpm versions, for
+`compose.yaml` gives a Linux environment with the repo's Rust version, for
 machines whose own versions differ. The checkout is mounted, so you edit on the host as usual.
 
 ```sh
 docker compose build                 # once, and after docker/Dockerfile changes
 docker compose run --rm dev          # a shell with every toolchain
 docker compose run --rm dev scripts/check.sh
-docker compose run --rm dev pnpm --dir dashboard install --frozen-lockfile
-docker compose up ui gallery         # http://localhost:691, http://localhost:692/gallery.html
 ```
 
-- `ui` is Flashboard's page in a browser with no Tauri backend; the gallery needs none.
-- The Tauri window and tray (`pnpm dev`) need a display, so run those on the host.
+- Flashboard (a window and a tray) needs a display, so build and run it on the host.
 - Builds are Linux builds: they say nothing about macOS-only behaviour.
 - The `claude` and `codex` provider CLIs and their host logins are not in the
   container; your `~/.jev-router.env` is mounted read-only into `/home/dev/.jev-router.env`
   so API keys configured there are available.
-- `target/` and `node_modules` live in Docker volumes; `docker compose down -v` removes them.
+- `target/` lives in a Docker volume; `docker compose down -v` removes it.
 
 ## Code map
 

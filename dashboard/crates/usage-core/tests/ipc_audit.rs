@@ -1,5 +1,5 @@
 //! T12 IPC audit (DESIGN 8.10): the key allow-list and the string-leaf vocabulary over
-//! generated values, and the allow-list over the generated `.ts` files.
+//! generated values.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -121,65 +121,6 @@ proptest! {
             prop_assert!(closed_shape(s), "string leaf {s:?}");
         }
     }
-}
-
-/// Every property name in every generated `.ts` file is on the allow-list. Names are the
-/// identifiers directly before a `:` at the top level of a type body; doc comments are
-/// stripped first.
-#[test]
-fn generated_typescript_declares_only_allowed_keys() {
-    let allowed = allowlist();
-    let dir = dashboard().join("src/lib/ipc/bindings");
-    let mut seen = 0;
-    for entry in std::fs::read_dir(&dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().and_then(|e| e.to_str()) != Some("ts") {
-            continue;
-        }
-        let text = std::fs::read_to_string(&path).unwrap();
-        let mut stripped = String::new();
-        let mut rest = text.as_str();
-        while let Some(start) = rest.find("/*") {
-            stripped.push_str(&rest[..start]);
-            let end = rest[start..]
-                .find("*/")
-                .map_or(rest.len(), |e| start + e + 2);
-            rest = &rest[end..];
-        }
-        stripped.push_str(rest);
-        for line in stripped
-            .lines()
-            .filter(|l| !l.starts_with("import") && !l.starts_with("//"))
-        {
-            let bytes = line.as_bytes();
-            for (i, &b) in bytes.iter().enumerate() {
-                if b != b':' {
-                    continue;
-                }
-                // Skip the `: ` of `"kind": "window"` style quoted names too: take the
-                // identifier (optionally quoted) immediately before the colon.
-                let before = line[..i].trim_end_matches('"');
-                let name: String = before
-                    .chars()
-                    .rev()
-                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                    .collect::<Vec<_>>()
-                    .into_iter()
-                    .rev()
-                    .collect();
-                if name.is_empty() {
-                    continue;
-                }
-                seen += 1;
-                assert!(
-                    allowed.contains(&name),
-                    "{}: property {name:?} is not on the allow-list",
-                    path.display()
-                );
-            }
-        }
-    }
-    assert!(seen > 40, "scanned suspiciously few properties: {seen}");
 }
 
 #[test]

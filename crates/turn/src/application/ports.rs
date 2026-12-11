@@ -114,6 +114,31 @@ pub trait Ui: Send {
 
     /// The questions asked for `req` were dropped unanswered: take them off the screen.
     fn questions_withdrawn(&mut self, _req: &QuestionRequest) {}
+
+    /// The question for `req` was answered in another app (Flashboard's Agents monitor) before
+    /// anyone answered here: take it off the screen without calling it withdrawn. The answer
+    /// line follows through [`Ui::permission_settled`], which should then say where the answer
+    /// came from.
+    fn permission_answered_elsewhere(&mut self, _req: &PermissionRequest) {}
+
+    /// The questions in `req` were answered in another app before anyone answered here: take
+    /// them off the screen and say what was answered.
+    fn questions_answered_elsewhere(&mut self, _req: &QuestionRequest, _answers: &[QuestionAnswer]) {}
+}
+
+/// Where a turn posts the questions it waits on, so another app can answer them, and where it
+/// looks for that app's answer. Every call is quick (a file or two) and never blocks on a
+/// person. A board that cannot be written posts nothing, and the terminal still asks.
+pub trait AskBoard: Send + Sync {
+    /// Posts `ask`. `false`: it could not be posted, so no answer will come for it.
+    fn post(&self, ask: &crate::domain::open_ask::OpenAsk) -> bool;
+    /// The other app's answer to `id`, once it has given one.
+    fn answer(&self, id: &crate::domain::open_ask::AskId) -> Option<crate::domain::open_ask::RemoteAnswer>;
+    /// The question was settled by `by`: take it down and leave a note of who answered for the
+    /// other app to show.
+    fn settle(&self, id: &crate::domain::open_ask::AskId, by: crate::domain::open_ask::AnsweredBy);
+    /// The question was dropped unanswered (the CLI withdrew it, the turn stopped): take it down.
+    fn withdraw(&self, id: &crate::domain::open_ask::AskId);
 }
 
 /// The person's answers to the model's questions, not yet given.

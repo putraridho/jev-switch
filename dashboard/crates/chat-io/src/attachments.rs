@@ -2,14 +2,18 @@
 //! the attachments are handed to the engine.
 //!
 //! Every attachment ends up as a file on disk. Pictures go to the model as images (the engine
-//! takes their paths); anything else readable (text, code, PDFs) is listed by path in the
-//! prompt for the model to open. Pasted content is written to a private staging folder first.
+//! takes their paths); anything else (text, code, PDFs, video, archives, folders) is listed by
+//! path in the prompt for the model to open. Any file may be attached, whatever its kind or
+//! size: pasted content is written to a private staging folder first, and a file that is sent
+//! as a path (over [`MAX_BYTES`], not readable into the message, or a folder) is copied into
+//! the session's own folder by [`keep_for_session`].
 
 use jev_chat_core::ipc::{ChatAttachResult, ChatAttachment, ChatAttachmentKind};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-/// The largest file that can be attached, in bytes (20 MB).
+/// The largest file read into the message, in bytes (20 MB). Bigger files are sent as a path.
 pub const MAX_BYTES: u64 = 20 * 1024 * 1024;
 
 /// The most attachments one message can carry.
@@ -37,9 +41,6 @@ pub fn stage_data(dir: &Path, name: &str, data: &str, now: SystemTime) -> ChatAt
         return refused(&shown, None, "couldn't read the file");
     };
     let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-    if size > MAX_BYTES {
-        return refused(&shown, Some(size), "over 20 MB");
-    }
     match write_staged(dir, &shown, &bytes, now) {
         Some(path) => check(&path, shown, false),
         None => refused(&shown, Some(size), "couldn't keep the file"),
@@ -53,9 +54,6 @@ pub fn stage_text(dir: &Path, text: &str, now: SystemTime) -> ChatAttachResult {
         .map_or(0, |d| d.as_millis());
     let name = format!("pasted-text-{stamp}.txt");
     let size = u64::try_from(text.len()).unwrap_or(u64::MAX);
-    if size > MAX_BYTES {
-        return refused("Pasted text", Some(size), "over 20 MB");
-    }
     match write_staged(dir, &name, text.as_bytes(), now) {
         Some(path) => check(&path, String::from("Pasted text"), true),
         None => refused("Pasted text", Some(size), "couldn't keep the text"),
@@ -109,28 +107,25 @@ pub fn staging_dir(state: &Path) -> PathBuf {
     state.join("chat-attachments")
 }
 
-/// Checks a file before it is attached. Any kind of file is accepted: images go to the agent
-/// as images, everything else as a path it reads with its own tools.
+/// Checks a file or folder before it is attached. Anything that is there is accepted: images go
+/// to the agent as images, everything else as a path it reads with its own tools.
 fn check(path: &Path, name: String, pasted_text: bool) -> ChatAttachResult {
     let Ok(meta) = std::fs::metadata(path) else {
         return refused(&name, None, "not found");
     };
-    if !meta.is_file() {
-        return refused(&name, None, "not a file");
-    }
-    let bytes = meta.len();
-    if bytes > MAX_BYTES {
-        return refused(&name, Some(bytes), "over 20 MB");
-    }
+    // A folder goes as a path like any big file: its size is not counted.
+    let bytes = if meta.is_dir() { 0 } else { meta.len() };
     let ext = extension(path);
-    let kind = if pasted_text {
+    let kind = if meta.is_dir() {
+        ChatAttachmentKind::File
+    } else if pasted_text {
         ChatAttachmentKind::Text
     } else if IMAGE_EXTENSIONS.contains(&ext.as_str()) {
         ChatAttachmentKind::Image
     } else {
         ChatAttachmentKind::File
     };
-    let lines = (kind == ChatAttachmentKind::Text)
+    let lines = (kind == ChatAttachmentKind::Text && !meta.is_dir())
         .then(|| count_lines(path))
         .flatten();
     let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
@@ -142,6 +137,49 @@ fn check(path: &Path, name: String, pasted_text: bool) -> ChatAttachResult {
             bytes,
             lines,
         },
+    }
+}
+
+/// The folder a session's copied attachments go in: `<state>/attachments/<session>`.
+pub fn session_dir(state: &Path, session: &str) -> PathBuf {
+    state.join("attachments").join(safe_name(session))
+}
+
+/// Copies the file or folder at `source` into `dir` (created private to this user) under its
+/// own name, or `name-2`, `name-3` … when that is taken, and returns the copy's path. A folder
+/// is copied whole; symbolic links inside it are left out, so nothing outside it is pulled in.
+/// Blocking: run it off the UI thread.
+pub fn keep_for_session(dir: &Path, source: &Path) -> std::io::Result<PathBuf> {
+    let name = source.file_name().map_or_else(|| String::from("file"), |n| safe_name(&n.to_string_lossy()));
+    std::fs::create_dir_all(dir)?;
+    restrict(dir);
+    let target = (1u32..1000)
+        .map(|n| if n == 1 { dir.join(&name) } else { dir.join(format!("{name}-{n}")) })
+        .find(|p| std::fs::symlink_metadata(p).is_err())
+        .ok_or_else(|| std::io::Error::new(ErrorKind::AlreadyExists, "too many copies"))?;
+    copy_tree(source, &target, 0)?;
+    Ok(target)
+}
+
+/// How deep a folder copy goes before it stops (a guard against runaway trees).
+const COPY_DEPTH: u32 = 32;
+
+fn copy_tree(from: &Path, to: &Path, depth: u32) -> std::io::Result<()> {
+    if std::fs::metadata(from)?.is_dir() {
+        std::fs::create_dir(to)?;
+        if depth >= COPY_DEPTH {
+            return Ok(());
+        }
+        for entry in std::fs::read_dir(from)? {
+            let entry = entry?;
+            if entry.file_type()?.is_symlink() {
+                continue;
+            }
+            copy_tree(&entry.path(), &to.join(entry.file_name()), depth.saturating_add(1))?;
+        }
+        Ok(())
+    } else {
+        std::fs::copy(from, to).map(|_| ())
     }
 }
 
@@ -321,7 +359,6 @@ mod tests {
         assert_eq!(file.lines, None);
         assert_eq!(ready(check_path(&pdf)).kind, ChatAttachmentKind::File);
         assert_eq!(ready(check_path(&bin)).kind, ChatAttachmentKind::File);
-        assert_eq!(reason(check_path(dir.path())), "not a file");
         assert_eq!(
             reason(check_path(&dir.path().join("gone.txt"))),
             "not found"
@@ -329,18 +366,33 @@ mod tests {
     }
 
     #[test]
-    fn large_files_are_refused_with_their_size() {
+    fn large_files_and_folders_are_taken() {
         let dir = tempfile::tempdir().unwrap();
-        let big = dir.path().join("big.log");
+        let big = dir.path().join("big.mov");
         let file = std::fs::File::create(&big).unwrap();
         file.set_len(MAX_BYTES + 1).unwrap();
-        match check_path(&big) {
-            ChatAttachResult::Refused { bytes, reason, .. } => {
-                assert_eq!(bytes, Some(MAX_BYTES + 1));
-                assert_eq!(reason, "over 20 MB");
-            }
-            ChatAttachResult::Ready { .. } => panic!("a 20 MB + 1 file was taken"),
-        }
+        assert_eq!(ready(check_path(&big)).bytes, MAX_BYTES + 1);
+        assert_eq!(ready(check_path(dir.path())).bytes, 0);
+    }
+
+    #[test]
+    fn a_kept_file_or_folder_is_copied_under_the_session() {
+        let src = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let file = src.path().join("clip.mov");
+        std::fs::write(&file, b"frames").unwrap();
+        let folder = src.path().join("build");
+        std::fs::create_dir_all(folder.join("sub")).unwrap();
+        std::fs::write(folder.join("sub").join("a.txt"), b"a").unwrap();
+        let dir = session_dir(state.path(), "7");
+        let copy = keep_for_session(&dir, &file).unwrap();
+        assert_eq!(copy, dir.join("clip.mov"));
+        assert_eq!(std::fs::read(&copy).unwrap(), b"frames");
+        assert_eq!(keep_for_session(&dir, &file).unwrap(), dir.join("clip.mov-2"));
+        let tree = keep_for_session(&dir, &folder).unwrap();
+        assert_eq!(std::fs::read(tree.join("sub").join("a.txt")).unwrap(), b"a");
+        assert!(file.exists(), "the original stays");
+        assert!(keep_for_session(&dir, &src.path().join("gone")).is_err());
     }
 
     #[test]

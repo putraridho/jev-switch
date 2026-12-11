@@ -30,6 +30,7 @@ impl Console {
             withdrawn: Vec::new(),
             show_thinking: show_thinking_from_env(),
             thoughts: 0,
+            answered_elsewhere: false,
         };
         Self {
             inner: Arc::new(Mutex::new(inner)),

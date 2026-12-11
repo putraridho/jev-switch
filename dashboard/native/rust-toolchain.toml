@@ -1,0 +1,4 @@
+[toolchain]
+# GPUI 0.3.0 uses library features stabilised after the root workspace's 1.95.0.
+channel = "1.100.1"
+components = ["clippy"]
