@@ -4,6 +4,7 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Flashboard's chat stays smooth while a long session streams.** Each streamed word used to reword every turn of the session and make the list measure every row again, so a reply cost 21 ms a frame in a 20-turn session, 43 ms at 200 turns and 96 ms at 600. Now only the live turn is reworded and only the rows that moved are measured: 12 to 14 ms a frame at any length. `cargo run --release -p flashboard-native --example load -- <turns>` measures it.
 - **Answer a terminal turn's questions from Flashboard.** While jev-code waits on an approval or on the model's questions, it also posts the question in its state folder (`~/.local/state/jev-router/asks/`, private files) so Flashboard's Agents monitor can answer it. You can still answer in the terminal: whichever answer comes first wins, and the terminal says when it came from Flashboard (`✓ allowed · answered in Flashboard`).
 - **Codex turns no longer rely on `-c`, which Codex 0.175.0 deprecated.** jev-code used to pass Codex's reasoning effort, sandbox network access, writable folders (`/add-dir`, `CODEX_GIT_WRITE`) and the orchestration delegate tool as `-c` overrides. Codex 0.175.0 marks `-c` as deprecated and stops a run on any key it doesn't know, so jev-code now sends these settings with the conversation itself when it starts or resumes a Codex thread. Nothing changes in how Codex behaves.
 
