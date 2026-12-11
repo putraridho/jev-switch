@@ -15,10 +15,10 @@ use gpui::{
 };
 use waffle::fluid::Class;
 use waffle::keytext::{hint, is_mac};
-use waffle::text::tracked;
+use waffle::text::{key_hint, tracked};
 use waffle::theme::face;
 use waffle::zoom::Borders;
-use waffle::{px, Mode, Waffle};
+use waffle::{px, Caps, Mode, Waffle};
 
 use super::keys::{AddToMessage, Copy, NewTab, NextTab, Paste, PreviousTab, CONTEXT};
 use crate::application::ports::{Process, Spawn, SpawnError, Spawner};
@@ -445,7 +445,7 @@ impl Dock {
         let hide = if narrow {
             hide.text_size(px(18.0)).child("×")
         } else {
-            hide.child(words::HIDE).child(div().font_family(face::MONO).text_size(px(11.0)).text_color(t.faint).child(SharedString::from(hint(&["Ctrl", "`"], cx))))
+            hide.child(words::HIDE).child(key_hint(&hint(&["Ctrl", "`"], cx), Caps::on(t)))
         };
         div()
             .flex()
@@ -582,7 +582,7 @@ impl Dock {
 
     /// "Add to message ⌘⇧L | Copy ⌘C", beside the selection.
     fn actions(&self, top: f32, t: &Waffle, cx: &mut Context<Self>) -> Div {
-        let key = |keys: &[&str], cx: &App| div().font_family(face::MONO).text_size(px(11.0)).text_color(t.faint).child(SharedString::from(hint(keys, cx)));
+        let key = |keys: &[&str], cx: &App| key_hint(&hint(keys, cx), Caps::on(t));
         let copy_keys: &[&str] = if is_mac(cx) { &["Mod", "C"] } else { &["Ctrl", "Shift", "C"] };
         div()
             .absolute()

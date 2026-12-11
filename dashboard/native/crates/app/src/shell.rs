@@ -16,7 +16,7 @@ use waffle::hit::{focusable_hit_area, Axis};
 use waffle::button::outline_icon_button;
 use waffle::icon::Icon;
 use waffle::text::{key_hint, serif, tracked};
-use waffle::{root_font, Mode, Waffle};
+use waffle::{root_font, Caps, KeyTone, Mode, Waffle};
 
 use crate::nav::{legend_words, waiting_words, Freshness, HeaderLayout, Legend, Nav, Page, Section, Waiting};
 
@@ -260,7 +260,7 @@ impl Shell {
                 .cursor_pointer()
                 .child("◆")
                 .child(waiting_words(waiting, layout.waiting))
-                .when(layout.waiting == Waiting::Full, |line| line.children(next_hint.map(|hint| key_hint(&hint, t.faint))))
+                .when(layout.waiting == Waiting::Full, |line| line.children(next_hint.map(|hint| key_hint(&hint, Caps::on(t).tone(KeyTone::Decide)))))
                 .on_click(cx.listener(|this, _, window, cx| this.next_waiting(window, cx)))
         });
         let legend = match layout.legend {

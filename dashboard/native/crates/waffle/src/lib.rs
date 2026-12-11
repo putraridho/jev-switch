@@ -16,6 +16,7 @@ pub mod fonts;
 pub mod geometry;
 pub mod hatch;
 pub mod hit;
+pub mod keycap;
 pub mod icon;
 pub mod keytext;
 pub mod menu;
@@ -32,7 +33,8 @@ pub mod theme;
 pub mod toast;
 pub mod zoom;
 
-pub use theme::{face, root_font, Mode, Waffle};
+pub use keycap::Caps;
+pub use theme::{face, root_font, KeyTone, Mode, Waffle};
 pub use zoom::{hairline, Borders, px, set_zoom, unzoomed, viewport, zoom};
 
 /// A key binding with the platform's command key: `secondary!("f")` is `cmd-f` on macOS and

@@ -8,7 +8,8 @@ use crate::zoom::px;
 use crate::focus::{focusable, Ring, Tints};
 use crate::icon::Icon;
 use crate::text::button_hint;
-use crate::theme::Waffle;
+use crate::keycap::Caps;
+use crate::theme::{KeyTone, Waffle};
 
 /// How a button is drawn.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -102,7 +103,7 @@ pub fn disabled_button(id: impl Into<SharedString>, icon: Option<Icon>, label: &
             _ => t.rule,
         },
         text: t.faint,
-        hint: t.faint,
+        hint: Caps::on(t).tone(KeyTone::Dim),
     };
     frame(id, icon, label, None, look, paint)
 }
@@ -113,21 +114,25 @@ struct Paint {
     fill: Option<Hsla>,
     border: Hsla,
     text: Hsla,
-    hint: Hsla,
+    hint: Caps,
 }
 
 impl Paint {
     fn of(look: Look, t: &Waffle) -> Self {
-        let (fill, border, text, hint) = match look {
-            Look::Default => (Some(t.paper), t.rule, t.ink, t.faint),
-            Look::Primary => (Some(t.ink), t.ink, t.paper, t.on_ink_muted),
-            Look::CardPrimary => (Some(t.paper), t.paper, t.ink, t.faint),
-            Look::CardDefault => (None, t.on_ink_muted, t.paper, t.on_ink_muted),
-            Look::Outline => (None, t.faint, t.ink, t.faint),
-            Look::Text => (None, gpui::transparent_black(), t.ink, t.faint),
-            Look::Danger => (None, t.alert, t.alert, t.alert),
-            Look::DangerFill => (Some(t.alert), t.alert, gpui::white(), gpui::white()),
+        let (fill, border, text) = match look {
+            Look::Default => (Some(t.paper), t.rule, t.ink),
+            Look::Primary => (Some(t.ink), t.ink, t.paper),
+            Look::CardPrimary => (Some(t.paper), t.paper, t.ink),
+            Look::CardDefault => (None, t.on_ink_muted, t.paper),
+            Look::Outline => (None, t.faint, t.ink),
+            Look::Text => (None, gpui::transparent_black(), t.ink),
+            Look::Danger => (None, t.alert, t.alert),
+            Look::DangerFill => (Some(t.alert), t.alert, gpui::white()),
         };
+        // A key sits on the button's own fill, else on what is under the button: the ink card
+        // for the card's buttons, the page for the rest.
+        let under = if look == Look::CardDefault { t.ink } else { t.paper };
+        let hint = Caps::over(fill.unwrap_or(under));
         Self { fill, border, text, hint }
     }
 }

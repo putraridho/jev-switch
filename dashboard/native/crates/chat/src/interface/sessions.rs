@@ -20,9 +20,9 @@ use waffle::zoom::Borders;
 use waffle::px;
 use waffle::button::{button, Look};
 use waffle::field::{FieldEvent, TextField};
-use waffle::text::{serif, tracked};
+use waffle::text::{key_hint, serif, tracked};
 use waffle::theme::face;
-use waffle::{Mode, Waffle};
+use waffle::{Caps, Mode, Waffle};
 
 use crate::domain::sessions::{
     expand_tilde, parse_tag, tilde, Day, FolderLister, FolderPicker, Group, ListView, Query, RowAction, Session, TagError,
@@ -46,11 +46,6 @@ const SKELETON: [f32; 6] = [0.8, 0.6, 0.9, 0.5, 0.7, 0.65];
 /// The keys the live keymap gives `action` ("Ctrl P", "⌘P"), empty when it has none.
 fn command_hint(cx: &App, action: &str) -> SharedString {
     command::hint(cx, action).unwrap_or_default()
-}
-
-/// A key hint in the design's buttons and fields: DM Sans 11, regular.
-fn hint(text: SharedString, color: gpui::Hsla) -> Div {
-    div().flex_none().text_size(px(11.0)).font_weight(FontWeight::NORMAL).text_color(color).child(text)
 }
 
 /// The search glyph: a 9 px ring and its handle at 45°, 1.5 px strokes, in a 14 px box.
@@ -439,7 +434,7 @@ impl SessionsPanel {
         let empty = field.read(cx).text().is_empty();
         field.update(cx, |f, _| f.set_mode(Some(t.mode)));
         let end = if empty {
-            hint(command_hint(cx, command::catalog::id::GO_TO), t.faint).into_any_element()
+            key_hint(&command_hint(cx, command::catalog::id::GO_TO), Caps::on(t)).into_any_element()
         } else {
             div()
                 .id("sessions-search-clear")
@@ -718,7 +713,7 @@ impl SessionsPanel {
         let new = button("sessions-new", "New", None, Look::Outline, t)
             .h(px(28.0))
             .px(px(12.0))
-            .child(hint(command_hint(cx, command::catalog::id::NEW_SESSION), t.faint))
+            .child(key_hint(&command_hint(cx, command::catalog::id::NEW_SESSION), Caps::on(t)))
             .on_click(emit(SessionsEvent::New, cx));
         div()
             .flex()
@@ -749,7 +744,7 @@ impl SessionsPanel {
 
     fn drawer(&self, width: f32, window: &Window, t: &Waffle, cx: &mut Context<Self>) -> Stateful<Div> {
         let new = button("sessions-new", "New session", None, Look::Primary, t)
-            .child(hint(command_hint(cx, command::catalog::id::NEW_SESSION), t.on_ink_muted))
+            .child(key_hint(&command_hint(cx, command::catalog::id::NEW_SESSION), Caps::over(t.ink)))
             .w_full()
             .h(px(36.0))
             .justify_center()
