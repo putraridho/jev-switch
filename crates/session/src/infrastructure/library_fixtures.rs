@@ -23,7 +23,7 @@ pub fn temp(name: &str) -> PathBuf {
 
 /// One finished turn.
 pub fn turn(p: ProviderId, prompt: &str, reply: &str, tools: &[&str]) -> TurnRecord {
-    TurnRecord { prompt: prompt.into(), provider: p, model: "m".into(), reply: reply.into(), tools: tools.iter().map(|s| s.to_string()).collect(), ok: true }
+    TurnRecord { prompt: prompt.into(), provider: p, model: "m".into(), reply: reply.into(), tools: tools.iter().map(|s| s.to_string()).collect(), ok: true, shown: Default::default() }
 }
 
 /// Save a session of `turns` for `project`, `at_days_ago` days before [`NOW`].

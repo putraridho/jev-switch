@@ -625,6 +625,8 @@ mod tests {
             status,
             usage: None,
             attachments: Vec::new(),
+            at_ms: None,
+            took_ms: None,
         };
         st.messages.push(reply("All done.\n\nCommit and release as 1.41.0?", ChatTurnStatus::Answered));
         let mut clocks = ChatClocks::default();

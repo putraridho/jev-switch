@@ -25,6 +25,7 @@ fn turn(i: usize) -> TurnRecord {
         reply: format!("reply {i}: {}", "The lexer splits tokens on whitespace. ".repeat(50)),
         tools: (0..4).map(|t| format!("Edit src/file_{i}_{t}.rs")).collect(),
         ok: true,
+        shown: Default::default(),
     }
 }
 

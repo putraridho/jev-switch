@@ -772,6 +772,8 @@ impl ChatServiceHandle {
                 status: ChatTurnStatus::Answered,
                 usage: None,
                 attachments: attached,
+                at_ms: None,
+                took_ms: None,
             });
         }
         self.emit_full_state();
@@ -866,6 +868,8 @@ impl ChatServiceHandle {
                     status: summary.status,
                     usage: summary.usage,
                     attachments: Vec::new(),
+                    at_ms: None,
+                    took_ms: None,
                 });
                 service.maybe_request_title(&chat, &st);
             }

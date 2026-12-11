@@ -12,6 +12,20 @@ pub struct TurnRecord {
     /// `Event::Tool` summaries seen during the turn, in order.
     pub tools: Vec<String>,
     pub ok: bool,
+    /// When it was asked, how long it took and how it was routed, to show it again as it was.
+    pub shown: TurnShown,
+}
+
+/// What a reopened session shows about a turn besides its words. Zero and empty where the
+/// turn was saved before these were kept, or was never timed (an imported session).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TurnShown {
+    /// When the prompt was sent, in ms since 1970.
+    pub asked_ms: u64,
+    /// How long the turn ran, in ms.
+    pub took_ms: u64,
+    /// The route line, e.g. `task: explain (0.91) → claude sonnet-5-5; first turn`.
+    pub route: String,
 }
 
 /// What files put back from outside (an editor checkpoint) say in the next catch-up.

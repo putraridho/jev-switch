@@ -25,8 +25,9 @@ use crate::domain::transcript::{
 /// The longest thought the "Thinking" line quotes.
 const THOUGHT_CHARS: usize = 140;
 
-/// When messages were first seen and how long turns took: the service stamps neither, so
-/// the adapter notes them as the state changes.
+/// When messages were sent and how long turns took. A message from a saved session carries
+/// both; a live one carries neither, so the adapter notes when it first saw it and how long
+/// the service was busy.
 #[derive(Debug, Default)]
 pub struct Stamps {
     seen: HashMap<u64, ClockTime>,
@@ -36,16 +37,22 @@ pub struct Stamps {
 }
 
 impl Stamps {
-    /// Notes `state` as seen at `at` on the clock and `now` on the monotonic one.
-    pub fn observe(&mut self, state: &ChatSessionState, at: ClockTime, now: Instant) {
+    /// Notes `state` as seen at `at` on the clock and `now` on the monotonic one; `saved`
+    /// reads a message's own time (milliseconds since the epoch) on the clock.
+    pub fn observe(&mut self, state: &ChatSessionState, at: ClockTime, saved: &dyn Fn(u64) -> ClockTime, now: Instant) {
         if state.busy && !self.busy {
             self.started = Some(now);
         }
         self.busy = state.busy;
         for message in &state.messages {
-            if self.seen.insert(message.id, at).is_none() && message.role == ChatRole::Assistant {
-                if let Some(started) = self.started.take() {
-                    self.took.insert(message.id, now.saturating_duration_since(started));
+            if self.seen.contains_key(&message.id) {
+                continue;
+            }
+            self.seen.insert(message.id, message.at_ms.map_or(at, saved));
+            if message.role == ChatRole::Assistant {
+                let live = self.started.take().map(|started| now.saturating_duration_since(started));
+                if let Some(took) = message.took_ms.map(Duration::from_millis).or(live) {
+                    self.took.insert(message.id, took);
                 }
             }
         }
@@ -322,6 +329,8 @@ mod tests {
             status: ChatTurnStatus::Answered,
             usage: None,
             attachments: Vec::new(),
+            at_ms: None,
+            took_ms: None,
         }
     }
 
@@ -347,7 +356,7 @@ mod tests {
     fn build(state: &ChatSessionState) -> Snapshot {
         let mut stamps = Stamps::default();
         let now = Instant::now();
-        stamps.observe(state, ClockTime::new(14, 18).unwrap_or_default(), now);
+        stamps.observe(state, ClockTime::new(14, 18).unwrap_or_default(), &|_| ClockTime::default(), now);
         snapshot(state, &stamps, now, Some("/home/r"))
     }
 
@@ -457,16 +466,37 @@ mod tests {
     }
 
     #[test]
+    fn a_reopened_session_keeps_when_each_message_was_sent_and_how_long_it_took() {
+        let mut ask = user(1, "go");
+        ask.at_ms = Some(1_000);
+        let mut reply = assistant(2, "ok", ChatTurnStatus::Answered);
+        reply.at_ms = Some(61_000);
+        reply.took_ms = Some(2_000);
+        let s = state(vec![ask, reply]);
+        let mut stamps = Stamps::default();
+        let now = Instant::now();
+        let saved = |ms: u64| ClockTime::new(9, u8::try_from(ms / 60_000).unwrap_or(0)).unwrap_or_default();
+        stamps.observe(&s, ClockTime::new(14, 18).unwrap_or_default(), &saved, now);
+        let built = snapshot(&s, &stamps, now, None);
+        let turn = &built.transcript.turns()[0];
+        assert_eq!(turn.ask.at, ClockTime::new(9, 0).unwrap_or_default());
+        let reply = turn.reply.as_ref().expect("a reply");
+        assert_eq!(reply.at, ClockTime::new(9, 1).unwrap_or_default());
+        assert!(matches!(reply.state, ReplyState::Done(Outcome::Answered { worked, .. }) if worked == Duration::from_secs(2)));
+        assert_eq!(built.transcript.head().started, Some(ClockTime::new(9, 0).unwrap_or_default()));
+    }
+
+    #[test]
     fn how_long_a_turn_took_is_what_the_adapter_saw() {
         let mut stamps = Stamps::default();
         let t0 = Instant::now();
         let mut s = state(vec![user(1, "go")]);
         s.busy = true;
-        stamps.observe(&s, ClockTime::default(), t0);
+        stamps.observe(&s, ClockTime::default(), &|_| ClockTime::default(), t0);
         assert_eq!(stamps.elapsed(t0 + Duration::from_secs(5)), Duration::from_secs(5));
         s.busy = false;
         s.messages.push(assistant(2, "ok", ChatTurnStatus::Answered));
-        stamps.observe(&s, ClockTime::default(), t0 + Duration::from_secs(42));
+        stamps.observe(&s, ClockTime::default(), &|_| ClockTime::default(), t0 + Duration::from_secs(42));
         let built = snapshot(&s, &stamps, t0 + Duration::from_secs(43), None);
         let reply = built.transcript.turns()[0].reply.as_ref().expect("a reply");
         assert!(matches!(reply.state, ReplyState::Done(Outcome::Answered { worked, .. }) if worked == Duration::from_secs(42)));

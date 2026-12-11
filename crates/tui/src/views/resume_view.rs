@@ -317,7 +317,7 @@ mod tests {
     }
 
     fn turn(prompt: &str, reply: &str) -> TurnRecord {
-        TurnRecord { prompt: prompt.into(), provider: ProviderId::Codex, model: "gpt".into(), reply: reply.into(), tools: vec![], ok: true }
+        TurnRecord { prompt: prompt.into(), provider: ProviderId::Codex, model: "gpt".into(), reply: reply.into(), tools: vec![], ok: true, shown: Default::default() }
     }
 
     fn view() -> ResumeView {

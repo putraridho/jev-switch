@@ -253,6 +253,7 @@ mod tests {
             reply: reply.into(),
             tools: tools.iter().map(|t| t.to_string()).collect(),
             ok,
+            shown: Default::default(),
         }
     }
 
@@ -472,7 +473,7 @@ mod full_text_tests {
     fn the_pointer_goes_before_the_new_prompt_and_the_transcript_is_whole() {
         let text = with_full_text("header\ngit status:\n(no changes)\n\nNow the user says:\n", ".jev/handoff/codex.md");
         assert!(text.ends_with("read it when the summary above leaves out something you need.\n\nNow the user says:\n"), "{text}");
-        let rec = TurnRecord { prompt: "do it".into(), provider: ProviderId::Claude, model: "m".into(), reply: "x".repeat(5000), tools: vec!["Bash cargo test".into()], ok: true };
+        let rec = TurnRecord { prompt: "do it".into(), provider: ProviderId::Claude, model: "m".into(), reply: "x".repeat(5000), tools: vec!["Bash cargo test".into()], ok: true, shown: Default::default() };
         let full = full_transcript(&[rec]);
         assert!(full.contains("## Turn 1 of 1: claude/m, ok") && full.contains(&"x".repeat(5000)) && full.contains("- Bash cargo test"));
     }

@@ -223,7 +223,7 @@ mod tests {
     fn a_resumed_transcript_is_the_conversation_but_costs_nothing_in_this_run() {
         use crate::domain::turn_record::{TurnRecord as Saved, INTERRUPTED_NOTE, UNDO_NOTE};
         use jev_shared::ProviderId;
-        let saved = |prompt: &str, reply: &str, ok: bool| Saved { prompt: prompt.into(), provider: ProviderId::Claude, model: "sonnet".into(), reply: reply.into(), tools: vec!["Edit a.rs".into()], ok };
+        let saved = |prompt: &str, reply: &str, ok: bool| Saved { prompt: prompt.into(), provider: ProviderId::Claude, model: "sonnet".into(), reply: reply.into(), tools: vec!["Edit a.rs".into()], ok, shown: Default::default() };
         let mut log = SessionLog::resumed(&[saved("first", "the answer", true), saved("/undo", UNDO_NOTE, false), saved("second", INTERRUPTED_NOTE, false)]);
         assert_eq!(log.turns().len(), 2, "the undo note is not a turn");
         assert_eq!((log.turns()[0].status, log.turns()[0].model.as_str(), log.turns()[0].tool_calls), (TurnStatus::Answered, "claude · sonnet", 1));

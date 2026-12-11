@@ -9,7 +9,7 @@ use jev_session::domain::turn_status::TurnStatus;
 use jev_catalog::domain::model_table as catalog;
 use jev_routing::domain::cache_facts::CacheKey;
 use jev_routing::domain::warm_cache::WarmCache;
-use jev_session::domain::turn_record::TurnRecord;
+use jev_session::domain::turn_record::{TurnRecord, TurnShown};
 use jev_routing::domain::decide as routing;
 use jev_routing::domain::decide::NoRoute;
 use crate::application::ports::Ui;
@@ -34,6 +34,7 @@ impl Engine {
         }
         let sent_chars = self.sessions.context_chars() + prompt.chars().count();
         let had_it_all = self.sessions.missed_turns(spec.provider) == 0;
+        let shown = self.shown(&chosen.facts.reason);
         self.sessions.record(TurnRecord {
             prompt: prompt.to_string(),
             provider: spec.provider,
@@ -41,6 +42,7 @@ impl Engine {
             reply: out.text.clone(),
             tools,
             ok: true,
+            shown,
         });
         self.routing = chosen.state;
         routing::record_turn(&mut self.routing, spec);
@@ -131,6 +133,7 @@ impl Engine {
 
     /// Remember a turn that got no answer, so a later catch-up says it was asked.
     pub(super) fn record_failed(&mut self, prompt: &str, attempt: &Attempt, err: &TurnError) {
+        let shown = self.shown(&attempt.chosen.facts.reason);
         self.sessions.record_failed(TurnRecord {
             prompt: prompt.to_string(),
             provider: attempt.chosen.spec.provider,
@@ -138,7 +141,15 @@ impl Engine {
             reply: format!("(no answer: {})", err.message),
             tools: attempt.tools.clone(),
             ok: false,
+            shown,
         });
+    }
+
+    /// When the turn in progress was asked, how long it has run and the route it took.
+    fn shown(&self, route: &str) -> TurnShown {
+        let now = (self.now)();
+        let asked_ms = self.turn_asked_ms.unwrap_or(now);
+        TurnShown { asked_ms, took_ms: now.saturating_sub(asked_ms), route: route.to_string() }
     }
 
     /// Append this attempt's row to the turn log, when there is one.

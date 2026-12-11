@@ -69,6 +69,17 @@ async fn a_session_is_saved_after_every_turn_and_resumed_by_a_new_engine() {
 }
 
 #[tokio::test]
+async fn a_saved_turn_keeps_when_it_was_asked_and_its_route_line() {
+    let (repo, state) = (Repo::new("persist-shown", false), StateDir::new("persist-shown"));
+    session_of(&repo, &state, &["first request"], NOW + 60_000).await;
+    let mut again = persisting(&repo, &state, &[Claude]);
+    again.engine.resume().unwrap();
+    let shown = &again.engine.sessions.log()[0].shown;
+    assert_eq!(shown.asked_ms, NOW + 60_000);
+    assert!(!shown.route.is_empty(), "the route line is kept for the reopened turn");
+}
+
+#[tokio::test]
 async fn cancelled_turns_are_saved_too() {
     let (repo, state) = (Repo::new("persist-cancel", false), StateDir::new("persist-cancel"));
     let mut r = persisting(&repo, &state, &[Claude]);
@@ -202,7 +213,7 @@ fn old_file(repo: &Repo, path: &Path, prompts: &[&str]) {
     use jev_session::domain::turn_record::TurnRecord;
     let mut sessions = Sessions::new();
     for p in prompts {
-        sessions.record(TurnRecord { prompt: (*p).into(), provider: Claude, model: "m".into(), reply: "ok".into(), tools: vec![], ok: true });
+        sessions.record(TurnRecord { prompt: (*p).into(), provider: Claude, model: "m".into(), reply: "ok".into(), tools: vec![], ok: true, shown: Default::default() });
     }
     let saved = SavedSession { project: session_file::project_key(&repo.0), saved_ms: NOW, sessions, current: None };
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();

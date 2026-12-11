@@ -618,6 +618,7 @@ mod tests {
             reply: reply.into(),
             tools,
             ok: true,
+            shown: Default::default(),
         });
         SavedSession { project: project.into(), saved_ms: at, sessions, current: None }
     }

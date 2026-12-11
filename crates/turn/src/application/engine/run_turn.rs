@@ -24,6 +24,7 @@ impl Engine {
     /// everything it started) are dropped at once, and the report says
     /// [`TurnStatus::Cancelled`].
     pub async fn run_cancellable(&mut self, prompt: &str, ui: &mut dyn Ui, cancel: &Cancel) -> TurnReport {
+        self.turn_asked_ms = Some((self.now)());
         let judged = tokio::select! {
             j = self.judge(prompt, ui) => j,
             _ = cancel.cancelled() => {
@@ -83,6 +84,7 @@ impl Engine {
             ui.note(&format!("[route] {ignored}"));
         }
         let mut before: Option<Snapshot> = None;
+        self.turn_asked_ms.get_or_insert_with(|| (self.now)());
         self.turn_activity = TurnActivity::default();
         self.quality.begin_turn();
         let sent = self.with_check_context(prompt);
@@ -98,6 +100,7 @@ impl Engine {
             self.save_quietly();
         }
         self.settle_asks();
+        self.turn_asked_ms = None;
         report
     }
 

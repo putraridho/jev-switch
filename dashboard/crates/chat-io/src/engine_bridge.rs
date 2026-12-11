@@ -245,7 +245,7 @@ fn to_entry(c: engine::SavedChat, current: Option<&Path>) -> ChatHistoryEntry {
         current: current.is_some_and(|p| p == c.path),
         path: c.path.to_string_lossy().into_owned(),
         project: c.project.to_string_lossy().into_owned(),
-        title: c.title,
+        title: crate::attachments::typed_title(&c.title),
         saved_ms: c.saved_ms,
         turns: u32::try_from(c.turns).unwrap_or(u32::MAX),
         providers: c.providers.into_iter().map(to_provider_key).collect(),
@@ -323,14 +323,24 @@ pub fn resume_session(eng: &mut EngineHandle, path: &Path) -> Result<(), Command
 }
 
 /// The open session's turns as transcript entries, numbered by `next_id`.
-pub fn transcript(eng: &EngineHandle, mut next_id: impl FnMut() -> u64) -> Vec<ChatMessage> {
+pub fn transcript(eng: &EngineHandle, next_id: impl FnMut() -> u64) -> Vec<ChatMessage> {
+    turn_messages(engine::saved_turns(eng), next_id)
+}
+
+/// Saved turns as the messages they were shown as: each keeps the time it was sent, how long
+/// it took and its route line when the save has them, and a user message shows what was
+/// typed and attached, not the file list the model was given to read.
+fn turn_messages(turns: Vec<engine::SavedTurn>, mut next_id: impl FnMut() -> u64) -> Vec<ChatMessage> {
     let mut out = Vec::new();
-    for turn in engine::saved_turns(eng) {
-        if !turn.prompt.trim().is_empty() {
+    for turn in turns {
+        let shown = turn.shown;
+        let at_ms = (shown.asked_ms > 0).then_some(shown.asked_ms);
+        let (typed, attachments) = crate::attachments::typed(turn.prompt.trim());
+        if !typed.is_empty() || !attachments.is_empty() {
             out.push(ChatMessage {
                 id: next_id(),
                 role: ChatRole::User,
-                content: turn.prompt.trim().to_owned(),
+                content: typed,
                 provider: None,
                 model: None,
                 route_reason: None,
@@ -339,7 +349,9 @@ pub fn transcript(eng: &EngineHandle, mut next_id: impl FnMut() -> u64) -> Vec<C
                 changed_files: Vec::new(),
                 status: ChatTurnStatus::Answered,
                 usage: None,
-                attachments: Vec::new(),
+                attachments,
+                at_ms,
+                took_ms: None,
             });
         }
         out.push(ChatMessage {
@@ -348,7 +360,7 @@ pub fn transcript(eng: &EngineHandle, mut next_id: impl FnMut() -> u64) -> Vec<C
             content: turn.reply,
             provider: Some(to_provider_key(turn.provider)),
             model: (!turn.model.is_empty()).then_some(turn.model),
-            route_reason: None,
+            route_reason: (!shown.route.is_empty()).then_some(shown.route),
             tool_calls: turn
                 .tools
                 .into_iter()
@@ -368,6 +380,8 @@ pub fn transcript(eng: &EngineHandle, mut next_id: impl FnMut() -> u64) -> Vec<C
             },
             usage: None,
             attachments: Vec::new(),
+            at_ms,
+            took_ms: at_ms.map(|_| shown.took_ms),
         });
     }
     out
@@ -998,5 +1012,42 @@ mod tests {
             })
             .collect();
         assert_eq!(streamed, "Let me check the format:\n\nIt builds.\n\nDone.");
+    }
+
+    fn saved(prompt: &str, shown: engine::TurnShown) -> engine::SavedTurn {
+        engine::SavedTurn {
+            prompt: prompt.into(),
+            provider: engine::ProviderId::Claude,
+            model: "sonnet".into(),
+            reply: "Done.".into(),
+            tools: Vec::new(),
+            ok: true,
+            shown,
+        }
+    }
+
+    #[test]
+    fn a_reopened_turn_keeps_its_time_how_long_it_took_and_its_route() {
+        let shown = engine::TurnShown { asked_ms: 1_700_000_000_000, took_ms: 2_000, route: "Sonnet · code edit".into() };
+        let mut n = 0;
+        let msgs = turn_messages(vec![saved("fix it", shown)], || {
+            n += 1;
+            n
+        });
+        assert_eq!(msgs[0].at_ms, Some(1_700_000_000_000));
+        assert_eq!(msgs[1].at_ms, Some(1_700_000_000_000));
+        assert_eq!(msgs[1].took_ms, Some(2_000));
+        assert_eq!(msgs[1].route_reason.as_deref(), Some("Sonnet · code edit"));
+        let old = turn_messages(vec![saved("fix it", engine::TurnShown::default())], || 1);
+        assert_eq!((old[0].at_ms, old[1].took_ms, old[1].route_reason.clone()), (None, None, None));
+    }
+
+    #[test]
+    fn a_reopened_message_shows_what_was_typed_not_the_files_the_model_was_given() {
+        let prompt = "look at @app.js\n\nAttached files (read them at these paths):\n- /tmp/w/src/app.js";
+        let msgs = turn_messages(vec![saved(prompt, engine::TurnShown::default())], || 1);
+        assert_eq!(msgs[0].content, "look at @app.js");
+        assert_eq!(msgs[0].attachments.len(), 1);
+        assert_eq!(msgs[0].attachments[0].path, "/tmp/w/src/app.js");
     }
 }
