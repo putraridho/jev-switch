@@ -1,8 +1,10 @@
 //! Flashboard release updater: checks GitHub for `flashboard-v*` releases, verifies SHA-256
 //! checksums, and installs the update. How depends on how this copy was installed
-//! ([`InstallKind`]): a copy from the Linux tarball or an AppImage replaces its own file; a copy
-//! a package manager or installer owns (`.deb`, `.rpm`, `.dmg`, `.exe`) gets the verified new
-//! package saved to the Downloads folder. On macOS a file Flashboard downloads itself isn't
+//! ([`InstallKind`]): a copy from the Linux tarball or an AppImage replaces its own file; a macOS
+//! `Flashboard.app` replaces its own bundle with the release's `.app.tar.gz`; a copy a package
+//! manager or installer owns (`.deb`, `.rpm`, `.exe`, or a macOS binary outside an app bundle)
+//! gets the verified new package saved to the Downloads folder. On macOS a file Flashboard
+//! downloads itself isn't
 //! marked as from the internet (the app isn't sandboxed and doesn't set
 //! `LSFileQuarantineEnabled`), so the update opens without Gatekeeper's "could not verify" prompt
 //! even though the app isn't notarized; keep it that way.
@@ -56,27 +58,53 @@ pub enum InstallKind {
     Archive,
     /// A Linux AppImage: the AppImage file is replaced in place.
     AppImage,
+    /// A macOS `Flashboard.app` (from the `.dmg` or `install-flashboard.sh`): the whole bundle
+    /// is replaced in place from the release's `.app.tar.gz`.
+    MacApp,
     /// The Debian/Ubuntu package: the new `.deb` is saved for the person to install.
     Deb,
     /// The Fedora/RHEL package: the new `.rpm` is saved for the person to install.
     Rpm,
-    /// The macOS disk image or the Windows installer: the new one is saved to run.
+    /// The Windows installer, or a macOS binary that is not inside an app bundle: the new
+    /// installer (`.exe`, `.dmg`) is saved to run.
     Installer,
 }
 
 /// The package Tauri's `.deb` registers with dpkg (the lower-cased product name).
 const DPKG_RECORD: &str = "/var/lib/dpkg/info/flashboard.list";
 
-/// Decides the [`InstallKind`] from what the running process can see: whether it is Linux, the
-/// `APPIMAGE` path an AppImage runtime sets, the running binary, and whether dpkg knows the
-/// Flashboard package. Pure over its inputs so every platform's rule is tested everywhere.
+/// The names Flashboard's executable has in a release, newest first: in the Linux tarball and in
+/// `Flashboard.app/Contents/MacOS/`. The native app's binary is `flashboard`; releases before it
+/// shipped `jev-dashboard`.
+const MAIN_BINARIES: [&str; 2] = ["flashboard", "jev-dashboard"];
+
+/// The bundle at the top of a macOS `.app.tar.gz` (`release-flashboard.yml` packs it).
+const APP_IN_ARCHIVE: &str = "Flashboard.app";
+
+/// The `.app` bundle the running binary `exe` sits in (`<bundle>.app/Contents/MacOS/<exe>`),
+/// or `None` when it is not inside one (a binary run from a build folder).
+pub fn app_bundle(exe: &Path) -> Option<&Path> {
+    let macos = exe.parent().filter(|d| d.file_name().is_some_and(|n| n == "MacOS"))?;
+    let contents = macos.parent().filter(|d| d.file_name().is_some_and(|n| n == "Contents"))?;
+    contents
+        .parent()
+        .filter(|b| b.extension().is_some_and(|e| e == "app"))
+}
+
+/// Decides the [`InstallKind`] from what the running process can see: the operating system
+/// (`std::env::consts::OS`), the `APPIMAGE` path an AppImage runtime sets, the running binary,
+/// and whether dpkg knows the Flashboard package. Pure over its inputs so every platform's rule
+/// is tested everywhere.
 pub fn install_kind(
-    linux: bool,
+    os: &str,
     appimage: Option<&Path>,
     exe: &Path,
     dpkg_owned: bool,
 ) -> InstallKind {
-    if !linux {
+    if os == "macos" && app_bundle(exe).is_some() {
+        return InstallKind::MacApp;
+    }
+    if os != "linux" {
         return InstallKind::Installer;
     }
     if appimage.is_some() {
@@ -97,7 +125,7 @@ pub fn current_install_kind() -> InstallKind {
     let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
     let exe = std::env::current_exe().unwrap_or_default();
     install_kind(
-        cfg!(target_os = "linux"),
+        std::env::consts::OS,
         appimage.as_deref(),
         &exe,
         Path::new(DPKG_RECORD).exists(),
@@ -164,12 +192,23 @@ fn expected_asset_name(
             InstallKind::AppImage => Some(format!("Flashboard_{v}_{appimage}.AppImage")),
             InstallKind::Deb => Some(format!("Flashboard_{v}_{deb}.deb")),
             InstallKind::Rpm => Some(format!("Flashboard-{v}-1.{rpm}.rpm")),
-            InstallKind::Installer => None,
+            InstallKind::MacApp | InstallKind::Installer => None,
+        };
+    }
+    // The architecture word Tauri's bundler puts in macOS file names.
+    let mac = match platform {
+        "macos-aarch64" => Some("aarch64"),
+        "macos-x86_64" => Some("x64"),
+        _ => None,
+    };
+    if let Some(arch) = mac {
+        return match kind {
+            InstallKind::MacApp => Some(format!("Flashboard_{v}_{arch}.app.tar.gz")),
+            InstallKind::Installer => Some(format!("Flashboard_{v}_{arch}.dmg")),
+            _ => None,
         };
     }
     match platform {
-        "macos-aarch64" => Some(format!("Flashboard_{v}_aarch64.dmg")),
-        "macos-x86_64" => Some(format!("Flashboard_{v}_x64.dmg")),
         "windows-x86_64" => Some(format!("Flashboard_{v}_x64-setup.exe")),
         "windows-i686" => Some(format!("Flashboard_{v}_x86-setup.exe")),
         _ => None,
@@ -302,38 +341,209 @@ pub fn verify_sha256(bytes: &[u8], sha256_file: &[u8]) -> bool {
     actual.eq_ignore_ascii_case(expected)
 }
 
-/// Extracts a regular file whose path ends with `/<target_basename>` from a `.tar.gz` archive.
-pub fn extract_tar_gz_file(gz_bytes: &[u8], target_basename: &str) -> Option<Vec<u8>> {
+/// What one archive entry is.
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+enum EntryKind {
+    /// A regular file.
+    File,
+    /// A directory.
+    Dir,
+    /// Anything else (a link, a device): never installed.
+    Other,
+}
+
+/// One entry of a `.tar.gz` archive.
+struct TarEntry {
+    /// The path inside the archive, as written there (`Flashboard.app/Contents/Info.plist`).
+    path: String,
+    kind: EntryKind,
+    /// The Unix permission bits.
+    mode: u32,
+    /// The file's bytes (empty for anything but a file).
+    content: Vec<u8>,
+}
+
+/// Reads a NUL- or space-padded octal header field.
+fn octal_field(field: &[u8]) -> Option<usize> {
+    let text = std::str::from_utf8(field)
+        .ok()?
+        .trim_matches(|c: char| c == '\0' || c.is_ascii_whitespace());
+    if text.is_empty() {
+        return Some(0);
+    }
+    usize::from_str_radix(text, 8).ok()
+}
+
+/// Reads a NUL-terminated header text field.
+fn text_field(field: &[u8]) -> Option<&str> {
+    let end = field.iter().position(|&b| b == 0).unwrap_or(field.len());
+    std::str::from_utf8(field.get(..end)?).ok()
+}
+
+/// Whether a pax extended header only carries details the updater can ignore (times, owners),
+/// not a path or size that would change how the next entry reads.
+fn pax_is_ignorable(records: &[u8]) -> bool {
+    String::from_utf8_lossy(records).lines().all(|line| {
+        let key = line
+            .split_once(' ')
+            .and_then(|(_, rest)| rest.split_once('='))
+            .map_or("", |(key, _)| key);
+        !matches!(key, "path" | "linkpath" | "size")
+    })
+}
+
+/// Reads every entry of a ustar `.tar.gz` archive, in order. `None` for a damaged archive or one
+/// whose GNU long names or pax path records this reader does not follow.
+fn read_tar_gz(gz_bytes: &[u8]) -> Option<Vec<TarEntry>> {
     let mut decoder = GzDecoder::new(gz_bytes);
     let mut header = [0_u8; 512];
-    let suffix = format!("/{target_basename}");
+    let mut entries = Vec::new();
     loop {
-        if decoder.read_exact(&mut header).is_err() {
-            return None;
+        if decoder.read_exact(&mut header).is_err() || header.iter().all(|&b| b == 0) {
+            return Some(entries);
         }
-        if header.iter().all(|&b| b == 0) {
-            return None;
-        }
-        let name_end = header.iter().take(100).position(|&b| b == 0).unwrap_or(100);
-        let name = std::str::from_utf8(header.get(..name_end)?).ok()?;
-        let size_slice = header.get(124..136)?;
-        let size_str = std::str::from_utf8(size_slice)
-            .ok()?
-            .trim_matches(|c: char| c == '\0' || c.is_ascii_whitespace());
-        let size = usize::from_str_radix(size_str, 8).ok()?;
+        let name = text_field(header.get(..100)?)?;
+        let mode = u32::try_from(octal_field(header.get(100..108)?)?).ok()?;
+        let size = octal_field(header.get(124..136)?)?;
+        let typeflag = *header.get(156)?;
+        let ustar = header.get(257..262)? == b"ustar";
+        let prefix = if ustar {
+            text_field(header.get(345..500)?)?
+        } else {
+            ""
+        };
+        let path = if prefix.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{prefix}/{name}")
+        };
+        let mut content = vec![0_u8; size];
+        decoder.read_exact(&mut content).ok()?;
         let pad = (512_usize.saturating_sub(size % 512)) % 512;
-        if name == target_basename || name.ends_with(&suffix) {
-            let mut content = vec![0_u8; size];
-            decoder.read_exact(&mut content).ok()?;
-            return Some(content);
-        }
-        let skip = size.checked_add(pad)?;
         std::io::copy(
-            &mut decoder.by_ref().take(u64::try_from(skip).ok()?),
+            &mut decoder.by_ref().take(u64::try_from(pad).ok()?),
             &mut std::io::sink(),
         )
         .ok()?;
+        let kind = match typeflag {
+            b'0' | 0 | b'7' => EntryKind::File,
+            b'5' => EntryKind::Dir,
+            b'x' | b'g' if pax_is_ignorable(&content) => continue,
+            b'x' | b'g' | b'L' | b'K' => return None,
+            _ => EntryKind::Other,
+        };
+        if kind != EntryKind::File {
+            content.clear();
+        }
+        entries.push(TarEntry {
+            path,
+            kind,
+            mode,
+            content,
+        });
     }
+}
+
+/// Extracts a regular file whose path ends with `/<target_basename>` from a `.tar.gz` archive.
+pub fn extract_tar_gz_file(gz_bytes: &[u8], target_basename: &str) -> Option<Vec<u8>> {
+    let suffix = format!("/{target_basename}");
+    read_tar_gz(gz_bytes)?
+        .into_iter()
+        .find(|e| {
+            e.kind == EntryKind::File && (e.path == target_basename || e.path.ends_with(&suffix))
+        })
+        .map(|e| e.content)
+}
+
+/// `path` from an archive as a path under `dest`, or `None` when it is absolute or climbs out
+/// with `..`.
+fn path_inside(dest: &Path, path: &str) -> Option<PathBuf> {
+    use std::path::Component;
+    let relative = Path::new(path);
+    let mut out = dest.to_path_buf();
+    for component in relative.components() {
+        match component {
+            Component::Normal(part) => out.push(part),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+    Some(out)
+}
+
+/// Unpacks the directories and files of a `.tar.gz` archive into `dest` (which must exist),
+/// keeping each file's permission bits. Fails, leaving `dest` partly filled, on a damaged
+/// archive, a path outside `dest`, or an entry that is not a file or directory (a link could
+/// point anywhere, and a release bundle has none).
+pub fn unpack_tar_gz(gz_bytes: &[u8], dest: &Path) -> Result<(), CommandError> {
+    let entries = read_tar_gz(gz_bytes).ok_or(CommandError::Internal)?;
+    for entry in entries {
+        let target = path_inside(dest, &entry.path).ok_or(CommandError::Internal)?;
+        let written = match entry.kind {
+            EntryKind::Dir => std::fs::create_dir_all(&target),
+            EntryKind::File => write_new_file(&target, &entry.content, entry.mode),
+            EntryKind::Other => return Err(CommandError::Internal),
+        };
+        written.map_err(|_| CommandError::Internal)?;
+    }
+    Ok(())
+}
+
+/// Creates `target` (and its missing parent folders) holding `bytes`, with `mode`'s permission
+/// bits on Unix. Fails if `target` exists.
+fn write_new_file(target: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(mode & 0o777);
+    }
+    #[cfg(not(unix))]
+    let _ = mode;
+    let mut file = opts.open(target)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
+/// Replaces the macOS app bundle at `bundle` with the `Flashboard.app` in a release's
+/// `.app.tar.gz`. The new bundle is unpacked beside the old one and then swapped in, so a failed
+/// download, unpack or swap leaves the old app as it was. The running process keeps its open
+/// files, so this works while Flashboard runs; the next launch starts the new version.
+pub fn replace_app_bundle(bundle: &Path, gz_bytes: &[u8]) -> Result<(), CommandError> {
+    let parent = bundle.parent().ok_or(CommandError::Internal)?;
+    let name = bundle
+        .file_name()
+        .ok_or(CommandError::Internal)?
+        .to_string_lossy()
+        .into_owned();
+    let pid = std::process::id();
+    let staging = parent.join(format!(".{name}.update-{pid}"));
+    let old = parent.join(format!(".{name}.old-{pid}"));
+    let _ = std::fs::remove_dir_all(&staging);
+    let _ = std::fs::remove_dir_all(&old);
+    let swapped = (|| -> Result<(), CommandError> {
+        std::fs::create_dir(&staging).map_err(|_| CommandError::Internal)?;
+        unpack_tar_gz(gz_bytes, &staging)?;
+        let new_app = staging.join(APP_IN_ARCHIVE);
+        let binaries = new_app.join("Contents/MacOS");
+        if !MAIN_BINARIES.iter().any(|name| binaries.join(name).is_file()) {
+            return Err(CommandError::Internal);
+        }
+        std::fs::rename(bundle, &old).map_err(|_| CommandError::Internal)?;
+        if std::fs::rename(&new_app, bundle).is_err() {
+            let _ = std::fs::rename(&old, bundle);
+            return Err(CommandError::Internal);
+        }
+        Ok(())
+    })();
+    let _ = std::fs::remove_dir_all(&staging);
+    let _ = std::fs::remove_dir_all(&old);
+    swapped
 }
 
 /// Atomically replaces `target` with `bytes` (mode `0755` on Unix).
@@ -366,16 +576,22 @@ fn replace_executable(target: &Path, bytes: &[u8]) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// The names the Flashboard binary has in a release archive, newest first.
-const ARCHIVE_BINARIES: [&str; 2] = ["flashboard", "jev-dashboard"];
+/// Where an installed update went.
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub enum Placement {
+    /// The running copy (binary, AppImage or macOS app bundle) at this path was replaced; the
+    /// next launch runs the new version.
+    Replaced(PathBuf),
+    /// The verified installer or package was saved at this path for the person to run.
+    Saved(PathBuf),
+}
 
 /// Downloads, SHA-256 verifies, and installs the newest Flashboard release.
-/// Returns `(UpdateResult, Option<PathBuf>)` where the optional path is the saved installer on
-/// macOS/Windows.
+/// Returns the [`UpdateResult`] and, when something was installed, where it went.
 pub async fn install_update(
     http: &HttpClient,
     release: &ReleaseAsset,
-) -> Result<(UpdateResult, Option<PathBuf>), CommandError> {
+) -> Result<(UpdateResult, Option<Placement>), CommandError> {
     if !release.available {
         return Ok((
             UpdateResult {
@@ -415,22 +631,26 @@ pub async fn install_update(
     };
     match current_install_kind() {
         InstallKind::Archive => {
-            // The archive holds Flashboard's one binary: `flashboard` (native) or, in
-            // releases before the native app, `jev-dashboard`.
-            let binary = ARCHIVE_BINARIES
+            let binary = MAIN_BINARIES
                 .iter()
                 .find_map(|name| extract_tar_gz_file(&asset_bytes, name))
                 .ok_or(CommandError::Internal)?;
             let exe = std::env::current_exe().map_err(|_| CommandError::Internal)?;
             replace_executable(&exe, &binary)?;
-            Ok((updated, Some(exe)))
+            Ok((updated, Some(Placement::Replaced(exe))))
         }
         InstallKind::AppImage => {
             let appimage = std::env::var_os("APPIMAGE")
                 .map(PathBuf::from)
                 .ok_or(CommandError::Internal)?;
             replace_executable(&appimage, &asset_bytes)?;
-            Ok((updated, Some(appimage)))
+            Ok((updated, Some(Placement::Replaced(appimage))))
+        }
+        InstallKind::MacApp => {
+            let exe = std::env::current_exe().map_err(|_| CommandError::Internal)?;
+            let bundle = app_bundle(&exe).ok_or(CommandError::Internal)?;
+            replace_app_bundle(bundle, &asset_bytes)?;
+            Ok((updated, Some(Placement::Replaced(bundle.to_path_buf()))))
         }
         InstallKind::Deb | InstallKind::Rpm | InstallKind::Installer => {
             let dest_dir = std::env::var_os("HOME")
@@ -441,7 +661,7 @@ pub async fn install_update(
             let dest = dest_dir.join(asset_name);
             crate::fsutil::write_private_atomic(&dest, &asset_bytes)
                 .map_err(|_| CommandError::Internal)?;
-            Ok((updated, Some(dest)))
+            Ok((updated, Some(Placement::Saved(dest))))
         }
     }
 }
@@ -535,17 +755,42 @@ mod tests {
         let home = Path::new("/home/me/.local/bin/jev-dashboard");
         let usr = Path::new("/usr/bin/jev-dashboard");
         let image = Path::new("/home/me/Flashboard.AppImage");
+        let app = Path::new("/Applications/Flashboard.app/Contents/MacOS/jev-dashboard");
+        let bare = Path::new("/Users/me/src/target/release/jev-dashboard");
+        assert_eq!(install_kind("macos", None, app, false), InstallKind::MacApp);
         assert_eq!(
-            install_kind(false, None, usr, false),
+            install_kind("macos", None, bare, false),
             InstallKind::Installer
         );
         assert_eq!(
-            install_kind(true, Some(image), usr, true),
+            install_kind("windows", None, usr, false),
+            InstallKind::Installer
+        );
+        assert_eq!(
+            install_kind("linux", Some(image), usr, true),
             InstallKind::AppImage
         );
-        assert_eq!(install_kind(true, None, usr, true), InstallKind::Deb);
-        assert_eq!(install_kind(true, None, usr, false), InstallKind::Rpm);
-        assert_eq!(install_kind(true, None, home, false), InstallKind::Archive);
+        assert_eq!(install_kind("linux", None, usr, true), InstallKind::Deb);
+        assert_eq!(install_kind("linux", None, usr, false), InstallKind::Rpm);
+        assert_eq!(
+            install_kind("linux", None, home, false),
+            InstallKind::Archive
+        );
+    }
+
+    #[test]
+    fn the_app_bundle_is_found_from_its_binary() {
+        assert_eq!(
+            app_bundle(Path::new(
+                "/Users/me/Applications/Flashboard.app/Contents/MacOS/jev-dashboard"
+            )),
+            Some(Path::new("/Users/me/Applications/Flashboard.app"))
+        );
+        assert_eq!(app_bundle(Path::new("/usr/bin/jev-dashboard")), None);
+        assert_eq!(
+            app_bundle(Path::new("/tmp/Flashboard/Contents/MacOS/jev-dashboard")),
+            None
+        );
     }
 
     #[test]
@@ -586,9 +831,18 @@ mod tests {
             Some("Flashboard_0.2.0_amd64.AppImage")
         );
         assert_eq!(
+            name("macos-aarch64", InstallKind::MacApp).as_deref(),
+            Some("Flashboard_0.2.0_aarch64.app.tar.gz")
+        );
+        assert_eq!(
+            name("macos-x86_64", InstallKind::MacApp).as_deref(),
+            Some("Flashboard_0.2.0_x64.app.tar.gz")
+        );
+        assert_eq!(
             name("macos-aarch64", InstallKind::Installer).as_deref(),
             Some("Flashboard_0.2.0_aarch64.dmg")
         );
+        assert_eq!(name("linux-x86_64", InstallKind::MacApp), None);
         assert_eq!(
             name("windows-x86_64", InstallKind::Installer).as_deref(),
             Some("Flashboard_0.2.0_x64-setup.exe")
@@ -600,32 +854,164 @@ mod tests {
         assert_eq!(name("freebsd-x86_64", InstallKind::Installer), None);
     }
 
-    #[test]
-    fn extracts_binary_from_tar_gz() {
+    /// One ustar header block for `path` of `kind` (`b'0'` file, `b'5'` directory, `b'2'`
+    /// link), with `mode` and `size`.
+    fn header(path: &str, kind: u8, mode: u32, size: usize) -> [u8; 512] {
+        let mut header = [0_u8; 512];
+        header[..path.len()].copy_from_slice(path.as_bytes());
+        header[100..108].copy_from_slice(format!("{mode:07o}\0").as_bytes());
+        header[124..136].copy_from_slice(format!("{size:011o}\0").as_bytes());
+        header[156] = kind;
+        header[257..263].copy_from_slice(b"ustar\0");
+        header
+    }
+
+    /// A `.tar.gz` of `(path, kind, mode, content)` entries.
+    fn tar_gz(entries: &[(&str, u8, u32, &[u8])]) -> Vec<u8> {
         use flate2::write::GzEncoder;
         use flate2::Compression;
         use std::io::Write;
-
-        let payload = b"#!/bin/sh\necho ok\n";
-        let mut header = [0_u8; 512];
-        let name = b"jev-dashboard-flashboard-v0.2.0-linux-x86_64/jev-dashboard";
-        header[..name.len()].copy_from_slice(name);
-        let size_octal = format!("{:011o}\0", payload.len());
-        header[124..136].copy_from_slice(size_octal.as_bytes());
-        header[156] = b'0';
-
         let mut enc = GzEncoder::new(Vec::new(), Compression::default());
-        enc.write_all(&header).unwrap();
-        enc.write_all(payload).unwrap();
-        let pad = (512 - (payload.len() % 512)) % 512;
-        enc.write_all(&vec![0_u8; pad]).unwrap();
+        for (path, kind, mode, content) in entries {
+            enc.write_all(&header(path, *kind, *mode, content.len()))
+                .unwrap();
+            enc.write_all(content).unwrap();
+            let pad = (512 - (content.len() % 512)) % 512;
+            enc.write_all(&vec![0_u8; pad]).unwrap();
+        }
         enc.write_all(&[0_u8; 1024]).unwrap();
-        let gz = enc.finish().unwrap();
+        enc.finish().unwrap()
+    }
 
+    /// A release `.app.tar.gz` laid out like `release-flashboard.yml` packs it.
+    fn app_archive(binary: &[u8]) -> Vec<u8> {
+        app_archive_with("jev-dashboard", binary)
+    }
+
+    /// The same, with the executable called `name`.
+    fn app_archive_with(name: &str, binary: &[u8]) -> Vec<u8> {
+        let path = format!("Flashboard.app/Contents/MacOS/{name}");
+        tar_gz(&[
+            ("Flashboard.app/", b'5', 0o755, b""),
+            ("Flashboard.app/Contents/", b'5', 0o755, b""),
+            ("Flashboard.app/Contents/MacOS/", b'5', 0o755, b""),
+            ("Flashboard.app/Contents/Info.plist", b'0', 0o644, b"<plist/>"),
+            (&path, b'0', 0o755, binary),
+        ])
+    }
+
+    #[test]
+    fn extracts_binary_from_tar_gz() {
+        let payload = b"#!/bin/sh\necho ok\n";
+        let gz = tar_gz(&[(
+            "jev-dashboard-flashboard-v0.2.0-linux-x86_64/jev-dashboard",
+            b'0',
+            0o755,
+            payload,
+        )]);
         assert_eq!(
             extract_tar_gz_file(&gz, "jev-dashboard").as_deref(),
             Some(payload.as_slice())
         );
         assert!(extract_tar_gz_file(&gz, "missing").is_none());
+    }
+
+    #[test]
+    fn unpacking_keeps_folders_files_and_the_executable_bit() {
+        let dir = tempfile::tempdir().unwrap();
+        unpack_tar_gz(&app_archive(b"new"), dir.path()).unwrap();
+        let binary = dir.path().join("Flashboard.app/Contents/MacOS/jev-dashboard");
+        assert_eq!(std::fs::read(&binary).unwrap(), b"new");
+        assert_eq!(
+            std::fs::read(dir.path().join("Flashboard.app/Contents/Info.plist")).unwrap(),
+            b"<plist/>"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&binary).unwrap().permissions().mode();
+            assert_eq!(mode & 0o111, 0o111);
+        }
+    }
+
+    #[test]
+    fn unpacking_refuses_paths_outside_and_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let inside = dir.path().join("inside");
+        std::fs::create_dir(&inside).unwrap();
+        let climbs = tar_gz(&[("../escaped", b'0', 0o644, b"x")]);
+        assert!(unpack_tar_gz(&climbs, &inside).is_err());
+        assert!(!dir.path().join("escaped").exists());
+        let absolute = tar_gz(&[("/tmp/absolute", b'0', 0o644, b"x")]);
+        assert!(unpack_tar_gz(&absolute, &inside).is_err());
+        let link = tar_gz(&[("Flashboard.app/link", b'2', 0o777, b"")]);
+        assert!(unpack_tar_gz(&link, &inside).is_err());
+    }
+
+    #[test]
+    fn the_app_bundle_is_swapped_for_the_new_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = dir.path().join("Flashboard.app");
+        let old_binary = bundle.join("Contents/MacOS/jev-dashboard");
+        std::fs::create_dir_all(old_binary.parent().unwrap()).unwrap();
+        std::fs::write(&old_binary, b"old").unwrap();
+        std::fs::write(bundle.join("Contents/stale"), b"gone").unwrap();
+
+        replace_app_bundle(&bundle, &app_archive(b"new")).unwrap();
+
+        assert_eq!(std::fs::read(&old_binary).unwrap(), b"new");
+        assert!(!bundle.join("Contents/stale").exists());
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["Flashboard.app"], "no staging or old copy is left");
+    }
+
+    #[test]
+    fn the_native_app_bundle_swaps_in_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = dir.path().join("Flashboard.app");
+        let binary = bundle.join("Contents/MacOS/flashboard");
+        std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
+        std::fs::write(&binary, b"old").unwrap();
+
+        replace_app_bundle(&bundle, &app_archive_with("flashboard", b"new")).unwrap();
+
+        assert_eq!(std::fs::read(&binary).unwrap(), b"new");
+    }
+
+    #[test]
+    fn a_bad_archive_leaves_the_old_app_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = dir.path().join("Flashboard.app");
+        let binary = bundle.join("Contents/MacOS/jev-dashboard");
+        std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
+        std::fs::write(&binary, b"old").unwrap();
+
+        let no_binary = tar_gz(&[("Flashboard.app/Contents/Info.plist", b'0', 0o644, b"x")]);
+        assert!(replace_app_bundle(&bundle, &no_binary).is_err());
+        assert!(replace_app_bundle(&bundle, b"not a gzip").is_err());
+
+        assert_eq!(std::fs::read(&binary).unwrap(), b"old");
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["Flashboard.app"]);
+    }
+
+    #[test]
+    fn the_real_release_layout_reads() {
+        // Directories, then files, as bsdtar writes them on the macOS runner (checked against
+        // Flashboard_0.5.11_aarch64.app.tar.gz).
+        let entries = read_tar_gz(&app_archive(b"bin")).unwrap();
+        let kinds: Vec<_> = entries.iter().map(|e| (e.path.as_str(), e.kind)).collect();
+        assert_eq!(kinds[0], ("Flashboard.app/", EntryKind::Dir));
+        assert_eq!(
+            kinds[4],
+            ("Flashboard.app/Contents/MacOS/jev-dashboard", EntryKind::File)
+        );
+        assert_eq!(entries[4].mode, 0o755);
     }
 }

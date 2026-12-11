@@ -13,11 +13,11 @@ name: release-flashboard
 # What is built, from the native GPUI app in dashboard/native (binary `flashboard`), with
 # cargo-packager (dashboard/native/packaging/package.sh; cargo-generate-rpm for the .rpm):
 # Linux x86_64 and ARM64 .deb, .rpm, .AppImage and the portable tarball; macOS Intel and Apple
-# Silicon .dmg and .app.tar.gz (what install-flashboard.sh installs); Windows 64-bit NSIS .exe
-# and .msi. There is no 32-bit Windows build (GPUI is 64-bit only). Each has a .sha256. The
-# in-app updater (dashboard/crates/usage-io/src/updater.rs) looks these names up. The .app and
-# .dmg are signed and notarized by cargo-packager when the APPLE_* secrets release.yml
-# describes are set.
+# Silicon .dmg and .app.tar.gz (what install-flashboard.sh and the in-app updater install);
+# Windows 64-bit NSIS .exe and .msi. There is no 32-bit Windows build (GPUI is 64-bit only).
+# Each has a .sha256. The in-app updater (dashboard/crates/usage-io/src/updater.rs) looks these
+# names up. The .app and .dmg are signed and notarized by cargo-packager when the APPLE_*
+# secrets release.yml describes are set.
 on:
   push:
     tags: ["flashboard-v*"]
@@ -207,7 +207,8 @@ jobs:
             dashboard/scripts/package-release.sh "${{ needs.prepare.outputs.tag }}" dist "${{ matrix.platform }}"
           fi
           if [ "${{ runner.os }}" = "macOS" ]; then
-            # Flashboard.app as a .app.tar.gz, named like the .dmg, for install-flashboard.sh: a
+            # Flashboard.app as a .app.tar.gz, named like the .dmg, for install-flashboard.sh and the
+            # in-app updater (plain ustar: folders and files only, no links): a
             # file curl downloads isn't marked as from the internet, so the app opens without
             # Gatekeeper's "could not verify" prompt (it isn't notarized), and no hdiutil is needed.
             for f in "$BUNDLES"/*.dmg; do
