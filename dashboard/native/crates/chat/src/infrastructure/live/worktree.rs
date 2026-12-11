@@ -12,7 +12,7 @@ use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use changes::application::ports::ReadBranch;
 use changes::application::worktree_view::{facts, Facts};
@@ -50,18 +50,22 @@ pub struct LiveWorktree {
     service: ChatServiceHandle,
     runtime: tokio::runtime::Handle,
     seen: Rc<RefCell<watch::Receiver<Arc<Snapshot>>>>,
-    facts: Arc<Mutex<Option<Facts>>>,
+    facts: Arc<Mutex<(Option<Facts>, Instant)>>,
+    /// Asks the reader for a fresh read: it sleeps without one while the app is hidden.
+    wake: Arc<tokio::sync::Notify>,
     root: PathBuf,
     choice: Cell<Where>,
     bring: Cell<bool>,
 }
 
 impl LiveWorktree {
-    /// The worktree port over `service`; reads git in the background every two seconds.
+    /// The worktree port over `service`; reads git in the background every two seconds while a
+    /// window is shown, and not at all while the app is hidden (the next look asks for a read).
     pub fn start(service: ChatServiceHandle, runtime: &tokio::runtime::Handle, seen: Rc<RefCell<watch::Receiver<Arc<Snapshot>>>>, home: Option<PathBuf>) -> Rc<Self> {
         let root = root();
-        let slot = Arc::new(Mutex::new(None));
-        let (reading, into, under) = (service.clone(), Arc::clone(&slot), root.clone());
+        let slot = Arc::new(Mutex::new((None, Instant::now())));
+        let wake = Arc::new(tokio::sync::Notify::new());
+        let (reading, into, under, woken) = (service.clone(), Arc::clone(&slot), root.clone(), Arc::clone(&wake));
         runtime.spawn(async move {
             loop {
                 let (folder, _) = reading.workspace_scope();
@@ -73,15 +77,27 @@ impl LiveWorktree {
                 .await
                 .ok()
                 .flatten();
-                *into.lock().unwrap_or_else(PoisonError::into_inner) = read;
-                tokio::time::sleep(EVERY).await;
+                *into.lock().unwrap_or_else(PoisonError::into_inner) = (read, Instant::now());
+                if waffle::presence::is_hidden() {
+                    woken.notified().await;
+                } else {
+                    tokio::select! {
+                        () = tokio::time::sleep(EVERY) => {}
+                        () = woken.notified() => {}
+                    }
+                }
             }
         });
-        Rc::new(Self { service, runtime: runtime.clone(), seen, facts: slot, root, choice: Cell::new(Where::Worktree), bring: Cell::new(false) })
+        Rc::new(Self { service, runtime: runtime.clone(), seen, facts: slot, wake, root, choice: Cell::new(Where::Worktree), bring: Cell::new(false) })
     }
 
     fn facts(&self) -> Option<Facts> {
-        self.facts.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        let (facts, read) = self.facts.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        // Read longer ago than the reader's step: it slept while the app was hidden.
+        if read.elapsed() > EVERY * 2 {
+            self.wake.notify_one();
+        }
+        facts
     }
 
     fn folder(&self) -> PathBuf {
