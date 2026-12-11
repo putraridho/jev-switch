@@ -219,3 +219,54 @@ limit-wideplus-light | --chat limit --theme light --size 1440x900
 limit-wideplus-dark | --chat limit --theme dark --size 1440x900
 senderror-compact-light | --chat send-error --theme light --size 360x760
 senderror-wide-light | --chat send-error --theme light --size 1024x800
+wt-branch-light | --worktree branch --theme light --platform win --size 1440x900
+wt-menu-dark | --worktree menu --theme dark --platform win --size 1440x900
+wt-new-light | --worktree new --theme light --platform win --size 1440x900
+wt-merge-dark | --worktree merge --theme dark --platform win --size 1440x900
+wt-merge-behind-dark | --worktree merge-behind --theme dark --platform win --size 1440x900
+rw-tools-dark | --worktree tools --theme dark --platform win --size 1440x900
+rw-outline-light | --worktree outline --theme light --platform win --size 1440x900
+rw-preview-dark | --worktree preview --theme dark --platform win --size 1440x900
+rw-preview-outside-light | --worktree preview-outside --theme light --platform win --size 1440x900
+rw-done-dark | --worktree done --theme dark --platform win --size 1440x900
+rw-fork-light | --worktree fork --theme light --platform win --size 1440x900
+rw-undo-dark | --worktree undo --theme dark --platform win --size 1440x900
+rr-turn-dark | --worktree reroute --theme dark --platform win --size 1440x900
+rr-open-dark | --worktree reroute-open --theme dark --platform win --size 1440x900
+rr-kept-light | --worktree reroute-kept --theme light --platform win --size 1440x900
+media-chat-light | --chat media-focus --theme light --size 1440x900
+media-chat-dark | --chat media --theme dark --size 1440x900
+media-preview-image-light | --chat media-image --theme light --size 1440x900
+media-preview-image-dark | --chat media-image --theme dark --size 1440x900
+media-preview-video-light | --chat media-video --theme light --size 1440x900
+media-preview-video-dark | --chat media-video --theme dark --size 1440x900
+media-preview-pdf-light | --chat media-pdf --theme light --size 1440x900
+media-preview-pdf-dark | --chat media-pdf --theme dark --size 1440x900
+media-preview-code-light | --chat media-code --theme light --size 1440x900
+media-preview-code-dark | --chat media-code --theme dark --size 1440x900
+media-preview-markdown-light | --chat media-markdown --theme light --size 1440x900
+media-preview-markdown-dark | --chat media-markdown --theme dark --size 1440x900
+media-preview-audio-light | --chat media-audio --theme light --size 1440x900
+media-preview-audio-dark | --chat media-audio --theme dark --size 1440x900
+media-preview-file-light | --chat media-file --theme light --size 1440x900
+media-preview-file-dark | --chat media-file --theme dark --size 1440x900
+media-preview-broken-light | --chat media-broken --theme light --size 1440x900
+media-preview-broken-dark | --chat media-broken --theme dark --size 1440x900
+media-preview-program-light | --chat media-program --theme light --size 1440x900
+media-preview-program-dark | --chat media-program --theme dark --size 1440x900
+composer-slash-light | --composer slash --theme light --platform windows --size 1440x900
+composer-slash-dark | --composer slash --theme dark --platform mac --size 1440x900
+composer-mention-light | --composer mention --theme light --platform windows --size 1440x900
+composer-mention-dark | --composer mention --theme dark --platform mac --size 1440x900
+context-card-light | --composer context --theme light --platform windows --size 1440x900
+context-card-dark | --composer context --theme dark --platform mac --size 1440x900
+context-compacted-light | --composer compacted --theme light --platform windows --size 1440x900
+context-compacted-dark | --composer compacted --theme dark --platform mac --size 1440x900
+pr-failing-light | --pr failing --theme light --platform windows --size 1440x900
+pr-failing-dark | --pr failing --theme dark --platform mac --size 1440x900
+commit-card-light | --pr failing --pr-open commit --theme light --platform windows --size 1440x900
+commit-card-dark | --pr failing --pr-open commit --theme dark --platform mac --size 1440x900
+diffcomments-light | --changes all --comments drafting --theme light --page chat --platform windows --size 1440x900
+diffcomments-dark | --changes all --comments drafting --theme dark --page chat --platform mac --size 1440x900
+terminal-light | --terminal open --theme light --platform windows --size 1440x900
+terminal-dark | --terminal open --theme dark --platform mac --size 1440x900

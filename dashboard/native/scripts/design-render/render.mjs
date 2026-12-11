@@ -23,7 +23,7 @@ const esbuild = createRequire(path.join(npmDir, "x.js"))("esbuild");
 const { chromium } = createRequire("/opt/node-tools/node_modules/playwright/index.js")("playwright");
 
 // Which module exports which component. The first file listed wins a duplicated name.
-const PRIORITY = ["ChatFluid", "ChatStates", "SettingsV3", "ToolsFluid", "Keyboard", "UsageResponsive", "CoverageSheets", "Flashboard", "Gpu3DIntense", "OutlineSpec", "Waffle", "LoadingWaffle"];
+const PRIORITY = ["ChatFluid", "Media", "ChatStates", "SettingsV3", "ToolsFluid", "Keyboard", "UsageResponsive", "CoverageSheets", "Flashboard", "Gpu3DIntense", "OutlineSpec", "Waffle", "LoadingWaffle"];
 const owner = new Map();
 for (const f of PRIORITY) {
   const file = path.join(srcDir, f + ".tsx");
