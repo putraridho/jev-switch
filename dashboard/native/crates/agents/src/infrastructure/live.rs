@@ -27,7 +27,7 @@ use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 pub use desktop::{DesktopChats, ServiceChats};
 pub use terminal::{Liveness, ProcLiveness};
 
-use crate::application::ports::{AgentControl, AgentSource, Decision};
+use crate::application::ports::{AgentControl, AgentSource, Decision, Delivered};
 use crate::domain::agent::{Agent, AgentId};
 use map::{ChatClocks, Timed};
 use terminal::TerminalScan;
@@ -194,7 +194,7 @@ impl LiveAgents {
 
     /// Leaves `answer` for the question terminal agent `id` waits on; `None` when `id` is not a
     /// terminal turn waiting on one.
-    fn answer_terminal(&self, id: AgentId, answer: impl FnOnce(&AskFact) -> answer::Answer) -> Option<answer::Delivery> {
+    fn answer_terminal(&self, id: AgentId, answer: impl FnOnce(&AskFact) -> answer::Answer) -> Option<Delivered> {
         let dir = self.asks_dir.as_deref()?;
         let board = self.shared.board();
         let (pid, _) = board.ids.turn(id)?;
@@ -298,26 +298,27 @@ impl AgentSource for LiveAgents {
 }
 
 impl AgentControl for LiveAgents {
-    fn answer(&mut self, id: AgentId, text: &str) {
+    /// A note on a terminal approval is a denial with that note, as in the terminal.
+    fn answer(&mut self, id: AgentId, text: &str) -> Delivered {
         let terminal = self.answer_terminal(id, |ask| match &ask.kind {
             AskFactKind::Questions(questions) => answer::question_answer(text, questions.first().map_or(&[][..], |(_, c)| c), questions.len()),
-            // A note on an approval is a denial with that note, as in the terminal.
             AskFactKind::Approval { .. } => answer::decision_answer(Decision::Deny, text),
         });
-        if terminal.is_some() {
-            return;
+        if let Some(delivered) = terminal {
+            return delivered;
         }
         if let Some((chats, _)) = self.front(id) {
             chats.send(text.to_owned());
             self.refresh();
         }
+        Delivered::Sent
     }
 
-    fn decide(&mut self, id: AgentId, decision: Decision, note: &str) {
-        if self.answer_terminal(id, |_| answer::decision_answer(decision, note)).is_some() {
-            return;
+    fn decide(&mut self, id: AgentId, decision: Decision, note: &str) -> Delivered {
+        if let Some(delivered) = self.answer_terminal(id, |_| answer::decision_answer(decision, note)) {
+            return delivered;
         }
-        let Some((chats, st)) = self.front(id) else { return };
+        let Some((chats, st)) = self.front(id) else { return Delivered::Sent };
         if let Some(prompt) = &st.pending_permission {
             chats.settle(&prompt.request_id, decision);
         }
@@ -325,6 +326,7 @@ impl AgentControl for LiveAgents {
             chats.send(note.trim().to_owned());
         }
         self.refresh();
+        Delivered::Sent
     }
 
     fn stop(&mut self, id: AgentId) {

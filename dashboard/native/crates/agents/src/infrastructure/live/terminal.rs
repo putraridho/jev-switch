@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use super::tail::LineTail;
-use super::wire::{self, AskFact, OwnerFact, SettledBy, StepFact, TurnFact, WorkerFact};
+use super::wire::{self, AskFact, OwnerFact, StepFact, TurnFact, WorkerFact};
 
 /// The most log steps kept per worker (the turn view shows the latest); the list is cut
 /// back to this once it holds twice as many.
@@ -101,8 +101,6 @@ pub struct TerminalScan {
     asks_stamp: Stamp,
     /// The questions terminal turns wait on, by process then number.
     asks: Vec<AskFact>,
-    /// Who settled the questions answered lately, by stem.
-    settled: BTreeMap<String, SettledBy>,
 }
 
 impl TerminalScan {
@@ -119,11 +117,6 @@ impl TerminalScan {
     /// The question the turn of process `pid` waits on now (its oldest open one).
     pub fn ask_of(&self, pid: u32) -> Option<&AskFact> {
         self.asks.iter().find(|ask| ask.pid == pid)
-    }
-
-    /// Who settled the question with this stem, when it was settled lately.
-    pub fn settled_by(&self, stem: &str) -> Option<SettledBy> {
-        self.settled.get(stem).copied()
     }
 
     /// The workers on record.
@@ -162,7 +155,8 @@ impl TerminalScan {
         changed
     }
 
-    /// Lists `asks/` again when it changed: the open questions and the settled notes.
+    /// Lists `asks/` again when it changed: the open questions. A question's file must carry
+    /// its own name; a stray copy is not trusted.
     fn poll_asks(&mut self) -> bool {
         let dir = self.state.join("asks");
         let now = stamp_dir(&dir);
@@ -170,25 +164,15 @@ impl TerminalScan {
             return false;
         }
         self.asks_stamp = now;
-        let mut asks: Vec<AskFact> = Vec::new();
-        let mut settled = BTreeMap::new();
-        for path in list(&dir, |name| name.ends_with(".json")) {
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
-            if let Some(stem) = name.strip_suffix(".settled.json") {
-                if let Some(by) = std::fs::read(&path).ok().and_then(|b| wire::parse_settled(&b)) {
-                    settled.insert(stem.to_owned(), by);
-                }
-            } else if !name.ends_with(".answer.json") {
-                // The file's name must be the question's own: a stray copy is not trusted.
-                if let Some(ask) = std::fs::read(&path).ok().and_then(|b| wire::parse_ask(&b)).filter(|a| name == format!("{}.json", a.stem())) {
-                    asks.push(ask);
-                }
-            }
-        }
+        let mut asks: Vec<AskFact> = list(&dir, |name| name.ends_with(".json") && !name.ends_with(".settled.json") && !name.ends_with(".answer.json"))
+            .filter_map(|path| {
+                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
+                std::fs::read(&path).ok().and_then(|b| wire::parse_ask(&b)).filter(|a| name == format!("{}.json", a.stem()))
+            })
+            .collect();
         asks.sort_by_key(|a| (a.pid, a.n));
-        let changed = asks != self.asks || settled != self.settled;
+        let changed = asks != self.asks;
         self.asks = asks;
-        self.settled = settled;
         changed
     }
 
@@ -325,7 +309,7 @@ mod tests {
     }
 
     #[test]
-    fn a_turns_open_question_and_who_settled_the_last_one_are_read() {
+    fn a_turns_open_question_is_read_and_a_settled_note_is_not_a_question() {
         let state = scratch("asks");
         std::fs::create_dir_all(state.join("asks")).unwrap();
         let mut scan = TerminalScan::new(state.clone());
@@ -338,7 +322,6 @@ mod tests {
         assert!(scan.poll(&Fake(vec![])));
         assert_eq!(scan.ask_of(10).map(AskFact::stem).as_deref(), Some("10-2"));
         assert_eq!(scan.asks.len(), 1, "a file named for another question is not read");
-        assert_eq!(scan.settled_by("10-1"), Some(SettledBy::Terminal));
         std::fs::remove_file(state.join("asks/10-2.json")).unwrap();
         scan.asks_stamp = None;
         assert!(scan.poll(&Fake(vec![])));

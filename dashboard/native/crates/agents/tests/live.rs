@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use flashboard_agents::application::ports::{AgentControl, AgentSource, Decision};
+use flashboard_agents::application::ports::{AgentControl, AgentSource, Decision, Delivered};
 use flashboard_agents::domain::agent::{Agent, AgentState, Ask, Detail, Origin, StepResult, Verb};
 use flashboard_agents::infrastructure::live::{DesktopChats, LiveAgents, Liveness};
 use jev_chat_core::ipc::{ChatEvent, ChatSessionState};
@@ -185,7 +185,9 @@ fn a_terminal_turns_posted_question_waits_and_is_answered_from_here() {
     assert_eq!(approval.command, "rm -rf ~/.local/opt/lunagraph");
     assert_eq!(approval.policy, "Auto mode · outside the workspace");
     assert!(!approval.can_always);
-    live.decide(turn.id, Decision::Deny, "move it to /tmp");
+    assert_eq!(live.decide(turn.id, Decision::Deny, "move it to /tmp"), Delivered::Sent);
     let answer = std::fs::read_to_string(state.join("asks/4242-1.answer.json")).unwrap();
     assert_eq!(answer, r#"{"answer":"deny","v":1,"note":"move it to /tmp"}"#);
+    assert_eq!(live.decide(turn.id, Decision::AllowOnce, ""), Delivered::AlreadyAnswered { in_terminal: false }, "the first answer is the only one");
+    let _ = std::fs::remove_dir_all(&state);
 }

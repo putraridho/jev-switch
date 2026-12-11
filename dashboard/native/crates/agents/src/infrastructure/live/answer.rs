@@ -9,18 +9,8 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use crate::application::ports::Decision;
-
-/// What became of an answer.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Delivery {
-    /// It is there for jev-code to take.
-    Left,
-    /// Another answer got there first (another window), or the question was settled.
-    AlreadyAnswered,
-    /// The question is gone: settled in the terminal or the turn ended.
-    Gone,
-}
+use super::wire::{self, SettledBy};
+use crate::application::ports::{Decision, Delivered};
 
 /// One question's answer on the wire.
 #[derive(Debug, PartialEq, Serialize)]
@@ -68,10 +58,19 @@ pub fn question_answer(text: &str, choices: &[String], asked: usize) -> Answer {
     Answer::Questions { v: V, answers }
 }
 
+/// Why the question `stem` is gone: jev-code's settled note says who answered it; with none,
+/// the turn ended first.
+fn gone(dir: &Path, stem: &str) -> Delivered {
+    match std::fs::read(dir.join(format!("{stem}.settled.json"))).ok().and_then(|b| wire::parse_settled(&b)) {
+        Some(by) => Delivered::AlreadyAnswered { in_terminal: by == SettledBy::Terminal },
+        None => Delivered::TurnEnded,
+    }
+}
+
 /// Leaves `answer` for the question `stem` in `dir` (the `asks` folder).
-pub fn send(dir: &Path, stem: &str, answer: &Answer) -> Delivery {
+pub fn send(dir: &Path, stem: &str, answer: &Answer) -> Delivered {
     if !dir.join(format!("{stem}.json")).exists() {
-        return Delivery::Gone;
+        return gone(dir, stem);
     }
     let target = dir.join(format!("{stem}.answer.json"));
     let tmp = dir.join(format!("{stem}.answer.tmp-{}", std::process::id()));
@@ -82,14 +81,14 @@ pub fn send(dir: &Path, stem: &str, answer: &Answer) -> Delivery {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let Ok(text) = serde_json::to_string(answer) else { return Delivery::Gone };
+    let Ok(text) = serde_json::to_string(answer) else { return Delivered::TurnEnded };
     let written = options.open(&tmp).and_then(|mut f| f.write_all(text.as_bytes()).and_then(|()| f.sync_all()));
     let linked = written.and_then(|()| std::fs::hard_link(&tmp, &target));
     let _ = std::fs::remove_file(&tmp);
     match linked {
-        Ok(()) => Delivery::Left,
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Delivery::AlreadyAnswered,
-        Err(_) => Delivery::Gone,
+        Ok(()) => Delivered::Sent,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Delivered::AlreadyAnswered { in_terminal: false },
+        Err(_) => gone(dir, stem),
     }
 }
 
@@ -111,12 +110,21 @@ mod tests {
     #[test]
     fn the_first_answer_is_the_only_one() {
         let dir = scratch("first");
-        assert_eq!(send(&dir, "7-1", &decision_answer(Decision::AllowOnce, "")), Delivery::Gone, "nothing asked");
+        assert_eq!(send(&dir, "7-1", &decision_answer(Decision::AllowOnce, "")), Delivered::TurnEnded, "nothing asked");
         std::fs::write(dir.join("7-1.json"), "{}").unwrap();
-        assert_eq!(send(&dir, "7-1", &decision_answer(Decision::Deny, " use /tmp ")), Delivery::Left);
-        assert_eq!(send(&dir, "7-1", &decision_answer(Decision::AllowOnce, "")), Delivery::AlreadyAnswered);
+        assert_eq!(send(&dir, "7-1", &decision_answer(Decision::Deny, " use /tmp ")), Delivered::Sent);
+        assert_eq!(send(&dir, "7-1", &decision_answer(Decision::AllowOnce, "")), Delivered::AlreadyAnswered { in_terminal: false });
         assert_eq!(std::fs::read_to_string(dir.join("7-1.answer.json")).unwrap(), r#"{"answer":"deny","v":1,"note":"use /tmp"}"#);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "no temporary file is left");
+    }
+
+    #[test]
+    fn a_question_settled_in_the_terminal_says_so() {
+        let dir = scratch("settled");
+        std::fs::write(dir.join("7-2.settled.json"), r#"{"v":1,"by":"terminal"}"#).unwrap();
+        assert_eq!(send(&dir, "7-2", &decision_answer(Decision::AllowOnce, "")), Delivered::AlreadyAnswered { in_terminal: true });
+        std::fs::write(dir.join("7-3.settled.json"), r#"{"v":1,"by":"flashboard"}"#).unwrap();
+        assert_eq!(send(&dir, "7-3", &decision_answer(Decision::AllowOnce, "")), Delivered::AlreadyAnswered { in_terminal: false });
     }
 
     #[test]
