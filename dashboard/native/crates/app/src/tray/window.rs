@@ -147,6 +147,11 @@ impl TrayWindow {
 
     fn gauge(gauge: &Gauge, t: &Waffle) -> Div {
         let tone = if gauge.alert { t.alert } else { t.muted };
+        // Beside the waffle there are some 90 px: the window and its reset each get a line
+        // ("Gemini 5-hour", "02:45"), and a line still too long ends in "…" rather than
+        // running under the next waffle or past the window's edge.
+        let (window, when) = gauge.caption.split_once(" · ").map_or((gauge.caption.as_str(), None), |(w, r)| (w, Some(r)));
+        let small = |text: &str| div().min_w_0().truncate().text_size(px(12.0)).line_height(px(SMALL_LINE)).text_color(tone).child(SharedString::from(text.to_owned()));
         div()
             .flex()
             .flex_1()
@@ -158,9 +163,12 @@ impl TrayWindow {
                 div()
                     .flex()
                     .flex_col()
+                    .flex_1()
                     .min_w_0()
+                    .overflow_hidden()
                     .child(serif(gauge.value.clone(), 40.0, 40.0).text_color(if gauge.alert { t.alert } else { t.ink }).whitespace_nowrap())
-                    .child(div().text_size(px(12.0)).line_height(px(SMALL_LINE)).text_color(tone).whitespace_nowrap().child(gauge.caption.clone())),
+                    .child(small(window))
+                    .children(when.map(small)),
             )
     }
 
@@ -279,6 +287,7 @@ impl Render for TrayWindow {
             .text_size(px(14.0))
             .line_height(px(20.0))
             .child(self.header(&t))
-            .child(self.body(&t, cx))
+            // More providers than the window is tall: the list scrolls under the header.
+            .child(div().id("tray-body").flex_1().min_h_0().overflow_y_scroll().child(self.body(&t, cx)))
     }
 }

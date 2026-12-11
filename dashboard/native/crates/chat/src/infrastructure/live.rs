@@ -149,6 +149,13 @@ impl LiveChat {
         }
     }
 
+    /// Chat's folder as it is now, readable from any thread (Settings' Workspace pages read
+    /// the folder Chat works in, not the one Flashboard was launched from).
+    pub fn folder_reader(&self) -> Arc<dyn Fn() -> PathBuf + Send + Sync> {
+        let seen = self.seen.borrow().clone();
+        Arc::new(move || PathBuf::from(&*seen.borrow().folder))
+    }
+
     /// The newest snapshot; this reader has now seen it.
     fn now(&self) -> Arc<Snapshot> {
         Arc::clone(&self.seen.borrow_mut().borrow_and_update())

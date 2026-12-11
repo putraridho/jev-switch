@@ -54,6 +54,8 @@ pub struct Services {
 /// The app's version and whether this desktop has a tray.
 struct App {
     tray: Option<bool>,
+    /// Reads Chat's folder as it is now: the folder the Workspace pages apply to.
+    folder_of: Arc<dyn Fn() -> std::path::PathBuf + Send + Sync>,
 }
 
 impl System for App {
@@ -66,7 +68,8 @@ impl System for App {
     }
 
     fn folder(&self) -> Option<String> {
-        std::env::current_dir().ok().map(|dir| flashboard_settings::domain::folder::tilde(&dir.to_string_lossy(), std::env::var("HOME").ok().as_deref()))
+        let dir = (self.folder_of)();
+        Some(flashboard_settings::domain::folder::tilde(&dir.to_string_lossy(), std::env::var("HOME").ok().as_deref()))
     }
 }
 
@@ -175,6 +178,7 @@ impl Services {
         let session = SessionLabel { title: "Chat".to_owned(), provider: "Claude".to_owned() };
         // One chat service: Chat drives it, and the agents monitor follows the same chats.
         let (chat, chat_service) = LiveChat::start(runtime, Some(&dir), Some(started.signal), Rc::new(usage.clone()));
+        let chat_folder = chat.folder_reader();
         // Quitting stops the chat's turns and the service.
         crate::exit::arm(runtime.clone(), service.clone(), chat_service.clone());
         let agents = LiveAgents::start(jev_usage_io::engine_bridge::state_dir(), Some(Arc::new(ServiceChats::new(chat_service, runtime.clone()))));
@@ -190,7 +194,7 @@ impl Services {
             agent_changes: Box::new(move |agent| (agent.repo == name).then(|| changes_live::ports(&folder_of, SessionLabel { title: agent.title.clone(), provider: agent.provider.clone() }))),
             first_sheet: None,
             schedule: live_schedule(&dir, runtime),
-            settings: settings(&usage, Box::new(SystemTime), Box::new(App { tray: tray() }), flashboard_settings::application::workspace::WorkspacePorts::of(flashboard_settings::infrastructure::chat_workspace::ChatWorkspace::here()), live_setup(), (Arc::new(LiveUpdates::new(runtime.clone())), Arc::new(LiveStorage::new(service, runtime.clone()))), Rc::new(answers.clone())),
+            settings: settings(&usage, Box::new(SystemTime), Box::new(App { tray: tray(), folder_of: Arc::clone(&chat_folder) }), flashboard_settings::application::workspace::WorkspacePorts::of(flashboard_settings::infrastructure::chat_workspace::ChatWorkspace::of_chat(chat_folder)), live_setup(), (Arc::new(LiveUpdates::new(runtime.clone())), Arc::new(LiveStorage::new(service, runtime.clone()))), Rc::new(answers.clone())),
             phone: Some(crate::phone::Phone { answers, feed }),
             usage: UsagePorts {
                 feed: Box::new(usage.clone()),

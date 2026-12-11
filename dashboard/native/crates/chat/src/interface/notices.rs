@@ -11,7 +11,7 @@ use waffle::zoom::Borders;
 use waffle::px;
 use waffle::button::{icon_label_button, Look};
 use waffle::text::{line_counts, serif};
-use waffle::{root_font, Waffle};
+use waffle::{face, root_font, Waffle};
 
 use crate::domain::outcomes::{
     Action, Banner, Emphasis, NoRoute, StatusLine, Tone, CLOSE, OPENING_LINES, QUEUE_EDIT, QUEUE_HINT, SESSION_LINES,
@@ -211,9 +211,34 @@ pub enum QueueAction {
 /// What pressing a queue button does.
 pub type OnPress = Box<dyn Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App)>;
 
+/// A queued message as its row shows it: what was typed, and the files it carries in a few
+/// words ("settings-dark.png", "settings-dark.png +2"), when it carries any.
+#[derive(Clone, Debug, Default)]
+pub struct Queued {
+    /// What was typed.
+    pub text: SharedString,
+    /// The files it carries, in a few words.
+    pub files: Option<SharedString>,
+}
+
+impl Queued {
+    /// A message of text alone.
+    pub fn text(text: impl Into<SharedString>) -> Self {
+        Self { text: text.into(), files: None }
+    }
+
+    /// `text` with the files named `names`, first first.
+    pub fn with_files<'a>(text: impl Into<SharedString>, mut names: impl ExactSizeIterator<Item = &'a str>) -> Self {
+        let more = names.len().saturating_sub(1);
+        let files = names.next().map(|first| SharedString::from(if more == 0 { first.to_owned() } else { format!("{first} +{more}") }));
+        Self { text: text.into(), files }
+    }
+}
+
 /// Queued messages above the box: the heading (and, wider than compact, the hint), then one
-/// chip row per message (h 36, r 6): its number, the text cut with an ellipsis, Edit and ×.
-pub fn queue_list(title: impl Into<SharedString>, messages: &[SharedString], compact: bool, t: &Waffle, on_press: &dyn Fn(usize, QueueAction) -> OnPress) -> Div {
+/// chip row per message (h 36, r 6): its number, the text cut with an ellipsis, the files it
+/// carries (a paperclip and their names, faint), Edit and ×.
+pub fn queue_list(title: impl Into<SharedString>, messages: &[Queued], compact: bool, t: &Waffle, on_press: &dyn Fn(usize, QueueAction) -> OnPress) -> Div {
     div()
         .line_height(NORMAL)
         .flex()
@@ -228,7 +253,7 @@ pub fn queue_list(title: impl Into<SharedString>, messages: &[SharedString], com
                 .child(title.into())
                 .when(!compact, |d| d.child(div().text_color(t.faint).child(QUEUE_HINT))),
         )
-        .children(messages.iter().enumerate().map(|(i, text)| {
+        .children(messages.iter().enumerate().map(|(i, message)| {
             div()
                 .flex()
                 .items_center()
@@ -240,7 +265,21 @@ pub fn queue_list(title: impl Into<SharedString>, messages: &[SharedString], com
                 .bg(t.chip)
                 .text_size(px(14.0))
                 .child(div().w(px(12.0)).flex_none().text_color(t.faint).child(SharedString::from((i + 1).to_string())))
-                .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(text.clone()))
+                .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(message.text.clone()))
+                .children(message.files.clone().map(|files| {
+                    // The files give way before the text does, down to a few letters.
+                    div()
+                        .flex()
+                        .flex_shrink(1.0)
+                        .min_w(px(48.0))
+                        .max_w(px(220.0))
+                        .items_center()
+                        .gap(px(4.0))
+                        .text_size(px(12.0))
+                        .text_color(t.faint)
+                        .child(super::attach::clip(12.0, t.faint))
+                        .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().font_family(face::MONO).child(files))
+                }))
                 .child(
                     div()
                         .id(SharedString::from(format!("queue-edit-{i}")))
@@ -350,7 +389,21 @@ pub fn overlay_sheet(title: impl Into<SharedString>, width: f32, body: impl Into
                             .child("×"),
                     ),
             )
-            .child(body),
+            // The body scrolls under the title, so nothing in it is cut off by a short window.
+            .child(div().id("overlay-sheet-body").flex_1().min_h_0().overflow_y_scroll().child(body)),
     )
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::Queued;
+
+    #[test]
+    fn a_queued_row_names_its_first_file_and_counts_the_rest() {
+        assert_eq!(Queued::text("hi").files, None);
+        assert_eq!(Queued::with_files("hi", ["a.png"].into_iter()).files.as_deref(), Some("a.png"));
+        assert_eq!(Queued::with_files("", ["a.png", "b.css", "c.md"].into_iter()).files.as_deref(), Some("a.png +2"));
+        assert_eq!(Queued::with_files("hi", std::iter::empty()).files, None);
+    }
+}

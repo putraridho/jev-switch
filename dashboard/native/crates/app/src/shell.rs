@@ -61,6 +61,11 @@ impl Shell {
             }
             // "Use Codex in this chat" on the setup sheet's last step.
             SettingsEvent::UseInChat(_) => shell.open(Page::Chat, window, cx),
+            // "Change" beside the Workspace folder: the folder is Chat's, so Chat's picker.
+            SettingsEvent::ChangeFolder => {
+                shell.open(Page::Chat, window, cx);
+                shell.chat.update(cx, |chat, cx| chat.open_folder(window, cx));
+            }
         })
         .detach();
         // "Hide in Settings" on a provider's notice opens where providers are switched.

@@ -76,9 +76,10 @@ pub fn glyph(glyph: Glyph, size: f32, color: Hsla, t: &Waffle) -> Div {
 }
 
 /// The Workspace group's scope: its folder in mono, then "Change" (12 px in the nav and the
-/// index, 13 px under a page's title).
-pub fn scope_line(folder: &str, small: bool, t: &Waffle) -> Div {
+/// index, 13 px under a page's title). "Change" runs `on_change` (Chat's folder picker).
+pub fn scope_line(id: &'static str, folder: &str, small: bool, t: &Waffle, on_change: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static) -> Div {
     let size = if small { 12.0 } else { 13.0 };
+    let change = div().id(id).flex_none().underline().cursor_pointer().hover(|s| s.text_color(t.muted)).on_click(on_change).child(CHANGE);
     div()
         .flex()
         .items_center()
@@ -87,7 +88,7 @@ pub fn scope_line(folder: &str, small: bool, t: &Waffle) -> Div {
         .text_size(px(size))
         .text_color(t.ink)
         .child(div().min_w_0().truncate().font_family(face::MONO).child(SharedString::from(folder.to_owned())))
-        .child(div().flex_none().underline().child(CHANGE))
+        .child(change)
 }
 
 /// "✓ Saved", in the added green.

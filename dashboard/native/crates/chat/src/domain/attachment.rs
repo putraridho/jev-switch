@@ -22,6 +22,9 @@ const READ_INTO_MESSAGE: &str = "images, text, code and PDFs are read";
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct Bytes(pub u64);
 
+/// What a paste is called on its chip, in the tray and on the message that carried it.
+pub const PASTED: &str = "Pasted text";
+
 impl Bytes {
     /// `n` megabytes.
     pub const fn mb(n: u64) -> Self {
@@ -370,7 +373,7 @@ impl Tray {
     /// Adds text pasted from the clipboard: ready at once.
     pub fn paste(&mut self, lines: u32, size: Bytes) -> AttachmentId {
         let state = self.ready_or_full();
-        self.push(Arc::from("Pasted text"), Content::Pasted { lines }, Some(size), state)
+        self.push(Arc::from(PASTED), Content::Pasted { lines }, Some(size), state)
     }
 
     /// Adds a reference to `path` in the working folder: ready at once, nothing copied.

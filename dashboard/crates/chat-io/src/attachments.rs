@@ -102,6 +102,29 @@ pub fn compose(prompt: &str, attachments: &[ChatAttachment]) -> (String, Vec<Pat
     (text, images)
 }
 
+/// The other way round, for a saved turn: what you wrote and the files it carried, out of a
+/// prompt [`compose`] made. A prompt it did not make comes back whole, with no files.
+pub fn decompose(prompt: &str) -> (String, Vec<ChatAttachment>) {
+    let (head, listed) = match prompt.rsplit_once("\n\nAttached files (read them at these paths):") {
+        Some((head, list)) => (head, list.lines().filter_map(|l| l.strip_prefix("- ")).collect::<Vec<_>>()),
+        None => (prompt, Vec::new()),
+    };
+    let (text, marks) = match head.rsplit_once("\n\n") {
+        Some((text, marks)) if !marks.is_empty() && marks.lines().all(|l| l.starts_with("[image: ") && l.ends_with(']')) => {
+            (text, marks.lines().map(|l| &l["[image: ".len()..l.len() - 1]).collect())
+        }
+        _ => (head, Vec::new()),
+    };
+    let saved = |path: &str, kind: ChatAttachmentKind| ChatAttachment { name: display_name(Path::new(path)), path: path.to_owned(), kind, bytes: 0, lines: None };
+    let mut files: Vec<ChatAttachment> = marks.into_iter().map(|p| saved(p, ChatAttachmentKind::Image)).collect();
+    files.extend(listed.into_iter().map(|line| match line.strip_suffix(" (pasted text)") {
+        Some(path) => saved(path, ChatAttachmentKind::Text),
+        None => saved(line, ChatAttachmentKind::File),
+    }));
+    let text = if !files.is_empty() && text == ONLY_ATTACHMENTS { "" } else { text };
+    (text.to_owned(), files)
+}
+
 /// The private folder pasted files are kept in, under the engine's state folder.
 pub fn staging_dir(state: &Path) -> PathBuf {
     state.join("chat-attachments")
@@ -474,6 +497,19 @@ mod tests {
         );
         let (only, _) = compose(" ", &[]);
         assert_eq!(only, "");
+    }
+
+    #[test]
+    fn a_saved_prompt_gives_back_its_text_and_files() {
+        let image = ChatAttachment { name: "shot.png".into(), path: "/tmp/a/shot.png".into(), kind: ChatAttachmentKind::Image, bytes: 1, lines: None };
+        let file = ChatAttachment { name: "tokens.css".into(), path: "/tmp/b/tokens.css".into(), kind: ChatAttachmentKind::File, bytes: 1, lines: None };
+        let (prompt, _) = compose("Match this", &[image.clone(), file.clone()]);
+        let (text, files) = decompose(&prompt);
+        assert_eq!(text, "Match this");
+        assert_eq!(files.iter().map(|f| (f.path.as_str(), f.kind)).collect::<Vec<_>>(), [("/tmp/a/shot.png", ChatAttachmentKind::Image), ("/tmp/b/tokens.css", ChatAttachmentKind::File)]);
+        let (only, _) = compose("", &[file]);
+        assert_eq!(decompose(&only).0, "", "the stand-in words are not shown as yours");
+        assert_eq!(decompose("plain\n\nsecond paragraph").0, "plain\n\nsecond paragraph");
     }
 
     #[test]

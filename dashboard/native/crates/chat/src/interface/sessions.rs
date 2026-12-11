@@ -628,7 +628,13 @@ impl SessionsPanel {
     }
 
     /// The rows, by group; or the skeleton while loading; or why nothing matched.
-    fn body(&self, t: &Waffle, cx: &mut Context<Self>) -> Div {
+    /// The list in its own scrolling box, which takes the room the panel has left, so the
+    /// sessions under the fold (and "Show older") can be reached.
+    fn body(&self, t: &Waffle, cx: &mut Context<Self>) -> Stateful<Div> {
+        div().id("sessions-body").flex_1().min_h_0().overflow_y_scroll().child(self.items(t, cx))
+    }
+
+    fn items(&self, t: &Waffle, cx: &mut Context<Self>) -> Div {
         let list = div().flex().flex_col().gap(px(2.0));
         if self.load == Load::Loading {
             return div().flex().flex_col().gap(px(10.0)).py(px(4.0)).px(px(8.0)).children(SKELETON.iter().map(|w| {
@@ -816,7 +822,7 @@ impl SessionsPanel {
             )
             .child(div().pt(px(12.0)).pb(px(8.0)).px(px(16.0)).child(self.search_box(10.0, window, t, cx)))
             .children(self.count(16.0, t).map(|c| c.pb(px(4.0))))
-            .child(div().px(px(8.0)).child(self.body(t, cx)))
+            .child(self.body(t, cx).px(px(8.0)))
     }
 }
 
@@ -994,12 +1000,15 @@ impl FolderPickerView {
     fn enter(&mut self, name: SharedString, window: &mut Window, cx: &mut Context<Self>) {
         let ticket = self.picker.enter(&name);
         self.show_path(window, cx);
+        // Keep the keys (Escape, typing a path) with the picker after a click on a row.
+        window.focus(&self.field.focus_handle(cx), cx);
         self.request(ticket, cx);
     }
 
     fn up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(ticket) = self.picker.up() {
             self.show_path(window, cx);
+            window.focus(&self.field.focus_handle(cx), cx);
             self.request(ticket, cx);
         }
     }
@@ -1100,6 +1109,8 @@ impl FolderPickerView {
             .rounded(px(8.0))
             .shadow(raised(t, 8.0, 24.0))
             .occlude()
+            // A click anywhere else closes it, as the scrim does for the sheet.
+            .on_mouse_down_out(cx.listener(|_, _, _, cx| cx.emit(FolderEvent::Close)))
             .child(div().flex().flex_col().gap(px(8.0)).p(px(16.0)).child(self.path_row(window, t, cx)).children(self.error(t)))
             .child(
                 div()

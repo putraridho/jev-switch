@@ -10,7 +10,7 @@ use waffle::focus::FocusRing as _;
 use waffle::Waffle;
 
 use super::parts::{glyph, saved, scope_line, status_glyph, tone};
-use super::screen::SettingsScreen;
+use super::screen::{SettingsEvent, SettingsScreen};
 use crate::domain::layout::{Layout, NAV_WIDTH};
 use crate::domain::page::{Group, Page};
 use crate::domain::search::Entry;
@@ -47,7 +47,7 @@ impl SettingsScreen {
         let mut nav = div().flex().flex_col().flex_none().w(px(NAV_WIDTH)).gap(px(18.0)).child(self.search_box(32.0, true, window, t, cx));
         let folder = self.system.folder();
         for group in Group::ALL {
-            let scope = folder.as_deref().filter(|_| group.scoped()).map(|f| scope_line(f, true, t).line_height(px(SCOPE_LINE)));
+            let scope = folder.as_deref().filter(|_| group.scoped()).map(|f| scope_line("nav-scope-change", f, true, t, cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::ChangeFolder))).line_height(px(SCOPE_LINE)));
             let mut block = div().flex().flex_col().gap(px(1.0)).child(
                 div()
                     .flex()
@@ -256,7 +256,7 @@ impl SettingsScreen {
                             .min_w_0()
                             .px(px(4.0))
                             .child(div().flex_none().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(t.muted).child(group.name()))
-                            .children(folder.as_deref().filter(|_| group.scoped()).map(|f| scope_line(f, true, t))),
+                            .children(folder.as_deref().filter(|_| group.scoped()).map(|f| scope_line("index-scope-change", f, true, t, cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::ChangeFolder))))),
                     )
                     .child(card),
             );
