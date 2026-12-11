@@ -131,6 +131,12 @@ impl Backend for GeminiBackend {
         }
     }
 
+    /// Gemini CLI takes `--include-directories`; Antigravity takes ACP's
+    /// `additionalDirectories` when it advertises it.
+    fn reaches_extra_dirs(&self) -> bool {
+        true
+    }
+
     fn interactive(&self) -> bool {
         self.flavor == Flavor::Antigravity
     }

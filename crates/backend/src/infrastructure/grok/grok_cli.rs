@@ -122,6 +122,12 @@ impl Backend for GrokBackend {
         }
     }
 
+    /// Only through ACP (`grok agent stdio`), when it advertises `additionalDirectories`: the
+    /// headless CLI has no flag for extra folders.
+    fn reaches_extra_dirs(&self) -> bool {
+        self.acp.is_some()
+    }
+
     fn interactive(&self) -> bool {
         self.acp.is_some()
     }

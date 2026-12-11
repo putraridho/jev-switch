@@ -24,5 +24,9 @@ pub(super) fn gemini_args(req: &TurnRequest) -> Vec<String> {
     if let Some(id) = &req.session_id {
         args.extend(["--resume".into(), id.clone()]);
     }
+    if !req.extra_dirs.is_empty() {
+        let dirs: Vec<String> = req.extra_dirs.iter().map(|d| d.to_string_lossy().into_owned()).collect();
+        args.extend(["--include-directories".into(), dirs.join(",")]);
+    }
     args
 }

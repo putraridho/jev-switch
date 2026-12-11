@@ -570,8 +570,9 @@ impl ChatServiceHandle {
                 Self::settings_for_build(chat, &mut st),
             )
         };
-        let built = build_engine(dir, mode, orchestrate, &pin, routing_enabled).await;
+        let mut built = build_engine(dir, mode, orchestrate, &pin, routing_enabled).await;
         let providers = provider_statuses(&built.engine);
+        built.engine.set_session_dirs(Self::other_folders_of(chat));
         *eng_guard = Some(built.engine);
         // Changes made while it booted.
         self.apply_pending(chat, &mut eng_guard);
@@ -950,6 +951,34 @@ impl ChatServiceHandle {
         Ok(self.state())
     }
 
+    /// Sets the session's other repositories (a multi-repo session): every later turn may read
+    /// and edit them besides the workspace, and routes only to providers that can reach them.
+    /// Each must be a folder; the conversation carries on.
+    pub async fn set_other_folders(&self, folders: Vec<String>) -> Result<ChatSessionState, CommandError> {
+        let mut dirs = Vec::with_capacity(folders.len());
+        for folder in folders {
+            let dir = PathBuf::from(folder.trim());
+            if !dir.is_dir() {
+                return Err(CommandError::InvalidArgument);
+            }
+            dirs.push(std::fs::canonicalize(&dir).unwrap_or(dir));
+        }
+        let chat = self.front_chat();
+        let mut eng_guard = chat.engine.lock().await;
+        chat.state.lock().unwrap_or_else(PoisonError::into_inner).other_folders = dirs.iter().map(|d| d.to_string_lossy().into_owned()).collect();
+        if let Some(eng) = eng_guard.as_mut() {
+            eng.set_session_dirs(dirs);
+        }
+        drop(eng_guard);
+        self.emit_full_state();
+        Ok(self.state())
+    }
+
+    /// The chat's other repositories, as the engine takes them.
+    fn other_folders_of(chat: &OpenChat) -> Vec<PathBuf> {
+        chat.state.lock().unwrap_or_else(PoisonError::into_inner).other_folders.iter().map(PathBuf::from).collect()
+    }
+
     /// Starts a fresh engine in `dir` with the current settings and an empty conversation.
     /// The engine is held while the new one is built, so a setting changed meanwhile is kept
     /// for the new engine rather than given to the old one.
@@ -958,6 +987,7 @@ impl ChatServiceHandle {
         let (mode, orchestrate, pin, routing_enabled) = {
             let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
             st.workspace = dir.to_string_lossy().into_owned();
+            st.other_folders.clear();
             st.messages.clear();
             Self::reset_title(chat, &mut st);
             st.session_path = None;

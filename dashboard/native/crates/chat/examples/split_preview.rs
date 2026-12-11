@@ -8,7 +8,7 @@
 use std::rc::Rc;
 
 use flashboard_chat::domain::layout::{Panel, PanelSizes, Viewport};
-use flashboard_chat::interface::split::{usage_sheet, ChangedFile, PanelSplit, UsageRow, UsageSummary};
+use flashboard_chat::interface::split::{usage_sheet, ChangedFile, Work, PanelSplit, UsageRow, UsageSummary};
 use flashboard_usage::domain::waffle::Waffle as Meter;
 use gpui::{div, prelude::*, px, AnyElement, Bounds, Context, Div, Entity, FontWeight, Window, WindowBounds, WindowOptions};
 use waffle::split::{place, Edge, Limits, Look, Split, Splitter, Stored};
@@ -230,7 +230,7 @@ impl Preview {
             .size_full()
             .bg(t.paper)
             .text_color(t.ink)
-            .when(self.sheet_open, |d| d.child(usage_sheet(&summary(), Some(routing), None, &l, close, &t)))
+            .when(self.sheet_open, |d| d.child(usage_sheet(&summary(), Some(routing), Work::default(), &l, close, &t)))
     }
 }
 

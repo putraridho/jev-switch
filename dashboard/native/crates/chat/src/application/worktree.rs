@@ -143,11 +143,21 @@ pub enum Frame {
     RerouteOpen,
     /// N4: nobody else could take the turn.
     RerouteKept,
+    /// MR1: a new session across two repositories, choosing where it works.
+    MultiNew,
+    /// MR3: a session across two repositories: the Working in block.
+    Multi,
+    /// MR4: its ⋯ menu.
+    MultiMenu,
+    /// MR5: the merge sheet over both repositories.
+    MultiMerge,
+    /// MR6: the merge sheet when one repository's main moved on.
+    MultiMergeBehind,
 }
 
 impl Frame {
     /// Every frame with its name on the command line.
-    pub const ALL: [(Self, &'static str); 15] = [
+    pub const ALL: [(Self, &'static str); 20] = [
         (Self::Branch, "branch"),
         (Self::Menu, "menu"),
         (Self::New, "new"),
@@ -163,6 +173,11 @@ impl Frame {
         (Self::Reroute, "reroute"),
         (Self::RerouteOpen, "reroute-open"),
         (Self::RerouteKept, "reroute-kept"),
+        (Self::MultiNew, "multi-new"),
+        (Self::Multi, "multi"),
+        (Self::MultiMenu, "multi-menu"),
+        (Self::MultiMerge, "multi-merge"),
+        (Self::MultiMergeBehind, "multi-merge-behind"),
     ];
 
     /// Reads a name from [`Self::ALL`].
