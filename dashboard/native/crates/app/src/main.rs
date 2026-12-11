@@ -40,7 +40,7 @@ use jev_usage_core::ipc::ProviderKey;
 use waffle::Mode;
 
 const USAGE: &str =
-    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat <sample>] [--worktree branch|menu|new|merge|merge-behind|tools|outline|preview|preview-outside|done|fork|undo|reroute|reroute-open|reroute-kept] [--composer slash|slash-hint|slash-nomatch|slash-running|mention|mention-toobig|context|context-soon|context-full|context-unknown|context-compacting|context-near|compacted|compact-failed] [--changes all|commit|uncommitted|pushed|notpushed|clean|noupstream|detached|nobase|merging|headers|huge|toobig|gitmissing|gitfailed|notgit|reading|live:<folder>] [--branch rail|pushed|clean|notgit] [--pr failing|nopr|running|fixing|passed|conflict|merged|signedout] [--pr-open commit|pr|merge] [--comments drafting|sent] [--terminal open] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics, + -detail on a Workspace page or -setup-install|signin|key|ready on providers] [--size <w>x<h>] [--palette <query>|_] [--cheatsheet on] [--platform mac|windows|linux] [--hidden] [--tray-window] [--quit-confirm] [--bench-frames <n>]";
+    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat <sample>] [--worktree branch|menu|new|merge|merge-behind|tools|outline|preview|preview-outside|done|fork|undo|reroute|reroute-open|reroute-kept] [--composer slash|slash-hint|slash-nomatch|slash-running|mention|mention-toobig|context|context-soon|context-full|context-unknown|context-compacting|context-near|compacted|compact-failed] [--changes all|commit|uncommitted|pushed|notpushed|clean|noupstream|detached|nobase|merging|headers|huge|toobig|gitmissing|gitfailed|notgit|reading|live:<folder>] [--branch rail|pushed|clean|notgit] [--pr failing|nopr|running|fixing|passed|conflict|merged|signedout] [--pr-open commit|pr|merge] [--comments drafting|sent] [--terminal open] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics, + -detail on a Workspace page or -setup-install|signin|key|ready on providers] [--size <w>x<h>] [--palette <query>|_] [--cheatsheet on] [--scheduled list|new] [--platform mac|windows|linux] [--hidden] [--tray-window] [--quit-confirm] [--bench-frames <n>]";
 
 fn main() {
     quiet_blocking_pool();
@@ -140,6 +140,15 @@ fn main() {
             // cheatsheet, and the keys drawn for another system.
             ("--palette", query) => frame.layer = Some(Layer::Palette(query.trim_start_matches('_').to_owned())),
             ("--cheatsheet", _) => frame.layer = Some(Layer::Cheatsheet),
+            ("--scheduled", name) => {
+                frame.layer = Some(Layer::Scheduled(match name {
+                    "list" => false,
+                    "new" => true,
+                    _ => fail(),
+                }));
+                opening.page = Page::Chat;
+                sample.get_or_insert_default();
+            }
             ("--platform", name) => frame.platform = Some(command::Platform::parse(name).unwrap_or_else(|| fail())),
             ("--scenario", name) => match Scenario::parse(name) {
                 Some(scenario) => sample = Some(scenario),

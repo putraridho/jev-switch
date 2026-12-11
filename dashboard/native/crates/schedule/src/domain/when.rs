@@ -124,7 +124,7 @@ impl Interval {
 
     /// "Every 30 minutes", "Every 6 hours", "Every 2 days", "Every 90 minutes".
     pub fn words(self) -> String {
-        let (n, unit) = if self.0 % 1440 == 0 { (self.0 / 1440, "day") } else if self.0 % 60 == 0 { (self.0 / 60, "hour") } else { (self.0, "minute") };
+        let (n, unit) = if self.0.is_multiple_of(1440) { (self.0 / 1440, "day") } else if self.0.is_multiple_of(60) { (self.0 / 60, "hour") } else { (self.0, "minute") };
         if n == 1 { format!("Every {unit}") } else { format!("Every {n} {unit}s") }
     }
 }

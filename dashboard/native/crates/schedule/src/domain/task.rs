@@ -1,6 +1,6 @@
 //! A scheduled task: a prompt, when it runs, where, and how much it may do unattended.
 
-use chrono::NaiveDateTime;
+use chrono::{NaiveDate, NaiveDateTime};
 
 use super::when::When;
 
@@ -190,6 +190,21 @@ fn name_from(prompt: &str) -> String {
     words.join(" ").trim_end_matches(['.', ',', ':', ';']).to_owned()
 }
 
+/// The type every run's branch is named with: a scheduled run is routine upkeep.
+pub const RUN_BRANCH_TYPE: &str = "chore";
+
+/// The branch a run of task `name` on `day` works on, `<type>/<short-kebab-description>`:
+/// `chore/nightly-dependency-bump-2026-12-11`. A second run the same day adds `-2`, `-3` …
+/// while `taken` says the name exists.
+pub fn run_branch(name: &str, day: NaiveDate, taken: impl Fn(&str) -> bool) -> String {
+    let slug = changes::domain::worktree::branch_name("", name, |_| false);
+    let first = format!("{RUN_BRANCH_TYPE}/{slug}-{}", day.format("%Y-%m-%d"));
+    if !taken(&first) {
+        return first;
+    }
+    (2..).map(|n| format!("{first}-{n}")).find(|branch| !taken(branch)).unwrap_or(first)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -217,5 +232,13 @@ mod tests {
         let mut task = draft().into_task(TaskId(5), now).unwrap();
         task.paused = true;
         assert_eq!(task.next_due(), None);
+    }
+
+    #[test]
+    fn a_run_branch_says_what_it_is_and_which_day() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+        assert_eq!(run_branch("Nightly dependency bump", day, |_| false), "chore/nightly-dependency-bump-2026-12-11");
+        let taken = |name: &str| name == "chore/morning-triage-2026-12-11";
+        assert_eq!(run_branch("Morning triage", day, taken), "chore/morning-triage-2026-12-11-2");
     }
 }

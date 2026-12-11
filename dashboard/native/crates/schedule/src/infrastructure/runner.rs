@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use changes::application::worktrees::new_session_worktree;
+use changes::application::worktrees::{new_worktree, Worktrees as _};
 use changes::infrastructure::git_worktrees::{top_of, GitWorktrees};
 use jev_chat_core::choices::ChatChoices;
 use jev_chat_core::ipc::{ChatDecision, ChatEvent, ChatMessage, ChatMode, ChatPermissionReply, ChatPin, ChatRole, ChatSessionState, ChatTurnStatus};
@@ -65,7 +65,16 @@ impl Runner for LiveRunner {
             let choices = Arc::new(MemoryChoices::new(ChatChoices { mode, orchestrate: false, pin: ChatPin::Auto }));
             let service = ChatServiceHandle::start(folder.clone(), choices, None, runtime);
             // In git, the run's own worktree from the folder's branch; elsewhere the folder.
-            let made = tokio::task::spawn_blocking(move || top_of(&folder).map(|top| new_session_worktree(&GitWorktrees, &top, &name, &root, false))).await.ok().flatten();
+            let day = chrono::Local::now().date_naive();
+            let made = tokio::task::spawn_blocking(move || {
+                top_of(&folder).map(|top| {
+                    let branch = crate::domain::task::run_branch(&name, day, |b| GitWorktrees.branch_exists(&top, b));
+                    new_worktree(&GitWorktrees, &top, &branch, &root, false)
+                })
+            })
+            .await
+            .ok()
+            .flatten();
             match made {
                 Some(Ok(created)) => {
                     if service.set_workspace(created.path.to_string_lossy().into_owned()).await.is_err() {

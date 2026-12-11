@@ -53,6 +53,7 @@ use crate::infrastructure::drafts::{FileDrafts, MemoryDrafts};
 use crate::infrastructure::folders::DiskFolders;
 
 pub use self::sessions::{id_of_chat, id_of_path};
+pub use self::worktree::root as worktree_root;
 
 /// What the service says to a send that did not go.
 fn send_error(error: CommandError) -> SendError {

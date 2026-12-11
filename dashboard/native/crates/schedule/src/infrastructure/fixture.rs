@@ -47,7 +47,7 @@ pub fn saved() -> Saved {
     ];
     let runs = vec![
         run(1, 1, "2026-12-07 02:00", 451, done("Opened PR #58, merged"), "Claude"),
-        Run { started: Some(at("2026-12-08 09:12")), ..run(2, 1, "2026-12-08 02:00", 303, done("Ran late: Flashboard was closed"), "Claude") },
+        Run { started: Some(at("2026-12-08 09:12")), ended: Some(at("2026-12-08 09:17")), ..run(2, 1, "2026-12-08 02:00", 303, done("Updated 3 crates, checks pass"), "Claude") },
         run(3, 1, "2026-12-09 02:00", 580, Outcome::Failed { words: "Checks failed after tokio 1.55".into() }, "Codex"),
         run(4, 1, "2026-12-10 02:00", 48, done("Nothing to update"), "Claude"),
         run(5, 1, "2026-12-11 02:00", 372, done("Opened PR #61, checks pass"), "Codex"),

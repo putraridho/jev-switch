@@ -7,6 +7,8 @@
 //! cadence, and the window comes back where it was, on the page asked for (the first close
 //! says so once). Without a tray, closing quits.
 
+use flashboard_schedule::interface::entry::ScheduledEntry;
+use flashboard_schedule::interface::page::ScheduledPage;
 use std::rc::Rc;
 
 use flashboard_agents::interface::screen::{AgentsScreen, Start};
@@ -96,6 +98,16 @@ struct Flashboard {
     first_sheet: Option<changes::interface::sheet::OpenChanges>,
     main: Option<WindowHandle<Shell>>,
     tray_window: Option<WindowHandle<TrayWindow>>,
+    /// Chat's Scheduled page and its entry under the sessions heading, kept across windows.
+    scheduled: Scheduled,
+}
+
+/// The Scheduled page and its entry.
+pub type Scheduled = (gpui::Entity<ScheduledPage>, gpui::Entity<ScheduledEntry>);
+
+/// The Scheduled page and its entry, made once at start.
+pub fn scheduled(cx: &App) -> Scheduled {
+    app(cx).scheduled.clone()
 }
 
 impl Global for Flashboard {}
@@ -133,8 +145,12 @@ pub fn start(cx: &mut App, services: Services, mode: Option<Mode>, opening: Open
         (Page::Agents, Start::Chat) => Start::Board,
         (_, start) => start,
     };
-    let Services { agents, control, usage, settings, tray, chat, changes, agent_changes, first_sheet } = services;
+    let Services { agents, control, usage, settings, tray, chat, changes, agent_changes, first_sheet, schedule } = services;
     let chat = cx.new(|cx| flashboard_chat::interface::screen::ChatScreen::new(chat, mode, cx));
+    // The scheduler starts with the app, window or not: tasks run from the tray too.
+    let page = cx.new(|cx| ScheduledPage::new(schedule, mode, cx));
+    let entry = cx.new(|cx| ScheduledEntry::new(page.clone(), mode, cx));
+    chat.update(cx, |chat, cx| chat.set_sessions_entry(Some(entry.clone().into()), cx));
     let agents = cx.new(|cx| AgentsScreen::new(agents, control, mode, start, cx));
     chat.update(cx, |chat, cx| chat.set_changes(changes, cx));
     agents.update(cx, |agents, cx| agents.set_changes(agent_changes, cx));
@@ -164,6 +180,7 @@ pub fn start(cx: &mut App, services: Services, mode: Option<Mode>, opening: Open
         first_sheet,
         main: None,
         tray_window: None,
+        scheduled: (page, entry),
     });
     Ok(())
 }

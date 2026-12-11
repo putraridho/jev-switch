@@ -1537,6 +1537,7 @@ dependencies = [
  "flashboard-changes",
  "flashboard-chat",
  "flashboard-command",
+ "flashboard-schedule",
  "flashboard-settings",
  "flashboard-terminal",
  "flashboard-usage",

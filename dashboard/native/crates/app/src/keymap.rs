@@ -29,7 +29,7 @@ mod keys {
 
     actions!(
         flashboard,
-        [GoUsage, GoChat, GoAgents, GoSettings, NewSession, Back, Forward, NextRegion, PreviousRegion, RefreshUsage, ToggleSideList, ZoomIn, ZoomOut, ZoomReset]
+        [GoUsage, GoChat, GoAgents, GoSettings, NewSession, OpenScheduled, Back, Forward, NextRegion, PreviousRegion, RefreshUsage, ToggleSideList, ZoomIn, ZoomOut, ZoomReset]
     );
 }
 
@@ -78,6 +78,8 @@ pub enum Layer {
     Palette(String),
     /// The cheatsheet.
     Cheatsheet,
+    /// Chat's Scheduled page, with the new-task sheet open when true (`--scheduled list|new`).
+    Scheduled(bool),
 }
 
 impl Global for Frame {}
@@ -333,6 +335,12 @@ impl Shell {
                 }
             }
             Layer::Cheatsheet => self.toggle_sheet(window, cx),
+            Layer::Scheduled(new) => {
+                self.open_scheduled(window, cx);
+                if new {
+                    self.scheduled.update(cx, |page, cx| page.new_task(window, cx));
+                }
+            }
         }
     }
 }
@@ -355,10 +363,8 @@ pub fn attach(root: Div, cx: &mut Context<Shell>) -> Div {
         shell.toggle_palette(Mode::Places, 1, window, cx);
     }))
     .on_action(cx.listener(|shell, _: &ShowCheatsheet, window, cx| shell.toggle_sheet(window, cx)))
-    .on_action(cx.listener(|shell, _: &NewSession, window, cx| {
-        shell.open(Page::Chat, window, cx);
-        shell.chat.update(cx, |chat, cx| chat.new_session(cx));
-    }))
+    .on_action(cx.listener(|shell, _: &NewSession, window, cx| shell.new_session_or_task(window, cx)))
+    .on_action(cx.listener(|shell, _: &OpenScheduled, window, cx| shell.open_scheduled(window, cx)))
     .on_action(cx.listener(|shell, _: &GoUsage, window, cx| shell.open(Page::Usage, window, cx)))
     .on_action(cx.listener(|shell, _: &GoChat, window, cx| shell.open(Page::Chat, window, cx)))
     .on_action(cx.listener(|shell, _: &GoAgents, window, cx| shell.open(Page::Agents, window, cx)))

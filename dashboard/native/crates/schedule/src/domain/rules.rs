@@ -69,7 +69,7 @@ pub fn next_wake(tasks: &[Task]) -> Option<NaiveDateTime> {
 }
 
 /// `task`'s runs, newest first.
-pub fn runs_of<'a>(task: TaskId, runs: &'a [Run]) -> Vec<&'a Run> {
+pub fn runs_of(task: TaskId, runs: &[Run]) -> Vec<&Run> {
     let mut mine: Vec<&Run> = runs.iter().filter(|r| r.task == task).collect();
     mine.sort_by_key(|r| std::cmp::Reverse((r.started.unwrap_or(r.due), r.id)));
     mine
@@ -186,7 +186,7 @@ mod tests {
         assert_eq!(entry(&[], &[]), Entry::Empty);
         let failed = run(Outcome::Failed { words: "x".into() });
         let waiting = Run { id: RunId(2), task: TaskId(2), outcome: Outcome::Waiting { what: "git push".into() }, ..run(Outcome::Running) };
-        assert_eq!(entry(&tasks, &[failed.clone()]), Entry::Failed(1));
+        assert_eq!(entry(&tasks, std::slice::from_ref(&failed)), Entry::Failed(1));
         assert_eq!(entry(&tasks, &[failed.clone(), waiting]), Entry::Waiting(1));
         // A newer good run clears the failure; a skip doesn't.
         let later = Run { id: RunId(3), started: Some(at("2026-12-11 02:00")), outcome: Outcome::Done { words: "ok".into() }, ..run(Outcome::Running) };
