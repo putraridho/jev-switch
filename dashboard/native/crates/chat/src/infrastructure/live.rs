@@ -315,6 +315,15 @@ impl Sessions for LiveChat {
         });
     }
 
+    /// The service opens the file itself: a run's session needs no listing first.
+    fn open_path(&self, path: &str) -> bool {
+        let (service, path) = (self.service.clone(), path.to_owned());
+        self.runtime.spawn(async move {
+            let _ = service.open_session(path).await;
+        });
+        true
+    }
+
     /// The new session shows through the feed once the service has started it; the id this
     /// returns is the open one's.
     fn create(&self) -> SessionId {

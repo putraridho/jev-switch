@@ -189,6 +189,11 @@ pub struct ChatScreen {
     wt: worktrees::State,
     /// The terminal panel under the conversation (a sheet over it when narrow), when shown.
     dock: Option<gpui::AnyView>,
+    /// The row under the sessions heading another screen puts there (Scheduled tasks).
+    entry: Option<gpui::AnyView>,
+    /// A page shown in place of the conversation and the rail (Scheduled tasks), until a
+    /// session is opened.
+    side_page: Option<gpui::AnyView>,
 }
 
 impl EventEmitter<OpenChanges> for ChatScreen {}
@@ -269,6 +274,8 @@ impl ChatScreen {
             publish_send: None,
             wt: worktrees::State { me: Some(cx.entity().downgrade()), ..Default::default() },
             dock: None,
+            entry: None,
+            side_page: None,
             outline: cx.new(|cx| OutlineView::new(mode, Presentation::Rail, cx)),
             outline_sheet: cx.new(|cx| OutlineView::new(mode, Presentation::Sheet, cx)),
             turn_outline: None,
@@ -341,6 +348,38 @@ impl ChatScreen {
     pub fn set_dock(&mut self, dock: Option<gpui::AnyView>, cx: &mut Context<Self>) {
         self.dock = dock;
         cx.notify();
+    }
+
+    /// Puts `entry` under the sessions heading, in the column and the drawer.
+    pub fn set_sessions_entry(&mut self, entry: Option<gpui::AnyView>, cx: &mut Context<Self>) {
+        self.entry = entry.clone();
+        if let Some(parts) = &self.parts {
+            parts.sessions.update(cx, |panel, cx| panel.set_entry(entry, cx));
+        }
+    }
+
+    /// Shows `page` in place of the conversation and the rail, or the session again with
+    /// `None`. Opening or starting a session also takes the page away.
+    pub fn set_side_page(&mut self, page: Option<gpui::AnyView>, cx: &mut Context<Self>) {
+        self.side_page = page;
+        self.overlay = None;
+        cx.notify();
+    }
+
+    /// Whether a page is shown in place of the conversation.
+    pub fn has_side_page(&self) -> bool {
+        self.side_page.is_some()
+    }
+
+    /// Opens the session saved at `path` (a scheduled run's), when the adapter can.
+    pub fn open_session_at(&mut self, path: &str, cx: &mut Context<Self>) -> bool {
+        let opened = self.ports.sessions.open_path(path);
+        if opened {
+            self.side_page = None;
+            self.overlay = None;
+            self.refresh(cx);
+        }
+        opened
     }
 
     /// Whether a panel is shown under the conversation.
@@ -423,6 +462,8 @@ impl ChatScreen {
             panel.set_unsupported(unsupported, cx);
         });
         cx.subscribe_in(&sessions, window, Self::on_sessions).detach();
+        let entry = self.entry.clone();
+        sessions.update(cx, |panel, cx| panel.set_entry(entry, cx));
         self.parts = Some(Parts { window: id, composer: composer.clone(), sessions: sessions.clone() });
         self.open_preview(&composer, &sessions, window, cx);
         let opening = std::mem::take(&mut self.ports.composing.opening);
@@ -818,6 +859,7 @@ impl ChatScreen {
     pub fn new_session(&mut self, cx: &mut Context<Self>) {
         self.ports.sessions.create();
         self.overlay = None;
+        self.side_page = None;
         self.refresh(cx);
     }
 
@@ -825,6 +867,7 @@ impl ChatScreen {
     pub fn open_session(&mut self, session: SessionId, cx: &mut Context<Self>) {
         self.ports.sessions.open(session);
         self.overlay = None;
+        self.side_page = None;
         self.refresh(cx);
     }
 
@@ -921,6 +964,7 @@ impl ChatScreen {
             SessionsEvent::Open(id) => {
                 self.ports.sessions.open(id);
                 self.overlay = None;
+                self.side_page = None;
                 self.refresh(cx);
             }
             SessionsEvent::New => self.new_session(cx),
@@ -1550,9 +1594,14 @@ impl Render for ChatScreen {
             Sessions::Drawer(_) => None,
         };
         let rail = match layout.rail {
+            _ if self.side_page.is_some() => None,
             Rail::Column(_) => Some(self.rail(&layout, &t, window, cx).into_any_element()),
             Rail::Strip => Some(self.strip(&layout, &t, cx).into_any_element()),
             Rail::Folded | Rail::Sheet => None,
+        };
+        let conversation = match self.side_page.clone() {
+            Some(page) => div().flex().flex_col().flex_1().min_h_0().min_w_0().size_full().child(page).into_any_element(),
+            None => conversation,
         };
         let row = self.split.row(&layout, sessions, conversation, rail, &t, cx);
         let (over, dropped) = (composer.clone(), composer.clone());

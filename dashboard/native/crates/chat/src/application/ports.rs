@@ -163,6 +163,12 @@ pub trait Sessions {
     /// Starts a new session in the open session's folder and opens it.
     fn create(&self) -> SessionId;
 
+    /// Opens the session saved at `path`, which the list may not show yet (a scheduled run's).
+    /// Returns false, and changes nothing, when the adapter can't (the default).
+    fn open_path(&self, _path: &str) -> bool {
+        false
+    }
+
     /// Moves `session` into the archive (`archived`) or brings it back; `list` says which
     /// ones are archived afterwards. Returns false, and changes nothing, when the adapter
     /// can't keep an archive (the default) or has no such session.

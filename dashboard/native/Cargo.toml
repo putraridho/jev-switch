@@ -22,6 +22,7 @@ flashboard-depth = { path = "crates/depth" }
 flashboard-settings = { path = "crates/settings" }
 flashboard-usage = { path = "crates/usage" }
 flashboard-command = { path = "crates/command" }
+flashboard-schedule = { path = "crates/schedule" }
 jev-usage-core = { path = "../crates/usage-core" }
 jev-usage-io = { path = "../crates/usage-io" }
 jev-chat-core = { path = "../crates/chat-core" }
