@@ -1,8 +1,8 @@
-//! The crash log: every panic appends one line (when, the version, the thread, and the file
-//! base name and line, never a path or the payload) to `crash.log` in Flashboard's log folder,
-//! so a crash on someone's machine says where it happened. A panic inside the window system's
-//! callbacks can't unwind and aborts the app, and the shipped build has no symbols, so the
-//! system's crash report alone can't say.
+//! The crash log: every panic appends a line (when, the version, the thread, and the file
+//! base name and line) and the call stack's function names, never a path or the payload, to
+//! `crash.log` in Flashboard's log folder, so a crash on someone's machine says where it
+//! happened and how it got there. A panic inside the window system's callbacks can't unwind
+//! and aborts the app.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -35,8 +35,14 @@ pub fn install() {
         let when = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let thread = std::thread::current();
         let text = line(when, env!("CARGO_PKG_VERSION"), thread.name().unwrap_or("unnamed"), &jev_usage_io::hardening::panic_place(info));
-        let _ = append(&folder, &text);
+        let trace = stack(&std::backtrace::Backtrace::force_capture().to_string());
+        let _ = append(&folder, &format!("{text}{trace}"));
     }));
+}
+
+/// A backtrace as function names only: the `at <file>` lines are dropped, since they hold paths.
+fn stack(backtrace: &str) -> String {
+    backtrace.lines().map(str::trim).filter(|l| !l.starts_with("at ")).map(|l| format!("  {l}\n")).collect()
 }
 
 /// Appends `text` to the log in `folder`, creating both owner-only.
@@ -60,6 +66,12 @@ mod tests {
     #[test]
     fn a_line_says_when_which_version_thread_and_place() {
         assert_eq!(line(1_765_440_000, "1.0.2", "main", "screen.rs:42"), "1765440000 flashboard 1.0.2 panicked on thread main at screen.rs:42\n");
+    }
+
+    #[test]
+    fn a_stack_keeps_function_names_and_drops_paths() {
+        let trace = "   0: flashboard::paint\n             at /Users/me/src/paint.rs:4:2\n   1: main\n";
+        assert_eq!(stack(trace), "  0: flashboard::paint\n  1: main\n");
     }
 
     #[test]

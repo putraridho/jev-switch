@@ -277,12 +277,9 @@ pub struct Work {
     pub replaces_folder: bool,
     /// "+ Add a repository" under the folder.
     pub add: Option<AnyElement>,
-    /// What "Change" beside the folder does: opens the folder picker. No "Change" without it.
-    pub change: Option<OnChange>,
+    /// "Change" beside the folder, opening the folder picker.
+    pub change: Option<AnyElement>,
 }
-
-/// What pressing "Change" beside the Working in folder does.
-pub type OnChange = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// The usage summary's sections, in order: the routing scene (`routing`, drawn by its own
 /// view), the folder, the Branch block (`branch`, drawn by the changes crate), "This turn" (`turn`, likewise), the providers with `waffle`-px meters, the session's changes. The rail
@@ -304,18 +301,7 @@ pub fn usage_sections(model: &UsageSummary, waffle: f32, routing: Option<AnyElem
                     .items_end()
                     .gap(px(8.0))
                     .child(path(model.folder.clone(), t))
-                    .children(change.map(|change| {
-                        div()
-                            .id("working-in-change")
-                            .flex_none()
-                            .text_size(px(13.0))
-                            .line_height(px(19.5))
-                            .text_color(t.muted)
-                            .cursor_pointer()
-                            .hover(|s| s.text_color(t.ink))
-                            .on_click(move |_, window, cx| change(window, cx))
-                            .child("Change")
-                    })),
+                    .children(change),
             )
             .children(add)
             .into_any_element()

@@ -80,8 +80,10 @@ pub const NO_PLAN: &str = "—";
 const NAME_CHARS: usize = 28;
 
 fn short(text: &str) -> String {
-    let mut name: String = text.chars().take(NAME_CHARS).collect();
-    if text.chars().count() > NAME_CHARS {
+    // A caption is one line: a multi-line command reads as its words with single spaces.
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut name: String = flat.chars().take(NAME_CHARS).collect();
+    if flat.chars().count() > NAME_CHARS {
         name.push('…');
     }
     name
@@ -182,6 +184,12 @@ mod tests {
 
     use super::*;
     use crate::domain::transcript::{Command, Noun};
+
+    #[test]
+    fn a_multi_line_command_names_its_phase_on_one_line() {
+        assert_eq!(short("cd app &&\n  cargo test\tall"), "cd app && cargo test all");
+        assert!(!short(&"echo hi\n".repeat(20)).contains('\n'));
+    }
 
     fn shape() -> TurnShape {
         let m = |family, steps| Mark { family, steps };

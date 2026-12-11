@@ -339,6 +339,8 @@ fn main() {
             }
             sync_login_entry(cx);
         }
+        #[cfg(feature = "probe")]
+        flashboard_native::probe::start(cx);
         if quit_confirm {
             // The design's frame: Claude working on the dark-mode toggle.
             let turn = tray::quit::Turn { provider: "Claude".to_owned(), title: "Dark-mode toggle in Settings".to_owned() };

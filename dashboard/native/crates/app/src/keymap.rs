@@ -43,6 +43,15 @@ mod usage_keys {
 use usage_keys::*;
 pub use keys::*;
 
+/// ⌘Q. macOS leaves it to the app, so it is bound here and not in the remappable catalog.
+#[allow(clippy::disallowed_types, missing_docs)]
+mod app_keys {
+    use gpui::actions;
+
+    actions!(app, [Quit]);
+}
+pub use app_keys::Quit;
+
 /// The keys that are not commands: text editing, menus, the palette's arrows, and each page's
 /// Escape. Binding the keymap again clears every key, so these are bound with it.
 pub fn fixed(cx: &mut App) {
@@ -51,6 +60,14 @@ pub fn fixed(cx: &mut App) {
     flashboard_settings::interface::keys::bind(cx);
     flashboard_usage::interface::keys::bind(cx);
     command::interface::palette::bind_keys(cx);
+    bind_quit(cx);
+}
+
+#[allow(clippy::disallowed_types, clippy::disallowed_methods)]
+fn bind_quit(cx: &mut App) {
+    if cfg!(target_os = "macos") {
+        cx.bind_keys([gpui::KeyBinding::new("cmd-q", Quit, None)]);
+    }
 }
 
 /// Starts the live keymap: the defaults bound now, `keymap.json` in `folder` read (and

@@ -6,7 +6,7 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
@@ -85,12 +85,12 @@ debug = false
 [profile.release]
 debug = false
 
-# What the installers ship: the release build with its symbols stripped (smaller packages), one
-# codegen unit and fat LTO (45 MB, 22% under the default's 57 MB, for a longer build). Panics
+# What the installers ship: the release build without debug info but with its function names
+# (the crash log's call stack needs them), one codegen unit and fat LTO. Panics
 # still unwind: `panic = "abort"` would save another 6 MB (39 MB) but turn a panic on any
 # background thread into the whole tray app dying.
 [profile.dist]
 inherits = "release"
-strip = "symbols"
+strip = "debuginfo"
 lto = "fat"
 codegen-units = 1

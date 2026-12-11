@@ -130,11 +130,14 @@ impl Composer {
     /// Opens the context card, or closes it.
     pub fn toggle_card(&mut self, cx: &mut Context<Self>) {
         self.assist.card = !self.assist.card && self.assist.ports.as_ref().is_some_and(|p| p.context.reading().is_some());
+        if self.assist.card {
+            self.menu = None;
+        }
         self.assist.failure = None;
         cx.notify();
     }
 
-    fn close_card(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn close_card(&mut self, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.assist.card) {
             cx.notify();
         }
@@ -453,7 +456,15 @@ impl Composer {
     /// The meter for the toolbar (in the mode help's place), when there is one.
     pub(super) fn meter_view(&self, t: &Waffle, cx: &mut Context<Self>) -> Option<AnyElement> {
         let meter = self.meter()?;
-        Some(view::meter(&meter, self.assist.card, t).on_click(cx.listener(|c, _, _, cx| c.toggle_card(cx))).into_any_element())
+        Some(
+            view::meter(&meter, self.assist.card, t)
+                .capture_any_mouse_down(cx.listener(|c, _, _, _| c.pressing_trigger = true))
+                .on_click(cx.listener(|c, _, _, cx| {
+                    c.pressing_trigger = false;
+                    c.toggle_card(cx);
+                }))
+                .into_any_element(),
+        )
     }
 
     /// Whether the meter takes the mode help's place.
@@ -510,7 +521,13 @@ impl Composer {
                     compacting: self.assist.compacting,
                     on_retry: press(Composer::compact_now),
                 };
-                layers.push(above(view::card(&card, card_view, t), true));
+                // A click anywhere else closes the card, as every popover does.
+                let card = view::card(&card, card_view, t).on_mouse_down_out(cx.listener(|c, _, _, cx| {
+                    if !std::mem::take(&mut c.pressing_trigger) {
+                        c.close_card(cx);
+                    }
+                }));
+                layers.push(above(card, true));
             }
         }
         layers

@@ -26,7 +26,7 @@ use crate::domain::layout::{ChatLayout, GUTTER};
 use crate::domain::media::Item;
 use crate::domain::outcomes::{self, NoRoute, StatusLine};
 use crate::domain::thoughts::Unfolded;
-use crate::domain::transcript::{elapsed, Message, Outcome, PlanShare, Reply, ReplyState, Step, Tone, Transcript, TurnId};
+use crate::domain::transcript::{elapsed, Message, Outcome, PlanShare, Reply, ReplyState, SentFile, Step, Tone, Transcript, TurnId};
 use crate::domain::welcome;
 
 // ---------- inline text ----------
@@ -340,7 +340,7 @@ impl ConversationModel {
                         ask_rtl: (direction_of(&turn.ask.text) == Direction::Rtl).then(|| RichModel::new(&Document::parse(&turn.ask.text))),
                         at: turn.ask.at.label(h24).into(),
                         reply: turn.reply.as_ref().map(|reply| ReplyModel { media: media_row::reply_items(&reply.body, &folder), ..reply_model(reply, narrow, h24, ready, no_route.filter(|_| n == newest)) }),
-                        sent: Rc::from(Vec::new()),
+                        sent: transcript.files(turn.id).iter().map(sent_item).collect(),
                     },
                 }
             })
@@ -425,6 +425,16 @@ pub fn changed_rows(before: &[Row], after: &[Row], kept: &[bool]) -> (std::ops::
     let room = before.len().min(after.len()) - head;
     let tail = before.iter().rev().zip(after.iter().rev()).take(room).take_while(|(a, b)| same(a, b)).count();
     (head..before.len() - tail, after.len() - head - tail)
+}
+
+/// A file a message carried, as its chip or picture under the message: named as the tray named
+/// it, its kind from the file itself, with the size and lines the tray knew.
+fn sent_item(file: &SentFile) -> Item {
+    let mut item = Item::new(std::sync::Arc::clone(&file.path), None);
+    item.name = std::sync::Arc::clone(&file.name);
+    item.facts.size = file.bytes.map(crate::domain::attachment::Bytes);
+    item.facts.lines = file.lines;
+    item
 }
 
 fn ask(message: &Message) -> Inline {
@@ -585,7 +595,8 @@ fn step_row(step: &StepModel, turn: TurnId, view: &View, layout: &ChatLayout, t:
                 .child(div().flex_none().w(px(44.0)).font_weight(FontWeight::SEMIBOLD).child(*verb))
                 .child(
                     div().flex().flex_1().min_w_0().overflow_hidden().whitespace_nowrap()
-                        .child(detail_el.flex_none())
+                        // A long path shrinks to "…" before the meta and the counts do.
+                        .child(detail_el.flex_initial().min_w_0().overflow_hidden().text_ellipsis())
                         .children(meta.clone().map(|meta| div().flex_none().pl(px(4.0)).text_color(t.faint).child(meta))),
                 )
                 .children(status.clone().map(|(status, tone)| {

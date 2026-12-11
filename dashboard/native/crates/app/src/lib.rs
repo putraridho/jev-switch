@@ -5,6 +5,8 @@
 pub mod appearance;
 pub mod bench;
 pub mod crash_log;
+#[cfg(feature = "probe")]
+pub mod probe;
 pub mod exit;
 pub mod instance;
 pub mod keymap;

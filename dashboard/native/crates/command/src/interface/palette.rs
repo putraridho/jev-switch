@@ -223,11 +223,13 @@ impl Palette {
                 this.choose(false, window, cx);
             }))
             .child(div().w(px(16.0)).flex_none().text_center().text_size(px(12.0)).text_color(if entry.urgent { t.decide } else { t.muted }).child(entry.section.glyph()))
-            .child(div().flex_none().whitespace_nowrap().child(self.title(&entry.title, matched, t)))
+            // A long title (a session named by its first message) ends in "…" and leaves its
+            // note in view, instead of running past the panel's edge.
+            .child(div().flex_initial().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(self.title(&entry.title, matched, t)))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .flex_none()
+                    .max_w(px(220.0))
                     .overflow_hidden()
                     .text_ellipsis()
                     .whitespace_nowrap()
@@ -236,6 +238,7 @@ impl Palette {
                     .when(entry.meta.starts_with('/'), |meta| meta.font_family(face::MONO))
                     .child(entry.meta.clone()),
             )
+            .child(div().flex_1())
             .children(right)
             .into_any_element()
     }

@@ -195,8 +195,11 @@ impl Item {
     }
 
     /// The file's tag in strips and the fallback: its extension in capitals, up to four
-    /// letters, else FILE.
+    /// letters, else FILE. A paste is "¶", as in the tray.
     pub fn tag(&self) -> String {
+        if &*self.name == super::attachment::PASTED {
+            return "¶".to_owned();
+        }
         match extension(&self.name) {
             Some(ext) if ext.len() <= 4 => ext.to_ascii_uppercase(),
             _ => "FILE".to_owned(),
@@ -237,8 +240,11 @@ impl Item {
         if let Some(p) = f.pages {
             parts.push(if p == 1 { "1 page".to_owned() } else { format!("{p} pages") });
         }
-        if let (Some(size), false) = (f.size, self.kind == Kind::Audio) {
-            parts.push(size.to_string());
+        match (f.lines, f.size) {
+            // A paste reads by its length, as in the tray ("84 lines").
+            (Some(l), _) if &*self.name == super::attachment::PASTED => parts.push(if l == 1 { "1 line".to_owned() } else { format!("{l} lines") }),
+            (_, Some(size)) if self.kind != Kind::Audio => parts.push(size.to_string()),
+            _ => {}
         }
         if self.sent.is_some() {
             parts.push("sent as a path".to_owned());
@@ -689,6 +695,17 @@ mod tests {
         let mut p = item("a.pdf");
         p.facts = Facts { pages: Some(14), size: Some(Bytes(2_400_000)), ..Facts::default() };
         assert_eq!(p.chip_meta(), "14 pages · 2.4 MB");
+    }
+
+    #[test]
+    fn a_sent_paste_reads_as_in_the_tray() {
+        let mut paste = item("paste-1.txt");
+        paste.name = super::super::attachment::PASTED.into();
+        paste.facts = Facts { lines: Some(84), size: Some(Bytes(3_100)), ..Facts::default() };
+        assert_eq!((paste.tag(), paste.chip_meta()), ("¶".to_owned(), "84 lines".to_owned()));
+        let mut css = item("theme-tokens.css");
+        css.facts = Facts { lines: Some(29), size: Some(Bytes(4_000)), ..Facts::default() };
+        assert_eq!((css.tag(), css.chip_meta()), ("CSS".to_owned(), "4 KB".to_owned()));
     }
 
     #[test]

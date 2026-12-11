@@ -44,6 +44,10 @@ impl NotificationSink for NotifyRustSink {
 
     #[cfg(not(target_os = "linux"))]
     fn deliver(&self, title: &str, body: &str, _critical: bool) -> bool {
+        // Unless told who is sending, the library asks macOS for an app called "use_default",
+        // which opens a "Where is use_default?" dialog. Only the first call takes effect.
+        #[cfg(target_os = "macos")]
+        let _ = notify_rust::set_application("dev.jev.flashboard");
         notify_rust::Notification::new()
             .appname("Flashboard")
             .summary(title)

@@ -343,8 +343,11 @@ impl ChatScreen {
             cx.observe(&publishing, |_, _, cx| cx.notify()).detach();
             publishing
         });
+        // The folder these ports read, which need not be the session's yet (the app hands
+        // over the folder it was launched in): they move to the session's folder at once.
+        self.branch_folder = ports.folder.clone();
         self.branch = Some((ports, watch, open));
-        self.branch_folder = self.ports.folder.path();
+        self.follow_folder(cx);
         cx.notify();
     }
 
@@ -356,7 +359,10 @@ impl ChatScreen {
             return;
         }
         let Some((ports, ..)) = &self.branch else { return };
-        let moved = ChangesPorts::new(Arc::clone(&ports.git), path, ports.session.clone(), Arc::clone(&ports.clock));
+        // The same git, session, clock and Commit/Push/PR actions, over the new folder, with
+        // no viewed marks from the old one.
+        let mut moved = ChangesPorts::new(Arc::clone(&ports.git), path, ports.session.clone(), Arc::clone(&ports.clock));
+        moved.publish = ports.publish.clone();
         self.set_changes(moved, cx);
     }
 
@@ -366,13 +372,23 @@ impl ChatScreen {
         if let Some(block) = self.repos_block(t, cx) {
             return Work { branch: Some(block), replaces_folder: true, add: None, change: None };
         }
-        // "Change" opens the in-app folder picker (Mod O), which needs no system dialog.
-        let change = self.wt.me.clone().map(|me| -> super::split::OnChange {
-            Rc::new(move |window, cx| {
-                let _ = me.update(cx, |screen, cx| screen.open_folder(window, cx));
+        Work { branch: self.branch_block(t, cx), replaces_folder: false, add: self.add_repository_link(t), change: self.change_folder_link(t) }
+    }
+
+    /// "Change" beside the session's folder: closes the usage sheet and opens the picker.
+    fn change_folder_link(&self, t: &Waffle) -> Option<AnyElement> {
+        let this = self.wt.me.clone()?;
+        let link = div().id("chat-change-folder").flex_none().cursor_pointer().text_size(px(13.0)).line_height(px(19.5)).text_color(t.muted).child("Change");
+        Some(
+            link.on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                let _ = this.update(cx, |screen, cx| {
+                    screen.show(None, cx);
+                    screen.open_folder(window, cx);
+                });
             })
-        });
-        Work { branch: self.branch_block(t, cx), replaces_folder: false, add: self.add_repository_link(t), change }
+            .into_any_element(),
+        )
     }
 
     /// The Branch block, when the folder's git has been read.
@@ -697,7 +713,10 @@ impl ChatScreen {
                 cx.notify();
             }));
         let dot = unseen.then(|| div().absolute().top(px(-2.0)).right(px(-2.0)).size(px(8.0)).rounded(px(4.0)).bg(t.ink).border_2().border_color(t.paper));
-        div().absolute().left_0().right_0().bottom(px(8.0)).flex().justify_center().child(div().relative().child(button).children(dot))
+        // The text under it fades out, as at the list's top, so the button never sits on a line.
+        let fade = gpui::linear_gradient(0.0, gpui::linear_color_stop(t.paper, 0.45), gpui::linear_color_stop(t.paper.opacity(0.0), 1.0));
+        div().absolute().left_0().right_0().bottom_0().h(px(56.0)).bg(fade).flex().items_end().justify_center().pb(px(8.0))
+            .child(div().relative().child(button).children(dot))
     }
 
     /// `[` and `]`: the previous and next turn.
@@ -836,6 +855,13 @@ impl ChatScreen {
             }
         })
         .detach();
+        // The usage readings change without the chat feed: read the providers again every few
+        // seconds, so the rail and the routing scene do not keep what they saw at launch.
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(std::time::Duration::from_secs(3)).await;
+            let Ok(()) = this.update(cx, |screen, cx| screen.refresh_room(cx)) else { break };
+        })
+        .detach();
         let listed = ports.sessions.changed();
         cx.spawn(async move |this, cx| {
             let mut next = listed;
@@ -857,6 +883,19 @@ impl ChatScreen {
             }
         })
         .detach();
+    }
+
+    /// Reads the providers' usage again; redraws only when it changed.
+    fn refresh_room(&mut self, cx: &mut Context<Self>) {
+        let (providers, limit) = (self.ports.room.providers(), self.ports.room.limit());
+        if providers == self.providers && limit == self.limit {
+            return;
+        }
+        self.providers = providers;
+        self.limit = limit;
+        self.summary = Rc::new(self.usage_summary());
+        self.routing = self.routing_model();
+        cx.notify();
     }
 
     /// Reads the feed again (after a change, or an action on the samples).
@@ -1108,11 +1147,18 @@ impl ChatScreen {
     /// Takes the queued message at `position` back; for Edit it goes into the box.
     fn take_back(&mut self, position: usize, edit: bool, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.transcript.queued().nth(position - 1).map(|message| message.text.clone());
+        // Its files go back into the tray with its text, so editing it loses nothing.
+        let files: Vec<std::path::PathBuf> = self.transcript.queued_files(position).iter().map(|f| f.path.to_path_buf()).collect();
         if !self.ports.send.unqueue(position) {
             return;
         }
         if let (true, Some(text), Some(parts)) = (edit, text, &self.parts) {
-            parts.composer.update(cx, |composer, cx| composer.set_draft(&text, window, cx));
+            parts.composer.update(cx, |composer, cx| {
+                composer.set_draft(&text, window, cx);
+                if !files.is_empty() {
+                    composer.add_paths(&files, cx);
+                }
+            });
         }
         self.refresh(cx);
     }
@@ -1386,7 +1432,12 @@ impl ChatScreen {
         let suggestions = self.transcript.suggestions().iter().enumerate().map(|(i, s)| {
             div().id(("chat-suggestion", i)).flex().flex_none().self_start().items_center().h(px(28.0)).px(px(12.0)).rounded(px(14.0)).border_w(1.0).border_color(t.rule).text_size(px(13.0)).text_color(t.muted).cursor_pointer().child(SharedString::from(s.to_string()))
         });
-        let queued: Vec<SharedString> = self.transcript.queued().map(|m| SharedString::from(m.text.to_string())).collect();
+        let queued: Vec<notices::Queued> = self
+            .transcript
+            .queued()
+            .enumerate()
+            .map(|(i, m)| notices::Queued::with_files(m.text.to_string(), self.transcript.queued_files(i + 1).iter().map(|f| &*f.name)))
+            .collect();
         let queue = (!queued.is_empty()).then(|| {
             let press = |position: usize, what: QueueAction| -> super::notices::OnPress {
                 Box::new(cx.listener(move |screen, _: &gpui::ClickEvent, window, cx| screen.take_back(position + 1, what == QueueAction::Edit, window, cx)))
@@ -1503,11 +1554,13 @@ impl ChatScreen {
 
     /// The rail's column: padding 28 24 (14 short), its sections 28 apart (16 short).
     /// `first` goes above the sections (the side chat's line while it is closed).
-    fn rail(&self, layout: &ChatLayout, first: Option<AnyElement>, t: &Waffle, window: &mut Window, cx: &mut App) -> Div {
+    /// The rail scrolls on its own, so the providers under the fold can be reached.
+    fn rail(&self, layout: &ChatLayout, first: Option<AnyElement>, t: &Waffle, window: &mut Window, cx: &mut App) -> gpui::Stateful<Div> {
         let short = layout.short;
-        div().flex().flex_col().size_full().overflow_hidden().py(px(if short { 14.0 } else { 28.0 })).px(px(24.0)).gap(px(if short { 16.0 } else { 28.0 }))
+        let column = div().flex().flex_col().py(px(if short { 14.0 } else { 28.0 })).px(px(24.0)).gap(px(if short { 16.0 } else { 28.0 }))
             .children(first)
-            .children(usage_sections(&self.summary, layout.rail_waffle(), Some(self.routing_block(short, "rail-routing", t, window, cx)), self.work(t, cx), self.turn_block(short, t, window, cx), t))
+            .children(usage_sections(&self.summary, layout.rail_waffle(), Some(self.routing_block(short, "rail-routing", t, window, cx)), self.work(t, cx), self.turn_block(short, t, window, cx), t));
+        div().id("chat-rail").size_full().overflow_y_scroll().child(column)
     }
 
     /// The medium strip: the first three providers' mini waffles with their share and name;
@@ -1787,6 +1840,12 @@ impl Render for ChatScreen {
                 }
                 if event.keystroke.key == "escape" && screen.wt.removing.is_some() {
                     screen.cancel_remove(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                // Escape closes the folder picker wherever the focus went inside it.
+                if event.keystroke.key == "escape" && screen.folder.is_some() {
+                    screen.close_folder(window, cx);
                     cx.stop_propagation();
                     return;
                 }

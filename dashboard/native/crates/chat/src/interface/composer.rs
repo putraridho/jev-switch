@@ -124,6 +124,9 @@ pub struct Composer {
     model: ComposerModel,
     tray: Entity<AttachTray>,
     menu: Option<MenuModel>,
+    /// A press began on the + or the context meter: the click that follows toggles its
+    /// popover, so the press must not also close it as a click outside.
+    pressing_trigger: bool,
     incoming: Option<Incoming>,
     sent: Option<SentModel>,
     theme: Option<Theme>,
@@ -186,7 +189,7 @@ impl Composer {
                 cx.stop_propagation();
             }
         });
-        Self { area, model, tray, menu: None, incoming: None, sent: None, theme, chip: Rc::default(), assist: assist::Assisting::default(), dictating: dictate::Dictating::default(), _area_events: events, _tray_events: tray_events, _keys: keys }
+        Self { area, model, tray, menu: None, pressing_trigger: false, incoming: None, sent: None, theme, chip: Rc::default(), assist: assist::Assisting::default(), dictating: dictate::Dictating::default(), _area_events: events, _tray_events: tray_events, _keys: keys }
     }
 
     /// Where the Model chip is in the window, once it has been drawn (it is not at the
@@ -262,6 +265,10 @@ impl Composer {
             Some(_) => None,
             None => Some(MenuModel::new(self.model.folder.clone())),
         };
+        // One popover at a time: the + menu and the context card share the space above the box.
+        if self.menu.is_some() {
+            self.close_card(cx);
+        }
         cx.notify();
     }
 
@@ -606,8 +613,9 @@ impl Composer {
             ),
             Action::Stop => row.child(stop(false, t, cx)),
             Action::Queue => {
-                let compact = self.model.toolbar.narrow();
-                row.gap(px(6.0)).child(stop(compact, t, cx)).child(ink("composer-queue", composer::QUEUE, t, cx))
+                // Stop and Queue side by side don't fit the row at any width with Stop's keycap,
+                // so Stop is its square here; the queue's own line above says what Esc does.
+                row.gap(px(6.0)).child(stop(true, t, cx)).child(ink("composer-queue", composer::QUEUE, t, cx))
             }
         }
     }
@@ -700,7 +708,9 @@ impl Composer {
             .font_weight(FontWeight::LIGHT)
             .text_color(if open { t.paper } else { t.ink })
             .when(open, |b| b.bg(t.ink).border_color(t.ink))
+            .capture_any_mouse_down(cx.listener(|c, _, _, _| c.pressing_trigger = true))
             .on_click(cx.listener(|c, _, _, cx| {
+                c.pressing_trigger = false;
                 c.toggle_menu(cx);
                 cx.emit(ComposerEvent::Attach);
             }))
@@ -784,10 +794,22 @@ impl Composer {
                         row.child(div().min_w_0().overflow_hidden().text_ellipsis().text_size(px(12.0)).text_color(color).whitespace_nowrap().child(line))
                     })
                     .child(spacer())
-                    .children(self.dictation_hint(t))
-                    .when(!self.dictating(), |row| row.children(self.meter_view(t, cx)))
-                    .child(model)
-                    .child(orchestrate)
+                    // Should the row still run short, this group gives way (clipped at its
+                    // left), so the main button always stays inside the box.
+                    .child(
+                        div()
+                            .flex()
+                            .flex_shrink(1.0)
+                            .min_w_0()
+                            .overflow_hidden()
+                            .justify_end()
+                            .items_center()
+                            .gap(px(10.0))
+                            .children(self.dictation_hint(t))
+                            .when(!self.dictating(), |row| row.children(self.meter_view(t, cx)))
+                            .child(model)
+                            .child(orchestrate),
+                    )
                     .child(self.main_button(action, t, cx))
             }
         }
@@ -811,7 +833,12 @@ impl Render for Composer {
             let on_choose: OnChoose = Rc::new(move |choice, window, cx| {
                 let _ = this.update(cx, |composer, cx| composer.choose(choice, window, cx));
             });
-            menu_above(attach_menu(&model, on_choose, &t))
+            // A click anywhere else closes the menu, as every popover does.
+            menu_above(attach_menu(&model, on_choose, &t).on_mouse_down_out(cx.listener(|c, _, _, cx| {
+                if !std::mem::take(&mut c.pressing_trigger) && c.menu.take().is_some() {
+                    cx.notify();
+                }
+            })))
         });
         let motion = !cx.reduce_motion();
         let incoming = self.incoming.map(|incoming| drop_target(&incoming, motion, &t));

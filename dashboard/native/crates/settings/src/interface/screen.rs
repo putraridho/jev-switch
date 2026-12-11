@@ -33,6 +33,8 @@ pub enum SettingsEvent {
     OpenProvider(ProviderKey),
     /// Go back to Chat to use that provider ("Use Codex in this chat" on the ready sheet).
     UseInChat(ProviderKey),
+    /// Change the folder the Workspace pages apply to: Chat's folder picker ("Change").
+    ChangeFolder,
 }
 
 /// A question waiting for the user's answer.
@@ -337,7 +339,7 @@ impl SettingsScreen {
         }
     }
 
-    fn head(&self, l: &Layout, t: &Waffle) -> Div {
+    fn head(&self, l: &Layout, t: &Waffle, cx: &mut Context<Self>) -> Div {
         let page = self.page;
         let saved_here = self.just_saved() && !l.compact();
         div()
@@ -358,7 +360,7 @@ impl SettingsScreen {
                     .when(!l.compact(), |w| w.min_w(px(240.0)))
                     .child(serif(page.title(), l.title(), (l.title() * 1.1).round()))
                     .child(div().text_size(px(14.0)).line_height(px(20.0)).text_color(t.muted).child(page.purpose()))
-                    .children(self.workspace_scope(t)),
+                    .children(self.workspace_scope(t, cx)),
             )
             .when(saved_here, |h| h.child(saved(t)))
             .children(self.workspace_actions(l, t))
@@ -425,6 +427,7 @@ impl SettingsScreen {
 
 impl Render for SettingsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.follow_folder(cx);
         self.draw(window, cx)
     }
 }
@@ -457,7 +460,7 @@ impl SettingsScreen {
             let (head, body) = if searching {
                 (self.results_head(&query, &hits, &l, &t), self.results(&query, &hits, &l, &t, cx))
             } else {
-                (self.head(&l, &t), self.body(&l, &t, window, cx))
+                (self.head(&l, &t, cx), self.body(&l, &t, window, cx))
             };
             let problem = self.problem.map(|text| div().text_size(px(13.0)).text_color(t.alert).child(text));
             div()

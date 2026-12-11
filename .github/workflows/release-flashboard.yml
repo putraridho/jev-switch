@@ -129,6 +129,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
             libfontconfig-dev libfreetype-dev libx11-xcb-dev libxcb1-dev rpm
+      - name: A virtual X server, a software Vulkan driver and a session bus (smoke test)
+        if: matrix.platform == 'linux-x86_64'
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-vulkan-drivers dbus-daemon dbus-bin sqlite3
       # The bundlers, at the versions packaging/package.sh was written against. Installed with
       # the runner's own toolchain, from a folder with no rust-toolchain.toml.
       - name: Cache the bundlers
@@ -175,6 +180,19 @@ jobs:
       - name: The app starts on Ubuntu 24.04's glibc
         if: runner.os == 'Linux'
         run: scripts/check-glibc.sh dashboard/native/target/dist/flashboard
+      # What ships, started the way a user starts it, then its size and idle budgets (ci runs
+      # these nightly; pushes and pull requests smoke-test the debug binary). Linux x86-64 only:
+      # the one runner with a virtual X server.
+      - name: Smoke test on a virtual X server
+        if: matrix.platform == 'linux-x86_64'
+        env:
+          SMOKE_WINDOW_BUDGET_MS: "3000"
+        run: dashboard/e2e/smoke/smoke.sh dashboard/native/target/dist/flashboard
+      - name: Idle budgets, hidden in the tray
+        if: matrix.platform == 'linux-x86_64'
+        env:
+          IDLE_QUICK: "1"
+        run: dashboard/scripts/measure-idle.sh dashboard/native/target/dist/flashboard
       # package.sh clears CI for cargo-packager: under CI=true it skips Finder's layout of the
       # .dmg window, so the background and icon positions in packager.json are lost and Finder
       # sorts the icons by name (Applications before Flashboard). The macOS runners have a

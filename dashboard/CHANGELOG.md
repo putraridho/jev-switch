@@ -13,14 +13,42 @@
 - **Each new session gets its own worktree.** A session started from inside another no longer carries on in the other's worktree and branch, and an empty new session shows your folder.
 - **Removing a worktree asks first**, naming its branch, how many sessions use it and any unmerged work, and those sessions still open with their transcript.
 - **Merge is off when there is nothing to merge**, and a merge says what it did.
-- **Change, next to Working in, opens the folder picker.**
 - **Relaunching while Flashboard is still quitting opens a window** instead of handing off to the closing app and leaving nothing.
-- **Antigravity's four usage meters sit two by two** instead of on top of each other.
 
 ### Changed
 
 - **The Agents board has its own tab**, says what it is for when it is empty, and shows a finished turn as done rather than stopped.
 - **The empty chat's suggestions fit any project** and put their text in the box when clicked.
+
+## 1.0.3
+
+### Fixed
+
+- **Your files stay on the message you sent.** Pictures, videos, files and pastes you attached disappeared from the chat once you sent the message. They now stay under it, as a small picture or a chip with the name and size (a paste shows its lines), also after reopening the session.
+- **Queued messages show their files, and Edit keeps them.** A queued message's row now names the files it carries, and taking it back with Edit puts its files back in the tray; before, editing it dropped them.
+- **Stop and Queue fit the message box.** While messages were queued, the Stop and Queue buttons ran past the box's right edge. Stop is now a square there; Esc still stops the turn.
+- **The turn picture shows a command of several lines on one line.** A step running a multi-line shell command put a line break in its caption, which the drawing does not support (a debug build stopped on it). Line breaks in captions and in the composer's faint hint now show as spaces.
+- **The menu bar popup fits.** Antigravity's long captions ran into the next gauge, and the list was cut off at the bottom. Each gauge now shows its window and its reset time on two lines, and the popup scrolls.
+- **No more "Where is use_default?" on a Mac.** The first notification opened a dialog asking you to pick an application.
+- **⌘Q quits Flashboard on a Mac.** It did nothing. It now quits, asking first if a turn is still running, and the menu bar has Quit Flashboard.
+- **"Change" under Working in opens the folder picker.** Clicking it did nothing.
+- **Pages that are taller than the window scroll.** Usage (its "Other providers" were out of reach), Chat's session list, Chat's right rail and the sheet over the chat now scroll.
+- **Chat's rail shows live numbers.** The providers, their room and the routing picture stayed as they were when Flashboard opened ("Checking…", an old percentage). They now follow Usage.
+- **Popovers close when you click elsewhere.** The folder picker (also with Esc), the + menu and the context card now close on a click outside them, and opening the + menu or the context card closes the other one.
+- **Usage's cards no longer overlap.** A provider with several meters, such as Antigravity, ran into its neighbour and its "Near limit" badge into the next meter; a meter's detail card drew under the row below it.
+- **Settings › Workspace is about Chat's folder.** It showed, and changed the MCP servers, skills and permissions of, the folder Flashboard was launched from ("/" when opened from the Finder). It now follows the folder Chat works in, and its "Change" opens Chat's folder picker; it was plain text.
+- **Review changes reads Chat's folder.** The Branch block and the Changes sheet read the folder Flashboard was launched from until another session was opened. Moving to another folder also kept Commit, Push and Create PR.
+- **Long names fit their rows.** A session named by a long first message ran past the edge of the command palette and pushed its folder out of sight; long folders in the Changes sheet's file list hid their counts.
+- **A hidden provider says "Off".** In Settings › Providers it said "Checking…" for ever, since a hidden provider is not read.
+- **The routing picture says "not usable".** A provider with no room (signed out, or a balance used up) was labelled "not set up".
+
+### Changed
+
+- **Shortcut hints are quiet text.** The shortcut beside a button or field ("New ⌘N", "Search sessions ⌘P", "Review changes ⌘⇧D") is now short grey text instead of a row of drawn keys, so it takes less room. The command palette, the shortcuts sheet and Settings › Keyboard still draw keys.
+
+### Added
+
+- **The crash log says how it got there.** Under each crash line it now lists the functions that were running, still without your data or file paths.
 
 ## 1.0.2
 

@@ -335,7 +335,7 @@ fn turn_messages(turns: Vec<engine::SavedTurn>, mut next_id: impl FnMut() -> u64
     for turn in turns {
         let shown = turn.shown;
         let at_ms = (shown.asked_ms > 0).then_some(shown.asked_ms);
-        let (typed, attachments) = crate::attachments::typed(turn.prompt.trim());
+        let (typed, attachments) = crate::attachments::decompose(turn.prompt.trim());
         if !typed.is_empty() || !attachments.is_empty() {
             out.push(ChatMessage {
                 id: next_id(),

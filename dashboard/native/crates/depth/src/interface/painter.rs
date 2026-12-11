@@ -251,8 +251,14 @@ fn prepare(frame: &Frame, list: &DrawList, start: usize, out: &mut [Prepared]) {
 }
 
 fn shape(window: &Window, text: &str, face: Face, size: f32, color: Hsla) -> ShapedLine {
+    // `shape_line` takes one line only (a line break panics it), so breaks are drawn as spaces.
+    let text = one_line(text);
     let run = TextRun { len: text.len(), font: font_of(face), color, background_color: None, underline: None, strikethrough: None };
-    window.text_system().shape_line(SharedString::from(text.to_owned()), px(size), &[run], None)
+    window.text_system().shape_line(SharedString::from(text), px(size), &[run], None)
+}
+
+fn one_line(text: &str) -> String {
+    text.replace(['\r', '\n'], " ")
 }
 
 fn font_of(face: Face) -> Font {
@@ -326,6 +332,11 @@ mod tests {
 
     fn frame<'a>(palette: &'a [Hsla], rgb: &'a [[f32; 3]]) -> Frame<'a> {
         Frame { palette, rgb, scale: 1.0, zoom: 1.0, origin: (0.0, 0.0), clip: (0.0, 0.0, 100.0, 100.0) }
+    }
+
+    #[test]
+    fn a_label_with_line_breaks_is_shaped_as_one_line() {
+        assert_eq!(one_line("a\nb\r\nc"), "a b  c");
     }
 
     #[test]

@@ -301,6 +301,8 @@ impl UsagePage {
                 .flex()
                 .flex_col()
                 .min_w_0()
+                // More meters than half the row holds (Antigravity has four) take the whole row.
+                .when(p.meters.len() > 2, |plan| plan.col_span_full())
                 .gap(px(16.0))
                 .child(title(self.heading(p, false, t, cx), banner))
                 .child(
@@ -498,6 +500,8 @@ impl Render for UsagePage {
             .pt(px(sizes.top))
             .px(px(sizes.pad))
             .pb(px(sizes.bottom))
+            // Its full height, so the page scrolls rather than squeezing it into the window.
+            .flex_none()
             .child(title);
         let body = match page {
             Page::Loading => body.child(muted_line("Checking your providers…", &t)),
@@ -525,11 +529,21 @@ impl Render for UsagePage {
                     div().flex().flex_col().gap(px(sizes.provider_gap)).children(plans.iter().map(|p| self.plan(p, &sizes, false, &t, cx)))
                 } else {
                     let banner_row = plans.iter().any(|p| p.banner.is_some());
-                    div()
-                        .grid()
-                        .grid_cols(2)
-                        .gap(px(sizes.provider_gap))
-                        .children(plans.iter().map(|p| self.plan(p, &sizes, banner_row, &t, cx)))
+                    // Two plans a row, a plan with more meters than half a row holds alone. The
+                    // rows are painted bottom first, so a meter's detail card, which hangs below
+                    // it, is drawn over the row under it rather than under it.
+                    let mut rows: Vec<Vec<&Provider>> = Vec::new();
+                    for p in plans.iter() {
+                        match rows.last_mut() {
+                            Some(row) if p.meters.len() <= 2 && row.len() == 1 && row[0].meters.len() <= 2 => row.push(p),
+                            _ => rows.push(vec![p]),
+                        }
+                    }
+                    let rows: Vec<Div> = rows
+                        .into_iter()
+                        .map(|row| div().grid().grid_cols(2).gap(px(sizes.provider_gap)).children(row.into_iter().map(|p| self.plan(p, &sizes, banner_row, &t, cx))))
+                        .collect();
+                    div().flex().flex_col_reverse().gap(px(sizes.provider_gap)).children(rows.into_iter().rev())
                 };
                 let heading = div()
                     .text_size(px(13.0))

@@ -35,6 +35,11 @@ tokio.workspace = true
 tray-icon.workspace = true
 jev-chat-core.workspace = true
 jev-chat-io.workspace = true
+png = { workspace = true, optional = true }
+
+[features]
+# The development probe (src/probe.rs): drives and captures the running app. Never in a release.
+probe = ["gpui_platform/test-support", "gpui/test-support", "dep:png"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true

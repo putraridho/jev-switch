@@ -8,6 +8,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Nightly, 02:00 in Jakarta: the installers' fat-LTO build, smoke-tested with its size and idle
+  # budgets (the `smoke` job), on main's newest commit. Too slow for every push (one single-core
+  # link of 8 to 13 minutes); the Flashboard release runs the same checks on what it ships.
+  schedule:
+    - cron: "0 19 * * *"
   # Manual runs (Actions → ci → Run workflow) also run the Windows unit tests.
   workflow_dispatch:
 
@@ -34,9 +39,10 @@ jobs:
     # What a pull request touched since its own base, by whole areas (scripts/gate_scope.py --ci):
     # the jobs below skip the areas it left alone. Every pull request takes the fast lane: the
     # native smoke on the debug binary the tests built, clippy only on macOS and Windows. The full
-    # lane (the installers' fat-LTO build smoke-tested with its idle budgets, the macOS and
-    # Windows builds and tests) runs on a push to main or to a branch others are stacked on, and
-    # on manual runs; the release workflows refuse a commit whose push run on main is not green.
+    # lane (the macOS and Windows builds and tests) runs on a push to main or to a branch others
+    # are stacked on, nightly and on manual runs; the release workflows refuse a commit whose push
+    # run on main is not green. The installers' fat-LTO build, smoke-tested with its size and idle
+    # budgets, runs nightly, on manual runs and in the Flashboard release.
     # The quick script checks run here too: they need no build, and a public repository runs at
     # most 20 jobs at once, so every job saved keeps the others from queueing.
     name: scope and script checks
@@ -147,8 +153,8 @@ jobs:
   # rust-toolchain.toml names (rustup installs it on first use). Three parallel pieces, each with
   # its own cache: clippy (no code generation), the tests, and the real app's debug build
   # smoke-tested (dashboard/e2e/smoke/smoke.sh: a virtual X server, a private bus, a PATH holding
-  # only the stub provider CLIs). The installers' fat-LTO build and its idle budgets are the full
-  # lane's `smoke` job below.
+  # only the stub provider CLIs). The installers' fat-LTO build and its idle budgets are the
+  # nightly `smoke` job below.
   native:
     name: flashboard native ${{ matrix.part }} (GPUI, ubuntu-latest)
     needs: scope
@@ -169,15 +175,14 @@ jobs:
         with:
           key: native-${{ matrix.part }}
           workspaces: dashboard/native
-      # Plain apt: awalsh128/cache-apt-pkgs-action, on a cache miss, wrote its manifest without
-      # installing anything (no fontconfig.pc, the GPUI build failed).
-      - name: System libraries, a virtual X server and a session bus
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends \
-            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev \
-            libfreetype-dev libx11-xcb-dev libxcb1-dev \
-            xvfb mesa-vulkan-drivers dbus-daemon dbus-bin sqlite3
+      # What GPUI links against; the smoke part also needs a virtual X server, a software Vulkan
+      # driver (lavapipe) and a session bus.
+      - uses: ./.github/actions/apt
+        with:
+          packages: >-
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev
+            libfreetype-dev libx11-xcb-dev libxcb1-dev
+            ${{ matrix.part == 'smoke' && 'xvfb mesa-vulkan-drivers dbus-daemon dbus-bin sqlite3' || '' }}
       - if: matrix.part != 'smoke'
         run: scripts/check.sh
       - if: matrix.part == 'smoke'
@@ -250,12 +255,13 @@ jobs:
   # this job's time) and started the way a user starts it: a virtual X server, a private bus, a
   # PATH holding only the stub provider CLIs (what a GUI app launched from the dock gets), and
   # checks that it fetches, draws its window, stores nothing it should not and exits cleanly
-  # (dashboard/e2e/smoke/smoke.sh), then its idle budgets. Full lane only: a pull request
-  # smoke-tests the debug binary in `native` and gets this on the push that merges it.
+  # (dashboard/e2e/smoke/smoke.sh), then its idle budgets. Nightly and on manual runs only: a pull
+  # request and a push smoke-test the debug binary in `native`, and release-flashboard.yml runs
+  # this smoke and these budgets on the binary it packages.
   smoke:
     name: flashboard smoke (real binary, minimal PATH)
     needs: scope
-    if: needs.scope.outputs.native == '1' && needs.scope.outputs.lane == 'full'
+    if: needs.scope.outputs.native == '1' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -263,13 +269,12 @@ jobs:
         with:
           key: native-smoke
           workspaces: dashboard/native
-      # Plain apt: Xvfb and a software Vulkan driver (lavapipe) draw the window on a runner.
-      - name: System libraries and a virtual X server
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev \
-            libfreetype-dev libx11-xcb-dev libxcb1-dev \
+      # Xvfb and a software Vulkan driver (lavapipe) draw the window on a runner.
+      - uses: ./.github/actions/apt
+        with:
+          packages: >-
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev
+            libfreetype-dev libx11-xcb-dev libxcb1-dev
             xvfb mesa-vulkan-drivers dbus-daemon dbus-bin sqlite3
       - name: Build the app the way the installers do
         working-directory: dashboard/native
