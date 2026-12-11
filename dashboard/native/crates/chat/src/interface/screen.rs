@@ -1070,8 +1070,8 @@ impl ChatScreen {
             ComposerEvent::Attach => {}
             ComposerEvent::Run(run) => match run {
                 crate::domain::mentions::Run::Model => self.open_models(window, cx),
-                crate::domain::mentions::Run::NewSession => self.new_session(cx),
-                crate::domain::mentions::Run::Compact | crate::domain::mentions::Run::Context | crate::domain::mentions::Run::SideChat => {}
+                crate::domain::mentions::Run::NewSession | crate::domain::mentions::Run::Clear => self.new_session(cx),
+                crate::domain::mentions::Run::Compact | crate::domain::mentions::Run::Context | crate::domain::mentions::Run::SideChat | crate::domain::mentions::Run::Help => {}
             },
             ComposerEvent::Compacted => cx.notify(),
             ComposerEvent::SideChat(rest) => self.btw(rest, window, cx),

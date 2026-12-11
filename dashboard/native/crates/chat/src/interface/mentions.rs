@@ -17,7 +17,7 @@ use waffle::px;
 use waffle::Waffle;
 
 use crate::domain::context::tokens;
-use crate::domain::mentions::{self, ItemKind, Kind, MentionRow, Mentions, NoMatch, Slash, SlashRow};
+use crate::domain::mentions::{self, Help, ItemKind, Kind, MentionRow, Mentions, NoMatch, Slash, SlashRow};
 
 /// What a click on row `n` does.
 pub type OnPick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
@@ -245,6 +245,60 @@ fn mention_row(index: usize, entry: &MentionRow, selected: bool, provider: &str,
     // Too big: the reason under the row, in alert.
     let r = r.into_any_element();
     div().flex().flex_col().child(r).when(entry.too_big, |c| c.child(div().px(px(12.0)).pt(px(4.0)).pb(px(8.0)).text_size(px(12.0)).text_color(t.alert).child(SharedString::from(mentions::too_big_line(provider)))))
+}
+
+/// A key /help lists: a fixed key of the box, or a command's binding (the person's own).
+#[derive(Clone, Copy)]
+enum HelpKey {
+    /// A key of the box itself.
+    Stroke(&'static str),
+    /// A command, drawn with its first binding.
+    Action(&'static str),
+}
+
+/// The keys /help lists, with what each does.
+const HELP_KEYS: [(HelpKey, &str); 8] = [
+    (HelpKey::Stroke("enter"), "Send"),
+    (HelpKey::Stroke("shift-enter"), "New line"),
+    (HelpKey::Action("chat_composer::EditLast"), "Edit your last message (empty box)"),
+    (HelpKey::Action("chat_composer::StopTurn"), "Stop the turn"),
+    (HelpKey::Action(command::catalog::id::NEW_SESSION), "New session"),
+    (HelpKey::Action("chat_side::ToggleSideChat"), "Ask on the side"),
+    (HelpKey::Action("chat_composer::ChooseModel"), "Choose the model"),
+    (HelpKey::Action(command::catalog::id::CHEATSHEET), "Every keyboard shortcut"),
+];
+
+/// The keys' head in /help.
+const HELP_KEYS_HEAD: &str = "Keys";
+
+/// /help, above the box: the commands with what each does, the skills line, then the keys of
+/// the box and the chat in the person's own bindings (an unbound command is left out).
+pub fn help_panel(help: &Help, cx: &App, t: &Waffle) -> Div {
+    let keymap = command::keymap(cx);
+    let platform = keymap.platform();
+    let line = || div().flex().items_center().gap(px(12.0)).h(px(30.0)).px(px(12.0));
+    let commands = help.commands.iter().map(|(name, what)| {
+        line()
+            .child(div().w(px(168.0)).flex_none().font_family(face::MONO).text_size(px(13.0)).text_color(t.ink).child(SharedString::from(name.to_string())))
+            .child(about(what, 13.0, t.muted))
+    });
+    let keys = HELP_KEYS.iter().filter_map(|(key, what)| {
+        let caps = match key {
+            HelpKey::Stroke(stroke) => caps_of(stroke, platform),
+            HelpKey::Action(action) => keymap.of(action).next()?.stroke.caps(platform),
+        };
+        Some(line().child(div().w(px(168.0)).flex_none().flex().gap(px(3.0)).children(caps.into_iter().map(|c| cap(c, t)))).child(about(what, 13.0, t.muted)))
+    });
+    floating(t)
+        .child(
+            div().id("help-panel").flex().flex_col().max_h(px(420.0)).overflow_y_scroll().px(px(4.0)).pt(px(2.0)).pb(px(4.0))
+                .child(head(mentions::COMMANDS, None, t))
+                .children(commands)
+                .children(help.skills_line().map(|text| div().px(px(12.0)).py(px(6.0)).text_size(px(13.0)).text_color(t.muted).child(text)))
+                .child(head(HELP_KEYS_HEAD, None, t))
+                .children(keys),
+        )
+        .child(foot(&[(&["escape"], "close")], "", platform, t))
 }
 
 /// "No command or skill matches /rewnd. Did you mean /rewind? Tab takes it."
