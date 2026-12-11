@@ -14,6 +14,7 @@ use waffle::theme::face;
 use waffle::Waffle;
 
 use super::parts::counts;
+use super::pullline::{self, OnAct, PrView};
 use crate::domain::branch::{BlockLine, BlockState, Branch};
 use crate::domain::words;
 
@@ -25,19 +26,22 @@ fn caps(text: &str, t: &Waffle) -> Div {
     tracked(text, 12.0, 0.6, t.muted).line_height(px(18.0))
 }
 
-/// The Branch block for `state`; `open` is what "Review changes" does. Nothing while git is
-/// still being read, so the rail does not jump.
-pub fn branch_block(state: &BlockState, open: OnOpen, t: &Waffle) -> Option<AnyElement> {
+/// What publishing adds to the block: GitHub's answer and what a press does.
+pub type Publish<'a> = Option<(PrView<'a>, OnAct)>;
+
+/// The Branch block for `state`; `open` is what "Review changes" does, `publish` adds Commit…,
+/// Push and the pull request. Nothing while git is still being read, so the rail does not jump.
+pub fn branch_block(state: &BlockState, open: OnOpen, publish: Publish, t: &Waffle) -> Option<AnyElement> {
     match state {
         BlockState::Reading => None,
         BlockState::Missing => Some(unavailable(words::GIT_MISSING, words::GIT_MISSING_LINE, t).into_any_element()),
         BlockState::Failed(why) => Some(unavailable(words::GIT_FAILED, why, t).into_any_element()),
-        BlockState::Branch(branch) => Some(branch_card(branch, open, t).into_any_element()),
+        BlockState::Branch(branch) => Some(branch_card(branch, open, publish, t).into_any_element()),
         BlockState::NotGit { folder } => Some(not_git(folder, t).into_any_element()),
     }
 }
 
-fn branch_card(branch: &Branch, open: OnOpen, t: &Waffle) -> Div {
+fn branch_card(branch: &Branch, open: OnOpen, publish: Publish, t: &Waffle) -> Div {
     let line = match branch.line() {
         BlockLine::Counts(counts) => div().flex().gap(px(14.0)).children(counts.into_iter().map(|count| {
             // One run of text, so a narrow rail wraps each count inside itself ("1 commit not / pushed").
@@ -63,6 +67,7 @@ fn branch_card(branch: &Branch, open: OnOpen, t: &Waffle) -> Div {
         .child(mono(SharedString::from(branch.name.clone()), 13.0, t.ink).line_height(px(19.5)).overflow_hidden().whitespace_nowrap().text_ellipsis())
         .child(div().text_size(px(12.0)).line_height(px(18.0)).text_color(t.muted).child(line))
         .child(review)
+        .children(publish.into_iter().flat_map(|(view, on)| pullline::section(branch, &view, &on, t)))
 }
 
 /// Git can't answer: a plain card with the reason, no hatch (that is for "Not a git folder").

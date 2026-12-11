@@ -6,7 +6,7 @@
 mod actions {
     use gpui::actions;
 
-    actions!(changes, [NextFile, PreviousFile, MarkViewed, NextUnviewed, PreviousCommit, NextCommit, CycleScope, ToggleFile, Close]);
+    actions!(changes, [NextFile, PreviousFile, MarkViewed, NextUnviewed, PreviousCommit, NextCommit, CycleScope, ToggleFile, Close, Merge, CommentLine, ExtendComment, SendComments]);
 }
 pub use actions::*;
 

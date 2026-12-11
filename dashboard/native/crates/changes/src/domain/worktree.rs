@@ -1,0 +1,551 @@
+//! A session's own worktree: what to call its branch, where it lives, the phases it goes
+//! through and every sentence the Branch block says about them. Pure: git, the clock and the
+//! disk come in through `application::worktrees`.
+
+use std::path::{Path, PathBuf};
+
+/// What every session branch starts with (Settings › Workspace › Worktrees changes it).
+pub const PREFIX: &str = "jev/";
+
+/// The most words of the title a branch name keeps.
+const NAME_WORDS: usize = 4;
+
+/// Words too small to name a branch after.
+const SMALL_WORDS: [&str; 18] = ["a", "an", "the", "in", "on", "of", "to", "for", "and", "or", "with", "at", "by", "from", "into", "is", "it", "as"];
+
+/// The branch a session gets: `prefix`, then up to four words of the title, lowercase, small
+/// words dropped ("Dark-mode toggle in Settings" is `jev/dark-mode-toggle-settings`). When
+/// `taken` says the name exists, `-2`, `-3` … is added until one is free.
+pub fn branch_name(prefix: &str, title: &str, taken: impl Fn(&str) -> bool) -> String {
+    let words: Vec<String> = title
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .filter(|word| !SMALL_WORDS.contains(&word.as_str()))
+        .take(NAME_WORDS)
+        .collect();
+    let slug = if words.is_empty() { "session".to_owned() } else { words.join("-") };
+    let first = format!("{prefix}{slug}");
+    if !taken(&first) {
+        return first;
+    }
+    (2..).map(|n| format!("{first}-{n}")).find(|name| !taken(name)).unwrap_or(first)
+}
+
+/// The branch a fork gets: the parent's, with `-fork` (then `-fork-2`, …) added.
+pub fn fork_name(parent: &str, taken: impl Fn(&str) -> bool) -> String {
+    let first = format!("{parent}-fork");
+    if !taken(&first) {
+        return first;
+    }
+    (2..).map(|n| format!("{first}-{n}")).find(|name| !taken(name)).unwrap_or(first)
+}
+
+/// Where a session's worktree lives: `<root>/<repo folder name>/<the branch without its prefix>`.
+pub fn worktree_path(root: &Path, repo: &Path, branch: &str) -> PathBuf {
+    let repo_name = repo.file_name().map_or_else(|| "repo".to_owned(), |name| name.to_string_lossy().into_owned());
+    let slug = branch.split_once('/').map_or(branch, |(_, rest)| rest);
+    root.join(repo_name).join(slug)
+}
+
+/// Where in its life the session's worktree is.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Phase {
+    /// Being made, on the first send.
+    Creating {
+        /// The commit it starts from, short.
+        sha: String,
+    },
+    /// In use.
+    Working {
+        /// Commits not pushed.
+        unpushed: u32,
+        /// Files not committed.
+        uncommitted: u32,
+    },
+    /// The base moved on, and one of its new commits touches a file this branch changes too.
+    Behind {
+        /// Commits the branch has over the base.
+        commits: u32,
+        /// Files not committed.
+        uncommitted: u32,
+        /// New commits on the base.
+        moved: u32,
+        /// A file both changed.
+        file: String,
+    },
+    /// A pull request exists: merging goes through it.
+    PullRequest {
+        /// Its number.
+        number: u32,
+        /// "Approved".
+        state: String,
+        /// Commits, all pushed.
+        pushed: u32,
+        /// Checks that passed.
+        checks: u32,
+    },
+    /// Merged into the base.
+    Merged {
+        /// When ("4:12 PM").
+        at: String,
+    },
+    /// Merged, and the worktree removed.
+    Removed {
+        /// When it merged.
+        merged_at: String,
+        /// When the folder went.
+        removed_at: String,
+    },
+    /// The folder was deleted outside Flashboard.
+    Gone {
+        /// The commits the branch keeps.
+        commits: u32,
+    },
+    /// Forked from another session's worktree, as it was before a turn.
+    Forked {
+        /// The branch it forked from.
+        from: String,
+        /// The turn it forked before (from 1).
+        before: usize,
+    },
+    /// The session works in your folder, not in a worktree of its own.
+    Folder {
+        /// Files not staged.
+        not_staged: u32,
+        /// Other sessions working in the same folder.
+        others: u32,
+    },
+    /// The folder is not a git folder.
+    NoGit,
+}
+
+/// A number and what it counts ("2" "not committed").
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Count {
+    /// The number, or a word ("Nothing").
+    pub n: String,
+    /// What it counts.
+    pub what: String,
+}
+
+fn count(n: impl ToString, what: impl Into<String>) -> Count {
+    Count { n: n.to_string(), what: what.into() }
+}
+
+/// A piece of a sentence, and whether it is a path or a commit (mono).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Span {
+    /// The text.
+    pub text: String,
+    /// Drawn in DM Mono.
+    pub mono: bool,
+}
+
+impl Span {
+    fn plain(text: impl Into<String>) -> Self {
+        Self { text: text.into(), mono: false }
+    }
+
+    fn mono(text: impl Into<String>) -> Self {
+        Self { text: text.into(), mono: true }
+    }
+}
+
+/// The tone of a note line.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Tone {
+    /// Muted.
+    Plain,
+    /// Added green: a good thing happened.
+    Ok,
+    /// Faint: a side remark.
+    Faint,
+}
+
+/// One line under the block's counts.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Note {
+    /// Its tone.
+    pub tone: Tone,
+    /// Its words.
+    pub spans: Vec<Span>,
+}
+
+impl Note {
+    fn of(tone: Tone, text: impl Into<String>) -> Self {
+        Self { tone, spans: vec![Span::plain(text)] }
+    }
+}
+
+/// Everything the Branch block shows of a session's worktree.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WorktreeView {
+    /// The branch (`jev/dark-mode-toggle-settings`); in your folder, the folder's branch.
+    pub branch: String,
+    /// The branch it started from ("main").
+    pub base: String,
+    /// The worktree's folder, as shown ("~/.local/state/jev-router/worktrees/jev-switch/…").
+    pub path: String,
+    /// Lines added against the base.
+    pub added: u32,
+    /// Lines removed against the base.
+    pub removed: u32,
+    /// Where it is.
+    pub phase: Phase,
+}
+
+impl WorktreeView {
+    /// The right of the caps line: "own worktree · from main".
+    pub fn caps(&self) -> String {
+        match &self.phase {
+            Phase::Creating { .. } | Phase::Working { .. } | Phase::Behind { .. } | Phase::PullRequest { .. } => format!("own worktree · from {}", self.base),
+            Phase::Forked { .. } => "own worktree · forked".to_owned(),
+            Phase::Merged { .. } => "own worktree · merged".to_owned(),
+            Phase::Removed { .. } => "merged · worktree removed".to_owned(),
+            Phase::Gone { .. } => "own worktree".to_owned(),
+            Phase::Folder { .. } => "in your folder".to_owned(),
+            Phase::NoGit => String::new(),
+        }
+    }
+
+    /// The counts line.
+    pub fn counts(&self) -> Vec<Count> {
+        match &self.phase {
+            Phase::Working { unpushed, uncommitted } => vec![count(unpushed, if *unpushed == 1 { "commit not pushed" } else { "commits not pushed" }), count(uncommitted, "not committed")],
+            Phase::Behind { commits, uncommitted, .. } => vec![count(commits, if *commits == 1 { "commit" } else { "commits" }), count(uncommitted, "not committed")],
+            Phase::PullRequest { pushed, .. } => vec![count("Nothing", "to commit"), count(pushed, if *pushed == 1 { "commit, all pushed" } else { "commits, all pushed" })],
+            Phase::Folder { not_staged, .. } => vec![count(not_staged, "not staged")],
+            _ => Vec::new(),
+        }
+    }
+
+    /// The lines under the counts and the buttons, in order.
+    pub fn notes(&self) -> Vec<Note> {
+        match &self.phase {
+            Phase::Creating { sha } => vec![
+                Note { tone: Tone::Plain, spans: vec![Span::plain(format!("Making the worktree from {} at ", self.base)), Span::mono(sha.clone())] },
+                Note::of(Tone::Faint, "Linking node_modules from your folder, so checks run without a fresh install."),
+            ],
+            Phase::Behind { moved, file, .. } => vec![Note {
+                tone: Tone::Plain,
+                spans: vec![Span::plain(format!("{} has {moved} new commits since this branch started, and one changes ", self.base)), Span::mono(file.clone()), Span::plain(" too.")],
+            }],
+            Phase::Merged { at } => vec![Note::of(Tone::Ok, format!("✓ Merged into {} at {at}", self.base)), Note::of(Tone::Faint, "The branch stays. Removing frees the folder; Settings can do this for you after a merge.")],
+            Phase::Removed { merged_at, removed_at } => vec![Note::of(Tone::Plain, format!("Merged into {} at {merged_at}. The worktree was removed at {removed_at}; the branch is kept.", self.base))],
+            Phase::Gone { commits } => vec![Note::of(
+                Tone::Plain,
+                format!("The branch and its {commits} commit{} {} safe. Recreate it to keep working; anything that wasn't committed went with the folder.", if *commits == 1 { "" } else { "s" }, if *commits == 1 { "is" } else { "are" }),
+            )],
+            Phase::Forked { from, before } => vec![Note { tone: Tone::Plain, spans: vec![Span::plain("From "), Span::mono(from.clone()), Span::plain(format!(" as it was before turn {before}."))] }],
+            Phase::Folder { others, .. } if *others > 0 => vec![Note::of(
+                Tone::Plain,
+                format!("{others} other session{} also work{} in this folder, so you may see each other's edits.", if *others == 1 { "" } else { "s" }, if *others == 1 { "s" } else { "" }),
+            )],
+            Phase::NoGit => vec![Note::of(Tone::Plain, "Sessions here work in the folder directly. Rewind still puts files back; fork shares the folder.")],
+            Phase::Working { .. } | Phase::PullRequest { .. } | Phase::Folder { .. } => Vec::new(),
+        }
+    }
+
+    /// "Review changes" is offered while the worktree or folder has something to review.
+    pub fn reviewable(&self) -> bool {
+        matches!(self.phase, Phase::Working { .. } | Phase::Behind { .. } | Phase::PullRequest { .. } | Phase::Folder { .. } | Phase::Forked { .. })
+    }
+
+    /// What the block's menu offers in this phase, by action.
+    pub fn menu(&self) -> Vec<MenuAction> {
+        let mut menu = Vec::new();
+        if matches!(self.phase, Phase::Working { .. } | Phase::PullRequest { .. } | Phase::Merged { .. }) {
+            menu.push(MenuAction::UpdateFromBase);
+        }
+        if self.has_folder() {
+            menu.extend([MenuAction::OpenInFiles, MenuAction::OpenInTerminal, MenuAction::CopyPath, MenuAction::RenameBranch, MenuAction::RemoveWorktree]);
+        }
+        menu
+    }
+
+    /// Whether there is a worktree folder on disk to act on.
+    pub fn has_folder(&self) -> bool {
+        matches!(self.phase, Phase::Working { .. } | Phase::Behind { .. } | Phase::PullRequest { .. } | Phase::Merged { .. })
+    }
+}
+
+/// What the new-session rail offers before the first send.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Choosing {
+    /// The choice now.
+    pub choice: Where,
+    /// The branch a worktree would start from ("main").
+    pub base: String,
+    /// Your folder's uncommitted files, and whether they come along.
+    pub bring: Option<(u32, bool)>,
+}
+
+/// The turn the Branch block's "Update from main" sends in the worktree.
+pub fn update_prompt(base: &str) -> String {
+    format!("Bring {base} into this branch, and resolve any conflicts.")
+}
+
+/// Something the block's ⋯ menu does.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MenuAction {
+    /// Bring the base into the branch, as a turn in the worktree.
+    UpdateFromBase,
+    /// Show the worktree in Finder, Explorer or Files.
+    OpenInFiles,
+    /// A terminal in the worktree.
+    OpenInTerminal,
+    /// Copy the worktree's path.
+    CopyPath,
+    /// Rename the branch until its first push.
+    RenameBranch,
+    /// Remove the worktree (never the branch, never uncommitted work).
+    RemoveWorktree,
+}
+
+impl MenuAction {
+    /// Every item, in the order the menu draws them.
+    pub const ALL: [Self; 6] = [Self::UpdateFromBase, Self::OpenInFiles, Self::OpenInTerminal, Self::CopyPath, Self::RenameBranch, Self::RemoveWorktree];
+
+    /// Its label; `files` names the file manager ("Explorer").
+    pub fn label(self, files: &str) -> String {
+        match self {
+            Self::UpdateFromBase => "Update from main".to_owned(),
+            Self::OpenInFiles => format!("Open in {files}"),
+            Self::OpenInTerminal => "Open in terminal".to_owned(),
+            Self::CopyPath => "Copy worktree path".to_owned(),
+            Self::RenameBranch => "Rename branch…".to_owned(),
+            Self::RemoveWorktree => "Remove worktree…".to_owned(),
+        }
+    }
+
+    /// A rule is drawn above it.
+    pub fn separated(self) -> bool {
+        self == Self::RemoveWorktree
+    }
+}
+
+/// What the file manager is called on this system.
+pub fn file_manager(mac: bool, windows: bool) -> &'static str {
+    if mac {
+        "Finder"
+    } else if windows {
+        "Explorer"
+    } else {
+        "Files"
+    }
+}
+
+/// Where a new session works, chosen in the rail before its first send.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Where {
+    /// A worktree of its own.
+    #[default]
+    Worktree,
+    /// Your folder.
+    Folder,
+}
+
+impl Where {
+    /// The two choices, in the order drawn.
+    pub const ALL: [Self; 2] = [Self::Worktree, Self::Folder];
+
+    /// Its label.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Worktree => "Its own worktree",
+            Self::Folder => "Your folder",
+        }
+    }
+}
+
+/// How a merge is done (keys 1 to 3 in the merge sheet).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MergeChoice {
+    /// Merge the branch into the base; fast-forward when it can.
+    Merge,
+    /// A 3-way apply of the changes onto the folder, with no commits.
+    ChangesOnly,
+    /// Push the branch and open the pull request form.
+    PullRequest,
+}
+
+impl MergeChoice {
+    /// The three, in the order drawn.
+    pub const ALL: [Self; 3] = [Self::Merge, Self::ChangesOnly, Self::PullRequest];
+
+    /// Its key.
+    pub fn key(self) -> u8 {
+        match self {
+            Self::Merge => 1,
+            Self::ChangesOnly => 2,
+            Self::PullRequest => 3,
+        }
+    }
+
+    /// The choice a key picks.
+    pub fn of_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|choice| choice.key().to_string() == key)
+    }
+
+    /// Its title.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Merge => "Merge the branch",
+            Self::ChangesOnly => "Bring the changes only",
+            Self::PullRequest => "Open a pull request",
+        }
+    }
+
+    /// The small tag after the title.
+    pub fn tag(self) -> Option<&'static str> {
+        matches!(self, Self::Merge).then_some("keeps the commits")
+    }
+
+    /// The button that runs it ("Merge").
+    pub fn button(self) -> &'static str {
+        match self {
+            Self::Merge => "Merge",
+            Self::ChangesOnly => "Bring changes",
+            Self::PullRequest => "Open pull request",
+        }
+    }
+}
+
+/// The merge sheet's facts and choice.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Merge {
+    /// The branch.
+    pub branch: String,
+    /// The base it merges into.
+    pub base: String,
+    /// Your folder, as shown ("~/src/jev-switch").
+    pub folder: String,
+    /// Commits the branch has over the base.
+    pub commits: u32,
+    /// Files not committed yet in the worktree.
+    pub uncommitted: u32,
+    /// The base moved on: new commits, and a file both changed.
+    pub behind: Option<Behind>,
+    /// Whether your folder is on the base with nothing in the way.
+    pub folder_clear: bool,
+    /// Remove the worktree after merging (the branch stays).
+    pub remove_after: bool,
+    /// The choice that Enter runs.
+    pub choice: MergeChoice,
+}
+
+/// How the base moved on.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Behind {
+    /// New commits on the base.
+    pub moved: u32,
+    /// A file they and the branch both changed.
+    pub file: String,
+}
+
+impl Merge {
+    /// The sheet's title.
+    pub fn title(&self) -> String {
+        format!("Merge into {}", self.base)
+    }
+
+    /// "jev/… → main · ~/src/jev-switch".
+    pub fn subtitle(&self) -> String {
+        format!("{} → {} · {}", self.branch, self.base, self.folder)
+    }
+
+    /// What a choice does, in this branch's numbers.
+    pub fn help(&self, choice: MergeChoice) -> String {
+        let commits = format!("{} commit", self.commits) + if self.commits == 1 { "" } else { "s" };
+        let files = format!("{} file", self.uncommitted) + if self.uncommitted == 1 { "" } else { "s" };
+        match choice {
+            MergeChoice::Merge if self.uncommitted == 0 => format!("{} gets the branch's {commits}.", self.base),
+            MergeChoice::Merge => format!("{} gets the branch's {commits}. The {files} not committed yet come along as uncommitted changes, ready for you to commit.", self.base),
+            MergeChoice::ChangesOnly => "Everything lands in your folder as uncommitted changes, with no commits. Handy when you want to look in your editor first.".to_owned(),
+            MergeChoice::PullRequest => format!("Pushes the branch and opens the pull request form. {} stays as it is.", self.base),
+        }
+    }
+
+    /// The line above the check box: your folder is ready, or what is in the way.
+    pub fn folder_line(&self) -> String {
+        if self.folder_clear {
+            format!("✓ Your folder is on {} with nothing in the way.", self.base)
+        } else {
+            "Your folder has uncommitted edits to the same files. Flashboard sets them aside and puts them back after, and says so.".to_owned()
+        }
+    }
+
+    /// The first paragraph when the base moved on.
+    pub fn behind_lines(&self) -> Option<(String, String)> {
+        let behind = self.behind.as_ref()?;
+        Some((
+            format!("{} has moved on: {} new commits, and one of them changes {}, which this branch changes too.", self.base, behind.moved, behind.file),
+            format!("Bring {} into the branch first. Claude does it in the worktree as a turn you can read and review; your folder isn't touched until you merge.", self.base),
+        ))
+    }
+
+    /// The footnote left of the buttons.
+    pub const FOOTNOTE: &'static str = "Nothing is pushed unless you pick 3.";
+
+    /// Picks `choice`.
+    pub fn pick(&mut self, choice: MergeChoice) {
+        self.choice = choice;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_branch_is_named_after_up_to_four_words_of_the_title() {
+        assert_eq!(branch_name(PREFIX, "Dark-mode toggle in Settings", |_| false), "jev/dark-mode-toggle-settings");
+        assert_eq!(branch_name(PREFIX, "Why is Antigravity cold-starting? Please look at it now", |_| false), "jev/why-antigravity-cold-starting");
+        assert_eq!(branch_name(PREFIX, "???", |_| false), "jev/session");
+    }
+
+    #[test]
+    fn a_clash_adds_a_number_and_a_fork_adds_fork() {
+        let taken = |name: &str| name == "jev/fix-bug" || name == "jev/fix-bug-2";
+        assert_eq!(branch_name(PREFIX, "Fix the bug", taken), "jev/fix-bug-3");
+        assert_eq!(fork_name("jev/fix-bug", |_| false), "jev/fix-bug-fork");
+        assert_eq!(fork_name("jev/fix-bug", |n| n == "jev/fix-bug-fork"), "jev/fix-bug-fork-2");
+    }
+
+    #[test]
+    fn a_worktree_lives_under_the_repo_folder_name() {
+        let path = worktree_path(Path::new("/s/worktrees"), Path::new("/home/r/src/jev-switch"), "jev/dark-mode-toggle");
+        assert_eq!(path, Path::new("/s/worktrees/jev-switch/dark-mode-toggle"));
+    }
+
+    fn working() -> WorktreeView {
+        WorktreeView { branch: "jev/x".into(), base: "main".into(), path: "~/w".into(), added: 20, removed: 2, phase: Phase::Working { unpushed: 1, uncommitted: 2 } }
+    }
+
+    #[test]
+    fn the_working_block_counts_and_offers_the_menu() {
+        let view = working();
+        assert_eq!(view.caps(), "own worktree · from main");
+        assert_eq!(view.counts(), vec![count(1, "commit not pushed"), count(2, "not committed")]);
+        assert_eq!(view.menu().len(), 6);
+        assert!(MenuAction::RemoveWorktree.separated());
+        assert_eq!(MenuAction::OpenInFiles.label(file_manager(false, true)), "Open in Explorer");
+    }
+
+    #[test]
+    fn a_removed_or_gone_worktree_has_no_folder_to_act_on() {
+        let mut view = working();
+        view.phase = Phase::Gone { commits: 2 };
+        assert!(view.menu().is_empty());
+        assert!(view.notes()[0].spans[0].text.contains("2 commits are safe"));
+    }
+
+    #[test]
+    fn a_merge_says_what_each_choice_does() {
+        let merge = Merge { branch: "jev/x".into(), base: "main".into(), folder: "~/src".into(), commits: 1, uncommitted: 2, behind: None, folder_clear: true, remove_after: true, choice: MergeChoice::Merge };
+        assert_eq!(merge.help(MergeChoice::Merge), "main gets the branch's 1 commit. The 2 files not committed yet come along as uncommitted changes, ready for you to commit.");
+        assert_eq!(MergeChoice::of_key("3"), Some(MergeChoice::PullRequest));
+        assert_eq!(MergeChoice::of_key("4"), None);
+    }
+}

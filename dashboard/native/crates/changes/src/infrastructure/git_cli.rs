@@ -41,12 +41,12 @@ struct Captured {
 }
 
 /// One folder's repository.
-struct Repo<'a> {
-    folder: &'a Path,
+pub(super) struct Repo<'a> {
+    pub(super) folder: &'a Path,
 }
 
 impl Repo<'_> {
-    fn command(&self, args: &[&str]) -> Command {
+    pub(super) fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new("git");
         command
             .arg("-C")
@@ -60,7 +60,7 @@ impl Repo<'_> {
     }
 
     /// The whole output.
-    fn run(&self, args: &[&str]) -> Result<String, GitError> {
+    pub(super) fn run(&self, args: &[&str]) -> Result<String, GitError> {
         Ok(self.capture(args, usize::MAX)?.text)
     }
 
@@ -102,20 +102,20 @@ impl Repo<'_> {
     }
 
     /// Did the command succeed (its output is not wanted)?
-    fn succeeds(&self, args: &[&str]) -> bool {
+    pub(super) fn succeeds(&self, args: &[&str]) -> bool {
         self.command(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().map(|status| status.success()).unwrap_or(false)
     }
 
-    fn line(&self, args: &[&str]) -> Option<String> {
+    pub(super) fn line(&self, args: &[&str]) -> Option<String> {
         self.run(args).ok().map(|text| text.trim().to_owned()).filter(|text| !text.is_empty())
     }
 
-    fn status(&self) -> Result<Status, GitError> {
+    pub(super) fn status(&self) -> Result<Status, GitError> {
         Ok(Status::parse(&self.run(&["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"])?))
     }
 
     /// The default branch: its name and the ref to measure against.
-    fn base(&self, status: &Status) -> Option<(String, String)> {
+    pub(super) fn base(&self, status: &Status) -> Option<(String, String)> {
         if let Some(head) = self.line(&["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]) {
             let name = head.strip_prefix("origin/").unwrap_or(&head).to_owned();
             return Some((name, head));

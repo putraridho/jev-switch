@@ -5,7 +5,7 @@
 //!
 //! Flashboard only reads: nothing here stages, unstages or commits.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,9 +22,12 @@ use waffle::theme::face;
 use waffle::Waffle;
 
 use super::diffview::DiffView;
-use super::keys::{Close, CycleScope, MarkViewed, NextCommit, NextFile, NextUnviewed, PreviousCommit, PreviousFile, ToggleFile, CONTEXT};
+
+mod remarks;
+pub use remarks::SeedComments;
+use super::keys::{Close, CommentLine, CycleScope, ExtendComment, Merge, MarkViewed, SendComments, NextCommit, NextFile, NextUnviewed, PreviousCommit, PreviousFile, ToggleFile, CONTEXT};
 use super::watch::Pulse;
-use super::parts::{caps, counts, dot};
+use super::parts::{bubble, caps, counts, dot};
 use crate::application::ports::{ChangesPorts, GitError, History};
 use crate::application::review::{self, Review};
 use crate::domain::branch::BlockState;
@@ -38,6 +41,10 @@ use crate::domain::words;
 pub enum SheetEvent {
     /// The sheet was closed (Esc, or the Close button).
     Close,
+    /// The person sent their comments: one message for the session's agent.
+    SendComments(String),
+    /// M: the host closes the sheet and opens the merge sheet for the session's worktree.
+    Merge,
 }
 
 /// Asked of the window by a view that has a "Review changes" button or a "Changes" link: open the
@@ -109,6 +116,9 @@ pub struct ChangesSheet {
     load_started: std::time::Instant,
     copied: bool,
     compact_file: bool,
+    remarks: remarks::Remarks,
+    dots: Rc<HashSet<(u32, u32, u32)>>,
+    seeded: bool,
 }
 
 impl EventEmitter<SheetEvent> for ChangesSheet {}
@@ -147,6 +157,9 @@ impl ChangesSheet {
             load_started: std::time::Instant::now(),
             copied: false,
             compact_file: false,
+            remarks: remarks::Remarks::default(),
+            dots: Rc::new(HashSet::new()),
+            seeded: false,
         };
         sheet.load(opening.scope, true, cx);
         sheet.follow_repository(cx);
@@ -242,6 +255,7 @@ impl ChangesSheet {
                 }
                 self.changes = Arc::new(changes);
                 self.phase = Phase::Ready;
+                self.settle_comments();
                 self.selected = self.wanted.take().and_then(|path| self.changes.files().position(|(_, file)| file.path == path)).unwrap_or(0);
                 let read = self.load_started.elapsed();
                 let built = std::time::Instant::now();
@@ -280,7 +294,7 @@ impl ChangesSheet {
             flags.push(self.viewed.is_viewed(file));
         }
         self.flags = Rc::new(flags.clone());
-        self.diff = Rc::new(DiffView::build(Arc::clone(&self.changes), open, flags));
+        self.diff = Rc::new(DiffView::build_with(Arc::clone(&self.changes), open, flags, self.remarked()));
         self.diff_list.reset(self.diff.len());
         let mut rows = Vec::with_capacity(count + 2);
         for (group, files) in self.changes.groups.iter().scan(0usize, |at, group| {
@@ -529,6 +543,7 @@ impl ChangesSheet {
             )
             .child(scope)
             .child(div().flex_1())
+            .children((self.comment_count() > 0).then(|| div().flex().items_center().gap(px(6.0)).text_size(px(12.0)).text_color(t.muted).child(bubble(self.comment_count(), t)).child("comments")))
             .child(
                 div()
                     .flex()
@@ -615,6 +630,7 @@ impl ChangesSheet {
                     .flex_none()
                     .items_baseline()
                     .gap(px(6.0))
+                    .when(self.remarks.comments.open_on(&file.path) > 0, |c| c.child(bubble(self.remarks.comments.open_on(&file.path), &t)))
                     .when(file.binary.is_none(), |c| c.child(counts(file.added, file.removed, &t)))
                     .when(!tag.is_empty(), |c| c.child(div().text_size(px(12.0)).text_color(t.faint).child(tag))),
             )
@@ -715,8 +731,8 @@ impl ChangesSheet {
     }
 
     fn diff_column(&self, cx: &mut Context<Self>) -> Div {
-        let (diff, sheet, t) = (Rc::clone(&self.diff), Self::weak(cx), self.t);
-        let items = list(self.diff_list.clone(), move |ix, _, _| diff.render(ix, &sheet, &t)).size_full();
+        let (diff, sheet, t, marks) = (Rc::clone(&self.diff), Self::weak(cx), self.t, self.marks(cx));
+        let items = list(self.diff_list.clone(), move |ix, _, _| diff.render(ix, &sheet, &marks, &t)).size_full();
         div().flex().flex_col().flex_1().min_w_0().overflow_hidden().pt(px(5.0)).pl(px(24.0)).pr(px(40.0)).child(items)
     }
 
@@ -770,6 +786,10 @@ impl Render for ChangesSheet {
         }
         let t = self.t;
         let ready = matches!(self.phase, Phase::Ready) && !self.changes.is_empty();
+        if ready && !self.seeded {
+            self.seeded = true;
+            self.seed_comments(window, cx);
+        }
         let body = if ready {
             div()
                 .flex()
@@ -790,7 +810,7 @@ impl Render for ChangesSheet {
                         .child(self.files_column(cx))
                         .child(self.commits_column(cx)),
                 )
-                .child(self.diff_column(cx))
+                .child(self.diff_with_bar(cx))
         } else if matches!(self.phase, Phase::Ready) && self.history.as_ref().is_some_and(|history| !history.commits.is_empty()) {
             // The scope is empty but the branch isn't: the commits stay to choose from.
             div()
@@ -804,8 +824,12 @@ impl Render for ChangesSheet {
         };
         div()
             .id("changes-sheet")
-            .key_context(CONTEXT)
+            .key_context(if self.remarks.is_editing() { "ChangesComment" } else { CONTEXT })
             .track_focus(&self.focus)
+            .on_key_down(cx.listener(|sheet, event, window, cx| sheet.on_comment_key(event, window, cx)))
+            .on_action(cx.listener(|sheet, _: &CommentLine, window, cx| sheet.comment_line(window, cx)))
+            .on_action(cx.listener(|sheet, _: &ExtendComment, _, cx| sheet.extend_comment(cx)))
+            .on_action(cx.listener(|sheet, _: &SendComments, window, cx| sheet.send_comments(window, cx)))
             .on_action(cx.listener(|sheet, _: &NextFile, _, cx| sheet.step_file(true, cx)))
             .on_action(cx.listener(|sheet, _: &PreviousFile, _, cx| sheet.step_file(false, cx)))
             .on_action(cx.listener(|sheet, _: &MarkViewed, window, cx| sheet.mark_selected(window, cx)))
@@ -815,6 +839,7 @@ impl Render for ChangesSheet {
             .on_action(cx.listener(|sheet, _: &CycleScope, _, cx| sheet.set_scope(sheet.scope.cycle(), cx)))
             .on_action(cx.listener(|sheet, _: &ToggleFile, window, cx| sheet.toggle_open(sheet.selected, window, cx)))
             .on_action(cx.listener(|_, _: &Close, _, cx| cx.emit(SheetEvent::Close)))
+            .on_action(cx.listener(|_, _: &Merge, _, cx| cx.emit(SheetEvent::Merge)))
             .occlude()
             .flex()
             .flex_col()

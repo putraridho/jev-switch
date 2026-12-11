@@ -86,12 +86,20 @@ pub struct ChangesPorts {
     pub clock: Arc<dyn Clock>,
     /// The viewed marks, kept for the session as long as the app runs.
     pub marks: Arc<Mutex<Viewed>>,
+    /// Commit, push and the pull request, when the Branch block may offer them.
+    pub publish: Option<super::publish::PublishPorts>,
 }
 
 impl ChangesPorts {
     /// Ports over `git` for `folder`, with no marks yet.
     pub fn new(git: Arc<dyn Git>, folder: PathBuf, session: SessionLabel, clock: Arc<dyn Clock>) -> Self {
-        Self { git, folder, session, clock, marks: Arc::new(Mutex::new(Viewed::default())) }
+        Self { git, folder, session, clock, marks: Arc::new(Mutex::new(Viewed::default())), publish: None }
+    }
+
+    /// The same ports with the Branch block's commit, push and pull request actions.
+    pub fn with_publish(mut self, publish: super::publish::PublishPorts) -> Self {
+        self.publish = Some(publish);
+        self
     }
 
     /// The folder as the rail writes it: the home folder as `~`.

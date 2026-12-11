@@ -40,3 +40,17 @@ pub fn counts(added: u32, removed: u32, t: &Waffle) -> Div {
 pub fn shared(text: impl Into<SharedString>) -> SharedString {
     text.into()
 }
+
+/// A count of comments: a small speech box in ink, then the number in DM Mono 11.
+pub fn bubble(count: usize, t: &Waffle) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(4.0))
+        .text_size(px(11.0))
+        .text_color(t.ink)
+        .font_family(waffle::face::MONO)
+        .child(div().w(px(11.0)).h(px(9.0)).rounded(px(2.0)).border_w(1.5).border_color(t.ink))
+        .child(SharedString::from(count.to_string()))
+}
