@@ -307,7 +307,7 @@ impl UsagePage {
                     div()
                         .grid()
                         .group(meter::CARD)
-                        .grid_cols(u16::try_from(p.meters.len().max(1)).unwrap_or(2))
+                        .grid_cols(sizes::meter_columns(p.meters.len()))
                         .gap(px(sizes.meter_gap))
                         .children(p.meters.iter().map(|m| meter::meter(m, look, t)))
                         .children(balance),
