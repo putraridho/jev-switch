@@ -1,7 +1,7 @@
 // Renders Flashboard design frames from the design's own React code, in Playwright's Chromium.
 // See README.md. usage:
 //   node render.mjs --src <dir> --jsx <dir> --npm <dir> --out <dir> --frames frames.json [--only name,name]
-//   src   the components (extract.py src ...), jsx  the canvas frames (extract.py jsx ...)
+//   src   the components (design-tools extract src ...), jsx  the canvas frames (design-tools extract jsx ...)
 //   npm   a scratch folder with `react`, `react-dom` and `esbuild` installed (never the repo)
 //   out   where the PNGs go (design/ to refresh them)
 // frames.json: [{ "name": "usage-wide-light", "container": "<jsx file id>", "id": "<element id>" }]

@@ -1530,6 +1530,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "flashboard-design-tools"
+version = "1.0.0"
+dependencies = [
+ "png",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "flashboard-native"
 version = "1.0.0"
 dependencies = [

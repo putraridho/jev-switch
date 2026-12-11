@@ -1355,7 +1355,7 @@ cd ../.. && dashboard/scripts/install.sh                    # installs target/di
 
 `--sample` shows the design's sample data instead of your own; a wrong option prints the usage.
 `crates/app/src/main.rs` lists every option. To compare a screen with its design frame, run
-`scripts/capture.sh` and `scripts/compare.py` (they read `design/frames.txt`). Whether the real
+`scripts/capture.sh` and `design-tools compare` (`cargo run -p flashboard-design-tools`) (they read `design/frames.txt`). Whether the real
 app starts, draws, fetches and exits cleanly is checked by `dashboard/e2e/smoke/smoke.sh`; it
 needs `dbus-run-session`, and starts Xvfb when no display is set.
 
