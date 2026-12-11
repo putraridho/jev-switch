@@ -158,7 +158,7 @@ Compare a screen with its design frame:
 ```sh
 cd dashboard/native
 CAPTURE_BIN=target/debug/flashboard scripts/capture.sh /tmp/cap          # frames in design/frames.txt
-python3 -I scripts/compare.py design /tmp/cap /tmp/cmp                   # % of pixels that differ
+cargo run -p flashboard-design-tools -- compare design /tmp/cap /tmp/cmp  # % of pixels that differ
 ```
 
 The app does not support screen readers yet (GPUI has no accessibility layer); every action has a key.

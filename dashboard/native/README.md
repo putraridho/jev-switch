@@ -50,11 +50,11 @@ Linux build needs the X11/Wayland and Vulkan development files:
 ```bash
 cargo build --release
 scripts/capture.sh /tmp/flashboard-capture        # Xvfb, xdotool, ImageMagick and a Vulkan driver
-python3 -I scripts/compare.py design /tmp/flashboard-capture /tmp/flashboard-compare
+cargo run -p flashboard-design-tools -- compare design /tmp/flashboard-capture /tmp/flashboard-compare
 ```
 
 `design/frames.txt` lists each frame's PNG and the options that put the window in that state.
-`compare.py` writes a side-by-side and a diff image per frame and prints the share of pixels
+`design-tools compare` writes a side-by-side and a diff image per frame and prints the share of pixels
 that differ. On a machine without a GPU, set `VK_ICD_FILENAMES` to Mesa's lavapipe
 (`/usr/share/vulkan/icd.d/lvp_icd.json`).
 

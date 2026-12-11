@@ -29,6 +29,9 @@ jev-chat-core = { path = "../crates/chat-core" }
 jev-chat-io = { path = "../crates/chat-io" }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
+# The design tools: PNG decode and encode, and the regexes that read the canvas's saved results.
+png = "=0.18.1"
+regex = "=1.13.2"
 # The tray icon and its menu on Linux (StatusNotifierItem over D-Bus, no GTK), macOS and Windows.
 tray-icon = { version = "=0.27.0", default-features = false, features = ["ksni"] }
 # Asking the session bus whether a tray host is there (Linux).
