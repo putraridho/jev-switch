@@ -109,7 +109,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, platform: linux-x86_64, target: x86_64-unknown-linux-gnu }
+          # Pinned, not ubuntu-latest: a Linux binary needs the glibc of the runner that built it
+          # (scripts/check-glibc.sh).
+          - { os: ubuntu-24.04, platform: linux-x86_64, target: x86_64-unknown-linux-gnu }
           - { os: ubuntu-24.04-arm, platform: linux-aarch64, target: aarch64-unknown-linux-gnu }
           - { os: macos-15-intel, platform: macos-x86_64, target: x86_64-apple-darwin }
           - { os: macos-latest, platform: macos-aarch64, target: aarch64-apple-darwin }
@@ -129,6 +131,10 @@ jobs:
           # Marks the binary as a downloaded release: `/update` then updates from releases.
           JEV_RELEASE_BUILD: "1"
         run: cargo build --release --locked --target "$TARGET" --bin code --bin ask --bin chat --bin gateway --bin delegate_mcp
+      - name: The programs start on Ubuntu 24.04's glibc
+        if: runner.os == 'Linux'
+        run: |
+          scripts/check-glibc.sh target/"$TARGET"/release/{code,ask,chat,gateway,delegate_mcp}
       - name: Sign the macOS programs
         if: runner.os == 'macOS' && env.HAVE_APPLE_CERT == 'true'
         env:
