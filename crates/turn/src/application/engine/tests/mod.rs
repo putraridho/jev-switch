@@ -107,6 +107,7 @@ fn fake_cli(
                 model: req.model.clone(),
                 prompt: req.prompt.clone(),
                 session: req.session_id.clone(),
+                extra_dirs: req.extra_dirs.clone(),
             });
         })
         .on_fail(move || {
@@ -120,6 +121,7 @@ struct Started {
     model: String,
     prompt: String,
     session: Option<String>,
+    extra_dirs: Vec<PathBuf>,
 }
 
 #[derive(Default)]

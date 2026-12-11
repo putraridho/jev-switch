@@ -2,6 +2,7 @@
 
 pub mod ports;
 pub mod publish;
+pub mod repos;
 pub mod review;
 pub mod watch;
 pub mod worktree_view;

@@ -86,6 +86,10 @@ pub(crate) struct Acp {
     /// `session/new` (and `session/resume` / `session/load`) params carry. Empty for agents that
     /// take no MCP (Antigravity, Grok); DeepSeek mounts the delegate tool here.
     mcp_servers: Vec<Value>,
+    /// Whether the agent's `initialize` answer advertised `sessionCapabilities.additionalDirectories`:
+    /// only then may a session carry the turn's extra folders (the ACP spec says a client
+    /// must not send them otherwise).
+    takes_dirs: bool,
     /// True while a DeepSeek `session/resume` (id 2) is in flight; if `dsh` rejects the saved
     /// session id (e.g. a Claude UUID from before switching to `dsh`, or a deleted/moved session),
     /// we clear the id and fall back once to `session/new`.
@@ -140,6 +144,25 @@ impl Acp {
         initialize_request()
     }
 
+    /// The params every session lifecycle request starts from: the folder, the MCP servers
+    /// and, when the agent takes them, the turn's extra folders.
+    fn session_params(&self, req: &TurnRequest) -> Value {
+        let mut params = json!({"cwd": req.dir, "mcpServers": self.mcp_servers.clone()});
+        if self.takes_dirs && !req.extra_dirs.is_empty() {
+            params["additionalDirectories"] = json!(req.extra_dirs);
+        }
+        params
+    }
+
+    /// Reads whether the agent takes extra folders from its `initialize` answer. A turn that
+    /// has extra folders fails on an agent that doesn't, so it fails over to one that can
+    /// reach them instead of working without them.
+    fn check_dirs(&mut self, req: &TurnRequest, initialized: &Value) -> Option<Vec<Event>> {
+        let caps = &initialized["agentCapabilities"]["sessionCapabilities"]["additionalDirectories"];
+        self.takes_dirs = !(caps.is_null() || caps == &json!(false));
+        (!self.takes_dirs && !req.extra_dirs.is_empty()).then(|| vec![Event::Failed { message: format!("{} can't reach the session's other folders", self.agent.label()) }])
+    }
+
     pub fn drain(&mut self) -> Vec<String> {
         std::mem::take(&mut self.outbound)
     }
@@ -175,7 +198,7 @@ impl Acp {
                 self.resuming = false;
                 self.session = None;
                 if let Some(req) = self.request.clone() {
-                    self.outbound.push(rpc(2, "session/new", json!({"cwd": req.dir, "mcpServers": self.mcp_servers.clone()})));
+                    self.outbound.push(rpc(2, "session/new", self.session_params(&req)));
                     return vec![];
                 }
             }
@@ -193,7 +216,10 @@ impl Acp {
                 if result["protocolVersion"] != 1 {
                     return vec![Event::Failed { message: format!("{label} does not support protocol version 1") }];
                 }
-                let mut params = json!({"cwd":req.dir, "mcpServers": self.mcp_servers.clone()});
+                if let Some(refused) = self.check_dirs(&req, result) {
+                    return refused;
+                }
+                let mut params = self.session_params(&req);
                 let method = if let Some(session) = &req.session_id {
                     params["sessionId"] = json!(session);
                     self.session = Some(session.clone());
@@ -253,13 +279,18 @@ impl Acp {
                 if result["protocolVersion"] != 1 {
                     return vec![Event::Failed { message: "dsh ACP does not support protocol version 1".into() }];
                 }
-                let (method, params) = match &req.session_id {
+                if let Some(refused) = self.check_dirs(req, result) {
+                    return refused;
+                }
+                let mut params = self.session_params(req);
+                let method = match &req.session_id {
                     Some(session) => {
                         self.session = Some(session.clone());
                         self.resuming = true;
-                        ("session/resume", json!({"cwd": req.dir, "mcpServers": self.mcp_servers.clone(), "sessionId": session}))
+                        params["sessionId"] = json!(session);
+                        "session/resume"
                     }
-                    None => ("session/new", json!({"cwd": req.dir, "mcpServers": self.mcp_servers.clone()})),
+                    None => "session/new",
                 };
                 self.outbound.push(rpc(2, method, params));
             }
