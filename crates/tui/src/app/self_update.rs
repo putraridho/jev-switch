@@ -268,6 +268,8 @@ impl Source {
 pub enum Action {
     Checkout { dir: PathBuf, pull: bool },
     Release(crate::app::release_update::Release),
+    /// Install the release's macOS `.pkg` over a copy an earlier `.pkg` installed.
+    Package(crate::app::release_update::Release),
 }
 
 impl Action {
@@ -276,6 +278,7 @@ impl Action {
         match self {
             Action::Checkout { dir, pull } => apply(dir, *pull, on_line),
             Action::Release(release) => crate::app::release_update::apply(release, on_line),
+            Action::Package(release) => crate::app::release_update::apply_package(release, on_line),
         }
     }
 }
@@ -332,6 +335,10 @@ fn prepare_release(latest: Result<crate::app::release_update::Release, String>, 
     if !release.page.is_empty() {
         lines.push(format!("  {}", crate::render::clean(&release.page)));
     }
+    if package == Some("pkg") && release.package.is_some() {
+        lines.push(format!("(this jev-code came from the .pkg, so the new .pkg is installed; macOS asks for your password; {RELEASE_NOTE})"));
+        return Prepared::Offer { lines, question: "Download the new .pkg and install it now? [y/N] ", action: Action::Package(release) };
+    }
     if let Some(kind) = package {
         lines.push(format!("this jev-code was installed from the .{kind} package, so install the new .{kind} from the page above (or run the install script again, which picks it)"));
         return Prepared::Refused(lines);
@@ -353,6 +360,7 @@ mod tests {
             platform: Platform::LinuxX86_64,
             archive_url: "https://h/a".into(),
             checksum_url: "https://h/b".into(),
+            package: None,
             allow: Allow::HttpsOnly,
         }
     }
@@ -375,6 +383,19 @@ mod tests {
         assert_eq!(lines[0], "jev-code 1.13.3 → 1.14.0");
         assert!(lines.last().is_some_and(|l| l.contains(".deb package")), "{lines:?}");
         assert!(matches!(prepare_release(Ok(release("1.13.3")), "1.13.3", Some("msi")), Prepared::UpToDate(_)));
+    }
+
+    #[test]
+    fn a_copy_the_macos_pkg_installed_is_offered_the_new_pkg() {
+        use crate::app::release_update::Download;
+        let mut with_pkg = release("1.14.0");
+        with_pkg.package = Some(Download { url: "https://h/p.pkg".into(), checksum_url: "https://h/p.sha".into() });
+        let Prepared::Offer { lines, question, action } = prepare_release(Ok(with_pkg), "1.13.3", Some("pkg")) else { panic!() };
+        assert!(lines.last().is_some_and(|l| l.contains("password")), "{lines:?}");
+        assert!(question.contains(".pkg"));
+        assert!(matches!(action, Action::Package(r) if r.version == "1.14.0"));
+        let Prepared::Refused(lines) = prepare_release(Ok(release("1.14.0")), "1.13.3", Some("pkg")) else { panic!("a release without a .pkg is left to the page") };
+        assert!(lines.last().is_some_and(|l| l.contains(".pkg package")), "{lines:?}");
     }
 
     #[test]

@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **`/update` installs the new .pkg on a Mac.** A jev-code installed from the macOS .pkg used to stop at "install the new .pkg from the page above". `/update` now downloads the release's .pkg, checks its SHA-256 and installs it with Apple's installer, after macOS asks for your password in its own dialog. Cancelling the dialog changes nothing.
+
 ## 1.48.1
 
 - **Every ready provider is routed automatically without `JEV_BETA_PROVIDERS`.** Antigravity (Gemini), Grok and DeepSeek are no longer gated as beta providers: automatic routing, failover and orchestration workers and planners use any installed, ready provider out of the box (security work still never goes to DeepSeek or Grok). `JEV_BETA_PROVIDERS` and the `jev-code doctor` beta-left-out check are removed.
