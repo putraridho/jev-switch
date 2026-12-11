@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use flashboard_agents::application::ports::{AgentControl, AgentSource, Decision};
+use flashboard_agents::application::ports::{AgentControl, AgentSource, Decision, Delivered};
 use flashboard_agents::domain::agent::{Agent, AgentState, Ask, Detail, Origin, StepResult, Verb};
 use flashboard_agents::infrastructure::live::{DesktopChats, LiveAgents, Liveness};
 use jev_chat_core::ipc::{ChatEvent, ChatSessionState};
@@ -158,5 +158,36 @@ fn a_real_turn_shows_while_its_process_runs_and_goes_when_it_ends() {
     child.wait().unwrap();
     assert!(eventually(|| live.agents().is_empty()), "the ended process's turn goes, marker or not");
     assert!(live.generation() > seen);
+    let _ = std::fs::remove_dir_all(&state);
+}
+
+/// A copy of the recorded state folder, to add files to.
+fn state_copy(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("flashboard-live-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("asks")).unwrap();
+    for entry in std::fs::read_dir(fixtures().join("state")).unwrap().flatten() {
+        if entry.path().is_file() {
+            std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+        }
+    }
+    dir
+}
+
+#[test]
+fn a_terminal_turns_posted_question_waits_and_is_answered_from_here() {
+    let state = state_copy("ask");
+    std::fs::write(state.join("asks/4242-1.json"), r#"{"v":1,"pid":4242,"n":1,"asked_ms":1,"kind":"approval","tool":"Bash","summary":"rm -rf ~/.local/opt/lunagraph","mode":"auto","blocked_path":"/home/u/.local/opt","always":null}"#).unwrap();
+    let mut live = LiveAgents::start_with(Some(state.clone()), None, Box::new(Recorded));
+    let agents = settled(&live, 1);
+    let turn = agents.iter().find(|a| a.title == "Release latest main").expect("the turn");
+    let AgentState::WaitingForYou(Ask::Approval(approval)) = &turn.state else { panic!("{:?}", turn.state) };
+    assert_eq!(approval.command, "rm -rf ~/.local/opt/lunagraph");
+    assert_eq!(approval.policy, "Auto mode · outside the workspace");
+    assert!(!approval.can_always);
+    assert_eq!(live.decide(turn.id, Decision::Deny, "move it to /tmp"), Delivered::Sent);
+    let answer = std::fs::read_to_string(state.join("asks/4242-1.answer.json")).unwrap();
+    assert_eq!(answer, r#"{"answer":"deny","v":1,"note":"move it to /tmp"}"#);
+    assert_eq!(live.decide(turn.id, Decision::AllowOnce, ""), Delivered::AlreadyAnswered { in_terminal: false }, "the first answer is the only one");
     let _ = std::fs::remove_dir_all(&state);
 }

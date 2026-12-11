@@ -48,6 +48,7 @@ minutes
 name
 next_at
 notifications
+notify_agent_finished
 notify_chat_waiting
 notify_critical
 notify_warn

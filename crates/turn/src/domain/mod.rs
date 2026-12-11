@@ -19,3 +19,4 @@ pub mod usage_ledger;
 
 pub mod mcp_access;
 pub mod answer_segments;
+pub mod open_ask;

@@ -324,3 +324,33 @@ fn the_question_follows_the_live_width_not_the_width_at_startup() {
     assert_eq!(printed_command(&narrow), command, "{narrow}");
     assert!(narrow.lines().count() > 3, "{narrow}");
 }
+
+#[test]
+fn a_question_answered_in_flashboard_is_erased_and_its_answer_line_says_so() {
+    let (c, _, err) = console(true, Style::on(), true);
+    let (keys, _) = never_pressed();
+    let mut c = c.with_key_reader(keys);
+    c.begin_turn();
+    err.clear();
+    ask_and_drop(&mut c, &request("Bash", "cargo test"));
+    let rows = err.text().matches('\n').count();
+    err.clear();
+    c.permission_answered_elsewhere(&request("Bash", "cargo test"));
+    c.permission_settled(&request("Bash", "cargo test"), &Settled::Allowed);
+    let e = err.text();
+    assert!(e.starts_with(&format!("\x1b[{rows}A\r\x1b[J")), "the question's rows are erased: {e:?}");
+    assert!(!e.contains(WITHDRAWN), "it was answered, not withdrawn: {e:?}");
+    assert!(e.contains("allowed") && e.contains("answered in Flashboard"), "{e:?}");
+    err.clear();
+    c.permission_settled(&request("Bash", "cargo test"), &Settled::Allowed);
+    assert!(!err.text().contains("Flashboard"), "only that one answer: {:?}", err.text());
+    c.end_turn();
+}
+
+#[test]
+fn questions_answered_in_flashboard_print_what_was_chosen() {
+    let (mut c, _, err) = console(false, Style::off(), true);
+    let req = jev_approval::domain::question::QuestionRequest { id: "q".into(), questions: Vec::new(), input: Default::default() };
+    c.questions_answered_elsewhere(&req, &[jev_approval::domain::question::Answer::label("Yes, release"), jev_approval::domain::question::Answer::Declined]);
+    assert_eq!(err.text(), "  ✓ Yes, release; skipped · answered in Flashboard\n");
+}

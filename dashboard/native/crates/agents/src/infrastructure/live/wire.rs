@@ -5,6 +5,8 @@
 //! - `workers/<id>.json`: a worker on record (`jev-orchestration`'s registry).
 //! - `workers/<id>.activity`: its tool count and latest tool call, two lines.
 //! - `workers/logs/<id>.jsonl`: its steps, one JSON object per line.
+//! - `asks/<pid>-<n>.json`: a question a terminal turn waits on (`jev-turn`'s ask board, v1);
+//!   `<pid>-<n>.settled.json` says who answered it.
 
 use serde::Deserialize;
 
@@ -51,6 +53,49 @@ pub struct WorkerFact {
     pub title: String,
     /// 1 for the first worker on the part, 2 for one that took over, …
     pub attempt: u32,
+}
+
+/// What a terminal turn's posted question asks.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum AskFactKind {
+    /// A tool call waits for approval.
+    Approval {
+        tool: String,
+        summary: String,
+        /// `ask`, `edit`, `plan` or `auto`.
+        mode: String,
+        blocked_path: Option<String>,
+        /// What "always" would save, when it is offered.
+        always: Option<String>,
+    },
+    /// The model's questions: each one's text and choices.
+    Questions(Vec<(String, Vec<String>)>),
+}
+
+/// A question a terminal turn waits on.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AskFact {
+    /// The turn's process.
+    pub pid: u32,
+    /// Its number within that process (the file is `<pid>-<n>.json`).
+    pub n: u64,
+    /// When it was asked (ms since the epoch).
+    pub asked_ms: u64,
+    pub kind: AskFactKind,
+}
+
+impl AskFact {
+    /// The stem its files share.
+    pub fn stem(&self) -> String {
+        format!("{}-{}", self.pid, self.n)
+    }
+}
+
+/// Who settled a question.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SettledBy {
+    Terminal,
+    Flashboard,
 }
 
 /// One step of a worker's log.
@@ -120,6 +165,66 @@ struct StepWire<'a> {
     ok: Option<bool>,
     #[serde(default, borrow)]
     t: std::borrow::Cow<'a, str>,
+}
+
+#[derive(Deserialize)]
+struct AskQuestionWire {
+    text: String,
+    #[serde(default)]
+    choices: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum AskKindWire {
+    Approval {
+        tool: String,
+        summary: String,
+        #[serde(default)]
+        mode: String,
+        #[serde(default)]
+        blocked_path: Option<String>,
+        #[serde(default)]
+        always: Option<String>,
+    },
+    Questions { questions: Vec<AskQuestionWire> },
+}
+
+#[derive(Deserialize)]
+struct AskWire {
+    v: u32,
+    pid: u32,
+    n: u64,
+    asked_ms: u64,
+    #[serde(flatten)]
+    kind: AskKindWire,
+}
+
+#[derive(Deserialize)]
+struct SettledWire<'a> {
+    by: &'a str,
+}
+
+/// The posted question `bytes` hold; `None` for a newer version or anything else.
+pub fn parse_ask(bytes: &[u8]) -> Option<AskFact> {
+    let wire: AskWire = serde_json::from_slice(bytes).ok()?;
+    if wire.v != 1 {
+        return None;
+    }
+    let kind = match wire.kind {
+        AskKindWire::Approval { tool, summary, mode, blocked_path, always } => AskFactKind::Approval { tool, summary, mode, blocked_path, always },
+        AskKindWire::Questions { questions } => AskFactKind::Questions(questions.into_iter().map(|q| (q.text, q.choices)).collect()),
+    };
+    Some(AskFact { pid: wire.pid, n: wire.n, asked_ms: wire.asked_ms, kind })
+}
+
+/// Who settled a question, from its `.settled.json`.
+pub fn parse_settled(bytes: &[u8]) -> Option<SettledBy> {
+    match serde_json::from_slice::<SettledWire<'_>>(bytes).ok()?.by {
+        "terminal" => Some(SettledBy::Terminal),
+        "flashboard" => Some(SettledBy::Flashboard),
+        _ => None,
+    }
 }
 
 /// The marker `bytes` hold; `None` for anything else.
@@ -195,6 +300,18 @@ mod tests {
         let old = old.expect("an old record reads");
         assert!(!old.running && old.owner.is_none() && old.title.is_empty() && old.attempt == 1);
         assert_eq!(parse_worker(br#"{"worker_id":"../evil"}"#), None);
+    }
+
+    #[test]
+    fn a_posted_question_reads_and_a_newer_version_does_not() {
+        let ask = parse_ask(br#"{"v":1,"pid":7,"n":2,"asked_ms":9,"kind":"approval","tool":"Bash","summary":"rm -rf x","mode":"auto","blocked_path":"/etc","always":null}"#).unwrap();
+        assert_eq!(ask.stem(), "7-2");
+        assert_eq!(ask.kind, AskFactKind::Approval { tool: "Bash".into(), summary: "rm -rf x".into(), mode: "auto".into(), blocked_path: Some("/etc".into()), always: None });
+        let q = parse_ask(br#"{"v":1,"pid":7,"n":3,"asked_ms":9,"kind":"questions","questions":[{"text":"Release?","choices":["Yes","No"],"multi":false}]}"#).unwrap();
+        assert_eq!(q.kind, AskFactKind::Questions(vec![("Release?".into(), vec!["Yes".into(), "No".into()])]));
+        assert_eq!(parse_ask(br#"{"v":2,"pid":7,"n":2,"asked_ms":9,"kind":"approval","tool":"x","summary":"y"}"#), None);
+        assert_eq!(parse_settled(br#"{"v":1,"by":"flashboard"}"#), Some(SettledBy::Flashboard));
+        assert_eq!(parse_settled(br#"{"v":1,"by":"cat"}"#), None);
     }
 
     #[test]

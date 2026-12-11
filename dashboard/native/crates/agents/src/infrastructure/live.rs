@@ -8,6 +8,7 @@
 //! each burst. [`AgentSource::agents`] only copies the board and reads the clocks, so the
 //! UI thread never touches a file. [`AgentSource::generation`] moves with every change.
 
+mod answer;
 mod desktop;
 mod map;
 mod tail;
@@ -26,10 +27,11 @@ use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 pub use desktop::{DesktopChats, ServiceChats};
 pub use terminal::{Liveness, ProcLiveness};
 
-use crate::application::ports::{AgentControl, AgentSource, Decision};
+use crate::application::ports::{AgentControl, AgentSource, Decision, Delivered};
 use crate::domain::agent::{Agent, AgentId};
 use map::{ChatClocks, Timed};
 use terminal::TerminalScan;
+use wire::{AskFact, AskFactKind};
 
 /// The shortest wait between polls of the state folder, right after a change.
 const POLL_MIN: Duration = Duration::from_millis(200);
@@ -73,6 +75,13 @@ impl Ids {
         id
     }
 
+    fn turn(&self, id: AgentId) -> Option<(u32, u64)> {
+        match self.by_id.get(&id) {
+            Some(Key::Turn(pid, started)) => Some((*pid, *started)),
+            _ => None,
+        }
+    }
+
     fn chat(&self, id: AgentId) -> Option<u32> {
         match self.by_id.get(&id) {
             Some(Key::Chat(chat)) => Some(*chat),
@@ -88,6 +97,8 @@ struct Board {
     terminal: Vec<Timed>,
     desktop: Vec<Timed>,
     clocks: ChatClocks,
+    /// The question each waiting terminal turn posted, by its process.
+    asks: HashMap<u32, AskFact>,
 }
 
 /// What the threads and the handles share.
@@ -126,6 +137,8 @@ fn now_ms() -> u64 {
 #[derive(Clone)]
 pub struct LiveAgents {
     shared: Arc<Shared>,
+    /// Where terminal turns post their questions (`<state>/asks`), when followed.
+    asks_dir: Option<PathBuf>,
     desktop: Option<Arc<dyn DesktopChats>>,
     _stop: Arc<StopOnDrop>,
 }
@@ -140,6 +153,7 @@ impl LiveAgents {
     /// [`Self::start`], asking `liveness` whether a terminal process still runs.
     pub fn start_with(state: Option<PathBuf>, desktop: Option<Arc<dyn DesktopChats>>, liveness: Box<dyn Liveness>) -> Self {
         let shared = Arc::new(Shared::default());
+        let asks_dir = state.as_ref().map(|state| state.join("asks"));
         if let Some(state) = state {
             // The first read happens here, so the monitor opens on what runs now (a few
             // small files: logs are read only for running workers); the thread follows on.
@@ -161,7 +175,7 @@ impl LiveAgents {
                 .name("agents-desktop".into())
                 .spawn(move || follow_desktop(&shared, chats.as_ref(), events));
         }
-        Self { _stop: Arc::new(StopOnDrop(Arc::clone(&shared))), shared, desktop }
+        Self { _stop: Arc::new(StopOnDrop(Arc::clone(&shared))), shared, asks_dir, desktop }
     }
 
     /// The front chat once `chat` is at the front (brought there when it is behind).
@@ -176,6 +190,16 @@ impl LiveAgents {
             st = chats.state();
         }
         Some((chats, st))
+    }
+
+    /// Leaves `answer` for the question terminal agent `id` waits on; `None` when `id` is not a
+    /// terminal turn waiting on one.
+    fn answer_terminal(&self, id: AgentId, answer: impl FnOnce(&AskFact) -> answer::Answer) -> Option<Delivered> {
+        let dir = self.asks_dir.as_deref()?;
+        let board = self.shared.board();
+        let (pid, _) = board.ids.turn(id)?;
+        let ask = board.asks.get(&pid)?;
+        Some(answer::send(dir, &ask.stem(), &answer(ask)))
     }
 
     /// Maps the desktop chats again at once, so the monitor's reload after a steer sees it.
@@ -219,8 +243,18 @@ fn follow_terminal(shared: &Shared, mut scan: TerminalScan, liveness: &dyn Liven
 /// Maps what `scan` holds onto the board: turns first, then workers, each oldest first.
 fn publish_terminal(shared: &Shared, scan: &TerminalScan) {
     let mut board = shared.board();
-    let Board { ids, terminal, .. } = &mut *board;
-    let mut fresh: Vec<Timed> = scan.turns().map(|turn| map::turn_agent(ids.of(Key::Turn(turn.pid, turn.started_ms)), turn)).collect();
+    let Board { ids, terminal, asks, .. } = &mut *board;
+    asks.clear();
+    let mut fresh: Vec<Timed> = scan
+        .turns()
+        .map(|turn| {
+            let ask = scan.ask_of(turn.pid);
+            if let Some(ask) = ask {
+                asks.insert(turn.pid, ask.clone());
+            }
+            map::turn_agent(ids.of(Key::Turn(turn.pid, turn.started_ms)), turn, ask)
+        })
+        .collect();
     let mut workers: Vec<Timed> = scan
         .workers()
         .filter(|w| w.fact.running)
@@ -264,15 +298,27 @@ impl AgentSource for LiveAgents {
 }
 
 impl AgentControl for LiveAgents {
-    fn answer(&mut self, id: AgentId, text: &str) {
+    /// A note on a terminal approval is a denial with that note, as in the terminal.
+    fn answer(&mut self, id: AgentId, text: &str) -> Delivered {
+        let terminal = self.answer_terminal(id, |ask| match &ask.kind {
+            AskFactKind::Questions(questions) => answer::question_answer(text, questions.first().map_or(&[][..], |(_, c)| c), questions.len()),
+            AskFactKind::Approval { .. } => answer::decision_answer(Decision::Deny, text),
+        });
+        if let Some(delivered) = terminal {
+            return delivered;
+        }
         if let Some((chats, _)) = self.front(id) {
             chats.send(text.to_owned());
             self.refresh();
         }
+        Delivered::Sent
     }
 
-    fn decide(&mut self, id: AgentId, decision: Decision, note: &str) {
-        let Some((chats, st)) = self.front(id) else { return };
+    fn decide(&mut self, id: AgentId, decision: Decision, note: &str) -> Delivered {
+        if let Some(delivered) = self.answer_terminal(id, |_| answer::decision_answer(decision, note)) {
+            return delivered;
+        }
+        let Some((chats, st)) = self.front(id) else { return Delivered::Sent };
         if let Some(prompt) = &st.pending_permission {
             chats.settle(&prompt.request_id, decision);
         }
@@ -280,6 +326,7 @@ impl AgentControl for LiveAgents {
             chats.send(note.trim().to_owned());
         }
         self.refresh();
+        Delivered::Sent
     }
 
     fn stop(&mut self, id: AgentId) {

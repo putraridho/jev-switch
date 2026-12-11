@@ -340,12 +340,12 @@ mod tests {
     #[test]
     fn a_worktree_is_made_on_a_new_branch_from_the_current_one() {
         let s = Scratch::new();
-        let made = s.worktree("jev/toggle", false);
-        assert_eq!((made.branch.as_str(), made.base.as_str()), ("jev/toggle", "main"));
-        assert_eq!(current_branch(&made.path).as_deref(), Some("jev/toggle"));
-        assert!(GitWorktrees.branch_exists(&s.repo, "jev/toggle"));
-        assert!(!GitWorktrees.branch_exists(&s.repo, "jev/other"));
-        assert_eq!(base_of(&made.path, "jev/toggle").as_deref(), Some("main"));
+        let made = s.worktree("feat/toggle", false);
+        assert_eq!((made.branch.as_str(), made.base.as_str()), ("feat/toggle", "main"));
+        assert_eq!(current_branch(&made.path).as_deref(), Some("feat/toggle"));
+        assert!(GitWorktrees.branch_exists(&s.repo, "feat/toggle"));
+        assert!(!GitWorktrees.branch_exists(&s.repo, "feat/other"));
+        assert_eq!(base_of(&made.path, "feat/toggle").as_deref(), Some("main"));
     }
 
     #[test]
@@ -353,10 +353,10 @@ mod tests {
         let s = Scratch::new();
         s.write(&s.repo, "a.txt", "one\ntwo changed\nthree\n");
         s.write(&s.repo, "new.txt", "hello\n");
-        let without = s.worktree("jev/plain", false);
+        let without = s.worktree("feat/plain", false);
         assert_eq!(std::fs::read_to_string(without.path.join("a.txt")).unwrap_or_default(), "one\ntwo\nthree\n");
         assert!(!without.path.join("new.txt").exists());
-        let with = s.worktree("jev/along", true);
+        let with = s.worktree("feat/along", true);
         assert_eq!(std::fs::read_to_string(with.path.join("a.txt")).unwrap_or_default(), "one\ntwo changed\nthree\n");
         assert_eq!(std::fs::read_to_string(with.path.join("new.txt")).unwrap_or_default(), "hello\n");
         // They stay in the folder too.
@@ -367,7 +367,7 @@ mod tests {
     fn installed_packages_are_linked_and_taken_out_again() {
         let s = Scratch::new();
         std::fs::create_dir_all(s.repo.join("node_modules/pkg")).unwrap_or_else(|e| panic!("{e}"));
-        let made = s.worktree("jev/deps", false);
+        let made = s.worktree("feat/deps", false);
         assert!(made.path.join("node_modules/pkg").exists());
         assert!(!uncommitted(&made.path), "links stay out of git");
         GitWorktrees.remove(&made.path).unwrap_or_else(|e| panic!("{e}"));
@@ -378,7 +378,7 @@ mod tests {
     #[test]
     fn merging_lands_the_commits_and_the_uncommitted_files_and_can_remove_the_worktree() {
         let s = Scratch::new();
-        let made = s.worktree("jev/toggle", false);
+        let made = s.worktree("feat/toggle", false);
         s.write(&made.path, "a.txt", "one\ntwo\nthree\nfour\n");
         s.commit(&made.path, "add four");
         s.write(&made.path, "b.txt", "later\n");
@@ -389,13 +389,13 @@ mod tests {
         assert!(s.git(&s.repo, &["log", "--oneline"]).contains("add four"));
         assert!(s.git(&s.repo, &["status", "--porcelain"]).contains("b.txt"), "the file follows as uncommitted");
         assert!(!made.path.exists());
-        assert!(GitWorktrees.branch_exists(&s.repo, "jev/toggle"), "the branch stays");
+        assert!(GitWorktrees.branch_exists(&s.repo, "feat/toggle"), "the branch stays");
     }
 
     #[test]
     fn bringing_the_changes_only_makes_no_commit() {
         let s = Scratch::new();
-        let made = s.worktree("jev/toggle", false);
+        let made = s.worktree("feat/toggle", false);
         s.write(&made.path, "a.txt", "one\ntwo\nthree\nfour\n");
         s.commit(&made.path, "add four");
         let before = s.git(&s.repo, &["rev-parse", "HEAD"]);
@@ -408,7 +408,7 @@ mod tests {
     #[test]
     fn your_edits_in_the_folder_are_set_aside_and_put_back() {
         let s = Scratch::new();
-        let made = s.worktree("jev/toggle", false);
+        let made = s.worktree("feat/toggle", false);
         s.write(&made.path, "b.txt", "from the worktree\n");
         s.commit(&made.path, "add b");
         s.write(&s.repo, "a.txt", "one\ntwo\nthree\nmine\n");
@@ -420,7 +420,7 @@ mod tests {
     #[test]
     fn a_conflict_leaves_both_folders_as_they_were() {
         let s = Scratch::new();
-        let made = s.worktree("jev/toggle", false);
+        let made = s.worktree("feat/toggle", false);
         s.write(&made.path, "a.txt", "one\nTWO\nthree\n");
         s.commit(&made.path, "worktree edit");
         s.write(&s.repo, "a.txt", "one\n2\nthree\n");
@@ -437,7 +437,7 @@ mod tests {
     #[test]
     fn a_folder_on_another_branch_is_refused() {
         let s = Scratch::new();
-        let made = s.worktree("jev/toggle", false);
+        let made = s.worktree("feat/toggle", false);
         s.git(&s.repo, &["checkout", "-q", "-b", "elsewhere"]);
         let error = GitWorktrees.merge(&made.path, MergeChoice::Merge, false).err();
         assert!(matches!(error, Some(WorktreeError::FolderBusy(_))), "{error:?}");
@@ -446,20 +446,20 @@ mod tests {
     #[test]
     fn removing_refuses_a_worktree_with_uncommitted_work() {
         let s = Scratch::new();
-        let made = s.worktree("jev/toggle", false);
+        let made = s.worktree("feat/toggle", false);
         s.write(&made.path, "scratch.txt", "mine\n");
         assert_eq!(GitWorktrees.remove(&made.path), Err(WorktreeError::Uncommitted));
         assert!(made.path.exists());
         std::fs::remove_file(made.path.join("scratch.txt")).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(GitWorktrees.remove(&made.path), Ok(()));
         assert!(!made.path.exists());
-        assert!(GitWorktrees.branch_exists(&s.repo, "jev/toggle"));
+        assert!(GitWorktrees.branch_exists(&s.repo, "feat/toggle"));
     }
 
     #[test]
     fn behind_names_a_file_both_sides_changed() {
         let s = Scratch::new();
-        let made = s.worktree("jev/toggle", false);
+        let made = s.worktree("feat/toggle", false);
         s.write(&made.path, "a.txt", "one\ntwo\nthree\nfour\n");
         s.commit(&made.path, "add four");
         assert_eq!(GitWorktrees.behind(&made.path), None);

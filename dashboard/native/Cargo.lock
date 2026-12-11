@@ -1537,6 +1537,7 @@ dependencies = [
  "flashboard-changes",
  "flashboard-chat",
  "flashboard-command",
+ "flashboard-schedule",
  "flashboard-settings",
  "flashboard-sidepane",
  "flashboard-terminal",
@@ -1548,9 +1549,31 @@ dependencies = [
  "jev-chat-io",
  "jev-usage-core",
  "jev-usage-io",
+ "notify-rust",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "tokio",
  "tray-icon",
  "zbus 5.19.0",
+]
+
+[[package]]
+name = "flashboard-schedule"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "flashboard-changes",
+ "flashboard-command",
+ "flashboard-waffle",
+ "gpui",
+ "gpui_platform",
+ "jev-chat-core",
+ "jev-chat-io",
+ "jev-usage-core",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -3029,6 +3052,7 @@ dependencies = [
  "jev-chat-core",
  "jev-embed",
  "jev-usage-core",
+ "serde",
  "serde_json",
  "tokio",
 ]

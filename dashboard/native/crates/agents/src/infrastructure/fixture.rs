@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::application::ports::{AgentControl, AgentSource, Decision};
+use crate::application::ports::{AgentControl, AgentSource, Decision, Delivered};
 use crate::domain::agent::{
     Agent, AgentId, AgentState, Approval, Ask, Block, Detail, Origin, Question, Shell, Span, Step,
     StepResult, Verb,
@@ -65,7 +65,7 @@ impl AgentSource for DesignFixture {
 }
 
 impl AgentControl for DesignFixture {
-    fn answer(&mut self, id: AgentId, text: &str) {
+    fn answer(&mut self, id: AgentId, text: &str) -> Delivered {
         self.update(id, |agent| {
             if agent.state.is_waiting() {
                 agent.state = AgentState::Working;
@@ -73,9 +73,10 @@ impl AgentControl for DesignFixture {
                 agent.summary = format!("You answered: {text}");
             }
         });
+        Delivered::Sent
     }
 
-    fn decide(&mut self, id: AgentId, decision: Decision, note: &str) {
+    fn decide(&mut self, id: AgentId, decision: Decision, note: &str) -> Delivered {
         self.update(id, |agent| {
             if !matches!(agent.state, AgentState::WaitingForYou(Ask::Approval(_))) {
                 return;
@@ -88,6 +89,7 @@ impl AgentControl for DesignFixture {
                 (Decision::AllowOnce | Decision::AllowAlways, _) => "You allowed the command.".to_owned(),
             };
         });
+        Delivered::Sent
     }
 
     fn stop(&mut self, id: AgentId) {

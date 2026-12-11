@@ -144,7 +144,8 @@ impl Composer {
     pub fn open(&mut self, opening: Opening, window: &mut Window, cx: &mut Context<Self>) {
         let focus = self.area.focus_handle(cx);
         match opening {
-            Opening::Nothing => return,
+            Opening::Nothing | Opening::SideChat => return,
+            Opening::Dictating | Opening::DictationOffer => self.toggle_dictation(window, cx),
             Opening::Slash => self.set_draft("/re", window, cx),
             Opening::SlashHint => self.set_draft("/review ", window, cx),
             Opening::SlashNoMatch => self.set_draft("/rewnd", window, cx),

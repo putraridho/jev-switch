@@ -19,7 +19,7 @@ use crate::domain::rewind::{Forked, Kept, Plan, RewindError, Rewound, Undone};
 use crate::domain::transcript::{Message, Outcome, PlanShare, Reply, ReplyState, SessionHead, SessionId, Step, Transcript, Turn, TurnId};
 
 /// The branch the samples work on.
-const BRANCH: &str = "jev/dark-mode-toggle-settings";
+const BRANCH: &str = "feat/dark-mode-toggle-settings";
 /// Where its worktree lives, as the ⋯ menu shows it.
 const PATH: &str = "~/.local/state/jev-router/worktrees/jev-switch/dark-mode-toggle-settings";
 /// The fork's title.

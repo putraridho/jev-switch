@@ -4,48 +4,123 @@
 
 use std::path::{Path, PathBuf};
 
-/// What every session branch starts with (Settings › Workspace › Worktrees changes it).
-pub const PREFIX: &str = "jev/";
+/// The kind of work a session branch holds: the `<type>/` that starts its name, from the
+/// usual conventional-commit types.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BranchType {
+    /// New behaviour (the default).
+    Feat,
+    /// A bug fixed.
+    Bugfix,
+    /// Documentation only.
+    Docs,
+    /// Code reshaped without changing behaviour.
+    Refactor,
+    /// Tests only.
+    Test,
+    /// Faster or lighter.
+    Perf,
+    /// Upkeep: dependencies, build, tooling.
+    Chore,
+}
+
+impl BranchType {
+    /// The name's first part, `feat`, `bugfix`, ….
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Feat => "feat",
+            Self::Bugfix => "bugfix",
+            Self::Docs => "docs",
+            Self::Refactor => "refactor",
+            Self::Test => "test",
+            Self::Perf => "perf",
+            Self::Chore => "chore",
+        }
+    }
+
+    /// The type a word of the title points to, if any ("fix", "bug", "crash" are a bugfix; "docs",
+    /// "readme" are docs; …).
+    fn of_word(word: &str) -> Option<Self> {
+        Some(match word {
+            "fix" | "fixes" | "bugfix" | "fixed" | "bug" | "bugs" | "broken" | "crash" | "crashes" | "regression" => Self::Bugfix,
+            "doc" | "docs" | "document" | "documentation" | "readme" | "changelog" => Self::Docs,
+            "refactor" | "restructure" | "cleanup" | "rename" => Self::Refactor,
+            "test" | "tests" | "testing" => Self::Test,
+            "perf" | "speed" | "faster" | "slow" | "optimize" | "optimise" => Self::Perf,
+            "chore" | "bump" | "deps" | "dependencies" | "upgrade" => Self::Chore,
+            "feat" | "feature" | "add" => Self::Feat,
+            _ => return None,
+        })
+    }
+}
 
 /// The most words of the title a branch name keeps.
 const NAME_WORDS: usize = 4;
 
-/// Words too small to name a branch after.
-const SMALL_WORDS: [&str; 18] = ["a", "an", "the", "in", "on", "of", "to", "for", "and", "or", "with", "at", "by", "from", "into", "is", "it", "as"];
+/// Words too small, or too chatty, to name a branch after.
+const SMALL_WORDS: [&str; 26] = [
+    "a", "an", "the", "in", "on", "of", "to", "for", "and", "or", "with", "at", "by", "from", "into", "is", "it", "as", "please", "can", "could", "would", "you", "i", "we", "my",
+];
 
-/// The branch a session gets: `prefix`, then up to four words of the title, lowercase, small
-/// words dropped ("Dark-mode toggle in Settings" is `jev/dark-mode-toggle-settings`). When
-/// `taken` says the name exists, `-2`, `-3` … is added until one is free.
-pub fn branch_name(prefix: &str, title: &str, taken: impl Fn(&str) -> bool) -> String {
-    let words: Vec<String> = title
+/// Words that only say the type, dropped from the description when they lead the title
+/// ("Fix the export button" is `bugfix/export-button`, not `bugfix/fix-export-button`).
+const TYPE_VERBS: [&str; 8] = ["fix", "bugfix", "feat", "add", "refactor", "document", "test", "chore"];
+
+/// A title's words for a branch: lowercase, small words dropped.
+fn title_words(title: &str) -> Vec<String> {
+    title
         .split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())
         .map(str::to_lowercase)
         .filter(|word| !SMALL_WORDS.contains(&word.as_str()))
-        .take(NAME_WORDS)
-        .collect();
-    let slug = if words.is_empty() { "session".to_owned() } else { words.join("-") };
-    let first = format!("{prefix}{slug}");
+        .collect()
+}
+
+/// The kind of work a title asks for: the first of its words that names a type, else `feat`.
+pub fn branch_type(title: &str) -> BranchType {
+    title_words(title).iter().find_map(|word| BranchType::of_word(word)).unwrap_or(BranchType::Feat)
+}
+
+/// The short kebab description a branch takes from `title`: up to four of its words, without
+/// a leading word that only says the type ("Fix the export button" is `export-button`), or
+/// `session` when nothing is left.
+pub fn branch_description(title: &str) -> String {
+    let all = title_words(title);
+    let lead = usize::from(all.first().is_some_and(|word| TYPE_VERBS.contains(&word.as_str())) && all.len() > 1);
+    let words: Vec<&str> = all.iter().skip(lead).take(NAME_WORDS).map(String::as_str).collect();
+    if words.is_empty() {
+        "session".to_owned()
+    } else {
+        words.join("-")
+    }
+}
+
+/// The first of `first`, `first-2`, `first-3` … that `taken` says is free.
+pub fn free_name(first: String, taken: impl Fn(&str) -> bool) -> String {
     if !taken(&first) {
         return first;
     }
     (2..).map(|n| format!("{first}-{n}")).find(|name| !taken(name)).unwrap_or(first)
+}
+
+/// The branch a session gets, `<type>/<short-kebab-description>`: the type from the title's
+/// words (a bugfix, docs, … and otherwise `feat`), then up to four words of the title, lowercase,
+/// small words dropped ("Dark-mode toggle in Settings" is `feat/dark-mode-toggle-settings`).
+/// When `taken` says the name exists, `-2`, `-3` … is added until one is free.
+pub fn branch_name(title: &str, taken: impl Fn(&str) -> bool) -> String {
+    free_name(format!("{}/{}", branch_type(title).as_str(), branch_description(title)), taken)
 }
 
 /// The branch a fork gets: the parent's, with `-fork` (then `-fork-2`, …) added.
 pub fn fork_name(parent: &str, taken: impl Fn(&str) -> bool) -> String {
-    let first = format!("{parent}-fork");
-    if !taken(&first) {
-        return first;
-    }
-    (2..).map(|n| format!("{first}-{n}")).find(|name| !taken(name)).unwrap_or(first)
+    free_name(format!("{parent}-fork"), taken)
 }
 
-/// Where a session's worktree lives: `<root>/<repo folder name>/<the branch without its prefix>`.
+/// Where a session's worktree lives: `<root>/<repo folder name>/<the branch, / as ->`
+/// (`feat/dark-mode` is `…/jev-switch/feat-dark-mode`, so `bugfix/x` and `feat/x` stay apart).
 pub fn worktree_path(root: &Path, repo: &Path, branch: &str) -> PathBuf {
     let repo_name = repo.file_name().map_or_else(|| "repo".to_owned(), |name| name.to_string_lossy().into_owned());
-    let slug = branch.split_once('/').map_or(branch, |(_, rest)| rest);
-    root.join(repo_name).join(slug)
+    root.join(repo_name).join(branch.replace('/', "-"))
 }
 
 /// Where in its life the session's worktree is.
@@ -181,7 +256,7 @@ impl Note {
 /// Everything the Branch block shows of a session's worktree.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorktreeView {
-    /// The branch (`jev/dark-mode-toggle-settings`); in your folder, the folder's branch.
+    /// The branch (`feat/dark-mode-toggle-settings`); in your folder, the folder's branch.
     pub branch: String,
     /// The branch it started from ("main").
     pub base: String,
@@ -450,7 +525,7 @@ impl Merge {
         format!("Merge into {}", self.base)
     }
 
-    /// "jev/… → main · ~/src/jev-switch".
+    /// "feat/… → main · ~/src/jev-switch".
     pub fn subtitle(&self) -> String {
         format!("{} → {} · {}", self.branch, self.base, self.folder)
     }
@@ -499,28 +574,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_branch_is_named_after_up_to_four_words_of_the_title() {
-        assert_eq!(branch_name(PREFIX, "Dark-mode toggle in Settings", |_| false), "jev/dark-mode-toggle-settings");
-        assert_eq!(branch_name(PREFIX, "Why is Antigravity cold-starting? Please look at it now", |_| false), "jev/why-antigravity-cold-starting");
-        assert_eq!(branch_name(PREFIX, "???", |_| false), "jev/session");
+    fn a_branch_is_named_type_slash_up_to_four_words_of_the_title() {
+        assert_eq!(branch_name("Dark-mode toggle in Settings", |_| false), "feat/dark-mode-toggle-settings");
+        assert_eq!(branch_name("Why is Antigravity cold-starting? Please look at it now", |_| false), "feat/why-antigravity-cold-starting");
+        assert_eq!(branch_name("???", |_| false), "feat/session");
+        assert_eq!(branch_name("Fix the Safari export button", |_| false), "bugfix/safari-export-button");
+        assert_eq!(branch_name("The export button crashes on Safari", |_| false), "bugfix/export-button-crashes-safari");
+        assert_eq!(branch_name("Update the README for install", |_| false), "docs/update-readme-install");
+        assert_eq!(branch_name("Refactor the session store", |_| false), "refactor/session-store");
+        assert_eq!(branch_name("Bump tokio", |_| false), "chore/bump-tokio");
+        assert_eq!(branch_name("Fix", |_| false), "bugfix/fix");
     }
 
     #[test]
     fn a_clash_adds_a_number_and_a_fork_adds_fork() {
-        let taken = |name: &str| name == "jev/fix-bug" || name == "jev/fix-bug-2";
-        assert_eq!(branch_name(PREFIX, "Fix the bug", taken), "jev/fix-bug-3");
-        assert_eq!(fork_name("jev/fix-bug", |_| false), "jev/fix-bug-fork");
-        assert_eq!(fork_name("jev/fix-bug", |n| n == "jev/fix-bug-fork"), "jev/fix-bug-fork-2");
+        let taken = |name: &str| name == "bugfix/bug" || name == "bugfix/bug-2";
+        assert_eq!(branch_name("Fix the bug", taken), "bugfix/bug-3");
+        assert_eq!(fork_name("bugfix/bug", |_| false), "bugfix/bug-fork");
+        assert_eq!(fork_name("bugfix/bug", |n| n == "bugfix/bug-fork"), "bugfix/bug-fork-2");
     }
 
     #[test]
     fn a_worktree_lives_under_the_repo_folder_name() {
-        let path = worktree_path(Path::new("/s/worktrees"), Path::new("/home/r/src/jev-switch"), "jev/dark-mode-toggle");
-        assert_eq!(path, Path::new("/s/worktrees/jev-switch/dark-mode-toggle"));
+        let path = worktree_path(Path::new("/s/worktrees"), Path::new("/home/r/src/jev-switch"), "feat/dark-mode-toggle");
+        assert_eq!(path, Path::new("/s/worktrees/jev-switch/feat-dark-mode-toggle"));
     }
 
     fn working() -> WorktreeView {
-        WorktreeView { branch: "jev/x".into(), base: "main".into(), path: "~/w".into(), added: 20, removed: 2, phase: Phase::Working { unpushed: 1, uncommitted: 2 } }
+        WorktreeView { branch: "feat/x".into(), base: "main".into(), path: "~/w".into(), added: 20, removed: 2, phase: Phase::Working { unpushed: 1, uncommitted: 2 } }
     }
 
     #[test]
@@ -543,7 +624,7 @@ mod tests {
 
     #[test]
     fn a_merge_says_what_each_choice_does() {
-        let merge = Merge { branch: "jev/x".into(), base: "main".into(), folder: "~/src".into(), commits: 1, uncommitted: 2, behind: None, folder_clear: true, remove_after: true, choice: MergeChoice::Merge };
+        let merge = Merge { branch: "feat/x".into(), base: "main".into(), folder: "~/src".into(), commits: 1, uncommitted: 2, behind: None, folder_clear: true, remove_after: true, choice: MergeChoice::Merge };
         assert_eq!(merge.help(MergeChoice::Merge), "main gets the branch's 1 commit. The 2 files not committed yet come along as uncommitted changes, ready for you to commit.");
         assert_eq!(MergeChoice::of_key("3"), Some(MergeChoice::PullRequest));
         assert_eq!(MergeChoice::of_key("4"), None);

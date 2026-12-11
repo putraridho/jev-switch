@@ -103,6 +103,12 @@ pub enum Opening {
     Compacting,
     /// Compacting failed: the card's failed line.
     CompactFailed,
+    /// The side chat open beside the working turn, with the design's question asked.
+    SideChat,
+    /// A dictation take listening.
+    Dictating,
+    /// The mic pressed before the speech model is here: the offer card.
+    DictationOffer,
 }
 
 /// Everything the composer reads, handed over together.

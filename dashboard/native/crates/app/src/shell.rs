@@ -4,6 +4,8 @@ use changes::interface::sheet::{ChangesSheet, OpenChanges, SheetEvent};
 use flashboard_agents::application::monitor::Screen;
 use flashboard_agents::interface::screen::{AgentsScreen, NextWaiting};
 use flashboard_chat::interface::screen::ChatScreen;
+use flashboard_schedule::interface::entry::OpenScheduled;
+use flashboard_schedule::interface::page::{PageEvent, ScheduledPage};
 use flashboard_settings::interface::screen::{SettingsEvent, SettingsScreen};
 use flashboard_usage::interface::page::{UsageEvent, UsagePage};
 use gpui::{div, prelude::*, Context, Entity, FocusHandle, Focusable, FontWeight, Window};
@@ -40,6 +42,8 @@ pub struct Shell {
     pub(crate) docks: Vec<Entity<::terminal::interface::dock::Dock>>,
     /// The side panes, one per working folder, while the app runs (`sidepane.rs`).
     pub(crate) panes: Vec<(std::path::PathBuf, Entity<::sidepane::interface::pane::Pane>)>,
+    /// Chat's Scheduled page, shown in place of the conversation.
+    pub(crate) scheduled: Entity<ScheduledPage>,
 }
 
 /// The screens the shell holds: the agents monitor, Usage, Settings and Chat.
@@ -86,8 +90,28 @@ impl Shell {
         cx.observe(&chat, |_, _, cx| cx.notify()).detach();
         // A pane the side chat (or a hide) took out of the rail's place stops drawing frames.
         cx.observe_in(&chat, window, |shell, _, window, cx| shell.sync_panes(window, cx)).detach();
+                let (scheduled, entry) = crate::window::scheduled(cx);
+        // The entry draws lit while Chat shows the page; opening a session takes the page away.
+        cx.observe(&chat, |shell, chat, cx| {
+            let on = chat.read(cx).has_side_page();
+            shell.scheduled.update(cx, |page, cx| page.set_shown(on, cx));
+        })
+        .detach();
+        cx.subscribe_in(&entry, window, |shell, _, _: &OpenScheduled, window, cx| shell.open_scheduled(window, cx)).detach();
+        cx.subscribe_in(&scheduled, window, |shell, _, event: &PageEvent, window, cx| match event {
+            PageEvent::OpenSession(path) => {
+                shell.chat.update(cx, |chat, cx| {
+                    if !chat.open_session_at(path, cx) {
+                        chat.set_side_page(None, cx);
+                    }
+                });
+                shell.focus_page(window, cx);
+            }
+            PageEvent::Say(words) => shell.say(words.clone(), cx),
+        })
+        .detach();
         let toasts = waffle::toast::stack(mode, cx);
-        let mut shell = Self { section, agents, usage, settings, chat, mode, focus: cx.focus_handle(), layers, changes: None, toasts, docks: Vec::new(), panes: Vec::new() };
+        let mut shell = Self { section, agents, usage, settings, chat, mode, focus: cx.focus_handle(), layers, changes: None, toasts, docks: Vec::new(), panes: Vec::new(), scheduled };
         shell.greet_first(cx);
         shell.open_terminal_frame(window, cx);
         shell.open_pane_frame(window, cx);
@@ -140,11 +164,36 @@ impl Shell {
         cx.notify();
     }
 
+    /// Opens Chat's Scheduled page (the entry under the sessions heading, Mod Shift S).
+    pub fn open_scheduled(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (folder, _, _) = self.chat.read(cx).session_folder(cx);
+        let home = std::env::var("HOME").ok();
+        let folder = flashboard_settings::domain::folder::tilde(&folder.to_string_lossy(), home.as_deref());
+        self.scheduled.update(cx, |page, _| page.set_folder(folder));
+        let page = self.scheduled.clone();
+        self.chat.update(cx, |chat, cx| chat.set_side_page(Some(page.into()), cx));
+        self.open(Page::Chat, window, cx);
+    }
+
+    /// Mod N: a new scheduled task while the Scheduled page is up, else a new session.
+    pub(crate) fn new_session_or_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.section == Section::Chat && self.chat.read(cx).has_side_page() {
+            self.scheduled.update(cx, |page, cx| page.new_task(window, cx));
+        } else {
+            self.open(Page::Chat, window, cx);
+            self.chat.update(cx, |chat, cx| chat.new_session(cx));
+        }
+    }
+
     /// What the page on screen asks to draw above the header: a drawer or sheet that covers
     /// the whole window. One layer for every page; a page that has such surfaces adds an arm.
     fn lifted(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
         match self.section {
-            Section::Chat if self.changes.is_none() => self.chat.update(cx, |chat, cx| chat.lifted(window, cx)),
+            Section::Chat if self.changes.is_none() => {
+                let mut layer = self.chat.update(cx, |chat, cx| chat.lifted(window, cx));
+                layer.extend(self.scheduled.update(cx, |page, cx| page.lifted(window, cx)));
+                layer
+            }
             _ => Vec::new(),
         }
     }
@@ -158,6 +207,8 @@ impl Shell {
             window.focus(&self.agents.focus_handle(cx), cx);
         } else if self.section == Section::Settings {
             window.focus(&self.settings.focus_handle(cx), cx);
+        } else if self.section == Section::Chat && self.chat.read(cx).has_side_page() {
+            window.focus(&self.scheduled.focus_handle(cx), cx);
         } else if self.section == Section::Chat {
             window.focus(&self.chat.focus_handle(cx), cx);
         } else {

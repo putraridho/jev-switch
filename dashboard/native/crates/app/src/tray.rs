@@ -71,7 +71,7 @@ impl TrayPorts {
             &settings,
             self.time.now().seconds(),
             self.time.local(),
-            waiting.map(WaitingNote::tray_label),
+            waiting.map(|note| note.headline.clone()),
         )
     }
 }
