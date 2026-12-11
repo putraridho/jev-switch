@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.0.4
+
 ### Fixed
 
 - **Flashboard no longer keeps a core busy while you read.** The routing map, the "This turn" picture and the Usage backdrop redrew the whole window 30 times a second for as long as they were on screen, so Chat used over half a core while idle and typing felt laggy. They now move for a few seconds after something changes, and while a turn runs, then hold still.
