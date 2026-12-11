@@ -175,15 +175,14 @@ jobs:
         with:
           key: native-${{ matrix.part }}
           workspaces: dashboard/native
-      # Plain apt: awalsh128/cache-apt-pkgs-action, on a cache miss, wrote its manifest without
-      # installing anything (no fontconfig.pc, the GPUI build failed).
-      - name: System libraries, a virtual X server and a session bus
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends \
-            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev \
-            libfreetype-dev libx11-xcb-dev libxcb1-dev \
-            xvfb mesa-vulkan-drivers dbus-daemon dbus-bin sqlite3
+      # What GPUI links against; the smoke part also needs a virtual X server, a software Vulkan
+      # driver (lavapipe) and a session bus.
+      - uses: ./.github/actions/apt
+        with:
+          packages: >-
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev
+            libfreetype-dev libx11-xcb-dev libxcb1-dev
+            ${{ matrix.part == 'smoke' && 'xvfb mesa-vulkan-drivers dbus-daemon dbus-bin sqlite3' || '' }}
       - if: matrix.part != 'smoke'
         run: scripts/check.sh
       - if: matrix.part == 'smoke'
@@ -270,13 +269,12 @@ jobs:
         with:
           key: native-smoke
           workspaces: dashboard/native
-      # Plain apt: Xvfb and a software Vulkan driver (lavapipe) draw the window on a runner.
-      - name: System libraries and a virtual X server
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev \
-            libfreetype-dev libx11-xcb-dev libxcb1-dev \
+      # Xvfb and a software Vulkan driver (lavapipe) draw the window on a runner.
+      - uses: ./.github/actions/apt
+        with:
+          packages: >-
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev
+            libfreetype-dev libx11-xcb-dev libxcb1-dev
             xvfb mesa-vulkan-drivers dbus-daemon dbus-bin sqlite3
       - name: Build the app the way the installers do
         working-directory: dashboard/native

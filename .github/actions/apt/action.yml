@@ -1,0 +1,46 @@
+name: System packages
+description: Installs Ubuntu packages from a cache of their .deb files, and fills it with apt on a miss.
+inputs:
+  packages:
+    description: The packages, separated by spaces
+    required: true
+runs:
+  using: composite
+  steps:
+    # apt-get update and the downloads took one to three minutes on the runners. The .deb files
+    # of what the runner image lacks are cached per image version and package list; a hit
+    # installs them with dpkg and no network.
+    - id: key
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        sum=$(printf '%s' "$PACKAGES" | tr -s ' ' '\n' | sort | sha256sum | cut -c1-16)
+        echo "key=apt-debs-${ImageOS:-ubuntu}-${ImageVersion:-0}-${RUNNER_ARCH}-$sum" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache@v4
+      with:
+        path: ~/apt-debs
+        key: ${{ steps.key.outputs.key }}
+    - shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+        HIT: ${{ steps.cache.outputs.cache-hit }}
+      run: |
+        debs="$HOME/apt-debs"
+        if [ "$HIT" != true ]; then
+          mkdir -p "$debs/partial"
+          sudo apt-get update -qq
+          # shellcheck disable=SC2086
+          sudo apt-get install -y -qq --no-install-recommends --download-only \
+            -o Dir::Cache::archives="$debs" $PACKAGES
+        fi
+        if ! ls "$debs"/*.deb >/dev/null 2>&1; then
+          echo 'Every package is on the runner image already.'
+        elif ! sudo dpkg -i "$debs"/*.deb >/dev/null; then
+          # A cache the image has moved past: let apt sort it out from the network.
+          echo '::warning::the cached packages did not install; installing with apt'
+          sudo apt-get update -qq
+          # shellcheck disable=SC2086
+          sudo apt-get install -y -qq --no-install-recommends $PACKAGES
+        fi
