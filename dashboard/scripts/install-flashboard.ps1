@@ -4,10 +4,10 @@
 #   .\install-flashboard.ps1 [-Silent] [-Msi]
 #   .\install-flashboard.ps1 -Uninstall
 #
-# Downloads the installer for this Windows (64-bit or 32-bit) from the newest `flashboard-v*`
+# Downloads the installer for this Windows (64-bit only) from the newest `flashboard-v*`
 # GitHub release, verifies its SHA-256 checksum, and runs it: by default the NSIS .exe
 # (per-user install, no administrator prompt), with -Msi the .msi (per-machine, asks for
-# administrator approval). Both fetch Microsoft's WebView2 runtime if it is missing.
+# administrator approval). Neither needs a web view runtime.
 #
 # -Uninstall runs the uninstaller Windows registered for Flashboard (the MSI or NSIS one,
 # whichever installed it) and removes a leftover per-user install. Your settings stay.
@@ -73,7 +73,7 @@ $cpu = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $
 $arch = switch ($cpu) {
     'AMD64' { 'x64' }
     'ARM64' { 'x64' }  # Windows 11 on ARM runs x64 programs.
-    'x86' { 'x86' }
+    'x86' { throw 'Flashboard 1.0 is 64-bit only: there is no 32-bit Windows build' }
     default { throw "no prebuilt Flashboard for Windows $cpu" }
 }
 $asset = if ($Msi) { "Flashboard_${version}_${arch}_en-US.msi" } else { "Flashboard_${version}_${arch}-setup.exe" }

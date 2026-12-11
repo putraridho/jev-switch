@@ -688,7 +688,6 @@ fn secret_exit_and_http_client_crate_exist_only_in_http_rs() {
     let mut files = Vec::new();
     collect_rs(&dashboard.join("crates/usage-io/src"), &mut files);
     collect_rs(&dashboard.join("crates/usage-io/tests"), &mut files);
-    collect_rs(&dashboard.join("src-tauri/src"), &mut files);
 
     let mut secret_exit_files = Vec::new();
     let mut http_crate_files = Vec::new();

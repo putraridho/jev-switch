@@ -177,6 +177,11 @@ impl Backend for ClaudeBackend {
     }
 
     /// DeepSeek runs through the same CLI, so it can have the tool attached too.
+    /// Each is an `--add-dir`.
+    fn reaches_extra_dirs(&self) -> bool {
+        true
+    }
+
     fn supports_mcp(&self) -> bool {
         true
     }

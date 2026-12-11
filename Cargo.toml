@@ -1,11 +1,11 @@
 [workspace]
-members = [".", "crates/*", "dashboard/crates/usage-core", "dashboard/crates/usage-io", "dashboard/crates/chat-core", "dashboard/crates/chat-io", "dashboard/src-tauri"]
+members = [".", "crates/*", "dashboard/crates/usage-core", "dashboard/crates/usage-io", "dashboard/crates/chat-core", "dashboard/crates/chat-io"]
 default-members = [".", "crates/*"]
 exclude = [".claude", "dashboard/fuzz"]
 resolver = "2"
 
 [workspace.package]
-version = "1.48.1"
+version = "1.49.0"
 edition = "2021"
 license = "Apache-2.0"
 
@@ -30,7 +30,7 @@ rusqlite = { version = "=0.43.0", features = ["bundled"] }
 [package]
 name = "jev-router"
 publish = false
-version = "1.48.1"
+version = "1.49.0"
 edition = "2021"
 license.workspace = true
 description = "A Jev-gated router for Claude Code: a gateway for jev-claude that routes between Claude models, and jev-code, a terminal agent that routes across Claude, Codex, Gemini, Grok and DeepSeek with failover and orchestration."
@@ -54,6 +54,7 @@ jev-shared = { path = "crates/shared" }
 jev-catalog = { path = "crates/catalog" }
 jev-approval = { path = "crates/approval" }
 jev-changes = { path = "crates/changes" }
+jev-checks = { path = "crates/checks" }
 jev-judgment = { path = "crates/judgment" }
 jev-backend = { path = "crates/backend" }
 jev-routing = { path = "crates/routing" }

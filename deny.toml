@@ -2,16 +2,14 @@
 # Run: cargo deny check        (scripts/ci.sh stage 5)
 
 [graph]
-# Flashboard ships for Linux only; the engine builds here too. Other targets' crates
-# (Windows, macOS, Android back ends of Tauri) are in Cargo.lock but never compiled.
+# The checks run for Linux; other targets' crates are in Cargo.lock but never compiled.
 targets = ["x86_64-unknown-linux-gnu"]
 all-features = true
 
 [advisories]
 # D8.9: deny vulnerabilities, unsound and yanked. Vulnerabilities are always errors in
 # cargo-deny (no config key). `unsound` stays at its default scope: denied in the
-# workspace's direct dependencies (the transitive glib `VariantStrIter` advisory
-# RUSTSEC-2024-0429 arrives through Tauri's webkit2gtk stack and is out of the app's reach).
+# workspace's direct dependencies.
 # Unmaintained advisories are deliberately not denied: D8.9 pins `chrono` directly and
 # single-instance's zbus 5 line (zvariant, zbus_names, zvariant_derive, proc-macro-error)
 # transitively, so `unmaintained = "none"`.
@@ -40,9 +38,9 @@ deny = [
 [licenses]
 # An explicit allow-list: a crate under any other licence fails the check.
 allow = [
-    "MPL-2.0",             # Tauri HTML/CSS parsing dependencies
+    "MPL-2.0",             # Mozilla-licensed dependencies (file-level copyleft)
     "Zlib",                # foldhash
-    "Apache-2.0 WITH LLVM-exception", # Tauri Windows support
+    "Apache-2.0 WITH LLVM-exception", # LLVM-exception crates
     "MIT",
     "Apache-2.0",
     "BSD-3-Clause",

@@ -1032,7 +1032,9 @@ fn emit_snapshot(
         .collect();
     let snapshot = view::snapshot(&states, now, settings);
     if handle.snapshot.borrow().clone() != snapshot {
-        let _ = handle.snapshot.send(snapshot);
+        // `send_replace` stores it even when no one subscribed yet: a shell that reads before it
+        // subscribes must still see the latest snapshot, not the placeholder.
+        handle.snapshot.send_replace(snapshot);
     }
 }
 

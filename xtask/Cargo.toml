@@ -1,0 +1,26 @@
+[package]
+name = "xtask"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "The repository's own tooling (the gate's scope, its checks, the terminal UX suite and the evaluation tools): `cargo xtask <command>`."
+
+# Its own workspace, so the root workspace's `cargo metadata`, lockfile and builds never see it, and
+# the gate's scope check builds only this small crate.
+[workspace]
+
+[[bin]]
+name = "xtask"
+path = "src/main.rs"
+doctest = false
+
+[dependencies]
+anyhow = "1"
+jev-checks = { path = "../crates/checks" }
+libc = "0.2"
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.dev]
+debug = 0

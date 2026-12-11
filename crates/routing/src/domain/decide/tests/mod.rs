@@ -55,6 +55,8 @@ pub(super) struct Fixture {
     pub(super) pin: Pin,
     pub(super) context_tokens: u64,
     pub(super) plan: Option<f64>,
+    /// Antigravity's plan utilisation, as `plan` is Claude's.
+    pub(super) antigravity_plan: Option<f64>,
     pub(super) now_ms: u64,
     pub(super) records: Option<crate::domain::track_record::TrackRecords>,
     pub(super) video: bool,
@@ -69,6 +71,7 @@ impl Fixture {
             pin: Pin::Auto,
             context_tokens: 0,
             plan: None,
+            antigravity_plan: None,
             now_ms: 0,
             records: None,
             video: false,
@@ -76,8 +79,12 @@ impl Fixture {
     }
 
     pub(super) fn run(&self, state: &mut RoutingState, signals: Option<&Signals>, words: usize) -> Result<RouteDecision, NoRoute> {
-        let plan = self.plan;
-        let util = move |p: ProviderId| if p == Claude { plan } else { None };
+        let (plan, antigravity_plan) = (self.plan, self.antigravity_plan);
+        let util = move |p: ProviderId| match p {
+            Claude => plan,
+            Gemini => antigravity_plan,
+            _ => None,
+        };
         decide(
             state,
             &RouteInput {

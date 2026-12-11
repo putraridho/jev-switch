@@ -236,7 +236,7 @@ impl Guards {
     }
 
     /// The privacy policy alone, for a turn that goes to `provider` whatever routing says
-    /// (routing off: Claude only). `Err` is the refusal sentence; the refusal is audited.
+    /// (routing off). `Err` is the refusal sentence; the refusal is audited.
     pub fn privacy_allows(&self, provider: ProviderId, turn: &TurnFacts, now_ms: u64) -> Result<(), String> {
         let verdict = self.verdict(turn);
         match verdict.denial(provider) {

@@ -15,6 +15,7 @@ testing = ["jev-backend/testing", "jev-catalog/testing", "jev-judgment/testing",
 [dependencies]
 jev-backend = { path = "../backend" }
 jev-catalog = { path = "../catalog" }
+jev-checks = { path = "../checks" }
 jev-judgment = { path = "../judgment" }
 jev-providers = { path = "../providers" }
 jev-shared = { path = "../shared" }

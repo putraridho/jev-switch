@@ -1,6 +1,7 @@
 //! The service must sleep when nothing is due. A reading that has gone stale (an old gateway
 //! log row) once made the next deadline "now" on every pass, so the loop spun at one core
-//! while the app sat hidden (found by `measure-idle.sh`, T12).
+//! while the app sat hidden (found by `measure-idle.sh`, T12). It must also publish to a
+//! reader that has not subscribed yet.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -116,6 +117,14 @@ async fn stale_reading_service_sleeps() {
         },
         &tokio::runtime::Handle::current(),
     );
+
+    // A shell that reads before it subscribes still gets the service's snapshot, not the
+    // placeholder it starts with (a watch `send` with no receiver used to drop it).
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while handle.snapshot().generated_at == 0 && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_ne!(handle.snapshot().generated_at, 0, "no snapshot reached an unsubscribed reader");
 
     // Wait for the stale reading to be in, then count timer sleeps over a quiet window.
     let mut updates = handle.subscribe();

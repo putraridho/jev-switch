@@ -1,0 +1,195 @@
+#!/bin/sh
+# Fake `claude`: `auth status` for the availability probe, stream-json for a turn.
+# With `--input-format stream-json` (what jev-code's session uses) it speaks the host
+# control protocol: the prompt is ONE JSON line on stdin, a tool that needs approval is a
+# `control_request` on stdout and the answer is a `control_response` line on stdin, as in
+# tests/fixtures/claude/. Without it the prompt is plain text until EOF, as in `claude -p`.
+if [ "$1" = "auth" ]; then
+  echo '{"loggedIn": true, "planTier": "pro"}'
+  exit 0
+fi
+# `/mcp` asks `claude mcp list` for health; `mcp login <server>` records what it was asked.
+if [ "$1" = "mcp" ] && [ "$2" = "list" ]; then
+  sleep 0.5
+  echo 'Checking MCP server health...'
+  echo ''
+  echo 'docs: https://docs.example/mcp (HTTP) - ✔ Connected'
+  echo 'tracker: https://tracker.example/mcp (HTTP) - ⚠ Needs authentication'
+  echo 'files: npx files-mcp - ✗ Failed to connect'
+  exit 0
+fi
+if [ "$1" = "mcp" ] && [ "$2" = "login" ]; then
+  echo "$3" > "$FAKE_PIDS/mcp-login.txt"
+  exit 0
+fi
+host=0
+stream=0
+for arg in "$@"; do
+  [ "$arg" = "--input-format" ] && host=1
+  [ "$arg" = "--include-partial-messages" ] && stream=1
+done
+if [ $host = 1 ]; then
+  # One JSON line: its "\n" escapes stand for the line breaks of the prompt.
+  IFS= read -r prompt
+  last=$(printf '%s' "$prompt" | sed 's/.*\\n//')
+else
+  prompt=$(cat)
+  last=$(printf '%s' "$prompt" | tail -n 1)
+fi
+echo $$ > "$FAKE_PIDS/cli.pid"
+printf '%s\n' "$@" > "$FAKE_PIDS/args.txt"
+printf '%s' "$prompt" > "$FAKE_PIDS/prompt.txt"
+answer="FAKE ANSWER hello"
+emit() { printf '%s\n' "$1"; }
+emit '{"type":"system","subtype":"init","session_id":"sess-1"}'
+case "$last" in
+  *elicitation*)
+    emit '{"type":"control_request","request_id":"elicit-1","request":{"subtype":"elicitation","mcp_server_name":"lunagraph","message":"Run pnpm install?","requested_schema":{"type":"object","properties":{"approve":{"type":"boolean","title":"Approve","description":"Let the agent do this.","default":false}},"required":["approve"]}}}'
+    case "$last" in
+      *withdraw*)
+        sleep 0.7
+        emit '{"type":"control_cancel_request","request_id":"elicit-1"}'
+        ;;
+      *)
+        IFS= read -r reply
+        printf '%s\n' "$reply" > "$FAKE_PIDS/reply.json"
+        ;;
+    esac
+    answer="FAKE ELICITATION DONE"
+    ;;
+  *askquestion*)
+    # The model's own questions (AskUserQuestion): a can_use_tool request with two questions.
+    # The answer names what was chosen, so a screen check sees the whole round trip.
+    emit '{"type":"control_request","request_id":"ask-1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which library?","header":"Library","multiSelect":false,"options":[{"label":"serde","description":"derive based"},{"label":"miniserde","description":"small and fast"}]},{"question":"Which checks?","header":"Checks","multiSelect":true,"options":[{"label":"fmt","description":"format the code"},{"label":"test","description":"run the tests"},{"label":"lint","description":"run clippy"}]}]}}}'
+    IFS= read -r reply
+    printf '%s\n' "$reply" > "$FAKE_PIDS/reply.json"
+    case "$reply" in
+      *'"behavior":"deny"'*) answer="FAKE DECLINED" ;;
+      *)
+        answer="FAKE ANSWERED"
+        case "$reply" in *'"Which library?":"miniserde"'*) answer="$answer miniserde" ;; esac
+        case "$reply" in *'"Which library?":"toml"'*) answer="$answer toml" ;; esac
+        case "$reply" in *'"Which checks?":"fmt, lint"'*) answer="$answer fmt-and-lint" ;; esac
+        case "$reply" in *'"Which checks?":"test"'*) answer="$answer test-only" ;; esac
+        ;;
+    esac
+    ;;
+  *approve*)
+    emit '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t9","name":"Bash","input":{"command":"cargo test --quiet"}}]}}'
+    # Claude Code reads the project's allow rules itself: a saved rule means no question.
+    if [ $host = 1 ] && grep -q 'cargo test:\*' .claude/settings.local.json 2>/dev/null; then
+      answer="FAKE ALLOWED by rule"
+    elif [ $host = 1 ]; then
+      emit '{"type":"control_request","request_id":"req-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"cargo test --quiet"}}}'
+      IFS= read -r reply
+      printf '%s\n' "$reply" > "$FAKE_PIDS/reply.json"
+      case "$reply" in
+        *'"behavior":"allow"'*) answer="FAKE ALLOWED" ;;
+        *) answer="FAKE DENIED" ;;
+      esac
+    else
+      emit '{"type":"system","subtype":"permission_denied","tool_name":"Bash"}'
+      answer="FAKE DENIED headless"
+    fi
+    ;;
+  *subagent*|*broadread*)
+    # A sub-agent call whose prompt is the part that matters, or a read of a system folder
+    # that must never be remembered for good.
+    case "$last" in
+      *subagent*) req='{"subtype":"can_use_tool","tool_name":"Task","input":{"description":"tidy up","subagent_type":"general-purpose","prompt":"Read the code.\nThen delete the build folder and push to main."}}' ;;
+      *) req='{"subtype":"can_use_tool","tool_name":"Read","input":{"file_path":"/etc/ssh/sshd_config"}}' ;;
+    esac
+    emit "{\"type\":\"control_request\",\"request_id\":\"req-1\",\"request\":$req}"
+    IFS= read -r reply
+    printf '%s\n' "$reply" > "$FAKE_PIDS/reply.json"
+    case "$reply" in
+      *'"behavior":"allow"'*) answer="FAKE ALLOWED" ;;
+      *) answer="FAKE DENIED" ;;
+    esac
+    ;;
+  *pagewithdraw*)
+    # A command too long for the screen (it goes through the pager), taken back while the
+    # pager is open; the turn then ends without waiting for any reply.
+    emit '{"type":"control_request","request_id":"req-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"@MULTILINE@"}}}'
+    sleep 1
+    emit '{"type":"control_cancel_request","request_id":"req-1"}'
+    sleep 1
+    answer="FAKE CARRIED ON"
+    ;;
+  *withdraw*)
+    # Asks, then takes the question back a second later (a hook settled it, say) and goes on
+    # without waiting for any reply: the person never got to answer.
+    emit '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t9","name":"Bash","input":{"command":"cargo test --quiet"}}]}}'
+    emit '{"type":"control_request","request_id":"req-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"cargo test --quiet"}}}'
+    sleep 1
+    emit '{"type":"control_cancel_request","request_id":"req-1"}'
+    sleep 2
+    answer="FAKE CARRIED ON"
+    ;;
+  *stall*)
+    sleep 300 &
+    echo $! > "$FAKE_PIDS/child.pid"
+    emit '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t0","name":"Bash","input":{"command":"sleep 300"}}]}}'
+    sleep 120
+    ;;
+  *longcmd*)
+    emit '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"@LONGCMD@"}}]}}'
+    sleep 5
+    ;;
+  *slow*)
+    emit '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"a.txt"}}]}}'
+    sleep 1.5
+    emit '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"cargo test"}}]}}'
+    sleep 1.5
+    ;;
+  *realistic*)
+    # A turn as a real one looks: narration, reads, a command with output, an edit, an answer.
+    emit '{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"The user reports empty input crashes the parser.\nI should read the parser first, then run its tests.\nIf the empty case returns None, callers may unwrap it.\nCheck the callers too."}]}}'
+    emit '{"type":"assistant","message":{"content":[{"type":"text","text":"Let me look at how the parser handles empty input."},{"type":"tool_use","id":"r1","name":"Read","input":{"file_path":"a.txt"}}]}}'
+    emit '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"r1","content":"1\thello\n2\tworld\n3\t!"}]}}'
+    emit '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"r2","name":"Bash","input":{"command":"cargo test parser"}}]}}'
+    emit '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"r2","content":"running 4 tests\ntest empty ... FAILED\n\ntest result: FAILED. 3 passed; 1 failed"}]}}'
+    emit '{"type":"assistant","message":{"content":[{"type":"text","text":"The empty case returns early without a token. Fixing that."},{"type":"tool_use","id":"r3","name":"Edit","input":{"file_path":"a.txt","old_string":"if s.is_empty() { return None; }","new_string":"if s.is_empty() {\n    return Some(Token::Eof);\n}"}}]}}'
+    emit '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"r3","content":"The file a.txt has been updated."}]}}'
+    answer="Fixed: an empty input now yields **Token::Eof** instead of nothing.\\n\\n- the parser test passes\\n- no other caller relied on None"
+    ;;
+  *streamtest*)
+    # With --include-partial-messages the answer is written piece by piece before the whole
+    # message and the result arrive. Without it, only the whole answer is sent.
+    if [ $stream = 1 ]; then
+      emit '{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"STREAMCHUNKONE "}}}'
+      sleep 1.2
+      emit '{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"STREAMCHUNKTWO"}}}'
+      sleep 0.4
+    fi
+    answer="STREAMCHUNKONE STREAMCHUNKTWO"
+    ;;
+  *offernext*)    # An answer that ends by offering the next step: the box suggests that step. The one
+    # that pauses leaves time to queue a message during the turn.
+    case "$last" in *pause*) sleep 1.5 ;; esac
+    answer="Done, the build passes.\\n\\nWant me to commit this and tag v9.9.9?"
+    ;;
+  *)
+    emit '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"a.txt"}}]}}'
+    emit '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"1\thello"}]}}'
+    sleep 0.2
+    ;;
+esac
+case "$last" in
+  *editfail*)
+    emit '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t4","name":"Write","input":{"file_path":"partial.txt"}}]}}'
+    echo half > partial.txt
+    emit '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t4","content":"written"}]}}'
+    emit '{"type":"result","subtype":"error","is_error":true,"result":"segmentation fault"}'
+    exit 0
+    ;;
+  *fail*)
+    emit '{"type":"result","subtype":"error","is_error":true,"result":"segmentation fault"}'
+    exit 0
+    ;;
+  *edit*)
+    emit '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t3","name":"Write","input":{"file_path":"new.txt"}}]}}'
+    echo hi > new.txt ;;
+esac
+emit "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"$answer\"}]}}"
+emit "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"$answer\",\"session_id\":\"sess-1\",\"usage\":{\"input_tokens\":10,\"cache_read_input_tokens\":5,\"cache_creation_input_tokens\":0,\"output_tokens\":3}}"

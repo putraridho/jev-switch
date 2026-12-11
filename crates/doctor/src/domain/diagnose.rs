@@ -17,7 +17,7 @@ use jev_providers::domain::readiness_view::ReadinessView;
 use jev_shared::ProviderId;
 
 pub mod claude_effort_checks;
-mod jev_checks;
+mod jev_service_checks;
 mod machine_checks;
 pub mod provider_checks;
 mod readiness_checks;
@@ -27,7 +27,7 @@ mod state_checks;
 mod tests;
 
 use claude_effort_checks::{claude_effort_check, ClaudeEffortSettings};
-use jev_checks::{jev_key_check, jev_reachable_check};
+use jev_service_checks::{jev_key_check, jev_reachable_check};
 use machine_checks::{env_perms_check, git_check, state_dir_check};
 use provider_checks::{no_provider_check, provider_check};
 use readiness_checks::{handshake_check, readiness_checks};

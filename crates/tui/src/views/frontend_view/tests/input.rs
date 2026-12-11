@@ -69,7 +69,7 @@ fn typing_a_slash_opens_the_menu_above_the_box_with_names_and_descriptions() {
     a.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), Instant::now());
     assert!(screen(&a, 80).contains("\n/provider auto|off\n"), "the detail follows the selection");
     let on = render(&a, 80, Instant::now(), ON);
-    let row = on.rows.iter().find(|r| strip_ansi(r).starts_with("▸ Route across providers or Claude only")).expect("the selected row");
+    let row = on.rows.iter().find(|r| strip_ansi(r).starts_with("▸ Route by task or by tier only")).expect("the selected row");
     assert!(!row.contains("\x1b[48;"), "{row:?}");
     assert!(on.rows.iter().all(|r| display_width(&strip_ansi(r)) <= 79), "{:?}", on.rows);
 }

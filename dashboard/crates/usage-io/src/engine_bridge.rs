@@ -44,9 +44,9 @@ pub fn login_command(p: ProviderKey) -> Option<&'static str> {
     let id = match p {
         ProviderKey::Claude => engine::ProviderId::Claude,
         ProviderKey::Codex => engine::ProviderId::Codex,
-        ProviderKey::DeepSeek
-        | ProviderKey::Antigravity
-        | ProviderKey::Grok => return None,
+        ProviderKey::Antigravity => engine::ProviderId::Gemini,
+        ProviderKey::Grok => engine::ProviderId::Grok,
+        ProviderKey::DeepSeek => return None,
     };
     engine::login_command(id)
 }

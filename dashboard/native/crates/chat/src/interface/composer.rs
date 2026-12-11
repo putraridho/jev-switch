@@ -1,0 +1,852 @@
+//! The composer: the message box (a Waffle text area that grows with the draft), its
+//! placeholder, attach, the mode, the model chip, Orchestrate, and Send — Stop, or Stop and
+//! Queue, while a turn runs. It takes a [`ComposerModel`] and tells the screen what was asked
+//! through [`ComposerEvent`]s. The attachments tray is a slot ([`Composer::set_tray`]) the
+//! attach view fills; the banners and the queue above the box are the notices' (`notices`).
+//!
+//! Sizes are the design's (`ChatFluid.tsx` · `Composer`): r 8, a rule border (faint once there
+//! is a draft), the text 12 14 4 on 24 px lines and at least 52 tall (24 when short), the
+//! toolbar's buttons 32 tall.
+
+mod assist;
+mod dictate;
+
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui::{
+    canvas, div, point, prelude::*, ClipboardEntry, KeyDownEvent, PathBuilder, PathPromptOptions, App, Context, Div, Entity, EventEmitter, FocusHandle,
+    Focusable, FontWeight, SharedString, Stateful, Subscription, Window,
+};
+use waffle::zoom::Borders;
+use waffle::px;
+use waffle::button::{button, Look};
+use waffle::field::area::{Height, TextArea};
+use waffle::field::FieldEvent;
+use waffle::text::key_hint;
+use waffle::{Caps, Mode as Theme, Waffle};
+
+use crate::application::ports::{Draft, Mode};
+use super::attach::{attach_menu, drop_target, menu_above, AttachTray, MenuModel, OnChoose, SentModel, TrayEvent};
+use crate::domain::attachment::{Bytes, Incoming, Limits, MenuChoice, Tray};
+use crate::domain::composer::{self, Action, Activity};
+use crate::domain::layout::Toolbar;
+use crate::domain::pick::Pin;
+use crate::domain::transcript::Text;
+use crate::infrastructure::attachments::{DiskReader, IMAGE_READERS};
+
+/// The text's line height.
+const LINE: f32 = 24.0;
+/// The most rows the box grows to before it scrolls (three when the window is short).
+const MAX_ROWS: usize = 8;
+const MAX_ROWS_SHORT: usize = 3;
+/// The ▾'s width beside 13 px text.
+const TRIANGLE: f32 = 6.5;
+/// The toolbar's round buttons and its main buttons.
+const BUTTON: f32 = 32.0;
+
+/// What the composer shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ComposerModel {
+    /// What the agent is doing.
+    pub activity: Activity,
+    /// The mode the next turn runs in.
+    pub mode: Mode,
+    /// What the model chip is pinned to.
+    pub pin: Pin,
+    /// The turn may split into workers.
+    pub orchestrate: bool,
+    /// The toolbar for the composer's width (`ChatLayout::toolbar`).
+    pub toolbar: Toolbar,
+    /// The window is short: a one-row box, tighter padding.
+    pub short: bool,
+    /// The body text size (`ChatLayout::body`).
+    pub body: f32,
+    /// The tray holds something to send.
+    pub attachments: bool,
+    /// A line under the text in stale ("Images narrow Auto to Claude, Codex, Antigravity").
+    pub note: Option<SharedString>,
+    /// The working folder's name, in the attach menu's "Reference a file in …".
+    pub folder: SharedString,
+}
+
+impl Default for ComposerModel {
+    fn default() -> Self {
+        Self {
+            activity: Activity::Ready,
+            mode: Mode::default(),
+            pin: Pin::Auto,
+            orchestrate: false,
+            toolbar: Toolbar::Full,
+            short: false,
+            body: 16.0,
+            attachments: false,
+            note: None,
+            folder: SharedString::default(),
+        }
+    }
+}
+
+/// What the composer asks the screen to do.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ComposerEvent {
+    /// Send (or, while a turn runs, queue) this message; the box is already empty. If it fails,
+    /// put the text back with [`Composer::set_draft`].
+    Send(Draft),
+    /// Stop the running turn (Stop, or Esc while a turn runs).
+    Stop,
+    /// Open the attach menu (+).
+    Attach,
+    /// The mode changed.
+    Mode(Mode),
+    /// Open the model picker (the chip).
+    PickModel,
+    /// Orchestrate turned on or off.
+    Orchestrate(bool),
+    /// Open the compact toolbar's menu (⋯: Model, Orchestrate).
+    More,
+    /// ↑ in an empty box: bring the last message back to edit.
+    Recall,
+    /// The draft changed (to keep it with the session).
+    Changed,
+    /// A command the app runs itself (`/model`, `/new`) was sent.
+    Run(crate::domain::mentions::Run),
+    /// Compacting ended, done or failed: the transcript's divider may have changed.
+    Compacted,
+    /// `/btw` was sent: open the side chat, asking what followed it (empty: just open).
+    SideChat(String),
+}
+
+/// The composer.
+pub struct Composer {
+    area: Entity<TextArea>,
+    model: ComposerModel,
+    tray: Entity<AttachTray>,
+    menu: Option<MenuModel>,
+    incoming: Option<Incoming>,
+    sent: Option<SentModel>,
+    theme: Option<Theme>,
+    /// Where the Model chip was last drawn, for the picker that rises from it.
+    chip: Rc<std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
+    /// The slash and @ menus, the context meter and card.
+    assist: assist::Assisting,
+    /// The mic, a take in progress and its cards.
+    dictating: dictate::Dictating,
+    _area_events: Subscription,
+    _keys: Subscription,
+    _tray_events: Subscription,
+}
+
+impl EventEmitter<ComposerEvent> for Composer {}
+
+impl Focusable for Composer {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.area.focus_handle(cx)
+    }
+}
+
+impl Composer {
+    /// A composer showing `model`, in `theme` (else the window's).
+    pub fn new(model: ComposerModel, theme: Option<Theme>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let placeholder = composer::placeholder(model.activity, model.toolbar).into_owned();
+        let area = cx.new(|cx| {
+            let mut area = TextArea::new(placeholder, theme, cx);
+            area.set_height(height(&model), cx);
+            area.set_disabled(model.activity == Activity::Starting, cx);
+            area
+        });
+        let events = cx.subscribe_in(&area, window, |composer: &mut Self, _, event, window, cx| match event {
+            FieldEvent::Changed => {
+                composer.edited(cx);
+                cx.emit(ComposerEvent::Changed);
+                cx.notify();
+            }
+            // While a take listens, Enter stops it (keeping the words) and Esc throws it away.
+            FieldEvent::Submit if composer.dictating() => composer.toggle_dictation(window, cx),
+            FieldEvent::Submit => composer.submit(window, cx),
+            FieldEvent::Escape if composer.dictating() => composer.cancel_dictation(window, cx),
+            FieldEvent::Escape => {
+                if composer.model.activity.busy() {
+                    cx.emit(ComposerEvent::Stop);
+                }
+            }
+        });
+        let tray = cx.new(|cx| {
+            let mut tray = AttachTray::new(Tray::new(Limits::DEFAULT), Arc::new(DiskReader));
+            tray.set_compact(model.toolbar.narrow(), cx);
+            tray.set_theme(theme, cx);
+            tray
+        });
+        let tray_events = cx.subscribe(&tray, |composer: &mut Self, _, TrayEvent::Changed, cx| composer.tray_changed(cx));
+        let this = cx.weak_entity();
+        let keys = cx.intercept_keystrokes(move |event, window, cx| {
+            let taken = this.update(cx, |composer, cx| composer.intercepted(&event.keystroke, window, cx));
+            if taken.unwrap_or(false) {
+                cx.stop_propagation();
+            }
+        });
+        Self { area, model, tray, menu: None, incoming: None, sent: None, theme, chip: Rc::default(), assist: assist::Assisting::default(), dictating: dictate::Dictating::default(), _area_events: events, _tray_events: tray_events, _keys: keys }
+    }
+
+    /// Where the Model chip is in the window, once it has been drawn (it is not at the
+    /// narrowest toolbar).
+    pub fn model_chip(&self) -> Option<gpui::Bounds<gpui::Pixels>> {
+        self.chip.get()
+    }
+
+    /// The mode the next turn runs in, as the screen chose it elsewhere.
+    pub fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
+        if self.model.mode != mode {
+            self.model.mode = mode;
+            cx.notify();
+        }
+    }
+
+    /// What it shows now.
+    pub fn model(&self) -> &ComposerModel {
+        &self.model
+    }
+
+    /// Shows `model`.
+    pub fn set_model(&mut self, model: ComposerModel, cx: &mut Context<Self>) {
+        if model == self.model {
+            return;
+        }
+        // What the tray decides is not the screen's to set.
+        let model = ComposerModel { attachments: self.model.attachments, note: self.model.note.clone(), ..model };
+        if model == self.model {
+            return;
+        }
+        let placeholder = composer::placeholder(model.activity, model.toolbar).into_owned();
+        let starting = model.activity == Activity::Starting;
+        let height = height(&model);
+        let compact = model.toolbar.narrow();
+        self.tray.update(cx, |tray, cx| tray.set_compact(compact, cx));
+        self.area.update(cx, |area, cx| {
+            area.set_placeholder(placeholder, cx);
+            area.set_height(height, cx);
+            area.set_disabled(starting, cx);
+        });
+        let ended = self.model.activity.busy() && !model.activity.busy();
+        self.model = model;
+        if ended {
+            self.turn_ended(cx);
+        }
+        cx.notify();
+    }
+
+    /// What the tray changed: the box's border, Send, the stale note follow it.
+    fn tray_changed(&mut self, cx: &mut Context<Self>) {
+        let (attachments, note) = {
+            let tray = self.tray.read(cx).tray();
+            // Refused files come first: the message still goes, without them.
+            (!tray.is_empty(), tray.left_out_line().or_else(|| tray.routing_note(&IMAGE_READERS)).map(SharedString::from))
+        };
+        self.model.attachments = attachments;
+        self.model.note = note;
+        let height = height(&self.model);
+        self.area.update(cx, |area, cx| area.set_height(height, cx));
+        cx.emit(ComposerEvent::Changed);
+        cx.notify();
+    }
+
+    /// Whether the + menu is open.
+    pub fn menu_open(&self) -> bool {
+        self.menu.is_some()
+    }
+
+    /// Opens the + menu over the box, or closes it.
+    pub fn toggle_menu(&mut self, cx: &mut Context<Self>) {
+        self.menu = match self.menu {
+            Some(_) => None,
+            None => Some(MenuModel::new(self.model.folder.clone())),
+        };
+        cx.notify();
+    }
+
+    /// Does what a menu row says: Upload opens the system's file dialog (the files are
+    /// read in the background), Reference starts an @ mention, Paste takes the clipboard.
+    pub fn choose(&mut self, choice: MenuChoice, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        match choice {
+            MenuChoice::Upload => {
+                let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: None });
+                cx.spawn(async move |this, cx| {
+                    if let Ok(Ok(Some(paths))) = picked.await {
+                        let _ = this.update(cx, |composer, cx| composer.add_paths(&paths, cx));
+                    }
+                })
+                .detach();
+            }
+            MenuChoice::Reference => {
+                self.area.update(cx, |area, cx| area.insert("@", window, cx));
+                window.focus(&self.area.focus_handle(cx), cx);
+            }
+            MenuChoice::Paste => self.paste_clipboard(cx),
+        }
+        cx.notify();
+    }
+
+    /// Takes the clipboard into the tray: files by their paths, else the text.
+    pub fn paste_clipboard(&mut self, cx: &mut Context<Self>) {
+        let Some(item) = cx.read_from_clipboard() else { return };
+        let paths: Vec<PathBuf> = item
+            .entries()
+            .iter()
+            .filter_map(|entry| match entry {
+                ClipboardEntry::ExternalPaths(paths) => Some(paths.paths().to_vec()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        if !paths.is_empty() {
+            self.add_paths(&paths, cx);
+        } else if let Some(text) = item.text().filter(|t| !t.is_empty()) {
+            self.tray.update(cx, |tray, cx| tray.paste(&text, cx));
+        }
+    }
+
+    /// Adds files (picked, dropped or pasted); each is read in the background.
+    pub fn add_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        self.tray.update(cx, |tray, cx| tray.add_paths(paths, cx));
+    }
+
+    /// Files are being dragged over the window: the box turns into the drop target. Cheap
+    /// to call on every move; the sizes are added up in the background once per count.
+    pub fn drag_over(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        if self.incoming.is_some_and(|i| i.files == paths.len()) {
+            return;
+        }
+        self.incoming = Some(Incoming { files: paths.len(), size: None });
+        let paths = paths.to_vec();
+        let total = cx.background_spawn(async move {
+            paths.iter().filter_map(|p| std::fs::metadata(p).ok()).filter(|m| m.is_file()).map(|m| m.len()).sum::<u64>()
+        });
+        cx.spawn(async move |this, cx| {
+            let size = total.await;
+            let _ = this.update(cx, |composer, cx| {
+                if let Some(incoming) = composer.incoming.as_mut() {
+                    incoming.size = Some(Bytes(size));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Shows the drop target for `incoming` as is (the design's frame of a drag in progress).
+    pub fn show_incoming(&mut self, incoming: Incoming, cx: &mut Context<Self>) {
+        self.incoming = Some(incoming);
+        cx.notify();
+    }
+
+    /// The drag ended (dropped, or the files left the window).
+    pub fn end_drag(&mut self, cx: &mut Context<Self>) {
+        if self.incoming.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The files being dragged over, while they are.
+    pub fn incoming(&self) -> Option<&Incoming> {
+        self.incoming.as_ref()
+    }
+
+    /// The attachments the last sent message carried, as the conversation draws them under
+    /// the prompt; taken once.
+    pub fn take_sent(&mut self) -> Option<SentModel> {
+        self.sent.take()
+    }
+
+    /// Shows `tray` as the pending attachments (the design's samples).
+    pub fn load_tray(&mut self, tray: Tray, cx: &mut Context<Self>) {
+        self.tray.update(cx, |view, cx| view.replace(tray, cx));
+    }
+
+    /// The tray, for tests.
+    pub fn tray(&self) -> &Entity<AttachTray> {
+        &self.tray
+    }
+
+    /// The keys the box answers before its text area's own bindings (the area binds ↑ and
+    /// Ctrl C itself, and a binding is dispatched before any key listener, so these come from
+    /// the app's keystroke interceptor): ↑ in an empty box recalls the last message, and
+    /// Ctrl C stops a live turn when no text is selected. True when the key was taken.
+    fn intercepted(&mut self, keystroke: &gpui::Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.menu.is_some() || !self.area.focus_handle(cx).is_focused(window) {
+            return false;
+        }
+        if self.assist_key(keystroke, window, cx) {
+            return true;
+        }
+        if super::keys::pressed(cx, command::catalog::id::CHAT_EDIT_LAST, keystroke) && composer::recalls(self.area.read(cx).is_blank(), self.model.attachments) {
+            cx.emit(ComposerEvent::Recall);
+        } else if super::keys::pressed(cx, command::catalog::id::CHAT_STOP_TURN, keystroke) && composer::ctrl_c_stops(self.model.activity, self.area.read(cx).has_selection()) {
+            cx.emit(ComposerEvent::Stop);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// The menu's keys while it is open: arrows move, Enter chooses, Esc closes.
+    fn menu_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(menu) = self.menu.as_mut() else { return };
+        match event.keystroke.key.as_str() {
+            "down" => menu.highlight = menu.moved(1),
+            "up" => menu.highlight = menu.moved(-1),
+            "enter" => {
+                let choice = menu.chosen();
+                self.choose(choice, window, cx);
+            }
+            "escape" => self.menu = None,
+            _ => return,
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    /// The draft.
+    pub fn draft<'a>(&self, cx: &'a App) -> &'a str {
+        self.area.read(cx).text()
+    }
+
+    /// Replaces the draft (a message that failed to send comes back; a session's draft).
+    pub fn set_draft(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.area.update(cx, |area, cx| area.set_text(text, window, cx));
+    }
+
+    /// The light or dark it draws in (`None`: the window's).
+    pub fn set_theme(&mut self, theme: Option<Theme>, cx: &mut Context<Self>) {
+        self.theme = theme;
+        self.area.update(cx, |area, _| area.set_mode(theme));
+        cx.notify();
+    }
+
+    /// The main button now.
+    fn action(&self, cx: &App) -> Action {
+        let message = !self.area.read(cx).is_blank() || self.model.attachments;
+        Action::of(self.model.activity, message, self.assist.unknown)
+    }
+
+    /// Sends the draft as Enter does (the alert's Retry).
+    pub fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.submit(window, cx);
+    }
+
+    /// Enter or the main button: sends (or queues) the draft when it can, emptying the box.
+    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.action(cx).enter_sends() {
+            return;
+        }
+        let text = self.area.update(cx, |area, cx| area.take(window, cx));
+        if self.ran(&text, cx) {
+            return;
+        }
+        let has_text = !text.trim().is_empty();
+        let sending = self.tray.update(cx, |tray, cx| tray.take_for_send(has_text, cx));
+        let mut attachments = match sending {
+            Some(sending) => {
+                self.sent = Some(sending.shown);
+                sending.attachments
+            }
+            None => Vec::new(),
+        };
+        attachments.extend(self.mention_attachments(&text));
+        let draft = Draft {
+            text: Text::from(text.trim_end()),
+            mode: self.model.mode,
+            pin: self.model.pin.clone(),
+            orchestrate: self.model.orchestrate,
+            attachments,
+        };
+        cx.emit(ComposerEvent::Send(draft));
+    }
+
+    fn choose_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
+        if mode != self.model.mode {
+            self.model.mode = mode;
+            cx.emit(ComposerEvent::Mode(mode));
+            cx.notify();
+        }
+    }
+
+    fn toggle_orchestrate(&mut self, cx: &mut Context<Self>) {
+        self.model.orchestrate = !self.model.orchestrate;
+        cx.emit(ComposerEvent::Orchestrate(self.model.orchestrate));
+        cx.notify();
+    }
+}
+
+/// How tall the box's text may be: 36 (52 less its padding) or 28 at compact, one row when
+/// short; it grows to [`MAX_ROWS`].
+fn height(model: &ComposerModel) -> Height {
+    let (min, max_rows) = match (model.short, model.toolbar) {
+        (true, _) => (LINE, MAX_ROWS_SHORT),
+        (false, Toolbar::Menu) => (28.0, MAX_ROWS),
+        // Under a wide tray the text has two rows to itself (ChatAttach's textarea).
+        (false, _) if model.attachments => (52.0, MAX_ROWS),
+        (false, _) => (36.0, MAX_ROWS),
+    };
+    Height { min: px(min), max_rows }
+}
+
+/// The ▾ after a choice's value, `width` px across (6.5 beside 13 px text) and 4 px after it,
+/// painted: DM Sans has no ▾, and the marks face draws a smaller one than the design's.
+fn down(width: f32, color: gpui::Hsla) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |b, _, window, _| {
+            let mut path = PathBuilder::fill();
+            path.move_to(b.origin);
+            path.line_to(point(b.right(), b.top()));
+            path.line_to(point(b.left() + b.size.width / 2.0, b.bottom()));
+            path.close();
+            if let Ok(path) = path.build() {
+                window.paint_path(path, color);
+            }
+        },
+    )
+    .flex_none()
+    .ml(px(width * 0.6))
+    .w(px(width))
+    .h(px(width * 12.0 / 13.0))
+}
+
+/// A round toolbar button: 32 across, a rule ring.
+fn round(id: &'static str, t: &Waffle) -> Stateful<Div> {
+    round_over(id, t.hover, t)
+}
+
+/// A round toolbar button that fills with `hover` under the pointer.
+fn round_over(id: &'static str, hover: gpui::Hsla, t: &Waffle) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(BUTTON))
+        .rounded(px(BUTTON / 2.0))
+        .border_w(1.0)
+        .border_color(t.rule)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+}
+
+/// Orchestrate's small switch: 28 × 16, a 1.5 px ring; a 9 px knob, faint at the left when
+/// off, paper on an ink track at the right when on.
+pub(super) fn small_switch(on: bool, t: &Waffle) -> Div {
+    let (track, ring, knob) = if on { (t.ink, t.ink, t.paper) } else { (gpui::transparent_black(), t.faint, t.faint) };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .when(on, |s| s.justify_end())
+        .w(px(28.0))
+        .h(px(16.0))
+        .px(px(2.0))
+        .rounded(px(8.0))
+        .border(px(1.5))
+        .border_color(ring)
+        .bg(track)
+        .child(div().size(px(9.0)).rounded(px(4.5)).bg(knob))
+}
+
+impl Composer {
+    /// The main button(s).
+    fn main_button(&self, action: Action, t: &Waffle, cx: &mut Context<Self>) -> Div {
+        let stop = |compact: bool, t: &Waffle, cx: &mut Context<Self>| {
+            let on_click = cx.listener(|_, _, _, cx| cx.emit(ComposerEvent::Stop));
+            if compact {
+                // Just the square where room is tight; its name says Stop (Esc).
+                div()
+                    .id("composer-stop")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(px(BUTTON))
+                    .rounded(px(6.0))
+                    .border_w(1.0)
+                    .border_color(t.faint)
+                    .cursor_pointer()
+                    .on_click(on_click)
+                    .child(div().size(px(10.0)).rounded(px(1.0)).bg(t.ink))
+                    .into_any_element()
+            } else {
+                button("composer-stop", composer::STOP, None, Look::Outline, t)
+                    .px(px(12.0))
+                    .child(key_hint(composer::ESC, Caps::on(t)))
+                    .on_click(on_click)
+                    .into_any_element()
+            }
+        };
+        let ink = |id: &'static str, label: &'static str, t: &Waffle, cx: &mut Context<Self>| {
+            button(id, label, None, Look::Primary, t)
+                .border_0()
+                .gap(px(7.0))
+                .font_weight(FontWeight::MEDIUM)
+                .child(key_hint(composer::ENTER, Caps::over(t.ink)))
+                .on_click(cx.listener(|c, _, w, cx| c.submit(w, cx)))
+        };
+        let row = div().flex().flex_none().items_center();
+        match action {
+            Action::Send { ready: true } => row.child(ink("composer-send", composer::SEND, t, cx)),
+            Action::Send { ready: false } => row.child(
+                button("composer-send", composer::SEND, None, Look::Default, t)
+                    .border_0()
+                    .bg(t.selected)
+                    .text_color(t.faint)
+                    .text_size(px(14.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .cursor_default(),
+            ),
+            Action::Stop => row.child(stop(false, t, cx)),
+            Action::Queue => {
+                let compact = self.model.toolbar.narrow();
+                row.gap(px(6.0)).child(stop(compact, t, cx)).child(ink("composer-queue", composer::QUEUE, t, cx))
+            }
+        }
+    }
+
+    /// The four modes on a chip track: h 28 segments, r 14; the chosen one on paper.
+    fn modes(&self, t: &Waffle, cx: &mut Context<Self>) -> Div {
+        let chosen = self.model.mode;
+        div().flex().flex_none().p(px(2.0)).rounded(px(16.0)).bg(t.chip).children(Mode::ALL.into_iter().map(|mode| {
+            let on = mode == chosen;
+            let hover = t.ink;
+            div()
+                .id(SharedString::new_static(mode.label()))
+                .flex()
+                .items_center()
+                .h(px(28.0))
+                .px(px(11.0))
+                .rounded(px(14.0))
+                .text_size(px(13.0))
+                .whitespace_nowrap()
+                .cursor_pointer()
+                .when(on, |s| s.bg(t.paper).text_color(t.ink).font_weight(FontWeight::MEDIUM))
+                .when(!on, |s| s.text_color(t.muted).hover(move |s| s.text_color(hover)))
+                .on_click(cx.listener(move |c, _, _, cx| c.choose_mode(mode, cx)))
+                .child(mode.label())
+        }))
+    }
+
+    /// The compact mode select: the mode on a chip pill with a ▾.
+    fn mode_select(&self, t: &Waffle, cx: &mut Context<Self>) -> Stateful<Div> {
+        div()
+            .id("composer-mode")
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.0))
+            .h(px(BUTTON))
+            .pl(px(12.0))
+            .pr(px(10.0))
+            .rounded(px(16.0))
+            .bg(t.chip)
+            .text_size(px(13.0))
+            .font_weight(FontWeight::MEDIUM)
+            .cursor_pointer()
+            .on_click(cx.listener(|c, _, _, cx| {
+                let next = Mode::ALL.iter().cycle().skip_while(|m| **m != c.model.mode).nth(1).copied().unwrap_or_default();
+                c.choose_mode(next, cx);
+            }))
+            .child(self.model.mode.label())
+            .child(down(TRIANGLE * 10.0 / 13.0, t.muted))
+    }
+
+    /// Model · Auto ▾, then Orchestrate's switch.
+    fn model_and_orchestrate(&self, t: &Waffle, cx: &mut Context<Self>) -> [Stateful<Div>; 2] {
+        let value = self.model.pin.label();
+        let chip = Rc::clone(&self.chip);
+        [
+            div()
+                .id("composer-model")
+                .relative()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(6.0))
+                .text_size(px(13.0))
+                .cursor_pointer()
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(ComposerEvent::PickModel)))
+                .child(canvas(move |bounds, _, _| chip.set(Some(bounds)), |_, (), _, _| ()).absolute().size_full())
+                .child(div().text_color(t.muted).child(composer::MODEL))
+                .child(div().flex().items_center().font_weight(FontWeight::MEDIUM).child(value).child(down(TRIANGLE, t.ink))),
+            div()
+                .id("composer-orchestrate")
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(8.0))
+                .text_size(px(13.0))
+                .cursor_pointer()
+                .on_click(cx.listener(|c, _, _, cx| c.toggle_orchestrate(cx)))
+                .child(small_switch(self.model.orchestrate, t))
+                .child(composer::ORCHESTRATE),
+        ]
+    }
+
+    /// + : attach.
+    fn plus(&self, t: &Waffle, cx: &mut Context<Self>) -> Stateful<Div> {
+        let open = self.menu.is_some();
+        round_over("composer-attach", if open { t.ink } else { t.hover }, t)
+            .text_size(px(20.0))
+            .line_height(px(20.0))
+            .font_weight(FontWeight::LIGHT)
+            .text_color(if open { t.paper } else { t.ink })
+            .when(open, |b| b.bg(t.ink).border_color(t.ink))
+            .on_click(cx.listener(|c, _, _, cx| {
+                c.toggle_menu(cx);
+                cx.emit(ComposerEvent::Attach);
+            }))
+            .child(if open { "×" } else { "+" })
+    }
+
+    /// The toolbar for the composer's width.
+    fn toolbar(&self, action: Action, t: &Waffle, cx: &mut Context<Self>) -> Div {
+        let short = self.model.short;
+        let spacer = || div().flex_1();
+        match self.model.toolbar {
+            Toolbar::Menu | Toolbar::Modes => div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .px(px(8.0))
+                .pt(px(if short { 4.0 } else { 6.0 }))
+                .pb(px(if short { 6.0 } else { 8.0 }))
+                .child(self.plus(t, cx))
+                .children(self.mic(true, t, cx))
+                .when(self.model.toolbar == Toolbar::Menu, |row| row.child(self.mode_select(t, cx)))
+                .when(self.model.toolbar == Toolbar::Modes, |row| row.child(self.modes(t, cx)))
+                .child(
+                    round("composer-more", t)
+                        .text_color(t.muted)
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(ComposerEvent::More)))
+                        .child("⋯"),
+                )
+                .child(spacer())
+                .child(self.main_button(action, t, cx)),
+            Toolbar::Wrap => {
+                let [model, orchestrate] = self.model_and_orchestrate(t, cx);
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .px(px(8.0))
+                    .pt(px(if short { 4.0 } else { 8.0 }))
+                    .pb(px(if short { 6.0 } else { 8.0 }))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .child(self.plus(t, cx))
+                            .children(self.mic(false, t, cx))
+                            .when(!self.dictating(), |row| row.child(self.modes(t, cx)))
+                            .child(spacer())
+                            .child(self.main_button(action, t, cx)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(16.0))
+                            .pl(px(4.0))
+                            .child(model)
+                            .child(orchestrate)
+                            .child(spacer())
+                            .child(div().text_size(px(12.0)).text_color(t.faint).child(composer::DROP_HINT)),
+                    )
+            }
+            Toolbar::Full | Toolbar::Inline => {
+                let [model, orchestrate] = self.model_and_orchestrate(t, cx);
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .px(px(8.0))
+                    .pt(px(if short { 4.0 } else { 8.0 }))
+                    .pb(px(if short { 6.0 } else { 8.0 }))
+                    .child(self.plus(t, cx))
+                    .children(self.mic(false, t, cx))
+                    .when(!self.dictating(), |row| row.child(self.modes(t, cx)))
+                    .when(self.model.toolbar == Toolbar::Full && !self.dictating() && !(self.has_meter() && self.model.note.is_none()), |row| {
+                        // A stale note takes the mode's help line's place (ChatAttach).
+                        let (line, color) = match &self.model.note {
+                            Some(note) => (note.clone(), t.stale),
+                            None => (SharedString::new_static(self.model.mode.help()), t.muted),
+                        };
+                        row.child(div().min_w_0().overflow_hidden().text_ellipsis().text_size(px(12.0)).text_color(color).whitespace_nowrap().child(line))
+                    })
+                    .child(spacer())
+                    .children(self.dictation_hint(t))
+                    .when(!self.dictating(), |row| row.children(self.meter_view(t, cx)))
+                    .child(model)
+                    .child(orchestrate)
+                    .child(self.main_button(action, t, cx))
+            }
+        }
+    }
+}
+
+impl Render for Composer {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = Waffle::for_window(self.theme, window);
+        let action = self.action(cx);
+        let draft = !self.area.read(cx).text().is_empty() || self.model.attachments;
+        let short = self.model.short;
+        let wide_tray = self.model.attachments && !self.model.toolbar.narrow();
+        let placeholder = self.placeholder_text();
+        self.area.update(cx, |area, cx| area.set_placeholder(placeholder, cx));
+        let layers = self.assist_layers(&t, cx);
+        let area = self.area.clone();
+        let focus: Rc<FocusHandle> = Rc::new(area.focus_handle(cx));
+        let menu = self.menu.clone().map(|model| {
+            let this = cx.entity().downgrade();
+            let on_choose: OnChoose = Rc::new(move |choice, window, cx| {
+                let _ = this.update(cx, |composer, cx| composer.choose(choice, window, cx));
+            });
+            menu_above(attach_menu(&model, on_choose, &t))
+        });
+        let motion = !cx.reduce_motion();
+        let incoming = self.incoming.map(|incoming| drop_target(&incoming, motion, &t));
+        div()
+            .id("composer")
+            .relative()
+            .capture_key_down(cx.listener(|c, event: &KeyDownEvent, window, cx| c.menu_key(event, window, cx)))
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w_full()
+            .border_w(1.0)
+            .border_color(if wide_tray || self.dictating() { t.ink } else if draft { t.faint } else { t.rule })
+            .rounded(px(8.0))
+            .bg(t.paper)
+            .text_color(t.ink)
+            .when(self.model.activity == Activity::Starting, |c| c.opacity(0.6))
+            .when(self.model.attachments, |c| c.child(self.tray.clone()))
+            .child(
+                div()
+                    .id("composer-text")
+                    .flex()
+                    .px(px(if wide_tray { 16.0 } else { 14.0 }))
+                    .pt(px(if wide_tray { 10.0 } else if short { 8.0 } else { 12.0 }))
+                    .pb(px(if short { 0.0 } else { 4.0 }))
+                    .text_size(px(self.model.body))
+                    .line_height(px(LINE))
+                    .on_click(move |_, window, cx| window.focus(&focus, cx))
+                    .child(area),
+            )
+            .children(self.model.note.clone().filter(|_| self.model.toolbar != Toolbar::Full).map(|note| div().px(px(14.0)).text_size(px(12.0)).text_color(t.stale).child(note)))
+            .child(self.toolbar(action, &t, cx))
+            .children(menu)
+            .children(self.dictation_layer(&t, cx))
+            .children(layers)
+            .children(incoming)
+    }
+}

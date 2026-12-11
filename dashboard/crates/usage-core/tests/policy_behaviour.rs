@@ -31,7 +31,7 @@ use jev_usage_core::parse::{claude_event, claude_log};
 use jev_usage_core::port::SourceError;
 use jev_usage_core::provider::ProviderKey;
 use jev_usage_core::quantity::{Currency, Money, Percent};
-use jev_usage_core::settings::{Settings, SettingsPatch, Thresholds};
+use jev_usage_core::settings::{PhoneNetwork, Settings, SettingsPatch, Thresholds};
 use jev_usage_core::summary::headline;
 use jev_usage_core::text::{self, LocalStamp, LocalTime, TrayRow};
 use jev_usage_core::time::{UnixMillis, UnixSeconds};
@@ -1094,9 +1094,12 @@ fn apply_sets_every_field_and_rejects_invalid_combinations() {
         first_run_seen: Some(true),
         hidden_providers: Some(vec![ProviderKey::Grok]),
         notify_chat_waiting: Some(false),
+        notify_agent_finished: Some(false),
         close_hint_seen: Some(true),
         auto_update: Some(true),
         panels: None,
+        phone_answers: Some(true),
+        phone_network: Some(PhoneNetwork::Both),
     };
     let next = base.apply(patch).unwrap();
     assert_eq!(
@@ -1118,9 +1121,12 @@ fn apply_sets_every_field_and_rejects_invalid_combinations() {
             first_run_seen: true,
             hidden_providers: vec![ProviderKey::Grok],
             notify_chat_waiting: false,
+            notify_agent_finished: false,
             close_hint_seen: true,
             auto_update: true,
             panels: base.panels,
+            phone_answers: true,
+            phone_network: PhoneNetwork::Both,
         }
     );
     assert_eq!(base.apply(SettingsPatch::default()).unwrap(), base);

@@ -1,12 +1,12 @@
 # Feature map
 
 Every user-facing slash command in jev-code, in one place. The command table
-`crates/tui/src/command_table.rs` is the source of truth; `scripts/feature_map.py`
-fails the build when a command is missing here or a name here is absent from the
+`crates/tui/src/command_table.rs` is the source of truth; `jev-code check feature-map`
+(`cargo xtask feature-map` in the gate) fails the build when a command is missing here or a name here is absent from the
 table, so this map cannot go stale unnoticed.
 
 Columns: **Command** — what it does; **Proves it** — a PTY scenario that asserts the
-command's behaviour, or a `drive.py` invocation that shows its screen (a weaker,
+command's behaviour, or a `cargo xtask drive` invocation that shows its screen (a weaker,
 not-yet-asserted proof).
 
 ## Model & routing
@@ -14,7 +14,7 @@ not-yet-asserted proof).
 | Command | What it does | Proves it |
 |---|---|---|
 | `/model` | Pin a model or provider; `asks` shows or drops what your messages asked for the session | `orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session`, `a_message_steers_routing_for_one_turn_or_for_the_session` |
-| `/provider` | Route across providers or Claude only | `orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session` |
+| `/provider` | Route by task or by tier only | `orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session` |
 | `/orchestrate` | Orchestration: planner and workers | `orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session` |
 | `/verify` | Check each turn's changes | `orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session` |
 | `/workflows` | Running workers and delegations | `workflows_shows_orchestration_and_is_in_the_menu` |

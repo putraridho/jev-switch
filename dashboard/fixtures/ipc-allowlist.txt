@@ -48,6 +48,7 @@ minutes
 name
 next_at
 notifications
+notify_agent_finished
 notify_chat_waiting
 notify_critical
 notify_warn
@@ -55,6 +56,8 @@ observed_at
 panels
 patch
 phase
+phone_answers
+phone_network
 plan
 points
 provider

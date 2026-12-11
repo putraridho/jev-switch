@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Flashboard
-Exec=/usr/bin/env jev-dashboard
+Comment=Plan usage and multi-provider coding chat for Claude, Codex, Antigravity, Grok and DeepSeek
+Exec=/usr/bin/env flashboard
 Icon=dev.jev.flashboard
 Terminal=false
-Categories=Utility;
+Categories=Development;
+StartupWMClass=flashboard

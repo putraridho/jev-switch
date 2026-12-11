@@ -375,7 +375,7 @@ pub fn why_text(route: Option<&RouteFacts>, pin: &str, routing_on: bool, width: 
     }
     let setting = match (pin, routing_on) {
         ("auto", true) => format!("{} {}", lk.faint("auto: the router picks per turn"), lk.faint("(/model to pin one)")),
-        ("auto", false) => format!("{} {}", lk.faint("routing off: Claude only"), lk.faint("(/provider auto to route)")),
+        ("auto", false) => format!("{} {}", lk.faint("routing off: by tier"), lk.faint("(/provider auto to route)")),
         (p, _) => format!("{} {}", lk.faint(&format!("pinned to {p}")), lk.faint("(/model auto to let the router choose)")),
     };
     lines.push(String::new());

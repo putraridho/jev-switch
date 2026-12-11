@@ -1,8 +1,10 @@
 # Flashboard
 
-A small desktop instrument that shows how much of your coding-assistant plans and credits
-you have used: Claude, Codex, Antigravity and DeepSeek today. It is a Tauri app (Rust shell, Svelte UI)
-in the `jev-router` workspace for Linux, macOS and Windows.
+A native desktop app (Rust, drawn with [GPUI](https://gpui.rs)) for Linux, macOS and Windows. It
+shows how much of your coding-assistant plans and credits you have used (Claude, Codex,
+Antigravity, Grok and DeepSeek), has a chat that runs the same routing engine as `jev-code`,
+lists every running agent, and shows what changed in your folder. The app is `dashboard/native`
+(binary `flashboard`); `dashboard/crates` holds the usage and chat backends it builds on.
 
 Flashboard has its own releases (`flashboard-vX.Y.Z`) and installers, separate from `jev-code` (`vX.Y.Z`).
 
@@ -36,26 +38,28 @@ Or, in Terminal, clear the "downloaded from the internet" mark on just this app:
 irm https://raw.githubusercontent.com/putraridho/jev-switch/main/dashboard/scripts/install-flashboard.ps1 | iex
 ```
 
-The script picks 64-bit or 32-bit Windows and runs the NSIS installer (per-user, no admin required); `-Msi` runs the per-machine `.msi` instead. Or download `Flashboard_<version>_<x64|x86>-setup.exe` or `Flashboard_<version>_<x64|x86>_en-US.msi` directly from the release page; both fetch Microsoft's WebView2 runtime if it is missing. The release notes list which file is for which system.
+The script runs the NSIS installer (per-user, no admin required); `-Msi` runs the per-machine `.msi` instead. Or download the `.exe` or the `.msi` directly from the release page. Flashboard is 64-bit only on Windows, and needs no web view runtime. The release notes list which file is for which system.
 
 Uninstall with `-Uninstall` (it runs the registered NSIS or MSI uninstaller and removes a leftover per-user copy; your settings stay).
 
-No Rust, pnpm or source tree is needed.
+No Rust or source tree is needed.
 
 ## Updating
 
 Three ways to update Flashboard:
 
-- **In-app manual check:** open **Settings › About** and click **Check for updates** (downloads are verified against the release `.sha256` checksum before installing).
-- **Automatic update checks (opt-in):** turn on **Check for updates automatically** in **Settings › About** (off by default). When enabled, Flashboard checks GitHub once after startup and offers the update in Settings.
-- **Terminal:** run `jev-dashboard --check-update` to check, or `jev-dashboard --update` to download, verify, and install the newest release.
+- **In-app manual check:** open **Settings › Diagnostics** and click **Check now** (downloads are verified against the release `.sha256` checksum before installing).
+- **Automatic update checks (opt-in):** turn on **Check for updates automatically** in **Settings › Diagnostics** (off by default). When enabled, Flashboard checks GitHub once after startup and offers the update in Settings.
+- **Terminal:** run `flashboard --check-update` to check, or `flashboard --update` to download, verify, and install the newest release.
 
 ## Build and install
 
+The app is its own Cargo workspace on its own Rust toolchain (`native/rust-toolchain.toml`; rustup
+installs it on first use). On Linux it needs the X11, Wayland and Vulkan development files:
+`libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev`.
+
 ```sh
-pnpm --dir dashboard install --frozen-lockfile
-pnpm --dir dashboard build                                   # the shell embeds dashboard/dist
-pnpm --dir dashboard tauri build --no-bundle -- --profile dist --locked
+cd dashboard/native && cargo build --profile dist -p flashboard-native && cd ../..
 dashboard/scripts/install.sh            # installs into ~/.local/bin
 dashboard/scripts/install.sh /some/prefix/bin
 dashboard/scripts/install.sh --uninstall [dest]
@@ -63,7 +67,7 @@ dashboard/scripts/install.sh --uninstall [dest]
 
 `install.sh` uses no `sudo` and no network. It writes only:
 
-- `<dest>/jev-dashboard` (replaced by rename, so a running instance is never half-replaced);
+- `<dest>/flashboard` (replaced by rename, so a running instance is never half-replaced);
 - `$XDG_DATA_HOME/applications/dev.jev.flashboard.desktop` with an absolute `Exec` (it opens
   the window; launching again while Flashboard runs brings the window forward);
 - hicolor icons `dev.jev.flashboard.png` (16, 32, 48, 64, 128, 256 px) under `$XDG_DATA_HOME/icons`.
@@ -75,7 +79,7 @@ autostart entry the app wrote.
 
 On by default. The app writes `$XDG_CONFIG_HOME/autostart/dev.jev.flashboard.desktop`
 (usually `~/.config/autostart/`) that starts it with `--hidden`, so it lives in the tray
-until you open it. Turn it off in Settings, Behaviour; the app removes the file.
+until you open it. Turn it off in Settings › Startup & tray; the app removes the file.
 
 The autostarted app finds `codex` and `claude` through the `PATH` of your session. If the
 usage cards say a tool was not found, check that your session `PATH` contains the
@@ -108,12 +112,11 @@ What the app does:
   proxy or redirects.
 - Stores history in `<state dir>/dashboard/history.db`, settings in `settings.json` and
   the chat's mode, Orchestrate switch and model pin in `chat.json`, mode 0600 in a 0700
-  directory. The web view stores nothing.
+  directory. There is no web view, so no browser cache, cookies or local storage exist.
 
 What it never does: no telemetry, no automatic update checks unless you turn on **Check for
-updates automatically** in Settings (off by default), no fonts or assets fetched at runtime,
-no link opening. The UI sees only numbers, closed enums and short labels, never a prompt,
-key, e-mail, account id or path.
+updates automatically** in Settings (off by default), no fonts or assets fetched at runtime.
+A link in a reply opens in your browser only when you click it, and only an `http` or `https` address.
 
 Honest limits: the directory watch delivers the names of entries created in the gateway's
 state directory (they are compared and dropped); the `codex` and `claude` children talk to
@@ -122,7 +125,7 @@ their own vendors with your login; the guarantees cover this app, not those prog
 ## Troubleshooting
 
 - **Card says a tool was not found:** see the `PATH` note above.
-- **Nothing updates:** open Settings, About and diagnostics; each source shows when it
+- **Nothing updates:** open Settings › Diagnostics; each source shows when it
   last succeeded and its last failure kind.
 - **No tray icon:** the app notes it in diagnostics and then behaves as a normal window.
 - **Window never appears at login:** that is `--hidden`; open it from the tray or the
@@ -132,6 +135,30 @@ their own vendors with your login; the guarantees cover this app, not those prog
 
 ## Tests
 
-The repository gate (`scripts/check.sh`) runs clippy and the tests of every dashboard crate,
-checks the generated IPC bindings, and runs `pnpm check`, `lint` and `test` when pnpm is
-installed. The screen-reader pass is manual: see `docs/screen-reader-script.md`.
+The repository gate (`scripts/check.sh`) runs clippy and the tests of every dashboard crate, and
+of the native workspace (`dashboard/native`) when it changed. CI also builds the real app and
+runs `dashboard/e2e/smoke/smoke.sh` on a virtual X server: it starts, fetches, draws its window,
+stores nothing it should not, and exits cleanly on SIGTERM. `dashboard/scripts/measure-idle.sh`
+measures the idle CPU, wakeups and memory.
+
+### Measured idle cost
+
+Release (`dist`) build, hidden in the tray, against an empty program (Xvfb, 4 CPUs): 0.00 s of
+CPU a minute, 169 wakeups a minute (the empty program has 0), 32 MB resident, a 45 MB binary (the budget is 52 MiB; the app was about 50.5 MB with the side pane).
+The wakeups are one thread of the `blocking` crate that GPUI's D-Bus clients use (it wakes twice
+a second for as long as it lives, and is held to one thread by `BLOCKING_MAX_THREADS=1`); every
+timer of the app's own sleeps until a window opens (`waffle::presence`). `IDLE_PAGE=usage|chat|agents`
+measures with that page shown instead and prints the figures without judging them: a visible X11
+window is redrawn about 60 times a second by GPUI, and the Chat 3D scene is drawn at 30 frames a
+second, which a software rasteriser (Xvfb) makes expensive. `IDLE_QUICK=1` judges the budgets over
+a 60 s window (CI); the release gate is the default ten-minute window.
+
+Compare a screen with its design frame:
+
+```sh
+cd dashboard/native
+CAPTURE_BIN=target/debug/flashboard scripts/capture.sh /tmp/cap          # frames in design/frames.txt
+cargo run -p flashboard-design-tools -- compare design /tmp/cap /tmp/cmp  # % of pixels that differ
+```
+
+The app does not support screen readers yet (GPUI has no accessibility layer); every action has a key.

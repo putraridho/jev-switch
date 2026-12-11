@@ -31,7 +31,7 @@ pub const BACKGROUND_MAX: usize = 8;
 /// The folder the chat opens in. A launch from Finder or the Dock starts in `/`, which is
 /// never a project, so that (or no folder at all) falls back to the home folder. Inside a git
 /// repository the chat opens at the repository root rather than the subfolder it was
-/// started from (a dev run starts in `dashboard/src-tauri`).
+/// started from (a dev run starts in `dashboard/native`).
 pub fn default_workspace(cwd: Option<PathBuf>, home: Option<PathBuf>) -> PathBuf {
     let start = match cwd {
         Some(dir) if dir.parent().is_some() => dir,
@@ -570,8 +570,9 @@ impl ChatServiceHandle {
                 Self::settings_for_build(chat, &mut st),
             )
         };
-        let built = build_engine(dir, mode, orchestrate, &pin, routing_enabled).await;
+        let mut built = build_engine(dir, mode, orchestrate, &pin, routing_enabled).await;
         let providers = provider_statuses(&built.engine);
+        built.engine.set_session_dirs(Self::other_folders_of(chat));
         *eng_guard = Some(built.engine);
         // Changes made while it booted.
         self.apply_pending(chat, &mut eng_guard);
@@ -630,6 +631,19 @@ impl ChatServiceHandle {
             text,
             std::time::SystemTime::now(),
         ))
+    }
+
+    /// Copies the file or folder at `path` into the folder of session `session` (see
+    /// [`attachments::keep_for_session`]) and describes the copy, for sending as a path.
+    /// Blocking on the copy: call it off the UI thread.
+    pub fn keep_path(&self, session: &str, path: &str) -> Result<ChatAttachResult, CommandError> {
+        let state = crate::engine_bridge::state_dir().ok_or(CommandError::Io)?;
+        let dir = attachments::session_dir(&state, session);
+        let source = Path::new(path.trim());
+        Ok(match attachments::keep_for_session(&dir, source) {
+            Ok(copy) => attachments::check_path(&copy),
+            Err(_) => attachments::check_path(source),
+        })
     }
 
     fn staging_dir() -> Result<PathBuf, CommandError> {
@@ -937,6 +951,34 @@ impl ChatServiceHandle {
         Ok(self.state())
     }
 
+    /// Sets the session's other repositories (a multi-repo session): every later turn may read
+    /// and edit them besides the workspace, and routes only to providers that can reach them.
+    /// Each must be a folder; the conversation carries on.
+    pub async fn set_other_folders(&self, folders: Vec<String>) -> Result<ChatSessionState, CommandError> {
+        let mut dirs = Vec::with_capacity(folders.len());
+        for folder in folders {
+            let dir = PathBuf::from(folder.trim());
+            if !dir.is_dir() {
+                return Err(CommandError::InvalidArgument);
+            }
+            dirs.push(std::fs::canonicalize(&dir).unwrap_or(dir));
+        }
+        let chat = self.front_chat();
+        let mut eng_guard = chat.engine.lock().await;
+        chat.state.lock().unwrap_or_else(PoisonError::into_inner).other_folders = dirs.iter().map(|d| d.to_string_lossy().into_owned()).collect();
+        if let Some(eng) = eng_guard.as_mut() {
+            eng.set_session_dirs(dirs);
+        }
+        drop(eng_guard);
+        self.emit_full_state();
+        Ok(self.state())
+    }
+
+    /// The chat's other repositories, as the engine takes them.
+    fn other_folders_of(chat: &OpenChat) -> Vec<PathBuf> {
+        chat.state.lock().unwrap_or_else(PoisonError::into_inner).other_folders.iter().map(PathBuf::from).collect()
+    }
+
     /// Starts a fresh engine in `dir` with the current settings and an empty conversation.
     /// The engine is held while the new one is built, so a setting changed meanwhile is kept
     /// for the new engine rather than given to the old one.
@@ -945,6 +987,7 @@ impl ChatServiceHandle {
         let (mode, orchestrate, pin, routing_enabled) = {
             let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
             st.workspace = dir.to_string_lossy().into_owned();
+            st.other_folders.clear();
             st.messages.clear();
             Self::reset_title(chat, &mut st);
             st.session_path = None;

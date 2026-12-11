@@ -395,3 +395,22 @@ fn a_provider_with_no_documented_window_is_not_held_for_ever() {
     let d = f.run(&mut gemini, Some(&sure), NEW_TASK_WORDS).unwrap();
     assert!(!d.reason.contains("cache is warm"), "{}", d.reason);
 }
+#[test]
+fn plan_steering_moves_off_a_nearly_spent_antigravity_plan_too() {
+    let tasks = [TaskType::Review, TaskType::Explain, TaskType::Docs, TaskType::Feature, TaskType::HardDebug];
+    let mut f = Fixture::new(&[Gemini, Codex]);
+    let (task, s) = tasks
+        .into_iter()
+        .map(|t| (t, sig(t)))
+        .find(|(_, s)| f.run(&mut RoutingState::default(), Some(s), 20).unwrap().spec.provider == Gemini)
+        .expect("some task starts on antigravity");
+    f.antigravity_plan = Some(0.89);
+    assert_eq!(f.run(&mut RoutingState::default(), Some(&s), 20).unwrap().spec.provider, Gemini, "{task:?}");
+    f.antigravity_plan = Some(0.9);
+    let d = f.run(&mut RoutingState::default(), Some(&s), 20).unwrap();
+    assert_eq!(d.spec.provider, Codex, "{}", d.reason);
+    assert!(d.reason.contains("steered off antigravity (plan 90% used)"), "{}", d.reason);
+    let mut only = Fixture::new(&[Gemini]);
+    only.antigravity_plan = Some(0.99);
+    assert_eq!(only.run(&mut RoutingState::default(), Some(&s), 20).unwrap().spec.provider, Gemini);
+}

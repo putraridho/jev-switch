@@ -19,6 +19,7 @@ pub use jev_shared as shared;
 pub use jev_catalog as catalog;
 pub use jev_approval as approval;
 pub use jev_changes as changes;
+pub use jev_checks as checks;
 pub use jev_judgment as judgment;
 pub use jev_backend as backend;
 pub use jev_routing as routing;

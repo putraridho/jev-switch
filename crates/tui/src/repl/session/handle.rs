@@ -37,9 +37,8 @@ impl Repl {
             Command::SetRouting(on) => {
                 self.engine.set_enabled(on);
                 self.remember_flag(crate::app::preferences::Flag::Routing, on, "routing");
-                let text = if on { "on".to_string() } else { format!("off {}", style.dim("(Claude only)")) };
+                let text = if on { "on".to_string() } else { format!("off {}", style.dim("(by tier)")) };
                 self.console.out(&format!("  routing: {text}"));
-                self.say_if_pin_ignored();
             }
             Command::SetOrchestrate(on) => {
                 self.engine.set_orchestrate(on);
@@ -97,7 +96,7 @@ impl Repl {
             Command::Edit => return self.edit(io).await,
             Command::Init => {
                 let wrote = session_cmds::scaffold_checks(self.engine.dir());
-                self.console.out(&format!("  wrote {}", style.dim(&wrote)));
+                self.console.out(&format!("  {}", style.dim(&wrote)));
                 return self.canned(session_cmds::INIT_PROMPT, "/init", None, io).await;
             }
             Command::Memory => self.memory(),
@@ -153,7 +152,6 @@ impl Repl {
         self.console.out(&format!("  model: {pin}"));
         self.engine.set_pin(pin);
         self.remember_pref("the model", |dir| crate::app::preferences::save_pin(dir, self.engine.pin()));
-        self.say_if_pin_ignored();
         self.say_if_session_asks_first();
     }
 
@@ -175,14 +173,6 @@ impl Repl {
             (false, None) => format!("  session: no asks   {}", style.dim("(\"from now on use codex\" or \"never use claude\" in a message sets one)")),
         };
         self.console.out(&text);
-    }
-
-    /// With routing off every turn goes to Claude: a pin to another provider is kept but not
-    /// used, and saying only `model: codex` would leave the person wondering why nothing changed.
-    fn say_if_pin_ignored(&self) {
-        let Some(p) = self.engine.pin().provider().filter(|p| !self.engine.enabled() && *p != jev_shared::ProviderId::Claude) else { return };
-        let text = format!("routing is off (Claude only), so {p} is not used: /provider auto to route turns to it");
-        self.console.out(&format!("  {}", crate::render::notice(Notice::NeedsYou, &text, self.out_style())));
     }
 }
 

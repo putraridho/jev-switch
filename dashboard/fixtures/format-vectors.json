@@ -414,6 +414,14 @@
       "now_ms": 1797181800000,
       "hour": "h24",
       "expect": "today 06:59"
+    },
+    {
+      "id": "absolute-past-is-date",
+      "fn": "absolute",
+      "resets_at_s": 1797139980,
+      "now_ms": 1797226380000,
+      "hour": "h24",
+      "expect": "13 Dec 12:33"
     }
   ],
   "age": [

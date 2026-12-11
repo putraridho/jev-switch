@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use crate::app::extension_cli::ExtAction;
+use jev_checks::interface::Builtin;
 use crate::app::headless_output::OutputFormat;
 use jev_approval::domain::mode::Mode;
 use jev_routing::domain::decide::Pin;
@@ -34,6 +35,8 @@ pub enum Action {
     Update { yes: bool },
     /// `uninstall [--yes]`: remove the installed programs and the orchestrate mod.
     Uninstall { yes: bool },
+    /// `check <comments|feature-map> [args]`: run one of the project checks jev-code ships.
+    Check { check: Builtin, args: Vec<String> },
     Help,
     Version,
 }
@@ -76,7 +79,7 @@ impl std::fmt::Display for UsageError {
 impl std::error::Error for UsageError {}
 
 /// The short usage printed under a usage error.
-pub const USAGE: &str = "usage: jev-code [options] [dir]\n       jev-code doctor [dir]\n       jev-code ext list|install|update|remove|pack\n       jev-code update [--yes]\n       jev-code uninstall [--yes]\ntry `jev-code --help`";
+pub const USAGE: &str = "usage: jev-code [options] [dir]\n       jev-code doctor [dir]\n       jev-code ext list|install|update|remove|pack\n       jev-code update [--yes]\n       jev-code uninstall [--yes]\n       jev-code check <comments|feature-map> [args]\ntry `jev-code --help`";
 
 fn err<T>(message: impl Into<String>) -> Result<T, UsageError> {
     Err(UsageError(message.into()))
@@ -116,6 +119,13 @@ where
                 ["--yes" | "-y"] => Action::Uninstall { yes: true },
                 _ => return err("usage: jev-code uninstall [--yes]"),
             };
+            return Ok(out);
+        }
+        if first && arg == "check" {
+            let mut rest = it;
+            let names = Builtin::ALL.map(Builtin::name).join("|");
+            let Some(check) = rest.next().as_deref().and_then(Builtin::parse) else { return err(format!("usage: jev-code check <{names}> [args]")) };
+            out.action = Action::Check { check, args: rest.collect() };
             return Ok(out);
         }
         if std::mem::take(&mut first) && arg == "ext" {
@@ -219,6 +229,11 @@ USAGE:
                                      (also `jev-code -u`, `--update` or `--upgrade`)
   jev-code uninstall [--yes]         remove the installed jev-code programs and the jev-orchestrate
                                      mod; settings, API key, sessions and the audit log stay
+  jev-code check comments [--count|--max N|--dry-run|--fix] [dir]
+                                     list (or count, ratchet, remove) non-doc `//` comments in
+                                     the Rust files under dir's crates, src and tests
+  jev-code check feature-map [dir]   fail when docs/features.md drifts from the feature list
+                                     docs/features.toml points at
 
 OPTIONS:
   -p, --print <prompt>   run one turn, print only the answer on stdout (progress goes to
@@ -259,7 +274,7 @@ ENVIRONMENT (each may also be a KEY=VALUE line in ~/.jev-router.env):
   JEV_LEARNED_ROUTING        off stops accepted outcomes from reordering equal-tier models; default on
   JEV_DELEGATE_BIN           the delegate tool (default: jev-delegate-mcp or delegate_mcp next to jev-code)
   JEV_DELEGATE_LOG           orchestration log (default <state dir>/orchestration.jsonl)
-  JEV_PROVIDERS              off starts with routing off (Claude only); default on; /provider is kept
+  JEV_PROVIDERS              off starts with routing off (by tier); default on; /provider is kept
   JEV_ALLOW_CREDITS          1 allows models billed as extra credits (e.g. Claude Fable); default off
   JEV_CHAINS                 JSON file replacing the model order per task type
   DEEPSEEK_API_KEY           enables DeepSeek (billed per token; used through the claude CLI)
@@ -458,5 +473,14 @@ mod tests {
         assert_eq!(ok(&["ext", "remove", "kit"]).action, Action::Ext(ExtAction::Remove("kit".into())));
         assert!(bad(&["ext"]).contains("jev-code ext list"));
         assert_eq!(ok(&["--no-color", "ext"]).dir, Some(PathBuf::from("ext")));
+    }
+
+    #[test]
+    fn check_runs_a_shipped_check_with_its_own_arguments() {
+        assert_eq!(ok(&["check", "comments", "--max", "3"]).action, Action::Check { check: Builtin::Comments, args: vec!["--max".into(), "3".into()] });
+        assert_eq!(ok(&["check", "feature_map"]).action, Action::Check { check: Builtin::FeatureMap, args: vec![] });
+        assert!(bad(&["check", "spelling"]).contains("jev-code check <comments|feature-map> [args]"));
+        assert!(bad(&["check"]).contains("jev-code check <comments|feature-map>"));
+        assert_eq!(ok(&["./check"]).dir, Some(PathBuf::from("./check")), "a folder called check is reachable");
     }
 }

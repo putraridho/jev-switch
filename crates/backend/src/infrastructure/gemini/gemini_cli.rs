@@ -131,6 +131,12 @@ impl Backend for GeminiBackend {
         }
     }
 
+    /// Gemini CLI takes `--include-directories`; Antigravity takes ACP's
+    /// `additionalDirectories` when it advertises it.
+    fn reaches_extra_dirs(&self) -> bool {
+        true
+    }
+
     fn interactive(&self) -> bool {
         self.flavor == Flavor::Antigravity
     }
@@ -142,6 +148,14 @@ impl Backend for GeminiBackend {
     fn permission_response(&self, req: &PermissionRequest, decision: &Decision) -> Option<String> {
         self.acp.lock().unwrap_or_else(PoisonError::into_inner).answer(req, decision)
             .map(|line| line.trim_end_matches('\n').to_string())
+    }
+
+    /// Antigravity sets it over ACP when its session advertises an effort option; Gemini CLI has
+    /// no effort control, so its turns keep the CLI's default.
+    fn set_effort(&mut self, effort: crate::Effort) {
+        if self.flavor == Flavor::Antigravity {
+            self.acp.lock().unwrap_or_else(PoisonError::into_inner).set_effort(effort);
+        }
     }
 
     fn classify_error(&self, message: &str) -> ErrorKind {

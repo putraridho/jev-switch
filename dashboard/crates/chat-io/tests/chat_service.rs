@@ -114,3 +114,23 @@ fn default_workspace_prefers_the_repository_root_and_never_root() {
         plain
     );
 }
+
+#[test]
+fn a_session_takes_other_repositories_and_a_new_workspace_starts_without_them() {
+    isolate_state();
+    let tmp = tempfile::tempdir().unwrap();
+    let (front, back) = (tmp.path().join("jev-switch"), tmp.path().join("jev-sync"));
+    std::fs::create_dir(&front).unwrap();
+    std::fs::create_dir(&back).unwrap();
+    let rt = Runtime::new().unwrap();
+    let handle = ChatServiceHandle::start(front.clone(), Arc::new(MemoryChoices::default()), None, rt.handle().clone());
+    rt.block_on(async {
+        let st = handle.set_other_folders(vec![back.to_string_lossy().into_owned()]).await.unwrap();
+        assert_eq!(st.other_folders, [std::fs::canonicalize(&back).unwrap().to_string_lossy()]);
+        assert!(handle.set_other_folders(vec![tmp.path().join("missing").to_string_lossy().into_owned()]).await.is_err());
+        assert_eq!(handle.state().other_folders.len(), 1, "a refused list changes nothing");
+
+        let st = handle.set_workspace(back.to_string_lossy().into_owned()).await.unwrap();
+        assert!(st.other_folders.is_empty(), "a new conversation starts in one folder");
+    });
+}

@@ -87,8 +87,8 @@ case "$mode" in
     ;;
   pty)
     cargo build -q --bin code
-    key="pty-$( { printf '%s\n' target/debug/code scripts/test_pty_ux.py scripts/pty_ux/*.py; } | hash_files)-$(printf '%s ' "$@" | shasum -a 256 | cut -c1-8)"
-    cached_run "$key" "the PTY scenarios${*:+ matching $*}" python3 -I scripts/test_pty_ux.py "$@"
+    key="pty-$( { printf '%s\n' target/debug/code; find xtask/src/pty_ux -name '*.rs' -o -name '*.sh' | sort; } | hash_files)-$(printf '%s ' "$@" | shasum -a 256 | cut -c1-8)"
+    cached_run "$key" "the PTY scenarios${*:+ matching $*}" cargo xtask pty "$@"
     ;;
   clear)
     rm -rf "$cache" && echo "test cache cleared"

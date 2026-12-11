@@ -14,7 +14,7 @@ use jev_usage_core::{
     label::Label,
     meter::WindowKind,
     provider::ProviderKey,
-    quantity::Percent,
+    quantity::{Currency, Percent},
     settings::Settings,
     text::{self, LocalStamp, LocalTime},
     time::{UnixMillis, UnixSeconds},
@@ -88,6 +88,28 @@ fn shared_format_vectors() {
             v["id"]
         );
     }
+    let hour_of = |v: &Value| if v["hour"] == "h12" { HourCycle::H12 } else { HourCycle::H24 };
+    for v in vectors["percent_detail"].as_array().unwrap() {
+        let bp = u32::try_from(v["bp"].as_u64().unwrap()).unwrap();
+        assert_eq!(text::percent_detail(Percent::from_basis_points(bp)), v["expect"].as_str().unwrap(), "{}", v["id"]);
+    }
+    for v in vectors["age"].as_array().unwrap() {
+        let actual = text::age(
+            UnixMillis(v["at_ms"].as_u64().unwrap()),
+            UnixMillis(v["now_ms"].as_u64().unwrap()),
+            &Jakarta,
+            hour_of(v),
+        );
+        assert_eq!(actual, v["expect"].as_str().unwrap(), "{}", v["id"]);
+    }
+    for v in vectors["money"].as_array().unwrap() {
+        let currency = match v["currency"].as_str().unwrap() {
+            "usd" => Currency::Usd,
+            "cny" => Currency::Cny,
+            _ => Currency::Other,
+        };
+        assert_eq!(text::money(v["micros"].as_i64().unwrap(), currency), v["expect"].as_str().unwrap(), "{}", v["id"]);
+    }
     for v in vectors["window_name"].as_array().unwrap() {
         let w = &v["window"];
         let kind = match w["kind"].as_str().unwrap() {
@@ -109,6 +131,12 @@ fn shared_format_vectors() {
             v["id"]
         );
     }
+}
+#[test]
+fn plan_names_read_as_people_write_them() {
+    assert_eq!(text::plan_name("max_5x"), "Max 5x");
+    assert_eq!(text::plan_name("free"), "Free");
+    assert_eq!(text::plan_name("_"), "");
 }
 #[test]
 fn snapshot_orders_and_ignores_generation_time() {

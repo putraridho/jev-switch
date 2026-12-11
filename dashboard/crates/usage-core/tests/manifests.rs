@@ -1,4 +1,4 @@
-//! The manifests and lint policy of the three app crates (DESIGN 5 invariant 3, 8.9, 11.1).
+//! The manifests and lint policy of the app crates (DESIGN 5 invariant 3, 8.9, 11.1).
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -16,11 +16,10 @@ fn dashboard() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-fn manifests() -> [(String, String); 3] {
+fn manifests() -> [(String, String); 2] {
     [
         "crates/usage-core/Cargo.toml",
         "crates/usage-io/Cargo.toml",
-        "src-tauri/Cargo.toml",
     ]
     .map(|path| {
         (
@@ -37,11 +36,10 @@ fn lints_table(manifest: &str) -> &str {
 }
 
 #[test]
-fn the_three_manifests_carry_an_identical_lints_table() {
-    let [(_, core), (io_path, io), (shell_path, shell)] = manifests();
+fn the_manifests_carry_an_identical_lints_table() {
+    let [(_, core), (io_path, io)] = manifests();
     let table = lints_table(&core);
     assert_eq!(table, lints_table(&io), "{io_path}");
-    assert_eq!(table, lints_table(&shell), "{shell_path}");
     for needle in [
         "unsafe_code = \"forbid\"",
         "missing_docs = \"warn\"",
@@ -146,7 +144,7 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
         if path.is_dir() {
             if path
                 .file_name()
-                .is_some_and(|n| n != "target" && n != "node_modules" && n != "gen")
+                .is_some_and(|n| n != "target")
             {
                 rust_files(&path, out);
             }
@@ -166,7 +164,6 @@ const CAST: &str =
 fn the_only_lint_allows_are_the_test_header_and_the_one_cast() {
     let mut files = Vec::new();
     rust_files(&dashboard().join("crates"), &mut files);
-    rust_files(&dashboard().join("src-tauri"), &mut files);
     assert!(files.len() > 40, "found only {} files", files.len());
     // Written in two halves so this file's own source does not contain the attribute name.
     let needles = [
@@ -209,8 +206,6 @@ fn every_crate_root_forbids_unsafe_code_on_its_first_line() {
     for root in [
         "crates/usage-core/src/lib.rs",
         "crates/usage-io/src/lib.rs",
-        "src-tauri/src/lib.rs",
-        "src-tauri/src/main.rs",
     ] {
         let text = std::fs::read_to_string(dashboard().join(root)).unwrap();
         assert_eq!(

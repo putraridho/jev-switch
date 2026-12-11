@@ -10,16 +10,16 @@ fn layer_rank(name: &str) -> Option<u8> {
 }
 
 const EDGES: &[(&str, &[&str])] = &[
-    ("shared", &[]), ("catalog", &["shared"]), ("approval", &["shared"]),
+    ("shared", &[]), ("checks", &[]), ("catalog", &["shared"]), ("approval", &["shared"]),
     ("changes", &["shared"]), ("judgment", &["catalog", "shared"]),
     ("backend", &["approval", "shared"]), ("routing", &["judgment", "catalog", "shared"]),
     ("providers", &["backend", "catalog", "shared"]), ("session", &["backend", "shared"]),
-    ("orchestration", &["backend", "providers", "catalog", "judgment", "shared"]),
+    ("orchestration", &["backend", "providers", "catalog", "checks", "judgment", "shared"]),
     ("doctor", &["providers", "judgment", "shared"]),
     ("chat", &["judgment", "catalog", "shared"]),
     ("turn", &["shared", "catalog", "approval", "changes", "judgment", "backend", "routing", "providers", "session", "orchestration"]),
     ("gateway", &["orchestration", "routing", "judgment", "catalog", "shared"]),
-    ("tui", &["turn", "doctor", "providers", "backend", "approval", "changes", "session", "routing", "judgment", "catalog", "orchestration", "shared"]),
+    ("tui", &["turn", "doctor", "providers", "backend", "approval", "changes", "checks", "session", "routing", "judgment", "catalog", "orchestration", "shared"]),
     ("calibration", &["gateway", "routing", "judgment", "catalog", "shared"]),
     ("embed", &["turn", "providers", "backend", "approval", "routing", "changes", "session", "shared"]),
     ("acp", &["embed"]),

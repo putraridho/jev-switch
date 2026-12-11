@@ -188,4 +188,27 @@ impl Engine {
     pub fn attach_images(&mut self, images: Vec<PathBuf>) {
         self.images = images;
     }
+
+    /// The session's other repositories: every later turn may read and edit them besides
+    /// [`Engine::dir`], and routes only to providers that can reach them.
+    pub fn set_session_dirs(&mut self, dirs: Vec<PathBuf>) {
+        self.session_dirs = dirs;
+    }
+
+    /// The session's other repositories, see [`Engine::set_session_dirs`].
+    pub fn session_dirs(&self) -> &[PathBuf] {
+        &self.session_dirs
+    }
+
+    /// The folders besides [`Engine::dir`] a turn is given: the project's own (`/add-dir`),
+    /// then the session's other repositories, each once.
+    pub(super) fn extra_dirs(&self) -> Vec<PathBuf> {
+        let mut dirs = self.remembered_rules.extra_directories(&self.dir);
+        for dir in &self.session_dirs {
+            if !dirs.contains(dir) {
+                dirs.push(dir.clone());
+            }
+        }
+        dirs
+    }
 }

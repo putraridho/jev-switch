@@ -73,9 +73,10 @@ pub enum InstallKind {
 /// The package Tauri's `.deb` registers with dpkg (the lower-cased product name).
 const DPKG_RECORD: &str = "/var/lib/dpkg/info/flashboard.list";
 
-/// Flashboard's executable (`mainBinaryName` in `tauri.conf.json`): in the Linux tarball and in
-/// `Flashboard.app/Contents/MacOS/`.
-const MAIN_BINARY: &str = "jev-dashboard";
+/// The names Flashboard's executable has in a release, newest first: in the Linux tarball and in
+/// `Flashboard.app/Contents/MacOS/`. The native app's binary is `flashboard`; releases before it
+/// shipped `jev-dashboard`.
+const MAIN_BINARIES: [&str; 2] = ["flashboard", "jev-dashboard"];
 
 /// The bundle at the top of a macOS `.app.tar.gz` (`release-flashboard.yml` packs it).
 const APP_IN_ARCHIVE: &str = "Flashboard.app";
@@ -529,7 +530,8 @@ pub fn replace_app_bundle(bundle: &Path, gz_bytes: &[u8]) -> Result<(), CommandE
         std::fs::create_dir(&staging).map_err(|_| CommandError::Internal)?;
         unpack_tar_gz(gz_bytes, &staging)?;
         let new_app = staging.join(APP_IN_ARCHIVE);
-        if !new_app.join("Contents/MacOS").join(MAIN_BINARY).is_file() {
+        let binaries = new_app.join("Contents/MacOS");
+        if !MAIN_BINARIES.iter().any(|name| binaries.join(name).is_file()) {
             return Err(CommandError::Internal);
         }
         std::fs::rename(bundle, &old).map_err(|_| CommandError::Internal)?;
@@ -629,8 +631,10 @@ pub async fn install_update(
     };
     match current_install_kind() {
         InstallKind::Archive => {
-            let binary =
-                extract_tar_gz_file(&asset_bytes, MAIN_BINARY).ok_or(CommandError::Internal)?;
+            let binary = MAIN_BINARIES
+                .iter()
+                .find_map(|name| extract_tar_gz_file(&asset_bytes, name))
+                .ok_or(CommandError::Internal)?;
             let exe = std::env::current_exe().map_err(|_| CommandError::Internal)?;
             replace_executable(&exe, &binary)?;
             Ok((updated, Some(Placement::Replaced(exe))))
@@ -881,12 +885,18 @@ mod tests {
 
     /// A release `.app.tar.gz` laid out like `release-flashboard.yml` packs it.
     fn app_archive(binary: &[u8]) -> Vec<u8> {
+        app_archive_with("jev-dashboard", binary)
+    }
+
+    /// The same, with the executable called `name`.
+    fn app_archive_with(name: &str, binary: &[u8]) -> Vec<u8> {
+        let path = format!("Flashboard.app/Contents/MacOS/{name}");
         tar_gz(&[
             ("Flashboard.app/", b'5', 0o755, b""),
             ("Flashboard.app/Contents/", b'5', 0o755, b""),
             ("Flashboard.app/Contents/MacOS/", b'5', 0o755, b""),
             ("Flashboard.app/Contents/Info.plist", b'0', 0o644, b"<plist/>"),
-            ("Flashboard.app/Contents/MacOS/jev-dashboard", b'0', 0o755, binary),
+            (&path, b'0', 0o755, binary),
         ])
     }
 
@@ -956,6 +966,19 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(names, ["Flashboard.app"], "no staging or old copy is left");
+    }
+
+    #[test]
+    fn the_native_app_bundle_swaps_in_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = dir.path().join("Flashboard.app");
+        let binary = bundle.join("Contents/MacOS/flashboard");
+        std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
+        std::fs::write(&binary, b"old").unwrap();
+
+        replace_app_bundle(&bundle, &app_archive_with("flashboard", b"new")).unwrap();
+
+        assert_eq!(std::fs::read(&binary).unwrap(), b"new");
     }
 
     #[test]

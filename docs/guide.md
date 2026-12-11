@@ -164,7 +164,7 @@ strong model and carried out by Sonnet subagents. Everything else routes as abov
     benchmark and ~8.5x in the second (the Sonnet baseline itself varied 2x), and not faster.
   - A hard gateway-concurrency redesign that normal routing sent to Opus: orchestrated cost
     ~21% less and finished 35% faster (Opus planner, Sonnet workers).
-    The Fable-planner and Opus-worker path is unmeasured. `scripts/orch_report.py` prices real
+    The Fable-planner and Opus-worker path is unmeasured. `cargo xtask orch-report` prices real
     tasks. Turn it on per session with `/orchestrate on`; `JEV_ORCH=off` in the gateway's
     environment disables the check everywhere.
 - **Sequences are not orchestrated.** The same Jev request also asks whether the prompt is
@@ -180,7 +180,7 @@ strong model and carried out by Sonnet subagents. Everything else routes as abov
   rows from the first veto version also an `orch_score` that is no longer written) and one per worker
   (`kind: "worker"`, `model`, `planner`, `prompt_id`, `tool_use_id`, `reason`, `signals`).
   Every `usage.jsonl` row has `orch_planner`, set while the session's turn is orchestrated
-  (workers' rows included). `scripts/orch_report.py --exclude PREFIX` skips test sessions. Each turn's `decision.orchestrate`
+  (workers' rows included). `cargo xtask orch-report --exclude PREFIX` skips test sessions. Each turn's `decision.orchestrate`
   in `turns.jsonl`/`usage.jsonl` carries the check, triggered or not, and an
   orchestrated turn has `reason: "orchestrate"`. An orchestrated turn with no `Agent`
   call in `tools` is a planner that didn't delegate; an untriggered turn just under the
@@ -365,7 +365,7 @@ rules only; see the README's data-flow section). The first time you start with f
 says what to run; it is shown once per machine (marker file `first-run-done` in the state
 directory) and `/doctor` always has the full story. Start-up is one line: the version, the
 providers that are ready, named in words (`claude, codex ready`; `no provider ready ·
-/doctor` when none is), `Claude only` when routing is off, and the project folder.
+/doctor` when none is), `by tier` when routing is off, and the project folder.
 
 #### Using it
 
@@ -521,7 +521,7 @@ spends a little of the Claude plan, and a `/rename` always wins; `JEV_TITLE=off`
 | command                                               | what it does                                                                                                                                                                                                                                                                                                                                                              |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/model [target]`                                     | pin a model or provider, or `auto` to let the router choose. `target` is `auto`, `<provider>`, `<provider>:<model>` or `sonnet`/`opus`/`haiku`; with no argument, show the pin. Pins are never silently overridden. `/model asks` shows what your messages asked for the rest of the session (`session: avoid claude`), `/model asks clear` drops it                      |
-| `/provider auto\|off`                                 | route across providers (default), or Claude only                                                                                                                                                                                                                                                                                                                          |
+| `/provider auto\|off`                                 | route by task (default), or by tier only                                                                                                                                                                                                                                                                                                                                  |
 | `/orchestrate [on\|off]`                              | let a planner split a big task across cheaper workers (below)                                                                                                                                                                                                                                                                                                             |
 | `/thinking [on\|off]`                                 | print the model's whole reasoning for the turn, or only its one-line trace; the choice is kept for the next session                                                                                                                                                                                                                                                       |
 | `/new`                                                | start a fresh session on every provider; the saved ones stay and can be resumed                                                                                                                                                                                                                                                                                           |
@@ -537,7 +537,7 @@ spends a little of the Claude plan, and a `/rename` always wins; `JEV_TITLE=off`
 | `/context`                                            | how full the last model's context window is, as tokens, a share and a meter                                                                                                                                                                                                                                                                                               |
 | `/copy`                                               | copy the last answer to the clipboard (`wl-copy`, `xclip`, `xsel`, `pbcopy`, else the terminal's OSC 52)                                                                                                                                                                                                                                                                  |
 | `/export [file]`                                      | save the conversation as Markdown (default `jev-session-<time>.md` in the project; never overwrites)                                                                                                                                                                                                                                                                      |
-| `/init`                                               | have the agent write `AGENTS.md` and point `CLAUDE.md`/`GEMINI.md` at it, so every CLI gets the same instructions                                                                                                                                                                                                                                                         |
+| `/init`                                               | have the agent write `AGENTS.md` and point `CLAUDE.md`/`GEMINI.md` at it, so every CLI gets the same instructions; it also turns on the built-in comment and feature-map checks by writing `.jev/checks` (run them yourself with `jev-code check comments` or `jev-code check feature-map`)                                                                                                                                                                                                                                                         |
 | `/memory`                                             | open the instructions file (`AGENTS.md`, `CLAUDE.md` or `GEMINI.md`) in the editor                                                                                                                                                                                                                                                                                        |
 | `/review [focus]`                                     | review the uncommitted changes for bugs, in plan mode (nothing is edited)                                                                                                                                                                                                                                                                                                 |
 | `/quit`                                               | exit (also `/exit`)                                                                                                                                                                                                                                                                                                                                                       |
@@ -1173,7 +1173,7 @@ and deepseek: gemini and grok cannot take the tool yet, so they are never chosen
 planner; with no planner available the turn runs normally and the
 `[route]` line says why. Every worker attempt is a row in `<state dir>/orchestration.jsonl`
 (planner, worker, Jev's signals, ok, wall time, how it landed, files changed, usage);
-`python3 -I scripts/orch_report.py` sums them up: attempts, how each landed (tests passed,
+`cargo xtask orch-report` sums them up: attempts, how each landed (tests passed,
 sent back for review, report only), failures by kind, worker models and the median time. Codex attaches the tool through `-c mcp_servers...` overrides of
 `codex app-server`.
 
@@ -1185,13 +1185,18 @@ which can be one bare word (Grok's `cancelled`); this file shows what the CLI re
 or removed command-local override disables recording. Scripted test backends use this to keep
 fake crashes and quota errors out of the real state folder, even in tests of downstream crates.
 
-#### Routing off (Claude only)
+#### Routing off (by tier)
 
-Routing off (`/provider off`, kept for the next `jev-code`; or `JEV_PROVIDERS=off`) is the earlier Claude-only
-mode: no availability check, two tiers and no Haiku. A failed attempt moves to the other tier (the
-next one up first) for that turn, and the turn ends once both have failed:
+Routing off (`/provider off`, kept for the next `jev-code`; or `JEV_PROVIDERS=off`) judges no task:
+it keeps only the tier rule below, over the models of every ready provider. No provider comes
+before another. Each tier is a ladder of models from any provider, best measured first on the work
+the tier stands for (features for everyday, hard debugging for top; the top rung leaves out
+DeepSeek and Grok, since routing off does not judge security). A `/model` pin of a model, or of a
+provider (its best model of the tier), wins while it can run; one that can't is named on the route
+line and the ladder decides. A failed attempt moves to the next model of the same tier, then the
+tier above, then below, never the light tier, and the turn ends once none is left:
 
-- Sonnet by default; Opus for confident reasoning (`CODE_STRONG_THRESHOLD=0.85`),
+- The everyday tier by default; the top tier for confident reasoning (`CODE_STRONG_THRESHOLD=0.85`),
   strong security terms (vulnerabilities, secrets, crypto, audits), security
   questions without those terms, and edits to auth/session code.
 - Security questions without keywords ("can a viewer see who the org shares files
@@ -1218,11 +1223,11 @@ next one up first) for that turn, and the turn ends once both have failed:
   0.60. Strong keywords still go to Opus unconditionally: gating them on
   `security_review` would save under 2% and they also cover Jev being down.
 
-- No Haiku. Tested on five repos (2,500 questions, 120 answers verified against the
-  code): Haiku's code explanations held up ~85% at every Jev confidence, so no
+- No light tier. Measured when this mode was Claude only, on five repos (2,500 questions, 120
+  answers verified against the code): Haiku's code explanations held up ~85% at every Jev confidence, so no
   cutoff separated its misses, and prompt caches are per model, so its cache-cold
   turns saved little. Sonnet held up on 60 of 68 graded answers.
-- Upgrades are immediate; stepping back down to Sonnet needs `DOWNGRADE_AFTER` (2)
+- Upgrades are immediate; stepping back down to the everyday tier needs `DOWNGRADE_AFTER` (2)
   confident easier turns, because each switch rebuilds the context cache. Short
   replies Jev calls `unclear` count as easier when `edit p` < 0.2, and an uncertain
   turn holds the streak instead of resetting it; only a turn that needs the current
@@ -1270,7 +1275,7 @@ text.
   when it changed the pick.
 - Compare the router with a pinned baseline from logs alone (no provider calls): run the same
   tasks on the same snapshots once per arm with `/verify` on, then
-  `python3 -I scripts/provider_eval.py audit --arm pinned=pinned-audit.jsonl --arm router=router-audit.jsonl`.
+  `cargo xtask provider-eval audit --arm pinned=pinned-audit.jsonl --arm router=router-audit.jsonl`.
   It prints accepted tasks, accepted rate with its interval, tokens per accepted task, failure
   rate, rework and retries per arm, and says "too few" instead of picking a winner on a handful
   of turns.
@@ -1313,14 +1318,14 @@ Point the editor at that path with no arguments. In Zed, add to `settings.json`:
 }
 ```
 
-Compatibility, as tested against fake `claude` and `codex` CLIs (`scripts/test_acp.py`); not
+Compatibility, as tested against fake `claude` and `codex` CLIs (`cargo xtask acp-test`); not
 yet inside a real editor:
 
 | Area            | What `jev-acp` does                                                                                                                                                                                                             | Not supported                                                                                  |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Transcript      | jev keeps its own conversation per editor session and gives each provider a catch-up of turns it missed; the editor's transcript is display only                                                                                | Images, audio and embedded files in a prompt (linked files work)                               |
 | Cancellation    | `session/cancel` stops the running CLI; the turn ends `cancelled` and never fails over                                                                                                                                          |                                                                                                |
-| Approvals       | Claude's tool requests are asked as the editor's own permission prompts (allow, always, reject); anything else is a refusal, and a cancelled prompt cancels the turn. An approval back in under 400 ms is called out as not read by a person. Codex asks for what its sandbox keeps for a person, as the same prompts. A turn routed to a CLI with no approval protocol sends no questions: the turn says so in Ask and Edit mode | Gating the commands Codex runs inside its own workspace sandbox        |
+| Approvals       | Claude's tool requests are asked as the editor's own permission prompts (allow, always, reject); anything else is a refusal, and a cancelled prompt cancels the turn. An approval back in under 400 ms is called out as not read by a person. Codex asks for what its sandbox keeps for a person, as the same prompts. Antigravity asks over ACP, as the same prompts. A turn routed to a CLI with no approval protocol (Grok) sends no questions: the turn says so in Ask and Edit mode | Gating the commands Codex runs inside its own workspace sandbox        |
 | Modes           | ask, edit, plan, auto; auto says at the start of each turn that nobody is asked                                                                                                                                                 | A mode change during a turn (it applies to the next one)                                       |
 | Restart         | Each session starts fresh                                                                                                                                                                                                       | Reloading a session after the editor restarts                                                  |
 | Rollback        | In a git repository, tracked files an earlier turn changed and that were put back are named; every provider session is dropped and the next model is told                                                                       | Tested by deleting files, not yet with T3's checkpoints                                        |
@@ -1330,26 +1335,52 @@ yet inside a real editor:
 
 Automatic routing uses every ready provider CLI. It has been tested against a fake `claude`, not yet inside a real editor.
 
+## Flashboard (the desktop app)
+
+Flashboard is a native app (`flashboard`, in `dashboard/native`, drawn with GPUI). Install it
+with `dashboard/scripts/install-flashboard.sh` (Linux and macOS) or `install-flashboard.ps1`
+(Windows); `flashboard --check-update` and `flashboard --update` update it from a terminal.
+Its pages are Usage, Chat, Agents and Settings. Chat shares `sessions.db` with jev-code (see
+Saved sessions) and runs the same routing; Agents lists every running chat and worker.
+
+Keys: Mod is ⌘ on a Mac and Ctrl elsewhere. Mod K opens a palette with every command, Mod P goes
+to an agent or session, Mod J opens the next agent waiting for you, and Mod / shows every key.
+Settings › Keyboard remaps them (saved in `keymap.json` in Flashboard's state folder). The list
+is in [shortcuts.md](shortcuts.md#flashboard-the-desktop-app).
+
+To build it from a clone (Rust 1.100, pinned by `dashboard/native/rust-toolchain.toml`; on Linux
+also the X11, Wayland and Vulkan development files):
+
+```sh
+cd dashboard/native
+cargo build --profile dist -p flashboard-native
+target/dist/flashboard --sample --theme dark --page chat   # the design's sample data
+cd ../.. && dashboard/scripts/install.sh                    # installs target/dist/flashboard
+```
+
+`--sample` shows the design's sample data instead of your own; a wrong option prints the usage.
+`crates/app/src/main.rs` lists every option. To compare a screen with its design frame, run
+`scripts/capture.sh` and `design-tools compare` (`cargo run -p flashboard-design-tools`) (they read `design/frames.txt`). Whether the real
+app starts, draws, fetches and exits cleanly is checked by `dashboard/e2e/smoke/smoke.sh`; it
+needs `dbus-run-session`, and starts Xvfb when no display is set.
+
 ## Develop in Docker
 
-`compose.yaml` gives a Linux environment with the repo's Rust, Node and pnpm versions, for
+`compose.yaml` gives a Linux environment with the repo's Rust version, for
 machines whose own versions differ. The checkout is mounted, so you edit on the host as usual.
 
 ```sh
 docker compose build                 # once, and after docker/Dockerfile changes
 docker compose run --rm dev          # a shell with every toolchain
 docker compose run --rm dev scripts/check.sh
-docker compose run --rm dev pnpm --dir dashboard install --frozen-lockfile
-docker compose up ui gallery         # http://localhost:691, http://localhost:692/gallery.html
 ```
 
-- `ui` is Flashboard's page in a browser with no Tauri backend; the gallery needs none.
-- The Tauri window and tray (`pnpm dev`) need a display, so run those on the host.
+- Flashboard (a window and a tray) needs a display, so build and run it on the host.
 - Builds are Linux builds: they say nothing about macOS-only behaviour.
 - The `claude` and `codex` provider CLIs and their host logins are not in the
   container; your `~/.jev-router.env` is mounted read-only into `/home/dev/.jev-router.env`
   so API keys configured there are available.
-- `target/` and `node_modules` live in Docker volumes; `docker compose down -v` removes them.
+- `target/` lives in a Docker volume; `docker compose down -v` removes it.
 
 ## Code map
 
@@ -1375,8 +1406,8 @@ docker compose up ui gallery         # http://localhost:691, http://localhost:69
   usable, `src/doctor.rs` checks the setup (and holds the login commands), `src/handoff.rs`
   writes the catch-up and saves sessions, `src/changes.rs` backs `/diff` and `/undo`,
   `src/backend/` has one adapter per CLI.
-- `scripts/test_pty_ux.py` — hermetic end-to-end test of the terminal UX over a pseudo-terminal
-  (fake model CLI, fake Jev, temp home): `cargo build --bin code && python3 -I scripts/test_pty_ux.py`.
+- `cargo xtask pty` — hermetic end-to-end test of the terminal UX over a pseudo-terminal
+  (fake model CLI, fake Jev, temp home): `cargo build --bin code && cargo xtask pty`.
 - `scripts/cached-test.sh` — runs tests and remembers passes: `scripts/cached-test.sh` (every
   test), `changed` (only the library test modules of the files changed since `HEAD`, a quick
   check), `pty [names]` (PTY scenarios), `clear`. A run whose inputs (sources, manifests, cargo

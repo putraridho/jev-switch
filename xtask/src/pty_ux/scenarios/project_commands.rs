@@ -1,0 +1,221 @@
+//! Scenarios: the project commands (/clear, /compact, /context, /init, /memory, /review,
+//! /recipe, /extensions, /hooks, /pr, /team). Each asserts what the command did, not just that
+//! it printed.
+
+use super::prelude::*;
+use super::session_commands::write_editor;
+use std::collections::BTreeMap;
+
+pub(super) const SCENARIOS: &[Scenario] = &[
+    scenario!(clear_starts_a_new_session_without_the_old_title),
+    scenario!(compact_summarises_and_the_next_message_starts_from_the_summary),
+    scenario!(context_shows_the_window_and_the_turns_so_far),
+    scenario!(init_asks_the_model_to_write_agents_md),
+    scenario!(memory_opens_the_projects_instructions_in_the_editor),
+    scenario!(review_runs_in_plan_mode_on_the_uncommitted_changes),
+    scenario!(recipe_lists_a_recipe_and_runs_one_turn_per_step),
+    scenario!(extensions_lists_a_custom_command_and_runs_it),
+    scenario!(hooks_stay_off_until_trusted_and_then_can_refuse_a_tool),
+    scenario!(pr_on_the_main_branch_asks_for_a_branch_first),
+    scenario!(team_shows_the_shared_rules_and_caps_the_profile),
+];
+
+fn write(w: &World, rel: &str, body: &str) -> R {
+    let path = path_in(&w.repo, rel);
+    if let Some(dir) = std::path::Path::new(&path).parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(path, body)?;
+    Ok(())
+}
+
+fn last_prompt(w: &World) -> R<String> {
+    read(&path_in(&w.pids, "prompt.txt"))
+}
+
+fn started(w: &World, name: &str, env: Option<BTreeMap<String, String>>) -> R<Pty> {
+    let mut p = Pty::start(w, &[&w.repo], name, env, 100, 30)?;
+    prompt_ready(&mut p, 15)?;
+    Ok(p)
+}
+
+fn with_one_turn(w: &World, name: &str, then: impl FnOnce(&mut Pty) -> R) -> R {
+    let mut p = started(w, name, None)?;
+    ask(&mut p, "explain quick")?;
+    then(&mut p)?;
+    quit_with_ctrl_d(&mut p)
+}
+
+fn clear_starts_a_new_session_without_the_old_title(w: &World) -> R {
+    with_one_turn(w, "clear", |p| {
+        let mark = p.raw.len();
+        p.send("/clear\r")?;
+        p.expect("✓ new session", 10, "the confirmation")?;
+        wait_prompt(p, 5, "the prompt")?;
+        let headers: Vec<String> = splitlines(&p.printed_since(mark)).into_iter().filter(|l| l.starts_with("JEV ──")).collect();
+        if headers.last().is_none_or(|h| h.contains("Explain quick")) {
+            fail!("the header after /clear should be the new session's, with no title: {headers:?}");
+        }
+        Ok(())
+    })
+}
+
+fn compact_summarises_and_the_next_message_starts_from_the_summary(w: &World) -> R {
+    with_one_turn(w, "compact", |p| {
+        p.send("/compact\r")?;
+        p.expect("✓ compacted 1 turn", 20, "the confirmation")?;
+        wait_prompt(p, 5, "the prompt")?;
+        if !last_prompt(w)?.to_lowercase().contains("summar") {
+            fail!("/compact should ask the model for a summary:\n{}", last_prompt(w)?);
+        }
+        ask(p, "carry on")?;
+        let prompt = last_prompt(w)?;
+        if !prompt.contains(ANSWER) || !prompt.contains("carry on") {
+            fail!("the next turn should start from the summary and the new message:\n{prompt}");
+        }
+        Ok(())
+    })
+}
+
+fn context_shows_the_window_and_the_turns_so_far(w: &World) -> R {
+    with_one_turn(w, "context", |p| {
+        p.send("/context\r")?;
+        p.expect("CONTEXT", 10, "the context sheet")?;
+        p.expect("window", 10, "the window size")?;
+        p.expect("turns       1", 10, "the turn count")?;
+        p.expect("compacts itself at 90%", 10, "the auto-compact threshold")?;
+        Ok(())
+    })
+}
+
+fn init_asks_the_model_to_write_agents_md(w: &World) -> R {
+    let mut p = started(w, "init", None)?;
+    p.send("/init\r")?;
+    p.expect(ANSWER, 20, "the turn's answer")?;
+    wait_prompt(&mut p, 10, "the prompt")?;
+    let prompt = last_prompt(w)?;
+    if !prompt.contains("AGENTS.md") {
+        fail!("/init should ask for an AGENTS.md:\n{prompt}");
+    }
+    quit_with_ctrl_d(&mut p)
+}
+
+fn memory_opens_the_projects_instructions_in_the_editor(w: &World) -> R {
+    let seen = path_in(&w.pids, "edited.txt");
+    let editor = write_editor(w, &format!("#!/bin/sh\nprintf \"%s\" \"$1\" > \"{seen}\"\n"))?;
+    let mut p = started(w, "memory", Some(w.env(&[("EDITOR", Some(&editor))])))?;
+    p.send("/memory\r")?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !exists(&seen) && Instant::now() < deadline {
+        p.pump(0.1)?;
+    }
+    if !exists(&seen) {
+        fail!("the editor was never started:\n{}", p.tail());
+    }
+    let opened = read(&seen)?;
+    let opened = opened.rsplit('/').next().unwrap_or("");
+    if !["AGENTS.md", "CLAUDE.md", "GEMINI.md"].contains(&opened) {
+        fail!("/memory should open the project's instructions file, opened {opened:?}");
+    }
+    wait_prompt(&mut p, 10, "the prompt")?;
+    quit_with_ctrl_d(&mut p)
+}
+
+fn review_runs_in_plan_mode_on_the_uncommitted_changes(w: &World) -> R {
+    let mut p = started(w, "review", None)?;
+    p.send("/review\r")?;
+    p.expect("/review runs in plan mode", 10, "the plan-mode note")?;
+    p.expect(ANSWER, 20, "the review's answer")?;
+    wait_prompt(&mut p, 10, "the prompt")?;
+    let text = read(&path_in(&w.pids, "args.txt"))?;
+    let args: Vec<&str> = text.split_whitespace().collect();
+    let Some(at) = args.iter().position(|a| *a == "--permission-mode") else {
+        fail!("the review should run in plan mode: {args:?}");
+    };
+    if args.get(at + 1) != Some(&"plan") {
+        fail!("the review should run in plan mode: {args:?}");
+    }
+    let prompt = last_prompt(w)?;
+    if !prompt.contains("git diff HEAD") || !prompt.contains("Do not edit any file") {
+        fail!("the review should be told to read the uncommitted diff and not edit:\n{prompt}");
+    }
+    quit_with_ctrl_d(&mut p)
+}
+
+fn recipe_lists_a_recipe_and_runs_one_turn_per_step(w: &World) -> R {
+    write(w, ".jev/recipes/two-step.md", "## first\nexplain quick\n\n## second\nexplain again\n")?;
+    let mut p = started(w, "recipe", None)?;
+    p.send("/recipe\r")?;
+    p.expect("two-step", 10, "the recipe in the list")?;
+    wait_prompt(&mut p, 5, "the prompt")?;
+    p.send("/recipe two-step\r")?;
+    p.expect("step 1/2: first", 20, "the first step")?;
+    p.expect("step 2/2: second", 30, "the second step")?;
+    wait_prompt(&mut p, 20, "the prompt")?;
+    if !last_prompt(w)?.contains("explain again") {
+        fail!("the last turn should be the second step:\n{}", last_prompt(w)?);
+    }
+    quit_with_ctrl_d(&mut p)
+}
+
+fn extensions_lists_a_custom_command_and_runs_it(w: &World) -> R {
+    write(w, ".jev/commands/greet.md", "Say hello to $ARGUMENTS and nothing else.\n")?;
+    let mut p = started(w, "extensions", None)?;
+    p.send("/extensions\r")?;
+    p.expect("1 command", 10, "the command count")?;
+    p.expect("greet", 10, "the command in the list")?;
+    wait_prompt(&mut p, 5, "the prompt")?;
+    p.send("/greet world\r")?;
+    p.expect(ANSWER, 20, "the answer")?;
+    wait_prompt(&mut p, 10, "the prompt")?;
+    if !last_prompt(w)?.contains("Say hello to world") {
+        fail!("the command should fill $ARGUMENTS in:\n{}", last_prompt(w)?);
+    }
+    quit_with_ctrl_d(&mut p)
+}
+
+fn hooks_stay_off_until_trusted_and_then_can_refuse_a_tool(w: &World) -> R {
+    write(w, ".jev/hooks.json", r#"{"hooks":[{"event":"pre_tool","tool":"Bash","run":"echo no cargo here >&2; exit 2"}]}"#)?;
+    let mut p = started(w, "hooks", None)?;
+    p.send("/hooks\r")?;
+    p.expect("HOOKS", 10, "the hooks sheet")?;
+    p.expect("0 on", 10, "the project's hooks off before trust")?;
+    wait_prompt(&mut p, 5, "the prompt")?;
+    p.send("/hooks trust\r")?;
+    p.expect("✓ saved trust for this project's hooks", 10, "the trust being saved")?;
+    wait_prompt(&mut p, 5, "the prompt")?;
+    p.send("approve it\r")?;
+    p.expect("FAKE DENIED", 20, "the hook's refusal reaching the model")?;
+    wait_prompt(&mut p, 10, "the prompt")?;
+    quit_with_ctrl_d(&mut p)
+}
+
+fn pr_on_the_main_branch_asks_for_a_branch_first(w: &World) -> R {
+    let mut p = started(w, "pr", None)?;
+    p.send("/pr\r")?;
+    p.expect("PR", 10, "the pr sheet")?;
+    p.expect("cannot open a pull request", 10, "the refusal on the default branch")?;
+    p.expect("→ default branch", 10, "the branch it would open from, whatever git calls it")?;
+    p.settle(1.5)?;
+    if !last_prompt(w)?.to_lowercase().contains("pull request") {
+        fail!("/pr should hand the model the pull-request task:\n{}", last_prompt(w)?);
+    }
+    wait_prompt(&mut p, 20, "the prompt")?;
+    quit_with_ctrl_d(&mut p)
+}
+
+fn team_shows_the_shared_rules_and_caps_the_profile(w: &World) -> R {
+    let mut p = started(w, "team-none", None)?;
+    p.send("/team\r")?;
+    p.expect("No shared rules", 10, "the empty state")?;
+    quit_with_ctrl_d(&mut p)?;
+    drop(p);
+    write(w, ".jev/team.json", r#"{"max_profile":"careful"}"#)?;
+    let mut q = started(w, "team-set", None)?;
+    q.send("/team\r")?;
+    q.expect("careful", 10, "the profile cap")?;
+    wait_prompt(&mut q, 5, "the prompt")?;
+    q.send("/profile trusted\r")?;
+    q.expect("careful", 10, "the cap refusing a looser profile")?;
+    quit_with_ctrl_d(&mut q)
+}

@@ -1,52 +1,90 @@
 name: ci
 
 on:
+  # Main, and the branches other pull requests are stacked on: a push there runs the full lane
+  # and fills the caches those pull requests read (a pull request can read its base branch's
+  # caches, never another pull request's). List a branch here while pull requests target it;
+  # the scope job stops a push run at once if none does any more.
   push:
-    branches: [main]
+    branches: [main, claude/project-thread-6ovhbw]
   pull_request:
   # Manual runs (Actions → ci → Run workflow) also run the Windows unit tests.
   workflow_dispatch:
 
 permissions:
   contents: read
+  pull-requests: read
 
-# A newer push to a pull request's branch cancels the run still going. On main every commit
-# gets its own group, so back-to-back merges each finish a full run: the release workflows
-# refuse a commit ci has not passed in full, and a cancelled run left that commit unreleasable.
+# A newer push to a pull request's branch cancels the run still going. Pushes are never
+# cancelled: on main every commit gets its own group, so back-to-back merges each finish a full
+# run (the release workflows refuse a commit ci has not passed in full); on a base branch the
+# run going finishes and saves the caches its stacked pull requests read, and only the newest
+# waiting push runs after it.
 concurrency:
-  group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: never
+  # What a pull request is scoped against (cargo xtask gate-scope): its own base branch.
+  JEV_SCOPE_BASE: origin/${{ github.base_ref || 'main' }}
 
 jobs:
   scope:
-    # What a pull request touched, by whole areas (scripts/gate_scope.py --ci): the jobs below
-    # skip the areas it left alone. Pushes to main and manual runs check everything. The quick
-    # script checks run here too: they need no build, and a public repository runs at most 20
-    # jobs at once, so every job saved keeps the screen shards from queueing.
+    # What a pull request touched since its own base, by whole areas (cargo xtask gate-scope --ci):
+    # the jobs below skip the areas it left alone. Pushes to main or to a branch others are
+    # stacked on, pull requests into main and manual runs check everything (the full lane). A
+    # pull request stacked on another branch takes the fast lane: the same areas, but the slow
+    # release-profile smoke and the macOS and Windows test builds wait for the push that merges
+    # it into its base, which runs the full lane before anything reaches main. The quick script
+    # checks run here too: they need no build, and a public repository runs at most 20 jobs at
+    # once, so every job saved keeps the others from queueing.
     name: scope and script checks
     runs-on: ubuntu-latest
     outputs:
       full: ${{ steps.scope.outputs.full }}
       flashboard: ${{ steps.scope.outputs.flashboard }}
       pty: ${{ steps.scope.outputs.pty }}
-      ui: ${{ steps.scope.outputs.ui }}
-      screens: ${{ steps.scope.outputs.screens }}
+      native: ${{ steps.scope.outputs.native }}
+      lane: ${{ steps.scope.outputs.lane }}
+      run: ${{ steps.scope.outputs.run }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          full=1 engine='' flashboard='' ui=1 pty=1 screens=1
+          full=1 engine='' flashboard='' pty=1 native=1 lane=full run=1
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            eval "$(python3 -I scripts/gate_scope.py --ci)"
+            eval "$(cargo xtask gate-scope --ci)"
+            [ "$BASE_REF" = "$DEFAULT_BRANCH" ] || lane=fast
+            # A pull request from a branch others are stacked on: that branch's push run checks
+            # the same commit in full and its checks show on this pull request too, so this run
+            # would only double the jobs queued for every merge into it.
+            stacked=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=$HEAD_REF&per_page=1" --jq length)
+            if [ "${stacked:-0}" != 0 ] && sed -n '/^  push:/,/^  pull_request:/p' .github/workflows/ci.yml | grep -qF "$HEAD_REF"; then
+              echo "$HEAD_REF has pull requests stacked on it: its push run checks this commit."
+              full=0 flashboard='' pty=0 native=0 run=0
+            fi
+          elif [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ]; then
+            # A push to a branch nothing is stacked on: its pull request's run checks it.
+            stacked=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=$GITHUB_REF_NAME&per_page=1" --jq length)
+            if [ "${stacked:-0}" = 0 ]; then
+              echo "No open pull request is based on $GITHUB_REF_NAME: nothing to check on this push."
+              full=0 pty=0 native=0 run=0
+            fi
           fi
           if [ "$full" = 1 ] || [ -n "$flashboard" ]; then flashboard=1; else flashboard=0; fi
-          printf 'full=%s\nflashboard=%s\npty=%s\nui=%s\nscreens=%s\n' "$full" "$flashboard" "$pty" "$ui" "$screens" | tee -a "$GITHUB_OUTPUT"
-      - run: scripts/check.sh
+          if [ "$full" = 1 ]; then native=1; fi
+          printf 'full=%s\nflashboard=%s\npty=%s\nnative=%s\nlane=%s\nrun=%s\n' \
+            "$full" "$flashboard" "$pty" "$native" "$lane" "$run" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.scope.outputs.run == '1'
+        run: scripts/check.sh
         env:
           JEV_CHECK_STEPS: scripts
 
@@ -103,120 +141,137 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/rust
-      # Flashboard's Tauri shell links against WebKitGTK; the packages are cached between runs.
-      - uses: awalsh128/cache-apt-pkgs-action@v1
-        with:
-          packages: libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
-          version: 1
       - run: scripts/check.sh
 
-  # The real app, built and started the way a user starts it: a headless Wayland session, a
-  # private bus, a PATH holding only the stub provider CLIs (what a GUI app launched from the
-  # dock gets), and checks that it fetches, draws its window, stores nothing it should not
-  # and exits cleanly (dashboard/e2e/smoke/smoke.sh).
+  # Flashboard native (dashboard/native, GPUI): its own workspace, on the toolchain its
+  # rust-toolchain.toml names (rustup installs it on first use). Clippy and the tests, then the
+  # real app smoke-tested on the debug binary those already built (dashboard/e2e/smoke/smoke.sh:
+  # a virtual X server, a private bus, a PATH holding only the stub provider CLIs). The
+  # installers' fat-LTO build and its idle budgets are the full lane's `smoke` job below.
+  native:
+    name: flashboard native (GPUI, ubuntu-latest)
+    needs: scope
+    if: needs.scope.outputs.native == '1'
+    runs-on: ubuntu-latest
+    env:
+      JEV_CHECK_SCOPE: ${{ github.event_name == 'pull_request' && 'ci' || '' }}
+      JEV_CHECK_STEPS: native
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/rust
+        with:
+          key: native
+          workspaces: dashboard/native
+      # Plain apt: awalsh128/cache-apt-pkgs-action, on a cache miss, wrote its manifest without
+      # installing anything (no fontconfig.pc, the GPUI build failed).
+      - name: System libraries, a virtual X server and a session bus
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev \
+            libfreetype-dev libx11-xcb-dev libxcb1-dev \
+            xvfb mesa-vulkan-drivers dbus-daemon dbus-bin sqlite3
+      - run: scripts/check.sh
+      - name: Build the app (debug, what the tests already compiled)
+        working-directory: dashboard/native
+        run: cargo build --locked -p flashboard-native
+      - name: Smoke test on a virtual X server (debug binary)
+        env:
+          SMOKE_WINDOW_BUDGET_MS: "3000"
+          SMOKE_KEEP: ${{ runner.temp }}/smoke-logs
+        run: |
+          mkdir -p "$SMOKE_KEEP"
+          dashboard/e2e/smoke/smoke.sh dashboard/native/target/debug/flashboard
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-logs-debug
+          path: ${{ runner.temp }}/smoke-logs
+
+  # The same workspace on the two other systems Flashboard ships for. What differs per system
+  # is cfg'd code: the fast lane has clippy compile it (no code generation or linking, which on
+  # Windows is most of the time); the full lane also builds every target and runs the tests.
+  # The full lane's clippy also fills the cache the fast lane reads. Windows links with
+  # rust-lld, several times faster than link.exe. The toolchain is the one rust-toolchain.toml
+  # names; rustup installs it on first use.
+  native-platforms:
+    name: flashboard native (GPUI, ${{ matrix.os }})
+    needs: scope
+    if: needs.scope.outputs.native == '1'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+        working-directory: dashboard/native
+    env:
+      RUSTFLAGS: -D warnings
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: dashboard/native
+          key: native-${{ matrix.os }}
+          save-if: ${{ github.event_name == 'push' }}
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - if: needs.scope.outputs.lane == 'full'
+        run: cargo build --all-targets --locked
+      - if: needs.scope.outputs.lane == 'full'
+        run: cargo test --locked
+
+  # The real app, built the way the installers build it (fat LTO, one codegen unit: most of
+  # this job's time) and started the way a user starts it: a virtual X server, a private bus, a
+  # PATH holding only the stub provider CLIs (what a GUI app launched from the dock gets), and
+  # checks that it fetches, draws its window, stores nothing it should not and exits cleanly
+  # (dashboard/e2e/smoke/smoke.sh), then its idle budgets. Full lane only: a stacked pull
+  # request smoke-tests the debug binary in `native` and gets this on the push that merges it.
   smoke:
     name: flashboard smoke (real binary, minimal PATH)
     needs: scope
-    if: needs.scope.outputs.flashboard == '1' || needs.scope.outputs.ui == '1'
+    if: needs.scope.outputs.native == '1' && needs.scope.outputs.lane == 'full'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/rust
-      # Plain apt, as release-flashboard.yml does: the cached-packages action left the build
-      # without glib's pkg-config files once weston joined the list.
-      - name: System libraries and a headless Wayland compositor
+        with:
+          key: native-smoke
+          workspaces: dashboard/native
+      # Plain apt: Xvfb and a software Vulkan driver (lavapipe) draw the window on a runner.
+      - name: System libraries and a virtual X server
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-            librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
-            weston dbus-daemon dbus-bin sqlite3 bubblewrap
-          # GTK decodes icons in a bubblewrap sandbox (glycin); Ubuntu's AppArmor blocks the
-          # unprivileged user namespace it needs unless this is lifted.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - uses: pnpm/action-setup@v4
-        with:
-          package_json_file: dashboard/package.json
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: dashboard/pnpm-lock.yaml
-      - run: pnpm --dir dashboard install --frozen-lockfile
-      # Through the Tauri CLI, as a release builds it: a plain `cargo build` leaves out the
-      # bundled UI and the app would load the dev server instead.
-      - run: pnpm --dir dashboard tauri build --no-bundle -- --profile dist --locked
-      - name: Smoke test on a headless Wayland session
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev \
+            libfreetype-dev libx11-xcb-dev libxcb1-dev \
+            xvfb mesa-vulkan-drivers dbus-daemon dbus-bin sqlite3
+      - name: Build the app the way the installers do
+        working-directory: dashboard/native
+        run: cargo build --profile dist --locked -p flashboard-native
+      - name: Smoke test on a virtual X server
         env:
           # Software rendering on a shared runner: looser than the 550 ms a desktop is held to.
           SMOKE_WINDOW_BUDGET_MS: "3000"
           SMOKE_KEEP: ${{ runner.temp }}/smoke-logs
         run: |
           mkdir -p "$SMOKE_KEEP"
-          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
-          mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
-          weston --backend=headless --socket=wayland-smoke --idle-time=0 > "$SMOKE_KEEP/weston.log" 2>&1 &
-          for _ in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/wayland-smoke" ] && break; sleep 0.1; done
-          WAYLAND_DISPLAY=wayland-smoke dashboard/e2e/smoke/smoke.sh target/dist/jev-dashboard
+          dashboard/e2e/smoke/smoke.sh dashboard/native/target/dist/flashboard
+      # The hidden app's idle cost against an empty program: CPU, wakeups a minute, memory and
+      # the binary's size (a 60 s window; the release gate runs the full ten minutes).
+      - name: Idle budgets, hidden in the tray
+        env:
+          IDLE_QUICK: "1"
+        run: dashboard/scripts/measure-idle.sh dashboard/native/target/dist/flashboard
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: smoke-logs
           path: ${{ runner.temp }}/smoke-logs
-
-  ui:
-    name: flashboard UI ${{ matrix.step }}
-    needs: scope
-    if: needs.scope.outputs.ui == '1'
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        step: [check lint, test]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          package_json_file: dashboard/package.json
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: dashboard/pnpm-lock.yaml
-      - run: scripts/check-ui.sh ${{ matrix.step }}
-
-  screens:
-    # Every Flashboard screen spec against the built UI, in the pinned Playwright image so the
-    # pixels are the same on every run, split over eight runners of four workers each. A local
-    # gate runs only the specs its change can affect. Its baselines are the `*-ci.png` files:
-    # refresh them with the screens-baselines workflow.
-    name: flashboard screens (playwright image, ${{ matrix.shard }}/8)
-    needs: scope
-    if: needs.scope.outputs.screens == '1'
-    runs-on: ubuntu-latest
-    container: mcr.microsoft.com/playwright:v1.65.2-noble
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
-    env:
-      FLASHBOARD_SNAPSHOTS: ci
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          package_json_file: dashboard/package.json
-      - run: pnpm --dir dashboard install --frozen-lockfile
-      - run: pnpm --dir dashboard build
-      - run: pnpm --dir dashboard test:screens --shard=${{ matrix.shard }}/8 --workers=4
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: screens-diff-${{ matrix.shard }}
-          path: dashboard/test-results
-          # .last-run.json names the failed tests: screens-baselines takes only those again.
-          include-hidden-files: true
-          retention-days: 7
 
   macos:
     # Build and lint only: macOS runners are slow and often queued, and the full suite
@@ -232,6 +287,8 @@ jobs:
           toolchain: 1.95.0
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.event_name == 'push' }}
       - run: cargo clippy --all-targets -- -D warnings
 
   windows:
@@ -254,6 +311,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
+          save-if: ${{ github.event_name == 'push' }}
       - run: cargo clippy --all-targets --target ${{ matrix.target }} -- -D warnings
       - name: The PowerShell scripts parse
         if: matrix.target == 'x86_64-pc-windows-msvc'
@@ -267,8 +325,8 @@ jobs:
 
   windows-tests:
     # Advisory: the unit tests were written on Unix and some still run `sh`. A failure here is
-    # a to-do, not a broken build; see docs/platforms.md. Flashboard's IO crate and Tauri shell
-    # are Linux only (dashboard/README.md), so they are left out here.
+    # a to-do, not a broken build; see docs/platforms.md. Flashboard's IO crate is Linux only
+    # (dashboard/README.md), so it is left out here.
     # Off on pushes and pull requests (slow, and many tests still assume Unix); run it by hand.
     if: github.event_name == 'workflow_dispatch'
     name: unit tests (windows, advisory)
@@ -284,4 +342,4 @@ jobs:
       # HOME directly, so give them the same.
       - run: echo "HOME=$env:USERPROFILE" >> $env:GITHUB_ENV
       # Every crate's failures, not only the first failing crate's.
-      - run: cargo test --workspace --no-fail-fast --exclude jev-usage-io --exclude jev-dashboard
+      - run: cargo test --workspace --no-fail-fast --exclude jev-usage-io

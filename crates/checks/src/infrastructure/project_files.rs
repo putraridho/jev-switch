@@ -1,0 +1,108 @@
+//! The files the checks read and the one they rewrite.
+
+use std::path::{Path, PathBuf};
+
+/// The folders whose Rust files the comment policy reads.
+pub const RUST_DIRS: [&str; 3] = ["crates", "src", "tests"];
+
+/// Every `.rs` file under `root`'s [`RUST_DIRS`], each folder's files in path order.
+pub fn rust_files(root: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for name in RUST_DIRS {
+        let mut found = Vec::new();
+        walk(&root.join(name), &mut found);
+        found.sort();
+        out.extend(found);
+    }
+    out
+}
+
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(kind) = entry.file_type() else { continue };
+        if kind.is_dir() {
+            walk(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") && path.is_file() {
+            out.push(path);
+        }
+    }
+}
+
+/// A text file with its line endings made `\n`.
+pub fn read_text(path: &Path) -> std::io::Result<String> {
+    let bytes = std::fs::read(path)?;
+    Ok(String::from_utf8_lossy(&bytes).replace("\r\n", "\n").replace('\r', "\n"))
+}
+
+/// The scripts older jev-code versions copied into a project for each check; a project that has
+/// one keeps that check, now run by jev-code itself.
+const LEGACY_SCRIPTS: [(crate::domain::builtin::Builtin, &str); 2] =
+    [(crate::domain::builtin::Builtin::Comments, "scripts/comment_policy.py"), (crate::domain::builtin::Builtin::FeatureMap, "scripts/feature_map.py")];
+
+/// Whether the project at `dir` keeps `check`: listed in its `.jev/checks`, or (from older
+/// versions) its script is in `scripts/`.
+pub fn keeps(dir: &Path, check: crate::domain::builtin::Builtin) -> bool {
+    let listed = read_text(&dir.join(crate::domain::opt_in::FILE)).map(|t| crate::domain::opt_in::listed(&t)).unwrap_or_default();
+    listed.contains(&check) || LEGACY_SCRIPTS.iter().any(|(c, script)| *c == check && dir.join(script).is_file())
+}
+
+/// Write `.jev/checks` listing every shipped check, unless the project already has one.
+/// Returns the file's path relative to the project when it was written.
+pub fn write_opt_in(dir: &Path) -> std::io::Result<Option<&'static str>> {
+    let path = dir.join(crate::domain::opt_in::FILE);
+    if path.exists() {
+        return Ok(None);
+    }
+    std::fs::create_dir_all(path.parent().unwrap_or(dir))?;
+    std::fs::write(&path, crate::domain::opt_in::initial_text())?;
+    Ok(Some(crate::domain::opt_in::FILE))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::builtin::Builtin;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("jev-checks-pf-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_project_keeps_what_its_file_lists_or_its_old_scripts_say() {
+        let dir = scratch("keeps");
+        assert!(!keeps(&dir, Builtin::Comments));
+        std::fs::create_dir_all(dir.join("scripts")).unwrap();
+        std::fs::write(dir.join("scripts/feature_map.py"), "").unwrap();
+        assert!(keeps(&dir, Builtin::FeatureMap) && !keeps(&dir, Builtin::Comments));
+        assert_eq!(write_opt_in(&dir).unwrap(), Some(".jev/checks"));
+        assert!(keeps(&dir, Builtin::Comments));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_existing_list_is_kept() {
+        let dir = scratch("existing");
+        std::fs::create_dir_all(dir.join(".jev")).unwrap();
+        std::fs::write(dir.join(".jev/checks"), "comments\n").unwrap();
+        assert_eq!(write_opt_in(&dir).unwrap(), None);
+        assert!(!keeps(&dir, Builtin::FeatureMap));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rust_files_are_listed_folder_by_folder_in_path_order() {
+        let dir = scratch("rs");
+        for f in ["src/b.rs", "src/a/z.rs", "crates/x.rs", "tests/t.rs", "src/n.txt"] {
+            std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(f), "").unwrap();
+        }
+        let names: Vec<String> = rust_files(&dir).iter().map(|p| p.strip_prefix(&dir).unwrap().display().to_string()).collect();
+        assert_eq!(names, ["crates/x.rs", "src/a/z.rs", "src/b.rs", "tests/t.rs"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

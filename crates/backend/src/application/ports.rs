@@ -144,11 +144,18 @@ pub trait Backend: Send + Sync {
         false
     }
 
+    /// Whether this CLI's turns can read and edit [`TurnRequest::extra_dirs`]. A session
+    /// with other repositories routes only to providers that say yes. An ACP agent says yes
+    /// and fails the turn if its `initialize` answer turns out not to take extra folders.
+    fn reaches_extra_dirs(&self) -> bool {
+        false
+    }
+
     /// Add `mcp` to this backend's commands. Only called when [`Backend::supports_mcp`].
     fn attach_mcp(&mut self, _mcp: &McpAttachment) {}
 
     /// Set the reasoning effort of this backend's turns. A CLI with no such control
-    /// ignores it (see [`jev_turn::domain::effort::supported`]).
+    /// ignores it (Gemini CLI; Antigravity when its session offers no effort option).
     fn set_effort(&mut self, _effort: Effort) {}
 
     /// Ask this CLI for partial assistant text, when it can give it. A backend with no
