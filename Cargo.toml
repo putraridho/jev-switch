@@ -1,7 +1,7 @@
 [workspace]
 members = [".", "crates/*", "dashboard/crates/usage-core", "dashboard/crates/usage-io", "dashboard/crates/chat-core", "dashboard/crates/chat-io"]
 default-members = [".", "crates/*"]
-exclude = [".claude", "dashboard/fuzz"]
+exclude = [".claude", "dashboard/fuzz", "xtask"]
 resolver = "2"
 
 [workspace.package]

@@ -1,2 +1,6 @@
 [env]
 RUST_TEST_THREADS = "8"
+
+[alias]
+# The repository's own tooling (xtask/, its own small workspace): `cargo xtask help` lists the commands.
+xtask = "run --quiet --manifest-path xtask/Cargo.toml --"
