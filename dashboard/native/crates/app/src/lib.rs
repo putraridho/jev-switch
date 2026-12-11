@@ -9,6 +9,7 @@ pub mod instance;
 pub mod keymap;
 pub mod nav;
 pub mod notify;
+pub mod phone;
 pub mod services;
 pub mod shell;
 pub mod sidepane;

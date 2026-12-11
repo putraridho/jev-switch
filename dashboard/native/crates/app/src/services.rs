@@ -47,6 +47,8 @@ pub struct Services {
     pub first_sheet: Option<OpenChanges>,
     /// Scheduled tasks: where they are kept, the clock, and the runner.
     pub schedule: flashboard_schedule::application::scheduler::SchedulePorts,
+    /// Phone answers, when the app runs live (the design's samples have none).
+    pub phone: Option<crate::phone::Phone>,
 }
 
 /// The app's version and whether this desktop has a tray.
@@ -104,7 +106,7 @@ fn tray() -> Option<bool> {
 type About = (Arc<dyn flashboard_settings::application::updates::Updates>, Arc<dyn flashboard_settings::application::updates::Storage>);
 
 /// Settings' ports over a usage service `usage` (cloned per port) and its clock.
-fn settings<U>(usage: &U, time: Box<dyn flashboard_usage::application::ports::Time>, system: Box<dyn System>, workspace: flashboard_settings::application::workspace::WorkspacePorts, setup: flashboard_settings::application::setup::SetupPorts, about: About) -> SettingsPorts
+fn settings<U>(usage: &U, time: Box<dyn flashboard_usage::application::ports::Time>, system: Box<dyn System>, workspace: flashboard_settings::application::workspace::WorkspacePorts, setup: flashboard_settings::application::setup::SetupPorts, about: About, phones: Rc<dyn flashboard_settings::application::phone::Phones>) -> SettingsPorts
 where
     U: Clone
         + flashboard_usage::application::ports::UsageFeed
@@ -122,6 +124,7 @@ where
         setup,
         updates: about.0,
         storage: about.1,
+        phones,
     }
 }
 
@@ -140,7 +143,8 @@ impl Services {
             first_sheet: None,
             schedule: flashboard_schedule::infrastructure::fixture::ports(),
             // The design draws a desktop with a tray.
-            settings: settings(&usage, Box::new(DesignTime), Box::new(flashboard_settings::infrastructure::fixture::DesignSystem), flashboard_settings::application::workspace::WorkspacePorts::of(flashboard_settings::infrastructure::fixture::DesignWorkspace::new()), flashboard_settings::infrastructure::fixture::DesignSetup::ports(), flashboard_settings::infrastructure::fixture::DesignAbout::ports()),
+            settings: settings(&usage, Box::new(DesignTime), Box::new(flashboard_settings::infrastructure::fixture::DesignSystem), flashboard_settings::application::workspace::WorkspacePorts::of(flashboard_settings::infrastructure::fixture::DesignWorkspace::new()), flashboard_settings::infrastructure::fixture::DesignSetup::ports(), flashboard_settings::infrastructure::fixture::DesignAbout::ports(), Rc::new(flashboard_settings::infrastructure::fixture::DesignPhones::new())),
+            phone: None,
             usage: UsagePorts {
                 feed: Box::new(usage.clone()),
                 actions: Rc::new(usage.clone()),
@@ -174,6 +178,9 @@ impl Services {
         // Quitting stops the chat's turns and the service.
         crate::exit::arm(runtime.clone(), service.clone(), chat_service.clone());
         let agents = LiveAgents::start(jev_usage_io::engine_bridge::state_dir(), Some(Arc::new(ServiceChats::new(chat_service, runtime.clone()))));
+        // Phone answers keep their paired phones beside the settings; the server starts only
+        // when the switch is on.
+        let (answers, feed) = remote::interface::phones::PhoneAnswers::new(&dir, runtime.clone());
         Some(Self {
             agents: Box::new(agents.clone()),
             control: Box::new(agents),
@@ -183,7 +190,8 @@ impl Services {
             agent_changes: Box::new(move |agent| (agent.repo == name).then(|| changes_live::ports(&folder_of, SessionLabel { title: agent.title.clone(), provider: agent.provider.clone() }))),
             first_sheet: None,
             schedule: live_schedule(&dir, runtime),
-            settings: settings(&usage, Box::new(SystemTime), Box::new(App { tray: tray() }), flashboard_settings::application::workspace::WorkspacePorts::of(flashboard_settings::infrastructure::chat_workspace::ChatWorkspace::here()), live_setup(), (Arc::new(LiveUpdates::new(runtime.clone())), Arc::new(LiveStorage::new(service, runtime.clone())))),
+            settings: settings(&usage, Box::new(SystemTime), Box::new(App { tray: tray() }), flashboard_settings::application::workspace::WorkspacePorts::of(flashboard_settings::infrastructure::chat_workspace::ChatWorkspace::here()), live_setup(), (Arc::new(LiveUpdates::new(runtime.clone())), Arc::new(LiveStorage::new(service, runtime.clone()))), Rc::new(answers.clone())),
+            phone: Some(crate::phone::Phone { answers, feed }),
             usage: UsagePorts {
                 feed: Box::new(usage.clone()),
                 actions: Rc::new(usage.clone()),

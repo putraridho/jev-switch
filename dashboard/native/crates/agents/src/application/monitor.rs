@@ -2,7 +2,7 @@
 //! the peek, and what the person typed. Every action from the keys and buttons in the
 //! spec is a method here, so the interface only draws and forwards.
 
-use super::ports::{AgentControl, AgentSource, Decision, Delivered};
+use super::ports::{AgentControl, AgentSource, Decision, Delivered, Reply};
 use crate::domain::agent::{Agent, AgentId, AgentState, Ask, Origin};
 use crate::domain::board::{self, Counts};
 
@@ -320,6 +320,27 @@ impl Monitor {
         }
     }
 
+    /// An answer from elsewhere (a paired phone) to `id`, which must still wait on the person
+    /// for that kind of answer; `None` when it no longer does. The peek moves on when it showed
+    /// `id`, and no notice is raised here: the sender reports the outcome itself.
+    pub fn reply(&mut self, id: AgentId, reply: &Reply, control: &mut dyn AgentControl, source: &dyn AgentSource) -> Option<Delivered> {
+        let agent = self.agent(id).filter(|agent| answerable(agent))?;
+        let delivered = match (&agent.state, reply) {
+            (AgentState::WaitingForYou(Ask::Approval(_)), Reply::Decide(decision, note)) => control.decide(id, *decision, note),
+            (AgentState::WaitingForYou(Ask::Question(_)), Reply::Text(text)) => control.answer(id, text),
+            _ => return None,
+        };
+        let peeked = self.peek == Some(id);
+        if peeked {
+            self.draft.clear();
+        }
+        self.reload(source);
+        if peeked {
+            self.advance_from(Some(id));
+        }
+        Some(delivered)
+    }
+
     /// A board card's Stop.
     pub fn stop(&mut self, id: AgentId, control: &mut dyn AgentControl, source: &dyn AgentSource) {
         if self.agent(id).is_some_and(|agent| steerable(agent) && agent.state == AgentState::Working) {
@@ -397,6 +418,21 @@ mod tests {
         monitor.decide(Decision::AllowOnce, &mut fixture, &source);
         assert!(monitor.peeked().is_none());
         assert_eq!(monitor.counts().waiting, 0);
+    }
+
+    #[test]
+    fn a_reply_from_a_phone_fits_the_ask_and_moves_the_peek_on() {
+        let (mut monitor, mut fixture) = monitor();
+        monitor.open(UNINSTALL);
+        let source = fixture.clone();
+        assert_eq!(monitor.reply(UNINSTALL, &Reply::Decide(Decision::AllowOnce, String::new()), &mut fixture, &source), None);
+        assert_eq!(monitor.reply(UNINSTALL, &Reply::Text("Release 1.41.0 now".into()), &mut fixture, &source), Some(Delivered::Sent));
+        assert_eq!(monitor.peeked().map(|a| a.id), Some(FIX_FULLSCREEN));
+        let source = fixture.clone();
+        assert_eq!(monitor.reply(UNINSTALL, &Reply::Text("again".into()), &mut fixture, &source), None);
+        assert_eq!(monitor.reply(FIX_FULLSCREEN, &Reply::Decide(Decision::Deny, "no".into()), &mut fixture, &source), Some(Delivered::Sent));
+        assert_eq!(monitor.counts().waiting, 0);
+        assert!(monitor.take_notice().is_none());
     }
 
     #[test]

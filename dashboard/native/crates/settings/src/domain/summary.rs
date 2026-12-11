@@ -49,6 +49,7 @@ pub fn summary(page: Page, settings: &Settings, providers: &[Row], version: &str
             on(settings.close_to_tray)
         )),
         Page::Keyboard => Summary::plain(format!("Single keys {}", on(settings.shortcuts))),
+        Page::Phone => Summary::plain(super::phone::summary(settings)),
         Page::Diagnostics => Summary::plain(format!("Version {version}, up to date")),
         Page::Mcp | Page::Skills | Page::Permissions => return None,
     })

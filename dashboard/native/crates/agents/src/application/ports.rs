@@ -33,6 +33,15 @@ pub enum Decision {
     Deny,
 }
 
+/// An answer that comes from outside the monitor's own composer (a paired phone).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Reply {
+    /// Settles an approval, with a note for the agent (maybe empty).
+    Decide(Decision, String),
+    /// Answers a question.
+    Text(String),
+}
+
 /// What became of an answer. A terminal agent also asks in its terminal, and the first
 /// answer wins, so one sent from here can arrive too late.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

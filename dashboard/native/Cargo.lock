@@ -1537,6 +1537,7 @@ dependencies = [
  "flashboard-changes",
  "flashboard-chat",
  "flashboard-command",
+ "flashboard-remote",
  "flashboard-schedule",
  "flashboard-settings",
  "flashboard-sidepane",
@@ -1556,6 +1557,27 @@ dependencies = [
  "tokio",
  "tray-icon",
  "zbus 5.19.0",
+]
+
+[[package]]
+name = "flashboard-remote"
+version = "1.0.0"
+dependencies = [
+ "flashboard-agents",
+ "flashboard-remote",
+ "flashboard-settings",
+ "flashboard-waffle",
+ "getrandom 0.3.4",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "jev-usage-core",
+ "qrcode",
+ "serde",
+ "serde_json",
+ "sha2",
+ "subtle",
+ "tokio",
 ]
 
 [[package]]
@@ -2607,6 +2629,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 
 [[package]]
+name = "httpdate"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2628,6 +2656,7 @@ dependencies = [
  "http",
  "http-body",
  "httparse",
+ "httpdate",
  "itoa",
  "pin-project-lite",
  "smallvec",
@@ -4663,6 +4692,12 @@ checksum = "7f6d64c71eb498fe9eae14ce4ec935c555749aef511cca85b5568910d6e48001"
 dependencies = [
  "bytemuck",
 ]
+
+[[package]]
+name = "qrcode"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
 
 [[package]]
 name = "quick-error"
