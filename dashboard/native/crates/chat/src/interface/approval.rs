@@ -22,7 +22,8 @@ use waffle::approval::{self, Action, CardColors, HeadType, Surface};
 use crate::domain::permission::{Call, Waiting};
 use waffle::button::{button, Look};
 use waffle::menu::select_field;
-use waffle::{face, Waffle};
+use waffle::text::key_hint;
+use waffle::{face, Caps, Waffle};
 
 // ---------- view model ----------
 
@@ -351,11 +352,6 @@ const HEAD_LINE: f32 = 33.0;
 /// A one-line command's line in its well.
 const WELL_LINE: f32 = 19.0;
 
-/// A key hint in Chat's cards: 11 px sans, regular weight (Waffle's `key_hint` is mono).
-pub(super) fn kbd(text: &str, color: Hsla) -> Div {
-    div().text_size(px(11.0)).font_weight(FontWeight::NORMAL).text_color(color).child(text.to_owned())
-}
-
 /// Sans text at `weight`.
 pub(super) fn sans(weight: FontWeight) -> Font {
     Font { weight, ..font(face::SANS) }
@@ -416,7 +412,7 @@ pub fn approval_card<V: 'static>(
         cx.listener(move |this: &mut V, _: &gpui::ClickEvent, window: &mut Window, cx: &mut Context<V>| on_answer(this, what, window, cx))
     };
     let act = |id: &'static str, label: &str, hint: Option<&str>, kind: Action| {
-        fit(approval::action(id, label, kind, &c, t), compact).children(hint.map(|hint| kbd(hint, c.hint(kind))))
+        fit(approval::action(id, label, kind, &c, t), compact).children(hint.map(|hint| key_hint(hint, c.hint(kind))))
     };
     let (allow_key, deny_key) = (command::hint(cx, command::catalog::id::CHAT_ALLOW_ONCE), command::hint(cx, command::catalog::id::CHAT_DENY));
     let allow = act("approval-allow-once", "Allow once", allow_key.as_deref(), Action::Primary).on_click(answer(Answer::AllowOnce));
@@ -626,7 +622,7 @@ pub fn question_card<V: 'static>(
     let decline = fit(button("question-decline", "Decline", None, Look::Default, t), compact)
         .border_color(t.faint)
         .on_click(reply(Reply::Decline));
-    let cancel = fit(button("question-cancel", "Cancel", None, Look::Default, t), compact).children(command::hint(cx, command::catalog::id::CHAT_CANCEL).map(|key| kbd(&key, t.faint))).on_click(reply(Reply::Cancel));
+    let cancel = fit(button("question-cancel", "Cancel", None, Look::Default, t), compact).children(command::hint(cx, command::catalog::id::CHAT_CANCEL).map(|key| key_hint(&key, Caps::on(t)))).on_click(reply(Reply::Cancel));
     let actions = actions_row(compact)
         .child(send)
         .child(focus_ring(decline, t.paper, t.ink, compact))

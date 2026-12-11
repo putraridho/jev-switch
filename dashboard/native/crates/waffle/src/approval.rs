@@ -8,6 +8,7 @@ use crate::zoom::Borders;
 use crate::zoom::px;
 
 use crate::button::{button, Look};
+use crate::keycap::Caps;
 use crate::theme::{face, Mode, Waffle};
 
 /// Which dark surface the card sits on.
@@ -44,8 +45,6 @@ pub struct CardColors {
     pub primary_fill: Hsla,
     /// The primary action's label.
     pub primary_text: Hsla,
-    /// The primary action's key hint.
-    pub primary_hint: Hsla,
     /// The border of the other actions.
     pub ghost_border: Hsla,
 }
@@ -67,7 +66,6 @@ impl CardColors {
             removed: dark.alert,
             primary_fill: t.paper,
             primary_text: t.ink,
-            primary_hint: t.faint,
             ghost_border: t.on_ink_muted,
         };
         match (surface, t.mode) {
@@ -88,12 +86,13 @@ impl CardColors {
         }
     }
 
-    /// The key hint's colour on an action of `kind`.
-    pub fn hint(&self, kind: Action) -> Hsla {
-        match kind {
-            Action::Primary => self.primary_hint,
-            Action::Ghost => self.muted,
-        }
+    /// The keys of the hint on an action of `kind`: on the primary action's fill, else on
+    /// the card.
+    pub fn hint(&self, kind: Action) -> Caps {
+        Caps::over(match kind {
+            Action::Primary => self.primary_fill,
+            Action::Ghost => self.fill,
+        })
     }
 }
 
@@ -207,7 +206,8 @@ mod tests {
         assert_eq!(panel.fill, t.chip);
         assert_eq!(panel.border, Some(t.rule));
         assert_eq!(panel.primary_fill, t.ink);
-        assert_eq!(panel.hint(Action::Ghost), t.muted);
+        assert_eq!(panel.hint(Action::Ghost), Caps::over(t.chip));
+        assert_eq!(panel.hint(Action::Primary), Caps::over(t.ink));
         assert_eq!(CardColors::new(Surface::Inverse, &t).fill, t.ink);
     }
 }

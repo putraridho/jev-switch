@@ -8,8 +8,8 @@ use waffle::px;
 use waffle::button::{button, small_button, Look};
 use waffle::field::{FieldEvent, TextField};
 use waffle::tag::chip;
-use waffle::text::serif;
-use waffle::Waffle;
+use waffle::text::{key_hint, serif};
+use waffle::{Caps, Waffle};
 
 use super::parts::{glyph, panel, Head};
 use super::screen::SettingsScreen;
@@ -88,7 +88,7 @@ impl SettingsScreen {
                     .into_any_element(),
             )
         } else if hint {
-            Some(div().text_size(px(12.0)).text_color(t.muted).child(command::hint(cx, command::catalog::id::SEARCH_SETTINGS).unwrap_or_default()).into_any_element())
+            command::hint(cx, command::catalog::id::SEARCH_SETTINGS).map(|keys| key_hint(&keys, Caps::on(t)).into_any_element())
         } else {
             None
         };
