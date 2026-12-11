@@ -40,7 +40,7 @@ use jev_usage_core::ipc::ProviderKey;
 use waffle::Mode;
 
 const USAGE: &str =
-    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat <sample>] [--worktree branch|menu|new|merge|merge-behind|tools|outline|preview|preview-outside|done|fork|undo|reroute|reroute-open|reroute-kept] [--composer slash|slash-hint|slash-nomatch|slash-running|mention|mention-toobig|context|context-soon|context-full|context-unknown|context-compacting|context-near|compacted|compact-failed|side|dictate|dictate-offer] [--scheduled list|new] [--changes all|commit|uncommitted|pushed|notpushed|clean|noupstream|detached|nobase|merging|headers|huge|toobig|gitmissing|gitfailed|notgit|reading|live:<folder>] [--branch rail|pushed|clean|notgit] [--pr failing|nopr|running|fixing|passed|conflict|merged|signedout] [--pr-open commit|pr|merge] [--comments drafting|sent] [--terminal open] [--pane preview|take-over|files|locked|conflict] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics, + -detail on a Workspace page or -setup-install|signin|key|ready on providers] [--size <w>x<h>] [--palette <query>|_] [--cheatsheet on] [--platform mac|windows|linux] [--hidden] [--tray-window] [--quit-confirm] [--bench-frames <n>]";
+    "usage: flashboard [--sample] [--scenario normal|history-failed|stale|error|first-run|elapsed-refreshing|mixed] [--theme light|dark] [--page usage|chat|agents|settings] [--peek next|<agent id>] [--chat <sample>] [--worktree branch|menu|new|merge|merge-behind|tools|outline|preview|preview-outside|done|fork|undo|reroute|reroute-open|reroute-kept] [--composer slash|slash-hint|slash-nomatch|slash-running|mention|mention-toobig|context|context-soon|context-full|context-unknown|context-compacting|context-near|compacted|compact-failed|side|dictate|dictate-offer] [--scheduled list|new] [--changes all|commit|uncommitted|pushed|notpushed|clean|noupstream|detached|nobase|merging|headers|huge|toobig|gitmissing|gitfailed|notgit|reading|live:<folder>] [--branch rail|pushed|clean|notgit] [--pr failing|nopr|running|fixing|passed|conflict|merged|signedout] [--pr-open commit|pr|merge] [--comments drafting|sent] [--terminal open] [--pane preview|take-over|files|locked|conflict|live:<address>] [--provider <name>] [--settings providers|limits|appearance|startup|keyboard|mcp|skills|permissions|diagnostics, + -detail on a Workspace page or -setup-install|signin|key|ready on providers] [--size <w>x<h>] [--palette <query>|_] [--cheatsheet on] [--platform mac|windows|linux] [--hidden] [--tray-window] [--quit-confirm] [--bench-frames <n>]";
 
 fn main() {
     quiet_blocking_pool();
@@ -268,7 +268,11 @@ fn main() {
             cx.set_global(frame);
         }
         // The side pane: the design's page and folder in a sample run, the disk in a live one.
-        cx.set_global(if live { flashboard_native::sidepane::Sources::live() } else { flashboard_native::sidepane::Sources::sample() });
+        cx.set_global(match (&pane_frame, live) {
+            (_, true) => flashboard_native::sidepane::Sources::live(),
+            (Some(flashboard_native::sidepane::Frame::Live(_)), false) => flashboard_native::sidepane::Sources::sample_folder_live_page(),
+            _ => flashboard_native::sidepane::Sources::sample(),
+        });
         if let Some(frame) = pane_frame {
             cx.set_global(frame);
         }

@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use crate::domain::preview::{Server, Width};
+use crate::domain::preview::{Console, Server, Width};
 use crate::domain::tree::{Changed, Entry};
 
 /// Called from a browser's thread when a new frame or state is ready. Cheap, never blocking:
@@ -61,6 +61,13 @@ pub trait Page: Send + Sync {
     /// A click at (`x`, `y`).
     fn click(&self, x: f32, y: f32);
 
+    /// A key typed while you drive: `key` is its DOM name ("Enter", "ArrowDown", "a") and
+    /// `text` what it types, if anything.
+    fn key(&self, key: &str, text: Option<&str>);
+
+    /// The wheel turned by `dy` CSS pixels over (`x`, `y`).
+    fn scroll(&self, x: f32, y: f32, dy: f32);
+
     /// Draws the page at `width`; with [`Width::Fit`], at `fit` CSS pixels wide and tall.
     fn resize(&self, width: Width, fit: (u32, u32));
 
@@ -72,6 +79,9 @@ pub trait Page: Send + Sync {
 
     /// The dev server's state, as the page last saw it.
     fn server(&self) -> Server;
+
+    /// The errors and requests the page logged since it opened.
+    fn console(&self) -> Console;
 
     /// Stops sending frames (the pane is hidden or the app is) or starts again. Nothing is
     /// drawn while stopped.

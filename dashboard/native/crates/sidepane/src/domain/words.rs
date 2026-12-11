@@ -99,7 +99,7 @@ pub const STARTING: &str = "Starting…";
 /// The server stopped: over the hatched last picture.
 pub const STOPPED: &str = "Server stopped";
 /// No browser could start.
-pub const NO_BROWSER: &str = "No browser to draw the page with. Install Chromium or Chrome, then reopen the pane.";
+pub const NO_BROWSER: &str = "No browser to draw the page with. Install Chrome, Chromium or Edge (or point FLASHBOARD_BROWSER at one), then open the page again.";
 
 /// Claude asks to open a site off this machine: "Claude wants to open example.com".
 pub fn asks_to_open(host: &str) -> String {

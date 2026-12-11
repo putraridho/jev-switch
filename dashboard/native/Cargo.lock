@@ -1620,10 +1620,13 @@ dependencies = [
 name = "flashboard-sidepane"
 version = "1.0.0"
 dependencies = [
+ "base64",
  "flashboard-changes",
  "flashboard-waffle",
  "gpui",
  "gpui_platform",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 

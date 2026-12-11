@@ -8,11 +8,12 @@ use std::sync::Arc;
 use flashboard_chat::interface::screen::RailSlot;
 use gpui::{AppContext as _, Context, Entity, Global, Window};
 use sidepane::application::ports::{Browser, Folder};
+use sidepane::domain::address::normalise;
 use sidepane::domain::pane::{open_tab, toggle, Tab, Toggle};
 use sidepane::domain::preview::Preview;
+use sidepane::infrastructure::chromium::ChromeBrowser;
 use sidepane::infrastructure::disk::DiskFolder;
 use sidepane::infrastructure::fixture::{self, SampleBrowser, SampleFolder};
-use sidepane::infrastructure::no_browser::NoBrowser;
 use sidepane::interface::pane::{Pane, PaneEvent};
 
 use crate::nav::{Page, Section};
@@ -35,9 +36,14 @@ impl Sources {
         Self { browser: Arc::new(SampleBrowser(pictures())), sample: true }
     }
 
-    /// The disk, and no browser until the DevTools adapter lands (the pane says so).
+    /// The design's folder with the installed browser (`--pane live:<address>`).
+    pub fn sample_folder_live_page() -> Self {
+        Self { browser: Arc::new(ChromeBrowser), sample: true }
+    }
+
+    /// The disk, and the Chrome, Chromium or Edge installed here (without one, the pane says so).
     pub fn live() -> Self {
-        Self { browser: Arc::new(NoBrowser), sample: false }
+        Self { browser: Arc::new(ChromeBrowser), sample: false }
     }
 }
 
@@ -48,7 +54,7 @@ fn pictures() -> fixture::Pictures {
 }
 
 /// A design frame of the side pane (`--pane`), opened with the first window.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Frame {
     /// V1: Claude is checking the page.
     Preview,
@@ -60,6 +66,9 @@ pub enum Frame {
     Locked,
     /// F2: Claude wrote the file over your unsaved line.
     Conflict,
+    /// `live:<address>`: the Preview tab drawing `address` with the installed browser, its log
+    /// empty (to try the real browser against the sample folder).
+    Live(String),
 }
 
 impl Frame {
@@ -71,6 +80,7 @@ impl Frame {
             "files" => Self::Files,
             "locked" => Self::Locked,
             "conflict" => Self::Conflict,
+            live if live.starts_with("live:") => Self::Live(normalise(&live["live:".len()..])),
             _ => return None,
         })
     }
@@ -105,8 +115,14 @@ impl Shell {
             PaneEvent::OpenDefault(path) => cx.open_with_system(&root.join(path)),
         })
         .detach();
+        let saver = pane.downgrade();
         let width = pane.read(cx).width();
-        self.chat.update(cx, |chat, cx| chat.set_pane_width(width, cx));
+        self.chat.update(cx, |chat, cx| {
+            chat.set_pane_width(width, cx);
+            chat.save_before_send(folder.clone(), move |cx| {
+                let _ = saver.update(cx, |pane, cx| pane.save_all(cx));
+            });
+        });
         self.panes.push((folder, pane.clone()));
         pane
     }
@@ -172,20 +188,23 @@ impl Shell {
 
     /// Opens what a design frame asked for (`--pane`).
     pub(crate) fn open_pane_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(frame) = cx.try_global::<Frame>().copied() else { return };
+        let Some(frame) = cx.try_global::<Frame>().cloned() else { return };
         if self.section != Section::Chat {
             self.open(Page::Chat, window, cx);
         }
-        let page = match frame {
+        let page = match &frame {
             Frame::TakeOver => fixture::taken_over(),
+            Frame::Live(address) => Preview::at(address),
             _ => fixture::checking(),
         };
         let pane = self.pane_for_chat(Some(page), window, cx);
         self.chat.update(cx, |chat, cx| chat.fill_rail(RailSlot::Pane(pane.clone().into()), cx));
-        let tab = if matches!(frame, Frame::Preview | Frame::TakeOver) { Tab::Preview } else { Tab::Files };
+        let tab = if matches!(frame, Frame::Preview | Frame::TakeOver | Frame::Live(_)) { Tab::Preview } else { Tab::Files };
         pane.update(cx, |pane, cx| {
             pane.show(tab, window, cx);
-            pane.preview().update(cx, |preview, cx| preview.set_shots(&fixture::shots(pictures()), cx));
+            if !matches!(frame, Frame::Live(_)) {
+                pane.preview().update(cx, |preview, cx| preview.set_shots(&fixture::shots(pictures()), cx));
+            }
             if tab == Tab::Preview {
                 return;
             }
@@ -206,7 +225,7 @@ impl Shell {
                             editor.type_line(fixture::YOUR_LINE.0, fixture::YOUR_LINE.1, window, cx);
                             editor.disk_changed(fixture::APPEARANCE_PATH, &fixture::claudes_rewrite(), window, cx);
                         }
-                        Frame::Preview | Frame::TakeOver => {}
+                        Frame::Preview | Frame::TakeOver | Frame::Live(_) => {}
                     }
                 });
             });

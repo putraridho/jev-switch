@@ -90,6 +90,12 @@ impl Pane {
         &self.files
     }
 
+    /// Saves the open files with unsaved lines now (a message is about to be sent).
+    pub fn save_all(&mut self, cx: &mut Context<Self>) -> usize {
+        let editor = self.files.read(cx).editor().clone();
+        editor.update(cx, |editor, cx| editor.save_all(cx))
+    }
+
     /// The width it asks for.
     pub fn width(&self) -> f32 {
         self.width
