@@ -349,6 +349,24 @@ pub struct Banner {
     pub action: Option<Action>,
 }
 
+/// What the last action on a session came to (a merge's result, what went wrong), kept with
+/// the session it was for: another session never shows it, also when the answer came after
+/// the person moved to that one.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct SessionBanner(Option<(super::sessions::SessionId, Banner)>);
+
+impl SessionBanner {
+    /// Says `banner` in `session`, or says nothing there any more with `None`.
+    pub fn set(&mut self, session: super::sessions::SessionId, banner: Option<Banner>) {
+        self.0 = banner.map(|banner| (session, banner));
+    }
+
+    /// The banner `session` shows.
+    pub fn of(&self, session: super::sessions::SessionId) -> Option<&Banner> {
+        self.0.as_ref().filter(|(said, _)| *said == session).map(|(_, banner)| banner)
+    }
+}
+
 /// The banner while a provider is at its limit: "Claude is at its limit until 4:10 PM. Auto
 /// sends turns to Codex and Antigravity."
 pub fn at_limit(provider: ProviderKey, resets_at: Option<u64>, others: &[ProviderKey], clock: &Clock<'_>) -> Banner {
@@ -569,6 +587,18 @@ mod tests {
     use flashboard_usage::infrastructure::fixture::{Jakarta, NOW_MS};
     use jev_usage_core::ipc::HourCycle;
     use jev_usage_core::time::UnixMillis;
+
+    #[test]
+    fn a_session_banner_shows_only_in_the_session_it_was_for() {
+        use super::super::sessions::SessionId;
+        let mut said = SessionBanner::default();
+        let merged = Banner { mark: "✓", tone: Tone::Quiet, text: "Merged feat/x into main.".into(), action: None };
+        said.set(SessionId(1), Some(merged.clone()));
+        assert_eq!(said.of(SessionId(1)), Some(&merged));
+        assert_eq!(said.of(SessionId(2)), None, "another session, or a new one, does not show it");
+        said.set(SessionId(2), None);
+        assert_eq!(said.of(SessionId(1)), None, "an action elsewhere replaces it");
+    }
 
     fn clock() -> Clock<'static> {
         Clock { now: UnixMillis(NOW_MS), local: &Jakarta, hour: HourCycle::H12 }

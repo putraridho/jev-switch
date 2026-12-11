@@ -1402,7 +1402,7 @@ impl ChatScreen {
             notices::banner("send-error", banner, t).id("chat-send-error").cursor_pointer().on_click(cx.listener(|screen, _, window, cx| screen.retry_send(window, cx)))
         });
         let gone = self.ports.worktree.gone().map(|text| notices::banner("worktree-gone", &Banner { mark: "■", tone: outcomes::Tone::Quiet, text, action: None }, t));
-        let error = self.wt.error.as_ref().map(|banner| notices::banner("worktree-error", banner, t));
+        let error = self.wt.error.of(self.transcript.head().id).map(|banner| notices::banner("worktree-error", banner, t));
         let action: AnyElement = if let Some(bar) = self.rewind_bar(layout.compact(), t, cx) {
             bar
         } else if let Some(question) = self.question.as_ref().filter(|_| self.asked.is_some()) {

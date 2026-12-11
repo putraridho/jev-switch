@@ -13,7 +13,7 @@ use waffle::{px, Waffle};
 
 use super::ChatScreen;
 use crate::application::worktree::Frame;
-use crate::domain::outcomes::{Banner, Tone};
+use crate::domain::outcomes::{Banner, SessionBanner, Tone};
 use crate::domain::rewind::Plan;
 use crate::domain::thoughts::Unfolded;
 use crate::domain::transcript::TurnId;
@@ -38,7 +38,7 @@ pub(super) struct State {
     pub asides: Rc<Unfolded>,
     /// What the last action came to (what went wrong, or a merge's result), above the box until
     /// the next one.
-    pub error: Option<Banner>,
+    pub error: SessionBanner,
     /// The Remove worktree confirmation, while it is open.
     pub removing: Option<Removal>,
     /// This screen, for callbacks built where only the app is at hand.
@@ -57,6 +57,11 @@ fn key(cx: &App, action: &str, fallback: &'static str) -> SharedString {
 /// The single key of a command ("Z"): the hint's last stroke, upper case.
 fn single(cx: &App, action: &str, fallback: &'static str) -> SharedString {
     command::hints(cx, action).and_then(|hints| hints.rsplit(" · ").next().map(|k| SharedString::from(k.to_uppercase()))).unwrap_or_else(|| fallback.into())
+}
+
+/// A banner, marked ✗, for what went wrong.
+pub(super) fn failed(text: String) -> Banner {
+    Banner { mark: "✗", tone: Tone::Fail, text, action: None }
 }
 
 /// A quiet banner, marked ✓, for what an action came to.
@@ -139,23 +144,27 @@ impl ChatScreen {
         }
     }
 
-    /// Says why an action did nothing, quietly (no alert).
-    fn say(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
-        self.wt.error = Some(Banner { mark: "■", tone: Tone::Quiet, text: text.into(), action: None });
+    /// Says `banner` above the box of the open session, or clears it with `None`.
+    pub(super) fn tell(&mut self, banner: Option<Banner>, cx: &mut Context<Self>) {
+        self.wt.error.set(self.transcript.head().id, banner);
         cx.notify();
     }
 
+    /// Says why an action did nothing, quietly (no alert).
+    fn say(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
+        self.tell(Some(Banner { mark: "■", tone: Tone::Quiet, text: text.into(), action: None }), cx);
+    }
+
     /// Says what went wrong.
-    fn fail(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
-        self.wt.error = Some(Banner { mark: "✗", tone: Tone::Fail, text: text.into(), action: None });
-        cx.notify();
+    pub(super) fn fail(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
+        self.tell(Some(failed(text.into())), cx);
     }
 
     /// Opens the rewind bar for turn `turn` (from 0): the preview of what would change.
     pub(super) fn begin_rewind(&mut self, turn: usize, cx: &mut Context<Self>) {
         match self.ports.rewind.plan(turn) {
             Ok(plan) => {
-                self.wt.error = None;
+                self.wt.error.set(self.transcript.head().id, None);
                 self.wt.rewinding = Some((turn, plan));
                 self.scroll_to_turn = Some(turn);
                 cx.notify();
@@ -216,13 +225,11 @@ impl ChatScreen {
 
     /// Waits for `work` off the UI thread, then reads the feed again or says what failed.
     fn finish<E: std::fmt::Display + 'static>(&mut self, work: impl std::future::Future<Output = Result<(), E>> + 'static, cx: &mut Context<Self>) {
+        let session = self.transcript.head().id;
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |screen, cx| {
-                match result {
-                    Ok(()) => screen.wt.error = None,
-                    Err(error) => screen.wt.error = Some(Banner { mark: "✗", tone: Tone::Fail, text: error.to_string(), action: None }),
-                }
+                screen.wt.error.set(session, result.err().map(|error| failed(error.to_string())));
                 screen.refresh(cx);
             });
         })
@@ -461,23 +468,27 @@ impl ChatScreen {
                 self.wt.merge = None;
                 self.update_from_base(cx);
             }
+            // Enter while something in your folder is in the way: the sheet already says what.
+            merge_sheet::Act::Run if !sheet.can_run() => {}
             merge_sheet::Act::Run => {
                 let (choice, remove) = (sheet.choice, sheet.remove_after);
                 let Some(sheet) = self.wt.merge.take() else { return };
                 let done = self.ports.worktree_actions.merge(choice, remove);
+                let session = self.transcript.head().id;
                 cx.spawn(async move |this, cx| {
                     let result = done.await;
                     let _ = this.update(cx, |screen, cx| {
-                        match result {
+                        let said = match result {
                             Ok(Merged::Pushed { url }) => {
                                 if let Some(url) = &url {
                                     cx.open_url(url);
                                 }
-                                screen.wt.error = Some(done_banner(sheet.pushed(url.is_some())));
+                                done_banner(sheet.pushed(url.is_some()))
                             }
-                            Ok(Merged::Landed { removed }) => screen.wt.error = Some(done_banner(sheet.landed(choice, removed))),
-                            Err(error) => screen.wt.error = Some(Banner { mark: "✗", tone: Tone::Fail, text: error.to_string(), action: None }),
-                        }
+                            Ok(Merged::Landed { removed }) => done_banner(sheet.landed(choice, removed)),
+                            Err(error) => failed(error.to_string()),
+                        };
+                        screen.wt.error.set(session, Some(said));
                         screen.refresh(cx);
                     });
                 })

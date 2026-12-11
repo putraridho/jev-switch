@@ -150,6 +150,9 @@ mod tests {
         fn behind(&self, worktree: &Path) -> Option<Behind> {
             (self.behind_in.as_deref() == Some(&*repo_name_of_worktree(worktree))).then(|| Behind { moved: 2, file: "a.rs".into() })
         }
+        fn folder_check(&self, _: &Path) -> crate::domain::worktree::FolderCheck {
+            crate::domain::worktree::FolderCheck::Clear
+        }
         fn merge(&self, worktree: &Path, _: MergeChoice, _: bool) -> Result<Merged, WorktreeError> {
             if self.fails_in.as_deref() == Some(&*repo_name_of_worktree(worktree)) {
                 return Err(WorktreeError::Conflict("a.rs conflicts".into()));

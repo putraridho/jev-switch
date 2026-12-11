@@ -40,6 +40,12 @@ struct Captured {
     cut: bool,
 }
 
+/// The pathspec of the work: the whole repository but the machine's own files
+/// (`domain::worktree::MACHINE_FILES`), which no count, review or merge takes in.
+pub(super) fn work_pathspec() -> Vec<String> {
+    std::iter::once(":/".to_owned()).chain(crate::domain::worktree::MACHINE_FILES.iter().map(|file| format!(":(top,exclude){file}"))).collect()
+}
+
 /// One folder's repository.
 pub(super) struct Repo<'a> {
     pub(super) folder: &'a Path,
@@ -111,7 +117,10 @@ impl Repo<'_> {
     }
 
     pub(super) fn status(&self) -> Result<Status, GitError> {
-        Ok(Status::parse(&self.run(&["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"])?))
+        let pathspec = work_pathspec();
+        let mut args = vec!["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--"];
+        args.extend(pathspec.iter().map(String::as_str));
+        Ok(Status::parse(&self.run(&args)?))
     }
 
     /// The default branch: its name and the ref to measure against.

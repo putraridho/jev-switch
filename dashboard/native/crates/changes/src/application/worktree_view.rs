@@ -78,6 +78,9 @@ mod tests {
         fn behind(&self, _: &Path) -> Option<Behind> {
             self.0.clone()
         }
+        fn folder_check(&self, _: &Path) -> crate::domain::worktree::FolderCheck {
+            crate::domain::worktree::FolderCheck::Clear
+        }
         fn merge(&self, _: &Path, _: MergeChoice, _: bool) -> Result<Merged, WorktreeError> {
             Err(WorktreeError::GitMissing)
         }

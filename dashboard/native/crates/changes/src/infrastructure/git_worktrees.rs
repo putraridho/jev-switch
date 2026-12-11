@@ -3,17 +3,19 @@
 //! worktrees, a 3-way apply, linked dependencies); this is Flashboard's own copy for a session's
 //! branch, since the native app does not depend on the engine crates.
 //!
-//! Every method that changes your folder first notes where it was (its head, what it had set
-//! aside) so a failure puts it back exactly.
+//! Nothing of yours is set aside: a merge starts only when your folder has no uncommitted edit
+//! to a file it changes, so a failure puts back exactly the files it touched, and your other
+//! edits are never moved.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-use super::git_cli::{GitCli, Repo};
+use super::git_cli::{work_pathspec, GitCli, Repo};
+use super::machine_settings;
 use crate::application::ports::{GitError, ReadChanges};
 use crate::application::worktrees::{Created, Merged, WorktreeError, Worktrees};
-use crate::domain::worktree::{Behind, MergeChoice};
+use crate::domain::worktree::{is_machine_file, Behind, FolderCheck, MergeChoice};
 
 /// Entries of a `node_modules` that tools write into: left out, so each worktree starts its own.
 const WRITTEN_ENTRIES: [&str; 6] = [".cache", ".vite", ".vite-temp", ".vitest", ".eslintcache", ".tmp"];
@@ -93,15 +95,14 @@ fn patch_of(folder: &Path, against: &str) -> Result<String, WorktreeError> {
             Err(WorktreeError::Failed(String::from_utf8_lossy(&out.stderr).lines().next().unwrap_or("git failed").trim().to_owned()))
         }
     };
-    let result = run(&["read-tree", "HEAD"]).and_then(|_| run(&["add", "-A"])).and_then(|_| run(&["diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv", against]));
+    let mut add = vec!["add".to_owned(), "-A".to_owned(), "--".to_owned()];
+    add.extend(work_pathspec());
+    let add: Vec<&str> = add.iter().map(String::as_str).collect();
+    let result = run(&["read-tree", "HEAD"]).and_then(|_| run(&add)).and_then(|_| run(&["diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv", against]));
     let _ = std::fs::remove_file(&scratch);
     result
 }
 
-/// Files not committed in `folder`: changed, staged or new.
-fn uncommitted(folder: &Path) -> bool {
-    at(folder).run(&["status", "--porcelain"]).map(|out| !out.trim().is_empty()).unwrap_or(true)
-}
 
 /// A real `node_modules` in the worktree holding one link per entry of the folder's, so
 /// checks run without a fresh install and the links stay out of git (a link to a folder is not
@@ -144,8 +145,83 @@ fn unlink_dependencies(worktree: &Path) {
     }
 }
 
+/// The files not committed in `folder` (changed, staged or new), from the top of the
+/// repository, without the machine's own.
 fn dirty_files(folder: &Path) -> Vec<String> {
-    at(folder).run(&["status", "--porcelain", "-z"]).map(|out| out.split('\0').filter(|entry| entry.len() > 3).map(|entry| entry.get(3..).unwrap_or_default().to_owned()).collect()).unwrap_or_default()
+    let entries = at(folder).run(&["status", "--porcelain", "-z", "--untracked-files=all"]).unwrap_or_default();
+    let mut files = Vec::new();
+    let mut entries = entries.split('\0');
+    while let Some(entry) = entries.next() {
+        let (Some(code), Some(file)) = (entry.get(..2), entry.get(3..)) else { continue };
+        // A rename or copy is followed by the name it came from, which changes too.
+        if code.contains(['R', 'C']) {
+            files.extend(entries.next().map(str::to_owned));
+        }
+        files.push(file.to_owned());
+    }
+    files.retain(|file| !is_machine_file(file));
+    files
+}
+
+/// The files the worktree's work changes since its branch left `base`: committed on the branch,
+/// and not committed yet (new files too), without the machine's own.
+fn work_files(worktree: &Path, base: &str) -> Vec<String> {
+    let fork = at(worktree).line(&["merge-base", "HEAD", base]).unwrap_or_else(|| "HEAD".to_owned());
+    let mut files: Vec<String> = at(worktree).run(&["diff", "--name-only", "--no-renames", &fork]).map(|out| out.lines().map(str::to_owned).collect()).unwrap_or_default();
+    files.extend(at(worktree).run(&["ls-files", "--others", "--exclude-standard"]).map(|out| out.lines().map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default());
+    files.retain(|file| !is_machine_file(file));
+    files.sort();
+    files.dedup();
+    files
+}
+
+/// Commits what is not committed in the worktree yet (but the machine's own files) on its
+/// branch; true when there was something to commit. On failure nothing is staged or committed.
+fn commit_work(worktree: &Path, branch: &str) -> Result<bool, WorktreeError> {
+    let mut add = vec!["add", "-A", "--"];
+    let pathspec = work_pathspec();
+    add.extend(pathspec.iter().map(String::as_str));
+    at(worktree).run(&add).map_err(failed)?;
+    if at(worktree).succeeds(&["diff", "--cached", "--quiet"]) {
+        return Ok(false);
+    }
+    let message = format!("Edits not committed yet in {branch}, committed for the merge");
+    at(worktree).run(&["commit", "-q", "-m", &message]).map(|_| true).map_err(|error| {
+        let _ = at(worktree).run(&["reset", "-q"]);
+        let why = match error {
+            GitError::Failed(why) => why,
+            other => failed(other).to_string(),
+        };
+        WorktreeError::Failed(format!("The worktree's uncommitted edits could not be committed for the merge ({why}). Nothing was changed."))
+    })
+}
+
+/// Takes back the commit [`commit_work`] made: its edits are uncommitted again.
+fn uncommit_work(worktree: &Path) {
+    let _ = at(worktree).run(&["reset", "-q", "--soft", "HEAD~1"]);
+    let _ = at(worktree).run(&["reset", "-q"]);
+}
+
+/// Puts `files` of `main` back as its head has them, and removes those its head does not have.
+/// Only files that had no uncommitted edits before are passed, so nothing of yours is lost.
+fn put_back(main: &Path, files: &[String]) {
+    if files.is_empty() {
+        return;
+    }
+    let mut reset = vec!["reset", "-q", "HEAD", "--"];
+    reset.extend(files.iter().map(String::as_str));
+    let _ = at(main).run(&reset);
+    let mut listed = vec!["ls-tree", "-r", "--name-only", "HEAD", "--"];
+    listed.extend(files.iter().map(String::as_str));
+    let known: Vec<String> = at(main).run(&listed).map(|out| out.lines().map(str::to_owned).collect()).unwrap_or_default();
+    if !known.is_empty() {
+        let mut checkout = vec!["checkout", "-q", "HEAD", "--"];
+        checkout.extend(known.iter().map(String::as_str));
+        let _ = at(main).run(&checkout);
+    }
+    for file in files.iter().filter(|file| !known.contains(file)) {
+        let _ = std::fs::remove_file(main.join(file));
+    }
 }
 
 impl GitWorktrees {
@@ -161,50 +237,48 @@ impl GitWorktrees {
         Ok(())
     }
 
-    /// Puts `main` back as it was: its head, and what it had set aside.
-    fn restore(main: &Path, head: &str, set_aside: bool, touched: &[String]) {
-        let _ = at(main).run(&["merge", "--abort"]);
-        let _ = at(main).run(&["reset", "-q", "--hard", head]);
-        if !touched.is_empty() {
-            let mut clean = vec!["clean", "-fdq", "--"];
-            clean.extend(touched.iter().map(String::as_str));
-            let _ = at(main).run(&clean);
-        }
-        if set_aside {
-            let _ = at(main).run(&["stash", "pop", "-q", "--index"]);
+    /// Your folder, the worktree's branch and its base, for the worktree `worktree`.
+    fn sides(worktree: &Path) -> Result<(PathBuf, String, String), WorktreeError> {
+        let branch = current_branch(worktree).ok_or_else(|| WorktreeError::Failed("The worktree is not on a branch.".to_owned()))?;
+        let main = main_folder(worktree)?;
+        let base = base_of(worktree, &branch).or_else(|| current_branch(&main)).unwrap_or_else(|| "main".to_owned());
+        Ok((main, branch, base))
+    }
+
+    /// Whether `main` can take the work of `worktree` on `base` now.
+    fn check(main: &Path, worktree: &Path, base: &str) -> FolderCheck {
+        match Self::check_folder(main, base) {
+            Err(error) => FolderCheck::Busy(error.to_string()),
+            Ok(()) => FolderCheck::of(&dirty_files(main), &work_files(worktree, base)),
         }
     }
 
-    /// Lands the branch (`merge`) and the work not committed in the worktree on the base, in
-    /// `main`.
+    /// Lands the worktree's work on the base, in `main`: the branch with what was not committed
+    /// committed on it (`Merge`), or everything as uncommitted files (`ChangesOnly`).
     fn land(main: &Path, worktree: &Path, branch: &str, base: &str, choice: MergeChoice) -> Result<(), WorktreeError> {
-        Self::check_folder(main, base)?;
-        let head = at(main).line(&["rev-parse", "HEAD"]).ok_or_else(|| WorktreeError::Failed("Your folder has no commit yet.".to_owned()))?;
-        // What the worktree has that is not committed, and (for "changes only") everything since the base left.
-        let start = if choice == MergeChoice::ChangesOnly { at(worktree).line(&["merge-base", "HEAD", base]).unwrap_or_else(|| "HEAD".to_owned()) } else { "HEAD".to_owned() };
-        let patch = patch_of(worktree, &start)?;
-        let touched: Vec<String> = at(worktree).run(&["diff", "--name-only", &start]).map(|out| out.lines().map(str::to_owned).collect()).unwrap_or_default();
-        let set_aside = uncommitted(main);
-        if set_aside {
-            at(main).run(&["stash", "push", "-q", "--include-untracked", "-m", "jev: set aside for a merge"]).map_err(failed)?;
+        if let Some(stop) = Self::check(main, worktree, base).stop() {
+            return Err(WorktreeError::FolderBusy(stop));
         }
-        let step = || -> Result<(), WorktreeError> {
-            if choice == MergeChoice::Merge && at(main).run(&["merge", "--ff-only", "-q", branch]).is_err() {
-                at(main).run(&["merge", "--no-edit", "-q", branch]).map_err(|_| WorktreeError::Conflict(format!("{branch} and {base} change the same lines. Update from {base} first; nothing was changed.")))?;
+        at(main).line(&["rev-parse", "HEAD"]).ok_or_else(|| WorktreeError::Failed("Your folder has no commit yet.".to_owned()))?;
+        if choice == MergeChoice::ChangesOnly {
+            let start = at(worktree).line(&["merge-base", "HEAD", base]).unwrap_or_else(|| "HEAD".to_owned());
+            let patch = patch_of(worktree, &start)?;
+            if patch.trim().is_empty() {
+                return Ok(());
             }
-            if !patch.trim().is_empty() {
-                run_with_input(main, &["apply", "--3way", "--whitespace=nowarn", "-"], &patch)?;
-                let _ = at(main).run(&["reset", "-q"]);
-            }
-            Ok(())
-        };
-        if let Err(error) = step() {
-            Self::restore(main, &head, set_aside, &touched);
-            return Err(error);
+            let touched = work_files(worktree, base);
+            return run_with_input(main, &["apply", "--3way", "--whitespace=nowarn", "-"], &patch)
+                .map(|()| drop(at(main).run(&["reset", "-q"])))
+                .inspect_err(|_| put_back(main, &touched));
         }
-        if set_aside && at(main).run(&["stash", "pop", "-q", "--index"]).is_err() {
-            Self::restore(main, &head, true, &touched);
-            return Err(WorktreeError::Conflict("The edits set aside in your folder would not go back on top of the merge. Nothing was changed.".to_owned()));
+        let committed = commit_work(worktree, branch)?;
+        let conflict = || WorktreeError::Conflict(format!("{branch} and {base} change the same lines. Update from {base} first; nothing was changed."));
+        if at(main).run(&["merge", "--ff-only", "-q", branch]).is_err() && at(main).run(&["merge", "--no-edit", "-q", branch]).is_err() {
+            let _ = at(main).run(&["merge", "--abort"]);
+            if committed {
+                uncommit_work(worktree);
+            }
+            return Err(conflict());
         }
         Ok(())
     }
@@ -232,6 +306,8 @@ impl Worktrees for GitWorktrees {
             }
         }
         let note = link_dependencies(repo, path);
+        // The rules you allowed in your folder hold in the worktree too.
+        machine_settings::carry(repo, path);
         Ok(Created { path: path.to_owned(), branch: branch.to_owned(), base, sha, note })
     }
 
@@ -246,6 +322,13 @@ impl Worktrees for GitWorktrees {
         (moved > 0).then(|| Behind { moved, file: file.to_owned() })
     }
 
+    fn folder_check(&self, worktree: &Path) -> FolderCheck {
+        match Self::sides(worktree) {
+            Ok((main, _, base)) => Self::check(&main, worktree, &base),
+            Err(error) => FolderCheck::Busy(error.to_string()),
+        }
+    }
+
     fn merge(&self, worktree: &Path, choice: MergeChoice, remove: bool) -> Result<Merged, WorktreeError> {
         let branch = current_branch(worktree).ok_or_else(|| WorktreeError::Failed("The worktree is not on a branch.".to_owned()))?;
         if choice == MergeChoice::PullRequest {
@@ -255,9 +338,10 @@ impl Worktrees for GitWorktrees {
             })?;
             return Ok(Merged::Pushed { url: GitCli.compare_url(worktree) });
         }
-        let main = main_folder(worktree)?;
-        let base = base_of(worktree, &branch).or_else(|| current_branch(&main)).unwrap_or_else(|| "main".to_owned());
+        let (main, branch, base) = Self::sides(worktree)?;
         Self::land(&main, worktree, &branch, &base, choice)?;
+        // The rules allowed in the worktree stay with the repository.
+        machine_settings::carry(worktree, &main);
         if remove {
             unlink_dependencies(worktree);
             at(&main).run(&["worktree", "remove", "--force", &worktree.to_string_lossy()]).map_err(failed)?;
@@ -274,6 +358,10 @@ impl Worktrees for GitWorktrees {
         if !dirty_files(worktree).is_empty() {
             return Err(WorktreeError::Uncommitted);
         }
+        // The rules allowed in the worktree stay with the repository; git would refuse the
+        // folder while their file is in it.
+        machine_settings::carry(worktree, &main);
+        machine_settings::clear(worktree);
         at(&main).run(&["worktree", "remove", &worktree.to_string_lossy()]).map(drop).map_err(failed)
     }
 }
@@ -360,7 +448,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(with.path.join("a.txt")).unwrap_or_default(), "one\ntwo changed\nthree\n");
         assert_eq!(std::fs::read_to_string(with.path.join("new.txt")).unwrap_or_default(), "hello\n");
         // They stay in the folder too.
-        assert!(uncommitted(&s.repo));
+        assert!(!dirty_files(&s.repo).is_empty());
     }
 
     #[test]
@@ -369,14 +457,14 @@ mod tests {
         std::fs::create_dir_all(s.repo.join("node_modules/pkg")).unwrap_or_else(|e| panic!("{e}"));
         let made = s.worktree("feat/deps", false);
         assert!(made.path.join("node_modules/pkg").exists());
-        assert!(!uncommitted(&made.path), "links stay out of git");
+        assert!(dirty_files(&made.path).is_empty(), "links stay out of git");
         GitWorktrees.remove(&made.path).unwrap_or_else(|e| panic!("{e}"));
         assert!(!made.path.exists());
         assert!(s.repo.join("node_modules/pkg").exists(), "your folder's packages stay");
     }
 
     #[test]
-    fn merging_lands_the_commits_and_the_uncommitted_files_and_can_remove_the_worktree() {
+    fn merging_commits_the_uncommitted_files_lands_everything_and_can_remove_the_worktree() {
         let s = Scratch::new();
         let made = s.worktree("feat/toggle", false);
         s.write(&made.path, "a.txt", "one\ntwo\nthree\nfour\n");
@@ -386,8 +474,10 @@ mod tests {
         assert_eq!(done, Merged::Landed { removed: true });
         assert_eq!(std::fs::read_to_string(s.repo.join("a.txt")).unwrap_or_default(), "one\ntwo\nthree\nfour\n");
         assert_eq!(std::fs::read_to_string(s.repo.join("b.txt")).unwrap_or_default(), "later\n");
-        assert!(s.git(&s.repo, &["log", "--oneline"]).contains("add four"));
-        assert!(s.git(&s.repo, &["status", "--porcelain"]).contains("b.txt"), "the file follows as uncommitted");
+        let log = s.git(&s.repo, &["log", "--oneline"]);
+        assert!(log.contains("add four"));
+        assert!(log.contains("Edits not committed yet in feat/toggle"), "the uncommitted file was committed on the branch first: {log}");
+        assert!(s.git(&s.repo, &["status", "--porcelain"]).trim().is_empty());
         assert!(!made.path.exists());
         assert!(GitWorktrees.branch_exists(&s.repo, "feat/toggle"), "the branch stays");
     }
@@ -405,8 +495,92 @@ mod tests {
         assert!(made.path.exists());
     }
 
+    fn stashes(s: &Scratch) -> String {
+        s.git(&s.repo, &["stash", "list"])
+    }
+
     #[test]
-    fn your_edits_in_the_folder_are_set_aside_and_put_back() {
+    fn merging_twice_lands_the_new_edits_and_sets_nothing_aside() {
+        let s = Scratch::new();
+        let made = s.worktree("feat/toggle", false);
+        s.write(&made.path, "a.txt", "one\ntwo\nthree\nfour\n");
+        GitWorktrees.merge(&made.path, MergeChoice::Merge, false).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(GitWorktrees.folder_check(&made.path), FolderCheck::Clear, "the first merge left your folder clean");
+        s.write(&made.path, "a.txt", "one\ntwo\nthree\nfour\nfive\n");
+        GitWorktrees.merge(&made.path, MergeChoice::Merge, false).unwrap_or_else(|e| panic!("second merge: {e}"));
+        assert_eq!(std::fs::read_to_string(s.repo.join("a.txt")).unwrap_or_default(), "one\ntwo\nthree\nfour\nfive\n");
+        assert!(s.git(&s.repo, &["status", "--porcelain"]).trim().is_empty());
+        assert!(stashes(&s).trim().is_empty());
+    }
+
+    #[test]
+    fn your_edits_to_a_file_the_merge_changes_stop_it_and_nothing_moves() {
+        let s = Scratch::new();
+        let made = s.worktree("feat/toggle", false);
+        s.write(&made.path, "a.txt", "one\ntwo\nthree\nfour\n");
+        GitWorktrees.merge(&made.path, MergeChoice::ChangesOnly, false).unwrap_or_else(|e| panic!("{e}"));
+        // Your folder now has those edits uncommitted: bringing them again would clash.
+        assert_eq!(GitWorktrees.folder_check(&made.path), FolderCheck::InTheWay(vec!["a.txt".to_owned()]));
+        let head = s.git(&s.repo, &["rev-parse", "HEAD"]);
+        for choice in [MergeChoice::ChangesOnly, MergeChoice::Merge] {
+            let error = GitWorktrees.merge(&made.path, choice, true).err();
+            assert!(matches!(&error, Some(WorktreeError::FolderBusy(why)) if why.contains("a.txt")), "{error:?}");
+        }
+        assert_eq!(s.git(&s.repo, &["rev-parse", "HEAD"]), head);
+        assert_eq!(std::fs::read_to_string(s.repo.join("a.txt")).unwrap_or_default(), "one\ntwo\nthree\nfour\n");
+        assert!(stashes(&s).trim().is_empty());
+        assert!(made.path.exists());
+        assert!(!dirty_files(&made.path).is_empty(), "the worktree's edits were not committed by the refused merge");
+    }
+
+    #[test]
+    fn a_clash_bringing_the_changes_puts_back_only_the_files_it_touched() {
+        let s = Scratch::new();
+        let made = s.worktree("feat/toggle", false);
+        s.write(&made.path, "a.txt", "one\nTWO\nthree\n");
+        s.write(&made.path, "new.txt", "new\n");
+        s.write(&s.repo, "a.txt", "one\n2\nthree\n");
+        s.commit(&s.repo, "main edit");
+        s.write(&s.repo, "notes.txt", "mine\n");
+        let head = s.git(&s.repo, &["rev-parse", "HEAD"]);
+        let error = GitWorktrees.merge(&made.path, MergeChoice::ChangesOnly, false).err();
+        assert!(matches!(error, Some(WorktreeError::Conflict(_))), "{error:?}");
+        assert_eq!(s.git(&s.repo, &["rev-parse", "HEAD"]), head);
+        assert_eq!(std::fs::read_to_string(s.repo.join("a.txt")).unwrap_or_default(), "one\n2\nthree\n");
+        assert!(!s.repo.join("new.txt").exists());
+        assert_eq!(std::fs::read_to_string(s.repo.join("notes.txt")).unwrap_or_default(), "mine\n", "your other edits stay");
+        assert_eq!(s.git(&s.repo, &["status", "--porcelain"]).trim(), "?? notes.txt");
+    }
+
+    #[test]
+    fn always_allow_rules_go_with_the_session_and_never_land_in_a_merge() {
+        let s = Scratch::new();
+        std::fs::create_dir_all(s.repo.join(".claude")).unwrap_or_else(|e| panic!("{e}"));
+        s.write(&s.repo, ".claude/settings.local.json", r#"{"permissions":{"allow":["Bash(npm test)"]}}"#);
+        let made = s.worktree("feat/toggle", false);
+        assert!(std::fs::read_to_string(made.path.join(".claude/settings.local.json")).unwrap_or_default().contains("Bash(npm test)"), "a new worktree starts with your folder's rules");
+        s.write(&made.path, ".claude/settings.local.json", r#"{"permissions":{"allow":["Bash(npm test)","Bash(npm run lint)"]}}"#);
+        s.write(&made.path, "b.txt", "work\n");
+        assert_eq!(dirty_files(&made.path), vec!["b.txt".to_owned()], "the rules are not work");
+        GitWorktrees.merge(&made.path, MergeChoice::Merge, true).unwrap_or_else(|e| panic!("{e}"));
+        let landed = s.git(&s.repo, &["log", "--name-only", "--format=", "-1"]);
+        assert!(landed.contains("b.txt") && !landed.contains("settings.local.json"), "{landed}");
+        assert!(std::fs::read_to_string(s.repo.join(".claude/settings.local.json")).unwrap_or_default().contains("Bash(npm run lint)"), "the rule allowed in the worktree stays with the repository");
+    }
+
+    #[test]
+    fn a_worktree_holding_only_its_rules_is_removed_and_the_rules_kept() {
+        let s = Scratch::new();
+        let made = s.worktree("feat/toggle", false);
+        std::fs::create_dir_all(made.path.join(".claude")).unwrap_or_else(|e| panic!("{e}"));
+        s.write(&made.path, ".claude/settings.local.json", r#"{"permissions":{"allow":["Bash(make)"]}}"#);
+        assert_eq!(GitWorktrees.remove(&made.path), Ok(()));
+        assert!(!made.path.exists());
+        assert!(std::fs::read_to_string(s.repo.join(".claude/settings.local.json")).unwrap_or_default().contains("Bash(make)"));
+    }
+
+    #[test]
+    fn your_edits_to_other_files_stay_where_they_are() {
         let s = Scratch::new();
         let made = s.worktree("feat/toggle", false);
         s.write(&made.path, "b.txt", "from the worktree\n");

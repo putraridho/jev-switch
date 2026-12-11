@@ -272,7 +272,8 @@ impl WorktreeHome for LiveWorktree {
             Phase::Working { .. } => None,
             _ => return None,
         };
-        let main = changes::infrastructure::git_worktrees::main_of(&self.folder())?;
+        let folder = self.folder();
+        let main = changes::infrastructure::git_worktrees::main_of(&folder)?;
         Some(Merge {
             branch: facts.view.branch.clone(),
             base: facts.view.base.clone(),
@@ -280,7 +281,7 @@ impl WorktreeHome for LiveWorktree {
             commits: facts.commits,
             uncommitted: facts.uncommitted,
             behind,
-            folder_clear: true,
+            ready: GitWorktrees.folder_check(&folder),
             remove_after: true,
             choice: MergeChoice::Merge,
         })
