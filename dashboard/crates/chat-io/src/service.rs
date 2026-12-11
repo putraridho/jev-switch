@@ -11,7 +11,7 @@ use crate::settings::{ChoicesStore, PendingSettings};
 use jev_chat_core::ipc::{
     ChatAttachResult, ChatAttachment, ChatBackgroundSession, ChatDirListing, ChatElicitationReply,
     ChatEvent, ChatHistoryEntry, ChatHistoryPage, ChatMessage, ChatMode, ChatPermissionReply, ChatPin,
-    ChatQueuedMessage, ChatRole, ChatSessionMark, ChatSessionState, ChatToolCall, ChatTurnStatus,
+    ChatQueuedMessage, ChatRole, ChatRouteInfo, ChatSessionMark, ChatSessionState, ChatToolCall, ChatTurnStatus,
 };
 use jev_usage_core::ipc::CommandError;
 use jev_usage_core::port::SourceId;
@@ -144,6 +144,22 @@ impl OpenChat {
                 .find(|m| m.role == ChatRole::User)
                 .map_or_else(|| String::from("New session"), |m| first_line(&m.content))
         });
+        let reply = st.messages.iter().rev().find(|m| m.role == ChatRole::Assistant);
+        let (tools, said) = if st.busy {
+            (st.streaming_tools.clone(), st.streaming_text.clone())
+        } else {
+            reply.map_or_else(Default::default, |m| (m.tool_calls.clone(), m.content.clone()))
+        };
+        let route = st.active_route.clone().or_else(|| {
+            let reply = reply?;
+            Some(ChatRouteInfo {
+                provider: reply.provider?,
+                model: reply.model.clone().unwrap_or_default(),
+                task: String::new(),
+                reason: reply.route_reason.clone().unwrap_or_default(),
+                switched_provider: false,
+            })
+        });
         ChatBackgroundSession {
             chat_id: self.id,
             title,
@@ -151,6 +167,10 @@ impl OpenChat {
             workspace: st.workspace.clone(),
             busy: st.busy,
             waiting: st.pending_permission.is_some() || st.pending_elicitation.is_some(),
+            tools,
+            said,
+            route,
+            pending_permission: st.pending_permission.clone(),
         }
     }
 }

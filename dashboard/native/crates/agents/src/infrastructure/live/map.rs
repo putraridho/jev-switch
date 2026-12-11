@@ -112,23 +112,89 @@ pub fn model_label(id: &str) -> String {
     }
 }
 
+/// The tools that run a shell command.
+const SHELL_TOOLS: [&str; 5] = ["Bash", "Shell", "shell", "exec", "run_shell_command"];
+
+/// What a tool named `name` does: changes files, reads them, or runs something (a shell
+/// command, or a tool this does not know).
+pub fn tool_verb(name: &str) -> Verb {
+    match name {
+        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "apply_patch" | "write_file" | "replace" => Verb::Edit,
+        "Read" | "Grep" | "Glob" | "LS" | "WebFetch" | "WebSearch" | "read_file" | "list_directory" | "search" => Verb::Read,
+        _ => Verb::Run,
+    }
+}
+
 /// A tool call's one-line summary ("Bash cargo test", "Edit src/lib.rs") as a step row.
 pub fn tool_step(summary: &str, result: StepResult) -> Step {
     let summary = summary.trim();
     let (head, rest) = summary.split_once(' ').unwrap_or((summary, ""));
     let rest = rest.trim();
-    let (verb, kind) = match head {
-        "Bash" | "Shell" | "shell" | "exec" | "run_shell_command" => (Verb::Run, Detail::Code),
-        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "apply_patch" | "write_file" | "replace" => (Verb::Edit, Detail::Link),
-        "Read" | "Grep" | "Glob" | "LS" | "WebFetch" | "WebSearch" | "read_file" | "list_directory" | "search" => (Verb::Read, Detail::Code),
-        _ => (Verb::Run, Detail::Code),
-    };
-    let detail = if rest.is_empty() || (verb == Verb::Run && !matches!(head, "Bash" | "Shell" | "shell" | "exec" | "run_shell_command")) {
+    let verb = tool_verb(head);
+    let kind = if verb == Verb::Edit { Detail::Link } else { Detail::Code };
+    let detail = if rest.is_empty() || (verb == Verb::Run && !SHELL_TOOLS.contains(&head)) {
         summary.to_owned()
     } else {
         rest.to_owned()
     };
     Step { verb, detail, kind, lines: None, result }
+}
+
+/// One line of Markdown as plain words: no heading marks, list bullets, emphasis or link
+/// targets. Backticks stay, for [`prose`] to set as literal.
+fn unmark_line(line: &str) -> String {
+    let line = line.trim();
+    let line = line.trim_start_matches('#').trim_start();
+    let line = line.strip_prefix("> ").unwrap_or(line);
+    let line = ["- ", "* ", "+ "].iter().find_map(|bullet| line.strip_prefix(bullet)).unwrap_or(line);
+    let numbered = line.split_once(". ").filter(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+    let line = numbered.map_or(line, |(_, rest)| rest);
+    let mut out = String::with_capacity(line.len());
+    let mut in_code = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '`' => {
+                in_code = !in_code;
+                out.push(c);
+            }
+            '*' | '_' if !in_code => {
+                // Emphasis marks go; a lone underscore inside a word (snake_case) stays.
+                let inside_word = c == '_' && out.chars().last().is_some_and(char::is_alphanumeric) && chars.peek().is_some_and(|n| n.is_alphanumeric());
+                if inside_word {
+                    out.push(c);
+                }
+            }
+            '[' if !in_code => {
+                let rest: String = chars.clone().collect();
+                match rest.split_once("](").and_then(|(label, tail)| tail.split_once(')').map(|(_, after)| (label, after.chars().count()))) {
+                    Some((label, after)) if !label.contains(']') => {
+                        out.push_str(label);
+                        let skip = rest.chars().count() - after;
+                        for _ in 0..skip {
+                            chars.next();
+                        }
+                    }
+                    _ => out.push(c),
+                }
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// Markdown as plain words, a line at a time (see [`unmark_line`]); lines that held only a
+/// rule or a fence go.
+pub fn unmark(text: &str) -> String {
+    text.lines()
+        .filter(|line| {
+            let t = line.trim();
+            !(t.starts_with("```") || (t.len() >= 3 && t.chars().all(|c| matches!(c, '-' | '*' | '_'))))
+        })
+        .map(unmark_line)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Prose with its `backticked` parts set as literal.
@@ -148,8 +214,8 @@ fn last_paragraph(text: &str) -> &str {
 /// The first paragraph of `text` that has words in it, on one line and without the
 /// backticks that mark code (a summary is plain text).
 fn first_paragraph(text: &str) -> String {
-    let para = text.split("\n\n").map(str::trim).find(|p| !p.is_empty()).unwrap_or("");
-    para.split_whitespace().collect::<Vec<_>>().join(" ").replace('`', "")
+    let para = text.split("\n\n").map(str::trim).find(|p| !p.trim_matches(['#', ' ']).is_empty()).unwrap_or("");
+    unmark(para).split_whitespace().collect::<Vec<_>>().join(" ").replace('`', "")
 }
 
 /// The part of `command` that deletes or overwrites something, for the alert colour.
@@ -204,7 +270,9 @@ fn terminal_ask(kind: &AskFactKind) -> Ask {
         AskFactKind::Approval { tool, summary, mode, blocked_path, always } => {
             let command = summary.trim().to_owned();
             let (explanation, policy) = wording::approval_words(tool, blocked_path.as_deref(), terminal_mode(mode));
-            Ask::Approval(Approval { short: cut(&command, 24), destructive: destructive_part(&command), command, explanation, policy, can_always: always.is_some() })
+            let verb = tool_verb(tool);
+            let destructive = (verb == Verb::Run).then(|| destructive_part(&command)).flatten();
+            Ask::Approval(Approval { short: cut(&command, 24), destructive, command, explanation, policy, can_always: always.is_some(), verb })
         }
         AskFactKind::Questions(questions) => {
             let (text, choices) = questions.first().cloned().unwrap_or_default();
@@ -259,7 +327,7 @@ fn worker_turn(steps: &[StepFact], rows: &[Step]) -> Vec<Block> {
                     _ => blocks.push(Block::Steps(vec![row.clone()])),
                 }
             }
-            StepFact::Said(text) if !text.trim().is_empty() => blocks.push(Block::Prose(prose(text.trim()))),
+            StepFact::Said(text) if !text.trim().is_empty() => blocks.push(Block::Prose(prose(unmark(text).trim()))),
             _ => {}
         }
     }
@@ -361,13 +429,15 @@ fn mode_of(mode: ChatMode) -> Mode {
 pub fn approval(prompt: &ChatPermissionPrompt, mode: ChatMode) -> Approval {
     let command = prompt.summary.trim().to_owned();
     let (explanation, policy) = wording::approval_words(&prompt.tool, prompt.blocked_path.as_deref(), mode_of(mode));
+    let verb = tool_verb(&prompt.tool);
     Approval {
         short: cut(&command, 24),
-        destructive: destructive_part(&command),
+        destructive: (verb == Verb::Run).then(|| destructive_part(&command)).flatten(),
         command,
         explanation,
         policy,
         can_always: prompt.can_always,
+        verb,
     }
 }
 
@@ -426,10 +496,17 @@ fn chat_turn(tools: &[ChatToolCall], text: &str, running: bool) -> (Vec<Step>, V
     if !rows.is_empty() {
         blocks.push(Block::Steps(rows.clone()));
     }
-    for para in text.split("\n\n").map(str::trim).filter(|p| !p.is_empty()) {
-        blocks.push(Block::Prose(prose(para)));
+    for para in text.split("\n\n").map(unmark).filter(|p| !p.trim().is_empty()) {
+        blocks.push(Block::Prose(prose(para.trim())));
     }
     (rows, blocks)
+}
+
+/// What a working chat says it is doing: the last line it streamed, else `fallback` (a
+/// status note), else that it works.
+fn latest_line(text: &str, fallback: Option<&str>) -> String {
+    let line = text.lines().rev().find(|l| !l.trim().is_empty()).or(fallback);
+    line.map_or_else(|| wording::WORKING.to_owned(), |l| cut(&unmark_line(l).replace('`', ""), 160))
 }
 
 /// The front chat (the one open in Chat), when anything has happened in it.
@@ -453,10 +530,7 @@ fn front_chat(id: AgentId, st: &ChatSessionState, clocks: &mut ChatClocks, now_m
     };
     let summary = match &state {
         AgentState::WaitingForYou(Ask::Approval(approval)) => approval.explanation.clone(),
-        AgentState::Working => {
-            let line = text.lines().rev().find(|l| !l.trim().is_empty()).or_else(|| st.notes.last().map(String::as_str));
-            line.map_or_else(|| wording::WORKING.to_owned(), |l| cut(&l.replace('`', ""), 160))
-        }
+        AgentState::Working => latest_line(text, st.notes.last().map(String::as_str)),
         _ => cut(&first_paragraph(text), 160),
     };
     let clock = clocks.tick(st.chat_id, st.busy, state.is_waiting(), now_ms);
@@ -489,7 +563,8 @@ fn settled_state(reply: Option<&ChatMessage>) -> AgentState {
     };
     let reason = match reply.status {
         ChatTurnStatus::Answered => {
-            let last = last_paragraph(&reply.content);
+            let last = unmark(last_paragraph(&reply.content)).replace('`', "");
+            let last = last.trim();
             if last.ends_with('?') {
                 let sentence = last.rsplit(['.', '!', '\n']).map(str::trim).find(|s| !s.is_empty()).unwrap_or(last);
                 let changed = reply.changed_files.len();
@@ -513,9 +588,13 @@ fn settled_state(reply: Option<&ChatMessage>) -> AgentState {
     AgentState::Stopped { reason: reason.to_owned() }
 }
 
-/// A chat left behind the front one: the service says only whether it runs and waits.
+/// A chat left behind the front one: its turn's steps and words, the approval it waits on
+/// and who answers it, as the service sums it up.
 fn behind_chat(id: AgentId, chat: &ChatBackgroundSession, mode: ChatMode, pin: &ChatPin, clocks: &mut ChatClocks, now_ms: u64) -> Timed {
-    let state = if chat.waiting {
+    let (rows, turn) = chat_turn(&chat.tools, &chat.said, chat.busy);
+    let state = if let Some(prompt) = &chat.pending_permission {
+        AgentState::WaitingForYou(Ask::Approval(approval(prompt, mode)))
+    } else if chat.waiting {
         AgentState::WaitingForYou(Ask::Approval(Approval {
             command: String::new(),
             short: wording::BEHIND_SHORT.to_owned(),
@@ -523,25 +602,30 @@ fn behind_chat(id: AgentId, chat: &ChatBackgroundSession, mode: ChatMode, pin: &
             explanation: wording::BEHIND_EXPLANATION.to_owned(),
             policy: mode_of(mode).word().to_owned(),
             can_always: false,
+            verb: Verb::Run,
         }))
     } else if chat.busy {
         AgentState::Working
     } else {
         AgentState::Stopped { reason: wording::DONE.to_owned() }
     };
-    let clock = clocks.tick(chat.chat_id, chat.busy, chat.waiting, now_ms);
-    let (provider, model) = pin_route(pin);
+    let summary = match &state {
+        AgentState::WaitingForYou(_) => wording::BEHIND_EXPLANATION.to_owned(),
+        AgentState::Working => latest_line(&chat.said, None),
+        AgentState::Stopped { .. } => cut(&first_paragraph(&chat.said), 160),
+    };
+    let clock = clocks.tick(chat.chat_id, chat.busy, state.is_waiting(), now_ms);
+    let (provider, model) = chat.route.as_ref().map_or_else(|| pin_route(pin), |route| (provider_name(route.provider).to_owned(), model_label(&route.model)));
     Timed {
         agent: Agent {
             title: chat.title.clone(),
             provider,
             model,
             repo: folder_name(&chat.workspace),
-            summary: match &state {
-                AgentState::WaitingForYou(_) => wording::BEHIND_EXPLANATION.to_owned(),
-                AgentState::Working => wording::WORKING.to_owned(),
-                AgentState::Stopped { .. } => String::new(),
-            },
+            step_count: u32::try_from(rows.len()).unwrap_or(u32::MAX),
+            recent: rows.iter().skip(rows.len().saturating_sub(RECENT)).map(|row| Step { kind: Detail::Code, ..row.clone() }).collect(),
+            summary,
+            turn,
             state,
             ..base(id, Origin::Desktop)
         },
@@ -595,6 +679,53 @@ mod tests {
         assert_eq!(read.verb, Verb::Read);
         let other = tool_step("mcp__jev__delegate brief", StepResult::Done);
         assert_eq!((other.verb, other.detail.as_str()), (Verb::Run, "mcp__jev__delegate brief"));
+    }
+
+    #[test]
+    fn a_chat_behind_shows_its_steps_route_and_approval() {
+        let mut st = ChatSessionState::fresh("/w/jev-router".into(), Vec::new(), Default::default());
+        let tool = |summary: &str, ok| ChatToolCall { summary: summary.into(), ok, output_preview: None, edit: None };
+        st.background.push(ChatBackgroundSession {
+            chat_id: 7,
+            title: "Add a todo filter".into(),
+            session_path: None,
+            workspace: "/w/todo-api".into(),
+            busy: true,
+            waiting: true,
+            tools: vec![tool("Read src/todos.js", Some(true)), tool("Grep listTodos", Some(true))],
+            said: "Looking at **listTodos** first.".into(),
+            route: Some(jev_chat_core::ipc::ChatRouteInfo {
+                provider: ProviderKey::Claude,
+                model: "claude-sonnet-4-5".into(),
+                task: String::new(),
+                reason: String::new(),
+                switched_provider: false,
+            }),
+            pending_permission: Some(ChatPermissionPrompt {
+                request_id: "r".into(),
+                tool: "Edit".into(),
+                summary: "src/todos.js".into(),
+                blocked_path: None,
+                can_always: true,
+                always_label: None,
+                edit: None,
+            }),
+        });
+        let mut clocks = ChatClocks::default();
+        let agents = chat_agents(&st, &mut |chat| AgentId(chat), &mut clocks, 1_000);
+        let [behind] = agents.as_slice() else { panic!("{agents:?}") };
+        let agent = &behind.agent;
+        assert_eq!((agent.provider.as_str(), agent.model.as_str(), agent.step_count), ("Claude", "Sonnet 4.5", 2));
+        let AgentState::WaitingForYou(Ask::Approval(approval)) = &agent.state else { panic!("{:?}", agent.state) };
+        assert_eq!((approval.verb, approval.command.as_str()), (Verb::Edit, "src/todos.js"));
+        assert!(agent.turn.iter().any(|block| *block == Block::Prose(vec![Span::text("Looking at listTodos first.")])));
+    }
+
+    #[test]
+    fn markdown_reads_as_plain_words() {
+        assert_eq!(unmark("## Summary\n- **Fixed** the `parse_args` bug\n1. See [the guide](https://x.y/z) now"), "Summary\nFixed the `parse_args` bug\nSee the guide now");
+        assert_eq!(unmark("```js\nlet a_b = 1;\n```\n---\nsnake_case stays, _this_ goes"), "let a_b = 1;\nsnake_case stays, this goes");
+        assert_eq!(first_paragraph("## Done\n\nRest"), "Done");
     }
 
     #[test]

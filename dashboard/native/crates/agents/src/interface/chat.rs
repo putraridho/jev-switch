@@ -15,7 +15,7 @@ use super::screen::AgentsScreen;
 use super::widgets::{state_mark, turn_blocks};
 use crate::application::monitor::{answerable, Monitor};
 use crate::application::ports::Decision;
-use crate::domain::agent::{Agent, AgentState, Approval, Ask, Origin, Question};
+use crate::domain::agent::{Agent, AgentState, Approval, Ask, Origin, Question, Verb};
 use crate::domain::wording;
 use crate::domain::board;
 
@@ -120,8 +120,8 @@ pub fn peek(monitor: &Monitor, agent: &Agent, branch: Option<&changes::domain::b
         AgentState::WaitingForYou(Ask::Question(_)) => {
             format!("Asked {} ago", board::short_elapsed(agent.waiting_secs))
         }
-        AgentState::WaitingForYou(Ask::Approval(_)) => {
-            format!("Wants to run a command · {}", board::short_elapsed(agent.waiting_secs))
+        AgentState::WaitingForYou(Ask::Approval(approval)) => {
+            format!("{} · {}", board::capitalized(approval.verb.wants()), board::short_elapsed(agent.waiting_secs))
         }
         AgentState::Working => format!("Working · {}", board::short_elapsed(agent.elapsed_secs)),
         AgentState::Stopped { .. } if agent.state.is_done() => "Done".to_owned(),
@@ -305,8 +305,12 @@ fn approval_card(agent: &Agent, approval: &Approval, card_focused: bool, t: &Waf
     let deny_first = approval.destructive.is_some();
     let (allow_hint, always_hint, deny_hint) =
         (command::hints(cx, id::ALLOW), command::hints(cx, id::ALLOW_ALWAYS), command::hints(cx, id::DENY));
-    card.child(approval::head(agent.provider.clone(), "wants to run a command", approval.policy.clone(), HEAD, &colors).pb(px(HEAD_EXTRA + 1.0)))
-        .child(approval::command_well(&approval.command, approval.destructive.as_deref(), &colors))
+    card.child(approval::head(agent.provider.clone(), approval.verb.wants(), approval.policy.clone(), HEAD, &colors).pb(px(HEAD_EXTRA + 1.0)))
+        .child(if approval.verb == Verb::Run {
+            approval::command_well(&approval.command, approval.destructive.as_deref(), &colors)
+        } else {
+            approval::well(&colors).child(approval.command.clone())
+        })
         .child(
             div()
                 .text_size(px(12.5))
@@ -326,7 +330,7 @@ fn approval_card(agent: &Agent, approval: &Approval, card_focused: bool, t: &Waf
                 )
                 .when(approval.can_always, |row| {
                     row.child(
-                        act("allow-always", "Always allow this command", always_hint.as_deref(), Action::Ghost)
+                        act("allow-always", approval.verb.always(), always_hint.as_deref(), Action::Ghost)
                             .on_click(decide(Decision::AllowAlways)),
                     )
                 })

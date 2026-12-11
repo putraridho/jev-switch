@@ -45,6 +45,7 @@ use super::notices::{self, queue_list, QueueAction};
 use super::question::{QuestionEvent, QuestionView};
 use super::sessions::{Chrome, FolderChrome, FolderEvent, FolderPickerView, SessionsEvent, SessionsPanel};
 use super::split::{usage_sections, usage_sheet, ChangedFile, Work, PanelSplit, UsageRow, UsageSummary};
+use crate::application::modes::Modes;
 use crate::application::ports::{ChatPorts, Decision, Mode as TurnMode, Preview};
 use crate::domain::attachment::{Bytes, Incoming, Limits};
 use crate::domain::composer::Activity;
@@ -149,7 +150,8 @@ pub struct ChatScreen {
     lifted: bool,
     /// The sessions list sits in a column (wide+): searching focuses it instead of opening it.
     sessions_in_column: bool,
-    turn_mode: TurnMode,
+    /// Each session's permission mode.
+    modes: Modes,
     /// What the Model chip is pinned to; the adapter keeps it between runs.
     pin: Pin,
     /// The Orchestrate switch.
@@ -280,7 +282,7 @@ impl ChatScreen {
             row_gap: 0.0,
             lifted: false,
             sessions_in_column: false,
-            turn_mode: standing.mode,
+            modes: Modes::new(standing.mode),
             pin: standing.pin,
             orchestrate: standing.orchestrate,
             models: None,
@@ -579,7 +581,7 @@ impl ChatScreen {
             }
         }
         if matches!(preview, Preview::Approval | Preview::ApprovalEdit | Preview::ApprovalLong) {
-            self.turn_mode = TurnMode::Ask;
+            self.modes = Modes::new(TurnMode::Ask);
         }
         let opened = frames::open(preview, composer, sessions, window, cx);
         self.preview_card = opened.approval;
@@ -806,7 +808,7 @@ impl ChatScreen {
             Some(chip) if f32::from(size.width) >= 520.0 => models::Chrome::Popover { right: self.layout_in(window).model_popover_right(), bottom: f32::from(size.height) - waffle::unzoomed(f32::from(chip.top())) + 8.0 },
             _ => models::Chrome::Sheet,
         };
-        let (rows, mode, orchestrate, theme) = (self.model_rows(), self.turn_mode, self.orchestrate, self.mode);
+        let (rows, mode, orchestrate, theme) = (self.model_rows(), self.turn_mode(), self.orchestrate, self.mode);
         let menu = cx.new(|cx| ModelMenu::new(rows, mode, orchestrate, chrome, theme, cx));
         cx.subscribe_in(&menu, window, Self::on_models).detach();
         window.focus(&menu.focus_handle(cx), cx);
@@ -826,7 +828,7 @@ impl ChatScreen {
                 self.pin = pin.clone();
             }
             ModelEvent::Mode(mode) => {
-                self.turn_mode = *mode;
+                self.modes.choose(self.transcript.head().id, *mode);
                 if let Some(parts) = &self.parts {
                     parts.composer.update(cx, |composer, cx| composer.set_mode(*mode, cx));
                 }
@@ -882,10 +884,12 @@ impl ChatScreen {
             while next.await {
                 let Ok(fresh) = this.update(cx, |screen, cx| {
                     let (list, today) = (screen.ports.sessions.list(), screen.ports.sessions.today());
+                    let activity = screen.ports.sessions.activity();
                     let open = screen.transcript.head().id;
                     if let Some(parts) = &screen.parts {
                         parts.sessions.update(cx, |panel, cx| {
                             panel.set_sessions(list, today, cx);
+                            panel.set_activity(activity, cx);
                             panel.open(open, cx);
                         });
                     }
@@ -920,6 +924,9 @@ impl ChatScreen {
             // The box keeps what you typed here, and shows what you left in the other one.
             let typed = self.parts.as_ref().map(|parts| parts.composer.read(cx).draft(cx).to_owned());
             let opened = self.transcript.head().id;
+            if before.saved_as(&self.transcript) {
+                self.modes.renamed(shown, opened);
+            }
             let target = self.ports.drafts.load(opened).or_else(|| self.transcript.restored_draft().map(str::to_owned)).unwrap_or_default();
             self.opened_draft = Some(match (self.switching.take(), typed) {
                 // Kept when you left; what you typed since goes with you.
@@ -1087,7 +1094,7 @@ impl ChatScreen {
             ComposerEvent::Send(draft) if self.switch_pending() => self.held_send = Some(draft.clone()),
             ComposerEvent::Send(draft) => self.send_draft(session, draft.clone(), window, cx),
             ComposerEvent::Mode(mode) => {
-                self.turn_mode = *mode;
+                self.modes.choose(session, *mode);
                 self.keys_to_box = true;
             }
             ComposerEvent::Orchestrate(on) => {
@@ -1329,6 +1336,11 @@ impl ChatScreen {
         ProviderKey::ALL.into_iter().find(|key| jev_usage_core::text::provider_name(*key).eq_ignore_ascii_case(name))
     }
 
+    /// The mode the open session runs in.
+    fn turn_mode(&self) -> TurnMode {
+        self.modes.of(self.transcript.head().id)
+    }
+
     fn composer_model(&self, layout: &ChatLayout) -> ComposerModel {
         let activity = match self.busy_key() {
             _ if self.loading => Activity::Starting,
@@ -1337,7 +1349,7 @@ impl ChatScreen {
         };
         ComposerModel {
             activity,
-            mode: self.turn_mode,
+            mode: self.turn_mode(),
             pin: self.pin.clone(),
             orchestrate: self.orchestrate,
             toolbar: layout.toolbar,
@@ -1352,7 +1364,7 @@ impl ChatScreen {
         if let Some(card) = &self.preview_card {
             return Some(card.clone());
         }
-        let mode: SharedString = format!("{} mode", self.turn_mode.label()).into();
+        let mode: SharedString = format!("{} mode", self.turn_mode().label()).into();
         if let Some(waiting) = &self.waiting {
             let provider = self.transcript.busy_provider().map_or("The agent", |name| &**name);
             return Some(ApprovalCard::for_waiting(waiting, provider.to_owned().into(), mode, self.waiting_since?));

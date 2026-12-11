@@ -160,6 +160,7 @@ pub fn design_agents() -> Vec<Agent> {
                 explanation: "Deletes 1 file (184 MB) outside the workspace. Auto mode only allows changes inside lunagraph/, so it asked.".to_owned(),
                 policy: "Auto mode · outside the workspace".to_owned(),
                 can_always: true,
+                verb: Verb::Run,
             })),
             elapsed_secs: 552,
             waiting_secs: 540,

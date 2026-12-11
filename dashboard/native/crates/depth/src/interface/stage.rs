@@ -4,11 +4,15 @@
 //! The stage lives in an `Entity`, so its buffers (the draw list, the shaped labels) are
 //! kept from frame to frame: after the first frames, drawing allocates nothing.
 //!
-//! A scene moves for [`SETTLE`] after it is shown or woken, and for as long as it is busy (a
-//! live turn); then it holds its last frame. A held frame is not drawn again when the window
-//! redraws for something else (typing, a new line of an answer), so a screen that shows a
-//! scene costs nothing while it sits still.
+//! A scene moves for [`INTRO`] after it is first shown, for [`SETTLE`] after it is woken, and
+//! for as long as it is busy (a live turn, at no more than [`BUSY_FPS`]); then it holds its
+//! last frame. A held frame is not drawn again when the window redraws for something else
+//! (typing, a new line of an answer), so a screen that shows a scene costs nothing while it
+//! sits still. Every moving stage in a window asks for its next frame through one shared
+//! timer, so two scenes on screen redraw the window once per frame, not twice.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use gpui::{canvas, App, Bounds, ContentMask, Entity, Hsla, IntoElement, Pixels, Rgba, Styled, Window};
@@ -18,9 +22,46 @@ use crate::domain::draw::DrawList;
 use crate::domain::light::Light;
 use crate::interface::painter::Painter;
 
-/// How long a scene keeps moving after it was shown or woken ([`Stage::wake`]), unless it is
-/// busy: long enough for the intro to settle and to see it turn.
-pub const SETTLE: Duration = Duration::from_secs(8);
+/// How long a scene keeps moving after it is first shown: long enough for its intro.
+pub const INTRO: Duration = Duration::from_secs(6);
+
+/// How long a scene keeps moving after it was woken ([`Stage::wake`]), unless it is busy:
+/// long enough to ease into what changed, short enough that a finished turn goes quiet.
+pub const SETTLE: Duration = Duration::from_millis(1500);
+
+/// The most frames a second a scene draws while only its being busy keeps it moving: each
+/// frame redraws the whole window, which a streaming answer is redrawing too.
+pub const BUSY_FPS: u32 = 15;
+
+thread_local! {
+    /// When each window's next shared frame is due, while a timer waits for it.
+    static NEXT_FRAME: RefCell<HashMap<gpui::WindowId, Instant>> = RefCell::new(HashMap::new());
+}
+
+/// Whether to start a timer for a frame at `due` in `window`: not when one already waits for
+/// a frame at or before it.
+fn claim_frame(window: gpui::WindowId, due: Instant) -> bool {
+    NEXT_FRAME.with(|next| {
+        let mut next = next.borrow_mut();
+        match next.get(&window) {
+            Some(at) if *at <= due => false,
+            _ => {
+                next.insert(window, due);
+                true
+            }
+        }
+    })
+}
+
+/// The shared frame of `window` came: the next one is free to claim.
+fn frame_came(window: gpui::WindowId, due: Instant) {
+    NEXT_FRAME.with(|next| {
+        let mut next = next.borrow_mut();
+        if next.get(&window) == Some(&due) {
+            next.remove(&window);
+        }
+    });
+}
 
 /// The longest step the clock takes between two frames, so a scene woken after a long hold
 /// carries on where it stopped instead of jumping.
@@ -56,8 +97,6 @@ pub struct Stage<S: Scene> {
     /// The shortest time between two frames, when the scene should not run at the display's
     /// rate (a slow turn needs 30 a second, not 120).
     interval: Option<Duration>,
-    /// Whether a timer is already waiting to ask for the next frame.
-    waiting: bool,
     /// Until when the scene moves without being busy; `None` before its first frame.
     awake_until: Option<Instant>,
     /// Scene seconds so far: only moving frames advance it.
@@ -87,7 +126,6 @@ impl<S: Scene> Stage<S> {
             sums: (Duration::ZERO, Duration::ZERO, Duration::ZERO),
             stats: std::env::var_os("FLASHBOARD_DEPTH_STATS").is_some(),
             interval: None,
-            waiting: false,
             awake_until: None,
             clock: 0.0,
             drawn: None,
@@ -138,7 +176,22 @@ impl<S: Scene> Stage<S> {
 
     /// Whether the scene still moves at `now`: busy, or woken less than [`SETTLE`] ago.
     fn awake(&self, now: Instant) -> bool {
-        self.scene.busy() || self.awake_until.is_none_or(|until| now < until)
+        self.scene.busy() || self.woken(now)
+    }
+
+    /// Whether it was shown or woken recently enough to move without being busy.
+    fn woken(&self, now: Instant) -> bool {
+        self.awake_until.is_none_or(|until| now < until)
+    }
+
+    /// The time to wait before the next frame at `now`: the stage's own limit, and no less
+    /// than [`BUSY_FPS`] allows while only being busy keeps the scene moving.
+    fn frame_wait(&self, now: Instant) -> Option<Duration> {
+        let busy_only = (!self.woken(now)).then(|| Duration::from_secs_f32(1.0 / BUSY_FPS as f32));
+        match (self.interval, busy_only) {
+            (Some(own), Some(busy)) => Some(own.max(busy)),
+            (own, busy) => own.or(busy),
+        }
     }
 
     /// Shows the one still frame even when the app does not reduce motion (a still look).
@@ -155,7 +208,7 @@ impl<S: Scene> Stage<S> {
         let started = Instant::now();
         let now = started;
         self.born.get_or_insert(now);
-        self.awake_until.get_or_insert(now + SETTLE);
+        self.awake_until.get_or_insert(now + INTRO);
         let moving = !still && self.awake(now);
         if !moving && !self.dirty && self.drawn == Some((bounds, still)) {
             // A held frame: the list already holds it.
@@ -222,28 +275,27 @@ pub fn view<S: Scene>(stage: &Entity<Stage<S>>) -> impl IntoElement {
             });
         },
         move |bounds, (), window, cx| {
+            let now = Instant::now();
             let (moving, wait) = b.update(cx, |stage, cx| {
                 stage.paint(bounds, window, cx);
-                let wait = stage.interval.filter(|_| !stage.waiting);
-                stage.waiting |= wait.is_some();
-                (stage.scene.moving() && !stage.force_still && stage.awake(Instant::now()), wait)
+                (stage.scene.moving() && !stage.force_still && stage.awake(now), stage.frame_wait(now))
             });
             if !moving || cx.reduce_motion() {
-                b.update(cx, |stage, _| stage.waiting = false);
                 return;
             }
-            match wait {
-                None if b.read(cx).interval.is_some() => {}
-                None => window.request_animation_frame(),
-                Some(interval) => {
-                    let (handle, stage) = (window.window_handle(), b.downgrade());
-                    cx.spawn(async move |cx| {
-                        cx.background_executor().timer(interval).await;
-                        stage.update(cx, |stage, _| stage.waiting = false).ok();
-                        handle.update(cx, |_, window, _| window.refresh()).ok();
-                    })
-                    .detach();
-                }
+            let Some(wait) = wait else {
+                window.request_animation_frame();
+                return;
+            };
+            let handle = window.window_handle();
+            let (id, due) = (handle.window_id(), now + wait);
+            if claim_frame(id, due) {
+                cx.spawn(async move |cx| {
+                    cx.background_executor().timer(wait).await;
+                    frame_came(id, due);
+                    handle.update(cx, |_, window, _| window.refresh()).ok();
+                })
+                .detach();
             }
         },
     )
@@ -277,6 +329,28 @@ mod tests {
         s.wake();
         assert!(s.awake(now + SETTLE / 2));
         assert!(!s.awake(now + SETTLE + Duration::from_secs(1)), "an idle screen costs nothing");
+    }
+
+    #[test]
+    fn a_busy_scene_that_has_settled_draws_fewer_frames() {
+        let mut s = stage(true);
+        let now = Instant::now();
+        s.wake();
+        assert_eq!(s.frame_wait(now), Some(Duration::from_secs_f32(1.0 / 30.0)), "just woken: its own rate");
+        let later = now + SETTLE + Duration::from_millis(1);
+        assert_eq!(s.frame_wait(later), Some(Duration::from_secs_f32(1.0 / BUSY_FPS as f32)), "busy only: the busy rate");
+    }
+
+    #[test]
+    fn stages_in_one_window_share_one_frame_timer() {
+        let window = gpui::WindowId::from(7u64);
+        let now = Instant::now();
+        let soon = now + Duration::from_millis(33);
+        assert!(claim_frame(window, soon), "the first stage starts the timer");
+        assert!(!claim_frame(window, soon + Duration::from_millis(30)), "a later frame rides on it");
+        assert!(claim_frame(window, now + Duration::from_millis(10)), "an earlier one gets its own");
+        frame_came(window, now + Duration::from_millis(10));
+        assert!(claim_frame(window, soon), "once it came, the next can be claimed");
     }
 
     #[test]
