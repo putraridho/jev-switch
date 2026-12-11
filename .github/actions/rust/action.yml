@@ -4,6 +4,9 @@ inputs:
   key:
     description: Tells apart the caches of jobs in one matrix
     default: ""
+  workspaces:
+    description: The Cargo workspaces whose target folders the cache keeps (Swatinem/rust-cache's `workspaces`)
+    default: ". -> target"
 runs:
   using: composite
   steps:
@@ -11,10 +14,15 @@ runs:
       with:
         toolchain: 1.95.0
         components: clippy
-    # Each job keeps its own cache, saved only when it missed.
+    # Each job keeps its own cache, saved only when it missed and only by a push (main, or a
+    # branch other pull requests are stacked on). A pull request reads its base branch's caches
+    # but never another pull request's, so saving there only crowded the repository's 10 GB out
+    # of the caches every pull request does read.
     - uses: Swatinem/rust-cache@v2
       with:
         key: ${{ inputs.key }}
+        workspaces: ${{ inputs.workspaces }}
+        save-if: ${{ github.event_name == 'push' }}
     # mold links several times faster than the default linker.
     - uses: rui314/setup-mold@v1
     # scripts/check.sh runs the tests with nextest when it is installed: every test binary at once.
