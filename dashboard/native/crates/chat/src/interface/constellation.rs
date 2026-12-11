@@ -188,14 +188,17 @@ impl TurnScene {
         Self { shape, dark, geo, hover: None, depths: Vec::with_capacity(64), order: Vec::with_capacity(64) }
     }
 
-    /// Shows `shape` (rebuilding only when it changed) in a dark or light theme.
-    pub fn set(&mut self, shape: &TurnShape, dark: bool) {
-        if *shape != self.shape || dark != self.dark {
+    /// Shows `shape` (rebuilding only when it changed) in a dark or light theme; true when it
+    /// changed.
+    pub fn set(&mut self, shape: &TurnShape, dark: bool) -> bool {
+        let changed = *shape != self.shape || dark != self.dark;
+        if changed {
             self.geo = Geometry::build(shape);
             self.shape = shape.clone();
             self.dark = dark;
             self.hover = None;
         }
+        changed
     }
 
     /// Marks mark `index` (in order, oldest first) as hovered, or none.
@@ -223,6 +226,10 @@ impl TurnScene {
 }
 
 impl Scene for TurnScene {
+    fn busy(&self) -> bool {
+        self.shape.live
+    }
+
     fn draw(&mut self, frame: Frame, measure: &mut dyn Measure, out: &mut DrawList) {
         let (w, h, t) = (frame.width, frame.height, frame.t);
         if w < 1.0 || h < 1.0 || self.geo.stars.is_empty() {
@@ -360,7 +367,9 @@ pub fn scene(stage: &Entity<TurnStage>, shape: &TurnShape, t: &Waffle, cx: &mut 
     let dark = t.mode == Mode::Dark;
     let (pal, ground) = (palette(t), t.desk);
     stage.update(cx, |s, _| {
-        s.scene_mut().set(shape, dark);
+        if s.scene_mut().set(shape, dark) {
+            s.wake();
+        }
         s.set_palette(pal, ground);
     });
     div().size_full().child(stage::view(stage)).into_any_element()

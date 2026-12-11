@@ -100,9 +100,12 @@ impl Backdrop {
     }
 
     /// Follows the busiest plan and the theme.
-    pub fn set(&mut self, heat: f32, dark: bool) {
-        self.heat = heat.clamp(0.0, 1.0);
+    pub fn set(&mut self, heat: f32, dark: bool) -> bool {
+        let heat = heat.clamp(0.0, 1.0);
+        let changed = heat != self.heat || dark != self.dark;
+        self.heat = heat;
         self.dark = dark;
+        changed
     }
 }
 
@@ -179,7 +182,9 @@ pub fn backdrop(snapshot: Option<&Snapshot>, t: &Waffle, window: &mut Window, cx
     };
     let (pal, ground) = (palette(t), t.paper);
     stage.update(cx, |s, _| {
-        s.scene_mut().set(heat, dark);
+        if s.scene_mut().set(heat, dark) {
+            s.wake();
+        }
         s.set_palette(pal, ground);
     });
     div().absolute().top_0().left_0().right_0().h(px(HEIGHT)).child(stage::view(&stage)).into_any_element()

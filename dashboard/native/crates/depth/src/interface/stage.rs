@@ -3,6 +3,11 @@
 //!
 //! The stage lives in an `Entity`, so its buffers (the draw list, the shaped labels) are
 //! kept from frame to frame: after the first frames, drawing allocates nothing.
+//!
+//! A scene moves for [`SETTLE`] after it is shown or woken, and for as long as it is busy (a
+//! live turn); then it holds its last frame. A held frame is not drawn again when the window
+//! redraws for something else (typing, a new line of an answer), so a screen that shows a
+//! scene costs nothing while it sits still.
 
 use std::time::{Duration, Instant};
 
@@ -12,6 +17,14 @@ use crate::application::{Frame, Scene};
 use crate::domain::draw::DrawList;
 use crate::domain::light::Light;
 use crate::interface::painter::Painter;
+
+/// How long a scene keeps moving after it was shown or woken ([`Stage::wake`]), unless it is
+/// busy: long enough for the intro to settle and to see it turn.
+pub const SETTLE: Duration = Duration::from_secs(8);
+
+/// The longest step the clock takes between two frames, so a scene woken after a long hold
+/// carries on where it stopped instead of jumping.
+const MAX_STEP: f32 = 0.1;
 
 /// Frame times, averaged, for the stats line (`FLASHBOARD_DEPTH_STATS=1`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -45,6 +58,14 @@ pub struct Stage<S: Scene> {
     interval: Option<Duration>,
     /// Whether a timer is already waiting to ask for the next frame.
     waiting: bool,
+    /// Until when the scene moves without being busy; `None` before its first frame.
+    awake_until: Option<Instant>,
+    /// Scene seconds so far: only moving frames advance it.
+    clock: f32,
+    /// The bounds and stillness the draw list was last filled for.
+    drawn: Option<(Bounds<Pixels>, bool)>,
+    /// Whether something the drawing depends on changed since the list was filled.
+    dirty: bool,
 }
 
 impl<S: Scene> Stage<S> {
@@ -67,6 +88,10 @@ impl<S: Scene> Stage<S> {
             stats: std::env::var_os("FLASHBOARD_DEPTH_STATS").is_some(),
             interval: None,
             waiting: false,
+            awake_until: None,
+            clock: 0.0,
+            drawn: None,
+            dirty: true,
         }
     }
 
@@ -96,8 +121,24 @@ impl<S: Scene> Stage<S> {
 
     /// Changes the palette and the ground (a theme change).
     pub fn set_palette(&mut self, palette: Vec<Hsla>, ground: Hsla) {
-        self.painter.set_palette(palette);
-        self.ground = rgb(ground);
+        let ground = rgb(ground);
+        if self.painter.palette() != palette.as_slice() || self.ground != ground {
+            self.painter.set_palette(palette);
+            self.ground = ground;
+            self.dirty = true;
+        }
+    }
+
+    /// Moves the scene again for [`SETTLE`] (what it shows changed, or the person reached for
+    /// it), from where it stopped.
+    pub fn wake(&mut self) {
+        self.awake_until = Some(Instant::now() + SETTLE);
+        self.dirty = true;
+    }
+
+    /// Whether the scene still moves at `now`: busy, or woken less than [`SETTLE`] ago.
+    fn awake(&self, now: Instant) -> bool {
+        self.scene.busy() || self.awake_until.is_none_or(|until| now < until)
     }
 
     /// Shows the one still frame even when the app does not reduce motion (a still look).
@@ -113,14 +154,26 @@ impl<S: Scene> Stage<S> {
     fn draw(&mut self, bounds: Bounds<Pixels>, still: bool, window: &Window) {
         let started = Instant::now();
         let now = started;
-        let born = *self.born.get_or_insert(now);
+        self.born.get_or_insert(now);
+        self.awake_until.get_or_insert(now + SETTLE);
+        let moving = !still && self.awake(now);
+        if !moving && !self.dirty && self.drawn == Some((bounds, still)) {
+            // A held frame: the list already holds it.
+            self.last = Some(now);
+            return;
+        }
         let (t, dt) = if still {
             (self.still_at, 0.0)
+        } else if moving {
+            let dt = self.last.map_or(0.0, |last| now.duration_since(last).as_secs_f32().min(MAX_STEP));
+            self.clock += dt;
+            (self.clock, dt)
         } else {
-            let dt = self.last.map_or(0.0, |last| now.duration_since(last).as_secs_f32());
-            (now.duration_since(born).as_secs_f32(), dt)
+            (self.clock, 0.0)
         };
         self.last = Some(now);
+        self.drawn = Some((bounds, still));
+        self.dirty = false;
         let frame = Frame { width: waffle::unzoomed(f32::from(bounds.size.width)), height: waffle::unzoomed(f32::from(bounds.size.height)), t, dt, still };
         self.list.clear();
         {
@@ -173,7 +226,7 @@ pub fn view<S: Scene>(stage: &Entity<Stage<S>>) -> impl IntoElement {
                 stage.paint(bounds, window, cx);
                 let wait = stage.interval.filter(|_| !stage.waiting);
                 stage.waiting |= wait.is_some();
-                (stage.scene.moving() && !stage.force_still, wait)
+                (stage.scene.moving() && !stage.force_still && stage.awake(Instant::now()), wait)
             });
             if !moving || cx.reduce_motion() {
                 b.update(cx, |stage, _| stage.waiting = false);
@@ -195,4 +248,47 @@ pub fn view<S: Scene>(stage: &Entity<Stage<S>>) -> impl IntoElement {
         },
     )
     .size_full()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::Measure;
+
+    struct Spinning(bool);
+
+    impl Scene for Spinning {
+        fn draw(&mut self, _: Frame, _: &mut dyn Measure, _: &mut DrawList) {}
+
+        fn busy(&self) -> bool {
+            self.0
+        }
+    }
+
+    fn stage(busy: bool) -> Stage<Spinning> {
+        Stage::new(Spinning(busy), Vec::new(), gpui::black(), 6.0).at_most(30)
+    }
+
+    #[test]
+    fn a_scene_stops_asking_for_frames_once_it_has_settled() {
+        let mut s = stage(false);
+        let now = Instant::now();
+        assert!(s.awake(now), "a scene not yet drawn moves");
+        s.wake();
+        assert!(s.awake(now + SETTLE / 2));
+        assert!(!s.awake(now + SETTLE + Duration::from_secs(1)), "an idle screen costs nothing");
+    }
+
+    #[test]
+    fn a_busy_scene_keeps_moving_and_a_woken_one_moves_again() {
+        let mut busy = stage(true);
+        busy.wake();
+        assert!(busy.awake(Instant::now() + SETTLE * 10), "a live turn keeps its scene moving");
+        let mut s = stage(false);
+        s.awake_until = Some(Instant::now());
+        assert!(!s.awake(Instant::now() + Duration::from_millis(1)));
+        s.wake();
+        assert!(s.awake(Instant::now()), "a change or a drag wakes it");
+        assert!(s.dirty, "and the held frame is drawn again");
+    }
 }
