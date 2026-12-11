@@ -25,10 +25,10 @@ struct Viewer {
 }
 
 impl Render for Viewer {
-    fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let view = match &self.scene {
-            Scene::Routing(stage) => stage::view(stage).into_any_element(),
-            Scene::Turn(stage) => stage::view(stage).into_any_element(),
+            Scene::Routing(stage) => stage::view(stage, cx),
+            Scene::Turn(stage) => stage::view(stage, cx),
         };
         div().size_full().bg(self.t.desk).child(view)
     }

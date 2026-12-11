@@ -187,7 +187,7 @@ pub fn backdrop(snapshot: Option<&Snapshot>, t: &Waffle, window: &mut Window, cx
         }
         s.set_palette(pal, ground);
     });
-    div().absolute().top_0().left_0().right_0().h(px(HEIGHT)).child(stage::view(&stage)).into_any_element()
+    div().absolute().top_0().left_0().right_0().h(px(HEIGHT)).child(stage::view(&stage, cx)).into_any_element()
 }
 
 #[cfg(test)]
