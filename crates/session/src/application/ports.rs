@@ -39,6 +39,9 @@ pub trait SessionStore: Send + Sync {
     fn list_sessions(&self, state_dir: &Path, project_dir: &Path, now_ms: u64, current: Option<&Path>) -> Vec<SessionEntry>;
     /// Load one session of the project.
     fn load_path(&self, project_dir: &Path, path: &Path) -> Result<SavedSession, ResumeError>;
+    /// Load the session under `path` whichever project it was saved in: one whose folder is
+    /// gone (its worktree was removed) and that carries on in another.
+    fn load_moved(&self, path: &Path) -> Result<SavedSession, ResumeError>;
     /// Every saved session of every project, newest first: `(key, session, size)`.
     fn scan_all(&self, state_dir: &Path) -> Vec<(PathBuf, SavedSession, u64)>;
     /// Delete the session under `key`; true when there was one.

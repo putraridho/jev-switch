@@ -134,12 +134,18 @@ pub fn list_sessions(state_dir: &Path, project_dir: &Path, _now_ms: u64, current
 /// Load one session of the project, as chosen from [`list_sessions`]. One that is not for
 /// `project_dir` is [`ResumeError::NotFound`].
 pub fn load_path(project_dir: &Path, path: &Path) -> Result<SavedSession, ResumeError> {
+    let saved = load_moved(path)?;
+    if saved.project != project_key(project_dir) {
+        return Err(ResumeError::NotFound);
+    }
+    Ok(saved)
+}
+
+/// The session stored under `path`, whichever project it was saved in.
+pub fn load_moved(path: &Path) -> Result<SavedSession, ResumeError> {
     let state = session_db::state_of_key(path).ok_or(ResumeError::NotFound)?;
     let db = session_db::open(&state).map_err(|e| db_error(&e))?;
     let row = session_db::get(&db, path).map_err(|e| db_error(&e))?.ok_or(ResumeError::NotFound)?;
-    if row.saved.project != project_key(project_dir) {
-        return Err(ResumeError::NotFound);
-    }
     Ok(row.saved)
 }
 
@@ -243,6 +249,9 @@ impl SessionStore for DbSessions {
     fn load_path(&self, project_dir: &Path, path: &Path) -> Result<SavedSession, ResumeError> {
         load_path(project_dir, path)
     }
+    fn load_moved(&self, path: &Path) -> Result<SavedSession, ResumeError> {
+        load_moved(path)
+    }
     fn scan_all(&self, state_dir: &Path) -> Vec<(PathBuf, SavedSession, u64)> {
         scan_all(state_dir)
     }
@@ -278,6 +287,7 @@ mod tests {
             reply: reply.into(),
             tools: tools.iter().map(|t| t.to_string()).collect(),
             ok,
+            shown: Default::default(),
         }
     }
 

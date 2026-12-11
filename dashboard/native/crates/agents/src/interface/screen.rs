@@ -198,19 +198,22 @@ impl AgentsScreen {
         }
     }
 
-    /// One look at the source: reload and repaint when its generation moved, else repaint on
-    /// every second poll while any agent works.
+    /// One look at the source: reload and repaint when its generation moved, else, on every
+    /// second poll while any agent works or waits, read the agents again so their clocks move
+    /// (a source measures elapsed time when it is read).
     fn poll(&mut self, cx: &mut Context<Self>) {
         let generation = self.source.generation();
+        let counts = self.monitor.counts();
         if generation != self.seen {
             self.seen = generation;
             self.quiet_polls = 0;
             self.monitor.reload(self.source.as_ref());
             cx.notify();
-        } else if self.monitor.counts().working > 0 {
+        } else if counts.working + counts.waiting > 0 {
             self.quiet_polls += 1;
             if self.quiet_polls >= POLLS_PER_REPAINT {
                 self.quiet_polls = 0;
+                self.monitor.reload(self.source.as_ref());
                 cx.notify();
             }
         }
@@ -317,7 +320,14 @@ impl AgentsScreen {
                 self.settled = Some((id, Instant::now()));
                 window.focus(&self.reply, cx);
             }
-            Some((id, ..)) => self.settled = Some((id, Instant::now())),
+            Some((id, ..)) => {
+                // Nothing to answer: the screen takes the keys, so Escape closes the peek
+                // even when it was opened with the mouse.
+                self.settled = Some((id, Instant::now()));
+                if !self.focus.contains_focused(window, cx) {
+                    window.focus(&self.focus, cx);
+                }
+            }
             None => {
                 self.settled = None;
                 if self.reply.contains_focused(window, cx) || self.card.contains_focused(window, cx) {
@@ -381,7 +391,9 @@ impl Render for AgentsScreen {
                     .min_h_0()
                     .overflow_hidden()
                     .children((!self.rail_hidden).then(|| rail::rail(&self.monitor, &t, cx)))
-                    .child(chat::current_chat(&self.monitor, &t))
+                    // The peek of the chat open here is that chat: it takes the middle
+                    // column's room rather than showing the same turn twice.
+                    .when(!self.monitor.peeking_current(), |row| row.child(chat::current_chat(&self.monitor, &t)))
                     .children(peek)
             }
         };

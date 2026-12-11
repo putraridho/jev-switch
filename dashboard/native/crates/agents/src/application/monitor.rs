@@ -120,6 +120,11 @@ impl Monitor {
             .or_else(|| self.agents.iter().find(|agent| agent.here))
     }
 
+    /// Whether the peek shows the chat open in the middle column.
+    pub fn peeking_current(&self) -> bool {
+        matches!((self.peeked(), self.current()), (Some(peeked), Some(current)) if peeked.id == current.id)
+    }
+
     /// "Open as main" (`Ctrl ↵`): the peeked agent becomes the current chat and the peek
     /// closes.
     pub fn open_as_main(&mut self) {
@@ -393,6 +398,18 @@ mod tests {
     fn monitor() -> (Monitor, DesignFixture) {
         let fixture = DesignFixture::new();
         (Monitor::new(fixture.agents()), fixture)
+    }
+
+    #[test]
+    fn peeking_the_chat_open_here_is_peeking_the_current_one() {
+        let (mut monitor, _) = monitor();
+        let here = monitor.current().map(|a| a.id).expect("the fixture has a chat open here");
+        monitor.open(FIX_FULLSCREEN);
+        assert_eq!(monitor.peeking_current(), FIX_FULLSCREEN == here);
+        monitor.open(here);
+        assert!(monitor.peeking_current());
+        monitor.close_peek();
+        assert!(!monitor.peeking_current());
     }
 
     #[test]

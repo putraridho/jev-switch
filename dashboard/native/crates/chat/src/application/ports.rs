@@ -17,7 +17,7 @@ use crate::domain::permission::Waiting;
 use crate::domain::pick::{Catalog, Pin};
 use crate::domain::question::{Question, Refusal, Reply as QuestionReply};
 use crate::domain::room::{Footprint, ProviderRoom};
-use crate::domain::sessions::{Day, FolderLister, RowAction, Session};
+use crate::domain::sessions::{Activity, Day, FolderLister, RowAction, Session};
 use crate::domain::transcript::{SessionId, Text, Transcript};
 
 /// A future that resolves when something changed: `true`, or `false` once nothing more will
@@ -74,6 +74,22 @@ impl Mode {
             Self::Edit => "Edit",
             Self::Plan => "Plan",
             Self::Auto => "Auto",
+        }
+    }
+
+    /// The mode after it, in the composer's order, back to Ask after Auto (Shift Tab).
+    pub fn next(self) -> Self {
+        let at = Self::ALL.iter().position(|mode| *mode == self).unwrap_or(0);
+        Self::ALL[(at + 1) % Self::ALL.len()]
+    }
+
+    /// What it lets a turn do, on hover.
+    pub fn tip(self) -> &'static str {
+        match self {
+            Self::Ask => "Ask: every edit and command asks you first",
+            Self::Edit => "Edit: edits apply, commands ask you first",
+            Self::Plan => "Plan: reads and plans, changes nothing until you approve the plan",
+            Self::Auto => "Auto: edits apply and commands run without asking",
         }
     }
 
@@ -156,6 +172,11 @@ pub trait Sessions {
 
     /// Today, in the list's days (for its Today / Yesterday groups).
     fn today(&self) -> Day;
+
+    /// What each open session is doing now (a session not listed here sits still).
+    fn activity(&self) -> Vec<(SessionId, Activity)> {
+        Vec::new()
+    }
 
     /// Opens `session`: the feed now follows it.
     fn open(&self, session: SessionId);

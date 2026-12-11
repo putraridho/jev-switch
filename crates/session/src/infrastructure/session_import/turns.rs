@@ -17,7 +17,7 @@ impl TurnBuilder {
 
     pub(super) fn prompt(&mut self, text: &str) {
         self.close();
-        self.open = Some(TurnRecord { prompt: text.trim().to_string(), provider: self.provider, model: String::new(), reply: String::new(), tools: Vec::new(), ok: true });
+        self.open = Some(TurnRecord { prompt: text.trim().to_string(), provider: self.provider, model: String::new(), reply: String::new(), tools: Vec::new(), ok: true, shown: Default::default() });
     }
 
     pub(super) fn answer(&mut self, text: &str, model: Option<&str>) {

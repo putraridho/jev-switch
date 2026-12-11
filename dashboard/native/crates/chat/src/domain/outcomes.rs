@@ -287,6 +287,20 @@ pub struct Stopped {
     pub lines: (u32, u32),
 }
 
+/// What "Continue from here" sends, as its own message in the same session: the model reads
+/// its partial reply in the transcript and carries on from it.
+pub const CONTINUE: &str = "Continue from where you stopped.";
+
+/// The message a button under a turn sends, given what the turn asked: Retry sends it again,
+/// "Continue from here" asks for the rest. `None` for a button that sends nothing.
+pub fn sends(act: Act, ask: &str) -> Option<String> {
+    match act {
+        Act::Retry | Act::RetryOn(_) => Some(ask.to_owned()),
+        Act::Continue => Some(CONTINUE.to_owned()),
+        Act::CopyDetails | Act::UndoEdits | Act::SendAtReset | Act::TryNow | Act::SetUp(_) | Act::OpenUsage => None,
+    }
+}
+
 /// What a stopped turn says.
 pub fn stopped(turn: &Stopped) -> StatusLine {
     let reply = if turn.partial { "The partial reply is kept." } else { "Nothing was written yet." };
@@ -347,6 +361,24 @@ pub struct Banner {
     pub text: String,
     /// The one button, if any.
     pub action: Option<Action>,
+}
+
+/// What the last action on a session came to (a merge's result, what went wrong), kept with
+/// the session it was for: another session never shows it, also when the answer came after
+/// the person moved to that one.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct SessionBanner(Option<(super::sessions::SessionId, Banner)>);
+
+impl SessionBanner {
+    /// Says `banner` in `session`, or says nothing there any more with `None`.
+    pub fn set(&mut self, session: super::sessions::SessionId, banner: Option<Banner>) {
+        self.0 = banner.map(|banner| (session, banner));
+    }
+
+    /// The banner `session` shows.
+    pub fn of(&self, session: super::sessions::SessionId) -> Option<&Banner> {
+        self.0.as_ref().filter(|(said, _)| *said == session).map(|(_, banner)| banner)
+    }
 }
 
 /// The banner while a provider is at its limit: "Claude is at its limit until 4:10 PM. Auto
@@ -570,6 +602,18 @@ mod tests {
     use jev_usage_core::ipc::HourCycle;
     use jev_usage_core::time::UnixMillis;
 
+    #[test]
+    fn a_session_banner_shows_only_in_the_session_it_was_for() {
+        use super::super::sessions::SessionId;
+        let mut said = SessionBanner::default();
+        let merged = Banner { mark: "✓", tone: Tone::Quiet, text: "Merged feat/x into main.".into(), action: None };
+        said.set(SessionId(1), Some(merged.clone()));
+        assert_eq!(said.of(SessionId(1)), Some(&merged));
+        assert_eq!(said.of(SessionId(2)), None, "another session, or a new one, does not show it");
+        said.set(SessionId(2), None);
+        assert_eq!(said.of(SessionId(1)), None, "an action elsewhere replaces it");
+    }
+
     fn clock() -> Clock<'static> {
         Clock { now: UnixMillis(NOW_MS), local: &Jakarta, hour: HourCycle::H12 }
     }
@@ -591,6 +635,8 @@ mod tests {
         let labels: Vec<&str> = line.actions.iter().map(|a| a.label.as_str()).collect();
         assert_eq!(labels, ["Retry", "Retry on Codex", "Copy details"]);
         assert_eq!(line.actions[1].act, Act::RetryOn(ProviderKey::Codex));
+        assert_eq!(sends(line.actions[1].act, "fix the header").as_deref(), Some("fix the header"), "Retry sends the message again");
+        assert_eq!(sends(line.actions[2].act, "fix the header"), None, "Copy details sends nothing");
         assert_eq!(failure(Failure::Silent { seconds: 300 }, ProviderKey::Codex), "Codex stopped answering (no output for 5 min).");
         assert_eq!(refused("Claude can't help with that.", None).detail, "Claude can't help with that. Your message is back in the box.");
     }
@@ -603,6 +649,7 @@ mod tests {
         assert_eq!(line.actions.len(), 2);
         assert_eq!(line.actions[1].lines, Some((14, 2)));
         let bare = stopped(&Stopped { partial: false, edited: vec![], lines: (0, 0) });
+        assert_eq!(sends(line.actions[0].act, "fix the header").as_deref(), Some(CONTINUE), "Continue asks for the rest");
         assert!(bare.actions.is_empty());
     }
 

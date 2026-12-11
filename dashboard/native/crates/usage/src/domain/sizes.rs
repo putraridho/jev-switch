@@ -221,6 +221,18 @@ impl Sizes {
     }
 }
 
+/// How many columns a plan provider's stacked meters take in its half of the page: two side
+/// by side, as Claude's and Codex's windows sit; a provider with more windows (Antigravity's
+/// four) wraps into rows of two, because four waffles at the stacked pitch overflow a half
+/// page and would be drawn over each other.
+pub fn meter_columns(meters: usize) -> u16 {
+    if meters <= 1 {
+        1
+    } else {
+        2
+    }
+}
+
 /// Where a provider's page puts its history.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DetailLayout {
@@ -405,5 +417,14 @@ mod tests {
         assert_eq!(FirstRunSizes::at(1024.0, 500.0).title, 32.0);
         let medium = FirstRunSizes::at(720.0, 800.0);
         assert_eq!((medium.title.round(), medium.title_line.round()), (44.0, 51.0));
+    }
+
+    #[test]
+    fn a_provider_with_four_windows_wraps_its_meters_into_rows_of_two() {
+        assert_eq!(meter_columns(4), 2, "Antigravity's four waffles sit two by two");
+        assert_eq!(meter_columns(3), 2);
+        assert_eq!(meter_columns(2), 2);
+        assert_eq!(meter_columns(1), 1);
+        assert_eq!(meter_columns(0), 1);
     }
 }

@@ -23,6 +23,7 @@ impl Place {
             AgentState::WaitingForYou(Ask::Question(question)) => format!("asks: {}", question.text),
             AgentState::WaitingForYou(Ask::Approval(approval)) => format!("wants to run {}", approval.short),
             AgentState::Working => format!("working {}", short_elapsed(agent.elapsed_secs)),
+            AgentState::Stopped { .. } if agent.state.is_done() => "done".to_owned(),
             AgentState::Stopped { reason } => format!("stopped · {reason}"),
         };
         Self { id: agent.id, title: agent.title.clone(), meta: format!("{} · {} · {state}", agent.provider, agent.repo), waiting: agent.state.is_waiting() }

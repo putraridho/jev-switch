@@ -75,6 +75,7 @@ impl Sessions {
             reply: INTERRUPTED_NOTE.to_string(),
             tools,
             ok: false,
+            shown: Default::default(),
         });
     }
 
@@ -209,6 +210,7 @@ impl Sessions {
             reply: UNDO_NOTE.into(),
             tools: Vec::new(),
             ok: false,
+            shown: Default::default(),
         });
     }
 
@@ -226,10 +228,18 @@ impl Sessions {
             reply: format!("{ROLLBACK_NOTE}: {}", files.join(", ")),
             tools: Vec::new(),
             ok: false,
+            shown: Default::default(),
         });
     }
 
     /// Forget everything (`/new`): sessions, what was seen, and the log.
+    /// The conversation carries on in another folder: the providers' own CLI sessions belong
+    /// to the old one, so they are forgotten, and every provider is owed the whole log.
+    pub fn moved(&mut self) {
+        self.ids.clear();
+        self.seen.clear();
+    }
+
     pub fn reset(&mut self) {
         *self = Self::default();
     }
@@ -260,6 +270,7 @@ mod tests {
             reply: reply.into(),
             tools: tools.iter().map(|t| t.to_string()).collect(),
             ok,
+            shown: Default::default(),
         }
     }
 
@@ -301,6 +312,19 @@ mod tests {
     }
 
     #[test]
+    fn a_moved_conversation_keeps_its_turns_and_owes_every_provider_all_of_them() {
+        let mut s = Sessions::new();
+        s.set_session_id(ProviderId::Claude, "abc".into());
+        s.record(rec(ProviderId::Claude, "one", "r1", &[], true));
+        s.record(rec(ProviderId::Claude, "two", "r2", &[], true));
+        s.moved();
+        assert_eq!(s.session_id(ProviderId::Claude), None);
+        assert_eq!(s.turns(), 2);
+        assert_eq!(s.missed_turns(ProviderId::Claude), 2);
+        assert!(s.catch_up(ProviderId::Claude, "", 1000).is_some_and(|text| text.contains("one") && text.contains("two")));
+    }
+
+    #[test]
     fn context_estimate_is_chars_over_four() {
         let mut s = Sessions::new();
         s.record(rec(ProviderId::Claude, &"a".repeat(40), &"b".repeat(60), &["Edit x"], true));
@@ -319,7 +343,7 @@ mod tests {
 
     #[test]
     fn a_failed_turn_keeps_a_provider_that_was_behind_owed_its_catch_up() {
-        let rec = |p, ok: bool| TurnRecord { prompt: "q".into(), provider: p, model: "m".into(), reply: "r".into(), tools: vec![], ok };
+        let rec = |p, ok: bool| TurnRecord { prompt: "q".into(), provider: p, model: "m".into(), reply: "r".into(), tools: vec![], ok, shown: Default::default() };
         let mut s = Sessions::new();
         s.record(rec(ProviderId::Claude, true));
         s.record(rec(ProviderId::Claude, true));

@@ -74,9 +74,18 @@ fn read_others(folders: &[PathBuf], root: &Path) -> Vec<RepoRow> {
         .collect()
 }
 
-/// What the background reader last read: the session folder's facts, its other folders' rows,
-/// and when.
+/// The folder a new session starts in when the open one works in `folder`: a session's own
+/// worktree (under `root`) gives its repository's main folder, found by `main_of`, so the new
+/// session gets a worktree of its own on its first send instead of carrying on in the last
+/// one's branch. `None` keeps `folder`.
+pub fn fresh_folder(folder: &Path, root: &Path, main_of: impl FnOnce(&Path) -> Option<PathBuf>) -> Option<PathBuf> {
+    folder.starts_with(root).then(|| main_of(folder)).flatten().filter(|main| !main.starts_with(root))
+}
+
+/// What the background reader last read: the folder it read, its facts, the other folders'
+/// rows, and when.
 struct Read {
+    folder: PathBuf,
     facts: Option<Facts>,
     others: Vec<RepoRow>,
     at: Instant,
@@ -102,7 +111,7 @@ impl LiveWorktree {
     /// window is shown, and not at all while the app is hidden (the next look asks for a read).
     pub fn start(service: ChatServiceHandle, runtime: &tokio::runtime::Handle, seen: Rc<RefCell<watch::Receiver<Arc<Snapshot>>>>, home: Option<PathBuf>) -> Rc<Self> {
         let root = root();
-        let slot = Arc::new(Mutex::new(Read { facts: None, others: Vec::new(), at: Instant::now() }));
+        let slot = Arc::new(Mutex::new(Read { folder: PathBuf::new(), facts: None, others: Vec::new(), at: Instant::now() }));
         let wake = Arc::new(tokio::sync::Notify::new());
         let (reading, into, under, woken) = (service.clone(), Arc::clone(&slot), root.clone(), Arc::clone(&wake));
         runtime.spawn(async move {
@@ -113,10 +122,10 @@ impl LiveWorktree {
                 let read = tokio::task::spawn_blocking(move || {
                     let text = shown(&folder, home.as_deref());
                     let facts = facts(&GitCli as &dyn ReadBranch, &GitWorktrees, &folder, &under, &text);
-                    Read { facts, others: read_others(&others, &under), at: Instant::now() }
+                    Read { folder, facts, others: read_others(&others, &under), at: Instant::now() }
                 })
                 .await
-                .unwrap_or_else(|_| Read { facts: None, others: Vec::new(), at: Instant::now() });
+                .unwrap_or_else(|_| Read { folder: PathBuf::new(), facts: None, others: Vec::new(), at: Instant::now() });
                 *into.lock().unwrap_or_else(PoisonError::into_inner) = read;
                 if waffle::presence::is_hidden() {
                     woken.notified().await;
@@ -131,14 +140,32 @@ impl LiveWorktree {
         Rc::new(Self { service, runtime: runtime.clone(), seen, facts: slot, pending: RefCell::default(), wake, root, choice: Cell::new(Where::Worktree), bring: Cell::new(false) })
     }
 
-    /// The last read: the folder's facts and the other folders' rows.
+    /// The last read: the folder's facts and the other folders' rows. A read of another folder
+    /// (the session moved to a new one since) is nothing: the block waits for the next read
+    /// rather than show the last session's branch.
     fn read(&self) -> (Option<Facts>, Vec<RepoRow>) {
         let read = self.facts.lock().unwrap_or_else(PoisonError::into_inner);
-        // Read longer ago than the reader's step: it slept while the app was hidden.
-        if read.at.elapsed() > EVERY * 2 {
+        let current = read.folder == self.folder();
+        // Read longer ago than the reader's step (it slept while the app was hidden), or of
+        // another folder.
+        if !current || read.at.elapsed() > EVERY * 2 {
             self.wake.notify_one();
         }
+        if !current {
+            return (None, Vec::new());
+        }
         (read.facts.clone(), read.others.clone())
+    }
+
+    /// The facts of the session's folder now, read on the spot when the last read was of
+    /// another folder: the first send must know whether it makes a worktree.
+    fn facts_now(&self) -> Option<Facts> {
+        if let Some(facts) = self.facts() {
+            return Some(facts);
+        }
+        let folder = self.folder();
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        facts(&GitCli as &dyn ReadBranch, &GitWorktrees, &folder, &self.root, &shown(&folder, home.as_deref()))
     }
 
     fn facts(&self) -> Option<Facts> {
@@ -166,7 +193,7 @@ impl LiveWorktree {
         if !self.is_new() {
             return None;
         }
-        let facts = self.facts();
+        let facts = self.facts_now();
         let in_folder = facts.as_ref().is_some_and(|facts| matches!(facts.view.phase, Phase::Folder { .. }));
         let worktrees = in_folder && self.choice.get() == Where::Worktree;
         let others = self.pending.take();
@@ -245,7 +272,8 @@ impl WorktreeHome for LiveWorktree {
             Phase::Working { .. } => None,
             _ => return None,
         };
-        let main = changes::infrastructure::git_worktrees::main_of(&self.folder())?;
+        let folder = self.folder();
+        let main = changes::infrastructure::git_worktrees::main_of(&folder)?;
         Some(Merge {
             branch: facts.view.branch.clone(),
             base: facts.view.base.clone(),
@@ -253,7 +281,7 @@ impl WorktreeHome for LiveWorktree {
             commits: facts.commits,
             uncommitted: facts.uncommitted,
             behind,
-            folder_clear: true,
+            ready: GitWorktrees.folder_check(&folder),
             remove_after: true,
             choice: MergeChoice::Merge,
         })
@@ -261,6 +289,13 @@ impl WorktreeHome for LiveWorktree {
 
     fn path(&self) -> Option<PathBuf> {
         Some(self.folder())
+    }
+
+    fn gone(&self) -> Option<String> {
+        let seen = self.seen.borrow();
+        let snapshot = seen.borrow();
+        let gone = snapshot.gone.as_deref()?;
+        Some(changes::domain::worktree::removed_line(gone, &snapshot.transcript.head().folder))
     }
 
     /// Renaming a branch and a terminal in the worktree are not offered yet.
@@ -277,7 +312,7 @@ impl WorktreeActions for LiveWorktree {
             let merged = tokio::task::spawn_blocking(move || GitWorktrees.merge(&folder, choice, remove)).await.map_err(|_| WorktreeError::Failed("The merge stopped unexpectedly. Nothing was changed.".to_owned()))??;
             // The worktree is gone: the session carries on in your folder.
             if let (Merged::Landed { removed: true }, Some(main)) = (&merged, main) {
-                let _ = service.set_workspace(main.to_string_lossy().into_owned()).await;
+                let _ = service.carry_on_in(main.to_string_lossy().into_owned()).await;
             }
             Ok(merged)
         });
@@ -291,7 +326,7 @@ impl WorktreeActions for LiveWorktree {
             let at = folder.clone();
             tokio::task::spawn_blocking(move || GitWorktrees.remove(&at)).await.map_err(|_| WorktreeError::Failed("The removal stopped unexpectedly.".to_owned()))??;
             if let Some(main) = main {
-                let _ = service.set_workspace(main.to_string_lossy().into_owned()).await;
+                let _ = service.carry_on_in(main.to_string_lossy().into_owned()).await;
             }
             Ok(())
         });
@@ -455,7 +490,7 @@ impl Repositories for LiveWorktree {
             let now: Vec<PathBuf> = mains.into_iter().map(|(folder, main)| if folder.is_dir() { folder } else { main.unwrap_or(folder) }).collect();
             if let Some((first, rest)) = now.split_first() {
                 if !first.starts_with(&root) && service.workspace_scope().0 != *first {
-                    let _ = service.set_workspace(first.to_string_lossy().into_owned()).await;
+                    let _ = service.carry_on_in(first.to_string_lossy().into_owned()).await;
                 }
                 let _ = service.set_other_folders(rest.iter().map(|f| f.to_string_lossy().into_owned()).collect()).await;
             }
@@ -504,5 +539,20 @@ impl Rewind for RefusedRewind {
 
     fn notes(&self) -> Notes {
         Notes::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_session_from_a_worktree_starts_in_its_repository_folder() {
+        let root = Path::new("/state/worktrees");
+        let main = |_: &Path| Some(PathBuf::from("/home/dev/todo-api"));
+        assert_eq!(fresh_folder(Path::new("/state/worktrees/todo-api/fix-tests"), root, main), Some(PathBuf::from("/home/dev/todo-api")));
+        assert_eq!(fresh_folder(Path::new("/home/dev/todo-api"), root, main), None, "your own folder stays");
+        assert_eq!(fresh_folder(Path::new("/state/worktrees/todo-api/gone"), root, |_: &Path| None), None, "git can't say: the folder stays");
+        assert_eq!(fresh_folder(Path::new("/state/worktrees/a/b"), root, |_: &Path| Some(PathBuf::from("/state/worktrees/a/c"))), None, "never another session's worktree");
     }
 }

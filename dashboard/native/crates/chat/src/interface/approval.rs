@@ -188,7 +188,7 @@ impl ApprovalCard {
     /// folder.
     pub fn always_label(&self) -> Option<String> {
         match (&self.always, &self.outside) {
-            (Some(rule), None) => Some(format!("Always allow {rule}")),
+            (Some(rule), None) => Some(format!("Always allow {}", crate::domain::permission::always_words(rule))),
             _ => None,
         }
     }
@@ -392,7 +392,8 @@ pub(super) fn actions_row(stacked: bool) -> Div {
     if stacked {
         row.flex_col()
     } else {
-        row.flex_row().items_center()
+        // A long "Always allow" wraps Deny onto the next line rather than off the card.
+        row.flex_row().flex_wrap().items_center()
     }
 }
 

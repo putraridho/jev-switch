@@ -48,6 +48,8 @@ pub struct SavedTurn {
     pub tools: Vec<String>,
     /// Whether the turn was answered.
     pub ok: bool,
+    /// When it was asked, how long it took and its route line; zero and empty when unknown.
+    pub shown: jev_session::domain::turn_record::TurnShown,
 }
 
 /// One page of the history and how to ask for the next.
@@ -163,6 +165,7 @@ pub fn saved_turns(engine: &Engine) -> Vec<SavedTurn> {
             reply: r.reply.clone(),
             tools: r.tools.clone(),
             ok: r.ok,
+            shown: r.shown.clone(),
         })
         .collect()
 }
@@ -190,6 +193,7 @@ mod tests {
             reply: "done".into(),
             tools: vec!["Bash git status".into()],
             ok: true,
+            shown: Default::default(),
         });
         let saved = SavedSession { project: project_key(project), saved_ms, sessions, current: None };
         let path = new_session_file(state, project, saved_ms);

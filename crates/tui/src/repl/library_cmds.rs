@@ -228,7 +228,7 @@ mod tests {
 
     fn save(r: &Rig, prompt: &str, reply: &str) {
         let mut sessions = Sessions::new();
-        sessions.record(TurnRecord { prompt: prompt.into(), provider: ProviderId::Codex, model: "m".into(), reply: reply.into(), tools: vec![], ok: true });
+        sessions.record(TurnRecord { prompt: prompt.into(), provider: ProviderId::Codex, model: "m".into(), reply: reply.into(), tools: vec![], ok: true, shown: Default::default() });
         let now = jev_shared::infrastructure::jsonl_log::now_ms();
         let saved = SavedSession { project: session_file::project_key(&r.project), saved_ms: now, sessions, current: None };
         let path = session_file::new_session_file(&r.state, &r.project, now + prompt.len() as u64);

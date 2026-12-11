@@ -6,7 +6,7 @@
 use std::rc::Rc;
 
 use gpui::{div, prelude::*, AnyElement, App, Div, FontWeight, SharedString, Window};
-use waffle::button::{button, Look};
+use waffle::button::{button, disabled_button, Look};
 use waffle::text::{mono, serif};
 use waffle::zoom::Borders;
 use waffle::{px, Waffle};
@@ -115,7 +115,8 @@ fn paper(title: String, subtitle: String, body: AnyElement, width: f32, t: &Waff
         .gap(px(6.0))
         .child(div().flex().items_baseline().justify_between().child(serif(SharedString::from(title), 32.0, 34.0)).child(div().text_size(px(12.0)).text_color(t.faint).child("Esc")))
         .child(mono(SharedString::from(subtitle), 12.0, t.muted));
-    div()
+    // A press on the sheet stays on it: the scrim behind closes the sheet on a press.
+    waffle::dialog::keeps_presses(div())
         .w(px(width))
         .max_w_full()
         .flex()
@@ -132,8 +133,9 @@ fn paper(title: String, subtitle: String, body: AnyElement, width: f32, t: &Waff
         .into_any_element()
 }
 
-/// The buttons under a rule: the footnote, Cancel and the main button.
-fn footer(footnote: Option<&'static str>, run: &str, act: &OnAct, t: &Waffle) -> Div {
+/// The buttons under a rule: the footnote, Cancel and the main button, off while `runs` is false.
+fn footer(footnote: Option<&'static str>, run: &str, runs: bool, act: &OnAct, t: &Waffle) -> Div {
+    let main = if runs { action("merge-run", run, Some("↵"), Look::Primary, Act::Run, act, t) } else { disabled_button("merge-run", None, run, Look::Primary, t).h(px(36.0)) };
     div()
         .flex()
         .items_center()
@@ -144,7 +146,19 @@ fn footer(footnote: Option<&'static str>, run: &str, act: &OnAct, t: &Waffle) ->
         .children(footnote.map(|text| div().text_size(px(12.0)).text_color(t.faint).child(text)))
         .child(div().flex_1())
         .child(action("merge-cancel", "Cancel", None, Look::Default, Act::Cancel, act, t))
-        .child(action("merge-run", run, Some("↵"), Look::Primary, Act::Run, act, t))
+        .child(main)
+}
+
+/// The colour of the line on your folder: green when ready, alert when something stops the
+/// merge, muted for a pull request.
+fn folder_tone(merge: &Merge, t: &Waffle) -> gpui::Hsla {
+    if merge.choice == MergeChoice::PullRequest {
+        t.muted
+    } else if merge.folder_clear() {
+        t.added
+    } else {
+        t.alert
+    }
 }
 
 /// The sheet, `width` px wide (the window's width less its margins, at most [`WIDTH`]).
@@ -178,10 +192,10 @@ pub fn merge_sheet(merge: &Merge, width: f32, act: &OnAct, t: &Waffle) -> AnyEle
                     .flex_col()
                     .gap(px(8.0))
                     .pt(px(2.0))
-                    .child(div().text_size(px(13.0)).text_color(if merge.folder_clear { t.added } else { t.muted }).child(SharedString::from(merge.folder_line())))
+                    .child(div().text_size(px(13.0)).line_height(px(20.0)).text_color(folder_tone(merge, t)).child(SharedString::from(merge.folder_line())))
                     .child(check(merge.remove_after, "Remove the worktree after merging ", "(the branch stays)", act, t)),
             )
-            .child(footer((!narrow).then_some(Merge::FOOTNOTE), merge.choice.button(), act, t))
+            .child(footer((!narrow).then_some(Merge::FOOTNOTE), merge.choice.button(), merge.can_run(), act, t))
             .into_any_element(),
     };
     paper(merge.title(), merge.subtitle(), body, width, t)
@@ -240,7 +254,7 @@ pub fn multi_merge_sheet(sheet: &MultiMerge, width: f32, act: &OnAct, t: &Waffle
         .children(sheet.rows.iter().enumerate().map(|(i, row)| repo_check(i, sheet, row, act, t)));
     let run = sheet.button();
     let body = match sheet.blocked() {
-        Some(row) => div().flex().flex_col().gap(px(18.0)).child(repos).child(div().text_size(px(14.0)).line_height(px(22.0)).text_color(t.muted).child(SharedString::from(sheet.blocked_help(row)))).child(footer(None, run.as_deref().unwrap_or_default(), act, t)),
+        Some(row) => div().flex().flex_col().gap(px(18.0)).child(repos).child(div().text_size(px(14.0)).line_height(px(22.0)).text_color(t.muted).child(SharedString::from(sheet.blocked_help(row)))).child(footer(None, run.as_deref().unwrap_or_default(), true, act, t)),
         None => div()
             .flex()
             .flex_col()
@@ -249,7 +263,7 @@ pub fn multi_merge_sheet(sheet: &MultiMerge, width: f32, act: &OnAct, t: &Waffle
             .child(div().flex().flex_col().gap(px(8.0)).children(MergeChoice::ALL.map(|which| choice_row(sheet.choice == which, which, MultiMerge::choice_title(which), sheet.help(which), narrow, act, t))))
             .child(check(sheet.remove_after, "Remove the worktrees after merging ", "(the branches stay)", act, t))
             .child(match run {
-                Some(run) => footer((!narrow).then_some(MultiMerge::FOOTNOTE), &run, act, t),
+                Some(run) => footer((!narrow).then_some(MultiMerge::FOOTNOTE), &run, true, act, t),
                 None => div().flex().justify_end().border_t_1().border_color(t.rule).pt(px(16.0)).child(action("merge-cancel", "Cancel", None, Look::Default, Act::Cancel, act, t)),
             }),
     };

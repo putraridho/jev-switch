@@ -109,6 +109,15 @@ fn tail(file: &mut File, max: usize) -> String {
     }
 }
 
+/// The shell's exit code for a command it could not find: the check never ran, so it says
+/// nothing about the work.
+const NOT_FOUND: i32 = 127;
+
+/// The last non-empty line of `text`, to name what was missing.
+fn last_line(text: &str) -> &str {
+    text.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("command not found")
+}
+
 fn run_with_timeout(dir: &Path, command: &str, timeout: Duration, stop: &dyn Fn() -> bool) -> CheckRun {
     let path = output_file();
     let result = (|| {
@@ -139,6 +148,9 @@ fn run_with_timeout(dir: &Path, command: &str, timeout: Duration, stop: &dyn Fn(
         Ok(match ended {
             None => CheckRun::TimedOut { after: timeout },
             Some(status) if status.success() => CheckRun::Passed,
+            Some(status) if status.code() == Some(NOT_FOUND) => {
+                CheckRun::CouldNotStart { error: format!("a program it needs is not installed or not on PATH ({})", last_line(&tail(&mut out, OUTPUT_TAIL_CHARS))) }
+            }
             Some(_) => CheckRun::Failed { output: tail(&mut out, OUTPUT_TAIL_CHARS) },
         })
     })();
@@ -161,6 +173,14 @@ mod tests {
         assert_eq!(run_with_timeout(d.path(), "true", Duration::from_secs(10), &never), CheckRun::Passed);
         let failed = run_with_timeout(d.path(), "echo first; echo boom >&2; exit 3", Duration::from_secs(10), &never);
         assert_eq!(failed, CheckRun::Failed { output: "first\nboom".into() }, "stdout and stderr both, in order");
+    }
+
+    #[test]
+    fn a_missing_program_is_not_a_failure_of_the_work() {
+        let d = Dir::new();
+        let run = run_with_timeout(d.path(), "no-such-program-jev test", Duration::from_secs(10), &never);
+        let CheckRun::CouldNotStart { error } = run else { panic!("{run:?}") };
+        assert!(error.contains("not installed") && error.contains("no-such-program-jev"), "{error}");
     }
 
     #[test]

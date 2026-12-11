@@ -59,6 +59,11 @@ impl Painter {
         self.culled
     }
 
+    /// The palette it paints with.
+    pub fn palette(&self) -> &[Hsla] {
+        &self.palette
+    }
+
     /// Changes the palette (a theme change).
     pub fn set_palette(&mut self, palette: Vec<Hsla>) {
         if palette != self.palette {

@@ -18,6 +18,7 @@ fn seeded(script: &'static str) -> Rig {
             reply: format!("reply {i}: ").repeat(40),
             tools: vec![format!("Edit src/m{i}.rs"), format!("Bash cargo test m{i}")],
             ok: true,
+            shown: Default::default(),
         });
     }
     r

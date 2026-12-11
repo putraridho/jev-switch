@@ -42,6 +42,9 @@ const POLL_MAX: Duration = Duration::from_secs(2);
 const POLL_MAX_HIDDEN: Duration = Duration::from_secs(8);
 /// How long a burst of chat events (streamed text) is gathered before mapping once.
 const COALESCE: Duration = Duration::from_millis(60);
+/// How often the chats are mapped again while one runs behind the front: the service sends
+/// no events for those, so their cards would stand still.
+const BEHIND_EVERY: Duration = Duration::from_secs(1);
 
 /// What an agent is, outside the monitor: the key its id is kept under.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -269,19 +272,33 @@ fn publish_terminal(shared: &Shared, scan: &TerminalScan) {
     }
 }
 
-/// The desktop thread: maps the chat service's state after each burst of events.
+/// The desktop thread: maps the chat service's state after each burst of events, and every
+/// [`BEHIND_EVERY`] while a chat runs behind the front one.
 fn follow_desktop(shared: &Shared, chats: &dyn DesktopChats, mut events: tokio::sync::broadcast::Receiver<jev_chat_core::ipc::ChatEvent>) {
+    let mut behind_busy = chats.state().background.iter().any(|chat| chat.busy);
     loop {
-        match events.blocking_recv() {
-            Ok(_) | Err(RecvError::Lagged(_)) => {}
-            Err(RecvError::Closed) => return,
+        if behind_busy {
+            std::thread::sleep(BEHIND_EVERY);
+        } else {
+            match events.blocking_recv() {
+                Ok(_) | Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => return,
+            }
+            std::thread::sleep(COALESCE);
         }
         if shared.stop.load(Ordering::Acquire) {
             return;
         }
-        std::thread::sleep(COALESCE);
-        while matches!(events.try_recv(), Ok(_) | Err(TryRecvError::Lagged(_))) {}
-        refresh_desktop(shared, &chats.state());
+        loop {
+            match events.try_recv() {
+                Ok(_) | Err(TryRecvError::Lagged(_)) => {}
+                Err(TryRecvError::Closed) => return,
+                Err(TryRecvError::Empty) => break,
+            }
+        }
+        let st = chats.state();
+        behind_busy = st.background.iter().any(|chat| chat.busy);
+        refresh_desktop(shared, &st);
     }
 }
 
@@ -369,6 +386,10 @@ mod tests {
                 workspace: "/w/lunagraph".into(),
                 busy: true,
                 waiting: true,
+                tools: Vec::new(),
+                said: String::new(),
+                route: None,
+                pending_permission: None,
             });
             Self { front: Mutex::new(st), events: broadcast::channel(8).0, calls: Mutex::new(Vec::new()) }
         }

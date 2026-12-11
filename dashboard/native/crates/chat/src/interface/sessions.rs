@@ -25,7 +25,7 @@ use waffle::theme::face;
 use waffle::{Caps, Mode, Waffle};
 
 use crate::domain::sessions::{
-    expand_tilde, parse_tag, tilde, Day, FolderLister, FolderPicker, Group, ListView, Query, RowAction, Session, TagError,
+    expand_tilde, hold_order, parse_tag, tilde, Activity, Day, FolderLister, FolderPicker, Group, ListView, Query, RowAction, Session, TagError,
     SessionId, SessionList, Ticket, CLEAR_SEARCH, FOLDER_NOTE, FOLDER_TITLE, NO_FOLDERS, NO_MATCH, SEARCH_PLACEHOLDER,
     UP_ONE, USE_FOLDER,
 };
@@ -44,6 +44,25 @@ const MENU_W: f32 = 176.0;
 const SKELETON: [f32; 6] = [0.8, 0.6, 0.9, 0.5, 0.7, 0.65];
 
 /// The keys the live keymap gives `action` ("Ctrl P", "⌘P"), empty when it has none.
+/// A row's mark for what its session is doing: a dot while it works, a diamond while it
+/// waits on you, a check when it finished out of sight. Hovering it says so in words.
+fn activity_mark(id: SessionId, activity: Activity, t: &Waffle) -> AnyElement {
+    let (glyph, color) = match activity {
+        Activity::Working => ("●", t.ink),
+        Activity::Waiting => ("◆", t.decide),
+        Activity::Finished => ("✓", t.added),
+    };
+    let words = activity.words();
+    div()
+        .id(SharedString::from(format!("activity-{}", id.0)))
+        .flex_none()
+        .text_size(px(11.0))
+        .text_color(color)
+        .child(glyph)
+        .tooltip(move |window, cx| waffle::tooltip::text(words, window, cx))
+        .into_any_element()
+}
+
 fn command_hint(cx: &App, action: &str) -> SharedString {
     command::hint(cx, action).unwrap_or_default()
 }
@@ -189,6 +208,10 @@ pub struct SessionsPanel {
     view: ListView,
     rows: Vec<RowText>,
     menu: Option<SessionId>,
+    /// Which row menu the current press closed, so its own ⋯ does not open it again.
+    menu_press: waffle::menu::OutsidePress<SessionId>,
+    /// Escape closes the open row menu, wherever the keyboard is.
+    _menu_keys: gpui::Subscription,
     /// The actions the row menu leaves out (the adapter can't do them).
     unsupported: Vec<RowAction>,
     /// The field a tag is typed in.
@@ -197,6 +220,12 @@ pub struct SessionsPanel {
     tagging: Option<(SessionId, Option<TagError>)>,
     /// A row another screen puts under the heading (Scheduled tasks), drawn as it is.
     entry: Option<gpui::AnyView>,
+    /// What each open session is doing, for its row's mark.
+    activity: Vec<(SessionId, Activity)>,
+    /// The pointer is over the list: rows keep their places until it leaves.
+    hovered: bool,
+    /// The sessions that arrived while the pointer held the order, to sort once it leaves.
+    held: Option<(Vec<Session>, Day)>,
 }
 
 impl EventEmitter<SessionsEvent> for SessionsPanel {}
@@ -222,6 +251,13 @@ impl SessionsPanel {
         cx.subscribe_in(&field, window, Self::on_field).detach();
         let prompt = cx.new(|cx| TextField::new(TAG_PLACEHOLDER, mode, cx));
         cx.subscribe_in(&prompt, window, Self::on_prompt).detach();
+        let this = cx.weak_entity();
+        let menu_keys = cx.intercept_keystrokes(move |event, _, cx| {
+            let closed = this.update(cx, |panel, cx| panel.escape_menu(&event.keystroke, cx));
+            if closed.unwrap_or(false) {
+                cx.stop_propagation();
+            }
+        });
         let mut panel = Self {
             list: SessionList::new(sessions),
             today,
@@ -233,10 +269,15 @@ impl SessionsPanel {
             view: ListView::default(),
             rows: Vec::new(),
             menu: None,
+            menu_press: waffle::menu::OutsidePress::default(),
+            _menu_keys: menu_keys,
             unsupported: Vec::new(),
             prompt,
             tagging: None,
             entry: None,
+            activity: Vec::new(),
+            hovered: false,
+            held: None,
         };
         panel.rebuild(true);
         panel
@@ -255,8 +296,16 @@ impl SessionsPanel {
         panel
     }
 
-    /// The sessions arrived or changed (`today` moves at midnight).
+    /// The sessions arrived or changed (`today` moves at midnight). While the pointer is over
+    /// the list, the rows it shows keep their places (a new one comes in at the top), so a
+    /// click lands on the row it was aimed at; they take their order when the pointer leaves.
     pub fn set_sessions(&mut self, sessions: Vec<Session>, today: Day, cx: &mut Context<Self>) {
+        let sessions = if self.hovered {
+            self.held = Some((sessions.clone(), today));
+            hold_order(self.list.sessions(), sessions)
+        } else {
+            sessions
+        };
         let (open, archive) = (self.list.open_id(), self.list.archived_shown());
         self.list = SessionList::new(sessions);
         self.list.set_show_archived(archive);
@@ -267,6 +316,24 @@ impl SessionsPanel {
         self.load = Load::Ready;
         self.rebuild(true);
         cx.notify();
+    }
+
+    /// What the open sessions are doing now.
+    pub fn set_activity(&mut self, activity: Vec<(SessionId, Activity)>, cx: &mut Context<Self>) {
+        if self.activity != activity {
+            self.activity = activity;
+            cx.notify();
+        }
+    }
+
+    /// The pointer came over the list or left it; leaving lets held rows take their order.
+    fn hover_list(&mut self, hovered: bool, cx: &mut Context<Self>) {
+        self.hovered = hovered;
+        if !hovered {
+            if let Some((sessions, today)) = self.held.take() {
+                self.set_sessions(sessions, today, cx);
+            }
+        }
     }
 
     /// Leaves `actions` out of the row menu: the adapter can't carry them out.
@@ -384,6 +451,16 @@ impl SessionsPanel {
                 cx.notify();
             }
         }
+    }
+
+    /// Escape with a row menu open closes it. True when the key was taken.
+    fn escape_menu(&mut self, keystroke: &gpui::Keystroke, cx: &mut Context<Self>) -> bool {
+        if self.menu.is_none() || keystroke.key != "escape" || keystroke.modifiers.modified() {
+            return false;
+        }
+        self.menu = None;
+        cx.notify();
+        true
     }
 
     fn choose(&mut self, id: SessionId, cx: &mut Context<Self>) {
@@ -528,7 +605,8 @@ impl SessionsPanel {
             .child("⋯")
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |panel, _: &ClickEvent, _, cx| {
-                panel.menu = if panel.menu == Some(id) { None } else { Some(id) };
+                let open = panel.menu == Some(id);
+                panel.menu = panel.menu_press.opens(id, open).then_some(id);
                 cx.stop_propagation();
                 cx.notify();
             }));
@@ -575,6 +653,7 @@ impl SessionsPanel {
                             .child(div().min_w_0().truncate().font_family(face::MONO).child(text.folder.clone())),
                     ),
             )
+            .children(self.activity.iter().find(|(of, _)| *of == id).map(|(_, activity)| activity_mark(id, *activity, t)))
             .when(session.pinned, |r| r.child(div().flex_none().text_size(px(11.0)).text_color(t.muted).child("◆")))
             // Over the row's right end, so it takes no room from the title while hidden.
             .child(div().absolute().top_0().bottom_0().right(px(8.0)).flex().items_center().child(more))
@@ -618,6 +697,14 @@ impl SessionsPanel {
             .rounded(px(8.0))
             .shadow(raised(t, 8.0, 24.0))
             .occlude()
+            // A press anywhere else closes it (the menu is drawn over the window, so the panel's
+            // own bounds do not tell outside from in).
+            .on_mouse_down_out(cx.listener(move |panel, _, _, cx| {
+                if panel.menu.take().is_some() {
+                    panel.menu_press.closed(id);
+                    cx.notify();
+                }
+            }))
             .children(rows);
         // Its top-right corner under the row's, 4 px in, above every row after it.
         div()
@@ -667,7 +754,7 @@ impl SessionsPanel {
                     ),
             );
         }
-        let mut list = list;
+        let mut list = list.id("sessions-rows").on_hover(cx.listener(|panel, hovered: &bool, _, cx| panel.hover_list(*hovered, cx)));
         for (i, (group, rows)) in self.view.groups.iter().enumerate() {
             list = list.child(Self::heading(*group, i == 0, t));
             for row in rows {
@@ -706,7 +793,7 @@ impl SessionsPanel {
                     })),
             );
         }
-        list
+        div().flex().flex_col().child(list)
     }
 
     /// "3 sessions" over a search's result.
@@ -839,11 +926,7 @@ impl Render for SessionsPanel {
             .when(!matches!(self.chrome, Chrome::Column { .. }), |d| d.absolute().inset_0())
             .text_color(t.ink)
             .line_height(relative(NORMAL_LINE))
-            .on_mouse_down_out(cx.listener(|panel, _, _, cx| {
-                if panel.menu.take().is_some() {
-                    cx.notify();
-                }
-            }))
+            .capture_any_mouse_down(cx.listener(|panel, _, _, _| panel.menu_press.began()))
             .child(inner)
     }
 }

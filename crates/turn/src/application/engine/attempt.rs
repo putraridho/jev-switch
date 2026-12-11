@@ -33,6 +33,9 @@ pub(super) fn with_steered(prompt: &str, steered: &[String]) -> String {
 pub(super) struct Attempt {
     pub(super) chosen: Chosen,
     pub(super) tools: Vec<String>,
+    /// What it showed besides its answer (thinking, what each tool call returned, the edits),
+    /// to show again when the session is reopened.
+    pub(super) seen: jev_session::domain::turn_record::TurnShown,
     /// The tool calls and their results in the order they came, to tell whether the turn
     /// already ran the check.
     pub(super) steps: Vec<ToolStep>,

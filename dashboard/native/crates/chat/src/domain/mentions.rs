@@ -324,6 +324,10 @@ pub enum Run {
     NewSession,
     /// Opens the side chat, asking the argument when there is one (`/btw`).
     SideChat,
+    /// Lists the commands and the keys above the box.
+    Help,
+    /// Starts a fresh session, as `/clear` does in Claude Code (the old one stays in the list).
+    Clear,
 }
 
 impl Run {
@@ -334,6 +338,8 @@ impl Run {
             "/context" => Some(Self::Context),
             "/model" => Some(Self::Model),
             "/new" => Some(Self::NewSession),
+            "/help" => Some(Self::Help),
+            "/clear" => Some(Self::Clear),
             super::side_chat::COMMAND => Some(Self::SideChat),
             _ => None,
         }
@@ -341,7 +347,7 @@ impl Run {
 
     /// Needs an idle session: it runs when the running turn ends.
     pub fn needs_idle(self) -> bool {
-        matches!(self, Self::Compact | Self::NewSession)
+        matches!(self, Self::Compact | Self::NewSession | Self::Clear)
     }
 }
 
@@ -352,8 +358,37 @@ pub fn app_commands() -> Vec<Item> {
         Item::command("/context", "Show what the session holds and who can take the next turn", ""),
         Item::command("/model", "Choose the model for the next turns", ""),
         Item::command("/new", "Start a new session in this folder", ""),
+        Item::command("/clear", "Start a fresh session; this one stays in the list", ""),
+        Item::command("/help", "List the commands and the keys", ""),
         Item::command(super::side_chat::COMMAND, super::side_chat::ABOUT, "").with_hint(super::side_chat::HINT),
     ]
+}
+
+/// What /help lists: each command with what it does, and how many skills `/` also offers.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Help {
+    /// The commands, by name and what they do, in the registry's order.
+    pub commands: Vec<(Text, Text)>,
+    /// How many skills there are besides.
+    pub skills: usize,
+}
+
+impl Help {
+    /// The help for a registry's `items`.
+    pub fn of(items: &[Item]) -> Self {
+        let commands = items.iter().filter(|item| matches!(item.kind, ItemKind::Command { .. })).map(|item| (item.name.clone(), item.about.clone())).collect();
+        let skills = items.iter().filter(|item| matches!(item.kind, ItemKind::Skill { .. })).count();
+        Self { commands, skills }
+    }
+
+    /// The line under the commands about the skills; `None` when there are none.
+    pub fn skills_line(&self) -> Option<String> {
+        match self.skills {
+            0 => None,
+            1 => Some("And 1 skill: type / to see it.".to_owned()),
+            n => Some(format!("And {n} skills: type / to see them.")),
+        }
+    }
 }
 
 // ---------- @-mentions ----------
@@ -648,6 +683,20 @@ mod tests {
             Item::skill("/rust-refactor", "Split a module", Source::Personal, 2_400),
             Item::skill("/figma-handoff", "Hand off", Source::Project, 900).unavailable("Needs the Figma MCP server (off)", "Settings"),
         ]
+    }
+
+    #[test]
+    fn help_and_clear_are_the_apps_own_and_help_lists_every_command() {
+        assert_eq!(Run::of("/help"), Some(Run::Help));
+        assert_eq!(Run::of("/clear"), Some(Run::Clear));
+        assert!(Run::Clear.needs_idle() && !Run::Help.needs_idle(), "a fresh session waits for the turn; help does not");
+        let ours: Vec<String> = app_commands().iter().map(|item| item.name.to_string()).collect();
+        assert!(ours.contains(&"/help".to_owned()) && ours.contains(&"/clear".to_owned()));
+        let help = Help::of(&items());
+        let names: Vec<&str> = help.commands.iter().map(|(name, _)| &**name).collect();
+        assert_eq!(names, ["/review", "/rewind", "/model"]);
+        assert_eq!(help.skills_line().as_deref(), Some("And 3 skills: type / to see them."));
+        assert_eq!(Help::of(&app_commands()).skills_line(), None);
     }
 
     #[test]

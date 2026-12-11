@@ -63,9 +63,68 @@ impl Change {
     }
 }
 
+/// The most characters "Always allow …" names, so the button never pushes Deny off the card.
+pub const ALWAYS_WORDS_MAX: usize = 44;
+
+/// What "Always allow" remembers, in words: Claude Code's rules (`Edit(//home/a/p/src/x.js)`,
+/// `Bash(npm test:*)`, `folder /home/a/p/out`) read as the file, folder or command, short.
+pub fn always_words(saved: &str) -> String {
+    let words: Vec<String> = saved.split(", ").map(|part| part.split(" and ").map(rule_words).collect::<Vec<_>>().join(" and ")).collect();
+    shorten(&words.join(", "), ALWAYS_WORDS_MAX)
+}
+
+/// One rule in words.
+fn rule_words(rule: &str) -> String {
+    let rule = rule.trim();
+    if let Some(folder) = rule.strip_prefix("folder ") {
+        return format!("folder {}", tail_of(folder));
+    }
+    let Some((tool, inner)) = rule.strip_suffix(')').and_then(|r| r.split_once('(')) else { return rule.to_owned() };
+    let place = |verb: &str, of: &str| match inner.trim_start_matches('/').strip_suffix("/**") {
+        Some(folder) => format!("{verb} in {}/", tail_of(folder)),
+        None => format!("{verb} {of} {}", tail_of(inner)),
+    };
+    match tool {
+        "Edit" | "Write" | "MultiEdit" => place("edits", "to"),
+        "Read" => place("reads", "of"),
+        "Bash" => match inner.strip_suffix(":*") {
+            Some(command) => format!("{command} …"),
+            None => inner.to_owned(),
+        },
+        _ => rule.to_owned(),
+    }
+}
+
+/// The last two parts of a path: enough to tell the file apart, short enough for a button.
+fn tail_of(path: &str) -> String {
+    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    parts[parts.len().saturating_sub(2)..].join("/")
+}
+
+/// `text` cut to `max` characters, with an ellipsis where it was cut.
+fn shorten(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_owned();
+    }
+    let kept: String = text.chars().take(max.saturating_sub(1)).collect();
+    format!("{}…", kept.trim_end())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn always_allow_names_the_file_or_command_in_words_and_stays_short() {
+        assert_eq!(always_words("Edit(//home/a/proj/src/todos.js)"), "edits to src/todos.js");
+        assert_eq!(always_words("Edit(//home/a/proj/src/**)"), "edits in proj/src/");
+        assert_eq!(always_words("Bash(npm test:*)"), "npm test …");
+        assert_eq!(always_words("Bash(cargo check)"), "cargo check");
+        assert_eq!(always_words("Read(//etc/x) and folder /home/a/out"), "reads of etc/x and folder a/out");
+        assert_eq!(always_words("pnpm test"), "pnpm test", "words already");
+        let long = always_words(&format!("Bash({}:*)", "x".repeat(80)));
+        assert!(long.chars().count() <= ALWAYS_WORDS_MAX && long.ends_with('…'), "{long}");
+    }
 
     #[test]
     fn an_edit_counts_its_lines() {

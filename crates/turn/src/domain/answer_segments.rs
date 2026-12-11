@@ -9,13 +9,15 @@
 pub const PIECE_BREAK: &str = "\n\n";
 
 /// When `answer` is the pieces `segments[i..]` (for some `i`) run together, in order and
-/// nothing else, that answer with each piece as its own paragraph. `None` when it is not,
-/// so the caller keeps the answer as the provider gave it.
+/// nothing else, every piece the model wrote, each as its own paragraph. A provider that
+/// reports only its last words (Claude Code's result is its last message) is the case
+/// `i > 0`: what it said between tool calls is part of the answer the person watched being
+/// written, so it stays. `None` when the answer is something else, so the caller keeps it
+/// as the provider gave it.
 pub fn rejoin(answer: &str, segments: &[&str]) -> Option<String> {
-    (0..segments.len()).find_map(|start| {
-        let tail = &segments[start..];
-        made_of(answer, tail).then(|| tail.iter().map(|s| s.trim()).collect::<Vec<_>>().join(PIECE_BREAK))
-    })
+    (0..segments.len())
+        .any(|start| made_of(answer, &segments[start..]))
+        .then(|| segments.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(PIECE_BREAK))
 }
 
 fn made_of(answer: &str, pieces: &[&str]) -> bool {
@@ -41,10 +43,11 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_of_only_the_later_pieces_keeps_those() {
+    fn an_answer_of_only_the_later_pieces_keeps_the_earlier_ones_too() {
         let pieces = ["Checking.", "Found it.", "All tests pass."];
-        assert_eq!(rejoin("Found it.All tests pass.", &pieces).as_deref(), Some("Found it.\n\nAll tests pass."));
-        assert_eq!(rejoin("All tests pass.", &pieces).as_deref(), Some("All tests pass."));
+        let whole = Some("Checking.\n\nFound it.\n\nAll tests pass.");
+        assert_eq!(rejoin("Found it.All tests pass.", &pieces).as_deref(), whole);
+        assert_eq!(rejoin("All tests pass.", &pieces).as_deref(), whole, "what was said between tool calls stays");
     }
 
     #[test]

@@ -11,6 +11,7 @@ pub use jev_backend::{
 pub use jev_providers::domain::availability::codex::parse_codex_login;
 pub use jev_providers::domain::login_hints::login_command;
 pub use jev_routing::domain::decide::Pin;
+pub use jev_session::domain::turn_record::{ShownEdit, ShownStep, TurnShown};
 pub use jev_session::domain::turn_status::TurnStatus;
 pub use jev_shared::infrastructure::env_file::{env_file_path, parse as parse_env};
 pub use jev_shared::infrastructure::jsonl_log::state_dir;

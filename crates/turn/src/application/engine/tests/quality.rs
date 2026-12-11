@@ -89,6 +89,8 @@ async fn a_failed_check_rejects_the_turn_and_is_told_to_the_next_turn_once() {
     assert!(prompts[1].contains("[verification failed]") && prompts[1].contains("boom: a.txt"), "{}", prompts[1]);
     assert!(prompts[1].contains("fix it"));
     assert!(!prompts[0].contains("verification failed"));
+    let kept: Vec<String> = r.engine.sessions.records().iter().map(|t| t.prompt.clone()).collect();
+    assert_eq!(kept, ["edit a", "fix it"], "the transcript keeps the person's words, without the check's output");
     assert_eq!((second.quality.rework, second.quality.acceptance), (Rework::AfterFailedCheck, Acceptance::Accepted));
 
     r.turn("one more", want(TaskType::Feature)).await;

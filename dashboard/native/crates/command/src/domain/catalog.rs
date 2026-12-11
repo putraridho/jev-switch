@@ -98,6 +98,8 @@ pub mod id {
     pub const CHAT_EDIT_LAST: &str = "chat_composer::EditLast";
     /// Chat's message box: stop the turn when no text is selected.
     pub const CHAT_STOP_TURN: &str = "chat_composer::StopTurn";
+    /// Chat's message box: switch to the next mode (Ask, Edit, Plan, Auto), as in Claude Code.
+    pub const CHAT_CYCLE_MODE: &str = "chat_composer::CycleMode";
     /// Chat's message box, a command or @ menu open: complete or insert the highlighted row.
     pub const CHAT_COMPLETE: &str = "chat_composer::CompleteMenu";
     /// Chat's message box, the @ menu open: insert the folder, not the one file.
@@ -292,6 +294,7 @@ pub const CATALOG: &[Def] = &[
     def("chat_composer::StopTurn", "Stop the turn when no text is selected", C, Some("Chat"), &["ctrl-c"], &[]),
     def("chat_composer::EditLast", "Edit your last message (empty box)", C, Some("Chat"), &["up"], &[]),
     def(id::CHAT_COMPLETE, "Complete the command or mention (menu open)", C, Some("Chat"), &["tab"], &[]),
+    def(id::CHAT_CYCLE_MODE, "Switch to the next mode (Ask, Edit, Plan, Auto)", C, Some("Chat"), &["shift-tab"], &[]),
     def(id::CHAT_INSERT_FOLDER, "Insert the whole folder, not one file (@ menu)", C, Some(CHAT_MENU), &["secondary-enter"], &[]),
     def(id::CHAT_COMPACT, "Compact the conversation (context card)", C, Some(CHAT_CONTEXT), &["secondary-enter"], &[]),
     def("chat_preview::Open", "Open the preview on a focused chip or picture", V, Some(CHAT_MEDIA), &["space", "enter"], &[]),

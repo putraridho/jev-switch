@@ -392,6 +392,8 @@ impl Composer {
             cx.emit(ComposerEvent::Recall);
         } else if super::keys::pressed(cx, command::catalog::id::CHAT_STOP_TURN, keystroke) && composer::ctrl_c_stops(self.model.activity, self.area.read(cx).has_selection()) {
             cx.emit(ComposerEvent::Stop);
+        } else if super::keys::pressed(cx, command::catalog::id::CHAT_CYCLE_MODE, keystroke) {
+            self.choose_mode(self.model.mode.next(), cx);
         } else {
             return false;
         }
@@ -489,6 +491,12 @@ impl Composer {
 
 /// How tall the box's text may be: 36 (52 less its padding) or 28 at compact, one row when
 /// short; it grows to [`MAX_ROWS`].
+/// A mode's hover text, with the key that moves to the next one.
+fn mode_tip(mode: Mode, window: &mut Window, cx: &mut App) -> gpui::AnyView {
+    let key = command::hint(cx, command::catalog::id::CHAT_CYCLE_MODE).map(|key| format!(" ({key} for the next mode)")).unwrap_or_default();
+    waffle::tooltip::text(format!("{}{key}", mode.tip()), window, cx)
+}
+
 fn height(model: &ComposerModel) -> Height {
     let (min, max_rows) = match (model.short, model.toolbar) {
         (true, _) => (LINE, MAX_ROWS_SHORT),
@@ -639,6 +647,7 @@ impl Composer {
                 .when(on, |s| s.bg(t.paper).text_color(t.ink).font_weight(FontWeight::MEDIUM))
                 .when(!on, |s| s.text_color(t.muted).hover(move |s| s.text_color(hover)))
                 .on_click(cx.listener(move |c, _, _, cx| c.choose_mode(mode, cx)))
+                .tooltip(move |window, cx| mode_tip(mode, window, cx))
                 .child(mode.label())
         }))
     }
@@ -659,10 +668,11 @@ impl Composer {
             .text_size(px(13.0))
             .font_weight(FontWeight::MEDIUM)
             .cursor_pointer()
-            .on_click(cx.listener(|c, _, _, cx| {
-                let next = Mode::ALL.iter().cycle().skip_while(|m| **m != c.model.mode).nth(1).copied().unwrap_or_default();
-                c.choose_mode(next, cx);
-            }))
+            .on_click(cx.listener(|c, _, _, cx| c.choose_mode(c.model.mode.next(), cx)))
+            .tooltip({
+                let mode = self.model.mode;
+                move |window, cx| mode_tip(mode, window, cx)
+            })
             .child(self.model.mode.label())
             .child(down(TRIANGLE * 10.0 / 13.0, t.muted))
     }

@@ -266,6 +266,20 @@ pub struct ChatBackgroundSession {
     pub busy: bool,
     /// True while a tool approval in it waits for the person.
     pub waiting: bool,
+    /// What it did in its running turn (or its last one, when idle), oldest first.
+    #[serde(default)]
+    pub tools: Vec<ChatToolCall>,
+    /// What it said in that turn so far.
+    #[serde(default)]
+    pub said: String,
+    /// Who answers the running turn, or answered the last one.
+    #[serde(default)]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub route: Option<ChatRouteInfo>,
+    /// The approval it waits on, while it does.
+    #[serde(default)]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub pending_permission: Option<ChatPermissionPrompt>,
 }
 
 /// A message sent while a turn was running: it runs after that turn, in order.
@@ -321,6 +335,16 @@ pub struct ChatMessage {
     /// Files sent with a user message, in the order attached.
     #[serde(default)]
     pub attachments: Vec<ChatAttachment>,
+    /// When the message was sent (the turn's ask, for both of its messages), in milliseconds
+    /// since the Unix epoch; `None` when unknown, as in a session saved before times were kept.
+    #[serde(default)]
+    #[cfg_attr(feature = "bindings", ts(type = "number | null"))]
+    pub at_ms: Option<u64>,
+    /// How long the turn took, in milliseconds, on a finished assistant message whose time was
+    /// kept.
+    #[serde(default)]
+    #[cfg_attr(feature = "bindings", ts(type = "number | null"))]
+    pub took_ms: Option<u64>,
 }
 
 /// Pending tool permission prompt waiting for user confirmation.
@@ -491,6 +515,11 @@ pub struct ChatSessionState {
     /// them besides `workspace`.
     #[serde(default)]
     pub other_folders: Vec<String>,
+    /// The folder this session worked in when it was saved, now gone (its worktree was
+    /// removed): it opened in `workspace` instead. `None` for any other session.
+    #[serde(default)]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub gone_folder: Option<String>,
     /// Current permission mode.
     pub mode: ChatMode,
     /// Current model pin.
@@ -556,6 +585,7 @@ impl ChatSessionState {
         Self {
             workspace,
             other_folders: Vec::new(),
+            gone_folder: None,
             mode,
             pin,
             routing_enabled: true,

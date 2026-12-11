@@ -23,10 +23,12 @@ pub mod side {
 pub const CONTEXT: &str = "Chat";
 
 /// Whether `keystroke` is one of the keys `action` has in the keymap (so a remapped key
-/// works, and the old one no longer does).
+/// works, and the old one no longer does). Compared as the same press, since Ctrl held off a
+/// Mac reads as Mod while the catalog writes Ctrl C as `ctrl-c`.
 pub fn pressed(cx: &gpui::App, action: &str, keystroke: &gpui::Keystroke) -> bool {
     let keymap = command::keymap(cx);
-    command::interface::record::stroke_of(keystroke, keymap.platform()).is_some_and(|stroke| keymap.of(action).any(|binding| binding.stroke == stroke))
+    let platform = keymap.platform();
+    command::interface::record::stroke_of(keystroke, platform).is_some_and(|stroke| keymap.of(action).any(|binding| binding.stroke.same_press(&stroke, platform)))
 }
 
 /// The worktree's commands (Branch block, menu, palette).

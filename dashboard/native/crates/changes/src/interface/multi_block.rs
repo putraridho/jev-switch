@@ -37,6 +37,8 @@ pub enum Act {
     Remove(usize),
     /// The ⋯ button.
     ToggleMenu,
+    /// A press outside the open menu: it closes.
+    CloseMenu,
     /// An item of the menu.
     Menu(MultiItem),
     /// The new-session choice changed.
@@ -143,6 +145,8 @@ pub fn multi_block(view: &MultiView, menu: Option<usize>, review_key: &SharedStr
 /// The ⋯ menu: a plain list on paper with a 1 px faint line, no shadow.
 fn multi_menu(view: &MultiView, at: usize, files: &str, act: &OnAct, t: &Waffle) -> AnyElement {
     let mut list = div().id("repos-menu").absolute().right_0().top(relative(1.0)).mt(px(6.0)).w(px(260.0)).flex().flex_col().gap(px(1.0)).p(px(4.0)).bg(t.paper).border_1().border_color(t.faint).rounded(px(8.0)).occlude();
+    let close = Rc::clone(act);
+    list = list.on_mouse_down_out(move |_, window, cx| close(Act::CloseMenu, window, cx));
     for (i, item) in view.menu().into_iter().enumerate() {
         if item.separated() {
             list = list.child(div().flex_none().h(px(1.0)).mx(px(6.0)).my(px(4.0)).bg(t.rule));

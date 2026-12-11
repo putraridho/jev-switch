@@ -28,6 +28,15 @@ const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 /// The prompt used when a message is only attachments.
 const ONLY_ATTACHMENTS: &str = "See the attached files.";
 
+/// The line that heads the files listed for the model to read.
+const FILES_HEADING: &str = "Attached files (read them at these paths):";
+
+/// The name a pasted text goes by.
+const PASTED_NAME: &str = "Pasted text";
+
+/// What marks a pasted text in that list.
+const PASTED_NOTE: &str = " (pasted text)";
+
 /// Checks the file at `path` and describes it as an attachment, or says why it can't be one.
 pub fn check_path(path: &Path) -> ChatAttachResult {
     check(path, display_name(path), false)
@@ -55,8 +64,8 @@ pub fn stage_text(dir: &Path, text: &str, now: SystemTime) -> ChatAttachResult {
     let name = format!("pasted-text-{stamp}.txt");
     let size = u64::try_from(text.len()).unwrap_or(u64::MAX);
     match write_staged(dir, &name, text.as_bytes(), now) {
-        Some(path) => check(&path, String::from("Pasted text"), true),
-        None => refused("Pasted text", Some(size), "couldn't keep the text"),
+        Some(path) => check(&path, String::from(PASTED_NAME), true),
+        None => refused(PASTED_NAME, Some(size), "couldn't keep the text"),
     }
 }
 
@@ -87,10 +96,11 @@ pub fn compose(prompt: &str, attachments: &[ChatAttachment]) -> (String, Vec<Pat
         text.push_str(&marks.join("\n"));
     }
     if !files.is_empty() {
-        text.push_str("\n\nAttached files (read them at these paths):");
+        text.push_str("\n\n");
+        text.push_str(FILES_HEADING);
         for file in files {
             let note = if file.kind == ChatAttachmentKind::Text {
-                " (pasted text)"
+                PASTED_NOTE
             } else {
                 ""
             };
@@ -100,6 +110,30 @@ pub fn compose(prompt: &str, attachments: &[ChatAttachment]) -> (String, Vec<Pat
         }
     }
     (text, images)
+}
+
+/// A session's title as the person typed its first message: a saved session without a name
+/// is called by the prompt the model got, all on one line, so the files listed for the model
+/// and the image marks are cut off. A message of only attachments is called by their names.
+pub fn typed_title(title: &str) -> String {
+    let (text, files) = match title.split_once(&format!(" {FILES_HEADING}")) {
+        Some((text, list)) => (text, list.split(" - ").map(str::trim).filter(|f| !f.is_empty()).collect::<Vec<_>>()),
+        None => (title, Vec::new()),
+    };
+    let mut text = text.trim_end();
+    let mut images = Vec::new();
+    while let Some((before, image)) = text.rsplit_once("[image: ").and_then(|(before, mark)| Some((before, mark.strip_suffix(']')?))) {
+        images.push(image);
+        text = before.trim_end();
+    }
+    if (text.is_empty() || text == ONLY_ATTACHMENTS) && (!images.is_empty() || !files.is_empty()) {
+        let name = |path: &str| {
+            let path = path.strip_suffix(PASTED_NOTE).unwrap_or(path);
+            Path::new(path).file_name().map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned())
+        };
+        return images.into_iter().rev().chain(files).map(name).collect::<Vec<_>>().join(", ");
+    }
+    text.to_owned()
 }
 
 /// The path in a line [`compose`] wrote for a picture ("[image: /tmp/a.png]").
@@ -500,6 +534,24 @@ mod tests {
         );
         let (only, _) = compose(" ", &[]);
         assert_eq!(only, "");
+    }
+
+    #[test]
+    fn a_title_made_from_a_saved_prompt_is_what_was_typed() {
+        let one_line = |prompt: &str| prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+        let image = ChatAttachment {
+            name: String::new(),
+            path: "/tmp/a/shot.png".into(),
+            kind: ChatAttachmentKind::Image,
+            bytes: 0,
+            lines: None,
+        };
+        let file = ChatAttachment { path: "/tmp/w/src/app.js".into(), kind: ChatAttachmentKind::File, ..image.clone() };
+        let (prompt, _) = compose("look at @app.js", &[image.clone(), file.clone()]);
+        assert_eq!(typed_title(&one_line(&prompt)), "look at @app.js");
+        let (only, _) = compose("", &[image, file]);
+        assert_eq!(typed_title(&one_line(&only)), "shot.png, app.js");
+        assert_eq!(typed_title("Fix the flaky test"), "Fix the flaky test");
     }
 
     #[test]

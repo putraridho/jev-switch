@@ -14,7 +14,7 @@ use tokio::sync::{broadcast, watch};
 use super::map::{self, Snapshot, Stamps};
 use super::sessions::{self, Paths};
 use super::clock;
-use crate::domain::sessions::Session;
+use crate::domain::sessions::{Activity, Session, SessionId};
 
 /// How long a burst of events is gathered into one update: a frame.
 pub const FRAME: Duration = Duration::from_millis(16);
@@ -29,6 +29,8 @@ pub struct Listing {
     pub sessions: Vec<Session>,
     /// Which file each session is.
     pub paths: Paths,
+    /// What each open session is doing.
+    pub activity: Vec<(SessionId, Activity)>,
 }
 
 /// What the background task publishes.
@@ -46,23 +48,37 @@ pub struct Feeds {
 pub async fn relist(service: &ChatServiceHandle, local: &dyn LocalTime, tx: &watch::Sender<Arc<Listing>>) {
     let (saved, archived) = tokio::join!(service.history(None, None, HISTORY_PAGE_MAX, false), service.history(None, None, HISTORY_PAGE_MAX, true));
     let entries: Vec<_> = saved.entries.into_iter().chain(archived.entries).collect();
-    let sessions = entries.iter().map(|entry| sessions::session(entry, local)).collect();
-    tx.send_replace(Arc::new(Listing { sessions, paths: Paths::of(&entries) }));
+    let today = clock::day(clock::now(local));
+    let (mut sessions, activity) = sessions::open_chats(&service.state(), today);
+    sessions.extend(entries.iter().map(|entry| sessions::session(entry, local)));
+    tx.send_replace(Arc::new(Listing { sessions, paths: Paths::of(&entries), activity }));
 }
 
-/// What makes the sessions list worth fetching again: the open chat's session, its title, or
-/// a turn ending (a first turn saves the session).
+/// What makes the sessions list worth fetching again: the open chat's session, its title, a
+/// first message, a turn starting, waiting or ending (a first turn saves the session), or a
+/// chat behind it doing the same.
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct ListKey {
     chat_id: u32,
     path: Option<String>,
     title: Option<String>,
+    said: bool,
     busy: bool,
+    waiting: bool,
+    behind: Vec<(u32, Option<String>, bool, bool)>,
 }
 
 impl ListKey {
     fn of(state: &ChatSessionState) -> Self {
-        Self { chat_id: state.chat_id, path: state.session_path.clone(), title: state.title.clone(), busy: state.busy }
+        Self {
+            chat_id: state.chat_id,
+            path: state.session_path.clone(),
+            title: state.title.clone(),
+            said: !state.messages.is_empty(),
+            busy: state.busy,
+            waiting: state.pending_permission.is_some() || state.pending_elicitation.is_some(),
+            behind: state.background.iter().map(|c| (c.chat_id, c.session_path.clone(), c.busy, c.waiting)).collect(),
+        }
     }
 }
 
@@ -103,7 +119,8 @@ impl Coalescer {
 pub fn start(runtime: &tokio::runtime::Handle, service: ChatServiceHandle, home: Option<String>, local: Arc<dyn LocalTime>) -> Feeds {
     let mut stamps = Stamps::default();
     let first = service.state();
-    stamps.observe(&first, clock::clock_time(clock::now(&*local)), Instant::now());
+    let saved = |local: &dyn LocalTime, millis| clock::clock_time(clock::at_millis(local, millis));
+    stamps.observe(&first, clock::clock_time(clock::now(&*local)), &|ms| saved(&*local, ms), Instant::now());
     let (snapshot_tx, snapshot) = watch::channel(Arc::new(map::snapshot(&first, &stamps, Instant::now(), home.as_deref())));
     let (listing_tx, listing) = watch::channel(Arc::new(Listing::default()));
     let listing_tx = Arc::new(listing_tx);
@@ -117,13 +134,14 @@ pub fn start(runtime: &tokio::runtime::Handle, service: ChatServiceHandle, home:
         let mut key = ListKey::of(&first);
         relist_in_background(&service, &local, &listing_tx);
         loop {
-            let ticking = snapshot_tx.borrow().busy;
+            // A chat behind the open one sends no events: its row's mark is looked at each tick.
+            let ticking = snapshot_tx.borrow().busy || key.behind.iter().any(|chat| chat.2);
             if !coalescer.next(ticking, TICK, FRAME).await {
                 break;
             }
             let state = service.state();
             let now = Instant::now();
-            stamps.observe(&state, clock::clock_time(clock::now(&*local)), now);
+            stamps.observe(&state, clock::clock_time(clock::now(&*local)), &|ms| saved(&*local, ms), now);
             snapshot_tx.send_replace(Arc::new(map::snapshot(&state, &stamps, now, home.as_deref())));
             let fresh = ListKey::of(&state);
             if fresh != key {

@@ -11,7 +11,7 @@ use crate::settings::{ChoicesStore, PendingSettings};
 use jev_chat_core::ipc::{
     ChatAttachResult, ChatAttachment, ChatBackgroundSession, ChatDirListing, ChatElicitationReply,
     ChatEvent, ChatHistoryEntry, ChatHistoryPage, ChatMessage, ChatMode, ChatPermissionReply, ChatPin,
-    ChatQueuedMessage, ChatRole, ChatSessionMark, ChatSessionState, ChatToolCall, ChatTurnStatus,
+    ChatQueuedMessage, ChatRole, ChatRouteInfo, ChatSessionMark, ChatSessionState, ChatToolCall, ChatTurnStatus,
 };
 use jev_usage_core::ipc::CommandError;
 use jev_usage_core::port::SourceId;
@@ -144,6 +144,22 @@ impl OpenChat {
                 .find(|m| m.role == ChatRole::User)
                 .map_or_else(|| String::from("New session"), |m| first_line(&m.content))
         });
+        let reply = st.messages.iter().rev().find(|m| m.role == ChatRole::Assistant);
+        let (tools, said) = if st.busy {
+            (st.streaming_tools.clone(), st.streaming_text.clone())
+        } else {
+            reply.map_or_else(Default::default, |m| (m.tool_calls.clone(), m.content.clone()))
+        };
+        let route = st.active_route.clone().or_else(|| {
+            let reply = reply?;
+            Some(ChatRouteInfo {
+                provider: reply.provider?,
+                model: reply.model.clone().unwrap_or_default(),
+                task: String::new(),
+                reason: reply.route_reason.clone().unwrap_or_default(),
+                switched_provider: false,
+            })
+        });
         ChatBackgroundSession {
             chat_id: self.id,
             title,
@@ -151,6 +167,10 @@ impl OpenChat {
             workspace: st.workspace.clone(),
             busy: st.busy,
             waiting: st.pending_permission.is_some() || st.pending_elicitation.is_some(),
+            tools,
+            said,
+            route,
+            pending_permission: st.pending_permission.clone(),
         }
     }
 }
@@ -772,6 +792,8 @@ impl ChatServiceHandle {
                 status: ChatTurnStatus::Answered,
                 usage: None,
                 attachments: attached,
+                at_ms: None,
+                took_ms: None,
             });
         }
         self.emit_full_state();
@@ -866,6 +888,8 @@ impl ChatServiceHandle {
                     status: summary.status,
                     usage: summary.usage,
                     attachments: Vec::new(),
+                    at_ms: None,
+                    took_ms: None,
                 });
                 service.maybe_request_title(&chat, &st);
             }
@@ -988,6 +1012,7 @@ impl ChatServiceHandle {
             let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
             st.workspace = dir.to_string_lossy().into_owned();
             st.other_folders.clear();
+            st.gone_folder = None;
             st.messages.clear();
             Self::reset_title(chat, &mut st);
             st.session_path = None;
@@ -1071,10 +1096,8 @@ impl ChatServiceHandle {
             .await
             .map_err(|_| CommandError::Internal)?
             .ok_or(CommandError::InvalidArgument)?;
-        let project = PathBuf::from(&entry.project);
-        if !project.is_dir() {
-            return Err(CommandError::InvalidArgument);
-        }
+        let (now, _) = self.workspace_scope();
+        let (project, gone_folder) = opening_folder(Path::new(&entry.project), &now, Path::is_dir).ok_or(CommandError::InvalidArgument)?;
         let project = std::fs::canonicalize(&project).unwrap_or(project);
         let chat = self.make_way()?;
         let workspace = chat
@@ -1090,18 +1113,47 @@ impl ChatServiceHandle {
         } else {
             self.switch_workspace(&chat, project).await;
         }
-        let mut eng_guard = self.lock_engine_of(&chat).await;
+        self.resume_into(&chat, Path::new(&entry.path), Some(entry.title), gone_folder).await
+    }
+
+    /// Carries the open session on in `folder` once its worktree has been merged away or
+    /// removed: the conversation stays, and later turns run, and save, there.
+    pub async fn carry_on_in(&self, folder: String) -> Result<ChatSessionState, CommandError> {
+        let dir = PathBuf::from(folder.trim());
+        if !dir.is_dir() {
+            return Err(CommandError::InvalidArgument);
+        }
+        let chat = self.front_chat();
+        let (path, title, gone) = {
+            let st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
+            (st.session_path.clone(), st.title.clone(), st.workspace.clone())
+        };
+        let canonical = std::fs::canonicalize(&dir).unwrap_or(dir);
+        self.switch_workspace(&chat, canonical).await;
+        let Some(path) = path else {
+            // Nothing was said yet: an empty session in the folder is all there is to carry.
+            self.emit_full_state();
+            return Ok(self.state());
+        };
+        self.resume_into(&chat, Path::new(&path), title, Some(gone)).await
+    }
+
+    /// Loads the session saved at `path` into `chat`'s engine, already built in the folder it
+    /// carries on in; `gone_folder` is the folder it left, when it moved.
+    async fn resume_into(&self, chat: &Arc<OpenChat>, path: &Path, title: Option<String>, gone_folder: Option<String>) -> Result<ChatSessionState, CommandError> {
+        let mut eng_guard = self.lock_engine_of(chat).await;
         let eng = eng_guard.as_mut().ok_or(CommandError::Internal)?;
-        resume_session(eng, Path::new(&entry.path))?;
+        resume_session(eng, path, gone_folder.is_some())?;
         let messages = transcript(eng, || self.next_id());
         let saved_to = session_path(eng);
         drop(eng_guard);
         {
             let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
-            Self::reset_title(&chat, &mut st);
+            Self::reset_title(chat, &mut st);
             // A saved session already has its title; don't write another.
             chat.title_asked.store(true, Ordering::SeqCst);
-            st.title = Some(entry.title);
+            st.title = title;
+            st.gone_folder = gone_folder;
             st.messages = messages;
             st.notes.clear();
             st.session_path = saved_to;
@@ -1200,6 +1252,7 @@ impl ChatServiceHandle {
         {
             let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
             st.messages.clear();
+            st.gone_folder = None;
             Self::reset_title(&chat, &mut st);
             st.session_path = None;
             st.notes.clear();
@@ -1247,6 +1300,19 @@ impl ChatServiceHandle {
             parent,
             dirs,
         })
+    }
+}
+
+/// Where a saved session opens: in `saved`, its own folder, while that is a folder; else,
+/// when it is gone (its worktree was removed), in `now`, the folder the chat is in, with the
+/// gone folder so the app can say so. `None` when neither is a folder.
+fn opening_folder(saved: &Path, now: &Path, is_dir: impl Fn(&Path) -> bool) -> Option<(PathBuf, Option<String>)> {
+    if is_dir(saved) {
+        Some((saved.to_path_buf(), None))
+    } else if is_dir(now) {
+        Some((now.to_path_buf(), Some(saved.to_string_lossy().into_owned())))
+    } else {
+        None
     }
 }
 
@@ -1381,6 +1447,21 @@ mod tests {
             assert!(!st.settings_pending);
             let eng = Arc::clone(&handle.front_chat().engine).lock_owned().await;
             assert_eq!(eng.as_ref().unwrap().mode(), to_engine_mode(ChatMode::Ask));
+        });
+    }
+
+    #[test]
+    fn carrying_on_in_a_folder_with_nothing_said_yet_moves_the_empty_session_there() {
+        isolate_state();
+        let (from, to) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let handle = start_in(from.path(), &rt);
+        rt.block_on(async {
+            let missing = to.path().join("gone").to_string_lossy().into_owned();
+            assert!(matches!(handle.carry_on_in(missing).await, Err(CommandError::InvalidArgument)));
+            let st = handle.carry_on_in(to.path().to_string_lossy().into_owned()).await.unwrap();
+            assert_eq!(PathBuf::from(&st.workspace), to.path().canonicalize().unwrap());
+            assert!(st.messages.is_empty() && st.gone_folder.is_none() && st.session_path.is_none());
         });
     }
 
@@ -1600,6 +1681,19 @@ mod tests {
             assert!(st.background.is_empty());
             assert!(handle.show(999).is_err());
         });
+    }
+
+    #[test]
+    fn a_session_whose_worktree_was_removed_opens_in_the_current_folder_and_says_so() {
+        let gone = Path::new("/state/worktrees/repo/feat-x");
+        let now = Path::new("/home/r/repo");
+        let is_dir = |p: &Path| p == now;
+        assert_eq!(
+            opening_folder(gone, now, is_dir),
+            Some((now.to_path_buf(), Some(gone.to_string_lossy().into_owned())))
+        );
+        assert_eq!(opening_folder(now, gone, is_dir), Some((now.to_path_buf(), None)));
+        assert_eq!(opening_folder(gone, gone, is_dir), None);
     }
 
     #[test]

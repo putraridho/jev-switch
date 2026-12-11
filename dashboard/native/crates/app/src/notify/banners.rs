@@ -80,7 +80,7 @@ pub struct Banners {
 fn ask_words(ask: &Ask) -> String {
     match ask {
         Ask::Question(question) => question.short.trim().to_owned(),
-        Ask::Approval(approval) => format!("Run {}", approval.short.trim()),
+        Ask::Approval(approval) => format!("{} {}", approval.verb.label(), approval.short.trim()),
     }
 }
 
@@ -234,6 +234,7 @@ mod tests {
             explanation: String::new(),
             policy: String::new(),
             can_always: false,
+            verb: flashboard_agents::domain::agent::Verb::Run,
         }))
     }
 

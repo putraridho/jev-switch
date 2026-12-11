@@ -45,7 +45,7 @@ pub fn of_branch(branch: &Branch, worktrees: &dyn Worktrees, folder: &Path, root
     let phase = if own {
         match worktrees.behind(folder) {
             Some(behind) => Phase::Behind { commits: count(branch.ahead_of_base), uncommitted, moved: behind.moved, file: behind.file },
-            None => Phase::Working { unpushed: count(branch.not_pushed), uncommitted },
+            None => Phase::Working { commits: count(branch.ahead_of_base), unpushed: count(branch.not_pushed), uncommitted },
         }
     } else {
         Phase::Folder { not_staged: count(branch.not_staged + branch.staged), others: 0 }
@@ -78,6 +78,9 @@ mod tests {
         fn behind(&self, _: &Path) -> Option<Behind> {
             self.0.clone()
         }
+        fn folder_check(&self, _: &Path) -> crate::domain::worktree::FolderCheck {
+            crate::domain::worktree::FolderCheck::Clear
+        }
         fn merge(&self, _: &Path, _: MergeChoice, _: bool) -> Result<Merged, WorktreeError> {
             Err(WorktreeError::GitMissing)
         }
@@ -104,7 +107,7 @@ mod tests {
     fn a_folder_under_the_root_is_a_worktree_and_any_other_is_your_folder() {
         let root = PathBuf::from("/s/worktrees");
         let own = of_branch(&branch(), &Moved(None), Path::new("/s/worktrees/repo/x"), &root, "~/w");
-        assert_eq!(own.view.phase, Phase::Working { unpushed: 2, uncommitted: 2 });
+        assert_eq!(own.view.phase, Phase::Working { commits: 2, unpushed: 2, uncommitted: 2 });
         let yours = of_branch(&branch(), &Moved(None), Path::new("/home/r/repo"), &root, "~/repo");
         assert_eq!(yours.view.phase, Phase::Folder { not_staged: 2, others: 0 });
     }

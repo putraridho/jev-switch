@@ -70,6 +70,7 @@ impl Engine {
             cache_book: Default::default(),
             ratios: Default::default(),
             attempt_started_ms: 0,
+            turn_asked_ms: None,
             sticky: Sticky::default(),
             downgrade_after: 2,
             orchestrate: false,

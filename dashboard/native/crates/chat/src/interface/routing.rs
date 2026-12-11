@@ -578,8 +578,8 @@ impl RoutingScene {
     }
 
     /// Shows `model` (rebuilding the geometry only when what it is built from changed) in a
-    /// dark or light theme.
-    pub fn set(&mut self, model: &RoutingModel, dark: bool) {
+    /// dark or light theme; true when anything it shows changed.
+    pub fn set(&mut self, model: &RoutingModel, dark: bool) -> bool {
         if model.live != self.model.live {
             self.live_since = model.live.map(|_| self.now);
         }
@@ -591,9 +591,11 @@ impl RoutingScene {
             self.geo = Geometry::build(model, dark);
             self.dark = dark;
         }
+        let changed = rebuild || *model != self.model;
         if *model != self.model {
             self.model = model.clone();
         }
+        changed
     }
 
     /// Turns the scene by hand, `dx` pixels.
@@ -627,6 +629,10 @@ struct Ctx<'a> {
 }
 
 impl Scene for RoutingScene {
+    fn busy(&self) -> bool {
+        self.model.live.is_some()
+    }
+
     fn draw(&mut self, frame: Frame, measure: &mut dyn Measure, out: &mut DrawList) {
         let (w, h, t) = (frame.width, frame.height, frame.t);
         if w < 1.0 || h < 1.0 {
@@ -1009,7 +1015,9 @@ pub fn scene(stage: &Entity<RoutingStage>, model: &RoutingModel, t: &Waffle, loo
     let dark = t.mode == Mode::Dark;
     let (pal, ground) = (palette(t), t.desk);
     stage.update(cx, |s, _| {
-        s.scene_mut().set(model, dark);
+        if s.scene_mut().set(model, dark) {
+            s.wake();
+        }
         s.set_palette(pal, ground);
         s.set_still(still);
     });
@@ -1018,12 +1026,22 @@ pub fn scene(stage: &Entity<RoutingStage>, model: &RoutingModel, t: &Waffle, loo
         .id("routing-scene")
         .size_full()
         .on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, _, cx| {
-            down.update(cx, |s, _| s.scene_mut().grab(waffle::unzoomed(f32::from(e.position.x))));
+            down.update(cx, |s, _| {
+                s.scene_mut().grab(waffle::unzoomed(f32::from(e.position.x)));
+                s.wake();
+            });
         })
         .on_mouse_move(move |e: &MouseMoveEvent, window, cx| {
             let x = waffle::unzoomed(f32::from(e.position.x));
             let held = e.pressed_button == Some(MouseButton::Left);
-            if moved.update(cx, |s, _| s.scene_mut().pull(x, held)) {
+            let turned = moved.update(cx, |s, _| {
+                let turned = s.scene_mut().pull(x, held);
+                if turned {
+                    s.wake();
+                }
+                turned
+            });
+            if turned {
                 window.refresh();
             }
         })

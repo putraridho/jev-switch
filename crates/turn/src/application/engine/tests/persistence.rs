@@ -69,6 +69,17 @@ async fn a_session_is_saved_after_every_turn_and_resumed_by_a_new_engine() {
 }
 
 #[tokio::test]
+async fn a_saved_turn_keeps_when_it_was_asked_and_its_route_line() {
+    let (repo, state) = (Repo::new("persist-shown", false), StateDir::new("persist-shown"));
+    session_of(&repo, &state, &["first request"], NOW + 60_000).await;
+    let mut again = persisting(&repo, &state, &[Claude]);
+    again.engine.resume().unwrap();
+    let shown = &again.engine.sessions.log()[0].shown;
+    assert_eq!(shown.asked_ms, NOW + 60_000);
+    assert!(!shown.route.is_empty(), "the route line is kept for the reopened turn");
+}
+
+#[tokio::test]
 async fn cancelled_turns_are_saved_too() {
     let (repo, state) = (Repo::new("persist-cancel", false), StateDir::new("persist-cancel"));
     let mut r = persisting(&repo, &state, &[Claude]);
@@ -202,7 +213,7 @@ fn old_file(repo: &Repo, path: &Path, prompts: &[&str]) {
     use jev_session::domain::turn_record::TurnRecord;
     let mut sessions = Sessions::new();
     for p in prompts {
-        sessions.record(TurnRecord { prompt: (*p).into(), provider: Claude, model: "m".into(), reply: "ok".into(), tools: vec![], ok: true });
+        sessions.record(TurnRecord { prompt: (*p).into(), provider: Claude, model: "m".into(), reply: "ok".into(), tools: vec![], ok: true, shown: Default::default() });
     }
     let saved = SavedSession { project: session_file::project_key(&repo.0), saved_ms: NOW, sessions, current: None };
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -285,4 +296,21 @@ async fn a_save_that_cannot_be_written_never_fails_the_turn_but_save_now_says_wh
     assert_eq!(report.status, TurnStatus::Answered);
     assert!(r.engine.save_now().is_err());
     std::fs::remove_file(&blocker).ok();
+}
+
+#[tokio::test]
+async fn a_session_whose_folder_is_gone_carries_on_in_another_and_saves_there() {
+    let (gone, here, state) = (Repo::new("persist-gone", false), Repo::new("persist-here", false), StateDir::new("persist-gone"));
+    let first = session_of(&gone, &state, &["started in the worktree"], NOW).await;
+    let key = first.engine.session_path().unwrap().to_path_buf();
+    let mut moved = persisting(&here, &state, &[Claude]);
+    assert_eq!(moved.engine.resume_from(&key).unwrap_err(), ResumeError::NotFound, "not this folder's session");
+    assert_eq!(moved.engine.resume_moved(&key).unwrap().turns, 1);
+    assert_eq!(moved.engine.sessions.session_id(Claude), None, "the old folder's CLI session is not resumed");
+    assert_eq!(moved.engine.sessions.missed_turns(Claude), 1, "the provider is caught up from the log");
+    moved.turn("carry on here", want(TaskType::Feature)).await;
+    assert_eq!(moved.engine.session_path(), Some(key.as_path()), "continued in place");
+    let saved = session_file::load_path(&here.0, &key).unwrap();
+    assert!(saved.sessions.recent_context(3, 80).contains("started in the worktree"));
+    assert!(saved.sessions.recent_context(3, 80).contains("carry on here"));
 }

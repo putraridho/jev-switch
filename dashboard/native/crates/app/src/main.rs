@@ -362,9 +362,16 @@ fn main() {
     runtime.shutdown_timeout(std::time::Duration::from_secs(2));
 }
 
-/// Each later launch brings the window forward.
+/// Each later launch brings the window forward; once quitting begins, the claim is given up,
+/// so a launch made while this one shuts down opens its own window.
 fn follow_knocks(cx: &mut gpui::App, listener: Option<instance::Listener>) {
     let Some(listener) = listener else { return };
+    let release = listener.release();
+    cx.on_app_quit(move |_| {
+        release.release();
+        async {}
+    })
+    .detach();
     let (knock, mut knocked) = tokio::sync::mpsc::unbounded_channel::<()>();
     listener.serve(move || {
         let _ = knock.send(());

@@ -18,7 +18,7 @@ use crate::application::composing::{Composing, Opening};
 use crate::application::ports::WorkingFolder;
 use crate::domain::attachment::Outgoing;
 use crate::domain::context::{CompactError, Meter};
-use crate::domain::mentions::{self, Check, Inserted, Item, Mentions, NoMatch, Reference, Run, Slash};
+use crate::domain::mentions::{self, Check, Help, Inserted, Item, Mentions, NoMatch, Reference, Run, Slash};
 use crate::domain::transcript::Text;
 use crate::interface::context::{self as view, CardView, OnPress};
 use crate::interface::mentions::{self as menus, caps_of, OnPick};
@@ -62,6 +62,8 @@ pub(super) struct Assisting {
     changed: Vec<Text>,
     inserted: Vec<Inserted>,
     card: bool,
+    /// What /help shows above the box, until Esc or the next thing typed.
+    help: Option<Help>,
     compacting: bool,
     failure: Option<String>,
     /// A command that needs an idle session, waiting for the running turn to end.
@@ -82,6 +84,7 @@ impl Default for Assisting {
             changed: Vec::new(),
             inserted: Vec::new(),
             card: false,
+            help: None,
             compacting: false,
             failure: None,
             pending: None,
@@ -180,6 +183,9 @@ impl Composer {
     pub(super) fn edited(&mut self, cx: &mut Context<Self>) {
         let Some(ports) = self.assist.ports.clone() else { return };
         let text = self.area.read(cx).text().to_owned();
+        if !text.is_empty() {
+            self.assist.help = None;
+        }
         self.assist.inserted.retain(|i| text.contains(&i.token));
         let (marks, caret) = (mentions::token_spans(&self.assist.inserted, &text), self.area.read(cx).caret());
         let items: Arc<[Item]> = ports.commands.items();
@@ -253,6 +259,11 @@ impl Composer {
             return false;
         }
         let pressed = |action: &str| crate::interface::keys::pressed(cx, action, ks);
+        if self.assist.help.is_some() && pressed(id::MENU_DISMISS) {
+            self.assist.help = None;
+            cx.notify();
+            return true;
+        }
         if self.assist.card {
             if pressed(id::CHAT_COMPACT) {
                 self.compact_now(cx);
@@ -387,7 +398,11 @@ impl Composer {
         match run {
             Run::Compact => self.compact(focus.to_owned(), cx),
             Run::Context => self.toggle_card(cx),
-            Run::Model | Run::NewSession => cx.emit(ComposerEvent::Run(run)),
+            Run::Model | Run::NewSession | Run::Clear => cx.emit(ComposerEvent::Run(run)),
+            Run::Help => {
+                self.assist.help = self.assist.ports.as_ref().map(|ports| Help::of(&ports.commands.items()));
+                cx.notify();
+            }
             Run::SideChat => cx.emit(ComposerEvent::SideChat(focus.to_owned())),
         }
     }
@@ -492,6 +507,9 @@ impl Composer {
                 let provider = self.assist.ports.as_ref().and_then(|p| p.context.card()).map(|c| c.provider.to_string()).filter(|p| !p.is_empty()).unwrap_or_else(|| "the agent".to_owned());
                 layers.push(above(menus::mention_menu(menu, &provider, platform, &on_pick, t), false));
             }
+        }
+        if let Some(help) = &self.assist.help {
+            layers.push(above(menus::help_panel(help, cx, t), false));
         }
         if let (true, Some(ports), Some(keep)) = (self.assist.card, self.assist.ports.clone(), self.assist.keep.clone()) {
             if let Some(card) = ports.context.card() {

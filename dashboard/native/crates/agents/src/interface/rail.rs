@@ -11,7 +11,7 @@ use waffle::{face, Caps, KeyTone, Waffle};
 use super::screen::AgentsScreen;
 use super::widgets::{state_glyph, state_mark};
 use crate::application::monitor::Monitor;
-use crate::domain::agent::{Agent, AgentState, Origin};
+use crate::domain::agent::{Agent, Origin};
 use crate::domain::board::{self, Group};
 
 /// The agents rail: 300 wide, a rule on the right, groups in order, a footer.
@@ -106,11 +106,7 @@ fn who_line(agent: &Agent, t: &Waffle) -> StyledText {
 fn rail_row(agent: &Agent, selected: bool, t: &Waffle, cx: &mut Context<AgentsScreen>) -> impl IntoElement {
     let (_, mark_color) = state_mark(&agent.state, t);
     let elapsed = if agent.state.is_waiting() { agent.waiting_secs } else { agent.elapsed_secs };
-    let activity_color = match agent.state {
-        AgentState::WaitingForYou(_) => t.decide,
-        AgentState::Working => t.muted,
-        AgentState::Stopped { .. } => t.alert,
-    };
+    let activity_color = super::widgets::state_tone(&agent.state, t);
     let prefix = if agent.origin == Origin::Terminal { "▸_ " } else { "" };
     let id = agent.id;
     let line = |height: f32| div().h(px(height)).overflow_hidden().whitespace_nowrap();

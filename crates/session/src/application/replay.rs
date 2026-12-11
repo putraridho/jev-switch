@@ -60,6 +60,7 @@ mod tests {
             reply: reply.into(),
             tools: (0..tools).map(|i| format!("Edit src/f{i}.rs")).collect(),
             ok,
+            shown: Default::default(),
         }
     }
 

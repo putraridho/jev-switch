@@ -30,6 +30,7 @@ fn waiting_agent() -> Agent {
             explanation: "Deletes 1 file outside the workspace.".into(),
             policy: "Auto mode · outside the workspace".into(),
             can_always: true,
+            verb: flashboard_agents::domain::agent::Verb::Run,
         })),
         elapsed_secs: 300,
         waiting_secs: 240,

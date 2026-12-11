@@ -2,6 +2,49 @@
 
 ## Unreleased
 
+## 1.0.4
+
+### Fixed
+
+- **Flashboard no longer keeps a core busy while you read.** The routing map, the "This turn" picture and the Usage backdrop redrew the whole window 30 times a second for as long as they were on screen, so Chat used over half a core while idle and typing felt laggy. They now move for a few seconds after something changes, and while a turn runs, then hold still.
+- **Messages keep the time they were sent.** Reopening a session or restarting the app no longer stamps every message with the current time, and finished turns keep how long they took and their route line.
+- **You can type straight away.** The message box takes the keyboard when the app opens, after New and after Ctrl+N.
+- **Ctrl+C stops a running turn** on Linux and Windows when no text is selected, as the keys sheet says.
+- **Your message shows what you typed.** After a restart, a message with an @ file no longer shows the list of file paths given to the model, in its bubble or in the session's title.
+- **Menus close with Escape or a click outside**, including the ⋯ menus by Merge and on a session.
+- **Each new session gets its own worktree.** A session started from inside another no longer carries on in the other's worktree and branch, and an empty new session shows your folder.
+- **Removing a worktree asks first**, naming its branch, how many sessions use it and any unmerged work, and those sessions still open with their transcript.
+- **Merge is off when there is nothing to merge**, and a merge says what it did.
+- **Relaunching while Flashboard is still quitting opens a window** instead of handing off to the closing app and leaving nothing.
+- **Sessions open again after their worktree is merged or removed.** They showed a blank "What should we work on?" screen, even after a restart. They now open with their conversation, carry on in your folder, and say the worktree is gone.
+- **The merge sheet works with the mouse.** Clicking an option closed the sheet, and clicking Merge did nothing; only the keys worked.
+- **Merging includes the worktree's unfinished edits.** They are committed on the worktree's branch first, so they land. The sheet names the files in your own folder that are in the way, and Merge stays off until nothing is. A failed merge no longer leaves edits set aside in `git stash`.
+- **"Merged" and merge errors show only in their own session**, not in every session, new ones included.
+- **"Always allow" rules stay with your repository.** A rule allowed in a worktree was merged into your code as `.claude/settings.local.json` and then forgotten. New worktrees now start with your rules, a worktree's rules come back to your folder, and the file is never merged.
+- **A failed check no longer rewrites your message.** After a reopen, a message could start with "[verification failed] …", and Up brought that text back. The check's output now has its own row, and the check finds the same tools as the providers do.
+- **The message box keeps the keyboard** after you answer a permission card, close Review or a sheet, click a mode, and right after Ctrl+N, where your first keys could land in the session you just left.
+- **Deny always shows on a permission card.** A long "Always allow Edit(//…)" button pushed it off the card; Always allow now names the file or command in words.
+- **Side questions (/btw) can't change your files.** A side question could edit files while saying it couldn't, and then showed "Couldn't answer".
+- **A reopened session shows what happened in each turn.** Edit counts showed "+0 −0", and thoughts, tool results and what the model said between steps were gone.
+- **The buttons under a stopped or failed turn work**, including Continue from here.
+- **CPU goes back to rest 1.5 seconds after a turn instead of 8**, and the animations draw fewer frames while a turn runs.
+- **The session list holds still under the pointer**, so a click opens the session you aimed at. A new chat is listed as soon as you send its first message.
+- **Each session keeps its own mode.** Changing the mode in one session changed it everywhere.
+- **The Agents board makes sense of what it shows.** An edit waiting for approval is no longer called "run a command", cards show plain text instead of raw Markdown, clocks keep counting, Escape closes the peek, the peek shows the chat once, and a chat running behind the open one shows its steps instead of an empty card.
+- **Long labels fit.** Long model names wrap inside their column, a route's reason ends in "…" instead of a cut word, and the palette's "No results" is never cut off.
+
+### Changed
+
+- **The Agents board has its own tab**, says what it is for when it is empty, and shows a finished turn as done rather than stopped.
+- **The empty chat's suggestions fit any project** and put their text in the box when clicked.
+
+### Added
+
+- **Copy on every answer**, on the answer's closing line.
+- **/help and /clear.** /help lists the commands and keys; /clear starts a fresh session, as in Claude Code.
+- **Shift+Tab moves to the next mode**, as in Claude Code, and each mode explains itself on hover.
+- **Each open chat in the list says what it is doing**: working, waiting for you, or finished.
+
 ## 1.0.3
 
 ### Fixed

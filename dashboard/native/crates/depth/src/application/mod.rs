@@ -38,4 +38,9 @@ pub trait Scene: 'static {
     fn moving(&self) -> bool {
         true
     }
+
+    /// Whether the scene keeps moving past its settle time (it shows work under way).
+    fn busy(&self) -> bool {
+        false
+    }
 }
