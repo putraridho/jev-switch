@@ -77,7 +77,9 @@ waitfor() { # waitfor <file> <pattern> <seconds>
 stop() { # stop <seconds>: SIGTERM the app, wait for the session to end
   local app
   app="$(smoke_app_pids | head -n1)"
-  [ -n "$app" ] && kill -TERM "$app" 2>/dev/null
+  smoke_app_seen="$app"
+  [ -n "$app" ] || return 1
+  kill -TERM "$app" 2>/dev/null
   local i=0 limit=$(($1 * 10))
   while kill -0 "$session_pid" 2>/dev/null; do
     [ "$i" -ge "$limit" ] && return 1

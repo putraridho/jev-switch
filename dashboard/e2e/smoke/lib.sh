@@ -87,11 +87,22 @@ smoke_launch() { # smoke_launch <stderr file> [binary args...]
 
 # This tree's app processes: the command line is anchored (the dbus-run-session command line
 # also contains the binary path) and the environment must hold this tree's runtime folder, so
-# another copy of the binary running elsewhere is never touched.
+# another copy of the binary running elsewhere is never touched. The app makes itself not
+# dumpable (hardening), which leaves its environment readable only by root: for a user, it is
+# this tree's app when this tree's session started it, or when it is the one `smoke_app_seen`
+# noted while the session ran (for "still running after exit").
+smoke_app_seen=""
 smoke_app_pids() {
-  local pid
+  local pid ppid
   for pid in $(pgrep -f -- "^$bin( |\$)" 2>/dev/null); do
-    tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$tree/runtime" && echo "$pid"
+    if [ -r "/proc/$pid/environ" ]; then
+      tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$tree/runtime" && echo "$pid"
+    else
+      ppid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')"
+      if { [ -n "${session_pid:-}" ] && [ "$ppid" = "$session_pid" ]; } || [ "$pid" = "$smoke_app_seen" ]; then
+        echo "$pid"
+      fi
+    fi
   done
   return 0
 }
