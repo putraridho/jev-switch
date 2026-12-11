@@ -185,6 +185,9 @@ jobs:
         working-directory: dashboard/native
         run: cargo build --locked -p flashboard-native
       - if: matrix.part == 'smoke'
+        name: The app draws letters with its fonts
+        run: dashboard/native/target/debug/flashboard --check-text
+      - if: matrix.part == 'smoke'
         name: Smoke test on a virtual X server (debug binary)
         env:
           SMOKE_WINDOW_BUDGET_MS: "3000"
@@ -230,6 +233,12 @@ jobs:
       - run: cargo clippy --all-targets --locked -- -D warnings
       - if: needs.scope.outputs.lane == 'full'
         run: cargo build --all-targets --locked
+      # Each system has its own text system; a build without one draws every shape but no letter
+      # (1.0.0 shipped so on macOS). macOS checks it on every pull request, Windows in the full lane.
+      - if: needs.scope.outputs.lane != 'full' && runner.os == 'macOS'
+        run: cargo build --locked -p flashboard-native
+      - if: needs.scope.outputs.lane == 'full' || runner.os == 'macOS'
+        run: target/debug/flashboard --check-text
       - if: needs.scope.outputs.lane == 'full'
         run: cargo test --locked
 

@@ -6,14 +6,17 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
 gpui = "=0.3.0"
-gpui_platform = { version = "=0.3.0", features = ["x11", "wayland"] }
+# `font-kit` is macOS's text system: without it gpui_platform_macos draws no text at all (it
+# falls back to a no-op text system). Linux's comes with x11/wayland, Windows' is on by default.
+# `flashboard --check-text` fails if a build draws no letters.
+gpui_platform = { version = "=0.3.0", features = ["x11", "wayland", "font-kit"] }
 flashboard-waffle = { path = "crates/waffle" }
 flashboard-agents = { path = "crates/agents" }
 flashboard-chat = { path = "crates/chat" }

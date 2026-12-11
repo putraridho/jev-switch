@@ -164,6 +164,11 @@ jobs:
       - name: Build the app
         working-directory: dashboard/native
         run: cargo build --profile dist --locked -p flashboard-native
+      # A build without its system's text system opens and draws every shape, but no letter
+      # (1.0.0 on macOS); nothing is packaged unless the letters draw.
+      - name: The app draws letters with its fonts
+        working-directory: dashboard/native
+        run: target/dist/flashboard --check-text
       # package.sh clears CI for cargo-packager: under CI=true it skips Finder's layout of the
       # .dmg window, so the background and icon positions in packager.json are lost and Finder
       # sorts the icons by name (Applications before Flashboard). The macOS runners have a

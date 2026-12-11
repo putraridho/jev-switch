@@ -27,8 +27,12 @@ const FONTS: [&[u8]; 11] = [
     include_bytes!("../assets/fonts/WaffleMarks-Regular.ttf"),
 ];
 
+/// Every bundled face, as a text system takes them.
+pub fn all() -> Vec<Cow<'static, [u8]>> {
+    FONTS.iter().map(|bytes| Cow::Borrowed(*bytes)).collect()
+}
+
 /// Registers the bundled faces with the app's text system.
 pub fn load(cx: &App) -> gpui::Result<()> {
-    cx.text_system()
-        .add_fonts(FONTS.iter().map(|bytes| Cow::Borrowed(*bytes)).collect())
+    cx.text_system().add_fonts(all())
 }
