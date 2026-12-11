@@ -121,7 +121,11 @@ impl TurnShape {
                     read += reading.files;
                     searched += reading.searches;
                     ran += reading.commands;
-                    phases.push(Phase { name: reading_name(reading).into(), marks: reading_marks(reading, live) });
+                    // A reading that has counted nothing yet has no mark to draw.
+                    let marks = reading_marks(reading, live);
+                    if !marks.is_empty() {
+                        phases.push(Phase { name: reading_name(reading).into(), marks });
+                    }
                 }
                 Step::Edit { path, .. } | Step::EditWaiting { path } => {
                     edited += 1;
@@ -228,6 +232,21 @@ mod tests {
         assert_eq!(&*shape.time, "3m 04s");
         assert_eq!(&*shape.steps, "read 3 · edited 1 · ran 3 · search 1");
         assert_eq!(&*shape.plan, NO_PLAN);
+    }
+
+    #[test]
+    fn a_reading_that_counted_nothing_is_no_phase() {
+        // A reading stopped before it counted a file: no mark, so no phase (an empty phase
+        // crashed the scene in 1.0.1).
+        let empty = Step::Read(Reading { files: 0, searches: 0, commands: 0, reading: 1, failed: 0, noun: Noun::File });
+        let steps = vec![empty, run("ls", CommandState::Exited { code: 0, took: Duration::ZERO })];
+        let shape = TurnShape::of(&reply(steps, done(3))).expect("a shape");
+        assert_eq!(shape.phases.iter().map(|p| &*p.name).collect::<Vec<_>>(), ["Running ls"]);
+        assert!(shape.phases.iter().all(|p| !p.marks.is_empty()));
+        // A reading just started in a live turn, nothing counted or open yet.
+        let started = Step::Read(Reading { files: 0, searches: 0, commands: 0, reading: 0, failed: 0, noun: Noun::File });
+        let live = ReplyState::Streaming { thought: None, elapsed: Duration::from_secs(1) };
+        assert!(TurnShape::of(&reply(vec![started], live)).is_none());
     }
 
     #[test]

@@ -85,7 +85,9 @@ struct Geometry {
     links: Vec<Link>,
     field: Field,
     captions: Vec<Caption>,
-    /// Whether the last mark is the step running now.
+    /// Whether the last mark is the step running now and a mark comes before it: the link
+    /// between the two is the inflow, drawn on its own. A turn whose only mark is running
+    /// has no inflow.
     running: bool,
 }
 
@@ -117,8 +119,10 @@ impl Geometry {
                 );
                 stars.push(Star { family: mark.family, phase: i, steps: mark.steps, at, dust: Vec::new() });
             }
-            let anchor = stars[first + n / 2].at;
-            captions.push(Caption { name: Arc::clone(&phase.name), count: phase.steps().to_string().into(), anchor, odd: i % 2 == 1 });
+            // A phase with no marks has nothing to name.
+            if let Some(middle) = stars.get(first + n / 2) {
+                captions.push(Caption { name: Arc::clone(&phase.name), count: phase.steps().to_string().into(), anchor: middle.at, odd: i % 2 == 1 });
+            }
         }
         for star in &mut stars {
             let r = 0.3 + (star.steps as f32).sqrt() * 0.22;
@@ -128,7 +132,7 @@ impl Geometry {
                 star.dust.push(Grain { p: v * d, s: 0.5 + rnd.unit(), ph: rnd.unit() * PHASES as f32 });
             }
         }
-        let running = shape.live && stars.last().is_some_and(|s| s.family == Family::Running);
+        let running = shape.live && stars.len() >= 2 && stars.last().is_some_and(|s| s.family == Family::Running);
         let mut field = Field { p: Vec::with_capacity(700), s: Vec::with_capacity(700), tw: Vec::with_capacity(700), warm: Vec::with_capacity(700) };
         for _ in 0..700 {
             field.p.push(Vec3::new(rnd.normal() * 11.0, rnd.normal() * 5.0, rnd.normal() * 6.0 - 1.0));
@@ -260,9 +264,10 @@ impl Scene for TurnScene {
             }
         }
         // The link into the running step, in the accent.
-        if geo.running {
-            let (src, dst) = (geo.stars[geo.stars.len() - 2].at, geo.stars[geo.stars.len() - 1].at);
-            let dim = self.lit(geo.stars.len() - 1).min(self.lit(geo.stars.len() - 2));
+        if let (true, [.., src, dst]) = (geo.running, geo.stars.as_slice()) {
+            let (src, dst) = (src.at, dst.at);
+            let last = geo.stars.len() - 1;
+            let dim = self.lit(last).min(self.lit(last - 1));
             for k in 0..90 {
                 let u = k as f32 / 90.0;
                 let pulse = 0.5 + 0.5 * ((u - t * 0.6) * 16.0).sin();
@@ -398,6 +403,7 @@ fn lines(shape: &TurnShape, t: &Waffle) -> [gpui::Div; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::constellation::{Mark, Phase};
     use crate::infrastructure::fixture::design_turn;
 
     #[test]
@@ -430,5 +436,47 @@ mod tests {
         scene.draw(Frame { width: 286.0, height: 170.0, t: 6.0, dt: 0.0, still: true }, &mut Flat, &mut out);
         assert!(out.len() > 500, "{} dots", out.len());
         assert!(out.texts.iter().any(|t| &*t.text == "end"));
+    }
+
+    fn drawn(shape: TurnShape) -> DrawList {
+        struct Flat;
+        impl Measure for Flat {
+            fn width(&mut self, text: &str, _: Face, size: f32) -> f32 {
+                text.chars().count() as f32 * size * 0.5
+            }
+        }
+        let mut out = DrawList::default();
+        TurnScene::new(shape, true).draw(Frame { width: 286.0, height: 170.0, t: 6.0, dt: 0.0, still: true }, &mut Flat, &mut out);
+        out
+    }
+
+    fn turn(phases: Vec<Phase>, live: bool) -> TurnShape {
+        TurnShape { phases, live, time: "9s".into(), steps: "ran 1".into(), plan: "+1%".into() }
+    }
+
+    #[test]
+    fn a_turn_whose_only_step_is_running_draws_without_an_inflow() {
+        // A turn that starts by running a command: one running mark, nothing to flow in from.
+        // 1.0.1 indexed the mark before it and crashed.
+        let shape = turn(vec![Phase { name: "Running ls".into(), marks: vec![Mark { family: Family::Running, steps: 1 }] }], true);
+        assert!(drawn(shape.clone()).texts.iter().any(|t| &*t.text == "now"));
+        let geo = Geometry::build(&shape);
+        assert!(!geo.running);
+        assert!(geo.links.is_empty());
+    }
+
+    #[test]
+    fn a_phase_with_no_marks_gets_no_caption() {
+        let shape = turn(
+            vec![
+                Phase { name: "Reading".into(), marks: Vec::new() },
+                Phase { name: "Editing a".into(), marks: vec![Mark { family: Family::Write, steps: 1 }] },
+            ],
+            false,
+        );
+        let geo = Geometry::build(&shape);
+        assert_eq!(geo.stars.len(), 1);
+        assert_eq!(geo.captions.iter().map(|c| &*c.name).collect::<Vec<_>>(), ["Editing a"]);
+        assert!(drawn(shape).texts.iter().any(|t| &*t.text == "Editing a"));
     }
 }
