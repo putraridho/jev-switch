@@ -141,7 +141,7 @@ impl Backend for CodexBackend {
         cmd
     }
 
-    /// They are writable roots of the sandbox (see `writable_roots_overrides`).
+    /// They are writable roots of the sandbox (see [`CodexBackend::workspace_write_config`]).
     fn reaches_extra_dirs(&self) -> bool {
         true
     }
