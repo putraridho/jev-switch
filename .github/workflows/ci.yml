@@ -164,17 +164,16 @@ jobs:
         with:
           key: native
           workspaces: dashboard/native
-      - uses: awalsh128/cache-apt-pkgs-action@v1
-        with:
-          packages: libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev libx11-xcb-dev libxcb1-dev
-          version: 1
-      - run: scripts/check.sh
-      # Plain apt, not the cached step above: that action's restore left fontconfig's
-      # pkg-config file out once these joined its list.
-      - name: A virtual X server, a software Vulkan driver and a session bus
+      # Plain apt: awalsh128/cache-apt-pkgs-action, on a cache miss, wrote its manifest without
+      # installing anything (no fontconfig.pc, the GPUI build failed).
+      - name: System libraries, a virtual X server and a session bus
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends xvfb mesa-vulkan-drivers dbus-daemon dbus-bin sqlite3
+          sudo apt-get install -y -qq --no-install-recommends \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev \
+            libfreetype-dev libx11-xcb-dev libxcb1-dev \
+            xvfb mesa-vulkan-drivers dbus-daemon dbus-bin sqlite3
+      - run: scripts/check.sh
       - name: Build the app (debug, what the tests already compiled)
         working-directory: dashboard/native
         run: cargo build --locked -p flashboard-native
