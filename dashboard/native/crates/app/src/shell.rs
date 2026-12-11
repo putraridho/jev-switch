@@ -2,7 +2,7 @@
 
 use changes::interface::sheet::{ChangesSheet, OpenChanges, SheetEvent};
 use flashboard_agents::application::monitor::Screen;
-use flashboard_agents::interface::screen::{AgentsScreen, NextWaiting};
+use flashboard_agents::interface::screen::{AgentsScreen, NextWaiting, StartSession};
 use flashboard_chat::interface::screen::ChatScreen;
 use flashboard_schedule::interface::entry::OpenScheduled;
 use flashboard_schedule::interface::page::{PageEvent, ScheduledPage};
@@ -79,6 +79,12 @@ impl Shell {
         // "Review changes" in Chat's rail and "Changes" in an agent's peek open the sheet.
         cx.subscribe_in(&chat, window, |shell, _, request: &OpenChanges, window, cx| shell.show_changes(request.clone(), window, cx)).detach();
         cx.subscribe_in(&agents, window, |shell, _, request: &OpenChanges, window, cx| shell.show_changes(request.clone(), window, cx)).detach();
+        // "New" on the board's rail and "Start a session" on the empty board start one in Chat.
+        cx.subscribe_in(&agents, window, |shell, _, _: &StartSession, window, cx| {
+            shell.open(Page::Chat, window, cx);
+            shell.chat.update(cx, |chat, cx| chat.new_session(cx));
+        })
+        .detach();
         // "Set up" on a provider that is not ready in Chat's model picker opens where providers are set up.
         cx.subscribe_in(&chat, window, |shell, _, _: &flashboard_chat::interface::models::OpenSetup, window, cx| {
             shell.open(Page::Settings, window, cx);

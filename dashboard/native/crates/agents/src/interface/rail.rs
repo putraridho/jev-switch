@@ -8,7 +8,7 @@ use waffle::button::{button, Look};
 use waffle::text::{key_hint, mono, tracked};
 use waffle::{face, Caps, KeyTone, Waffle};
 
-use super::screen::AgentsScreen;
+use super::screen::{AgentsScreen, StartSession};
 use super::widgets::{state_glyph, state_mark};
 use crate::application::monitor::Monitor;
 use crate::domain::agent::{Agent, Origin};
@@ -36,7 +36,11 @@ pub fn rail(monitor: &Monitor, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Di
                 .pb(px(12.0))
                 .pl(px(24.0))
                 .child(div().text_size(px(15.0)).font_weight(FontWeight::SEMIBOLD).child("Agents"))
-                .child(button("new", "New", command::hint(cx, command::catalog::id::NEW_SESSION).as_deref(), Look::Default, t).ml_auto()),
+                .child(
+                    button("new", "New", command::hint(cx, command::catalog::id::NEW_SESSION).as_deref(), Look::Default, t)
+                        .ml_auto()
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(StartSession))),
+                ),
         );
     for group in Group::ALL {
         let members: Vec<&Agent> = rail.iter().copied().filter(|agent| Group::of(&agent.state) == group).collect();

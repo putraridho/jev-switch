@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 1.0.5
+
+### Fixed
+
+- **You can start sessions from the Agents board.** The New button on the board's list did nothing; it now opens a new session in Chat, and the board has New session beside Back to chat, and Start a session when nothing runs yet.
+- **The tab bar stays in place when you switch pages.** On Usage the brand and the page tabs moved inward and got smaller; they now sit where they do on every other page.
+- **The "This turn" picture keeps its caption inside.** A caption over a mark near the edge was cut off, as in "eading 1 file".
+- **One turn reads "Last turn"** under the routing map, not "Last 1 turns".
+
 ## 1.0.4
 
 ### Fixed

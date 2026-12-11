@@ -8,7 +8,7 @@ use waffle::notch::notched_card;
 use waffle::text::{mono, serif};
 use waffle::{face, Waffle};
 
-use super::screen::AgentsScreen;
+use super::screen::{AgentsScreen, StartSession};
 use super::widgets::{dots, result_mark, state_glyph, state_mark, state_tone};
 use crate::application::monitor::{answerable, Monitor};
 use crate::application::ports::Decision;
@@ -34,6 +34,10 @@ pub fn board(monitor: &Monitor, t: &Waffle, cx: &mut Context<AgentsScreen>) -> D
                 .gap(px(8.0))
                 .pb(px(4.0))
                 .ml_auto()
+                .child(
+                    button("new", "New session", command::hint(cx, command::catalog::id::NEW_SESSION).as_deref(), Look::Default, t)
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(StartSession))),
+                )
                 .child(button("back", "Back to chat", command::hint(cx, command::catalog::id::CHAT).as_deref(), Look::Default, t).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.monitor.toggle_board();
@@ -43,7 +47,7 @@ pub fn board(monitor: &Monitor, t: &Waffle, cx: &mut Context<AgentsScreen>) -> D
         );
     let agents = monitor.board();
     if agents.is_empty() {
-        return frame(head).child(empty(t));
+        return frame(head).child(empty(t, cx));
     }
     let rows = agents.chunks(COLUMNS).map(|row| {
         let mut cells: Vec<Div> = row.iter().map(|agent| card(agent, t, cx)).collect();
@@ -65,8 +69,9 @@ fn frame(head: Div) -> Div {
     div().flex().flex_col().flex_1().min_h_0().gap(px(20.0)).pt(px(24.0)).px(px(32.0)).pb(px(28.0)).overflow_hidden().child(head)
 }
 
-/// What the board shows before any session runs: what it is for and how to fill it.
-fn empty(t: &Waffle) -> Div {
+/// What the board shows before any session runs: what it is for, how to fill it, and a
+/// button that starts the first session.
+fn empty(t: &Waffle, cx: &mut Context<AgentsScreen>) -> Div {
     div()
         .flex()
         .flex_col()
@@ -75,6 +80,12 @@ fn empty(t: &Waffle) -> Div {
         .max_w(px(560.0))
         .child(serif(wording::BOARD_EMPTY_TITLE, 28.0, 32.0))
         .child(div().text_size(px(14.0)).line_height(px(22.0)).text_color(t.muted).child(wording::BOARD_EMPTY_BODY))
+        .child(
+            div().flex().pt(px(12.0)).child(
+                button("start", wording::BOARD_EMPTY_START, command::hint(cx, command::catalog::id::NEW_SESSION).as_deref(), Look::Primary, t)
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(StartSession))),
+            ),
+        )
 }
 
 fn card(agent: &Agent, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Div {

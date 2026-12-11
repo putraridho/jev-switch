@@ -339,7 +339,8 @@ impl Scene for TurnScene {
             let Some(q) = camera.project(c.anchor + Vec3::new(0.0, if c.odd { -1.7 } else { 1.9 }, 0.0)) else { continue };
             let w_name = measure.width(&c.name, Face::SerifItalic, name_size);
             let w_count = measure.width(&c.count, Face::Mono, 11.0);
-            let x0 = (w - w_name - w_count - 12.0).min(q.x - (w_name + w_count + 6.0) / 2.0);
+            // Centred over its mark, but kept inside the picture on both sides.
+            let x0 = (w - w_name - w_count - 12.0).min(q.x - (w_name + w_count + 6.0) / 2.0).max(edge);
             let ink = if last && live { ACCENT } else { MUTED };
             out.text(Text { x: x0, y: q.y, text: Arc::clone(&c.name), face: Face::SerifItalic, size: name_size, ink, alpha: 0.9 });
             out.text(Text { x: x0 + w_name + 6.0, y: q.y, text: Arc::clone(&c.count), face: Face::Mono, size: 11.0, ink: FAINT, alpha: 0.9 });
@@ -472,6 +473,15 @@ mod tests {
         let geo = Geometry::build(&shape);
         assert!(!geo.running);
         assert!(geo.links.is_empty());
+    }
+
+    #[test]
+    fn a_caption_stays_inside_the_picture() {
+        // One mark sits in the middle-left; its caption was centred on it and ran off the left edge.
+        let shape = turn(vec![Phase { name: "Reading 1 file".into(), marks: vec![Mark { family: Family::Look, steps: 2 }] }], false);
+        let out = drawn(shape);
+        let caption = out.texts.iter().find(|t| &*t.text == "Reading 1 file").expect("the caption is drawn");
+        assert!(caption.x >= 0.0, "the caption starts at {}", caption.x);
     }
 
     #[test]

@@ -236,7 +236,10 @@ pub mod words {
         tally.sort_by_key(|&(_, n)| std::cmp::Reverse(n));
         let parts: Vec<String> =
             tally.iter().filter_map(|(i, n)| model.providers.get(*i).map(|p| format!("{} {n}", p.name))).collect();
-        format!("Last {} turns: {}", model.recent.len(), parts.join(" · "))
+        match model.recent.len() {
+            1 => format!("Last turn: {}", parts.join(" · ")),
+            n => format!("Last {n} turns: {}", parts.join(" · ")),
+        }
     }
 }
 
