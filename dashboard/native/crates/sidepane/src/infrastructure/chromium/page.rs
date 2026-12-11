@@ -28,6 +28,9 @@ enum Awaiting {
     Navigate,
     /// `Page.getNavigationHistory`, to step back (-1) or forward (+1).
     History(i64),
+    /// A domain turned on while attaching: the page waits for every one before its first
+    /// navigation, whose events a domain still turning on would miss.
+    Enable,
 }
 
 /// What the reader keeps for the pane.
@@ -42,6 +45,8 @@ struct State {
     css: (f64, f64),
     watching: bool,
     awaiting: HashMap<u64, Awaiting>,
+    /// Domains asked to turn on that haven't answered yet.
+    enabling: usize,
 }
 
 /// The socket's writing half, shared by the page and its reader (which acks frames).
@@ -102,8 +107,16 @@ impl ChromePage {
         let link = Arc::new(Link { sender: Mutex::new(sender), next: AtomicU64::new(1), state: Mutex::new(State { watching: true, ..State::default() }), wake });
         let reader = Arc::clone(&link);
         std::thread::Builder::new().name("preview-browser".into()).spawn(move || read(receiver, &reader))?;
-        for domain in ["Page.enable", "Network.enable", "Runtime.enable", "Log.enable"] {
-            link.call(domain, NoParams {});
+        const DOMAINS: [&str; 4] = ["Page.enable", "Network.enable", "Runtime.enable", "Log.enable"];
+        link.with_state(|s| s.enabling = DOMAINS.len());
+        for domain in DOMAINS {
+            link.call_awaiting(domain, NoParams {}, Awaiting::Enable);
+        }
+        // Without this a loaded machine navigated before the Page domain was on, and the page
+        // never heard where it had gone.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while link.state.lock().is_ok_and(|s| s.enabling > 0) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
         }
         let page = Self { link, child: Mutex::new(Some(child)), profile };
         page.resize(Width::Desktop, (1280, 800));
@@ -198,14 +211,16 @@ impl Page for ChromePage {
     fn resize(&self, width: Width, fit: (u32, u32)) {
         let (w, h) = width.size().unwrap_or(fit);
         let phone = width == Width::Phone;
+        // A screencast keeps its size until it is started again, and sends a frame only when the
+        // page paints: start it again (stopping it first could lose the start on a busy machine,
+        // and then no frame came at all) before the new size, whose relayout paints the first
+        // frame at it.
+        if self.link.state.lock().is_ok_and(|s| s.watching) {
+            self.screencast(true);
+        }
         self.link.call("Emulation.setDeviceMetricsOverride", Metrics { width: w.max(1), height: h.max(1), device_scale_factor: 1.0, mobile: phone });
         self.link.call("Emulation.setTouchEmulationEnabled", Enabled { enabled: phone });
         self.link.call("Emulation.setEmitTouchEventsForMouse", Enabled { enabled: phone });
-        // A screencast keeps its size until it starts again: restart it for a frame at this one.
-        if self.link.state.lock().is_ok_and(|s| s.watching) {
-            self.screencast(false);
-            self.screencast(true);
-        }
     }
 
     fn url(&self) -> String {
@@ -334,6 +349,10 @@ fn answered(id: u64, result: wire::Answer, link: &Link) -> bool {
                 link.with_state(|s| s.server = Server::Down);
                 return true;
             }
+            false
+        }
+        Awaiting::Enable => {
+            link.with_state(|s| s.enabling = s.enabling.saturating_sub(1));
             false
         }
         Awaiting::History(step) => {
