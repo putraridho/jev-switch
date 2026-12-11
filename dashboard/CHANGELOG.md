@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.0.2
+
+### Fixed
+
+- **Flashboard no longer quits when a turn starts by running a command.** The "This turn" picture in the chat's rail crashed the app when the turn's only step so far was still running (often the first thing an agent does), and when a file read stopped before it had counted a file. On a Mac this showed as "Flashboard quit unexpectedly" a minute or so after you sent a message. The picture now draws a lone running step on its own.
+
 ### Added
 
 - **A crash leaves a note behind.** When Flashboard stops on an error it now adds a line to a crash log: when it happened, which version, and the source file and line it stopped at, never your data. On macOS the log is `~/Library/Logs/Flashboard/crash.log`; on Linux and Windows it is in the `flashboard-logs` folder next to Flashboard's other state.
