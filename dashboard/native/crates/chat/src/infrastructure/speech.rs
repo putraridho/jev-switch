@@ -83,7 +83,7 @@ impl Listening for ScriptedTake {
         self.words = (self.words + 1).min(SENTENCE.len());
         let settled = self.words.saturating_sub(2);
         vec![
-            Heard::Level(if self.words % 3 == 0 { 40 } else { 70 }),
+            Heard::Level(if self.words.is_multiple_of(3) { 40 } else { 70 }),
             Heard::Words { settled: SENTENCE[..settled].join(" "), tail: SENTENCE[settled..self.words].join(" ") },
         ]
     }
