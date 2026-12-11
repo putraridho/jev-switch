@@ -1138,24 +1138,36 @@ impl ChatScreen {
     /// transcript or the width class changed.
     fn conversation_model(&mut self, narrow: bool, marks: &Marks) -> (Rc<ConversationModel>, Rc<[Row]>) {
         let compacted = self.ports.composing.compaction.done().map(|done| (done, self.ports.composing.compaction.undoable()));
+        let ready = room::ready(&self.providers);
         if let Some(built) = &self.built {
-            if Arc::ptr_eq(&built.transcript, &self.transcript) && built.narrow == narrow && built.marks == *marks && built.compacted == compacted {
+            // A provider signing in or out changes a failed turn's status line, so it words again.
+            if Arc::ptr_eq(&built.transcript, &self.transcript) && built.narrow == narrow && built.marks == *marks && built.compacted == compacted && built.model.worded_as(narrow, self.h24, &ready) {
                 return (Rc::clone(&built.model), Rc::clone(&built.rows));
             }
         }
-        let ready = room::ready(&self.providers);
         let no_route = self.refused_card();
-        let mut model = ConversationModel::build(&self.transcript, narrow, self.h24, &ready, no_route.as_ref());
+        // The same session at the same width and marks: keep the turns that did not change, and
+        // the heights the list measured for their rows. (The model itself refuses to keep turns
+        // worded for another clock or other ready providers.)
+        let earlier = self.built.as_ref().filter(|built| built.narrow == narrow && built.marks == *marks && built.compacted == compacted && built.transcript.head().id == self.transcript.head().id);
+        let (mut model, kept) = ConversationModel::rebuild(earlier.map(|built| (&*built.transcript, &*built.model)), &self.transcript, narrow, self.h24, &ready, no_route.as_ref());
         model.compacted = compacted.clone();
         self.media.attach(&mut model);
         let model = Rc::new(model);
         let rows: Rc<[Row]> = model.rows_with(marks).into();
-        // Every row may have changed: the list measures them again, still held to the bottom
-        // while it follows the end, and where the reader left it when they scrolled up.
-        let (following, reading) = (self.list.is_following_tail(), self.list.logical_scroll_top());
-        self.list.reset(rows.len());
-        if !following {
-            self.list.scroll_to(reading);
+        match earlier.map(|built| conversation::changed_rows(&built.rows, &rows, &kept)) {
+            // Only the rows that moved are measured again; the list keeps its place (held to
+            // the bottom while it follows the end).
+            Some((range, count)) => self.list.splice(range, count),
+            None => {
+                // Every row may have changed: the list measures them again, still held to the
+                // bottom while it follows the end, and where the reader left it when they scrolled up.
+                let (following, reading) = (self.list.is_following_tail(), self.list.logical_scroll_top());
+                self.list.reset(rows.len());
+                if !following {
+                    self.list.scroll_to(reading);
+                }
+            }
         }
         self.turn_outline = Outline::of(&self.transcript, self.h24).map(Rc::new);
         self.built = Some(Built { transcript: Arc::clone(&self.transcript), narrow, marks: marks.clone(), compacted, model: Rc::clone(&model), rows: Rc::clone(&rows) });

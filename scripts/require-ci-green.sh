@@ -6,9 +6,10 @@
 set -euo pipefail
 sha="${1:?usage: require-ci-green.sh <sha>}"
 # Only a full run counts: a push to main or a manual run. A pull request's run skips the
-# areas the branch did not touch.
+# areas the branch did not touch, and a push to another branch may check nothing at all (ci
+# stops at once unless other pull requests are stacked on it).
 passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$sha&status=success&per_page=100" \
-    --jq '[.workflow_runs[] | select(.event != "pull_request")] | length')
+    --jq '[.workflow_runs[] | select(.event == "workflow_dispatch" or (.event == "push" and .head_branch == "main"))] | length')
 if [ "${passed:-0}" -gt 0 ]; then
     echo "ci passed in full on $sha"
     exit 0

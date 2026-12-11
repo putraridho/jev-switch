@@ -294,6 +294,9 @@ pub struct ConversationModel {
     pub welcome: Option<WelcomeModel>,
     /// The last compacting and whether it can still be undone: its divider stands after the turns.
     pub compacted: Option<(crate::domain::context::Compacted, bool)>,
+    /// What the turns were worded for: the column (narrow or not), the clock and the providers
+    /// that were ready. [`Self::rebuild`] keeps a turn only when these are the same.
+    worded_for: (bool, bool, Vec<String>),
 }
 
 impl ConversationModel {
@@ -301,19 +304,45 @@ impl ConversationModel {
     /// `ready` names the providers that can take a turn (for the welcome); `no_route` is the card
     /// for the newest turn when no provider could take it.
     pub fn build(transcript: &Transcript, narrow: bool, h24: bool, ready: &[&str], no_route: Option<&NoRoute>) -> Self {
+        Self::rebuild(None, transcript, narrow, h24, ready, no_route).0
+    }
+
+    /// [`Self::build`], keeping each turn of `before` (the model `earlier` was worded into)
+    /// that did not change, when it was worded for the same column, clock and ready providers: a streamed word rewords only the live
+    /// turn, not the whole session. Also says, per turn, whether it was kept, which is what
+    /// [`changed_rows`] needs to measure only the rows that moved.
+    pub fn rebuild(
+        before: Option<(&Transcript, &Self)>,
+        transcript: &Transcript,
+        narrow: bool,
+        h24: bool,
+        ready: &[&str],
+        no_route: Option<&NoRoute>,
+    ) -> (Self, Vec<bool>) {
         let newest = transcript.turns().len().saturating_sub(1);
         let folder = media_row::working_folder(&transcript.head().folder);
+        // The newest turn (in either) is always worded again: the no-route card stands only there.
+        let worded_for = (narrow, h24, ready.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>());
+        let keepable = before.filter(|(earlier, model)| earlier.head() == transcript.head() && model.worded_as(narrow, h24, ready)).map(|(earlier, model)| (earlier.turns(), earlier.turns().len().saturating_sub(1), model));
+        let mut kept = Vec::with_capacity(transcript.turns().len());
         let turns = transcript
             .turns()
             .iter()
             .enumerate()
-            .map(|(n, turn)| TurnModel {
-                id: turn.id,
-                ask: ask(&turn.ask),
-                ask_rtl: (direction_of(&turn.ask.text) == Direction::Rtl).then(|| RichModel::new(&Document::parse(&turn.ask.text))),
-                at: turn.ask.at.label(h24).into(),
-                reply: turn.reply.as_ref().map(|reply| ReplyModel { media: media_row::reply_items(&reply.body, &folder), ..reply_model(reply, narrow, h24, ready, no_route.filter(|_| n == newest)) }),
-                sent: Rc::from(Vec::new()),
+            .map(|(n, turn)| {
+                let same = keepable.and_then(|(turns, last, model)| (n != newest && n != last && turns.get(n) == Some(turn)).then(|| model.turns.get(n)).flatten());
+                kept.push(same.is_some());
+                match same {
+                    Some(model) => model.clone(),
+                    None => TurnModel {
+                        id: turn.id,
+                        ask: ask(&turn.ask),
+                        ask_rtl: (direction_of(&turn.ask.text) == Direction::Rtl).then(|| RichModel::new(&Document::parse(&turn.ask.text))),
+                        at: turn.ask.at.label(h24).into(),
+                        reply: turn.reply.as_ref().map(|reply| ReplyModel { media: media_row::reply_items(&reply.body, &folder), ..reply_model(reply, narrow, h24, ready, no_route.filter(|_| n == newest)) }),
+                        sent: Rc::from(Vec::new()),
+                    },
+                }
             })
             .collect();
         let thinking = transcript.live().and_then(|turn| turn.reply.as_ref()).and_then(|reply| match &reply.state {
@@ -326,7 +355,13 @@ impl ConversationModel {
             ReplyState::Done(_) => None,
         });
         let welcome = transcript.is_empty().then(|| WelcomeModel { line: welcome::line(ready).into() });
-        Self { turns, thinking, welcome, compacted: None }
+        (Self { turns, thinking, welcome, compacted: None, worded_for }, kept)
+    }
+
+    /// Whether its turns were worded for this column, clock and set of ready providers.
+    pub fn worded_as(&self, narrow: bool, h24: bool, ready: &[&str]) -> bool {
+        let (was_narrow, was_h24, was_ready) = &self.worded_for;
+        *was_narrow == narrow && *was_h24 == h24 && was_ready.iter().map(String::as_str).eq(ready.iter().copied())
     }
 
     /// The list's rows, top to bottom.
@@ -369,6 +404,27 @@ impl ConversationModel {
         }
         rows
     }
+}
+
+/// The rows the list must measure again when its rows go from `before` to `after`: the range
+/// of `before` to replace and how many rows of `after` take its place. A row is unchanged
+/// when it stands in both at the same place and draws the same thing: a turn's rows when
+/// `kept` says the turn was kept, the notes and dividers always (what they draw is part of
+/// the cache key), the streaming row never. Rows before the first change and after the last
+/// keep their measured heights.
+pub fn changed_rows(before: &[Row], after: &[Row], kept: &[bool]) -> (std::ops::Range<usize>, usize) {
+    let same = |a: &Row, b: &Row| {
+        a == b
+            && match *a {
+                Row::Ask(n) | Row::Reply(n) | Row::Cut(n) => kept.get(n).copied().unwrap_or(false),
+                Row::Thinking => false,
+                Row::Welcome | Row::Rewound | Row::Undone | Row::Forked | Row::Compacted => true,
+            }
+    };
+    let head = before.iter().zip(after).take_while(|(a, b)| same(a, b)).count();
+    let room = before.len().min(after.len()) - head;
+    let tail = before.iter().rev().zip(after.iter().rev()).take(room).take_while(|(a, b)| same(a, b)).count();
+    (head..before.len() - tail, after.len() - head - tail)
 }
 
 fn ask(message: &Message) -> Inline {
@@ -742,6 +798,7 @@ pub fn welcome(model: &WelcomeModel, layout: &ChatLayout, t: &Waffle) -> Div {
 mod tests {
     use super::*;
     use crate::infrastructure::fixture::{transcript, ChatScenario};
+    use crate::domain::transcript::Turn;
 
     fn marks(inline: &Inline) -> Vec<(&str, Mark)> {
         let mut at = 0;
@@ -814,5 +871,46 @@ mod tests {
         let reply = model.turns[0].reply.as_ref().expect("a reply");
         assert_eq!(reply.closing.as_ref().map(|(line, _)| &**line), Some("Worked for 1m 02s · used 100% of Claude 5-hour, 2% of Codex 5-hour ·"));
         assert!(reply.steps.iter().any(|step| matches!(step, StepModel::Note(note) if note.starts_with("Claude hit its 5-hour limit mid-turn · back at"))));
+    }
+
+    #[test]
+    fn a_streamed_word_rewords_only_the_live_turn() {
+        let session = transcript(ChatScenario::Turns);
+        let mut turns = session.turns().to_vec();
+        turns.extend(transcript(ChatScenario::Streaming).turns().iter().filter(|t| t.is_live()).map(|live| Turn { id: TurnId(99), ..live.clone() }));
+        let before = Transcript::with_turns(session.head().clone(), turns.clone());
+        let built = ConversationModel::build(&before, false, false, &[], None);
+        turns.last_mut().and_then(|t| t.reply.as_mut()).expect("a live reply").body.push_str("one more word");
+        let after = Transcript::with_turns(session.head().clone(), turns);
+        let (model, kept) = ConversationModel::rebuild(Some((&before, &built)), &after, false, false, &[], None);
+        let newest = kept.len() - 1;
+        assert!(kept[..newest].iter().all(|k| *k) && !kept[newest], "every turn but the live one is kept");
+        let full = ConversationModel::build(&after, false, false, &[], None);
+        let words = |m: &ConversationModel| m.turns.iter().map(|t| (t.id, t.at.clone(), t.ask.text().clone(), t.reply.as_ref().map(|r| (r.tag.clone(), r.body.blocks().len())))).collect::<Vec<_>>();
+        assert_eq!(words(&model), words(&full), "the same words as a full build");
+        let elsewhere = Transcript::with_turns(transcript(ChatScenario::Long).head().clone(), after.turns().to_vec());
+        let (_, kept) = ConversationModel::rebuild(Some((&before, &built)), &elsewhere, false, false, &[], None);
+        assert!(kept.iter().all(|k| !k), "another session keeps nothing");
+        // A failed turn's status names the providers that are ready, so a change of them, the
+        // column or the clock words every turn again.
+        for (narrow, h24, ready) in [(false, false, &["Codex"][..]), (true, false, &[][..]), (false, true, &[][..])] {
+            let (_, kept) = ConversationModel::rebuild(Some((&before, &built)), &after, narrow, h24, ready, None);
+            assert!(kept.iter().all(|k| !k), "nothing kept for {narrow} {h24} {ready:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_rows_that_moved_are_measured_again() {
+        use Row::{Ask, Reply, Thinking};
+        let rows = [Ask(0), Reply(0), Ask(1), Reply(1), Thinking];
+        // The live turn's reply grew: its rows and the streaming row.
+        assert_eq!(changed_rows(&rows, &rows, &[true, false]), (2..5, 3));
+        // A new turn was sent after a finished one.
+        let sent = [Ask(0), Reply(0), Ask(1), Reply(1), Ask(2), Thinking];
+        assert_eq!(changed_rows(&rows[..4], &sent, &[true, true, false]), (4..4, 2));
+        // Nothing kept: every row.
+        assert_eq!(changed_rows(&rows, &rows, &[false, false]), (0..5, 5));
+        // Nothing moved.
+        assert_eq!(changed_rows(&rows[..4], &rows[..4], &[true, true]), (4..4, 0));
     }
 }

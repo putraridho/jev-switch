@@ -13,11 +13,16 @@ With --ci it scopes a pull request's CI run (.github/workflows/ci.yml) by whole 
 engine change runs the whole gate, any Flashboard crate change runs every Flashboard crate.
 
 Usage: python3 -I scripts/gate_scope.py [--ci] [file ...]   (no files: read them from git)
+
+Without files it reads the branch's changes since it left JEV_SCOPE_BASE (default origin/main).
+CI sets it to the pull request's own base: a pull request stacked on another branch is scoped
+by what it adds to that branch, not by everything the branch below it changed since main.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -53,12 +58,13 @@ FIXTURES_PREFIX = "dashboard/fixtures/"
 
 
 def changed_files() -> list[str]:
-    """Files changed on this branch since it left origin/main, committed or not."""
+    """Files changed on this branch since it left its base (JEV_SCOPE_BASE, default origin/main),
+    committed or not."""
     def lines(*args: str) -> list[str]:
         out = subprocess.run(["git", *args], capture_output=True, text=True, check=False)
         return out.stdout.splitlines() if out.returncode == 0 else []
 
-    base = lines("merge-base", "HEAD", "origin/main")
+    base = lines("merge-base", "HEAD", os.environ.get("JEV_SCOPE_BASE") or "origin/main")
     files = lines("diff", "--name-only", base[0]) if base else []
     files += lines("diff", "--name-only", "HEAD")
     files += lines("ls-files", "-o", "--exclude-standard")
