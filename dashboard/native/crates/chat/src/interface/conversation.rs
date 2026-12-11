@@ -24,7 +24,7 @@ use super::rich::{self, RichModel, RichSizes};
 use crate::domain::rich::{direction_of, Direction, Document};
 use crate::domain::layout::{ChatLayout, GUTTER};
 use crate::domain::media::Item;
-use crate::domain::outcomes::{self, NoRoute, StatusLine};
+use crate::domain::outcomes::{self, Act, NoRoute, StatusLine};
 use crate::domain::thoughts::Unfolded;
 use crate::domain::transcript::{elapsed, Message, Outcome, PlanShare, Reply, ReplyState, Step, Tone, Transcript, TurnId};
 use crate::domain::welcome;
@@ -632,6 +632,8 @@ pub struct View {
     pub on_offer: OnOffer,
     /// A control in the transcript was pressed.
     pub on_turn: OnTurn,
+    /// A button under a turn's status line was pressed.
+    pub on_status: OnStatus,
     /// What rewind, undo and fork add to the turns.
     pub marks: Rc<Marks>,
     /// "Read the summary" or "Undo" on the compacting divider was pressed.
@@ -641,6 +643,10 @@ pub struct View {
     /// What opens the preview, and what each picture looks like.
     pub media: MediaCtx,
 }
+
+/// A button under a turn's status line was pressed: the turn, the act, and the line's words
+/// (what "Copy details" copies).
+pub type OnStatus = Rc<dyn Fn(TurnId, Act, SharedString, &mut Window, &mut App)>;
 
 /// A starting point on the welcome was pressed: its words.
 pub type OnSuggestion = Rc<dyn Fn(&'static str, &mut Window, &mut App)>;
@@ -682,7 +688,12 @@ fn reply(turn: &TurnModel, reply: &ReplyModel, view: &View, layout: &ChatLayout,
         .children(media_row::replies_media(&reply.media, media_width(layout), &view.media, &SharedString::from(format!("media-{}", turn.id.0)), t).map(|m| m.mt(px(14.0))))
         .children(closing(turn, reply, view, t))
         .children(reply.offer.as_ref().map(|offer| reroute::offer(offer, &view.on_offer, t)))
-        .children(reply.status.as_ref().map(|line| notices::status_line(&format!("status-{}", reply.at), line, layout.compact(), t)));
+        .children(reply.status.as_ref().map(|line| {
+            let (on_status, id) = (Rc::clone(&view.on_status), turn.id);
+            let words = SharedString::from(format!("{} {}", line.headline, line.detail));
+            let on: notices::OnAction = Rc::new(move |act, window, cx| on_status(id, act, words.clone(), window, cx));
+            notices::status_line(&format!("status-{}", turn.id.0), line, layout.compact(), &on, t)
+        }));
     if layout.gutter() {
         div().flex().px(px(16.0))
             .child(

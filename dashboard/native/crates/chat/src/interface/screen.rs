@@ -1510,6 +1510,7 @@ impl ChatScreen {
             }),
             on_offer: Self::on_offer(cx),
             on_turn: Self::on_turn(cx),
+            on_status: Self::on_status(cx),
             marks: Rc::new(marks),
             on_compacted: Self::on_compacted(cx),
             on_suggestion: Self::on_suggestion(cx),
@@ -1689,8 +1690,10 @@ impl Render for ChatScreen {
             publishing.update(cx, |publishing, cx| publishing.begin(window, cx));
         }
         if let Some(text) = self.publish_send.take() {
-            // Sent as its own message; what was typed in the box stays.
+            // Sent as its own message; what was typed in the box stays, unless it is that very
+            // message (a failed turn puts it back in the box, and Retry sends it).
             let typed = composer.read(cx).draft(cx).to_owned();
+            let typed = if typed.trim() == text.trim() { String::new() } else { typed };
             composer.update(cx, |composer, cx| {
                 composer.set_draft(&text, window, cx);
                 composer.send(window, cx);

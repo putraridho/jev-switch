@@ -6,7 +6,9 @@
 //! Each view takes its own view model, built once per change by `domain::outcomes` (every
 //! sentence lives there), and draws with Waffle tokens only. The Chat screen composes them.
 
-use gpui::{div, prelude::*, relative, AnyElement, Div, FontWeight, Hsla, SharedString, StyledText, TextRun};
+use std::rc::Rc;
+
+use gpui::{div, prelude::*, relative, AnyElement, App, Div, FontWeight, Hsla, SharedString, StyledText, TextRun, Window};
 use waffle::zoom::Borders;
 use waffle::px;
 use waffle::button::{icon_label_button, Look};
@@ -14,7 +16,7 @@ use waffle::text::{line_counts, serif};
 use waffle::{root_font, Waffle};
 
 use crate::domain::outcomes::{
-    Action, Banner, Emphasis, NoRoute, StatusLine, Tone, CLOSE, OPENING_LINES, QUEUE_EDIT, QUEUE_HINT, SESSION_LINES,
+    Act, Action, Banner, Emphasis, NoRoute, StatusLine, Tone, CLOSE, OPENING_LINES, QUEUE_EDIT, QUEUE_HINT, SESSION_LINES,
 };
 
 /// The design's "normal" line height: DM Sans sets lines at 1.5 × the font size.
@@ -74,10 +76,13 @@ fn action_button(id: impl Into<SharedString>, action: &Action, place: Place, sta
     button.into_any_element()
 }
 
+/// What pressing a button under a status line does: its act.
+pub type OnAction = Rc<dyn Fn(Act, &mut Window, &mut App)>;
+
 /// The status line under a turn that did not finish (failed, stopped): the mark, the bold
 /// headline and the muted detail on 13/20, then the buttons 18 px in. `stacked` is the
-/// compact size, where buttons grow to 36.
-pub fn status_line(id: &str, line: &StatusLine, stacked: bool, t: &Waffle) -> Div {
+/// compact size, where buttons grow to 36. Pressing a button calls `on` with its act.
+pub fn status_line(id: &str, line: &StatusLine, stacked: bool, on: &OnAction, t: &Waffle) -> Div {
     let headline_len = line.headline.len();
     let text = format!("{} {}", line.headline, line.detail);
     let base = root_font();
@@ -107,7 +112,10 @@ pub fn status_line(id: &str, line: &StatusLine, stacked: bool, t: &Waffle) -> Di
         )
         .when(!line.actions.is_empty(), |d| {
             d.child(div().flex().flex_wrap().gap(px(8.0)).pl(px(18.0)).children(
-                line.actions.iter().enumerate().map(|(i, a)| action_button(format!("{id}-{i}"), a, Place::Row, stacked, t)),
+                line.actions.iter().enumerate().map(|(i, a)| {
+                    let (on, act) = (Rc::clone(on), a.act);
+                    div().id(SharedString::from(format!("{id}-press-{i}"))).child(action_button(format!("{id}-{i}"), a, Place::Row, stacked, t)).on_click(move |_, window, cx| on(act, window, cx))
+                }),
             ))
         })
 }
