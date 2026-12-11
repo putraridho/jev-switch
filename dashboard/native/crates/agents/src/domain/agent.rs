@@ -78,6 +78,8 @@ pub struct Approval {
     pub policy: String,
     /// Whether "Always allow this command" is offered.
     pub can_always: bool,
+    /// What the call would do: run a command, change a file or read one.
+    pub verb: Verb,
 }
 
 /// The verb of a step: what the agent did.
@@ -92,6 +94,24 @@ pub enum Verb {
 }
 
 impl Verb {
+    /// What an approval for a call of this kind says the agent wants ("wants to edit a file").
+    pub fn wants(self) -> &'static str {
+        match self {
+            Self::Read => "wants to read a file",
+            Self::Edit => "wants to edit a file",
+            Self::Run => "wants to run a command",
+        }
+    }
+
+    /// The approval button that stops asking for calls like this one.
+    pub fn always(self) -> &'static str {
+        match self {
+            Self::Read => "Always allow reading",
+            Self::Edit => "Always allow edits",
+            Self::Run => "Always allow this command",
+        }
+    }
+
     /// The word shown in a step row.
     pub fn label(self) -> &'static str {
         match self {

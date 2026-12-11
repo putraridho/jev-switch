@@ -183,6 +183,12 @@ pub fn long_elapsed(secs: u64) -> String {
     }
 }
 
+/// `words` with its first letter in capitals ("wants to edit a file" → "Wants to edit a file").
+pub fn capitalized(words: &str) -> String {
+    let mut chars = words.chars();
+    chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
+}
+
 /// What the peek bar says beside its mark, and what a card's status line says.
 pub fn status_words(state: &AgentState) -> &'static str {
     match state {
@@ -199,7 +205,7 @@ pub fn activity(agent: &Agent) -> String {
     match &agent.state {
         AgentState::WaitingForYou(Ask::Question(question)) => format!("asks: {}", question.short),
         AgentState::WaitingForYou(Ask::Approval(approval)) => {
-            format!("wants to run {}", approval.short)
+            format!("wants to {} {}", approval.verb.label().to_lowercase(), approval.short)
         }
         AgentState::Stopped { reason } => reason.clone(),
         AgentState::Working => match agent.recent.last() {
@@ -294,6 +300,7 @@ mod tests {
             explanation: String::new(),
             policy: String::new(),
             can_always: true,
+            verb: Verb::Run,
         }))
     }
 

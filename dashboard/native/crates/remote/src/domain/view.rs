@@ -196,6 +196,7 @@ pub(crate) mod tests {
             explanation: "Deletes a file".into(),
             policy: "Auto mode".into(),
             can_always: true,
+            verb: flashboard_agents::domain::agent::Verb::Run,
         }))
     }
 
