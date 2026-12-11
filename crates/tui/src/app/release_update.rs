@@ -18,7 +18,9 @@
 //!
 //! A copy installed from a native package (`.deb`, `.rpm`, `.pkg`, `.msi`) belongs to the system's
 //! package manager: the package leaves a [`PACKAGE_MARKER`] naming its kind, and such a copy is
-//! never overwritten here (see [`installed_package`]).
+//! never overwritten here (see [`installed_package`]). On macOS the new `.pkg` is downloaded,
+//! checked and handed to Apple's `installer`, which asks for an administrator's password in
+//! macOS's own dialog ([`apply_package`]).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -113,6 +115,10 @@ impl Platform {
         matches!(self, Platform::WindowsX86_64 | Platform::WindowsI686)
     }
 
+    fn is_macos(self) -> bool {
+        matches!(self, Platform::MacosX86_64 | Platform::MacosAarch64)
+    }
+
     pub fn archive(self) -> Archive {
         if self.is_windows() {
             Archive::Zip
@@ -166,7 +172,16 @@ pub struct Release {
     pub platform: Platform,
     pub archive_url: String,
     pub checksum_url: String,
+    /// The macOS `.pkg` and its checksum, when the release has them and the platform is macOS.
+    pub package: Option<Download>,
     pub allow: Allow,
+}
+
+/// One release file and its `.sha256`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Download {
+    pub url: String,
+    pub checksum_url: String,
 }
 
 impl Release {
@@ -178,6 +193,11 @@ impl Release {
     /// The archive's file name on the release page.
     fn archive_name(&self) -> String {
         format!("{}.{}", self.top_dir(), self.platform.archive().extension())
+    }
+
+    /// The macOS package's file name on the release page.
+    fn package_name(&self) -> String {
+        format!("{}.pkg", self.top_dir())
     }
 }
 
@@ -212,10 +232,16 @@ pub fn parse_release(json: &str, platform: Platform, allow: Allow) -> Result<Rel
     let (Some(archive_url), Some(checksum_url)) = (find(&archive), find(&checksum)) else {
         return Err(format!("release {} has no {archive} (with its .sha256) for this platform", api.tag_name));
     };
-    if let Some(bad) = [&archive_url, &checksum_url].into_iter().find(|u| !allow.permits(u)) {
+    let pkg = format!("jev-code-{}-{}.pkg", api.tag_name, platform.name());
+    let package = match (platform.is_macos(), find(&pkg), find(&format!("{pkg}.sha256"))) {
+        (true, Some(url), Some(checksum_url)) => Some(Download { url, checksum_url }),
+        _ => None,
+    };
+    let package_urls = package.iter().flat_map(|d| [&d.url, &d.checksum_url]);
+    if let Some(bad) = [&archive_url, &checksum_url].into_iter().chain(package_urls).find(|u| !allow.permits(u)) {
         return Err(format!("release {} points at {bad}, which is not an https address", api.tag_name));
     }
-    Ok(Release { version, tag: api.tag_name, page: api.html_url, platform, archive_url, checksum_url, allow })
+    Ok(Release { version, tag: api.tag_name, page: api.html_url, platform, archive_url, checksum_url, package, allow })
 }
 
 /// `curl` one URL: its body, or written to `dest`. Fails on an HTTP error, and stays within
@@ -405,6 +431,55 @@ fn replace_file(stage: &Path, dest: &Path, aside: &Path) -> std::io::Result<()> 
     }
 }
 
+/// Download `url` to `dest` and check it against the SHA-256 in `checksum_url`; on a mismatch the
+/// error says nothing was changed.
+fn download_verified(url: &str, checksum_url: &str, dest: &Path, allow: Allow, on_line: &mut dyn FnMut(&str)) -> Result<(), String> {
+    on_line(&format!("downloading {url}"));
+    fetch(url, Some(dest), MAX_ARCHIVE_BYTES, allow)?;
+    let listed = fetch(checksum_url, None, MAX_CHECKSUM_BYTES, allow)?;
+    let expected = expected_checksum(&listed).ok_or_else(|| format!("{checksum_url} does not hold a SHA-256"))?;
+    let actual = sha256_of(dest)?;
+    if actual != expected {
+        return Err(format!("the download does not match its checksum (expected {expected}, got {actual}); nothing was changed"));
+    }
+    Ok(())
+}
+
+/// Runs Apple's `installer` on `pkg` as root, through `osascript` so macOS asks for an
+/// administrator's password in its own dialog (a terminal `sudo` prompt would fight the TUI).
+/// The path goes in as an argument and is quoted by AppleScript, never pasted into the script.
+fn run_macos_installer(pkg: &Path) -> Result<(), String> {
+    let out = Command::new("/usr/bin/osascript")
+        .args(["-e", "on run argv", "-e", r#"do shell script "/usr/sbin/installer -pkg " & quoted form of (item 1 of argv) & " -target /" with administrator privileges"#, "-e", "end run"])
+        .arg(pkg)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("could not run osascript: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let why = crate::render::clean(&String::from_utf8_lossy(&out.stderr)).into_owned();
+    if why.contains("(-128)") {
+        return Err("the password dialog was cancelled; nothing was changed".to_string());
+    }
+    Err(format!("the installer failed ({}): {}", out.status, why.trim()))
+}
+
+/// Update a copy the macOS `.pkg` installed: download the new `.pkg`, check it, install it with
+/// Apple's `installer` (macOS asks for the password), then stop a running `jev-gateway`. Returns
+/// the version installed.
+pub fn apply_package(release: &Release, on_line: &mut dyn FnMut(&str)) -> Result<String, String> {
+    let package = release.package.as_ref().ok_or_else(|| format!("release {} has no .pkg for this Mac", release.tag))?;
+    let work = Workdir::create()?;
+    let pkg = work.0.join(release.package_name());
+    download_verified(&package.url, &package.checksum_url, &pkg, release.allow, on_line)?;
+    on_line("checksum matches; installing the .pkg (macOS asks for your password)");
+    run_macos_installer(&pkg)?;
+    on_line("installed the .pkg");
+    stop_gateway();
+    Ok(release.version.clone())
+}
+
 /// Download, verify and install `release` into `dir` (programs) and `mods` (the mod), without
 /// stopping the gateway. Everything is staged before anything is replaced.
 pub fn install(release: &Release, dir: &Path, mods: Option<&Path>, on_line: &mut dyn FnMut(&str)) -> Result<(), String> {
@@ -414,14 +489,7 @@ pub fn install(release: &Release, dir: &Path, mods: Option<&Path>, on_line: &mut
     }
     let work = Workdir::create()?;
     let archive = work.0.join(release.archive_name());
-    on_line(&format!("downloading {}", release.archive_url));
-    fetch(&release.archive_url, Some(&archive), MAX_ARCHIVE_BYTES, release.allow)?;
-    let listed = fetch(&release.checksum_url, None, MAX_CHECKSUM_BYTES, release.allow)?;
-    let expected = expected_checksum(&listed).ok_or_else(|| format!("{} does not hold a SHA-256", release.checksum_url))?;
-    let actual = sha256_of(&archive)?;
-    if actual != expected {
-        return Err(format!("the download does not match its checksum (expected {expected}, got {actual}); nothing was changed"));
-    }
+    download_verified(&release.archive_url, &release.checksum_url, &archive, release.allow, on_line)?;
     on_line("checksum matches; unpacking");
     let unpacked = work.0.join("unpacked");
     std::fs::create_dir(&unpacked).map_err(|e| format!("could not make {}: {e}", unpacked.display()))?;
@@ -559,6 +627,27 @@ mod tests {
     }
 
     #[test]
+    fn a_mac_release_carries_its_pkg() {
+        let json = api(
+            "v1.14.0",
+            &[
+                ("jev-code-v1.14.0-macos-aarch64.tar.gz", "https://h/mac.tgz"),
+                ("jev-code-v1.14.0-macos-aarch64.tar.gz.sha256", "https://h/mac.sha"),
+                ("jev-code-v1.14.0-macos-aarch64.pkg", "https://h/mac.pkg"),
+                ("jev-code-v1.14.0-macos-aarch64.pkg.sha256", "https://h/pkg.sha"),
+                ("jev-code-v1.14.0-linux-x86_64.tar.gz", "https://h/lin.tgz"),
+                ("jev-code-v1.14.0-linux-x86_64.tar.gz.sha256", "https://h/lin.sha"),
+            ],
+        );
+        let mac = parse_release(&json, Platform::MacosAarch64, Allow::HttpsOnly).unwrap();
+        assert_eq!(mac.package, Some(Download { url: "https://h/mac.pkg".into(), checksum_url: "https://h/pkg.sha".into() }));
+        assert_eq!(mac.package_name(), "jev-code-v1.14.0-macos-aarch64.pkg");
+        assert_eq!(parse_release(&json, Platform::LinuxX86_64, Allow::HttpsOnly).unwrap().package, None);
+        let plain_pkg = json.replace("https://h/mac.pkg", "http://h/mac.pkg");
+        assert!(parse_release(&plain_pkg, Platform::MacosAarch64, Allow::HttpsOnly).unwrap_err().contains("not an https address"));
+    }
+
+    #[test]
     fn tags_and_urls_from_the_network_are_vetted() {
         for tag in ["1.14.0", "v", "v../etc", "v1.0/../x", "vx1", "v1 0"] {
             assert!(tag_version(tag).is_none(), "{tag}");
@@ -620,6 +709,7 @@ mod tests {
         let sum = serve.join(format!("{top}.tar.gz.sha256"));
         std::fs::write(&sum, format!("{hash}  {top}.tar.gz\n")).unwrap();
         let release = |sum: &Path| Release {
+            package: None,
             version: "2.0.0".into(),
             tag: "v2.0.0".into(),
             page: String::new(),

@@ -7,6 +7,7 @@ use jev_approval::domain::mode::Mode;
 use crate::{Event, TurnRequest};
 
 mod deepseek;
+mod effort;
 mod grok;
 mod permission;
 mod runner;

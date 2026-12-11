@@ -14,7 +14,7 @@ not-yet-asserted proof).
 | Command | What it does | Proves it |
 |---|---|---|
 | `/model` | Pin a model or provider; `asks` shows or drops what your messages asked for the session | `orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session`, `a_message_steers_routing_for_one_turn_or_for_the_session` |
-| `/provider` | Route across providers or Claude only | `orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session` |
+| `/provider` | Route by task or by tier only | `orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session` |
 | `/orchestrate` | Orchestration: planner and workers | `orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session` |
 | `/verify` | Check each turn's changes | `orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session` |
 | `/workflows` | Running workers and delegations | `workflows_shows_orchestration_and_is_in_the_menu` |

@@ -27,15 +27,17 @@ impl ProviderId {
     }
 
     /// Whether this provider's CLI asks the host about tool requests in a `jev-code` session:
-    /// the Claude Code CLIs about each one, Codex (over `app-server`) about whatever its
-    /// sandbox and approval policy reserve for a person. The others have no host approval
-    /// protocol here, so an editor's Ask mode cannot gate what they do.
+    /// the Claude Code CLIs about each one, Antigravity (over `agy acp`) through
+    /// `session/request_permission`, Codex (over `app-server`) about whatever its sandbox and
+    /// approval policy reserve for a person. Grok has no host approval protocol in its print
+    /// mode, so an editor's Ask mode cannot gate what it does.
     pub fn asks_host_approvals(self) -> bool {
-        matches!(self, Self::Claude | Self::DeepSeek | Self::Codex)
+        matches!(self, Self::Claude | Self::Gemini | Self::DeepSeek | Self::Codex)
     }
 }
 
-/// Every provider, in the order `/providers` lists them.
+/// Every provider, in the order `/providers` lists them. A display order only: no provider is
+/// preferred over another; routing ranks models, never providers.
 pub const ALL_PROVIDERS: [ProviderId; 5] =
     [ProviderId::Claude, ProviderId::DeepSeek, ProviderId::Codex, ProviderId::Gemini, ProviderId::Grok];
 
@@ -65,8 +67,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_claude_code_clis_and_codex_ask_the_host_about_tool_requests() {
+    fn every_provider_but_grok_asks_the_host_about_tool_requests() {
         let asking: Vec<ProviderId> = ALL_PROVIDERS.into_iter().filter(|p| p.asks_host_approvals()).collect();
-        assert_eq!(asking, [ProviderId::Claude, ProviderId::DeepSeek, ProviderId::Codex]);
+        assert_eq!(asking, [ProviderId::Claude, ProviderId::DeepSeek, ProviderId::Codex, ProviderId::Gemini]);
     }
 }

@@ -47,7 +47,7 @@ pub enum Command {
     /// `/model asks [clear]`: what the person asked in messages for the rest of the session
     /// ("never use claude"), or drop it.
     ModelAsks { clear: bool },
-    /// `/provider auto|off`: routing across providers on (true) or off (Claude only).
+    /// `/provider auto|off`: routing on (true), or off (the tier rule only, every provider).
     SetRouting(bool),
     /// `/orchestrate on|off`: a planner that delegates pieces to workers, for this session.
     SetOrchestrate(bool),

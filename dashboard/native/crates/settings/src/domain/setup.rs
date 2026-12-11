@@ -445,7 +445,7 @@ pub fn install_command(provider: ProviderKey) -> Option<&'static str> {
 /// Where to install `provider` from when there is no command.
 fn install_page(provider: ProviderKey) -> &'static str {
     match provider {
-        ProviderKey::Antigravity => "Google's Antigravity page (it brings agy)",
+        ProviderKey::Antigravity => "its install script (in a terminal: curl -fsSL https://antigravity.google/cli/install.sh | bash)",
         _ => "its install page",
     }
 }

@@ -1,4 +1,4 @@
-//! Automatic routing: the chain's best pick, steered off a nearly spent Claude plan or a
+//! Automatic routing: the chain's best pick, steered off any nearly spent plan or a
 //! provider whose backend served the wrong model last turn, reordered by the user's own
 //! accepted work, and led by the best measured model for a situation the turn is in (a video,
 //! a long context; see [`super::situation`]). The route line says what the evidence was.
@@ -11,10 +11,10 @@ use super::{Choice, NoRoute, RouteInput, RoutingState};
 use jev_catalog::domain::evidence::{rank, standing, Basis, Situation, Standing, Unmeasured};
 use jev_catalog::domain::model_table::{ModelSpec, TaskType, pick};
 use crate::domain::track_record::order_by_evidence;
-use jev_shared::ProviderId;
+use jev_shared::{ProviderId, ALL_PROVIDERS};
 
-/// Claude plan utilisation from which work is steered to other providers, leaving
-/// the last of the quota for when Claude is the only option.
+/// Plan utilisation from which work is steered to other providers, whichever provider the plan
+/// belongs to, leaving the last of its quota for when it is the only option.
 const PLAN_STEER_AT: f64 = 0.90;
 
 pub(super) fn auto_choice(
@@ -71,7 +71,7 @@ pub(super) fn auto_choice(
 }
 
 /// The chain minus the providers the session is steering away from, and why. Two reasons
-/// steer: Claude's plan nearly used up, and a provider whose backend just served a different
+/// steer: a provider's plan nearly used up, and a provider whose backend just served a different
 /// model than asked. If nothing else can serve, `chain` is `None` and the steering is dropped,
 /// so it never leaves the user without an answer.
 struct Steer {
@@ -83,9 +83,11 @@ struct Steer {
 fn steered(chain: &[&'static ModelSpec], task: TaskType, input: &RouteInput, steered_off: Option<ProviderId>) -> Steer {
     let mut excluded: Vec<ProviderId> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
-    if let Some(used) = (input.plan_utilization)(ProviderId::Claude).filter(|u| *u >= PLAN_STEER_AT) {
-        excluded.push(ProviderId::Claude);
-        notes.push(format!("steered off claude (plan {:.0}% used)", used * 100.0));
+    for provider in ALL_PROVIDERS {
+        if let Some(used) = (input.plan_utilization)(provider).filter(|u| *u >= PLAN_STEER_AT) {
+            excluded.push(provider);
+            notes.push(format!("steered off {provider} (plan {:.0}% used)", used * 100.0));
+        }
     }
     if let Some(p) = steered_off {
         excluded.push(p);

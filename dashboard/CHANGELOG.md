@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Antigravity sits with the other plans.** The Usage page shows Antigravity's Gemini windows as plan meters next to Claude and Codex, instead of under "Other providers", with its Claude/GPT windows beside them once read. A signed-out Antigravity or Grok tells you to sign in with `agy` or `grok`, the setup sheet gives Antigravity's install command, and the MCP page names Antigravity's real config file, `~/.gemini/config/mcp_config.json`.
+
 ## 1.0.0
 
 Flashboard is now a native app. It is a new program, written in Rust and drawn by GPUI, with no web view inside. It installs as `flashboard` (it was `jev-dashboard`) and keeps your settings, history and chats.
@@ -59,6 +61,7 @@ Flashboard is now a native app. It is a new program, written in Rust and drawn b
 
 ## 0.5.13
 
+- **Updating on a Mac installs the update.** Install in Settings used to save the new `.dmg` to Downloads and then say "Updated, restart Flashboard", so restarting ran the old version again. Flashboard now replaces its own `Flashboard.app` with the verified new one (the old app stays if anything fails); quit and reopen it to run the new version. Copies from 0.5.11 or earlier still update the old way once: open the `.dmg` that landed in Downloads, or run the install script, to get 0.5.13.
 - **Every ready provider routes automatically in chat.** Antigravity (Gemini), Grok and DeepSeek are no longer gated behind `JEV_BETA_PROVIDERS`: automatic routing and failover use any installed, ready provider out of the box (security work still never goes to DeepSeek or Grok).
 
 ## 0.5.12

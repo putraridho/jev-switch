@@ -155,7 +155,7 @@ pub trait Backend: Send + Sync {
     fn attach_mcp(&mut self, _mcp: &McpAttachment) {}
 
     /// Set the reasoning effort of this backend's turns. A CLI with no such control
-    /// ignores it (see [`jev_turn::domain::effort::supported`]).
+    /// ignores it (Gemini CLI; Antigravity when its session offers no effort option).
     fn set_effort(&mut self, _effort: Effort) {}
 
     /// Ask this CLI for partial assistant text, when it can give it. A backend with no

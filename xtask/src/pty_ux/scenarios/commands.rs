@@ -311,7 +311,7 @@ fn the_permission_mode_carries_over_to_the_next_session(w: &World) -> R {
 }
 
 fn banner_routing(p: &Pty) -> &'static str {
-    if banner_line(p).contains("Claude only") {
+    if banner_line(p).contains("by tier") {
         "routing off"
     } else {
         "routing on"

@@ -32,7 +32,7 @@ pub fn banner(dir: &Path, home: Option<&str>, routing_on: bool, rows: &[AvailRow
     if !cooling.is_empty() {
         providers.push_str(&lk.faint(&format!(" · {} cooling down", cooling.join(", "))));
     }
-    let routing = if routing_on { String::new() } else { format!(" {} {}", lk.faint("·"), lk.decide("Claude only")) };
+    let routing = if routing_on { String::new() } else { format!(" {} {}", lk.faint("·"), lk.decide("by tier")) };
     let brand = format!("{} {}", lk.strong("jev-code"), lk.faint(env!("CARGO_PKG_VERSION")));
     let sep = lk.faint("·");
     let head = format!("{brand} {sep} {providers}{routing} {sep} ");
