@@ -65,6 +65,15 @@ flashboard-sidepane = { path = "crates/sidepane" }
 unsafe_code = "forbid"
 missing_docs = "warn"
 
+# Debug builds keep file and line numbers for backtraces but no variable or type info: GPUI
+# with full debug info made a 20 GB target, slow links and caches too big to keep. The
+# dependencies carry none.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 debug = false
 
