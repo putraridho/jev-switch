@@ -20,6 +20,13 @@ pub const RAIL: Limits = Limits { min: 240.0, max: 520.0, folds: true };
 pub const ICON_COLUMN: f32 = 48.0;
 /// The strip of mini waffles where the rail would be at medium.
 pub const USAGE_STRIP: f32 = 56.0;
+/// The side slot's limits (wide and wide+): a panel another context draws in the rail's place,
+/// such as the side pane (app preview, files) or a side chat.
+pub const SIDE: Limits = Limits { min: 420.0, max: 1200.0, folds: false };
+/// The side slot's default width.
+pub const SIDE_DEFAULT: f32 = 620.0;
+/// The most of the window the side slot takes.
+pub const SIDE_SHARE: f32 = 0.6;
 /// The widest the reading column gets, centred in the conversation.
 pub const READING_MAX: f32 = 760.0;
 /// The speaker sits in a gutter beside the turn from this column width up.
@@ -128,6 +135,9 @@ pub enum Rail {
     Strip,
     /// Behind the top bar's Usage button, a bottom sheet (compact).
     Sheet,
+    /// The side slot is open in the rail's place (wide, wide+), this wide; the sessions fold
+    /// to the icon column to make room.
+    Side(f32),
 }
 
 /// The composer's toolbar, by the composer's width.
@@ -250,13 +260,33 @@ impl ChatLayout {
             (Sessions::Drawer((w - 48.0).min(360.0)), Rail::Sheet)
         };
 
+        Self::with_panels(class, short, w, h, sessions, rail, handles)
+    }
+
+    /// The layout with the side slot open, `wanted` px wide (the person's last width, or
+    /// [`SIDE_DEFAULT`]). At wide and wide+ the slot takes the rail's place and the sessions
+    /// fold to the icon column; it keeps between [`SIDE`]'s min and [`SIDE_SHARE`] of the
+    /// window, and leaves the chat [`CHAT_MIN`]. Below wide nothing changes here: the slot is
+    /// a sheet over the window.
+    pub fn with_side(self, wanted: f32) -> Self {
+        if self.class < Class::Wide {
+            return self;
+        }
+        let w = self.width;
+        let room = (w * SIDE_SHARE).min(w - ICON_COLUMN - CHAT_MIN);
+        let width = wanted.clamp(SIDE.min, SIDE.max).min(room).max(SIDE.min.min(room)).round();
+        Self::with_panels(self.class, self.short, w, self.height, Sessions::Icons, Rail::Side(width), [None, None])
+    }
+
+    /// The numbers that follow from where the side panels are.
+    fn with_panels(class: Class, short: bool, w: f32, h: f32, sessions: Sessions, rail: Rail, handles: [Option<Handle>; 2]) -> Self {
         let left = match sessions {
             Sessions::Column(width) => width,
             Sessions::Icons => ICON_COLUMN,
             Sessions::Drawer(_) => 0.0,
         };
         let right = match rail {
-            Rail::Column(width) => width,
+            Rail::Column(width) | Rail::Side(width) => width,
             Rail::Strip => USAGE_STRIP,
             Rail::Folded | Rail::Sheet => 0.0,
         };
@@ -470,6 +500,22 @@ mod tests {
         let big = ChatLayout::at(Viewport { width: 1440.0, height: 900.0, zoom: 2.0 }, PanelSizes::default());
         assert_eq!((big.class, big.short), (Class::Medium, true));
         assert_eq!(Viewport { width: 800.0, height: 600.0, zoom: 0.0 }.logical(), (800.0, 600.0));
+    }
+
+    #[test]
+    fn the_side_slot_takes_the_rails_place_and_folds_the_sessions() {
+        let l = at(1440.0, 900.0).with_side(SIDE_DEFAULT);
+        assert_eq!((l.sessions, l.rail, l.handles), (Sessions::Icons, Rail::Side(620.0), [None, None]));
+        assert_eq!(l.conversation, 1440.0 - ICON_COLUMN - 620.0);
+        assert!(l.conversation >= CHAT_MIN);
+        // Never past 60 % of the window, never under 420, and the chat keeps 400.
+        assert_eq!(at(1920.0, 1080.0).with_side(1500.0).rail, Rail::Side(1152.0));
+        assert_eq!(at(1440.0, 900.0).with_side(100.0).rail, Rail::Side(420.0));
+        let narrow = at(900.0, 800.0).with_side(SIDE_DEFAULT);
+        assert_eq!(narrow.rail, Rail::Side(452.0), "900 − 48 − 400");
+        assert_eq!(narrow.conversation, CHAT_MIN);
+        // Below wide the slot is a sheet: the layout is the one without it.
+        assert_eq!(at(720.0, 800.0).with_side(SIDE_DEFAULT), at(720.0, 800.0));
     }
 
     #[test]

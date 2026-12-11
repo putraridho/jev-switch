@@ -1552,7 +1552,7 @@ impl Render for ChatScreen {
         let rail = match layout.rail {
             Rail::Column(_) => Some(self.rail(&layout, &t, window, cx).into_any_element()),
             Rail::Strip => Some(self.strip(&layout, &t, cx).into_any_element()),
-            Rail::Folded | Rail::Sheet => None,
+            Rail::Folded | Rail::Sheet | Rail::Side(_) => None,
         };
         let row = self.split.row(&layout, sessions, conversation, rail, &t, cx);
         let (over, dropped) = (composer.clone(), composer.clone());
