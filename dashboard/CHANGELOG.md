@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The app preview no longer gets stuck on a busy computer.** The preview pane could stay on Starting with no picture when the computer was busy: it sent the browser to the page before the browser was ready to report where it went, and a resize could leave it waiting for a picture that never came. It now waits until the browser is ready, and a resize always brings a new picture.
+
 ## 1.0.0
 
 Flashboard is now a native app. It is a new program, written in Rust and drawn by GPUI, with no web view inside. It installs as `flashboard` (it was `jev-dashboard`) and keeps your settings, history and chats.
