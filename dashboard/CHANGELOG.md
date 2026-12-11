@@ -6,6 +6,9 @@
 
 ### Fixed
 
+- **Typing stays quick in long chats and with many sessions.** In a chat of 150 turns each key took about 27 ms to draw, because the routing map repainted every turn's dots on every key. The map now shows the last 12 turns and is not repainted while you type, and the session list is not laid out again on each key (about 4 ms a key now).
+- **Flashboard sleeps in the tray again.** Since 1.0.3 it read the providers every 3 seconds even with no window open; it now waits until a window is shown.
+- **The merge sheet keeps up with your folder.** While it is open it checks your folder again every 2 seconds, so committing or setting aside the files in the way turns Merge on without closing the sheet.
 - **Flashboard no longer keeps a core busy while you read.** The routing map, the "This turn" picture and the Usage backdrop redrew the whole window 30 times a second for as long as they were on screen, so Chat used over half a core while idle and typing felt laggy. They now move for a few seconds after something changes, and while a turn runs, then hold still.
 - **Messages keep the time they were sent.** Reopening a session or restarting the app no longer stamps every message with the current time, and finished turns keep how long they took and their route line.
 - **You can type straight away.** The message box takes the keyboard when the app opens, after New and after Ctrl+N.

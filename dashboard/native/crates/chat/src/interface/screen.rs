@@ -872,8 +872,10 @@ impl ChatScreen {
         })
         .detach();
         // The usage readings change without the chat feed: read the providers again every few
-        // seconds, so the rail and the routing scene do not keep what they saw at launch.
+        // seconds, so the rail and the routing scene do not keep what they saw at launch. Not
+        // while the app is hidden: nobody sees the rail, and the process sleeps in the tray.
         cx.spawn(async move |this, cx| loop {
+            waffle::presence::until_shown(cx).await;
             cx.background_executor().timer(std::time::Duration::from_secs(3)).await;
             let Ok(()) = this.update(cx, |screen, cx| screen.refresh_room(cx)) else { break };
         })
