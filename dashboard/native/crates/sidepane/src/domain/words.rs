@@ -186,6 +186,8 @@ pub fn binary(bytes: u64) -> String {
 }
 /// A picture, PDF or recording.
 pub const MEDIA: &str = "Opens in the media preview.";
+/// A program: the pane won't run it.
+pub const PROGRAM: &str = "A program. Flashboard doesn't open programs; run it from the terminal if you mean to.";
 /// The button for a file the editor can't show.
 pub const OPEN_DEFAULT: &str = "Open in default app";
 /// The file could not be written.

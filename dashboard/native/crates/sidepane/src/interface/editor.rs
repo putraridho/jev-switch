@@ -18,7 +18,7 @@ use super::keys::{AddLines, CloseTab, Save};
 use super::parts::{added_bar, dot, key};
 use crate::application::ports::{Files, Loaded};
 use crate::domain::buffer::{line_col, lines_of, lines_ref, Buffer, Lock, Mark, Resolve, Wrote};
-use crate::domain::kind::{classify, FileKind};
+use crate::domain::kind::{classify, is_program, FileKind};
 use crate::domain::tree::name_of;
 use crate::domain::words;
 
@@ -43,6 +43,8 @@ struct Doc {
     buffer: Buffer,
     kind: FileKind,
     bytes: u64,
+    /// Opening it in the default app would run it.
+    program: bool,
 }
 
 /// The editor of one session's Files tab.
@@ -109,9 +111,10 @@ impl EditorView {
             return;
         }
         let kind = classify(name_of(path), loaded.bytes, loaded.lines, loaded.text.is_some());
+        let program = is_program(name_of(path), loaded.executable);
         let text = loaded.text.unwrap_or_default();
         let buffer = Buffer::open(path, &text, claude, kind == FileKind::TooBig);
-        self.docs.push(Doc { buffer, kind, bytes: loaded.bytes });
+        self.docs.push(Doc { buffer, kind, bytes: loaded.bytes, program });
         self.show(self.docs.len() - 1, window, cx);
     }
 
@@ -408,7 +411,14 @@ impl EditorView {
     /// A file the editor doesn't show: its size, and where it opens.
     fn not_text(&self, doc: &Doc, t: &Waffle, cx: &mut Context<Self>) -> Div {
         let path = doc.buffer.path().to_owned();
-        let line = if doc.kind == FileKind::Media { words::MEDIA.to_owned() } else { words::binary(doc.bytes) };
+        let line = if doc.program {
+            words::PROGRAM.to_owned()
+        } else if doc.kind == FileKind::Media {
+            words::MEDIA.to_owned()
+        } else {
+            words::binary(doc.bytes)
+        };
+        let open = (!doc.program).then(|| button("editor-open-default", words::OPEN_DEFAULT, None, Look::Default, t).on_click(cx.listener(move |_, _, _, cx| cx.emit(EditorEvent::OpenDefault(path.clone())))));
         div()
             .flex()
             .flex_col()
@@ -418,8 +428,11 @@ impl EditorView {
             .gap(px(12.0))
             .text_size(px(13.0))
             .text_color(t.muted)
+            .max_w(px(360.0))
+            .text_center()
+            .mx_auto()
             .child(SharedString::from(line))
-            .child(button("editor-open-default", words::OPEN_DEFAULT, None, Look::Default, t).on_click(cx.listener(move |_, _, _, cx| cx.emit(EditorEvent::OpenDefault(path.clone())))))
+            .children(open)
     }
 }
 

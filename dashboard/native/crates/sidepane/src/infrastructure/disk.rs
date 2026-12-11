@@ -45,14 +45,30 @@ impl DiskFolder {
         Self { root, worktree, git, listed: Mutex::new(Vec::new()), changes: Mutex::new(None) }
     }
 
-    /// `path` under the root, refused when it would leave it.
+    /// `path` under the root, refused when it would leave it: by `..` or an absolute path, or
+    /// through a symbolic link (the file, or a folder above it) that points outside the root.
     fn inside(&self, path: &str) -> Result<PathBuf, FolderError> {
+        let outside = || FolderError::Failed(format!("{path} is outside the session's folder"));
         let relative = Path::new(path);
         let safe = relative.components().all(|c| matches!(c, Component::Normal(_)));
         if !safe || path.is_empty() {
-            return Err(FolderError::Failed(format!("{path} is outside the session's folder")));
+            return Err(outside());
         }
-        Ok(self.root.join(relative))
+        let root = self.root.canonicalize().map_err(|_| FolderError::Gone)?;
+        let full = self.root.join(relative);
+        // The file when it is there (a link is followed), else the folder it would be written in.
+        let real = match full.canonicalize() {
+            Ok(real) => real,
+            Err(_) => {
+                let parent = full.parent().ok_or_else(outside)?.canonicalize().map_err(|_| FolderError::Gone)?;
+                parent.join(full.file_name().ok_or_else(outside)?)
+            }
+        };
+        if real.starts_with(&root) {
+            Ok(real)
+        } else {
+            Err(outside())
+        }
     }
 
     fn git_files(&self) -> Option<Vec<String>> {
@@ -125,6 +141,20 @@ fn with_folders(files: Vec<String>) -> Vec<Entry> {
     dirs.into_iter().map(|d| Entry::dir(&d)).chain(files.into_iter().map(|f| Entry::file(&f))).collect()
 }
 
+/// Whether a file carries the executable bit (never on Windows, where the extension decides).
+fn is_executable(meta: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
 fn mtime(path: &Path) -> u128 {
     std::fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos())
 }
@@ -180,7 +210,9 @@ impl Files for DiskFolder {
     fn read(&self, path: &str) -> Result<Loaded, FolderError> {
         let full = self.inside(path)?;
         let file = std::fs::File::open(&full).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { FolderError::Gone } else { FolderError::Failed(e.to_string()) })?;
-        let bytes = file.metadata().map(|m| m.len()).unwrap_or(0);
+        let meta = file.metadata().ok();
+        let bytes = meta.as_ref().map_or(0, std::fs::Metadata::len);
+        let executable = meta.as_ref().is_some_and(is_executable);
         let mut head = Vec::new();
         file.take(MAX_BYTES + 1).read_to_end(&mut head).map_err(|e| FolderError::Failed(e.to_string()))?;
         // Cut a too-big file at a character boundary so the start still reads as text.
@@ -191,11 +223,11 @@ impl Files for DiskFolder {
             }
         }
         if !is_text(&head) {
-            return Ok(Loaded { bytes, text: None, lines: 0 });
+            return Ok(Loaded { bytes, text: None, lines: 0, executable });
         }
         let text = String::from_utf8(head).unwrap_or_default();
         let lines = text.lines().count();
-        Ok(Loaded { bytes, text: Some(text), lines })
+        Ok(Loaded { bytes, text: Some(text), lines, executable })
     }
 
     fn write(&self, path: &str, text: &str) -> Result<(), FolderError> {
@@ -263,6 +295,24 @@ mod tests {
         assert!(!dir.join("src/.a.txt.flashboard-save").exists());
         assert!(folder.write("../escape.txt", "x").is_err());
         assert!(folder.read("/etc/passwd").is_err());
+        #[cfg(unix)]
+        {
+            let outside = std::env::temp_dir().join(format!("flashboard-sidepane-outside-{}", std::process::id()));
+            std::fs::create_dir_all(&outside).unwrap();
+            std::fs::write(outside.join("secret.txt"), "no").unwrap();
+            std::os::unix::fs::symlink(outside.join("secret.txt"), dir.join("notes")).unwrap();
+            std::os::unix::fs::symlink(&outside, dir.join("away")).unwrap();
+            assert!(folder.read("notes").is_err(), "a link to a file outside is refused");
+            assert!(folder.read("away/secret.txt").is_err(), "a link to a folder outside is refused");
+            assert!(folder.write("away/new.txt", "x").is_err(), "nothing is written through it");
+            assert!(!outside.join("new.txt").exists());
+            std::os::unix::fs::symlink(dir.join("src/a.txt"), dir.join("inner")).unwrap();
+            assert!(folder.read("inner").is_ok(), "a link inside the folder still reads");
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(dir.join("pic.bin"), std::fs::Permissions::from_mode(0o755)).unwrap();
+            assert!(folder.read("pic.bin").unwrap().executable);
+            let _ = std::fs::remove_dir_all(outside);
+        }
         let _ = before;
         let _ = std::fs::remove_dir_all(dir);
     }
