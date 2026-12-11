@@ -24,7 +24,8 @@ use waffle::px;
 use waffle::button::{button, Look};
 use waffle::field::area::{Height, TextArea};
 use waffle::field::FieldEvent;
-use waffle::{Mode as Theme, Waffle};
+use waffle::text::key_hint;
+use waffle::{Caps, Mode as Theme, Waffle};
 
 use crate::application::ports::{Draft, Mode};
 use super::attach::{attach_menu, drop_target, menu_above, AttachTray, MenuModel, OnChoose, SentModel, TrayEvent};
@@ -514,11 +515,6 @@ fn down(width: f32, color: gpui::Hsla) -> impl IntoElement {
     .h(px(width * 12.0 / 13.0))
 }
 
-/// A key hint inside a button: 11 px, regular weight.
-fn kbd(text: &'static str, color: gpui::Hsla) -> Div {
-    div().text_size(px(11.0)).font_weight(FontWeight::NORMAL).text_color(color).child(text)
-}
-
 /// A round toolbar button: 32 across, a rule ring.
 fn round(id: &'static str, t: &Waffle) -> Stateful<Div> {
     round_over(id, t.hover, t)
@@ -583,19 +579,17 @@ impl Composer {
             } else {
                 button("composer-stop", composer::STOP, None, Look::Outline, t)
                     .px(px(12.0))
-                    .child(kbd(composer::ESC, t.faint))
+                    .child(key_hint(composer::ESC, Caps::on(t)))
                     .on_click(on_click)
                     .into_any_element()
             }
         };
         let ink = |id: &'static str, label: &'static str, t: &Waffle, cx: &mut Context<Self>| {
-            // ↵ comes from the marks face, a pixel wider than the design's: 7 px before it, its
-            // last pixel under the padding.
             button(id, label, None, Look::Primary, t)
                 .border_0()
                 .gap(px(7.0))
                 .font_weight(FontWeight::MEDIUM)
-                .child(kbd(composer::ENTER, t.on_ink_muted).mr(px(-1.0)))
+                .child(key_hint(composer::ENTER, Caps::over(t.ink)))
                 .on_click(cx.listener(|c, _, w, cx| c.submit(w, cx)))
         };
         let row = div().flex().flex_none().items_center();

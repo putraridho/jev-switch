@@ -1,10 +1,9 @@
-//! Keycaps and inline hints, drawn from strokes in the platform's own words.
+//! Keycaps and inline hints, drawn from strokes in the platform's own words, as Waffle keycaps.
 
 use gpui::{div, prelude::*, Div, SharedString};
-use waffle::zoom::Borders;
+use waffle::keycap::{keycap, keycaps, CAP};
 use waffle::px;
-use waffle::theme::face;
-use waffle::Waffle;
+use waffle::{Caps, KeyTone, Waffle};
 
 use crate::domain::platform::Platform;
 use crate::domain::stroke::Stroke;
@@ -18,38 +17,29 @@ pub enum Look {
     Dim,
     /// On a selected row: no edge, a grey wash.
     OnRow,
+    /// Keys taken by another command: a clash in Settings › Keyboard.
+    Clash,
 }
 
-/// One cap: mono 11.5, at least 22 × 22, a 2 px bottom edge.
-pub fn cap(label: impl Into<SharedString>, look: Look, t: &Waffle) -> Div {
-    let on_row = look == Look::OnRow;
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .min_w(px(22.0))
-        .h(px(22.0))
-        .px(px(6.0))
-        .rounded(px(5.0))
-        .border_w(1.0)
-        .border_color(if on_row { gpui::transparent_black() } else { t.rule })
-        .when(!on_row, |c| c.border_b_w(2.0))
-        .bg(if on_row { gpui::hsla(0.0, 0.0, 0.5, 0.18) } else { t.paper })
-        .font_family(face::MONO)
-        .text_size(px(11.5))
-        .text_color(match look {
-            Look::Normal => t.ink,
-            Look::Dim => t.faint,
-            Look::OnRow => t.ink,
+impl Look {
+    fn caps(self, t: &Waffle) -> Caps {
+        Caps::on(t).tone(match self {
+            Look::Normal => KeyTone::Plain,
+            Look::Dim => KeyTone::Dim,
+            Look::OnRow => KeyTone::Row,
+            Look::Clash => KeyTone::Alert,
         })
-        .whitespace_nowrap()
-        .child(label.into())
+    }
 }
 
-/// A stroke as a row of caps, 3 px apart.
+/// One cap: a Waffle keycap at [`CAP`] size (22 px, a 2 px lip).
+pub fn cap(label: impl Into<SharedString>, look: Look, t: &Waffle) -> Div {
+    keycap(label, CAP, look.caps(t))
+}
+
+/// A stroke as a row of caps.
 pub fn caps(stroke: &Stroke, platform: Platform, look: Look, t: &Waffle) -> Div {
-    div().flex().flex_none().items_center().gap(px(3.0)).children(stroke.caps(platform).into_iter().map(|label| cap(label, look, t)))
+    keycaps(stroke.caps(platform), CAP, look.caps(t))
 }
 
 /// The keys of one command: the strokes, then "or" and the single keys.

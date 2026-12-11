@@ -111,7 +111,7 @@ impl SettingsScreen {
         let id = SharedString::from(format!("key-{action}"));
         let keys: AnyElement = match recording {
             Some(r) => {
-                let shown = r.refused.as_ref().map(|(stroke, _)| stroke.clone());
+                let shown = r.refused.as_ref().map(|(stroke, refusal)| (stroke.clone(), if matches!(refusal, Refusal::Clash(_)) { CapLook::Clash } else { CapLook::Normal }));
                 div()
                     .flex()
                     .items_center()
@@ -128,7 +128,7 @@ impl SettingsScreen {
                             .border_dashed()
                             .border_color(t.faint)
                             .rounded(px(7.0))
-                            .children(shown.map(|stroke| caps(&stroke, platform, CapLook::Normal, t))),
+                            .children(shown.map(|(stroke, look)| caps(&stroke, platform, look, t))),
                     )
                     .into_any_element()
             }

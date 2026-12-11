@@ -33,6 +33,12 @@ const STUBS: [(&str, &[u8], u64); 3] = [
     ("broken/ui-spec.pdf", b"%PDF-1.7 \0 not a document", 2_400_000),
 ];
 
+/// A sample file's bytes, by name ("appearance-dark.png"): the side pane's sample page uses
+/// the same pictures, so they are in the app once.
+pub fn bytes(name: &str) -> Option<&'static [u8]> {
+    FILES.iter().find(|(n, ..)| *n == name).map(|(_, bytes, _)| *bytes)
+}
+
 /// The folder the samples are written to.
 pub fn folder() -> PathBuf {
     std::env::temp_dir().join("flashboard-media-sample")

@@ -6,7 +6,7 @@ use waffle::px;
 
 use waffle::button::{button, Look};
 use waffle::text::{key_hint, mono, tracked};
-use waffle::{face, Waffle};
+use waffle::{face, Caps, KeyTone, Waffle};
 
 use super::screen::AgentsScreen;
 use super::widgets::{state_glyph, state_mark};
@@ -62,7 +62,7 @@ pub fn rail(monitor: &Monitor, t: &Waffle, cx: &mut Context<AgentsScreen>) -> Di
             .text_size(px(13.0))
             .text_color(t.muted)
             .child("Go to")
-            .children(command::hint(cx, command::catalog::id::GO_TO).map(|hint| key_hint(&hint, t.faint)))
+            .children(command::hint(cx, command::catalog::id::GO_TO).map(|hint| key_hint(&hint, Caps::on(t))))
             .child(div().ml_auto().child(format!("{} live", counts.live()))),
     )
 }
@@ -80,7 +80,7 @@ fn group_label(group: Group, count: usize, next: Option<&str>, t: &Waffle) -> Di
         .pb(px(6.0))
         .child(tracked(group.label(), 11.0, 1.1, t.faint))
         .child(mono(count.to_string(), 11.0, t.faint))
-        .when(group == Group::WaitingForYou, |row| row.children(next.map(|hint| key_hint(hint, t.faint).ml_auto())))
+        .when(group == Group::WaitingForYou, |row| row.children(next.map(|hint| key_hint(hint, Caps::on(t).tone(KeyTone::Decide)).ml_auto())))
 }
 
 /// "Codex · lunagraph · here": sans with the repo in mono, on one line.

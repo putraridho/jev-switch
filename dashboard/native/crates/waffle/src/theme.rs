@@ -173,6 +173,61 @@ impl Waffle {
     }
 }
 
+/// What a keycap says by its colour (canvas "Flashboard · Keycaps").
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeyTone {
+    /// Every hint.
+    Plain,
+    /// A single key while the switch in Settings › Keyboard is off.
+    Dim,
+    /// On the selected row of a list.
+    Row,
+    /// Beside ◆ waiting for you.
+    Decide,
+    /// A clash in Settings › Keyboard.
+    Alert,
+}
+
+/// A keycap's colours: everything follows from `face` by the OKLCH rule in the design
+/// (lip = face's L − 0.08 − 0.09·light, dish = L + 0.08 − 0.03·light, text by contrast),
+/// worked out once here so nothing does colour maths per frame.
+#[derive(Clone, Copy, Debug)]
+pub struct KeyFace {
+    /// The key's top.
+    pub face: Hsla,
+    /// The edge below it, the key's depth.
+    pub lip: Hsla,
+    /// The face lifted, washed in towards the front edge.
+    pub dish: Hsla,
+    /// The label.
+    pub text: Hsla,
+    /// A hairline round the key, so a pale key holds on pale paper.
+    pub ring: Hsla,
+    /// A hairline of light along the top edge.
+    pub shine: Hsla,
+}
+
+impl KeyFace {
+    /// The colours of a `tone` key drawn for `mode`.
+    pub fn of(mode: Mode, tone: KeyTone) -> Self {
+        let c = |hex: u32| -> Hsla { rgb(hex).into() };
+        let a = |hex: u32| -> Hsla { rgba(hex).into() };
+        let [face, lip, dish, text, ring, shine] = match (mode, tone) {
+            (Mode::Light, KeyTone::Plain) => [c(0xfdfbf7), c(0xc9c4bb), c(0xffffff), c(0x26262a), a(0x26262a1a), a(0xfffffff2)],
+            (Mode::Light, KeyTone::Dim) => [c(0xfdfbf7), c(0xdcd7ce), c(0xffffff), c(0xa39c90), a(0x26262a12), a(0xfffffff2)],
+            (Mode::Light, KeyTone::Row) => [c(0xefedea), c(0xb5b2ae), c(0xfbf9f6), c(0x26262a), a(0x26262a1a), a(0xffffffb3)],
+            (Mode::Light, KeyTone::Decide) => [c(0x8a5a00), c(0x6b3f00), c(0xa37127), c(0xffffff), a(0x26262a1f), a(0xffffff38)],
+            (Mode::Light, KeyTone::Alert) => [c(0xb3391c), c(0x8e1c00), c(0xcf5336), c(0xffffff), a(0x26262a1f), a(0xffffff38)],
+            (Mode::Dark, KeyTone::Plain) => [c(0x2b2a2e), c(0x141316), c(0x3f3e43), c(0xece9e2), a(0xffffff17), a(0xffffff1a)],
+            (Mode::Dark, KeyTone::Dim) => [c(0x242327), c(0x151417), c(0x2f2e32), c(0x6c665c), a(0xffffff0f), a(0xffffff0d)],
+            (Mode::Dark, KeyTone::Row) => [c(0x3a393d), c(0x1e1e21), c(0x4d4c50), c(0xece9e2), a(0xffffff1a), a(0xffffff1f)],
+            (Mode::Dark, KeyTone::Decide) => [c(0xd9a441), c(0xa27000), c(0xeab453), c(0x26262a), a(0xffffff1a), a(0xffffff4d)],
+            (Mode::Dark, KeyTone::Alert) => [c(0xe56e52), c(0xb2402a), c(0xf3876a), c(0x26262a), a(0xffffff1a), a(0xffffff4d)],
+        };
+        Self { face, lip, dish, text, ring, shine }
+    }
+}
+
 /// The theme Settings chose: 0 follows the system, 1 is light, 2 is dark.
 static CHOSEN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 

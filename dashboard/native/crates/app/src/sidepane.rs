@@ -32,13 +32,19 @@ impl Global for Sources {}
 impl Sources {
     /// The design's page and folder.
     pub fn sample() -> Self {
-        Self { browser: Arc::new(SampleBrowser), sample: true }
+        Self { browser: Arc::new(SampleBrowser(pictures())), sample: true }
     }
 
     /// The disk, and no browser until the DevTools adapter lands (the pane says so).
     pub fn live() -> Self {
         Self { browser: Arc::new(NoBrowser), sample: false }
     }
+}
+
+/// The sample page's pictures: the ones Chat's media samples carry.
+fn pictures() -> fixture::Pictures {
+    use flashboard_chat::infrastructure::media_sample::bytes;
+    fixture::Pictures { light: bytes("appearance-light.png").unwrap_or_default(), dark: bytes("appearance-dark.png").unwrap_or_default() }
 }
 
 /// A design frame of the side pane (`--pane`), opened with the first window.
@@ -179,7 +185,7 @@ impl Shell {
         let tab = if matches!(frame, Frame::Preview | Frame::TakeOver) { Tab::Preview } else { Tab::Files };
         pane.update(cx, |pane, cx| {
             pane.show(tab, window, cx);
-            pane.preview().update(cx, |preview, cx| preview.set_shots(&fixture::shots(), cx));
+            pane.preview().update(cx, |preview, cx| preview.set_shots(&fixture::shots(pictures()), cx));
             if tab == Tab::Preview {
                 return;
             }

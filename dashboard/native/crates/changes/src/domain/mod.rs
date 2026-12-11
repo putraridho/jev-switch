@@ -9,6 +9,7 @@ pub mod diff;
 pub mod numstat;
 pub mod pull;
 pub mod remote;
+pub mod repos;
 pub mod scope;
 pub mod status;
 pub mod viewed;

@@ -487,6 +487,10 @@ pub struct ChatDirListing {
 pub struct ChatSessionState {
     /// Active workspace folder path.
     pub workspace: String,
+    /// The session's other repositories (a multi-repo session): every turn may read and edit
+    /// them besides `workspace`.
+    #[serde(default)]
+    pub other_folders: Vec<String>,
     /// Current permission mode.
     pub mode: ChatMode,
     /// Current model pin.
@@ -551,6 +555,7 @@ impl ChatSessionState {
         } = choices;
         Self {
             workspace,
+            other_folders: Vec::new(),
             mode,
             pin,
             routing_enabled: true,

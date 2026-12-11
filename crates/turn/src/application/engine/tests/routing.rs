@@ -514,3 +514,24 @@ async fn without_jev_the_local_rules_send_a_lookup_to_the_cheap_model_and_keep_a
     let report = r.engine.run_judged("add pagination to the orders endpoint and cover it with tests", Judged::Providers(None), &mut r.ui).await;
     assert_eq!(report.provider, Some(Claude), "{}", r.ui.routes.last().unwrap());
 }
+
+#[tokio::test]
+async fn a_multi_repo_session_gives_every_turn_its_other_repositories_and_skips_who_cannot_reach_them() {
+    let mut r = rig(&[Grok, Claude]);
+    let other = PathBuf::from("/src/jev-sync");
+    r.engine.set_session_dirs(vec![other.clone()]);
+    r.engine.set_pin(Pin::Auto);
+    let report = r.turn("add the endpoint", new_task(TaskType::Feature)).await;
+    assert_eq!(report.provider, Some(Claude), "{}", report.message);
+    assert!(r.started().iter().all(|s| s.provider != Grok), "Grok's headless CLI can't reach extra folders");
+    assert!(r.started().iter().all(|s| s.extra_dirs.contains(&other)), "{:?}", r.started());
+
+    let mut r = rig(&[Grok]);
+    r.engine.set_session_dirs(vec![other.clone()]);
+    let report = r.turn("add the endpoint", new_task(TaskType::Feature)).await;
+    assert_ne!(report.status, TurnStatus::Answered, "nobody else reaches the folders, so nobody works without them");
+    assert!(r.started().is_empty());
+
+    r.engine.set_session_dirs(vec![]);
+    assert_eq!(r.turn("add the endpoint", new_task(TaskType::Feature)).await.provider, Some(Grok));
+}

@@ -285,7 +285,7 @@ impl Render for QuestionView {
             .border_color(t.faint)
             .on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.answer(Reply::Decline, cx)));
         let cancel = fit(button("question-cancel", "Cancel", None, Look::Default, &t), compact)
-            .children(command::hint(cx, command::catalog::id::CHAT_CANCEL).map(|key| super::approval::kbd(&key, t.faint)))
+            .children(command::hint(cx, command::catalog::id::CHAT_CANCEL).map(|key| waffle::text::key_hint(&key, waffle::Caps::on(&t))))
             .on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.answer(Reply::Cancel, cx)));
         let actions = actions_row(compact)
             .children(send)

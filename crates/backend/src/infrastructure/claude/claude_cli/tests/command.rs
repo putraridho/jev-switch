@@ -243,3 +243,11 @@ fn mcp_tools_stay_allowed_beside_the_lean_set() {
     assert!(a.windows(2).any(|w| w[0] == "--tools" && !w[1].contains("mcp__")), "{a:?}");
     assert!(a.windows(2).any(|w| w == ["--allowedTools", "mcp__jev"]), "{a:?}");
 }
+
+#[test]
+fn every_extra_folder_is_an_add_dir() {
+    let a = args(&backend().command(&TurnRequest { extra_dirs: vec!["/src/jev-sync".into(), "/src/jev-docs".into()], ..req(None) }));
+    let dirs: Vec<&[String]> = a.windows(2).filter(|w| w[0] == "--add-dir").collect();
+    assert_eq!(dirs.iter().map(|w| w[1].as_str()).collect::<Vec<_>>(), ["/src/jev-sync", "/src/jev-docs"]);
+    assert!(!args(&backend().command(&req(None))).iter().any(|x| x == "--add-dir"));
+}

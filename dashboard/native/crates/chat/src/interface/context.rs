@@ -13,7 +13,7 @@ use waffle::text::{button_hint, tracked};
 use waffle::theme::face;
 use waffle::zoom::Borders;
 use waffle::px;
-use waffle::Waffle;
+use waffle::{Caps, Waffle};
 
 use crate::domain::context::{self, Card, Compacted, Fit, Level, Meter, Span, DOTS};
 
@@ -193,7 +193,7 @@ pub fn card(card: &Card, view: CardView, t: &Waffle) -> Div {
                             button("card-compact", &card.compact_label(), None, Look::Primary, t)
                                 .border_0()
                                 .when(compacting, |b| b.opacity(0.5))
-                                .child(button_hint(&chord, t.on_ink_muted))
+                                .child(button_hint(&chord, Caps::over(t.ink)))
                                 .on_click(move |_, window, cx| on_compact(window, cx)),
                         )
                         .child(div().text_size(px(12.0)).text_color(t.muted).child(SharedString::from(card.cost_line()))),

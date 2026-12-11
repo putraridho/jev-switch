@@ -15,7 +15,7 @@ use waffle::zoom::Borders;
 use waffle::px;
 use waffle::text::key_hint;
 use waffle::theme::face;
-use waffle::Waffle;
+use waffle::{Caps, Waffle};
 
 use super::parts::{bubble, counts, dot};
 use crate::domain::comments::{Comment, Status};
@@ -288,7 +288,7 @@ fn header(file_ix: usize, file: &FileDiff, staging: Option<Staging>, comments: u
             let _ = sheet_for_view.update(cx, |sheet, cx| sheet.toggle_viewed(file_ix, window, cx));
         })
         .child(dot(viewed, 8.0, t))
-        .child(if viewed { div().child("Viewed") } else { div().flex().gap(px(3.2)).child("Mark viewed").child(key_hint("V", t.faint)) });
+        .child(if viewed { div().child("Viewed") } else { div().flex().gap(px(3.2)).child("Mark viewed").child(key_hint("V", Caps::on(t))) });
     div()
         .id(SharedString::from(format!("file-{file_ix}")))
         .flex()

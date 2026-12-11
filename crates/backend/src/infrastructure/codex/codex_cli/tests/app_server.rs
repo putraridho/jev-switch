@@ -54,6 +54,19 @@ fn each_mode_sends_its_sandbox_and_approval_policy_and_never_less_sandbox() {
 }
 
 #[test]
+fn the_turn_settings_go_in_the_config_of_a_new_and_a_resumed_thread() {
+    let mut b = backend().with_network(true);
+    b.set_effort(crate::Effort::Low);
+    for (session, method) in [(None, "thread/start"), (Some("thread-1"), "thread/resume")] {
+        let config = &sent_call(&open_thread(&b, &req(session)), method)["params"]["config"];
+        assert_eq!(config["model_reasoning_effort"], "low", "{method}");
+        assert_eq!(config["sandbox_workspace_write"]["network_access"], true, "{method}");
+    }
+    let quiet = backend().with_network(false);
+    assert!(sent_call(&open_thread(&quiet, &req(None)), "thread/start")["params"].get("config").is_none(), "no config when there is nothing to set");
+}
+
+#[test]
 fn every_image_is_attached_by_path_even_one_with_a_comma() {
     let mut r = req(Some("thread-1"));
     r.images = vec!["/tmp/picture.png".into(), "/tmp/shot 10,30.png".into()];

@@ -10,9 +10,16 @@ use crate::application::ports::{Browser, Encoding, Files, FolderError, Frame, Li
 use crate::domain::preview::{Actor, Preview, Server, Verb, Width};
 use crate::domain::tree::{Changed, Entry};
 
-/// The page in the design: the Appearance screen, dark and light.
-const DARK: &[u8] = include_bytes!("../../../chat/assets/media/appearance-dark.png");
-const LIGHT: &[u8] = include_bytes!("../../../chat/assets/media/appearance-light.png");
+/// The page in the design: the Appearance screen, light and dark, as PNGs. The app hands in
+/// the pictures Chat's media samples already carry, so they are in the binary once.
+#[derive(Clone, Copy, Debug)]
+pub struct Pictures {
+    /// The page in the light theme.
+    pub light: &'static [u8],
+    /// The page in the dark theme.
+    pub dark: &'static [u8],
+}
+
 /// The pictures' size.
 const SHOT: (u32, u32) = (1440, 900);
 
@@ -24,6 +31,7 @@ pub const COMMAND: &str = "pnpm dev";
 /// The design's page: a still picture of the Appearance screen. Clicking the left half of the
 /// theme control shows it light, the right half dark, so the picture answers like a page.
 pub struct SamplePage {
+    pictures: Pictures,
     url: Mutex<String>,
     dark: Mutex<bool>,
     sequence: AtomicU64,
@@ -32,7 +40,7 @@ pub struct SamplePage {
 
 impl SamplePage {
     fn frame_of(&self, dark: bool) -> Arc<Frame> {
-        let bytes = if dark { DARK } else { LIGHT };
+        let bytes = if dark { self.pictures.dark } else { self.pictures.light };
         Arc::new(Frame { width: SHOT.0, height: SHOT.1, encoding: Encoding::Png, bytes: Arc::new(bytes.to_vec()), sequence: self.sequence.load(Ordering::Acquire) })
     }
 }
@@ -83,19 +91,19 @@ impl Page for SamplePage {
     fn close(&self) {}
 }
 
-/// Opens the design's page.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SampleBrowser;
+/// Opens the design's page, drawn with `0`.
+#[derive(Clone, Copy, Debug)]
+pub struct SampleBrowser(pub Pictures);
 
 impl Browser for SampleBrowser {
     fn open(&self, url: &str, wake: Wake) -> Result<Arc<dyn Page>, PageError> {
-        Ok(Arc::new(SamplePage { url: Mutex::new(url.to_owned()), dark: Mutex::new(true), sequence: AtomicU64::new(1), wake }))
+        Ok(Arc::new(SamplePage { pictures: self.0, url: Mutex::new(url.to_owned()), dark: Mutex::new(true), sequence: AtomicU64::new(1), wake }))
     }
 }
 
 /// The log's screenshots in V1 and V2: the light page, then the dark one.
-pub fn shots() -> Vec<Arc<Frame>> {
-    [LIGHT, DARK].iter().enumerate().map(|(i, bytes)| Arc::new(Frame { width: SHOT.0, height: SHOT.1, encoding: Encoding::Png, bytes: Arc::new(bytes.to_vec()), sequence: i as u64 })).collect()
+pub fn shots(pictures: Pictures) -> Vec<Arc<Frame>> {
+    [pictures.light, pictures.dark].iter().enumerate().map(|(i, bytes)| Arc::new(Frame { width: SHOT.0, height: SHOT.1, encoding: Encoding::Png, bytes: Arc::new(bytes.to_vec()), sequence: i as u64 })).collect()
 }
 
 /// What Claude writes over Appearance.svelte in F2 while you have line 19 unsaved: the save
@@ -268,6 +276,9 @@ impl Files for SampleFolder {
 mod tests {
     use super::*;
 
+    /// Two different pictures; their bytes don't matter here.
+    const TEST: Pictures = Pictures { light: b"light", dark: b"dark" };
+
     #[test]
     fn the_design_check_is_at_step_four_of_six() {
         let page = checking();
@@ -287,7 +298,7 @@ mod tests {
         assert!(loaded.text.unwrap().lines().nth(YOUR_LINE.0).unwrap().contains("Swatches"));
         assert!(folder.entries().unwrap().contains(&Entry::dir("src/screens/settings")));
         assert_ne!(claudes_rewrite(), APPEARANCE);
-        assert_eq!(shots().len(), 2);
+        assert_eq!(shots(TEST).len(), 2);
         let before = folder.stamp();
         folder.write(STORE_PATH, "x").unwrap();
         assert_ne!(folder.stamp(), before);
@@ -295,7 +306,7 @@ mod tests {
 
     #[test]
     fn the_sample_page_answers_a_click_on_the_theme_control() {
-        let page = SampleBrowser.open(URL, Arc::new(|| {})).unwrap();
+        let page = SampleBrowser(TEST).open(URL, Arc::new(|| {})).unwrap();
         let dark = page.frame().unwrap();
         page.click(0.3, 0.3);
         let light = page.frame().unwrap();
