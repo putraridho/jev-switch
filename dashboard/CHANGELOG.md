@@ -4,6 +4,7 @@
 
 ## 0.5.13
 
+- **Updating on a Mac installs the update.** Install in Settings used to save the new `.dmg` to Downloads and then say "Updated, restart Flashboard", so restarting ran the old version again. Flashboard now replaces its own `Flashboard.app` with the verified new one (the old app stays if anything fails); quit and reopen it to run the new version. Copies from 0.5.11 or earlier still update the old way once: open the `.dmg` that landed in Downloads, or run the install script, to get 0.5.13.
 - **Every ready provider routes automatically in chat.** Antigravity (Gemini), Grok and DeepSeek are no longer gated behind `JEV_BETA_PROVIDERS`: automatic routing and failover use any installed, ready provider out of the box (security work still never goes to DeepSeek or Grok).
 
 ## 0.5.12

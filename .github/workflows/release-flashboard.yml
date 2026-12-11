@@ -10,7 +10,7 @@ name: release-flashboard
 # artifacts, without tagging or publishing anything.
 #
 # What is built: Linux x86_64 and ARM64 .deb, .rpm, .AppImage and the portable tarball; macOS
-# Intel and Apple Silicon .dmg and .app.tar.gz (what install-flashboard.sh installs); Windows
+# Intel and Apple Silicon .dmg and .app.tar.gz (what install-flashboard.sh and the in-app updater install); Windows
 # 64-bit and 32-bit NSIS .exe and .msi (both fetch the
 # WebView2 runtime when it is missing). Each has a .sha256. The in-app updater
 # (dashboard/crates/usage-io/src/updater.rs) looks these names up. The .dmg is signed and
@@ -196,7 +196,8 @@ jobs:
             dashboard/scripts/package-release.sh "${{ needs.prepare.outputs.tag }}" dist "${{ matrix.platform }}"
           fi
           if [ "${{ runner.os }}" = "macOS" ]; then
-            # Flashboard.app as a .app.tar.gz, named like the .dmg, for install-flashboard.sh: a
+            # Flashboard.app as a .app.tar.gz, named like the .dmg, for install-flashboard.sh and the
+            # in-app updater (plain ustar: folders and files only, no links): a
             # file curl downloads isn't marked as from the internet, so the app opens without
             # Gatekeeper's "could not verify" prompt (it isn't notarized), and no hdiutil is needed.
             for f in "$bundle_root"/dmg/*.dmg; do
