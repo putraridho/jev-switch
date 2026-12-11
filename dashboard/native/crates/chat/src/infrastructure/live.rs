@@ -48,7 +48,7 @@ use crate::domain::permission::Waiting;
 use crate::domain::pick::{Catalog, Pin};
 use crate::domain::question::{Question, Refusal, Reply as QuestionReply};
 use crate::domain::room::{Footprint, ProviderRoom};
-use crate::domain::sessions::{Day, FolderLister, RowAction, Session, SessionId};
+use crate::domain::sessions::{Activity, Day, FolderLister, RowAction, Session, SessionId};
 use crate::domain::transcript::{Text, Transcript};
 use crate::infrastructure::drafts::{FileDrafts, MemoryDrafts};
 use crate::infrastructure::folders::DiskFolders;
@@ -309,7 +309,16 @@ impl Sessions for LiveChat {
         clock::day(clock::now(&*self.local))
     }
 
+    fn activity(&self) -> Vec<(SessionId, Activity)> {
+        self.listed().activity.clone()
+    }
+
     fn open(&self, session: SessionId) {
+        if let Some(chat) = sessions::chat_of(session) {
+            // A chat whose first turn has not been saved yet: bring it to the front.
+            let _ = self.service.show(chat);
+            return;
+        }
         let Some(path) = self.listed().paths.get(session).map(str::to_owned) else {
             return;
         };

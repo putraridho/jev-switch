@@ -17,7 +17,7 @@ use crate::domain::permission::Waiting;
 use crate::domain::pick::{Catalog, Pin};
 use crate::domain::question::{Question, Refusal, Reply as QuestionReply};
 use crate::domain::room::{Footprint, ProviderRoom};
-use crate::domain::sessions::{Day, FolderLister, RowAction, Session};
+use crate::domain::sessions::{Activity, Day, FolderLister, RowAction, Session};
 use crate::domain::transcript::{SessionId, Text, Transcript};
 
 /// A future that resolves when something changed: `true`, or `false` once nothing more will
@@ -156,6 +156,11 @@ pub trait Sessions {
 
     /// Today, in the list's days (for its Today / Yesterday groups).
     fn today(&self) -> Day;
+
+    /// What each open session is doing now (a session not listed here sits still).
+    fn activity(&self) -> Vec<(SessionId, Activity)> {
+        Vec::new()
+    }
 
     /// Opens `session`: the feed now follows it.
     fn open(&self, session: SessionId);

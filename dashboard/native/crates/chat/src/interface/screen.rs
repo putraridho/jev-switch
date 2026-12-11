@@ -842,10 +842,12 @@ impl ChatScreen {
             while next.await {
                 let Ok(fresh) = this.update(cx, |screen, cx| {
                     let (list, today) = (screen.ports.sessions.list(), screen.ports.sessions.today());
+                    let activity = screen.ports.sessions.activity();
                     let open = screen.transcript.head().id;
                     if let Some(parts) = &screen.parts {
                         parts.sessions.update(cx, |panel, cx| {
                             panel.set_sessions(list, today, cx);
+                            panel.set_activity(activity, cx);
                             panel.open(open, cx);
                         });
                     }

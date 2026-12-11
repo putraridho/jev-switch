@@ -31,6 +31,7 @@ pub mod tag;
 pub mod text;
 pub mod theme;
 pub mod toast;
+pub mod tooltip;
 pub mod zoom;
 
 pub use keycap::Caps;

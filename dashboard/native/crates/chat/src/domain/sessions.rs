@@ -449,6 +449,43 @@ pub fn parse_tag(typed: &str) -> Result<String, TagError> {
     Ok(word.to_lowercase())
 }
 
+/// What an open session is doing, as its row in the list marks it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Activity {
+    /// Its turn runs.
+    Working,
+    /// It waits on the person: an approval or a question.
+    Waiting,
+    /// Its turn finished while it was out of sight; the answer is not read yet.
+    Finished,
+}
+
+impl Activity {
+    /// What its mark says to a screen reader and on hover.
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Working => "Working",
+            Self::Waiting => "Waiting for you",
+            Self::Finished => "Finished, not read yet",
+        }
+    }
+}
+
+/// `fresh` in the order of `shown` (the list as it stands under the pointer), so a row does
+/// not move away from a click: a shown session keeps its place and its day (its group), and
+/// sessions not shown yet come first, as they came.
+pub fn hold_order(shown: &[Session], mut fresh: Vec<Session>) -> Vec<Session> {
+    let place = |id: SessionId| shown.iter().position(|s| s.id == id).map_or(0, |at| at + 1);
+    for session in &mut fresh {
+        if let Some(was) = shown.iter().find(|s| s.id == session.id) {
+            session.last_active = was.last_active;
+        }
+    }
+    // Stable: new ones (place 0) keep their own order.
+    fresh.sort_by_key(|session| place(session.id));
+    fresh
+}
+
 /// The sessions, newest first, and the one open: the aggregate root.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SessionList {
@@ -1093,5 +1130,17 @@ mod tests {
         assert_eq!(elide_left("~/src/jev-switch/dashboard", 25), "…/jev-switch/dashboard");
         assert_eq!(elide_left("~/src/jev-switch/dashboard", 22), "…/jev-switch/dashboard");
         assert_eq!(elide_left("~/a/very-long-final-folder-name", 8), "…/very-long-final-folder-name");
+    }
+
+    #[test]
+    fn rows_hold_their_places_under_the_pointer() {
+        let shown = vec![session(1, "A", TODAY), session(2, "B", TODAY), session(3, "C", TODAY - 1)];
+        // C had a turn (it would jump to the top), and D is new.
+        let fresh = vec![session(3, "C", TODAY), session(4, "D", TODAY), session(1, "A", TODAY), session(2, "B", TODAY)];
+        let held = SessionList::new(hold_order(&shown, fresh));
+        let ids: Vec<u64> = held.sessions().iter().map(|s| s.id.0).collect();
+        assert_eq!(ids, [4, 1, 2, 3]);
+        assert_eq!(held.sessions()[3].last_active, TODAY - 1, "C stays in yesterday's group");
+        assert_eq!(Activity::Waiting.words(), "Waiting for you");
     }
 }
