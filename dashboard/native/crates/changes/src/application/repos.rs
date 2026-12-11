@@ -131,8 +131,9 @@ mod tests {
         log: Mutex<Vec<String>>,
     }
 
+    /// The path with `/` between its parts on every system (Windows joins with `\`).
     fn name_of(path: &Path) -> String {
-        path.to_string_lossy().into_owned()
+        path.to_string_lossy().replace('\\', "/")
     }
 
     impl Worktrees for Fake {
