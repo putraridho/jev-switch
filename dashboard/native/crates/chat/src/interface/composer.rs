@@ -9,6 +9,7 @@
 //! toolbar's buttons 32 tall.
 
 mod assist;
+mod dictate;
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -112,6 +113,8 @@ pub enum ComposerEvent {
     Run(crate::domain::mentions::Run),
     /// Compacting ended, done or failed: the transcript's divider may have changed.
     Compacted,
+    /// `/btw` was sent: open the side chat, asking what followed it (empty: just open).
+    SideChat(String),
 }
 
 /// The composer.
@@ -127,6 +130,8 @@ pub struct Composer {
     chip: Rc<std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
     /// The slash and @ menus, the context meter and card.
     assist: assist::Assisting,
+    /// The mic, a take in progress and its cards.
+    dictating: dictate::Dictating,
     _area_events: Subscription,
     _keys: Subscription,
     _tray_events: Subscription,
@@ -156,7 +161,10 @@ impl Composer {
                 cx.emit(ComposerEvent::Changed);
                 cx.notify();
             }
+            // While a take listens, Enter stops it (keeping the words) and Esc throws it away.
+            FieldEvent::Submit if composer.dictating() => composer.toggle_dictation(window, cx),
             FieldEvent::Submit => composer.submit(window, cx),
+            FieldEvent::Escape if composer.dictating() => composer.cancel_dictation(window, cx),
             FieldEvent::Escape => {
                 if composer.model.activity.busy() {
                     cx.emit(ComposerEvent::Stop);
@@ -177,7 +185,7 @@ impl Composer {
                 cx.stop_propagation();
             }
         });
-        Self { area, model, tray, menu: None, incoming: None, sent: None, theme, chip: Rc::default(), assist: assist::Assisting::default(), _area_events: events, _tray_events: tray_events, _keys: keys }
+        Self { area, model, tray, menu: None, incoming: None, sent: None, theme, chip: Rc::default(), assist: assist::Assisting::default(), dictating: dictate::Dictating::default(), _area_events: events, _tray_events: tray_events, _keys: keys }
     }
 
     /// Where the Model chip is in the window, once it has been drawn (it is not at the
@@ -718,6 +726,7 @@ impl Composer {
                 .pt(px(if short { 4.0 } else { 6.0 }))
                 .pb(px(if short { 6.0 } else { 8.0 }))
                 .child(self.plus(t, cx))
+                .children(self.mic(true, t, cx))
                 .when(self.model.toolbar == Toolbar::Menu, |row| row.child(self.mode_select(t, cx)))
                 .when(self.model.toolbar == Toolbar::Modes, |row| row.child(self.modes(t, cx)))
                 .child(
@@ -743,7 +752,8 @@ impl Composer {
                             .items_center()
                             .gap(px(10.0))
                             .child(self.plus(t, cx))
-                            .child(self.modes(t, cx))
+                            .children(self.mic(false, t, cx))
+                            .when(!self.dictating(), |row| row.child(self.modes(t, cx)))
                             .child(spacer())
                             .child(self.main_button(action, t, cx)),
                     )
@@ -769,8 +779,9 @@ impl Composer {
                     .pt(px(if short { 4.0 } else { 8.0 }))
                     .pb(px(if short { 6.0 } else { 8.0 }))
                     .child(self.plus(t, cx))
-                    .child(self.modes(t, cx))
-                    .when(self.model.toolbar == Toolbar::Full && !(self.has_meter() && self.model.note.is_none()), |row| {
+                    .children(self.mic(false, t, cx))
+                    .when(!self.dictating(), |row| row.child(self.modes(t, cx)))
+                    .when(self.model.toolbar == Toolbar::Full && !self.dictating() && !(self.has_meter() && self.model.note.is_none()), |row| {
                         // A stale note takes the mode's help line's place (ChatAttach).
                         let (line, color) = match &self.model.note {
                             Some(note) => (note.clone(), t.stale),
@@ -779,7 +790,8 @@ impl Composer {
                         row.child(div().min_w_0().overflow_hidden().text_ellipsis().text_size(px(12.0)).text_color(color).whitespace_nowrap().child(line))
                     })
                     .child(spacer())
-                    .children(self.meter_view(t, cx))
+                    .children(self.dictation_hint(t))
+                    .when(!self.dictating(), |row| row.children(self.meter_view(t, cx)))
                     .child(model)
                     .child(orchestrate)
                     .child(self.main_button(action, t, cx))
@@ -818,7 +830,7 @@ impl Render for Composer {
             .flex_none()
             .w_full()
             .border_w(1.0)
-            .border_color(if wide_tray { t.ink } else if draft { t.faint } else { t.rule })
+            .border_color(if wide_tray || self.dictating() { t.ink } else if draft { t.faint } else { t.rule })
             .rounded(px(8.0))
             .bg(t.paper)
             .text_color(t.ink)
@@ -839,6 +851,7 @@ impl Render for Composer {
             .children(self.model.note.clone().filter(|_| self.model.toolbar != Toolbar::Full).map(|note| div().px(px(14.0)).text_size(px(12.0)).text_color(t.stale).child(note)))
             .child(self.toolbar(action, &t, cx))
             .children(menu)
+            .children(self.dictation_layer(&t, cx))
             .children(layers)
             .children(incoming)
     }

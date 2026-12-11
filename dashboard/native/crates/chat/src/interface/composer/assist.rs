@@ -104,6 +104,7 @@ impl Composer {
         });
         self.assist.keep = Some(keep);
         self.assist._keep_events = Some(events);
+        self.set_speech(Rc::clone(&composing.speech));
         self.assist.ports = Some(composing);
         self.assist.folder = Some(folder);
         self.refresh(cx);
@@ -179,7 +180,7 @@ impl Composer {
         let (marks, caret) = (mentions::token_spans(&self.assist.inserted, &text), self.area.read(cx).caret());
         let items: Arc<[Item]> = ports.commands.items();
         self.assist.unknown = mentions::blocks_send(&text, &items);
-        let ghost = mentions::argument_hint(&text, &items).map(|h| SharedString::from(h.to_owned()));
+        let ghost = self.dictation_ghost().or_else(|| mentions::argument_hint(&text, &items).map(|h| SharedString::from(h.to_owned())));
         self.area.update(cx, |area, cx| {
             area.set_marks(marks, cx);
             area.set_ghost(ghost, cx);
@@ -383,6 +384,7 @@ impl Composer {
             Run::Compact => self.compact(focus.to_owned(), cx),
             Run::Context => self.toggle_card(cx),
             Run::Model | Run::NewSession => cx.emit(ComposerEvent::Run(run)),
+            Run::SideChat => cx.emit(ComposerEvent::SideChat(focus.to_owned())),
         }
     }
 

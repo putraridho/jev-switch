@@ -66,7 +66,10 @@ const NARROW_UNDER: f32 = 400.0;
 /// The level at which a meter turns critical, as Usage draws it.
 const CRITICAL_AT: u8 = 95;
 
+mod rail_slot;
 mod worktrees;
+
+pub use rail_slot::RailSlot;
 
 /// What is open over the screen.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -189,6 +192,8 @@ pub struct ChatScreen {
     wt: worktrees::State,
     /// The terminal panel under the conversation (a sheet over it when narrow), when shown.
     dock: Option<gpui::AnyView>,
+    /// What fills the rail's place (the usage rail, the side chat, a pane).
+    rail_slot: rail_slot::State,
 }
 
 impl EventEmitter<OpenChanges> for ChatScreen {}
@@ -268,6 +273,7 @@ impl ChatScreen {
             publishing: None,
             publish_send: None,
             wt: worktrees::State { me: Some(cx.entity().downgrade()), ..Default::default() },
+            rail_slot: rail_slot::State::default(),
             dock: None,
             outline: cx.new(|cx| OutlineView::new(mode, Presentation::Rail, cx)),
             outline_sheet: cx.new(|cx| OutlineView::new(mode, Presentation::Sheet, cx)),
@@ -797,6 +803,7 @@ impl ChatScreen {
         self.summary = Rc::new(self.usage_summary());
         self.routing = self.routing_model();
         self.turn = self.ports.room.turn_shape();
+        self.sync_side(cx);
         cx.notify();
     }
 
@@ -897,9 +904,10 @@ impl ChatScreen {
             ComposerEvent::Run(run) => match run {
                 crate::domain::mentions::Run::Model => self.open_models(window, cx),
                 crate::domain::mentions::Run::NewSession => self.new_session(cx),
-                crate::domain::mentions::Run::Compact | crate::domain::mentions::Run::Context => {}
+                crate::domain::mentions::Run::Compact | crate::domain::mentions::Run::Context | crate::domain::mentions::Run::SideChat => {}
             },
             ComposerEvent::Compacted => cx.notify(),
+            ComposerEvent::SideChat(rest) => self.btw(rest, window, cx),
         }
     }
 
@@ -1361,9 +1369,11 @@ impl ChatScreen {
     }
 
     /// The rail's column: padding 28 24 (14 short), its sections 28 apart (16 short).
-    fn rail(&self, layout: &ChatLayout, t: &Waffle, window: &mut Window, cx: &mut App) -> Div {
+    /// `first` goes above the sections (the side chat's line while it is closed).
+    fn rail(&self, layout: &ChatLayout, first: Option<AnyElement>, t: &Waffle, window: &mut Window, cx: &mut App) -> Div {
         let short = layout.short;
         div().flex().flex_col().size_full().overflow_hidden().py(px(if short { 14.0 } else { 28.0 })).px(px(24.0)).gap(px(if short { 16.0 } else { 28.0 }))
+            .children(first)
             .children(usage_sections(&self.summary, layout.rail_waffle(), Some(self.routing_block(short, "rail-routing", t, window, cx)), self.branch_block(t, cx), self.turn_block(short, t, window, cx), t))
     }
 
@@ -1420,6 +1430,7 @@ impl ChatScreen {
         }
         layer.extend(self.folder.iter().filter(|folder| folder.read(cx).on_sheet()).map(|folder| folder.clone().into_any_element()));
         layer.extend(self.models.iter().filter(|menu| menu.read(cx).on_sheet()).map(|menu| menu.clone().into_any_element()));
+        layer.extend(self.rail_slot_sheet(&layout, &t, window, cx));
         layer.extend(self.media_layer(true, window, cx));
         layer
     }
@@ -1549,8 +1560,11 @@ impl Render for ChatScreen {
             Sessions::Icons => Some(self.icon_column(&layout, &t, cx).into_any_element()),
             Sessions::Drawer(_) => None,
         };
+        let slot = self.rail_slot_column(&layout, window, cx);
+        let side_line = self.side_rail_line(&t, cx);
         let rail = match layout.rail {
-            Rail::Column(_) => Some(self.rail(&layout, &t, window, cx).into_any_element()),
+            _ if slot.is_some() => slot,
+            Rail::Column(_) => Some(self.rail(&layout, side_line, &t, window, cx).into_any_element()),
             Rail::Strip => Some(self.strip(&layout, &t, cx).into_any_element()),
             Rail::Folded | Rail::Sheet | Rail::Side(_) => None,
         };
@@ -1570,6 +1584,12 @@ impl Render for ChatScreen {
             .on_action(cx.listener(|screen, _: &super::keys::AttachFiles, window, cx| screen.attach_files(window, cx)))
             .on_action(cx.listener(|screen, _: &super::keys::ChooseModel, window, cx| screen.open_models(window, cx)))
             .on_action(cx.listener(|screen, _: &super::keys::StopTurn, _, cx| screen.stop_turn(cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::side::ToggleSideChat, window, cx| screen.toggle_side_chat(window, cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::Dictate, window, cx| {
+                if let Some(composer) = screen.parts.as_ref().map(|parts| parts.composer.clone()) {
+                    composer.update(cx, |composer, cx| composer.toggle_dictation(window, cx));
+                }
+            }))
             .on_action(cx.listener(|screen, _: &super::keys::EditLast, window, cx| {
                 // Only from the message box: elsewhere ↑ belongs to whatever has focus.
                 let in_box = screen.parts.as_ref().is_some_and(|parts| parts.composer.focus_handle(cx).contains_focused(window, cx));
@@ -1633,6 +1653,7 @@ impl Render for ChatScreen {
             .when(layout.compact(), |s| s.child(self.top_bar(&layout, &t, cx)))
             .child(row)
             .children(overlay)
+            .children(if self.lifted { None } else { self.rail_slot_sheet(&layout, &t, window, cx) })
             .children(self.merge_overlay(&layout, &t, cx))
             .children(self.publishing.as_ref().and_then(|p| Publishing::merge_dialog(p, layout.compact(), &t, cx)))
             .children(self.folder.clone().filter(|folder| !(self.lifted && folder.read(cx).on_sheet())))
