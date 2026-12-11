@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    canvas, div, img, prelude::*, App, Bounds, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, Image, ImageFormat, ImageSource, MouseButton,
-    MouseDownEvent, ObjectFit, Pixels, SharedString, Window,
+    canvas, div, img, prelude::*, App, Bounds, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, Image, ImageFormat, ImageSource, KeyDownEvent,
+    MouseButton, MouseDownEvent, ObjectFit, Pixels, ScrollEvent, SharedString, Window,
 };
 use waffle::button::{button, Look};
 use waffle::field::{FieldEvent, TextField};
@@ -65,6 +65,28 @@ impl Focusable for PreviewView {
     }
 }
 
+/// A key's DOM name ("Enter", "ArrowLeft", "a") from GPUI's ("enter", "left", "a").
+fn dom_key(key: &str) -> String {
+    match key {
+        "enter" => "Enter",
+        "backspace" => "Backspace",
+        "tab" => "Tab",
+        "escape" => "Escape",
+        "delete" => "Delete",
+        "left" => "ArrowLeft",
+        "right" => "ArrowRight",
+        "up" => "ArrowUp",
+        "down" => "ArrowDown",
+        "home" => "Home",
+        "end" => "End",
+        "pageup" => "PageUp",
+        "pagedown" => "PageDown",
+        "space" => " ",
+        other => other,
+    }
+    .to_owned()
+}
+
 fn image_of(frame: &Frame) -> Arc<Image> {
     let format = match frame.encoding {
         Encoding::Png => ImageFormat::Png,
@@ -93,6 +115,14 @@ impl PreviewView {
             }
         })
         .detach();
+        // Quitting ends the browser: nothing it started outlives the app.
+        cx.on_app_quit(|view: &mut Self, _| {
+            if let Some(page) = view.live() {
+                page.close();
+            }
+            async {}
+        })
+        .detach();
         Self { browser, page: None, model, address, picture: None, shots: Vec::new(), desk: Rc::new(Cell::new(Bounds::default())), wake, visible: false, focus: cx.focus_handle(), mode }
     }
 
@@ -119,6 +149,11 @@ impl PreviewView {
             self.page = Some(self.browser.open(&self.model.url, Arc::new(move || {
                 let _ = wake.send(());
             })));
+            // Before the desk is laid out it has no size; it resizes the page once it has.
+            let fit = self.fit_size();
+            if let Some(page) = self.live().filter(|_| self.model.width != Width::Fit || (fit.0 > 1 && fit.1 > 1)) {
+                page.resize(self.model.width, fit);
+            }
             let _ = self.wake.send(());
         }
         if let Some(Ok(page)) = &self.page {
@@ -135,6 +170,7 @@ impl PreviewView {
     fn woke(&mut self, cx: &mut Context<Self>) {
         let Some(page) = self.live().cloned() else { return };
         self.model.server = page.server();
+        self.model.console = page.console();
         let url = page.url();
         if !url.is_empty() && url != self.model.url {
             self.model.url = url;
@@ -205,6 +241,17 @@ impl PreviewView {
         cx.notify();
     }
 
+    /// The desk changed size: a page that fits the pane is drawn at the new size.
+    fn desk_resized(&self) {
+        if self.model.width != Width::Fit {
+            return;
+        }
+        let fit = self.fit_size();
+        if let Some(page) = self.live() {
+            page.resize(Width::Fit, fit);
+        }
+    }
+
     /// The desk's room in CSS pixels, for a page that fits the pane.
     fn fit_size(&self) -> (u32, u32) {
         let desk = self.desk.get();
@@ -223,17 +270,20 @@ impl PreviewView {
         (DESK_PAD + (room_w as f32 - pw) / 2.0, DESK_PAD, pw, ph)
     }
 
+    /// Where `position` lands on the page, in fractions of it; `None` off the page.
+    fn on_page(&self, position: gpui::Point<Pixels>) -> Option<(f32, f32, (u32, u32))> {
+        let (_, size, _) = self.picture.as_ref()?;
+        let desk = self.desk.get();
+        let (left, top, w, h) = self.placed(*size);
+        let x = (waffle::unzoomed(f32::from(position.x - desk.origin.x)) - left) / w;
+        let y = (waffle::unzoomed(f32::from(position.y - desk.origin.y)) - top) / h;
+        ((0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y)).then_some((x, y, *size))
+    }
+
     /// A click on the page: you take over, and the click goes to the page where it landed.
     fn press_page(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
-        let Some((_, size, _)) = self.picture.as_ref().map(|(a, b, c)| (*a, *b, c.clone())) else { return };
-        let desk = self.desk.get();
-        let (left, top, w, h) = self.placed(size);
-        let x = (waffle::unzoomed(f32::from(event.position.x - desk.origin.x)) - left) / w;
-        let y = (waffle::unzoomed(f32::from(event.position.y - desk.origin.y)) - top) / h;
-        if !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) {
-            return;
-        }
+        let Some((x, y, size)) = self.on_page(event.position) else { return };
         self.take_over(cx);
         if let Some(page) = self.live() {
             page.click(x, y);
@@ -241,6 +291,32 @@ impl PreviewView {
         let css = (x * size.0 as f32, y * size.1 as f32);
         let _ = self.model.record(Actor::You, Verb::Click, &words::at_point(css.0 as u32, css.1 as u32), None);
         cx.notify();
+    }
+
+    /// The wheel over the page scrolls it, once you have it.
+    fn scroll_page(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.model.driver() != Actor::You {
+            return;
+        }
+        let Some((x, y, _)) = self.on_page(event.position) else { return };
+        let dy = -waffle::unzoomed(f32::from(event.delta.pixel_delta(window.line_height()).y));
+        if let Some(page) = self.live() {
+            page.scroll(x, y, dy);
+        }
+        cx.stop_propagation();
+    }
+
+    /// A key while the page has focus and you have it goes to the page, unless it is a
+    /// shortcut (with ⌘ or Ctrl), which stays the app's.
+    fn key_page(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let modifiers = event.keystroke.modifiers;
+        if self.model.driver() != Actor::You || !self.focus.is_focused(window) || modifiers.platform || modifiers.control {
+            return;
+        }
+        let Some(page) = self.live() else { return };
+        let key = dom_key(&event.keystroke.key);
+        page.key(&key, event.keystroke.key_char.as_deref());
+        cx.stop_propagation();
     }
 
     // ---- drawing ----
@@ -365,8 +441,14 @@ impl PreviewView {
                 |bounds, _, _| bounds,
                 move |bounds, _, _, cx| {
                     if desk.get() != bounds {
+                        let resized = desk.get().size != bounds.size;
                         desk.set(bounds);
-                        let _ = this.update(cx, |_, cx| cx.notify());
+                        let _ = this.update(cx, |view, cx| {
+                            if resized {
+                                view.desk_resized();
+                            }
+                            cx.notify();
+                        });
                     }
                 },
             )
@@ -428,7 +510,7 @@ impl PreviewView {
             .child(img(ImageSource::Image(Arc::clone(picture))).size_full().object_fit(ObjectFit::Fill))
             .children(down.then(|| div().absolute().inset_0().child(waffle::hatch::hatch(t.rule).absolute().inset_0()).child(div().absolute().top(px(12.0)).left(px(12.0)).px(px(6.0)).py(px(2.0)).rounded(px(4.0)).bg(t.paper).text_size(px(13.0)).flex().gap(px(6.0)).items_center().child(fail(10.0, t)).child(words::STOPPED))))
             .children(ring);
-        base.cursor_pointer().on_mouse_down(MouseButton::Left, cx.listener(Self::press_page)).child(page)
+        base.cursor_pointer().on_mouse_down(MouseButton::Left, cx.listener(Self::press_page)).on_scroll(cx.listener(Self::scroll_page)).child(page)
     }
 
     fn log_row(&self, action: &Action, t: &Waffle) -> Div {
@@ -508,6 +590,7 @@ impl Render for PreviewView {
             }))
             .on_action(cx.listener(|view, _: &Reload, _, cx| view.reload(cx)))
             .on_action(cx.listener(|view, _: &HandBack, _, cx| view.hand_back(cx)))
+            .on_key_down(cx.listener(Self::key_page))
             .flex()
             .flex_col()
             .size_full()
@@ -518,5 +601,18 @@ impl Render for PreviewView {
             .children(driver)
             .child(desk)
             .children(log)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dom_key;
+
+    #[test]
+    fn keys_take_their_dom_names() {
+        assert_eq!(dom_key("enter"), "Enter");
+        assert_eq!(dom_key("left"), "ArrowLeft");
+        assert_eq!(dom_key("space"), " ");
+        assert_eq!(dom_key("q"), "q");
     }
 }

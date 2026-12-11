@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::application::ports::{Browser, Encoding, Files, FolderError, Frame, Listing, Loaded, Page, PageError, Wake};
-use crate::domain::preview::{Actor, Preview, Server, Verb, Width};
+use crate::domain::preview::{Actor, Console, Preview, Server, Verb, Width};
 use crate::domain::tree::{Changed, Entry};
 
 /// The page in the design: the Appearance screen, light and dark, as PNGs. The app hands in
@@ -72,6 +72,10 @@ impl Page for SamplePage {
         }
     }
 
+    fn key(&self, _: &str, _: Option<&str>) {}
+
+    fn scroll(&self, _: f32, _: f32, _: f32) {}
+
     fn resize(&self, _: Width, _: (u32, u32)) {}
 
     fn url(&self) -> String {
@@ -84,6 +88,10 @@ impl Page for SamplePage {
 
     fn server(&self) -> Server {
         Server::Up
+    }
+
+    fn console(&self) -> Console {
+        Console { errors: 0, requests: 14 }
     }
 
     fn set_watching(&self, _: bool) {}

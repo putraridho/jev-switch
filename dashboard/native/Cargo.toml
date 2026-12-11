@@ -60,6 +60,8 @@ subtle = { version = "=2.6.1", default-features = false }
 getrandom = { version = "=0.3.4", default-features = false, features = ["std"] }
 qrcode = { version = "=0.15.0", default-features = false, features = ["std"] }
 flashboard-sidepane = { path = "crates/sidepane" }
+# The preview's screencast frames arrive as base64 JPEG over DevTools (the same base64 the lockfile already has).
+base64 = "=0.23.1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

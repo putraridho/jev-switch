@@ -16,7 +16,7 @@ use waffle::{px, Borders, Mode, Waffle};
 
 use super::keys::{AddLines, CloseTab, Save};
 use super::parts::{added_bar, dot, key};
-use crate::application::ports::{Files, Loaded};
+use crate::application::ports::{Files, FolderError, Loaded};
 use crate::domain::buffer::{line_col, lines_of, lines_ref, Buffer, Lock, Mark, Resolve, Wrote};
 use crate::domain::kind::{classify, is_program, FileKind};
 use crate::domain::tree::name_of;
@@ -173,43 +173,56 @@ impl EditorView {
         }
     }
 
-    /// Writes the file on show. Nothing happens when nothing is unsaved.
+    /// The tab at `i`'s path and text when it can be saved: it has unsaved lines, Claude isn't
+    /// writing it and it isn't waiting for a merge.
+    fn saveable(&self, i: usize) -> Option<(String, String)> {
+        let doc = self.docs.get(i).filter(|d| d.buffer.is_dirty() && d.buffer.lock() == Lock::Free && !d.buffer.in_conflict())?;
+        Some((doc.buffer.path().to_owned(), doc.buffer.text()))
+    }
+
+    /// A write of `text` to `path` finished: the tab is saved if it still holds that text
+    /// (typing since stays unsaved), or the footer says why not.
+    fn wrote(&mut self, path: &str, text: &str, result: Result<(), FolderError>) {
+        match result {
+            Ok(()) => {
+                if let Some(doc) = self.docs.iter_mut().find(|d| d.buffer.path() == path && d.buffer.text() == text) {
+                    doc.buffer.saved();
+                }
+                self.notice = None;
+            }
+            Err(error) => self.notice = Some(words::not_saved(&format!("{error:?}"))),
+        }
+    }
+
+    /// Writes the file on show, off the window's thread. Nothing happens when nothing is unsaved.
     pub fn save(&mut self, cx: &mut Context<Self>) {
-        let Some(doc) = self.doc().filter(|d| d.buffer.is_dirty() && d.buffer.lock() == Lock::Free && !d.buffer.in_conflict()) else { return };
-        let (path, text, files) = (doc.buffer.path().to_owned(), doc.buffer.text(), Arc::clone(&self.files));
+        let Some((path, text)) = self.saveable(self.current) else { return };
+        let files = Arc::clone(&self.files);
         cx.spawn(async move |this, cx| {
-            let written = text.clone();
-            let saving = path.clone();
+            let (saving, written) = (path.clone(), text.clone());
             let result = cx.background_executor().spawn(async move { files.write(&saving, &written) }).await;
             let _ = this.update(cx, |view, cx| {
-                match result {
-                    Ok(()) => {
-                        if let Some(doc) = view.docs.iter_mut().find(|d| d.buffer.path() == path) {
-                            // Only what was written is saved; typing since stays unsaved.
-                            if doc.buffer.text() == text {
-                                doc.buffer.saved();
-                            }
-                        }
-                        view.notice = None;
-                    }
-                    Err(error) => view.notice = Some(words::not_saved(&format!("{error:?}"))),
-                }
+                view.wrote(&path, &text, result);
                 cx.notify();
             });
         })
         .detach();
     }
 
-    /// Saves every file with unsaved lines (before a message is sent).
+    /// Saves every file with unsaved lines now, before a message is sent, so the turn reads
+    /// what you see. Waits for the writes (open files are small); how many were saved.
     pub fn save_all(&mut self, cx: &mut Context<Self>) -> usize {
-        let at = self.current;
-        let dirty: Vec<usize> = (0..self.docs.len()).filter(|i| self.docs[*i].buffer.is_dirty()).collect();
-        for i in &dirty {
-            self.current = *i;
-            self.save(cx);
+        let mut saved = 0;
+        for i in 0..self.docs.len() {
+            let Some((path, text)) = self.saveable(i) else { continue };
+            let result = self.files.write(&path, &text);
+            saved += usize::from(result.is_ok());
+            self.wrote(&path, &text, result);
         }
-        self.current = at;
-        dirty.len()
+        if saved > 0 || self.notice.is_some() {
+            cx.notify();
+        }
+        saved
     }
 
     /// The file at `path` changed on disk (Claude wrote it): a clean tab shows the new text, a

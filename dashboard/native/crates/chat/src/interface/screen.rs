@@ -103,6 +103,9 @@ struct Parts {
     sessions: Entity<SessionsPanel>,
 }
 
+/// Saves unsaved work in a folder before a message is sent from it.
+type SaveFirst = Rc<dyn Fn(&mut App)>;
+
 /// The Chat screen.
 pub struct ChatScreen {
     ports: ChatPorts,
@@ -189,6 +192,9 @@ pub struct ChatScreen {
     publishing: Option<Entity<Publishing>>,
     /// A message the Branch block asked to send ("Fix failing check"), sent on the next frame.
     publish_send: Option<String>,
+    /// What saves unsaved work in a folder (the side pane's open files) before a message from a
+    /// session in that folder is sent, by folder.
+    before_send: Vec<(std::path::PathBuf, SaveFirst)>,
     /// The session's worktree, rewind and fork.
     wt: worktrees::State,
     /// The terminal panel under the conversation (a sheet over it when narrow), when shown.
@@ -278,6 +284,7 @@ impl ChatScreen {
             branch_folder: std::path::PathBuf::new(),
             publishing: None,
             publish_send: None,
+            before_send: Vec::new(),
             wt: worktrees::State { me: Some(cx.entity().downgrade()), ..Default::default() },
             rail_slot: rail_slot::State::default(),
             dock: None,
@@ -410,6 +417,13 @@ impl ChatScreen {
             _ => None,
         });
         (self.ports.folder.path(), self.transcript.head().folder.to_string(), branch)
+    }
+
+    /// Runs `save` before each message sent from a session in `folder`, so the turn reads what
+    /// was typed but not yet saved there (the side pane's open files). One per folder.
+    pub fn save_before_send(&mut self, folder: std::path::PathBuf, save: impl Fn(&mut App) + 'static) {
+        self.before_send.retain(|(at, _)| *at != folder);
+        self.before_send.push((folder, Rc::new(save)));
     }
 
     /// Sends `text` as its own message; what is typed in the box stays.
@@ -938,6 +952,10 @@ impl ChatScreen {
         let session = self.transcript.head().id;
         match event {
             ComposerEvent::Send(draft) => {
+                let folder = self.ports.folder.path();
+                if let Some(save) = self.before_send.iter().find(|(at, _)| *at == folder).map(|(_, save)| Rc::clone(save)) {
+                    save(cx);
+                }
                 self.ports.composing.compaction.sent();
                 let answer = self.ports.send.send(session, draft.clone());
                 let text = draft.text.clone();
