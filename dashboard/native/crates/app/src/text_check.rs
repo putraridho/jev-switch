@@ -12,6 +12,12 @@ const FACES: [&str; 3] = [face::SANS, face::MONO, face::SERIF];
 /// Whether `text` draws a letter of each bundled face, or what it can't do.
 pub fn draws(text: &dyn PlatformTextSystem) -> Result<(), String> {
     text.add_fonts(fonts::all()).map_err(|why| format!("the bundled fonts don't load: {why}"))?;
+    // TEMPORARY diagnostic for the Windows failure: what the text system sees after loading.
+    let names = text.all_font_names();
+    eprintln!("diag: {} font names; bundled-looking: {:?}", names.len(), names.iter().filter(|n| n.contains("DM") || n.contains("Instrument") || n.contains("Waffle")).collect::<Vec<_>>());
+    for family in ["DM Sans", "DM Mono", "Instrument Serif", "Waffle Marks", "Segoe UI", "Arial"] {
+        eprintln!("diag: font_id({family:?}) = {:?}", text.font_id(&font(family)).map(|id| id.0));
+    }
     for family in FACES {
         let id = text.font_id(&font(family)).map_err(|why| format!("{family} isn't found: {why}"))?;
         let glyph = text.glyph_for_char(id, 'A').ok_or_else(|| format!("{family} has no letter A"))?;
