@@ -105,6 +105,20 @@ impl PanelSizes {
     }
 }
 
+/// How the phone page is reached when phone answers are on.
+#[derive(Copy, Clone, Eq, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum PhoneNetwork {
+    /// The computer's Tailscale address: encrypted, and reachable away from home.
+    #[default]
+    Tailscale,
+    /// The computer's address on the local network: unencrypted.
+    Wifi,
+    /// Both addresses.
+    Both,
+}
+
 /// Everything the user can change. Stored as JSON by `io::settings_file`; sent whole over IPC.
 #[derive(Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
@@ -156,6 +170,12 @@ pub struct Settings {
     /// The widths of the resizable panels (Chat and Settings splitters).
     #[serde(default)]
     pub panels: PanelSizes,
+    /// A paired phone may answer waiting agents ("Let my phone answer agents"). Off by default.
+    #[serde(default)]
+    pub phone_answers: bool,
+    /// Where the phone page listens when phone answers are on.
+    #[serde(default)]
+    pub phone_network: PhoneNetwork,
 }
 
 /// Serde's default for a switch added after the first release that starts on.
@@ -243,6 +263,14 @@ pub struct SettingsPatch {
     #[serde(default)]
     #[cfg_attr(feature = "bindings", ts(optional))]
     pub panels: Option<PanelSizes>,
+    /// See [`Settings::phone_answers`].
+    #[serde(default)]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub phone_answers: Option<bool>,
+    /// See [`Settings::phone_network`].
+    #[serde(default)]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub phone_network: Option<PhoneNetwork>,
 }
 
 impl Settings {
@@ -269,6 +297,8 @@ impl Settings {
             close_hint_seen: false,
             auto_update: false,
             panels: PanelSizes::default(),
+            phone_answers: false,
+            phone_network: PhoneNetwork::Tailscale,
         }
     }
 
@@ -315,7 +345,9 @@ impl Settings {
             notify_agent_finished,
             close_hint_seen,
             auto_update,
-            panels
+            panels,
+            phone_answers,
+            phone_network
         );
         if !(5_000..=10_000).contains(&result.warn_bp)
             || !(5_000..=10_000).contains(&result.critical_bp)
@@ -381,7 +413,8 @@ mod tests {
                 r#""panels":{"chat_sidebar":{"width":null,"collapsed":false},"#,
                 r#""chat_rail":{"width":null,"collapsed":false},"#,
                 r#""settings_nav":{"width":null,"collapsed":false},"#,
-                r#""settings_detail":{"width":null,"collapsed":false}}}"#
+                r#""settings_detail":{"width":null,"collapsed":false}},"#,
+                r#""phone_answers":false,"phone_network":"tailscale"}"#
             )
         );
         assert_eq!(

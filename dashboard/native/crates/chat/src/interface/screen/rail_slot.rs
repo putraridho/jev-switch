@@ -34,6 +34,8 @@ impl RailSlot {
 #[derive(Default)]
 pub(super) struct State {
     pub(super) slot: RailSlot,
+    /// The pane's width as last asked for (the pane remembers it; the layout fits it).
+    pub(super) pane_width: Option<f32>,
     chats: SideChats,
     panel: Option<(WindowId, Entity<SidePanel>)>,
 }
@@ -49,6 +51,28 @@ impl ChatScreen {
         }
         self.rail_slot.slot = slot;
         cx.notify();
+    }
+
+    /// Whether a pane (not the usage rail or the side chat) fills the rail's place.
+    pub fn has_pane(&self) -> bool {
+        matches!(self.rail_slot.slot, RailSlot::Pane(_))
+    }
+
+    /// The width the pane asks for; the layout keeps it between 420 and 60% of the window and
+    /// leaves the conversation its least.
+    pub fn set_pane_width(&mut self, width: f32, cx: &mut Context<Self>) {
+        if self.rail_slot.pane_width != Some(width) {
+            self.rail_slot.pane_width = Some(width);
+            cx.notify();
+        }
+    }
+
+    /// The layout with the pane in the rail's place, when one is there.
+    pub(super) fn with_pane(&self, layout: ChatLayout) -> ChatLayout {
+        match self.rail_slot.slot {
+            RailSlot::Pane(_) => layout.with_side(self.rail_slot.pane_width.unwrap_or(crate::domain::layout::SIDE_DEFAULT)),
+            _ => layout,
+        }
     }
 
     /// The side chat's panel for `window`, made when it is a new one.
@@ -153,7 +177,12 @@ impl ChatScreen {
         if matches!(layout.rail, Rail::Column(_) | Rail::Side(_)) {
             return None;
         }
+        let full = matches!(self.rail_slot.slot, RailSlot::Pane(_));
         let view = self.slot_view(window, cx)?;
+        // A pane is a full sheet (the design's): its own tabs and Hide sit at its top.
+        if full {
+            return Some(div().id("chat-rail-slot-sheet").absolute().inset_0().flex().flex_col().bg(t.paper).child(div().flex_1().min_h_0().child(view)).into_any_element());
+        }
         let sheet = div()
             .absolute()
             .left_0()

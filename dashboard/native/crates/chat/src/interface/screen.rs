@@ -44,7 +44,7 @@ use super::models::{self, ModelEvent, ModelMenu, OpenSetup};
 use super::notices::{self, queue_list, QueueAction};
 use super::question::{QuestionEvent, QuestionView};
 use super::sessions::{Chrome, FolderChrome, FolderEvent, FolderPickerView, SessionsEvent, SessionsPanel};
-use super::split::{usage_sections, usage_sheet, ChangedFile, PanelSplit, UsageRow, UsageSummary};
+use super::split::{usage_sections, usage_sheet, ChangedFile, Work, PanelSplit, UsageRow, UsageSummary};
 use crate::application::ports::{ChatPorts, Decision, Mode as TurnMode, Preview};
 use crate::domain::attachment::{Bytes, Incoming, Limits};
 use crate::domain::composer::Activity;
@@ -66,6 +66,7 @@ const NARROW_UNDER: f32 = 400.0;
 /// The level at which a meter turns critical, as Usage draws it.
 const CRITICAL_AT: u8 = 95;
 
+mod repos;
 mod rail_slot;
 mod worktrees;
 
@@ -337,6 +338,15 @@ impl ChatScreen {
         self.set_changes(moved, cx);
     }
 
+    /// Where the session works: the Branch block, or the Working in block of several
+    /// repositories in place of the folder line.
+    fn work(&self, t: &Waffle, cx: &App) -> Work {
+        if let Some(block) = self.repos_block(t, cx) {
+            return Work { branch: Some(block), replaces_folder: true, add: None };
+        }
+        Work { branch: self.branch_block(t, cx), replaces_folder: false, add: self.add_repository_link(t) }
+    }
+
     /// The Branch block, when the folder's git has been read.
     fn branch_block(&self, t: &Waffle, cx: &App) -> Option<AnyElement> {
         if let Some(block) = self.worktree_block(t, cx) {
@@ -414,6 +424,17 @@ impl ChatScreen {
         let typed = parts.composer.read(cx).draft(cx).to_owned();
         let sep = if typed.is_empty() { "" } else if typed.ends_with('\n') { "\n" } else { "\n\n" };
         let joined = format!("{typed}{sep}```\n{}\n```\n", text.trim_end());
+        parts.composer.update(cx, |composer, cx| composer.set_draft(&joined, window, cx));
+        window.focus(&parts.composer.focus_handle(cx), cx);
+    }
+
+    /// Puts a mention (`src/a.svelte:14-15`, from the side pane) into the message at its end,
+    /// as `@…`, and moves the keyboard there.
+    pub fn mention_in_message(&mut self, mention: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(parts) = &self.parts else { return };
+        let typed = parts.composer.read(cx).draft(cx).to_owned();
+        let sep = if typed.is_empty() || typed.ends_with(char::is_whitespace) { "" } else { " " };
+        let joined = format!("{typed}{sep}@{mention} ");
         parts.composer.update(cx, |composer, cx| composer.set_draft(&joined, window, cx));
         window.focus(&parts.composer.focus_handle(cx), cx);
     }
@@ -1432,7 +1453,7 @@ impl ChatScreen {
         let short = layout.short;
         div().flex().flex_col().size_full().overflow_hidden().py(px(if short { 14.0 } else { 28.0 })).px(px(24.0)).gap(px(if short { 16.0 } else { 28.0 }))
             .children(first)
-            .children(usage_sections(&self.summary, layout.rail_waffle(), Some(self.routing_block(short, "rail-routing", t, window, cx)), self.branch_block(t, cx), self.turn_block(short, t, window, cx), t))
+            .children(usage_sections(&self.summary, layout.rail_waffle(), Some(self.routing_block(short, "rail-routing", t, window, cx)), self.work(t, cx), self.turn_block(short, t, window, cx), t))
     }
 
     /// The medium strip: the first three providers' mini waffles with their share and name;
@@ -1462,7 +1483,7 @@ impl ChatScreen {
     /// The screen's layout at the window's size.
     fn layout_in(&self, window: &Window) -> ChatLayout {
         let size = waffle::viewport(window);
-        self.split.layout(Viewport::new(f32::from(size.width), f32::from(size.height)))
+        self.with_pane(self.split.layout(Viewport::new(f32::from(size.width), f32::from(size.height))))
     }
 
     /// Whether the open drawer or sheet goes to the window's layer: under the wide classes they
@@ -1504,9 +1525,9 @@ impl ChatScreen {
         match self.overlay? {
             Overlay::Sessions | Overlay::Search => Some(sessions.clone().into_any_element()),
             Overlay::Turns => Some(outline_sheet(self.outline_sheet.clone(), if layout.compact() { layout.header } else { 0.0 }, Rc::clone(&close), t)),
-            Overlay::Usage if layout.compact() => Some(usage_sheet(&self.summary, Some(self.routing_block(layout.short, "sheet-routing", t, window, cx)), self.branch_block(t, cx), layout, close, t).into_any_element()),
+            Overlay::Usage if layout.compact() => Some(usage_sheet(&self.summary, Some(self.routing_block(layout.short, "sheet-routing", t, window, cx)), self.work(t, cx), layout, close, t).into_any_element()),
             Overlay::Usage => {
-                let body = div().flex().flex_col().gap(px(24.0)).children(usage_sections(&self.summary, layout.overlay_waffle(), Some(self.routing_block(layout.short, "overlay-routing", t, window, cx)), self.branch_block(t, cx), self.turn_block(layout.short, t, window, cx), t));
+                let body = div().flex().flex_col().gap(px(24.0)).children(usage_sections(&self.summary, layout.overlay_waffle(), Some(self.routing_block(layout.short, "overlay-routing", t, window, cx)), self.work(t, cx), self.turn_block(layout.short, t, window, cx), t));
                 let sheet = super::notices::overlay_sheet("This session", (layout.width - 56.0).min(340.0), body, t);
                 Some(div().id("chat-rail-overlay").absolute().inset_0().child(sheet).on_click(move |_, window, cx| close(window, cx)).into_any_element())
             }
@@ -1587,7 +1608,7 @@ impl Render for ChatScreen {
             self.card_focused = false;
         }
         // The merge sheet and the rewind bar answer keys of their own: the screen holds focus.
-        if (self.wt.merge.is_some() || self.wt.rewinding.is_some()) && !self.focus.contains_focused(window, cx) {
+        if (self.merging() || self.wt.rewinding.is_some()) && !self.focus.contains_focused(window, cx) {
             window.focus(&self.focus, cx);
         }
         // An open drawer takes typing into its search; a closed one gives focus back.

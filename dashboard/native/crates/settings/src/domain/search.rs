@@ -38,6 +38,10 @@ pub enum Entry {
     CloseToTray,
     /// Keyboard: single-key shortcuts.
     SingleKeys,
+    /// Phone: a paired phone may answer agents.
+    PhoneAnswers,
+    /// Phone: Tailscale, Wi-Fi or both.
+    PhoneNetwork,
     /// Diagnostics: the version.
     Version,
     /// Diagnostics: looking for a newer release.
@@ -63,7 +67,7 @@ pub struct Facts<'a> {
 
 impl Entry {
     /// Every entry, in page order.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 21] = [
         Self::LiveCheck,
         Self::Marks,
         Self::Notifications,
@@ -77,6 +81,8 @@ impl Entry {
         Self::Autostart,
         Self::CloseToTray,
         Self::SingleKeys,
+        Self::PhoneAnswers,
+        Self::PhoneNetwork,
         Self::Version,
         Self::Updates,
         Self::AutoUpdate,
@@ -93,6 +99,7 @@ impl Entry {
             Self::Theme | Self::Zoom | Self::Clock => Page::Appearance,
             Self::Autostart | Self::CloseToTray => Page::Startup,
             Self::SingleKeys => Page::Keyboard,
+            Self::PhoneAnswers | Self::PhoneNetwork => Page::Phone,
             Self::Version | Self::Updates | Self::AutoUpdate | Self::History | Self::Sources | Self::Tray => Page::Diagnostics,
         }
     }
@@ -113,6 +120,8 @@ impl Entry {
             Self::Autostart => "Start at login",
             Self::CloseToTray => "Keep running in the tray when the window closes",
             Self::SingleKeys => "Single-key shortcuts",
+            Self::PhoneAnswers => super::phone::ANSWERS_LABEL,
+            Self::PhoneNetwork => super::phone::NETWORK_LABEL,
             Self::Version => "Version",
             Self::Updates => updates::LABEL,
             Self::AutoUpdate => updates::AUTO_LABEL,
@@ -138,6 +147,8 @@ impl Entry {
             Self::CloseToTray if tray => "Closing the window hides it; quit from the tray menu.",
             Self::CloseToTray => "No tray is available here.",
             Self::SingleKeys => single_help(facts.settings.shortcuts),
+            Self::PhoneAnswers => super::phone::ANSWERS_HELP,
+            Self::PhoneNetwork => super::phone::network_help(facts.settings.phone_network),
             Self::Updates => updates::IDLE_HELP,
             Self::AutoUpdate => updates::AUTO_HELP,
             Self::History => updates::HISTORY_HELP,

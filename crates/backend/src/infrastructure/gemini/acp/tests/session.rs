@@ -99,3 +99,31 @@ fn the_size_of_a_usage_update_is_the_agents_own_context_window() {
         (Some(7_000), Some(1_048_576))
     );
 }
+
+#[test]
+fn extra_folders_ride_on_the_session_only_when_the_agent_takes_them() {
+    let with_dirs = || TurnRequest { extra_dirs: vec!["/src/jev-sync".into()], ..request(Mode::Edit, None) };
+    for agent in [Agent::Antigravity, Agent::Grok, Agent::DeepSeek] {
+        let mut acp = Acp::for_agent(agent);
+        acp.start(&with_dirs());
+        let caps = json!({"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"additionalDirectories":{}}}});
+        assert!(acp.parse(&json!({"id":1,"result":caps})).is_empty(), "{agent:?}");
+        let sent: Value = serde_json::from_str(&acp.drain()[0]).unwrap();
+        assert_eq!(sent["params"]["additionalDirectories"], json!(["/src/jev-sync"]), "{agent:?}");
+
+        let mut acp = Acp::for_agent(agent);
+        acp.start(&with_dirs());
+        let events = acp.parse(&json!({"id":1,"result":{"protocolVersion":1}}));
+        assert!(matches!(events.as_slice(), [Event::Failed { message }] if message.contains("can't reach the session's other folders")), "{agent:?}: {events:?}");
+        assert!(acp.drain().is_empty(), "nothing is sent to an agent that would work without the folders");
+    }
+}
+
+#[test]
+fn a_turn_without_extra_folders_never_sends_the_field() {
+    let mut acp = Acp::default();
+    acp.start(&request(Mode::Edit, None));
+    acp.parse(&json!({"id":1,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"additionalDirectories":{}}}}}));
+    let sent: Value = serde_json::from_str(&acp.drain()[0]).unwrap();
+    assert!(sent["params"].get("additionalDirectories").is_none(), "{sent}");
+}

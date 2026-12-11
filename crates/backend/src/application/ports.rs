@@ -144,6 +144,13 @@ pub trait Backend: Send + Sync {
         false
     }
 
+    /// Whether this CLI's turns can read and edit [`TurnRequest::extra_dirs`]. A session
+    /// with other repositories routes only to providers that say yes. An ACP agent says yes
+    /// and fails the turn if its `initialize` answer turns out not to take extra folders.
+    fn reaches_extra_dirs(&self) -> bool {
+        false
+    }
+
     /// Add `mcp` to this backend's commands. Only called when [`Backend::supports_mcp`].
     fn attach_mcp(&mut self, _mcp: &McpAttachment) {}
 

@@ -195,6 +195,19 @@ impl TextArea {
         self.lines.caret()
     }
 
+    /// The selected bytes (empty at the caret).
+    pub fn selection(&self) -> Range<usize> {
+        self.lines.selected()
+    }
+
+    /// Selects `range` (a design frame's selected lines); the caret goes to its end.
+    pub fn select_range(&mut self, range: Range<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        let end = range.end.min(self.lines.text().len());
+        self.lines.move_to(range.start.min(end));
+        self.lines.select_to(end);
+        self.moved(window, cx);
+    }
+
     /// Puts `text` in place of `range`, the caret after it (a menu completing what was typed).
     pub fn replace_range(&mut self, range: Range<usize>, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.edit(window, cx, |l| {

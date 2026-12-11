@@ -59,6 +59,9 @@ impl ClaudeBackend {
         if let Some(allowed) = self.allowed_tools_arg(req.mode) {
             cmd.args(["--allowedTools", &allowed]);
         }
+        for dir in &req.extra_dirs {
+            cmd.arg("--add-dir").arg(dir);
+        }
         cmd
     }
 }

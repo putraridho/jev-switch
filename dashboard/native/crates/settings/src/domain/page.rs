@@ -5,7 +5,7 @@
 pub enum Group {
     /// Providers, Limits & alerts.
     Usage,
-    /// Appearance, Startup & tray, Keyboard.
+    /// Appearance, Startup & tray, Keyboard, Phone.
     App,
     /// The tools of Chat's folder: MCP servers, Skills, Permissions.
     Workspace,
@@ -31,7 +31,7 @@ impl Group {
     pub fn pages(self) -> &'static [Page] {
         match self {
             Self::Usage => &[Page::Providers, Page::Limits],
-            Self::App => &[Page::Appearance, Page::Startup, Page::Keyboard],
+            Self::App => &[Page::Appearance, Page::Startup, Page::Keyboard, Page::Phone],
             Self::Workspace => &[Page::Mcp, Page::Skills, Page::Permissions],
             Self::About => &[Page::Diagnostics],
         }
@@ -56,6 +56,8 @@ pub enum Page {
     Startup,
     /// The shortcuts.
     Keyboard,
+    /// Answering waiting agents from a paired phone.
+    Phone,
     /// The folder's MCP servers.
     Mcp,
     /// The folder's skills.
@@ -68,12 +70,13 @@ pub enum Page {
 
 impl Page {
     /// Every page, in the nav's order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Providers,
         Self::Limits,
         Self::Appearance,
         Self::Startup,
         Self::Keyboard,
+        Self::Phone,
         Self::Mcp,
         Self::Skills,
         Self::Permissions,
@@ -88,6 +91,7 @@ impl Page {
             Self::Appearance => "Appearance",
             Self::Startup => "Startup & tray",
             Self::Keyboard => "Keyboard",
+            Self::Phone => "Phone",
             Self::Mcp => "MCP servers",
             Self::Skills => "Skills",
             Self::Permissions => "Permissions",
@@ -118,6 +122,7 @@ impl Page {
             Self::Appearance => "Theme, size and how times are written.",
             Self::Startup => "Whether Flashboard starts with you and where it waits.",
             Self::Keyboard => "Every shortcut. Press Enter on one to change it.",
+            Self::Phone => "Answer agents that wait for you from your phone, on your own network.",
             Self::Mcp => "Tools the agents in Chat can use in this folder.",
             Self::Skills => "Instructions the agents can pick up when a task fits.",
             Self::Permissions => "What the agents may do without asking first.",
@@ -141,6 +146,7 @@ impl Page {
             Self::Appearance => [0b01110, 0b11001, 0b11001, 0b11001, 0b01110],
             Self::Startup => [0b00100, 0b10101, 0b10001, 0b10001, 0b01110],
             Self::Keyboard => [0b00000, 0b10101, 0b00000, 0b11111, 0b00000],
+            Self::Phone => [0b01110, 0b01010, 0b01010, 0b01110, 0b01110],
             Self::Mcp => [0b01010, 0b01010, 0b11111, 0b01110, 0b00100],
             Self::Skills => [0b00100, 0b01110, 0b11111, 0b01110, 0b00100],
             Self::Permissions => [0b11111, 0b10001, 0b10001, 0b01010, 0b00100],

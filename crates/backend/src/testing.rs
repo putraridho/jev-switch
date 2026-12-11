@@ -151,6 +151,11 @@ impl Backend for ScriptedCli {
         self.attached.is_some() && matches!(self.provider, ProviderId::Claude | ProviderId::DeepSeek | ProviderId::Codex)
     }
 
+    /// Like the real CLIs: Grok's headless CLI has no flag for extra folders.
+    fn reaches_extra_dirs(&self) -> bool {
+        self.provider != ProviderId::Grok
+    }
+
     fn attach_mcp(&mut self, mcp: &McpAttachment) {
         if let Some(attached) = &self.attached {
             attached.lock().unwrap().push((self.provider, mcp.clone()));

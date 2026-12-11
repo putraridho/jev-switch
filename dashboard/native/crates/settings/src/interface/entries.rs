@@ -17,6 +17,8 @@ use super::screen::{Confirm, SettingsScreen};
 use crate::domain::appearance::{chosen, clock_example, CLOCKS, THEMES, ZOOMS, ZOOM_LABELS};
 use crate::domain::layout::Layout;
 use crate::domain::marks::Marks;
+use crate::domain::phone::{network_name, NETWORKS};
+use jev_usage_core::settings::PhoneNetwork;
 use crate::domain::reset::{clock_name, theme_name};
 use crate::domain::search::{find, Entry, Facts};
 use crate::domain::status::Health;
@@ -43,6 +45,7 @@ fn flip(entry: Entry, on: bool) -> SettingsPatch {
         Entry::CloseToTray => SettingsPatch { close_to_tray: Some(on), ..none },
         Entry::SingleKeys => SettingsPatch { shortcuts: Some(on), ..none },
         Entry::AutoUpdate => SettingsPatch { auto_update: Some(on), ..none },
+        Entry::PhoneAnswers => SettingsPatch { phone_answers: Some(on), ..none },
         _ => none,
     }
 }
@@ -107,6 +110,12 @@ impl SettingsScreen {
             }
             Entry::SingleKeys => self.toggle(entry, settings.shortcuts, true, t, cx),
             Entry::AutoUpdate => self.toggle(entry, settings.auto_update, true, t, cx),
+            Entry::PhoneAnswers => self.toggle(entry, settings.phone_answers, true, t, cx),
+            Entry::PhoneNetwork => {
+                let names = NETWORKS.map(network_name);
+                let set: fn(PhoneNetwork) -> SettingsPatch = |network| SettingsPatch { phone_network: Some(network), ..SettingsPatch::default() };
+                seg("entry-phone-network", &names, chosen(&NETWORKS, &settings.phone_network), look, self.chooser(&NETWORKS, set, cx), t).into_any_element()
+            }
             Entry::Updates => {
                 row = row.help(self.updates_help(t));
                 self.updates_button(t, cx)
@@ -151,7 +160,7 @@ impl SettingsScreen {
             }
             .into_any_element(),
         };
-        let stack = compact && matches!(entry, Entry::Theme | Entry::Zoom | Entry::Clock);
+        let stack = compact && matches!(entry, Entry::Theme | Entry::Zoom | Entry::Clock | Entry::PhoneNetwork);
         row.control(control).stack(stack).dim(entry == Entry::CloseToTray && facts.tray == Some(false))
     }
 }

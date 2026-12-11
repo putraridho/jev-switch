@@ -29,7 +29,7 @@ impl Global for Frame {}
 
 impl Shell {
     /// The panel for the folder Chat's session works in, made on first use.
-    fn dock_for_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<Dock> {
+    pub(crate) fn dock_for_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<Dock> {
         let (folder, shown, branch) = self.chat.read(cx).session_folder(cx);
         if let Some(dock) = self.docks.iter().find(|dock| dock.read(cx).folder() == folder) {
             return dock.clone();

@@ -27,6 +27,8 @@ One crate per job, so each changes for one reason:
   `infrastructure` (the design fixture) and `interface` (the GPUI views).
 - `crates/usage`, `settings`, `chat`, `changes`, `command` and `depth`: the Usage page, Settings, Chat,
   the Changes sheet, the keyboard model, and the 3D scenes.
+- `crates/terminal` and `crates/sidepane`: the terminal dock under the conversation, and the side
+  pane (the app preview and the session's files with an editor) in the rail's place.
 - `crates/app`: the window and the shell around the pages (header, nav), the services, the tray and
   the `flashboard` binary.
 

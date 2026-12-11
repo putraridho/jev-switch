@@ -231,6 +231,13 @@ impl AgentsScreen {
         self.monitor.decide(decision, self.control.as_mut(), self.source.as_ref());
     }
 
+    /// An answer to `id` from a paired phone; `None` when it no longer waits for that answer.
+    pub fn reply(&mut self, id: AgentId, reply: &crate::application::ports::Reply, cx: &mut Context<Self>) -> Option<crate::application::ports::Delivered> {
+        let delivered = self.monitor.reply(id, reply, self.control.as_mut(), self.source.as_ref());
+        cx.notify();
+        delivered
+    }
+
     /// Settles `id`'s approval from its board card.
     pub fn decide_for(&mut self, id: AgentId, decision: Decision) {
         self.monitor.decide_for(id, decision, self.control.as_mut(), self.source.as_ref());
