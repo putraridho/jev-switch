@@ -233,6 +233,13 @@ impl Sessions {
     }
 
     /// Forget everything (`/new`): sessions, what was seen, and the log.
+    /// The conversation carries on in another folder: the providers' own CLI sessions belong
+    /// to the old one, so they are forgotten, and every provider is owed the whole log.
+    pub fn moved(&mut self) {
+        self.ids.clear();
+        self.seen.clear();
+    }
+
     pub fn reset(&mut self) {
         *self = Self::default();
     }
@@ -302,6 +309,19 @@ mod tests {
         assert_eq!(s.missed_turns(ProviderId::Codex), 0);
         assert_eq!(s.context_tokens_estimate(), 0);
         assert_eq!(s.recent_context(3, 100), "");
+    }
+
+    #[test]
+    fn a_moved_conversation_keeps_its_turns_and_owes_every_provider_all_of_them() {
+        let mut s = Sessions::new();
+        s.set_session_id(ProviderId::Claude, "abc".into());
+        s.record(rec(ProviderId::Claude, "one", "r1", &[], true));
+        s.record(rec(ProviderId::Claude, "two", "r2", &[], true));
+        s.moved();
+        assert_eq!(s.session_id(ProviderId::Claude), None);
+        assert_eq!(s.turns(), 2);
+        assert_eq!(s.missed_turns(ProviderId::Claude), 2);
+        assert!(s.catch_up(ProviderId::Claude, "", 1000).is_some_and(|text| text.contains("one") && text.contains("two")));
     }
 
     #[test]

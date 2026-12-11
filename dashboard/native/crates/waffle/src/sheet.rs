@@ -23,8 +23,7 @@ pub fn sheet(id: &'static str, children: impl IntoIterator<Item = AnyElement>, o
 /// [`sheet`], not yet deferred (for a caller that is already in a deferred layer).
 pub fn sheet_layer(id: &'static str, children: impl IntoIterator<Item = AnyElement>, on_scrim: Option<OnScrim>, t: &Waffle) -> Stateful<Div> {
     let enter = Enter::Sheet;
-    let panel = div()
-        .id(id)
+    let panel = crate::dialog::keeps_presses(div().id(id))
         .absolute()
         .left_0()
         .right_0()
@@ -37,8 +36,6 @@ pub fn sheet_layer(id: &'static str, children: impl IntoIterator<Item = AnyEleme
         .bg(t.paper)
         .text_color(t.ink)
         .rounded_t(px(8.0))
-        .occlude()
-        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(grab_handle(t))
         .children(children)
         // The offset is a share of the window's height, so the sheet starts below the edge.

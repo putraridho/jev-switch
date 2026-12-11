@@ -15,7 +15,6 @@ use gpui::{div, prelude::*, AnyElement, App, ClipboardItem, Context, PathPromptO
 use waffle::{px, Waffle};
 
 use super::ChatScreen;
-use crate::domain::outcomes::{Banner, Tone};
 
 impl ChatScreen {
     fn repos_act_handler(&self) -> Option<multi_block::OnAct> {
@@ -120,10 +119,11 @@ impl ChatScreen {
     }
 
     fn repos_work(&mut self, done: crate::application::worktree::Done<(), changes::application::worktrees::WorktreeError>, cx: &mut Context<Self>) {
+        let session = self.transcript.head().id;
         cx.spawn(async move |this, cx| {
             let result = done.await;
             let _ = this.update(cx, |screen, cx| {
-                screen.wt.error = result.err().map(|error| Banner { mark: "✗", tone: Tone::Fail, text: error.to_string(), action: None });
+                screen.wt.error.set(session, result.err().map(|error| super::worktrees::failed(error.to_string())));
                 screen.refresh(cx);
             });
         })
@@ -132,8 +132,7 @@ impl ChatScreen {
     }
 
     fn fail_repos(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.wt.error = Some(Banner { mark: "✗", tone: Tone::Fail, text: text.to_owned(), action: None });
-        cx.notify();
+        self.fail(text, cx);
     }
 
     // ---------- the merge sheet over every repository ----------
@@ -173,10 +172,11 @@ impl ChatScreen {
                 let (choice, remove) = (sheet.choice, sheet.remove_after);
                 self.wt.multi_merge = None;
                 let done = self.ports.repos.merge(ticked, choice, remove);
+                let session = self.transcript.head().id;
                 cx.spawn(async move |this, cx| {
                     let result = done.await;
                     let _ = this.update(cx, |screen, cx| {
-                        screen.wt.error = match result {
+                        let said = match result {
                             Ok(merged) => {
                                 if let MergedAll::Each(each) = &merged {
                                     for (_, outcome) in each {
@@ -185,10 +185,11 @@ impl ChatScreen {
                                         }
                                     }
                                 }
-                                merged.summary().map(|text| Banner { mark: "✗", tone: Tone::Fail, text, action: None })
+                                merged.summary().map(super::worktrees::failed)
                             }
-                            Err(error) => Some(Banner { mark: "✗", tone: Tone::Fail, text: error.to_string(), action: None }),
+                            Err(error) => Some(super::worktrees::failed(error.to_string())),
                         };
+                        screen.wt.error.set(session, said);
                         screen.refresh(cx);
                     });
                 })

@@ -297,3 +297,20 @@ async fn a_save_that_cannot_be_written_never_fails_the_turn_but_save_now_says_wh
     assert!(r.engine.save_now().is_err());
     std::fs::remove_file(&blocker).ok();
 }
+
+#[tokio::test]
+async fn a_session_whose_folder_is_gone_carries_on_in_another_and_saves_there() {
+    let (gone, here, state) = (Repo::new("persist-gone", false), Repo::new("persist-here", false), StateDir::new("persist-gone"));
+    let first = session_of(&gone, &state, &["started in the worktree"], NOW).await;
+    let key = first.engine.session_path().unwrap().to_path_buf();
+    let mut moved = persisting(&here, &state, &[Claude]);
+    assert_eq!(moved.engine.resume_from(&key).unwrap_err(), ResumeError::NotFound, "not this folder's session");
+    assert_eq!(moved.engine.resume_moved(&key).unwrap().turns, 1);
+    assert_eq!(moved.engine.sessions.session_id(Claude), None, "the old folder's CLI session is not resumed");
+    assert_eq!(moved.engine.sessions.missed_turns(Claude), 1, "the provider is caught up from the log");
+    moved.turn("carry on here", want(TaskType::Feature)).await;
+    assert_eq!(moved.engine.session_path(), Some(key.as_path()), "continued in place");
+    let saved = session_file::load_path(&here.0, &key).unwrap();
+    assert!(saved.sessions.recent_context(3, 80).contains("started in the worktree"));
+    assert!(saved.sessions.recent_context(3, 80).contains("carry on here"));
+}

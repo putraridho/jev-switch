@@ -100,6 +100,16 @@ impl Engine {
         Ok(self.adopt(path.to_path_buf(), saved))
     }
 
+    /// Resume the session saved in `path` here although it was saved in another folder, now
+    /// gone (its worktree was removed). The providers' own CLI sessions stay with the old
+    /// folder, so each provider gets the conversation as a catch-up on its next turn, and
+    /// saving keeps it under this folder from then on.
+    pub fn resume_moved(&mut self, path: &std::path::Path) -> Result<SessionInfo, ResumeError> {
+        let mut saved = self.session_store.load_moved(path)?;
+        saved.sessions.moved();
+        Ok(self.adopt(path.to_path_buf(), saved))
+    }
+
     pub(super) fn adopt(&mut self, path: std::path::PathBuf, saved: SavedSession) -> SessionInfo {
         self.session_rev = self.session_store.revision(&path);
         self.conversation_ms = path.file_stem().and_then(|s| s.to_str()?.split('-').next()?.parse().ok());

@@ -88,18 +88,23 @@ pub fn dialog_as(card: Card, dialog: Dialog, compact: bool, on_scrim: Option<OnS
         .text_color(t.ink)
         .when(!(wide && card.ruled), |c| c.shadow(raised_shadow()))
         .when(wide && card.ruled, |c| c.border_w(1.0).border_color(t.rule))
-        .occlude()
-        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(if compact { serif(title, 20.0, 28.0) } else { serif(title, 24.0, card.title_line) })
         .child(div().flex().flex_col().gap(px(10.0)).text_size(px(14.0)).line_height(px(if wide { card.body_line } else { 20.0 })).text_color(t.muted).child(body))
         .child(actions_row(actions, compact, if wide { card.actions_top } else { 16.0 }));
-    let card = card_view;
+    let card = keeps_presses(card_view);
     let enter = Enter::Dialog;
     let card = card.with_animation("dialog-enter", enter.animation(), move |card, p| {
         card.opacity(enter.opacity(p)).relative().top(px(enter.offset(p, 0.0)))
     });
     let place = div().size_full().flex().items_center().justify_center().when(compact, |place| place.px(px(8.0))).child(card);
     overlay("dialog", place, on_scrim, 10, t)
+}
+
+/// `card` keeps the presses on it: they reach neither the scrim behind it, which closes the
+/// layer on a press, nor what lies under it. Every card on a scrim needs it, or a press on one
+/// of its buttons closes the layer before the button sees the click.
+pub fn keeps_presses<E: InteractiveElement>(card: E) -> E {
+    card.occlude().on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
 
 /// The scrim layer over the element it is a child of (which must be `relative`), drawn after

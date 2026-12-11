@@ -313,13 +313,13 @@ pub fn session_path(eng: &EngineHandle) -> Option<String> {
     eng.session_path().map(|p| p.to_string_lossy().into_owned())
 }
 
-/// Loads the saved session `path` into `eng` (whose folder must be the session's). Saving
-/// continues it in place; if another program (the terminal) saves it in the meantime, the
-/// engine carries on under a new key instead of overwriting those turns.
-pub fn resume_session(eng: &mut EngineHandle, path: &Path) -> Result<(), CommandError> {
-    eng.resume_from(path)
-        .map(|_| ())
-        .map_err(|_| CommandError::Io)
+/// Loads the saved session `path` into `eng`, whose folder is the session's, or, when
+/// `moved`, the folder it carries on in because its own is gone (its worktree was removed).
+/// Saving continues it in place; if another program (the terminal) saves it in the meantime,
+/// the engine carries on under a new key instead of overwriting those turns.
+pub fn resume_session(eng: &mut EngineHandle, path: &Path, moved: bool) -> Result<(), CommandError> {
+    let resumed = if moved { eng.resume_moved(path) } else { eng.resume_from(path) };
+    resumed.map(|_| ()).map_err(|_| CommandError::Io)
 }
 
 /// The open session's turns as transcript entries, numbered by `next_id`.

@@ -363,6 +363,57 @@ pub fn removed_line(gone: &str, now: &str) -> String {
     format!("This session's worktree ({gone}) was removed. Its transcript is kept; new turns run in {now}.")
 }
 
+/// Files that belong to this machine, not to the work: Claude Code's local settings, where
+/// "always allow" keeps its rules. A merge never lands them and a worktree does not count them
+/// as work; their rules go with a session between your folder and its worktrees instead.
+pub const MACHINE_FILES: [&str; 1] = [".claude/settings.local.json"];
+
+/// Whether `file` (as git names it, from the top of the repository) is one of [`MACHINE_FILES`].
+pub fn is_machine_file(file: &str) -> bool {
+    MACHINE_FILES.contains(&file)
+}
+
+/// Whether your folder can take a merge now.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum FolderCheck {
+    /// On the base, nothing open, and no uncommitted edit to a file the merge changes.
+    Clear,
+    /// It can't start: on another branch, or a merge or rebase is open (the sentence says which).
+    Busy(String),
+    /// Uncommitted edits in your folder to files the merge changes too.
+    InTheWay(Vec<String>),
+}
+
+impl FolderCheck {
+    /// The check of a folder whose `dirty` files are not committed, against the `changed` files
+    /// the merge brings, once it is on the base with nothing open.
+    pub fn of(dirty: &[String], changed: &[String]) -> Self {
+        let clash: Vec<String> = dirty.iter().filter(|file| !is_machine_file(file) && changed.contains(file)).cloned().collect();
+        if clash.is_empty() {
+            Self::Clear
+        } else {
+            Self::InTheWay(clash)
+        }
+    }
+
+    /// What stops a merge, as the sentence that says so; `None` when nothing does.
+    pub fn stop(&self) -> Option<String> {
+        match self {
+            Self::Clear => None,
+            Self::Busy(why) => Some(why.clone()),
+            Self::InTheWay(files) => {
+                let first = files.first().map_or("", String::as_str);
+                let more = match files.len() {
+                    0 | 1 => String::new(),
+                    2 => " and 1 more file".to_owned(),
+                    n => format!(" and {} more files", n - 1),
+                };
+                Some(format!("Your folder has uncommitted edits to {first}{more}, which this merge changes too. Commit them or set them aside first; nothing was changed."))
+            }
+        }
+    }
+}
+
 /// The disabled merge button's words while the branch has nothing to merge.
 pub const NOTHING_TO_MERGE: &str = "Nothing to merge yet";
 
@@ -585,8 +636,8 @@ pub struct Merge {
     pub uncommitted: u32,
     /// The base moved on: new commits, and a file both changed.
     pub behind: Option<Behind>,
-    /// Whether your folder is on the base with nothing in the way.
-    pub folder_clear: bool,
+    /// Whether your folder can take the merge now.
+    pub ready: FolderCheck,
     /// Remove the worktree after merging (the branch stays).
     pub remove_after: bool,
     /// The choice that Enter runs.
@@ -619,19 +670,32 @@ impl Merge {
         let files = format!("{} file", self.uncommitted) + if self.uncommitted == 1 { "" } else { "s" };
         match choice {
             MergeChoice::Merge if self.uncommitted == 0 => format!("{} gets the branch's {commits}.", self.base),
-            MergeChoice::Merge => format!("{} gets the branch's {commits}. The {files} not committed yet come along as uncommitted changes, ready for you to commit.", self.base),
+            MergeChoice::Merge if self.commits == 0 => format!("The {files} not committed yet are committed on the branch, and {} gets that commit.", self.base),
+            MergeChoice::Merge => format!("The {files} not committed yet are committed on the branch first, then {} gets the branch's {commits} and that one.", self.base),
             MergeChoice::ChangesOnly => "Everything lands in your folder as uncommitted changes, with no commits. Handy when you want to look in your editor first.".to_owned(),
             MergeChoice::PullRequest => format!("Pushes the branch and opens the pull request form. {} stays as it is.", self.base),
         }
     }
 
-    /// The line above the check box: your folder is ready, or what is in the way.
+    /// Whether your folder is ready for the merge.
+    pub fn folder_clear(&self) -> bool {
+        self.ready == FolderCheck::Clear
+    }
+
+    /// The line above the check box: your folder is ready, or what is in the way. A pull
+    /// request leaves your folder alone, so then nothing is.
     pub fn folder_line(&self) -> String {
-        if self.folder_clear {
-            format!("✓ Your folder is on {} with nothing in the way.", self.base)
-        } else {
-            "Your folder has uncommitted edits to the same files. Flashboard sets them aside and puts them back after, and says so.".to_owned()
+        match self.ready.stop() {
+            Some(stop) if self.choice != MergeChoice::PullRequest => stop.replace("; nothing was changed.", "."),
+            _ if self.choice == MergeChoice::PullRequest => format!("Your folder stays as it is; {} changes only when the pull request is merged.", self.base),
+            _ => format!("✓ Your folder is on {} with nothing in the way.", self.base),
         }
+    }
+
+    /// Whether the picked way can run now: a pull request always, the others when your folder
+    /// is ready.
+    pub fn can_run(&self) -> bool {
+        self.choice == MergeChoice::PullRequest || self.folder_clear()
     }
 
     /// The first paragraph when the base moved on.
@@ -734,10 +798,28 @@ mod tests {
 
     #[test]
     fn a_merge_says_what_each_choice_does() {
-        let merge = Merge { branch: "feat/x".into(), base: "main".into(), folder: "~/src".into(), commits: 1, uncommitted: 2, behind: None, folder_clear: true, remove_after: true, choice: MergeChoice::Merge };
-        assert_eq!(merge.help(MergeChoice::Merge), "main gets the branch's 1 commit. The 2 files not committed yet come along as uncommitted changes, ready for you to commit.");
+        let merge = Merge { branch: "feat/x".into(), base: "main".into(), folder: "~/src".into(), commits: 1, uncommitted: 2, behind: None, ready: FolderCheck::Clear, remove_after: true, choice: MergeChoice::Merge };
+        assert_eq!(merge.help(MergeChoice::Merge), "The 2 files not committed yet are committed on the branch first, then main gets the branch's 1 commit and that one.");
+        let only_edits = Merge { commits: 0, ..merge.clone() };
+        assert_eq!(only_edits.help(MergeChoice::Merge), "The 2 files not committed yet are committed on the branch, and main gets that commit.");
         assert_eq!(MergeChoice::of_key("3"), Some(MergeChoice::PullRequest));
         assert_eq!(MergeChoice::of_key("4"), None);
+    }
+
+    #[test]
+    fn the_sheet_says_what_is_in_the_way_and_runs_only_when_nothing_is() {
+        let mut merge = Merge { branch: "feat/x".into(), base: "main".into(), folder: "~/src".into(), commits: 1, uncommitted: 0, behind: None, ready: FolderCheck::Clear, remove_after: true, choice: MergeChoice::Merge };
+        assert_eq!(merge.folder_line(), "✓ Your folder is on main with nothing in the way.");
+        assert!(merge.can_run());
+        merge.ready = FolderCheck::of(&["src/todos.js".into(), "notes.txt".into(), MACHINE_FILES[0].into()], &["src/todos.js".into(), MACHINE_FILES[0].into()]);
+        assert_eq!(merge.ready, FolderCheck::InTheWay(vec!["src/todos.js".into()]), "only files the merge changes, never the machine's settings");
+        assert_eq!(merge.folder_line(), "Your folder has uncommitted edits to src/todos.js, which this merge changes too. Commit them or set them aside first.");
+        assert!(!merge.can_run());
+        merge.pick(MergeChoice::PullRequest);
+        assert!(merge.can_run(), "a pull request leaves your folder alone");
+        assert!(merge.folder_line().starts_with("Your folder stays as it is"));
+        assert_eq!(FolderCheck::InTheWay(vec!["a".into(), "b".into(), "c".into()]).stop().as_deref(), Some("Your folder has uncommitted edits to a and 2 more files, which this merge changes too. Commit them or set them aside first; nothing was changed."));
+        assert_eq!(FolderCheck::of(&["notes.txt".into()], &["a.txt".into()]), FolderCheck::Clear);
     }
 
     #[test]
@@ -748,7 +830,7 @@ mod tests {
         assert!(!view.mergeable());
         view.phase = Phase::Working { commits: 0, unpushed: 0, uncommitted: 1 };
         assert!(view.mergeable());
-        let empty = Merge { branch: "feat/x".into(), base: "main".into(), folder: "~/src".into(), commits: 0, uncommitted: 0, behind: None, folder_clear: true, remove_after: true, choice: MergeChoice::Merge };
+        let empty = Merge { branch: "feat/x".into(), base: "main".into(), folder: "~/src".into(), commits: 0, uncommitted: 0, behind: None, ready: FolderCheck::Clear, remove_after: true, choice: MergeChoice::Merge };
         assert!(!empty.has_work());
     }
 
@@ -759,7 +841,7 @@ mod tests {
 
     #[test]
     fn a_landed_or_pushed_merge_says_what_happened() {
-        let merge = Merge { branch: "feat/x".into(), base: "main".into(), folder: "~/src".into(), commits: 1, uncommitted: 0, behind: None, folder_clear: true, remove_after: true, choice: MergeChoice::Merge };
+        let merge = Merge { branch: "feat/x".into(), base: "main".into(), folder: "~/src".into(), commits: 1, uncommitted: 0, behind: None, ready: FolderCheck::Clear, remove_after: true, choice: MergeChoice::Merge };
         assert_eq!(merge.landed(MergeChoice::Merge, true), "Merged feat/x into main. The worktree was removed; this session carries on in your folder.");
         assert_eq!(merge.landed(MergeChoice::Merge, false), "Merged feat/x into main.");
         assert!(merge.pushed(false).contains("Open a pull request into main"));

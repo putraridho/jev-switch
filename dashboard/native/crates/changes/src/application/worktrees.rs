@@ -6,7 +6,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use crate::domain::worktree::{Behind, MergeChoice};
+use crate::domain::worktree::{Behind, FolderCheck, MergeChoice};
 
 /// Why a worktree action did not happen. The folders are as they were.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -80,8 +80,14 @@ pub trait Worktrees: Send + Sync {
     /// Whether the base moved on since the worktree's branch started, and a file both changed.
     fn behind(&self, worktree: &Path) -> Option<Behind>;
 
+    /// Whether your folder can take the worktree's work now: on the base with nothing open, and
+    /// no uncommitted edit to a file the work changes.
+    fn folder_check(&self, worktree: &Path) -> FolderCheck;
+
     /// Merges the worktree's work back by `choice`; with `remove`, removes the worktree after.
-    /// On failure both folders are as they were.
+    /// [`MergeChoice::Merge`] commits what is not committed in the worktree on its branch first,
+    /// so the merge takes it in. Refuses ([`WorktreeError::FolderBusy`]) unless
+    /// [`Worktrees::folder_check`] is clear. On failure both folders are as they were.
     fn merge(&self, worktree: &Path, choice: MergeChoice, remove: bool) -> Result<Merged, WorktreeError>;
 
     /// Removes the worktree's folder. Never the branch; refuses ([`WorktreeError::Uncommitted`])
