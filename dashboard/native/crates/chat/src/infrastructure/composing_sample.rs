@@ -81,6 +81,7 @@ impl SampleComposing {
             references: Rc::new(self.clone()),
             context: Rc::new(self.clone()),
             compaction: Rc::new(self.clone()),
+            speech: Rc::new(super::speech::ScriptedSpeech::new(crate::domain::dictation::Availability::Ready)),
         }
     }
 }

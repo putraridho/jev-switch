@@ -4,7 +4,7 @@
 //! transcript. One per session, kept until you clear it. Add to message is the only way an
 //! answer reaches the main chat, and only as a quote in your box.
 
-use super::transcript::{counted, Reply, Text, Transcript};
+use super::transcript::{counted, ClockTime, Reply, Text, Transcript};
 
 /// The command that opens it.
 pub const COMMAND: &str = "/btw";
@@ -130,8 +130,8 @@ pub enum Answer {
 pub struct Exchange {
     /// What you asked.
     pub question: String,
-    /// When you asked ("11:26 AM").
-    pub at: Text,
+    /// When you asked.
+    pub at: ClockTime,
     /// The answer.
     pub answer: Answer,
 }
@@ -189,7 +189,7 @@ impl SideChat {
     }
 
     /// Asks `question` at `at`: the new exchange's index, waiting for its answer.
-    pub fn ask(&mut self, question: &str, at: Text) -> Result<usize, NotAsked> {
+    pub fn ask(&mut self, question: &str, at: ClockTime) -> Result<usize, NotAsked> {
         let question = question.trim();
         if question.is_empty() {
             return Err(NotAsked::Blank);
@@ -299,11 +299,11 @@ mod tests {
     #[test]
     fn a_question_waits_one_at_a_time() {
         let mut side = SideChat::default();
-        assert_eq!(side.ask("  ", "11:26 AM".into()), Err(NotAsked::Blank));
+        assert_eq!(side.ask("  ", ClockTime::default()), Err(NotAsked::Blank));
         assert!(!side.is_open());
-        let first = side.ask("What resolves?", "11:26 AM".into()).unwrap();
+        let first = side.ask("What resolves?", ClockTime::default()).unwrap();
         assert!(side.is_open() && side.waiting());
-        assert_eq!(side.ask("And then?", "11:27 AM".into()), Err(NotAsked::Busy));
+        assert_eq!(side.ask("And then?", ClockTime::default()), Err(NotAsked::Busy));
         let answer = Answer::Answered { provider: "Claude".into(), model: "Haiku 4.5".into(), text: "A boolean.".into(), cost: Cost { new: 312, cached: 14_200 } };
         assert!(side.answered(first, answer.clone()));
         assert!(!side.answered(first, answer), "an answer lands once");
@@ -314,7 +314,7 @@ mod tests {
     #[test]
     fn a_failed_question_can_be_asked_again() {
         let mut side = SideChat::default();
-        let at = side.ask("Why?", "3:01 PM".into()).unwrap();
+        let at = side.ask("Why?", ClockTime::default()).unwrap();
         assert!(!side.retry(at), "only a failed one");
         side.answered(at, Answer::Failed("No provider has room until 3:10 PM.".into()));
         assert!(side.retry(at));
@@ -325,7 +325,7 @@ mod tests {
     fn the_rail_line_shows_only_while_closed_with_questions() {
         let mut side = SideChat::default();
         assert_eq!(side.rail_line(), None);
-        side.ask("One", "1:00 PM".into()).unwrap();
+        side.ask("One", ClockTime::default()).unwrap();
         assert_eq!(side.rail_line(), None, "open");
         side.close();
         assert_eq!(side.rail_line().as_deref(), Some("1 question"));

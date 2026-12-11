@@ -13,6 +13,7 @@ doctest = false
 jev-chat-core = { path = "../chat-core" }
 jev-usage-core = { path = "../usage-core" }
 jev-engine = { package = "jev-embed", path = "../../../crates/embed" }
+serde_json = "=1.0.157"
 tokio = { version = "=1.54.1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "process", "io-util"] }
 
 [dev-dependencies]

@@ -120,4 +120,6 @@ pub struct Composing {
     pub context: Rc<dyn ContextUse>,
     /// Compacting.
     pub compaction: Rc<dyn Compaction>,
+    /// The speech engine behind the mic.
+    pub speech: Rc<dyn super::dictation::Speech>,
 }

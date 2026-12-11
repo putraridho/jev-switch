@@ -1055,6 +1055,7 @@ dependencies = [
  "jev-chat-core",
  "jev-embed",
  "jev-usage-core",
+ "serde_json",
  "tempfile",
  "tokio",
 ]

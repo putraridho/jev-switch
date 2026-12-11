@@ -836,6 +836,7 @@ impl DesignChat {
             choices: Rc::new(self.clone()),
             drafts: Rc::new(super::drafts::MemoryDrafts::default()),
             composing: super::composing_sample::SampleComposing::new(super::composing_sample::Context::Off, false).ports(),
+            aside: Rc::new(super::side_chat_sample::SampleAside::default()),
         }
     }
 }
