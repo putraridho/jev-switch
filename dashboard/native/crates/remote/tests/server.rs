@@ -109,3 +109,20 @@ async fn a_phone_pairs_reads_what_waits_and_answers_it() {
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     assert!(TcpStream::connect(addr).await.is_err(), "it stops listening once dropped");
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_body_that_never_finishes_is_cut_off() {
+    let listeners = bind(&["127.0.0.1:0".parse().unwrap()]).await.unwrap();
+    let addr = listeners[0].local_addr().unwrap();
+    let host = addr.to_string();
+    let (desk, _feed) = channel();
+    let access = Arc::new(Access::new(Box::new(MemoryStore::default()), Box::new(Counting::default()), Box::new(Still::default())));
+    let _serving = serve(&tokio::runtime::Handle::current(), listeners, Ctx { access, desk: Arc::new(desk), host_name: "desk".into(), hosts: vec![host.clone()] });
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let head = format!("POST /api/pair HTTP/1.1\r\nHost: {host}\r\nOrigin: http://{host}\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{{\"code\":");
+    stream.write_all(head.as_bytes()).await.unwrap();
+    let mut out = vec![0_u8; 512];
+    let read = stream.read(&mut out).await.unwrap();
+    let response = String::from_utf8_lossy(&out[..read]);
+    assert!(response.starts_with("HTTP/1.1 408"), "{response}");
+}

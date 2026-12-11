@@ -36,6 +36,10 @@ const BODY_MAX: usize = 16 * 1024;
 const CONNECTIONS_MAX: usize = 32;
 /// How long a connection may take to send its request head.
 const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a request may take to send its body.
+const BODY_TIMEOUT: Duration = Duration::from_secs(10);
+/// The longest any request may take, whole, but the state's long poll.
+const DEADLINE: Duration = Duration::from_secs(15);
 
 const INDEX: &str = include_str!("page/index.html");
 const SCRIPT: &str = include_str!("page/app.js");
@@ -274,13 +278,19 @@ async fn respond(ctx: &Ctx, request: hyper::Request<Body>) -> hyper::Response<Fu
         user_agent: header(&request, header::USER_AGENT).unwrap_or_default(),
         body: Vec::new(),
     };
-    let response = match Limited::new(request.into_body(), BODY_MAX).collect().await {
-        Ok(body) => {
-            plain.body = body.to_bytes().to_vec();
-            handle(ctx, plain).await
+    let deadline = if plain.path == "/api/state" { LONG_POLL + DEADLINE } else { DEADLINE };
+    let answered = tokio::time::timeout(deadline, async {
+        match tokio::time::timeout(BODY_TIMEOUT, Limited::new(request.into_body(), BODY_MAX).collect()).await {
+            Ok(Ok(body)) => {
+                plain.body = body.to_bytes().to_vec();
+                handle(ctx, plain).await
+            }
+            Ok(Err(_)) => Response::failed(413, "too_large"),
+            Err(_) => Response::failed(408, "too_slow"),
         }
-        Err(_) => Response::failed(413, "too_large"),
-    };
+    })
+    .await;
+    let response = answered.unwrap_or_else(|_| Response::failed(503, "too_slow"));
     let mut out = hyper::Response::new(Full::new(Bytes::from(response.body)));
     *out.status_mut() = hyper::StatusCode::from_u16(response.status).unwrap_or(hyper::StatusCode::INTERNAL_SERVER_ERROR);
     let headers = out.headers_mut();

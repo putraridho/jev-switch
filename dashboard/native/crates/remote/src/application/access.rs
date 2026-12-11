@@ -143,17 +143,19 @@ impl Access {
     }
 
     /// The paired phone `token` belongs to.
+    /// A token that matches is never throttled, so wrong guesses can't lock a paired phone
+    /// out; only failed tries are refused while too many have failed, and counted.
     pub fn phone(&self, token: &str) -> Result<PhoneId, Denied> {
         let now = self.clock.now_ms();
         let mut state = self.state();
+        if let Some(found) = state.phones.find(&TokenHash::of(token)) {
+            return Ok(found);
+        }
         if !state.throttle.allows(now) {
             return Err(Denied::Throttled);
         }
-        let found = state.phones.find(&TokenHash::of(token));
-        if found.is_none() {
-            state.throttle.failed(now);
-        }
-        found.ok_or(Denied::Unknown)
+        state.throttle.failed(now);
+        Err(Denied::Unknown)
     }
 
     /// Notes that `id` answered an agent.
@@ -288,5 +290,16 @@ mod tests {
         assert_eq!(access.pair(&Offer::Code(shown.code.clone()), ""), Err(PairRefused::Throttled));
         clock.0.store(60_000, std::sync::atomic::Ordering::Relaxed);
         assert!(access.pair(&Offer::Code(shown.code), "").is_ok());
+    }
+
+    #[test]
+    fn wrong_tokens_never_lock_out_a_paired_phone() {
+        let (access, _, _) = access();
+        let token = access.pair(&Offer::Code(access.offer().unwrap().code), "").unwrap();
+        for _ in 0..2 * LIMIT {
+            assert!(access.phone("guess").is_err());
+        }
+        assert_eq!(access.phone("guess"), Err(Denied::Throttled));
+        assert!(access.phone(&token).is_ok());
     }
 }
