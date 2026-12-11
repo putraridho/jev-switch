@@ -36,12 +36,14 @@ if [ "${JEV_CHECK_ALL:-}" != 1 ] && git rev-parse --is-inside-work-tree >/dev/nu
     fi
 fi
 # JEV_CHECK_STEPS runs only the named steps, so CI can spread the gate over parallel jobs:
-# engine-clippy, engine-tests, flashboard, native, pty, scripts (default: all of them).
+# engine-clippy, engine-tests, flashboard, native (or one half: native-clippy, native-tests), pty,
+# scripts (default: all of them).
 want() { case " ${JEV_CHECK_STEPS:-all} " in *" all "* | *" $1 "*) return 0 ;; esac; return 1; }
 want flashboard || flashboard=''
 want pty || pty=0
-want native || native=0
-[ "$full" = 1 ] && want native && native=1
+want_native() { want native || want "native-$1"; }
+want_native clippy || want_native tests || native=0
+[ "$full" = 1 ] && { want_native clippy || want_native tests; } && native=1
 if [ "$full" = 1 ]; then
     echo '==> Scope: every step'
 else
@@ -120,7 +122,11 @@ if [ "$native" != 1 ]; then
 elif [ "$(uname -s)" = Linux ] && ! pkg-config --exists xkbcommon-x11 wayland-client 2>/dev/null; then
     echo 'Skipping Flashboard native: the xkbcommon-x11 and wayland development files are not installed.'
 else
-    (cd dashboard/native && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked)
+    (
+        cd dashboard/native
+        if want_native clippy; then cargo clippy --all-targets --locked -- -D warnings; fi
+        if want_native tests; then cargo test --locked; fi
+    )
 fi
 
 if [ "$fast" -eq 1 ]; then
