@@ -32,7 +32,7 @@ pub enum Look {
     DangerFill,
 }
 
-/// A button: h 32, pad 0 12 (0 16 for [`Look::Outline`]), r 6, 13 px, with an optional key
+/// A button: h 32, pad 0 12 (0 16 for [`Look::Outline`]), r 6, 13/500, with an optional key
 /// hint after the label.
 pub fn button(id: impl Into<SharedString>, label: &str, hint: Option<&str>, look: Look, t: &Waffle) -> Stateful<Div> {
     icon_label_button(id, None, label, hint, look, t)
@@ -148,7 +148,6 @@ impl Paint {
 /// The button's box and contents in `paint`, without its states.
 fn frame(id: impl Into<SharedString>, icon: Option<Icon>, label: &str, hint: Option<&str>, look: Look, paint: Paint) -> Stateful<Div> {
     let outline = matches!(look, Look::Outline | Look::Text);
-    let medium = outline || matches!(look, Look::Danger | Look::DangerFill);
     let base = div()
         .id(id.into())
         .relative()
@@ -164,7 +163,7 @@ fn frame(id: impl Into<SharedString>, icon: Option<Icon>, label: &str, hint: Opt
         .text_size(px(13.0))
         .text_color(paint.text)
         .whitespace_nowrap()
-        .when(medium, |b| b.font_weight(FontWeight::MEDIUM))
+        .font_weight(FontWeight::MEDIUM)
         .children(icon.map(|icon| icon.draw(16.0, paint.text)))
         .child(label.to_owned());
     let base = match paint.fill {

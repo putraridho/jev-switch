@@ -18,7 +18,7 @@ use super::detail::{self, History};
 use super::first_run as first_run_view;
 use super::keys::{Back, DETAIL};
 use super::meter::{self, big};
-use super::parts::{balance_block, banner, command, copy_button, hide_link, muted_line, name_line, retry_button, BANNER_LINE};
+use super::parts::{balance_block, banner, command, copying_button, hide_link, muted_line, name_line, retry_button, BANNER_LINE};
 use super::status::{self, Freshness};
 use crate::application::ports::{Time, UsageActions, UsageFeed, UsageHistory, UsagePorts, UsageSettings};
 use crate::domain::copy::{self, Clock, Notice, NO_SOURCE};
@@ -217,7 +217,7 @@ impl UsagePage {
     /// The header's refresh button.
     pub fn header_refresh(&self, t: &Waffle) -> impl IntoElement {
         let actions = Rc::clone(&self.actions);
-        status::refresh(move || actions.refresh_all(), t)
+        status::refresh(move || actions.refresh_all(), self.freshness() == Freshness::Refreshing, t)
     }
 
     /// Reads every provider again (the Settings header's "↻").
@@ -382,7 +382,7 @@ impl UsagePage {
                 .into_any_element()),
             Some(Banner { notice: Notice { command: Some(c), .. }, .. }) => {
                 let label = gpui::SharedString::from(format!("copy-row-{c}"));
-                Some(copy_button(icon_label_button(label, Some(Icon::Copy), "Copy", None, Look::Outline, t).h(px(28.0)).px(px(12.0)), (*c).to_owned()).into_any_element())
+                Some(copying_button(label, "Copy", Some(Icon::Copy), Look::Outline, (*c).to_owned(), t).h(px(28.0)).px(px(12.0)).into_any_element())
             }
             _ => None,
         };

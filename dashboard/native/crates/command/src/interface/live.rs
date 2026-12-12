@@ -106,7 +106,9 @@ fn bind_all(cx: &mut App) {
     let fixed = Rc::clone(&live.fixed);
     let mut bound = Vec::with_capacity(live.keymap.bindings().len());
     let mut skipped = Vec::new();
-    for binding in live.keymap.bindings().iter().filter(|b| live.singles || !b.single) {
+    // A command its screen reads itself has no action to bind; its keys still show and remap.
+    let read = |action: &str| crate::domain::catalog::find(action).is_some_and(|def| def.read);
+    for binding in live.keymap.bindings().iter().filter(|b| (live.singles || !b.single) && !read(b.action)) {
         let built = cx.build_action(binding.action, None).ok().and_then(|action| {
             let predicate = binding.predicate().and_then(|text| KeyBindingContextPredicate::parse(&text).ok()).map(Rc::new);
             KeyBinding::load(&binding.stroke.text(), action, predicate, false, None, cx).ok()

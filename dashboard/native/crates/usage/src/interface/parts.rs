@@ -2,6 +2,8 @@
 //! copy and Retry, a balance, a quiet line.
 
 use std::rc::Rc;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use gpui::{div, prelude::*, AnyElement, ClipboardItem, Div, FontWeight, SharedString, Stateful};
 use waffle::px;
@@ -67,6 +69,48 @@ pub fn copy_button(button: Stateful<Div>, text: String) -> Stateful<Div> {
     button.on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))
 }
 
+/// How long a Copy button reads "Copied" after it is pressed.
+pub const COPIED_FOR: Duration = Duration::from_secs(2);
+
+/// The Copy button pressed last, and when.
+static COPIED: Mutex<Option<(SharedString, Instant)>> = Mutex::new(None);
+
+/// Whether the Copy button `id` was pressed less than [`COPIED_FOR`] before `now`.
+fn copied(id: &SharedString, now: Instant) -> bool {
+    COPIED.lock().ok().and_then(|last| last.clone()).is_some_and(|(last, at)| last == *id && now.saturating_duration_since(at) < COPIED_FOR)
+}
+
+/// The label a Copy button shows: its own, or "Copied" with a check for two seconds after it
+/// is pressed.
+fn copy_face(id: &SharedString, label: &'static str, icon: Option<Icon>, now: Instant) -> (&'static str, Option<Icon>) {
+    if copied(id, now) {
+        ("Copied", icon.map(|_| Icon::Check))
+    } else {
+        (label, icon)
+    }
+}
+
+/// A Copy button `id` (`label`, after `icon`), putting `text` on the clipboard; it reads
+/// "✓ Copied" for two seconds after it is pressed, as the design's Copy does.
+pub fn copying_button(id: impl Into<SharedString>, label: &'static str, icon: Option<Icon>, look: Look, text: String, t: &Waffle) -> Stateful<Div> {
+    let id = id.into();
+    let (shown, icon) = copy_face(&id, label, icon, Instant::now());
+    let pressed = id.clone();
+    icon_label_button(id, icon, shown, None, look, t).on_click(move |_, window, cx| {
+        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        if let Ok(mut last) = COPIED.lock() {
+            *last = Some((pressed.clone(), Instant::now()));
+        }
+        window.refresh();
+        window
+            .spawn(cx, async move |cx| {
+                cx.background_executor().timer(COPIED_FOR).await;
+                let _ = cx.update(|window, _| window.refresh());
+            })
+            .detach();
+    })
+}
+
 /// A command in a mono chip, with Copy beside it.
 pub fn command(command: &'static str, t: &Waffle) -> Div {
     div()
@@ -86,10 +130,7 @@ pub fn command(command: &'static str, t: &Waffle) -> Div {
                 .whitespace_nowrap()
                 .child(command),
         )
-        .child(copy_button(
-            icon_label_button(SharedString::from(format!("copy-{command}")), Some(Icon::Copy), "Copy", None, Look::Outline, t),
-            command.to_owned(),
-        ))
+        .child(copying_button(format!("copy-{command}"), "Copy", Some(Icon::Copy), Look::Outline, command.to_owned(), t))
 }
 
 /// The height of a banner's line (a small button's height).

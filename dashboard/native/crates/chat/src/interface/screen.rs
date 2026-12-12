@@ -1911,6 +1911,8 @@ impl Render for ChatScreen {
             .on_action(cx.listener(|screen, _: &super::keys::AttachFiles, window, cx| screen.attach_files(window, cx)))
             .on_action(cx.listener(|screen, _: &super::keys::ChooseModel, window, cx| screen.open_models(window, cx)))
             .on_action(cx.listener(|screen, _: &super::keys::StopTurn, _, cx| screen.stop_turn(cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::transcript::PreviousTurn, _, cx| screen.step_turn(false, cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::transcript::NextTurn, _, cx| screen.step_turn(true, cx)))
             .on_action(cx.listener(|screen, _: &super::keys::side::ToggleSideChat, window, cx| screen.toggle_side_chat(window, cx)))
             .on_action(cx.listener(|screen, _: &super::keys::Dictate, window, cx| {
                 if let Some(composer) = screen.parts.as_ref().map(|parts| parts.composer.clone()) {
@@ -1956,13 +1958,6 @@ impl Render for ChatScreen {
                 if event.keystroke.key == "o" && event.keystroke.modifiers.secondary(cx) && screen.folder.is_none() {
                     screen.open_folder(window, cx);
                     cx.stop_propagation();
-                }
-                if screen.focus.is_focused(window) && !event.keystroke.modifiers.modified() {
-                    match event.keystroke.key.as_str() {
-                        "[" => screen.step_turn(false, cx),
-                        "]" => screen.step_turn(true, cx),
-                        _ => {}
-                    }
                 }
                 if event.keystroke.key == "escape" && screen.wt.removing.is_some() {
                     screen.cancel_remove(cx);
