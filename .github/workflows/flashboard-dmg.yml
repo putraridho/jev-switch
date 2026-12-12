@@ -44,7 +44,7 @@ jobs:
       - name: Install cargo-packager
         if: steps.packager.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}
-        run: cargo install cargo-packager --locked --version =0.11.8
+        run: cargo packager --version 2>/dev/null | grep -q '0\.11\.8' || cargo install cargo-packager --locked --force --version =0.11.8
       - name: Build the .dmg (a stub program, Finder lays out the window)
         run: |
           mkdir -p dashboard/native/target/dmgcheck
