@@ -82,7 +82,6 @@ async fn startup_removes_abandoned_checkouts_and_prunes() {
     std::fs::write(state.join("workers").join(format!("{old}.json")), record.to_string()).unwrap();
     let orphan = wt.base.join("w1f_2a_3-9");
     std::fs::create_dir_all(&orphan).unwrap();
-    // A Flashboard session's worktree shares the root: `<repo>/<branch>`, named by no record.
     let session = wt.base.join("jev-switch").join("feat-fade-in");
     std::fs::create_dir_all(&session).unwrap();
     std::fs::write(state.join("workers").join("garbage.json"), "{ not json").unwrap();

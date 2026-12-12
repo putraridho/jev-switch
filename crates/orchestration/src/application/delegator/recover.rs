@@ -39,8 +39,6 @@ impl Delegator {
                 }
             }
         }
-        // Only folders shaped like a worker's own checkout: the root is shared with Flashboard's
-        // session worktrees (`<repo>/<branch>`), which no worker record names.
         let unlisted = scan.dirs.iter().filter(|(p, _)| !known.contains(p) && p.file_name().and_then(|n| n.to_str()).is_some_and(is_worker_checkout));
         for (path, modified_ms) in unlisted {
             if now.saturating_sub(modified_ms.unwrap_or(now)) > ORPHAN_GRACE_MS {

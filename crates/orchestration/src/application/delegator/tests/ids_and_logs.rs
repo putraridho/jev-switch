@@ -19,8 +19,7 @@ fn the_run_tag_separates_processes_instants_and_instances_and_is_filename_safe()
     assert!(plain_id(&format!("w{}-{}", run_tag(u32::MAX, u128::MAX, u64::MAX), u64::MAX)));
     let usual = format!("w{}-{}", run_tag(4_194_304, 1_760_000_000_123_456_789, 3), 12);
     assert!(usual.len() <= 28, "{usual}");
-    // Recovery recognises its own checkouts by this shape, so every id must have it.
-    assert!(crate::domain::recovery::is_worker_checkout(&usual), "{usual}");
+    assert!(crate::domain::recovery::is_worker_checkout(&usual), "recovery knows its checkouts by this shape: {usual}");
     assert!(crate::domain::recovery::is_worker_checkout(&format!("w{}-{}", run_tag(u32::MAX, u128::MAX, u64::MAX), u64::MAX)));
 }
 
