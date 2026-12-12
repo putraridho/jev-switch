@@ -1,16 +1,22 @@
 // Flashboard's phone page: the agents waiting on you, answered from your phone. Everything
-// the computer sends is put on the page as text, never as markup.
+// the computer sends is put on the page as text, never as markup. The phone's token lives in
+// an HttpOnly cookie the computer sets when it pairs, so no script here can read it; this page
+// keeps only whether it is paired.
 "use strict";
 (() => {
-  const TOKEN = "flashboard-token";
+  const PAIRED = "flashboard-paired";
+  const OLD_TOKEN = "flashboard-token";
   const HOST = "flashboard-host";
   const RETRY_MS = 5000;
 
-  let token = localStorage.getItem(TOKEN);
+  // A phone paired before the cookie kept its token here: it is sent once, the computer moves
+  // it to the cookie, and it is wiped from here.
+  let oldToken = localStorage.getItem(OLD_TOKEN);
+  let paired = oldToken !== null || localStorage.getItem(PAIRED) === "1";
   let host = localStorage.getItem(HOST) || "your computer";
   let state = null;
   let generation = null;
-  let reach = token ? "connecting" : "unpaired";
+  let reach = paired ? "connecting" : "unpaired";
   let open = null;
   let result = null;
   let polling = false;
@@ -74,8 +80,10 @@
   }
 
   function forget(why) {
-    token = null;
-    localStorage.removeItem(TOKEN);
+    paired = false;
+    oldToken = null;
+    localStorage.removeItem(PAIRED);
+    localStorage.removeItem(OLD_TOKEN);
     state = null;
     generation = null;
     reach = why;
@@ -84,12 +92,13 @@
   // ---- talking to the computer
 
   async function poll() {
-    if (polling || !token) return;
+    if (polling || !paired) return;
     polling = true;
     clearTimeout(retry);
     try {
       const since = generation === null ? "" : `?since=${generation}`;
-      const response = await fetch(`/api/state${since}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+      const headers = oldToken ? { Authorization: `Bearer ${oldToken}` } : {};
+      const response = await fetch(`/api/state${since}`, { headers, credentials: "same-origin", cache: "no-store" });
       if (response.status === 401) {
         forget("removed");
         polling = false;
@@ -98,6 +107,11 @@
       }
       if (!response.ok) throw new Error(String(response.status));
       state = await response.json();
+      if (oldToken) {
+        oldToken = null;
+        localStorage.removeItem(OLD_TOKEN);
+        localStorage.setItem(PAIRED, "1");
+      }
       generation = state.generation;
       host = state.host;
       localStorage.setItem(HOST, host);
@@ -116,8 +130,8 @@
 
   async function post(path, body) {
     const headers = { "Content-Type": "application/json" };
-    if (token) headers.Authorization = `Bearer ${token}`;
-    return fetch(path, { method: "POST", headers, body: JSON.stringify(body), cache: "no-store" });
+    if (oldToken) headers.Authorization = `Bearer ${oldToken}`;
+    return fetch(path, { method: "POST", headers, body: JSON.stringify(body), credentials: "same-origin", cache: "no-store" });
   }
 
   async function pair(offer) {
@@ -127,9 +141,11 @@
     try {
       const response = await post("/api/pair", offer);
       const body = await response.json();
-      if (response.ok && body.token) {
-        token = body.token;
-        localStorage.setItem(TOKEN, token);
+      if (response.ok && body.paired) {
+        paired = true;
+        oldToken = null;
+        localStorage.removeItem(OLD_TOKEN);
+        localStorage.setItem(PAIRED, "1");
         reach = "connecting";
         history.replaceState(null, "", "/");
       } else {
@@ -375,7 +391,7 @@
     if (open !== null && !opened() && reach === "connected" && !busy) open = null;
     header();
     if (reach === "removed") return removedView();
-    if (!token) return pairView();
+    if (!paired) return pairView();
     if (reach === "lost") return lostView();
     if (result) return resultView();
     const w = opened();

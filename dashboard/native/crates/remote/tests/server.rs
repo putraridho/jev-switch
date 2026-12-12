@@ -53,12 +53,12 @@ async fn send(addr: std::net::SocketAddr, request: String) -> (u16, String, Stri
 }
 
 fn get(host: &str, path: &str, token: Option<&str>) -> String {
-    let auth = token.map(|t| format!("Authorization: Bearer {t}\r\n")).unwrap_or_default();
+    let auth = token.map(|t| format!("Cookie: flashboard={t}\r\n")).unwrap_or_default();
     format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n{auth}Connection: close\r\n\r\n")
 }
 
 fn post(host: &str, path: &str, token: Option<&str>, body: &str) -> String {
-    let auth = token.map(|t| format!("Authorization: Bearer {t}\r\n")).unwrap_or_default();
+    let auth = token.map(|t| format!("Cookie: flashboard={t}\r\n")).unwrap_or_default();
     format!(
         "POST {path} HTTP/1.1\r\nHost: {host}\r\nOrigin: http://{host}\r\nContent-Type: application/json\r\nUser-Agent: Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Safari/604.1\r\n{auth}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
@@ -81,9 +81,13 @@ async fn a_phone_pairs_reads_what_waits_and_answers_it() {
     assert_eq!(send(addr, get("evil.example:7311", "/", None)).await.0, 403);
 
     let code = access.offer().unwrap().code;
-    let (status, _, body) = send(addr, post(&host, "/api/pair", None, &format!(r#"{{"code":"{code}"}}"#))).await;
+    let (status, head, body) = send(addr, post(&host, "/api/pair", None, &format!(r#"{{"code":"{code}"}}"#))).await;
     assert_eq!(status, 200, "{body}");
-    let token = body.split('"').nth(3).unwrap().to_owned();
+    // The token comes only in an HttpOnly, SameSite=Strict cookie, never in the body.
+    assert_eq!(body, r#"{"paired":true}"#);
+    let cookie = head.lines().find_map(|line| line.strip_prefix("set-cookie: ")).expect("a cookie");
+    assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"), "{cookie}");
+    let token = cookie.strip_prefix("flashboard=").and_then(|rest| rest.split(';').next()).unwrap().to_owned();
     assert_eq!(access.phones()[0].name, "iPhone · Safari");
 
     let view = PhoneView::of(&[&waiting_agent()]);
@@ -91,6 +95,11 @@ async fn a_phone_pairs_reads_what_waits_and_answers_it() {
     feed.publish(view);
     let (status, _, body) = send(addr, get(&host, "/api/state", Some(&token))).await;
     assert_eq!(status, 200);
+    // A phone paired before the cookie still gets in with its Bearer token, and is given the cookie.
+    let bearer = format!("GET /api/state HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n");
+    let (status, head, _) = send(addr, bearer).await;
+    assert_eq!(status, 200);
+    assert!(head.contains(&format!("set-cookie: flashboard={token};")), "{head}");
     assert!(body.contains(r#""title":"Release latest main""#), "{body}");
     assert!(body.contains(r#""kind":"approval""#));
 

@@ -103,11 +103,12 @@ impl Pair {
     }
 }
 
-/// The pairing's answer: the phone's token.
+/// The pairing's answer (the token itself goes in the cookie).
 #[derive(Serialize)]
-pub struct Paired<'a> {
-    /// The token.
-    pub token: &'a str,
+pub struct Paired {
+    /// Always true: the phone is paired. Its token travels only in the cookie, never in a
+    /// body the page's script can read.
+    pub paired: bool,
 }
 
 /// `POST /api/answer`.

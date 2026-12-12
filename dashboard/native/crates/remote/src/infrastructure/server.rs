@@ -1,7 +1,9 @@
 //! The phone page's HTTP/1.1 server. It listens only on the addresses it is given, answers
 //! only requests addressed to one of them by name (`Host`), takes writes only as same-origin
-//! JSON `POST`s, and wants a paired phone's token in the `Authorization` header for everything
-//! but the page itself and pairing. Its accept loops sleep until a connection comes and stop
+//! JSON `POST`s, and wants a paired phone's token for everything but the page itself and
+//! pairing. The token lives in an `HttpOnly`, `SameSite=Strict` cookie set when the phone
+//! pairs, so no script on the page can read it; a phone paired before the cookie still sends
+//! it as `Authorization: Bearer …` once, and is handed the cookie in return. Its accept loops sleep until a connection comes and stop
 //! when the [`Serving`] handle is dropped.
 //!
 //! [`handle`] is the whole of its behaviour, over plain request and response values; the rest
@@ -27,6 +29,12 @@ use super::wire;
 use crate::application::access::{Access, Denied, PairRefused};
 use crate::application::ports::Desk;
 use crate::domain::answer::{resolve, Outcome, PhoneAnswer};
+
+/// The cookie that carries a paired phone's token.
+const COOKIE: &str = "flashboard";
+/// How long the phone's browser keeps the cookie: 400 days, the most browsers allow. Removing
+/// the phone in Settings ends it at once whatever the cookie says.
+const COOKIE_DAYS: u32 = 400;
 
 /// The longest a request for the state is held open waiting for a change.
 pub const LONG_POLL: Duration = Duration::from_secs(25);
@@ -81,8 +89,11 @@ pub struct Request {
     pub host: Option<String>,
     /// The `Origin` header.
     pub origin: Option<String>,
-    /// The token from `Authorization: Bearer …`.
-    pub bearer: Option<String>,
+    /// The token from the cookie, else from `Authorization: Bearer …` (a phone paired before
+    /// the cookie).
+    pub token: Option<String>,
+    /// The token came as a Bearer header, not in the cookie: the answer moves it to the cookie.
+    pub bearer: bool,
     /// The body is declared as JSON.
     pub json: bool,
     /// The `User-Agent` header.
@@ -100,11 +111,18 @@ pub struct Response {
     pub kind: &'static str,
     /// The body.
     pub body: Vec<u8>,
+    /// What to put in the phone's cookie: a token to keep, or `Some("")` to drop it.
+    pub cookie: Option<String>,
 }
 
 impl Response {
     fn json(status: u16, value: &impl Serialize) -> Self {
-        Self { status, kind: "application/json", body: serde_json::to_vec(value).unwrap_or_default() }
+        Self { status, kind: "application/json", body: serde_json::to_vec(value).unwrap_or_default(), cookie: None }
+    }
+
+    /// This response, setting the phone's cookie to `token` (empty: dropping it).
+    fn keeping(self, token: impl Into<String>) -> Self {
+        Self { cookie: Some(token.into()), ..self }
     }
 
     fn failed(status: u16, error: &'static str) -> Self {
@@ -116,7 +134,7 @@ impl Response {
     }
 
     fn bytes(kind: &'static str, body: &[u8]) -> Self {
-        Self { status: 200, kind, body: body.to_vec() }
+        Self { status: 200, kind, body: body.to_vec(), cookie: None }
     }
 }
 
@@ -150,7 +168,7 @@ fn pair(ctx: &Ctx, request: &Request) -> Response {
         return Response::failed(400, "bad_request");
     };
     match ctx.access.pair(&offer, &request.user_agent) {
-        Ok(token) => Response::json(200, &wire::Paired { token: &token }),
+        Ok(token) => Response::json(200, &wire::Paired { paired: true }).keeping(token),
         Err(PairRefused::Throttled) => Response::failed(429, "throttled"),
         Err(PairRefused::Wrong) => Response::failed(403, "wrong"),
         Err(PairRefused::Over) => Response::failed(403, "over"),
@@ -161,8 +179,31 @@ fn pair(ctx: &Ctx, request: &Request) -> Response {
 fn refused(denied: Denied) -> Response {
     match denied {
         Denied::Throttled => Response::failed(429, "throttled"),
-        Denied::Unknown => Response::failed(401, "removed"),
+        // A removed phone's cookie is of no more use: the browser drops it.
+        Denied::Unknown => Response::failed(401, "removed").keeping(""),
     }
+}
+
+/// `response` to a phone that sent its token as a Bearer header: the token moves to the cookie.
+fn moved_to_cookie(request: &Request, response: Response) -> Response {
+    match (&request.token, request.bearer, response.status) {
+        (Some(token), true, 200) => response.keeping(token.clone()),
+        _ => response,
+    }
+}
+
+/// The `Set-Cookie` value that keeps `token` (or drops the cookie when it is empty): only for
+/// this server's own requests (`SameSite=Strict`), out of reach of the page's script
+/// (`HttpOnly`). It can't be `Secure`: the page is served over plain HTTP on the tailnet or
+/// the local network.
+fn set_cookie(token: &str) -> String {
+    let age = if token.is_empty() { 0 } else { COOKIE_DAYS * 24 * 60 * 60 };
+    format!("{COOKIE}={token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict")
+}
+
+/// The phone's token in a `Cookie` header, if it has one.
+fn cookie_token(header: &str) -> Option<String> {
+    header.split(';').find_map(|pair| pair.trim().strip_prefix(COOKIE)?.strip_prefix('=')).filter(|token| !token.is_empty()).map(str::to_owned)
 }
 
 fn since(query: &str) -> Option<u64> {
@@ -170,7 +211,7 @@ fn since(query: &str) -> Option<u64> {
 }
 
 async fn state(ctx: &Ctx, request: &Request) -> Response {
-    let token = request.bearer.as_deref().unwrap_or_default();
+    let token = request.token.as_deref().unwrap_or_default();
     if let Err(denied) = ctx.access.phone(token) {
         return refused(denied);
     }
@@ -181,11 +222,11 @@ async fn state(ctx: &Ctx, request: &Request) -> Response {
         }
     }
     let (generation, view) = ctx.desk.look();
-    Response::json(200, &wire::State::of(&ctx.host_name, generation, &view))
+    moved_to_cookie(request, Response::json(200, &wire::State::of(&ctx.host_name, generation, &view)))
 }
 
 async fn answer(ctx: &Ctx, request: &Request) -> Response {
-    let phone = match ctx.access.phone(request.bearer.as_deref().unwrap_or_default()) {
+    let phone = match ctx.access.phone(request.token.as_deref().unwrap_or_default()) {
         Ok(phone) => phone,
         Err(denied) => return refused(denied),
     };
@@ -273,11 +314,17 @@ async fn respond(ctx: &Ctx, request: hyper::Request<Body>) -> hyper::Response<Fu
         query: request.uri().query().unwrap_or_default().to_owned(),
         host: header(&request, header::HOST),
         origin: header(&request, header::ORIGIN),
-        bearer: header(&request, header::AUTHORIZATION).and_then(|value| value.strip_prefix("Bearer ").map(str::to_owned)),
+        token: None,
+        bearer: false,
         json: header(&request, header::CONTENT_TYPE).is_some_and(|kind| kind.split(';').next().is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json"))),
         user_agent: header(&request, header::USER_AGENT).unwrap_or_default(),
         body: Vec::new(),
     };
+    let bearer = header(&request, header::AUTHORIZATION).and_then(|value| value.strip_prefix("Bearer ").map(str::to_owned));
+    match header(&request, header::COOKIE).as_deref().and_then(cookie_token) {
+        Some(token) => plain.token = Some(token),
+        None => (plain.token, plain.bearer) = (bearer.clone(), bearer.is_some()),
+    }
     let deadline = if plain.path == "/api/state" { LONG_POLL + DEADLINE } else { DEADLINE };
     let answered = tokio::time::timeout(deadline, async {
         match tokio::time::timeout(BODY_TIMEOUT, Limited::new(request.into_body(), BODY_MAX).collect()).await {
@@ -290,11 +337,14 @@ async fn respond(ctx: &Ctx, request: hyper::Request<Body>) -> hyper::Response<Fu
         }
     })
     .await;
-    let response = answered.unwrap_or_else(|_| Response::failed(503, "too_slow"));
-    let mut out = hyper::Response::new(Full::new(Bytes::from(response.body)));
-    *out.status_mut() = hyper::StatusCode::from_u16(response.status).unwrap_or(hyper::StatusCode::INTERNAL_SERVER_ERROR);
+    let Response { status, kind, body, cookie } = answered.unwrap_or_else(|_| Response::failed(503, "too_slow"));
+    let mut out = hyper::Response::new(Full::new(Bytes::from(body)));
+    *out.status_mut() = hyper::StatusCode::from_u16(status).unwrap_or(hyper::StatusCode::INTERNAL_SERVER_ERROR);
     let headers = out.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(response.kind));
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
+    if let Some(value) = cookie.as_deref().map(set_cookie).and_then(|value| HeaderValue::from_str(&value).ok()) {
+        headers.insert(header::SET_COOKIE, value);
+    }
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
@@ -323,7 +373,7 @@ mod tests {
     }
 
     fn get(path: &str, token: Option<&str>) -> Request {
-        Request { method: Some(Method::Get), path: path.into(), host: Some(HOST.into()), bearer: token.map(str::to_owned), ..Request::default() }
+        Request { method: Some(Method::Get), path: path.into(), host: Some(HOST.into()), token: token.map(str::to_owned), ..Request::default() }
     }
 
     fn post(path: &str, token: Option<&str>, body: &str) -> Request {
@@ -338,8 +388,30 @@ mod tests {
         let shown = ctx.access.offer().unwrap();
         let response = handle(ctx, post("/api/pair", None, &format!(r#"{{"secret":"{}"}}"#, shown.secret))).await;
         assert_eq!(response.status, 200, "{}", body(&response));
-        let token: String = body(&response).split('"').nth(3).unwrap().to_owned();
-        token
+        // The token goes only to the cookie; the page's script never sees it.
+        assert_eq!(body(&response), r#"{"paired":true}"#);
+        response.cookie.expect("the cookie")
+    }
+
+    #[tokio::test]
+    async fn the_token_lives_in_a_cookie_the_page_cannot_read() {
+        let cookie = set_cookie("abc");
+        assert!(cookie.starts_with("flashboard=abc;") && cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict") && cookie.contains("Path=/"), "{cookie}");
+        assert!(set_cookie("").contains("Max-Age=0"));
+        assert_eq!(cookie_token("theme=dark; flashboard=abc"), Some("abc".into()));
+        assert_eq!(cookie_token("flashboardx=abc"), None);
+        assert_eq!(cookie_token("flashboard="), None);
+    }
+
+    #[tokio::test]
+    async fn a_phone_paired_before_the_cookie_moves_its_token_there() {
+        let (ctx, _feed) = ctx();
+        let token = paired(&ctx).await;
+        let old = Request { bearer: true, ..get("/api/state", Some(&token)) };
+        assert_eq!(handle(&ctx, old).await.cookie.as_deref(), Some(token.as_str()));
+        assert_eq!(handle(&ctx, get("/api/state", Some(&token))).await.cookie, None);
+        // A removed phone's cookie is dropped.
+        assert_eq!(handle(&ctx, get("/api/state", Some("guess"))).await.cookie.as_deref(), Some(""));
     }
 
     #[tokio::test]
