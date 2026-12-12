@@ -114,7 +114,10 @@ jobs:
           - { os: ubuntu-24.04, platform: linux-x86_64, target: x86_64-unknown-linux-gnu }
           - { os: ubuntu-24.04-arm, platform: linux-aarch64, target: aarch64-unknown-linux-gnu }
           - { os: macos-15-intel, platform: macos-x86_64, target: x86_64-apple-darwin }
-          - { os: macos-latest, platform: macos-aarch64, target: aarch64-apple-darwin }
+          # Apple Silicon is cross-compiled on the Intel runner: macos-latest (Apple Silicon) often
+          # waits 5 to 15 minutes for a runner, or is never given one, while the Intel runner starts
+          # at once. GitHub retires its Intel macOS runners with the macOS 15 image in fall 2027.
+          - { os: macos-15-intel, platform: macos-aarch64, target: aarch64-apple-darwin }
           - { os: windows-latest, platform: windows-x86_64, target: x86_64-pc-windows-msvc }
           - { os: windows-latest, platform: windows-i686, target: i686-pc-windows-msvc }
     steps:
@@ -135,6 +138,15 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           scripts/check-glibc.sh target/"$TARGET"/release/{code,ask,chat,gateway,delegate_mcp}
+      - name: The macOS programs are built for their platform
+        if: runner.os == 'macOS'
+        run: |
+          case "$TARGET" in aarch64-*) want=arm64 ;; *) want=x86_64 ;; esac
+          for b in code ask chat gateway delegate_mcp; do
+            got="$(lipo -archs "target/$TARGET/release/$b")"
+            echo "$b: $got"
+            [ "$got" = "$want" ] || { echo "::error::$b is $got, not $want"; exit 1; }
+          done
       - name: Sign the macOS programs
         if: runner.os == 'macOS' && env.HAVE_APPLE_CERT == 'true'
         env:
