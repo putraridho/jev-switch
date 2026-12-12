@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- **A session whose folder was deleted now says so.** When a session's worktree was removed outside Flashboard (for example with `git worktree remove` in a terminal), every message failed with "failed to run `claude` (is it installed?)" for each provider in turn. Sending now stops at once with "This session's folder was moved or deleted", keeps your message, and Change under Working in carries the conversation on in the folder you pick.
+- **Antigravity's Claude and GPT limit no longer reads as all of Antigravity.** Antigravity counts its Gemini models and its Claude/GPT models apart. When only the Claude/GPT side is full, the banner now says Auto still sends turns to its Gemini models, and the rail shows the Gemini room, instead of calling Antigravity at its limit while turns still went to it.
+
 ## 1.0.5
 
 ### Fixed

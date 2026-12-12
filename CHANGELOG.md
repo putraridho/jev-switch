@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **A deleted working folder is named as the cause.** When the folder a session works in no longer exists, each provider's failure now says "the working folder … no longer exists" instead of asking whether the CLI is installed.
+
 ## 1.50.0
 
 GPT-6.3 Astra, Codex persistent mode, and rankings on Terminal-Bench 4.1.

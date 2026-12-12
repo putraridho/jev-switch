@@ -163,7 +163,7 @@ fn each_antigravity_window_names_the_models_it_counts() {
         .iter()
         .filter_map(|m| match m {
             Meter::Window(WindowReading { kind, .. }) => Some(window_models(kind)),
-            _ => None,
+            Meter::Balance(_) => None,
         })
         .collect();
     assert_eq!(models, [Some("Gemini"), Some("Claude and GPT")]);

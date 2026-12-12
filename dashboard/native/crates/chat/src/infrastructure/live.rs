@@ -186,6 +186,11 @@ impl Sender for LiveChat {
     fn send(&self, session: SessionId, draft: Draft) -> SendAnswer {
         let service = self.service.clone();
         let workspace = self.now().folder.to_string();
+        // Its folder gone (a worktree removed outside the app), every provider would fail to
+        // start there: say so instead, and keep the message.
+        if !Path::new(&workspace).is_dir() {
+            return Box::pin(std::future::ready(Err(SendError::FolderGone)));
+        }
         // The first send of a new session in a git folder makes its worktree first.
         let start = self.worktree.before_send(&draft.text);
         let sent = self.runtime.spawn(async move {
@@ -413,11 +418,14 @@ impl WorkingFolder for LiveChat {
         Arc::new(DiskFolders)
     }
 
-    /// A new conversation starts in `path`; a turn still running carries on behind it.
+    /// A new conversation starts in `path`; a turn still running carries on behind it. When
+    /// the session's own folder is gone, the conversation carries on in `path` instead.
     fn change(&self, path: PathBuf) {
         let service = self.service.clone();
+        let gone = !self.path().is_dir();
         self.runtime.spawn(async move {
-            let _ = service.set_workspace(path.to_string_lossy().into_owned()).await;
+            let path = path.to_string_lossy().into_owned();
+            let _ = if gone { service.carry_on_in(path).await } else { service.set_workspace(path).await };
         });
     }
 }

@@ -697,6 +697,11 @@ impl ChatServiceHandle {
         let chat = self.front_chat();
         {
             let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
+            // Its folder gone (moved, or a worktree removed outside the app), no provider could
+            // start in it: refuse rather than fail every one of them. `carry_on_in` moves it on.
+            if !Path::new(&st.workspace).is_dir() {
+                return Err(CommandError::InvalidArgument);
+            }
             if st.busy {
                 // Sent while a turn runs: it runs after that turn, in order (as in jev-code).
                 if st.queued.len() >= QUEUE_MAX {
@@ -1462,6 +1467,25 @@ mod tests {
             let st = handle.carry_on_in(to.path().to_string_lossy().into_owned()).await.unwrap();
             assert_eq!(PathBuf::from(&st.workspace), to.path().canonicalize().unwrap());
             assert!(st.messages.is_empty() && st.gone_folder.is_none() && st.session_path.is_none());
+        });
+    }
+
+    #[test]
+    fn a_send_in_a_folder_that_is_gone_is_refused_until_the_session_carries_on_elsewhere() {
+        isolate_state();
+        let (work, to) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let folder = work.path().join("worktree");
+        std::fs::create_dir(&folder).unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let handle = start_in(&folder, &rt);
+        // Removed outside the app, as `git worktree remove` in a terminal would.
+        std::fs::remove_dir(&folder).unwrap();
+        rt.block_on(async {
+            assert!(matches!(handle.send_prompt("yo".into(), Vec::new()).await, Err(CommandError::InvalidArgument)));
+            let st = handle.state();
+            assert!(!st.busy && st.messages.is_empty(), "no turn ran");
+            let st = handle.carry_on_in(to.path().to_string_lossy().into_owned()).await.unwrap();
+            assert_eq!(PathBuf::from(&st.workspace), to.path().canonicalize().unwrap());
         });
     }
 
