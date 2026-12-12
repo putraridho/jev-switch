@@ -24,9 +24,13 @@ fn hard_debug_continuation_upgrades_gemini_before_provider_stickiness() {
     assert_eq!(fixture.run(&mut on("gemini-3.8-flash"), Some(&boundary), NEW_TASK_WORDS).unwrap().spec.id, "gemini-4-neon");
     let confident = Signals { continues_p: 0.0, ..signals.clone() };
     fixture.now_ms = 400_000;
-    assert_eq!(fixture.run(&mut on("gemini-3.8-flash"), Some(&confident), NEW_TASK_WORDS).unwrap().spec.id, "gpt-6.2-sol");
+    assert_eq!(
+        fixture.run(&mut on("gemini-3.8-flash"), Some(&confident), NEW_TASK_WORDS).unwrap().spec.id,
+        "gemini-4-neon",
+        "Neon's Terminal-Bench 4.1 64% is 6 points ahead of GPT-6.2 Sol's 58%, outside the tie band"
+    );
     let correction = Signals { correction_p: Some(0.99), ..signals };
-    assert_eq!(fixture.run(&mut on("gemini-3.8-flash"), Some(&correction), 3).unwrap().spec.id, "gpt-6.2-sol");
+    assert_eq!(fixture.run(&mut on("gemini-3.8-flash"), Some(&correction), 3).unwrap().spec.id, "gemini-4-neon");
     let security = Signals { security_keywords: Security::Strong, task_confidence: 0.4, continues_p: 0.99, ..sig(TaskType::Feature) };
     assert_eq!(fixture.run(&mut on("gemini-3.8-flash"), Some(&security), 3).unwrap().spec.id, "gpt-6.1-sol");
     fixture.pin = Pin::Model(Gemini, "gemini-3.8-flash".into());
