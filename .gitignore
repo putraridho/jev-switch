@@ -1,10 +1,23 @@
 target/
 *.bak
 __pycache__/
+*.whl
 .claude/
+.DS_Store
+.jev-router.env
 
 # Flashboard (dashboard/): fuzzing output.
 dashboard/fuzz/target/
 dashboard/fuzz/corpus/
 dashboard/fuzz/artifacts/
 *.profraw
+
+# Left behind in old checkouts by the Svelte/Tauri Flashboard, which is gone.
+node_modules/
+dashboard/dist/
+dashboard/dist-gallery/
+dashboard/test-results/
+dashboard/playwright-report/
+dashboard/coverage/
+dashboard/src/
+dashboard/src-tauri/
