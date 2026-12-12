@@ -38,7 +38,9 @@ use Billing::{Credits, PerToken, Subscription};
 use ProviderId::{Claude, Codex, DeepSeek, Gemini, Grok};
 use Tier::{Everyday, Light, Top};
 
-/// Facts verified against the provider CLIs, caches and API endpoints on 2026-12-01.
+/// Facts verified against the provider CLIs, caches and API endpoints on 2026-12-01; GPT-6.3
+/// Astra (launched 2026-12-11, `codex --model gpt-6.3-astra`) keeps GPT-6.2 Astra's 272K, the
+/// input size past which OpenAI bills a whole request at the higher rate.
 /// Ids are unique across providers. The older Claude models (Fable 5.1 down to Haiku 4.5, from
 /// Anthropic's model list on 2026-12-04), GPT-6 Sol and the GPT-5.6 line are superseded: they
 /// come after the current ones, can be picked with `/model` and are a last fallback, never the
@@ -62,6 +64,7 @@ static MODELS: &[ModelSpec] = &[
     superseded(spec(Claude, "claude-sonnet-5", Everyday, Subscription, M, false)),
     superseded(spec(Claude, "claude-sonnet-4-6", Everyday, Subscription, M, false)),
     superseded(spec(Claude, "claude-haiku-4-5", Light, Subscription, 200 * K, false)),
+    spec(Codex, "gpt-6.3-astra", Top, Subscription, 272 * K, true),
     spec(Codex, "gpt-6.2-astra", Top, Subscription, 272 * K, true),
     spec(Codex, "gpt-6.2-sol", Top, Subscription, 500 * K, false),
     spec(Codex, "gpt-6.1-sol", Top, Subscription, 500 * K, false),

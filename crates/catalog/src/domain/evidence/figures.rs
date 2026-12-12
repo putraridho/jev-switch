@@ -1,6 +1,9 @@
 //! The measured figures: one row per model, benchmark and source. Every number is copied from
 //! the cited page; `setting` says how it was run (effort, harness) when the source says so.
 //! When sources disagree, every figure is kept and the ranking rule picks one (see `rank`).
+//! Terminal-Bench is read from Vals AI's 4.1 board; the 4.0 rows stay for the models 4.1 has
+//! not reached (GPT-6 Astra, GPT-6 Luna, Gemini 4 Argon, Gemini 3.8 Flash, the Groks, and
+//! DeepSeek V4 Pro, whose 4.1 row is named only "DeepSeek V4"), and the newest run counts.
 
 use super::benchmark::Benchmark::{self, *};
 use super::families::*;
@@ -17,9 +20,9 @@ pub struct Figure {
 }
 
 impl Figure {
-    /// `Terminal-Bench 4.0 65% (Vals AI, Dec 2026)`.
+    /// `Terminal-Bench 4.1 66% (Vals AI, Dec 2026)`.
     pub fn shown(&self) -> String {
-        format!("{} ({})", self.benchmark.shown(self.value), self.source.credit())
+        format!("{} ({})", self.benchmark.shown(self.value, self.source.edition), self.source.credit())
     }
 }
 
@@ -33,6 +36,7 @@ pub static FIGURES: &[Figure] = &[
     fig(OPUS_5_5, CodingAgentIndex, 58.2, &AA_CODING_AGENTS, "max, Claude Code"),
     fig(SONNET_5_5, CodingAgentIndex, 56.3, &AA_CODING_AGENTS, "max, Claude Code"),
     fig(CARBON, CodingAgentIndex, 55.5, &AA_CODING_AGENTS, "high, Antigravity CLI"),
+    fig(GPT_6_3_ASTRA, CodingAgentIndex, 55.0, &AA_GPT_6_3, "Codex"),
     fig(GPT_6_2_ASTRA, CodingAgentIndex, 53.5, &AA_CODING_AGENTS, "max, Codex"),
     fig(GPT_6_ASTRA, CodingAgentIndex, 53.1, &AA_CODING_AGENTS, "max, Codex"),
     fig(HYDROGEN, CodingAgentIndex, 52.3, &AA_CODING_AGENTS, "xhigh, Antigravity CLI"),
@@ -44,27 +48,40 @@ pub static FIGURES: &[Figure] = &[
     fig(DEEPSEEK_FLASH, CodingAgentIndex, 36.8, &AA_CODING_AGENTS, "max, DeepSeek Harness"),
     fig(HAIKU_5_5, CodingAgentIndex, 29.6, &AA_CODING_AGENTS, "max, Claude Code"),
     fig(GPT_6_LUNA, CodingAgentIndex, 25.9, &AA_CODING_AGENTS, "max, Codex"),
-    fig(FABLE_5_2, TerminalBench, 65.15, &VALS_TERMINAL_BENCH, ""),
-    fig(OPUS_5_5, TerminalBench, 65.15, &VALS_TERMINAL_BENCH, ""),
+    fig(GPT_6_3_ASTRA, TerminalBench, 71.72, &VALS_GPT_6_3_ASTRA, "max"),
+    fig(FABLE_5_2, TerminalBench, 66.16, &VALS_TERMINAL_BENCH, ""),
+    fig(GPT_6_2_ASTRA, TerminalBench, 65.66, &VALS_TERMINAL_BENCH, ""),
+    fig(CARBON, TerminalBench, 64.14, &VALS_TERMINAL_BENCH, ""),
+    fig(NEON, TerminalBench, 63.64, &VALS_TERMINAL_BENCH, ""),
+    fig(SONNET_5_5, TerminalBench, 63.64, &VALS_TERMINAL_BENCH, ""),
+    fig(OPUS_5_5, TerminalBench, 62.12, &VALS_TERMINAL_BENCH, ""),
+    fig(GPT_6_2_SOL, TerminalBench, 58.08, &VALS_TERMINAL_BENCH, ""),
+    fig(GPT_6_1_SOL, TerminalBench, 55.56, &VALS_TERMINAL_BENCH, ""),
+    fig(HYDROGEN, TerminalBench, 53.53, &VALS_TERMINAL_BENCH, ""),
+    fig(GPT_6_1_TERRA, TerminalBench, 51.01, &VALS_TERMINAL_BENCH, ""),
+    fig(HAIKU_5_5, TerminalBench, 35.86, &VALS_TERMINAL_BENCH, ""),
+    fig(DEEPSEEK_FLASH, TerminalBench, 30.30, &VALS_TERMINAL_BENCH, "DeepSeek V4.1 Flash 1017 row"),
+    fig(FABLE_5_2, TerminalBench, 65.15, &VALS_TERMINAL_BENCH_4_0, ""),
+    fig(OPUS_5_5, TerminalBench, 65.15, &VALS_TERMINAL_BENCH_4_0, ""),
     fig(OPUS_5_5, TerminalBench, 66.4, &ANTHROPIC_OPUS_NEWS, "xhigh"),
-    fig(SONNET_5_5, TerminalBench, 64.14, &VALS_TERMINAL_BENCH, ""),
-    fig(GPT_6_2_ASTRA, TerminalBench, 63.13, &VALS_TERMINAL_BENCH, ""),
-    fig(CARBON, TerminalBench, 63.13, &VALS_TERMINAL_BENCH, ""),
-    fig(NEON, TerminalBench, 61.62, &VALS_TERMINAL_BENCH, ""),
-    fig(GPT_6_2_SOL, TerminalBench, 60.61, &VALS_TERMINAL_BENCH, ""),
-    fig(GPT_6_ASTRA, TerminalBench, 59.60, &VALS_TERMINAL_BENCH, ""),
-    fig(ARGON, TerminalBench, 57.58, &VALS_TERMINAL_BENCH, ""),
-    fig(GPT_6_1_SOL, TerminalBench, 55.05, &VALS_TERMINAL_BENCH, ""),
-    fig(HYDROGEN, TerminalBench, 54.04, &VALS_TERMINAL_BENCH, ""),
-    fig(GPT_6_1_TERRA, TerminalBench, 49.49, &VALS_TERMINAL_BENCH, ""),
-    fig(HAIKU_5_5, TerminalBench, 36.36, &VALS_TERMINAL_BENCH, ""),
-    fig(GROK_4_7, TerminalBench, 28.79, &VALS_TERMINAL_BENCH, ""),
-    fig(FLASH_3_8, TerminalBench, 19.70, &VALS_TERMINAL_BENCH, ""),
-    fig(DEEPSEEK_FLASH, TerminalBench, 19.70, &VALS_TERMINAL_BENCH, ""),
-    fig(GROK_4_6, TerminalBench, 17.17, &VALS_TERMINAL_BENCH, ""),
-    fig(DEEPSEEK_PRO, TerminalBench, 14.14, &VALS_TERMINAL_BENCH, "DeepSeek V4 Pro 0813 row"),
-    fig(GPT_6_LUNA, TerminalBench, 13.64, &VALS_TERMINAL_BENCH, ""),
-    fig(GROK_4_5, TerminalBench, 8.59, &VALS_TERMINAL_BENCH, ""),
+    fig(SONNET_5_5, TerminalBench, 64.14, &VALS_TERMINAL_BENCH_4_0, ""),
+    fig(GPT_6_2_ASTRA, TerminalBench, 63.13, &VALS_TERMINAL_BENCH_4_0, ""),
+    fig(CARBON, TerminalBench, 63.13, &VALS_TERMINAL_BENCH_4_0, ""),
+    fig(NEON, TerminalBench, 61.62, &VALS_TERMINAL_BENCH_4_0, ""),
+    fig(GPT_6_2_SOL, TerminalBench, 60.61, &VALS_TERMINAL_BENCH_4_0, ""),
+    fig(GPT_6_ASTRA, TerminalBench, 59.60, &VALS_TERMINAL_BENCH_4_0, ""),
+    fig(ARGON, TerminalBench, 57.58, &VALS_TERMINAL_BENCH_4_0, ""),
+    fig(GPT_6_1_SOL, TerminalBench, 55.05, &VALS_TERMINAL_BENCH_4_0, ""),
+    fig(HYDROGEN, TerminalBench, 54.04, &VALS_TERMINAL_BENCH_4_0, ""),
+    fig(GPT_6_1_TERRA, TerminalBench, 49.49, &VALS_TERMINAL_BENCH_4_0, ""),
+    fig(HAIKU_5_5, TerminalBench, 36.36, &VALS_TERMINAL_BENCH_4_0, ""),
+    fig(GROK_4_7, TerminalBench, 28.79, &VALS_TERMINAL_BENCH_4_0, ""),
+    fig(FLASH_3_8, TerminalBench, 19.70, &VALS_TERMINAL_BENCH_4_0, ""),
+    fig(DEEPSEEK_FLASH, TerminalBench, 19.70, &VALS_TERMINAL_BENCH_4_0, ""),
+    fig(GROK_4_6, TerminalBench, 17.17, &VALS_TERMINAL_BENCH_4_0, ""),
+    fig(DEEPSEEK_PRO, TerminalBench, 14.14, &VALS_TERMINAL_BENCH_4_0, "DeepSeek V4 Pro 0813 row"),
+    fig(GPT_6_LUNA, TerminalBench, 13.64, &VALS_TERMINAL_BENCH_4_0, ""),
+    fig(GROK_4_5, TerminalBench, 8.59, &VALS_TERMINAL_BENCH_4_0, ""),
     fig(FABLE_5_2, FrontierSwe, 69.9, &ANTHROPIC_FABLE, ""),
     fig(GPT_6_ASTRA, FrontierSwe, 65.5, &GOOGLE_CARBON_CARD, ""),
     fig(OPUS_5_5, FrontierSwe, 62.3, &GOOGLE_CARBON_CARD, ""),
@@ -90,6 +107,7 @@ pub static FIGURES: &[Figure] = &[
     fig(FLASH_3_8, TextArena, 1498.0, &ARENA_TEXT, "high"),
     fig(DEEPSEEK_PRO, TextArena, 1458.0, &ARENA_TEXT, ""),
     fig(FABLE_5_2, IntelligenceIndex, 65.0, &AA_LEADERBOARD, "max"),
+    fig(GPT_6_3_ASTRA, IntelligenceIndex, 64.0, &AA_GPT_6_3, "max"),
     fig(GPT_6_2_ASTRA, IntelligenceIndex, 62.0, &AA_LEADERBOARD, "max"),
     fig(NEON, IntelligenceIndex, 62.0, &AA_LEADERBOARD, "xhigh"),
     fig(CARBON, IntelligenceIndex, 60.0, &AA_LEADERBOARD, "high"),
@@ -116,6 +134,7 @@ pub static FIGURES: &[Figure] = &[
     fig(GPT_6_1_SOL, Hallucination, 54.0, &AA_ARGON, "max"),
     fig(GPT_6_2_SOL, Hallucination, 55.0, &AA_GPT_6_2, "max"),
     fig(GPT_6_2_ASTRA, Hallucination, 59.0, &AA_GPT_6_2, "max"),
+    fig(GPT_6_3_ASTRA, Hallucination, 64.0, &AA_GPT_6_3, ""),
     fig(ARGON, CyberBench, 77.86, &VALS_CYBER, ""),
     fig(GPT_6_LUNA, CyberBench, 76.25, &VALS_CYBER, ""),
     fig(HAIKU_5_5, CyberBench, 75.48, &VALS_CYBER, ""),
@@ -143,6 +162,7 @@ pub static FIGURES: &[Figure] = &[
     fig(NEON, VideoInput, 1.0, &AA_NEON, "text, image, video and speech in"),
     fig(CARBON, VideoInput, 1.0, &GOOGLE_VIDEO_DOCS, ""),
     fig(ARGON, VideoInput, 1.0, &GOOGLE_VIDEO_DOCS, ""),
+    fig(GPT_6_3_ASTRA, VideoInput, 1.0, &AA_GPT_6_3_MODEL, "text, image, video and speech in"),
     fig(HYDROGEN, VideoInput, 1.0, &GOOGLE_VIDEO_DOCS, ""),
     fig(FLASH_3_8, VideoInput, 1.0, &GOOGLE_VIDEO_DOCS, ""),
     fig(OPUS_5_5, VideoInput, 0.0, &ANTHROPIC_OPUS_DOCS, "text and images in"),

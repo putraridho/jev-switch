@@ -6,7 +6,9 @@ use super::*;
 #[test]
 fn an_independent_figure_counts_over_a_vendors_and_the_newest_over_an_older_one() {
     let opus = counted(families_name("claude-opus-5-5"), Benchmark::TerminalBench).unwrap();
-    assert_eq!((opus.value, opus.source.origin), (65.15, Origin::Independent), "Vals' run, not Anthropic's 66.4%");
+    assert_eq!((opus.value, opus.source.origin), (62.12, Origin::Independent), "Vals' 4.1 run, not its 4.0 65.15% or Anthropic's 66.4%");
+    let argon = counted(families_name("gemini-4-argon"), Benchmark::TerminalBench).unwrap();
+    assert_eq!((argon.value, argon.source.edition), (57.58, Some("4.0")), "no 4.1 run yet, so the 4.0 one stands in");
     let carbon = counted(families_name("gemini-4-carbon"), Benchmark::Hallucination).unwrap();
     assert_eq!(carbon.value, 4.0, "December's figure, not October's 11%");
 }
@@ -19,14 +21,14 @@ fn families_name(id: &str) -> &'static str {
 fn a_vendor_figure_is_used_only_when_no_independent_one_exists_and_is_discounted() {
     let fable = counted(families_name("claude-fable-5-2"), Benchmark::FrontierSwe).unwrap();
     assert_eq!(fable.source.origin, Origin::Vendor);
-    let expected = 0.7 * 100.0 + 0.3 * 100.0 * VENDOR_DISCOUNT;
+    let expected = 0.7 * Benchmark::TerminalBench.normalized(66.16, 71.72) + 0.3 * 100.0 * VENDOR_DISCOUNT;
     assert!(close(score("claude-fable-5-2", Basis::Task(TaskType::HardDebug)), expected));
 }
 
 #[test]
 fn a_benchmark_without_a_figure_counts_as_zero_so_missing_evidence_never_helps() {
     let neon = score("gemini-4-neon", Basis::Task(TaskType::Security));
-    let tb = Benchmark::TerminalBench.normalized(61.62, 65.15);
+    let tb = Benchmark::TerminalBench.normalized(63.64, 71.72);
     assert!(close(neon, 0.35 * 100.0 + 0.35 * tb), "{neon}: Neon has no CyberBench figure");
     assert!(neon < score("claude-opus-5-5", Basis::Task(TaskType::Security)));
 }
@@ -50,9 +52,9 @@ fn models_within_the_tie_band_go_cheapest_per_task_first() {
 #[test]
 fn outside_the_tie_band_the_higher_score_wins_whatever_it_costs() {
     let security = Basis::Task(TaskType::Security);
-    assert!(score("claude-opus-5-5", security) - score("gemini-4-argon", security) > predictors(security).tie_band);
-    let ranked = rank(&[spec("gemini-4-argon"), spec("claude-opus-5-5")], security, Unmeasured::ByTier);
-    assert_eq!(ids(&ranked), ["claude-opus-5-5", "gemini-4-argon"]);
+    assert!(score("claude-opus-5-5", security) - score("gpt-6.1-sol", security) > predictors(security).tie_band);
+    let ranked = rank(&[spec("gpt-6.1-sol"), spec("claude-opus-5-5")], security, Unmeasured::ByTier);
+    assert_eq!(ids(&ranked), ["claude-opus-5-5", "gpt-6.1-sol"], "GPT-6.1 Sol costs $1.27 a task, Opus $10.04");
 }
 
 #[test]
@@ -100,4 +102,31 @@ fn quick_questions_and_simple_edits_may_use_light_models_and_frontier_work_only_
         assert!(default_chain(t, true).iter().all(|s| s.tier == Tier::Top), "{t}");
     }
     assert!(default_chain(TaskType::Security, true).iter().all(|s| s.provider != Grok), "the security rule still holds");
+}
+
+#[test]
+fn gpt_6_3_astra_leads_terminal_bench_and_outranks_6_2_astra_everywhere_both_are_measured() {
+    let tb = counted(families_name("gpt-6.3-astra"), Benchmark::TerminalBench).unwrap();
+    assert_eq!((tb.value, tb.source.edition), (71.72, Some("4.1")));
+    assert_eq!(best_terminal_bench(), 71.72, "the best Terminal-Bench figure in the table");
+    for task in [TaskType::Feature, TaskType::HardDebug, TaskType::Security, TaskType::Review, TaskType::Unclear] {
+        let b = Basis::Task(task);
+        assert!(score("gpt-6.3-astra", b) > score("gpt-6.2-astra", b), "{task}");
+    }
+    let routed: Vec<_> = models().iter().filter(|m| m.routed).collect();
+    let video = rank(&routed, Basis::Situation(Situation::Video), Unmeasured::ByTier);
+    let first_codex = video.iter().find(|s| s.provider == Codex).unwrap();
+    assert_eq!(first_codex.id, "gpt-6.3-astra", "the only Codex model with native video input");
+}
+
+fn best_terminal_bench() -> f64 {
+    FAMILIES.iter().filter_map(|f| counted(f.name, Benchmark::TerminalBench)).map(|f| f.value).fold(0.0, f64::max)
+}
+
+#[test]
+fn the_route_line_names_the_terminal_bench_version_that_counted() {
+    let opus = counted(families_name("claude-opus-5-5"), Benchmark::TerminalBench).unwrap();
+    assert_eq!(opus.shown(), "Terminal-Bench 4.1 62% (Vals AI, Dec 2026)");
+    let luna = counted(families_name("gpt-6-luna"), Benchmark::TerminalBench).unwrap();
+    assert_eq!(luna.shown(), "Terminal-Bench 4.0 14% (Vals AI, Dec 2026)");
 }

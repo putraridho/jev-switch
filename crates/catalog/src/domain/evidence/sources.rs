@@ -5,7 +5,7 @@ use super::source::Origin::{Independent, Vendor};
 use super::source::{Day, Source};
 
 const fn source(evaluator: &'static str, url: &'static str, date: Day, origin: super::source::Origin) -> Source {
-    Source { evaluator, url, date, origin }
+    Source { evaluator, url, date, origin, edition: None }
 }
 
 /// The Intelligence Index v5 leaderboard with cost per index task (read 2026-12-07; the page
@@ -40,6 +40,18 @@ pub static AA_GPT_6_2: Source = source(
     Day::new(2026, 11, 17),
     Independent,
 );
+/// GPT-6.3 Astra's write-up (Dec 11, 2026): Intelligence Index 64 at max, $6.13 per index task,
+/// Codex at 55 on the Coding Agent Index, a 64% hallucination rate, and $8/$40 below 272K input
+/// tokens ($16/$60 for the whole request above it).
+pub static AA_GPT_6_3: Source = source(
+    "Artificial Analysis",
+    "https://artificialanalysis.ai/articles/gpt-6-3-astra-new-number-two-intelligence",
+    Day::new(2026, 12, 11),
+    Independent,
+);
+/// GPT-6.3 Astra's model page (read 2026-12-12): text, image, video and speech in.
+pub static AA_GPT_6_3_MODEL: Source =
+    source("Artificial Analysis", "https://artificialanalysis.ai/models/gpt-6-3-astra", Day::new(2026, 12, 12), Independent);
 /// Gemini 4 Argon's write-up: hallucination rates of Argon, GPT-6 Astra and GPT-6.1 Sol, Argon's price.
 pub static AA_ARGON: Source = source(
     "Artificial Analysis",
@@ -57,9 +69,20 @@ pub static AA_NEON: Source = source(
     Day::new(2026, 11, 18),
     Independent,
 );
-/// Terminal-Bench 4.0 as Vals AI runs it (updated 2026-12-02).
+/// Terminal-Bench 4.1 as Vals AI runs it (updated 2026-12-10). 4.1 keeps 4.0's 66 tasks and
+/// regrades the runs with updated verifiers; Vals runs new models on 4.1 only.
 pub static VALS_TERMINAL_BENCH: Source =
-    source("Vals AI", "https://vals.ai/benchmarks/terminal-bench-4", Day::new(2026, 12, 2), Independent);
+    source("Vals AI", "https://www.vals.ai/benchmarks/terminal-bench-4-1", Day::new(2026, 12, 10), Independent).of_edition("4.1");
+/// GPT-6.3 Astra's Vals AI page (Dec 11, 2026, max effort): its Terminal-Bench 4.1 run, which
+/// came after the leaderboard read above.
+pub static VALS_GPT_6_3_ASTRA: Source =
+    source("Vals AI", "https://www.vals.ai/models/openai_gpt-6.3-astra", Day::new(2026, 12, 11), Independent).of_edition("4.1");
+/// Terminal-Bench 4.0 as Vals AI ran it (updated 2026-12-02): kept for the models Vals has not
+/// regraded on 4.1. Across the 11 models on both boards (DeepSeek Flash aside, +10.6) 4.1
+/// moves a score by -3.0 to +2.5 points, +0.2 on average, so a 4.0 figure stands in without a
+/// discount.
+pub static VALS_TERMINAL_BENCH_4_0: Source =
+    source("Vals AI", "https://vals.ai/benchmarks/terminal-bench-4", Day::new(2026, 12, 2), Independent).of_edition("4.0");
 /// Vals AI's CyberBench (updated 2026-11-19). Refusals count as failures, so models with strict
 /// safeguards score low: Claude Opus 5.5 scores 55.36% here and 74.58% under Anthropic's Cyber
 /// Verification Program; the table keeps the standard figure.
@@ -100,7 +123,7 @@ pub static GOOGLE_FLASH_POST: Source = source(
 pub static ANTHROPIC_FABLE: Source = source("Anthropic", "https://anthropic.com/claude/fable", Day::new(2026, 11, 9), Vendor);
 /// Claude Opus 5.5's launch post: Anthropic's own Terminal-Bench 4.0 run (xhigh effort).
 pub static ANTHROPIC_OPUS_NEWS: Source =
-    source("Anthropic", "https://anthropic.com/news/claude-opus-5-5", Day::new(2026, 9, 22), Vendor);
+    source("Anthropic", "https://anthropic.com/news/claude-opus-5-5", Day::new(2026, 9, 22), Vendor).of_edition("4.0");
 /// Claude Opus 5.5's model page: text and images in, no video; Fable 5.2, Opus 5.5 and Sonnet
 /// 5.5 prices.
 pub static ANTHROPIC_OPUS_DOCS: Source = source(
@@ -125,17 +148,21 @@ pub static DATASTUDIOS_PRICES: Source = source(
 
 /// Every source above, so tests can check each one is used and well formed.
 #[cfg(test)]
-pub static ALL: [&Source; 24] = [
+pub static ALL: [&Source; 28] = [
     &AA_LEADERBOARD,
     &AA_CODING_AGENTS,
     &AA_INDEX_V5,
     &AA_CARBON,
     &AA_OMNISCIENCE,
     &AA_GPT_6_2,
+    &AA_GPT_6_3,
+    &AA_GPT_6_3_MODEL,
     &AA_ARGON,
     &AA_GROK_4_7,
     &AA_NEON,
     &VALS_TERMINAL_BENCH,
+    &VALS_GPT_6_3_ASTRA,
+    &VALS_TERMINAL_BENCH_4_0,
     &VALS_CYBER,
     &ARENA_WEBDEV,
     &ARENA_TEXT,

@@ -4,7 +4,7 @@
 pub enum Benchmark {
     /// Artificial Analysis Coding Agent Index v1.1: a model in its own agent harness.
     CodingAgentIndex,
-    /// Terminal-Bench 4.0: agentic work in a terminal.
+    /// Terminal-Bench: agentic work in a terminal. Its version comes from the source.
     TerminalBench,
     /// FrontierSWE v2: long, hard software-engineering tasks.
     FrontierSwe,
@@ -45,7 +45,7 @@ impl Benchmark {
     pub fn name(self) -> &'static str {
         match self {
             Self::CodingAgentIndex => "Coding Agent Index",
-            Self::TerminalBench => "Terminal-Bench 4.0",
+            Self::TerminalBench => "Terminal-Bench",
             Self::FrontierSwe => "FrontierSWE v2",
             Self::WebDevArena => "WebDev Arena",
             Self::TextArena => "Text Arena",
@@ -90,12 +90,17 @@ impl Benchmark {
         (share * 100.0).clamp(0.0, 100.0)
     }
 
-    /// `Terminal-Bench 4.0 65%`, `WebDev Arena 1822`, `native video input: yes`.
-    pub fn shown(self, value: f64) -> String {
+    /// `Terminal-Bench 4.1 66%`, `WebDev Arena 1822`, `native video input: yes`; `edition` is
+    /// the version the figure's source measured.
+    pub fn shown(self, value: f64, edition: Option<&str>) -> String {
+        let name = match edition {
+            Some(edition) => format!("{} {edition}", self.name()),
+            None => self.name().to_string(),
+        };
         match self.scale() {
-            Scale::Percent | Scale::LowerPercent => format!("{} {value:.0}%", self.name()),
-            Scale::Points | Scale::Elo => format!("{} {value:.0}", self.name()),
-            Scale::YesNo => format!("{}: {}", self.name(), if value >= 0.5 { "yes" } else { "no" }),
+            Scale::Percent | Scale::LowerPercent => format!("{name} {value:.0}%"),
+            Scale::Points | Scale::Elo => format!("{name} {value:.0}"),
+            Scale::YesNo => format!("{name}: {}", if value >= 0.5 { "yes" } else { "no" }),
         }
     }
 }

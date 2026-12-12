@@ -33,8 +33,8 @@ fn the_evidence_picks_each_tasks_first_choice() {
     assert_eq!(first(TaskType::Feature, false), "claude-sonnet-5-5", "best Coding Agent Index and Terminal-Bench of the everyday models");
     assert_eq!(first(TaskType::Frontend, false), "claude-sonnet-5-5", "best WebDev Arena of the everyday models");
     assert_eq!(first(TaskType::Unclear, false), "claude-sonnet-5-5");
-    assert_eq!(first(TaskType::HardDebug, false), "claude-opus-5-5", "Terminal-Bench 65.15% and FrontierSWE 62.3%");
-    assert_eq!(first(TaskType::Security, false), "claude-opus-5-5", "3 points ahead of Argon, outside the tie band");
+    assert_eq!(first(TaskType::HardDebug, false), "claude-opus-5-5", "Terminal-Bench 4.1 62.12% and FrontierSWE 62.3%");
+    assert_eq!(first(TaskType::Security, false), "gemini-4-argon", "ties Opus on measured score (Opus lost 3 points on Terminal-Bench 4.1), cheaper per task");
     assert_eq!(first(TaskType::Review, false), "gemini-4-argon", "ties Opus on measured score, cheaper per task");
     assert_eq!(first(TaskType::Docs, false), "gemini-4-hydrogen", "ties Sonnet on measured score, cheaper per task");
     for t in [TaskType::Explain, TaskType::CurrentInfo, TaskType::SimpleEdit] {
@@ -81,7 +81,7 @@ fn very_hard_only_models_need_very_hard() {
         assert!(default_chain(t, false).iter().all(|s| !s.very_hard_only));
     }
     let hard = default_chain(TaskType::HardDebug, true);
-    assert_eq!(hard[0].id, "claude-fable-5-2", "Terminal-Bench 65.15%, tied with Opus 5.5, and the best FrontierSWE");
+    assert_eq!(hard[0].id, "claude-fable-5-2", "Terminal-Bench 4.1 66.16% and the best FrontierSWE");
     assert!(hard.iter().any(|s| s.id == "gpt-6-astra"));
     assert!(default_chain(TaskType::HardDebug, false).iter().all(|s| s.id != "gpt-6-astra" && s.id != "claude-fable-5-2"));
 }
