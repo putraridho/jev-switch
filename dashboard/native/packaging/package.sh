@@ -14,6 +14,9 @@
 # Set FLASHBOARD_SIGNING_IDENTITY to sign the macOS app with that identity (the build's own
 # ad-hoc "-" signature otherwise); packager.json holds everything else. Under CI=true
 # cargo-packager skips Finder's layout of the .dmg window, so this script clears CI for it.
+# Set FLASHBOARD_TARGET to the target triple of a cross-built binary (`cargo build --target`,
+# as the release builds the Apple Silicon app on an Intel Mac): the binary is then read from
+# target/<triple>/<profile> and the installers are named for that triple's architecture.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 native="$(cd "$here/.." && pwd)"
@@ -24,7 +27,8 @@ out="$(cd "$3" && pwd)"
 # Windows' cargo-packager is a native program: hand it C:/ paths, not Git Bash's /c/ ones.
 winpath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }
 # `release` is cargo's name for the profile and its folder; every other profile has its own.
-bindir="$native/target/$profile"
+target="${FLASHBOARD_TARGET:-}"
+bindir="$native/target/${target:+$target/}$profile"
 [ -f "$bindir/flashboard" ] || [ -f "$bindir/flashboard.exe" ] || { echo "no built flashboard in $bindir" >&2; exit 1; }
 
 version="$(awk -F'"' '/^\[workspace.package\]/{f=1;next} /^\[/{f=0} f && /^version/{print $2; exit}' "$native/Cargo.toml")"
@@ -57,7 +61,7 @@ if [ "${#packager_formats[@]}" -gt 0 ]; then
     '.version = $v | .binariesDir = $bin | if $id != "" then .macos.signingIdentity = $id else . end' "$here/packager.json")"
   joined="$(IFS=,; echo "${packager_formats[*]}")"
   # Paths in the config (icons, desktop template, dmg background) are relative to this folder.
-  (cd "$here" && CI=false cargo packager --config "$config" --formats "$joined" --out-dir "$(winpath "$out")")
+  (cd "$here" && CI=false cargo packager --config "$config" --formats "$joined" --out-dir "$(winpath "$out")" ${target:+--target "$target"})
 fi
 
 if [ "$want_rpm" = 1 ]; then

@@ -18,6 +18,15 @@ name: release-flashboard
 # Each has a .sha256. The in-app updater (dashboard/crates/usage-io/src/updater.rs) looks these
 # names up. The .app and .dmg are signed and notarized by cargo-packager when the APPLE_*
 # secrets release.yml describes are set.
+#
+# Both macOS apps are built on GitHub's Intel Mac runner, the Apple Silicon one cross-compiled
+# (--target aarch64-apple-darwin): since November 2026 jobs on GitHub's Apple Silicon runners
+# (macos-latest) often wait 5, 10 or 15 minutes for a machine, and now and then get none and
+# are cancelled ("capacity constraints"), while the Intel runner starts at once. An Intel Mac
+# cannot run the Apple Silicon binary, so `--check-text` runs on the Intel build only; ci
+# checks the Apple Silicon build's letters on every pull request (`native-platforms`), and the
+# release checks that the binary it packages is arm64 and has macOS's text system compiled in.
+# GitHub retires its Intel Mac runners with the macOS 15 image in fall 2027.
 on:
   push:
     tags: ["flashboard-v*"]
@@ -103,6 +112,10 @@ jobs:
       HAVE_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' }}
       # The folder package.sh puts the installers in.
       BUNDLES: dashboard/native/target/bundles
+      # Set when the app is cross-compiled: cargo build's --target, and package.sh's.
+      FLASHBOARD_TARGET: ${{ matrix.target }}
+      # The binary that is checked and packaged (target/<triple>/dist when cross-compiled).
+      APP_BIN: dashboard/native/target/${{ matrix.target && format('{0}/', matrix.target) || '' }}dist/flashboard
     strategy:
       fail-fast: false
       matrix:
@@ -111,7 +124,8 @@ jobs:
           # and 1.0.0, built on Ubuntu 26.04, refused to start on 24.04 (scripts/check-glibc.sh).
           - { os: ubuntu-24.04, platform: linux-x86_64, bundles: "deb,rpm,appimage" }
           - { os: ubuntu-24.04-arm, platform: linux-aarch64, bundles: "deb,rpm,appimage" }
-          - { os: macos-latest, platform: macos-aarch64, bundles: "app,dmg" }
+          # Built on the Intel runner too, cross-compiled: see the top of this file.
+          - { os: macos-15-intel, platform: macos-aarch64, bundles: "app,dmg", target: aarch64-apple-darwin }
           - { os: macos-15-intel, platform: macos-x86_64, bundles: "app,dmg" }
           - { os: windows-latest, platform: windows-x86_64, bundles: "nsis,wix" }
     steps:
@@ -121,6 +135,15 @@ jobs:
         with:
           workspaces: dashboard/native
           key: ${{ matrix.platform }}
+      # rustup installs the toolchain dashboard/native/rust-toolchain.toml names on first use,
+      # but not another target's standard library.
+      - name: The cross-compile target
+        if: matrix.target != ''
+        working-directory: dashboard/native
+        run: |
+          toolchain="$(awk -F'"' '/^channel/{print $2; exit}' rust-toolchain.toml)"
+          rustup toolchain install "$toolchain" --profile minimal
+          rustup target add --toolchain "$toolchain" "$FLASHBOARD_TARGET"
       - name: Linux system libraries
         if: runner.os == 'Linux'
         run: |
@@ -170,16 +193,29 @@ jobs:
           echo "FLASHBOARD_SIGNING_IDENTITY=$APPLE_SIGNING_IDENTITY" >> "$GITHUB_ENV"
       - name: Build the app
         working-directory: dashboard/native
-        run: cargo build --profile dist --locked -p flashboard-native
+        run: cargo build --profile dist --locked -p flashboard-native ${FLASHBOARD_TARGET:+--target "$FLASHBOARD_TARGET"}
       # A build without its system's text system opens and draws every shape, but no letter
       # (1.0.0 on macOS); nothing is packaged unless the letters draw.
       - name: The app draws letters with its fonts
-        working-directory: dashboard/native
-        run: target/dist/flashboard --check-text
+        if: matrix.target == ''
+        run: |
+          "$APP_BIN" --check-text
+      # The cross-compiled app can't run here: check that it is an arm64 binary and that GPUI's
+      # macOS text system is in it (without its `font-kit` feature the binary carries the warning
+      # gpui_platform_macos logs instead of drawing letters).
+      - name: The cross-compiled app is arm64 and has macOS's text system
+        if: matrix.target == 'aarch64-apple-darwin'
+        run: |
+          archs="$(lipo -archs "$APP_BIN")"
+          test "$archs" = arm64 || { echo "::error::$APP_BIN is built for $archs, not arm64"; exit 1; }
+          if grep -aq 'compiled without the `font-kit` feature' "$APP_BIN"; then
+            echo "::error::$APP_BIN was built without GPUI's macOS text system (font-kit): it would draw no letters"
+            exit 1
+          fi
       # The oldest Linux we ship for is Ubuntu 24.04: nothing is packaged that needs a newer glibc.
       - name: The app starts on Ubuntu 24.04's glibc
         if: runner.os == 'Linux'
-        run: scripts/check-glibc.sh dashboard/native/target/dist/flashboard
+        run: scripts/check-glibc.sh "$APP_BIN"
       # What ships, started the way a user starts it, then its size and idle budgets (ci runs
       # these nightly; pushes and pull requests smoke-test the debug binary). Linux x86-64 only:
       # the one runner with a virtual X server.
@@ -187,12 +223,12 @@ jobs:
         if: matrix.platform == 'linux-x86_64'
         env:
           SMOKE_WINDOW_BUDGET_MS: "3000"
-        run: dashboard/e2e/smoke/smoke.sh dashboard/native/target/dist/flashboard
+        run: dashboard/e2e/smoke/smoke.sh "$APP_BIN"
       - name: Idle budgets, hidden in the tray
         if: matrix.platform == 'linux-x86_64'
         env:
           IDLE_QUICK: "1"
-        run: dashboard/scripts/measure-idle.sh dashboard/native/target/dist/flashboard
+        run: dashboard/scripts/measure-idle.sh "$APP_BIN"
       # package.sh clears CI for cargo-packager: under CI=true it skips Finder's layout of the
       # .dmg window, so the background and icon positions in packager.json are lost and Finder
       # sorts the icons by name (Applications before Flashboard). The macOS runners have a
