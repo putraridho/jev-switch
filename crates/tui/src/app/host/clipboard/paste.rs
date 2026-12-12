@@ -179,6 +179,7 @@ async fn read_macos_tiff_as_png(state: Option<&Path>) -> Option<Vec<u8>> {
     bytes
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
 fn uri_paths(text: &str) -> String {
     text.lines()
         .map(str::trim)
@@ -188,6 +189,7 @@ fn uri_paths(text: &str) -> String {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 enum ImageKind {
     Png,
     Jpeg,
@@ -196,6 +198,7 @@ enum ImageKind {
 }
 
 impl ImageKind {
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     fn from_mime(mime: &str) -> Option<Self> {
         match mime {
             "image/png" => Some(Self::Png),
