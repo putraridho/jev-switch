@@ -154,6 +154,8 @@ pub struct AttemptLog<'a> {
     pub landing: Option<&'static str>,
     /// A read-only worker that ran in the user's folder instead of a worktree.
     pub in_place: bool,
+    /// The conversation whose planner asked for the worker.
+    pub conversation: Option<&'a str>,
 }
 
 /// Where worker attempts are logged. Real: `delegation_log::JsonlLog`.

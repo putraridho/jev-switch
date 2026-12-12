@@ -69,6 +69,27 @@ async fn a_session_is_saved_after_every_turn_and_resumed_by_a_new_engine() {
 }
 
 #[tokio::test]
+async fn a_conversation_keeps_one_key_for_its_workers_across_saving_and_resuming() {
+    let (repo, state) = (Repo::new("conversation-key", false), StateDir::new("conversation-key"));
+    let mut r = persisting(&repo, &state, &[Claude]);
+    assert_eq!(r.engine.conversation_key(), None, "no conversation before its first turn");
+    let key = r.engine.start_conversation();
+    assert_eq!(r.engine.start_conversation(), key, "starting again keeps the key");
+    r.turn("first request", want(TaskType::Feature)).await;
+    let file = r.engine.session_path().unwrap().to_path_buf();
+    assert_eq!(file.file_stem().and_then(|s| s.to_str()), Some(key.as_str()), "the first save takes the key's name");
+    assert_eq!(r.engine.conversation_key().as_deref(), Some(key.as_str()));
+
+    let mut again = persisting(&repo, &state, &[Claude]);
+    again.engine.resume().unwrap();
+    assert_eq!(again.engine.conversation_key().as_deref(), Some(key.as_str()), "a resumed conversation still lists its workers");
+    again.engine.new_session();
+    assert_eq!(again.engine.conversation_key(), None, "/new starts a conversation with no workers");
+    again.engine.now = Box::new(|| NOW + 1);
+    assert_ne!(again.engine.start_conversation(), key, "the next conversation has its own key");
+}
+
+#[tokio::test]
 async fn a_saved_turn_keeps_when_it_was_asked_and_its_route_line() {
     let (repo, state) = (Repo::new("persist-shown", false), StateDir::new("persist-shown"));
     session_of(&repo, &state, &["first request"], NOW + 60_000).await;

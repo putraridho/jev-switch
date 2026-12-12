@@ -47,6 +47,10 @@ pub struct Delegation {
     pub started_at: Option<u64>,
     #[serde(default)]
     pub landing: Option<String>,
+    /// The conversation whose planner asked for the worker (rows before workers were tied
+    /// to a conversation have none).
+    #[serde(default)]
+    pub conversation: Option<String>,
 }
 
 /// The project's delegations from the log at `log`, newest last, at most `limit`. Rows
@@ -85,6 +89,9 @@ fn append_attempt(path: &str, planner: &str, repo: &Path, a: &AttemptLog) {
         o.insert("in_place".into(), json!(a.in_place));
         o.insert("tool_calls".into(), json!(a.tools));
         o.insert("repo".into(), json!(handoff_key(repo)));
+        if let Some(conversation) = a.conversation {
+            o.insert("conversation".into(), json!(conversation));
+        }
     }
     log::append(path, &row);
 }

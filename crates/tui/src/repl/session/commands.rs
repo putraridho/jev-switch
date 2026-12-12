@@ -81,14 +81,17 @@ impl Repl {
         }
     }
 
-    /// `/workflows`: orchestration in this project, from the worker registry and the log.
+    /// `/workflows`: orchestration in this project, from the worker registry (this
+    /// conversation's workers) and the log.
     pub(super) fn workflows_text(&self) -> String {
         let now = self.now();
         let dir = self.engine.dir().to_path_buf();
+        let conversation = self.engine.conversation_key();
         let open = self
             .state_dir
             .as_deref()
-            .map(|s| jev_orchestration::infrastructure::worker_file::open_workers(s, &dir))
+            .zip(conversation.as_deref())
+            .map(|(s, conversation)| jev_orchestration::infrastructure::worker_file::open_workers(s, &dir, conversation))
             .unwrap_or_default()
             .into_iter()
             .map(|w| uifmt::OpenWorkerRow { id: w.worker_id, provider: w.provider, model: w.model, age_ms: now.saturating_sub(w.created_ms), running: w.running, shown: w.shown, merged: w.merged })

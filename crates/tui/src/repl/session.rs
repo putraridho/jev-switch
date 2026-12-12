@@ -129,9 +129,12 @@ impl Repl {
         crate::views::frontend_view::worker_log_text(&id, &steps, self.console.width(), style)
     }
 
-    /// The worker records on disk (none without a state directory).
+    /// This conversation's worker records on disk: none without a state directory or before
+    /// its first turn. Workers that other conversations started, in this terminal or
+    /// another, are not listed.
     fn stored_workers(&self) -> Vec<jev_orchestration::infrastructure::worker_file::StoredWorker> {
-        log::state_dir().map(|d| jev_orchestration::infrastructure::worker_file::stored_workers(&d)).unwrap_or_default()
+        let Some(conversation) = self.engine.conversation_key() else { return Vec::new() };
+        log::state_dir().map(|d| jev_orchestration::infrastructure::worker_file::stored_workers(&d, &conversation)).unwrap_or_default()
     }
 
     pub fn out_style(&self) -> Style {

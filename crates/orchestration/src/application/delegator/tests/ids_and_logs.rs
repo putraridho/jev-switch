@@ -70,12 +70,12 @@ fn workflows_read_this_projects_open_workers_and_logged_delegations_only() {
     let workers = state.join("workers");
     let _ = std::fs::create_dir_all(&workers);
     let record = |id: &str, repo: &Path, running: bool, created: u64| {
-        json!({"worker_id": id, "path": repo.join(id), "repo": repo, "provider": "codex", "model": "gpt-6", "created_ms": created, "running": running, "shown": ["a.rs"]}).to_string()
+        json!({"worker_id": id, "path": repo.join(id), "repo": repo, "provider": "codex", "model": "gpt-6", "created_ms": created, "running": running, "shown": ["a.rs"], "conversation": "conv"}).to_string()
     };
     let _ = std::fs::write(workers.join("w2.json"), record("w2", &repo, false, 20));
     let _ = std::fs::write(workers.join("w1.json"), record("w1", &repo, true, 10));
     let _ = std::fs::write(workers.join("x1.json"), record("x1", &other, true, 5));
-    let open = open_workers(&state, &repo);
+    let open = open_workers(&state, &repo, "conv");
     assert_eq!(open.iter().map(|w| w.worker_id.as_str()).collect::<Vec<_>>(), vec!["w1", "w2"], "this project's, oldest first");
     assert!(open[0].running && !open[1].running && open[1].shown == 1);
 
@@ -109,13 +109,13 @@ fn golden_delegate_log_row() {
     let tools = ["Edit src/net.rs".to_string()];
     let typical = AttemptLog {
         spec: spec(Claude, "claude-sonnet-5-5"), id: "w1", part: "retry loop", task: TaskType::Feature, attempt: 1, read_only: false, jev: &jev, result: &ok,
-        wall_ms: 1500, started_ms: 1_760_000_000_000, files: &files, tools: &tools, landing: Some("review_no_tests"), in_place: false,
+        wall_ms: 1500, started_ms: 1_760_000_000_000, files: &files, tools: &tools, landing: Some("review_no_tests"), in_place: false, conversation: Some("1759999000000-4242"),
     };
     let odd_files = ["dir with space/é.rs".to_string(), "q\"uote.rs".to_string()];
     let odd_tools = ["Bash echo \"hi\"\tthere".to_string()];
     let odd = AttemptLog {
         spec: spec(Claude, "claude-opus-5-5"), id: "w-2_x", part: "", task: TaskType::HardDebug, attempt: 3, read_only: true, jev: &Value::Null, result: &quota,
-        wall_ms: 0, started_ms: u64::MAX, files: &odd_files, tools: &odd_tools, landing: None, in_place: true,
+        wall_ms: 0, started_ms: u64::MAX, files: &odd_files, tools: &odd_tools, landing: None, in_place: true, conversation: None,
     };
     d.log_attempt(&typical);
     d.log_attempt(&odd);
@@ -149,6 +149,7 @@ fn golden_worker_record() {
         covered: Default::default(),
         merged: Default::default(),
         owner: Some(Owner { pid: 4242, start: Some(1_759_999_000_000) }),
+        conversation: Some("1759999000000-4242".into()),
         part: Part { title: "tests for the empty case".into(), attempt: 1, took_over: None },
     };
     let odd = Saved {
@@ -163,10 +164,11 @@ fn golden_worker_record() {
         covered: [("src/b.rs".to_string(), 2), ("src/a.rs".to_string(), 0)].into_iter().collect(),
         merged: ["src/a.rs".to_string()].into_iter().collect(),
         owner: None,
+        conversation: None,
         part: Part { title: String::new(), attempt: 2, took_over: Some(TakeOver { worker_id: "w-1".into(), provider: "gemini".into(), limit: true }) },
     };
     let mut actual = String::new();
-    for (case, saved) in [("typical: a running worker with an owner", &typical), ("unusual: finished, partly merged, no owner, odd path", &odd)] {
+    for (case, saved) in [("typical: a running worker with an owner and a conversation", &typical), ("unusual: finished, partly merged, no owner or conversation, odd path", &odd)] {
         store.save(saved);
         let bytes = std::fs::read_to_string(store.file(&saved.worker_id)).unwrap();
         actual.push_str(&format!("## {case} (file {}.json, no trailing newline)\n{bytes}\n", saved.worker_id));

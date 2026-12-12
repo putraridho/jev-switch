@@ -5,6 +5,7 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 ## Unreleased
 
 - **Worker cleanup only removes worker checkouts.** At startup the delegate server removed every unlisted folder under the state folder's `worktrees/`, which Flashboard also uses for its sessions' worktrees. It now removes only folders named like its own worker checkouts.
+- **Each conversation sees only its own workers.** Workers were kept in one shared list, so jev-code in a second or third terminal showed every other terminal's workers in `/agents`, `/workflows` and the worker rows above the box, and a new delegate server could take over another conversation's finished workers. A worker now belongs to the conversation that started it: only that conversation lists it, adopts it after a restart or sees its failed attempts, and resuming the conversation brings them back. Workers saved by an older version are no longer listed.
 - **A deleted working folder is named as the cause.** When the folder a session works in no longer exists, the turn now stops at the first try and says "the working folder … no longer exists", instead of trying every provider in turn and asking whether each CLI is installed. No provider is counted as failing for it.
 
 ## 1.50.0

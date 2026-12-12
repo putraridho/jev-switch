@@ -85,6 +85,7 @@ impl Engine {
     fn choose_asked(&mut self, input: ChooseInput<'_>, set_aside: Option<String>) -> Result<Chosen, NoRoute> {
         let ChooseInput { judged, signals, prompt, base, excluded, attempts, pin_released, failed, now } = input;
         self.git_snapshot = None;
+        let conversation = self.start_conversation();
         let asks_pin = self.asks_pin();
         let after_failure = failed.filter(|_| asks_pin.is_some() && pin_released);
         let routes_itself = pin_released || set_aside.is_some();
@@ -209,7 +210,7 @@ impl Engine {
         };
         let outcome = self.plan_orchestration(signals, &decision, &input, base);
         let team = self.team_score(signals, &decision, &outcome);
-        let (spec, reason, mcp) = self.apply_orchestration(outcome, &decision);
+        let (spec, reason, mcp) = self.apply_orchestration(outcome, &decision, Some(&conversation));
         let mcp_note = mcp_preferred.as_ref().map(|preferred| {
             let names = self.named_mcp.join(", ");
             if !matches!(input.pin, Pin::Auto) {

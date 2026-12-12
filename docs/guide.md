@@ -1170,8 +1170,11 @@ optional `file`, `offset`) pages the rest, and `merge` (optional `files`) refuse
 planner has not seen in full. A merge is a plain `git apply` onto the working tree (so the
 planner's unstaged edits to other hunks of the same file survive), falling back to `--3way`; a
 failure changes nothing and says whether it is a conflict or an overlapping uncommitted edit.
-Unmerged workers are saved as `<state dir>/workers/<id>.json` and reloaded after a restart;
-checkouts older than 24 hours and unlisted worker checkouts under `worktrees/` are removed at
+Unmerged workers are saved as `<state dir>/workers/<id>.json`, each tagged with the
+conversation whose planner started it (its saved session's name), and reloaded after a restart
+by that conversation only. `/agents`, `/workflows` and the worker rows above the box list only
+this conversation's workers, so jev-code in another terminal, even in the same folder, never
+shows or adopts them. Checkouts older than 24 hours and unlisted worker checkouts under `worktrees/` are removed at
 startup (only folders named like a worker's own, `w<tag>-<n>`: Flashboard's session worktrees
 there are never touched) and `git worktree prune` runs. **Jev makes every model decision:** the tool has no model parameter and anything a
 planner says about models is ignored. Code only filters to usable models and applies hard

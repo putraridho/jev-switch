@@ -179,12 +179,14 @@ pub struct StoredWorker {
     pub merged: Vec<String>,
 }
 
-/// The workers recorded under `state`, by id: the unmerged ones a planner can still
-/// merge or discard.
-pub fn stored_workers(state: &Path) -> Vec<StoredWorker> {
+/// The workers recorded under `state` that the conversation keyed `conversation` started, by id: the
+/// unmerged ones its planner can still merge or discard. Another conversation's workers,
+/// in this terminal or another, are not listed.
+pub fn stored_workers(state: &Path, conversation: &str) -> Vec<StoredWorker> {
     Store { dir: state.join("workers") }
         .load()
         .into_iter()
+        .filter(|s| s.conversation.as_deref() == Some(conversation))
         .map(|s| StoredWorker { id: s.worker_id, provider: s.provider, model: s.model, running: s.running, created_ms: s.created_ms, merged: s.merged.into_iter().collect() })
         .collect()
 }
@@ -210,20 +212,21 @@ pub struct OpenWorker {
     pub state: WorkerState,
 }
 
-/// The open workers of the project `repo`, from the registry in `<state_dir>/workers`,
-/// oldest first. Read only: nothing is adopted, changed or removed.
-pub fn open_workers(state_dir: &Path, repo: &Path) -> Vec<OpenWorker> {
-    open_workers_with(state_dir, repo, &super::process_liveness::ProcLiveness)
+/// The open workers the conversation keyed `conversation` started in the project `repo`, from the
+/// registry in `<state_dir>/workers`, oldest first. Read only: nothing is adopted, changed
+/// or removed.
+pub fn open_workers(state_dir: &Path, repo: &Path, conversation: &str) -> Vec<OpenWorker> {
+    open_workers_with(state_dir, repo, conversation, &super::process_liveness::ProcLiveness)
 }
 
 /// [`open_workers`], asking `liveness` whether each worker's server still runs.
-pub fn open_workers_with(state_dir: &Path, repo: &Path, liveness: &dyn Liveness) -> Vec<OpenWorker> {
+pub fn open_workers_with(state_dir: &Path, repo: &Path, conversation: &str, liveness: &dyn Liveness) -> Vec<OpenWorker> {
     let key = handoff_key(repo);
     let store = Store { dir: state_dir.join("workers") };
     let mut out: Vec<OpenWorker> = store
         .load()
         .into_iter()
-        .filter(|s| handoff_key(&s.repo) == key)
+        .filter(|s| handoff_key(&s.repo) == key && s.conversation.as_deref() == Some(conversation))
         .map(|s| {
             let (tools, activity) = store.activity(&s.worker_id).map_or((0, None), |(n, a)| (n, Some(a)));
             let owner_alive = s.owner.as_ref().is_some_and(|o| liveness.alive(o));
@@ -290,7 +293,7 @@ mod step_log_tests {
     }
 
     #[test]
-    fn open_workers_carry_their_part_and_a_state() {
+    fn a_conversation_lists_only_its_own_workers_with_their_part_and_state() {
         use crate::domain::worker::Owner;
         struct OnlyPid(u32);
         impl Liveness for OnlyPid {
@@ -318,6 +321,7 @@ mod step_log_tests {
             covered: Default::default(),
             merged: Default::default(),
             owner: Some(Owner { pid, start: None }),
+            conversation: Some("conv-a".into()),
             part: Part::first(Some("tests"), ""),
         };
         store.save(&saved("w1-0", 1, true, 7));
@@ -325,10 +329,17 @@ mod step_log_tests {
         store.note_activity("w1-1", 2, "Bash cargo test");
         store.save(&saved("w1-2", 3, false, 7));
         store.save(&saved("w1-3", 4, true, 99));
-        let open = open_workers_with(&dir, &repo, &OnlyPid(7));
+        store.save(&Saved { conversation: Some("conv-b".into()), ..saved("w2-0", 5, true, 8) });
+        store.save(&Saved { conversation: None, ..saved("w3-0", 6, true, 9) });
+        let open = open_workers_with(&dir, &repo, "conv-a", &OnlyPid(7));
         let states: Vec<WorkerState> = open.iter().map(|w| w.state).collect();
         assert_eq!(states, [WorkerState::Starting, WorkerState::Running, WorkerState::Done, WorkerState::Stopped]);
         assert!(open.iter().all(|w| w.part.title == "tests"));
+        let ids = |conversation: &str| stored_workers(&dir, conversation).into_iter().map(|w| w.id).collect::<Vec<_>>();
+        assert_eq!(ids("conv-a"), ["w1-0", "w1-1", "w1-2", "w1-3"], "another conversation's workers and unclaimed ones are not listed");
+        assert_eq!(ids("conv-b"), ["w2-0"]);
+        assert!(ids("conv-c").is_empty());
+        assert_eq!(open_workers_with(&dir, &repo, "conv-b", &OnlyPid(7)).len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

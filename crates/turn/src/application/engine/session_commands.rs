@@ -37,6 +37,25 @@ impl Engine {
         self.persist.as_deref()
     }
 
+    /// The key this conversation's workers carry, so each conversation lists and adopts only
+    /// its own: its saved session's file name once saved, else the name its first save will
+    /// take (`{started ms}-{pid}`, as [`jev_session::application::ports::SessionStore::new_session_file`] names it). `None`
+    /// before the conversation's first turn, and after `/new`.
+    pub fn conversation_key(&self) -> Option<String> {
+        if let Some(stem) = self.session_file.as_deref().and_then(|p| p.file_stem()?.to_str()) {
+            return Some(stem.to_string());
+        }
+        self.conversation_ms.map(|ms| format!("{ms}-{}", self.host.process_id()))
+    }
+
+    /// [`Engine::conversation_key`], starting the conversation now if no turn has yet.
+    pub fn start_conversation(&mut self) -> String {
+        if self.session_file.is_none() && self.conversation_ms.is_none() {
+            self.conversation_ms = Some((self.now)());
+        }
+        self.conversation_key().unwrap_or_default()
+    }
+
     /// The file this session saves to; `None` until its first save, when persistence is
     /// off, and after `/new`.
     pub fn session_path(&self) -> Option<&Path> {

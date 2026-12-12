@@ -57,13 +57,15 @@ pub(super) fn refresh(app: &mut App, repl: &Repl) {
     app.context_tokens = repl.log.turns().iter().rev().find(|t| t.usage.is_some()).and_then(|t| t.usage?.context_tokens);
 }
 
-/// The team's workers, for the rows above the box and the side panel: the project's open
-/// workers from the registry, then the attempts that failed since `since_ms` (the team's
-/// start) from the orchestration log, each before the worker that took its part over.
-pub(super) fn worker_chips(state_dir: Option<&std::path::Path>, project: &std::path::Path, since_ms: Option<u64>) -> Vec<crate::app::screen_state::WorkerChip> {
+/// The team's workers, for the rows above the box and the side panel: the open workers that
+/// this conversation (keyed `conversation`) started in the project, from the registry, then the
+/// attempts that failed since `since_ms` (the team's start) from the orchestration log, each
+/// before the worker that took its part over. Another terminal's workers are not shown.
+pub(super) fn worker_chips(state_dir: Option<&std::path::Path>, project: &std::path::Path, conversation: Option<&str>, since_ms: Option<u64>) -> Vec<crate::app::screen_state::WorkerChip> {
     let now = log::now_ms();
     let mut open: Vec<_> = state_dir
-        .map(|s| jev_orchestration::infrastructure::worker_file::open_workers(s, project))
+        .zip(conversation)
+        .map(|(s, conversation)| jev_orchestration::infrastructure::worker_file::open_workers(s, project, conversation))
         .unwrap_or_default()
         .into_iter()
         .map(|w| crate::app::screen_state::WorkerChip {
@@ -81,7 +83,7 @@ pub(super) fn worker_chips(state_dir: Option<&std::path::Path>, project: &std::p
         })
         .collect();
     let since = since_ms.or_else(|| open.iter().map(|w| now.saturating_sub(w.age_ms)).min());
-    let rows = since.map(|since| delegations_since(project, since)).unwrap_or_default();
+    let rows = since.zip(conversation).map(|(since, conversation)| delegations_since(project, conversation, since)).unwrap_or_default();
     for w in open.iter_mut().filter(|w| !w.running) {
         if let Some(d) = rows.iter().rev().find(|d| d.ok && d.worker_id.as_deref() == Some(w.id.as_str())) {
             w.files.clone_from(&d.files_changed);
@@ -90,13 +92,13 @@ pub(super) fn worker_chips(state_dir: Option<&std::path::Path>, project: &std::p
     crate::views::team::with_failures(open, failed_chips(rows))
 }
 
-/// The project's worker attempts in the orchestration log that started at `since_ms` or
-/// later, in the order they started.
-fn delegations_since(project: &std::path::Path, since_ms: u64) -> Vec<jev_orchestration::infrastructure::delegation_log::Delegation> {
+/// The worker attempts this conversation (keyed `conversation`) made in the project that started at
+/// `since_ms` or later, from the orchestration log, in the order they started.
+fn delegations_since(project: &std::path::Path, conversation: &str, since_ms: u64) -> Vec<jev_orchestration::infrastructure::delegation_log::Delegation> {
     let Some(path) = log::path_from_env("JEV_DELEGATE_LOG", "orchestration.jsonl") else { return Vec::new() };
     let mut rows: Vec<_> = jev_orchestration::infrastructure::delegation_log::recent_delegations(std::path::Path::new(&path), project, 200)
         .into_iter()
-        .filter(|d| d.started_at.unwrap_or(d.ts_ms) >= since_ms)
+        .filter(|d| d.started_at.unwrap_or(d.ts_ms) >= since_ms && d.conversation.as_deref() == Some(conversation))
         .collect();
     rows.sort_by_key(|d| d.started_at.unwrap_or(d.ts_ms));
     rows
@@ -126,10 +128,11 @@ fn failed_chips(rows: Vec<jev_orchestration::infrastructure::delegation_log::Del
         .collect()
 }
 
-/// `✓ TEAM DONE` for the turn that just ended, when workers ran in it: every attempt the
-/// orchestration log has since the turn started, under the planner's own row.
+/// `✓ TEAM DONE` for the turn that just ended, when workers ran in it: every attempt of
+/// this conversation the orchestration log has since the turn started, under the planner's
+/// own row.
 pub(super) fn team_done_text(app: &App, since: Option<u64>, project: &std::path::Path, width: usize, style: crate::render::Style) -> Option<String> {
-    team_done(app, delegations_since(project, since?), width, style)
+    team_done(app, delegations_since(project, app.conversation.as_deref()?, since?), width, style)
 }
 
 /// [`team_done_text`] from the turn's `attempts`, oldest first; `None` when there were none.

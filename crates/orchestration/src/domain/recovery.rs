@@ -46,14 +46,16 @@ impl Found {
     /// A record whose owner is alive is never touched, however old: it is in use. Of a
     /// dead owner's: a finished worker is adopted; one that was still running when its
     /// server died is not reloaded (no planner was ever told its id) and waits to age out;
-    /// and old or checkout-less ones are dropped.
-    pub fn fate(&self, now_ms: u64) -> Fate {
+    /// and old or checkout-less ones are dropped. Only a worker of `conversation`, the key of the
+    /// conversation this server plans for, is adopted: another conversation's waits for
+    /// that conversation's next server.
+    pub fn fate(&self, now_ms: u64, conversation: Option<&str>) -> Fate {
         let s = &self.saved;
         if self.owner_alive {
             Fate::Keep
         } else if now_ms.saturating_sub(s.created_ms) > STALE_AFTER_MS || (!s.running && !self.exists) {
             Fate::Drop
-        } else if s.running {
+        } else if s.running || s.conversation.as_deref() != conversation {
             Fate::Keep
         } else {
             Fate::Adopt
