@@ -4,6 +4,10 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.51.0
+
+Antigravity fixes, workers kept per conversation, and rewind for embedders.
+
 - **Worker cleanup only removes worker checkouts.** At startup the delegate server removed every unlisted folder under the state folder's `worktrees/`, which Flashboard also uses for its sessions' worktrees. It now removes only folders named like its own worker checkouts.
 - **Each conversation sees only its own workers.** Workers were kept in one shared list, so jev-code in a second or third terminal showed every other terminal's workers in `/agents`, `/workflows` and the worker rows above the box, and a new delegate server could take over another conversation's finished workers. A worker now belongs to the conversation that started it: only that conversation lists it, adopts it after a restart or sees its failed attempts, and resuming the conversation brings them back. Workers saved by an older version are no longer listed.
 - **Antigravity shows its thinking, tool output and every diff.** jev-code dropped Antigravity's reasoning and showed only pass or fail on its tool rows, and when it ran two steps at once only the last one got its diff. Its thinking now shows like Claude's and Codex's, each tool row gets what the tool returned and a command's exit code, and every edit shows its diff on its own row. Grok and the DeepSeek Harness get the same, since they talk to jev-code the same way.
