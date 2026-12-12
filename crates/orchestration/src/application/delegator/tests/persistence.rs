@@ -80,8 +80,11 @@ async fn startup_removes_abandoned_checkouts_and_prunes() {
     let mut record: Value = serde_json::from_slice(&std::fs::read(state.join("workers").join(format!("{old}.json"))).unwrap()).unwrap();
     record["created_ms"] = json!(system_now_ms() - 25 * HOUR);
     std::fs::write(state.join("workers").join(format!("{old}.json")), record.to_string()).unwrap();
-    let orphan = wt.base.join("orphan");
+    let orphan = wt.base.join("w1f_2a_3-9");
     std::fs::create_dir_all(&orphan).unwrap();
+    // A Flashboard session's worktree shares the root: `<repo>/<branch>`, named by no record.
+    let session = wt.base.join("jev-switch").join("feat-fade-in");
+    std::fs::create_dir_all(&session).unwrap();
     std::fs::write(state.join("workers").join("garbage.json"), "{ not json").unwrap();
     std::fs::write(state.join("workers").join("other.txt"), "ignored").unwrap();
     let running = wt.base.join("w1-running");
@@ -103,6 +106,8 @@ async fn startup_removes_abandoned_checkouts_and_prunes() {
     let third = saving(&wt, &state, &later);
     third.recover().await;
     assert!(!orphan.exists(), "an orphan older than the grace period is removed");
+    assert!(session.exists(), "cleanup only removes worker checkouts, never a session's worktree");
+    assert!(!wt.removed.lock().unwrap().iter().any(|p| p.starts_with(wt.base.join("jev-switch"))));
     assert!(!running.exists() && !state.join("workers").join("w1-running.json").exists(), "a running record is abandoned after 24 h");
 }
 

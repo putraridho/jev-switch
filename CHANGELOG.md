@@ -4,6 +4,7 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Worker cleanup only removes worker checkouts.** At startup the delegate server removed every unlisted folder under the state folder's `worktrees/`, which Flashboard also uses for its sessions' worktrees. It now removes only folders named like its own worker checkouts.
 - **A deleted working folder is named as the cause.** When the folder a session works in no longer exists, each provider's failure now says "the working folder … no longer exists" instead of asking whether the CLI is installed.
 
 ## 1.50.0
