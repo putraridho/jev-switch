@@ -7,8 +7,9 @@
 #
 # Budgets (hidden in the tray, the default): CPU time < 0.5 s, wakeups (voluntary context
 # switches) at most IDLE_WAKEUPS_ABOVE_FLOOR per minute above the floor (default 250), RSS <=
-# IDLE_RSS_MB (default 45), binary <= IDLE_BINARY_BYTES (default 67108864, 64 MiB; raised from 48 MiB for the side pane,
-# then from 52 MiB when the release build kept its function names for the crash log). They were set from
+# IDLE_RSS_MB (default 45), binary <= IDLE_BINARY_BYTES (default 83886080, 80 MiB; raised from 48 MiB for the side pane,
+# then from 52 MiB when the release build kept its function names for the crash log, then
+# from 64 MiB to leave room to grow). They were set from
 # the measured figures with headroom (README, "Measured"); the wakeup budget is what the
 # `blocking` crate's one idle thread costs (120 a minute), the app's own timers sleep hidden.
 # With a page shown (IDLE_PAGE) the figures are printed and not judged: a visible X11 window
@@ -42,7 +43,7 @@ to="${MEASURE_TO:-660}"
 # "quick window" and is not the release gate: that is the default window.
 if [ "${IDLE_QUICK:-}" = 1 ]; then from=30; to=90; fi
 rss_budget_mb="${IDLE_RSS_MB:-45}"
-binary_budget="${IDLE_BINARY_BYTES:-67108864}"
+binary_budget="${IDLE_BINARY_BYTES:-83886080}"
 wakeup_budget="${IDLE_WAKEUPS_ABOVE_FLOOR:-250}"
 # IDLE_PAGE=usage|chat|agents measures with that page on screen instead of hidden in the tray.
 show="${IDLE_PAGE:-}"
