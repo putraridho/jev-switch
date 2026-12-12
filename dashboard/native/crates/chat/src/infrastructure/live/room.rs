@@ -130,9 +130,19 @@ fn unready(provider: &ProviderView) -> Option<Unready> {
 }
 
 /// The card for a turn nothing could take: every enabled provider that is not free, with its
-/// reason, in the usage service's order.
-pub fn no_route_card(snapshot: &Snapshot, clock: &Clock<'_>) -> NoRoute {
-    let reasons: Vec<_> = snapshot.providers.iter().filter(|provider| provider.enabled).filter_map(|provider| Some((provider.provider, unready(provider)?))).collect();
+/// reason, in the usage service's order. A provider whose usage can't be read but whose CLI
+/// the chat service found ready (the Providers panel's "Ready · no usage reading") has no
+/// reason to give, so it is left out rather than called not signed in.
+pub fn no_route_card(snapshot: &Snapshot, clock: &Clock<'_>, catalog: &Catalog) -> NoRoute {
+    let unread_but_ready = |provider: &ProviderView| {
+        !matches!(provider.usage, UsageView::Known { .. } | UsageView::Stale { .. } | UsageView::Pending) && room(provider, clock.now.0, catalog).ready()
+    };
+    let reasons: Vec<_> = snapshot
+        .providers
+        .iter()
+        .filter(|provider| provider.enabled && !unread_but_ready(provider))
+        .filter_map(|provider| Some((provider.provider, unready(provider)?)))
+        .collect();
     no_route(&reasons, clock)
 }
 
@@ -282,7 +292,7 @@ mod tests {
         let mut hidden = known(ProviderKey::Claude, None, vec![window(10_000, WindowKind::FiveHour, None)]);
         hidden.enabled = false;
         let snapshot = Snapshot { generated_at: 1, providers: vec![full, open, key, missing, offline, hidden], headline: None };
-        let card = no_route_card(&snapshot, &clock);
+        let card = no_route_card(&snapshot, &clock, &Catalog::default());
         assert_eq!(
             card.reasons,
             vec![
@@ -293,5 +303,20 @@ mod tests {
             ]
         );
         assert_eq!(card.actions.first().map(|a| a.label.as_str()), Some("Send at 12:00 PM"));
+    }
+
+    #[test]
+    fn the_no_route_card_does_not_call_a_ready_provider_without_a_reading_not_signed_in() {
+        use crate::domain::pick::CatalogProvider;
+        let clock = Clock { now: jev_usage_core::time::UnixMillis(0), local: &Noon, hour: jev_usage_core::ipc::HourCycle::H12 };
+        let mut grok = known(ProviderKey::Grok, None, Vec::new());
+        grok.usage = UsageView::Unsupported;
+        let snapshot = Snapshot { generated_at: 1, providers: vec![grok], headline: None };
+        let catalog = |ready: bool| Catalog {
+            pin: Default::default(),
+            providers: vec![CatalogProvider { name: "Grok".into(), ready, detail: "".into(), plan: None, models: Vec::new() }],
+        };
+        assert!(no_route_card(&snapshot, &clock, &catalog(true)).reasons.is_empty(), "the panel shows it Ready");
+        assert_eq!(no_route_card(&snapshot, &clock, &catalog(false)).reasons, vec![("Grok", "not signed in".to_owned())]);
     }
 }

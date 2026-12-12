@@ -456,7 +456,7 @@ impl Room for LiveChat {
     fn no_route(&self) -> Option<NoRoute> {
         let snapshot = self.usage.shared_snapshot()?;
         let clock = Clock { now: UnixMillis(clock::now_millis()), local: &*self.local, hour: self.usage.settings().hour_cycle };
-        Some(room::no_route_card(&snapshot, &clock))
+        Some(room::no_route_card(&snapshot, &clock, &self.now().catalog))
     }
 
     fn recent_turns(&self) -> Vec<Text> {

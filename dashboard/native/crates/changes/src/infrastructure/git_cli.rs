@@ -123,8 +123,18 @@ impl Repo<'_> {
         Ok(Status::parse(&self.run(&args)?))
     }
 
-    /// The default branch: its name and the ref to measure against.
+    /// The default branch: its name and the ref to measure against. A session's own worktree
+    /// is measured against the branch it started from (recorded as `branch.<name>.jevbase`
+    /// when it was made), so a stale `origin/HEAD` in an old clone can't make thousands of
+    /// commits it never made read as its own.
     pub(super) fn base(&self, status: &Status) -> Option<(String, String)> {
+        if let Some(started) = status
+            .branch()
+            .and_then(|branch| self.line(&["config", "--get", &format!("branch.{branch}.jevbase")]))
+            .filter(|started| self.succeeds(&["rev-parse", "--verify", "--quiet", &format!("{started}^{{commit}}")]))
+        {
+            return Some((started.clone(), started));
+        }
         if let Some(head) = self.line(&["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]) {
             let name = head.strip_prefix("origin/").unwrap_or(&head).to_owned();
             return Some((name, head));
@@ -439,6 +449,11 @@ mod tests {
             assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
         }
 
+        fn git_line(&self, args: &[&str]) -> String {
+            let out = Command::new("git").arg("-C").arg(&self.0).args(args).output().unwrap_or_else(|e| panic!("git: {e}"));
+            String::from_utf8_lossy(&out.stdout).trim().to_owned()
+        }
+
         fn write(&self, name: &str, text: &str) {
             let path = self.0.join(name);
             if let Some(parent) = path.parent() {
@@ -461,6 +476,33 @@ mod tests {
 
     fn files(set: &ChangeSet) -> Vec<(String, u32, u32)> {
         set.files().map(|(_, file)| (file.path.clone(), file.added, file.removed)).collect()
+    }
+
+    #[test]
+    fn a_session_worktree_counts_from_where_it_started_not_from_a_stale_origin_head() {
+        let repo = Scratch::new();
+        repo.write("a.txt", "old\n");
+        repo.commit("old default");
+        repo.git(&["update-ref", "refs/remotes/origin/master", "HEAD"]);
+        repo.git(&["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master"]);
+        for n in 0..3 {
+            repo.write("a.txt", &format!("later {n}\n"));
+            repo.commit(&format!("later {n}"));
+        }
+        let start = repo.git_line(&["rev-parse", "--abbrev-ref", "HEAD"]);
+        repo.git(&["checkout", "-q", "-b", "feat/fade"]);
+        repo.git(&["config", "branch.feat/fade.jevbase", &start]);
+        repo.write("b.txt", "mine\n");
+        repo.commit("mine");
+
+        let branch = GitCli.branch(&repo.0).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(branch.base, start);
+        assert_eq!((branch.ahead_of_base, branch.not_pushed), (1, 1), "only the session's own commit");
+        assert_eq!(branch.totals, Totals { added: 1, removed: 0 });
+
+        repo.git(&["config", "--unset", "branch.feat/fade.jevbase"]);
+        let plain = GitCli.branch(&repo.0).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!((plain.base.as_str(), plain.ahead_of_base), ("master", 4), "a branch not made by a session still uses origin/HEAD");
     }
 
     #[test]
