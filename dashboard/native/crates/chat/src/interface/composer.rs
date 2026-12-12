@@ -16,8 +16,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    canvas, div, point, prelude::*, ClipboardEntry, KeyDownEvent, PathBuilder, PathPromptOptions, App, Context, Div, Entity, EventEmitter, FocusHandle,
-    Focusable, FontWeight, SharedString, Stateful, Subscription, Window,
+    canvas, div, point, prelude::*, App, ClipboardEntry, ClipboardItem, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, FontWeight,
+    PathBuilder, PathPromptOptions, SharedString, Stateful, Subscription, Window,
 };
 use waffle::zoom::Borders;
 use waffle::px;
@@ -30,12 +30,15 @@ use waffle::{Caps, Mode as Theme, Waffle};
 
 use crate::application::ports::{Draft, Mode};
 use super::attach::{attach_menu, drop_target, menu_above, AttachTray, MenuModel, OnChoose, SentModel, TrayEvent};
-use crate::domain::attachment::{Bytes, Incoming, Limits, MenuChoice, Tray};
+use crate::domain::attachment::{
+    is_long_paste, parse_file_uri_list, Bytes, Incoming, Limits, MenuChoice, Outgoing, Source, Tray,
+};
 use crate::domain::composer::{self, Action, Activity};
 use crate::domain::layout::Toolbar;
+use crate::domain::media::Item as MediaItem;
 use crate::domain::pick::Pin;
 use crate::domain::transcript::Text;
-use crate::infrastructure::attachments::{DiskReader, IMAGE_READERS};
+use crate::infrastructure::attachments::{existing_paths, read_linux_file_clipboard, DiskReader, IMAGE_READERS};
 
 /// The text's line height.
 const LINE: f32 = 24.0;
@@ -90,7 +93,7 @@ impl Default for ComposerModel {
 }
 
 /// What the composer asks the screen to do.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ComposerEvent {
     /// Send (or, while a turn runs, queue) this message; the box is already empty. If it fails,
     /// put the text back with [`Composer::set_draft`].
@@ -117,6 +120,13 @@ pub enum ComposerEvent {
     Compacted,
     /// `/btw` was sent: open the side chat, asking what followed it (empty: just open).
     SideChat(String),
+    /// A ready chip in the attachment tray was clicked: open the preview overlay.
+    Preview {
+        /// The previewable files in the tray, in order.
+        items: Vec<MediaItem>,
+        /// Which item in `items` was clicked.
+        index: usize,
+    },
 }
 
 /// The composer.
@@ -129,6 +139,7 @@ pub struct Composer {
     /// popover, so the press must not also close it as a click outside.
     pressing_trigger: bool,
     incoming: Option<Incoming>,
+    incoming_paths: Vec<PathBuf>,
     sent: Option<SentModel>,
     theme: Option<Theme>,
     /// Where the Model chip was last drawn, for the picker that rises from it.
@@ -182,7 +193,12 @@ impl Composer {
             tray.set_theme(theme, cx);
             tray
         });
-        let tray_events = cx.subscribe(&tray, |composer: &mut Self, _, TrayEvent::Changed, cx| composer.tray_changed(cx));
+        let tray_events = cx.subscribe(&tray, |composer: &mut Self, _, event, cx| match event {
+            TrayEvent::Changed => composer.tray_changed(cx),
+            TrayEvent::Preview { items, index } => {
+                cx.emit(ComposerEvent::Preview { items: items.clone(), index: *index });
+            }
+        });
         let this = cx.weak_entity();
         let keys = cx.intercept_keystrokes(move |event, window, cx| {
             let taken = this.update(cx, |composer, cx| composer.intercepted(&event.keystroke, window, cx));
@@ -190,7 +206,23 @@ impl Composer {
                 cx.stop_propagation();
             }
         });
-        Self { area, model, tray, menu: None, pressing_trigger: false, incoming: None, sent: None, theme, chip: Rc::default(), assist: assist::Assisting::default(), dictating: dictate::Dictating::default(), _area_events: events, _tray_events: tray_events, _keys: keys }
+        Self {
+            area,
+            model,
+            tray,
+            menu: None,
+            pressing_trigger: false,
+            incoming: None,
+            incoming_paths: Vec::new(),
+            sent: None,
+            theme,
+            chip: Rc::default(),
+            assist: assist::Assisting::default(),
+            dictating: dictate::Dictating::default(),
+            _area_events: events,
+            _tray_events: tray_events,
+            _keys: keys,
+        }
     }
 
     /// Where the Model chip is in the window, once it has been drawn (it is not at the
@@ -262,6 +294,7 @@ impl Composer {
 
     /// Opens the + menu over the box, or closes it.
     pub fn toggle_menu(&mut self, cx: &mut Context<Self>) {
+        self.pressing_trigger = false;
         self.menu = match self.menu {
             Some(_) => None,
             None => Some(MenuModel::new(self.model.folder.clone())),
@@ -277,12 +310,21 @@ impl Composer {
     /// read in the background), Reference starts an @ mention, Paste takes the clipboard.
     pub fn choose(&mut self, choice: MenuChoice, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
+        self.pressing_trigger = false;
         match choice {
             MenuChoice::Upload => {
-                let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: None });
-                cx.spawn(async move |this, cx| {
+                let picked = cx.prompt_for_paths(PathPromptOptions {
+                    files: true,
+                    directories: cx.can_select_mixed_files_and_dirs(),
+                    multiple: true,
+                    prompt: None,
+                });
+                cx.spawn_in(window, async move |this, cx| {
                     if let Ok(Ok(Some(paths))) = picked.await {
-                        let _ = this.update(cx, |composer, cx| composer.add_paths(&paths, cx));
+                        let _ = this.update_in(cx, |composer, window, cx| {
+                            composer.add_paths(&paths, cx);
+                            window.focus(&composer.area.focus_handle(cx), cx);
+                        });
                     }
                 })
                 .detach();
@@ -291,14 +333,42 @@ impl Composer {
                 self.area.update(cx, |area, cx| area.insert("@", window, cx));
                 window.focus(&self.area.focus_handle(cx), cx);
             }
-            MenuChoice::Paste => self.paste_clipboard(cx),
+            MenuChoice::Paste => {
+                self.paste_clipboard(cx);
+                window.focus(&self.area.focus_handle(cx), cx);
+            }
         }
         cx.notify();
     }
 
-    /// Takes the clipboard into the tray: files by their paths, else the text.
+    /// Takes the clipboard into the tray (from the + menu): files, images, `file://` URI
+    /// lists, or non-whitespace text.
     pub fn paste_clipboard(&mut self, cx: &mut Context<Self>) {
-        let Some(item) = cx.read_from_clipboard() else { return };
+        match cx.read_from_clipboard() {
+            Some(item) => {
+                self.paste_item(&item, false, cx);
+            }
+            None => self.try_linux_file_clipboard(cx),
+        }
+    }
+
+    /// Handles Cmd+V / Ctrl+V: attaches clipboard files, images, `file://` URI lists, or
+    /// long pasted text blocks into the tray. Returns `true` when the paste was attached
+    /// (so the text box should not also insert it), `false` to let normal inline text paste run.
+    pub fn paste_from_shortcut(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.model.activity == Activity::Starting {
+            return false;
+        }
+        match cx.read_from_clipboard() {
+            Some(item) => self.paste_item(&item, true, cx),
+            None => {
+                self.try_linux_file_clipboard(cx);
+                false
+            }
+        }
+    }
+
+    fn paste_item(&mut self, item: &ClipboardItem, long_text_only: bool, cx: &mut Context<Self>) -> bool {
         let paths: Vec<PathBuf> = item
             .entries()
             .iter()
@@ -310,9 +380,57 @@ impl Composer {
             .collect();
         if !paths.is_empty() {
             self.add_paths(&paths, cx);
-        } else if let Some(text) = item.text().filter(|t| !t.is_empty()) {
-            self.tray.update(cx, |tray, cx| tray.paste(&text, cx));
+            return true;
         }
+        let images: Vec<gpui::Image> = item
+            .entries()
+            .iter()
+            .filter_map(|entry| match entry {
+                ClipboardEntry::Image(image) => Some(image.clone()),
+                _ => None,
+            })
+            .collect();
+        if !images.is_empty() {
+            for image in images {
+                self.add_image(image, cx);
+            }
+            return true;
+        }
+        let Some(text) = item.entries().iter().find_map(|entry| match entry {
+            ClipboardEntry::String(s) => Some(s.text.as_str()),
+            _ => None,
+        }) else {
+            return false;
+        };
+        if let Some(paths) = parse_file_uri_list(text).and_then(|candidates| existing_paths(&candidates)) {
+            self.add_paths(&paths, cx);
+            return true;
+        }
+        if long_text_only {
+            if is_long_paste(text) && !self.tray.read(cx).tray().is_full() {
+                self.tray.update(cx, |tray, cx| tray.paste(text, cx));
+                return true;
+            }
+            return false;
+        }
+        if !text.trim().is_empty() {
+            self.tray.update(cx, |tray, cx| tray.paste(text, cx));
+            return true;
+        }
+        false
+    }
+
+    fn try_linux_file_clipboard(&self, cx: &mut Context<Self>) {
+        if !cfg!(target_os = "linux") {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let paths = cx.background_spawn(async move { read_linux_file_clipboard() }).await;
+            if let Some(paths) = paths {
+                let _ = this.update(cx, |composer, cx| composer.add_paths(&paths, cx));
+            }
+        })
+        .detach();
     }
 
     /// Adds files (picked, dropped or pasted); each is read in the background.
@@ -320,38 +438,68 @@ impl Composer {
         self.tray.update(cx, |tray, cx| tray.add_paths(paths, cx));
     }
 
-    /// Files are being dragged over the window: the box turns into the drop target. Cheap
-    /// to call on every move; the sizes are added up in the background once per count.
-    pub fn drag_over(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
-        if self.incoming.is_some_and(|i| i.files == paths.len()) {
-            return;
+    /// Adds a clipboard image (screenshot or copied picture); staged in the background.
+    pub fn add_image(&mut self, image: gpui::Image, cx: &mut Context<Self>) {
+        self.tray.update(cx, |tray, cx| tray.add_image(image, cx));
+    }
+
+    /// The pending attachment sources currently in the tray, in order.
+    pub fn snapshot_attachments(&self, cx: &App) -> Vec<Source> {
+        self.tray.read(cx).snapshot()
+    }
+
+    /// Restores previously snapshotted attachment sources into the tray.
+    pub fn restore_attachments(&mut self, sources: &[Source], cx: &mut Context<Self>) {
+        if !sources.is_empty() {
+            self.tray.update(cx, |tray, cx| tray.restore(sources, cx));
         }
+    }
+
+    /// Clears all pending attachments from the tray without sending.
+    pub fn clear_attachments(&mut self, cx: &mut Context<Self>) {
+        self.tray.update(cx, |tray, cx| tray.clear(cx));
+    }
+
+    /// Files are being dragged over the window: the box turns into the drop target. Cheap
+    /// to call on every move; the sizes are added up in the background when the paths change.
+    /// Returns whether the drop target state changed.
+    pub fn drag_over(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) -> bool {
+        if self.incoming.is_some() && self.incoming_paths == paths {
+            return false;
+        }
+        self.incoming_paths = paths.to_vec();
         self.incoming = Some(Incoming { files: paths.len(), size: None });
         let paths = paths.to_vec();
+        let expected = paths.clone();
         let total = cx.background_spawn(async move {
             paths.iter().filter_map(|p| std::fs::metadata(p).ok()).filter(|m| m.is_file()).map(|m| m.len()).sum::<u64>()
         });
         cx.spawn(async move |this, cx| {
             let size = total.await;
             let _ = this.update(cx, |composer, cx| {
-                if let Some(incoming) = composer.incoming.as_mut() {
-                    incoming.size = Some(Bytes(size));
-                    cx.notify();
+                if composer.incoming_paths == expected {
+                    if let Some(incoming) = composer.incoming.as_mut() {
+                        incoming.size = Some(Bytes(size));
+                        cx.notify();
+                    }
                 }
             });
         })
         .detach();
         cx.notify();
+        true
     }
 
     /// Shows the drop target for `incoming` as is (the design's frame of a drag in progress).
     pub fn show_incoming(&mut self, incoming: Incoming, cx: &mut Context<Self>) {
         self.incoming = Some(incoming);
+        self.incoming_paths.clear();
         cx.notify();
     }
 
     /// The drag ended (dropped, or the files left the window).
     pub fn end_drag(&mut self, cx: &mut Context<Self>) {
+        self.incoming_paths.clear();
         if self.incoming.take().is_some() {
             cx.notify();
         }
@@ -378,16 +526,21 @@ impl Composer {
         &self.tray
     }
 
-    /// The keys the box answers before its text area's own bindings (the area binds ↑ and
-    /// Ctrl C itself, and a binding is dispatched before any key listener, so these come from
-    /// the app's keystroke interceptor): ↑ in an empty box recalls the last message, and
-    /// Ctrl C stops a live turn when no text is selected. True when the key was taken.
+    /// The keys the box answers before its text area's own bindings (the area binds ↑, ↓,
+    /// Enter, Esc, Paste and Ctrl C itself, and a binding is dispatched before any key
+    /// listener, so these come from the app's keystroke interceptor). True when the key was taken.
     fn intercepted(&mut self, keystroke: &gpui::Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.menu.is_some() || !self.area.focus_handle(cx).is_focused(window) {
+        if self.menu.is_some() {
+            return self.handle_menu_key(keystroke, window, cx);
+        }
+        if !self.area.focus_handle(cx).is_focused(window) {
             return false;
         }
         if self.assist_key(keystroke, window, cx) {
             return true;
+        }
+        if is_paste_shortcut(keystroke, cx) {
+            return self.paste_from_shortcut(cx);
         }
         if super::keys::pressed(cx, command::catalog::id::CHAT_EDIT_LAST, keystroke) && composer::recalls(self.area.read(cx).is_blank(), self.model.attachments) {
             cx.emit(ComposerEvent::Recall);
@@ -401,21 +554,25 @@ impl Composer {
         true
     }
 
-    /// The menu's keys while it is open: arrows move, Enter chooses, Esc closes.
-    fn menu_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(menu) = self.menu.as_mut() else { return };
-        match event.keystroke.key.as_str() {
+    /// The + menu's keys while it is open: arrows move, Enter chooses, Esc closes.
+    fn handle_menu_key(&mut self, keystroke: &gpui::Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if keystroke.modifiers.modified() {
+            return false;
+        }
+        let Some(menu) = self.menu.as_mut() else { return false };
+        match keystroke.key.as_str() {
             "down" => menu.highlight = menu.moved(1),
             "up" => menu.highlight = menu.moved(-1),
             "enter" => {
                 let choice = menu.chosen();
                 self.choose(choice, window, cx);
+                return true;
             }
             "escape" => self.menu = None,
-            _ => return,
+            _ => return false,
         }
-        cx.stop_propagation();
         cx.notify();
+        true
     }
 
     /// The draft.
@@ -437,8 +594,9 @@ impl Composer {
 
     /// The main button now.
     fn action(&self, cx: &App) -> Action {
-        let message = !self.area.read(cx).is_blank() || self.model.attachments;
-        Action::of(self.model.activity, message, self.assist.unknown)
+        let tray = self.tray.read(cx).tray();
+        let message = !self.area.read(cx).is_blank() || tray.has_sendable();
+        Action::of(self.model.activity, message, self.assist.unknown || tray.reading())
     }
 
     /// Sends the draft as Enter does (the alert's Retry).
@@ -451,20 +609,26 @@ impl Composer {
         if !self.action(cx).enter_sends() {
             return;
         }
+        let has_text = !self.area.read(cx).is_blank();
+        if !self.tray.read(cx).tray().can_send(has_text) {
+            return;
+        }
         let text = self.area.update(cx, |area, cx| area.take(window, cx));
         if self.ran(&text, cx) {
             return;
         }
         let has_text = !text.trim().is_empty();
         let sending = self.tray.update(cx, |tray, cx| tray.take_for_send(has_text, cx));
-        let mut attachments = match sending {
+        let tray_attachments = match sending {
             Some(sending) => {
                 self.sent = Some(sending.shown);
                 sending.attachments
             }
             None => Vec::new(),
         };
-        attachments.extend(self.mention_attachments(&text));
+        let mentions = self.mention_attachments(&text);
+        let folder = self.folder_path();
+        let attachments = merge_attachments(tray_attachments, mentions, folder.as_deref(), Limits::DEFAULT.max_count);
         let draft = Draft {
             text: Text::from(text.trim_end()),
             mode: self.model.mode,
@@ -719,7 +883,11 @@ impl Composer {
             .font_weight(FontWeight::LIGHT)
             .text_color(if open { t.paper } else { t.ink })
             .when(open, |b| b.bg(t.ink).border_color(t.ink))
-            .capture_any_mouse_down(cx.listener(|c, _, _, _| c.pressing_trigger = true))
+            .capture_any_mouse_down(cx.listener(|c, _, _, _| {
+                if c.menu.is_some() || c.card_open() {
+                    c.pressing_trigger = true;
+                }
+            }))
             .on_click(cx.listener(|c, _, _, cx| {
                 c.pressing_trigger = false;
                 c.toggle_menu(cx);
@@ -856,7 +1024,6 @@ impl Render for Composer {
         div()
             .id("composer")
             .relative()
-            .capture_key_down(cx.listener(|c, event: &KeyDownEvent, window, cx| c.menu_key(event, window, cx)))
             .flex()
             .flex_col()
             .flex_none()
@@ -886,5 +1053,88 @@ impl Render for Composer {
             .children(self.dictation_layer(&t, cx))
             .children(layers)
             .children(incoming)
+    }
+}
+
+/// Whether `keystroke` is the platform's paste shortcut (Cmd+V on macOS, Ctrl+V elsewhere).
+pub(super) fn is_paste_shortcut(keystroke: &gpui::Keystroke, cx: &App) -> bool {
+    keystroke.key.eq_ignore_ascii_case("v")
+        && keystroke.modifiers.secondary(cx)
+        && !keystroke.modifiers.alt
+        && !keystroke.modifiers.shift
+        && !keystroke.modifiers.function
+}
+
+/// Combines tray attachments with `@`-mention references, deduplicating matching file paths
+/// and capping the total at `limit` so the backend never rejects a send.
+fn merge_attachments(
+    tray: Vec<Outgoing>,
+    mentions: Vec<Outgoing>,
+    folder: Option<&std::path::Path>,
+    limit: usize,
+) -> Vec<Outgoing> {
+    let mut out = Vec::with_capacity((tray.len() + mentions.len()).min(limit));
+    let mut seen_paths: Vec<PathBuf> = Vec::new();
+    let resolve = |source: Option<&Source>| -> Option<PathBuf> {
+        match source? {
+            Source::File(p) => Some(p.to_path_buf()),
+            Source::Reference(rel) => Some(match folder {
+                Some(root) => root.join(rel.as_ref()),
+                None => PathBuf::from(rel.as_ref()),
+            }),
+            Source::Pasted(_) => None,
+        }
+    };
+    for item in tray.into_iter().chain(mentions) {
+        if out.len() >= limit {
+            break;
+        }
+        if let Some(path) = resolve(item.source.as_ref()) {
+            if seen_paths.contains(&path) {
+                continue;
+            }
+            seen_paths.push(path);
+        }
+        out.push(item);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::attachment::{Attachment, AttachmentId, Content, Delivery, State};
+
+    fn dummy(id: u32, name: &str, source: Source) -> Outgoing {
+        Outgoing {
+            attachment: Attachment {
+                id: AttachmentId(id),
+                name: Arc::from(name),
+                content: Content::Text,
+                size: None,
+                delivery: Delivery::Read,
+                state: State::Ready,
+            },
+            source: Some(source),
+        }
+    }
+
+    #[test]
+    fn merge_attachments_deduplicates_tray_and_mentions_and_caps_total() {
+        let root = std::path::Path::new("/repo");
+        let tray = vec![
+            dummy(1, "lib.rs", Source::File(Arc::from(std::path::Path::new("/repo/src/lib.rs")))),
+            dummy(2, "Pasted text", Source::Pasted(Arc::from("line1\nline2"))),
+        ];
+        let mentions = vec![
+            dummy(3, "src/lib.rs", Source::Reference(Arc::from("src/lib.rs"))),
+            dummy(4, "src/main.rs", Source::Reference(Arc::from("src/main.rs"))),
+            dummy(5, "src/extra.rs", Source::Reference(Arc::from("src/extra.rs"))),
+        ];
+        let merged = merge_attachments(tray, mentions, Some(root), 3);
+        assert_eq!(merged.len(), 3);
+        assert_eq!(merged[0].attachment.name.as_ref(), "lib.rs");
+        assert_eq!(merged[1].attachment.name.as_ref(), "Pasted text");
+        assert_eq!(merged[2].attachment.name.as_ref(), "src/main.rs");
     }
 }

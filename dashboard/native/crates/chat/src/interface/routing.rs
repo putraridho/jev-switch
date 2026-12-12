@@ -1017,49 +1017,85 @@ pub fn stage(model: &RoutingModel, t: &Waffle) -> RoutingStage {
     Stage::new(RoutingScene::new(model.clone(), t.mode == Mode::Dark), palette(t), t.desk, STILL_AT).at_most(FPS)
 }
 
-/// Just the scene, filling its parent: the stage's canvas, with drag to turn.
+/// Just the scene, filling its parent: the stage's canvas, with window-wide drag to turn.
 pub fn scene(stage: &Entity<RoutingStage>, model: &RoutingModel, t: &Waffle, look: Look, cx: &mut App) -> AnyElement {
     let still = look == Look::Still;
     let dark = t.mode == Mode::Dark;
     let (pal, ground) = (palette(t), t.desk);
-    stage.update(cx, |s, _| {
+    let dragging = stage.update(cx, |s, _| {
         if s.scene_mut().set(model, dark) {
             s.wake();
         }
         s.set_palette(pal, ground);
         s.set_still(still);
+        s.scene().grabbed.is_some()
     });
-    let (down, moved) = (stage.clone(), stage.clone());
+    let down = stage.clone();
+    let follow = dragging.then(|| {
+        let moving = stage.downgrade();
+        let ending = stage.downgrade();
+        gpui::canvas(
+            |_, _, _| (),
+            move |_, (), window, _| {
+                window.set_window_cursor_style(gpui::CursorStyle::ClosedHand);
+                let moving = moving.clone();
+                window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+                    if !phase.bubble() {
+                        return;
+                    }
+                    let x = waffle::unzoomed(f32::from(e.position.x));
+                    let held = e.pressed_button == Some(MouseButton::Left);
+                    let changed = moving
+                        .update(cx, |s, _| {
+                            let turned = s.scene_mut().pull(x, held);
+                            if turned {
+                                s.wake();
+                            }
+                            turned || !held
+                        })
+                        .unwrap_or(false);
+                    if changed {
+                        window.refresh();
+                    }
+                });
+                let ending = ending.clone();
+                window.on_mouse_event(move |e: &gpui::MouseUpEvent, phase, window, cx| {
+                    if phase.bubble() && e.button == MouseButton::Left {
+                        let _ = ending.update(cx, |s, _| s.scene_mut().release());
+                        window.refresh();
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_0()
+    });
     div()
         .id("routing-scene")
+        .relative()
         .size_full()
-        .on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, _, cx| {
+        .when(!dragging, |d| d.cursor_grab())
+        .when(dragging, |d| d.cursor_grabbing())
+        .on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, window, cx| {
+            cx.stop_propagation();
             down.update(cx, |s, _| {
                 s.scene_mut().grab(waffle::unzoomed(f32::from(e.position.x)));
                 s.wake();
             });
-        })
-        .on_mouse_move(move |e: &MouseMoveEvent, window, cx| {
-            let x = waffle::unzoomed(f32::from(e.position.x));
-            let held = e.pressed_button == Some(MouseButton::Left);
-            let turned = moved.update(cx, |s, _| {
-                let turned = s.scene_mut().pull(x, held);
-                if turned {
-                    s.wake();
-                }
-                turned
-            });
-            if turned {
-                window.refresh();
-            }
+            window.refresh();
         })
         .child(stage::view(stage, cx))
+        .children(follow)
         .into_any_element()
 }
 
 impl RoutingScene {
     fn grab(&mut self, x: f32) {
         self.grabbed = Some(x);
+    }
+
+    fn release(&mut self) {
+        self.grabbed = None;
     }
 
     /// Follows a drag; true when the scene turned.

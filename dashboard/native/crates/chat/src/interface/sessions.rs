@@ -971,6 +971,8 @@ pub struct FolderPickerView {
     mode: Option<Mode>,
     field: Entity<TextField>,
     names: Vec<SharedString>,
+    /// Keyboard-highlighted row: `0` is "Up one folder", `1..=names.len()` are child folders.
+    selected: Option<usize>,
     use_when_listed: bool,
     listing: Option<Task<()>>,
 }
@@ -998,8 +1000,7 @@ impl FolderPickerView {
         let field = cx.new(|cx| TextField::new("", mode, cx));
         cx.subscribe_in(&field, window, Self::on_field).detach();
         let (picker, ticket) = FolderPicker::new(path);
-        let mut view =
-            Self { picker, lister, home, chrome, mode, field, names: Vec::new(), use_when_listed: false, listing: None };
+        let mut view = Self { picker, lister, home, chrome, mode, field, names: Vec::new(), selected: None, use_when_listed: false, listing: None };
         view.show_path(window, cx);
         view.request(ticket, cx);
         view
@@ -1020,6 +1021,7 @@ impl FolderPickerView {
 
     /// Types `text` into the path field and goes there, as Enter would.
     pub fn type_path(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.selected = None;
         self.field.update(cx, |field, cx| field.set_text(text, window, cx));
         self.go_typed(cx);
     }
@@ -1039,6 +1041,7 @@ impl FolderPickerView {
             let _ = this.update(cx, |view, cx| {
                 if view.picker.listed(ticket, result) {
                     view.names = view.picker.folders().iter().map(|n| SharedString::from(n.clone())).collect();
+                    view.selected = None;
                     if std::mem::take(&mut view.use_when_listed) && view.picker.usable() {
                         cx.emit(FolderEvent::Use(view.picker.path().to_path_buf()));
                     }
@@ -1064,11 +1067,63 @@ impl FolderPickerView {
         true
     }
 
-    fn on_field(&mut self, _: &Entity<TextField>, event: &FieldEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn move_selection(&mut self, down: bool, cx: &mut Context<Self>) {
+        let min = usize::from(!self.picker.can_go_up());
+        let max = self.names.len();
+        if min > max {
+            self.selected = None;
+            return;
+        }
+        let next = match (self.selected, down) {
+            (None, true) => min,
+            (None, false) => max,
+            (Some(i), true) => if i >= max { min } else { i + 1 },
+            (Some(i), false) => if i <= min { max } else { i - 1 },
+        };
+        self.selected = Some(next);
+        cx.notify();
+    }
+
+    fn on_key(&mut self, event: &gpui::KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.modifiers.modified() {
+            return;
+        }
+        match event.keystroke.key.as_str() {
+            "up" => {
+                self.move_selection(false, cx);
+                cx.stop_propagation();
+            }
+            "down" => {
+                self.move_selection(true, cx);
+                cx.stop_propagation();
+            }
+            "escape" => {
+                cx.emit(FolderEvent::Close);
+                cx.stop_propagation();
+            }
+            _ => {}
+        }
+    }
+
+    fn on_field(&mut self, _: &Entity<TextField>, event: &FieldEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
-            FieldEvent::Changed => {}
+            FieldEvent::Changed => {
+                if self.selected.take().is_some() {
+                    cx.notify();
+                }
+            }
             FieldEvent::Submit => {
-                self.go_typed(cx);
+                if let Some(row) = self.selected.take() {
+                    if row == 0 {
+                        self.up(window, cx);
+                    } else if let Some(name) = self.names.get(row - 1).cloned() {
+                        self.enter(name, window, cx);
+                    }
+                    return;
+                }
+                if !self.go_typed(cx) && self.picker.usable() {
+                    cx.emit(FolderEvent::Use(self.picker.path().to_path_buf()));
+                }
             }
             FieldEvent::Escape => cx.emit(FolderEvent::Close),
         }
@@ -1083,6 +1138,7 @@ impl FolderPickerView {
     }
 
     fn enter(&mut self, name: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        self.selected = None;
         let ticket = self.picker.enter(&name);
         self.show_path(window, cx);
         // Keep the keys (Escape, typing a path) with the picker after a click on a row.
@@ -1092,6 +1148,7 @@ impl FolderPickerView {
 
     fn up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(ticket) = self.picker.up() {
+            self.selected = None;
             self.show_path(window, cx);
             window.focus(&self.field.focus_handle(cx), cx);
             self.request(ticket, cx);
@@ -1101,6 +1158,7 @@ impl FolderPickerView {
     /// The path field and Use folder.
     fn path_row(&self, window: &Window, t: &Waffle, cx: &mut Context<Self>) -> Div {
         let field = self.field.clone();
+        let target = field.clone();
         field.update(cx, |f, _| f.set_mode(Some(t.mode)));
         let _ = window;
         div()
@@ -1108,6 +1166,7 @@ impl FolderPickerView {
             .gap(px(8.0))
             .child(
                 div()
+                    .id("folder-path-box")
                     .flex()
                     .flex_1()
                     .min_w_0()
@@ -1120,6 +1179,8 @@ impl FolderPickerView {
                     .font_family(face::MONO)
                     .text_size(px(13.0))
                     .line_height(px(18.0))
+                    .cursor_text()
+                    .on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&target.focus_handle(cx), cx))
                     .child(field),
             )
             .child(
@@ -1142,6 +1203,7 @@ impl FolderPickerView {
             .rounded(px(4.0))
             .text_color(if self.picker.can_go_up() { t.muted } else { t.faint })
             .font_family(face::SANS)
+            .when(self.selected == Some(0), |s| s.bg(hover))
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
             .child(UP_ONE)
@@ -1156,6 +1218,7 @@ impl FolderPickerView {
             .child(up)
             .children(self.names.iter().enumerate().map(|(i, name)| {
                 let enter = name.clone();
+                let picked = self.selected == Some(i + 1);
                 div()
                     .id(("folder", i))
                     .flex()
@@ -1165,6 +1228,7 @@ impl FolderPickerView {
                     .px(px(8.0))
                     .rounded(px(4.0))
                     .when(ruled, |d| d.border_t_w(1.0).border_color(t.rule))
+                    .when(picked, |s| s.bg(hover))
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover))
                     .child(div().min_w_0().truncate().child(name.clone()))
@@ -1276,7 +1340,13 @@ impl Render for FolderPickerView {
             FolderChrome::Popover { top, right } => self.popover(top, right, window, &t, cx).into_any_element(),
             FolderChrome::Sheet { top } => self.sheet(top, window, &t, cx).into_any_element(),
         };
-        div().absolute().inset_0().text_color(t.ink).line_height(relative(NORMAL_LINE)).child(inner)
+        div()
+            .absolute()
+            .inset_0()
+            .text_color(t.ink)
+            .line_height(relative(NORMAL_LINE))
+            .on_key_down(cx.listener(Self::on_key))
+            .child(inner)
     }
 }
 

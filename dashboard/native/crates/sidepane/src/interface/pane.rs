@@ -101,6 +101,23 @@ impl Pane {
         self.width
     }
 
+    /// Whether the pane is currently shown on screen.
+    pub fn is_shown(&self) -> bool {
+        self.shown
+    }
+
+    /// Switches to `tab` without moving keyboard focus.
+    pub fn set_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tab != tab {
+            self.tab = tab;
+            if self.shown {
+                self.preview.update(cx, |view, cx| view.set_visible(tab == Tab::Preview, cx));
+                self.files.update(cx, |view, cx| view.set_visible(tab == Tab::Files, window, cx));
+            }
+            cx.notify();
+        }
+    }
+
     /// Whether the keyboard is in the pane.
     pub fn has_focus(&self, window: &Window, cx: &App) -> bool {
         self.focus.contains_focused(window, cx)
@@ -221,10 +238,10 @@ impl Render for Pane {
         let grip = div()
             .id("pane-grip")
             .absolute()
-            .left(px(-6.0))
+            .left_0()
             .top_0()
             .bottom_0()
-            .w(px(12.0))
+            .w(px(8.0))
             .flex()
             .items_center()
             .cursor(CursorStyle::ResizeLeftRight)
@@ -235,12 +252,13 @@ impl Render for Pane {
             .on_click(cx.listener(|pane, event: &gpui::ClickEvent, _, cx| {
                 // A double-click puts the default width back.
                 if event.click_count() == 2 {
+                    pane.drag = None;
                     pane.width = WIDTH;
                     cx.emit(PaneEvent::Resized(WIDTH));
                     cx.notify();
                 }
             }))
-            .child(div().ml(px(3.0)).w(px(4.0)).h(px(32.0)).rounded(px(2.0)).bg(t.rule));
+            .child(div().ml(px(2.0)).w(px(4.0)).h(px(32.0)).rounded(px(2.0)).bg(t.rule));
         let body = match self.tab {
             Tab::Preview => self.preview.clone().into_any_element(),
             Tab::Files => self.files.clone().into_any_element(),
@@ -257,7 +275,6 @@ impl Render for Pane {
             .min_h_0()
             .bg(t.paper)
             .text_color(t.ink)
-            .when(!narrow, |p| p.border_l_w(1.0).border_color(t.rule))
             .when(!narrow, |p| p.child(grip))
             .children(follow)
             .child(bar)

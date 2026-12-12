@@ -125,6 +125,11 @@ impl Composer {
         cx.notify();
     }
 
+    /// The working folder path, when composing ports have been wired.
+    pub(super) fn folder_path(&self) -> Option<PathBuf> {
+        self.assist.folder.as_ref().map(|folder| folder.path())
+    }
+
     /// Whether the context card is open.
     pub fn card_open(&self) -> bool {
         self.assist.card
@@ -132,6 +137,7 @@ impl Composer {
 
     /// Opens the context card, or closes it.
     pub fn toggle_card(&mut self, cx: &mut Context<Self>) {
+        self.pressing_trigger = false;
         self.assist.card = !self.assist.card && self.assist.ports.as_ref().is_some_and(|p| p.context.reading().is_some());
         if self.assist.card {
             self.menu = None;
@@ -473,7 +479,11 @@ impl Composer {
         let meter = self.meter()?;
         Some(
             view::meter(&meter, self.assist.card, t)
-                .capture_any_mouse_down(cx.listener(|c, _, _, _| c.pressing_trigger = true))
+                .capture_any_mouse_down(cx.listener(|c, _, _, _| {
+                    if c.menu.is_some() || c.assist.card {
+                        c.pressing_trigger = true;
+                    }
+                }))
                 .on_click(cx.listener(|c, _, _, cx| {
                     c.pressing_trigger = false;
                     c.toggle_card(cx);

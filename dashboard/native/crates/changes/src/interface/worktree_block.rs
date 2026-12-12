@@ -150,8 +150,21 @@ fn review(view: &WorktreeView, hints: &Hints, act: &OnAct, t: &Waffle) -> gpui::
         .on_click(move |_, window, cx| on(Act::Review, window, cx))
 }
 
-/// The block for `view`. `menu` is the open ⋯ menu's place, `focus` rings "Merge into main…".
+/// The block for `view`. `menu` is the open ⋯ menu's place.
 pub fn worktree_block(view: &WorktreeView, menu: Option<MenuAt>, hints: &Hints, act: &OnAct, t: &Waffle) -> AnyElement {
+    worktree_block_with_publish(view, menu, hints, act, Vec::new(), t)
+}
+
+/// The block for `view`, with optional publishing rows (Commit…, Push, Create PR…, PR checks)
+/// below the worktree controls.
+pub fn worktree_block_with_publish(
+    view: &WorktreeView,
+    menu: Option<MenuAt>,
+    hints: &Hints,
+    act: &OnAct,
+    publish: Vec<AnyElement>,
+    t: &Waffle,
+) -> AnyElement {
     let column = div().relative().flex().flex_col().gap(px(8.0));
     let open = menu.is_some();
     match &view.phase {
@@ -185,6 +198,7 @@ pub fn worktree_block(view: &WorktreeView, menu: Option<MenuAt>, hints: &Hints, 
                 .child(review(view, hints, act, t))
                 .children(view.notes().iter().map(|n| note(n, t)))
                 .child(div().flex().gap(px(8.0)).child(primary).child(more(open, act, t)))
+                .children(publish)
                 .children(menu.map(|at| branch_menu(view, at, hints, act, t)))
                 .into_any_element()
         }
@@ -246,6 +260,7 @@ pub fn worktree_block(view: &WorktreeView, menu: Option<MenuAt>, hints: &Hints, 
             .children((!view.counts().is_empty()).then(|| count_line(&view.counts(), t)))
             .child(review(view, hints, act, t))
             .children(view.notes().iter().map(|n| note(n, t)))
+            .children(publish)
             .into_any_element(),
         Phase::NoGit => column
             .child(caps_row("", t))
@@ -313,6 +328,7 @@ fn branch_menu(view: &WorktreeView, at: MenuAt, hints: &Hints, act: &OnAct, t: &
                 .rounded(px(5.0))
                 .text_size(px(13.0))
                 .when(current, |row| row.bg(t.hover).child(div().absolute().inset_0().rounded(px(5.0)).border(px(2.0)).border_color(t.ink)))
+                .hover(|row| row.bg(t.hover))
                 .cursor_pointer()
                 .child(SharedString::from(item.label(hints.files)))
                 .on_click(move |_, window, cx| on(Act::Menu(item), window, cx)),

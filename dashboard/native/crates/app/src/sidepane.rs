@@ -167,13 +167,29 @@ impl Shell {
         window.focus(&self.chat.focus_handle(cx), cx);
     }
 
-    /// Every pane not in the rail's place now stops drawing frames and looking at its folder.
+    /// Keeps the side pane synced to the active session's folder: pauses panes not on screen,
+    /// and swaps to the new session folder's pane when the pane is open and the folder changed.
     pub(crate) fn sync_panes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let shown = self.chat.read(cx).has_pane().then(|| self.chat.read(cx).session_folder(cx).0);
+        let mut previous_tab = None;
         for (folder, pane) in self.panes.clone() {
             let on = shown.as_ref() == Some(&folder);
-            if !on {
+            if !on && pane.read(cx).is_shown() {
+                previous_tab = Some(pane.read(cx).tab());
                 pane.update(cx, |pane, cx| pane.set_shown(false, window, cx));
+            }
+        }
+        if let Some(folder) = shown {
+            let active_shown = self.panes.iter().any(|(at, pane)| *at == folder && pane.read(cx).is_shown());
+            if !active_shown {
+                let pane = self.pane_for_chat(None, window, cx);
+                self.chat.update(cx, |chat, cx| chat.fill_rail(RailSlot::Pane(pane.clone().into()), cx));
+                pane.update(cx, |pane, cx| {
+                    if let Some(tab) = previous_tab {
+                        pane.set_tab(tab, window, cx);
+                    }
+                    pane.set_shown(true, window, cx);
+                });
             }
         }
     }

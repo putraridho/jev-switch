@@ -22,7 +22,9 @@ use waffle::theme::{face, Mode};
 use waffle::Waffle;
 
 pub use crate::domain::attachment::{Outgoing, Source};
-use crate::domain::attachment::{State, Attachment, AttachmentId, Bytes, Incoming, Limits, MenuChoice, Probe, ReadError, Reader, Tray};
+use crate::domain::attachment::{Attachment, AttachmentId, Bytes, Content, Incoming, Limits, MenuChoice, Probe, ReadError, Reader, State, Tray};
+use crate::domain::media::{Facts, Item as MediaItem, Kind as MediaKind};
+use crate::infrastructure::attachments::{clipboard_image_name, stage_clipboard_image, stage_pasted_preview};
 
 /// A chip's measures: the tray's (ChatFluid: h 56, a 48 px picture, 248 wide) or a sent
 /// message's (ChatAttach: h 48, a 32 px tag, as wide as its name).
@@ -75,6 +77,8 @@ pub enum Thumb {
     Sample,
     /// The image file itself; GPUI decodes it off the UI thread and caches it.
     File(Arc<Path>),
+    /// A tag drawn in place of a thumbnail (a video with no poster frame, or a missing/reading image).
+    Fallback(SharedString),
 }
 
 /// One attachment, ready to draw: built once when the tray changes, not per frame.
@@ -116,6 +120,10 @@ impl ChipModel {
     fn image(&self) -> bool {
         self.tag.is_none()
     }
+
+    fn shows_picture(&self) -> bool {
+        self.tag.is_none() && !matches!(self.thumb, Thumb::Fallback(_))
+    }
 }
 
 /// The tray above the prompt.
@@ -137,22 +145,30 @@ impl TrayModel {
 /// Called with the attachment to take out of the tray.
 pub type OnRemove = Rc<dyn Fn(AttachmentId, &mut Window, &mut App)>;
 
+/// Called when a chip in the tray is clicked to preview it.
+pub type OnPreview = Rc<dyn Fn(AttachmentId, &mut Window, &mut App)>;
+
 /// Called with the menu row chosen.
 pub type OnChoose = Rc<dyn Fn(MenuChoice, &mut Window, &mut App)>;
 
 /// The tray: the chips in a wrap, 8 px apart, padded 8 8 0 inside the composer's border.
 /// Draws nothing when the tray is empty.
 pub fn tray(model: &TrayModel, on_remove: OnRemove, t: &Waffle) -> Option<Div> {
+    tray_with_preview(model, on_remove, None, t)
+}
+
+/// [`tray`], with an optional preview callback when a ready chip is clicked.
+pub fn tray_with_preview(model: &TrayModel, on_remove: OnRemove, on_preview: Option<OnPreview>, t: &Waffle) -> Option<Div> {
     if model.chips.is_empty() {
         return None;
     }
     let compact = model.compact;
     let tray = div().flex().flex_wrap();
     Some(if compact {
-        tray.gap(px(8.0)).pt(px(8.0)).px(px(8.0)).children(model.chips.iter().map(|c| arriving(c, chip(c, ChipSize::TRAY, true, Some(on_remove.clone()), t))))
+        tray.gap(px(8.0)).pt(px(8.0)).px(px(8.0)).children(model.chips.iter().map(|c| arriving(c, chip_interactive(c, ChipSize::TRAY, true, Some(on_remove.clone()), on_preview.clone(), t))))
     } else {
         // ChatAttach: chips 10 apart, padded 14 16 2, their badges reaching past the edge.
-        tray.items_start().gap(px(10.0)).pt(px(14.0)).px(px(16.0)).pb(px(2.0)).children(model.chips.iter().map(|c| arriving(c, chip(c, ChipSize::WIDE, false, Some(on_remove.clone()), t))))
+        tray.items_start().gap(px(10.0)).pt(px(14.0)).px(px(16.0)).pb(px(2.0)).children(model.chips.iter().map(|c| arriving(c, chip_interactive(c, ChipSize::WIDE, false, Some(on_remove.clone()), on_preview.clone(), t))))
     })
 }
 
@@ -165,11 +181,15 @@ fn arriving(model: &ChipModel, chip: Stateful<Div>) -> gpui::AnimationElement<St
 /// be removed. A refused one has no fill and an alert outline. `full` fills the width (the
 /// compact tray).
 pub fn chip(model: &ChipModel, size: ChipSize, full: bool, on_remove: Option<OnRemove>, t: &Waffle) -> Stateful<Div> {
+    chip_interactive(model, size, full, on_remove, None, t)
+}
+
+fn chip_interactive(model: &ChipModel, size: ChipSize, full: bool, on_remove: Option<OnRemove>, on_preview: Option<OnPreview>, t: &Waffle) -> Stateful<Div> {
     let ink = if model.refused { t.alert } else { t.ink };
     let muted = if model.refused { t.alert } else { t.muted };
-    let picture = match &model.tag {
-        None => thumbnail(&model.thumb, size.image.0, size.image.1, if size.badge { 6.0 } else { 4.0 }, t).into_any_element(),
-        Some(tag) => tag_box(tag.clone(), size, model.refused, t).into_any_element(),
+    let picture = match (&model.tag, &model.thumb) {
+        (Some(tag), _) | (None, Thumb::Fallback(tag)) => tag_box(tag.clone(), size, model.refused, t).into_any_element(),
+        (None, thumb) => thumbnail(thumb, size.image.0, size.image.1, if size.badge { 6.0 } else { 4.0 }, t).into_any_element(),
     };
     let text = div()
         .flex()
@@ -199,6 +219,8 @@ pub fn chip(model: &ChipModel, size: ChipSize, full: bool, on_remove: Option<OnR
                 .when(model.reading && size.badge, |d| d.child(reading_dots(6, t)))
                 .child(model.meta.clone()),
         );
+    let id = model.id;
+    let can_preview = !model.refused && !model.reading;
     let base = div()
         .id(("attachment", model.id.0 as usize))
         .flex()
@@ -206,7 +228,7 @@ pub fn chip(model: &ChipModel, size: ChipSize, full: bool, on_remove: Option<OnR
         .items_center()
         .gap(px(10.0))
         .h(px(size.height))
-        .pl(px(if size.badge && model.tag.is_none() { 0.0 } else { size.pad.0 }))
+        .pl(px(if size.badge && model.shows_picture() { 0.0 } else { size.pad.0 }))
         .pr(px(size.pad.1))
         .relative()
         .group("attachment-chip")
@@ -217,12 +239,14 @@ pub fn chip(model: &ChipModel, size: ChipSize, full: bool, on_remove: Option<OnR
         .when(!model.refused, |c| c.bg(t.chip))
         .when(model.refused && size.badge, |c| c.bg(t.alert.opacity(0.05)))
         .when(size.border, |c| c.border_w(1.0).border_color(if model.refused { t.alert } else { gpui::transparent_black() }))
+        .when_some(on_preview.filter(|_| can_preview), |c, preview| {
+            c.cursor_pointer().on_click(move |_, window, cx| preview(id, window, cx))
+        })
         .child(picture)
         .child(text)
         .when(model.refused && !size.border, |c| c.child(outline(size.radius, if size.badge { t.alert.opacity(0.3) } else { t.alert })));
     match on_remove {
         Some(on_remove) => {
-            let id = model.id;
             if size.badge {
                 base.child(remove_badge(id, model.refused, on_remove, t))
             } else {
@@ -263,7 +287,10 @@ fn remove_button(id: AttachmentId, on_remove: OnRemove, t: &Waffle) -> Stateful<
         .text_color(t.muted)
         .cursor_pointer()
         .hover(move |s| s.text_color(hover))
-        .on_click(move |_, window, cx| on_remove(id, window, cx))
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            on_remove(id, window, cx);
+        })
         .child("×")
 }
 
@@ -285,8 +312,11 @@ fn remove_badge(id: AttachmentId, always: bool, on_remove: OnRemove, t: &Waffle)
         .text_size(px(14.0))
         .line_height(px(14.0))
         .cursor_pointer()
-        .when(!always, |b| b.opacity(0.0).group_hover("attachment-chip", |s| s.opacity(1.0)))
-        .on_click(move |_, window, cx| on_remove(id, window, cx))
+        .when(!always, |b| b.opacity(0.0).group_hover("attachment-chip", |s| s.opacity(1.0)).hover(|s| s.opacity(1.0)))
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            on_remove(id, window, cx);
+        })
         .child("×")
 }
 
@@ -313,7 +343,7 @@ fn tag_box(tag: SharedString, size: ChipSize, refused: bool, t: &Waffle) -> Div 
 fn thumbnail(thumb: &Thumb, w: f32, h: f32, r: f32, t: &Waffle) -> AnyElement {
     match thumb {
         Thumb::File(path) => img(path.clone()).w(px(w)).h(px(h)).rounded(px(r)).object_fit(ObjectFit::Cover).flex_none().into_any_element(),
-        Thumb::Sample => stand_in(w, h, r, t).into_any_element(),
+        Thumb::Sample | Thumb::Fallback(_) => stand_in(w, h, r, t).into_any_element(),
     }
 }
 
@@ -647,11 +677,18 @@ pub struct Sending {
 }
 
 /// What the attach view tells the screen.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum TrayEvent {
     /// The tray changed: the composer's `attachments` and `note` follow it
     /// ([`AttachTray::tray`]).
     Changed,
+    /// A ready chip was clicked: open the preview overlay on `items` at `index`.
+    Preview {
+        /// The previewable files in the tray, in order.
+        items: Vec<MediaItem>,
+        /// Which item in `items` was clicked.
+        index: usize,
+    },
 }
 
 /// The tray of pending attachments as a view, for the composer's tray slot: it owns the
@@ -661,6 +698,7 @@ pub enum TrayEvent {
 pub struct AttachTray {
     tray: Tray,
     sources: Vec<(AttachmentId, Source)>,
+    pending_images: Vec<(AttachmentId, gpui::Image)>,
     model: TrayModel,
     reader: Arc<dyn Reader<Location = PathBuf>>,
     theme: Option<Mode>,
@@ -672,7 +710,14 @@ impl AttachTray {
     /// A view of `tray` that reads files through `reader`. Images already in `tray` (the
     /// samples) draw the design's stand-in picture.
     pub fn new(tray: Tray, reader: Arc<dyn Reader<Location = PathBuf>>) -> Self {
-        let mut view = Self { tray, sources: Vec::new(), model: TrayModel::default(), reader, theme: None };
+        let mut view = Self {
+            tray,
+            sources: Vec::new(),
+            pending_images: Vec::new(),
+            model: TrayModel::default(),
+            reader,
+            theme: None,
+        };
         view.rebuild();
         view
     }
@@ -681,7 +726,56 @@ impl AttachTray {
     pub fn replace(&mut self, tray: Tray, cx: &mut Context<Self>) {
         self.tray = tray;
         self.sources.clear();
+        self.pending_images.clear();
         self.changed(cx);
+    }
+
+    /// Empties the tray without sending.
+    pub fn clear(&mut self, cx: &mut Context<Self>) {
+        if self.tray.is_empty() && self.sources.is_empty() && self.pending_images.is_empty() {
+            return;
+        }
+        self.tray = Tray::new(*self.tray.limits());
+        self.sources.clear();
+        self.pending_images.clear();
+        self.changed(cx);
+    }
+
+    /// The sources of attachments currently in the tray, in order (for keeping pending
+    /// attachments across session switches and window reopens).
+    pub fn snapshot(&self) -> Vec<Source> {
+        self.tray
+            .items()
+            .iter()
+            .filter_map(|att| self.sources.iter().find(|(id, _)| *id == att.id).map(|(_, src)| src.clone()))
+            .collect()
+    }
+
+    /// Restores previously snapshotted sources into the tray.
+    pub fn restore(&mut self, sources: &[Source], cx: &mut Context<Self>) {
+        let mut paths = Vec::new();
+        for source in sources {
+            match source {
+                Source::File(path) => paths.push(path.to_path_buf()),
+                Source::Pasted(text) => {
+                    if !paths.is_empty() {
+                        self.add_paths(&paths, cx);
+                        paths.clear();
+                    }
+                    self.paste(text, cx);
+                }
+                Source::Reference(path) => {
+                    if !paths.is_empty() {
+                        self.add_paths(&paths, cx);
+                        paths.clear();
+                    }
+                    self.reference(path, cx);
+                }
+            }
+        }
+        if !paths.is_empty() {
+            self.add_paths(&paths, cx);
+        }
     }
 
     /// The tray, for the composer's model and for sending.
@@ -703,24 +797,37 @@ impl AttachTray {
         cx.notify();
     }
 
-    /// Adds the files at `paths` (dropped, or picked by Upload) and reads each in the
-    /// background; nothing touches the disk on the UI thread.
+    /// Adds the files at `paths` (dropped, picked by Upload, or pasted) and reads each in the
+    /// background; nothing touches the disk on the UI thread. Already-attached paths are skipped.
     pub fn add_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        let mut added = false;
         for path in paths {
+            if self.sources.iter().any(|(_, src)| matches!(src, Source::File(existing) if existing.as_ref() == path.as_path())) {
+                continue;
+            }
             let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
             let id = self.tray.begin(name);
             self.sources.push((id, Source::File(Arc::from(path.as_path()))));
-            let reader = self.reader.clone();
-            let path = path.clone();
-            cx.spawn(async move |this, cx| {
-                let result: Result<Probe, ReadError> = cx.background_spawn(async move { reader.probe(&path) }).await;
-                this.update(cx, |view, cx| {
-                    if view.tray.probed(id, result) {
-                        view.changed(cx);
-                    }
-                })
-            })
-            .detach();
+            if self.tray.items().iter().any(|a| a.id == id && a.state == State::Reading) {
+                self.probe_path(id, path.clone(), cx);
+            }
+            added = true;
+        }
+        if added {
+            self.changed(cx);
+        }
+    }
+
+    /// Adds a clipboard image (a screenshot or copied picture), staging it to disk off the UI
+    /// thread and converting unsupported formats (such as TIFF or BMP) to PNG.
+    pub fn add_image(&mut self, image: gpui::Image, cx: &mut Context<Self>) {
+        let name = clipboard_image_name(image.format());
+        let size = Bytes(u64::try_from(image.bytes().len()).unwrap_or(u64::MAX));
+        let id = self.tray.begin_image(name, size);
+        if self.tray.items().iter().any(|a| a.id == id && a.state == State::Reading) {
+            self.stage_image(id, image, cx);
+        } else {
+            self.pending_images.push((id, image));
         }
         self.changed(cx);
     }
@@ -740,20 +847,33 @@ impl AttachTray {
         self.changed(cx);
     }
 
-    /// Takes `id` out of the tray.
+    /// Takes `id` out of the tray, and starts reading any waiting attachments admitted into
+    /// the newly freed slot.
     pub fn remove(&mut self, id: AttachmentId, cx: &mut Context<Self>) {
-        if self.tray.remove(id) {
-            self.sources.retain(|(s, _)| *s != id);
-            self.changed(cx);
+        let (removed, admitted) = self.tray.remove_admitting(id);
+        if !removed {
+            return;
         }
+        self.sources.retain(|(s, _)| *s != id);
+        self.pending_images.retain(|(s, _)| *s != id);
+        for admitted_id in admitted {
+            if let Some(pos) = self.pending_images.iter().position(|(s, _)| *s == admitted_id) {
+                let (_, image) = self.pending_images.swap_remove(pos);
+                self.stage_image(admitted_id, image, cx);
+            } else if let Some((_, Source::File(path))) = self.sources.iter().find(|(s, _)| *s == admitted_id) {
+                self.probe_path(admitted_id, path.to_path_buf(), cx);
+            }
+        }
+        self.changed(cx);
     }
 
     /// Empties the tray into the message being sent, when it may be sent: each attachment
     /// with where its content is, and the model of what the sent message shows.
     pub fn take_for_send(&mut self, has_draft: bool, cx: &mut Context<Self>) -> Option<Sending> {
         let sent = self.tray.take_for_send(has_draft)?;
-        let shown = SentModel::of(&sent, |id| self.thumb(id));
+        let shown = SentModel::of(&sent, |id| sent.iter().find(|a| a.id == id).map_or(Thumb::Sample, |a| self.thumb_for(a)));
         let mut sources = std::mem::take(&mut self.sources);
+        self.pending_images.clear();
         let attachments = sent
             .into_iter()
             .map(|attachment| {
@@ -765,17 +885,119 @@ impl AttachTray {
         Some(Sending { attachments, shown })
     }
 
-    /// An image's picture: its file, or the stand-in for a sample.
-    fn thumb(&self, id: AttachmentId) -> Thumb {
-        match self.sources.iter().find(|(s, _)| *s == id) {
-            Some((_, Source::File(path))) => Thumb::File(path.clone()),
-            _ => Thumb::Sample,
+    fn probe_path(&self, id: AttachmentId, path: PathBuf, cx: &mut Context<Self>) {
+        let reader = self.reader.clone();
+        cx.spawn(async move |this, cx| {
+            let result: Result<Probe, ReadError> = cx.background_spawn(async move { reader.probe(&path) }).await;
+            let _ = this.update(cx, |view, cx| {
+                if view.tray.probed(id, result) {
+                    view.changed(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn stage_image(&self, id: AttachmentId, image: gpui::Image, cx: &mut Context<Self>) {
+        let svg = cx.svg_renderer();
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_spawn(async move { stage_clipboard_image(&image, svg) }).await;
+            let _ = this.update(cx, |view, cx| match result {
+                Ok((path, probe)) => {
+                    if view.tray.probed(id, Ok(probe)) {
+                        view.sources.retain(|(s, _)| *s != id);
+                        view.sources.push((id, Source::File(Arc::from(path.as_path()))));
+                        view.changed(cx);
+                    }
+                }
+                Err(error) => {
+                    if view.tray.probed(id, Err(error)) {
+                        view.changed(cx);
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Opens the preview overlay for the clicked ready chip.
+    fn preview(&mut self, id: AttachmentId, cx: &mut Context<Self>) {
+        let Some(clicked) = self.tray.items().iter().find(|a| a.id == id && a.state == State::Ready) else {
+            return;
+        };
+        let Some((_, source)) = self.sources.iter().find(|(s, _)| *s == id).cloned() else {
+            return;
+        };
+        match source {
+            Source::File(_) => {
+                let mut items = Vec::new();
+                let mut index = None;
+                for att in self.tray.items().iter().filter(|a| a.state == State::Ready) {
+                    let Some((_, Source::File(path))) = self.sources.iter().find(|(s, _)| *s == att.id) else {
+                        continue;
+                    };
+                    if att.id == id {
+                        index = Some(items.len());
+                    }
+                    let mut item = MediaItem::new(Arc::clone(path), None);
+                    item.name = Arc::clone(&att.name);
+                    item.facts.size = att.size;
+                    items.push(item);
+                }
+                if let Some(index) = index {
+                    cx.emit(TrayEvent::Preview { items, index });
+                }
+            }
+            Source::Pasted(text) => {
+                let name = Arc::clone(&clicked.name);
+                let size = clicked.size;
+                let lines = match clicked.content {
+                    Content::Pasted { lines } => Some(lines),
+                    _ => None,
+                };
+                cx.spawn(async move |this, cx| {
+                    let staged = cx.background_spawn(async move { stage_pasted_preview(&text) }).await;
+                    if let Some(path) = staged {
+                        let item = MediaItem {
+                            name,
+                            path: Arc::from(path.as_path()),
+                            kind: MediaKind::Code,
+                            facts: Facts { size, lines, ..Facts::default() },
+                            broken: None,
+                            sent: None,
+                        };
+                        let _ = this.update(cx, |_, cx| {
+                            cx.emit(TrayEvent::Preview { items: vec![item], index: 0 });
+                        });
+                    }
+                })
+                .detach();
+            }
+            Source::Reference(_) => {}
         }
+    }
+
+    /// An attachment's picture: its file when ready and an image, the stand-in for a sample, or
+    /// its extension tag when a thumbnail cannot be drawn (refused images, videos without posters).
+    fn thumb_for(&self, attachment: &Attachment) -> Thumb {
+        if self.sources.is_empty() && self.pending_images.is_empty() {
+            return Thumb::Sample;
+        }
+        if attachment.content == Content::Image && attachment.state == State::Ready {
+            if let Some((_, Source::File(path))) = self.sources.iter().find(|(s, _)| *s == attachment.id) {
+                return Thumb::File(path.clone());
+            }
+        }
+        Thumb::Fallback(attachment.fallback_tag().into())
     }
 
     fn rebuild(&mut self) {
         let compact = self.model.compact;
-        self.model = TrayModel::of(&self.tray, |id| self.thumb(id), compact);
+        self.model = TrayModel::of(
+            &self.tray,
+            |id| self.tray.items().iter().find(|a| a.id == id).map_or(Thumb::Sample, |a| self.thumb_for(a)),
+            compact,
+        );
     }
 
     fn changed(&mut self, cx: &mut Context<Self>) {
@@ -788,11 +1010,15 @@ impl AttachTray {
 impl Render for AttachTray {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Waffle::for_window(self.theme, window);
-        let this = cx.entity().downgrade();
+        let remove_this = cx.entity().downgrade();
         let on_remove: OnRemove = Rc::new(move |id, _, cx| {
-            let _ = this.update(cx, |view, cx| view.remove(id, cx));
+            let _ = remove_this.update(cx, |view, cx| view.remove(id, cx));
         });
-        tray(&self.model, on_remove, &t).unwrap_or_else(div)
+        let preview_this = cx.entity().downgrade();
+        let on_preview: OnPreview = Rc::new(move |id, _, cx| {
+            let _ = preview_this.update(cx, |view, cx| view.preview(id, cx));
+        });
+        tray_with_preview(&self.model, on_remove, Some(on_preview), &t).unwrap_or_else(div)
     }
 }
 

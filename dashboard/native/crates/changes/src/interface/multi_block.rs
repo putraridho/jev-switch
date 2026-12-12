@@ -163,6 +163,7 @@ fn multi_menu(view: &MultiView, at: usize, files: &str, act: &OnAct, t: &Waffle)
                 .rounded(px(5.0))
                 .text_size(px(13.0))
                 .when(at == i, |row| row.bg(t.hover).child(div().absolute().inset_0().rounded(px(5.0)).border(px(2.0)).border_color(t.ink)))
+                .hover(|row| row.bg(t.hover))
                 .cursor_pointer()
                 .child(SharedString::from(view.label(item, files)))
                 .on_click(press(act, Act::Menu(item))),

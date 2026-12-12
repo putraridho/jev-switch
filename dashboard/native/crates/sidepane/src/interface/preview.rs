@@ -53,6 +53,9 @@ pub struct PreviewView {
     desk: Rc<Cell<Bounds<Pixels>>>,
     wake: tokio::sync::mpsc::UnboundedSender<()>,
     visible: bool,
+    /// Generation counter for background browser launches so stale opens close cleanly.
+    open_gen: u64,
+    opening: bool,
     focus: FocusHandle,
     mode: Option<Mode>,
 }
@@ -104,11 +107,11 @@ impl PreviewView {
         let shown_url = shown(&model.url);
         address.update(cx, |field, cx| field.set_text(&shown_url, window, cx));
         let (wake, mut woke) = tokio::sync::mpsc::unbounded_channel::<()>();
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             while woke.recv().await.is_some() {
                 while woke.try_recv().is_ok() {}
                 waffle::presence::until_shown(cx).await;
-                if this.update(cx, |view, cx| view.woke(cx)).is_err() {
+                if this.update_in(cx, |view, window, cx| view.woke(window, cx)).is_err() {
                     return;
                 }
                 cx.background_executor().timer(FRAME).await;
@@ -123,7 +126,7 @@ impl PreviewView {
             async {}
         })
         .detach();
-        Self { browser, page: None, model, address, picture: None, shots: Vec::new(), desk: Rc::new(Cell::new(Bounds::default())), wake, visible: false, focus: cx.focus_handle(), mode }
+        Self { browser, page: None, model, address, picture: None, shots: Vec::new(), desk: Rc::new(Cell::new(Bounds::default())), wake, visible: false, open_gen: 0, opening: false, focus: cx.focus_handle(), mode }
     }
 
     /// The page's model (its log, who drives).
@@ -137,6 +140,50 @@ impl PreviewView {
         cx.notify();
     }
 
+    /// Starts the browser for `self.model.url` on a background thread so opening Preview never
+    /// blocks the UI thread.
+    fn start_open(&mut self, cx: &mut Context<Self>) {
+        if self.opening || self.model.url.is_empty() {
+            return;
+        }
+        self.opening = true;
+        self.open_gen = self.open_gen.wrapping_add(1);
+        let gen = self.open_gen;
+        let browser = Arc::clone(&self.browser);
+        let url = self.model.url.clone();
+        let wake = self.wake.clone();
+        let launch = cx.background_spawn(async move {
+            browser.open(&url, Arc::new(move || {
+                let _ = wake.send(());
+            }))
+        });
+        cx.spawn(async move |this, cx| {
+            let mut result = Some(launch.await);
+            let _ = this.update(cx, |view, cx| {
+                if view.open_gen != gen {
+                    return;
+                }
+                view.opening = false;
+                if let Some(Ok(old)) = view.page.replace(result.take().expect("just set")) {
+                    old.close();
+                }
+                let fit = view.fit_size();
+                if let Some(page) = view.live().cloned() {
+                    if view.model.width != Width::Fit || (fit.0 > 1 && fit.1 > 1) {
+                        page.resize(view.model.width, fit);
+                    }
+                    page.set_watching(view.visible);
+                }
+                let _ = view.wake.send(());
+                cx.notify();
+            });
+            if let Some(Ok(page)) = result {
+                page.close();
+            }
+        })
+        .detach();
+    }
+
     /// The tab is on screen (`true`) or not: the browser starts on the first show, and sends
     /// frames only while shown.
     pub fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
@@ -145,16 +192,7 @@ impl PreviewView {
         }
         self.visible = visible;
         if visible && self.page.is_none() && !self.model.url.is_empty() {
-            let wake = self.wake.clone();
-            self.page = Some(self.browser.open(&self.model.url, Arc::new(move || {
-                let _ = wake.send(());
-            })));
-            // Before the desk is laid out it has no size; it resizes the page once it has.
-            let fit = self.fit_size();
-            if let Some(page) = self.live().filter(|_| self.model.width != Width::Fit || (fit.0 > 1 && fit.1 > 1)) {
-                page.resize(self.model.width, fit);
-            }
-            let _ = self.wake.send(());
+            self.start_open(cx);
         }
         if let Some(Ok(page)) = &self.page {
             page.set_watching(visible);
@@ -167,13 +205,17 @@ impl PreviewView {
     }
 
     /// A frame or a state came in: read it once.
-    fn woke(&mut self, cx: &mut Context<Self>) {
+    fn woke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(page) = self.live().cloned() else { return };
         self.model.server = page.server();
         self.model.console = page.console();
         let url = page.url();
         if !url.is_empty() && url != self.model.url {
             self.model.url = url;
+            if !self.address.focus_handle(cx).is_focused(window) {
+                let text = shown(&self.model.url);
+                self.address.update(cx, |field, cx| field.set_text(&text, window, cx));
+            }
         }
         if let Some(frame) = page.frame() {
             if self.picture.as_ref().is_none_or(|(seq, ..)| *seq != frame.sequence) {
@@ -192,16 +234,18 @@ impl PreviewView {
                 }
                 let url = normalise(&typed);
                 self.model.url.clone_from(&url);
+                let display = shown(&url);
+                self.address.update(cx, |field, cx| field.set_text(&display, window, cx));
                 // You typed it: you have the page, and the address needs no asking.
                 self.model.take_over();
-                let _ = self.model.record(Actor::You, Verb::Open, &shown(&url), None);
+                let _ = self.model.record(Actor::You, Verb::Open, &display, None);
                 match self.live() {
                     Some(page) => page.go(&url),
                     None => {
                         self.page = None;
-                        let was = std::mem::replace(&mut self.visible, false);
-                        if was {
-                            self.set_visible(true, cx);
+                        self.opening = false;
+                        if self.visible {
+                            self.start_open(cx);
                         }
                     }
                 }
@@ -216,6 +260,10 @@ impl PreviewView {
     fn reload(&mut self, cx: &mut Context<Self>) {
         if let Some(page) = self.live() {
             page.reload();
+        } else if !self.model.url.is_empty() {
+            self.page = None;
+            self.opening = false;
+            self.start_open(cx);
         }
         cx.notify();
     }
@@ -293,12 +341,12 @@ impl PreviewView {
         cx.notify();
     }
 
-    /// The wheel over the page scrolls it, once you have it.
+    /// The wheel over the page scrolls it (taking over if Claude was driving).
     fn scroll_page(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.model.driver() != Actor::You {
-            return;
-        }
         let Some((x, y, _)) = self.on_page(event.position) else { return };
+        if self.model.driver() != Actor::You {
+            self.take_over(cx);
+        }
         let dy = -waffle::unzoomed(f32::from(event.delta.pixel_delta(window.line_height()).y));
         if let Some(page) = self.live() {
             page.scroll(x, y, dy);
@@ -323,6 +371,7 @@ impl PreviewView {
 
     fn url_bar(&self, window: &Window, t: &Waffle, cx: &mut Context<Self>) -> Div {
         let field = self.address.clone();
+        let target = field.clone();
         field.update(cx, |f, _| f.set_mode(Some(t.mode)));
         let focused = field.focus_handle(cx).is_focused(window);
         let mark = match self.model.server {
@@ -363,6 +412,7 @@ impl PreviewView {
             .child(reload)
             .child(
                 div()
+                    .id("preview-url-box")
                     .flex()
                     .flex_1()
                     .min_w_0()
@@ -377,6 +427,8 @@ impl PreviewView {
                     .font_family(face::MONO)
                     .text_size(px(12.0))
                     .line_height(px(16.0))
+                    .cursor_text()
+                    .on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&target.focus_handle(cx), cx))
                     .children(mark)
                     .child(div().flex_1().min_w_0().overflow_hidden().child(field))
                     .children((self.model.server == Server::Up).then(|| self.model.command.clone()).flatten().map(|c| div().flex_none().text_size(px(11.0)).text_color(t.faint).whitespace_nowrap().child(SharedString::from(c)))),

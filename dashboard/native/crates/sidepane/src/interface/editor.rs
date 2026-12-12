@@ -285,8 +285,9 @@ impl EditorView {
 
     // ---- drawing ----
 
-    fn tabs(&self, t: &Waffle, cx: &mut Context<Self>) -> Div {
+    fn tabs(&self, t: &Waffle, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         div()
+            .id("editor-tabs")
             .flex()
             .flex_none()
             .items_end()
@@ -295,18 +296,32 @@ impl EditorView {
             .px(px(8.0))
             .border_b_w(1.0)
             .border_color(t.rule)
-            .overflow_hidden()
+            .overflow_x_scroll()
             .children(self.docs.iter().enumerate().map(|(i, doc)| {
                 let on = i == self.current;
+                let close = |id: (&'static str, usize)| {
+                    div()
+                        .id(id)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .size(px(16.0))
+                        .rounded(px(3.0))
+                        .text_size(px(13.0))
+                        .text_color(t.faint)
+                        .hover(|s| s.bg(t.hover).text_color(t.ink))
+                        .child("×")
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            cx.stop_propagation();
+                            view.close(i, window, cx);
+                        }))
+                };
                 let end = if doc.buffer.lock() == Lock::ClaudeWriting {
                     div().font_family(face::SANS).text_size(px(11.0)).text_color(t.faint).child(words::CLAUDE).into_any_element()
                 } else if doc.buffer.is_dirty() {
-                    dot(true, 7.0, t).into_any_element()
+                    div().flex().items_center().gap(px(4.0)).child(dot(true, 7.0, t)).child(close(("editor-close", i))).into_any_element()
                 } else {
-                    div().id(("editor-close", i)).text_size(px(13.0)).text_color(t.faint).hover(|s| s.text_color(t.ink)).child("×").on_click(cx.listener(move |view, _, window, cx| {
-                        cx.stop_propagation();
-                        view.close(i, window, cx);
-                    })).into_any_element()
+                    close(("editor-close", i)).into_any_element()
                 };
                 div()
                     .id(("editor-tab", i))
@@ -513,6 +528,8 @@ impl Render for EditorView {
             Some(lines) => Self::claudes_rows(lines, &t).into_any_element(),
             None => div().flex_none().pt(px(TOP)).w(px(NO_WRAP)).font_family(face::MONO).text_size(px(12.0)).line_height(px(ROW)).child(self.area.clone()).into_any_element(),
         };
+        let editable = claudes.is_none() && doc.buffer.lock() == Lock::Free && !doc.buffer.in_conflict();
+        let target = self.area.clone();
         let body = div()
             .id("editor-body")
             .relative()
@@ -520,6 +537,11 @@ impl Render for EditorView {
             .min_h_0()
             .overflow_scroll()
             .track_scroll(&self.scroll)
+            .when(editable, |d| {
+                d.cursor_text().on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                    window.focus(&target.focus_handle(cx), cx);
+                })
+            })
             .child(div().relative().flex().pb(px(TOP)).child(gutter).child(text_column).children(pill));
         let footer = self.footer(doc, caret, &t, cx);
         root.child(tabs).children(banner).child(body).child(footer)

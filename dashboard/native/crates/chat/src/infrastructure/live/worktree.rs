@@ -76,12 +76,22 @@ pub fn fresh_folder(folder: &Path, root: &Path, main_of: impl FnOnce(&Path) -> O
 }
 
 /// What the background reader last read: the folder it read, its facts, the other folders'
-/// rows, and when.
+/// rows, the cached merge readiness (off the UI thread), and when.
 struct Read {
     folder: PathBuf,
     facts: Option<Facts>,
     others: Vec<RepoRow>,
+    main: Option<PathBuf>,
+    ready: Option<changes::domain::worktree::FolderCheck>,
     at: Instant,
+}
+
+/// Pending folders added to a new session before its first send, scoped to the session and
+/// working folder they were added for so switching sessions never leaks them.
+struct Pending {
+    session: crate::domain::transcript::SessionId,
+    folder: PathBuf,
+    folders: Vec<PathBuf>,
 }
 
 /// The worktree of the live chat: what the block shows, and what its buttons do.
@@ -91,9 +101,11 @@ pub struct LiveWorktree {
     seen: Rc<RefCell<watch::Receiver<Arc<Snapshot>>>>,
     facts: Arc<Mutex<Read>>,
     /// Folders added to a new session before its first send.
-    pending: RefCell<Vec<PathBuf>>,
+    pending: RefCell<Option<Pending>>,
     /// Asks the reader for a fresh read: it sleeps without one while the app is hidden.
     wake: Arc<tokio::sync::Notify>,
+    /// Incremented whenever the background reader observes a change in facts, others, or merge readiness.
+    changed: watch::Sender<u64>,
     root: PathBuf,
     choice: Cell<Where>,
     bring: Cell<bool>,
@@ -104,9 +116,10 @@ impl LiveWorktree {
     /// window is shown, and not at all while the app is hidden (the next look asks for a read).
     pub fn start(service: ChatServiceHandle, runtime: &tokio::runtime::Handle, seen: Rc<RefCell<watch::Receiver<Arc<Snapshot>>>>, home: Option<PathBuf>) -> Rc<Self> {
         let root = root();
-        let slot = Arc::new(Mutex::new(Read { folder: PathBuf::new(), facts: None, others: Vec::new(), at: Instant::now() }));
+        let slot = Arc::new(Mutex::new(Read { folder: PathBuf::new(), facts: None, others: Vec::new(), main: None, ready: None, at: Instant::now() }));
         let wake = Arc::new(tokio::sync::Notify::new());
-        let (reading, into, under, woken) = (service.clone(), Arc::clone(&slot), root.clone(), Arc::clone(&wake));
+        let (changed, _) = watch::channel(0u64);
+        let (reading, into, under, woken, notify) = (service.clone(), Arc::clone(&slot), root.clone(), Arc::clone(&wake), changed.clone());
         runtime.spawn(async move {
             loop {
                 let (folder, _) = reading.workspace_scope();
@@ -115,11 +128,25 @@ impl LiveWorktree {
                 let read = tokio::task::spawn_blocking(move || {
                     let text = shown(&folder, home.as_deref());
                     let facts = facts(&GitCli as &dyn ReadBranch, &GitWorktrees, &folder, &under, &text);
-                    Read { folder, facts, others: read_others(&others, &under), at: Instant::now() }
+                    let in_worktree = facts.as_ref().is_some_and(|f| matches!(f.view.phase, Phase::Working { .. } | Phase::Behind { .. }));
+                    let (main, ready) = if in_worktree {
+                        (changes::infrastructure::git_worktrees::main_of(&folder), Some(GitWorktrees.folder_check(&folder)))
+                    } else {
+                        (None, None)
+                    };
+                    Read { folder, facts, others: read_others(&others, &under), main, ready, at: Instant::now() }
                 })
                 .await
-                .unwrap_or_else(|_| Read { folder: PathBuf::new(), facts: None, others: Vec::new(), at: Instant::now() });
-                *into.lock().unwrap_or_else(PoisonError::into_inner) = read;
+                .unwrap_or_else(|_| Read { folder: PathBuf::new(), facts: None, others: Vec::new(), main: None, ready: None, at: Instant::now() });
+                let diff = {
+                    let mut guard = into.lock().unwrap_or_else(PoisonError::into_inner);
+                    let diff = guard.folder != read.folder || guard.facts != read.facts || guard.others != read.others || guard.main != read.main || guard.ready != read.ready;
+                    *guard = read;
+                    diff
+                };
+                if diff {
+                    notify.send_modify(|n| *n = n.wrapping_add(1));
+                }
                 if waffle::presence::is_hidden() {
                     woken.notified().await;
                 } else {
@@ -130,7 +157,7 @@ impl LiveWorktree {
                 }
             }
         });
-        Rc::new(Self { service, runtime: runtime.clone(), seen, facts: slot, pending: RefCell::default(), wake, root, choice: Cell::new(Where::Worktree), bring: Cell::new(false) })
+        Rc::new(Self { service, runtime: runtime.clone(), seen, facts: slot, pending: RefCell::new(None), wake, changed, root, choice: Cell::new(Where::Worktree), bring: Cell::new(false) })
     }
 
     /// The last read: the folder's facts and the other folders' rows. A read of another folder
@@ -174,8 +201,39 @@ impl LiveWorktree {
         PathBuf::from(&*self.seen.borrow().borrow().folder)
     }
 
+    fn session_id(&self) -> crate::domain::transcript::SessionId {
+        self.seen.borrow().borrow().transcript.head().id
+    }
+
     fn is_new(&self) -> bool {
         self.seen.borrow().borrow().transcript.turns().is_empty()
+    }
+
+    /// Current session's pending folders, clearing stale entries from another session or folder.
+    fn current_pending(&self) -> Vec<PathBuf> {
+        let (session, folder) = (self.session_id(), self.folder());
+        let mut slot = self.pending.borrow_mut();
+        match slot.as_ref() {
+            Some(p) if p.session == session && p.folder == folder => p.folders.clone(),
+            _ => {
+                *slot = None;
+                Vec::new()
+            }
+        }
+    }
+
+    /// Mutates the current session's pending folders, initializing or resetting if the session changed.
+    fn with_pending<R>(&self, f: impl FnOnce(&mut Vec<PathBuf>) -> R) -> R {
+        let (session, folder) = (self.session_id(), self.folder());
+        let mut slot = self.pending.borrow_mut();
+        let entry = match slot.as_mut() {
+            Some(p) if p.session == session && p.folder == folder => p,
+            _ => {
+                *slot = Some(Pending { session, folder, folders: Vec::new() });
+                slot.as_mut().expect("just set")
+            }
+        };
+        f(&mut entry.folders)
     }
 
     /// What the first send of a new session in a git folder has to do first, decided on the UI
@@ -189,7 +247,7 @@ impl LiveWorktree {
         let facts = self.facts_now();
         let in_folder = facts.as_ref().is_some_and(|facts| matches!(facts.view.phase, Phase::Folder { .. }));
         let worktrees = in_folder && self.choice.get() == Where::Worktree;
-        let others = self.pending.take();
+        let others = self.with_pending(std::mem::take);
         let bring = self.bring.get() && facts.is_some_and(|facts| facts.uncommitted > 0);
         (worktrees || !others.is_empty()).then(|| Start { repo: self.folder(), others, worktrees, text: text.to_owned(), bring, root: self.root.clone() })
     }
@@ -259,14 +317,23 @@ impl WorktreeHome for LiveWorktree {
     }
 
     fn merge_sheet(&self) -> Option<Merge> {
-        let facts = self.facts()?;
+        let folder = self.folder();
+        let (facts, main, ready) = {
+            let read = self.facts.lock().unwrap_or_else(PoisonError::into_inner);
+            let current = read.folder == folder;
+            if !current || read.at.elapsed() > EVERY * 2 {
+                self.wake.notify_one();
+            }
+            if !current {
+                return None;
+            }
+            (read.facts.clone()?, read.main.clone()?, read.ready.clone()?)
+        };
         let behind = match &facts.view.phase {
             Phase::Behind { moved, file, .. } => Some(changes::domain::worktree::Behind { moved: *moved, file: file.clone() }),
             Phase::Working { .. } => None,
             _ => return None,
         };
-        let folder = self.folder();
-        let main = changes::infrastructure::git_worktrees::main_of(&folder)?;
         Some(Merge {
             branch: facts.view.branch.clone(),
             base: facts.view.base.clone(),
@@ -274,7 +341,7 @@ impl WorktreeHome for LiveWorktree {
             commits: facts.commits,
             uncommitted: facts.uncommitted,
             behind,
-            ready: GitWorktrees.folder_check(&folder),
+            ready,
             remove_after: true,
             choice: MergeChoice::Merge,
         })
@@ -294,6 +361,11 @@ impl WorktreeHome for LiveWorktree {
     /// Renaming a branch and a terminal in the worktree are not offered yet.
     fn supports(&self, action: MenuAction) -> bool {
         !matches!(action, MenuAction::RenameBranch | MenuAction::OpenInTerminal)
+    }
+
+    fn changed(&self) -> crate::application::ports::Changed {
+        let mut rx = self.changed.subscribe();
+        Box::pin(async move { rx.changed().await.is_ok() })
     }
 }
 
@@ -375,15 +447,18 @@ impl Repositories for LiveWorktree {
     }
 
     fn choosing(&self) -> Option<MultiChoosing> {
-        let pending = self.pending.borrow();
-        if pending.is_empty() || !self.is_new() {
+        if !self.is_new() {
+            return None;
+        }
+        let pending = self.current_pending();
+        if pending.is_empty() {
             return None;
         }
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let facts = self.facts();
         let git = facts.as_ref().is_some_and(|facts| matches!(facts.view.phase, Phase::Folder { .. }));
         Some(MultiChoosing {
-            folders: std::iter::once(self.folder()).chain(pending.iter().cloned()).map(|folder| shown(&folder, home.as_deref())).collect(),
+            folders: std::iter::once(self.folder()).chain(pending).map(|folder| shown(&folder, home.as_deref())).collect(),
             // Not a git folder: there are no worktrees to choose.
             choice: if git { self.choice.get() } else { Where::Folder },
             base: facts.as_ref().map_or_else(|| "main".to_owned(), |facts| facts.view.base.clone()),
@@ -404,11 +479,11 @@ impl Repositories for LiveWorktree {
     }
 
     fn add(&self, folder: PathBuf) -> Done<(), WorktreeError> {
-        if self.session_folders().contains(&folder) || self.pending.borrow().contains(&folder) {
+        if self.session_folders().contains(&folder) || self.current_pending().contains(&folder) {
             return Box::pin(std::future::ready(Err(WorktreeError::Failed("That folder is already in this session.".to_owned()))));
         }
         if self.is_new() {
-            self.pending.borrow_mut().push(folder);
+            self.with_pending(|pending| pending.push(folder));
             return Box::pin(std::future::ready(Ok(())));
         }
         // A session in its own worktree gives the new repository one on the same branch.
@@ -436,10 +511,11 @@ impl Repositories for LiveWorktree {
 
     fn take_out(&self, i: usize) -> Done<(), WorktreeError> {
         if self.is_new() {
-            let mut pending = self.pending.borrow_mut();
-            if i > 0 && i <= pending.len() {
-                pending.remove(i - 1);
-            }
+            self.with_pending(|pending| {
+                if i > 0 && i <= pending.len() {
+                    pending.remove(i - 1);
+                }
+            });
             return Box::pin(std::future::ready(Ok(())));
         }
         let mut others = self.others();

@@ -35,7 +35,7 @@ fn meter(used: u8) -> Meter {
 }
 
 fn summary() -> UsageSummary {
-    let row = |name: &'static str, line: &'static str, used: Option<u8>| UsageRow { name: name.into(), line: line.into(), meter: used.map(meter), answering: false };
+    let row = |name: &'static str, line: &'static str, used: Option<u8>| UsageRow { name: name.into(), line: line.into(), meter: used.map(meter), ready: used.is_some(), answering: false };
     UsageSummary {
         folder: "~/src/jev-switch".into(),
         warning: "▸ 80% warning mark".into(),

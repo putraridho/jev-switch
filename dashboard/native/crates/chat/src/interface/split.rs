@@ -81,6 +81,16 @@ impl PanelSplit {
         self
     }
 
+    /// Installs a persistence callback after construction.
+    pub fn set_remember(&mut self, remember: Remember) {
+        self.remember = Some(remember);
+    }
+
+    /// Replaces the remembered sizes (for loading persisted settings on startup).
+    pub fn set_sizes(&mut self, sizes: PanelSizes) {
+        self.sizes = sizes;
+    }
+
     /// The handle on `panel`'s edge (to focus it from a shortcut, or pin its look).
     pub fn handle(&self, panel: Panel) -> &Entity<Splitter> {
         &self.handles[usize::from(panel == Panel::Rail)]
@@ -162,9 +172,10 @@ pub struct UsageRow {
     pub name: SharedString,
     /// "Max 5x · 5-hour · 2h 10m", or why it can't be used ("Not signed in").
     pub line: SharedString,
-    /// Its fullest window, drawn by Usage's waffle; `None` when it can't be used now (the row
-    /// is hatched, the waffle empty).
+    /// Its fullest window, drawn by Usage's waffle; `None` when there is no usage reading.
     pub meter: Option<Meter>,
+    /// Whether this provider can answer turns (false draws the row hatched and muted).
+    pub ready: bool,
     /// " · answering" after the name while it answers this turn.
     pub answering: bool,
 }
@@ -220,7 +231,7 @@ fn path(text: SharedString, t: &Waffle) -> Div {
 fn provider_row(row: &UsageRow, size: f32, t: &Waffle) -> Div {
     // A provider at its limit is hatched like one that is off, with its reset in alert.
     let hit = row.meter.is_some_and(|m| m.used >= 100);
-    let off = row.meter.is_none();
+    let off = !row.ready && !hit;
     let meter = row.meter.unwrap_or(Meter { used: 0, raised: false, stale: false, pending: false, warn_at: 80, critical_at: 95 });
     let dots = div().w(px(size)).h(px(size)).flex_none().overflow_hidden().bg(t.paper).child(waffle_meter(meter, size / SIDE as f32, false, t));
     let name = div()
@@ -268,6 +279,12 @@ fn provider_row(row: &UsageRow, size: f32, t: &Waffle) -> Div {
         }))
 }
 
+/// Clicking the underlined "Working in" folder path.
+pub type OnFolder = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// Clicking an underlined file path under "Changed in this session".
+pub type OnChangedFile = Rc<dyn Fn(&str, &mut Window, &mut App)>;
+
 /// What the rail says about where the session works, besides the folder.
 #[derive(Default)]
 pub struct Work {
@@ -279,6 +296,10 @@ pub struct Work {
     pub add: Option<AnyElement>,
     /// "Change" beside the folder, opening the folder picker.
     pub change: Option<AnyElement>,
+    /// Clicking the underlined folder path reveals it in the system file manager.
+    pub on_folder: Option<OnFolder>,
+    /// Clicking an underlined file under "Changed in this session" opens Changes on that file.
+    pub on_changed_file: Option<OnChangedFile>,
 }
 
 /// The usage summary's sections, in order: the routing scene (`routing`, drawn by its own
@@ -287,8 +308,23 @@ pub struct Work {
 pub fn usage_sections(model: &UsageSummary, waffle: f32, routing: Option<AnyElement>, work: Work, turn: Option<AnyElement>, t: &Waffle) -> Vec<AnyElement> {
     let mut sections: Vec<AnyElement> = Vec::with_capacity(4);
     sections.extend(routing);
-    let Work { branch, replaces_folder, add, change } = work;
+    let Work { branch, replaces_folder, add, change, on_folder, on_changed_file } = work;
     sections.extend((!replaces_folder).then(|| {
+        let folder_el: AnyElement = match on_folder {
+            Some(on_folder) => div()
+                .id("rail-folder-path")
+                .min_w_0()
+                .flex_1()
+                .cursor_pointer()
+                .hover(|s| s.opacity(0.75))
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    on_folder(window, cx);
+                })
+                .child(path(model.folder.clone(), t))
+                .into_any_element(),
+            None => path(model.folder.clone(), t).into_any_element(),
+        };
         div()
             .flex()
             .flex_col()
@@ -300,7 +336,7 @@ pub fn usage_sections(model: &UsageSummary, waffle: f32, routing: Option<AnyElem
                     .justify_between()
                     .items_end()
                     .gap(px(8.0))
-                    .child(path(model.folder.clone(), t))
+                    .child(folder_el)
                     .children(change),
             )
             .children(add)
@@ -325,14 +361,35 @@ pub fn usage_sections(model: &UsageSummary, waffle: f32, routing: Option<AnyElem
             .into_any_element(),
     );
     if !model.changed.is_empty() {
+        let hover = t.hover;
         sections.push(
             div()
                 .flex()
                 .flex_col()
                 .gap(px(8.0))
                 .child(caps("Changed in this session", t))
-                .children(model.changed.iter().map(|file| {
-                    div().flex().items_center().gap(px(12.0)).child(div().flex_1().min_w_0().child(path(file.path.clone(), t))).child(line_counts(file.added, file.removed, t))
+                .children(model.changed.iter().enumerate().map(|(i, file)| {
+                    let row = div()
+                        .id(("rail-changed-file", i))
+                        .flex()
+                        .items_center()
+                        .gap(px(12.0))
+                        .rounded(px(4.0))
+                        .child(div().flex_1().min_w_0().child(path(file.path.clone(), t)))
+                        .child(line_counts(file.added, file.removed, t));
+                    match &on_changed_file {
+                        Some(on_file) => {
+                            let on_file = Rc::clone(on_file);
+                            let name = file.path.clone();
+                            row.cursor_pointer()
+                                .hover(move |s| s.bg(hover))
+                                .on_click(move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    on_file(&name, window, cx);
+                                })
+                        }
+                        None => row,
+                    }
                 }))
                 .child(div().text_size(px(12.0)).line_height(px(18.0)).text_color(t.faint).child(model.tokens.clone()))
                 .into_any_element(),
@@ -349,6 +406,7 @@ pub fn usage_sheet(model: &UsageSummary, routing: Option<AnyElement>, work: Work
     let sheet = div()
         .id("usage-sheet")
         .occlude()
+        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .flex()
         .flex_col()
         .gap(px(20.0))
@@ -361,7 +419,7 @@ pub fn usage_sheet(model: &UsageSummary, routing: Option<AnyElement>, work: Work
         .bg(t.paper)
         .shadow(vec![BoxShadow { color: t.sheet, offset: gpui::point(px(0.0), px(-8.0)), blur_radius: px(32.0), spread_radius: px(0.0), inset: false }])
         // The grab bar may shrink (as in the design) when the summary fills the sheet.
-        .child(div().self_center().w(px(36.0)).h(px(4.0)).rounded(px(2.0)).bg(t.rule))
+        .child(div().flex_none().self_center().w(px(36.0)).h(px(4.0)).rounded(px(2.0)).bg(t.rule))
         .child(
             div()
                 .flex()
@@ -385,7 +443,23 @@ pub fn usage_sheet(model: &UsageSummary, routing: Option<AnyElement>, work: Work
                         .child("×"),
                 ),
         )
-        .children(usage_sections(model, l.sheet_waffle(), routing, work, None, t));
+        .child(
+            div()
+                .id("usage-sheet-body")
+                .flex()
+                .flex_col()
+                .gap(px(20.0))
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .children(usage_sections(model, l.sheet_waffle(), routing, work, None, t)),
+        );
+    let scrim = div()
+        .id("usage-sheet-backdrop")
+        .absolute()
+        .inset_0()
+        .on_click(move |_, window, cx| on_scrim(window, cx))
+        .child(waffle::dialog::fading_scrim("usage-sheet", t));
     // The sheet rises from the bottom edge over a fading scrim (Motion: sheets on spring-heavy).
     div()
         .id("usage-sheet-scrim")
@@ -394,7 +468,6 @@ pub fn usage_sheet(model: &UsageSummary, routing: Option<AnyElement>, work: Work
         .flex()
         .flex_col()
         .justify_end()
-        .on_click(move |_, window, cx| on_scrim(window, cx))
-        .child(waffle::dialog::fading_scrim("usage-sheet", t))
+        .child(scrim)
         .child(waffle::motion::Arrive::arrive_over(sheet, "usage-sheet-enter", waffle::motion::Enter::Sheet, l.sheet_max_height()))
 }

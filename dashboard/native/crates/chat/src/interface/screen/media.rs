@@ -36,6 +36,11 @@ impl MediaSlot {
         self.pending = Some((opening, services));
     }
 
+    /// Whether the media preview overlay is currently open.
+    pub(super) fn is_open(&self) -> bool {
+        self.overlay.is_some()
+    }
+
     /// The samples' ports and what their first message carried.
     pub(super) fn sample(&mut self) {
         crate::infrastructure::media_sample::write();
@@ -70,7 +75,7 @@ impl ChatScreen {
     }
 
     /// Opens the preview on `items` at `index`.
-    fn open_media(&mut self, items: Vec<Item>, index: usize, cx: &mut Context<Self>) {
+    pub(super) fn open_media(&mut self, items: Vec<Item>, index: usize, cx: &mut Context<Self>) {
         let services = self.media.services();
         self.media.open(Opening { items, index, at: 0.0, platform: Platform::current() }, services);
         cx.notify();

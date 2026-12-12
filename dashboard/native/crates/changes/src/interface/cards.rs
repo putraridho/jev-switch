@@ -2,7 +2,7 @@
 //! anything changes, as an approval does), and the merge dialog. Keys: ⌘↵ the first button,
 //! ⌘⇧↵ the second, Esc cancels.
 
-use gpui::{div, prelude::*, AnyElement, App, ClickEvent, Context, Div, Entity, FontWeight, KeyDownEvent, Render, SharedString, Window};
+use gpui::{div, prelude::*, AnyElement, App, ClickEvent, Context, Div, Entity, Focusable, FontWeight, KeyDownEvent, Render, SharedString, Window};
 use waffle::button::{button, Look};
 use waffle::dialog::{action, dialog, Dialog};
 use waffle::field::area::TextArea;
@@ -21,8 +21,18 @@ impl Publishing {
     }
 
     /// A box around a text area: `ring` draws the focused 2 px ink edge.
-    fn boxed(area: &Entity<TextArea>, mono_text: bool, ring: bool, t: &Waffle) -> Div {
-        let frame = div().flex().rounded(px(6.0)).px(px(12.0)).py(px(10.0)).text_size(px(13.0)).line_height(px(20.0));
+    fn boxed(id: &'static str, area: &Entity<TextArea>, mono_text: bool, ring: bool, t: &Waffle) -> gpui::Stateful<Div> {
+        let target = area.clone();
+        let frame = div()
+            .id(id)
+            .flex()
+            .rounded(px(6.0))
+            .px(px(12.0))
+            .py(px(10.0))
+            .text_size(px(13.0))
+            .line_height(px(20.0))
+            .cursor_text()
+            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| window.focus(&target.focus_handle(cx), cx));
         let frame = if mono_text { frame.font_family(waffle::face::MONO) } else { frame };
         let frame = if ring { frame.border_w(2.0).border_color(t.ink) } else { frame.border_w(1.0).border_color(t.rule) };
         frame.child(area.clone())
@@ -61,13 +71,14 @@ impl Publishing {
                 .child(counts(file.added, file.removed, t))
         });
         let busy = self.busy.is_some();
+        let can_commit = !busy && ticked > 0;
         let key = |keys: &[&str]| hint(keys, cx);
-        let mut push = button("commit-push", "Commit and push", Some(&key(&["Mod", "Enter"])), Look::Primary, t).on_click(cx.listener(|this, _, _, cx| this.commit(true, cx)));
-        let mut only = button("commit-only", "Commit only", Some(&key(&["Mod", "Shift", "Enter"])), Look::Default, t).on_click(cx.listener(|this, _, _, cx| this.commit(false, cx)));
-        if busy || ticked == 0 {
-            push = push.opacity(0.55);
-            only = only.opacity(0.55);
-        }
+        let push = button("commit-push", "Commit and push", Some(&key(&["Mod", "Enter"])), Look::Primary, t)
+            .when(can_commit, |b| b.on_click(cx.listener(|this, _, _, cx| this.commit(true, cx))))
+            .when(!can_commit, |b| b.opacity(0.55));
+        let only = button("commit-only", "Commit only", Some(&key(&["Mod", "Shift", "Enter"])), Look::Default, t)
+            .when(can_commit, |b| b.on_click(cx.listener(|this, _, _, cx| this.commit(false, cx))))
+            .when(!can_commit, |b| b.opacity(0.55));
         let cancel = button("commit-cancel", "Cancel", Some(&key(&["Esc"])), Look::Default, t).on_click(cx.listener(|this, _, _, cx| this.cancel(cx)));
         let caption = format!("{} Esc commits nothing.", card.caption);
         Self::card_frame(t)
@@ -80,8 +91,8 @@ impl Publishing {
                     .child(div().flex_1())
                     .child(mono(SharedString::from(format!("to {branch}")), 12.0, t.muted)),
             )
-            .child(Self::boxed(&card.text, true, true, t))
-            .child(div().flex().flex_col().gap(px(6.0)).children(files))
+            .child(Self::boxed("commit-message-box", &card.text, true, true, t))
+            .child(div().id("commit-files").max_h(px(180.0)).overflow_y_scroll().flex().flex_col().gap(px(6.0)).children(files))
             .child(div().flex().items_center().gap(px(8.0)).flex_wrap().child(push).child(only).child(div().flex_1()).child(cancel))
             .child(match (&card.error, self.busy) {
                 (Some(error), _) => div().text_size(px(12.0)).text_color(t.alert).child(SharedString::from(error.clone())),
@@ -92,13 +103,14 @@ impl Publishing {
 
     fn pr_card(&self, card: &PrCard, t: &Waffle, cx: &mut Context<Self>) -> Div {
         let draft = &card.draft;
+        let busy = self.busy.is_some();
         let key = |keys: &[&str]| hint(keys, cx);
-        let mut make_draft = button("pr-draft", "Create draft PR", Some(&key(&["Mod", "Enter"])), Look::Primary, t).on_click(cx.listener(|this, _, _, cx| this.create_pr(true, cx)));
-        let mut make = button("pr-create", "Create PR", None, Look::Default, t).on_click(cx.listener(|this, _, _, cx| this.create_pr(false, cx)));
-        if self.busy.is_some() {
-            make_draft = make_draft.opacity(0.55);
-            make = make.opacity(0.55);
-        }
+        let make_draft = button("pr-draft", "Create draft PR", Some(&key(&["Mod", "Enter"])), Look::Primary, t)
+            .when(!busy, |b| b.on_click(cx.listener(|this, _, _, cx| this.create_pr(true, cx))))
+            .when(busy, |b| b.opacity(0.55));
+        let make = button("pr-create", "Create PR", None, Look::Default, t)
+            .when(!busy, |b| b.on_click(cx.listener(|this, _, _, cx| this.create_pr(false, cx))))
+            .when(busy, |b| b.opacity(0.55));
         let cancel = button("pr-cancel", "Cancel", Some(&key(&["Esc"])), Look::Default, t).on_click(cx.listener(|this, _, _, cx| this.cancel(cx)));
         Self::card_frame(t)
             .child(
@@ -118,8 +130,8 @@ impl Publishing {
                     .child(div().flex_1())
                     .child(div().text_size(px(12.0)).text_color(t.faint).child(SharedString::from(format!("{} · {}", crate::domain::words::commits(draft.commits), crate::domain::words::files(draft.files))))),
             )
-            .child(Self::boxed(&card.title, false, false, t).font_weight(FontWeight::MEDIUM).text_size(px(14.0)))
-            .child(Self::boxed(&card.body, false, false, t).text_color(t.muted))
+            .child(Self::boxed("pr-title-box", &card.title, false, false, t).font_weight(FontWeight::MEDIUM).text_size(px(14.0)))
+            .child(Self::boxed("pr-body-box", &card.body, false, false, t).text_color(t.muted))
             .child(div().flex().items_center().gap(px(8.0)).child(make_draft).child(make).child(div().flex_1()).child(cancel))
             .children(card.error.as_ref().map(|error| div().text_size(px(12.0)).text_color(t.alert).child(SharedString::from(error.clone()))))
             .children(self.busy.map(|busy| div().text_size(px(12.0)).text_color(t.muted).child(busy)))

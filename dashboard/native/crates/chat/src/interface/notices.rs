@@ -362,10 +362,18 @@ pub fn sessions_loading(t: &Waffle) -> Div {
 
 /// A sheet from the right over a scrim (the rail at medium widths): `width` wide, paper,
 /// rule border on the left, pad 16 24, gap 24, the title in serif 28 with a close ×, then
-/// `body`.
-pub fn overlay_sheet(title: impl Into<SharedString>, width: f32, body: impl IntoElement, t: &Waffle) -> Div {
+/// `body`. Clicking the scrim or × calls `close`.
+pub fn overlay_sheet(
+    title: impl Into<SharedString>,
+    width: f32,
+    body: impl IntoElement,
+    close: Option<super::split::Close>,
+    t: &Waffle,
+) -> Div {
+    let on_x = close.clone();
     // It slides in from the right over a fading scrim (Motion: drawers on spring-firm).
     let panel = div()
+            .id("overlay-sheet-panel")
             .w(px(width))
             .h_full()
             .bg(t.paper)
@@ -378,9 +386,12 @@ pub fn overlay_sheet(title: impl Into<SharedString>, width: f32, body: impl Into
             .py(px(16.0))
             .px(px(24.0))
             .overflow_hidden()
+            .occlude()
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
                     .flex()
+                    .flex_none()
                     .items_center()
                     .justify_between()
                     .child(serif(title, 28.0, 30.0))
@@ -391,20 +402,29 @@ pub fn overlay_sheet(title: impl Into<SharedString>, width: f32, body: impl Into
                             .flex()
                             .items_center()
                             .justify_center()
+                            .rounded(px(6.0))
                             .text_size(px(18.0))
                             .text_color(t.muted)
+                            .hover(|s| s.bg(t.hover).text_color(t.ink))
                             .cursor_pointer()
+                            .when_some(on_x, |btn, close| btn.on_click(move |_, window, cx| close(window, cx)))
                             .child("×"),
                     ),
             )
             // The body scrolls under the title, so nothing in it is cut off by a short window.
             .child(div().id("overlay-sheet-body").flex_1().min_h_0().overflow_y_scroll().child(body));
+    let scrim = div()
+        .id("overlay-sheet-scrim")
+        .absolute()
+        .inset_0()
+        .when_some(close, |s, close| s.on_click(move |_, window, cx| close(window, cx)))
+        .child(waffle::dialog::fading_scrim("overlay-sheet", t));
     div()
         .absolute()
         .inset_0()
         .flex()
         .justify_end()
-        .child(waffle::dialog::fading_scrim("overlay-sheet", t))
+        .child(scrim)
         .child(waffle::motion::Arrive::arrive_over(panel, "overlay-sheet-enter", waffle::motion::Enter::Drawer { from_right: true }, width))
 }
 
