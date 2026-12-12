@@ -286,9 +286,10 @@ pub const CATALOG: &[Def] = &[
     def("agents::SelectFirst", "First in the list", L, Some(AGENTS), &["home"], &["g"]),
     def("agents::SelectLast", "Last in the list", L, Some(AGENTS), &["end"], &["shift-g"]),
     def("agents::Confirm", "Open", L, Some(AGENTS), &["enter"], &[]),
-    def("agents::Peek", "Open in the peek", L, Some(AGENTS), &["right"], &["l"]),
+    // The arrows sit with the single keys so they never fire while a reply is typed.
+    def("agents::Peek", "Open in the peek", L, Some(AGENTS), &[], &["right", "l"]),
     def(id::OPEN_AS_MAIN, "Open as main", L, Some(AGENTS), &["secondary-enter"], &[]),
-    def(id::CLOSE_PEEK, "Close the peek", L, Some(AGENTS), &["escape", "left"], &["h"]),
+    def(id::CLOSE_PEEK, "Close the peek", L, Some(AGENTS), &["escape"], &["left", "h"]),
     def(id::ALLOW, "Allow once", A, Some(APPROVAL_CARD), &[], &["1"]),
     def(id::ALLOW_ALWAYS, "Always allow this command", A, Some(APPROVAL_CARD), &[], &["2"]),
     def(id::DENY, "Deny", A, Some(APPROVAL_CARD), &["escape"], &["3"]),

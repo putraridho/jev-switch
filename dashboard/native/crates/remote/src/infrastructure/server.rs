@@ -3,8 +3,8 @@
 //! JSON `POST`s, and wants a paired phone's token for everything but the page itself and
 //! pairing. The token lives in an `HttpOnly`, `SameSite=Strict` cookie set when the phone
 //! pairs, so no script on the page can read it; a phone paired before the cookie still sends
-//! it as `Authorization: Bearer …` once, and is handed the cookie in return. Its accept loops sleep until a connection comes and stop
-//! when the [`Serving`] handle is dropped.
+//! it as `Authorization: Bearer …` once, and is handed the cookie in return. Its accept loops
+//! sleep until a connection comes and stop when the [`Serving`] handle is dropped.
 //!
 //! [`handle`] is the whole of its behaviour, over plain request and response values; the rest
 //! of this file moves bytes between those values and hyper.
