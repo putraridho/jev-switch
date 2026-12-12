@@ -50,6 +50,8 @@ pub struct SavedTurn {
     pub ok: bool,
     /// When it was asked, how long it took and its route line; zero and empty when unknown.
     pub shown: jev_session::domain::turn_record::TurnShown,
+    /// A note kept for the models (an undo, a rollback from outside), not something asked.
+    pub note: bool,
 }
 
 /// One page of the history and how to ask for the next.
@@ -166,6 +168,7 @@ pub fn saved_turns(engine: &Engine) -> Vec<SavedTurn> {
             tools: r.tools.clone(),
             ok: r.ok,
             shown: r.shown.clone(),
+            note: r.is_note(),
         })
         .collect()
 }

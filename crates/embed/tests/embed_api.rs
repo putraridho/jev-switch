@@ -34,3 +34,17 @@ fn an_mcp_question_can_be_read_and_answered_from_outside() {
     let _ = jev_embed::ElicitationRequest { id: "1".into(), server: "s".into(), message: "m".into(), kind };
     let _ = jev_embed::ElicitationAnswer::Accept(vec![("n".into(), jev_embed::ElicitationValue::Integer(7))]);
 }
+
+/// The engine's answer to a rewind, a restore, a redo or a fork.
+type Rewound<T> = Result<T, jev_embed::RewindRefused>;
+
+#[test]
+fn rewind_redo_and_fork_keep_their_signatures() {
+    let _: fn(&jev_embed::Engine, usize) -> Result<jev_embed::RewindPreview, jev_embed::RewindRefused> = jev_embed::Engine::rewind_preview;
+    let _: fn(&mut jev_embed::Engine, usize) -> Result<jev_embed::RewindReport, jev_embed::RewindRefused> = jev_embed::Engine::rewind;
+    let _: fn(&mut jev_embed::Engine) -> Result<(), jev_embed::RewindRefused> = jev_embed::Engine::restore_rewound;
+    let _: fn(&mut jev_embed::Engine, Option<usize>, Option<&str>) -> Rewound<()> = jev_embed::Engine::fork;
+    let _: fn(&mut jev_embed::Engine, Option<&str>) -> Rewound<()> = jev_embed::Engine::fork_rewound;
+    let _ = |eng: &mut jev_embed::Engine| -> Rewound<Vec<String>> { eng.redo_last().map(|report| report.restored) };
+    let _: fn(&jev_embed::Engine) -> bool = jev_embed::Engine::can_redo;
+}

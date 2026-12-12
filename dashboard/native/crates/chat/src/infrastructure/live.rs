@@ -15,6 +15,7 @@ mod composing;
 mod drain;
 mod elicit;
 mod map;
+mod rewind;
 mod room;
 mod side_chat;
 mod sessions;
@@ -80,8 +81,10 @@ pub struct LiveChat {
     home: Option<PathBuf>,
     /// The drafts of each session: in memory, or in the app's folder when `start` has one.
     drafts: Rc<dyn DraftStore>,
-    /// The session's own worktree, rewind and fork.
+    /// The session's own worktree.
     worktree: Rc<worktree::LiveWorktree>,
+    /// Rewind, undo and fork, and the notes they leave.
+    rewind: Rc<rewind::LiveRewind>,
 }
 
 impl LiveChat {
@@ -123,7 +126,8 @@ impl LiveChat {
         let Feeds { snapshot, listing, listing_tx } = drain::start(runtime, service.clone(), home_text, Arc::clone(&local));
         let seen = Rc::new(RefCell::new(snapshot));
         let worktree = worktree::LiveWorktree::start(service.clone(), runtime, Rc::clone(&seen), home.clone());
-        Self { service, runtime: runtime.clone(), seen, listing: Rc::new(RefCell::new(listing)), listed: listing_tx, usage, local, home, drafts: Rc::new(MemoryDrafts::default()), worktree }
+        let rewind = Rc::new(rewind::LiveRewind::new(service.clone(), runtime.clone(), Rc::clone(&seen), Rc::clone(&usage), Arc::clone(&local)));
+        Self { service, runtime: runtime.clone(), seen, listing: Rc::new(RefCell::new(listing)), listed: listing_tx, usage, local, home, drafts: Rc::new(MemoryDrafts::default()), worktree, rewind }
     }
 
     /// Every port, over this service. Chat opens in no preview: this is the real thing.
@@ -142,7 +146,7 @@ impl LiveChat {
             drafts: Rc::clone(&self.drafts),
             worktree: self.worktree.clone(),
             worktree_actions: self.worktree.clone(),
-            rewind: Rc::new(worktree::RefusedRewind),
+            rewind: self.rewind.clone(),
             repos: self.worktree.clone(),
             composing: composing::of(self),
             aside: Rc::new(side_chat::CliAside::new(self.runtime.clone(), Arc::clone(&self.local), self.home.clone())),

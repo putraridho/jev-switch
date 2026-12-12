@@ -72,4 +72,8 @@ impl WorkingTree for GitWorkingTree {
     fn remove_file_and_empty_parents(&self, root: &Path, rel: &str) -> Result<(), UndoError> {
         undo_files::remove_file_and_empty_parents(root, rel)
     }
+
+    fn capture_paths(&self, root: &Path, paths: &[&str]) -> Option<String> {
+        undo_files::capture_paths(root, paths)
+    }
 }

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 #[cfg(unix)]
 use std::path::Path;
 
-use crate::application::undo_turn::undo;
+use crate::application::undo_turn::{undo, undo_keeping};
 use crate::domain::change_set::ChangeSummary;
 use crate::domain::file_change::{ChangeStatus, FileChange};
 use crate::domain::undo_report::UndoError;
@@ -301,4 +301,42 @@ fn restoring_leaves_the_real_index_alone() {
     undo(&GitWorkingTree, s.path(), &sum).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(std::fs::read(s.path().join(".git/index")).unwrap(), index_before);
     assert_eq!(std::fs::read(s.path().join("w.txt")).unwrap(), b"x\r\ny\r\n");
+}
+
+#[test]
+fn an_undo_that_keeps_the_files_can_be_taken_back_exactly() {
+    let s = repo();
+    let before = snapshot(s.path()).unwrap();
+    s.write("deep/er/new.txt", "x\n");
+    fake_turn(&s);
+    std::fs::rename(s.path().join("src/c.txt"), s.path().join("moved.txt")).unwrap();
+    let after = snapshot(s.path()).unwrap();
+    let sum = summarize(s.path(), &before, &after).unwrap();
+
+    let (_, redo) = undo_keeping(&GitWorkingTree, s.path(), &sum).unwrap();
+    assert_eq!(snapshot(s.path()).unwrap(), before);
+    let redo = redo.expect("git keeps the files");
+    let report = undo(&GitWorkingTree, s.path(), &redo).unwrap();
+    assert!(report.recreated.contains(&"deep/er/new.txt".to_owned()), "{report:?}");
+    let now = snapshot(s.path()).unwrap();
+    let mut back: Vec<&String> = now.untracked.keys().collect();
+    let mut left: Vec<&String> = after.untracked.keys().collect();
+    back.sort();
+    left.sort();
+    assert_eq!((&now.tree, back), (&after.tree, left), "the files are as the turn left them");
+    assert_eq!(s.read("deep/er/new.txt"), "x\n");
+    assert!(!s.exists("b.txt") && !s.exists("src/c.txt") && s.read("moved.txt") == "see\n");
+}
+
+#[test]
+fn a_redo_refuses_when_a_file_was_edited_after_the_undo() {
+    let s = repo();
+    let before = snapshot(s.path()).unwrap();
+    fake_turn(&s);
+    let after = snapshot(s.path()).unwrap();
+    let sum = summarize(s.path(), &before, &after).unwrap();
+    let (_, redo) = undo_keeping(&GitWorkingTree, s.path(), &sum).unwrap();
+    s.write("a.txt", "mine now\n");
+    assert_eq!(undo(&GitWorkingTree, s.path(), &redo.unwrap()), Err(UndoError::ChangedSince(vec!["a.txt".into()])));
+    assert_eq!(s.read("a.txt"), "mine now\n");
 }

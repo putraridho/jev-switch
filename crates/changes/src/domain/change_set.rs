@@ -2,8 +2,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::domain::file_change::FileChange;
-use crate::domain::snapshot::{RepoMove, RepoState, Stamp};
+use crate::domain::file_change::{ChangeStatus, FileChange};
+use crate::domain::snapshot::{RepoMove, RepoState, Snapshot, Stamp};
 
 /// Changes the working tree went through during the turn that the turn did not make
 /// (as far as can be told). Shown as a warning, never undone.
@@ -63,6 +63,33 @@ impl ChangeSummary {
     pub fn totals(&self) -> (u32, u32) {
         self.files.iter().fold((0, 0), |(a, r), f| (a + f.added, r + f.removed))
     }
+
+    /// Once this turn was undone, what puts its files back as it left them: the same files
+    /// the other way round, so undoing the result is a redo. `kept` is a tree holding the
+    /// files as the turn left them, taken just before the undo; `now` is the tree after it.
+    pub fn inverse(&self, kept: String, now: &Snapshot) -> ChangeSummary {
+        let files: Vec<FileChange> = self.files.iter().filter_map(inverse_change).collect();
+        let added_stamps = files
+            .iter()
+            .filter(|f| matches!(f.status, ChangeStatus::Added | ChangeStatus::Renamed))
+            .filter_map(|f| now.untracked.get(&f.path).map(|stamp| (f.path.clone(), *stamp)))
+            .collect();
+        ChangeSummary { files, before: kept, after: now.tree.clone(), added_stamps, repo_after: now.repo.clone(), outside: OutsideChanges::default() }
+    }
+}
+
+/// One file of [`ChangeSummary::inverse`]: what the undo did to it, as a change. `None` for a
+/// file an undo never touches.
+fn inverse_change(f: &FileChange) -> Option<FileChange> {
+    let (status, path, old_path) = match (f.status, &f.old_path) {
+        (ChangeStatus::Added, _) => (ChangeStatus::Deleted, f.path.clone(), None),
+        (ChangeStatus::Deleted, _) => (ChangeStatus::Added, f.path.clone(), None),
+        (ChangeStatus::Modified, _) => (ChangeStatus::Modified, f.path.clone(), None),
+        (ChangeStatus::Renamed, Some(old)) => (ChangeStatus::Renamed, old.clone(), Some(f.path.clone())),
+        (ChangeStatus::Renamed, None) => (ChangeStatus::Deleted, f.path.clone(), None),
+        (ChangeStatus::ModifiedUntracked, _) => return None,
+    };
+    Some(FileChange { path, status, added: f.removed, removed: f.added, old_path })
 }
 
 /// Split `files` (everything that differs between the two snapshots) into what this turn

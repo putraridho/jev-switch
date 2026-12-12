@@ -1951,7 +1951,7 @@ impl Render for ChatScreen {
             .on_action(cx.listener(|screen, _: &super::keys::merge::ToggleRemove, _, cx| screen.merge_act(changes::interface::merge_sheet::Act::Remove, cx)))
             .on_action(cx.listener(|screen, _: &super::keys::merge::Run, _, cx| screen.merge_run(cx)))
             .on_action(cx.listener(|screen, _: &super::keys::merge::Cancel, _, cx| screen.merge_act(changes::interface::merge_sheet::Act::Cancel, cx)))
-            .on_action(cx.listener(|screen, _: &super::keys::rewind::Go, _, cx| screen.rewind_now(cx)))
+            .on_action(cx.listener(|screen, _: &super::keys::rewind::Go, window, cx| screen.rewind_now(window, cx)))
             .on_action(cx.listener(|screen, _: &super::keys::rewind::Fork, _, cx| screen.fork_open_bar(cx)))
             .on_action(cx.listener(|screen, _: &super::keys::rewind::Cancel, window, cx| screen.cancel_bar(window, cx)))
             .on_key_down(cx.listener(|screen, event: &KeyDownEvent, window, cx| {

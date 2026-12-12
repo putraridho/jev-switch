@@ -17,7 +17,7 @@ impl Engine {
         self.previous = None;
         self.last_context_tokens = 0;
         self.last_changes = None;
-        self.change_history.clear();
+        self.forget_checkpoints();
         self.runtime.forget_unusable_here();
         self.session_file = None;
         self.session_rev = None;
@@ -140,7 +140,7 @@ impl Engine {
         self.routing.current = saved.current;
         self.last_context_tokens = 0;
         self.last_changes = None;
-        self.change_history.clear();
+        self.forget_checkpoints();
         info
     }
 

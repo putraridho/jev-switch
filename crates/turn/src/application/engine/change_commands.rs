@@ -2,13 +2,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use jev_changes::application::undo_turn::undo;
+use jev_changes::application::undo_turn::undo_keeping;
 use jev_changes::domain::rollback::{rolled_back, Now};
 use jev_changes::application::ports::WorkingTree;
 use std::sync::Arc;
 use jev_changes::domain::change_set::ChangeSummary;
 use jev_changes::domain::undo_report::UndoError;
 use jev_changes::domain::undo_report::UndoReport;
+use super::rewind_commands::Undone;
 use super::Engine;
 
 impl Engine {
@@ -26,25 +27,25 @@ impl Engine {
 
     /// The turns that changed files, oldest first.
     pub fn change_history(&self) -> &[ChangeSummary] {
-        &self.change_history
+        self.checkpoints.as_slice()
     }
 
     /// Put the working tree back to how it was before checkpoint `number` (1-based, as
     /// `/diff --turn` counts), undoing the newer checkpoints first. Stops at the first
     /// one that cannot be undone and reports how far it got.
     pub fn rewind_to(&mut self, number: usize) -> Result<Vec<UndoReport>, (Vec<UndoReport>, UndoError)> {
-        if number == 0 || number > self.change_history.len() {
+        if number == 0 || number > self.checkpoints.len() {
             return Err((Vec::new(), UndoError::NothingToUndo));
         }
         let mut done = Vec::new();
-        while self.change_history.len() >= number {
-            self.last_changes = self.change_history.last().cloned();
+        while self.checkpoints.len() >= number {
+            self.last_changes = self.checkpoints.last().cloned();
             match self.undo_last() {
                 Ok(r) => done.push(r),
                 Err(e) => return Err((done, e)),
             }
         }
-        self.last_changes = self.change_history.last().cloned();
+        self.last_changes = self.checkpoints.last().cloned();
         Ok(done)
     }
 
@@ -56,11 +57,8 @@ impl Engine {
         if files.is_empty() {
             return files;
         }
-        for turn in &mut self.change_history {
-            turn.files.retain(|f| !files.contains(&f.path));
-        }
-        self.change_history.retain(|turn| !turn.files.is_empty());
-        self.last_changes = self.change_history.last().cloned();
+        self.checkpoints.forget_files(&files);
+        self.last_changes = self.checkpoints.last().cloned();
         self.routing.warm = None;
         self.sessions.record_rollback(&files);
         self.save_quietly();
@@ -69,24 +67,24 @@ impl Engine {
 
     fn rolled_back_files(&self) -> Option<Vec<String>> {
         let tree = self.working_tree.as_ref()?;
-        if self.change_history.is_empty() {
+        if self.checkpoints.is_empty() {
             return None;
         }
         let root = tree.repo_root(&self.dir)?;
         let now = tree.snapshot(&self.dir)?;
         let mut differs: HashMap<String, HashSet<String>> = HashMap::new();
-        for turn in &self.change_history {
+        for turn in self.checkpoints.as_slice() {
             for id in [&turn.before, &turn.after] {
                 if !differs.contains_key(id) {
                     differs.insert(id.clone(), tree.paths_differing(&root, id, &now.tree)?.into_iter().collect());
                 }
             }
         }
-        let touched: Vec<&str> = self.change_history.iter().flat_map(|t| &t.files).flat_map(|f| std::iter::once(&f.path).chain(&f.old_path)).map(String::as_str).collect();
+        let touched: Vec<&str> = self.checkpoints.as_slice().iter().flat_map(|t| &t.files).flat_map(|f| std::iter::once(&f.path).chain(&f.old_path)).map(String::as_str).collect();
         let tracked = tree.paths_in_tree(&root, &now.tree, &touched)?;
         let mut present = tracked.clone();
         present.extend(now.untracked.keys().cloned());
-        Some(rolled_back(&self.change_history, &Now { tracked: &tracked, present: &present, differs: &differs }))
+        Some(rolled_back(self.checkpoints.as_slice(), &Now { tracked: &tracked, present: &present, differs: &differs }))
     }
 
     /// The user changed the working tree on purpose (a hunk reverted in `/diff --review`):
@@ -96,7 +94,7 @@ impl Engine {
     pub fn adopt_working_tree(&mut self) -> bool {
         let Some(tree) = &self.working_tree else { return false };
         let Some(now) = tree.snapshot(&self.dir) else { return false };
-        let Some(newest) = self.change_history.last_mut() else { return false };
+        let Some(newest) = self.checkpoints.last_mut() else { return false };
         newest.after = now.tree.clone();
         newest.added_stamps = newest.added_stamps.keys().filter_map(|k| now.untracked.get(k).map(|s| (k.clone(), *s))).collect();
         if self.last_changes.is_some() {
@@ -120,12 +118,14 @@ impl Engine {
     pub fn undo_last(&mut self) -> Result<UndoReport, UndoError> {
         let summary = self.last_changes.clone().ok_or(UndoError::NothingToUndo)?;
         let tree = self.working_tree.as_ref().ok_or_else(|| UndoError::Failed("changes are not tracked".into()))?;
-        let report = undo(tree.as_ref(), &self.dir, &summary)?;
+        let (report, redo) = undo_keeping(tree.as_ref(), &self.dir, &summary)?;
         self.last_changes = None;
-        self.change_history.pop();
+        let checkpoint = self.checkpoints.pop();
+        let reverted = self.quality.prior.as_ref().map(|prior| prior.reverted);
         if let Some(prior) = &mut self.quality.prior {
             prior.reverted = true;
         }
+        self.undone = checkpoint.zip(redo).map(|(checkpoint, redo)| Undone { checkpoint, redo, reverted });
         self.sessions.record_undo();
         self.save_quietly();
         Ok(report)

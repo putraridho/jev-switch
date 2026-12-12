@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use crate::domain::undo_report::UndoError;
-use crate::infrastructure::git_output::Git;
+use crate::infrastructure::git_output::{is_object_id, Git};
 use crate::infrastructure::git_temp_index::{remove_temp_index, temp_index_path};
 
 /// True when `target` really lies inside `root_canon`, looking through symlinks: the
@@ -67,6 +67,26 @@ pub(in crate) fn restore_paths(root: &Path, tree: &str, paths: &[&str]) -> Resul
         });
     remove_temp_index(tmp);
     result
+}
+
+/// A tree of `paths` as they are on disk now, tracked or not, built in a temporary index so
+/// the real one is never touched; paths that are not there are left out.
+pub(in crate) fn capture_paths(root: &Path, paths: &[&str]) -> Option<String> {
+    let present: Vec<&str> = paths.iter().copied().filter(|p| std::fs::symlink_metadata(root.join(p)).is_ok()).collect();
+    let tmp = temp_index_path();
+    let git = Git::guarding(root);
+    let tree = present
+        .chunks(200)
+        .try_for_each(|chunk| {
+            let mut args = vec!["--literal-pathspecs", "add", "-f", "--"];
+            args.extend(chunk);
+            git.run(root, Some(&tmp), &args).map(drop)
+        })
+        .and_then(|()| git.text(root, Some(&tmp), &["write-tree"]))
+        .map(|t| t.trim().to_string())
+        .filter(|t| is_object_id(t));
+    remove_temp_index(tmp);
+    tree
 }
 
 pub(in crate) fn remove_file_and_empty_parents(root: &Path, rel: &str) -> Result<(), UndoError> {

@@ -232,6 +232,32 @@ impl Sessions {
         });
     }
 
+    /// Goes back to just before logged turn `len`: the later turns leave the log and are
+    /// returned. Every CLI session lived through them, so all are forgotten: the next prompt
+    /// on any provider starts a fresh one and is given the turns that are left.
+    pub fn rewind_to(&mut self, len: usize) -> Vec<TurnRecord> {
+        let left = self.log.split_off(len.min(self.log.len()));
+        self.ids.clear();
+        self.seen.clear();
+        left
+    }
+
+    /// A new conversation with the logged turns before `len` and no CLI session: every
+    /// provider is owed those turns (a fork).
+    pub fn forked(&self, len: usize) -> Self {
+        Self { log: self.log.iter().take(len).cloned().collect(), ..Self::default() }
+    }
+
+    /// Takes back the note [`Sessions::record_undo`] left, while it is still the last turn
+    /// (the undo was redone). True when it was there.
+    pub fn take_back_undo(&mut self) -> bool {
+        let undo = self.log.last().is_some_and(|r| r.reply == UNDO_NOTE);
+        if undo {
+            self.log.pop();
+        }
+        undo
+    }
+
     /// Forget everything (`/new`): sessions, what was seen, and the log.
     /// The conversation carries on in another folder: the providers' own CLI sessions belong
     /// to the old one, so they are forgotten, and every provider is owed the whole log.
@@ -365,5 +391,41 @@ mod tests {
         assert!(text.contains("the user undid the changes of the previous turn"), "{text}");
         assert!(text.contains("FAILED"));
         assert_eq!(s.last_answered(), Some(("change it", "done")), "an undo note is not an answer");
+    }
+
+    #[test]
+    fn rewinding_drops_the_later_turns_and_every_cli_session() {
+        let mut s = Sessions::new();
+        s.record(rec(ProviderId::Claude, "one", "a", &[], true));
+        s.set_session_id(ProviderId::Claude, "cli-1".into());
+        s.record(rec(ProviderId::Codex, "two", "b", &[], true));
+        s.record(rec(ProviderId::Claude, "three", "c", &[], true));
+        let left = s.rewind_to(1);
+        assert_eq!(left.iter().map(|r| r.prompt.as_str()).collect::<Vec<_>>(), ["two", "three"]);
+        assert_eq!(s.turns(), 1);
+        assert_eq!(s.session_id(ProviderId::Claude), None);
+        assert_eq!(s.missed_turns(ProviderId::Claude), 1, "a fresh session is given what is left");
+    }
+
+    #[test]
+    fn a_fork_keeps_the_turns_before_and_no_cli_session() {
+        let mut s = Sessions::new();
+        s.record(rec(ProviderId::Claude, "one", "a", &[], true));
+        s.record(rec(ProviderId::Claude, "two", "b", &[], true));
+        s.set_name(Some("work"));
+        let fork = s.forked(1);
+        assert_eq!((fork.turns(), fork.name(), fork.missed_turns(ProviderId::Claude)), (1, None, 1));
+        assert_eq!(s.turns(), 2, "the source keeps its turns");
+    }
+
+    #[test]
+    fn a_redo_takes_back_the_undo_note_only_while_it_is_last() {
+        let mut s = Sessions::new();
+        s.record(rec(ProviderId::Claude, "one", "a", &[], true));
+        s.record_undo();
+        assert!(s.log().last().is_some_and(TurnRecord::is_note));
+        assert!(s.take_back_undo());
+        assert_eq!(s.turns(), 1);
+        assert!(!s.take_back_undo());
     }
 }

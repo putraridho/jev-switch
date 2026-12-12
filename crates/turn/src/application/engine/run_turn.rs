@@ -12,6 +12,7 @@ use crate::application::cancel::{stop_signal, Cancel};
 use crate::application::judged::Judged;
 use crate::application::ports::Ui;
 use crate::application::turn_report::TurnReport;
+use crate::domain::checkpoints::Checkpoint;
 use super::Engine;
 
 impl Engine {
@@ -84,6 +85,9 @@ impl Engine {
             ui.note(&format!("[route] {ignored}"));
         }
         let mut before: Option<Snapshot> = None;
+        let logged_from = self.sessions.turns();
+        self.rewound = None;
+        self.undone = None;
         self.turn_asked_ms.get_or_insert_with(|| (self.now)());
         self.turn_activity = TurnActivity::default();
         self.quality.begin_turn();
@@ -95,7 +99,9 @@ impl Engine {
             let verify_ms = self.verify_report(&mut report, ui, cancel).await;
             self.grade(&mut report, verify_ms);
             self.last_changes = report.changes.clone();
-            self.change_history.extend(report.changes.clone());
+            if let Some(changes) = report.changes.clone() {
+                self.checkpoints.push(Checkpoint { turn: logged_from, changes });
+            }
             self.save_quietly();
         }
         self.settle_asks();
