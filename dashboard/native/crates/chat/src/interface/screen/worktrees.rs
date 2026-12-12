@@ -7,7 +7,7 @@ use std::rc::Rc;
 use changes::domain::worktree::{update_prompt, Choosing, Merge, MenuAction, Removal, NOTHING_TO_MERGE};
 use changes::application::worktrees::Merged;
 use changes::interface::merge_sheet::{self, merge_sheet};
-use changes::interface::worktree_block::{self as block, worktree_block, where_block, Hints, MenuAt};
+use changes::interface::worktree_block::{self as block, where_block, Hints, MenuAt};
 use gpui::{div, prelude::*, AnyElement, App, ClipboardItem, Context, SharedString, Window};
 use waffle::{px, Waffle};
 
@@ -349,7 +349,11 @@ impl ChatScreen {
             let _ = this.update(cx, |screen, cx| screen.block_act(act, window, cx));
         });
         if let Some(view) = self.ports.worktree.view() {
-            return Some(worktree_block(&view, self.wt.menu.map(MenuAt), &hints, &act, t));
+            let publish = match (&self.publishing, &self.branch) {
+                (Some(publishing), Some((_, watch, _))) => changes::interface::publishing::Publishing::section(publishing, watch.read(cx).state(), t, cx),
+                _ => Vec::new(),
+            };
+            return Some(block::worktree_block_with_publish(&view, self.wt.menu.map(MenuAt), &hints, &act, publish, t));
         }
         let Choosing { choice, base, bring } = self.ports.worktree.choosing()?;
         Some(where_block(choice, bring, &base, &act, t))
@@ -372,6 +376,70 @@ impl ChatScreen {
         self.wt.menu_press.closed(());
         cx.notify();
         true
+    }
+
+    /// Keyboard navigation while the Branch or multi-repo ⋯ menu is open: Up/Down moves the
+    /// highlight, Enter activates it, Escape closes it. Returns true when the key was handled.
+    pub(super) fn menu_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        let Some(at) = self.wt.menu else { return false };
+        if key == "escape" {
+            return self.close_menu(cx);
+        }
+        if let Some(view) = self.ports.repos.view() {
+            let items = view.menu();
+            if items.is_empty() {
+                return false;
+            }
+            match key {
+                "up" => {
+                    self.wt.menu = Some(if at == 0 { items.len() - 1 } else { at - 1 });
+                    cx.notify();
+                    return true;
+                }
+                "down" => {
+                    self.wt.menu = Some((at + 1) % items.len());
+                    cx.notify();
+                    return true;
+                }
+                "enter" => {
+                    self.wt.menu = None;
+                    if let Some(&item) = items.get(at) {
+                        self.repos_menu_item(item, cx);
+                    }
+                    cx.notify();
+                    return true;
+                }
+                _ => return false,
+            }
+        }
+        if let Some(view) = self.ports.worktree.view() {
+            let items: Vec<MenuAction> = view.menu().into_iter().filter(|item| self.ports.worktree.supports(*item)).collect();
+            if items.is_empty() {
+                return false;
+            }
+            match key {
+                "up" => {
+                    self.wt.menu = Some(if at == 0 { items.len() - 1 } else { at - 1 });
+                    cx.notify();
+                    return true;
+                }
+                "down" => {
+                    self.wt.menu = Some((at + 1) % items.len());
+                    cx.notify();
+                    return true;
+                }
+                "enter" => {
+                    self.wt.menu = None;
+                    if let Some(&item) = items.get(at) {
+                        self.menu_item(item, cx);
+                    }
+                    cx.notify();
+                    return true;
+                }
+                _ => return false,
+            }
+        }
+        false
     }
 
     fn block_act(&mut self, act: block::Act, window: &mut Window, cx: &mut Context<Self>) {

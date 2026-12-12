@@ -50,7 +50,11 @@ impl ChatScreen {
     fn repos_act(&mut self, act: multi_block::Act, window: &mut Window, cx: &mut Context<Self>) {
         use multi_block::Act;
         match act {
-            Act::Review | Act::ReviewRepo(_) => self.open_changes(cx),
+            Act::Review => self.open_changes(cx),
+            Act::ReviewRepo(i) => match self.ports.repos.folder(i) {
+                Some(folder) => self.open_changes_at(folder, cx),
+                None => self.open_changes(cx),
+            },
             Act::Merge => self.open_merge(window, cx),
             Act::Update(i) => self.update_repos(Some(i), cx),
             Act::Recreate(_) => self.fail_repos("Recreating a worktree is not available yet. The branch and its commits are safe.", cx),

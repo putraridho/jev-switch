@@ -38,8 +38,24 @@ const PASTED_NAME: &str = "Pasted text";
 const PASTED_NOTE: &str = " (pasted text)";
 
 /// Checks the file at `path` and describes it as an attachment, or says why it can't be one.
+/// A staged pasted-text file keeps its `"Pasted text"` name, text kind and line count.
 pub fn check_path(path: &Path) -> ChatAttachResult {
-    check(path, display_name(path), false)
+    if is_staged_pasted_text(path) {
+        check(path, String::from(PASTED_NAME), true)
+    } else {
+        check(path, display_name(path), false)
+    }
+}
+
+/// Writes pasted or uploaded bytes under `dir` as `name` and checks the result. Old staged
+/// files are cleared on the way.
+pub fn stage_bytes(dir: &Path, name: &str, bytes: &[u8], now: SystemTime) -> ChatAttachResult {
+    let shown = safe_name(name);
+    let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    match write_staged(dir, &shown, bytes, now) {
+        Some(path) => check(&path, shown, false),
+        None => refused(&shown, Some(size), "couldn't keep the file"),
+    }
 }
 
 /// Writes pasted or uploaded bytes (`data`, base64) under `dir` as `name` and checks the
@@ -49,11 +65,7 @@ pub fn stage_data(dir: &Path, name: &str, data: &str, now: SystemTime) -> ChatAt
     let Some(bytes) = decode_base64(data) else {
         return refused(&shown, None, "couldn't read the file");
     };
-    let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-    match write_staged(dir, &shown, &bytes, now) {
-        Some(path) => check(&path, shown, false),
-        None => refused(&shown, Some(size), "couldn't keep the file"),
-    }
+    stage_bytes(dir, &shown, &bytes, now)
 }
 
 /// Keeps pasted `text` under `dir` as a numbered text file and describes it.
@@ -152,7 +164,17 @@ pub fn decompose(prompt: &str) -> (String, Vec<ChatAttachment>) {
         Some((text, marks)) if !marks.is_empty() && marks.lines().all(|l| image_mark(l).is_some()) => (text, marks.lines().filter_map(image_mark).collect()),
         _ => (head, Vec::new()),
     };
-    let saved = |path: &str, kind: ChatAttachmentKind| ChatAttachment { name: display_name(Path::new(path)), path: path.to_owned(), kind, bytes: 0, lines: None };
+    let saved = |path: &str, kind: ChatAttachmentKind| ChatAttachment {
+        name: if kind == ChatAttachmentKind::Text {
+            String::from(PASTED_NAME)
+        } else {
+            display_name(Path::new(path))
+        },
+        path: path.to_owned(),
+        kind,
+        bytes: 0,
+        lines: None,
+    };
     let mut files: Vec<ChatAttachment> = marks.into_iter().map(|p| saved(p, ChatAttachmentKind::Image)).collect();
     files.extend(listed.into_iter().map(|line| match line.strip_suffix(" (pasted text)") {
         Some(path) => saved(path, ChatAttachmentKind::Text),
@@ -165,6 +187,29 @@ pub fn decompose(prompt: &str) -> (String, Vec<ChatAttachment>) {
 /// The private folder pasted files are kept in, under the engine's state folder.
 pub fn staging_dir(state: &Path) -> PathBuf {
     state.join("chat-attachments")
+}
+
+/// Whether `path` is a pasted-text file written by [`stage_text`] under a staging folder.
+fn is_staged_pasted_text(path: &Path) -> bool {
+    let Some(file) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let Some(digits) = file.strip_prefix("pasted-text-").and_then(|s| s.strip_suffix(".txt")) else {
+        return false;
+    };
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let Some(slot) = path.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let Some((stamp, idx)) = slot.split_once('-') else {
+        return false;
+    };
+    !stamp.is_empty()
+        && !idx.is_empty()
+        && stamp.bytes().all(|b| b.is_ascii_digit())
+        && idx.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Checks a file or folder before it is attached. Anything that is there is accepted: images go
@@ -302,6 +347,7 @@ fn write_staged(dir: &Path, name: &str, bytes: &[u8], now: SystemTime) -> Option
         .find(|p| std::fs::create_dir(p).is_ok())?;
     let path = folder.join(name);
     std::fs::write(&path, bytes).ok()?;
+    restrict_file(&path);
     Some(path)
 }
 
@@ -313,6 +359,15 @@ fn restrict(dir: &Path) {
 
 #[cfg(not(unix))]
 fn restrict(_dir: &Path) {}
+
+#[cfg(unix)]
+fn restrict_file(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+}
+
+#[cfg(not(unix))]
+fn restrict_file(_path: &Path) {}
 
 fn prune(dir: &Path, now: SystemTime) {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -578,5 +633,27 @@ mod tests {
         };
         let (prompt, _) = compose("", &[file]);
         assert!(prompt.starts_with(ONLY_ATTACHMENTS));
+    }
+
+    #[test]
+    fn stage_bytes_and_rechecked_pasted_text_keep_their_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        let img = ready(stage_bytes(dir.path(), "screenshot.png", b"\x89PNG\r\n\x1a\n", now));
+        assert_eq!(img.kind, ChatAttachmentKind::Image);
+        assert_eq!(img.name, "screenshot.png");
+
+        let pasted = ready(stage_text(dir.path(), "alpha\nbeta\ngamma\n", now));
+        let rechecked = ready(check_path(Path::new(&pasted.path)));
+        assert_eq!(rechecked.kind, ChatAttachmentKind::Text);
+        assert_eq!(rechecked.name, PASTED_NAME);
+        assert_eq!(rechecked.lines, Some(3));
+
+        let (prompt, _) = compose("Explain this", &[rechecked]);
+        let (text, files) = decompose(&prompt);
+        assert_eq!(text, "Explain this");
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].kind, ChatAttachmentKind::Text);
+        assert_eq!(files[0].name, PASTED_NAME);
     }
 }

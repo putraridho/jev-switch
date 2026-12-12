@@ -147,7 +147,33 @@ pub fn start(cx: &mut App, services: Services, mode: Option<Mode>, opening: Open
         (_, start) => start,
     };
     let Services { agents, control, usage, settings, tray, chat, changes, agent_changes, first_sheet, schedule, phone: _ } = services;
+    let is_live = chat.preview == flashboard_chat::application::ports::Preview::Live;
     let chat = cx.new(|cx| flashboard_chat::interface::screen::ChatScreen::new(chat, mode, cx));
+    if is_live {
+        let saved = tray.feed.settings().panels;
+        let to_stored = |p: jev_usage_core::settings::PanelSize| waffle::split::Stored {
+            width: p.width.map(|w| w as f32),
+            folded: p.collapsed,
+        };
+        let initial = flashboard_chat::domain::layout::PanelSizes {
+            sessions: to_stored(saved.chat_sidebar),
+            rail: to_stored(saved.chat_rail),
+        };
+        chat.update(cx, |chat, cx| {
+            chat.set_panel_sizes(initial, cx);
+            chat.on_panel_sizes(Rc::new(|sizes, cx| {
+                let ports = crate::window::ports(cx);
+                let mut panels = ports.feed.settings().panels;
+                let from_stored = |s: waffle::split::Stored| jev_usage_core::settings::PanelSize {
+                    width: s.width.map(|w| w.round().clamp(0.0, u16::MAX as f32) as u16),
+                    collapsed: s.folded,
+                };
+                panels.chat_sidebar = from_stored(sizes.sessions);
+                panels.chat_rail = from_stored(sizes.rail);
+                ports.save(jev_usage_core::settings::SettingsPatch { panels: Some(panels), ..Default::default() }, cx);
+            }));
+        });
+    }
     // The scheduler starts with the app, window or not: tasks run from the tray too.
     let page = cx.new(|cx| ScheduledPage::new(schedule, mode, cx));
     let entry = cx.new(|cx| ScheduledEntry::new(page.clone(), mode, cx));

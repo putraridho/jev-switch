@@ -271,6 +271,19 @@ impl Attachment {
         }
     }
 
+    /// The short tag shown when a picture (image or video) cannot draw its thumbnail (e.g. a
+    /// refused image or a video with no poster frame): its extension in capitals, else IMG/VID.
+    pub fn fallback_tag(&self) -> String {
+        if let Some(tag) = self.tag() {
+            return tag;
+        }
+        match extension(&self.name) {
+            Some(ext) if ext.len() <= 4 => ext.to_ascii_uppercase(),
+            _ if self.content == Content::Video => "VID".to_owned(),
+            _ => "IMG".to_owned(),
+        }
+    }
+
     /// The chip's second line: the size, "84 lines", "Reading · 2.4 MB", or the refusal.
     pub fn meta(&self) -> String {
         match (self.state, self.content) {
@@ -429,16 +442,31 @@ impl Tray {
         }
     }
 
+    /// Starts a pasted image named `name` of `size` bytes on its way in while it is staged on
+    /// disk: shows "Reading · <size>" until [`Tray::probed`], or is refused at once when full.
+    pub fn begin_image(&mut self, name: impl Into<Arc<str>>, size: Bytes) -> AttachmentId {
+        let state = if self.is_full() {
+            State::Refused(Refusal::TooMany { limit: self.limits.max_count })
+        } else {
+            State::Reading
+        };
+        self.push(name.into(), Content::Image, Some(size), state)
+    }
+
     /// Takes an attachment out. Returns whether it was there. A refusal for the count limit
     /// moves to the next one in line once there is room.
     pub fn remove(&mut self, id: AttachmentId) -> bool {
+        self.remove_admitting(id).0
+    }
+
+    /// Takes an attachment out, returning whether it was there and the IDs of any files that
+    /// moved from [`Refusal::TooMany`] back into [`State::Reading`] and must be probed.
+    pub fn remove_admitting(&mut self, id: AttachmentId) -> (bool, Vec<AttachmentId>) {
         let before = self.items.len();
         self.items.retain(|a| a.id != id);
         let removed = self.items.len() != before;
-        if removed {
-            self.admit_waiting();
-        }
-        removed
+        let admitted = if removed { self.admit_waiting() } else { Vec::new() };
+        (removed, admitted)
     }
 
     /// Attachments that will be left out of the message (refused).
@@ -456,6 +484,16 @@ impl Tray {
     /// What can go: the attachments that are not refused.
     fn sendable(&self) -> usize {
         self.items.iter().filter(|a| !a.refused()).count()
+    }
+
+    /// Whether at least one attachment is not refused (and can be sent).
+    pub fn has_sendable(&self) -> bool {
+        self.sendable() > 0
+    }
+
+    /// Whether the tray has already reached its attachment count limit.
+    pub fn is_full(&self) -> bool {
+        self.counted() >= self.limits.max_count
     }
 
     /// Whether anything is still being read.
@@ -507,17 +545,23 @@ impl Tray {
     }
 
     /// Lets waiting attachments in while there is room: a paste or a reference is ready at
-    /// once, a file goes back to reading (its caller probes it again).
-    fn admit_waiting(&mut self) {
+    /// once, a file goes back to reading (its caller probes it again). Returns the IDs of
+    /// attachments that entered [`State::Reading`].
+    fn admit_waiting(&mut self) -> Vec<AttachmentId> {
+        let mut reading = Vec::new();
         while self.counted() < self.limits.max_count {
             let Some(item) = self.items.iter_mut().find(|a| matches!(a.state, State::Refused(Refusal::TooMany { .. }))) else {
-                return;
+                break;
             };
             item.state = match item.content {
                 Content::Pasted { .. } | Content::Reference => State::Ready,
-                _ => State::Reading,
+                _ => {
+                    reading.push(item.id);
+                    State::Reading
+                }
             };
         }
+        reading
     }
 }
 
@@ -610,6 +654,59 @@ impl MenuChoice {
             (Self::Paste, false) => "Ctrl V",
         }
     }
+}
+
+/// Line count at or above which pasted text becomes an attachment chip when the tray has room.
+pub const LONG_PASTE_LINES: usize = 30;
+/// Byte count at or above which pasted text becomes an attachment chip when the tray has room.
+pub const LONG_PASTE_BYTES: usize = 2_500;
+
+/// Whether `text` pasted into the composer is long enough to become a `Pasted text` chip
+/// (keeping the message box readable) rather than inline text.
+pub fn is_long_paste(text: &str) -> bool {
+    !text.trim().is_empty() && (text.len() >= LONG_PASTE_BYTES || text.lines().count() >= LONG_PASTE_LINES)
+}
+
+/// Parses a clipboard `text/uri-list` or newline-separated `file://` URI list into filesystem
+/// path strings. Returns `Some` only when there is at least one URI and every non-empty,
+/// non-comment line is a valid `file://` URI.
+pub fn parse_file_uri_list(text: &str) -> Option<Vec<String>> {
+    let mut paths = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let rest = trimmed.strip_prefix("file://")?;
+        let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+        if !rest.starts_with('/') {
+            return None;
+        }
+        let decoded = percent_decode(rest)?;
+        // Windows file URIs look like `file:///C:/Users/...` -> `C:/Users/...`.
+        let path = match decoded.as_bytes() {
+            [b'/', drive, b':', b'/', ..] if drive.is_ascii_alphabetic() => decoded[1..].to_owned(),
+            _ => decoded,
+        };
+        paths.push(path);
+    }
+    (!paths.is_empty()).then_some(paths)
+}
+
+/// Decodes `%XX` escapes in a `file://` URI; returns `None` on malformed escapes or non-UTF-8.
+fn percent_decode(s: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(s.len());
+    let mut iter = s.bytes();
+    while let Some(b) = iter.next() {
+        if b == b'%' {
+            let hi = char::from(iter.next()?).to_digit(16)?;
+            let lo = char::from(iter.next()?).to_digit(16)?;
+            bytes.push(u8::try_from(hi * 16 + lo).ok()?);
+        } else {
+            bytes.push(b);
+        }
+    }
+    String::from_utf8(bytes).ok()
 }
 
 #[cfg(test)]
@@ -800,5 +897,39 @@ mod tests {
         assert_eq!(mk("x.longext", Content::Other).tag().as_deref(), Some("FILE"));
         assert_eq!(mk(".env", Content::Text).tag().as_deref(), Some("TXT"));
         assert_eq!(mk("build", Content::Folder).tag().as_deref(), Some("DIR"));
+        assert_eq!(mk("clip.mov", Content::Video).fallback_tag(), "MOV");
+        assert_eq!(mk("shot.png", Content::Image).fallback_tag(), "PNG");
+        assert_eq!(mk("blob", Content::Video).fallback_tag(), "VID");
+    }
+
+    #[test]
+    fn remove_admitting_reports_newly_reading_files() {
+        let mut tray = Tray::new(Limits { max_count: 1, ..Limits::DEFAULT });
+        let a = tray.begin("a.txt");
+        let b = tray.begin("b.txt");
+        let c = tray.paste(2, Bytes(20));
+        assert!(tray.is_full());
+        let (removed, admitted) = tray.remove_admitting(a);
+        assert!(removed);
+        assert_eq!(admitted, vec![b]);
+        assert_eq!(tray.items()[0].state, State::Reading);
+        assert!(tray.items().iter().any(|x| x.id == c && x.refused()));
+    }
+
+    #[test]
+    fn long_paste_and_file_uri_lists_are_recognised() {
+        assert!(!is_long_paste("hello world"));
+        assert!(!is_long_paste("   \n\n\n"));
+        assert!(is_long_paste(&"a\n".repeat(LONG_PASTE_LINES)));
+        assert!(is_long_paste(&"x".repeat(LONG_PASTE_BYTES)));
+
+        assert_eq!(
+            parse_file_uri_list("# comment\nfile:///tmp/my%20shot.png\r\nfile://localhost/tmp/a.txt\n"),
+            Some(vec!["/tmp/my shot.png".to_owned(), "/tmp/a.txt".to_owned()])
+        );
+        assert_eq!(parse_file_uri_list("file:///C:/Users/me/a.png"), Some(vec!["C:/Users/me/a.png".to_owned()]));
+        assert_eq!(parse_file_uri_list("https://example.com/a.png"), None);
+        assert_eq!(parse_file_uri_list("file:///tmp/a.png\nplain text"), None);
+        assert_eq!(parse_file_uri_list("file:///tmp/bad%2"), None);
     }
 }

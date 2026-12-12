@@ -364,14 +364,16 @@ pub fn stage(shape: &TurnShape, t: &Waffle) -> TurnStage {
 }
 
 /// The scene alone, filling its parent.
-pub fn scene(stage: &Entity<TurnStage>, shape: &TurnShape, t: &Waffle, cx: &mut App) -> AnyElement {
+pub fn scene(stage: &Entity<TurnStage>, shape: &TurnShape, t: &Waffle, look: Look, cx: &mut App) -> AnyElement {
     let dark = t.mode == Mode::Dark;
+    let still = look == Look::Still;
     let (pal, ground) = (palette(t), t.desk);
     stage.update(cx, |s, _| {
         if s.scene_mut().set(shape, dark) {
             s.wake();
         }
         s.set_palette(pal, ground);
+        s.set_still(still);
     });
     div().size_full().child(stage::view(stage, cx)).into_any_element()
 }
@@ -393,7 +395,7 @@ pub fn this_turn(id: &'static str, shape: &TurnShape, height: f32, look: Look, t
             created
         }
     };
-    let inner = scene(&stage, shape, t, cx);
+    let inner = scene(&stage, shape, t, look, cx);
     div().flex().flex_col().gap(px(6.0)).text_size(px(13.0))
         .child(tracked("This turn", 12.0, 0.6, t.muted).line_height(px(16.0)))
         .child(div().h(px(height)).overflow_hidden().bg(t.desk).border_w(1.0).border_color(t.rule).rounded(px(10.0)).child(inner))

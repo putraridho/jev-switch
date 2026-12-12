@@ -195,6 +195,11 @@ impl Listing for DiskFolder {
     fn stamp(&self) -> u64 {
         let mut hasher = DefaultHasher::new();
         mtime(&self.root).hash(&mut hasher);
+        if let Some(git_dir) = git_dir_of(&self.root) {
+            mtime(&git_dir.join("HEAD")).hash(&mut hasher);
+            mtime(&git_dir.join("index")).hash(&mut hasher);
+            mtime(&git_dir.join("logs").join("HEAD")).hash(&mut hasher);
+        }
         if let Ok(listed) = self.listed.lock() {
             for file in listed.iter() {
                 mtime(&self.root.join(file)).hash(&mut hasher);
@@ -204,6 +209,18 @@ impl Listing for DiskFolder {
         }
         hasher.finish()
     }
+}
+
+/// Resolves the `.git` directory for `root` (following a worktree's `.git` gitdir pointer file).
+fn git_dir_of(root: &Path) -> Option<PathBuf> {
+    let dot_git = root.join(".git");
+    if dot_git.is_dir() {
+        return Some(dot_git);
+    }
+    let text = std::fs::read_to_string(&dot_git).ok()?;
+    let target = text.lines().next()?.strip_prefix("gitdir:")?.trim();
+    let path = PathBuf::from(target);
+    Some(if path.is_absolute() { path } else { root.join(path) })
 }
 
 impl Files for DiskFolder {
@@ -314,6 +331,24 @@ mod tests {
             let _ = std::fs::remove_dir_all(outside);
         }
         let _ = before;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn git_metadata_changes_move_the_stamp() {
+        let dir = scratch("disk-git-stamp");
+        let git_dir = dir.join(".git");
+        std::fs::create_dir_all(git_dir.join("logs")).unwrap();
+        std::fs::write(git_dir.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::write(git_dir.join("index"), b"v1").unwrap();
+        let folder = DiskFolder::new(dir.clone(), false, Arc::new(NoGit));
+        let _ = folder.entries();
+        let before = folder.stamp();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(git_dir.join("index"), b"v2-changed").unwrap();
+        let after = folder.stamp();
+        assert_ne!(before, after, "staging or committing changes .git/index and must move the stamp");
+        assert_eq!(git_dir_of(&dir), Some(git_dir));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

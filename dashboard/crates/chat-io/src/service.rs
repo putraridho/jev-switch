@@ -637,6 +637,17 @@ impl ChatServiceHandle {
             .collect()
     }
 
+    /// Keeps uploaded or pasted raw bytes named `name` as an attachment.
+    pub fn attach_bytes(&self, name: &str, bytes: &[u8]) -> Result<ChatAttachResult, CommandError> {
+        let dir = Self::staging_dir()?;
+        Ok(attachments::stage_bytes(
+            &dir,
+            name,
+            bytes,
+            std::time::SystemTime::now(),
+        ))
+    }
+
     /// Keeps uploaded or pasted bytes (`data`, base64) named `name` as an attachment.
     pub fn attach_data(&self, name: &str, data: &str) -> Result<ChatAttachResult, CommandError> {
         let dir = Self::staging_dir()?;
@@ -689,11 +700,18 @@ impl ChatServiceHandle {
         attachment_paths: Vec<String>,
     ) -> Result<ChatSessionState, CommandError> {
         let trimmed = prompt.trim().to_owned();
-        if attachment_paths.len() > MAX_PER_MESSAGE {
+        let mut unique_paths: Vec<String> = Vec::with_capacity(attachment_paths.len());
+        for path in attachment_paths {
+            let clean = path.trim();
+            if !clean.is_empty() && !unique_paths.iter().any(|existing| existing == clean) {
+                unique_paths.push(clean.to_owned());
+            }
+        }
+        if unique_paths.len() > MAX_PER_MESSAGE {
             return Err(CommandError::InvalidArgument);
         }
-        let mut attached: Vec<ChatAttachment> = Vec::with_capacity(attachment_paths.len());
-        for result in self.attach_paths(attachment_paths) {
+        let mut attached: Vec<ChatAttachment> = Vec::with_capacity(unique_paths.len());
+        for result in self.attach_paths(unique_paths) {
             match result {
                 ChatAttachResult::Ready { attachment } => attached.push(attachment),
                 ChatAttachResult::Refused { .. } => return Err(CommandError::InvalidArgument),

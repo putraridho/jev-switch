@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{div, prelude::*, App, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, SharedString, Subscription, Window};
+use gpui::{div, prelude::*, App, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, MouseButton, ScrollHandle, SharedString, Subscription, Task, Window};
 use waffle::button::{button, Look};
 use waffle::field::area::{Height, TextArea};
 use waffle::field::FieldEvent;
@@ -35,8 +35,14 @@ pub struct SidePanel {
     aside: Rc<dyn AskAside>,
     chats: SideChats,
     session: SessionId,
+    /// Tracks a first-turn save rename (`old -> new`) so an in-flight answer lands in the saved session.
+    renamed: Option<(SessionId, SessionId)>,
     main: Arc<Transcript>,
     area: Entity<TextArea>,
+    focus: FocusHandle,
+    scroll: ScrollHandle,
+    copied: Option<usize>,
+    _copy_clear: Option<Task<()>>,
     theme: Option<Theme>,
     h24: bool,
     /// Who is working on the main turn ("Codex"), for the empty panel's line.
@@ -66,7 +72,30 @@ impl SidePanel {
             FieldEvent::Changed => cx.notify(),
         });
         let session = main.head().id;
-        Self { aside, chats, session, main, area, theme, h24: false, working: None, _area_events: events }
+        Self {
+            aside,
+            chats,
+            session,
+            renamed: None,
+            main,
+            area,
+            focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+            copied: None,
+            _copy_clear: None,
+            theme,
+            h24: false,
+            working: None,
+            _area_events: events,
+        }
+    }
+
+    /// Notes that session `from` was saved as `to` so in-flight answers land in `to`.
+    pub fn session_renamed(&mut self, from: SessionId, to: SessionId) {
+        self.renamed = Some((from, to));
+        if self.session == from {
+            self.session = to;
+        }
     }
 
     /// The main chat now: its session (each has its own side chat) and transcript.
@@ -109,6 +138,7 @@ impl SidePanel {
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.change(SideChat::open);
         window.focus(&self.area.focus_handle(cx), cx);
+        self.scroll.scroll_to_bottom();
         cx.notify();
     }
 
@@ -138,6 +168,7 @@ impl SidePanel {
             self.open(window, cx);
             return;
         };
+        self.scroll.scroll_to_bottom();
         self.send(index, cx);
         window.focus(&self.area.focus_handle(cx), cx);
     }
@@ -163,11 +194,22 @@ impl SidePanel {
         let chats = Rc::clone(&self.chats);
         cx.spawn(async move |this, cx| {
             let answer = answer.await;
+            let target = this
+                .read_with(cx, |panel, _| match panel.renamed {
+                    Some((from, to)) if from == session => to,
+                    _ => session,
+                })
+                .unwrap_or(session);
             // The answer lands even when the panel or its window has gone.
-            if let Some(chat) = chats.borrow_mut().get_mut(&session) {
+            if let Some(chat) = chats.borrow_mut().get_mut(&target) {
                 chat.answered(index, answer);
             }
-            let _ = this.update(cx, |_, cx| cx.notify());
+            let _ = this.update(cx, |panel, cx| {
+                if panel.session == target {
+                    panel.scroll.scroll_to_bottom();
+                }
+                cx.notify();
+            });
         })
         .detach();
         cx.notify();
@@ -177,6 +219,21 @@ impl SidePanel {
         if self.change(|chat| chat.retry(index)) {
             self.send(index, cx);
         }
+    }
+
+    fn copy_answer(&mut self, index: usize, text: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.copied = Some(index);
+        self._copy_clear = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_secs(2)).await;
+            let _ = this.update(cx, |panel, cx| {
+                if panel.copied == Some(index) {
+                    panel.copied = None;
+                    cx.notify();
+                }
+            });
+        }));
+        cx.notify();
     }
 
     fn head(&self, t: &Waffle, cx: &mut Context<Self>) -> impl IntoElement {
@@ -194,7 +251,7 @@ impl SidePanel {
             .child(
                 div()
                     .flex()
-                    .items_baseline()
+                    .items_center()
                     .gap(px(8.0))
                     .child(div().font_family(face::SERIF).text_size(px(26.0)).line_height(px(28.0)).child(words::TITLE))
                     .child(div().text_size(px(12.0)).text_color(t.faint).child(count))
@@ -203,8 +260,14 @@ impl SidePanel {
                     .child(
                         div()
                             .id("side-close")
+                            .size(px(28.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(6.0))
                             .text_size(px(18.0))
                             .text_color(t.muted)
+                            .hover(|s| s.bg(t.hover).text_color(t.ink))
                             .cursor_pointer()
                             .on_click(cx.listener(|panel, _, _, cx| panel.close(cx)))
                             .child("×"),
@@ -245,6 +308,7 @@ impl SidePanel {
                 .into_any_element(),
             Answer::Answered { provider, model, text, cost } => {
                 let (add, copy) = (text.clone(), text.clone());
+                let copied = self.copied == Some(index);
                 div()
                     .flex()
                     .flex_col()
@@ -266,7 +330,7 @@ impl SidePanel {
                             .gap(px(14.0))
                             .mt(px(2.0))
                             .child(link(SharedString::from(format!("side-add-{index}")), words::ADD_TO_MESSAGE, true, t).on_click(cx.listener(move |_, _, _, cx| cx.emit(SideEvent::AddToMessage(words::quote(&add))))))
-                            .child(link(SharedString::from(format!("side-copy-{index}")), words::COPY, false, t).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))))
+                            .child(link(SharedString::from(format!("side-copy-{index}")), if copied { "✓ Copied" } else { words::COPY }, copied, t).on_click(cx.listener(move |panel, _, _, cx| panel.copy_answer(index, copy.clone(), cx))))
                             .child(div().flex_1())
                             .when(cost.new > 0, |row| row.child(div().text_size(px(11.0)).text_color(t.faint).whitespace_nowrap().child(cost.label()))),
                     )
@@ -302,6 +366,7 @@ impl SidePanel {
         }
         div()
             .id("side-exchanges")
+            .track_scroll(&self.scroll)
             .flex()
             .flex_col()
             .flex_1()
@@ -321,6 +386,7 @@ impl SidePanel {
             .h(px(28.0))
             .when(!ready, |b| b.border_0().bg(t.selected).text_color(t.faint).cursor_default())
             .when(ready, |b| b.on_click(cx.listener(|panel, _, window, cx| panel.ask_typed(window, cx))));
+        let target = self.area.clone();
         div()
             .flex()
             .flex_col()
@@ -333,11 +399,14 @@ impl SidePanel {
             .border_color(t.rule)
             .child(
                 div()
+                    .id("side-ask-frame")
                     .flex()
                     .flex_col()
                     .rounded(px(8.0))
                     .border_1()
                     .border_color(t.faint)
+                    .cursor_text()
+                    .on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&target.focus_handle(cx), cx))
                     .child(div().px(px(12.0)).pt(px(9.0)).pb(px(2.0)).text_size(px(14.0)).line_height(px(21.0)).child(self.area.clone()))
                     .child(div().flex().items_center().justify_end().p(px(6.0)).child(ask)),
             )
@@ -355,6 +424,13 @@ impl Render for SidePanel {
         let t = Waffle::for_window(self.theme, window);
         div()
             .id("side-chat")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|panel, event: &gpui::KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
+                    panel.close(cx);
+                    cx.stop_propagation();
+                }
+            }))
             .flex()
             .flex_col()
             .size_full()

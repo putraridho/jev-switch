@@ -52,6 +52,11 @@ pub trait WorktreeHome {
     fn supports(&self, _: MenuAction) -> bool {
         true
     }
+
+    /// Resolves with `true` whenever background worktree facts or multi-repo rows changed.
+    fn changed(&self) -> crate::application::ports::Changed {
+        Box::pin(std::future::pending())
+    }
 }
 
 /// What the Branch block's buttons do to git. Each leaves both folders as they were when it

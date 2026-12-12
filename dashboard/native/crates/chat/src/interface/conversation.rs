@@ -560,13 +560,21 @@ fn body(layout: &ChatLayout) -> Div {
 /// Your message: on the chip, r 8; "You" and the time in the gutter (14/600, 12 faint), or
 /// above the text (13/600 and the time flush right).
 fn you(turn: &TurnModel, view: &View, layout: &ChatLayout, window: &Window, t: &Waffle) -> Div {
-    let text = match &turn.ask_rtl {
-        Some(rich) => rich::column(&SharedString::from(format!("ask-{}", turn.id.0)), rich, RichSizes::of(layout), window, t).flex_1().min_w_0(),
-        None => body(layout).flex_1().min_w_0().child(turn.ask.styled(t.ink, t)),
-    };
-    // The files the message carries sit under its text.
+    // The files the message carries sit under its text (or alone when no text was sent).
     let sent = media_row::sent_row(&turn.sent, &view.media, &SharedString::from(format!("sent-{}", turn.id.0)), t);
-    let text = if sent.is_some() { div().flex_1().min_w_0().flex().flex_col().gap(px(12.0)).child(text).children(sent) } else { text };
+    let text = if turn.ask.text().is_empty() && sent.is_some() {
+        div().flex_1().min_w_0().flex().flex_col().children(sent)
+    } else {
+        let prompt = match &turn.ask_rtl {
+            Some(rich) => rich::column(&SharedString::from(format!("ask-{}", turn.id.0)), rich, RichSizes::of(layout), window, t).flex_1().min_w_0(),
+            None => body(layout).flex_1().min_w_0().child(turn.ask.styled(t.ink, t)),
+        };
+        if sent.is_some() {
+            div().flex_1().min_w_0().flex().flex_col().gap(px(12.0)).child(prompt).children(sent)
+        } else {
+            prompt
+        }
+    };
     let card = div().bg(t.chip).rounded(px(8.0));
     if layout.gutter() {
         card.flex().py(px(14.0)).px(px(16.0))

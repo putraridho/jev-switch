@@ -4,6 +4,12 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.51.1
+
+Clipboard paste fixes for macOS and image formats.
+
+- **Clipboard paste in jev-code handles macOS and more image formats.** Ctrl-V now reads screenshots, copied images, copied files and text on macOS as well as Linux, and accepts JPEG, WebP and GIF images in addition to PNG.
+
 ## 1.51.0
 
 Antigravity fixes, workers kept per conversation, and rewind for embedders.

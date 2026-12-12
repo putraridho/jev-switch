@@ -124,6 +124,11 @@ impl Publishing {
         self.card.is_some()
     }
 
+    /// Whether the merge confirmation dialog is open.
+    pub fn has_confirm(&self) -> bool {
+        self.confirm
+    }
+
     /// What GitHub said.
     pub fn standing(&self) -> &Standing {
         &self.standing
@@ -312,10 +317,10 @@ impl Publishing {
                 Ok((files, draft)) => {
                     let text = cx.new(|cx| TextArea::new("Describe the change", None, cx));
                     text.update(cx, |area, cx| area.set_text(&draft.text(), window, cx));
-                    cx.subscribe_in(&text, window, |_, area, event: &FieldEvent, window, cx| match event {
+                    cx.subscribe_in(&text, window, |this, area, event: &FieldEvent, window, cx| match event {
                         // Enter writes a new line here: the message has a body.
                         FieldEvent::Submit => area.update(cx, |area, cx| area.insert("\n", window, cx)),
-                        FieldEvent::Escape => {}
+                        FieldEvent::Escape => this.cancel(cx),
                         FieldEvent::Changed => cx.notify(),
                     })
                     .detach();
@@ -350,14 +355,19 @@ impl Publishing {
                     let (title, body) = (cx.new(|cx| TextArea::new("Title", None, cx)), cx.new(|cx| TextArea::new("What it changes", None, cx)));
                     title.update(cx, |area, cx| area.set_text(&draft.title, window, cx));
                     body.update(cx, |area, cx| area.set_text(&draft.body, window, cx));
-                    for area in [&title, &body] {
-                        cx.subscribe_in(area, window, |_, area, event: &FieldEvent, window, cx| {
-                            if matches!(event, FieldEvent::Submit) {
-                                area.update(cx, |area, cx| area.insert("\n", window, cx));
-                            }
-                        })
-                        .detach();
-                    }
+                    let next = body.clone();
+                    cx.subscribe_in(&title, window, move |this, _, event: &FieldEvent, window, cx| match event {
+                        FieldEvent::Submit => window.focus(&next.focus_handle(cx), cx),
+                        FieldEvent::Escape => this.cancel(cx),
+                        FieldEvent::Changed => cx.notify(),
+                    })
+                    .detach();
+                    cx.subscribe_in(&body, window, |this, area, event: &FieldEvent, window, cx| match event {
+                        FieldEvent::Submit => area.update(cx, |area, cx| area.insert("\n", window, cx)),
+                        FieldEvent::Escape => this.cancel(cx),
+                        FieldEvent::Changed => cx.notify(),
+                    })
+                    .detach();
                     window.focus(&title.focus_handle(cx), cx);
                     this.card = Some(Card::Pr(PrCard { draft, title, body, error: None }));
                     cx.notify();
@@ -452,6 +462,19 @@ impl Publishing {
         });
         let view = PrView { standing: &me.standing, fix: me.fix, busy: me.busy, error: me.error.as_deref(), output: me.output.as_ref().map(|(_, text)| text.len()) };
         branch_block(state, open, Some((view, on)), t)
+    }
+
+    /// Only the publishing rows (Commit…, Push, Create PR…, PR checks, Merge…), for a Branch
+    /// block drawn by `worktree_block_with_publish`.
+    pub fn section(this: &Entity<Self>, state: &BlockState, t: &Waffle, cx: &App) -> Vec<AnyElement> {
+        let BlockState::Branch(branch) = state else { return Vec::new() };
+        let me = this.read(cx);
+        let weak = this.downgrade();
+        let on: OnAct = Rc::new(move |act, window, cx| {
+            let _ = weak.update(cx, |publishing, cx| publishing.act(act, window, cx));
+        });
+        let view = PrView { standing: &me.standing, fix: me.fix, busy: me.busy, error: me.error.as_deref(), output: me.output.as_ref().map(|(_, text)| text.len()) };
+        super::pullline::section(branch, &view, &on, t)
     }
 }
 

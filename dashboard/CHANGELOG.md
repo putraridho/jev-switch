@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 1.0.7
+
+File attachments and Chat right-panel fixes.
+
+### Fixed
+
+- **Pasting, picking, dragging and previewing attachments works like expected.** Cmd+V / Ctrl+V (inside the message box or anywhere on Chat) and `+ → Paste` now attach screenshots and copied images (converting TIFF/BMP and downscaling oversized Retina shots to PNG), copied files and `file://` lists, and long pasted text blocks instead of dropping them or dumping filenames into the box. Uploading allows picking folders alongside files where the OS supports it, and focuses the box when closed; keyboard arrows, Enter and Esc work in the `+` menu; clicking a ready attachment chip opens the preview overlay; hovering a chip's remove badge no longer flickers; and dragging files shows and hides the drop overlay immediately.
+- **Attachments stay intact through limits, failures, session switches and sending.** Removing a file when over the 10-attachment limit now finishes reading the waiting file instead of leaving it stuck on "Reading"; Send waits until files finish reading and ignores trays with only refused files; duplicate files and `@`-mentions are deduplicated and capped to the limit; failed sends restore both your text and your attachments; pending attachments stay with each session across switches and tray reopens instead of leaking or disappearing; quick actions like "Fix failing check" no longer steal pending attachments; staged pasted text keeps its "Pasted text" name and line count; and attachment-only messages no longer leave an empty text gap above the files.
+- **Chat's right rail, Branch publishing, Folder picker, Side Chat and Side Pane work reliably.** Focus is no longer yanked back to the main composer while typing in the Folder picker, Commit/PR cards, Side Chat or Side Pane; Commit, Push, Create PR, PR checks and Merge controls now appear in live sessions alongside worktree controls, and Commit/PR cards cancel on Esc, scroll long file lists and ignore clicks when disabled; live git changes refresh the Branch block automatically, merge readiness is checked off the UI thread, multi-repo diff badges open the clicked repository, pending multi-repo folders stay scoped to their session, and the `⋯` menus and Folder picker support keyboard arrow navigation.
+- **Right-rail drawers, links, routing 3D globe, Side Chat and Side Pane interactions are fixed.** The medium "This session" drawer and compact Usage sheet scroll cleanly without closing on inside clicks; clicking the underlined Working in folder path reveals it in your file manager and clicking a file under "Changed in this session" opens Changes on that file; dragging the 3D routing globe tracks across the window with grab cursors and "This turn" respects still mode; Chat's resized sidebar and rail widths persist in settings; Side Chat survives first-turn session saves, closes on Esc or sheet scrim clicks, auto-scrolls to new replies and shows "✓ Copied"; and the Side Pane follows session and folder switches, fixes its clipped resize grip, launches Preview off the UI thread with URL sync and retryable reload, adds keyboard navigation and git-aware refresh to Files, and makes Editor tabs horizontally scrollable with close buttons on dirty tabs.
+
 ## 1.0.6
 
 ### Fixed

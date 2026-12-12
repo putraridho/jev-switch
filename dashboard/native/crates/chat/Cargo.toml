@@ -22,6 +22,7 @@ jev-usage-io.workspace = true
 jev-chat-core.workspace = true
 jev-chat-io.workspace = true
 pdfium-render.workspace = true
+png.workspace = true
 tokio = { workspace = true, features = ["time"] }
 
 [dev-dependencies]

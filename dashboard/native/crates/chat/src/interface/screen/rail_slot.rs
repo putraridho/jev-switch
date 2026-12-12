@@ -36,11 +36,21 @@ pub(super) struct State {
     pub(super) slot: RailSlot,
     /// The pane's width as last asked for (the pane remembers it; the layout fits it).
     pub(super) pane_width: Option<f32>,
-    chats: SideChats,
+    pub(super) chats: SideChats,
     panel: Option<(WindowId, Entity<SidePanel>)>,
 }
 
 impl ChatScreen {
+    /// Migrates a session's side chat when its first turn saves and gives it a permanent id.
+    pub(super) fn rename_side_chat(&self, from: crate::domain::transcript::SessionId, to: crate::domain::transcript::SessionId, cx: &mut Context<Self>) {
+        if let Some(chat) = self.rail_slot.chats.borrow_mut().remove(&from) {
+            self.rail_slot.chats.borrow_mut().insert(to, chat);
+        }
+        if let Some((_, panel)) = &self.rail_slot.panel {
+            panel.update(cx, |panel, _| panel.session_renamed(from, to));
+        }
+    }
+
     /// Puts `slot` in the rail's place. The side chat it replaces closes and keeps its
     /// questions (the rail's first line offers it again).
     pub fn fill_rail(&mut self, slot: RailSlot, cx: &mut Context<Self>) {
@@ -144,7 +154,7 @@ impl ChatScreen {
     }
 
     /// Whether the slot shows something besides the usage rail.
-    fn slot_open(&self, cx: &App) -> bool {
+    pub(super) fn slot_open(&self, cx: &App) -> bool {
         match &self.rail_slot.slot {
             RailSlot::Usage => false,
             RailSlot::SideChat => self.rail_slot.panel.as_ref().is_some_and(|(_, panel)| panel.read(cx).is_open()),
@@ -181,9 +191,10 @@ impl ChatScreen {
         let view = self.slot_view(window, cx)?;
         // A pane is a full sheet (the design's): its own tabs and Hide sit at its top.
         if full {
-            return Some(div().id("chat-rail-slot-sheet").absolute().inset_0().flex().flex_col().bg(t.paper).child(div().flex_1().min_h_0().child(view)).into_any_element());
+            return Some(div().id("chat-rail-slot-sheet").absolute().inset_0().flex().flex_col().bg(t.paper).occlude().child(div().flex_1().min_h_0().child(view)).into_any_element());
         }
         let sheet = div()
+            .id("chat-side-chat-sheet")
             .absolute()
             .left_0()
             .right_0()
@@ -196,9 +207,21 @@ impl ChatScreen {
             .border_t_1()
             .border_color(t.rule)
             .bg(t.paper)
+            .occlude()
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(div().flex_none().self_center().mt(px(8.0)).w(px(36.0)).h(px(4.0)).rounded(px(2.0)).bg(t.rule))
             .child(div().flex_1().min_h_0().child(view));
-        Some(div().id("chat-rail-slot-sheet").absolute().inset_0().bg(t.scrim).child(sheet).into_any_element())
+        let scrim = div()
+            .id("chat-side-chat-scrim")
+            .absolute()
+            .inset_0()
+            .bg(t.scrim)
+            .on_click(cx.listener(|screen, _, window, cx| {
+                if screen.rail_slot.slot.is_side_chat() {
+                    screen.toggle_side_chat(window, cx);
+                }
+            }));
+        Some(div().id("chat-rail-slot-sheet").absolute().inset_0().child(scrim).child(sheet).into_any_element())
     }
 
     /// The usage rail's first line while the side chat is closed and holds questions.
