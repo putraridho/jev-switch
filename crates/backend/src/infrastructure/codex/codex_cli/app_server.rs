@@ -6,7 +6,8 @@
 //! One turn: `initialize`, the `initialized` notification, `thread/start` (or `thread/resume`
 //! with the saved thread id), then `turn/start`. The server streams `item/*` notifications and
 //! sends its questions as requests until `turn/completed`; stdin then closes and it exits.
-//! Protocol: `codex app-server generate-json-schema` (checked against codex 0.175.0).
+//! Protocol: `codex app-server generate-json-schema` (checked against codex 0.177.1: its
+//! changes since 0.175.0 only add optional fields, so every message jev reads or sends is the same).
 
 use serde_json::{json, Value};
 

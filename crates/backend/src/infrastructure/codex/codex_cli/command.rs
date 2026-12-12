@@ -22,7 +22,7 @@ const MCP_TOOL_TIMEOUT_SECS: u64 = 3600;
 /// `update_goal` (about 900 tokens): long-running goals that outlive a turn, which jev's
 /// one-turn-at-a-time model has no use for. MEASURED against codex 0.175.0 (2026-12-10):
 /// the first request's tools go from about 2.5k to 1.6k tokens. VERIFIED `goals` is a known
-/// feature in 0.150.0, 0.160.0, 0.167.0 and 0.175.0: an unknown name fails the run.
+/// feature in 0.150.0, 0.160.0, 0.167.0, 0.175.0 and 0.177.1: an unknown name fails the run.
 const DISABLED_FEATURES: [&str; 1] = ["goals"];
 
 impl CodexBackend {
@@ -49,7 +49,9 @@ impl CodexBackend {
     /// nothing to set. Codex 0.175.0 deprecated `-c`, which carried these before, and fails
     /// a run on a `-c` key it does not know. VERIFIED against codex 0.175.0 (2026-12-11):
     /// effort, network access, writable roots and an MCP server set here all apply, on a
-    /// new thread and on a resumed one.
+    /// new thread and on a resumed one. Again against 0.177.1 (2026-12-12) on a new thread,
+    /// whose `thread/start` answer reports the effort, network and roots it applied;
+    /// `thread/resume`'s parameters did not change between the two.
     pub(super) fn thread_config(&self, req: &TurnRequest) -> Option<Value> {
         let mut config = Map::new();
         if let Some(effort) = self.effort {
