@@ -101,3 +101,16 @@ fn quick_questions_and_simple_edits_may_use_light_models_and_frontier_work_only_
     }
     assert!(default_chain(TaskType::Security, true).iter().all(|s| s.provider != Grok), "the security rule still holds");
 }
+
+#[test]
+fn gpt_6_3_astra_outranks_6_2_where_measured_and_waits_for_a_terminal_bench_4_0_run() {
+    for task in [TaskType::Review, TaskType::Unclear] {
+        let b = Basis::Task(task);
+        assert!(score("gpt-6.3-astra", b) > score("gpt-6.2-astra", b), "{task}: Coding Agent Index 55 and Intelligence Index 64");
+    }
+    let routed: Vec<_> = models().iter().filter(|m| m.routed).collect();
+    let video = rank(&routed, Basis::Situation(Situation::Video), Unmeasured::ByTier);
+    let first_codex = video.iter().find(|s| s.provider == Codex).unwrap();
+    assert_eq!(first_codex.id, "gpt-6.3-astra", "the only Codex model with native video input");
+    assert!(measured(spec("gpt-6.3-astra"), Basis::Task(TaskType::HardDebug)).is_none(), "Vals ran it on Terminal-Bench 4.1, not 4.0");
+}

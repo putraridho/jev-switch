@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **GPT-6.3 Astra joins the routing.** OpenAI's new flagship (launched Dec 11) can now be picked with `/model gpt-6.3-astra` and is ranked like every other model, from Artificial Analysis's figures: Intelligence Index 64 at max effort, 55 on the Coding Agent Index in Codex, a 64% hallucination rate, $6.13 per index task, $8/$40 per million tokens. It ranks above GPT-6.2 Astra for review and unclear work and is the first Codex choice when a video is attached. Like GPT-6.2 Astra it is kept for very hard turns. It has no Terminal-Bench 4.0 run yet, so feature, debugging and security work still rank it on what is measured, below GPT-6.2 Astra.
+
 ## 1.49.1
 
 - **Antigravity's quota notice moves the turn to another model.** When Antigravity ran out of quota, its "⚠ Individual quota reached" notice was shown as the model's answer. jev-code now treats it as a usage limit, so the turn goes to another model until the quota resets.

@@ -40,6 +40,18 @@ pub static AA_GPT_6_2: Source = source(
     Day::new(2026, 11, 17),
     Independent,
 );
+/// GPT-6.3 Astra's write-up (Dec 11, 2026): Intelligence Index 64 at max, $6.13 per index task,
+/// Codex at 55 on the Coding Agent Index, a 64% hallucination rate, and $8/$40 below 272K input
+/// tokens ($16/$60 for the whole request above it).
+pub static AA_GPT_6_3: Source = source(
+    "Artificial Analysis",
+    "https://artificialanalysis.ai/articles/gpt-6-3-astra-new-number-two-intelligence",
+    Day::new(2026, 12, 11),
+    Independent,
+);
+/// GPT-6.3 Astra's model page (read 2026-12-12): text, image, video and speech in.
+pub static AA_GPT_6_3_MODEL: Source =
+    source("Artificial Analysis", "https://artificialanalysis.ai/models/gpt-6-3-astra", Day::new(2026, 12, 12), Independent);
 /// Gemini 4 Argon's write-up: hallucination rates of Argon, GPT-6 Astra and GPT-6.1 Sol, Argon's price.
 pub static AA_ARGON: Source = source(
     "Artificial Analysis",
@@ -125,13 +137,15 @@ pub static DATASTUDIOS_PRICES: Source = source(
 
 /// Every source above, so tests can check each one is used and well formed.
 #[cfg(test)]
-pub static ALL: [&Source; 24] = [
+pub static ALL: [&Source; 26] = [
     &AA_LEADERBOARD,
     &AA_CODING_AGENTS,
     &AA_INDEX_V5,
     &AA_CARBON,
     &AA_OMNISCIENCE,
     &AA_GPT_6_2,
+    &AA_GPT_6_3,
+    &AA_GPT_6_3_MODEL,
     &AA_ARGON,
     &AA_GROK_4_7,
     &AA_NEON,

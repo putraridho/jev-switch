@@ -46,6 +46,7 @@ pub const FABLE_5_2: &str = "Claude Fable 5.2";
 pub const OPUS_5_5: &str = "Claude Opus 5.5";
 pub const SONNET_5_5: &str = "Claude Sonnet 5.5";
 pub const HAIKU_5_5: &str = "Claude Haiku 5.5";
+pub const GPT_6_3_ASTRA: &str = "GPT-6.3 Astra";
 pub const GPT_6_2_ASTRA: &str = "GPT-6.2 Astra";
 pub const GPT_6_2_SOL: &str = "GPT-6.2 Sol";
 pub const GPT_6_1_SOL: &str = "GPT-6.1 Sol";
@@ -80,6 +81,7 @@ pub static FAMILIES: &[Family] = &[
     family(OPUS_5_5, &["claude-opus-5-5", "claude-opus-5-5-high"], cost(10.04, &AA_LEADERBOARD), price(4.0, 20.0, &ANTHROPIC_OPUS_DOCS)),
     family(SONNET_5_5, &["claude-sonnet-5-5", "claude-sonnet-5-5-high"], cost(10.02, &AA_LEADERBOARD), price(2.0, 10.0, &ANTHROPIC_OPUS_DOCS)),
     family(HAIKU_5_5, &["claude-haiku-5-5"], cost(0.41, &AA_LEADERBOARD), None),
+    family(GPT_6_3_ASTRA, &["gpt-6.3-astra"], cost(6.13, &AA_GPT_6_3), price(8.0, 40.0, &AA_GPT_6_3)),
     family(GPT_6_2_ASTRA, &["gpt-6.2-astra"], cost(4.00, &AA_LEADERBOARD), price(8.0, 40.0, &OPENAI_PRICING)),
     family(GPT_6_2_SOL, &["gpt-6.2-sol"], cost(1.01, &AA_LEADERBOARD), price(2.0, 10.0, &OPENAI_PRICING)),
     family(GPT_6_1_SOL, &["gpt-6.1-sol"], cost(1.27, &AA_INDEX_V5), price(2.0, 10.0, &OPENAI_PRICING)),
