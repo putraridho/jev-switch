@@ -32,7 +32,8 @@ impl Acp {
             (Some(command), _) => ("Bash".to_string(), json!({ "command": command })),
             (None, Some(path)) => ("Edit".to_string(), json!({ "file_path": path })),
             (None, None) => (
-                foreign_tool_name(call["name"].as_str().or(call["title"].as_str()).unwrap_or("AntigravityTool")),
+                self.attached_tool_name(&call)
+                    .unwrap_or_else(|| foreign_tool_name(call["name"].as_str().or(call["title"].as_str()).unwrap_or("AntigravityTool"))),
                 if raw.as_object().is_some_and(|o| !o.is_empty()) { raw.clone() } else { json!({ "title": call["title"] }) },
             ),
         };
@@ -60,6 +61,33 @@ impl Acp {
             None => cancelled(&ev["id"]),
         })
     }
+}
+
+impl Acp {
+    /// A call to a tool of an MCP server this session mounted (the delegate tool), named
+    /// `mcp__<server>__<tool>` as Claude and Codex name it, so the approver and its rules judge
+    /// it the same whichever agent plans. ACP leaves an MCP tool's spelling to the agent, so the
+    /// usual ones are read: `mcp__jev__delegate`, `jev__delegate`, `jev/delegate`,
+    /// `jev.delegate`, `jev:delegate`, `mcp_jev_delegate` and `delegate (jev MCP Server)`.
+    fn attached_tool_name(&self, call: &Value) -> Option<String> {
+        if self.mcp_refused.is_some() {
+            return None;
+        }
+        let servers = self.mcp_servers.iter().filter_map(|m| m["name"].as_str());
+        let names = [call["name"].as_str(), call["title"].as_str()];
+        servers.into_iter().find_map(|server| names.iter().flatten().find_map(|n| mcp_tool_of(n.trim(), server)).map(|tool| format!("mcp__{server}__{tool}")))
+    }
+}
+
+/// The tool `name` calls on `server`, in any of the spellings [`Acp::attached_tool_name`] reads.
+fn mcp_tool_of<'a>(name: &'a str, server: &str) -> Option<&'a str> {
+    let suffixed = name.strip_suffix(" MCP Server)").and_then(|n| n.strip_suffix(server)).and_then(|n| n.strip_suffix(" ("));
+    let prefixed = || {
+        let rest = name.strip_prefix("mcp__").or_else(|| name.strip_prefix("mcp_")).unwrap_or(name);
+        let rest = rest.strip_prefix(server)?;
+        ["__", "/", ".", ":", "_"].iter().find_map(|sep| rest.strip_prefix(sep))
+    };
+    suffixed.or_else(prefixed).filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-')))
 }
 
 /// An Antigravity tool's name as the approval rules see it. A name like Claude Code's own

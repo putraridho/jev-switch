@@ -137,6 +137,19 @@ impl Backend for GeminiBackend {
         true
     }
 
+    /// Antigravity mounts the delegate tool from ACP's `mcpServers`, which every ACP agent must
+    /// take over stdio; Gemini CLI's headless mode has no way to be given it. If `agy` refuses
+    /// it, the turn opens its session again without it and runs without workers.
+    fn supports_mcp(&self) -> bool {
+        self.flavor == Flavor::Antigravity
+    }
+
+    fn attach_mcp(&mut self, mcp: &crate::McpAttachment) {
+        if self.flavor == Flavor::Antigravity {
+            self.acp.lock().unwrap_or_else(PoisonError::into_inner).attach_mcp(mcp);
+        }
+    }
+
     fn interactive(&self) -> bool {
         self.flavor == Flavor::Antigravity
     }

@@ -1,7 +1,7 @@
 //! What goes to stdin: prompts, images and mid-turn messages.
 
 use super::*;
-use crate::infrastructure::claude::claude_cli::stream_input::MediaType;
+use crate::infrastructure::image_file::MediaType;
 
 #[test]
 fn image_input_and_base64() {

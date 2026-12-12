@@ -3,6 +3,7 @@ pub mod codex;
 pub mod deepseek;
 pub mod gemini;
 pub mod grok;
+mod image_file;
 pub mod json_file;
 mod json_object;
 pub mod mcp_claude_approval;
