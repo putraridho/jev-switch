@@ -293,14 +293,20 @@ fn help_lists_every_command_and_the_keys(w: &World) -> R {
 fn agents_and_orchestration_views_show_recorded_workers(w: &World) -> R {
     let workers = path_in(&w.jev_state(), "workers");
     std::fs::create_dir_all(&workers)?;
-    let record = serde_json::json!({"worker_id": "w1", "path": w.repo, "repo": w.repo, "provider": "codex", "model": "gpt-x", "created_ms": 1000, "running": true});
+    let conversation = w.seed_conversation()?;
+    let record = serde_json::json!({"worker_id": "w1", "path": w.repo, "repo": w.repo, "provider": "codex", "model": "gpt-x", "created_ms": 1000, "running": true, "conversation": conversation});
     std::fs::write(path_in(&workers, "w1.json"), record.to_string())?;
-    let mut p = Pty::new(w, &[&w.repo], "agents")?;
+    let other = serde_json::json!({"worker_id": "w2", "path": w.repo, "repo": w.repo, "provider": "grok", "model": "grok-y", "created_ms": 1000, "running": true, "conversation": "another-terminal"});
+    std::fs::write(path_in(&workers, "w2.json"), other.to_string())?;
+    let mut p = Pty::new(w, &["-c", &w.repo], "agents")?;
     prompt_ready(&mut p, 15)?;
     p.send("/agents\r")?;
     p.expect("codex gpt-x", 10, "the recorded worker in /agents")?;
     if !wait_until(&mut p, |p| p.visible().contains("running"), 5)? {
         fail!("/agents should name the worker's state in words:\n{}", p.tail());
+    }
+    if p.visible().contains("grok-y") {
+        fail!("/agents should not list another conversation's worker:\n{}", p.tail());
     }
     wait_prompt(&mut p, 5, "the prompt")?;
     p.send("/orchestration\r")?;
