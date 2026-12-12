@@ -17,6 +17,9 @@ pub(super) const DEFAULT_SANDBOX: &str = "workspace-write";
 /// Longest a single MCP tool call may run under Codex: one hour, enough for a worker turn.
 const MCP_TOOL_TIMEOUT_SECS: u64 = 3600;
 
+/// The reasoning effort that turns on Codex's persistent mode.
+const PERSISTENT_EFFORT: &str = "persistent";
+
 /// Codex features a jev turn cannot use, switched off with `--disable` so their tool
 /// schemas are not sent with every request. `goals` adds `create_goal`, `get_goal` and
 /// `update_goal` (about 900 tokens): long-running goals that outlive a turn, which jev's
@@ -43,6 +46,18 @@ impl CodexBackend {
         cmd.arg("app-server").args(self.feature_overrides());
     }
 
+    /// `model_reasoning_effort`: `persistent` in persistent mode, which Codex takes in place
+    /// of a level, else the level the person set, if any. VERIFIED against openai/codex main
+    /// (2026-12-12): `ReasoningEffort` parses `persistent`; the Responses API refuses a fixed
+    /// effort and persistent reasoning in one request.
+    fn reasoning_effort(&self) -> Option<&'static str> {
+        if self.persistent {
+            Some(PERSISTENT_EFFORT)
+        } else {
+            self.effort.map(|e| e.name())
+        }
+    }
+
     /// The `config` object of `thread/start` and `thread/resume`: the settings that have no
     /// field of their own in the protocol (reasoning effort, sandbox network and writable
     /// roots, jev's delegate MCP server), as nested TOML keys in JSON. `None` when there is
@@ -52,8 +67,8 @@ impl CodexBackend {
     /// new thread and on a resumed one.
     pub(super) fn thread_config(&self, req: &TurnRequest) -> Option<Value> {
         let mut config = Map::new();
-        if let Some(effort) = self.effort {
-            config.insert("model_reasoning_effort".into(), json!(effort.name()));
+        if let Some(effort) = self.reasoning_effort() {
+            config.insert("model_reasoning_effort".into(), json!(effort));
         }
         let sandbox = self.workspace_write_config(req);
         if !sandbox.is_empty() {

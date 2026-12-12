@@ -19,6 +19,7 @@ pub use domain::error_kind::ErrorKind;
 pub use domain::error_text::*;
 pub use domain::event::{Event, Finish, ModelSwap};
 pub use domain::mcp_attachment::McpAttachment;
+pub use domain::persistent::{longest_silence, PERSISTENT_TURN_BUDGET};
 pub use domain::plan_usage::{PlanUsage, PlanWindow};
 pub use domain::prompt_arg::*;
 pub use domain::turn_error::TurnError;

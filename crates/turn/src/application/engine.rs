@@ -158,6 +158,9 @@ pub struct Engine {
     mode: Mode,
     /// `/effort`: the reasoning effort passed to CLIs that have the control.
     effort: EffortSetting,
+    /// `/persistent`: Codex's persistent mode for this session, or `None` to keep what the
+    /// backend starts with (`CODEX_PERSISTENT`).
+    persistent: Option<bool>,
     /// Shell commands run on tool calls and turn events ([`jev_approval::application::extension_hooks`]).
     hooks: Arc<Hooks>,
     /// `CODE_ALLOWED_TOOLS`, split into rules: what a turn may do without asking, on every CLI.

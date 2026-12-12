@@ -71,6 +71,31 @@ async fn silent_child_is_killed_as_stalled() {
     assert!(started.elapsed() < Duration::from_secs(10));
 }
 #[tokio::test]
+async fn a_persistent_turn_is_not_stalled_by_a_quiet_spell_past_the_idle_timeout() {
+    struct Persistent(crate::testing::ScriptedCli);
+    impl Backend for Persistent {
+        fn provider(&self) -> ProviderId {
+            self.0.provider()
+        }
+        fn command(&self, request: &TurnRequest) -> Command {
+            self.0.command(request)
+        }
+        fn parse_line(&self, line: &str) -> Vec<Event> {
+            self.0.parse_line(line)
+        }
+        fn classify_error(&self, message: &str) -> ErrorKind {
+            self.0.classify_error(message)
+        }
+        fn persistent(&self) -> bool {
+            true
+        }
+    }
+    let backend = Persistent(fake_cli("echo TEXT:start; sleep 1; echo FIN:done"));
+    let out = run_turn(&backend, &req(), Duration::from_millis(300), &mut |_| {}).await;
+    assert_eq!(out.unwrap().text, "done", "a second of quiet is not a stall in persistent mode");
+}
+
+#[tokio::test]
 async fn empty_answer_is_an_error() {
     let (r, _) = run("echo 'FIN:   '", 5000).await;
     assert_eq!(r.unwrap_err().kind, ErrorKind::Empty);

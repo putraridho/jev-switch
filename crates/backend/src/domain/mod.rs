@@ -6,6 +6,7 @@ pub mod error_text;
 pub mod event;
 pub mod mcp_attachment;
 pub mod outcome_judge;
+pub mod persistent;
 pub mod plan_usage;
 pub mod prompt_arg;
 pub mod turn_error;

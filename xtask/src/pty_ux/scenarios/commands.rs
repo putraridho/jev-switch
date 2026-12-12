@@ -14,6 +14,7 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     scenario!(skill_starts_lists_shows_and_completes_a_skill),
     scenario!(the_permission_mode_carries_over_to_the_next_session),
     scenario!(orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session),
+    scenario!(persistent_starts_off_and_turns_on_for_the_session),
     scenario!(model_switches_reach_the_next_turn_even_after_a_backend_rerouted_one),
     scenario!(a_message_steers_routing_for_one_turn_or_for_the_session),
 ];
@@ -193,6 +194,18 @@ fn mcp_picker_shows_health_opens_a_card_and_logs_in(w: &World) -> R {
         fail!("`claude mcp login` should have been run for tracker");
     }
     quit_with_ctrl_d(&mut p)
+}
+
+fn persistent_starts_off_and_turns_on_for_the_session(w: &World) -> R {
+    let mut p = Pty::new(w, &[&w.repo], "persistent")?;
+    prompt_ready(&mut p, 15)?;
+    p.send("/persistent\r")?;
+    p.expect("persistent: off", 10, "Codex persistent mode is off by default")?;
+    p.send("/persistent on\r")?;
+    p.expect("up to 24 hours", 10, "/persistent on confirms and names the budget")?;
+    p.send("/persistent maybe\r")?;
+    p.expect("usage: /persistent [on|off]", 10, "a wrong word shows the usage")?;
+    Ok(())
 }
 
 fn workflows_shows_orchestration_and_is_in_the_menu(w: &World) -> R {

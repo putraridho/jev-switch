@@ -25,6 +25,7 @@ fn settings_picker(mode: &str, model: &str, routing: bool, orchestrate: bool) ->
     let entries = [
         ("Model and routing", "Model", model.to_string(), "/model"),
         ("Model and routing", "Effort", "Set reasoning effort".into(), "/effort"),
+        ("Model and routing", "Persistent", "Let Codex work for hours".into(), "/persistent"),
         ("Model and routing", "Routing", format!("{} · select to turn {}", state(routing), state(!routing)), if routing { "/provider off" } else { "/provider auto" }),
         ("Model and routing", "Providers", "Provider availability".into(), "/providers"),
         ("Model and routing", "Orchestration", format!("Workers {}", state(orchestrate)), "/orchestrate"),

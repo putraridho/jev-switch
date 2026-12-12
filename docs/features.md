@@ -19,6 +19,7 @@ not-yet-asserted proof).
 | `/verify` | Check each turn's changes | `orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session` |
 | `/workflows` | Running workers and delegations | `workflows_shows_orchestration_and_is_in_the_menu` |
 | `/effort` | How hard the model thinks | `orchestrate_starts_on_and_it_and_provider_carry_over_to_the_next_session` |
+| `/persistent` | Let Codex work for hours | `persistent_starts_off_and_turns_on_for_the_session` |
 | `/thinking` | Print the model's whole reasoning | `thinking_shows_the_whole_reasoning_when_turned_on_and_the_choice_is_kept` |
 | `/why` | Why the router picked the model | `a_sheet_opens_over_the_full_screen_and_esc_or_q_closes_it` |
 

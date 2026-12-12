@@ -158,6 +158,16 @@ pub trait Backend: Send + Sync {
     /// ignores it (Gemini CLI; Antigravity when its session offers no effort option).
     fn set_effort(&mut self, _effort: Effort) {}
 
+    /// Turn the CLI's persistent mode on or off for this backend's turns (see
+    /// [`crate::domain::persistent`]). A CLI with no such mode ignores it.
+    fn set_persistent(&mut self, _on: bool) {}
+
+    /// Whether this backend's turns run in persistent mode, so the runner lets them stay
+    /// quiet for up to [`crate::PERSISTENT_TURN_BUDGET`] instead of the idle timeout.
+    fn persistent(&self) -> bool {
+        false
+    }
+
     /// Ask this CLI for partial assistant text, when it can give it. A backend with no
     /// partial stream ignores it; the answer still arrives whole.
     fn set_streaming(&mut self, _on: bool) {}

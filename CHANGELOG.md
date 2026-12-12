@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Codex persistent mode.** GPT-6.3 Astra can now keep working on one request for hours, sometimes more than a day. Turn it on with `/persistent on` in jev-code, or set `CODEX_PERSISTENT=on` in `~/.jev-router.env` to make it the default in jev-code, Flashboard and orchestration workers. It replaces the `/effort` level on Codex turns and leaves other providers alone. A persistent turn may stay quiet for up to 24 hours without being stopped as stalled, where other turns still stop after `CODE_IDLE_TIMEOUT_SECS` (15 minutes by default).
+
 ## 1.49.1
 
 - **Antigravity's quota notice moves the turn to another model.** When Antigravity ran out of quota, its "⚠ Individual quota reached" notice was shown as the model's answer. jev-code now treats it as a usage limit, so the turn goes to another model until the quota resets.
