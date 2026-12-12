@@ -37,6 +37,7 @@ fn provider_cause(provider: &str, kind: &ErrorKind) -> &'static str {
         ErrorKind::Network => "network: the provider could not be reached or was overloaded",
         ErrorKind::Denied => "access: the provider refused this account or request",
         ErrorKind::ToolDenied => "permissions: a tool was denied and nobody could be asked",
+        ErrorKind::FolderGone => "folder: the working folder was moved or deleted",
         ErrorKind::Blocked(_) => "environment: it said its sandbox, permissions or tools stopped it",
         ErrorKind::Other => "provider: it failed for a reason it did not say",
     }

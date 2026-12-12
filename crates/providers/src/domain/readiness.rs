@@ -114,7 +114,7 @@ pub fn classify(kind: &ErrorKind) -> Option<FailureClass> {
         ErrorKind::Unsupported => (Rung::ProtocolCompatible, RetryPolicy::UntilChanged, Scope::Provider),
         ErrorKind::UnusableHere => (Rung::ValidatedForProject, RetryPolicy::UntilChanged, Scope::Provider),
         ErrorKind::Empty | ErrorKind::Stalled => (Rung::ProtocolCompatible, RetryPolicy::Breaker, Scope::Provider),
-        ErrorKind::Quota { .. } | ErrorKind::Network | ErrorKind::Denied | ErrorKind::ToolDenied | ErrorKind::Blocked(_) | ErrorKind::Other => return None,
+        ErrorKind::Quota { .. } | ErrorKind::Network | ErrorKind::Denied | ErrorKind::ToolDenied | ErrorKind::FolderGone | ErrorKind::Blocked(_) | ErrorKind::Other => return None,
     };
     Some(FailureClass { rung, policy, scope })
 }

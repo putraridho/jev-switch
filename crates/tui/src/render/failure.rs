@@ -175,6 +175,15 @@ fn tool_denied_text(provider: &str, model: &str) -> KindText {
     }
 }
 
+fn folder_gone_text() -> KindText {
+    KindText {
+        inline: "the working folder was moved or deleted".into(),
+        hint: None,
+        block_title: "The working folder is gone",
+        steps: vec!["Put the folder back, or start jev-code again in a folder that exists".into()],
+    }
+}
+
 fn blocked_text(provider: &str, by: jev_backend::BlockedBy) -> KindText {
     KindText {
         inline: format!("{provider} couldn't do it ({})", by.label()),
@@ -205,6 +214,7 @@ fn kind_text(kind: &ErrorKind, provider: &str, model: &str) -> KindText {
         ErrorKind::Network => network_text(provider, model),
         ErrorKind::Denied => denied_text(provider, model),
         ErrorKind::ToolDenied => tool_denied_text(provider, model),
+        ErrorKind::FolderGone => folder_gone_text(),
         ErrorKind::Blocked(by) => blocked_text(provider, *by),
         ErrorKind::Other => other_text(provider, model),
     }
