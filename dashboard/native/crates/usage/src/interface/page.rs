@@ -27,7 +27,6 @@ use crate::domain::sizes::{self, Arrangement, DetailSizes, FirstRunSizes, Others
 use crate::domain::model::{self, Banner, Page, Provider, Why};
 use crate::domain::overview;
 use crate::domain::rows::{self, RowTone};
-use crate::domain::waffle::Waffle as Dots;
 
 /// How often the page redraws on its own, so "1 min ago" and the countdowns move.
 const TICK: Duration = Duration::from_secs(20);
@@ -325,7 +324,7 @@ impl UsagePage {
         }
         if p.checking {
             // A small empty grid while the first number is asked for.
-            let pending = meter::waffle(Dots::pending(0, 0), CHECKING_PITCH, false, t);
+            let pending = meter::loading_waffle(CHECKING_PITCH, t);
             return block.child(
                 div()
                     .flex()

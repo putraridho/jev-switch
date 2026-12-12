@@ -18,6 +18,7 @@ use gpui::{
 };
 use waffle::zoom::Borders;
 use waffle::px;
+use waffle::tooltip::Tipped as _;
 use waffle::button::{button, Look};
 use waffle::field::{FieldEvent, TextField};
 use waffle::text::{key_hint, serif, tracked};
@@ -59,7 +60,7 @@ fn activity_mark(id: SessionId, activity: Activity, t: &Waffle) -> AnyElement {
         .text_size(px(11.0))
         .text_color(color)
         .child(glyph)
-        .tooltip(move |window, cx| waffle::tooltip::text(words, window, cx))
+        .tip(words)
         .into_any_element()
 }
 
@@ -873,14 +874,15 @@ impl SessionsPanel {
             .child(new)
             .children(self.count(8.0, t))
             .child(self.body(t, cx));
+        // The drawer slides in from the left over a fading scrim (Motion: drawers on spring-firm).
         div()
             .id("sessions-scrim")
             .absolute()
             .inset_0()
             .flex()
-            .bg(t.scrim)
             .on_click(emit(SessionsEvent::Close, cx))
-            .child(panel)
+            .child(waffle::dialog::fading_scrim("sessions-drawer", t))
+            .child(waffle::motion::Arrive::arrive_over(panel, "sessions-drawer-enter", waffle::motion::Enter::Drawer { from_right: false }, width))
     }
 
     fn sheet(&self, window: &Window, t: &Waffle, cx: &mut Context<Self>) -> Div {

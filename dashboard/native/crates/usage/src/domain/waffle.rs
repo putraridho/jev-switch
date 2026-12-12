@@ -2,8 +2,38 @@
 //! top. Past the warn level the filled dots of a raised meter turn the critical colour; a
 //! triangle at the right marks the warn row (and the critical row once a meter reaches it).
 
+use std::time::Duration;
+
 /// Dots per row and rows per meter.
 pub const SIDE: usize = 10;
+
+/// The loading waffle's loop (LoadingWaffle): each band dips once per loop.
+pub const LOADING_LOOP: Duration = Duration::from_millis(1600);
+/// How far behind the band before it each diagonal band dips.
+pub const LOADING_BAND_DELAY: Duration = Duration::from_millis(80);
+/// How long one band's dip lasts.
+const LOADING_DIP: Duration = Duration::from_millis(800);
+/// How faint a band is at the bottom of its dip.
+const LOADING_LOW: f32 = 0.3;
+
+/// The diagonal band (0..10) dot `index` belongs to while loading: the dots dip from the top
+/// left corner to the bottom right.
+pub fn loading_band(index: usize) -> usize {
+    (index % SIDE + index / SIDE) / 2
+}
+
+/// The opacity of `band`, `elapsed` into loading: each band dips to 30 % and back in turn,
+/// 80 ms after the one before, once every 1600 ms; 1 at the start.
+pub fn loading_opacity(band: usize, elapsed: Duration) -> f32 {
+    let delay = LOADING_BAND_DELAY.as_secs_f32() * band as f32;
+    let at = (elapsed.as_secs_f32() - delay).rem_euclid(LOADING_LOOP.as_secs_f32());
+    let dip = LOADING_DIP.as_secs_f32();
+    if elapsed.as_secs_f32() < delay || at >= dip {
+        return 1.0;
+    }
+    let depth = (std::f32::consts::PI * at / dip).sin().powi(2);
+    1.0 - (1.0 - LOADING_LOW) * depth
+}
 
 /// One dot.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -124,5 +154,25 @@ mod tests {
         let pending = Waffle::pending(80, 95);
         assert!(pending.cells().iter().all(|c| *c == Cell::Quiet));
         assert!(pending.markers().is_empty());
+    }
+
+
+    #[test]
+    fn the_loading_bands_run_from_the_top_left_corner_to_the_bottom_right() {
+        assert_eq!(loading_band(0), 0);
+        assert_eq!(loading_band(SIDE * SIDE - 1), 9);
+        assert_eq!(loading_band(1), loading_band(SIDE));
+    }
+
+    #[test]
+    fn each_band_dips_to_30_percent_in_turn_and_rests_between() {
+        assert_eq!(loading_opacity(0, Duration::ZERO), 1.0);
+        assert!((loading_opacity(0, Duration::from_millis(400)) - 0.3).abs() < 1e-3);
+        // The next band dips 80 ms later.
+        assert!((loading_opacity(1, Duration::from_millis(480)) - 0.3).abs() < 1e-3);
+        assert_eq!(loading_opacity(1, Duration::from_millis(40)), 1.0);
+        // Between dips a band rests, and the loop repeats.
+        assert_eq!(loading_opacity(0, Duration::from_millis(1000)), 1.0);
+        assert!((loading_opacity(0, LOADING_LOOP + Duration::from_millis(400)) - 0.3).abs() < 1e-3);
     }
 }

@@ -137,12 +137,16 @@ pub struct ChatScreen {
     send_error: Option<Banner>,
     /// The turns whose thoughts are open.
     unfolded: Rc<Unfolded>,
+    /// When each part of the open conversation arrived, so what arrives rises in once.
+    arrivals: Rc<std::cell::RefCell<super::arrivals::Arrivals>>,
     summary: Rc<UsageSummary>,
     routing: RoutingModel,
     turn: Option<TurnShape>,
     parts: Option<Parts>,
     split: PanelSplit,
     overlay: Option<Overlay>,
+    /// The overlay drawn last, so one that closes fades out rather than vanishing.
+    leaving: std::cell::Cell<waffle::motion::Leave<Overlay>>,
     /// The space above every row but the first ([`conversation::row_gap`]): a turn scrolled to
     /// the top skips it.
     row_gap: f32,
@@ -267,6 +271,7 @@ impl ChatScreen {
             held_send: None,
             _menu_keys: menu_keys,
             unfolded: Rc::default(),
+            arrivals: Rc::default(),
             summary: Rc::new(UsageSummary {
                 folder: SharedString::default(),
                 warning: SharedString::default(),
@@ -279,6 +284,7 @@ impl ChatScreen {
             parts: None,
             split,
             overlay: None,
+            leaving: Default::default(),
             row_gap: 0.0,
             lifted: false,
             sessions_in_column: false,
@@ -1267,7 +1273,7 @@ impl ChatScreen {
 
     /// The conversation's model for a column that is `narrow` or not, rebuilt only when the
     /// transcript or the width class changed.
-    fn conversation_model(&mut self, narrow: bool, marks: &Marks) -> (Rc<ConversationModel>, Rc<[Row]>) {
+    fn conversation_model(&mut self, narrow: bool, marks: &Marks, cx: &App) -> (Rc<ConversationModel>, Rc<[Row]>) {
         let compacted = self.ports.composing.compaction.done().map(|done| (done, self.ports.composing.compaction.undoable()));
         let ready = room::ready(&self.providers);
         if let Some(built) = &self.built {
@@ -1284,6 +1290,7 @@ impl ChatScreen {
         let (mut model, kept) = ConversationModel::rebuild(earlier.map(|built| (&*built.transcript, &*built.model)), &self.transcript, narrow, self.h24, &ready, no_route.as_ref());
         model.compacted = compacted.clone();
         self.media.attach(&mut model);
+        self.arrivals.borrow_mut().note(&model, earlier.is_none(), cx.reduce_motion(), std::time::Instant::now());
         let model = Rc::new(model);
         let rows: Rc<[Row]> = model.rows_with(marks).into();
         match earlier.map(|built| conversation::changed_rows(&built.rows, &rows, &kept)) {
@@ -1534,7 +1541,9 @@ impl ChatScreen {
             match self.approval() {
                 Some(card) => {
                     let on_answer: super::approval::OnAnswer<Self> = Rc::new(|screen, answer, window, cx| screen.decide(answer, window, cx));
-                    approval_card(&card, layout.compact(), Some(&self.approval_focus), on_answer, t, cx).into_any_element()
+                    // It unrolls up out of the box (Motion: the approval panel on spring-heavy).
+                    let card = approval_card(&card, layout.compact(), Some(&self.approval_focus), on_answer, t, cx);
+                    waffle::motion::Arrive::arrive(card, "approval-enter", waffle::motion::Enter::Panel).into_any_element()
                 }
                 None => match self.publishing.as_ref().filter(|p| p.read(cx).has_card()) {
                     Some(card) => card.clone().into_any_element(),
@@ -1557,7 +1566,7 @@ impl ChatScreen {
     fn conversation(&mut self, composer: &Entity<Composer>, layout: &ChatLayout, t: &Waffle, cx: &mut Context<Self>) -> Div {
         self.row_gap = conversation::row_gap(layout);
         let marks = self.wt_marks(cx);
-        let (model, rows) = self.conversation_model(layout.measure < NARROW_UNDER, &marks);
+        let (model, rows) = self.conversation_model(layout.measure < NARROW_UNDER, &marks, cx);
         if let Some(turn) = self.scroll_to_turn.take() {
             let cut = self.built.as_ref().and_then(|built| built.rows.iter().position(|row| *row == Row::Cut(turn)));
             if let Some(ix) = cut.or_else(|| self.ask_row(turn)) {
@@ -1574,6 +1583,7 @@ impl ChatScreen {
         let view = conversation::View {
             media: self.media_ctx(cx),
             unfolded: Rc::clone(&self.unfolded),
+            arrivals: Rc::clone(&self.arrivals),
             on_thoughts: Rc::new(move |turn, _, cx| {
                 let _ = this.update(cx, |screen, cx| screen.toggle_thoughts(turn, cx));
             }),
@@ -1704,13 +1714,29 @@ impl ChatScreen {
 
     /// What is open over the screen, if anything.
     fn overlay(&self, sessions: &Entity<SessionsPanel>, layout: &ChatLayout, t: &Waffle, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let mut leave = self.leaving.get();
+        let drawn = leave.frame(self.overlay, std::time::Instant::now(), cx.reduce_motion());
+        self.leaving.set(leave);
+        let (overlay, leaving) = drawn?;
+        let drawn = self.overlay_of(overlay, sessions, layout, t, window, cx)?;
+        Some(match leaving {
+            None => drawn,
+            Some(p) => {
+                window.request_animation_frame();
+                div().absolute().inset_0().opacity(waffle::motion::exit_opacity(p)).child(drawn).into_any_element()
+            }
+        })
+    }
+
+    /// `overlay` drawn over the screen.
+    fn overlay_of(&self, overlay: Overlay, sessions: &Entity<SessionsPanel>, layout: &ChatLayout, t: &Waffle, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let close: super::split::Close = {
             let this = cx.entity().downgrade();
             Rc::new(move |_, cx: &mut App| {
                 let _ = this.update(cx, |screen, cx| screen.show(None, cx));
             })
         };
-        match self.overlay? {
+        match overlay {
             Overlay::Sessions | Overlay::Search => Some(sessions.clone().into_any_element()),
             Overlay::Turns => Some(outline_sheet(self.outline_sheet.clone(), if layout.compact() { layout.header } else { 0.0 }, Rc::clone(&close), t)),
             Overlay::Usage if layout.compact() => Some(usage_sheet(&self.summary, Some(self.routing_block(layout.short, "sheet-routing", t, window, cx)), self.work(t, cx), layout, close, t).into_any_element()),
@@ -1836,6 +1862,10 @@ impl Render for ChatScreen {
         }
         let veil = dragging.then(|| div().absolute().top_0().left_0().right_0().bottom(px(if layout.compact() { 120.0 } else { 144.0 })).child(drop_veil(&Limits::DEFAULT, &t)));
         let conversation = self.conversation(&composer, &layout, &t, cx).relative().children(veil).into_any_element();
+        // A turn, a step or a line that just arrived is still rising: draw the next frame.
+        if self.arrivals.borrow().moving(std::time::Instant::now()) {
+            window.request_animation_frame();
+        }
         let conversation = match self.dock.clone() {
             // Medium and compact: a sheet over the conversation. Wider: docked under it.
             Some(dock) if layout.class < waffle::fluid::Class::Wide => div().relative().flex().flex_col().flex_1().min_h_0().w_full().child(conversation).child(div().absolute().inset_0().child(dock)).into_any_element(),

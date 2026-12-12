@@ -386,6 +386,7 @@ pub fn usage_sheet(model: &UsageSummary, routing: Option<AnyElement>, work: Work
                 ),
         )
         .children(usage_sections(model, l.sheet_waffle(), routing, work, None, t));
+    // The sheet rises from the bottom edge over a fading scrim (Motion: sheets on spring-heavy).
     div()
         .id("usage-sheet-scrim")
         .absolute()
@@ -393,7 +394,7 @@ pub fn usage_sheet(model: &UsageSummary, routing: Option<AnyElement>, work: Work
         .flex()
         .flex_col()
         .justify_end()
-        .bg(t.scrim)
         .on_click(move |_, window, cx| on_scrim(window, cx))
-        .child(sheet)
+        .child(waffle::dialog::fading_scrim("usage-sheet", t))
+        .child(waffle::motion::Arrive::arrive_over(sheet, "usage-sheet-enter", waffle::motion::Enter::Sheet, l.sheet_max_height()))
 }

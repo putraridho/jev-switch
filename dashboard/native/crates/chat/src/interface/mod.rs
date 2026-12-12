@@ -2,6 +2,7 @@
 //! view model.
 
 pub mod approval;
+pub mod arrivals;
 pub mod attach;
 pub mod composer;
 pub mod context;

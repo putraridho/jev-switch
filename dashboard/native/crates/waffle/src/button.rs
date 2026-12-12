@@ -79,6 +79,7 @@ pub fn icon_label_button(
             }
         })
         .active(move |style| {
+            let style = sinks(style);
             let style = match pressed_fill {
                 Some(fill) => style.bg(fill),
                 None => style,
@@ -88,6 +89,13 @@ pub fn icon_label_button(
                 None => style,
             }
         })
+}
+
+/// A pressed button sinks 1 px while it is held (Motion › Press: GPUI draws no scale, so the
+/// spec's 0.96 shows as the drop alone). The button is `relative`, so the drop moves nothing
+/// around it.
+fn sinks(style: gpui::StyleRefinement) -> gpui::StyleRefinement {
+    style.top(px(1.0))
 }
 
 /// A button that can't be pressed now: faint text, and a quiet fill where the look has one
@@ -143,6 +151,7 @@ fn frame(id: impl Into<SharedString>, icon: Option<Icon>, label: &str, hint: Opt
     let medium = outline || matches!(look, Look::Danger | Look::DangerFill);
     let base = div()
         .id(id.into())
+        .relative()
         .flex()
         .flex_none()
         .items_center()
@@ -186,8 +195,9 @@ pub fn icon_button(id: impl Into<SharedString>, icon: Icon, t: &Waffle) -> State
         .size(px(28.0))
         .rounded(px(6.0))
         .cursor_pointer()
+        .relative()
         .hover(move |style| style.bg(hover))
-        .active(move |style| style.bg(pressed))
+        .active(move |style| sinks(style).bg(pressed))
         .child(icon.draw(16.0, t.ink))
 }
 
@@ -213,9 +223,10 @@ pub fn pill(id: impl Into<SharedString>, label: &str, current: bool, t: &Waffle)
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
         .cursor_pointer()
-        .when(current, |p| p.bg(t.ink).text_color(t.paper).active(move |style| style.bg(tints.ink_pressed)))
+        .relative()
+        .when(current, |p| p.bg(t.ink).text_color(t.paper).active(move |style| sinks(style).bg(tints.ink_pressed)))
         .when(!current, |p| {
-            p.text_color(t.muted).hover(move |style| style.text_color(hover)).active(move |style| style.text_color(hover).bg(tints.pressed))
+            p.text_color(t.muted).hover(move |style| style.text_color(hover)).active(move |style| sinks(style).text_color(hover).bg(tints.pressed))
         })
         .child(label.to_owned())
 }
@@ -234,7 +245,8 @@ pub fn outline_icon_button(id: impl Into<SharedString>, icon: Icon, t: &Waffle) 
         .border_w(1.0)
         .border_color(t.faint)
         .cursor_pointer()
+        .relative()
         .hover(move |style| style.bg(hover))
-        .active(move |style| style.bg(pressed))
+        .active(move |style| sinks(style).bg(pressed))
         .child(icon.draw(16.0, t.ink))
 }

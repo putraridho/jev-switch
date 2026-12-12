@@ -9,6 +9,7 @@
 pub mod approval;
 pub mod button;
 pub mod dialog;
+pub mod dots;
 pub mod field;
 pub mod fluid;
 pub mod focus;

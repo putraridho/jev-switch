@@ -149,11 +149,16 @@ pub fn tray(model: &TrayModel, on_remove: OnRemove, t: &Waffle) -> Option<Div> {
     let compact = model.compact;
     let tray = div().flex().flex_wrap();
     Some(if compact {
-        tray.gap(px(8.0)).pt(px(8.0)).px(px(8.0)).children(model.chips.iter().map(|c| chip(c, ChipSize::TRAY, true, Some(on_remove.clone()), t)))
+        tray.gap(px(8.0)).pt(px(8.0)).px(px(8.0)).children(model.chips.iter().map(|c| arriving(c, chip(c, ChipSize::TRAY, true, Some(on_remove.clone()), t))))
     } else {
         // ChatAttach: chips 10 apart, padded 14 16 2, their badges reaching past the edge.
-        tray.items_start().gap(px(10.0)).pt(px(14.0)).px(px(16.0)).pb(px(2.0)).children(model.chips.iter().map(|c| chip(c, ChipSize::WIDE, false, Some(on_remove.clone()), t)))
+        tray.items_start().gap(px(10.0)).pt(px(14.0)).px(px(16.0)).pb(px(2.0)).children(model.chips.iter().map(|c| arriving(c, chip(c, ChipSize::WIDE, false, Some(on_remove.clone()), t))))
     })
+}
+
+/// A chip landing in the tray: it rises in once, when it first shows (ChatAttach `ca-in`).
+fn arriving(model: &ChipModel, chip: Stateful<Div>) -> gpui::AnimationElement<Stateful<Div>> {
+    waffle::motion::Arrive::arrive(chip, SharedString::from(format!("chip-enter-{}", model.id.0)), waffle::motion::Enter::Row)
 }
 
 /// One attachment: the picture or type tag, the name over the meta line, and × when it can

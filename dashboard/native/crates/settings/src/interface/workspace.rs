@@ -420,7 +420,7 @@ pub(super) fn prose(runs: &[(Run, &str)], color: Hsla) -> StyledText {
 
 /// The three-dot spinner.
 pub(super) fn spin(t: &Waffle) -> Div {
-    div().flex().items_center().gap(px(2.0)).children([1.0, 0.55, 0.25].map(|o| div().size(px(4.0)).rounded(px(2.0)).bg(t.ink).opacity(o)))
+    waffle::dots::pulsing(&[1.0, 0.55, 0.25], 4.0, 2.0, t.ink)
 }
 
 /// A row's status mark (the list writes "not checked" as a bold –).

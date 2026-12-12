@@ -120,11 +120,7 @@ pub fn overlay(
 /// deferred layer): the scrim fades in over `base`, `content` (laid out over the whole of it)
 /// sits on top, and pressing the scrim calls `on_scrim`.
 pub fn scrim_layer(id: &'static str, content: impl IntoElement, on_scrim: Option<OnScrim>, t: &Waffle) -> Stateful<Div> {
-    let scrim = div().absolute().inset_0().bg(t.scrim).with_animation(
-        SharedString::from(format!("{id}-scrim")),
-        Enter::Scrim.animation(),
-        |scrim, p| scrim.opacity(Enter::Scrim.opacity(p)),
-    );
+    let scrim = fading_scrim(id, t);
     div()
         .id(SharedString::from(format!("{id}-overlay")))
         .absolute()
@@ -133,6 +129,12 @@ pub fn scrim_layer(id: &'static str, content: impl IntoElement, on_scrim: Option
         .when_some(on_scrim, |s, f| s.on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| f(window, cx)))
         .child(scrim)
         .child(div().absolute().inset_0().child(content))
+}
+
+/// The scrim itself, laid over the whole of the element it is a child of: it fades in over
+/// `base`. A layer that draws its own panel puts this first, the panel after it.
+pub fn fading_scrim(id: &str, t: &Waffle) -> gpui::AnimationElement<Div> {
+    div().absolute().inset_0().bg(t.scrim).with_animation(SharedString::from(format!("{id}-scrim")), Enter::Scrim.animation(), |scrim, p| scrim.opacity(Enter::Scrim.opacity(p)))
 }
 
 /// `content` laid over the element it is a child of and `above` px higher, so a scrim in it

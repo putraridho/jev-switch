@@ -10,7 +10,7 @@
 //! GPUI divs carry no transform, so a "scale 0.96 → 1" is drawn as the same fade with a short
 //! rise; positions move through offsets ([`Enter::offset`]).
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{Animation, App};
 
@@ -28,6 +28,8 @@ pub const TOOLTIP: Duration = Duration::from_millis(300);
 pub const STAGGER: Duration = Duration::from_millis(20);
 /// One step of the checking dots' pulse.
 pub const PULSE_STEP: Duration = Duration::from_millis(110);
+/// One loop of the working dots: 1100 ms (ten pulse steps).
+pub const PULSE: Duration = Duration::from_millis(1100);
 
 /// A CSS `cubic-bezier(x1, y1, x2, y2)` from (0, 0) to (1, 1).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -194,15 +196,26 @@ pub enum Enter {
     Toast,
     /// The scrim behind a dialog, a drawer or a sheet: fade over `base` on `--ease`.
     Scrim,
+    /// A turn, a step, a status line or a queued row landing in a list: rise 6 px + fade on
+    /// `spring-firm`, one row [`STAGGER`] after the one before.
+    Row,
+    /// The approval panel unrolling up out of the composer: rise 10 px + fade on `spring-heavy`.
+    Panel,
+    /// A drawer sliding in from the window's side on `spring-firm`; `from_right` for one on
+    /// the right. Its travel is its width.
+    Drawer {
+        /// It sits on the right edge (else the left).
+        from_right: bool,
+    },
 }
 
 impl Enter {
     /// How long the whole entrance lasts.
     pub fn duration(self) -> Duration {
         match self {
-            Self::Dialog | Self::Toast => SPRING_FIRM.duration,
+            Self::Dialog | Self::Toast | Self::Row | Self::Drawer { .. } => SPRING_FIRM.duration,
             Self::Menu { .. } => FAST,
-            Self::Sheet => SPRING_HEAVY.duration,
+            Self::Sheet | Self::Panel => SPRING_HEAVY.duration,
             Self::Scrim => BASE,
         }
     }
@@ -218,7 +231,9 @@ impl Enter {
         let total = self.duration().as_secs_f32();
         let over = |fade: Duration| ease((progress * total / fade.as_secs_f32()).min(1.0));
         match self {
-            Self::Dialog | Self::Sheet | Self::Scrim | Self::Toast => over(BASE),
+            Self::Dialog | Self::Sheet | Self::Scrim | Self::Toast | Self::Row | Self::Panel => over(BASE),
+            // A drawer is opaque from the start: it slides, it does not fade.
+            Self::Drawer { .. } => 1.0,
             Self::Menu { .. } => over(FAST),
         }
     }
@@ -239,9 +254,93 @@ impl Enter {
             // A sheet sits on the window's edge: it may not carry past it.
             Self::Sheet => travel * (1.0 - SPRING_HEAVY.at(progress).min(1.0)),
             Self::Toast => 8.0 * (1.0 - SPRING_FIRM.at(progress)),
+            Self::Row => 6.0 * (1.0 - SPRING_FIRM.at(progress)),
+            Self::Panel => 10.0 * (1.0 - SPRING_HEAVY.at(progress)),
+            // Like a sheet, a drawer sits on the window's edge and may not carry past it.
+            Self::Drawer { .. } => travel * (1.0 - SPRING_FIRM.at(progress).min(1.0)),
             Self::Scrim => 0.0,
         }
     }
+
+    /// `element` drawn `progress` (linear time, 0..=1) into this entrance, `travel` px for a
+    /// drawer or a sheet; as it is once settled when `progress` is `None` or 1.
+    pub fn part_way<E: gpui::Styled>(self, element: E, progress: Option<f32>, travel: f32) -> E {
+        let Some(p) = progress.filter(|p| *p < 1.0) else { return element };
+        let shift = crate::px(self.offset(p, travel));
+        let element = element.opacity(self.opacity(p)).relative();
+        match self {
+            Self::Drawer { from_right: true } => element.left(shift),
+            Self::Drawer { from_right: false } => element.left(-shift),
+            _ => element.top(shift),
+        }
+    }
+
+    /// How far (0..1, linear time) into this entrance something that began at `since` is at
+    /// `now`: 0 while it waits for its turn, `None` once it has settled.
+    pub fn progress(self, since: Instant, now: Instant) -> Option<f32> {
+        let p = now.saturating_duration_since(since).as_secs_f32() / self.duration().as_secs_f32();
+        (p < 1.0).then_some(p)
+    }
+}
+
+/// A surface that leaves the way the spec says (fade out over [`EXIT`] on `--ease-in`) though
+/// its owner simply stops drawing it: told each frame what is open, it hands back what to draw,
+/// the open one or, for [`EXIT`] after it closed, the one leaving with how far it has gone.
+#[derive(Clone, Copy, Debug)]
+pub struct Leave<T> {
+    shown: Option<T>,
+    leaving: Option<(T, Instant)>,
+}
+
+impl<T> Default for Leave<T> {
+    fn default() -> Self {
+        Self { shown: None, leaving: None }
+    }
+}
+
+impl<T: Clone + PartialEq> Leave<T> {
+    /// What to draw `now` when `open` is open: the open surface (no progress), else the one
+    /// that just closed and how far (0..1) it is through leaving; nothing once it has gone, or
+    /// at once when motion is reduced (`still`).
+    pub fn frame(&mut self, open: Option<T>, now: Instant, still: bool) -> Option<(T, Option<f32>)> {
+        if let Some(open) = open {
+            self.shown = Some(open.clone());
+            self.leaving = None;
+            return Some((open, None));
+        }
+        if let Some(was) = self.shown.take() {
+            self.leaving = (!still).then_some((was, now));
+        }
+        let (was, since) = self.leaving.clone()?;
+        let p = now.saturating_duration_since(since).as_secs_f32() / EXIT.as_secs_f32();
+        if p >= 1.0 {
+            self.leaving = None;
+            return None;
+        }
+        Some((was, Some(p)))
+    }
+}
+
+/// How opaque a leaving surface is, `progress` (0..1) through its exit.
+pub fn exit_opacity(progress: f32) -> f32 {
+    1.0 - ease_in(progress)
+}
+
+/// Dot `i` of a row resting as `rest` (dimmer to the right), `progress` (0..1) into a loop
+/// that runs the dimming through the row: at 0 (and under reduced motion) the row is at rest.
+pub fn wave(rest: &[f32], i: usize, progress: f32) -> f32 {
+    let n = rest.len();
+    if n == 0 {
+        return 1.0;
+    }
+    let at = (i as f32 / n as f32 - progress).rem_euclid(1.0) * n as f32;
+    let (low, frac) = (at.floor() as usize % n, at.fract());
+    rest[low] + (rest[(low + 1) % n] - rest[low]) * frac
+}
+
+/// The working dots' loop: [`PULSE`], repeating.
+pub fn pulse() -> Animation {
+    Animation::new(PULSE).repeat()
 }
 
 /// Anything that arrives with an [`Enter`]: one element carries the fade and the move, so
@@ -251,8 +350,13 @@ pub trait Arrive: gpui::Styled + gpui::IntoElement + 'static {
     /// `self` arriving as `enter` says; `id` keys the animation, so it plays again each time
     /// the element appears.
     fn arrive(self, id: impl Into<gpui::ElementId>, enter: Enter) -> gpui::AnimationElement<Self> {
+        self.arrive_over(id, enter, 0.0)
+    }
+
+    /// [`Self::arrive`] for a drawer or a sheet that travels `travel` px into place.
+    fn arrive_over(self, id: impl Into<gpui::ElementId>, enter: Enter, travel: f32) -> gpui::AnimationElement<Self> {
         use gpui::AnimationExt as _;
-        self.with_animation(id, enter.animation(), move |element, p| element.opacity(enter.opacity(p)).relative().top(crate::px(enter.offset(p, 0.0))))
+        self.with_animation(id, enter.animation(), move |element, p| enter.part_way(element, Some(p), travel))
     }
 }
 
@@ -351,7 +455,7 @@ mod tests {
 
     #[test]
     fn entrances_end_in_place_and_opaque() {
-        for enter in [Enter::Dialog, Enter::Menu { from_above: true }, Enter::Sheet, Enter::Toast, Enter::Scrim] {
+        for enter in [Enter::Dialog, Enter::Menu { from_above: true }, Enter::Sheet, Enter::Toast, Enter::Scrim, Enter::Row, Enter::Panel] {
             assert_eq!(enter.opacity(1.0), 1.0, "{enter:?}");
             assert!(enter.offset(1.0, 400.0).abs() < 1e-4, "{enter:?}");
             assert!(enter.opacity(0.0) < 0.01, "{enter:?}");
@@ -361,6 +465,50 @@ mod tests {
         assert!(Enter::Toast.offset(0.0, 0.0) > 0.0);
         // A sheet never rises past its edge.
         assert!((0..=100).all(|i| Enter::Sheet.offset(i as f32 / 100.0, 400.0) >= 0.0));
+    }
+
+    #[test]
+    fn a_drawer_slides_its_width_without_fading_or_passing_its_edge() {
+        let drawer = Enter::Drawer { from_right: true };
+        assert!((drawer.offset(0.0, 300.0) - 300.0).abs() < 1e-3);
+        assert!((0..=100).all(|i| drawer.offset(i as f32 / 100.0, 300.0) >= 0.0));
+        assert_eq!(drawer.opacity(0.0), 1.0);
+    }
+
+    #[test]
+    fn progress_waits_for_its_turn_and_ends_once_settled() {
+        let now = Instant::now();
+        let later = now + STAGGER;
+        assert_eq!(Enter::Row.progress(later, now), Some(0.0));
+        assert!(Enter::Row.progress(now, now + SPRING_FIRM.duration / 2).is_some_and(|p| (p - 0.5).abs() < 0.01));
+        assert_eq!(Enter::Row.progress(now, now + SPRING_FIRM.duration), None);
+    }
+
+    #[test]
+    fn the_wave_rests_at_the_start_and_runs_through_the_row() {
+        let rest = [1.0, 1.0, 1.0, 0.45, 0.25];
+        for (i, o) in rest.iter().enumerate() {
+            assert!((wave(&rest, i, 0.0) - o).abs() < 1e-5);
+            assert!((wave(&rest, i, 1.0) - o).abs() < 1e-5);
+        }
+        // A fifth of the way round, each dot shows what the one before it showed at rest.
+        assert!((wave(&rest, 1, 0.2) - rest[0]).abs() < 1e-4);
+        assert!((wave(&rest, 0, 0.2) - rest[4]).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_closed_surface_fades_out_over_the_exit_then_is_gone() {
+        let now = Instant::now();
+        let mut leave = Leave::default();
+        assert_eq!(leave.frame(Some(1), now, false), Some((1, None)));
+        assert_eq!(leave.frame(None, now, false), Some((1, Some(0.0))));
+        assert!(leave.frame(None, now + EXIT / 2, false).is_some_and(|(_, p)| p.is_some_and(|p| (p - 0.5).abs() < 0.01)));
+        assert_eq!(leave.frame(None, now + EXIT, false), None);
+        assert_eq!(leave.frame(None, now + EXIT * 2, false), None);
+        // Opening again stops the exit; under reduced motion it goes at once.
+        assert_eq!(leave.frame(Some(2), now, true), Some((2, None)));
+        assert_eq!(leave.frame(None, now, true), None);
+        assert!(exit_opacity(0.0) > 0.999 && exit_opacity(1.0) < 1e-3);
     }
 
     #[test]

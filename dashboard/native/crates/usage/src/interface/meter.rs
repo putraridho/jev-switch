@@ -8,6 +8,8 @@
 //! half; and Tab reaches each waffle, ringed as every Waffle piece is.
 
 use std::hash::{Hash, Hasher};
+use std::sync::OnceLock;
+use std::time::Instant;
 
 use gpui::{
     canvas, div, font, point, prelude::*, relative, size, Bounds, DispatchPhase, Div, ElementId, FontWeight, Hitbox, HitboxBehavior, Hsla, MouseMoveEvent,
@@ -24,7 +26,7 @@ use waffle::{Mode, Waffle as Tokens};
 use crate::domain::copy::Detail;
 use crate::domain::model::{Meter, Tone};
 use crate::domain::sizes::{Arrangement, DetailSizes, Sizes};
-use crate::domain::waffle::{Cell, Marker, Waffle, SIDE};
+use crate::domain::waffle::{loading_band, loading_opacity, Cell, Marker, Waffle, SIDE};
 
 /// The design's pitch for a large meter.
 pub const PITCH: f32 = 24.0;
@@ -126,6 +128,58 @@ fn paint_label(dot: usize, scale: f32, bounds: Bounds<Pixels>, (ink, paper): (Hs
     line.paint(top, line_height, TextAlign::Center, Some(px(w * scale)), window, cx).ok();
 }
 
+/// A ring's stroke and radius at `scale`: hairlines stay at least 1 device px when the grid is
+/// drawn small, and the design shrinks the ring as the stroke thickens, so a tiny grid keeps
+/// its holes closed.
+fn ring_metrics(scale: f32) -> (f32, f32) {
+    let stroke = (1.5_f32).max(1.0 / scale);
+    (stroke, 8.0 - (stroke - 1.5).max(0.0) / 2.0 - stroke / 2.0)
+}
+
+/// A circle of radius `r` centred on (`cx`, `cy`) in the waffle's own space, onto `path`.
+fn circle_at(path: &mut PathBuilder, at: &impl Fn(f32, f32) -> Point<Pixels>, scale: f32, cx: f32, cy: f32, r: f32) {
+    path.move_to(at(cx + r, cy));
+    path.arc_to(point(px(r * scale), px(r * scale)), px(0.0), false, true, at(cx - r, cy));
+    path.arc_to(point(px(r * scale), px(r * scale)), px(0.0), false, true, at(cx + r, cy));
+    path.close();
+}
+
+/// When the loading waffles started dipping: one clock for all, so each draw picks up where
+/// the last left off.
+fn loading_epoch() -> Instant {
+    static EPOCH: OnceLock<Instant> = OnceLock::new();
+    *EPOCH.get_or_init(Instant::now)
+}
+
+/// The waffle while the first number is asked for (LoadingWaffle): rule rings in ten diagonal
+/// bands, each dipping to 30 % in turn. Under reduced motion it holds still.
+pub fn loading_waffle(pitch: f32, t: &Tokens) -> impl IntoElement {
+    let scale = pitch / PITCH;
+    let rule = t.rule;
+    canvas(|_, _, _| (), move |bounds, (), window, cx| {
+        let elapsed = (!cx.reduce_motion()).then(|| loading_epoch().elapsed());
+        let at = |x: f32, y: f32| point(bounds.origin.x + px(x * scale), bounds.origin.y + px(y * scale));
+        let (stroke, ring) = ring_metrics(scale);
+        let mut bands: Vec<PathBuilder> = (0..SIDE).map(|_| PathBuilder::stroke(px(stroke * scale))).collect();
+        for index in 0..SIDE * SIDE {
+            let (cx, cy) = ((index % SIDE) as f32 * PITCH + 12.0, (index / SIDE) as f32 * PITCH + 12.0);
+            circle_at(&mut bands[loading_band(index)], &at, scale, cx, cy, ring);
+        }
+        for (band, path) in bands.into_iter().enumerate() {
+            let opacity = elapsed.map_or(1.0, |elapsed| loading_opacity(band, elapsed));
+            if let Ok(path) = path.build() {
+                window.paint_path(path, rule.opacity(opacity));
+            }
+        }
+        if elapsed.is_some() {
+            window.request_animation_frame();
+        }
+    })
+    .w(px(256.0 * scale))
+    .h(px(240.0 * scale))
+    .flex_none()
+}
+
 fn paint(
     meter: Waffle,
     scale: f32,
@@ -137,16 +191,8 @@ fn paint(
 ) {
     let (ink, crit, faint, rule, muted, alert) = colors;
     let at = |x: f32, y: f32| point(bounds.origin.x + px(x * scale), bounds.origin.y + px(y * scale));
-    // Hairlines stay at least 1 device px when the grid is drawn small.
-    let stroke = (1.5_f32).max(1.0 / scale);
-    // The design shrinks the ring as the stroke thickens, so a tiny grid keeps its holes closed.
-    let ring = 8.0 - (stroke - 1.5).max(0.0) / 2.0 - stroke / 2.0;
-    let circle = |path: &mut PathBuilder, cx: f32, cy: f32, r: f32| {
-        path.move_to(at(cx + r, cy));
-        path.arc_to(point(px(r * scale), px(r * scale)), px(0.0), false, true, at(cx - r, cy));
-        path.arc_to(point(px(r * scale), px(r * scale)), px(0.0), false, true, at(cx + r, cy));
-        path.close();
-    };
+    let (stroke, ring) = ring_metrics(scale);
+    let circle = |path: &mut PathBuilder, cx: f32, cy: f32, r: f32| circle_at(path, &at, scale, cx, cy, r);
     let mut groups: [(PathBuilder, Hsla); 4] = [
         (PathBuilder::fill(), ink),
         (PathBuilder::fill(), crit),
