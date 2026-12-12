@@ -92,10 +92,7 @@ pub fn dialog_as(card: Card, dialog: Dialog, compact: bool, on_scrim: Option<OnS
         .child(div().flex().flex_col().gap(px(10.0)).text_size(px(14.0)).line_height(px(if wide { card.body_line } else { 20.0 })).text_color(t.muted).child(body))
         .child(actions_row(actions, compact, if wide { card.actions_top } else { 16.0 }));
     let card = keeps_presses(card_view);
-    let enter = Enter::Dialog;
-    let card = card.with_animation("dialog-enter", enter.animation(), move |card, p| {
-        card.opacity(enter.opacity(p)).relative().top(px(enter.offset(p, 0.0)))
-    });
+    let card = crate::motion::Arrive::arrive(card, "dialog-enter", Enter::Dialog);
     let place = div().size_full().flex().items_center().justify_center().when(compact, |place| place.px(px(8.0))).child(card);
     overlay("dialog", place, on_scrim, 10, t)
 }

@@ -703,7 +703,8 @@ fn closing(turn: &TurnModel, reply: &ReplyModel, view: &View, t: &Waffle) -> Opt
 /// above the turn; then the steps, the body and the closing line, 14 apart (10 stacked).
 fn reply(turn: &TurnModel, reply: &ReplyModel, view: &View, layout: &ChatLayout, window: &Window, t: &Waffle) -> Div {
     if let Some(card) = &reply.card {
-        return notices::no_route_card(card, layout.compact(), t);
+        let enter = waffle::motion::Arrive::arrive(notices::no_route_card(card, layout.compact(), t), SharedString::from(format!("no-route-enter-{}", turn.id.0)), waffle::motion::Enter::Menu { from_above: false });
+        return div().child(enter);
     }
     let content = div().flex().flex_col()
         .child(div().flex().flex_col().gap(px(2.0)).children(reply.steps.iter().map(|step| step_row(step, turn.id, view, layout, t))))

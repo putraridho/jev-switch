@@ -496,7 +496,7 @@ impl Composer {
         });
         let above = |panel: gpui::Div, right_only: bool| {
             let slot = div().absolute().bottom_full().mb(waffle::px(9.0)).when(right_only, |d| d.right(waffle::px(-1.0))).when(!right_only, |d| d.left(waffle::px(-1.0)).right(waffle::px(-1.0)));
-            deferred(slot.child(panel)).with_priority(1).into_any_element()
+            deferred(slot.child(waffle::motion::Arrive::arrive(panel, "assist-panel-enter", waffle::motion::Enter::Menu { from_above: false }))).with_priority(1).into_any_element()
         };
         let mut layers = Vec::new();
         match &self.assist.panel {

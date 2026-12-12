@@ -926,7 +926,7 @@ impl SettingsScreen {
                 WsPage::Perms => self.perms_menu(key),
             };
             let close = self.workspace.this.clone();
-            deferred(
+            deferred(waffle::motion::Arrive::arrive(
                 div()
                     .id("ws-menu")
                     .absolute()
@@ -967,7 +967,7 @@ impl SettingsScreen {
                                 act(event, window, cx);
                             })
                             .child(label)
-                    })),
+                    })), "ws-menu-enter", waffle::motion::Enter::Menu { from_above: true })
             )
             .with_priority(6)
         });

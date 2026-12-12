@@ -329,7 +329,7 @@ fn branch_menu(view: &WorktreeView, at: MenuAt, hints: &Hints, act: &OnAct, t: &
         .whitespace_nowrap()
         .text_ellipsis()
         .child(mono(SharedString::from(view.path.clone()), 11.0, t.faint));
-    deferred(list.child(path)).with_priority(2).into_any_element()
+    deferred(waffle::motion::Arrive::arrive(list.child(path), "worktree-menu-enter", waffle::motion::Enter::Menu { from_above: true })).with_priority(2).into_any_element()
 }
 
 /// What picking a side of the segment does.

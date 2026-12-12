@@ -371,7 +371,7 @@ impl Render for Palette {
         // Over the whole window: a scrim that closes it when pressed, the card 104 px down.
         let scrim = waffle::dialog::scrim_layer(
             "palette",
-            div().size_full().flex().items_start().justify_center().pt(px(104.0)).child(card),
+            div().size_full().flex().items_start().justify_center().pt(px(104.0)).child(waffle::motion::Arrive::arrive(card, "palette-enter", waffle::motion::Enter::Dialog)),
             Some(Box::new({
                 let this = cx.entity().downgrade();
                 move |window, cx| {

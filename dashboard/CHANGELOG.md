@@ -9,6 +9,7 @@
 - **Antigravity's Claude and GPT limit no longer reads as all of Antigravity.** Antigravity counts its Gemini models and its Claude/GPT models apart. When only the Claude/GPT side is full, the banner now says Auto still sends turns to its Gemini models, and the rail shows the Gemini room, instead of calling Antigravity at its limit while turns still went to it.
 - **A session's worktree counts only its own commits.** In a clone whose `origin/HEAD` still pointed at an old default branch (for example `master` after a rename to `main`), a brand-new session worktree showed "1064 commits not pushed" and hundreds of thousands of changed lines. A session's worktree is now measured from the branch it started from.
 - **The "No provider could take this turn" card no longer calls a ready provider not signed in.** A provider whose usage can't be read but whose CLI is ready (shown as "Ready · no usage reading") was listed as "not signed in". It is now left off the card.
+- **Menus, popovers, the command palette and notices no longer pop in out of nowhere.** The slash and mention suggestions, the attach menu, the session and worktree menus, the settings pickers, the setup card, the command palette, the shortcut sheet, the no-route card and the limit and error banners now fade and slide in the same way the dialogs do, and appear at once when the system asks for reduced motion.
 
 ## 1.0.5
 

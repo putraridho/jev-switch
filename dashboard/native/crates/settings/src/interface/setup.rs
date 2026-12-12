@@ -269,7 +269,7 @@ pub fn overlay(card: Stateful<Div>, on_scrim: OnAction, t: &Waffle) -> impl Into
             .bg(t.scrim)
             .occlude()
             .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| on_scrim(Action::Cancel, window, cx))
-            .child(card),
+            .child(waffle::motion::Arrive::arrive(card, "setup-card-enter", waffle::motion::Enter::Dialog)),
     )
     .with_priority(10)
 }

@@ -1542,6 +1542,14 @@ impl ChatScreen {
                 },
             }
         };
+        // A notice over the box rises into place, as a menu above it does.
+        fn rise<E: gpui::Styled + IntoElement + 'static>(notice: E, id: &'static str) -> gpui::AnimationElement<E> {
+            waffle::motion::Arrive::arrive(notice, id, waffle::motion::Enter::Menu { from_above: false })
+        }
+        let limit = limit.map(|notice| rise(notice, "chat-limit-enter"));
+        let send_error = send_error.map(|notice| rise(notice, "chat-send-error-enter"));
+        let gone = gone.map(|notice| rise(notice, "worktree-gone-enter"));
+        let error = error.map(|notice| rise(notice, "worktree-error-enter"));
         div().flex().flex_col().flex_none().gap(px(10.0)).when(layout.compact(), |b| b.px(px(12.0)).pb(px(12.0))).children(suggestions).children(queue).children(limit).children(send_error).children(gone).children(error).child(action)
     }
 

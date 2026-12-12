@@ -244,6 +244,20 @@ impl Enter {
     }
 }
 
+/// Anything that arrives with an [`Enter`]: one element carries the fade and the move, so
+/// every menu, popover and card enters the same way. With reduced motion GPUI draws the end
+/// state at once.
+pub trait Arrive: gpui::Styled + gpui::IntoElement + 'static {
+    /// `self` arriving as `enter` says; `id` keys the animation, so it plays again each time
+    /// the element appears.
+    fn arrive(self, id: impl Into<gpui::ElementId>, enter: Enter) -> gpui::AnimationElement<Self> {
+        use gpui::AnimationExt as _;
+        self.with_animation(id, enter.animation(), move |element, p| element.opacity(enter.opacity(p)).relative().top(crate::px(enter.offset(p, 0.0))))
+    }
+}
+
+impl<E: gpui::Styled + gpui::IntoElement + 'static> Arrive for E {}
+
 /// Reads the system's wish for less motion and hands it to GPUI ([`App::set_reduce_motion`]),
 /// which every `with_animation` respects. `JEV_REDUCED_MOTION=1|0` decides when set;
 /// otherwise the desktop's setting is read off the UI thread (GNOME's `enable-animations`,

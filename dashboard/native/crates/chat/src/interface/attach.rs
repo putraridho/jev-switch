@@ -414,7 +414,7 @@ pub fn attach_menu(model: &MenuModel, on_choose: OnChoose, t: &Waffle) -> Div {
 /// Puts `panel` above its parent's top-left corner, 8 px clear of it, over everything else:
 /// put it in a relative box at the composer's top-left.
 pub fn menu_above(panel: Div) -> impl IntoElement {
-    deferred(anchored().position_mode(AnchoredPositionMode::Local).anchor(Anchor::BottomLeft).position(point(px(0.0), px(-8.0))).child(panel)).with_priority(1)
+    deferred(anchored().position_mode(AnchoredPositionMode::Local).anchor(Anchor::BottomLeft).position(point(px(0.0), px(-8.0))).child(waffle::motion::Arrive::arrive(panel, "attach-menu-enter", waffle::motion::Enter::Menu { from_above: false }))).with_priority(1)
 }
 
 /// The drop target over the composer while files are dragged over the window: paper, the

@@ -711,7 +711,7 @@ impl SessionsPanel {
             .absolute()
             .top_full()
             .right(px(4.0))
-            .child(deferred(anchored().anchor(Anchor::TopRight).snap_to_window_with_margin(px(8.0)).child(card)).with_priority(1))
+            .child(deferred(anchored().anchor(Anchor::TopRight).snap_to_window_with_margin(px(8.0)).child(waffle::motion::Arrive::arrive(card, "session-menu-enter", waffle::motion::Enter::Menu { from_above: true }))).with_priority(1))
     }
 
     /// The rows, by group; or the skeleton while loading; or why nothing matched.
