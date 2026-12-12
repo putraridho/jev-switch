@@ -60,6 +60,11 @@ impl Engine {
         self.session_dirs.is_empty() || (self.backend_factory)(provider).reaches_extra_dirs()
     }
 
+    /// Whether `model` sees this turn's attached images; every model does when none are attached.
+    fn sees_attached(&self, provider: ProviderId, model: &str) -> bool {
+        self.images.is_empty() || find(provider, model).is_none_or(catalog::sees_images)
+    }
+
     /// The pin this turn follows: a model the message asks for, else the `/model` or team pin.
     fn effective_pin(&self) -> (Pin, PinOrigin) {
         match self.asked.replaces(&self.pin) {
@@ -91,7 +96,7 @@ impl Engine {
         let routes_itself = pin_released || set_aside.is_some();
         let (pin, pin_origin) = if routes_itself { (Pin::Auto, PinOrigin::User) } else { self.effective_pin() };
         if let Judged::Legacy(want) = judged {
-            let usable = self.runtime.usable(now).filter(|provider, model| !self.asked.rules_out(provider, model) && self.reaches_session_dirs(provider));
+            let usable = self.runtime.usable(now).filter(|provider, model| !self.asked.rules_out(provider, model) && self.reaches_session_dirs(provider) && self.sees_attached(provider, model));
             let chosen = self.legacy_choice(want, base, &pin, pin_origin, excluded, &usable)?;
             let provider = chosen.spec.provider;
             let catch_ups = self.privacy_catch_ups(&catalog::Usable::all_of([provider]));
@@ -107,11 +112,16 @@ impl Engine {
             self.guards.privacy_allows(provider, &turn, now).map_err(|why| NoRoute::Refused { why })?;
             return Ok(chosen);
         }
-        let usable = self.runtime.usable(now).without(excluded).filter(|provider, model| !self.asked.rules_out(provider, model) && self.reaches_session_dirs(provider));
+        let usable = self.runtime.usable(now).without(excluded).filter(|provider, model| !self.asked.rules_out(provider, model) && self.reaches_session_dirs(provider) && self.sees_attached(provider, model));
         let named_servers = crate::domain::mcp_access::named_in((self.mcp_discovery)(&self.dir), prompt);
         self.named_mcp = named_servers.iter().map(|s| s.name.clone()).collect();
         let user_pinned = pin_origin == PinOrigin::User && !matches!(pin, Pin::Auto);
         if pin_origin == PinOrigin::User {
+            if let Pin::Model(p, id) = &pin {
+                if !self.sees_attached(*p, id) {
+                    return Err(NoRoute::PinUnusable { what: format!("pinned {id} cannot be used: it cannot see the attached images") });
+                }
+            }
             let pinned = pin.provider();
             if let Some((p, why)) = pinned.and_then(|p| Some((p, self.runtime.exclusion(p, now)?))) {
                 return Err(NoRoute::PinUnusable { what: format!("pinned provider {p} cannot be used: {why}") });
