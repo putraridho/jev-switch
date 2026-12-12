@@ -7,6 +7,7 @@ use jev_routing::domain::prompt_route::PromptRoute;
 use jev_routing::domain::route_intent::{RouteIntent, SessionAsks};
 use jev_routing::domain::warm_cache::WarmCache;
 use crate::domain::effort::EffortSetting;
+use jev_shared::ProviderId;
 use jev_approval::application::extension_hooks::Hooks;
 use jev_approval::domain::mode::Mode;
 use jev_routing::domain::decide::{Pin, PinOrigin};
@@ -136,6 +137,17 @@ impl Engine {
     /// Applies from the next turn on.
     pub fn set_effort(&mut self, effort: EffortSetting) {
         self.effort = effort;
+    }
+
+    /// Whether Codex turns run in persistent mode: `/persistent` when it was used, else
+    /// what a Codex backend starts with (`CODEX_PERSISTENT`).
+    pub fn persistent(&self) -> bool {
+        self.persistent.unwrap_or_else(|| (self.backend_factory)(ProviderId::Codex).persistent())
+    }
+
+    /// Applies from the next turn on.
+    pub fn set_persistent(&mut self, on: bool) {
+        self.persistent = Some(on);
     }
 
     /// The prefix the last answering provider has cached, for `/cache` and the footer.

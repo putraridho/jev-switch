@@ -101,6 +101,17 @@ pub fn effort_text(setting: EffortSetting, ready: &[ProviderId]) -> String {
     lines.join("\n")
 }
 
+/// The `/persistent` line: whether Codex's persistent mode is on and what that means. It is
+/// a Codex reasoning effort that replaces the `/effort` level on Codex turns only.
+pub fn persistent_text(on: bool) -> String {
+    let hours = jev_backend::PERSISTENT_TURN_BUDGET.as_secs() / 3600;
+    if on {
+        format!("  persistent: on  (Codex turns may work for up to {hours} hours and replace /effort's level; other providers are unaffected)")
+    } else {
+        "  persistent: off  (Codex answers each turn as usual; /persistent on lets it work for hours)".to_string()
+    }
+}
+
 fn tier_word(t: Tier) -> &'static str {
     match t {
         Tier::Light => "light",
@@ -150,6 +161,13 @@ mod tests {
         assert!(text.contains("reasoning effort high") && text.contains("thinking level high when agy offers one"), "{text}");
         let auto = effort_text(EffortSetting::Auto, &[ProviderId::Claude]);
         assert!(auto.contains("light 4K") && auto.contains("top 32K"), "{auto}");
+    }
+
+    #[test]
+    fn the_persistent_line_says_the_budget_and_that_only_codex_changes() {
+        let on = persistent_text(true);
+        assert!(on.contains("persistent: on") && on.contains("24 hours") && on.contains("Codex"), "{on}");
+        assert!(persistent_text(false).contains("persistent: off"));
     }
 
     #[test]

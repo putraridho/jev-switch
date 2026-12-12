@@ -38,13 +38,14 @@ pub struct Cmd {
     pub hint: &'static str,
 }
 
-pub const COMMANDS: [Cmd; 63] = [
+pub const COMMANDS: [Cmd; 64] = [
     Cmd { name: "/model", args: "[target]", group: Group::Model, about: "Pin a model or provider, or `auto` to let the router choose", short: "Pin a model or provider", example: "/model codex:gpt-6.1-sol", hint: "auto|codex|claude:..." },
     Cmd { name: "/provider", args: "auto|off", group: Group::Model, about: "Route by task (auto), or by tier only (off)", short: "Route by task or by tier only", example: "/provider off", hint: "auto|off" },
     Cmd { name: "/orchestrate", args: "[on|off]", group: Group::Model, about: "Let a planner split a big task across cheaper workers", short: "Orchestration: planner and workers", example: "/orchestrate on", hint: "on|off" },
     Cmd { name: "/verify", args: "[off|auto|<command>]", group: Group::Model, about: "Check a turn's changes with a cheap project check (auto) or your command; accepted work then steers routing", short: "Check each turn's changes", example: "/verify auto", hint: "off|auto|<command>" },
     Cmd { name: "/workflows", args: "", group: Group::Model, about: "Show orchestration: running workers, ones waiting for review, recent delegations (also /workers)", short: "Running workers and delegations", example: "", hint: "" },
     Cmd { name: "/effort", args: "[default|auto|low|medium|high]", group: Group::Model, about: "Set how hard the model thinks (a thinking budget or reasoning effort)", short: "How hard the model thinks", example: "/effort high", hint: "default|auto|low|medium|high" },
+    Cmd { name: "/persistent", args: "[on|off]", group: Group::Model, about: "Codex persistent mode: let Codex work on one request for hours (`CODEX_PERSISTENT` sets the default)", short: "Let Codex work for hours", example: "/persistent on", hint: "on|off" },
     Cmd { name: "/thinking", args: "[on|off]", group: Group::Model, about: "Print the model's whole reasoning; kept for the next session", short: "Print the model's whole reasoning", example: "/thinking on", hint: "on|off" },
     Cmd { name: "/why", args: "", group: Group::Model, about: "Explain why the router picked the last turn's model", short: "Why the router picked the model", example: "", hint: "" },
     Cmd { name: "/new", args: "", group: Group::Session, about: "Start a fresh session on every provider", short: "New session", example: "", hint: "" },

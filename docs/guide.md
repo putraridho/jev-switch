@@ -1020,6 +1020,15 @@ Codex itself keeps the repository's `.git` read-only, so `git add` and `git comm
 time you commit. While either is closed, the first failed command per turn that looks blocked by
 it gets a hint naming the setting. Plan mode stays read-only and closed either way.
 
+Codex's persistent mode lets GPT-6.3 Astra keep working on one request for hours, sometimes more
+than a day (up to a 24-hour budget). `/persistent on` turns it on for the session and
+`CODEX_PERSISTENT=on` makes it the default, in jev-code, Flashboard and orchestration workers
+alike. It is a Codex reasoning effort, so on Codex turns it replaces the `/effort` level; other
+providers are unaffected, and a Codex model without the mode falls back to its default effort.
+A persistent turn may stay quiet for up to 24 hours before it counts as stalled, instead of
+`CODE_IDLE_TIMEOUT_SECS`, because the model can spend a long time waiting on a command or its
+clock. Esc still stops it at any time.
+
 #### MCP elicitation
 
 On Claude and Codex, an MCP server can pause a tool call to ask you a question through

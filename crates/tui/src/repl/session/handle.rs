@@ -78,6 +78,12 @@ impl Repl {
             Command::Cost => self.page_out(&self.cost_text()),
             Command::Cache => self.page_out(&self.cache_text()),
             Command::Effort(setting) => self.effort(setting),
+            Command::Persistent(on) => {
+                if let Some(on) = on {
+                    self.engine.set_persistent(on);
+                }
+                self.console.out(&jev_turn::domain::effort::persistent_text(self.engine.persistent()));
+            }
             Command::Guard(cmd) => {
                 let plans: Vec<(String, f64)> = jev_shared::ALL_PROVIDERS
                     .into_iter()

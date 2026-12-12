@@ -18,6 +18,21 @@ use super::*;
     }
 
     #[test]
+    fn persistent_mode_takes_the_place_of_the_effort_level_and_lets_the_turn_stay_quiet() {
+        let mut b = backend();
+        b.set_effort(crate::Effort::High);
+        assert!(!b.persistent(), "off unless asked for");
+        b.set_persistent(true);
+        assert!(b.persistent());
+        for session in [None, Some("thread")] {
+            assert_eq!(config(&b, &req(session))["model_reasoning_effort"], "persistent", "Codex takes one or the other");
+        }
+        b.set_persistent(false);
+        assert_eq!(config(&b, &req(None))["model_reasoning_effort"], "high", "off again, the level comes back");
+        assert_eq!(config(&backend().with_persistent(true), &req(None))["model_reasoning_effort"], "persistent", "with no level set too");
+    }
+
+    #[test]
     fn every_turn_runs_the_app_server_in_the_project_with_goals_off_and_no_deprecated_overrides() {
         let mut b = backend().with_network(true);
         b.set_effort(crate::Effort::High);

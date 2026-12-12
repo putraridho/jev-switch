@@ -113,6 +113,7 @@ async fn run_child(
     approver: &dyn Approver,
     steer: Option<Steering<'_>>,
 ) -> Result<TurnOutcome, TurnError> {
+    let idle_timeout = crate::longest_silence(idle_timeout, backend.persistent());
     let mut cmd = backend.command(req);
     let failure_log = super::failure_record::path_for_command(&cmd);
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);

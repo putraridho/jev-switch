@@ -86,6 +86,9 @@ impl Engine {
         if let Some(effort) = self.effort.resolve(chosen.spec.tier) {
             backend.set_effort(effort);
         }
+        if let Some(on) = self.persistent {
+            backend.set_persistent(on);
+        }
         backend.set_streaming(self.stream_text);
         if let Some(mcp) = chosen.mcp.as_ref().filter(|_| backend.supports_mcp()) {
             match (self.write_mcp)(mcp) {

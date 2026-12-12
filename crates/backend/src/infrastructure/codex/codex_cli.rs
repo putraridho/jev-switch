@@ -75,6 +75,10 @@ pub struct CodexBackend {
     mcp: Option<McpAttachment>,
     /// `model_reasoning_effort`, when the person set one.
     effort: Option<crate::Effort>,
+    /// Persistent mode (`CODEX_PERSISTENT`, or `/persistent`): the thread's reasoning effort
+    /// becomes `persistent`, in place of [`CodexBackend::effort`], since Codex takes one or
+    /// the other. See [`crate::domain::persistent`].
+    persistent: bool,
     /// Codex's `sessions` folder, where each thread's rollout records the size of its last
     /// request (see `codex_context`). `None` leaves the context size at the turn's total.
     sessions_dir: Option<std::path::PathBuf>,
@@ -90,12 +94,13 @@ impl CodexBackend {
         )
         .with_network(jev_shared::infrastructure::env_file::lookup("CODEX_NETWORK").is_none_or(|v| is_on(&v)))
         .with_git_write(jev_shared::infrastructure::env_file::lookup("CODEX_GIT_WRITE").is_some_and(|v| is_on(&v)))
+        .with_persistent(jev_shared::infrastructure::env_file::lookup("CODEX_PERSISTENT").is_some_and(|v| is_on(&v)))
         .with_sessions_dir(super::codex_plan::codex_home().map(|h| h.join("sessions")))
     }
 
     /// Explicit binary and sandbox, for tests and callers that do not read the env.
     pub fn new(bin: impl Into<String>, sandbox: impl Into<String>) -> Self {
-        Self { bin: bin.into(), sandbox: sandbox.into(), network: false, git_write: false, state: Mutex::new(TurnState::default()), mcp: None, effort: None, sessions_dir: None }
+        Self { bin: bin.into(), sandbox: sandbox.into(), network: false, git_write: false, state: Mutex::new(TurnState::default()), mcp: None, effort: None, persistent: false, sessions_dir: None }
     }
 
     /// Allow network access inside the `workspace-write` sandbox.
@@ -107,6 +112,12 @@ impl CodexBackend {
     /// Allow writing the repository's git folder inside the `workspace-write` sandbox.
     pub fn with_git_write(mut self, on: bool) -> Self {
         self.git_write = on;
+        self
+    }
+
+    /// Run turns in persistent mode.
+    pub fn with_persistent(mut self, on: bool) -> Self {
+        self.persistent = on;
         self
     }
 
@@ -177,6 +188,14 @@ impl Backend for CodexBackend {
 
     fn set_effort(&mut self, effort: crate::Effort) {
         self.effort = Some(effort);
+    }
+
+    fn set_persistent(&mut self, on: bool) {
+        self.persistent = on;
+    }
+
+    fn persistent(&self) -> bool {
+        self.persistent
     }
 
     fn parse_line(&self, line: &str) -> Vec<Event> {

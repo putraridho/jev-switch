@@ -119,6 +119,8 @@ pub enum Command {
     Cache,
     /// `/effort [setting]`: show or set the reasoning effort.
     Effort(Option<jev_turn::domain::effort::EffortSetting>),
+    /// `/persistent [on|off]`: show or set Codex's persistent mode for this session.
+    Persistent(Option<bool>),
     /// `/export [file]`: the conversation as Markdown.
     Export(Option<String>),
     /// `/copy`: the last answer to the clipboard.
@@ -206,6 +208,12 @@ pub fn parse(line: &str) -> Command {
             (None, _) => Command::Effort(None),
             (Some(word), false) => word.parse().map_or_else(Command::Invalid, |s| Command::Effort(Some(s))),
             _ => invalid("usage: /effort [default|auto|low|medium|high]"),
+        },
+        "/persistent" => match (arg, extra) {
+            (None, _) => Command::Persistent(None),
+            (Some("on"), false) => Command::Persistent(Some(true)),
+            (Some("off"), false) => Command::Persistent(Some(false)),
+            _ => invalid("usage: /persistent [on|off]"),
         },
         "/export" => Command::Export(rest()),
         "/copy" => Command::Copy,
