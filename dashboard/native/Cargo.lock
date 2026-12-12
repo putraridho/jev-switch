@@ -1635,7 +1635,7 @@ checksum = "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175"
 
 [[package]]
 name = "flashboard-agents"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "flashboard-changes",
  "flashboard-command",
@@ -1651,7 +1651,7 @@ dependencies = [
 
 [[package]]
 name = "flashboard-changes"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "chrono",
  "flashboard-waffle",
@@ -1663,7 +1663,7 @@ dependencies = [
 
 [[package]]
 name = "flashboard-chat"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "flashboard-changes",
  "flashboard-command",
@@ -1682,7 +1682,7 @@ dependencies = [
 
 [[package]]
 name = "flashboard-command"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "flashboard-waffle",
  "gpui",
@@ -1692,7 +1692,7 @@ dependencies = [
 
 [[package]]
 name = "flashboard-depth"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "flashboard-waffle",
  "gpui",
@@ -1700,7 +1700,7 @@ dependencies = [
 
 [[package]]
 name = "flashboard-design-tools"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "png",
  "regex",
@@ -1710,7 +1710,7 @@ dependencies = [
 
 [[package]]
 name = "flashboard-native"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "flashboard-agents",
  "flashboard-changes",
@@ -1741,7 +1741,7 @@ dependencies = [
 
 [[package]]
 name = "flashboard-remote"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "flashboard-agents",
  "flashboard-remote",
@@ -1762,7 +1762,7 @@ dependencies = [
 
 [[package]]
 name = "flashboard-schedule"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "chrono",
  "flashboard-changes",
@@ -1780,7 +1780,7 @@ dependencies = [
 
 [[package]]
 name = "flashboard-settings"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "flashboard-changes",
  "flashboard-command",
@@ -1798,7 +1798,7 @@ dependencies = [
 
 [[package]]
 name = "flashboard-sidepane"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "base64",
  "flashboard-changes",
@@ -1812,7 +1812,7 @@ dependencies = [
 
 [[package]]
 name = "flashboard-terminal"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "chrono",
  "flashboard-waffle",
@@ -1825,7 +1825,7 @@ dependencies = [
 
 [[package]]
 name = "flashboard-usage"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "chrono",
  "flashboard-depth",
@@ -1839,7 +1839,7 @@ dependencies = [
 
 [[package]]
 name = "flashboard-waffle"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "gpui",
  "gpui_platform",

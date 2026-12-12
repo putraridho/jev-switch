@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.0.6
+
 ### Fixed
 
 - **Sessions' worktrees are no longer deleted behind your back.** Orchestrate's cleanup of old worker checkouts shares a folder with Flashboard's session worktrees and removed any folder there that it had no record of, so a session's worktree, with its uncommitted changes, could vanish about ten minutes after an orchestrated turn. The cleanup now removes only the worker checkouts it made.
