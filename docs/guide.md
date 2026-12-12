@@ -1083,7 +1083,8 @@ evidence, not by hand.
 
 - **The evidence table** (`crates/catalog/src/domain/evidence/`) holds, for each model in the
   catalog, its scores on named benchmarks: the Artificial Analysis Coding Agent Index and
-  Intelligence Index, Terminal-Bench 4.0 (Vals AI), LMArena's WebDev and Text boards, the
+  Intelligence Index, Terminal-Bench 4.1 (Vals AI; its 4.0 run for the models 4.1 has not
+  reached yet), LMArena's WebDev and Text boards, the
   AA-Omniscience hallucination rate, Vals AI's CyberBench, FrontierSWE, GraphWalks (long context),
   LVBench and native video input. Each figure names its source (evaluator, link, date) and
   whether that source is independent or a model vendor. Each model also has its price per
@@ -1105,7 +1106,7 @@ evidence, not by hand.
   for the task come after every measured one, by tier. Which tiers a task draws from, the hard
   security rule, your plans, billing, context windows, `/model`, `JEV_CHAINS` and quota steering
   apply exactly as before, and learned routing (below) still reorders on your own accepted work.
-- **The route line says why**, for example `best measured for hard debug: Terminal-Bench 4.0 65%
+- **The route line says why**, for example `best measured for hard debug: Terminal-Bench 4.1 62%
 (Vals AI, Dec 2026)`, `tied on measured score for review, cheaper per task: ...`, or `no
 measured evidence for video` when nothing measured the models you can use.
 - **To update it:** add the page to `sources.rs` (evaluator, link, the page's date, independent or

@@ -36,9 +36,17 @@ pub struct Source {
     /// The page's own date (published or last updated), else the day it was read.
     pub date: Day,
     pub origin: Origin,
+    /// The benchmark's version the page measured, when the benchmark has versions:
+    /// `Some("4.1")` for a Terminal-Bench 4.1 leaderboard.
+    pub edition: Option<&'static str>,
 }
 
 impl Source {
+    /// The same source, naming the version of the benchmark it measured.
+    pub const fn of_edition(self, edition: &'static str) -> Self {
+        Self { edition: Some(edition), ..self }
+    }
+
     /// `Vals AI, Dec 2026`, plus `vendor-reported` when it is.
     pub fn credit(&self) -> String {
         match self.origin {

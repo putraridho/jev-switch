@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Model rankings use Terminal-Bench 4.1.** Vals AI now regrades Terminal-Bench's 66 tasks as 4.1 and runs new models only there, so feature, debugging, security and simple-edit work rank by it. GPT-6.3 Astra leads it at 72% and now ranks above GPT-6.2 Astra for every kind of work both are measured on. Models 4.1 has not reached yet (GPT-6 Astra, GPT-6 Luna, Gemini 4 Argon, Gemini 3.8 Flash, the Grok models and DeepSeek V4 Pro) keep their 4.0 score, and the route line says which version counted. One first choice changes: security work now starts on Gemini 4 Argon, which ties Claude Opus 5.5 on measured score once Opus's 4.1 run (62%) replaces its 4.0 one, and costs less per task.
+
 - **GPT-6.3 Astra joins the routing.** OpenAI's new flagship (launched Dec 11) can now be picked with `/model gpt-6.3-astra` and is ranked like every other model, from Artificial Analysis's figures: Intelligence Index 64 at max effort, 55 on the Coding Agent Index in Codex, a 64% hallucination rate, $6.13 per index task, $8/$40 per million tokens. It ranks above GPT-6.2 Astra for review and unclear work and is the first Codex choice when a video is attached. Like GPT-6.2 Astra it is kept for very hard turns. It has no Terminal-Bench 4.0 run yet, so feature, debugging and security work still rank it on what is measured, below GPT-6.2 Astra.
 
 ## 1.49.1

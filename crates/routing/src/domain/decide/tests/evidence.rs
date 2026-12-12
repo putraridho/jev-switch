@@ -91,7 +91,7 @@ fn the_route_line_names_the_measured_evidence_behind_a_first_pick() {
     let f = Fixture::new(&PROVIDERS);
     let d = f.run(&mut RoutingState::default(), Some(&sig(TaskType::HardDebug)), NEW_TASK_WORDS).unwrap();
     assert_eq!(d.spec.id, "claude-opus-5-5");
-    assert!(d.reason.ends_with("first turn; best measured for hard debug: Terminal-Bench 4.0 65% (Vals AI, Dec 2026)"), "{}", d.reason);
+    assert!(d.reason.ends_with("first turn; best measured for hard debug: Terminal-Bench 4.1 62% (Vals AI, Dec 2026)"), "{}", d.reason);
     let docs = f.run(&mut RoutingState::default(), Some(&sig(TaskType::Docs)), NEW_TASK_WORDS).unwrap();
     assert!(docs.reason.contains("tied on measured score for docs, cheaper per task"), "{}", docs.reason);
 }

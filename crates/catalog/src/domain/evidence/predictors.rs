@@ -4,15 +4,15 @@
 //!
 //! | work | benchmarks (weight) | tie band | tiers |
 //! |---|---|---|---|
-//! | feature | Coding Agent Index (0.6), Terminal-Bench 4.0 (0.4) | 2 | everyday |
+//! | feature | Coding Agent Index (0.6), Terminal-Bench (0.4) | 2 | everyday |
 //! | unclear | Coding Agent Index (0.5), Intelligence Index (0.5) | 2 | everyday |
-//! | hard debug | Terminal-Bench 4.0 (0.7), FrontierSWE v2 (0.3) | 2 | top |
+//! | hard debug | Terminal-Bench (0.7), FrontierSWE v2 (0.3) | 2 | top |
 //! | frontend | WebDev Arena (0.7), Coding Agent Index (0.3) | 2 | everyday |
 //! | review | Coding Agent Index (0.7), hallucination rate (0.3) | 2 | top |
-//! | security | Coding Agent Index (0.35), Terminal-Bench 4.0 (0.35), CyberBench (0.3) | 2 | top |
+//! | security | Coding Agent Index (0.35), Terminal-Bench (0.35), CyberBench (0.3) | 2 | top |
 //! | docs | Text Arena (0.6), Intelligence Index (0.4) | 2 | everyday |
 //! | explain, current info | Intelligence Index (0.6), hallucination rate (0.4) | 10 | light to everyday |
-//! | simple edit | Coding Agent Index (0.5), Terminal-Bench 4.0 (0.5) | 20 | light to everyday |
+//! | simple edit | Coding Agent Index (0.5), Terminal-Bench (0.5) | 20 | light to everyday |
 //! | video attached | native video input (0.5), LVBench (0.5) | 2 | the task's |
 //! | long context | GraphWalks 256K-1M (1.0) | 2 | the task's |
 //!
