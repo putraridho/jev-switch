@@ -2,10 +2,10 @@
 //! each has used, and a line about its plan and when the window resets.
 
 use jev_usage_core::ipc::{MeterView, ProviderView, Setup, Snapshot, Unavailable, UsageView};
-use jev_usage_core::text::{countdown, plan_name, provider_name, window_name, LocalTime};
+use jev_usage_core::text::{countdown, plan_name, provider_name, window_models, window_name, LocalTime};
 use jev_usage_core::time::UnixSeconds;
 
-use crate::domain::outcomes::{at_limit, no_route, Banner, NoRoute, Unready};
+use crate::domain::outcomes::{at_limit, models_at_limit, no_route, Banner, NoRoute, Unready};
 use crate::domain::pick::Catalog;
 use flashboard_usage::domain::copy::Clock;
 use crate::domain::room::{without_reading, ProviderRoom};
@@ -13,10 +13,41 @@ use crate::domain::room::{without_reading, ProviderRoom};
 /// What a provider that is not set up says.
 pub const NOT_SIGNED_IN: &str = "Not signed in";
 
-/// The windows of a reading and the percent of the fullest, with the soonest reset of it.
+/// The windows that say whether a provider can take a turn: every window over all its models,
+/// and, of the windows that count only some (Antigravity keeps Gemini and Claude/GPT apart),
+/// those of the models with the most room. Auto still routes to those while the others are full.
+fn deciding(meters: &[MeterView]) -> Vec<&MeterView> {
+    let models = |meter: &MeterView| match meter {
+        MeterView::Window { window, .. } => window_models(window),
+        MeterView::Balance { .. } => None,
+    };
+    let used = |meter: &MeterView| match meter {
+        MeterView::Window { used_bp, .. } => *used_bp,
+        MeterView::Balance { .. } => 0,
+    };
+    let busiest = |pool: &str| meters.iter().filter(|meter| models(meter) == Some(pool)).map(used).max().unwrap_or(0);
+    let roomiest = meters.iter().filter_map(models).min_by_key(|pool| busiest(pool));
+    meters.iter().filter(|meter| models(meter).is_none() || models(meter) == roomiest).collect()
+}
+
+/// Some of `meters`' models are at their limit while others still have room: which are full,
+/// when they are back, and which still take turns.
+fn models_full(meters: &[MeterView]) -> Option<(&'static str, Option<u64>, &'static str)> {
+    let open = deciding(meters).iter().find_map(|meter| match meter {
+        MeterView::Window { window, .. } => window_models(window),
+        MeterView::Balance { .. } => None,
+    })?;
+    meters.iter().find_map(|meter| match meter {
+        MeterView::Window { window, used_bp, resets_at, .. } if *used_bp >= 10_000 => window_models(window).filter(|full| *full != open).map(|full| (full, *resets_at, open)),
+        _ => None,
+    })
+}
+
+/// The windows of a reading that decide whether it can take a turn ([`deciding`]) and the
+/// percent of the fullest, with the soonest reset of it.
 fn fullest(meters: &[MeterView]) -> Option<(u8, String, Option<u64>)> {
-    meters
-        .iter()
+    deciding(meters)
+        .into_iter()
         .filter_map(|meter| match meter {
             MeterView::Window { window, used_bp, resets_at, .. } => Some((*used_bp, window_name(window), *resets_at)),
             MeterView::Balance { .. } => None,
@@ -58,9 +89,8 @@ fn room(provider: &ProviderView, now_ms: u64, catalog: &Catalog) -> ProviderRoom
 pub fn limit_banner(snapshot: &Snapshot, clock: &Clock<'_>, catalog: &Catalog) -> Option<Banner> {
     let full = |provider: &ProviderView| -> Option<Option<u64>> {
         let (UsageView::Known { reading } | UsageView::Stale { reading, .. }) = &provider.usage else { return None };
-        reading
-            .meters
-            .iter()
+        deciding(&reading.meters)
+            .into_iter()
             .filter_map(|meter| match meter {
                 MeterView::Window { used_bp, resets_at, .. } if *used_bp >= 10_000 => Some(*resets_at),
                 _ => None,
@@ -68,7 +98,14 @@ pub fn limit_banner(snapshot: &Snapshot, clock: &Clock<'_>, catalog: &Catalog) -
             .min_by_key(|resets| resets.unwrap_or(u64::MAX))
     };
     let enabled = || snapshot.providers.iter().filter(|provider| provider.enabled);
-    let (limited, resets_at) = enabled().find_map(|provider| full(provider).map(|resets| (provider.provider, resets)))?;
+    let Some((limited, resets_at)) = enabled().find_map(|provider| full(provider).map(|resets| (provider.provider, resets))) else {
+        // No provider is out of room, but some of one's models may be.
+        return enabled().find_map(|provider| {
+            let (UsageView::Known { reading } | UsageView::Stale { reading, .. }) = &provider.usage else { return None };
+            let (full, resets_at, open) = models_full(&reading.meters)?;
+            Some(models_at_limit(provider.provider, full, open, resets_at, clock))
+        });
+    };
     let others: Vec<_> = enabled()
         .filter(|provider| provider.provider != limited && room(provider, clock.now.0, catalog).ready())
         .map(|provider| provider.provider)
@@ -79,7 +116,7 @@ pub fn limit_banner(snapshot: &Snapshot, clock: &Clock<'_>, catalog: &Catalog) -
 /// Why `provider` cannot take a turn now, `None` when it can (or is not known yet).
 fn unready(provider: &ProviderView) -> Option<Unready> {
     match &provider.usage {
-        UsageView::Known { reading } | UsageView::Stale { reading, .. } => reading.meters.iter().find_map(|meter| match meter {
+        UsageView::Known { reading } | UsageView::Stale { reading, .. } => deciding(&reading.meters).into_iter().find_map(|meter| match meter {
             MeterView::Window { window, used_bp, resets_at, .. } if *used_bp >= 10_000 => Some(Unready::AtLimit { window: window.clone(), resets_at: *resets_at }),
             _ => None,
         }),
@@ -201,6 +238,21 @@ mod tests {
     fn banner(providers: Vec<ProviderView>) -> Option<Banner> {
         let clock = Clock { now: jev_usage_core::time::UnixMillis(0), local: &Noon, hour: jev_usage_core::ipc::HourCycle::H12 };
         limit_banner(&Snapshot { generated_at: 1, providers, headline: None }, &clock, &Catalog::default())
+    }
+
+    #[test]
+    fn antigravity_with_only_its_claude_and_gpt_models_full_still_takes_turns() {
+        let named = |label: &str| WindowKind::Named { label: Label::parse(label).expect("a label") };
+        let agy = |gemini: u16, claude_gpt: u16| known(ProviderKey::Antigravity, None, vec![window(gemini, named("gemini_7d"), Some(3_600)), window(claude_gpt, named("claude_gpt_7d"), Some(3_600))]);
+        let row = room(&agy(4_000, 10_000), 0, &Catalog::default());
+        assert!(row.ready(), "its Gemini models still have room");
+        assert_eq!((row.used, &*row.line), (Some(40), "Gemini 7-day · 1h 00m"));
+        assert!(unready(&agy(4_000, 10_000)).is_none());
+        let text = banner(vec![agy(4_000, 10_000)]).map(|b| b.text);
+        assert_eq!(text.as_deref(), Some("Antigravity's Claude and GPT models are at their limit until 12:00 PM. Auto still sends turns to its Gemini models."));
+        let both = banner(vec![agy(10_000, 10_000)]).map(|b| b.text);
+        assert_eq!(both.as_deref(), Some("Antigravity is at its limit until 12:00 PM. Auto has no other provider to send turns to."));
+        assert!(!room(&agy(10_000, 10_000), 0, &Catalog::default()).ready());
     }
 
     #[test]

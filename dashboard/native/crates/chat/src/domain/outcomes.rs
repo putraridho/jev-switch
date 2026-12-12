@@ -401,6 +401,22 @@ pub fn at_limit(provider: ProviderKey, resets_at: Option<u64>, others: &[Provide
     }
 }
 
+/// The banner for a provider whose limits count its models apart, when some of them are full
+/// and the others still take turns: "Antigravity's Claude and GPT models are at their limit
+/// until 3:49 PM. Auto still sends turns to its Gemini models."
+pub fn models_at_limit(provider: ProviderKey, full: &str, open: &str, resets_at: Option<u64>, clock: &Clock<'_>) -> Banner {
+    let until = match resets_at {
+        Some(at) => format!(" until {}", Back::at(at, clock).bare()),
+        None => String::new(),
+    };
+    Banner {
+        mark: "■",
+        tone: Tone::Wait,
+        text: format!("{}'s {full} models are at their limit{until}. Auto still sends turns to its {open} models.", name(provider)),
+        action: Some(Action::new("Usage", Act::OpenUsage, Emphasis::Quiet)),
+    }
+}
+
 // ---------- Send error ----------
 
 /// Why a message couldn't be sent.

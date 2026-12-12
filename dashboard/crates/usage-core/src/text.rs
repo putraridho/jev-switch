@@ -142,6 +142,16 @@ pub fn window_name(k: &WindowKind) -> String {
         },
     }
 }
+/// The models a window counts when it counts only some of its provider's ("Gemini",
+/// "Claude and GPT": Antigravity keeps their limits apart); `None` for a window over all of them.
+pub fn window_models(k: &WindowKind) -> Option<&'static str> {
+    let WindowKind::Named { label } = k else { return None };
+    match label.as_str() {
+        "gemini_5h" | "gemini_7d" => Some("Gemini"),
+        "claude_gpt_5h" | "claude_gpt_7d" => Some("Claude and GPT"),
+        _ => None,
+    }
+}
 /// "today 14:00", "tomorrow 02:00", "Thu 02:00" or "16 Dec 08:37".
 pub fn reset_absolute(
     at: UnixSeconds,
