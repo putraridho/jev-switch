@@ -171,8 +171,8 @@ jobs:
         if: steps.bundlers.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}
         run: |
-          cargo install cargo-packager --locked --version =0.11.8
-          if [ "$RUNNER_OS" = Linux ]; then cargo install cargo-generate-rpm --locked --version =0.21.1; fi
+          cargo packager --version 2>/dev/null | grep -q '0\.11\.8' || cargo install cargo-packager --locked --force --version =0.11.8
+          if [ "$RUNNER_OS" = Linux ]; then cargo generate-rpm --version 2>/dev/null | grep -q '0\.21\.1' || cargo install cargo-generate-rpm --locked --force --version =0.21.1; fi
       # cargo-packager signs and notarizes when these are in its environment; an empty one would
       # make it try, so they are set only when the secrets exist. package.sh turns the identity
       # into packager.json's macos.signingIdentity (the app is signed ad hoc, "-", without it).
