@@ -15,6 +15,7 @@ mod tests;
 mod update;
 
 use super::gemini_cli::stream_events::finish_or_empty;
+use crate::infrastructure::image_file::inline_images;
 use crate::{Event, Measurement, McpAttachment, TurnRequest, Usage};
 use jev_approval::domain::mode::Mode;
 
@@ -89,12 +90,11 @@ pub(crate) struct Acp {
     calls: HashMap<String, Value>,
     /// Calls whose tool row was sent: a call is announced once it says what it does.
     announced: std::collections::HashSet<String>,
-    /// The call whose row was sent last: a result or a diff is reported only for it, since a
-    /// result belongs to the row before it. An earlier call that finishes later keeps its
-    /// row without them rather than marking the wrong one.
-    last_announced: Option<String>,
-    /// Calls whose result (and diff) was reported, so each is reported once.
-    reported: std::collections::HashSet<String>,
+    /// Calls whose row was sent and whose result was not, oldest first: results go out in
+    /// this order (see [`Acp::results_in_order`]).
+    awaiting: std::collections::VecDeque<String>,
+    /// Thinking streamed since the last other event, sent as one block before it.
+    thought: String,
     permissions: HashMap<String, Value>,
     mode: String,
     active: bool,
@@ -114,11 +114,21 @@ pub(crate) struct Acp {
     /// only then may a session carry the turn's extra folders (the ACP spec says a client
     /// must not send them otherwise).
     takes_dirs: bool,
+    /// Whether the agent's `initialize` answer advertised `promptCapabilities.image`: only then
+    /// do attached images go as ACP image blocks (the spec says a client must not send them
+    /// otherwise); else the prompt lists their paths for the agent to open.
+    takes_images: bool,
+    /// Set when the agent refused to open a session with the MCP servers attached: the session
+    /// was opened again without them, and the prompt says so.
+    mcp_refused: Option<String>,
     /// True while a DeepSeek `session/resume` (id 2) is in flight; if `dsh` rejects the saved
     /// session id (e.g. a Claude UUID from before switching to `dsh`, or a deleted/moved session),
     /// we clear the id and fall back once to `session/new`.
     resuming: bool,
 }
+
+/// Told to a planner whose agent refused the delegate tool, so it does the work itself.
+const MCP_REFUSED_NOTE: &str = "the delegate tool could not be attached this turn, so there are no workers: do every part of the task yourself.";
 
 fn rpc(id: u64, method: &str, params: Value) -> String {
     format!("{}\n", json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params}))
@@ -155,13 +165,15 @@ impl Acp {
     }
 
     /// Mount one MCP server for the session; kept across [`Acp::start`] like the agent. The
-    /// standard ACP stdio shape (`name`, absolute `command`, `args`) is what `dsh --profile acp`
-    /// reads; the other ACP agents never attach MCP and keep an empty list.
+    /// standard ACP stdio shape (`name`, absolute `command`, `args`, `env`), which every ACP
+    /// agent must take (https://agentclientprotocol.com/protocol/v1/session-setup); DeepSeek and
+    /// Antigravity mount the delegate tool this way, Grok never attaches MCP.
     pub fn attach_mcp(&mut self, mcp: &McpAttachment) {
         self.mcp_servers.push(json!({
             "name": mcp.name,
             "command": mcp.command,
             "args": mcp.args,
+            "env": [],
         }));
     }
 
@@ -180,19 +192,21 @@ impl Acp {
     /// The params every session lifecycle request starts from: the folder, the MCP servers
     /// and, when the agent takes them, the turn's extra folders.
     fn session_params(&self, req: &TurnRequest) -> Value {
-        let mut params = json!({"cwd": req.dir, "mcpServers": self.mcp_servers.clone()});
+        let servers = if self.mcp_refused.is_some() { Vec::new() } else { self.mcp_servers.clone() };
+        let mut params = json!({"cwd": req.dir, "mcpServers": servers});
         if self.takes_dirs && !req.extra_dirs.is_empty() {
             params["additionalDirectories"] = json!(req.extra_dirs);
         }
         params
     }
 
-    /// Reads whether the agent takes extra folders from its `initialize` answer. A turn that
-    /// has extra folders fails on an agent that doesn't, so it fails over to one that can
-    /// reach them instead of working without them.
-    fn check_dirs(&mut self, req: &TurnRequest, initialized: &Value) -> Option<Vec<Event>> {
+    /// Reads what the agent takes from its `initialize` answer: extra folders and images. A
+    /// turn that has extra folders fails on an agent that doesn't take them, so it fails over
+    /// to one that can reach them instead of working without them.
+    fn read_capabilities(&mut self, req: &TurnRequest, initialized: &Value) -> Option<Vec<Event>> {
         let caps = &initialized["agentCapabilities"]["sessionCapabilities"]["additionalDirectories"];
         self.takes_dirs = !(caps.is_null() || caps == &json!(false));
+        self.takes_images = initialized["agentCapabilities"]["promptCapabilities"]["image"] == true;
         (!self.takes_dirs && !req.extra_dirs.is_empty()).then(|| vec![Event::Failed { message: format!("{} can't reach the session's other folders", self.agent.label()) }])
     }
 
@@ -237,6 +251,13 @@ impl Acp {
             }
             let message = error["message"].as_str().unwrap_or("request failed");
             let detail = error["data"].as_str().filter(|d| !d.trim().is_empty()).map(|d| format!(": {d}")).unwrap_or_default();
+            if id == 2 && self.agent == Agent::Antigravity && !self.mcp_servers.is_empty() && self.mcp_refused.is_none() {
+                if let Some(req) = self.request.clone() {
+                    self.mcp_refused = Some(format!("{message}{detail}"));
+                    self.open_session(&req);
+                    return vec![Event::Hint(format!("[orchestrate] {label} refused the delegate tool ({message}{detail}); this turn runs without workers"))];
+                }
+            }
             return vec![Event::Failed { message: format!("{label}: {message}{detail}") }];
         }
         let Some(req) = self.request.clone() else { return vec![] };
@@ -249,18 +270,10 @@ impl Acp {
                 if result["protocolVersion"] != 1 {
                     return vec![Event::Failed { message: format!("{label} does not support protocol version 1") }];
                 }
-                if let Some(refused) = self.check_dirs(&req, result) {
+                if let Some(refused) = self.read_capabilities(&req, result) {
                     return refused;
                 }
-                let mut params = self.session_params(&req);
-                let method = if let Some(session) = &req.session_id {
-                    params["sessionId"] = json!(session);
-                    self.session = Some(session.clone());
-                    "session/load"
-                } else {
-                    "session/new"
-                };
-                self.outbound.push(rpc(2, method, params));
+                self.open_session(&req);
             }
             2 => {
                 if let Some(id) = result["sessionId"].as_str() {
@@ -305,6 +318,19 @@ impl Acp {
         vec![]
     }
 
+    /// Ask for the session: `session/load` when resuming, else `session/new`.
+    fn open_session(&mut self, req: &TurnRequest) {
+        let mut params = self.session_params(req);
+        let method = if let Some(session) = &req.session_id {
+            params["sessionId"] = json!(session);
+            self.session = Some(session.clone());
+            "session/load"
+        } else {
+            "session/new"
+        };
+        self.outbound.push(rpc(2, method, params));
+    }
+
     /// The DeepSeek Harness flow: after `session/new` (or `session/resume`) the model and the
     /// reasoning effort are `session/set_config_option` requests, and only then the prompt.
     fn parse_deepseek(&mut self, req: &TurnRequest, id: u64, result: &Value) -> Vec<Event> {
@@ -313,7 +339,7 @@ impl Acp {
                 if result["protocolVersion"] != 1 {
                     return vec![Event::Failed { message: "dsh ACP does not support protocol version 1".into() }];
                 }
-                if let Some(refused) = self.check_dirs(req, result) {
+                if let Some(refused) = self.read_capabilities(req, result) {
                     return refused;
                 }
                 let mut params = self.session_params(req);
@@ -358,14 +384,31 @@ impl Acp {
     /// the `session/prompt` call, which differs between agents (Antigravity/Grok use 5 after a
     /// `session/set_mode`; DeepSeek uses 5 or 4 after its config options).
     fn send_prompt(&mut self, req: &TurnRequest, id: u64) {
-        let prompt = crate::prompt_with_images(req);
+        let prompt = self.prompt_blocks(req);
         self.active = true;
         self.text.clear();
         self.calls.clear();
         self.announced.clear();
-        self.last_announced = None;
-        self.reported.clear();
-        self.outbound.push(rpc(id, "session/prompt", json!({"sessionId":self.session, "prompt":[{"type":"text","text":prompt}]})));
+        self.awaiting.clear();
+        self.thought.clear();
+        self.outbound.push(rpc(id, "session/prompt", json!({"sessionId":self.session, "prompt":prompt})));
+    }
+
+    /// The prompt's ACP content blocks: the attached images as image blocks when the agent
+    /// takes them (else their paths in the text), then the text, with a note when the
+    /// delegate tool could not be attached.
+    fn prompt_blocks(&self, req: &TurnRequest) -> Vec<Value> {
+        let (images, mut text) = if self.takes_images && !req.images.is_empty() {
+            inline_images(req)
+        } else {
+            (Vec::new(), crate::prompt_with_images(req))
+        };
+        if self.mcp_refused.is_some() {
+            text.push_str(&format!("\n\n(jev-code: {MCP_REFUSED_NOTE})"));
+        }
+        let mut blocks: Vec<Value> = images.into_iter().map(|i| json!({"type":"image","mimeType":i.media_type.mime(),"data":i.data})).collect();
+        blocks.push(json!({"type":"text","text":text}));
+        blocks
     }
 
     /// The finished prompt: a non-`end_turn` stop is a failure; otherwise report the running
@@ -377,7 +420,9 @@ impl Acp {
             }];
         }
         let running = self.calls.values().filter(|c| c["kind"] == "execute" && c["status"] == "in_progress").count();
-        let mut out: Vec<Event> = jev_shared::domain::background::notice(running, false).filter(|_| running > 0).map(Event::Hint).into_iter().collect();
+        let mut out: Vec<Event> = self.thought_so_far().into_iter().collect();
+        out.extend(self.results_in_order(true));
+        out.extend(jev_shared::domain::background::notice(running, false).filter(|_| running > 0).map(Event::Hint));
         if let Some(usage) = prompt_usage::reported(&result["usage"], self.usage.context_tokens,
                 self.usage.window_tokens) {
             self.usage = usage;

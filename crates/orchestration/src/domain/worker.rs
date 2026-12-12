@@ -91,14 +91,19 @@ pub struct Saved {
     /// The server that owns the worker. A record without one (written before owners were
     /// stamped) counts as owned by a dead server.
     pub owner: Option<Owner>,
+    /// The conversation whose planner started the worker (its saved session's key). Only
+    /// that conversation lists and adopts it. `None` for a record written before workers
+    /// were tied to a conversation, or by a server that was given none.
+    pub conversation: Option<String>,
     pub part: Part,
 }
 
 impl Saved {
     /// `None` for a slot with no worktree yet: there is nothing on disk to keep track of.
-    pub fn of(id: &str, w: &Worker, owner: &Owner) -> Option<Self> {
+    pub fn of(id: &str, w: &Worker, owner: &Owner, conversation: Option<&str>) -> Option<Self> {
         Some(Self {
             owner: Some(owner.clone()),
+            conversation: conversation.map(str::to_string),
             worker_id: id.to_string(),
             path: w.path.clone()?,
             repo: w.repo.clone(),

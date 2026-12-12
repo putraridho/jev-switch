@@ -1,12 +1,7 @@
-//! Worktrees, rewind and fork in the live adapter.
-//!
-//! Worktrees are real: a new session in a git folder gets its own on its first send
-//! (`git worktree add -b jev/<title>` under the state folder), the Branch block reads git in
-//! the background, and the merge sheet's choices run `git merge` and `git apply` through the
-//! changes crate's adapter. Rewind, undo and fork are **refused** with a clear message: they
-//! need the session's files kept as a checkpoint at the start of each turn, and the chat
-//! service does not record those yet (what backs `/undo` and `/rewind` in the terminal is
-//! the engine's own turn record, which the service does not expose).
+//! Worktrees in the live adapter: a new session in a git folder gets its own on its first
+//! send (`git worktree add -b jev/<title>` under the state folder), the Branch block reads git
+//! in the background, and the merge sheet's choices run `git merge` and `git apply` through
+//! the changes crate's adapter. Rewind, undo and fork are in `rewind.rs`.
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -29,9 +24,7 @@ use tokio::sync::watch;
 
 use super::map::Snapshot;
 use crate::application::repos::Repositories;
-use crate::application::worktree::{Done, Notes, Rewind, WorktreeActions, WorktreeHome};
-use crate::domain::rewind::{Plan, RewindError, Rewound, Undone};
-use crate::domain::transcript::SessionId;
+use crate::application::worktree::{Done, WorktreeActions, WorktreeHome};
 
 /// How often the Branch block's facts are read again.
 const EVERY: Duration = Duration::from_secs(2);
@@ -500,45 +493,6 @@ impl Repositories for LiveWorktree {
 
     fn folder(&self, i: usize) -> Option<PathBuf> {
         self.session_folders().get(i).cloned()
-    }
-}
-
-/// Rewind, undo and fork, refused: see the module's note.
-pub struct RefusedRewind;
-
-const WHY: &str = "Rewind needs each turn's files kept as a checkpoint, and the chat service does not record them yet. Nothing was changed.";
-
-fn refused<T: Send + 'static>() -> Done<T, RewindError> {
-    Box::pin(std::future::ready(Err(RewindError::NoCheckpoints(WHY.to_owned()))))
-}
-
-impl Rewind for RefusedRewind {
-    fn plan(&self, _: usize) -> Result<Plan, RewindError> {
-        Err(RewindError::NoCheckpoints(WHY.to_owned()))
-    }
-
-    fn rewind(&self, _: usize) -> Done<Rewound, RewindError> {
-        refused()
-    }
-
-    fn restore(&self) -> Done<(), RewindError> {
-        refused()
-    }
-
-    fn fork(&self, _: Option<usize>) -> Done<SessionId, RewindError> {
-        Box::pin(std::future::ready(Err(RewindError::NoCheckpoints("Fork needs the files as they were before the turn, and the chat service does not record them yet. Nothing was changed.".to_owned()))))
-    }
-
-    fn undo(&self) -> Done<Undone, RewindError> {
-        Box::pin(std::future::ready(Err(RewindError::NoCheckpoints("Undo needs the files as they were before the turn, and the chat service does not record them yet. Nothing was changed.".to_owned()))))
-    }
-
-    fn redo(&self) -> Done<(), RewindError> {
-        refused()
-    }
-
-    fn notes(&self) -> Notes {
-        Notes::default()
     }
 }
 

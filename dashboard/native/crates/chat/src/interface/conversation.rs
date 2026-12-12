@@ -14,8 +14,10 @@ use gpui::{
 };
 use waffle::px;
 use waffle::text::{line_counts, serif, tracked};
+use waffle::motion::Enter;
 use waffle::{face, root_font, Waffle};
 
+use super::arrivals::{Arrivals, Part};
 use super::media_row::{self, MediaCtx};
 use super::notices;
 use super::reroute::{self, NoteModel, OnOffer};
@@ -658,6 +660,16 @@ pub struct View {
     pub on_suggestion: OnSuggestion,
     /// What opens the preview, and what each picture looks like.
     pub media: MediaCtx,
+    /// When each part arrived, so what just arrived rises in.
+    pub arrivals: Rc<std::cell::RefCell<Arrivals>>,
+}
+
+impl View {
+    /// `element` part way into its rise when `part` just arrived; as it is otherwise.
+    fn rising(&self, part: Part, element: Div) -> Div {
+        let progress = self.arrivals.borrow().progress(part, std::time::Instant::now());
+        Enter::Row.part_way(element, progress, 0.0)
+    }
 }
 
 /// A button under a turn's status line was pressed: the turn, the act, and the line's words
@@ -703,19 +715,20 @@ fn closing(turn: &TurnModel, reply: &ReplyModel, view: &View, t: &Waffle) -> Opt
 /// above the turn; then the steps, the body and the closing line, 14 apart (10 stacked).
 fn reply(turn: &TurnModel, reply: &ReplyModel, view: &View, layout: &ChatLayout, window: &Window, t: &Waffle) -> Div {
     if let Some(card) = &reply.card {
-        return notices::no_route_card(card, layout.compact(), t);
+        let enter = waffle::motion::Arrive::arrive(notices::no_route_card(card, layout.compact(), t), SharedString::from(format!("no-route-enter-{}", turn.id.0)), waffle::motion::Enter::Menu { from_above: false });
+        return div().child(enter);
     }
     let content = div().flex().flex_col()
-        .child(div().flex().flex_col().gap(px(2.0)).children(reply.steps.iter().map(|step| step_row(step, turn.id, view, layout, t))))
+        .child(div().flex().flex_col().gap(px(2.0)).children(reply.steps.iter().enumerate().map(|(n, step)| view.rising(Part::Step(turn.id, n), step_row(step, turn.id, view, layout, t)))))
         .children(rich::blocks(&SharedString::from(format!("reply-{}", turn.id.0)), &reply.body, RichSizes::of(layout), window, t))
         .children(media_row::replies_media(&reply.media, media_width(layout), &view.media, &SharedString::from(format!("media-{}", turn.id.0)), t).map(|m| m.mt(px(14.0))))
-        .children(closing(turn, reply, view, t))
+        .children(closing(turn, reply, view, t).map(|line| view.rising(Part::Closing(turn.id), line)))
         .children(reply.offer.as_ref().map(|offer| reroute::offer(offer, &view.on_offer, t)))
         .children(reply.status.as_ref().map(|line| {
             let (on_status, id) = (Rc::clone(&view.on_status), turn.id);
             let words = SharedString::from(format!("{} {}", line.headline, line.detail));
             let on: notices::OnAction = Rc::new(move |act, window, cx| on_status(id, act, words.clone(), window, cx));
-            notices::status_line(&format!("status-{}", turn.id.0), line, layout.compact(), &on, t)
+            view.rising(Part::Status(turn.id), notices::status_line(&format!("status-{}", turn.id.0), line, layout.compact(), &on, t))
         }));
     if layout.gutter() {
         div().flex().px(px(16.0))
@@ -756,11 +769,12 @@ fn media_width(layout: &ChatLayout) -> f32 {
     layout.measure - if layout.gutter() { GUTTER + 32.0 } else { 0.0 }
 }
 
-/// The streaming row: five dots fading out, "Thinking" (600), the thought italic and faint,
-/// the time muted. 13/20.
+/// The streaming row: five dots fading out (pulsing), "Thinking" (600), the thought italic
+/// and faint, the time muted. 13/20.
 fn thinking(row: &ThinkingModel, layout: &ChatLayout, t: &Waffle) -> Div {
+    let dots = waffle::dots::pulsing(&[1.0, 1.0, 1.0, 0.45, 0.25], 5.0, 3.0, t.ink);
     div().flex().items_center().gap(px(10.0)).text_size(px(13.0)).line_height(px(20.0)).when(layout.gutter(), |r| r.px(px(16.0)))
-        .child(div().flex().flex_none().gap(px(3.0)).children([1.0, 1.0, 1.0, 0.45, 0.25].map(|o| div().size(px(5.0)).rounded(px(3.0)).bg(t.ink.opacity(o)))))
+        .child(dots)
         .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).child("Thinking"))
         .child(div().flex_1().min_w_0().truncate().italic().text_color(t.faint).child(row.thought.clone()))
         .child(div().flex_none().text_color(t.muted).child(row.elapsed.clone()))
@@ -779,14 +793,14 @@ fn row(model: &ConversationModel, row: Row, gap: f32, view: &View, layout: &Chat
             } else {
                 you
             };
-            dim(n, you)
+            view.rising(Part::Ask(turn.id), dim(n, you))
         }),
         Row::Reply(n) => model.turns.get(n).and_then(|turn| {
             turn.reply.as_ref().map(|r| {
                 let last = n + 1 == model.turns.len();
                 let body = reply(turn, r, view, layout, window, t);
                 let body = if last && marks.undo { div().flex().flex_col().gap(px(6.0)).child(body).child(rewinding::undo_offer(&marks.keys, &view.on_turn, t)) } else { body };
-                dim(n, body)
+                view.rising(Part::Reply(turn.id), dim(n, body))
             })
         }),
         Row::Cut(_) => marks.cut.as_ref().map(|(_, words)| rewinding::cut(words, t)),
@@ -797,7 +811,7 @@ fn row(model: &ConversationModel, row: Row, gap: f32, view: &View, layout: &Chat
             let (summary, undo) = (Rc::clone(&view.on_compacted), Rc::clone(&view.on_compacted));
             super::context::divider(done, *undoable, Rc::new(move |w, cx| summary(false, w, cx)), Rc::new(move |w, cx| undo(true, w, cx)), t)
         }),
-        Row::Thinking => model.thinking.as_ref().map(|row| thinking(row, layout, t)),
+        Row::Thinking => model.thinking.as_ref().map(|row| view.rising(Part::Thinking, thinking(row, layout, t))),
         Row::Welcome => model.welcome.as_ref().map(|w| welcome(w, &view.on_suggestion, layout, t)),
     };
     div().pt(px(gap)).children(drawn)

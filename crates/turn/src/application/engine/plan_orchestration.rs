@@ -63,14 +63,15 @@ impl Engine {
         orchestrate::team_score(enabled, judged.map(|s| &s.orchestration), self.gate(), normal.spec, outcome)
     }
 
-    /// The model, the `[route]` line and the tool to attach once orchestration has had its say.
-    pub(super) fn apply_orchestration(&self, outcome: Outcome, normal: &RouteDecision) -> (&'static ModelSpec, String, Option<McpAttachment>) {
+    /// The model, the `[route]` line and the tool to attach once orchestration has had its
+    /// say. A planner's workers carry `conversation`, the conversation's key.
+    pub(super) fn apply_orchestration(&self, outcome: Outcome, normal: &RouteDecision, conversation: Option<&str>) -> (&'static ModelSpec, String, Option<McpAttachment>) {
         match outcome {
             Outcome::Normal => (normal.spec, normal.reason.clone(), None),
             Outcome::Unavailable(why) => (normal.spec, format!("{}; orchestration skipped: {why}", normal.reason), None),
             Outcome::Planner(spec) => {
                 let avoid = self.asked.ruled_out_models();
-                let mcp = self.orch_setup.as_ref().and_then(|s| s.attachment(&self.dir, spec, &avoid, self.host.process_id()));
+                let mcp = self.orch_setup.as_ref().and_then(|s| s.attachment(&self.dir, spec, &avoid, conversation, self.host.process_id()));
                 let moved = if spec == normal.spec {
                     String::new()
                 } else {

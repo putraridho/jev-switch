@@ -81,6 +81,8 @@ pub struct SavedWire {
     merged: BTreeSet<String>,
     #[serde(default)]
     owner: Option<OwnerWire>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    conversation: Option<String>,
     #[serde(default)]
     part: PartWire,
 }
@@ -99,6 +101,7 @@ impl From<&Saved> for SavedWire {
             covered: value.covered.clone(),
             merged: value.merged.clone(),
             owner: value.owner.clone().map(Into::into),
+            conversation: value.conversation.clone(),
             part: PartWire::from(&value.part),
         }
     }
@@ -118,6 +121,7 @@ impl From<SavedWire> for Saved {
             covered: value.covered,
             merged: value.merged,
             owner: value.owner.map(Into::into),
+            conversation: value.conversation,
             part: value.part.into(),
         }
     }

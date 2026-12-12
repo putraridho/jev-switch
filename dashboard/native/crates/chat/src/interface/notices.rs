@@ -317,9 +317,9 @@ pub fn refusal_line(text: impl Into<SharedString>, t: &Waffle) -> Div {
     div().pt(px(8.0)).px(px(14.0)).text_size(px(12.0)).line_height(NORMAL).text_color(t.alert).child(text.into())
 }
 
-/// Three 5 px dots fading out, the loading mark.
+/// Three 5 px dots fading out, the loading mark, pulsing.
 fn dots(t: &Waffle) -> Div {
-    div().flex().gap(px(3.0)).children([1.0, 0.6, 0.3].map(|o| div().size(px(5.0)).rounded(px(3.0)).bg(t.ink.opacity(o))))
+    waffle::dots::pulsing(&[1.0, 0.6, 0.3], 5.0, 3.0, t.ink)
 }
 
 /// A placeholder bar: chip fill, r 4.
@@ -364,8 +364,8 @@ pub fn sessions_loading(t: &Waffle) -> Div {
 /// rule border on the left, pad 16 24, gap 24, the title in serif 28 with a close ×, then
 /// `body`.
 pub fn overlay_sheet(title: impl Into<SharedString>, width: f32, body: impl IntoElement, t: &Waffle) -> Div {
-    div().absolute().inset_0().bg(t.scrim).flex().justify_end().child(
-        div()
+    // It slides in from the right over a fading scrim (Motion: drawers on spring-firm).
+    let panel = div()
             .w(px(width))
             .h_full()
             .bg(t.paper)
@@ -398,8 +398,14 @@ pub fn overlay_sheet(title: impl Into<SharedString>, width: f32, body: impl Into
                     ),
             )
             // The body scrolls under the title, so nothing in it is cut off by a short window.
-            .child(div().id("overlay-sheet-body").flex_1().min_h_0().overflow_y_scroll().child(body)),
-    )
+            .child(div().id("overlay-sheet-body").flex_1().min_h_0().overflow_y_scroll().child(body));
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .justify_end()
+        .child(waffle::dialog::fading_scrim("overlay-sheet", t))
+        .child(waffle::motion::Arrive::arrive_over(panel, "overlay-sheet-enter", waffle::motion::Enter::Drawer { from_right: true }, width))
 }
 
 

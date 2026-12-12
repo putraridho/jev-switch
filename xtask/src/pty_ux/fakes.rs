@@ -228,6 +228,20 @@ impl World {
         join(&self.state, "jev-router")
     }
 
+    /// A saved session of the repository for `-c` to resume, left where the session store
+    /// takes in older session files on its first open, and the conversation key it resumes
+    /// under (the file's stem): worker records stamped with it belong to that conversation.
+    pub(crate) fn seed_conversation(&self) -> R<String> {
+        let key = "1700000000000-1";
+        let dir = Path::new(&self.jev_state()).join("sessions").join("seed");
+        std::fs::create_dir_all(&dir)?;
+        let project = std::fs::canonicalize(&self.repo)?.to_string_lossy().into_owned();
+        let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| Fail(e.to_string()))?.as_millis() as u64;
+        let saved = serde_json::json!({"project": project, "saved_ms": now_ms});
+        std::fs::write(dir.join(format!("{key}.json")), saved.to_string())?;
+        Ok(key.to_string())
+    }
+
     /// The first-run hint is its own scenario; everywhere else it is already "shown".
     pub(crate) fn mark_first_run_done(&self) -> R<()> {
         std::fs::create_dir_all(self.jev_state())?;

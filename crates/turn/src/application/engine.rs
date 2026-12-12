@@ -39,6 +39,7 @@ mod accessors;
 mod attempt;
 mod builder;
 mod change_commands;
+mod rewind_commands;
 mod choose_model;
 mod finish_turn;
 mod plan_orchestration;
@@ -127,7 +128,11 @@ pub struct Engine {
     last_changes: Option<ChangeSummary>,
     /// Every turn of this session that changed files, oldest first: the checkpoints that
     /// `/diff --turn`, `/diff --all` and `/rewind` work on.
-    change_history: Vec<ChangeSummary>,
+    checkpoints: crate::domain::checkpoints::Checkpoints,
+    /// What the last rewind took away, until the next turn: what a restore puts back.
+    rewound: Option<rewind_commands::Rewound>,
+    /// The last undo, until the next turn: what a redo puts back.
+    undone: Option<rewind_commands::Undone>,
     /// Images for the next turn (dropped or pasted paths, see [`crate::application::attach`]); sent with
     /// every attempt of that turn, then dropped.
     images: Vec<PathBuf>,

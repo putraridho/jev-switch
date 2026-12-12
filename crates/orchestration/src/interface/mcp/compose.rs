@@ -24,11 +24,13 @@ pub(super) struct Args {
     pub(super) planner: String,
     /// Models no worker may use: what the person ruled out for the planner's turn.
     pub(super) avoid: HashSet<(ProviderId, String)>,
+    /// The conversation the planner belongs to (its saved session's key).
+    pub(super) conversation: Option<String>,
 }
 
-const USAGE: &str = "usage: delegate_mcp [--dir <dir>] [--planner <provider:model>] [--avoid <provider:model>,...]";
+const USAGE: &str = "usage: delegate_mcp [--dir <dir>] [--planner <provider:model>] [--avoid <provider:model>,...] [--conversation <key>]";
 
-/// `--dir`, `--planner` and `--avoid` from the command line.
+/// `--dir`, `--planner`, `--avoid` and `--conversation` from the command line.
 pub(super) fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
     let mut parsed = Args::default();
     let mut it = args.into_iter();
@@ -36,6 +38,7 @@ pub(super) fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args>
         match a.as_str() {
             "--dir" => parsed.dir = Some(PathBuf::from(it.next().context("--dir needs a value")?)),
             "--planner" => parsed.planner = it.next().context("--planner needs a value")?,
+            "--conversation" => parsed.conversation = Some(it.next().context("--conversation needs a value")?).filter(|s| !s.is_empty()),
             "--avoid" => {
                 for pair in it.next().context("--avoid needs a value")?.split(',').filter(|p| !p.is_empty()) {
                     let (provider, model) = pair.split_once(':').with_context(|| format!("--avoid takes provider:model, not {pair}"))?;
@@ -51,12 +54,12 @@ pub(super) fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args>
 /// `policy_for` builds what workers answer to (privacy policy, permission mode) from the
 /// state directory and the project.
 pub async fn run(policy_for: PolicyFor) -> Result<()> {
-    let Args { dir, planner, avoid } = parse_args(std::env::args().skip(1))?;
+    let Args { dir, planner, avoid, conversation } = parse_args(std::env::args().skip(1))?;
     let dir = match dir {
         Some(d) => d,
         None => std::env::current_dir()?,
     };
-    let lazy = Arc::new(Lazy { dir, planner, avoid, cell: OnceCell::new(), policy_for });
+    let lazy = Arc::new(Lazy { dir, planner, avoid, conversation, cell: OnceCell::new(), policy_for });
     let state = log::state_dir();
     if let Some(state) = &state {
         remove_stale_delegate_configs(state, &config_owner_alive, std::time::SystemTime::now());

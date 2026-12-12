@@ -34,6 +34,13 @@ pub trait WorkingTree: Send + Sync {
     fn restore_paths(&self, root: &Path, tree: &str, paths: &[&str]) -> Result<(), UndoError>;
     /// Delete `rel`, and the directories the turn created for it that are now empty.
     fn remove_file_and_empty_parents(&self, root: &Path, rel: &str) -> Result<(), UndoError>;
+    /// A tree holding `paths` of the repository at `root` as they are on disk now, tracked or
+    /// not (paths that are not there are left out), so they can be put back later with
+    /// [`WorkingTree::restore_paths`]. `None` when the tree cannot keep them; a redo is then
+    /// not offered.
+    fn capture_paths(&self, _root: &Path, _paths: &[&str]) -> Option<String> {
+        None
+    }
     /// The `git -c` options that stop the repository at `dir` from running its own programs.
     fn no_repo_programs(&self, dir: &Path) -> Vec<String>;
 }

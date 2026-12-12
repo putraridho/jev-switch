@@ -1,4 +1,5 @@
 pub mod verification;
+pub mod checkpoints;
 pub mod verify_mode;
 pub mod turn_check;
 pub mod outcomes;

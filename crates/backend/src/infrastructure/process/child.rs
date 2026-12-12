@@ -121,7 +121,7 @@ async fn run_child(
     cmd.process_group(0);
     let program = cmd.as_std().get_program().to_string_lossy().into_owned();
     let other = |m: String| TurnError::new(ErrorKind::Other, m);
-    let mut child = cmd.spawn().map_err(|e| other(format!("failed to run `{program}` (is it installed?): {e}")))?;
+    let mut child = cmd.spawn().map_err(|e| spawn_failure(&program, cmd.as_std().get_current_dir(), &e))?;
     let mut group = GroupKill(if cfg!(unix) { child.id() } else { None });
     let stdout = child.stdout.take().ok_or_else(|| other(format!("`{program}` gave no stdout")))?;
     let mut feed = StdinFeed::start(child.stdin.take(), backend.stdin_payload(req), backend.interactive());
@@ -175,6 +175,19 @@ async fn run_child(
     result.map_err(|e| empty_after_denial(e, &denied_unasked))
 }
 
+
+/// Why a CLI did not start. A working folder that no longer exists fails the spawn with the
+/// same "No such file or directory" as a missing program, so it is named instead, as
+/// [`ErrorKind::FolderGone`]: no other provider could start there either.
+fn spawn_failure(program: &str, dir: Option<&std::path::Path>, error: &std::io::Error) -> TurnError {
+    match dir {
+        Some(dir) if !dir.is_dir() => TurnError::new(
+            ErrorKind::FolderGone,
+            format!("could not start `{program}`: the working folder {} no longer exists (it was moved or deleted)", dir.display()),
+        ),
+        _ => TurnError::new(ErrorKind::Other, format!("failed to run `{program}` (is it installed?): {error}")),
+    }
+}
 
 #[cfg(test)]
 mod tests;

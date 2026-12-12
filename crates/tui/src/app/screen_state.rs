@@ -250,6 +250,9 @@ pub struct App {
     pub context: Option<u8>,
     /// The session's name (`/rename`), or the one its first message or the title model gave it.
     pub session_name: Option<String>,
+    /// The key this conversation's workers carry (the engine's `conversation_key`), so the
+    /// worker rows show only this conversation's; `None` before its first turn.
+    pub conversation: Option<String>,
     /// The folder's last saved session, for the welcome's `/resume` row: its title and how
     /// long ago it was used (`fix flaky watch test`, `2h ago`). `None` when there is none.
     pub last_session: Option<(String, String)>,
@@ -403,6 +406,7 @@ impl App {
             git: None,
             context: None,
             session_name: None,
+            conversation: None,
             last_session: None,
             pending_title: None,
             providers: Vec::new(),

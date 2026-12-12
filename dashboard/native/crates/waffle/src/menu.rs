@@ -7,11 +7,12 @@
 //! bottom sheet · compact"): a popover under its trigger from medium up, a bottom sheet at
 //! compact, driven by the keyboard as well as the pointer.
 
-use gpui::{anchored, deferred, div, prelude::*, AnimationExt, AnyElement, Div, FontWeight, SharedString, Stateful};
+use gpui::{anchored, deferred, div, prelude::*, AnyElement, Div, FontWeight, SharedString, Stateful};
 use crate::zoom::Borders;
 use crate::zoom::px;
 
 use crate::icon::Icon;
+use crate::motion::Arrive as _;
 use crate::theme::Waffle;
 
 /// A row's height.
@@ -79,9 +80,7 @@ pub fn menu(rows: impl IntoIterator<Item = AnyElement>, width: f32, t: &Waffle) 
                 .border_color(t.rule)
                 .rounded(px(8.0))
                 .children(rows)
-                .with_animation("select-menu-enter", SELECT_ENTER.animation(), |menu, p| {
-                    menu.opacity(SELECT_ENTER.opacity(p)).relative().top(px(SELECT_ENTER.offset(p, 0.0)))
-                }),
+                .arrive("select-menu-enter", SELECT_ENTER),
         ),
     )
     .with_priority(1)
@@ -418,9 +417,7 @@ impl ActionMenu {
             .occlude()
             .on_mouse_down_out(cx.listener(|menu, _, _, cx| menu.dismiss(cx)))
             .children(self.rows(false, t, cx))
-            .with_animation("action-menu-enter", enter.animation(), move |menu, p| {
-                menu.opacity(enter.opacity(p)).relative().top(px(enter.offset(p, 0.0)))
-            })
+            .arrive("action-menu-enter", enter)
     }
 
     fn sheet(&self, size: gpui::Size<gpui::Pixels>, t: &Waffle, cx: &mut gpui::Context<Self>) -> impl IntoElement {

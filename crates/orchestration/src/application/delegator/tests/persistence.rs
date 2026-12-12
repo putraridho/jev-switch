@@ -80,13 +80,15 @@ async fn startup_removes_abandoned_checkouts_and_prunes() {
     let mut record: Value = serde_json::from_slice(&std::fs::read(state.join("workers").join(format!("{old}.json"))).unwrap()).unwrap();
     record["created_ms"] = json!(system_now_ms() - 25 * HOUR);
     std::fs::write(state.join("workers").join(format!("{old}.json")), record.to_string()).unwrap();
-    let orphan = wt.base.join("orphan");
+    let orphan = wt.base.join("w1f_2a_3-9");
     std::fs::create_dir_all(&orphan).unwrap();
+    let session = wt.base.join("jev-switch").join("feat-fade-in");
+    std::fs::create_dir_all(&session).unwrap();
     std::fs::write(state.join("workers").join("garbage.json"), "{ not json").unwrap();
     std::fs::write(state.join("workers").join("other.txt"), "ignored").unwrap();
     let running = wt.base.join("w1-running");
     std::fs::create_dir_all(&running).unwrap();
-    let live = Saved { worker_id: "w1-running".into(), path: running.clone(), repo: wt.repo(), provider: "claude".into(), model: "m".into(), created_ms: system_now_ms(), running: true, shown: Default::default(), covered: Default::default(), merged: Default::default(), owner: None, part: Default::default() };
+    let live = Saved { worker_id: "w1-running".into(), path: running.clone(), repo: wt.repo(), provider: "claude".into(), model: "m".into(), created_ms: system_now_ms(), running: true, shown: Default::default(), covered: Default::default(), merged: Default::default(), owner: None, conversation: None, part: Default::default() };
     std::fs::write(state.join("workers").join("w1-running.json"), serde_json::to_string(&crate::infrastructure::worker_wire::SavedWire::from(&live)).unwrap()).unwrap();
     std::mem::drop(first);
 
@@ -103,6 +105,8 @@ async fn startup_removes_abandoned_checkouts_and_prunes() {
     let third = saving(&wt, &state, &later);
     third.recover().await;
     assert!(!orphan.exists(), "an orphan older than the grace period is removed");
+    assert!(session.exists(), "cleanup only removes worker checkouts, never a session's worktree");
+    assert!(!wt.removed.lock().unwrap().iter().any(|p| p.starts_with(wt.base.join("jev-switch"))));
     assert!(!running.exists() && !state.join("workers").join("w1-running.json").exists(), "a running record is abandoned after 24 h");
 }
 
@@ -212,6 +216,26 @@ async fn a_second_server_never_touches_the_workers_of_a_live_one() {
     assert!(third.merge(&young, None).await.unwrap().contains("merged worker"), "a dead server's recent worker still merges");
 }
 
+#[tokio::test]
+async fn a_server_adopts_only_its_own_conversations_workers() {
+    let (wt, state, clock, procs) = (FakeWorktrees::new(), temp_dir("state"), real_now(), Arc::<Procs>::default());
+    let first = server(&wt, &state, &clock, &procs).with_session(Some("conv-a".into()));
+    let id = first.delegate(brief("one")).await.worker_id;
+    assert_eq!(read_record(&state, &id)["conversation"], "conv-a", "every record names its conversation");
+    procs.alive.lock().unwrap().remove(&first.owner.pid);
+
+    let elsewhere = server(&wt, &state, &clock, &procs).with_session(Some("conv-b".into()));
+    elsewhere.recover().await;
+    assert!(elsewhere.merge(&id, None).await.unwrap_err().contains("unknown worker id"), "another conversation's worker is not adopted");
+    assert!(record_file(&state, &id).exists() && wt.removed.lock().unwrap().is_empty(), "nor removed");
+    assert_eq!(read_record(&state, &id)["owner"]["pid"], first.owner.pid);
+
+    let next = server(&wt, &state, &clock, &procs).with_session(Some("conv-a".into()));
+    next.recover().await;
+    assert_eq!(read_record(&state, &id)["conversation"], "conv-a", "the conversation's next server keeps its key");
+    assert!(next.merge(&id, None).await.unwrap().contains("merged worker"), "and can still merge it");
+}
+
 #[test]
 fn what_recovery_does_with_a_record() {
     let saved = |running: bool, age_ms: u64| Saved {
@@ -226,9 +250,10 @@ fn what_recovery_does_with_a_record() {
         covered: Default::default(),
         merged: Default::default(),
         owner: None,
+        conversation: Some("conv-a".into()),
         part: Default::default(),
     };
-    let fate = |running, age_ms, exists, owner_alive| Found { saved: saved(running, age_ms), exists, owner_alive }.fate(NOW);
+    let fate = |running, age_ms, exists, owner_alive| Found { saved: saved(running, age_ms), exists, owner_alive }.fate(NOW, Some("conv-a"));
     assert_eq!(fate(false, 0, true, true), Fate::Keep, "a live owner's record is in use");
     assert_eq!(fate(false, 48 * HOUR, false, true), Fate::Keep, "even when old and checkout-less");
     assert_eq!(fate(true, 48 * HOUR, true, true), Fate::Keep);
@@ -237,9 +262,15 @@ fn what_recovery_does_with_a_record() {
     assert_eq!(fate(false, HOUR, false, false), Fate::Drop, "no checkout left");
     assert_eq!(fate(true, HOUR, true, false), Fate::Keep, "a worker that was running is not reloaded");
     assert_eq!(fate(true, 25 * HOUR, true, false), Fate::Drop);
+    let another = |conversation: Option<&str>| Found { saved: saved(false, HOUR), exists: true, owner_alive: false }.fate(NOW, conversation);
+    assert_eq!(another(Some("conv-b")), Fate::Keep, "another conversation's finished worker is left for it");
+    assert_eq!(another(None), Fate::Keep, "a server with no conversation adopts none of a conversation's workers");
+    let old_other = Found { saved: saved(false, 25 * HOUR), exists: true, owner_alive: false }.fate(NOW, Some("conv-b"));
+    assert_eq!(old_other, Fate::Drop, "a day-old abandoned worker still goes, whoever started it");
     let legacy = r#"{"worker_id":"w1","path":"/x/w1","repo":"/x","provider":"claude","model":"m","created_ms":1}"#;
     let wire = serde_json::from_str::<crate::infrastructure::worker_wire::SavedWire>(legacy).unwrap();
-    assert_eq!(Saved::from(wire).owner, None);
+    let legacy = Saved::from(wire);
+    assert_eq!((legacy.owner, legacy.conversation), (None, None));
 }
 
 pub(super) fn running_on(d: &Delegator, p: ProviderId) -> usize {

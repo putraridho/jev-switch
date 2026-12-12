@@ -587,3 +587,17 @@ async fn failover_reaches_any_ready_provider_automatically_without_opt_in() {
     assert_ne!(report.status, TurnStatus::Answered, "{}", report.message);
     assert!(r.started().is_empty(), "security never goes to deepseek or grok");
 }
+
+#[tokio::test]
+async fn a_turn_in_a_folder_that_was_deleted_stops_at_once_instead_of_trying_every_provider() {
+    let ready = [Claude, Codex, Gemini];
+    let gone = std::env::temp_dir().join(format!("jev-turn-{}-gone-folder", std::process::id()));
+    std::fs::create_dir_all(&gone).unwrap();
+    let mut r = rig_in(gone.clone(), &ready.map(|p| (p, State::Ready)), OK);
+    std::fs::remove_dir_all(&gone).unwrap();
+    let report = r.turn("add a retry to the client", want(TaskType::Feature)).await;
+    assert_eq!(report.status, TurnStatus::Failed, "{}", report.message);
+    assert_eq!(report.attempts, 1, "no other provider is started: {}", report.message);
+    assert!(report.message.contains("no longer exists"), "{}", report.message);
+    assert!(r.engine.runtime.blocked.is_empty() && ready.iter().all(|p| r.engine.runtime.cooldowns.active(*p, NOW).is_none()), "no provider is blamed");
+}

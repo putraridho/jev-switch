@@ -131,7 +131,7 @@ impl Delegator {
         let wall_ms = started.elapsed().as_millis() as u64;
         let task = worker_task(signals);
         let log = |result: &Result<TurnOutcome, TurnError>, files: &[String], landing: Option<&'static str>| {
-            self.log_attempt(&AttemptLog { spec, id: &id, part: &part.title, task, attempt, read_only: req.read_only, jev, result, wall_ms, started_ms, files, tools: &tools, landing, in_place })
+            self.log_attempt(&AttemptLog { spec, id: &id, part: &part.title, task, attempt, read_only: req.read_only, jev, result, wall_ms, started_ms, files, tools: &tools, landing, in_place, conversation: self.conversation.as_deref() })
         };
         let out = match result {
             Err(err) => {

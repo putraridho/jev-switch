@@ -140,3 +140,9 @@ fn each_routing_off_rung_holds_its_tier_from_every_provider_that_has_one() {
         assert_eq!(providers, expected, "{tier:?}");
     }
 }
+
+#[test]
+fn only_deepseek_v4_pro_is_blind_to_attached_images() {
+    let blind: Vec<&str> = models().iter().filter(|m| !sees_images(m)).map(|m| m.id).collect();
+    assert_eq!(blind, ["deepseek-v4-pro"]);
+}

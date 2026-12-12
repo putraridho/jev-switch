@@ -130,6 +130,16 @@ pub(super) fn by_id(id: &str) -> &'static ModelSpec {
     models().iter().find(|m| m.id == id).unwrap_or_else(|| panic!("unknown model `{id}`"))
 }
 
+/// Models whose provider drops attached images before the model sees them: DeepSeek V4 Pro
+/// replaces every image with the text `[Unsupported Image]` (DeepSeek's Anthropic API guide,
+/// read 2026-12-12), while DeepSeek Flash takes images. Every other model here reads images.
+const BLIND_TO_IMAGES: &[&str] = &["deepseek-v4-pro"];
+
+/// Whether this model sees the images attached to a turn.
+pub fn sees_images(spec: &ModelSpec) -> bool {
+    !BLIND_TO_IMAGES.contains(&spec.id)
+}
+
 /// Hard rules that no chain, override or fallback may break. Security work must
 /// never leave a vendor whose data handling the user has not vetted for it: no
 /// DeepSeek (third-party API, per-token key) and no Grok.

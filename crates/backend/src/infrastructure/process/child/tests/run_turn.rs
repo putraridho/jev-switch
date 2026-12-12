@@ -161,3 +161,16 @@ fn provider_ids_round_trip() {
     assert_eq!("  Codex ".parse::<ProviderId>(), Ok(ProviderId::Codex));
     assert!("openai".parse::<ProviderId>().is_err());
 }
+
+#[test]
+fn a_gone_working_folder_is_named_instead_of_blaming_the_cli() {
+    let missing = std::io::Error::from(std::io::ErrorKind::NotFound);
+    let gone = scratch_dir("gone-folder");
+    let said = spawn_failure("claude", Some(&gone), &missing);
+    assert_eq!(said.kind, ErrorKind::FolderGone);
+    assert!(said.message.contains("working folder") && said.message.contains("no longer exists") && !said.message.contains("is it installed"), "{}", said.message);
+    let here = spawn_failure("claude", Some(&std::env::temp_dir()), &missing);
+    assert_eq!(here.kind, ErrorKind::Other);
+    assert!(here.message.starts_with("failed to run `claude` (is it installed?)"), "{}", here.message);
+    assert!(spawn_failure("claude", None, &missing).message.contains("is it installed"));
+}

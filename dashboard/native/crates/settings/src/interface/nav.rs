@@ -178,7 +178,7 @@ impl SettingsScreen {
                 }
                 menu = menu.child(block);
             }
-            deferred(menu).with_priority(5)
+            deferred(waffle::motion::Arrive::arrive(menu, "settings-picker-enter", waffle::motion::Enter::Menu { from_above: true })).with_priority(5)
         });
         let search = div().flex_none().w(px(if l.width < 640.0 { 160.0 } else { 220.0 })).child(self.search_box(32.0, false, window, t, cx));
         div().relative().flex().items_center().gap(px(12.0)).pb(px(20.0)).child(trigger).child(div().flex_1()).child(search).children(menu)

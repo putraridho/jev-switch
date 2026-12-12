@@ -553,3 +553,35 @@ async fn a_multi_repo_session_gives_every_turn_its_other_repositories_and_skips_
     r.engine.set_session_dirs(vec![]);
     assert_eq!(r.turn("add the endpoint", new_task(TaskType::Feature)).await.provider, Some(Grok));
 }
+
+#[tokio::test]
+async fn a_turn_with_images_never_goes_to_a_model_that_cannot_see_them() {
+    let mut r = rig(&[Claude, DeepSeek]);
+    r.engine.runtime.unusable_models.insert((DeepSeek, "deepseek-flash".to_string()));
+    r.engine.set_pin(Pin::Provider(DeepSeek));
+    r.engine.attach_images(vec![PathBuf::from("shot.png")]);
+    let report = r.turn("what is wrong in this screenshot", want(TaskType::Feature)).await;
+    assert_eq!(report.status, TurnStatus::NoRoute, "{}", report.message);
+    assert!(r.started().is_empty(), "{:?}", r.started().iter().map(|s| &s.model).collect::<Vec<_>>());
+
+    let mut r = rig(&[Claude, DeepSeek]);
+    r.engine.runtime.unusable_models.insert((DeepSeek, "deepseek-flash".to_string()));
+    r.script(Claude, QUOTA);
+    r.engine.attach_images(vec![PathBuf::from("shot.png")]);
+    let report = r.turn("what is wrong in this screenshot", want(TaskType::Feature)).await;
+    assert!(r.started().iter().all(|s| s.model != "deepseek-v4-pro"), "{}", report.message);
+
+    let mut r = rig(&[DeepSeek]);
+    r.engine.set_pin(Pin::Model(DeepSeek, "deepseek-v4-pro".into()));
+    r.engine.attach_images(vec![PathBuf::from("shot.png")]);
+    let report = r.turn("what is wrong in this screenshot", want(TaskType::Feature)).await;
+    assert_eq!(report.status, TurnStatus::NoRoute, "{}", report.message);
+    assert!(report.message.contains("cannot see the attached images"), "{}", report.message);
+    assert!(r.started().is_empty());
+
+    let mut r = rig(&[DeepSeek]);
+    r.engine.set_pin(Pin::Model(DeepSeek, "deepseek-v4-pro".into()));
+    let report = r.turn("add a retry to the client", want(TaskType::Feature)).await;
+    assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
+    assert_eq!(r.started()[0].model, "deepseek-v4-pro");
+}

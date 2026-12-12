@@ -420,7 +420,7 @@ pub(super) fn prose(runs: &[(Run, &str)], color: Hsla) -> StyledText {
 
 /// The three-dot spinner.
 pub(super) fn spin(t: &Waffle) -> Div {
-    div().flex().items_center().gap(px(2.0)).children([1.0, 0.55, 0.25].map(|o| div().size(px(4.0)).rounded(px(2.0)).bg(t.ink).opacity(o)))
+    waffle::dots::pulsing(&[1.0, 0.55, 0.25], 4.0, 2.0, t.ink)
 }
 
 /// A row's status mark (the list writes "not checked" as a bold –).
@@ -926,7 +926,7 @@ impl SettingsScreen {
                 WsPage::Perms => self.perms_menu(key),
             };
             let close = self.workspace.this.clone();
-            deferred(
+            deferred(waffle::motion::Arrive::arrive(
                 div()
                     .id("ws-menu")
                     .absolute()
@@ -967,7 +967,7 @@ impl SettingsScreen {
                                 act(event, window, cx);
                             })
                             .child(label)
-                    })),
+                    })), "ws-menu-enter", waffle::motion::Enter::Menu { from_above: true })
             )
             .with_priority(6)
         });

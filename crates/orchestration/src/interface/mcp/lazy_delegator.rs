@@ -29,6 +29,7 @@ pub(super) struct Lazy {
     pub(super) dir: PathBuf,
     pub(super) planner: String,
     pub(super) avoid: std::collections::HashSet<(jev_shared::ProviderId, String)>,
+    pub(super) conversation: Option<String>,
     pub(super) cell: OnceCell<Arc<Delegator>>,
     pub(super) policy_for: PolicyFor,
 }
@@ -43,6 +44,7 @@ impl Lazy {
             .with_log(log::path_from_env("JEV_DELEGATE_LOG", "orchestration.jsonl"))
             .with_planner(self.planner.clone())
             .with_avoided(self.avoid.clone())
+            .with_session(self.conversation.clone())
             .with_auto_merge(auto_merge_on(jev_shared::infrastructure::env_file::lookup("JEV_AUTO_MERGE").as_deref()))
             .with_records(Arc::new(Store { dir: state.join("workers") }));
         delegator.recover().await;

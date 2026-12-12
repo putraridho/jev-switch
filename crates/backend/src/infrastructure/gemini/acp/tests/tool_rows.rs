@@ -9,7 +9,11 @@ fn a_command_still_running_when_the_turn_ends_is_reported() {
     acp.parse(&update(json!({"sessionUpdate":"tool_call","toolCallId":"d","name":"run_command","kind":"execute","rawInput":{"CommandLine":"ls"}})));
     acp.parse(&update(json!({"sessionUpdate":"tool_call_update","toolCallId":"d","status":"completed"})));
     let end = acp.parse(&json!({"id":5,"result":{"stopReason":"end_turn"}}));
-    assert!(matches!(&end[..], [Event::Hint(h), _] if h.contains("1 command was left running")), "{end:?}");
+    assert!(
+        matches!(&end[..], [Event::ToolResult { ok: true, text: still, .. }, Event::ToolResult { ok: true, text: done, .. }, Event::Hint(h), _]
+            if still.contains("still running") && done.is_empty() && h.contains("1 command was left running")),
+        "the running command's row gets a result first, then the one that finished behind it: {end:?}"
+    );
 }
 
 #[test]
@@ -58,15 +62,57 @@ fn an_edit_whose_diff_comes_first_is_named_by_the_diff() {
 }
 
 #[test]
-fn a_call_that_finishes_after_a_newer_one_started_reports_no_result_on_the_wrong_row() {
+fn results_of_calls_that_run_at_once_follow_the_order_of_their_rows() {
     let mut acp = Acp::default();
     setup(&mut acp, Mode::Auto, None);
-    acp.parse(&update(json!({"sessionUpdate":"tool_call","toolCallId":"a","name":"run_command","kind":"execute","rawInput":{"CommandLine":"cargo build"}})));
-    acp.parse(&update(json!({"sessionUpdate":"tool_call","toolCallId":"b","name":"view_file","rawInput":{"AbsolutePath":"/w/a.rs"}})));
-    let late = acp.parse(&update(json!({"sessionUpdate":"tool_call_update","toolCallId":"a","status":"failed"})));
-    assert!(late.is_empty(), "{late:?}");
-    let own = acp.parse(&update(json!({"sessionUpdate":"tool_call_update","toolCallId":"b","status":"completed"})));
-    assert_eq!(own, vec![Event::ToolResult { ok: true, text: String::new(), exit: None }]);
+    acp.parse(&update(json!({"sessionUpdate":"tool_call","toolCallId":"a","title":"Edit","kind":"edit","locations":[{"path":"/w/a.rs"}]})));
+    acp.parse(&update(json!({"sessionUpdate":"tool_call","toolCallId":"b","title":"Edit","kind":"edit","locations":[{"path":"/w/b.rs"}]})));
+    let early = acp.parse(&update(json!({"sessionUpdate":"tool_call_update","toolCallId":"b","status":"completed",
+        "content":[{"type":"diff","path":"/w/b.rs","oldText":"x","newText":"y"}]})));
+    assert!(early.is_empty(), "the newer call waits for the older one, whose row is first: {early:?}");
+    let both = acp.parse(&update(json!({"sessionUpdate":"tool_call_update","toolCallId":"a","status":"failed",
+        "content":[{"type":"content","content":{"type":"text","text":"old string not found"}}]})));
+    assert_eq!(
+        both,
+        vec![
+            Event::ToolResult { ok: false, text: "old string not found".into(), exit: None },
+            Event::Edit { path: "/w/b.rs".into(), removed: vec!["x".into()], added: vec!["y".into()] },
+            Event::ToolResult { ok: true, text: String::new(), exit: None },
+        ],
+        "each diff and result reaches its own row"
+    );
+}
+
+#[test]
+fn a_finished_call_reports_what_it_returned_and_its_exit_code() {
+    let mut acp = Acp::default();
+    setup(&mut acp, Mode::Auto, None);
+    acp.parse(&update(json!({"sessionUpdate":"tool_call","toolCallId":"c","name":"run_command","kind":"execute","rawInput":{"CommandLine":"cargo test"}})));
+    let done = acp.parse(&update(json!({"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed",
+        "content":[{"type":"content","content":{"type":"text","text":"test a ... FAILED"}},{"type":"content","content":{"type":"text","text":"1 failed"}}],
+        "rawOutput":{"exitCode":101}})));
+    assert_eq!(done, vec![Event::ToolResult { ok: true, text: "test a ... FAILED\n1 failed".into(), exit: Some(101) }]);
+    acp.parse(&update(json!({"sessionUpdate":"tool_call","toolCallId":"d","name":"grep_search","rawInput":{"Query":"fn main"}})));
+    let raw = acp.parse(&update(json!({"sessionUpdate":"tool_call_update","toolCallId":"d","status":"completed","rawOutput":{"output":"src/main.rs:1"}})));
+    assert_eq!(raw, vec![Event::ToolResult { ok: true, text: "src/main.rs:1".into(), exit: None }], "raw output when there is no content");
+}
+
+#[test]
+fn thinking_streamed_in_pieces_reaches_the_screen_as_one_block_before_what_follows() {
+    let mut acp = Acp::default();
+    setup(&mut acp, Mode::Auto, None);
+    for piece in ["Look at ", "the tests first."] {
+        let none = acp.parse(&update(json!({"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":piece}})));
+        assert!(none.is_empty(), "{none:?}");
+    }
+    let row = acp.parse(&update(json!({"sessionUpdate":"tool_call","toolCallId":"c","name":"run_command","rawInput":{"CommandLine":"ls"}})));
+    assert_eq!(row, vec![Event::Thinking("Look at the tests first.".into()), Event::Tool("Bash ls".into())]);
+    acp.parse(&update(json!({"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Done."}})));
+    let line = r#"{"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"All good."}}}}"#;
+    assert_eq!(acp.parse_line(line), vec![Event::Thinking("Done.".into()), Event::TextDelta("All good.".into())]);
+    acp.parse(&update(json!({"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"never answered"}})));
+    let end = acp.parse(&json!({"id":5,"result":{"stopReason":"end_turn"}}));
+    assert!(matches!(&end[..], [Event::Thinking(t), Event::ToolResult { .. }, Event::Finished(f)] if t == "never answered" && f.text == "All good."), "{end:?}");
 }
 
 #[test]

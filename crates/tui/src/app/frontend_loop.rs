@@ -149,9 +149,10 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
             repl.engine.runtime.absorb_late();
             repl.console.flush_notices();
             app.providers = provider_chips(repl);
+            app.conversation = repl.engine.conversation_key();
             if app.orchestrate && workers_read.is_none_or(|at| at.elapsed() >= WORKERS_IDLE_EVERY) {
                 workers_read = Some(Instant::now());
-                app.set_workers(worker_chips(state_dir.as_deref(), &project, app.team_since_ms()), Instant::now());
+                app.set_workers(worker_chips(state_dir.as_deref(), &project, app.conversation.as_deref(), app.team_since_ms()), Instant::now());
             }
             if app.mode != repl.engine.mode() {
                 app.mode = repl.adopt_mode(app.mode);
@@ -230,7 +231,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                 app.step_scroll();
                 if workers_read.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
                     workers_read = Some(Instant::now());
-                    app.set_workers(worker_chips(state_dir.as_deref(), &project, app.team_since_ms()), Instant::now());
+                    app.set_workers(worker_chips(state_dir.as_deref(), &project, app.conversation.as_deref(), app.team_since_ms()), Instant::now());
                     if let (Some(view), Some(state)) = (app.worker_view.as_mut(), state_dir.as_deref()) {
                         view.steps = jev_orchestration::infrastructure::worker_file::worker_steps(state, &view.id);
                     }

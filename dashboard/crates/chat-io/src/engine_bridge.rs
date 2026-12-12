@@ -11,6 +11,8 @@ use jev_engine as engine;
 
 /// The engine's Settings › Workspace surface (MCP, skills, permissions), for `workspace.rs`.
 pub use engine::workspace;
+/// What a rewind would do, why one was refused, and what one did.
+pub use engine::{RewindPreview, RewindRefused, RewindReport};
 use jev_usage_core::ipc::CommandError;
 use jev_usage_core::port::SourceId;
 use jev_usage_core::provider::ProviderKey;
@@ -324,21 +326,48 @@ pub fn resume_session(eng: &mut EngineHandle, path: &Path, moved: bool) -> Resul
 
 /// The open session's turns as transcript entries, numbered by `next_id`.
 pub fn transcript(eng: &EngineHandle, next_id: impl FnMut() -> u64) -> Vec<ChatMessage> {
+    turn_messages(engine::saved_turns(eng), next_id).0
+}
+
+/// Where a message you sent starts in the engine's log: the logged turn a rewind to just
+/// before it goes back to.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Logged {
+    /// The message's id.
+    pub message: u64,
+    /// Its first logged turn, from 0.
+    pub from: usize,
+}
+
+/// [`transcript`], and where each message you sent starts in the log.
+pub fn transcript_logged(eng: &EngineHandle, next_id: impl FnMut() -> u64) -> (Vec<ChatMessage>, Vec<Logged>) {
     turn_messages(engine::saved_turns(eng), next_id)
+}
+
+/// How many turns the engine's log holds: where the next turn starts.
+pub fn logged_turns(eng: &EngineHandle) -> usize {
+    eng.sessions.turns()
 }
 
 /// Saved turns as the messages they were shown as: each keeps the time it was sent, how long
 /// it took and its route line when the save has them, and a user message shows what was
 /// typed and attached, not the file list the model was given to read.
-fn turn_messages(turns: Vec<engine::SavedTurn>, mut next_id: impl FnMut() -> u64) -> Vec<ChatMessage> {
+/// Notes kept for the models (an undo) are not turns, and are left out.
+fn turn_messages(turns: Vec<engine::SavedTurn>, mut next_id: impl FnMut() -> u64) -> (Vec<ChatMessage>, Vec<Logged>) {
     let mut out = Vec::new();
-    for turn in turns {
+    let mut logged = Vec::new();
+    for (from, turn) in turns.into_iter().enumerate() {
+        if turn.note {
+            continue;
+        }
         let shown = turn.shown;
         let at_ms = (shown.asked_ms > 0).then_some(shown.asked_ms);
         let (typed, attachments) = crate::attachments::decompose(turn.prompt.trim());
         if !typed.is_empty() || !attachments.is_empty() {
+            let id = next_id();
+            logged.push(Logged { message: id, from });
             out.push(ChatMessage {
-                id: next_id(),
+                id,
                 role: ChatRole::User,
                 content: typed,
                 provider: None,
@@ -375,7 +404,7 @@ fn turn_messages(turns: Vec<engine::SavedTurn>, mut next_id: impl FnMut() -> u64
             took_ms: at_ms.map(|_| shown.took_ms),
         });
     }
-    out
+    (out, logged)
 }
 
 /// A saved turn's tool calls as they were shown: each with whether it worked, a line of what
@@ -1036,6 +1065,7 @@ mod tests {
             tools: Vec::new(),
             ok: true,
             shown,
+            note: false,
         }
     }
 
@@ -1046,12 +1076,12 @@ mod tests {
         let msgs = turn_messages(vec![saved("fix it", shown)], || {
             n += 1;
             n
-        });
+        }).0;
         assert_eq!(msgs[0].at_ms, Some(1_700_000_000_000));
         assert_eq!(msgs[1].at_ms, Some(1_700_000_000_000));
         assert_eq!(msgs[1].took_ms, Some(2_000));
         assert_eq!(msgs[1].route_reason.as_deref(), Some("Sonnet · code edit"));
-        let old = turn_messages(vec![saved("fix it", engine::TurnShown::default())], || 1);
+        let old = turn_messages(vec![saved("fix it", engine::TurnShown::default())], || 1).0;
         assert_eq!((old[0].at_ms, old[1].took_ms, old[1].route_reason.clone()), (None, None, None));
     }
 
@@ -1065,7 +1095,7 @@ mod tests {
         shown.call();
         shown.result(false, "The user denied this edit.");
         let turn = engine::SavedTurn { tools: vec!["Edit src/todos.js".into(), "Edit src/app.js".into(), "Read README.md".into()], ..saved("fix it", shown) };
-        let msgs = turn_messages(vec![turn], || 1);
+        let msgs = turn_messages(vec![turn], || 1).0;
         let answer = &msgs[1];
         assert_eq!(answer.thinking.as_deref(), Some("Reading the tests first."));
         let edit = answer.tool_calls[0].edit.as_ref().unwrap();
@@ -1077,9 +1107,21 @@ mod tests {
     #[test]
     fn a_reopened_message_shows_what_was_typed_not_the_files_the_model_was_given() {
         let prompt = "look at @app.js\n\nAttached files (read them at these paths):\n- /tmp/w/src/app.js";
-        let msgs = turn_messages(vec![saved(prompt, engine::TurnShown::default())], || 1);
+        let msgs = turn_messages(vec![saved(prompt, engine::TurnShown::default())], || 1).0;
         assert_eq!(msgs[0].content, "look at @app.js");
         assert_eq!(msgs[0].attachments.len(), 1);
         assert_eq!(msgs[0].attachments[0].path, "/tmp/w/src/app.js");
+    }
+
+    #[test]
+    fn an_undo_note_is_not_a_turn_and_each_message_knows_where_it_starts_in_the_log() {
+        let note = engine::SavedTurn { prompt: "/undo".into(), note: true, ..saved("/undo", engine::TurnShown::default()) };
+        let mut n = 0;
+        let (msgs, logged) = turn_messages(vec![saved("one", engine::TurnShown::default()), note, saved("two", engine::TurnShown::default())], || {
+            n += 1;
+            n
+        });
+        assert_eq!(msgs.iter().filter(|m| m.role == ChatRole::User).map(|m| m.content.as_str()).collect::<Vec<_>>(), ["one", "two"]);
+        assert_eq!(logged, [Logged { message: 1, from: 0 }, Logged { message: 3, from: 2 }]);
     }
 }

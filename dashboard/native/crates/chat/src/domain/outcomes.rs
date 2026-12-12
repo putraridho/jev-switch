@@ -401,6 +401,22 @@ pub fn at_limit(provider: ProviderKey, resets_at: Option<u64>, others: &[Provide
     }
 }
 
+/// The banner for a provider whose limits count its models apart, when some of them are full
+/// and the others still take turns: "Antigravity's Claude and GPT models are at their limit
+/// until 3:49 PM. Auto still sends turns to its Gemini models."
+pub fn models_at_limit(provider: ProviderKey, full: &str, open: &str, resets_at: Option<u64>, clock: &Clock<'_>) -> Banner {
+    let until = match resets_at {
+        Some(at) => format!(" until {}", Back::at(at, clock).bare()),
+        None => String::new(),
+    };
+    Banner {
+        mark: "■",
+        tone: Tone::Wait,
+        text: format!("{}'s {full} models are at their limit{until}. Auto still sends turns to its {open} models.", name(provider)),
+        action: Some(Action::new("Usage", Act::OpenUsage, Emphasis::Quiet)),
+    }
+}
+
 // ---------- Send error ----------
 
 /// Why a message couldn't be sent.
@@ -416,7 +432,13 @@ pub enum SendError {
     Refused,
     /// Too many messages are already waiting behind the running turn.
     Busy,
+    /// The session's folder was moved or deleted (its worktree removed outside the app), so no
+    /// provider could start in it.
+    FolderGone,
 }
+
+/// Why a message to a session whose folder is gone can't go, and what to do.
+pub const FOLDER_GONE: &str = "This session's folder was moved or deleted. Choose another folder with Change under Working in, and the conversation carries on there.";
 
 /// The alert above the box: "Couldn't send. An attachment changed or moved. Your message is
 /// still here."
@@ -427,12 +449,14 @@ pub fn send_error(error: SendError) -> Banner {
         SendError::NotSaved => "The session couldn't be saved on this computer.",
         SendError::Refused => "The agent refused the message or an attachment.",
         SendError::Busy => "Too many messages are waiting.",
+        SendError::FolderGone => FOLDER_GONE,
     };
     Banner {
         mark: "✗",
         tone: Tone::Fail,
         text: format!("Couldn't send. {why} Your message is still here."),
-        action: Some(Action::new("Retry", Act::Retry, Emphasis::Main)),
+        // Sending again would fail the same way until another folder is chosen.
+        action: (error != SendError::FolderGone).then(|| Action::new("Retry", Act::Retry, Emphasis::Main)),
     }
 }
 
@@ -710,6 +734,13 @@ mod tests {
             assert_eq!(banner.action.as_ref().map(|a| (a.label.as_str(), a.act)), Some(("Retry", Act::Retry)));
         }
         assert_eq!(send_error(SendError::Busy).text, "Couldn't send. Too many messages are waiting. Your message is still here.");
+    }
+
+    #[test]
+    fn a_gone_folder_says_how_to_go_on_and_offers_no_retry() {
+        let banner = send_error(SendError::FolderGone);
+        assert_eq!(banner.text, format!("Couldn't send. {FOLDER_GONE} Your message is still here."));
+        assert!(banner.text.contains("Change") && banner.action.is_none(), "sending again would fail the same way");
     }
 
     #[test]

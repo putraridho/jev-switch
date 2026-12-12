@@ -45,6 +45,30 @@ fn named_file(call: &Value) -> Option<&str> {
     located.or_else(diffed).filter(|p| !p.trim().is_empty())
 }
 
+/// What a finished call returned, and a command's exit code when the agent gives one: the
+/// text blocks of its ACP `content` (a diff is shown apart), else its `rawOutput` (a string, or
+/// the first text field an agent names its output by). Empty when it returned nothing.
+pub(super) fn tool_row_output(call: &Value) -> (String, Option<i32>) {
+    let blocks: Vec<&str> = call["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["type"] == "content" && c["content"]["type"] == "text")
+        .filter_map(|c| c["content"]["text"].as_str())
+        .collect();
+    let raw = &call["rawOutput"];
+    let text = if blocks.is_empty() {
+        raw.as_str()
+            .or_else(|| ["output", "stdout", "result", "content", "error", "message"].iter().find_map(|k| raw[*k].as_str()))
+            .unwrap_or_default()
+            .to_string()
+    } else {
+        blocks.join("\n")
+    };
+    let exit = ["exitCode", "exit_code"].iter().find_map(|k| raw[*k].as_i64()).and_then(|c| i32::try_from(c).ok());
+    (text, exit)
+}
+
 /// The first diff in a call's content as (path, removed lines, added lines): ACP's
 /// `{"type":"diff","path","oldText","newText"}`, with the lines both sides share left out.
 pub(super) fn tool_row_diff(call: &Value) -> Option<(String, Vec<String>, Vec<String>)> {

@@ -678,16 +678,17 @@ fn the_side_panel_names_each_workers_part_and_the_worker_view_switches_with_arro
     let workers = path_in(&w.jev_state(), "workers");
     std::fs::create_dir_all(&workers)?;
     let owner = serde_json::json!({"pid": std::process::id(), "start": null});
+    let conversation = w.seed_conversation()?;
     let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| Fail(e.to_string()))?.as_millis() as u64;
     for (wid, part, running, age) in [("w9-1", "tests", true, 30_000u64), ("w9-2", "docs", false, 20_000)] {
         let record = serde_json::json!({
             "worker_id": wid, "path": w.repo, "repo": w.repo, "provider": "codex", "model": "gpt-x", "created_ms": now_ms - age,
-            "running": running, "owner": owner, "part": {"title": part, "attempt": 1, "took_over": null}
+            "running": running, "owner": owner, "conversation": conversation, "part": {"title": part, "attempt": 1, "took_over": null}
         });
         std::fs::write(path_in(&workers, &format!("{wid}.json")), record.to_string())?;
     }
     std::fs::write(path_in(&workers, "w9-1.activity"), "2\nBash cargo test importer")?;
-    let mut p = full_screen(w, "team-parts", 140, 34)?;
+    let mut p = Pty::start(w, &["-c", &w.repo], "team-parts", Some(w.env(FULL)), 140, 34)?;
     p.expect("ask anything", 15, "the input")?;
     p.expect("tests", 10, "the running worker's part in the panel")?;
     p.expect("done", 10, "the finished worker's state in the panel")?;

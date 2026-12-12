@@ -1,11 +1,11 @@
-//! Streamed `session/update` messages: answer text, tool rows and usage.
+//! Streamed `session/update` messages: answer text, thinking, tool rows and usage.
 
 use std::borrow::Cow;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::tool_row::{tool_row_diff, tool_row_summary};
+use super::tool_row::{tool_row_diff, tool_row_output, tool_row_summary};
 use super::Acp;
 use crate::infrastructure::json_object::Object;
 use crate::Event;
@@ -23,6 +23,13 @@ impl Acp {
         Some(if self.in_session(Some(params.session_id)) { self.answer_chunk(&content.text) } else { vec![] })
     }
 
+    /// The thinking gathered since the last other event, as one [`Event::Thinking`]: an agent
+    /// streams it in small pieces, and the screen shows each event as its own block.
+    pub(super) fn thought_so_far(&mut self) -> Option<Event> {
+        let thought = std::mem::take(&mut self.thought);
+        (!thought.trim().is_empty()).then_some(Event::Thinking(thought))
+    }
+
     fn in_session(&self, session: Option<&str>) -> bool {
         self.active && session == self.session.as_deref()
     }
@@ -32,7 +39,9 @@ impl Acp {
         if text.is_empty() {
             return vec![];
         }
-        vec![Event::TextDelta(text.to_string())]
+        let mut events: Vec<Event> = self.thought_so_far().into_iter().collect();
+        events.push(Event::TextDelta(text.to_string()));
+        events
     }
 
     pub(super) fn update(&mut self, params: &Value) -> Vec<Event> {
@@ -44,6 +53,9 @@ impl Acp {
             Some("agent_message_chunk") if update["content"]["type"] == "text" => {
                 return self.answer_chunk(update["content"]["text"].as_str().unwrap_or(""));
             }
+            Some("agent_thought_chunk") if update["content"]["type"] == "text" => {
+                self.thought.push_str(update["content"]["text"].as_str().unwrap_or(""));
+            }
             Some("tool_call" | "tool_call_update") => {
                 let Some(id) = update["toolCallId"].as_str() else { return vec![] };
                 let call = self.calls.entry(id.into()).or_insert_with(|| json!({}));
@@ -52,22 +64,17 @@ impl Acp {
                         call[k] = v.clone();
                     }
                 }
-                let status = call["status"].as_str();
-                let ended = matches!(status, Some("completed" | "failed"));
-                let mut events = Vec::new();
+                let ended = matches!(call["status"].as_str(), Some("completed" | "failed"));
+                let mut events: Vec<Event> = self.thought_so_far().into_iter().collect();
                 if !self.announced.contains(id) {
+                    let call = &self.calls[id];
                     let name = call["name"].as_str().or(call["title"].as_str()).unwrap_or("tool").to_string();
-                    let Some(summary) = tool_row_summary(call).or_else(|| ended.then_some(name)) else { return vec![] };
+                    let Some(summary) = tool_row_summary(call).or_else(|| ended.then_some(name)) else { return events };
                     self.announced.insert(id.into());
-                    self.last_announced = Some(id.into());
+                    self.awaiting.push_back(id.into());
                     events.push(Event::Tool(summary));
                 }
-                if ended && self.last_announced.as_deref() == Some(id) && self.reported.insert(id.into()) {
-                    if let Some((path, removed, added)) = tool_row_diff(call) {
-                        events.push(Event::Edit { path, removed, added });
-                    }
-                    events.push(Event::ToolResult { ok: status == Some("completed"), text: String::new(), exit: None });
-                }
+                events.extend(self.results_in_order(false));
                 return events;
             }
             Some("usage_update") => {
@@ -82,7 +89,37 @@ impl Acp {
         }
         vec![]
     }
+
+    /// The results (and diffs) of the calls that have ended, in the order their rows were
+    /// sent: the screen gives each result to the oldest row still waiting for one, so a call
+    /// that finishes before an older one waits for it. At the turn's end (`turn_over`) a call
+    /// still running gets a result that says so, so no row is left waiting.
+    pub(super) fn results_in_order(&mut self, turn_over: bool) -> Vec<Event> {
+        let mut events = Vec::new();
+        while let Some(id) = self.awaiting.front() {
+            let call = &self.calls[id];
+            let status = call["status"].as_str();
+            if !matches!(status, Some("completed" | "failed")) {
+                if !turn_over {
+                    break;
+                }
+                events.push(Event::ToolResult { ok: true, text: STILL_RUNNING.into(), exit: None });
+                self.awaiting.pop_front();
+                continue;
+            }
+            if let Some((path, removed, added)) = tool_row_diff(call) {
+                events.push(Event::Edit { path, removed, added });
+            }
+            let (text, exit) = tool_row_output(call);
+            events.push(Event::ToolResult { ok: status == Some("completed"), text, exit });
+            self.awaiting.pop_front();
+        }
+        events
+    }
 }
+
+/// The result of a call the agent never finished before its turn ended.
+const STILL_RUNNING: &str = "still running when the turn ended";
 
 /// A `session/update` line carrying answer text, as far as [`Acp::answer_chunk_line`] reads it.
 /// Any other shape (a missing field, another type, a duplicate key, an array) fails to deserialize

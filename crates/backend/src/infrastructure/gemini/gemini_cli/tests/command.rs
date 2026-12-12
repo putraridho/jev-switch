@@ -32,6 +32,12 @@ use super::*;
     }
 
     #[test]
+    fn only_antigravity_can_have_the_delegate_tool_attached() {
+        assert!(agy().supports_mcp(), "an Antigravity planner mounts the delegate tool over ACP");
+        assert!(!gemini().supports_mcp(), "Gemini CLI's headless mode has no way to be given it");
+    }
+
+    #[test]
     fn a_huge_prompt_never_becomes_an_oversized_argument() {
         let prompt = "q".repeat(500_000);
         let request = TurnRequest { prompt: prompt.clone(), ..req(Some("cid")) };

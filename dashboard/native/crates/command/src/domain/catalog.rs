@@ -69,6 +69,9 @@ pub struct Def {
     pub mac: Option<&'static [&'static str]>,
     /// Single keys (J beside ↓): the switch in Settings › Keyboard turns them off.
     pub singles: &'static [&'static str],
+    /// Whether its screen reads the keys itself as they are pressed (the composer's Tab), so
+    /// there is no GPUI action to bind them to.
+    pub read: bool,
 }
 
 impl Def {
@@ -222,6 +225,11 @@ pub const CHAT_QUESTION: &str = "ChatQuestion";
 pub const MERGE_SHEET: &str = "MergeSheet";
 /// The rewind bar that stands in for the message box while you decide.
 pub const REWIND_BAR: &str = "RewindBar";
+/// A command whose screen reads its keys itself ([`Def::read`]).
+const fn read(def: Def) -> Def {
+    Def { read: true, ..def }
+}
+
 /// The contexts in which a plain key is a letter being typed, not a shortcut.
 pub const TYPING: [&str; 3] = ["WaffleField", "WaffleArea", "ReplyBox"];
 
@@ -233,7 +241,7 @@ const fn def(
     keys: &'static [&'static str],
     singles: &'static [&'static str],
 ) -> Def {
-    Def { action, title, group, context, keys, mac: None, singles }
+    Def { action, title, group, context, keys, mac: None, singles, read: false }
 }
 
 const E: Group = Group::Everywhere;
@@ -277,9 +285,11 @@ pub const CATALOG: &[Def] = &[
     def("agents::SelectPrevious", "Previous in the list", L, Some(AGENTS), &["up"], &["k"]),
     def("agents::SelectFirst", "First in the list", L, Some(AGENTS), &["home"], &["g"]),
     def("agents::SelectLast", "Last in the list", L, Some(AGENTS), &["end"], &["shift-g"]),
-    def("agents::Confirm", "Open", L, Some(AGENTS), &["enter"], &["l"]),
+    def("agents::Confirm", "Open", L, Some(AGENTS), &["enter"], &[]),
+    // The arrows sit with the single keys so they never fire while a reply is typed.
+    def("agents::Peek", "Open in the peek", L, Some(AGENTS), &[], &["right", "l"]),
     def(id::OPEN_AS_MAIN, "Open as main", L, Some(AGENTS), &["secondary-enter"], &[]),
-    def(id::CLOSE_PEEK, "Close the peek", L, Some(AGENTS), &["escape"], &["h"]),
+    def(id::CLOSE_PEEK, "Close the peek", L, Some(AGENTS), &["escape"], &["left", "h"]),
     def(id::ALLOW, "Allow once", A, Some(APPROVAL_CARD), &[], &["1"]),
     def(id::ALLOW_ALWAYS, "Always allow this command", A, Some(APPROVAL_CARD), &[], &["2"]),
     def(id::DENY, "Deny", A, Some(APPROVAL_CARD), &["escape"], &["3"]),
@@ -293,10 +303,10 @@ pub const CATALOG: &[Def] = &[
     def("chat_composer::Dictate", "Dictate: start or stop (hold to talk)", C, Some("Chat"), &["secondary-shift-space"], &[]),
     def("chat_composer::StopTurn", "Stop the turn when no text is selected", C, Some("Chat"), &["ctrl-c"], &[]),
     def("chat_composer::EditLast", "Edit your last message (empty box)", C, Some("Chat"), &["up"], &[]),
-    def(id::CHAT_COMPLETE, "Complete the command or mention (menu open)", C, Some("Chat"), &["tab"], &[]),
-    def(id::CHAT_CYCLE_MODE, "Switch to the next mode (Ask, Edit, Plan, Auto)", C, Some("Chat"), &["shift-tab"], &[]),
-    def(id::CHAT_INSERT_FOLDER, "Insert the whole folder, not one file (@ menu)", C, Some(CHAT_MENU), &["secondary-enter"], &[]),
-    def(id::CHAT_COMPACT, "Compact the conversation (context card)", C, Some(CHAT_CONTEXT), &["secondary-enter"], &[]),
+    read(def(id::CHAT_COMPLETE, "Complete the command or mention (menu open)", C, Some("Chat"), &["tab"], &[])),
+    read(def(id::CHAT_CYCLE_MODE, "Switch to the next mode (Ask, Edit, Plan, Auto)", C, Some("Chat"), &["shift-tab"], &[])),
+    read(def(id::CHAT_INSERT_FOLDER, "Insert the whole folder, not one file (@ menu)", C, Some(CHAT_MENU), &["secondary-enter"], &[])),
+    read(def(id::CHAT_COMPACT, "Compact the conversation (context card)", C, Some(CHAT_CONTEXT), &["secondary-enter"], &[])),
     def("chat_preview::Open", "Open the preview on a focused chip or picture", V, Some(CHAT_MEDIA), &["space", "enter"], &[]),
     def("chat_preview::Close", "Close the preview", V, Some(CHAT_PREVIEW), &["escape"], &[]),
     def("chat_preview::Previous", "Previous in the set", V, Some(CHAT_PREVIEW), &["left"], &[]),
@@ -318,6 +328,8 @@ pub const CATALOG: &[Def] = &[
     def("changes::PreviousFile", "Changes: previous file", S, Some(CHANGES_SHEET), &["up"], &["k"]),
     def("changes::MarkViewed", "Changes: mark the file viewed", S, Some(CHANGES_SHEET), &[], &["v"]),
     def("changes::NextUnviewed", "Changes: next file not viewed", S, Some(CHANGES_SHEET), &[], &["n"]),
+    def("chat_transcript::PreviousTurn", "Transcript: previous turn", S, Some("Chat"), &[], &["["]),
+    def("chat_transcript::NextTurn", "Transcript: next turn", S, Some("Chat"), &[], &["]"]),
     def("changes::PreviousCommit", "Changes: previous commit", S, Some(CHANGES_SHEET), &[], &["["]),
     def("changes::NextCommit", "Changes: next commit", S, Some(CHANGES_SHEET), &[], &["]"]),
     def("changes::CycleScope", "Changes: switch scope", S, Some(CHANGES_SHEET), &[], &["s"]),

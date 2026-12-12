@@ -149,11 +149,16 @@ pub fn tray(model: &TrayModel, on_remove: OnRemove, t: &Waffle) -> Option<Div> {
     let compact = model.compact;
     let tray = div().flex().flex_wrap();
     Some(if compact {
-        tray.gap(px(8.0)).pt(px(8.0)).px(px(8.0)).children(model.chips.iter().map(|c| chip(c, ChipSize::TRAY, true, Some(on_remove.clone()), t)))
+        tray.gap(px(8.0)).pt(px(8.0)).px(px(8.0)).children(model.chips.iter().map(|c| arriving(c, chip(c, ChipSize::TRAY, true, Some(on_remove.clone()), t))))
     } else {
         // ChatAttach: chips 10 apart, padded 14 16 2, their badges reaching past the edge.
-        tray.items_start().gap(px(10.0)).pt(px(14.0)).px(px(16.0)).pb(px(2.0)).children(model.chips.iter().map(|c| chip(c, ChipSize::WIDE, false, Some(on_remove.clone()), t)))
+        tray.items_start().gap(px(10.0)).pt(px(14.0)).px(px(16.0)).pb(px(2.0)).children(model.chips.iter().map(|c| arriving(c, chip(c, ChipSize::WIDE, false, Some(on_remove.clone()), t))))
     })
+}
+
+/// A chip landing in the tray: it rises in once, when it first shows (ChatAttach `ca-in`).
+fn arriving(model: &ChipModel, chip: Stateful<Div>) -> gpui::AnimationElement<Stateful<Div>> {
+    waffle::motion::Arrive::arrive(chip, SharedString::from(format!("chip-enter-{}", model.id.0)), waffle::motion::Enter::Row)
 }
 
 /// One attachment: the picture or type tag, the name over the meta line, and × when it can
@@ -414,7 +419,7 @@ pub fn attach_menu(model: &MenuModel, on_choose: OnChoose, t: &Waffle) -> Div {
 /// Puts `panel` above its parent's top-left corner, 8 px clear of it, over everything else:
 /// put it in a relative box at the composer's top-left.
 pub fn menu_above(panel: Div) -> impl IntoElement {
-    deferred(anchored().position_mode(AnchoredPositionMode::Local).anchor(Anchor::BottomLeft).position(point(px(0.0), px(-8.0))).child(panel)).with_priority(1)
+    deferred(anchored().position_mode(AnchoredPositionMode::Local).anchor(Anchor::BottomLeft).position(point(px(0.0), px(-8.0))).child(waffle::motion::Arrive::arrive(panel, "attach-menu-enter", waffle::motion::Enter::Menu { from_above: false }))).with_priority(1)
 }
 
 /// The drop target over the composer while files are dragged over the window: paper, the

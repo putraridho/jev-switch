@@ -1,9 +1,10 @@
 //! The Usage page's parts of the window header: the warning-mark legend after the brand, and
 //! the freshness line and the refresh button before the nav.
 
-use gpui::{div, prelude::*, Div, FontWeight};
+use gpui::{div, prelude::*, AnyElement, Div, FontWeight};
 use waffle::px;
-use waffle::button::icon_button;
+use waffle::button::{disabled_icon_button, icon_button};
+use waffle::tooltip::Tipped as _;
 use waffle::icon::Icon;
 use waffle::Waffle;
 
@@ -57,7 +58,11 @@ pub fn freshness(freshness: &Freshness, t: &Waffle) -> Div {
     }
 }
 
-/// The refresh button; `on_refresh` runs on a click.
-pub fn refresh(on_refresh: impl Fn() + 'static, t: &Waffle) -> impl IntoElement {
-    icon_button("refresh", Icon::Refresh, t).on_click(move |_, _, _| on_refresh())
+/// The refresh button; `on_refresh` runs on a click. Its tip names it and its key, R; while a
+/// refresh runs it can't be pressed.
+pub fn refresh(on_refresh: impl Fn() + 'static, running: bool, t: &Waffle) -> AnyElement {
+    if running {
+        return disabled_icon_button("refresh", Icon::Refresh, t).into_any_element();
+    }
+    icon_button("refresh", Icon::Refresh, t).tip("Refresh  R").on_click(move |_, _, _| on_refresh()).into_any_element()
 }

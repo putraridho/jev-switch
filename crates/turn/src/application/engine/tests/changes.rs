@@ -1,6 +1,7 @@
-//! What a turn changed in the working tree, and `/diff` and `/undo` of it.
+//! What a turn changed in the working tree, and `/diff`, `/undo`, redo, rewind and fork of it.
 
 use super::*;
+use crate::application::rewind::RewindRefused;
 
 /// A fake turn that edits a.txt, adds new.txt, deletes b.txt and writes an ignored file.
 const EDITS: &str = "echo three >> a.txt; echo fresh > new.txt; rm b.txt; echo noise > debug.log; printf 'FIN:edited\\n'";
@@ -121,4 +122,107 @@ async fn a_cancelled_turn_still_reports_the_files_it_got_to_and_they_can_be_undo
     assert_eq!(files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["half.txt"]);
     r.engine.undo_last().unwrap();
     assert!(!repo.0.join("half.txt").exists());
+}
+
+#[tokio::test]
+async fn an_undo_can_be_taken_back_and_its_note_goes() {
+    let repo = Repo::new("redo", true);
+    let mut r = tracked(&repo, &[Claude]);
+    r.script(Claude, EDITS);
+    r.turn("edit things", want(TaskType::Feature)).await;
+    assert!(!r.engine.can_redo());
+    r.engine.undo_last().unwrap();
+    assert!(r.engine.can_redo());
+    assert_eq!(r.engine.sessions.turns(), 2, "the undo left its note");
+
+    r.engine.redo_last().unwrap();
+    assert_eq!(repo.read("a.txt"), "one\ntwo\nthree\n");
+    assert_eq!(repo.read("new.txt"), "fresh\n");
+    assert!(!repo.0.join("b.txt").exists());
+    assert_eq!(r.engine.sessions.turns(), 1, "the note went with the undo");
+    assert!(!r.engine.can_redo());
+    r.engine.undo_last().unwrap();
+    assert!(!repo.0.join("new.txt").exists(), "the turn can be undone again after a redo");
+}
+
+#[tokio::test]
+async fn a_rewind_takes_turns_and_their_files_back_and_a_restore_returns_them() {
+    let repo = Repo::new("rewind", true);
+    let mut r = tracked(&repo, &[Claude]);
+    r.script(Claude, "echo three >> a.txt; printf 'FIN:one\\n'");
+    r.turn("first", want(TaskType::Feature)).await;
+    r.script(Claude, "echo fresh > new.txt; printf 'FIN:two\\n'");
+    r.turn("second", want(TaskType::Feature)).await;
+
+    let preview = r.engine.rewind_preview(0).unwrap();
+    assert_eq!((preview.turns, preview.files.clone()), (2, vec!["a.txt".to_owned(), "new.txt".to_owned()]));
+    assert_eq!(r.engine.rewind_preview(3), Err(RewindRefused::NoSuchTurn));
+
+    let done = r.engine.rewind(1).unwrap();
+    assert_eq!((done.turns, done.restorable), (1, true));
+    assert!(!repo.0.join("new.txt").exists());
+    assert_eq!(repo.read("a.txt"), "one\ntwo\nthree\n", "the first turn's edit stays");
+    assert_eq!(r.engine.sessions.turns(), 1);
+    assert_eq!(r.engine.sessions.missed_turns(Claude), 1, "every provider starts again from what is left");
+
+    r.engine.restore_rewound().unwrap();
+    assert_eq!(repo.read("new.txt"), "fresh\n");
+    assert_eq!(r.engine.sessions.turns(), 2);
+    assert!(!r.engine.can_restore());
+
+    r.engine.rewind(0).unwrap();
+    assert_eq!(repo.read("a.txt"), "one\ntwo\n");
+    assert_eq!(r.engine.sessions.turns(), 0);
+    std::fs::write(repo.0.join("a.txt"), "mine\n").unwrap();
+    assert!(matches!(r.engine.restore_rewound(), Err(RewindRefused::Files(_))), "an edit since is never overwritten");
+    assert_eq!(repo.read("a.txt"), "mine\n");
+    assert!(r.engine.can_restore(), "it can be tried again");
+}
+
+#[tokio::test]
+async fn a_rewind_refuses_as_a_whole_when_one_file_was_edited_since() {
+    let repo = Repo::new("rewind-refused", true);
+    let mut r = tracked(&repo, &[Claude]);
+    r.script(Claude, "echo three >> a.txt; printf 'FIN:one\\n'");
+    r.turn("first", want(TaskType::Feature)).await;
+    r.script(Claude, "echo fresh > new.txt; printf 'FIN:two\\n'");
+    r.turn("second", want(TaskType::Feature)).await;
+    std::fs::write(repo.0.join("a.txt"), "mine\n").unwrap();
+
+    assert!(matches!(r.engine.rewind(0), Err(RewindRefused::Files(_))));
+    assert_eq!(repo.read("new.txt"), "fresh\n", "the newer turn's file was put back");
+    assert_eq!(r.engine.sessions.turns(), 2);
+    r.engine.undo_last().unwrap();
+    assert!(!repo.0.join("new.txt").exists(), "its checkpoint is still there");
+}
+
+#[tokio::test]
+async fn a_fork_starts_a_new_conversation_and_leaves_the_files() {
+    let repo = Repo::new("fork", true);
+    let mut r = tracked(&repo, &[Claude]);
+    r.script(Claude, "echo three >> a.txt; printf 'FIN:one\\n'");
+    r.turn("first", want(TaskType::Feature)).await;
+    r.turn("second", want(TaskType::Feature)).await;
+    let files = repo.read("a.txt");
+    r.engine.fork(Some(1), Some("work (fork)")).unwrap();
+    assert_eq!((r.engine.sessions.turns(), r.engine.sessions.name()), (1, Some("work (fork)")));
+    assert_eq!(r.engine.sessions.missed_turns(Claude), 1);
+    assert_eq!(repo.read("a.txt"), files);
+    assert_eq!(r.engine.rewind_preview(0), Err(RewindRefused::Unknown), "the fork knows no checkpoints from before");
+}
+
+#[tokio::test]
+async fn the_turns_a_rewind_took_can_go_on_in_a_fork() {
+    let repo = Repo::new("fork-rewound", true);
+    let mut r = tracked(&repo, &[Claude]);
+    r.script(Claude, "echo three >> a.txt; printf 'FIN:one\\n'");
+    r.turn("first", want(TaskType::Feature)).await;
+    r.turn("second", want(TaskType::Feature)).await;
+    assert_eq!(r.engine.fork_rewound(None), Err(RewindRefused::Nothing));
+    r.engine.rewind(1).unwrap();
+    let files = repo.read("a.txt");
+    r.engine.fork_rewound(Some("work (fork)")).unwrap();
+    assert_eq!((r.engine.sessions.turns(), r.engine.sessions.name()), (2, Some("work (fork)")));
+    assert_eq!(repo.read("a.txt"), files, "the files stay rewound");
+    assert!(!r.engine.can_restore());
 }

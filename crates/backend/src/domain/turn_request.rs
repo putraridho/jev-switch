@@ -23,7 +23,8 @@ pub struct TurnRequest {
 }
 
 /// The prompt with the attached images listed by path, for CLIs that take no image input
-/// but open files themselves (Gemini, Antigravity, Grok).
+/// but open files themselves: Gemini CLI, and an ACP agent (Antigravity, Grok, DeepSeek
+/// Harness) that does not advertise image prompts.
 pub fn prompt_with_images(req: &TurnRequest) -> String {
     if req.images.is_empty() {
         return req.prompt.clone();

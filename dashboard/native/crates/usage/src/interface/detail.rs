@@ -17,7 +17,7 @@ use waffle::{Mode, Waffle};
 
 use super::chart::chart;
 use super::meter::{self, MeterLook};
-use super::parts::{banner, balance_block, copy_button, muted_line, plan_tag};
+use super::parts::{banner, balance_block, copying_button, muted_line, plan_tag};
 use crate::application::ports::{UsageActions, UsageHistory};
 use crate::domain::copy::{self, Clock, HistoryAsk};
 use crate::domain::history::{self, Ask, RANGES};
@@ -226,7 +226,7 @@ impl History {
                             .gap(px(8.0))
                             .mt(px(4.0))
                             .child(small_button("history-retry", "Retry", Look::Outline, t).on_click(cx.listener(|this, _, _, cx| this.load(cx))))
-                            .child(copy_button(small_button("history-copy", "Copy details", Look::Text, t), words.details)),
+                            .child(copying_button("history-copy", "Copy details", None, Look::Text, words.details, t).h(px(28.0)).px(px(12.0))),
                     )
                     .into_any_element()
             }

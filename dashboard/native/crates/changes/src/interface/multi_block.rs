@@ -168,7 +168,7 @@ fn multi_menu(view: &MultiView, at: usize, files: &str, act: &OnAct, t: &Waffle)
                 .on_click(press(act, Act::Menu(item))),
         );
     }
-    deferred(list).with_priority(2).into_any_element()
+    deferred(waffle::motion::Arrive::arrive(list, "repos-menu-enter", waffle::motion::Enter::Menu { from_above: true })).with_priority(2).into_any_element()
 }
 
 /// The repository list a new session edits before its first send: the first is where turns

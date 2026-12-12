@@ -12,7 +12,7 @@
 
 use jev_usage_core::meter::{LimitStatus, Meter, Meters, WindowReading};
 use jev_usage_core::parse::antigravity::parse_usage;
-use jev_usage_core::text::window_name;
+use jev_usage_core::text::{window_models, window_name};
 use jev_usage_core::time::UnixSeconds;
 use jev_usage_core::usage::Unavailable;
 use proptest::prelude::*;
@@ -149,6 +149,25 @@ fn a_distant_reset_is_dropped_by_the_plausibility_guard() {
         .unwrap()
         .without_implausible_resets(jev_usage_core::time::UnixMillis(NOW.0 * 1000));
     assert_eq!(windows(&meters)[0].2, None);
+}
+
+#[test]
+fn each_antigravity_window_names_the_models_it_counts() {
+    let output = answer(&[
+        ("gemini-5h", "0.5", "2026-11-26T07:05:23Z"),
+        ("3p-weekly", "0.0", "2026-11-29T07:05:23Z"),
+    ]);
+    let models: Vec<_> = parse_usage(&output, NOW)
+        .unwrap()
+        .as_slice()
+        .iter()
+        .filter_map(|m| match m {
+            Meter::Window(WindowReading { kind, .. }) => Some(window_models(kind)),
+            Meter::Balance(_) => None,
+        })
+        .collect();
+    assert_eq!(models, [Some("Gemini"), Some("Claude and GPT")]);
+    assert_eq!(window_models(&jev_usage_core::meter::WindowKind::FiveHour), None);
 }
 
 proptest! {

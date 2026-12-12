@@ -114,6 +114,8 @@ pub struct Delegator {
     liveness: Arc<dyn Liveness>,
     /// This server, stamped on every record it writes.
     owner: Owner,
+    /// The conversation this server plans for, stamped on every record it writes.
+    conversation: Option<String>,
     counter: AtomicU64,
     /// Makes worker ids unique across servers that share a state directory.
     run_tag: String,
@@ -165,6 +167,7 @@ impl Delegator {
             records: None,
             gate: Arc::new(tokio::sync::Mutex::new(())),
             owner: liveness.me(),
+            conversation: None,
             liveness,
             counter: AtomicU64::new(1),
             run_tag: run_tag(std::process::id(), nanos, INSTANCES.fetch_add(1, Ordering::SeqCst)),
@@ -230,6 +233,13 @@ impl Delegator {
         self
     }
 
+    /// The conversation this server plans for: its workers carry it, and only its own
+    /// workers are adopted at startup.
+    pub fn with_session(mut self, conversation: Option<String>) -> Self {
+        self.conversation = conversation;
+        self
+    }
+
     /// Keep the worker registry in these records (the composition root passes the
     /// `<state_dir>/workers` store), so a restarted server still knows its unmerged
     /// workers. Call [`Delegator::recover`] after.
@@ -270,7 +280,7 @@ impl Delegator {
         let Some(records) = self.records.clone() else { return };
         let _turn = self.gate.lock().await;
         let id = id.to_string();
-        let snapshot = lock(&self.live).get(&id).map(|w| Saved::of(&id, w, &self.owner));
+        let snapshot = lock(&self.live).get(&id).map(|w| Saved::of(&id, w, &self.owner, self.conversation.as_deref()));
         let _ = Self::off_thread(move || match snapshot {
             Some(Some(saved)) => records.save(&saved),
             Some(None) => {}

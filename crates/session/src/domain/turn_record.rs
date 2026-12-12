@@ -104,6 +104,14 @@ pub const UNDO_NOTE: &str = "(the user undid the changes of the previous turn)";
 /// What a turn that the user cancelled says in the next catch-up.
 pub const INTERRUPTED_NOTE: &str = "(interrupted by the user before it finished; files may be partly changed)";
 
+impl TurnRecord {
+    /// A note the conversation keeps for the models (an undo, a rollback from outside), not
+    /// something the person asked.
+    pub fn is_note(&self) -> bool {
+        self.reply == UNDO_NOTE || self.reply.starts_with(ROLLBACK_NOTE)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

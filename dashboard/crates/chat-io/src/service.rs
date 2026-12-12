@@ -4,7 +4,7 @@ use crate::attachments::{self, MAX_PER_MESSAGE};
 use crate::engine_bridge::{
     archived_history, build_engine, catalog_models, history_entry, history_page, mark_session,
     name_session, provider_statuses, resolve_elicitation, resolve_permission, resume_session,
-    run_turn, session_path, transcript, CancelToken, ChatSink, DesktopChatUi, ElicitationMap,
+    logged_turns, run_turn, session_path, transcript_logged, CancelToken, ChatSink, DesktopChatUi, ElicitationMap,
     EngineHandle, PermissionMap, TOOL_EDIT, TOOL_RESULT,
 };
 use crate::settings::{ChoicesStore, PendingSettings};
@@ -20,6 +20,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use tokio::sync::{broadcast, mpsc, Mutex as AsyncMutex, OwnedMutexGuard};
+
+mod rewind;
+pub use crate::engine_bridge::{RewindPreview, RewindRefused, RewindReport};
+pub use rewind::{RewindFailed, RewindFlags};
 
 /// The most sessions one history page carries.
 pub const HISTORY_PAGE_MAX: usize = 200;
@@ -125,6 +129,9 @@ struct OpenChat {
     session_gen: AtomicU64,
     /// Set once a title has been asked for in this session.
     title_asked: AtomicBool,
+    /// Where each message you sent starts in the engine's log, and what can be taken back.
+    /// Locked after `state` when both are held.
+    rewind: Mutex<rewind::Rewinding>,
 }
 
 impl OpenChat {
@@ -237,6 +244,7 @@ fn open_chat(
         sink,
         session_gen: AtomicU64::new(0),
         title_asked: AtomicBool::new(false),
+        rewind: Mutex::default(),
     }
 }
 
@@ -697,6 +705,11 @@ impl ChatServiceHandle {
         let chat = self.front_chat();
         {
             let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
+            // Its folder gone (moved, or a worktree removed outside the app), no provider could
+            // start in it: refuse rather than fail every one of them. `carry_on_in` moves it on.
+            if !Path::new(&st.workspace).is_dir() {
+                return Err(CommandError::InvalidArgument);
+            }
             if st.busy {
                 // Sent while a turn runs: it runs after that turn, in order (as in jev-code).
                 if st.queued.len() >= QUEUE_MAX {
@@ -769,6 +782,7 @@ impl ChatServiceHandle {
     /// once; progress arrives over `chat_event`.
     fn start_turn(&self, chat: &Arc<OpenChat>, trimmed: String, attached: Vec<ChatAttachment>) {
         let (engine_prompt, images) = attachments::compose(&trimmed, &attached);
+        let user_id = self.next_id();
         {
             let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
             st.active_route = None;
@@ -778,7 +792,6 @@ impl ChatServiceHandle {
             st.notes.clear();
             st.pending_permission = None;
             st.pending_elicitation = None;
-            let user_id = self.next_id();
             st.messages.push(ChatMessage {
                 id: user_id,
                 role: ChatRole::User,
@@ -818,6 +831,7 @@ impl ChatServiceHandle {
                 service.emit_full_state();
                 return;
             };
+            chat.rewinding().sent(user_id, logged_turns(eng));
             let sink = Arc::clone(&chat.sink);
             let mut ui = DesktopChatUi::new(
                 sink,
@@ -834,6 +848,7 @@ impl ChatServiceHandle {
             let saved_to = session_path(eng);
             // Saved under a new key: someone else (the terminal) saved this session meanwhile.
             let forked = saved_before.is_some() && saved_to != saved_before;
+            chat.rewinding().read(eng);
             drop(eng_guard);
 
             {
@@ -1014,6 +1029,7 @@ impl ChatServiceHandle {
             st.other_folders.clear();
             st.gone_folder = None;
             st.messages.clear();
+            chat.rewinding().reset(Vec::new());
             Self::reset_title(chat, &mut st);
             st.session_path = None;
             st.notes.clear();
@@ -1144,8 +1160,13 @@ impl ChatServiceHandle {
         let mut eng_guard = self.lock_engine_of(chat).await;
         let eng = eng_guard.as_mut().ok_or(CommandError::Internal)?;
         resume_session(eng, path, gone_folder.is_some())?;
-        let messages = transcript(eng, || self.next_id());
+        let (messages, logged) = transcript_logged(eng, || self.next_id());
         let saved_to = session_path(eng);
+        {
+            let mut rewinding = chat.rewinding();
+            rewinding.reset(logged);
+            rewinding.read(eng);
+        }
         drop(eng_guard);
         {
             let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1252,6 +1273,7 @@ impl ChatServiceHandle {
         {
             let mut st = chat.state.lock().unwrap_or_else(PoisonError::into_inner);
             st.messages.clear();
+            chat.rewinding().reset(Vec::new());
             st.gone_folder = None;
             Self::reset_title(&chat, &mut st);
             st.session_path = None;
@@ -1334,7 +1356,7 @@ mod tests {
     /// Points the engine's state folder (`XDG_STATE_HOME`) at a scratch folder for this test
     /// binary, so engines started by tests never write into the user's real sessions, usage
     /// ledger or logs. Every test that starts an engine calls this first.
-    fn isolate_state() {
+    pub(super) fn isolate_state() {
         static STATE: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
         STATE.get_or_init(|| {
             let dir = tempfile::tempdir().unwrap();
@@ -1378,7 +1400,7 @@ mod tests {
     use jev_usage_core::provider::ProviderKey;
 
     /// A service in `dir` that saves its choices in memory, starting from the defaults.
-    fn start_in(dir: &Path, rt: &tokio::runtime::Runtime) -> ChatServiceHandle {
+    pub(super) fn start_in(dir: &Path, rt: &tokio::runtime::Runtime) -> ChatServiceHandle {
         let store = Arc::new(MemoryChoices::default());
         ChatServiceHandle::start(dir.to_path_buf(), store, None, rt.handle().clone())
     }
@@ -1462,6 +1484,25 @@ mod tests {
             let st = handle.carry_on_in(to.path().to_string_lossy().into_owned()).await.unwrap();
             assert_eq!(PathBuf::from(&st.workspace), to.path().canonicalize().unwrap());
             assert!(st.messages.is_empty() && st.gone_folder.is_none() && st.session_path.is_none());
+        });
+    }
+
+    #[test]
+    fn a_send_in_a_folder_that_is_gone_is_refused_until_the_session_carries_on_elsewhere() {
+        isolate_state();
+        let (work, to) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let folder = work.path().join("worktree");
+        std::fs::create_dir(&folder).unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let handle = start_in(&folder, &rt);
+        // Removed outside the app, as `git worktree remove` in a terminal would.
+        std::fs::remove_dir(&folder).unwrap();
+        rt.block_on(async {
+            assert!(matches!(handle.send_prompt("yo".into(), Vec::new()).await, Err(CommandError::InvalidArgument)));
+            let st = handle.state();
+            assert!(!st.busy && st.messages.is_empty(), "no turn ran");
+            let st = handle.carry_on_in(to.path().to_string_lossy().into_owned()).await.unwrap();
+            assert_eq!(PathBuf::from(&st.workspace), to.path().canonicalize().unwrap());
         });
     }
 

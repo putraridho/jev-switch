@@ -20,8 +20,8 @@ pub fn serif(text: impl Into<SharedString>, size: f32, line: f32) -> Div {
         .child(text.into())
 }
 
-/// A key hint beside a label ("⌘J", "Ctrl J"): the keymap's own words as quiet text, not
-/// keys, so a button or a field keeps its width. Keys on their own (the palette, the
+/// A key hint beside a label ("⌘J", "Ctrl J"): the keymap's own words as quiet DM Mono text,
+/// not keys, so a button or a field keeps its width. Keys on their own (the palette, the
 /// cheatsheet, Settings › Keyboard) stay keycaps.
 pub fn key_hint(text: &str, caps: Caps) -> Div {
     div()
@@ -29,14 +29,16 @@ pub fn key_hint(text: &str, caps: Caps) -> Div {
         .flex_none()
         .items_center()
         .whitespace_nowrap()
+        .font_family(face::MONO)
+        .font_weight(gpui::FontWeight::NORMAL)
         .text_size(px(HINT_TEXT))
         .line_height(px(HINT_TEXT * 1.4))
         .text_color(caps.label())
         .child(SharedString::from(text.to_owned()))
 }
 
-/// The size of a key hint written as text: a step under a 13 px label.
-pub const HINT_TEXT: f32 = 12.0;
+/// The size of a key hint written as text: DM Mono 11, as the design's inline hints are.
+pub const HINT_TEXT: f32 = 11.0;
 
 /// A hint as keycaps at [`HINT`] size, where a hint has to look like keys.
 pub fn key_hint_caps(text: &str, caps: Caps) -> Div {

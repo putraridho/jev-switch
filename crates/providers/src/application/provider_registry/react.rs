@@ -33,8 +33,9 @@ impl Runtime {
     /// stopped it) adds all of them; a passing one
     /// (a stall, an empty answer, a network error, anything unrecognised) adds the provider's
     /// other models after its second failure in the same turn. `Some` is the note for "try the
-    /// next model". `None` only for [`ErrorKind::ToolDenied`]: the user's own tool rules, which
-    /// every model would hit, so the caller stops.
+    /// next model". `None` only for [`ErrorKind::ToolDenied`] (the user's own tool rules) and
+    /// [`ErrorKind::FolderGone`] (the working folder is gone), which every model would hit, so
+    /// the caller stops.
     pub fn react(
         &mut self,
         provider: ProviderId,
@@ -92,7 +93,7 @@ impl Runtime {
                 }
                 Some(format!("{provider}:{model} {what}: trying the next model"))
             }
-            ErrorKind::ToolDenied => None,
+            ErrorKind::ToolDenied | ErrorKind::FolderGone => None,
         }
     }
 }

@@ -35,6 +35,7 @@ pub mod keys {
             SelectFirst,
             SelectLast,
             Confirm,
+            Peek,
             ClosePeek,
             Allow,
             AllowAlways,
@@ -433,6 +434,10 @@ impl Render for AgentsScreen {
                 } else {
                     this.monitor.open_selected();
                 }
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &Peek, _, cx| {
+                this.monitor.open_selected();
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ClosePeek, _, cx| {

@@ -62,3 +62,23 @@ fn team_done_lists_the_planner_then_each_attempt_and_nothing_without_workers() {
     assert!(text.contains("plan    claude-opus-5-5"), "{text}");
     assert!(text.contains("tests   w1 codex") && text.contains("w3 claude (retry)") && text.contains("2 files +10 -3"), "{text}");
 }
+
+#[test]
+fn the_worker_rows_show_only_this_conversations_workers() {
+    let state = std::env::temp_dir().join(format!("jev-tui-chips-{}", std::process::id()));
+    let (workers, project) = (state.join("workers"), state.join("project"));
+    std::fs::create_dir_all(&workers).unwrap();
+    std::fs::create_dir_all(&project).unwrap();
+    let record = |id: &str, conversation: Option<&str>| {
+        let row = serde_json::json!({"worker_id": id, "path": state.join(id), "repo": project, "provider": "codex", "model": "m", "created_ms": 1, "running": false, "conversation": conversation});
+        std::fs::write(workers.join(format!("{id}.json")), row.to_string()).unwrap();
+    };
+    record("w1-1", Some("conv-a"));
+    record("w2-1", Some("conv-b"));
+    record("w3-1", None);
+    let ids = |conversation: Option<&str>| super::worker_chips(Some(&state), &project, conversation, Some(u64::MAX)).into_iter().map(|c| c.id).collect::<Vec<_>>();
+    assert_eq!(ids(Some("conv-a")), ["w1-1"], "another terminal's workers are not shown");
+    assert_eq!(ids(Some("conv-b")), ["w2-1"]);
+    assert!(ids(None).is_empty(), "a conversation that has not started has no workers");
+    let _ = std::fs::remove_dir_all(&state);
+}

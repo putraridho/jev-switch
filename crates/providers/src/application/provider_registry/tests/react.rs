@@ -125,7 +125,7 @@ use crate::application::provider_registry::BlockReason;
     }
 
     #[test]
-    fn every_failure_skips_at_least_the_failed_model_and_only_a_denied_tool_stops() {
+    fn every_failure_skips_at_least_the_failed_model_and_only_a_denied_tool_or_a_gone_folder_stops() {
         let ready = |p| Availability { provider: p, state: State::Ready, plan: None, models: None, detail: String::new(), verified: true };
         let kinds = [
             ErrorKind::Quota { resets_at: None },
@@ -138,6 +138,7 @@ use crate::application::provider_registry::BlockReason;
             ErrorKind::Network,
             ErrorKind::Denied,
             ErrorKind::ToolDenied,
+            ErrorKind::FolderGone,
             ErrorKind::Other,
         ];
         for kind in kinds {
@@ -146,7 +147,7 @@ use crate::application::provider_registry::BlockReason;
             let note = rt.react(ProviderId::Codex, "gpt-6-luna", &TurnError::new(kind.clone(), "x"), &mut excluded, 1_000);
             assert!(excluded.contains(&(ProviderId::Codex, "gpt-6-luna".to_string())), "{kind:?}");
             assert!(excluded.iter().all(|(p, _)| *p == ProviderId::Codex), "{kind:?}: other providers untouched");
-            assert_eq!(note.is_none(), kind == ErrorKind::ToolDenied, "{kind:?}: {note:?}");
+            assert_eq!(note.is_none(), matches!(kind, ErrorKind::ToolDenied | ErrorKind::FolderGone), "{kind:?}: {note:?}");
         }
     }
 

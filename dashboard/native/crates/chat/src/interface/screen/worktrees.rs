@@ -160,7 +160,7 @@ impl ChatScreen {
     fn turn_act(&mut self, act: TurnAct, turn: usize, window: &mut Window, cx: &mut Context<Self>) {
         match act {
             TurnAct::Rewind => self.begin_rewind(turn, cx),
-            TurnAct::Go => self.rewind_now(cx),
+            TurnAct::Go => self.rewind_now(window, cx),
             TurnAct::Fork => self.fork_from(Some(turn), cx),
             TurnAct::Copy => {
                 if let Some(turn) = self.transcript.turns().get(turn) {
@@ -169,7 +169,10 @@ impl ChatScreen {
             }
             TurnAct::Cancel => self.end_rewind(window, cx),
             TurnAct::Restore => self.run_rewind(|ports| ports.restore(), cx),
-            TurnAct::ForkRewound => self.fork_from(None, cx),
+            TurnAct::ForkRewound => {
+                let done = self.ports.rewind.fork_rewound();
+                self.open_fork(done, cx);
+            }
             TurnAct::Undo => self.undo_edits(cx),
             TurnAct::Redo => self.run_rewind(|ports| ports.redo(), cx),
             TurnAct::Back => self.go_back(cx),
@@ -243,10 +246,26 @@ impl ChatScreen {
     }
 
     /// Rewinds to the turn the bar is on.
-    pub(super) fn rewind_now(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn rewind_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((turn, _)) = self.wt.rewinding.take() else { return };
-        let done = self.ports.rewind.rewind(turn);
-        self.finish(async move { done.await.map(|_| ()) }, cx);
+        // The turn's message comes back in the box, as the bar said.
+        let ask = self.transcript.turns().get(turn).map(|t| t.ask.text.to_string());
+        let (session, done) = (self.transcript.head().id, self.ports.rewind.rewind(turn));
+        cx.spawn_in(window, async move |this, cx| {
+            let result = done.await;
+            let _ = this.update_in(cx, |screen, window, cx| {
+                screen.wt.error.set(session, result.as_ref().err().map(|error| failed(error.to_string())));
+                if let (Ok(_), Some(ask), Some(parts)) = (&result, ask, &screen.parts) {
+                    let composer = parts.composer.clone();
+                    if composer.read(cx).draft(cx).trim().is_empty() {
+                        composer.update(cx, |composer, cx| composer.set_draft(&ask, window, cx));
+                    }
+                    window.focus(&gpui::Focusable::focus_handle(&composer, cx), cx);
+                }
+                screen.refresh(cx);
+            });
+        })
+        .detach();
     }
 
     /// Runs an action of the rewind port and reads the feed again after it.
@@ -270,8 +289,13 @@ impl ChatScreen {
 
     /// Forks a session from before turn `turn`, or after the last turn with `None`.
     pub(super) fn fork_from(&mut self, turn: Option<usize>, cx: &mut Context<Self>) {
-        self.wt.rewinding = None;
         let done = self.ports.rewind.fork(turn);
+        self.open_fork(done, cx);
+    }
+
+    /// Opens the session a fork makes once it is made, or says why it was not.
+    fn open_fork(&mut self, done: crate::application::worktree::Done<crate::domain::transcript::SessionId, crate::domain::rewind::RewindError>, cx: &mut Context<Self>) {
+        self.wt.rewinding = None;
         cx.spawn(async move |this, cx| {
             let result = done.await;
             let _ = this.update(cx, |screen, cx| match result {

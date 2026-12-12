@@ -19,6 +19,14 @@ pub mod side {
     actions!(chat_side, [ToggleSideChat]);
 }
 
+/// The transcript's turn keys: `[` and `]` jump to the previous and the next turn's message.
+#[allow(clippy::disallowed_types, missing_docs)]
+pub mod transcript {
+    use gpui::actions;
+
+    actions!(chat_transcript, [PreviousTurn, NextTurn]);
+}
+
 /// The key context the Chat screen sets, in which these commands are bound.
 pub const CONTEXT: &str = "Chat";
 

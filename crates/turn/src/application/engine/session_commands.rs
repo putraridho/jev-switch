@@ -17,7 +17,7 @@ impl Engine {
         self.previous = None;
         self.last_context_tokens = 0;
         self.last_changes = None;
-        self.change_history.clear();
+        self.forget_checkpoints();
         self.runtime.forget_unusable_here();
         self.session_file = None;
         self.session_rev = None;
@@ -35,6 +35,25 @@ impl Engine {
     /// The folder sessions are saved under; `None` when persistence is off.
     pub fn state_dir(&self) -> Option<&Path> {
         self.persist.as_deref()
+    }
+
+    /// The key this conversation's workers carry, so each conversation lists and adopts only
+    /// its own: its saved session's file name once saved, else the name its first save will
+    /// take (`{started ms}-{pid}`, as [`jev_session::application::ports::SessionStore::new_session_file`] names it). `None`
+    /// before the conversation's first turn, and after `/new`.
+    pub fn conversation_key(&self) -> Option<String> {
+        if let Some(stem) = self.session_file.as_deref().and_then(|p| p.file_stem()?.to_str()) {
+            return Some(stem.to_string());
+        }
+        self.conversation_ms.map(|ms| format!("{ms}-{}", self.host.process_id()))
+    }
+
+    /// [`Engine::conversation_key`], starting the conversation now if no turn has yet.
+    pub fn start_conversation(&mut self) -> String {
+        if self.session_file.is_none() && self.conversation_ms.is_none() {
+            self.conversation_ms = Some((self.now)());
+        }
+        self.conversation_key().unwrap_or_default()
     }
 
     /// The file this session saves to; `None` until its first save, when persistence is
@@ -121,7 +140,7 @@ impl Engine {
         self.routing.current = saved.current;
         self.last_context_tokens = 0;
         self.last_changes = None;
-        self.change_history.clear();
+        self.forget_checkpoints();
         info
     }
 

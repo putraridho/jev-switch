@@ -15,6 +15,7 @@ mod composing;
 mod drain;
 mod elicit;
 mod map;
+mod rewind;
 mod room;
 mod side_chat;
 mod sessions;
@@ -80,8 +81,10 @@ pub struct LiveChat {
     home: Option<PathBuf>,
     /// The drafts of each session: in memory, or in the app's folder when `start` has one.
     drafts: Rc<dyn DraftStore>,
-    /// The session's own worktree, rewind and fork.
+    /// The session's own worktree.
     worktree: Rc<worktree::LiveWorktree>,
+    /// Rewind, undo and fork, and the notes they leave.
+    rewind: Rc<rewind::LiveRewind>,
 }
 
 impl LiveChat {
@@ -123,7 +126,8 @@ impl LiveChat {
         let Feeds { snapshot, listing, listing_tx } = drain::start(runtime, service.clone(), home_text, Arc::clone(&local));
         let seen = Rc::new(RefCell::new(snapshot));
         let worktree = worktree::LiveWorktree::start(service.clone(), runtime, Rc::clone(&seen), home.clone());
-        Self { service, runtime: runtime.clone(), seen, listing: Rc::new(RefCell::new(listing)), listed: listing_tx, usage, local, home, drafts: Rc::new(MemoryDrafts::default()), worktree }
+        let rewind = Rc::new(rewind::LiveRewind::new(service.clone(), runtime.clone(), Rc::clone(&seen), Rc::clone(&usage), Arc::clone(&local)));
+        Self { service, runtime: runtime.clone(), seen, listing: Rc::new(RefCell::new(listing)), listed: listing_tx, usage, local, home, drafts: Rc::new(MemoryDrafts::default()), worktree, rewind }
     }
 
     /// Every port, over this service. Chat opens in no preview: this is the real thing.
@@ -142,7 +146,7 @@ impl LiveChat {
             drafts: Rc::clone(&self.drafts),
             worktree: self.worktree.clone(),
             worktree_actions: self.worktree.clone(),
-            rewind: Rc::new(worktree::RefusedRewind),
+            rewind: self.rewind.clone(),
             repos: self.worktree.clone(),
             composing: composing::of(self),
             aside: Rc::new(side_chat::CliAside::new(self.runtime.clone(), Arc::clone(&self.local), self.home.clone())),
@@ -186,6 +190,11 @@ impl Sender for LiveChat {
     fn send(&self, session: SessionId, draft: Draft) -> SendAnswer {
         let service = self.service.clone();
         let workspace = self.now().folder.to_string();
+        // Its folder gone (a worktree removed outside the app), every provider would fail to
+        // start there: say so instead, and keep the message.
+        if !Path::new(&workspace).is_dir() {
+            return Box::pin(std::future::ready(Err(SendError::FolderGone)));
+        }
         // The first send of a new session in a git folder makes its worktree first.
         let start = self.worktree.before_send(&draft.text);
         let sent = self.runtime.spawn(async move {
@@ -413,11 +422,14 @@ impl WorkingFolder for LiveChat {
         Arc::new(DiskFolders)
     }
 
-    /// A new conversation starts in `path`; a turn still running carries on behind it.
+    /// A new conversation starts in `path`; a turn still running carries on behind it. When
+    /// the session's own folder is gone, the conversation carries on in `path` instead.
     fn change(&self, path: PathBuf) {
         let service = self.service.clone();
+        let gone = !self.path().is_dir();
         self.runtime.spawn(async move {
-            let _ = service.set_workspace(path.to_string_lossy().into_owned()).await;
+            let path = path.to_string_lossy().into_owned();
+            let _ = if gone { service.carry_on_in(path).await } else { service.set_workspace(path).await };
         });
     }
 }
@@ -448,7 +460,7 @@ impl Room for LiveChat {
     fn no_route(&self) -> Option<NoRoute> {
         let snapshot = self.usage.shared_snapshot()?;
         let clock = Clock { now: UnixMillis(clock::now_millis()), local: &*self.local, hour: self.usage.settings().hour_cycle };
-        Some(room::no_route_card(&snapshot, &clock))
+        Some(room::no_route_card(&snapshot, &clock, &self.now().catalog))
     }
 
     fn recent_turns(&self) -> Vec<Text> {

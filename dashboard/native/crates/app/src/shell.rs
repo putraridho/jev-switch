@@ -263,9 +263,10 @@ impl Shell {
             None => div().text_size(px(15.0)).font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child("Flashboard").into_any_element(),
         };
         let next_hint = command::hint(cx, command::catalog::id::NEXT_WAITING);
+        // The waiting line is the header's first tab stop, before the pills.
         let waiting_line = (waiting > 0 && layout.waiting != Waiting::None).then(|| {
-            div()
-                .id("waiting")
+            waffle::focus::focusable(div().id("waiting"), waffle::focus::Ring::on_paper(t))
+                .rounded(px(6.0))
                 .flex()
                 .items_center()
                 .gap(px(8.0))

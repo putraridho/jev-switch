@@ -40,6 +40,19 @@ pub fn undo(tree: &dyn WorkingTree, dir: &Path, summary: &ChangeSummary) -> Resu
     apply(tree, summary, &plan)
 }
 
+/// [`undo`], keeping the files as the turn left them first, so it can be taken back: the
+/// second value is the summary whose undo is the redo (see [`ChangeSummary::inverse`]), or
+/// `None` when the tree could not keep them.
+pub fn undo_keeping(tree: &dyn WorkingTree, dir: &Path, summary: &ChangeSummary) -> Result<(UndoReport, Option<ChangeSummary>), UndoError> {
+    let plan = plan(tree, dir, summary)?;
+    verify_nothing_changed_since(tree, dir, summary, &plan)?;
+    let paths: Vec<&str> = plan.steps.iter().map(Step::path).collect();
+    let kept = tree.capture_paths(&plan.root, &paths);
+    let report = apply(tree, summary, &plan)?;
+    let redo = kept.and_then(|kept| tree.snapshot(dir).map(|now| summary.inverse(kept, &now)));
+    Ok((report, redo))
+}
+
 /// Step 1: refuse a repository that moved, plan the work, and find the repository.
 fn plan(tree: &dyn WorkingTree, dir: &Path, summary: &ChangeSummary) -> Result<Plan, UndoError> {
     if let Some(m) = &summary.outside.moved {

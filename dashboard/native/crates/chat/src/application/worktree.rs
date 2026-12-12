@@ -93,6 +93,12 @@ pub trait Rewind {
     /// session is opened.
     fn fork(&self, turn: Option<usize>) -> Done<SessionId, RewindError>;
 
+    /// Forks the turns the last rewind took out into a new session, which is opened; this
+    /// session stays rewound.
+    fn fork_rewound(&self) -> Done<SessionId, RewindError> {
+        self.fork(None)
+    }
+
     /// Undoes the last turn's file edits and keeps the conversation.
     fn undo(&self) -> Done<Undone, RewindError>;
 

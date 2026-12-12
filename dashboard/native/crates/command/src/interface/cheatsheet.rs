@@ -193,7 +193,7 @@ impl Render for Cheatsheet {
             .child(footer);
         let scrim = waffle::dialog::scrim_layer(
             "cheatsheet",
-            div().size_full().flex().items_start().justify_center().pt(px(72.0)).child(card),
+            div().size_full().flex().items_start().justify_center().pt(px(72.0)).child(waffle::motion::Arrive::arrive(card, "cheatsheet-enter", waffle::motion::Enter::Dialog)),
             Some(Box::new({
                 let this = cx.entity().downgrade();
                 move |window, cx| {

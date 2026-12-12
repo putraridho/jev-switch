@@ -21,6 +21,7 @@ use gpui::{
 };
 use waffle::zoom::Borders;
 use waffle::px;
+use waffle::tooltip::Tipped as _;
 use waffle::button::{button, Look};
 use waffle::field::area::{Height, TextArea};
 use waffle::field::FieldEvent;
@@ -647,7 +648,7 @@ impl Composer {
                 .when(on, |s| s.bg(t.paper).text_color(t.ink).font_weight(FontWeight::MEDIUM))
                 .when(!on, |s| s.text_color(t.muted).hover(move |s| s.text_color(hover)))
                 .on_click(cx.listener(move |c, _, _, cx| c.choose_mode(mode, cx)))
-                .tooltip(move |window, cx| mode_tip(mode, window, cx))
+                .tip_with(move |window, cx| mode_tip(mode, window, cx))
                 .child(mode.label())
         }))
     }
@@ -669,7 +670,7 @@ impl Composer {
             .font_weight(FontWeight::MEDIUM)
             .cursor_pointer()
             .on_click(cx.listener(|c, _, _, cx| c.choose_mode(c.model.mode.next(), cx)))
-            .tooltip({
+            .tip_with({
                 let mode = self.model.mode;
                 move |window, cx| mode_tip(mode, window, cx)
             })

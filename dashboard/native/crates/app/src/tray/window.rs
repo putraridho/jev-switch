@@ -10,7 +10,7 @@ use std::time::Duration;
 use flashboard_usage::domain::copy::Clock;
 use flashboard_usage::domain::waffle::{Cell, Waffle as Meter, SIDE};
 use flashboard_usage::interface::page::UsagePage;
-use flashboard_usage::interface::status;
+use flashboard_usage::interface::status::{self, Freshness};
 use gpui::{
     canvas, div, point, prelude::*, px, AnyElement, App, Bounds, Context, Div, Entity, FocusHandle, Focusable, FontWeight, Hsla, PathBuilder,
     Pixels, SharedString, Window,
@@ -126,12 +126,14 @@ impl TrayWindow {
     /// "Updated 1 min ago" and the refresh button.
     fn freshness(&self, t: &Waffle, cx: &App) -> Div {
         let actions = Rc::clone(&self.ports.actions);
+        let freshness = self.usage.read(cx).freshness();
+        let running = freshness == Freshness::Refreshing;
         div()
             .flex()
             .items_center()
             .justify_between()
-            .child(status::freshness(&self.usage.read(cx).freshness(), t).text_size(px(12.0)))
-            .child(div().flex().flex_none().items_center().justify_center().size(px(32.0)).child(status::refresh(move || actions.refresh_all(), t)))
+            .child(status::freshness(&freshness, t).text_size(px(12.0)))
+            .child(div().flex().flex_none().items_center().justify_center().size(px(32.0)).child(status::refresh(move || actions.refresh_all(), running, t)))
     }
 
     /// The small waffle: the Usage page's dots, filled from the bottom row up (the tray

@@ -34,6 +34,9 @@ pub enum ErrorKind {
     /// tool rules in a non-interactive run). Another model would hit the same rule, so the
     /// turn ends and says how to allow the tool.
     ToolDenied,
+    /// The turn's working folder no longer exists (it was moved or deleted), so no CLI could
+    /// start there. Every provider would fail the same way, so the turn ends and says so.
+    FolderGone,
     /// The model answered that it could not do the work because of its own environment (its
     /// sandbox, permissions, a cancelled tool call, no network, a missing tool). Another
     /// provider's environment usually allows it, so the turn moves to another provider.

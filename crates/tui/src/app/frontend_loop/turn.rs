@@ -68,6 +68,9 @@ pub(super) fn start(idle: &mut Option<(Repl, Stops)>, line: &str, style: Style, 
             app.session_name = repl.engine.sessions.name().map(String::from);
         }
     }
+    if matches!(commands::parse(line), commands::Command::Prompt(_)) {
+        app.conversation = Some(repl.engine.start_conversation());
+    }
     let line = line.to_string();
     Some(tokio::spawn(async move {
         let mut confirm = CardConfirm(repl.console.front());
