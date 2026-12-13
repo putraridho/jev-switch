@@ -1,13 +1,14 @@
-//! Turnout's own settings (the text size), in a small JSON file beside jev-code's config, and
+//! Turnout's own settings (text size, code size, theme and spacing), in a small JSON file beside jev-code's config, and
 //! the Settings screen. Mode, models and always-allow rules are jev-code's and live there.
 
 use std::path::PathBuf;
 
 use gpui::{div, prelude::*, px, Context, Div, FontWeight};
 
-use crate::theme::{face, Palette, TextSize, Type};
-use crate::ui::{cmd, kbd};
-use crate::window::Workspace;
+use crate::icon::Icon;
+use crate::theme::{face, Palette, TextSize, Theme, Type};
+use crate::ui::{cmd, kbd, menu, MenuRow};
+use crate::window::{Menu, Workspace};
 
 fn file() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CONFIG_HOME")
@@ -17,10 +18,19 @@ fn file() -> Option<PathBuf> {
     Some(base.join("turnout").join("settings.json"))
 }
 
-fn parse(text: &str) -> Option<TextSize> {
-    let value: serde_json::Value = serde_json::from_str(text).ok()?;
-    let name = value.get("text_size")?.as_str()?;
-    TextSize::ALL.into_iter().find(|s| s.label() == name)
+fn parse(text: &str) -> Type {
+    let v: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
+    let get = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_owned();
+    let size = |name: String| TextSize::ALL.into_iter().find(|s| s.label() == name);
+    Type {
+        size: size(get("text_size")).unwrap_or_default(),
+        code: size(get("code_text")),
+        theme: Theme::ALL
+            .into_iter()
+            .find(|th| th.label() == get("theme"))
+            .unwrap_or_default(),
+        compact: get("spacing") == "Compact",
+    }
 }
 
 /// Whether Turnout has never been opened here: no settings file yet.
@@ -28,24 +38,28 @@ pub fn first_run() -> bool {
     file().is_some_and(|f| !f.exists())
 }
 
-/// The saved text size, else the default.
-pub fn load() -> TextSize {
+/// The saved look, else the defaults.
+pub fn load() -> Type {
     file()
         .and_then(|f| std::fs::read_to_string(f).ok())
-        .and_then(|t| parse(&t))
+        .map(|t| parse(&t))
         .unwrap_or_default()
 }
 
-/// Saves the text size. A failure only means it isn't remembered next time.
-pub fn save(size: TextSize) {
+/// Saves the look. A failure only means it isn't remembered next time.
+pub fn save(t: Type) {
     if let Some(f) = file() {
         if let Some(dir) = f.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let _ = std::fs::write(
-            f,
-            serde_json::json!({ "text_size": size.label() }).to_string(),
-        );
+        let spacing = if t.compact { "Compact" } else { "Comfortable" };
+        let json = serde_json::json!({
+            "text_size": t.size.label(),
+            "code_text": t.code.map(TextSize::label),
+            "theme": t.theme.label(),
+            "spacing": spacing,
+        });
+        let _ = std::fs::write(f, json.to_string());
     }
 }
 
@@ -244,16 +258,164 @@ impl Workspace {
                     .border_1()
                     .border_color(Palette::line())
                     .bg(Palette::surface())
-                    .child(div().text_size(t.small()).text_color(Palette::muted()).child("Preview"))
+                    .child(
+                        div()
+                            .text_size(t.small())
+                            .text_color(Palette::muted())
+                            .child("Preview"),
+                    )
                     .child(crate::conversation::styled(&preview, false)),
             )
-            .child(
-                div()
-                    .text_size(t.small())
-                    .text_color(Palette::muted())
-                    .child("Every word, icon and control in Turnout follows it. jev-code's terminal keeps its own."),
-            )
+            .child(div().my(t.len(8.0)).h(px(1.0)).bg(Palette::line()))
+            .child(choice(
+                "Code and command text",
+                "Follows text size, or set it on its own",
+                self.code_size(t, cx),
+                t,
+            ))
+            .child(choice(
+                "Theme",
+                "Waffle dark or light",
+                self.segments(
+                    "theme",
+                    Theme::ALL
+                        .map(|theme| (theme.label(), Type { theme, ..t }))
+                        .to_vec(),
+                    t,
+                    cx,
+                ),
+                t,
+            ))
+            .child(choice(
+                "Spacing",
+                "How tightly lists and the conversation pack",
+                self.segments(
+                    "spacing",
+                    vec![
+                        ("Compact", Type { compact: true, ..t }),
+                        (
+                            "Comfortable",
+                            Type {
+                                compact: false,
+                                ..t
+                            },
+                        ),
+                    ],
+                    t,
+                    cx,
+                ),
+                t,
+            ))
     }
+
+    /// A row of choices, the current one raised. Each sets the whole look it carries.
+    fn segments(
+        &self,
+        id: &'static str,
+        options: Vec<(&'static str, Type)>,
+        t: Type,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let mut bar = div()
+            .flex()
+            .flex_none()
+            .p(t.len(3.0))
+            .gap(t.len(2.0))
+            .rounded(px(9.0))
+            .border_1()
+            .border_color(Palette::line())
+            .bg(Palette::well());
+        for (i, (label, look)) in options.into_iter().enumerate() {
+            let on = look == t;
+            bar = bar.child(
+                div()
+                    .id((id, i))
+                    .flex()
+                    .items_center()
+                    .h(t.len(26.0))
+                    .px(t.len(12.0))
+                    .rounded(px(7.0))
+                    .text_color(if on {
+                        Palette::text()
+                    } else {
+                        Palette::text2()
+                    })
+                    .when(on, |d| d.bg(Palette::raised()))
+                    .when(!on, |d| d.hover(|s| s.bg(Palette::hover())))
+                    .cursor_pointer()
+                    .child(label)
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_look(look, cx))),
+            );
+        }
+        bar
+    }
+
+    /// The code text size: "Same as text", or a size of its own, from a small menu.
+    fn code_size(&self, t: Type, cx: &mut Context<Self>) -> impl IntoElement {
+        let open = self.menu == Some(Menu::CodeSize);
+        let label = t.code.map_or("Same as text".to_owned(), |s| {
+            format!("{} \u{b7} {}", s.label(), s.body() as u32 - 1)
+        });
+        let mut el = Self::trigger("code-size", div().into_any_element(), label, open, t)
+            .text_size(t.body())
+            .text_color(Palette::text())
+            .border_1()
+            .border_color(Palette::line_strong())
+            .child(Icon::ChevronsUpdown.view(t.icon(), Palette::muted()))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.menu = (this.menu != Some(Menu::CodeSize)).then_some(Menu::CodeSize);
+                cx.notify();
+            }));
+        if open {
+            let mut m = menu(t).child(
+                MenuRow::new("code-same", "Same as text")
+                    .checked(t.code.is_none())
+                    .render(t)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.menu = None;
+                        this.set_look(Type { code: None, ..t }, cx);
+                    })),
+            );
+            for s in TextSize::ALL {
+                m = m.child(
+                    MenuRow::new(("code-size-row", s as usize), s.label())
+                        .hint(format!("{} px", s.body() as u32 - 1))
+                        .checked(t.code == Some(s))
+                        .render(t)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.menu = None;
+                            this.set_look(Type { code: Some(s), ..t }, cx);
+                        })),
+                );
+            }
+            el = el.child(self.popover(m, t, cx));
+        }
+        el
+    }
+}
+
+/// A setting: its name and a line under it, the control at the right.
+fn choice(title: &'static str, body: &'static str, control: impl IntoElement, t: Type) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(t.len(16.0))
+        .py(t.len(8.0))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(t.len(4.0))
+                .child(div().font_weight(FontWeight::MEDIUM).child(title))
+                .child(
+                    div()
+                        .text_size(t.small())
+                        .text_color(Palette::muted())
+                        .child(body),
+                ),
+        )
+        .child(control)
 }
 
 fn heading(text: &'static str) -> Div {
@@ -402,8 +564,12 @@ mod tests {
 
     #[test]
     fn reads_a_saved_size_and_ignores_junk() {
-        assert_eq!(parse(r#"{"text_size":"Large"}"#), Some(TextSize::Large));
-        assert_eq!(parse("not json"), None);
-        assert_eq!(parse(r#"{"text_size":"Huge"}"#), None);
+        assert_eq!(parse(r#"{"text_size":"Large"}"#).size, TextSize::Large);
+        assert_eq!(parse("not json"), Type::default());
+        assert_eq!(parse(r#"{"text_size":"Huge"}"#), Type::default());
+        let t = parse(r#"{"code_text":"Small","theme":"Light","spacing":"Compact"}"#);
+        assert_eq!(t.code, Some(TextSize::Small));
+        assert_eq!(t.theme, Theme::Light);
+        assert!(t.compact);
     }
 }

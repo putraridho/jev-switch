@@ -90,9 +90,7 @@ fn main() {
             {
                 eprintln!("Turnout couldn't load its fonts: {e}");
             }
-            cx.set_global(theme::Type {
-                size: settings::load(),
-            });
+            cx.set_global(settings::load());
             input::bind_keys(cx);
             window::bind_keys(cx);
             #[cfg(feature = "demo")]
@@ -101,11 +99,20 @@ fn main() {
             match scene.as_deref() {
                 Some("large") => cx.set_global(theme::Type {
                     size: theme::TextSize::Large,
+                    ..theme::Type::default()
                 }),
                 Some("small") => cx.set_global(theme::Type {
                     size: theme::TextSize::Small,
+                    ..theme::Type::default()
                 }),
                 _ => {}
+            }
+            #[cfg(feature = "demo")]
+            if std::env::var_os("TURNOUT_DEMO_LIGHT").is_some() {
+                cx.set_global(theme::Type {
+                    theme: theme::Theme::Light,
+                    ..settings::load()
+                });
             }
             #[cfg(feature = "demo")]
             let width = if scene.as_deref() == Some("narrow") {

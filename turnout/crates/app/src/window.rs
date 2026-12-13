@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use gpui::{
     actions, div, prelude::*, px, App, Context, Entity, FocusHandle, Focusable, KeyBinding,
-    PathPromptOptions, ScrollHandle, SharedString, Subscription, Task, Window,
+    PathPromptOptions, ScrollHandle, SharedString, Subscription, Task, Window, WindowAppearance,
 };
 use tokio::sync::mpsc::UnboundedReceiver;
 use turnout_core::application::{
@@ -19,7 +19,7 @@ use turnout_core::domain::session::{Session, SessionRow, Status, Submitted};
 use turnout_core::infrastructure::engine::now_ms;
 
 use crate::input::{FieldEvent, Height, TextArea};
-use crate::theme::{face, Palette, TextSize, Type};
+use crate::theme::{face, Palette, TextSize, Theme, Type};
 
 actions!(
     turnout,
@@ -73,6 +73,8 @@ pub enum Menu {
     TextSize,
     /// The session's own actions, beside its title.
     Session,
+    /// Code text size, in Settings.
+    CodeSize,
 }
 
 /// Below this width the details pane folds by itself.
@@ -196,6 +198,8 @@ impl Workspace {
                     }
                 },
             ),
+            // A System theme follows the system's own switch.
+            cx.observe_window_appearance(window, |_, _, cx| cx.notify()),
         ];
         host.send(Command::Open {
             folder: folder.clone(),
@@ -246,9 +250,7 @@ impl Workspace {
 
     /// The type sizes in use.
     pub(crate) fn t(cx: &App) -> Type {
-        cx.try_global::<Type>().copied().unwrap_or(Type {
-            size: TextSize::Default,
-        })
+        cx.try_global::<Type>().copied().unwrap_or_default()
     }
 
     /// Reloads the sessions list within about a second of a session being started or saved in
@@ -732,8 +734,19 @@ impl Workspace {
 
     /// Sets the text size for every window.
     pub(crate) fn set_text_size(&mut self, size: TextSize, cx: &mut Context<Self>) {
-        cx.set_global(Type { size });
-        crate::settings::save(size);
+        self.set_look(
+            Type {
+                size,
+                ..Self::t(cx)
+            },
+            cx,
+        );
+    }
+
+    /// Sets the look for every window and remembers it.
+    pub(crate) fn set_look(&mut self, look: Type, cx: &mut Context<Self>) {
+        cx.set_global(look);
+        crate::settings::save(look);
         cx.notify();
     }
 }
@@ -741,6 +754,14 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Self::t(cx);
+        crate::theme::set_light(match t.theme {
+            Theme::Light => true,
+            Theme::Dark => false,
+            Theme::System => matches!(
+                window.appearance(),
+                WindowAppearance::Light | WindowAppearance::VibrantLight
+            ),
+        });
         let narrow = f32::from(window.viewport_size().width) < NARROW;
         let right = self.right_open && !narrow;
         let centre = match self.centre {
