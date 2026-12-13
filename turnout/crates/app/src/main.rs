@@ -15,6 +15,7 @@ mod session_menu;
 mod sessions;
 mod settings;
 mod switches;
+mod text_check;
 mod theme;
 mod tooltip;
 mod ui;
@@ -60,8 +61,12 @@ fn folder() -> String {
 }
 
 fn main() {
+    let started = std::time::Instant::now();
     // An agent may start this program as its question tool's server; that run ends here.
     turnout_core::infrastructure::engine::serve_question_tool_if_asked();
+    if std::env::args().nth(1).as_deref() == Some("--check-text") {
+        text_check::run_and_exit();
+    }
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -146,6 +151,15 @@ fn main() {
                 turnout_core::infrastructure::engine::EngineHost::start(&handle, true);
             let history = std::sync::Arc::new(turnout_core::infrastructure::history::SavedSessions);
             cx.open_window(options, move |window, cx| {
+                // The smoke test reads this line to time the start (packaging/smoke.sh).
+                if std::env::var_os("TURNOUT_TIMING").is_some() {
+                    window.on_next_frame(move |_, _| {
+                        eprintln!(
+                            "turnout: window ready in {} ms",
+                            started.elapsed().as_millis()
+                        );
+                    });
+                }
                 cx.new(|cx| {
                     window::Workspace::new(folder, Box::new(host), updates, history, window, cx)
                 })

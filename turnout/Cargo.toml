@@ -35,3 +35,11 @@ todo = "deny"
 lto = "thin"
 codegen-units = 4
 strip = true
+
+# What the installers ship (packaging/package.sh): smaller and faster than `release`, slower to
+# link.
+[profile.dist]
+inherits = "release"
+strip = "debuginfo"
+lto = "fat"
+codegen-units = 1

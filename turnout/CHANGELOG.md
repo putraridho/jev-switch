@@ -1,0 +1,28 @@
+# Turnout changelog
+
+Turnout is jev-code in a desktop window. It uses jev-code's engine, sessions, sign-ins and
+settings, so the terminal and the window work on the same things.
+
+## 0.1.0
+
+The first release.
+
+- **One session in both places.** A session open in jev-code and in Turnout follows new turns
+  live in both, shows where a turn is running, and lets only one of them send at a time.
+- **Questions and approvals wherever you are.** Claude, Codex, Antigravity and DeepSeek can ask
+  you questions, and MCP servers can ask for a form; each shows on one card with buttons, ticks
+  for several answers, an Other box and Skip. A turn running in the terminal shows its
+  approvals and questions in Turnout too: answer in either place and the first answer counts.
+- **The same choices as jev-code.** Mode (ask, edit, plan, auto), model, effort and helpers are
+  kept in jev-code's own files, so a change in one is the other's next default. "Always allow"
+  saves the same rules jev-code does.
+- **Everything a turn does, readable.** What you sent, where it was routed and why, each tool
+  step with lines added and removed, failed steps, the answer as it streams and how the turn
+  ended. Review changes file by file and undo the last turn's edits.
+- **Plans and context in the side panel.** Each plan's use and reset time, how full the chat
+  is. Panels fold away, and a narrow window folds the panel into one line.
+- **Attachments.** Add files and pictures, preview them, and see them on the message you sent.
+- **Mouse first, standard keys.** Enter sends, Shift-Enter adds a line, Esc stops, Cmd-N (Ctrl-N)
+  starts a session, Cmd-, (Ctrl-,) opens settings. Text size is a setting, with Cmd-+ and Cmd--.
+- **Installers** for macOS (Apple Silicon and Intel), Windows (64-bit) and Linux (x86_64 and
+  ARM64: .deb, .rpm and AppImage).
