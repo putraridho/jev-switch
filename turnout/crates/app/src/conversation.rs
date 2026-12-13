@@ -304,9 +304,59 @@ impl Workspace {
                         .child("You stopped this turn."),
                 )
             }
+            Some(TurnEnd::Done) => {
+                col = col.child(self.turn_footer(index, turn, last && !files.is_empty(), t, cx))
+            }
             _ => {}
         }
         col
+    }
+
+    /// Under a finished turn: Copy its answer and, on the last turn, put its files back.
+    fn turn_footer(
+        &self,
+        index: usize,
+        turn: &Turn,
+        undo: bool,
+        t: Type,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let text = turn.answer.clone();
+        div()
+            .flex()
+            .items_center()
+            .gap(t.len(4.0))
+            .when(!text.trim().is_empty(), |d| {
+                d.child(
+                    Button::new(("copy-turn", index), "Copy")
+                        .icon(Icon::Copy)
+                        .kind(Kind::Quiet)
+                        .render(t)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
+                            this.notice = Some("Copied the answer.".into());
+                            cx.notify();
+                        })),
+                )
+            })
+            .when(undo, |d| {
+                d.child(
+                    Button::new("undo-done-turn", "Put files back to before this turn")
+                        .icon(Icon::Rewind)
+                        .kind(Kind::Quiet)
+                        .disabled(self.session.busy())
+                        .render(t)
+                        .tooltip(crate::tooltip::text(
+                            "Puts the files this turn changed back to how they were. The chat stays.",
+                        ))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if !this.session.busy() {
+                                this.host.send(turnout_core::application::Command::Undo);
+                            }
+                            cx.notify();
+                        })),
+                )
+            })
     }
 
     fn steps_box(&self, index: usize, turn: &Turn, t: Type, cx: &mut Context<Self>) -> Div {
