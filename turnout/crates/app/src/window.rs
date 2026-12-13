@@ -123,6 +123,8 @@ pub struct Workspace {
     focus: FocusHandle,
     _pump: Task<()>,
     _tick: Option<Task<()>>,
+    /// Looks each second whether a session was saved anywhere, to keep the list current.
+    _watch: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
 
@@ -232,9 +234,11 @@ impl Workspace {
             focus: cx.focus_handle(),
             _pump: pump,
             _tick: None,
+            _watch: None,
             _subs: subs,
         };
         this.reload_saved(cx);
+        this._watch = Some(this.watch_saved(cx));
         let area = this.composer.read(cx).focus_handle(cx);
         window.focus(&area, cx);
         this
@@ -244,6 +248,29 @@ impl Workspace {
     pub(crate) fn t(cx: &App) -> Type {
         cx.try_global::<Type>().copied().unwrap_or(Type {
             size: TextSize::Default,
+        })
+    }
+
+    /// Reloads the sessions list within about a second of a session being started or saved in
+    /// either program. The look is one small read; nothing redraws unless something changed.
+    fn watch_saved(&self, cx: &mut Context<Self>) -> Task<()> {
+        let history = self.history.clone();
+        cx.spawn(async move |this, cx| {
+            let mut last = None;
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let history = history.clone();
+                let stamp = cx
+                    .background_executor()
+                    .spawn(async move { history.stamp() })
+                    .await;
+                if last.is_some_and(|l| l != stamp)
+                    && this.update(cx, |this, cx| this.reload_saved(cx)).is_err()
+                {
+                    break;
+                }
+                last = Some(stamp);
+            }
         })
     }
 

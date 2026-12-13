@@ -129,4 +129,10 @@ pub trait HistoryPort {
     /// # Errors
     /// The store's reason, in words, when the mark couldn't be saved.
     fn mark(&self, key: &str, mark: SessionMark) -> Result<(), String>;
+
+    /// Changes whenever a session is saved, started or removed, in either program: cheap to
+    /// read, so the list can look often and reload only when it changed.
+    fn stamp(&self) -> u64 {
+        0
+    }
 }
