@@ -29,7 +29,7 @@ mod keys {
 
     actions!(
         flashboard,
-        [GoUsage, GoChat, GoAgents, GoSettings, NewSession, OpenScheduled, Back, Forward, NextRegion, PreviousRegion, RefreshUsage, ToggleSideList, ZoomIn, ZoomOut, ZoomReset]
+        [GoUsage, GoChat, GoAgents, GoSettings, NewSession, OpenScheduled, Back, Forward, NextRegion, PreviousRegion, RefreshUsage, ToggleSideList, ToggleSidebar, ZoomIn, ZoomOut, ZoomReset]
     );
 }
 
@@ -392,6 +392,7 @@ pub fn attach(root: Div, cx: &mut Context<Shell>) -> Div {
     .on_action(cx.listener(|shell, _: &PreviousRegion, window, cx| shell.next_region(window, cx)))
     .on_action(cx.listener(|shell, _: &RefreshUsage, _, cx| shell.usage.read(cx).refresh_all()))
     .on_action(cx.listener(|shell, _: &ToggleSideList, window, cx| shell.toggle_side_list(window, cx)))
+    .on_action(cx.listener(|shell, _: &ToggleSidebar, window, cx| shell.toggle_sidebar(window, cx)))
     .on_action(cx.listener(|shell, _: &ZoomIn, _, cx| shell.zoom(Step::In, cx)))
     .on_action(cx.listener(|shell, _: &ZoomOut, _, cx| shell.zoom(Step::Out, cx)))
     .on_action(cx.listener(|shell, _: &ZoomReset, _, cx| shell.zoom(Step::Reset, cx)))

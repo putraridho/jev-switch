@@ -161,6 +161,8 @@ pub mod id {
     pub const AGENTS: &str = "flashboard::GoAgents";
     /// Shows or hides the side list (Chat's sessions, the agents rail).
     pub const TOGGLE_SIDE: &str = "flashboard::ToggleSideList";
+    /// Folds or opens the sidebar (the pages and the providers), or its drawer in a narrow window.
+    pub const TOGGLE_SIDEBAR: &str = "flashboard::ToggleSidebar";
     /// Shows or hides the terminal panel and moves the keyboard there.
     pub const TERMINAL_TOGGLE: &str = "terminal::Toggle";
     /// Opens a new terminal tab.
@@ -268,6 +270,7 @@ pub const CATALOG: &[Def] = &[
     Def { mac: Some(&["secondary-]"]), ..def("flashboard::Forward", "Forward", E, None, &["alt-right"], &[]) },
     def(id::SEARCH_SETTINGS, "Search settings", E, Some(SETTINGS), &["secondary-f"], &[]),
     def(id::TOGGLE_SIDE, "Show or hide the side list", E, None, &["secondary-b"], &[]),
+    def(id::TOGGLE_SIDEBAR, "Show or hide the sidebar", E, None, &["secondary-alt-\\"], &[]),
     def("chat_side::ToggleSideChat", "Ask on the side: open or close the side chat", E, Some("Chat"), &["secondary-shift-b"], &[]),
     def(id::NEXT_REGION, "Next region", E, None, &["f6"], &[]),
     def("flashboard::PreviousRegion", "Previous region", E, None, &["shift-f6"], &[]),

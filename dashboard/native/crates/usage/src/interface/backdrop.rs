@@ -17,8 +17,10 @@ use waffle::px;
 use jev_usage_core::ipc::Snapshot;
 use waffle::{Mode, Waffle};
 
-/// The backdrop's height: it sits behind the header and the top of the page.
-pub const HEIGHT: f32 = 288.0;
+/// The backdrop's height: it sits behind the page bar and the hero.
+pub const HEIGHT: f32 = 560.0;
+/// Its height in a compact window, where the hero is shorter.
+pub const COMPACT_HEIGHT: f32 = 520.0;
 /// The moment a still frame shows.
 pub const STILL_AT: f32 = 6.0;
 
@@ -187,7 +189,9 @@ pub fn backdrop(snapshot: Option<&Snapshot>, t: &Waffle, window: &mut Window, cx
         }
         s.set_palette(pal, ground);
     });
-    div().absolute().top_0().left_0().right_0().h(px(HEIGHT)).child(stage::view(&stage, cx)).into_any_element()
+    let compact = waffle::fluid::Class::of(f32::from(waffle::viewport(window).width)) == waffle::fluid::Class::Compact;
+    let height = if compact { COMPACT_HEIGHT } else { HEIGHT };
+    div().absolute().top_0().left_0().right_0().h(px(height)).child(stage::view(&stage, cx)).into_any_element()
 }
 
 #[cfg(test)]

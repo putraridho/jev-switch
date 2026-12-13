@@ -44,6 +44,9 @@ pub struct Meter {
     pub tone: Tone,
     /// The detail card a pointer on the meter opens; `None` while nothing is read.
     pub detail: Option<copy::Detail>,
+    /// When an open window resets, in Unix seconds; `None` while checking, once the window
+    /// has ended, or when the service didn't say.
+    pub resets_at: Option<u64>,
 }
 
 /// A balance figure.
@@ -223,6 +226,7 @@ pub fn provider(item: &ProviderView, settings: &Settings, clock: &Clock<'_>) -> 
                                 },
                                 seen_at: clock.time_of_day(reading.observed_at),
                             }),
+                            resets_at: if elapsed { None } else { *resets_at },
                         });
                     }
                     MeterView::Balance { id, currency, total_micros, usable, severity, .. } => {
@@ -255,6 +259,7 @@ pub fn provider(item: &ProviderView, settings: &Settings, clock: &Clock<'_>) -> 
                     caption,
                     tone: Tone::Muted,
                     detail: None,
+                    resets_at: None,
                 });
             }
         }

@@ -287,3 +287,40 @@ mod tests {
         }
     }
 }
+
+/// The app mark's colours: the app icon's own (`packaging/icons`), the same on both themes.
+pub mod brand {
+    use gpui::{Hsla, Rgba};
+
+    const fn hex(hex: u32) -> Rgba {
+        Rgba { r: ((hex >> 16) & 0xff) as f32 / 255.0, g: ((hex >> 8) & 0xff) as f32 / 255.0, b: (hex & 0xff) as f32 / 255.0, a: 1.0 }
+    }
+
+    /// The red square.
+    pub const RED: Hsla = to_hsla(hex(0xd2563a));
+    /// The salmon stripes.
+    pub const SALMON: Hsla = to_hsla(hex(0xee8768));
+    /// The paper stripes.
+    pub const PAPER: Hsla = to_hsla(hex(0xfcf9f6));
+
+    const fn to_hsla(c: Rgba) -> Hsla {
+        // Hsla from Rgba is not const; the mark's colours are converted once, by hand, here.
+        let (r, g, b) = (c.r, c.g, c.b);
+        let max = if r > g { if r > b { r } else { b } } else if g > b { g } else { b };
+        let min = if r < g { if r < b { r } else { b } } else if g < b { g } else { b };
+        let l = (max + min) / 2.0;
+        if max == min {
+            return Hsla { h: 0.0, s: 0.0, l, a: 1.0 };
+        }
+        let d = max - min;
+        let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) };
+        let h = if max == r {
+            (g - b) / d + if g < b { 6.0 } else { 0.0 }
+        } else if max == g {
+            (b - r) / d + 2.0
+        } else {
+            (r - g) / d + 4.0
+        };
+        Hsla { h: h / 6.0, s, l, a: 1.0 }
+    }
+}
