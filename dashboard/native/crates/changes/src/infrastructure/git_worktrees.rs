@@ -11,7 +11,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-use super::git_cli::{work_pathspec, GitCli, Repo};
+use super::git_cli::{GitCli, Repo};
 use super::machine_settings;
 use crate::application::ports::{GitError, ReadChanges};
 use crate::application::worktrees::{Created, Merged, WorktreeError, Worktrees};
@@ -38,8 +38,16 @@ fn at(folder: &Path) -> Repo<'_> {
 
 /// Runs git in `folder` with `input` on its standard input.
 fn run_with_input(folder: &Path, args: &[&str], input: &str) -> Result<(), WorktreeError> {
-    let mut child = at(folder)
-        .command(args)
+    run_with_index(folder, args, input, None)
+}
+
+/// The input pipe with an optional scratch index, shared by applying and staging work.
+fn run_with_index(folder: &Path, args: &[&str], input: &str, index: Option<&Path>) -> Result<(), WorktreeError> {
+    let mut command = at(folder).command(args);
+    if let Some(index) = index {
+        command.env("GIT_INDEX_FILE", index);
+    }
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -55,6 +63,28 @@ fn run_with_input(folder: &Path, args: &[&str], input: &str) -> Result<(), Workt
     } else {
         Err(WorktreeError::Conflict(String::from_utf8_lossy(&out.stderr).lines().next().unwrap_or("git could not apply the changes").trim().to_owned()))
     }
+}
+
+/// Stage tracked and non-ignored new files by literal NUL-separated paths. Passing negative
+/// pathspecs to `git add` can make newer Git reject the deliberately excluded machine file.
+/// Enumerate against the same index that will receive the changes, including staged deletions.
+fn stage_work(folder: &Path, index: Option<&Path>) -> Result<(), WorktreeError> {
+    let mut command = at(folder).command(&["ls-files", "--cached", "--others", "--exclude-standard", "-z"]);
+    if let Some(index) = index {
+        command.env("GIT_INDEX_FILE", index);
+    }
+    let out = command.output().map_err(|error| WorktreeError::Failed(error.to_string()))?;
+    if !out.status.success() {
+        return Err(WorktreeError::Failed(String::from_utf8_lossy(&out.stderr).trim().to_owned()));
+    }
+    let paths: String = String::from_utf8_lossy(&out.stdout).split('\0')
+        .filter(|file| !file.is_empty() && !is_machine_file(file))
+        .map(|file| format!(":(top,literal){file}\0")).collect();
+    if paths.is_empty() {
+        return Ok(());
+    }
+    run_with_index(folder, &["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"], &paths, index)
+        .map_err(|error| WorktreeError::Failed(error.to_string()))
 }
 
 /// The main working folder of the repository `folder` belongs to (the first of its worktrees).
@@ -95,10 +125,8 @@ fn patch_of(folder: &Path, against: &str) -> Result<String, WorktreeError> {
             Err(WorktreeError::Failed(String::from_utf8_lossy(&out.stderr).lines().next().unwrap_or("git failed").trim().to_owned()))
         }
     };
-    let mut add = vec!["add".to_owned(), "-A".to_owned(), "--".to_owned()];
-    add.extend(work_pathspec());
-    let add: Vec<&str> = add.iter().map(String::as_str).collect();
-    let result = run(&["read-tree", "HEAD"]).and_then(|_| run(&add)).and_then(|_| run(&["diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv", against]));
+    let result = run(&["read-tree", "HEAD"]).and_then(|_| stage_work(folder, Some(&scratch)))
+        .and_then(|_| run(&["diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv", against]));
     let _ = std::fs::remove_file(&scratch);
     result
 }
@@ -178,10 +206,7 @@ fn work_files(worktree: &Path, base: &str) -> Vec<String> {
 /// Commits what is not committed in the worktree yet (but the machine's own files) on its
 /// branch; true when there was something to commit. On failure nothing is staged or committed.
 fn commit_work(worktree: &Path, branch: &str) -> Result<bool, WorktreeError> {
-    let mut add = vec!["add", "-A", "--"];
-    let pathspec = work_pathspec();
-    add.extend(pathspec.iter().map(String::as_str));
-    at(worktree).run(&add).map_err(failed)?;
+    stage_work(worktree, None)?;
     if at(worktree).succeeds(&["diff", "--cached", "--quiet"]) {
         return Ok(false);
     }

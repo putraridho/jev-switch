@@ -35,6 +35,9 @@ fn store_credit(slot: &std::sync::Mutex<Option<CreditReading>>, credit: Credit, 
 impl Runtime {
     /// Codex reports its limits only in its session files, not in the turn's output.
     pub(super) fn refresh_codex_plan(&mut self) {
+        if !self.refresh_accounts {
+            return;
+        }
         if let Some(plan) = self.host.latest_codex_plan() {
             self.note_plan(ProviderId::Codex, plan);
         }
@@ -44,6 +47,9 @@ impl Runtime {
     /// default; `JEV_GEMINI_USAGE=off` turns it off. The answer is used whenever it
     /// arrives; until then (or on any failure) the saved reading stands.
     pub(super) fn refresh_gemini_plan(&mut self) {
+        if !self.refresh_accounts {
+            return;
+        }
         if self.host.env("JEV_GEMINI_USAGE").is_some_and(|v| v.trim().eq_ignore_ascii_case("off")) {
             return;
         }
@@ -65,6 +71,9 @@ impl Runtime {
     /// Fetch DeepSeek's balance off the prompt's path when it has a key. The answer lands
     /// in `balance` whenever it arrives; until then (or on any failure) none is shown.
     pub(super) fn refresh_balance(&self) {
+        if !self.refresh_accounts {
+            return;
+        }
         let Some(key) = self.host.env("DEEPSEEK_API_KEY").filter(|k| !k.trim().is_empty()) else { return };
         let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
         let slot = self.balance.clone();

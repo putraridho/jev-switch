@@ -3,6 +3,15 @@
 use super::*;
 use jev_backend::PlanUsage;
 
+#[test]
+fn fixture_turns_keep_supplied_account_readings() {
+    let mut rt = runtime();
+    let plan = PlanUsage::single("five_hour", 0.42, None);
+    rt.note_plan(Codex, plan.clone());
+    rt.after_turn(Codex);
+    assert_eq!(rt.plan.get(&Codex), Some(&plan));
+}
+
     #[test]
     fn plan_utilization_reports_the_latest_reading() {
         let mut rt = runtime();

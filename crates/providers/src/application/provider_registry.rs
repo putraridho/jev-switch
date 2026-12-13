@@ -60,6 +60,8 @@ pub struct Runtime {
     pub plan: HashMap<ProviderId, PlanUsage>,
     /// Where `plan` is saved after every new reading; `None` in tests and without a state dir.
     plan_path: Option<PathBuf>,
+    /// Fixture runtimes use supplied account observations without reading live accounts.
+    refresh_accounts: bool,
     /// DeepSeek's remaining account balance and when it was read, filled in by a background
     /// fetch (it is pay per token, so a balance is what "credit left" means there, not a plan
     /// percentage). An account that cannot pay is left out of routing (see [`plan`]).
@@ -166,6 +168,7 @@ impl Runtime {
             unusable_models: HashSet::new(),
             plan: HashMap::new(),
             plan_path: None,
+            refresh_accounts: true,
             balance: std::sync::Arc::default(),
             gemini_plan: Default::default(),
             blocked: HashMap::new(),
@@ -188,6 +191,7 @@ impl Runtime {
         let allow = crate::domain::usability::allowances_for(None, &avail);
         let mut runtime = Self::build(avail, Cooldowns::default(), allow, Overrides::default(), None, Arc::new(crate::infrastructure::probe_facts::SystemProbes));
         runtime.fundings = Fundings::default();
+        runtime.refresh_accounts = false;
         runtime
     }
 }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Worktree merges handle local Claude settings on newer Git versions.** Staging names only project files, so excluding `.claude/settings.local.json` no longer makes Git reject the merge. Local permission rules still travel with the session and stay out of commits.
+
 ## 1.1.1
 
 Tables in Chat's replies can be selected.
