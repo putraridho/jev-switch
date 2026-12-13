@@ -11,7 +11,7 @@ use turnout_core::infrastructure::engine::provider_name;
 
 use crate::icon::{self, Icon};
 use crate::theme::{face, Palette, Type};
-use crate::ui::{divider, menu, menu_label, Button, Kind, MenuRow};
+use crate::ui::{divider, enter, menu, menu_label, Button, Kind, MenuRow};
 use crate::window::{Menu, Workspace};
 
 fn effort_label(e: Effort) -> &'static str {
@@ -131,9 +131,9 @@ impl Workspace {
             })
             .bg(Palette::surface());
         if self.session.approval.is_some() {
-            outer = outer.child(self.approval_bar(t, cx));
+            outer = outer.child(enter("approval", self.approval_bar(t, cx), 6.0));
         } else if self.session.questions.is_some() {
-            outer = outer.child(self.question_panel(t, cx));
+            outer = outer.child(enter("question", self.question_panel(t, cx), 6.0));
         }
         let mut boxed = div().flex().flex_col().gap(t.len(8.0)).p(t.len(12.0));
         if !self.session.queue.is_empty()
@@ -582,7 +582,7 @@ impl Workspace {
                             this.menu = None;
                             cx.notify();
                         }))
-                        .child(content),
+                        .child(enter("popover", content, 6.0)),
                 ),
         )
         .with_priority(1)
@@ -594,7 +594,12 @@ impl Workspace {
             anchored()
                 .anchor(Anchor::TopLeft)
                 .snap_to_window_with_margin(px(8.0))
-                .child(div().ml(t.len(210.0)).occlude().child(content)),
+                .child(
+                    div()
+                        .ml(t.len(210.0))
+                        .occlude()
+                        .child(enter("submenu", content, 0.0)),
+                ),
         )
         .with_priority(2)
     }

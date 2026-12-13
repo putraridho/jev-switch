@@ -814,21 +814,33 @@ impl Render for Workspace {
                         .flex()
                         .flex_1()
                         .min_h_0()
-                        .when(
+                        .child(crate::ui::slide(
+                            true,
+                            "left-pane",
                             if narrow {
                                 self.left_narrow
                             } else {
                                 self.left_open
                             },
-                            |d| d.child(self.sessions_pane(t, cx)),
-                        )
-                        .child(div().flex().flex_col().flex_1().min_w_0().child(centre))
-                        .when(right && self.centre == Centre::Changes, |d| {
-                            d.child(self.changes_files_pane(t))
-                        })
-                        .when(right && self.centre != Centre::Changes, |d| {
-                            d.child(self.details_pane(t, cx))
-                        }),
+                            t.len(260.0),
+                            self.sessions_pane(t, cx),
+                        ))
+                        .child(crate::ui::enter(
+                            ("centre", self.centre as usize),
+                            div().flex().flex_col().flex_1().min_w_0().child(centre),
+                            0.0,
+                        ))
+                        .child(crate::ui::slide(
+                            false,
+                            "right-pane",
+                            right,
+                            t.len(300.0),
+                            if self.centre == Centre::Changes {
+                                self.changes_files_pane(t).into_any_element()
+                            } else {
+                                self.details_pane(t, cx).into_any_element()
+                            },
+                        )),
                 )
             })
             .children(preview)

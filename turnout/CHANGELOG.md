@@ -30,5 +30,8 @@ The first release.
   starts a session, Cmd-, (Ctrl-,) opens settings. Text size is a setting, with Cmd-+ and Cmd--.
 - **Your look.** Text size, a separate size for code and commands, a light or dark theme (or
   the system's), and compact or comfortable spacing, all in Settings.
+- **Calm motion.** The side panels slide open and shut, menus, cards, new turns and notes fade
+  and settle into place, and switching views or settings pages fades over. Each move plays once
+  and takes about a fifth of a second; nothing loops.
 - **Installers** for macOS (Apple Silicon and Intel), Windows (64-bit) and Linux (x86_64 and
   ARM64: .deb, .rpm and AppImage).

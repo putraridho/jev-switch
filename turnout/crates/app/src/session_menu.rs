@@ -48,7 +48,11 @@ impl Workspace {
                                 cx.notify();
                             }
                         }))
-                        .child(self.session_menu(t, cx)),
+                        .child(crate::ui::enter(
+                            "session-menu",
+                            self.session_menu(t, cx),
+                            -6.0,
+                        )),
                 )
                 .with_priority(1),
             );

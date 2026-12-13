@@ -1,8 +1,12 @@
 //! Turnout's shared pieces: buttons, key caps, menus, the usage ring and bar, status dots and
 //! the +/- counts. Every screen builds from these, so a change to one shows everywhere.
 
+use std::time::Duration;
+
 use gpui::{
-    div, prelude::*, px, AnyElement, Div, ElementId, FontWeight, Hsla, SharedString, Stateful,
+    div, prelude::*, px, Animation, AnimationElement, AnimationExt, AnyElement, Div, ElementId,
+    FontWeight, Hsla, Pixels, SharedString, SpringAnimation, SpringAnimationElement, SpringConfig,
+    Stateful,
 };
 
 use crate::icon::Icon;
@@ -471,6 +475,39 @@ pub fn pane_header(title: impl Into<SharedString>, note: Option<SharedString>, t
             )
         })
         .child(div().flex_1())
+}
+
+/// Fades a piece in once, the first frame it shows, sliding `rise` px into place (up when
+/// positive, down when negative). 220 ms, easing out, and done: nothing in Turnout loops.
+pub fn enter(id: impl Into<ElementId>, el: Div, rise: f32) -> AnimationElement<Div> {
+    el.relative().with_animation(
+        id,
+        Animation::new(Duration::from_millis(220)).with_easing(|t| 1.0 - (1.0 - t).powi(3)),
+        move |el, d| el.opacity(d).top(px(rise * (1.0 - d))),
+    )
+}
+
+/// A side pane that slides in from its own edge (`left` or right) and back out: its width
+/// follows a spring with no bounce, so a second click halfway turns it around from where it is.
+pub fn slide(
+    left: bool,
+    id: &'static str,
+    open: bool,
+    width: Pixels,
+    pane: impl IntoElement,
+) -> SpringAnimationElement<Div> {
+    div()
+        .flex()
+        .when(left, |d| d.justify_end())
+        .flex_none()
+        .h_full()
+        .overflow_hidden()
+        .child(pane)
+        .with_spring(
+            id,
+            SpringAnimation::new(SpringConfig::new(500.0, 2.0 * 500f32.sqrt(), 1.0)).to(open),
+            move |el, phase| el.w(width * phase.0.clamp(0.0, 1.0)),
+        )
 }
 
 #[cfg(test)]

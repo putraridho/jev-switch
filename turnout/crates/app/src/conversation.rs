@@ -12,7 +12,7 @@ use crate::icon::{self, Icon};
 use crate::prose::{blocks, Block, Line, Mark};
 use crate::sessions::folder_name;
 use crate::theme::{face, Palette, Type};
-use crate::ui::{counts, Button, Kind};
+use crate::ui::{counts, enter, Button, Kind};
 use crate::window::Workspace;
 
 /// "0:42" or "12:05" for a span in ms.
@@ -74,7 +74,15 @@ impl Workspace {
                         .flex_none()
                         .text_size(t.small())
                         .text_color(Palette::muted())
-                        .child(folder_name(&self.session.folder).to_owned()),
+                        .child(match self.session.turns.first() {
+                            Some(first) => {
+                                format!(
+                                    "Started {}",
+                                    crate::attachments::wall_clock(first.asked_ms)
+                                )
+                            }
+                            None => folder_name(&self.session.folder).to_owned(),
+                        }),
                 )
                 .child(self.session_actions(t, cx)),
         );
@@ -82,7 +90,7 @@ impl Workspace {
             column = column.child(self.first_run(t));
         }
         for (i, turn) in self.session.turns.iter().enumerate() {
-            column = column.child(self.turn_view(i, turn, t, cx));
+            column = column.child(enter(("turn", i), self.turn_view(i, turn, t, cx), 8.0));
         }
         if let Some(there) = &self.session.elsewhere.turn {
             column = column.child(crate::elsewhere::running_there(there, t));
@@ -91,12 +99,14 @@ impl Workspace {
             column = column.child(crate::elsewhere::two_places(place, t));
         }
         if let Some(notice) = &self.notice {
-            column = column.child(
+            column = column.child(enter(
+                SharedString::from(notice.clone()),
                 div()
                     .text_size(t.small())
                     .text_color(Palette::text2())
                     .child(notice.clone()),
-            );
+                4.0,
+            ));
         }
         div()
             .flex()

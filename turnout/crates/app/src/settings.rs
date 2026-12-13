@@ -150,14 +150,21 @@ impl Workspace {
                 .overflow_y_scroll()
                 .px(t.len(48.0))
                 .py(t.len(32.0))
-                .gap(t.len(20.0))
-                .child(
+                .child(crate::ui::enter(
+                    gpui::SharedString::from(self.settings_page.label()),
                     div()
-                        .font_family(face::SERIF)
-                        .text_size(t.headline())
-                        .child(self.settings_page.label()),
-                )
-                .child(body),
+                        .flex()
+                        .flex_col()
+                        .gap(t.len(20.0))
+                        .child(
+                            div()
+                                .font_family(face::SERIF)
+                                .text_size(t.headline())
+                                .child(self.settings_page.label()),
+                        )
+                        .child(body),
+                    4.0,
+                )),
         )
     }
 
